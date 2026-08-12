@@ -1,0 +1,89 @@
+import request from './request'
+
+// ─── Chat Sessions ───
+export function getChatSessions(subject?: string) {
+  const params: any = {}
+  if (subject) params.subject = subject
+  return request.get('/student/chat-sessions', { params })
+}
+
+export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number }) {
+  return request.post('/student/chat-sessions', data)
+}
+
+export function updateChatSession(id: number, data: { title?: string; kbIds?: number[] }) {
+  return request.patch(`/student/chat-sessions/${id}`, data)
+}
+
+export function deleteChatSession(id: number) {
+  return request.delete(`/student/chat-sessions/${id}`)
+}
+
+export function clearAllChatSessions() {
+  return request.delete('/student/chat-sessions')
+}
+
+export function getChatMessages(sessionId: number) {
+  return request.get(`/student/chat-sessions/${sessionId}/messages`)
+}
+
+export function sendChatMessage(sessionId: number, content: string) {
+  return request.post(`/student/chat-sessions/${sessionId}/messages`, { content })
+}
+
+// ─── Phase26-A: 文件上传 ───
+/**
+ * 学生端附件上传
+ * 支持: png/jpg/jpeg/webp/pdf/doc/docx/txt/xls/xlsx/csv
+ * 限制: 10MB
+ * 返回: { url, fileName, mimeType, size, type }
+ */
+export function uploadFile(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request.post('/student/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  })
+}
+
+// ─── Dashboard ───
+export function getStudentDashboard() {
+  return request.get('/student/dashboard')
+}
+
+// ─── Courses ───
+export function getStudentCourses() {
+  return request.get('/student/courses')
+}
+
+export function getStudentCourseDetail(id: number) {
+  return request.get(`/student/courses/${id}`)
+}
+
+export function getStudentLessonDetail(id: number) {
+  return request.get(`/student/lessons/${id}`)
+}
+
+export function createStudyRecord(data: { courseId: number; lessonId: number; durationMinutes: number }) {
+  return request.post('/student/study-records', data)
+}
+
+// ─── Profile ───
+export function getStudentProfile() {
+  return request.get('/student/profile')
+}
+
+export function updateStudentProfile(data: any) {
+  return request.patch('/student/profile', data)
+}
+
+// ─── Grades ───
+export function getGrades() {
+  return request.get('/student/grades')
+}
+
+// ─── Change Password ───
+export function changePassword(data: { oldPassword: string; newPassword: string }) {
+  return request.post('/student/change-password', data)
+}

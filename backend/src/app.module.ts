@@ -1,0 +1,38 @@
+import { Module } from '@nestjs/common'
+import { ConfigModule } from '@nestjs/config'
+import { CommonModule } from './common/common.module'
+import { DatabaseModule } from './database/database.module'
+import { AuthModule } from './auth/auth.module'
+import { UsersModule } from './users/users.module'
+import { RolesModule } from './roles/roles.module'
+import { PermissionsModule } from './permissions/permissions.module'
+import { GradesModule } from './grades/grades.module'
+import { SubjectsModule } from './subjects/subjects.module'
+import { TextbooksModule } from './textbooks/textbooks.module'
+import { ProjectsModule } from './projects/projects.module'
+import { ClassesModule } from './classes/classes.module'
+import { CoursesAdminModule } from './courses-admin/courses-admin.module'
+import { AiModelsModule } from './ai-models/ai-models.module'
+import { StudentModule } from './student/student.module'
+import { KnowledgeAdminModule } from './knowledge-admin/knowledge-admin.module'
+import { PromptAdminModule } from './prompt-admin/prompt-admin.module'
+import { KbInstructionsModule } from './kb-instructions/kb-instructions.module'
+import { RagModule } from './rag/rag.module'
+import { CourseGenPromptsModule } from './course-gen-prompts/course-gen-prompts.module'
+import { AdapterRegistryModule } from './ai-models/adapters/adapter-registry.module'
+import { OutlineModule } from './outline/outline.module'
+import { BlockifyModule } from './blockify/blockify.module'
+import { StudentV2Module } from './student-v2/student-v2.module'
+import { OcrModule } from './ocr/ocr.module'
+import { AppController } from './app.controller'
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }),
+    CommonModule, DatabaseModule,
+    AuthModule, UsersModule, RolesModule, PermissionsModule,
+    GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module,
+  ],
+  controllers: [AppController],
+})
+export class AppModule {}

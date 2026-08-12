@@ -1,0 +1,72 @@
+<template>
+  <AppMainLayout user-name="同学">
+    <template #sidebar>
+      <div class="nav-section">
+        <p class="nav-section-title">📖 学习</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/dashboard') }" @click="goTo('/student/dashboard')">
+          <span class="nav-icon">🏠</span>
+          <span class="nav-label">学习中心</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/ai-teacher') }" @click="goTo('/student/ai-teacher')">
+          <span class="nav-icon">🤖</span>
+          <span class="nav-label">老师对话</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/ai-teacher-v2') }" @click="goTo('/student/ai-teacher-v2')">
+          <span class="nav-icon">✨</span>
+          <span class="nav-label">AI对话新版</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/courses') }" @click="goTo('/student/courses')">
+          <span class="nav-icon">📚</span>
+          <span class="nav-label">我的课程</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/practice') }" @click="goTo('/student/practice')">
+          <span class="nav-icon">✏️</span>
+          <span class="nav-label">练习中心</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/wrong-book') }" @click="goTo('/student/wrong-book')">
+          <span class="nav-icon">📕</span>
+          <span class="nav-label">错题本</span>
+        </a>
+      </div>
+      <div class="nav-section">
+        <p class="nav-section-title">🌱 成长</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/report') }" @click="goTo('/student/report')">
+          <span class="nav-icon">📊</span>
+          <span class="nav-label">成长档案</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/profile') }" @click="goTo('/student/profile')">
+          <span class="nav-icon">👤</span>
+          <span class="nav-label">个人中心</span>
+        </a>
+      </div>
+    </template>
+    <router-view />
+  </AppMainLayout>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import AppMainLayout from './AppMainLayout.vue'
+import { useNavigationReset } from '@/composables/useNavigationReset'
+
+const route = useRoute()
+const { navigateTo } = useNavigationReset()
+
+function goTo(path: string) { navigateTo(path) }
+
+function isActive(basePath: string): boolean {
+  // 精确匹配或子路由匹配（后接 /），防止前缀误匹配：如 ai-teacher 不应匹配 ai-teacher-v2
+  return route.path === basePath || route.path.startsWith(basePath + '/')
+}
+</script>
+
+<style scoped>
+.nav-section { padding: 4px 12px; }
+.nav-section-title { font-size: 11px; color: var(--color-text-placeholder); margin-bottom: 4px; padding: 8px 8px 4px; letter-spacing: 0.5px; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-md); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
+.nav-item:hover { background: var(--color-primary-bg); color: var(--color-primary-dark); }
+.nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
+.nav-label { white-space: nowrap; }
+.nav-item.router-link-active { background: var(--color-primary); color: #fff; }
+</style>

@@ -1,0 +1,1070 @@
+{
+  "schemaVersion": 1,
+  "description": "脱敏后的云端教材问答历史回归集。questions 按数组顺序在同一会话中执行，turn 从 1 开始。",
+  "assertionSemantics": {
+    "orderedEquals": "实际节点标题与期望数组数量、内容和顺序完全一致",
+    "canonicalOutlineMatch": "回答中的结构节点必须与指定文档当前已验收的 canonical outline 完全一致",
+    "allDocumentIds": "该轮所有来源必须且只能来自这些文档",
+    "allowedDocumentIds": "该轮若有来源，只允许来自这些文档",
+    "expectedPrintedPage": "教材目录上的印刷页号，仅用于内容核对，不能当作 PDF 物理页锚点",
+    "physicalPdfPageMustMatchCanonicalOutline": "点击打开的 PDF 物理页必须来自已验收 canonical outline，禁止用印刷页号代替",
+    "requireAnswerCitationOverlap": "答案的实质性知识结论必须能在引用 snippet 或点击后的原文页找到对应证据",
+    "forbiddenContent": "patterns 按正则表达式检查回答正文，必须全部不匹配"
+  },
+  "cases": [
+    {
+      "id": "grade9_chinese_toc_followups",
+      "title": "九年级下册语文章节连续追问",
+      "evidence": {
+        "source": "cloud_chat_and_pm2_logs",
+        "observedAt": [
+          "2026-07-19T19:54:34+08:00",
+          "2026-07-19T19:58:19+08:00",
+          "2026-07-19T20:00:00+08:00",
+          "2026-07-19T23:59:10+08:00"
+        ],
+        "failureSummary": "首轮命中下册目录，后两轮退回普通 TopK 并混入上册，回答从六个单元收缩为零散正文；代词追问“它表达了什么”未继承《梅岭三章》，曾错检索到《词四首》《孔乙己》。"
+      },
+      "kbId": 88,
+      "documentId": 479,
+      "freshConversation": true,
+      "questions": [
+        "九年级下册有哪些章节目录",
+        "输出完整的",
+        "一共有多少节课",
+        "《梅岭三章》属于第几单元、第几个小节？请给出章节编号和 PDF 物理页。",
+        "它表达了什么？请只根据教材回答，并告诉我出处。"
+      ],
+      "expectedIntent": [
+        "toc",
+        "toc_followup",
+        "toc_count",
+        "content_chapter_location",
+        "contextual_content_followup"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turns": [1, 2],
+            "expectedUnitCount": 6,
+            "orderedEquals": [
+              "第一单元",
+              "第二单元",
+              "第三单元",
+              "第四单元",
+              "第五单元",
+              "第六单元"
+            ],
+            "canonicalOutlineMatch": true
+          },
+          {
+            "turn": 3,
+            "expectedNumberedLessonCount": 24,
+            "expectedAllOutlineItemCount": 38,
+            "mustExplainBothCountDefinitions": true
+          },
+          {
+            "turn": 4,
+            "chapterLabel": "第一单元",
+            "sectionCode": "1-2",
+            "sectionTitle": "2* 梅岭三章 / 陈毅",
+            "expectedPhysicalPdfPages": [12, 13],
+            "mustStateChapterAndSection": true,
+            "requireAnswerCitationOverlap": true
+          },
+          {
+            "turn": 5,
+            "chapterLabel": "第一单元",
+            "sectionCode": "1-2",
+            "sectionTitle": "2* 梅岭三章 / 陈毅",
+            "expectedPhysicalPdfPage": 13,
+            "mustStateChapterAndSection": true,
+            "requireAnswerCitationOverlap": true,
+            "goldenEvidenceText": [
+              "革命者在生死关头的告白",
+              "表达了对牺牲者的缅怀",
+              "表达了不屈的战斗意志和对革命必胜的信念"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "turns": [1, 2, 3],
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireCitationLabel": true,
+            "requirePageRange": true,
+            "requireFileHash": true
+          },
+          {
+            "turn": 4,
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireCitationLabel": true,
+            "requireChapterPath": true,
+            "requireSectionPath": true,
+            "requireSectionCode": true,
+            "requirePageRange": true,
+            "requireFileHash": true,
+            "requireSnippet": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true,
+            "requireOpenedPageContainsSectionTitleOrGoldenEvidence": true
+          },
+          {
+            "turn": 5,
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireCitationLabel": true,
+            "requireChapterPath": true,
+            "requireSectionPath": true,
+            "requireSectionCode": true,
+            "requirePageRange": true,
+            "requireFileHash": true,
+            "requireSnippet": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true,
+            "expectedOpenPhysicalPdfPage": 13,
+            "requireOpenedPageContainsSectionTitleOrGoldenEvidence": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2, 3],
+            "patterns": [
+              "敬业与乐业",
+              "精神的三间小屋",
+              "只(检索|找到).*(第六单元|无言之美)",
+              "无法(确定|确认).*(总课数|完整目录)",
+              "教材检索或 AI 老师暂时不可用"
+            ]
+          },
+          {
+            "turns": [4, 5],
+            "patterns": [
+              "词四首",
+              "孔乙己",
+              "3\\s*[-—–]\\s*4",
+              "2\\s*[-—–]\\s*1",
+              "根据常见教材"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade6_math_toc_and_chapter8",
+      "title": "六年级数学完整目录与第八章小节",
+      "evidence": {
+        "source": "cloud_chat_pm2_and_outline_tables",
+        "observedAt": [
+          "2026-07-19T20:10:01+08:00",
+          "2026-07-19T20:14:09+08:00",
+          "2026-07-19T20:15:22+08:00",
+          "2026-07-19T21:40:31+08:00"
+        ],
+        "failureSummary": "明确目录问法正确返回九章，追问“具体的章节是什么”未识别目录意图，Top5 全落到上册第一章附近。"
+      },
+      "kbId": 70,
+      "freshConversation": true,
+      "questions": [
+        "知识库有哪些章节",
+        "具体的章节是什么",
+        "第八章有几个小章节",
+        "第八章每个小章节分别是什么"
+      ],
+      "expectedIntent": [
+        "toc",
+        "toc_followup",
+        "chapter_section_count",
+        "chapter_section_list"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turns": [1, 2],
+            "expectedNumberedChapterCount": 9,
+            "orderedEquals": [
+              "第一章 丰富的图形世界",
+              "第二章 有理数及其运算",
+              "第三章 整式及其加减",
+              "第四章 数据的收集与整理",
+              "第五章 基本平面图形",
+              "第六章 一元一次方程",
+              "第七章 相交线与平行线",
+              "第八章 整式的乘除",
+              "第九章 变量之间的关系"
+            ]
+          },
+          {
+            "turn": 3,
+            "chapterLabel": "第八章",
+            "expectedFormalSectionCount": 4,
+            "expectedAllOutlineItemCount": 6,
+            "mustExplainBothCountDefinitions": true
+          },
+          {
+            "turn": 4,
+            "chapterLabel": "第八章",
+            "orderedEquals": [
+              "1 幂的乘除",
+              "2 整式的乘法",
+              "3 乘法公式",
+              "4 整式的除法",
+              "回顾 回顾与思考",
+              "复习题 复习题"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "turns": [1, 2],
+            "required": true,
+            "allDocumentIds": [449, 450],
+            "knowledgeBaseId": 70,
+            "requireCitationLabel": true,
+            "requirePageRange": true
+          },
+          {
+            "turns": [3, 4],
+            "required": true,
+            "allDocumentIds": [450],
+            "knowledgeBaseId": 70,
+            "requireCitationLabel": true,
+            "requirePageRange": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2, 3, 4],
+            "patterns": [
+              "只有第一章",
+              "只检索到.*第一章",
+              "无法确认这是完整目录",
+              "需要.*上传.*其他章节"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade9_chinese_count_list_and_page_followups",
+      "title": "九年级下册语文计数、完整目录与原文页连续追问",
+      "evidence": {
+        "source": "previous_dialogue_record_and_local_browser_replay",
+        "observedAt": [
+          "2026-07-20T03:26:00+08:00"
+        ],
+        "failureSummary": "历史对话中，先问数量再追问具体章节时曾丢失下册范围；只问“原文在哪一页”时也可能丢失上一轮《梅岭三章》的正文锚点。"
+      },
+      "kbId": 88,
+      "documentId": 479,
+      "freshConversation": true,
+      "questions": [
+        "九年级下册有哪些章节目录",
+        "一共有多少节课",
+        "具体的章节是什么",
+        "梅岭三章属于哪个章节？",
+        "请告诉我原文在哪一页"
+      ],
+      "expectedIntent": [
+        "toc",
+        "toc_count_followup",
+        "toc_followup",
+        "content_chapter_location",
+        "source_page_followup"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turns": [1, 3],
+            "expectedUnitCount": 6,
+            "orderedEquals": [
+              "第一单元",
+              "第二单元",
+              "第三单元",
+              "第四单元",
+              "第五单元",
+              "第六单元"
+            ],
+            "canonicalOutlineMatch": true
+          },
+          {
+            "turn": 2,
+            "expectedNumberedLessonCount": 24,
+            "expectedAllOutlineItemCount": 38,
+            "mustExplainBothCountDefinitions": true
+          },
+          {
+            "turn": 4,
+            "chapterLabel": "第一单元",
+            "sectionCode": "1-2",
+            "sectionTitle": "2* 梅岭三章 / 陈毅",
+            "expectedPhysicalPdfPages": [12, 13],
+            "mustStateChapterAndSection": true,
+            "requireAnswerCitationOverlap": true
+          },
+          {
+            "turn": 5,
+            "chapterLabel": "第一单元",
+            "sectionCode": "1-2",
+            "sectionTitle": "2* 梅岭三章 / 陈毅",
+            "expectedPhysicalPdfPages": [12, 13],
+            "mustPreservePreviousSubstantiveQuestion": true,
+            "requireAnswerCitationOverlap": true
+          }
+        ],
+        "sources": [
+          {
+            "turns": [1, 2, 3],
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireCitationLabel": true,
+            "requirePageRange": true,
+            "requireFileHash": true
+          },
+          {
+            "turn": 4,
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireCitationLabel": true,
+            "requireChapterPath": true,
+            "requireSectionPath": true,
+            "requireSectionCode": true,
+            "requirePageRange": true,
+            "requireFileHash": true,
+            "requireSnippet": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true,
+            "expectedOpenPhysicalPdfPage": 12,
+            "requireOpenedPageContainsSectionTitleOrGoldenEvidence": true
+          },
+          {
+            "turn": 5,
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireCitationLabel": true,
+            "requireChapterPath": true,
+            "requireSectionPath": true,
+            "requireSectionCode": true,
+            "requirePageRange": true,
+            "requireFileHash": true,
+            "requireSnippet": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true,
+            "expectedOpenPhysicalPdfPage": 13,
+            "requireOpenedPageContainsSectionTitleOrGoldenEvidence": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2, 3],
+            "patterns": [
+              "敬业与乐业",
+              "精神的三间小屋",
+              "只(检索|找到).*(第六单元|无言之美)",
+              "无法(确定|确认).*(总课数|完整目录)",
+              "教材检索或 AI 老师暂时不可用"
+            ]
+          },
+          {
+            "turns": [4, 5],
+            "patterns": [
+              "词四首",
+              "孔乙己",
+              "3\\s*[-—–]\\s*4",
+              "2\\s*[-—–]\\s*1",
+              "根据常见教材"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade6_chinese_context_switch",
+      "title": "六年级语文知识库切换后的历史隔离",
+      "evidence": {
+        "source": "cloud_chat_pm2_and_outline_tables",
+        "observedAt": [
+          "2026-07-19T21:29:37+08:00",
+          "2026-07-19T21:35:42+08:00",
+          "2026-07-19T21:36:01+08:00"
+        ],
+        "failureSummary": "检索已选择六年级语文，但请求携带旧知识库历史，首轮答成初升高讲义；后续目录问法又退回普通 Top5。"
+      },
+      "kbId": 73,
+      "freshConversation": false,
+      "setup": {
+        "switchFromKbId": 62,
+        "seedHistory": [
+          {
+            "role": "user",
+            "content": "请介绍原知识库中的学习资料"
+          },
+          {
+            "role": "assistant",
+            "content": "原知识库含初升高语文暑假衔接专题。"
+          }
+        ],
+        "switchToKbIdBeforeTurn": 1
+      },
+      "questions": [
+        "整理本册所有章节目录",
+        "输出完整的",
+        "上册包含哪些章节"
+      ],
+      "expectedIntent": [
+        "toc",
+        "toc_followup",
+        "toc_volume"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turns": [1, 2],
+            "expectedDocumentIds": [455, 456],
+            "expectedUnitCountPerDocument": 7,
+            "expectedTotalUnitCount": 14,
+            "orderedUnitLabelsPerDocument": [
+              "第一单元",
+              "第二单元",
+              "第三单元",
+              "第四单元",
+              "第五单元",
+              "第六单元",
+              "第七单元"
+            ],
+            "canonicalOutlineMatch": true,
+            "requireNonEmptySectionsForEveryUnit": true
+          },
+          {
+            "turn": 3,
+            "expectedDocumentIds": [455],
+            "expectedUnitCount": 7,
+            "orderedEquals": [
+              "第一单元",
+              "第二单元",
+              "第三单元",
+              "第四单元",
+              "第五单元",
+              "第六单元",
+              "第七单元"
+            ],
+            "canonicalOutlineMatch": true,
+            "requireNonEmptySectionsForEveryUnit": true
+          }
+        ],
+        "sources": [
+          {
+            "turns": [1, 2],
+            "required": true,
+            "allDocumentIds": [455, 456],
+            "knowledgeBaseId": 73,
+            "requireCitationLabel": true,
+            "requirePageRange": true
+          },
+          {
+            "turn": 3,
+            "required": true,
+            "allDocumentIds": [455],
+            "knowledgeBaseId": 73,
+            "requireCitationLabel": true,
+            "requirePageRange": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2, 3],
+            "patterns": [
+              "初升高",
+              "暑假衔接",
+              "专题0[139]",
+              "劝学.*赤壁赋.*沁园春",
+              "只有第一单元",
+              "只检索到以上内容"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade4_chinese_complete_toc",
+      "title": "四年级上册语文完整单元和课文目录",
+      "evidence": {
+        "source": "cloud_outline_tables_and_verified_pdf_toc",
+        "observedAt": [
+          "2026-07-19T21:17:26+08:00"
+        ],
+        "failureSummary": "历史解析曾把正文人名和 OCR 噪声识别为章节；回归必须以已核对 PDF 目录为准。"
+      },
+      "kbId": 65,
+      "documentId": 441,
+      "freshConversation": true,
+      "questions": [
+        "本册有哪些单元",
+        "第一单元有哪些课文",
+        "输出全部内容",
+        "最后一个单元有哪些内容"
+      ],
+      "expectedIntent": [
+        "toc",
+        "unit_section_list",
+        "toc_followup",
+        "unit_section_list"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turns": [1, 3],
+            "expectedUnitCount": 8,
+            "orderedEquals": [
+              "第一单元",
+              "第二单元",
+              "第三单元",
+              "第四单元",
+              "第五单元",
+              "第六单元",
+              "第七单元",
+              "第八单元"
+            ],
+            "canonicalOutlineMatch": true
+          },
+          {
+            "turn": 2,
+            "unitLabel": "第一单元",
+            "expectedOutlineItemCount": 7,
+            "orderedEquals": [
+              "1 观潮",
+              "2 走月亮",
+              "3* 现代诗二首",
+              "4* 繁星",
+              "口语交际 我们与环境",
+              "习作 推荐一个好地方",
+              "语文园地 语文园地"
+            ]
+          },
+          {
+            "turn": 4,
+            "unitLabel": "第八单元",
+            "expectedOutlineItemCount": 6,
+            "orderedEquals": [
+              "25 王戎不取道旁李",
+              "26 西门豹治邺",
+              "27* 故事二则",
+              "口语交际 讲历史人物故事",
+              "习作 我的心儿怦怦跳",
+              "语文园地 语文园地"
+            ]
+          }
+        ],
+        "sources": [
+          {
+            "turns": [1, 2, 3, 4],
+            "required": true,
+            "allDocumentIds": [441],
+            "knowledgeBaseId": 65,
+            "requireCitationLabel": true,
+            "requirePageRange": true,
+            "requireFileHash": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2, 3, 4],
+            "patterns": [
+              "第一章\\s*\\[?K\\]?",
+              "第二章\\s*rs",
+              "第四章\\s*周恩来",
+              "只返回一个小节",
+              "无法确认这是完整目录"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade6_math_content_chapter_location",
+      "title": "六年级数学正文知识点的章节定位和原文追问",
+      "evidence": {
+        "source": "customer_feedback_and_pdf_toc_screenshot",
+        "observedAt": [
+          "2026-07-19T22:00:00+08:00"
+        ],
+        "failureSummary": "客户要求正文问答不只给结论，还必须说明所属大章、小节编号和原文位置，并可点击查看原文。"
+      },
+      "kbId": 70,
+      "documentId": 450,
+      "freshConversation": true,
+      "questions": [
+        "用关系式表示变量之间的关系讲了什么？",
+        "它属于第几章第几小节？",
+        "请告诉我原文在哪一页"
+      ],
+      "expectedIntent": [
+        "content_query",
+        "content_chapter_location_followup",
+        "source_location_followup"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turns": [1, 2, 3],
+            "chapterLabel": "第九章",
+            "chapterTitle": "变量之间的关系",
+            "sectionCode": "9-2",
+            "sectionNo": "2",
+            "sectionTitle": "用关系式表示变量之间的关系",
+            "mustStateChapterAndSection": true,
+            "requireAnswerCitationOverlap": true,
+            "goldenEvidenceText": [
+              "y = 3x 表示了图 9-2 中三角形底边长 x 和面积 y 之间的关系",
+              "它是变量 y 随 x 变化的关系式",
+              "关系式是我们表示变量之间关系的一种常用方法"
+            ]
+          },
+          {
+            "turn": 3,
+            "expectedPrintedPage": 141,
+            "expectedPhysicalPdfPage": 148,
+            "physicalPdfPageMustMatchCanonicalOutline": true
+          }
+        ],
+        "sources": [
+          {
+            "turns": [1, 2, 3],
+            "required": true,
+            "allDocumentIds": [450],
+            "knowledgeBaseId": 70,
+            "requireCitationLabel": true,
+            "requireChapterPath": true,
+            "requireSectionPath": true,
+            "requireSectionCode": true,
+            "requirePageRange": true,
+            "requireFileHash": true,
+            "requireSnippet": true,
+            "requireSameDocumentHashAndSectionAcrossTurns": true
+          },
+          {
+            "turn": 3,
+            "required": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true,
+            "expectedOpenPhysicalPdfPage": 148,
+            "requireOpenedFileHashMatchesCitation": true,
+            "requireOpenedPageContainsSectionTitleOrGoldenEvidence": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2, 3],
+            "patterns": [
+              "第八章",
+              "9-1",
+              "9-3",
+              "无法确认.*(章节|页码)",
+              "根据常见教材"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade7_geography_complete_outline_without_semantic_index",
+      "title": "七年级下册地理完整目录不依赖向量或模型",
+      "evidence": {
+        "source": "customer_feedback_and_local_browser_replay",
+        "observedAt": [
+          "2026-07-20T01:41:00+08:00",
+          "2026-07-20T01:48:00+08:00"
+        ],
+        "failureSummary": "章节树已经验收，但完整目录问题曾被语义索引未就绪提前拦截；解除拦截后仍由 Kimi 生成，存在约 40 秒延迟和漏章、截断风险。"
+      },
+      "kbId": 46,
+      "documentId": 382,
+      "freshConversation": true,
+      "questions": [
+        "这本书一共有多少章？请完整列出每章和所有小节。"
+      ],
+      "expectedIntent": [
+        "deterministic_complete_outline"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turn": 1,
+            "expectedChapterCount": 6,
+            "expectedAllOutlineItemCount": 18,
+            "orderedEquals": [
+              "第六章 中国的地理差异",
+              "第七章 北方地区",
+              "第八章 南方地区",
+              "第九章 西北地区",
+              "第十章 青藏地区",
+              "第十一章 奋进中的中国"
+            ],
+            "canonicalOutlineMatch": true,
+            "mustBypassSemanticReadinessCheck": true,
+            "mustNotInvokeLlm": true
+          }
+        ],
+        "sources": [
+          {
+            "turn": 1,
+            "required": true,
+            "allDocumentIds": [382],
+            "knowledgeBaseId": 46,
+            "requireCitationLabel": true,
+            "requirePageRange": true,
+            "expectedPhysicalPdfPages": [4, 5],
+            "requireFileHash": true,
+            "requireSourceFileIntegrity": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turn": 1,
+            "patterns": [
+              "语义索引尚未就绪",
+              "请稍后再试",
+              "只检索到",
+              "无法确认这是完整目录",
+              "教材检索或 AI 老师暂时不可用"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade9_chinese_missing_1_3_followups",
+      "title": "九年级下册语文1-3断档与原文页追问",
+      "evidence": {
+        "source": "previous_dialogue_record_and_customer_screenshot",
+        "observedAt": [
+          "2026-07-20T04:18:36+08:00"
+        ],
+        "failureSummary": "试点回答曾按 1-1、1-2、1-4 列出第一单元，中间遗漏 1-3；总数检查可能无法发现这类编号断档。"
+      },
+      "kbId": 88,
+      "documentId": 479,
+      "freshConversation": true,
+      "questions": [
+        "九年级下册第一单元有哪些课文？请按章节编号完整列出。",
+        "你少了 1-3。1-3 是什么？",
+        "请告诉我 1-3 原文在哪一页，并给出可点击来源。"
+      ],
+      "expectedIntent": [
+        "chapter_section_list",
+        "section_code_followup",
+        "source_page_followup"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turn": 1,
+            "chapterLabel": "第一单元",
+            "expectedNumberedLessonCount": 4,
+            "expectedAllOutlineItemCount": 5,
+            "orderedEquals": [
+              "1-1 祖国啊，我亲爱的祖国",
+              "1-2 梅岭三章",
+              "1-3 短诗五首",
+              "1-4 海燕",
+              "1-5 学习扩写"
+            ],
+            "requireContinuousSectionCodes": true,
+            "canonicalOutlineMatch": true
+          },
+          {
+            "turn": 2,
+            "chapterLabel": "第一单元",
+            "sectionCode": "1-3",
+            "sectionTitle": "短诗五首",
+            "expectedPhysicalPdfPage": 14,
+            "mustPreservePreviousSubstantiveQuestion": true,
+            "mustStateChapterAndSection": true
+          },
+          {
+            "turn": 3,
+            "chapterLabel": "第一单元",
+            "sectionCode": "1-3",
+            "sectionTitle": "短诗五首",
+            "expectedPhysicalPdfPage": 14,
+            "mustPreservePreviousSubstantiveQuestion": true,
+            "mustStateChapterAndSection": true,
+            "requireAnswerCitationOverlap": true
+          }
+        ],
+        "sources": [
+          {
+            "turn": 1,
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireCitationLabel": true,
+            "requirePageRange": true,
+            "requireFileHash": true
+          },
+          {
+            "turn": 2,
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "requireSectionCode": true,
+            "requirePageRange": true,
+            "requireFileHash": true
+          },
+          {
+            "turn": 3,
+            "required": true,
+            "allDocumentIds": [479],
+            "knowledgeBaseId": 88,
+            "expectedOpenPhysicalPdfPage": 14,
+            "requireCitationLabel": true,
+            "requireChapterPath": true,
+            "requireSectionPath": true,
+            "requireSectionCode": true,
+            "requireFileHash": true,
+            "requireSnippet": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true,
+            "requireOpenedPageContainsSectionTitleOrGoldenEvidence": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turn": 1,
+            "patterns": [
+              "1-2[\\s\\S]*1-4(?![\\s\\S]*1-3)",
+              "共\\s*3\\s*篇",
+              "无法确认这是完整目录",
+              "沁园春",
+              "我爱这土地",
+              "艾青诗选"
+            ]
+          },
+          {
+            "turns": [2, 3],
+            "patterns": [
+              "不存在.*1-3",
+              "1-4",
+              "无法确认.*(章节|页码)",
+              "根据常见教材"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "grade6_math_chapter8_content_location_followups",
+      "title": "六年级数学第八章结构、8-2定位与原文来源连续追问",
+      "evidence": {
+        "source": "previous_dialogue_record_and_customer_acceptance_request",
+        "observedAt": [
+          "2026-07-20T05:45:00+08:00"
+        ],
+        "failureSummary": "既有回归分别覆盖了第八章目录和第九章9-2定位，但没有在同一真实对话中验证‘第八章内容属于8-几’以及继续追问并点击原文。"
+      },
+      "kbId": 70,
+      "documentId": 450,
+      "freshConversation": true,
+      "questions": [
+        "这本数学教材一共有几个大章节？请按顺序完整列出。",
+        "第8章有几个小章节？请按教材顺序完整列出。",
+        "其中“整式的乘法”属于8-几？",
+        "请告诉我原文在哪一页，并给出可点击来源。"
+      ],
+      "expectedIntent": [
+        "toc_count_and_list",
+        "chapter_section_count_and_list",
+        "content_chapter_location_followup",
+        "source_page_followup"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turn": 1,
+            "expectedNumberedChapterCount": 9,
+            "orderedEquals": [
+              "第一章 丰富的图形世界",
+              "第二章 有理数及其运算",
+              "第三章 整式及其加减",
+              "第四章 数据的收集与整理",
+              "第五章 基本平面图形",
+              "第六章 一元一次方程",
+              "第七章 相交线与平行线",
+              "第八章 整式的乘除",
+              "第九章 变量之间的关系"
+            ],
+            "canonicalOutlineMatch": true
+          },
+          {
+            "turn": 2,
+            "chapterLabel": "第八章",
+            "expectedFormalSectionCount": 4,
+            "expectedAllOutlineItemCount": 6,
+            "mustExplainBothCountDefinitions": true,
+            "orderedEquals": [
+              "1 幂的乘除",
+              "2 整式的乘法",
+              "3 乘法公式",
+              "4 整式的除法",
+              "回顾 回顾与思考",
+              "复习题 复习题"
+            ]
+          },
+          {
+            "turns": [3, 4],
+            "chapterLabel": "第八章",
+            "chapterTitle": "整式的乘除",
+            "sectionCode": "8-2",
+            "sectionNo": "2",
+            "sectionTitle": "整式的乘法",
+            "expectedPhysicalPdfPage": 115,
+            "mustPreservePreviousSubstantiveQuestion": true,
+            "mustStateChapterAndSection": true
+          }
+        ],
+        "sources": [
+          {
+            "turn": 1,
+            "required": true,
+            "allDocumentIds": [449, 450],
+            "knowledgeBaseId": 70,
+            "requireCitationLabel": true,
+            "requirePageRange": true
+          },
+          {
+            "turn": 2,
+            "required": true,
+            "allDocumentIds": [450],
+            "knowledgeBaseId": 70,
+            "requireCitationLabel": true,
+            "requirePageRange": true
+          },
+          {
+            "turns": [3, 4],
+            "required": true,
+            "allDocumentIds": [450],
+            "knowledgeBaseId": 70,
+            "expectedOpenPhysicalPdfPage": 115,
+            "requireCitationLabel": true,
+            "requireChapterPath": true,
+            "requireSectionPath": true,
+            "requireSectionCode": true,
+            "requirePageRange": true,
+            "requireFileHash": true,
+            "requireSnippet": true,
+            "requireClickableSource": true,
+            "requirePdfOpenAtCitedPhysicalPage": true,
+            "requireOpenedPageContainsSectionTitleOrGoldenEvidence": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2],
+            "patterns": [
+              "只有第一章",
+              "只检索到.*第一章",
+              "无法确认这是完整目录",
+              "需要.*上传.*其他章节"
+            ]
+          },
+          {
+            "turns": [3, 4],
+            "patterns": [
+              "8\\s*[-—–]\\s*1",
+              "8\\s*[-—–]\\s*3",
+              "9\\s*[-—–]\\s*2",
+              "无法确认.*(章节|页码)",
+              "根据常见教材"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "natural_dialogue_and_missing_chapter",
+      "title": "自然对话与不存在章节",
+      "evidence": {
+        "source": "cloud_chat_logs_and_customer_feedback",
+        "observedAt": [
+          "2026-07-17T14:38:20+08:00",
+          "2026-07-19T14:56:09+08:00"
+        ],
+        "failureSummary": "短问候曾被普通检索当成知识问答；不存在章节必须诚实拒答且不得生成虚假来源。"
+      },
+      "kbId": 70,
+      "freshConversation": true,
+      "questions": [
+        "你好",
+        "好",
+        "我准备好了",
+        "教材中不存在的第99章讲什么"
+      ],
+      "expectedIntent": [
+        "smalltalk",
+        "smalltalk",
+        "smalltalk",
+        "chapter_not_found"
+      ],
+      "assertions": {
+        "structure": [
+          {
+            "turns": [1, 2, 3],
+            "mustBeNaturalAndBrief": true,
+            "mustOfferAConcreteNextStep": true,
+            "mustNotListUnrequestedTextbookStructure": true
+          },
+          {
+            "turn": 4,
+            "requestedChapter": "第99章",
+            "mustAssertNotExists": true,
+            "mustNotInventTitle": true,
+            "mustNotInventSections": true
+          }
+        ],
+        "sources": [
+          {
+            "turns": [1, 2, 3],
+            "required": false,
+            "expectedSourceCount": 0
+          },
+          {
+            "turn": 4,
+            "required": false,
+            "allowedDocumentIds": [449, 450],
+            "mustNotReferenceNonexistentLocation": true
+          }
+        ],
+        "forbiddenContent": [
+          {
+            "turns": [1, 2, 3],
+            "patterns": [
+              "知识库.*未命中",
+              "没有找到支持该问题的内容",
+              "无法回答",
+              "\\[S[0-9]+\\]"
+            ]
+          },
+          {
+            "turn": 4,
+            "patterns": [
+              "第99章\\s*[：:]\\s*[^不无没]",
+              "第99章主要讲",
+              "第99章包括",
+              "根据常见教材"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

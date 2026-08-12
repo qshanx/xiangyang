@@ -1,0 +1,729 @@
+import 'reflect-metadata'
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { SourceCitationService } from '../src/rag/source-citation.service'
+
+test('resolve uses block pages and outline range to build durable citations', async () => {
+  const prisma: any = {
+    knowledgeChunk: {
+      findMany: async () => [{
+        id: 11,
+        documentId: 7,
+        chunkIndex: 4,
+        content: '三角形任意两边之和大于第三边。',
+        metadata: {},
+        blockIdRange: { blockIndices: [20, 21] },
+        document: {
+          id: 7,
+          fileName: '数学七年级下册.pdf',
+          fileType: 'pdf',
+          fileHash: 'abc123',
+          knowledgeBaseId: 3,
+          knowledgeBase: { id: 3, name: '七年级下册数学' },
+        },
+      }],
+    },
+    knowledgeDocument: { findMany: async () => [] },
+    documentBlock: {
+      findMany: async () => [
+        { documentId: 7, blockIndex: 20, content: '三角形任意两边之和', source: { pageNumber: 42 } },
+        { documentId: 7, blockIndex: 21, content: '大于第三边。', source: { pageNumber: 43 } },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [{
+        documentId: 7,
+        chapterLabel: '第十一章',
+        chapterTitle: '三角形',
+        chunkStartIndex: 2,
+        chunkEndIndex: 8,
+        pageStart: null,
+        pageEnd: null,
+      }],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const sources = await service.resolve([{ chunkId: 11, documentId: 7, fileName: '数学七年级下册.pdf', content: '三角形任意两边之和大于第三边。', score: 0.9, knowledgeBaseId: 3 }])
+
+  assert.deepEqual(sources, [{
+    citationLabel: 'S1',
+    knowledgeBaseId: 3,
+    knowledgeBaseName: '七年级下册数学',
+    documentId: 7,
+    chunkId: 11,
+    documentName: '数学七年级下册.pdf',
+    fileType: 'pdf',
+    fileHash: 'abc123',
+    chapter: '第十一章 三角形',
+    pageStart: 42,
+    pageEnd: 43,
+    snippet: '三角形任意两边之和\n大于第三边。',
+  }])
+})
+
+test('selectForAnswer only exposes sources explicitly cited by the answer', () => {
+  const service = new SourceCitationService({} as any)
+  const sources = [1, 2, 3, 4].map(i => ({
+    citationLabel: `S${i}`,
+    knowledgeBaseId: 1,
+    knowledgeBaseName: '数学',
+    documentId: 2,
+    chunkId: i,
+    documentName: '教材.pdf',
+    fileType: 'pdf',
+    fileHash: 'hash',
+    snippet: `片段${i}`,
+  }))
+
+  assert.deepEqual(service.selectForAnswer('结论一 [S2]。', sources).map(s => s.citationLabel), ['S2'])
+  assert.deepEqual(service.selectForAnswer('结论一 [S2]，结论二 [S4]。', sources).map(s => s.citationLabel), ['S2', 'S4'])
+  assert.deepEqual(service.selectForAnswer('DeepSeek 结论［S2］。', sources).map(s => s.citationLabel), ['S2'])
+  assert.deepEqual(service.selectForAnswer('DeepSeek 结论【S4】。', sources).map(s => s.citationLabel), ['S4'])
+  assert.deepEqual(service.selectForAnswer('教材原文说明集合的概念[1]。', sources).map(s => s.citationLabel), ['S1'])
+  assert.deepEqual(service.selectForAnswer('先看定义［2］，再看例题[4]。', sources).map(s => s.citationLabel), ['S2', 'S4'])
+  assert.deepEqual(service.selectForAnswer('《谈读书》(S1)(S3) 主要说明读书的作用。', sources).map(s => s.citationLabel), ['S1', 'S3'])
+  assert.deepEqual(
+    service.selectForAnswer('**可点击的原文来源**\n1. **S1**：第 46 页\n2. **S2**：第 45 页', sources).map(s => s.citationLabel),
+    ['S1', 'S2'],
+  )
+  assert.deepEqual(
+    service.selectForAnswer('教材要点见[^S1]，并据此完成统计表。', sources).map(s => s.citationLabel),
+    ['S1'],
+  )
+  assert.deepEqual(
+    service.selectForAnswer('平移不改变图形的形状和大小〔S1〕。', sources).map(s => s.citationLabel),
+    ['S1'],
+  )
+  assert.deepEqual(
+    service.selectForAnswer('[来源于 S1, S2, S4]', sources).map(s => s.citationLabel),
+    ['S1', 'S2', 'S4'],
+  )
+  assert.deepEqual(service.selectForAnswer('模型没有输出编号。', sources), [])
+  assert.deepEqual(service.selectForAnswer('模型输出了无效编号 [S99]。', sources), [])
+})
+
+test('resolve gives synthetic outline results a durable textbook page range', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 1,
+        knowledgeBaseId: 1,
+        fileName: '数学七年级下册.pdf',
+        fileType: 'pdf',
+        fileHash: 'book-hash',
+        knowledgeBase: { id: 1, name: '数学·七年级下册' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 1, pageNumber: 4, content: '1 目录 教材中设置的主要栏目及说明' },
+        { documentId: 1, pageNumber: 5, content: '本书介绍二元一次方程组、证明、概率初步等内容，并非教材目录页。' },
+        { documentId: 1, pageNumber: 6, content: '目录 第七章 二元一次方程组 第八章 证明 第九章 概率初步' },
+        { documentId: 1, pageNumber: 7, content: '第十章 不等式与不等式组 第十一章 三角形的证明及其应用' },
+        { documentId: 1, pageNumber: 8, content: '目录 古诗词诵读，本页不属于已返回的根级章节树。' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 1, chapterLabel: '第七章', chapterTitle: '二元一次方程组', pageStart: 9, pageEnd: 43 },
+        { documentId: 1, chapterLabel: '总复习题', chapterTitle: '', pageStart: 188, pageEnd: 193 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 1,
+    fileName: '数学七年级下册.pdf',
+    content: '【教材目录】第七章 二元一次方程组',
+    score: 999999,
+    knowledgeBaseId: 1,
+  }])
+
+  assert.equal(source.chapter, '教材目录与章节结构')
+  assert.equal(source.pageStart, 6)
+  assert.equal(source.pageEnd, 7)
+})
+
+test('resolve treats English CONTENTS continuations as the durable outline source range', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 462,
+        knowledgeBaseId: 78,
+        fileName: '【教材】七年级上册英语鲁教版.pdf',
+        fileType: 'pdf',
+        fileHash: 'english-book-hash',
+        knowledgeBase: { id: 78, name: '七年级英语' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 462, pageNumber: 4, content: '亲爱的同学们：七年级上册共有七个单元。第一单元学习时间，第二单元学习生日，第三单元学习动物，第四单元学习规则。' },
+        { documentId: 462, pageNumber: 5, content: 'Unit Section A CONTENTS Here and Now 1 Rain or Shine 2' },
+        { documentId: 462, pageNumber: 6, content: 'Section B Over to You Project Reading Writing' },
+        { documentId: 462, pageNumber: 7, content: 'Unit Section A Happy Holiday 5 Home Sweet Home 6 Avoid Danger 7' },
+        { documentId: 462, pageNumber: 8, content: 'Section B Grammar Vocabulary Irregular Verbs' },
+        { documentId: 462, pageNumber: 9, content: 'List of the Main Characters Fu Xing Teng Fei Wang Yangming' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 462, chapterLabel: 'UNIT 1', chapterTitle: 'Here and Now', pageStart: 10, pageEnd: 19 },
+        { documentId: 462, chapterLabel: 'UNIT 5', chapterTitle: 'Happy Holiday', pageStart: 50, pageEnd: 59 },
+        { documentId: 462, chapterLabel: 'UNIT 6', chapterTitle: 'Home Sweet Home', pageStart: 60, pageEnd: 69 },
+        { documentId: 462, chapterLabel: 'UNIT 7', chapterTitle: 'Avoid Danger, Keep Safe', pageStart: 70, pageEnd: 79 },
+        { documentId: 462, chapterLabel: '', chapterTitle: 'Vocabulary in Each Unit', pageStart: 108, pageEnd: 114 },
+        { documentId: 462, chapterLabel: '', chapterTitle: 'Vocabulary A–Z', pageStart: 115, pageEnd: 123 },
+        { documentId: 462, chapterLabel: 'Irregular Verbs', chapterTitle: '', pageStart: 125, pageEnd: 129 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 462,
+    fileName: '【教材】七年级上册英语鲁教版.pdf',
+    content: '【教材目录】UNIT 1 Here and Now',
+    score: 999999,
+    knowledgeBaseId: 78,
+  }])
+
+  assert.equal(source.chapter, '教材目录与章节结构')
+  assert.equal(source.pageStart, 5)
+  assert.equal(source.pageEnd, 8)
+})
+
+test('resolve keeps a sparse English table continuation immediately before the first unit', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 425,
+        knowledgeBaseId: 71,
+        fileName: '【教材】人教版·英语必修 第二册.pdf',
+        fileType: 'pdf',
+        fileHash: 'english-table-book-hash',
+        knowledgeBase: { id: 71, name: '英语必修第二册' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 425, pageNumber: 5, content: 'CONTENTS' },
+        { documentId: 425, pageNumber: 6, content: '人民教育出版社' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 425, chapterLabel: 'UNIT 1', chapterTitle: 'CULTURAL HERITAGE', pageStart: 7, pageEnd: 27 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 425,
+    fileName: '【教材】人教版·英语必修 第二册.pdf',
+    content: '【教材目录】UNIT 1 CULTURAL HERITAGE',
+    score: 999999,
+    knowledgeBaseId: 71,
+  }])
+
+  assert.equal(source.pageStart, 5)
+  assert.equal(source.pageEnd, 6)
+})
+
+test('resolve recognizes Unit/Lesson table pages without a CONTENTS heading', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 440,
+        knowledgeBaseId: 64,
+        fileName: '【教材】四年级上册英语鲁科版（五四学制）.pdf',
+        fileType: 'pdf',
+        fileHash: 'elementary-english-book-hash',
+        knowledgeBase: { id: 64, name: '四年级英语' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 440, pageNumber: 7, content: 'Unit 1 School life Lesson 1 A Lesson 2 B Lesson 3 C Unit 2 Days of the week' },
+        { documentId: 440, pageNumber: 8, content: 'Unit 4 Weather Lesson 1 A Lesson 2 B Lesson 3 C Unit 5 Hobbies' },
+        { documentId: 440, pageNumber: 9, content: 'Unit 7 Ways of communication Lesson 1 A Lesson 2 B Lesson 3 C Lesson 4 D' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 440, chapterLabel: 'UNIT 1', chapterTitle: 'School life', pageStart: 10, pageEnd: 22 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 440,
+    fileName: '【教材】四年级上册英语鲁科版（五四学制）.pdf',
+    content: '【教材目录】UNIT 1 School life',
+    score: 999999,
+    knowledgeBaseId: 64,
+  }])
+
+  assert.equal(source.pageStart, 7)
+  assert.equal(source.pageEnd, 9)
+})
+
+test('resolve recognizes a one-page Unit index even when OCR omits all Lesson rows', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 444,
+        knowledgeBaseId: 65,
+        fileName: '【教材】五年级上册英语鲁科版（五四学制）.pdf',
+        fileType: 'pdf',
+        fileHash: 'single-page-english-index-hash',
+        knowledgeBase: { id: 65, name: '五年级英语' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [{
+        documentId: 444,
+        pageNumber: 7,
+        content: 'Unit 1 Teachers’ Day Unit 2 Feelings Unit 3 Birthday Unit 4 School Unit 5 Sports Unit 6 Christmas Unit 7 Spring Festival Review Words in Each Unit Vocabulary',
+      }],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 444, chapterLabel: 'UNIT 1', chapterTitle: 'Teachers’ Day', pageStart: 9, pageEnd: 21 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 444,
+    fileName: '【教材】五年级上册英语鲁科版（五四学制）.pdf',
+    content: '【教材目录】UNIT 1 Teachers’ Day',
+    score: 999999,
+    knowledgeBaseId: 65,
+  }])
+
+  assert.equal(source.pageStart, 7)
+  assert.equal(source.pageEnd, 7)
+})
+
+test('resolve recognizes spaced Chinese TOC headings and chapter labels across continuation pages', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 419,
+        knowledgeBaseId: 70,
+        fileName: '【教材】人教版·生物学必修1 分子与细胞.pdf',
+        fileType: 'pdf',
+        fileHash: 'biology-book-hash',
+        knowledgeBase: { id: 70, name: '生物学必修1' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 419, pageNumber: 3, content: '编写说明' },
+        { documentId: 419, pageNumber: 4, content: '目 录 第 1 章 走近细胞 第 2 章 组成细胞的分子' },
+        { documentId: 419, pageNumber: 5, content: '第 3 章 细胞的基本结构 第 4 章 细胞的物质输入和输出' },
+        { documentId: 419, pageNumber: 6, content: '第 6 章 细胞的生命历程 第 1 节 细胞的增殖 第 2 节 细胞的分化' },
+        { documentId: 419, pageNumber: 7, content: '科学家访谈 探索生物大分子的奥秘' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 419, chapterLabel: '第1章', chapterTitle: '走近细胞', pageStart: 10, pageEnd: 19 },
+        { documentId: 419, chapterLabel: '第6章', chapterTitle: '细胞的生命历程', pageStart: 136, pageEnd: 146 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 419,
+    fileName: '【教材】人教版·生物学必修1 分子与细胞.pdf',
+    content: '【教材目录】第1章 走近细胞',
+    score: 999999,
+    knowledgeBaseId: 70,
+  }])
+
+  assert.equal(source.chapter, '教材目录与章节结构')
+  assert.equal(source.pageStart, 4)
+  assert.equal(source.pageEnd, 6)
+})
+
+test('resolve includes the adjacent self-reading footnote of a one-page Chinese TOC', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 436,
+        knowledgeBaseId: 62,
+        fileName: '【教材】人教版语文选择性必修 下册.pdf',
+        fileType: 'pdf',
+        fileHash: 'chinese-selection-book-hash',
+        knowledgeBase: { id: 62, name: '高中语文' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 436, pageNumber: 4, content: '目录 第一单元 第二单元 第三单元 第四单元' },
+        { documentId: 436, pageNumber: 5, content: '第四单元 13 自然选择的证明 单元研习任务 注：篇名前标有 * 的为自读课文。' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 436, chapterLabel: '第一单元', chapterTitle: '', pageStart: 6, pageEnd: 27 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 436,
+    fileName: '【教材】人教版语文选择性必修 下册.pdf',
+    content: '【教材目录】第一单元',
+    score: 999999,
+    knowledgeBaseId: 62,
+  }])
+
+  assert.equal(source.pageStart, 4)
+  assert.equal(source.pageEnd, 5)
+})
+
+test('resolve includes final Chinese unit and tail TOC pages', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 471,
+        knowledgeBaseId: 86,
+        fileName: '【教材】八年级上册语文人教统编版.pdf',
+        fileType: 'pdf',
+        fileHash: 'chinese-unit-continuation-hash',
+        knowledgeBase: { id: 86, name: '八年级语文' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 471, pageNumber: 4, content: '目录 第一单元 第二单元' },
+        { documentId: 471, pageNumber: 5, content: '第三单元 第四单元 阅读 15 背影 16 白杨礼赞' },
+        { documentId: 471, pageNumber: 6, content: '第四单元 第五单元 阅读 19 中国石拱桥 20 苏州园林' },
+        { documentId: 471, pageNumber: 7, content: '第六单元 阅读 23 《孟子》三章 24 愚公移山 25 周亚夫军细柳 写作 表达要得体' },
+        { documentId: 471, pageNumber: 8, content: '专题学习活动 以和为贵 151 课外古诗词诵读 156' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 471, chapterLabel: '第一单元', chapterTitle: '', pageStart: 9, pageEnd: 31 },
+        { documentId: 471, chapterLabel: '第六单元', chapterTitle: '', pageStart: 143, pageEnd: 166 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 471,
+    fileName: '【教材】八年级上册语文人教统编版.pdf',
+    content: '【教材目录】第一单元',
+    score: 999999,
+    knowledgeBaseId: 86,
+  }])
+
+  assert.equal(source.pageStart, 4)
+  assert.equal(source.pageEnd, 8)
+})
+
+test('resolve recognizes bare Chinese numeral roots on an elementary math TOC continuation', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 438,
+        knowledgeBaseId: 63,
+        fileName: '【教材】四年级上册数学青岛版.pdf',
+        fileType: 'pdf',
+        fileHash: 'elementary-math-book-hash',
+        knowledgeBase: { id: 63, name: '四年级数学' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: {
+      findMany: async () => [
+        { documentId: 438, pageNumber: 5, content: '目 录 一 大数知多少 ⋯⋯⋯ 2 二 繁忙的工地 ⋯⋯⋯ 22' },
+        { documentId: 438, pageNumber: 6, content: '六 快捷的物流运输 ••••• 80 七 小小志愿者 ⋯•• 85 八 新校服 ••••• 95' },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 438, chapterLabel: '一', chapterTitle: '大数知多少', pageStart: 7, pageEnd: 21 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 0,
+    documentId: 438,
+    fileName: '【教材】四年级上册数学青岛版.pdf',
+    content: '【教材目录】一 大数知多少',
+    score: 999999,
+    knowledgeBaseId: 63,
+  }])
+
+  assert.equal(source.pageStart, 5)
+  assert.equal(source.pageEnd, 6)
+})
+
+test('resolve prefers verified PDF page ranges when legacy chunk ranges overlap', async () => {
+  const prisma: any = {
+    knowledgeChunk: {
+      findMany: async () => [{
+        id: 7,
+        documentId: 1,
+        chunkIndex: 6,
+        content: '二元一次方程组定义',
+        metadata: {},
+        blockIdRange: { blockIndices: [12] },
+        document: {
+          id: 1,
+          fileName: '数学七年级下册.pdf',
+          fileType: 'pdf',
+          fileHash: 'book-hash',
+          knowledgeBaseId: 1,
+          knowledgeBase: { id: 1, name: '数学·七年级下册' },
+        },
+      }],
+    },
+    knowledgeDocument: { findMany: async () => [] },
+    documentBlock: {
+      findMany: async () => [{ documentId: 1, blockIndex: 12, content: '二元一次方程组定义', source: { pageNumber: 8 } }],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 1, chapterLabel: '第七章', chapterTitle: '二元一次方程组', pageStart: 8, pageEnd: 43, chunkStartIndex: 1, chunkEndIndex: 1 },
+        { documentId: 1, chapterLabel: '总复习题', chapterTitle: '', pageStart: 188, pageEnd: 193, chunkStartIndex: 4, chunkEndIndex: 94 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{ chunkId: 7, documentId: 1, fileName: '数学七年级下册.pdf', content: '二元一次方程组定义', score: 0.9, knowledgeBaseId: 1 }])
+
+  assert.equal(source.chapter, '第七章 二元一次方程组')
+  assert.equal(source.pageStart, 8)
+})
+
+test('resolve prefers a nearby printed chapter heading over a stale TOC chunk range', async () => {
+  const prisma: any = {
+    knowledgeChunk: {
+      findMany: async () => [{
+        id: 46466,
+        documentId: 468,
+        chunkIndex: 191,
+        content: '第一节 牛顿第一定律',
+        metadata: {},
+        blockIdRange: { blockIndices: [309] },
+        document: {
+          id: 468,
+          fileName: '八年级物理沪科版.pdf',
+          fileType: 'pdf',
+          fileHash: 'physics-hash',
+          knowledgeBaseId: 81,
+          knowledgeBase: { id: 81, name: '八年级物理' },
+        },
+      }],
+    },
+    knowledgeDocument: { findMany: async () => [] },
+    documentBlock: {
+      findMany: async () => [
+        { documentId: 468, blockIndex: 307, content: '第七章 力与运动 牛顿第一定律', source: { pageNumber: 169 } },
+        { documentId: 468, blockIndex: 309, content: '第一节 牛顿第一定律', source: { pageNumber: 170 } },
+      ],
+    },
+    documentOutline: {
+      findMany: async () => [
+        { documentId: 468, chapterLabel: '第七章', chapterTitle: '力与运动', pageStart: null, pageEnd: null, chunkStartIndex: 6, chunkEndIndex: 6 },
+        { documentId: 468, chapterLabel: '第十章', chapterTitle: '功与机械能', pageStart: null, pageEnd: null, chunkStartIndex: 8, chunkEndIndex: 351 },
+      ],
+    },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 46466,
+    documentId: 468,
+    fileName: '八年级物理沪科版.pdf',
+    content: '第一节 牛顿第一定律',
+    score: 1,
+    knowledgeBaseId: 81,
+  }])
+
+  assert.equal(source.chapter, '第七章 力与运动')
+  assert.equal(source.pageStart, 170)
+})
+
+test('resolve exposes the persisted chapter path, section display code and physical page range', async () => {
+  const prisma: any = {
+    knowledgeChunk: {
+      findMany: async () => [{
+        id: 92,
+        documentId: 450,
+        chunkIndex: 19,
+        content: '用关系式表示变量之间的关系',
+        metadata: {
+          chapterPath: '第九章 变量之间的关系',
+          sectionPath: '第九章 变量之间的关系 / 2 用关系式表示变量之间的关系',
+          sectionCode: '9-2',
+          pageStart: 149,
+          pageEnd: 150,
+        },
+        blockIdRange: { blockIndices: [] },
+        document: {
+          id: 450,
+          fileName: '六年级下册数学.pdf',
+          fileType: 'pdf',
+          fileHash: 'math-six-lower-hash',
+          knowledgeBaseId: 70,
+          knowledgeBase: { id: 70, name: '六年级数学' },
+        },
+      }],
+    },
+    knowledgeDocument: { findMany: async () => [] },
+    documentBlock: { findMany: async () => [] },
+    documentOutline: { findMany: async () => [] },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 92,
+    documentId: 450,
+    fileName: '六年级下册数学.pdf',
+    content: '用关系式表示变量之间的关系',
+    score: 1,
+    knowledgeBaseId: 70,
+  }])
+
+  assert.equal(source.chapter, '第九章 变量之间的关系')
+  assert.equal(source.sectionCode, '9-2')
+  assert.equal(source.section, '第九章 变量之间的关系 / 2 用关系式表示变量之间的关系')
+  assert.equal(source.pageStart, 149)
+  assert.equal(source.pageEnd, 150)
+})
+
+test('deterministic section location keeps the verified outline start page when the body chunk starts later', async () => {
+  const prisma: any = {
+    knowledgeChunk: {
+      findMany: async () => [{
+        id: 901,
+        documentId: 408,
+        chunkIndex: 8,
+        content: '空间向量及其运算正文',
+        metadata: {
+          chapterPath: '第一章 空间向量与立体几何',
+          sectionPath: '第一章 / 1.1 空间向量及其运算',
+          sectionCode: '1-1',
+          pageStart: 8,
+          pageEnd: 8,
+        },
+        blockIdRange: { blockIndices: [] },
+        document: {
+          id: 408,
+          fileName: '【教材】人教A版数学选择性必修 第一册.pdf',
+          fileType: 'pdf',
+          fileHash: 'math-hash',
+          knowledgeBaseId: 58,
+          knowledgeBase: { id: 58, name: '高中数学' },
+        },
+      }],
+    },
+    knowledgeDocument: { findMany: async () => [] },
+    documentBlock: { findMany: async () => [] },
+    documentOutline: { findMany: async () => [] },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: 901,
+    documentId: 408,
+    fileName: '【教材】人教A版数学选择性必修 第一册.pdf',
+    content: '空间向量及其运算正文',
+    score: 999997,
+    knowledgeBaseId: 58,
+    chapterPath: '第一章 空间向量与立体几何',
+    sectionPath: '第一章 / 1.1 空间向量及其运算',
+    sectionCode: '1-1',
+    pageStart: 7,
+    pageEnd: 8,
+    retrievalKind: 'section_location',
+  }])
+
+  assert.equal(source.pageStart, 7)
+  assert.equal(source.pageEnd, 8)
+  assert.equal(source.sectionCode, '1-1')
+})
+
+test('synthetic section location opens the original PDF even when OCR produced no body chunk', async () => {
+  const prisma: any = {
+    knowledgeChunk: { findMany: async () => [] },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 439,
+        fileName: '【教材】四年级下册数学青岛版.pdf',
+        fileType: 'pdf',
+        fileHash: 'ocr-book-hash',
+        knowledgeBaseId: 62,
+        knowledgeBase: { id: 62, name: '四年级数学' },
+      }],
+    },
+    documentBlock: { findMany: async () => [] },
+    documentContent: { findMany: async () => [] },
+    documentOutline: { findMany: async () => [] },
+  }
+  const service = new SourceCitationService(prisma)
+
+  const [source] = await service.resolve([{
+    chunkId: -439,
+    documentId: 439,
+    fileName: '【教材】四年级下册数学青岛版.pdf',
+    content: '【教材章节定位】一 泰山古树 / 1 计算器 (1-1)，PDF 第 7 页',
+    score: 999997,
+    knowledgeBaseId: 62,
+    chapterPath: '一 泰山古树',
+    sectionPath: '一 泰山古树 / 1 计算器',
+    sectionCode: '1-1',
+    pageStart: 7,
+    pageEnd: 7,
+    retrievalKind: 'section_location',
+  }])
+
+  assert.equal(source.chunkId, -439)
+  assert.equal(source.chapter, '一 泰山古树')
+  assert.equal(source.section, '一 泰山古树 / 1 计算器')
+  assert.equal(source.sectionCode, '1-1')
+  assert.equal(source.pageStart, 7)
+})

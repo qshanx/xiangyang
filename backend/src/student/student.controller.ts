@@ -1,0 +1,380 @@
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException } from '@nestjs/common'
+import { Public } from '../auth/decorators/public.decorator'
+import { Response } from 'express'
+import { FileInterceptor } from '@nestjs/platform-express'
+import { diskStorage } from 'multer'
+import { extname, join } from 'path'
+import { existsSync, mkdirSync } from 'fs'
+import { StudentService } from './student.service'
+import { AiRouterService } from '../ai/ai-router.service'
+import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
+import { UpdateProfileDto } from './dto/profile.dto'
+import { SourceFileTicketService } from './source-file-ticket.service'
+import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
+
+// 确保上传目录存在
+const chatUploadDir = join(__dirname, '../../uploads/chat')
+if (!existsSync(chatUploadDir)) mkdirSync(chatUploadDir, { recursive: true })
+
+const chatFileFilter = (_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) => {
+  const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/csv']
+  if (allowedMimes.includes(file.mimetype) || file.mimetype.startsWith('image/')) {
+    cb(null, true)
+  } else {
+    cb(new BadRequestException(`不支持的文件类型: ${file.mimetype}`), false)
+  }
+}
+
+const chatStorage = diskStorage({
+  destination: chatUploadDir,
+  filename: (_req, file, cb) => {
+    const name = Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)
+    cb(null, name)
+  },
+})
+
+@Controller('student')
+export class StudentController {
+  constructor(
+    private readonly service: StudentService,
+    private readonly aiRouter: AiRouterService,
+    private readonly sourceTickets: SourceFileTicketService,
+  ) {}
+
+  @Get('available-ai-models')
+  getAvailableModels(@Req() req: any) {
+    return this.service.getAvailableModels()
+  }
+
+  @Get('chat-sessions')
+  getSessions(@Req() req: any, @Query('subject') subject?: string) {
+    return this.service.getSessions(req.user.id, subject)
+  }
+
+  @Post('chat-sessions')
+  createSession(@Body() dto: CreateChatSessionDto, @Req() req: any) {
+    return this.service.createSession(req.user.id, dto)
+  }
+
+  @Patch('chat-sessions/:id')
+  updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateChatSessionDto, @Req() req: any) {
+    return this.service.updateSession(id, req.user.id, dto)
+  }
+
+  @Delete('chat-sessions/:id')
+  deleteSession(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.deleteSession(id, req.user.id)
+  }
+
+  @Delete('chat-sessions')
+  clearAllSessions(@Req() req: any) {
+    return this.service.clearAllSessions(req.user.id)
+  }
+
+  @Put('chat-sessions/:id/model')
+  setSessionModel(@Param('id', ParseIntPipe) id: number, @Body() dto: SetSessionModelDto, @Req() req: any) {
+    return this.service.setSessionModel(id, req.user.id, dto.modelId)
+  }
+
+  @Get('chat-sessions/:id/messages')
+  getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.getMessages(id, req.user.id)
+  }
+
+  @Post('chat-sessions/:id/messages')
+  sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any) {
+    return this.service.sendMessage(id, req.user.id, dto, req.user.name)
+  }
+
+  @Post('chat-sessions/:id/messages/stream')
+  async sendMessageStream(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any, @Res() res: Response) {
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
+    try {
+      await this.service.sendMessageStream(id, req.user.id, req.user.name, dto, res)
+    } catch (e: any) {
+      res.write(`event: error\ndata: ${JSON.stringify({ error: e.message })}\n\n`)
+      res.end()
+    }
+  }
+
+  /**
+   * Phase26: 学生端附件上传
+   * 支持图片(jpg/png/webp)、文档(docx/txt)、表格(xlsx/csv)、PDF
+   */
+  @Post('upload')
+  @UseInterceptors(FileInterceptor('file', {
+    storage: chatStorage,
+    limits: { fileSize: 100 * 1024 * 1024 }, // 100MB
+    fileFilter: chatFileFilter,
+  }))
+  uploadFile(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
+    if (!file) throw new BadRequestException('请选择要上传的文件')
+    // 修复中文文件名乱码（multer Windows latin1 → 原始编码）
+    // 浏览器/curl 发送文件名经 multer 按 latin1 解析，需还原原始字节后用正确编码重新解码
+    // 优先尝试 UTF-8（现代浏览器），失败则尝试 GBK（Windows curl/IE）
+    const rawBytes = Buffer.from(file.originalname, 'latin1')
+    let originalName: string
+    try {
+      originalName = new TextDecoder('utf-8', { fatal: true }).decode(rawBytes)
+      if (originalName.includes('�')) throw new Error('invalid utf-8')
+    } catch {
+      try {
+        originalName = new TextDecoder('gbk', { fatal: true }).decode(rawBytes)
+        if (originalName.includes('�')) throw new Error('invalid gbk')
+      } catch {
+        originalName = file.originalname
+      }
+    }
+    let type = 'image'
+    if (file.mimetype.includes('pdf')) type = 'pdf'
+    else if (file.mimetype.includes('word')) type = 'word'
+    else if (file.mimetype.includes('spreadsheet') || file.mimetype.includes('csv')) type = file.mimetype.includes('csv') ? 'csv' : 'excel'
+    else if (file.mimetype === 'text/plain') type = 'txt'
+    return {
+      url: '/uploads/chat/' + file.filename,
+      fileName: originalName,
+      mimeType: file.mimetype,
+      size: file.size,
+      type,
+    }
+  }
+
+  @Get('profile')
+  getProfile(@Req() req: any) { return this.service.getProfile(req.user.id) }
+
+  @Patch('profile')
+  updateProfile(@Body() dto: UpdateProfileDto, @Req() req: any) {
+    return this.service.updateProfile(req.user.id, dto)
+  }
+
+  @Post('change-password')
+  changePassword(@Body() body: { oldPassword: string; newPassword: string }, @Req() req: any) {
+    return this.service.changePassword(req.user.id, body.oldPassword, body.newPassword)
+  }
+
+  @Get('smart-practice')
+  getSmartPractice(@Req() req: any) {
+    return this.service.getSmartPractice(req.user.id)
+  }
+
+  @Get('special-practice')
+  getSpecialPractice(@Req() req: any) {
+    return this.service.getSpecialPractice(req.user.id)
+  }
+
+  @Get('sync-practice')
+  getSyncPractice(@Req() req: any) {
+    return this.service.getSyncPractice(req.user.id)
+  }
+
+  @Get('report')
+  getReport(@Req() req: any) {
+    return this.service.getReport(req.user.id)
+  }
+
+  @Get('dashboard')
+  getDashboard(@Req() req: any) {
+    return this.service.getDashboard(req.user.id)
+  }
+
+  @Public()
+  @Get('grades')
+  getGrades() {
+    return this.service.getGrades()
+  }
+
+  @Get('courses')
+  getCourses(@Req() req: any) {
+    return this.service.getCourses(req.user.id)
+  }
+
+  @Get('courses/:id')
+  getCourseDetail(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.getCourseDetail(id, req.user.id)
+  }
+
+  @Get('lessons/:id')
+  getLessonDetail(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.getLessonDetail(id, req.user.id)
+  }
+
+  @Post('study-records')
+  createStudyRecord(@Body() body: { courseId: number; lessonId: number; durationMinutes: number }, @Req() req: any) {
+    return this.service.createStudyRecord(req.user.id, body)
+  }
+
+  @Get('study-records')
+  getStudyRecords(@Req() req: any, @Query('days') days?: string, @Query('period') period?: string) {
+    return this.service.getStudyRecords(req.user.id, days ? Number(days) : 7, period)
+  }
+
+  @Get('practice-history')
+  getPracticeHistory(@Req() req: any) {
+    return this.service.getPracticeHistory(req.user.id)
+  }
+
+  @Get('study-analysis')
+  getStudyAnalysis(@Req() req: any) {
+    return this.service.getStudyAnalysis(req.user.id)
+  }
+
+  @Get('study-calendar')
+  getStudyCalendar(@Req() req: any, @Query('days') days?: string) {
+    return this.service.getStudyCalendar(req.user.id, days ? Number(days) : 30)
+  }
+
+  @Get('lessons/:id/practice')
+  getLessonPractice(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.getLessonPractice(id, req.user.id)
+  }
+
+  @Get('practice-recommendation')
+  getPracticeRecommendation(@Req() req: any) {
+    return this.service.getPracticeRecommendation(req.user.id)
+  }
+
+  @Get('practice-stats')
+  getPracticeStats(@Req() req: any) {
+    return this.service.getPracticeStats(req.user.id)
+  }
+
+  @Post('practice/submit')
+  submitPractice(@Body() body: { lessonId: number; answers: { questionId: number; answer: string }[]; durationMinutes?: number; practiceType?: string }, @Req() req: any) {
+    return this.service.submitPractice(req.user.id, body)
+  }
+
+  @Get('wrong-questions')
+  getWrongQuestions(@Req() req: any) {
+    return this.service.getWrongQuestions(req.user.id)
+  }
+
+  @Get('questions/:id')
+  getQuestion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.getQuestion(id)
+  }
+
+  @Post('wrong-questions/:id/review')
+  reviewWrongQuestion(@Param('id', ParseIntPipe) id: number, @Body() body: { answer: string; durationSeconds?: number }, @Req() req: any) {
+    return this.service.reviewWrongQuestion(id, req.user.id, body.answer, body.durationSeconds)
+  }
+
+  @Post('wrong-questions/:id/master')
+  toggleWrongQuestionMaster(@Param('id', ParseIntPipe) id: number, @Body() body: { isMastered: boolean }, @Req() req: any) {
+    return this.service.toggleWrongQuestionMaster(id, req.user.id, body.isMastered)
+  }
+
+  @Post('wrong-questions/:id/ai-analysis')
+  async aiAnalysis(@Param('id', ParseIntPipe) id: number, @Body() body: any, @Req() req: any) {
+    return this.service.aiAnalysis(id, req.user.id, body)
+  }
+
+  @Get('daily-tasks')
+  getDailyTasks(@Req() req: any) {
+    return this.service.getDailyTasks(req.user.id)
+  }
+
+  @Patch('daily-tasks/:id/complete')
+  completeDailyTask(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.completeDailyTask(id, req.user.id)
+  }
+
+  @Post('task-feedback')
+  createTaskFeedback(@Body() body: any, @Req() req: any) {
+    return this.service.createTaskFeedback(req.user.id, body)
+  }
+
+  @Get('subjects')
+  async getSubjects() {
+    return this.service.getActiveSubjects()
+  }
+
+  @Get('knowledge-bases')
+  async getSubjectKbs(@Query('subject') subject: string, @Req() req: any) {
+    return this.service.getSubjectKbs(subject, req.user.id)
+  }
+
+  @Get('sources/:documentId/chunks/:chunkId')
+  getSourcePreview(
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Param('chunkId', ParseIntPipe) chunkId: number,
+    @Query('fileHash') fileHash: string | undefined,
+    @Req() req: any,
+  ) {
+    return this.service.getSourcePreview(req.user.id, documentId, chunkId, fileHash)
+  }
+
+  @Get('sources/:documentId/file')
+  async getSourceFile(
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Query('fileHash') fileHash: string | undefined,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
+    return this.sendSourceFile(res, file)
+  }
+
+  @Get('sources/:documentId/access-url')
+  async getSourceFileAccessUrl(
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Query('fileHash') fileHash: string | undefined,
+    @Req() req: any,
+  ) {
+    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
+    const ticket = await this.sourceTickets.issue({
+      userId: req.user.id,
+      documentId,
+      fileHash: file.fileHash,
+    })
+    return {
+      url: `/api/student/source-files/${documentId}?ticket=${encodeURIComponent(ticket)}`,
+      expiresInSeconds: 300,
+    }
+  }
+
+  @Public()
+  @Get('source-files/:documentId')
+  async getSourceFileByTicket(
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Query('ticket') ticket: string | undefined,
+    @Res() res: Response,
+  ) {
+    const payload = await this.sourceTickets.verify(ticket, documentId)
+    const file = await this.service.getSourceFileDocument(payload.userId, documentId, payload.fileHash)
+    return this.sendSourceFile(res, file)
+  }
+
+  private async sendSourceFile(
+    res: Response,
+    file: { filePath: string; fileName: string; fileType: string; fileSizeBytes: number; fileHash: string },
+  ) {
+    try {
+      await assertSourceFileIntegrity(file)
+    } catch (error) {
+      if (error instanceof SourceFileIntegrityError) {
+        throw new ConflictException('原文文件已损坏或不是上传时的原始版本，请联系管理员重新上传')
+      }
+      throw error
+    }
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
+    res.setHeader('Accept-Ranges', 'bytes')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('ETag', `"sha256-${file.fileHash}"`)
+    if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
+    return res.sendFile(file.filePath)
+  }
+
+  /**
+   * Phase26-A: 文档内容预览
+   * 支持 TXT 和 DOCX 格式，返回提取的纯文本内容
+   */
+  @Get('document-preview')
+  async documentPreview(@Query('url') url: string) {
+    if (!url) throw new BadRequestException('url 参数不能为空')
+    const content = await this.aiRouter.previewFile(url)
+    return { content }
+  }
+}

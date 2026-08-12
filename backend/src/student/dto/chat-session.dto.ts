@@ -1,0 +1,64 @@
+import { IsString, IsOptional, IsInt, MinLength, MaxLength, IsArray, ValidateNested, IsIn } from 'class-validator'
+import { Type } from 'class-transformer'
+
+export class CreateChatSessionDto {
+  @IsOptional() @IsString() @MaxLength(200)
+  title?: string
+
+  @IsString()
+  subject!: string
+
+  @IsString()
+  grade!: string
+
+  @IsOptional() @IsArray() @IsInt({ each: true })
+  kbIds?: number[]
+
+  @IsOptional() @IsInt()
+  modelId?: number
+}
+
+export class UpdateChatSessionDto {
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(200)
+  title?: string
+
+  @IsOptional() @IsArray() @IsInt({ each: true })
+  kbIds?: number[]
+}
+
+export class AttachmentDto {
+  @IsString() @IsIn(['image', 'pdf', 'word', 'excel', 'csv', 'txt'])
+  type!: string
+
+  @IsString()
+  url!: string
+
+  @IsString()
+  fileName!: string
+
+  @IsString()
+  mimeType!: string
+
+  @IsOptional() @IsInt()
+  size?: number
+}
+
+export class SendMessageDto {
+  @IsString()
+  content!: string
+
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @Type(() => AttachmentDto)
+  attachments?: AttachmentDto[]
+
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  kbIds?: number[]
+}
+
+export class SetSessionModelDto {
+  @IsInt()
+  modelId!: number
+}

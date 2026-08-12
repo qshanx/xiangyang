@@ -1,0 +1,9 @@
+{
+  "name": "xiangyang-ai-gateway-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node verify.mjs"
+  }
+}

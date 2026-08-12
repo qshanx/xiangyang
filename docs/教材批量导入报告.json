@@ -1,0 +1,238 @@
+{
+  "generatedAt": "2026-07-18T03:02:46.361Z",
+  "apiBase": "http://127.0.0.1:3001/api",
+  "knowledgeBaseId": 1,
+  "sourceDir": "/Users/daoer/D 盘/PythonProject/电商/xiangyang-data/教材",
+  "selectedResources": 23,
+  "results": [
+    {
+      "fileName": "【教材】数学七年级下册（新课标）.pdf",
+      "relativePath": "数学七年级下册/【教材】数学七年级下册（新课标）.pdf",
+      "category": "教材",
+      "status": "existing",
+      "documentId": 1,
+      "totalChunks": 190,
+      "qualityStatus": 1
+    },
+    {
+      "fileName": "第八章 证明（必备知识+4大易错+易错训练）（知识清单）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "relativePath": "数学七年级下册/知识总结/第八章 证明（必备知识+4大易错+易错训练）（知识清单）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 2,
+      "totalChunks": 7,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第八章 证明（必备知识+9大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "relativePath": "数学七年级下册/知识总结/第八章 证明（必备知识+9大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 3,
+      "totalChunks": 14,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第九章 概率初步（必备知识+5大易错+易错训练）（知识清单）（解析版）.docx",
+      "relativePath": "数学七年级下册/知识总结/第九章 概率初步（必备知识+5大易错+易错训练）（知识清单）（解析版）.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 4,
+      "totalChunks": 14,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第九章 概率初步（必备知识+7题型+分层检测）（复习讲义）（解析版）.docx",
+      "relativePath": "数学七年级下册/知识总结/第九章 概率初步（必备知识+7题型+分层检测）（复习讲义）（解析版）.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 5,
+      "totalChunks": 23,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "relativePath": "数学七年级下册/知识总结/第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 6,
+      "totalChunks": 19,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第七章 二元一次方程组（必备知识+6大易错+易错训练）（知识清单）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "relativePath": "数学七年级下册/知识总结/第七章 二元一次方程组（必备知识+6大易错+易错训练）（知识清单）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 7,
+      "totalChunks": 10,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第十一章 三角形的证明及其应用（必备知识+14题型+分层检测）（复习讲义）（解析版）.docx",
+      "relativePath": "数学七年级下册/知识总结/第十一章 三角形的证明及其应用（必备知识+14题型+分层检测）（复习讲义）（解析版）.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 8,
+      "totalChunks": 22,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第十一章 三角形的证明及其应用（必备知识+6大易错+易错训练）（知识清单）（解析版）.docx",
+      "relativePath": "数学七年级下册/知识总结/第十一章 三角形的证明及其应用（必备知识+6大易错+易错训练）（知识清单）（解析版）.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 9,
+      "totalChunks": 16,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第十章 不等式与不等式组（必备知识+11题型+分层检测）（复习讲义）（解析版）.docx",
+      "relativePath": "数学七年级下册/知识总结/第十章 不等式与不等式组（必备知识+11题型+分层检测）（复习讲义）（解析版）.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 10,
+      "totalChunks": 20,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第十章 不等式与不等式组（必备知识+5大易错+易错训练）（知识清单）（解析版）.docx",
+      "relativePath": "数学七年级下册/知识总结/第十章 不等式与不等式组（必备知识+5大易错+易错训练）（知识清单）（解析版）.docx",
+      "category": "知识总结",
+      "status": "uploaded",
+      "documentId": 11,
+      "totalChunks": 10,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第八章 证明自测·基础卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/第八章 证明自测·基础卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 12,
+      "totalChunks": 7,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第八章 证明自测·培优卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/第八章 证明自测·培优卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 13,
+      "totalChunks": 8,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第八章 证明自测·提升卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/第八章 证明自测·提升卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 14,
+      "totalChunks": 7,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第七章 二元一次方程组自测·基础卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/第七章 二元一次方程组自测·基础卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 15,
+      "totalChunks": 7,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第七章 二元一次方程组自测·培优卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/第七章 二元一次方程组自测·培优卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 16,
+      "totalChunks": 7,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "第七章 二元一次方程组自测·提升卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/第七章 二元一次方程组自测·提升卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 17,
+      "totalChunks": 6,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "七下数学第九章 概率初步·基础卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/七下数学第九章 概率初步·基础卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 18,
+      "totalChunks": 9,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "七下数学第九章 概率初步·提升卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/七下数学第九章 概率初步·提升卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 19,
+      "totalChunks": 9,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "七下数学第十一章 三角形的证明及其应用·基础卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/七下数学第十一章 三角形的证明及其应用·基础卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 20,
+      "totalChunks": 6,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "七下数学第十一章 三角形的证明及其应用·提升卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/七下数学第十一章 三角形的证明及其应用·提升卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 21,
+      "totalChunks": 6,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "七下数学第十章 不等式与不等式组·基础卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/七下数学第十章 不等式与不等式组·基础卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 22,
+      "totalChunks": 6,
+      "qualityStatus": 2
+    },
+    {
+      "fileName": "七下数学第十章 不等式与不等式组·提升卷（解析版）.docx",
+      "relativePath": "数学七年级下册/单元测试/七下数学第十章 不等式与不等式组·提升卷（解析版）.docx",
+      "category": "单元测试",
+      "status": "uploaded",
+      "documentId": 23,
+      "totalChunks": 7,
+      "qualityStatus": 2
+    }
+  ],
+  "finalDocuments": 23,
+  "audit": {
+    "documents": 23,
+    "chunks": 430,
+    "embeddings": 430,
+    "eligibleChunks": 430,
+    "compatibleEmbeddings": 430,
+    "targetEmbeddingModel": "bge-m3",
+    "targetEmbeddingDimension": 1024,
+    "targetEmbeddingReady": true,
+    "outlines": 7,
+    "physicalFileSamples": 20,
+    "documentFileRecords": 23,
+    "projectBindings": 0,
+    "chatSessionBindings": 0,
+    "courseBindings": 0,
+    "promptBindings": 0,
+    "permissionRecords": 0,
+    "instructionBindings": 0,
+    "linkedCoursePromptRefs": 0
+  },
+  "vectorIntegrity": true
+}

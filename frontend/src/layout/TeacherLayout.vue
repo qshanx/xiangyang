@@ -1,0 +1,202 @@
+<template>
+  <AppMainLayout :user-name="userDisplayName">
+    <template #sidebar>
+      <div class="nav-section">
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/dashboard') }" @click="goTo('/teacher/dashboard')">
+          <span class="nav-icon">🏠</span><span class="nav-label">教师工作台</span>
+        </a>
+      </div>
+
+      <div class="nav-section">
+        <p class="nav-section-title">📖 知识中心</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/knowledge-base') }" @click="goTo('/teacher/knowledge-base')">
+          <span class="nav-icon">📖</span><span class="nav-label">知识库管理</span>
+        </a>
+      </div>
+
+      <div class="nav-section">
+        <p class="nav-section-title">📚 课程中心</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/course-library') }" @click="goTo('/teacher/course-library')">
+          <span class="nav-icon">📚</span><span class="nav-label">课程模板</span>
+        </a>
+      </div>
+
+      <div class="nav-section">
+        <p class="nav-section-title">📋 教学中心</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/projects') }" @click="goTo('/teacher/projects')">
+          <span class="nav-icon">📋</span><span class="nav-label">教学项目</span>
+        </a>
+      </div>
+
+      <div v-if="isAdmin" class="nav-section">
+        <p class="nav-section-title">📚 基础资料</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/grades') }" @click="goTo('/teacher/grades')">
+          <span class="nav-icon">📚</span><span class="nav-label">年级管理</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/subjects') }" @click="goTo('/teacher/subjects')">
+          <span class="nav-icon">📖</span><span class="nav-label">学科管理</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/textbooks') }" @click="goTo('/teacher/textbooks')">
+          <span class="nav-icon">📗</span><span class="nav-label">教材版本</span>
+        </a>
+      </div>
+
+      <!-- 学生中心和班级管理已移除，保留section占位以备后续 -->
+
+      <div v-if="isAdmin" class="nav-section">
+        <p class="nav-section-title">🤖 AI 中心</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/models') }" @click="goTo('/teacher/models')">
+          <span class="nav-icon">🤖</span><span class="nav-label">AI 模型管理</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/prompts') }" @click="goTo('/teacher/prompts')">
+          <span class="nav-icon">🔧</span><span class="nav-label">指令库管理</span>
+        </a>
+      </div>
+
+      <div v-if="isAdmin" class="nav-section">
+        <p class="nav-section-title">📊 数据中心</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/tokens') }" @click="goTo('/teacher/tokens')">
+          <span class="nav-icon">💰</span><span class="nav-label">Token 统计</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/login-logs') }" @click="goTo('/teacher/login-logs')">
+          <span class="nav-icon">🔑</span><span class="nav-label">登录日志</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/audit-logs') }" @click="goTo('/teacher/audit-logs')">
+          <span class="nav-icon">📋</span><span class="nav-label">审计日志</span>
+        </a>
+      </div>
+
+      <div class="nav-section">
+        <p class="nav-section-title">⚙️ 系统设置</p>
+        <a v-if="isAdmin" class="nav-item" :class="{ 'router-link-active': isActive('/teacher/users') }" @click="goTo('/teacher/users')">
+          <span class="nav-icon">👥</span><span class="nav-label">用户管理</span>
+        </a>
+        <a v-if="isAdmin" class="nav-item" :class="{ 'router-link-active': isActive('/teacher/roles') }" @click="goTo('/teacher/roles')">
+          <span class="nav-icon">🔐</span><span class="nav-label">角色权限</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/profile') }" @click="goTo('/teacher/profile')">
+          <span class="nav-icon">👤</span><span class="nav-label">个人中心</span>
+        </a>
+      </div>
+    </template>
+    <div class="teacher-content"><router-view /></div>
+  </AppMainLayout>
+
+  <!-- ⏬ 全局批量生成悬浮卡片 -->
+  <Teleport to="body">
+    <div v-if="batchStore.minimized && batchStore.isRunning" class="batch-mini-card" @click="restoreBatchProgress">
+      <div class="bmc-header">
+        <span class="bmc-title">📊 批量生成课时内容</span>
+        <span class="bmc-icon">⏳</span>
+      </div>
+      <div class="bmc-body">
+        <span class="bmc-progress-text">{{ batchStore.progress.completed + batchStore.progress.failed }}/{{ batchStore.progress.total }}</span>
+        <el-progress :percentage="batchStore.percentage" :stroke-width="6" />
+      </div>
+      <div class="bmc-footer">
+        <span class="bmc-current">{{ batchStore.progress.current || '准备中...' }}</span>
+        <el-button text size="small" @click.stop="restoreBatchProgress" style="font-size:11px;padding:0">展开查看</el-button>
+      </div>
+    </div>
+    <div v-else-if="batchStore.minimized && batchStore.isDone" class="batch-mini-card batch-mini-done" @click="restoreBatchProgress">
+      <div class="bmc-header">
+        <span class="bmc-title">📊 批量生成课时内容</span>
+        <span class="bmc-icon">{{ batchStore.progress.failed > 0 ? '⚠️' : '✅' }}</span>
+      </div>
+      <div class="bmc-body">
+        <span class="bmc-progress-text">已完成 {{ batchStore.progress.completed }}/{{ batchStore.progress.total }}{{ batchStore.progress.failed > 0 ? '，失败 ' + batchStore.progress.failed : '' }}</span>
+        <el-progress :percentage="100" :stroke-width="6" :status="batchStore.progress.failed > 0 ? 'exception' : 'success'" />
+      </div>
+      <div class="bmc-footer">
+        <span style="font-size:11px;color:#909399">点击查看详情</span>
+        <el-button text size="small" @click.stop="batchStore.reset()" style="font-size:11px;padding:0">关闭</el-button>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import AppMainLayout from './AppMainLayout.vue'
+import request from '@/api/request'
+import { useBatchGenerateStore } from '@/stores/batchGenerate'
+
+const batchStore = useBatchGenerateStore()
+const router = useRouter()
+
+function restoreBatchProgress() {
+  // 跳转到课程模板页面（如已在则刷新 query 触发 watch）
+  if (batchStore.courseId) {
+    const currentPath = route.path
+    if (currentPath === '/teacher/course-library') {
+      // 已在课程模板页面，触发 store 恢复
+      batchStore.restore()
+    } else {
+      router.push('/teacher/course-library?batchOpen=' + Date.now())
+    }
+  }
+}
+import { useNavigationReset } from '@/composables/useNavigationReset'
+
+const route = useRoute()
+const { navigateTo } = useNavigationReset()
+
+const userRoles = ref<string[]>([])
+
+const isAdmin = computed(() =>
+  userRoles.value.some(r => ['admin_super', 'admin_authorized', 'admin_regular'].includes(r))
+)
+
+const userDisplayName = computed(() => {
+  if (userRoles.value.includes('admin_super')) return '超级管理员'
+  if (userRoles.value.includes('admin_authorized')) return '授权管理员'
+  if (userRoles.value.includes('admin_regular')) return '普通管理员'
+  return '老师'
+})
+
+function goTo(path: string) { navigateTo(path) }
+function isActive(basePath: string): boolean { return route.path === basePath || route.path.startsWith(basePath + '/') }
+
+onMounted(async () => {
+  try {
+    const res = await request.get('/auth/me')
+    const data = res.data || res
+    userRoles.value = data.roles || []
+  } catch {}
+})
+</script>
+
+<style scoped>
+.nav-section { padding: 4px 12px; }
+.nav-section-title { font-size: 11px; color: var(--color-text-placeholder); margin-bottom: 4px; padding: 8px 8px 4px; letter-spacing: 0.5px; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-md); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
+.nav-item:hover { background: var(--color-primary-bg); color: var(--color-primary-dark); }
+.nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
+.nav-label { white-space: nowrap; }
+.nav-item.router-link-active { background: var(--color-primary); color: #fff; }
+
+/* ─── 教师端内容容器 ─── */
+.teacher-content { width: 100%; min-height: 100%; }
+.teacher-content :deep(.teacher-page) { width: 100%; margin: 0; padding: 0; box-sizing: border-box; }
+.teacher-content :deep(.ph-title) { font-size: 24px; font-weight: 700; color: #303133; margin: 0; line-height: 1.3; }
+.teacher-content :deep(.ph-desc) { font-size: 13px; color: #909399; margin: 6px 0 0; line-height: 1.5; }
+.teacher-content :deep(.empty-state) { text-align: center; padding: 80px 20px; }
+.teacher-content :deep(.empty-state .empty-icon) { font-size: 48px; margin-bottom: 16px; }
+.teacher-content :deep(.empty-state h3) { font-size: 18px; font-weight: 600; color: #303133; margin: 0 0 8px; }
+.teacher-content :deep(.empty-state p) { font-size: 14px; color: #909399; margin: 0; }
+</style>
+
+<!-- 全局悬浮卡片样式（非 scoped，用于 body Teleport） -->
+<style>
+.batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid #E4E7ED; }
+.batch-mini-card:hover { box-shadow: 0 6px 28px rgba(0,0,0,0.2); transform: translateY(-1px); }
+.batch-mini-done { border-left: 4px solid #52B87A; }
+.bmc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.bmc-title { font-size: 13px; font-weight: 600; color: #303133; }
+.bmc-icon { font-size: 16px; }
+.bmc-body { margin-bottom: 4px; }
+.bmc-progress-text { font-size: 12px; color: #909399; display: block; margin-bottom: 4px; }
+.bmc-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.bmc-current { font-size: 11px; color: #909399; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+</style>

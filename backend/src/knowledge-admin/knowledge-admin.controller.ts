@@ -1,0 +1,241 @@
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, HttpException, Logger } from '@nestjs/common'
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express'
+import { KnowledgeAdminService } from './knowledge-admin.service'
+import { Permission } from '../auth/decorators/permission.decorator'
+import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
+import { diskStorage } from 'multer'
+import { extname, join } from 'path'
+import { existsSync, mkdirSync } from 'fs'
+import { Response } from 'express'
+
+const uploadDir = join(__dirname, '../../uploads')
+const zipTempDir = join(uploadDir, 'zip_temp')
+const previewTempDir = join(uploadDir, 'preview_temp')
+if (!existsSync(uploadDir)) mkdirSync(uploadDir, { recursive: true })
+if (!existsSync(zipTempDir)) mkdirSync(zipTempDir, { recursive: true })
+if (!existsSync(previewTempDir)) mkdirSync(previewTempDir, { recursive: true })
+
+const allowedFileTypes = ['.pdf', '.docx', '.doc', '.txt', '.md', '.xlsx', '.xls', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
+
+function fileFilter(_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) {
+  const ext = extname(file.originalname).toLowerCase()
+  if (allowedFileTypes.includes(ext)) cb(null, true)
+  else cb(new BadRequestException(`不支持的文件类型: ${ext}`), false)
+}
+
+function fileStorage(folder: string = '') {
+  return diskStorage({
+    destination: folder ? join(uploadDir, folder) : uploadDir,
+    filename: (_req, file, cb) => {
+      const name = Date.now() + '-' + Math.round(Math.random() * 1E9) + extname(file.originalname)
+      cb(null, name)
+    },
+  })
+}
+
+@Controller('knowledge-admin')
+export class KnowledgeAdminController {
+  private readonly logger = new Logger(KnowledgeAdminController.name)
+  constructor(private readonly service: KnowledgeAdminService) {}
+
+  @Get() @Permission('knowledge_base:view')
+  findAll(
+    @Query('page') page?: number,
+    @Query('pageSize') pageSize?: number,
+    @Query('keyword') keyword?: string,
+    @Query('isActive') isActive?: string,
+    @Query('status') status?: string,
+    @Query('subjectId') subjectId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('textbookId') textbookId?: string,
+  ) {
+    const q = { page: Number(page) || 1, pageSize: Number(pageSize) || 20, keyword, isActive, status, subjectId, gradeId, textbookId }
+    return this.service.findAll(q)
+  }
+
+  @Get('available-for-instruction') @Permission('knowledge_base:view')
+  getAvailableForInstruction(@Query('instructionId') instructionId?: string) {
+    return this.service.getAvailableForInstruction(instructionId ? Number(instructionId) : undefined)
+  }
+
+  @Get('benchmark/feedback') @Permission('knowledge_base:view')
+  getBenchmarkFeedback(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+    @Query('reviewStatus') reviewStatus?: string,
+  ) {
+    return this.service.getBenchmarkFeedback(
+      Number(page) || 1,
+      Number(pageSize) || 20,
+      reviewStatus || 'PENDING',
+    )
+  }
+
+  @Get(':id') @Permission('knowledge_base:view')
+  findOne(@Param('id', ParseIntPipe) id: number) { return this.service.findOne(id) }
+
+  @Post() @Permission('knowledge_base:create')
+  create(@Body() dto: CreateKnowledgeBaseDto, @Req() req: any) {
+    return this.service.create(dto, req.user.id)
+  }
+
+  @Put(':id') @Permission('knowledge_base:edit')
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateKnowledgeBaseDto) {
+    return this.service.update(id, dto)
+  }
+
+  @Get(':id/delete-preview') @Permission('knowledge_base:delete')
+  getDeletePreview(@Param('id', ParseIntPipe) id: number) {
+    return this.service.getDeletePreview(id)
+  }
+
+  @Delete(':id') @Permission('knowledge_base:delete')
+  remove(@Param('id', ParseIntPipe) id: number) { return this.service.remove(id) }
+
+  @Get(':id/documents') @Permission('knowledge_base:view')
+  getDocuments(@Param('id', ParseIntPipe) id: number) { return this.service.getDocuments(id) }
+
+  @Post(':id/documents/preview') @Permission('knowledge_base:edit')
+  @UseInterceptors(FilesInterceptor('files', 1, {
+    storage: fileStorage('preview_temp'),
+    fileFilter,
+    limits: { fileSize: 2000 * 1024 * 1024 },
+  }))
+  async previewUpload(@Param('id', ParseIntPipe) id: number, @UploadedFiles() files: Express.Multer.File[], @Req() req: any) {
+    if (!files || files.length === 0) throw new BadRequestException('请上传文件')
+    return this.service.previewUpload(id, files[0], req.user.id)
+  }
+
+  @Post(':id/documents/confirm') @Permission('knowledge_base:edit')
+  async confirmUpload(@Param('id', ParseIntPipe) id: number, @Body() body: { previewToken: string; fileName: string }) {
+    if (!body.previewToken) throw new BadRequestException('缺少 previewToken')
+    return this.service.confirmUpload(id, body.previewToken, body.fileName)
+  }
+
+  /**
+   * Batch upload documents (supports multiple files, drag & drop)
+   */
+  @Post(':id/documents') @Permission('knowledge_base:edit')
+  @UseInterceptors(FilesInterceptor('files', 50, {
+    storage: fileStorage(),
+    fileFilter,
+    limits: { fileSize: 2000 * 1024 * 1024 }, // 2000MB
+  }))
+  uploadDocuments(@Param('id', ParseIntPipe) id: number, @UploadedFiles() files: Express.Multer.File[], @Req() req: any) {
+    if (!files || files.length === 0) throw new BadRequestException('请上传文件')
+    return this.service.uploadDocuments(id, files, req.user.id)
+  }
+
+  /**
+   * ZIP batch import - upload ZIP, auto-extract, recursive read, write to DB
+   */
+  @Post(':id/documents/zip') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileInterceptor('file', {
+    storage: fileStorage('zip_temp'),
+    fileFilter: (_req, file, cb) => {
+      const ext = extname(file.originalname).toLowerCase()
+      if (ext === '.zip') cb(null, true)
+      else cb(new BadRequestException('仅支持ZIP文件'), false)
+    },
+    limits: { fileSize: 2000 * 1024 * 1024 }, // 2000MB
+  }))
+  async uploadZip(@Param('id', ParseIntPipe) id: number, @UploadedFile() file: Express.Multer.File, @Req() req: any) {
+    if (!file) throw new BadRequestException('请上传ZIP文件')
+    try {
+      const result = await this.service.uploadZip(id, file, req.user.id)
+      return result
+    } catch (e: any) {
+      const errMsg = e?.message || '未知错误'
+      const errName = e?.name || 'Error'
+      this.logger.error(`[ZIP ERROR] name=${errName} msg=${errMsg}`)
+      this.logger.error(`[ZIP ERROR] stack=${(e?.stack || '').split('\n').slice(0, 4).join('\n')}`)
+      this.logger.error(`[ZIP ERROR] file=${file?.originalname || '?'} path=${file?.path || '?'} size=${file?.size || 0}`)
+      // If already an HttpException, let it propagate; otherwise wrap as 400
+      if (e instanceof HttpException) throw e
+      throw new BadRequestException('ZIP导入失败: ' + errMsg)
+    }
+  }
+
+  @Delete('documents/:docId') @Permission('knowledge_base:delete')
+  deleteDocument(@Param('docId', ParseIntPipe) docId: number) { return this.service.deleteDocument(docId) }
+
+  @Post(':id/documents/batch-delete') @Permission('knowledge_base:delete')
+  batchDeleteDocuments(@Param('id', ParseIntPipe) id: number, @Body() body: { docIds: number[] }) {
+    if (!body.docIds || body.docIds.length === 0) throw new BadRequestException('请选择要删除的文档')
+    return this.service.batchDeleteDocuments(id, body.docIds)
+  }
+
+  @Post(':id/embed') @Permission('knowledge_base:edit')
+  embedKnowledgeBase(@Param('id', ParseIntPipe) id: number) {
+    return this.service.embedKnowledgeBase(id)
+  }
+
+  @Post(':id/parse') @Permission('knowledge_base:edit')
+  parseKnowledgeBase(@Param('id', ParseIntPipe) id: number) {
+    return this.service.parseKnowledgeBase(id)
+  }
+
+  @Post('reorder') @Permission('knowledge_base:edit')
+  reorder() {
+    return this.service.reorder()
+  }
+
+  @Post(':id/reparse-all') @Permission('knowledge_base:edit')
+  reparseAll(@Param('id', ParseIntPipe) id: number) {
+    return this.service.reparseAll(id)
+  }
+
+  // ─── 单文档操作 ───
+
+  @Post('documents/:docId/reparse') @Permission('knowledge_base:edit')
+  reparseDocument(@Param('docId', ParseIntPipe) docId: number) {
+    return this.service.reparseDocument(docId)
+  }
+
+  @Post('documents/:docId/reembed') @Permission('knowledge_base:edit')
+  reembedDocument(@Param('docId', ParseIntPipe) docId: number) {
+    return this.service.reembedDocument(docId)
+  }
+
+  @Post('documents/:docId/reoutline') @Permission('knowledge_base:edit')
+  reoutlineDocument(@Param('docId', ParseIntPipe) docId: number) {
+    return this.service.reoutlineDocument(docId)
+  }
+
+  @Post('documents/:docId/ocr') @Permission('knowledge_base:edit')
+  async ocrDocument(@Param('docId', ParseIntPipe) docId: number) {
+    return this.service.ocrDocument(docId)
+  }
+
+  @Post('documents/:docId/replace')
+  @Permission('knowledge_base:edit')
+  @UseInterceptors(FilesInterceptor('files', 1, {
+    storage: fileStorage(),
+    fileFilter,
+    limits: { fileSize: 2000 * 1024 * 1024 },
+  }))
+  async replaceDocument(@Param('docId', ParseIntPipe) docId: number, @UploadedFiles() files: Express.Multer.File[]) {
+    if (!files || files.length === 0) throw new BadRequestException('请上传替换文件')
+    return this.service.replaceDocument(docId, files[0])
+  }
+
+  @Get('documents/:docId/content') @Permission('knowledge_base:view')
+  getDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Query('format') format?: string) {
+    return this.service.getDocumentContent(docId, format)
+  }
+
+  @Get('documents/:docId/file') @Permission('knowledge_base:view')
+  async getDocumentFile(@Param('docId', ParseIntPipe) docId: number, @Res() res: Response) {
+    const file = await this.service.getDocumentFile(docId)
+    if (!existsSync(file.filePath)) throw new BadRequestException('文档原文件不存在')
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
+    if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
+    return res.sendFile(file.filePath)
+  }
+
+  @Put('documents/:docId/content') @Permission('knowledge_base:edit')
+  saveDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Body() body: { text: string }) {
+    if (!body.text) throw new BadRequestException('内容不能为空')
+    return this.service.saveDocumentContent(docId, body.text)
+  }
+}

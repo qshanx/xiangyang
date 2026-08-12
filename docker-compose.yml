@@ -1,0 +1,55 @@
+services:
+  # ─── 业务服务 ───
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/xiangyang?schema=public
+      OCR_SERVICE_URL: http://ocr-service:3090/ocr
+    depends_on:
+      db:
+        condition: service_healthy
+      ocr-service:
+        condition: service_started
+    volumes:
+      - uploads:/app/uploads
+    restart: unless-stopped
+
+  # ─── OCR 服务 ───
+  ocr-service:
+    build:
+      context: ./ocr-service
+      dockerfile: Dockerfile
+    ports:
+      - "3090:3090"
+    environment:
+      - OCR_PORT=3090
+      - OCR_MAX_PAGES=200
+    restart: unless-stopped
+
+  # ─── 数据库 ───
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: xiangyang
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  uploads:
+  pgdata:

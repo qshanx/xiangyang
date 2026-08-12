@@ -1,0 +1,8 @@
+import { Module } from '@nestjs/common'
+import { CoursesAdminController } from './courses-admin.controller'
+import { CoursesAdminService } from './courses-admin.service'
+import { RagModule } from '../rag/rag.module'
+import { CourseGenPromptsModule } from '../course-gen-prompts/course-gen-prompts.module'
+
+@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [CoursesAdminController], providers: [CoursesAdminService], exports: [CoursesAdminService] })
+export class CoursesAdminModule {}

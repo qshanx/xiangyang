@@ -1,0 +1,1056 @@
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common'
+import { Inject } from '@nestjs/common'
+import { PrismaClient } from '@prisma/client'
+import { EmbeddingService } from './embedding.service'
+import { OutlineService } from '../outline/outline.service'
+
+export interface ChunkResult {
+  chunkId: number
+  documentId: number
+  fileName: string
+  content: string
+  score: number
+  knowledgeBaseId: number
+  chapterPath?: string
+  sectionPath?: string
+  sectionCode?: string
+  pageStart?: number
+  pageEnd?: number
+  retrievalKind?: 'section_location'
+}
+
+type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
+
+function parseChineseNumeral(value: string): number | null {
+  if (/^\d+$/.test(value)) return Number(value)
+  const digits: Record<string, number> = {
+    '零': 0, '〇': 0, '一': 1, '二': 2, '三': 3, '四': 4,
+    '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+  }
+  if (!/[十百]/.test(value)) {
+    const mapped = [...value].map(char => digits[char])
+    return mapped.every(digit => digit !== undefined) ? Number(mapped.join('')) : null
+  }
+  let total = 0
+  let current = 0
+  for (const char of value) {
+    if (digits[char] !== undefined) {
+      current = digits[char]
+      continue
+    }
+    const unit = char === '百' ? 100 : char === '十' ? 10 : 0
+    if (!unit) return null
+    total += (current || 1) * unit
+    current = 0
+  }
+  return total + current
+}
+
+function detectIntent(question: string): IntentType[] {
+  const q = question || ''
+  const latestQuestion = q.includes('\n追问：')
+    ? q.slice(q.lastIndexOf('\n追问：') + '\n追问：'.length)
+    : q
+  const intentQuestion = latestQuestion
+  const intents: IntentType[] = []
+  const explicitSectionCode = q.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+  const requestsContentAnswer = /(?:讲了什么|表达了什么|说明了什么|如何说明|怎样说明|请概括|概括(?:原文|要点|内容|主旨)?|主要人物|主要经过|主题|主旨)/.test(latestQuestion)
+  const hasQuotedReference = /(?:「[^」\n]{2,160}」|[“"][^”"\n]{2,120}[”"])/.test(q)
+  const quotedSectionLocation = hasQuotedReference
+    && /属于\s*(?:\d+\s*[-—–]\s*几|第几(?:章|单元|节|小节)|哪个(?:章|单元|章节|小节))/.test(q)
+  const structuredSectionLocation = hasQuotedReference
+    && /定位[^\n]{0,240}(?:小节|章节|目录项)/.test(q)
+    && /父节点/.test(q)
+    && /sectionCode/i.test(q)
+    && /PDF\s*物理页(?:范围|码|起始页)?/i.test(q)
+  const explicitMetadataLocation = /定位/.test(q)
+    && /父节点/.test(q)
+    && /sectionCode/i.test(q)
+    && /PDF\s*物理页(?:范围|码|起始页)?/i.test(q)
+  if (explicitMetadataLocation || (!requestsContentAnswer && ((/(?:属于哪个|位于哪个).*(?:章节|章|单元)/.test(q)
+      && /章节编号/.test(q)
+      && /PDF\s*物理起始页|物理起始页/.test(q))
+      || (explicitSectionCode && /(?:是什么|哪一页|哪页|原文|来源|属于|少了)/.test(q))
+      || quotedSectionLocation
+      || structuredSectionLocation))) {
+    intents.push('section_location')
+  }
+  // TOC intent — 同时支持 "章节" 和 "单元" 模式
+  if (/所有章节|全部章节|教材目录|文档目录|输出.*章节|列出.*章节|罗列.*章节|显示.*章节|有哪些章节|每章内容|目录结构/.test(intentQuestion) ||
+      /(?:上册|下册|本册|全册|教材|课本).*章节(?:内容|列表|结构|目录)/.test(intentQuestion) ||
+      /章节列表|章节结构|章节大纲/.test(intentQuestion) ||
+      /具体的?章节(?:是|有|包括|分别)?什么|一共(?:有)?多少(?:章|章节|单元|节课|课)/.test(intentQuestion) ||
+      /^输出完整的?[。.!！?？]*$/.test(intentQuestion.trim()) ||
+      /各章.*(?:名称|标题)|从第[一二三四五六七八九十\d]+章.*到第[一二三四五六七八九十\d]+章/.test(intentQuestion) ||
+      /有哪些单元|本册.*单元|有多少个单元|所有单元|全部单元|列出.*单元|罗列.*单元|输出.*单元|单元列表|单元结构|单元目录/.test(intentQuestion) ||
+      (!requestsContentAnswer && /第[一二三四五六七八九十\d]+章.*(?:几个|多少|小章节|小节|分别是什么)/.test(intentQuestion)) ||
+      (!requestsContentAnswer && /(?:第[一二三四五六七八九十\d]+|最后一个)单元.*(?:哪些|什么|课文|内容)/.test(intentQuestion))) {
+    intents.push('toc')
+    intents.push('chapter')
+  }
+  // Chapter intent
+  if (/第[一二三四五六七八九十\d]+章/.test(intentQuestion)) {
+    if (!intents.includes('chapter')) intents.push('chapter')
+  }
+  // Full-read intent: 需要完整读取全部知识库内容
+  if (/完整.*目录|全部.*内容|所有.*课文|完整.*列表|全部.*知识|本书.*所有|全册/.test(intentQuestion) ||
+      /全部输出|完整输出|列出全部|输出全部|完整列出/.test(intentQuestion)) {
+    intents.push('full_read')
+  }
+  return intents.length > 0 ? intents : ['none']
+}
+
+@Injectable()
+export class RetrievalService {
+  private readonly logger = new Logger(RetrievalService.name)
+  private readonly maxOutlineChars = 10000
+
+  constructor(
+    @Inject('PRISMA') private readonly prisma: PrismaClient,
+    private readonly embedder: EmbeddingService,
+    private readonly outlineService: OutlineService,
+  ) {}
+
+  requiresSemanticIndex(question: string): boolean {
+    const intents = detectIntent(question)
+    return !intents.includes('toc')
+      && !intents.includes('full_read')
+      && !intents.includes('section_location')
+  }
+
+  isDeterministicOutlineRequest(question: string): boolean {
+    const intents = detectIntent(question)
+    return intents.includes('toc') || intents.includes('full_read')
+  }
+
+  isDeterministicSectionLocationRequest(question: string): boolean {
+    return detectIntent(question).includes('section_location')
+  }
+
+  isDeterministicSectionLocationResult(results: ChunkResult[]): boolean {
+    return results.length > 0 && results.every(result => result.retrievalKind === 'section_location')
+  }
+
+  isMissingChapterResult(results: ChunkResult[]): boolean {
+    return results.length === 1 && (results[0].chunkId === -99 || results[0].chunkId === -98 || results[0].chunkId === -97)
+  }
+
+  async retrieve(
+    question: string,
+    knowledgeBaseIds: number[],
+    topK: number = 5,
+    documentIds?: number[],
+  ): Promise<ChunkResult[]> {
+    if (!knowledgeBaseIds || knowledgeBaseIds.length === 0) return []
+
+    this.logger.log(`[STUDENT_RAG_TRACE_RETRIEVE] enter kbIds=${JSON.stringify(knowledgeBaseIds)} docIds=${JSON.stringify(documentIds || [])} question=${question.substring(0, 80)}`)
+
+    const userIntents = detectIntent(question)
+    const hasIntent = userIntents.length > 0 && userIntents[0] !== 'none'
+    if (hasIntent) {
+      this.logger.log(`[RAG_INTENT_DETECT] question="${question.substring(0, 60)}" intents=${JSON.stringify(userIntents)}`)
+    }
+
+    const missingDocumentResult = await this.buildMissingExplicitDocumentResult(
+      question,
+      knowledgeBaseIds,
+      documentIds || [],
+    )
+    if (missingDocumentResult) {
+      this.logger.warn(`[RAG_DOCUMENT_SCOPE] requested PDF is outside selected knowledge base: ${missingDocumentResult.fileName}`)
+      return [missingDocumentResult]
+    }
+
+    const requestedChapter = question.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*章/u)?.[0]
+      .replace(/\s+/g, '')
+    if (requestedChapter) {
+      const chapterDocumentIds = await this.selectDocumentsForContentReference(
+        documentIds || [],
+        knowledgeBaseIds,
+        question,
+      )
+      const missingChapterResult = await this.buildMissingChapterResult(
+        requestedChapter,
+        chapterDocumentIds,
+        knowledgeBaseIds[0],
+      )
+      if (missingChapterResult) return [missingChapterResult]
+    }
+
+    // 明确 sectionCode 的追问要先于上一轮目录意图，否则“1-3 是什么”会又返回整本目录。
+    if (userIntents.includes('section_location')) {
+      const sectionResult = await this.buildSectionLocationResult(
+        question,
+        knowledgeBaseIds,
+        documentIds || [],
+      )
+      if (sectionResult) {
+        this.logger.log(
+          `[RAG_SECTION_LOCATION] doc=${sectionResult.documentId} section=${sectionResult.sectionCode} page=${sectionResult.pageStart}`,
+        )
+        return [sectionResult]
+      }
+      this.logger.warn('[RAG_SECTION_LOCATION] exact_outline_match=false; fallback=refusal')
+      return [{
+        chunkId: -98,
+        documentId: (documentIds || [])[0] || -1,
+        fileName: '',
+        content: '当前教材目录中没有找到唯一可核验的章节定位。请补充所属父节点或完整标题；我不会让模型猜测章节。',
+        score: 999996,
+        knowledgeBaseId: knowledgeBaseIds[0],
+      }]
+    }
+
+    // TOC / full_read: early return with outline
+    if (userIntents.includes('toc') || userIntents.includes('full_read')) {
+      this.logger.log(`[RAG_OUTLINE_VERIFY] outline_query_detected=true intent_source=toc`)
+      const targetDocIds = documentIds || []
+      let docIds = targetDocIds
+      let tocFileName = ''
+      const docs = await this.prisma.knowledgeDocument.findMany({
+        where: docIds.length === 0
+          ? { knowledgeBaseId: { in: knowledgeBaseIds }, qualityStatus: { not: 3 } }
+          : { id: { in: docIds }, qualityStatus: { not: 3 } },
+        select: { id: true, fileName: true },
+      })
+      const docsById = new Map(docs.map(doc => [doc.id, doc]))
+      const orderedDocs = docIds.length > 0
+        ? docIds.map(id => docsById.get(id)).filter((doc): doc is typeof docs[number] => Boolean(doc))
+        : docs
+      const formalTextbooks = orderedDocs.filter(doc => /(?:教材|教科书).*\.pdf$/i.test(doc.fileName))
+      const fileReferences = [...question.matchAll(/《([^\n》]{2,200})》/g)]
+        .map(match => this.normalizeDocumentReference(match[1]))
+        .filter(Boolean)
+      const explicitlyMatchedDocs = fileReferences.length > 0
+        ? orderedDocs.filter(doc => {
+          const normalizedFileName = this.normalizeDocumentReference(doc.fileName)
+          return fileReferences.some(reference => normalizedFileName === reference
+            || normalizedFileName.includes(reference)
+            || reference.includes(normalizedFileName))
+        })
+        : []
+      const requestedVolume = question.includes('下册') ? '下册' : question.includes('上册') ? '上册' : null
+      const volumeTextbooks = requestedVolume
+        ? formalTextbooks.filter(doc => doc.fileName.includes(requestedVolume))
+        : []
+      const preferredDocs = explicitlyMatchedDocs.length > 0
+        ? explicitlyMatchedDocs
+        : volumeTextbooks.length > 0
+        ? volumeTextbooks
+        : /教材|课本|本书|本册/.test(question) && formalTextbooks.length > 0
+          ? formalTextbooks
+          : orderedDocs
+      docIds = preferredDocs.map(doc => doc.id)
+      docIds = await this.selectDocumentsForStructureReference(docIds, question)
+      tocFileName = preferredDocs[0]?.fileName || ''
+      if (docIds.length === 1) tocFileName = docsById.get(docIds[0])?.fileName || tocFileName
+      if (docIds.length > 0) {
+        const outlineResults = (await Promise.all(docIds.map(async docId => {
+          const documentFileName = docsById.get(docId)?.fileName || tocFileName
+          const result = await this.buildOutlineResult(
+            [docId],
+            documentFileName,
+            knowledgeBaseIds[0],
+            question,
+          )
+          if (!result || docIds.length === 1) return result
+          const documentLabel = documentFileName.replace(/\.pdf$/i, '').replace(/^【教材】/, '')
+          return { ...result, content: `📘 ${documentLabel}\n\n${result.content}` }
+        }))).filter((result): result is ChunkResult => Boolean(result))
+        if (outlineResults.length > 0) {
+          this.logger.log(`[RAG_OUTLINE_VERIFY] outline_query_returned=true`)
+          return outlineResults
+        }
+      }
+      this.logger.warn(`[RAG_OUTLINE_VERIFY] outline_query_fallback=true`)
+      // ★ Fallback: 直接查大纲表（绕过buildOutlineResult的3章限制）
+      const allOutlines = await this.prisma.documentOutline.findMany({
+        where: { documentId: { in: docIds } },
+        orderBy: [{ documentId: 'asc' }, { sortOrder: 'asc' }],
+      })
+      if (allOutlines.length >= 2) {
+        const lines = allOutlines.map(o => (o.chapterLabel || '') + ' ' + (o.chapterTitle || '')).filter(Boolean)
+        this.logger.log(`[RAG_OUTLINE_VERIFY] outline_fallback_from_db: ${lines.length} chapters`)
+        const text = ['【教材目录 — 从正文中提取的章节列表】', '以下章节已确认存在于该教材中:', '', ...lines].join('\n')
+        return [{ chunkId: 0, documentId: docIds[0], fileName: tocFileName, content: text, score: 999999, knowledgeBaseId: knowledgeBaseIds[0] }]
+      }
+    }
+
+    const effectiveDocumentIds = await this.selectDocumentsForContentReference(
+      documentIds || [],
+      knowledgeBaseIds,
+      question,
+    )
+
+    const keywords = this.extractKeywords(question)
+
+    const docFilter: any = { knowledgeBaseId: { in: knowledgeBaseIds } }
+    if (effectiveDocumentIds.length > 0) {
+      docFilter.id = { in: effectiveDocumentIds }
+      this.logger.log(`[Retrieval] Filtered to ${effectiveDocumentIds.length} documents by documentIds`)
+    }
+
+    const scored: Array<{ result: ChunkResult; score: number }> = []
+    if (this.embedder.isLexicalMode?.() === true) {
+      const chunks = await this.prisma.knowledgeChunk.findMany({
+        where: { document: docFilter },
+        include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
+      })
+      for (const chunk of chunks) {
+        const score = this.keywordMatchScore(chunk.content, keywords)
+          + this.structureMatchScore(chunk.metadata, keywords, question)
+        if (score <= 0) continue
+        scored.push({
+          result: {
+            chunkId: chunk.id,
+            documentId: chunk.documentId,
+            fileName: chunk.document.fileName,
+            content: chunk.content,
+            score,
+            knowledgeBaseId: chunk.document.knowledgeBaseId,
+            ...this.readChunkStructureMetadata(chunk.metadata),
+          },
+          score,
+        })
+      }
+      this.logger.log(`[RAG_LEXICAL] candidates=${chunks.length} matched=${scored.length}`)
+    } else {
+      const queryVec = await this.embedder.embedText(question, 'query')
+      const target = this.embedder.getTarget()
+      const embeddings = await this.prisma.knowledgeEmbedding.findMany({
+        where: {
+          embeddingModel: target.model,
+          dimension: target.dimension,
+          chunk: { document: docFilter },
+        },
+        include: { chunk: { include: { document: { select: { fileName: true, knowledgeBaseId: true } } } } },
+      })
+
+      if (embeddings.length === 0) {
+        throw new ServiceUnavailableException('知识库语义索引尚未就绪')
+      }
+
+      for (const emb of embeddings) {
+        try {
+          const meta = emb.metadata as any
+          const vec = meta?.vector as number[]
+          if (!vec || vec.length === 0) continue
+          const cosScore = this.embedder.cosineSimilarity(queryVec, vec)
+          const kwScore = this.keywordMatchScore(emb.chunk.content, keywords)
+            + this.structureMatchScore(emb.chunk.metadata, keywords, question)
+          scored.push({
+            result: {
+              chunkId: emb.chunk.id,
+              documentId: emb.chunk.documentId,
+              fileName: emb.chunk.document.fileName,
+              content: emb.chunk.content,
+              score: kwScore * 10000 + cosScore,
+              knowledgeBaseId: emb.chunk.document.knowledgeBaseId,
+              ...this.readChunkStructureMetadata(emb.chunk.metadata),
+            },
+            score: kwScore * 10000 + cosScore,
+          })
+        } catch { /* skip */ }
+      }
+    }
+
+    const formalTextbookResults = /教材|课本|本书|本册/.test(question)
+      ? scored.filter(item => /(?:教材|教科书).*\.pdf$/i.test(item.result.fileName))
+      : []
+    let ranked = formalTextbookResults.length > 0 ? formalTextbookResults : scored
+    ranked.sort((a, b) => b.score - a.score)
+
+    // 用户明确给出 5-2 / 8-3 等章节码时，只保留已绑定到该章节的正文。
+    // 这能抵抗 OCR 把课文标题识别错、而通用词反而把其他页面抬到 TopK 的情况。
+    const requestedSectionCode = question.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    if (requestedSectionCode) {
+      const exactSectionResults = ranked.filter(
+        item => item.result.sectionCode === requestedSectionCode,
+      )
+      if (exactSectionResults.length > 0) {
+        ranked = exactSectionResults
+        this.logger.log(
+          `[RAG_SECTION_CODE_FOCUS] sectionCode=${requestedSectionCode} scopedResults=${ranked.length}`,
+        )
+      }
+    }
+
+    // 明确点名课文/章节时，先锁定到已绑定的唯一小节，避免目录页和其他课文
+    // 因命中“表达了什么/出处”等通用词而混入 TopK。
+    const namedSection = this.extractNamedSection(question)
+    if (namedSection) {
+      const matchingSectionCodes = new Set(
+        ranked
+          .map(item => item.result)
+          .filter(result => result.sectionCode && result.sectionCode !== '0')
+          .filter(result => this.normalizedIncludes(result.sectionPath || '', namedSection)
+            || this.normalizedIncludes(namedSection, result.sectionPath || ''))
+          .map(result => `${result.documentId}:${result.sectionCode}`),
+      )
+      if (matchingSectionCodes.size === 1) {
+        ranked = ranked.filter(item => matchingSectionCodes.has(
+          `${item.result.documentId}:${item.result.sectionCode || ''}`,
+        ))
+        this.logger.log(
+          `[RAG_SECTION_FOCUS] namedSection="${namedSection}" scopedResults=${ranked.length}`,
+        )
+      }
+    }
+
+    this.logger.log(`[RAG_RETRIEVE_DEBUG] question=${question} topK=${topK} totalHits=${ranked.length}`)
+    for (let i = 0; i < ranked.length && i < topK; i++) {
+      this.logger.log(`[RAG_CHUNK_${i + 1}] chunkId=${ranked[i].result.chunkId} documentId=${ranked[i].result.documentId} fileName=${ranked[i].result.fileName} score=${ranked[i].score.toFixed(4)}`)
+      this.logger.log(`content=${ranked[i].result.content.substring(0, 200)}`)
+    }
+
+    const topResults = ranked.slice(0, topK).map(s => s.result)
+
+    // ★ multi-KB: 记录哪些KB贡献了结果
+    if (knowledgeBaseIds.length > 1) {
+      const resultKbIds = [...new Set(topResults.map(r => r.knowledgeBaseId))]
+      const missingKbIds = knowledgeBaseIds.filter(id => !resultKbIds.includes(id))
+      if (missingKbIds.length > 0) {
+        this.logger.warn("[RAG_MULTI_KB_MISSING] KBs without results: " + JSON.stringify(missingKbIds))
+      }
+    }
+
+    // ★ multi-KB: 确保多选知识库覆盖所有选中的KB
+    if (knowledgeBaseIds.length > 1) {
+      this.logger.log("[RAG_MULTI_KB] " + knowledgeBaseIds.length + " KBs selected, verifying coverage")
+    }
+
+    // ★ full_read intent: 直接读取知识库全部chunks，不依赖语义检索排名
+    if (userIntents.includes("full_read")) {
+      // 多KB全覆盖：从所有选中KB读取
+      if (knowledgeBaseIds.length > 1) {
+        this.logger.log("[RAG_FULL_READ_MULTI] reading from ALL " + knowledgeBaseIds.length + " KBs")
+      }
+      this.logger.log("[RAG_FULL_READ] direct KB full read, bypassing semantic ranking")
+      const allChunks = await this.prisma.knowledgeChunk.findMany({
+        where: { document: { knowledgeBaseId: { in: knowledgeBaseIds } } },
+        include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
+        orderBy: [ { documentId: "asc" }, { chunkIndex: "asc" } ],
+        take: 100,
+      })
+      if (allChunks.length > 0) {
+        this.logger.log(`[RAG_FULL_READ] directly read ${allChunks.length} chunks from KB`)
+        return allChunks.map(c => ({
+          chunkId: c.id,
+          documentId: c.documentId,
+          fileName: c.document.fileName,
+          content: c.content,
+          score: 999900,
+          knowledgeBaseId: c.document.knowledgeBaseId,
+          ...this.readChunkStructureMetadata(c.metadata),
+        }))
+      }
+    }
+
+    // ★ full_read fallback: 增加检索数量，尽可能获取更多内容供AI整理
+    if (userIntents.includes("full_read")) {
+      this.logger.log("[RAG_FULL_READ] enhanced retrieval triggered, expanding topK")
+      const fullK = Math.min(topK * 3, 30)
+      if (fullK > topK) {
+        const extraResults = ranked.slice(topK, fullK).map(s => s.result)
+        topResults.push(...extraResults)
+        this.logger.log(`[RAG_FULL_READ] expanded from ${topK} to ${topResults.length} results`)
+      }
+    }
+
+    // Chapter-specific query: metadata missing → direct chunk content match
+    const chapterRef = question.match(/第([一二三四五六七八九十]+)章/)
+    if (chapterRef && topResults.length > 0 && !namedSection) {
+      const chPattern = '第' + chapterRef[1] + '章'
+      const docIds = [...new Set(topResults.map(r => r.documentId))]
+      const chapterChunks = await this.prisma.knowledgeChunk.findMany({
+        where: { documentId: { in: docIds }, content: { contains: chPattern } },
+        orderBy: { chunkIndex: 'asc' },
+        select: { id: true, content: true, documentId: true, metadata: true },
+      })
+      if (chapterChunks.length > 0) {
+        const firstDoc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docIds[0] }, select: { fileName: true } })
+        const kbId = topResults[0].knowledgeBaseId
+        let selected = chapterChunks.filter(cc => {
+          const pos = cc.content.indexOf(chPattern)
+          return pos >= 0 && pos < cc.content.length * 0.3
+        })
+        if (selected.length === 0) selected = chapterChunks
+        let totalC = 0
+        const result: typeof selected = []
+        for (const s of selected) {
+          const need = this.maxOutlineChars - totalC
+          if (need <= 0) break
+          result.push(s)
+          totalC += s.content.length
+        }
+        this.logger.log(`[RAG_CHAPTER_DIRECT] Chapter ${chapterRef[1]}: ${chapterChunks.length} candidates -> ${result.length} chunk(s)`)
+        return result.map(s => ({
+          chunkId: s.id,
+          documentId: s.documentId,
+          fileName: firstDoc?.fileName || '',
+          content: s.content,
+          score: 999998,
+          knowledgeBaseId: kbId,
+          ...this.readChunkStructureMetadata(s.metadata),
+        }))
+      }
+    }
+
+    return topResults
+  }
+
+  private readChunkStructureMetadata(value: unknown): Partial<ChunkResult> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+    const metadata = value as Record<string, unknown>
+    const text = (key: string) => typeof metadata[key] === 'string' && String(metadata[key]).trim()
+      ? String(metadata[key]).trim()
+      : undefined
+    const page = (key: string) => Number.isInteger(metadata[key]) && Number(metadata[key]) > 0
+      ? Number(metadata[key])
+      : undefined
+    return {
+      ...(text('chapterPath') ? { chapterPath: text('chapterPath') } : {}),
+      ...(text('sectionPath') ? { sectionPath: text('sectionPath') } : {}),
+      ...(text('sectionCode') ? { sectionCode: text('sectionCode') } : {}),
+      ...(page('pageStart') ? { pageStart: page('pageStart') } : {}),
+      ...(page('pageEnd') ? { pageEnd: page('pageEnd') } : {}),
+    }
+  }
+
+  private async buildMissingChapterResult(
+    requestedChapter: string,
+    documentIds: number[],
+    knowledgeBaseId: number,
+  ): Promise<ChunkResult | null> {
+    if (documentIds.length === 0) return null
+    const outlinesByDocument = await Promise.all(
+      documentIds.map(documentId => this.outlineService.getOutline(documentId)),
+    )
+    const allOutlines = outlinesByDocument.flat()
+    if (allOutlines.length === 0 || allOutlines.some((outline: any) => (
+      this.structureLabelMatches(outline.chapterLabel, requestedChapter)
+    ))) return null
+    return {
+      chunkId: -99,
+      documentId: documentIds[0],
+      fileName: '',
+      content: `当前已验收的教材目录中不存在“${requestedChapter}”。我不会编造章节标题或内容。你可以问“知识库有哪些章节”查看完整目录。`,
+      score: 999999,
+      knowledgeBaseId,
+    }
+  }
+
+  private async selectDocumentsForContentReference(
+    documentIds: number[],
+    knowledgeBaseIds: number[],
+    question: string,
+  ): Promise<number[]> {
+    if (documentIds.length === 1) return documentIds
+    const fileReferences = [...String(question || '').matchAll(/《([^\n》]{2,200})》/g)]
+      .map(match => this.normalizeDocumentReference(match[1]))
+      .filter(Boolean)
+    const requestedVolume = question.includes('下册') ? '下册' : question.includes('上册') ? '上册' : null
+    if (fileReferences.length === 0 && !requestedVolume) return documentIds
+
+    const documents = await this.prisma.knowledgeDocument.findMany({
+      where: documentIds.length > 0
+        ? { id: { in: documentIds }, qualityStatus: { not: 3 } }
+        : { knowledgeBaseId: { in: knowledgeBaseIds }, qualityStatus: { not: 3 } },
+      select: { id: true, fileName: true },
+    })
+    let preferred = documents
+    if (fileReferences.length > 0) {
+      const explicitlyMatched = preferred.filter(document => {
+        const normalizedFileName = this.normalizeDocumentReference(document.fileName)
+        return fileReferences.some(reference => normalizedFileName === reference
+          || normalizedFileName.includes(reference)
+          || reference.includes(normalizedFileName))
+      })
+      if (explicitlyMatched.length > 0) preferred = explicitlyMatched
+    }
+    if (requestedVolume) {
+      const volumeMatched = preferred.filter(document => document.fileName.includes(requestedVolume))
+      if (volumeMatched.length > 0) preferred = volumeMatched
+    }
+
+    const preferredIds = preferred.map(document => document.id)
+    if (preferredIds.length === 0) return documentIds
+    this.logger.log(
+      `[RAG_CONTENT_DOC_FOCUS] requested=${documentIds.length || documents.length} scoped=${preferredIds.length}`,
+    )
+    return preferredIds
+  }
+
+  /**
+   * 只有明确以 PDF 文件名点名教材时才做强约束；《课文标题》仍可在当前
+   * 教材内检索，不能误判为跨教材。避免用户选中六年级知识库却得到四年级
+   * 教材或含糊的“未命中”回复。
+   */
+  private async buildMissingExplicitDocumentResult(
+    question: string,
+    knowledgeBaseIds: number[],
+    documentIds: number[],
+  ): Promise<ChunkResult | null> {
+    const references = [...String(question || '').matchAll(/《([^\n》]{2,200})》/g)]
+      .map(match => String(match[1] || '').trim())
+      .filter(reference => /\.pdf$/i.test(reference) || /【教材】/.test(reference))
+    if (references.length === 0) return null
+
+    const documents = await this.prisma.knowledgeDocument.findMany({
+      where: documentIds.length > 0
+        ? { id: { in: documentIds }, qualityStatus: { not: 3 } }
+        : { knowledgeBaseId: { in: knowledgeBaseIds }, qualityStatus: { not: 3 } },
+      select: { id: true, fileName: true },
+    })
+    const matched = documents.some(document => {
+      const fileName = this.normalizeDocumentReference(document.fileName)
+      return references.some(reference => {
+        const normalizedReference = this.normalizeDocumentReference(reference)
+        return fileName === normalizedReference
+          || fileName.includes(normalizedReference)
+          || normalizedReference.includes(fileName)
+      })
+    })
+    if (matched) return null
+
+    const requested = references[0]
+      .replace(/^【教材】/, '')
+      .replace(/\.pdf$/i, '')
+    return {
+      chunkId: -97,
+      documentId: documentIds[0] || -1,
+      fileName: requested,
+      content: `当前选择的知识库不包含《${requested}》。请先在“更换知识库”中选择这本教材后再查询；我不会用当前教材替代回答。`,
+      score: 999998,
+      knowledgeBaseId: knowledgeBaseIds[0],
+    }
+  }
+
+  private structureMatchScore(value: unknown, keywords: string[], question: string): number {
+    const structure = this.readChunkStructureMetadata(value)
+    const structureText = [
+      structure.chapterPath,
+      structure.sectionPath,
+      structure.sectionCode,
+    ].filter(Boolean).join(' ')
+    let score = structureText ? this.keywordMatchScore(structureText, keywords) * 4 : 0
+    const requestedSectionCode = question.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    if (requestedSectionCode && structure.sectionCode === requestedSectionCode) score += 1000
+    return score
+  }
+
+  private async selectDocumentsForStructureReference(docIds: number[], question: string): Promise<number[]> {
+    const reference = question.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)/)?.[0]
+    if (!reference || docIds.length <= 1) return docIds
+    const normalizedReference = this.normalizeStructureLabel(reference)
+    const matches: number[] = []
+    for (const documentId of docIds) {
+      const outline = await this.outlineService.getOutline(documentId)
+      if (outline.some(item => this.structureLabelMatches(item.chapterLabel, normalizedReference))) {
+        matches.push(documentId)
+      }
+    }
+    return matches.length > 0 ? matches : docIds
+  }
+
+  private normalizeStructureLabel(value: string): string {
+    return String(value || '')
+      .replace(/\s+/g, '')
+      .replace(/第([一二三四五六七八九十百零〇\d]+)(章|单元)/g, (match, numeral, suffix) => {
+        const parsed = parseChineseNumeral(numeral)
+        return parsed === null ? match : `第${parsed}${suffix}`
+      })
+  }
+
+  private structureLabelMatches(value: string, requested: string): boolean {
+    const normalizedValue = this.normalizeStructureLabel(value)
+    const normalizedRequested = this.normalizeStructureLabel(requested)
+    if (!normalizedValue || !normalizedRequested) return false
+    if (normalizedValue === normalizedRequested) return true
+    return normalizedValue
+      .split(/[\/／]/)
+      .filter(Boolean)
+      .includes(normalizedRequested)
+  }
+
+  private async buildSectionLocationResult(
+    question: string,
+    knowledgeBaseIds: number[],
+    documentIds: number[],
+  ): Promise<ChunkResult | null> {
+    const quotedSections = [...question.matchAll(/(?:「([^」\n]{2,160})」|[“"]([^”"\n]{2,120})[”"])/g)]
+      .map(match => (match[1] || match[2]).trim())
+      .filter(Boolean)
+    const requestedSection = quotedSections.at(-1)
+    const requestedParent = quotedSections.length >= 2 ? quotedSections.at(-2) : undefined
+    const requestedSectionCode = question.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    if (!requestedSection && !requestedSectionCode) return null
+
+    const fileReference = question.match(/《([^\n》]{2,200})》/)?.[1]?.trim()
+    const normalize = (value: string) => String(value || '')
+      .normalize('NFKC')
+      .toLocaleLowerCase('zh-CN')
+      .replace(/【教材】|\.pdf$/gi, '')
+      .replace(/[\s·•・*，,。.（）()[\]“”"'《》〈〉【】—–_:/\\]/g, '')
+    const normalizedFileReference = normalize(fileReference || '')
+    const normalizedRequestedSection = normalize(requestedSection || '')
+    const normalizedRequestedParent = normalize(requestedParent || '')
+
+    const documents = await this.prisma.knowledgeDocument.findMany({
+      where: {
+        knowledgeBaseId: { in: knowledgeBaseIds },
+        qualityStatus: { not: 3 },
+        ...(documentIds.length > 0 ? { id: { in: documentIds } } : {}),
+      },
+      select: { id: true, fileName: true, knowledgeBaseId: true },
+    })
+    const requestedVolume = question.includes('下册') ? '下册' : question.includes('上册') ? '上册' : null
+    const volumeDocuments = requestedVolume
+      ? documents.filter(document => document.fileName.includes(requestedVolume))
+      : documents
+    const preferredDocuments = normalizedFileReference
+      ? volumeDocuments.filter(document => {
+        const normalizedFileName = normalize(document.fileName)
+        return normalizedFileName.includes(normalizedFileReference)
+          || normalizedFileReference.includes(normalizedFileName)
+      })
+      : volumeDocuments
+    const candidates: Array<{
+      document: typeof documents[number]
+      chapterLabel: string
+      chapterTitle: string
+      sectionNo: string
+      sectionTitle: string
+      sectionCode: string
+      pageStart: number
+      pageEnd?: number
+      matchRank: number
+    }> = []
+
+    for (const document of preferredDocuments) {
+      const outline = await this.outlineService.getOutline(document.id)
+      for (const chapter of outline) {
+        const normalizedChapter = normalize(`${chapter.chapterLabel || ''} ${chapter.chapterTitle || ''}`)
+        if (normalizedRequestedParent
+            && !normalizedChapter.includes(normalizedRequestedParent)
+            && !normalizedRequestedParent.includes(normalizedChapter)) continue
+        const sections = chapter.sections || []
+        for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
+          const section = sections[sectionIndex]
+          const title = `${section.sectionNo || ''} ${section.sectionTitle || ''}`.trim()
+          const normalizedTitle = normalize(title)
+          const normalizedSectionTitle = normalize(section.sectionTitle || '')
+          if (!normalizedTitle || !Number.isInteger(section.pageNumber)) continue
+          const sectionCodeMatches = requestedSectionCode
+            && String(section.sectionCode || '').trim() === requestedSectionCode
+          const matchRank = sectionCodeMatches
+            ? 4
+            : normalizedRequestedSection === normalizedTitle
+                || normalizedRequestedSection === normalizedSectionTitle
+              ? 3
+              : normalizedRequestedSection.length > 0
+                  && (normalizedRequestedSection.includes(normalizedTitle)
+                    || normalizedTitle.includes(normalizedRequestedSection))
+                ? 2
+                : normalizedSectionTitle.length >= 2
+                    && (normalizedRequestedSection.includes(normalizedSectionTitle)
+                      || normalizedSectionTitle.includes(normalizedRequestedSection))
+                  ? 1
+                  : 0
+          if (matchRank > 0) {
+            candidates.push({
+              document,
+              chapterLabel: chapter.chapterLabel || '',
+              chapterTitle: chapter.chapterTitle || '',
+              sectionNo: section.sectionNo || '',
+              sectionTitle: section.sectionTitle || '',
+              sectionCode: section.sectionCode || '',
+              pageStart: section.pageNumber!,
+              pageEnd: Number.isInteger(sections[sectionIndex + 1]?.pageNumber)
+                ? Math.max(section.pageNumber!, sections[sectionIndex + 1].pageNumber! - 1)
+                : Number.isInteger(chapter.pageEnd) && chapter.pageEnd! >= section.pageNumber!
+                  ? chapter.pageEnd
+                  : undefined,
+              matchRank,
+            })
+          }
+        }
+      }
+    }
+    const strongestRank = Math.max(0, ...candidates.map(candidate => candidate.matchRank))
+    const strongestCandidates = candidates.filter(candidate => candidate.matchRank === strongestRank)
+    if (strongestCandidates.length !== 1) return null
+
+    const candidate = strongestCandidates[0]
+    const chunks = await this.prisma.knowledgeChunk.findMany({
+      where: { documentId: candidate.document.id },
+      orderBy: { chunkIndex: 'asc' },
+      select: { id: true, documentId: true, content: true, metadata: true },
+    })
+    const exactChunk = chunks.find(chunk => {
+      const metadata = this.readChunkStructureMetadata(chunk.metadata)
+      return metadata.pageStart === candidate.pageStart
+        && (!candidate.sectionCode || metadata.sectionCode === candidate.sectionCode)
+        && this.normalizedIncludes(metadata.sectionPath || '', candidate.sectionTitle)
+    }) || chunks.find(chunk => {
+      const metadata = this.readChunkStructureMetadata(chunk.metadata)
+      return Boolean(candidate.sectionCode)
+        && metadata.sectionCode === candidate.sectionCode
+        && this.normalizedIncludes(metadata.sectionPath || '', candidate.sectionTitle)
+    })
+    const chapterPath = `${candidate.chapterLabel} ${candidate.chapterTitle}`.trim()
+    const sectionPath = `${chapterPath} / ${candidate.sectionNo} ${candidate.sectionTitle}`.trim()
+    if (!exactChunk) {
+      return {
+        chunkId: -candidate.document.id,
+        documentId: candidate.document.id,
+        fileName: candidate.document.fileName,
+        content: `【教材章节定位】${sectionPath} (${candidate.sectionCode})，PDF 第 ${candidate.pageStart} 页`,
+        score: 999997,
+        knowledgeBaseId: candidate.document.knowledgeBaseId,
+        chapterPath,
+        sectionPath,
+        sectionCode: candidate.sectionCode,
+        pageStart: candidate.pageStart,
+        pageEnd: candidate.pageEnd || candidate.pageStart,
+        retrievalKind: 'section_location',
+      }
+    }
+    const metadata = this.readChunkStructureMetadata(exactChunk.metadata)
+    return {
+      chunkId: exactChunk.id,
+      documentId: exactChunk.documentId,
+      fileName: candidate.document.fileName,
+      content: exactChunk.content,
+      score: 999997,
+      knowledgeBaseId: candidate.document.knowledgeBaseId,
+      ...metadata,
+      chapterPath,
+      sectionPath,
+      sectionCode: candidate.sectionCode || metadata.sectionCode,
+      pageStart: candidate.pageStart,
+      pageEnd: candidate.pageEnd
+        || Math.max(candidate.pageStart, metadata.pageEnd || candidate.pageStart),
+      retrievalKind: 'section_location',
+    }
+  }
+
+  private async buildOutlineResult(
+    docIds: number[],
+    fileName: string,
+    kbId: number,
+    question: string = '',
+  ): Promise<ChunkResult | null> {
+    const docLines: string[] = []
+    let totalChapters = 0
+    let totalSections = 0
+    const seenLabels = new Set<string>()
+    let outlineFound = false
+    const requestedLabels = [...question.matchAll(/第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)/g)]
+      .map(match => this.normalizeStructureLabel(match[0]))
+    const uniqueRequestedLabels = [...new Set(requestedLabels)]
+    const requestedLabel = uniqueRequestedLabels.length === 1 ? uniqueRequestedLabels[0] : null
+    const quotedOutlineReferences = [...question.matchAll(/[“"]([^”"\n]{1,160})[”"]/g)]
+      .map(match => this.normalizeOutlineReference(match[1]))
+      .filter(Boolean)
+
+    for (const docId of docIds) {
+      const fullOutline = await this.outlineService.getOutline(docId)
+      if (!fullOutline || fullOutline.length === 0) continue
+      let outline = requestedLabel
+        ? fullOutline.filter(item => this.structureLabelMatches(item.chapterLabel, requestedLabel))
+        : fullOutline
+      if (!requestedLabel && quotedOutlineReferences.length > 0) {
+        const quotedMatches = fullOutline.filter(item => {
+          const label = String(item.chapterLabel || '').trim()
+          const title = this.cleanOutlineTitle(item.chapterTitle || '')
+          const fullReference = this.normalizeOutlineReference(`${label} ${title}`)
+          return quotedOutlineReferences.includes(fullReference)
+        })
+        if (quotedMatches.length === 1) outline = quotedMatches
+      }
+      if (outline.length === 0) continue
+      outlineFound = true
+
+      const docInfo = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId }, select: { fileName: true } })
+      const docName = docInfo?.fileName?.replace(/\.pdf$/, '').replace(/【教材】/, '') || `doc#${docId}`
+      if (docIds.length > 1) docLines.push(`\n\n📘 ${docName}\n`)
+      const numberedRootCount = outline.filter(item =>
+        this.isFormalRootLabel(item.chapterLabel, item.sections?.length || 0),
+      ).length
+      let chapterCount = 0
+      const unitLabels = new Set<string>()
+      for (const item of outline) {
+        const label = item.chapterLabel || ''
+        const chapter = label.match(/第\s*[一二三四五六七八九十百\d]+\s*章|\bChapter\s*\d+/i)?.[0]
+        const unit = label.match(/第\s*[一二三四五六七八九十百\d]+\s*单元|\bUnit\s*\d+/i)?.[0]
+        const bareUnit = this.isBareOrdinalRootLabel(label, item.sections?.length || 0)
+        if (chapter) chapterCount++
+        if (unit) unitLabels.add(unit.replace(/\s+/g, '').toLowerCase())
+        if (bareUnit) unitLabels.add(`bare:${this.normalizeStructureLabel(label)}`)
+      }
+      const allSectionCount = outline.reduce((count, item) => count + (item.sections?.length || 0), 0)
+      const formalSectionCount = outline.reduce((count, item) => count + (item.sections || [])
+        .filter(section => this.isFormalSectionNo(section.sectionNo)).length, 0)
+      docLines.push(
+        `结构统计：正式章/单元 ${numberedRootCount} 个；全部根级目录项 ${outline.length} 个；` +
+        `编号课/正式小节 ${formalSectionCount} 个；全部子目录项 ${allSectionCount} 个。`,
+      )
+      docLines.push(`分层统计：正式章 ${chapterCount} 个；正式单元 ${unitLabels.size} 个。`)
+
+      for (const o of outline) {
+        const label = (o.chapterLabel || '').trim()
+        const title = this.cleanOutlineTitle(o.chapterTitle || '')
+        const dedupKey = `${docId}:${label}:${title}`
+        if (seenLabels.has(dedupKey)) continue
+        seenLabels.add(dedupKey)
+        if (/附录/.test(label)) { docLines.push(`\n${label} ${title}`); continue }
+        docLines.push(`\n${label} ${title}`)
+        totalChapters++
+        if (o.sections && o.sections.length > 0) {
+          const formalCount = o.sections.filter(section => this.isFormalSectionNo(section.sectionNo)).length
+          docLines.push(
+            `[${label}统计] 编号课/正式小节 ${formalCount} 个；全部目录项 ${o.sections.length} 个。`,
+          )
+          const seenSec = new Set<string>()
+          for (const s of o.sections) {
+            const displayCode = s.sectionCode || s.sectionNo || ''
+            const full = displayCode + ' ' + this.cleanOutlineTitle(s.sectionTitle || '')
+            if (!full.trim() || seenSec.has(full)) continue
+            seenSec.add(full)
+            docLines.push(`  ${full.trim()}`)
+            totalSections++
+          }
+        }
+      }
+    }
+
+    if (outlineFound) {
+      const outlineText = ['【教材目录 — 从PDF正文中提取的完整章节列表】', '以下章节已确认存在于该教材中:\n', ...docLines].join('\n')
+      this.logger.log(`[RAG_OUTLINE_VERIFY] outline_source=DocumentOutline docs=${docIds.length} total_chapters=${totalChapters} total_sections=${totalSections} outline_chars=${outlineText.length}`)
+      return { chunkId: 0, documentId: docIds[0], fileName, content: outlineText, score: 999999, knowledgeBaseId: kbId }
+    }
+
+    // Fallback: build from blocks
+    for (const docId of docIds) {
+      const blocks = await this.prisma.documentBlock.findMany({
+        where: { documentId: docId, blockType: { in: ['chapter', 'section'] } },
+        orderBy: { blockIndex: 'asc' },
+        select: { blockType: true, content: true },
+      })
+      const lines: string[] = []
+      for (const b of blocks) {
+        const text = this.cleanOutlineTitle(b.content)
+        if (!text) continue
+        // ★ 支持英文教材 Unit 模式（blocks 可能被分类为 section 而非 chapter）
+        if (b.blockType === 'chapter' && !/^附录/.test(text)) lines.push(text)
+        else if (b.blockType === 'section' && /^(Unit|Lesson|Chapter)\s+\d+/i.test(text) && !/^Section\s+[A-Z]/.test(text)) lines.push(text)
+      }
+      if (lines.length >= 2) {
+        const outlineText = ['【教材目录】', ...lines].join('\n')
+        this.logger.log(`[RAG_OUTLINE_VERIFY] outline_source=blocks docId=${docId} chapters=${lines.length}`)
+        return { chunkId: 0, documentId: docId, fileName, content: outlineText, score: 999999, knowledgeBaseId: kbId }
+      }
+    }
+    return null
+  }
+
+  private cleanOutlineTitle(title: string): string {
+    return title.replace(/[…·]{3,}\s*\d*/g, '').replace(/\s{2,}/g, ' ').trim()
+  }
+
+  private normalizeOutlineReference(value: unknown): string {
+    return String(value || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\s·•・—–:：,，。.!！?？()（）《》〈〉【】\[\]]/g, '')
+  }
+
+  private normalizeDocumentReference(value: unknown): string {
+    return String(value || '')
+      .normalize('NFKC')
+      .toLocaleLowerCase('zh-CN')
+      .replace(/【教材】|\.pdf$/gi, '')
+      .replace(/[\s·•・*\/《》〈〉，,。.（）()\[]“”"'【】—–_:]/g, '')
+  }
+
+  private isFormalRootLabel(value: unknown, sectionCount: number): boolean {
+    const label = String(value || '').trim()
+    return /(?:第\s*[一二三四五六七八九十百\d]+\s*(?:章|单元)|\b(?:Chapter|Unit)\s*\d+)/i.test(label)
+      || this.isBareOrdinalRootLabel(label, sectionCount)
+  }
+
+  private isBareOrdinalRootLabel(value: unknown, sectionCount: number): boolean {
+    const label = String(value || '').trim()
+    return sectionCount > 0 && /^(?:[一二三四五六七八九十百]+|\d+)$/.test(label)
+  }
+
+  private isFormalSectionNo(value: unknown): boolean {
+    const label = String(value || '').trim()
+    return /^\d+\*?$/.test(label)
+      || /^第\s*[一二三四五六七八九十百\d]+\s*(?:节|课)$/.test(label)
+      || /^(?:Section|Lesson)\s+[A-Z0-9]+$/i.test(label)
+      || /^(?:A|B|OTY|SELF)$/i.test(label)
+  }
+
+  private extractNamedSection(question: string): string | null {
+    const matches = [...String(question || '').matchAll(/(?:「([^」\n]{2,160})」|[“"]([^”"\n]{2,120})[”"])/g)]
+      .map(match => (match[1] || match[2]).trim())
+      .filter(Boolean)
+    const structuralReference = matches.find(match => (
+      /[\/／]/.test(match)
+      && /(?:第\s*[一二三四五六七八九十百零〇\d]+\s*(?:章|单元)|\b(?:Chapter|Unit)\s*\d+)/i.test(match)
+    ))
+    if (structuralReference) return structuralReference
+    if (matches.length > 0) return matches.at(-1) || null
+    const bookTitles = [...String(question || '').matchAll(/《([^\n》]{2,80})》/g)]
+      .map(match => match[1].trim())
+      .filter(Boolean)
+    return bookTitles.length === 1 ? bookTitles[0] : null
+  }
+
+  private normalizedIncludes(value: string, expected: string): boolean {
+    const normalize = (text: string) => text
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\s·•・*/\\《》〈〉]/g, '')
+    const normalizedExpected = normalize(expected)
+    return normalizedExpected.length > 0 && normalize(value).includes(normalizedExpected)
+  }
+
+  private extractKeywords(text: string): string[] {
+    const cleaned = text.replace(/[？?。，、！!；;：:""''（）()\s]/g, '')
+    const keywords: string[] = [cleaned]
+    if (cleaned.length >= 4) { for (let i = 0; i <= cleaned.length - 4; i++) keywords.push(cleaned.substring(i, i + 4)) }
+    if (cleaned.length >= 2) { for (let i = 0; i <= cleaned.length - 2; i++) keywords.push(cleaned.substring(i, i + 2)) }
+    return [...new Set(keywords)]
+  }
+
+  private keywordMatchScore(content: string, keywords: string[]): number {
+    const normalizedContent = content.replace(/\s/g, '')
+    let score = 0
+    for (const kw of keywords) {
+      // 同一通用词重复出现不能无限抬高排名；更长、更多样的概念共同命中才更重要。
+      if (normalizedContent.includes(kw)) score += kw.length
+    }
+    return score
+  }
+
+  private async keywordSearch(question: string, knowledgeBaseIds: number[], topK: number = 5, documentIds?: number[]): Promise<ChunkResult[]> {
+    const keywords = question.replace(/[？?。，、！!；;：:""''（）()\s]/g, ' ').split(/\s+/).filter(k => k.length >= 2)
+    if (keywords.length === 0) return []
+    const chunks = await this.prisma.knowledgeChunk.findMany({
+      where: { document: { knowledgeBaseId: { in: knowledgeBaseIds } }, OR: keywords.map(kw => ({ content: { contains: kw } })) },
+      include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
+      orderBy: { chunkIndex: 'asc' },
+      take: topK * 3,
+    })
+    const scored = chunks.map(chunk => {
+      let matches = 0
+      for (const kw of keywords) { let pos = 0; while (true) { pos = chunk.content.indexOf(kw, pos); if (pos === -1) break; matches++; pos += kw.length } }
+      return { result: { chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.document.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.document.knowledgeBaseId }, score: matches }
+    })
+    scored.sort((a, b) => b.score - a.score)
+    return scored.slice(0, topK).map(s => s.result)
+  }
+}

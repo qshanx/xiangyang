@@ -1,0 +1,60 @@
+# 向阳学力系统 — Nginx 配置示例
+# 部署路径：/etc/nginx/sites-available/xiangyang
+# 启用：ln -s /etc/nginx/sites-available/xiangyang /etc/nginx/sites-enabled/
+
+server {
+    listen 80;
+    server_name your-domain.com;
+
+    # 前端静态文件
+    root /var/www/xiangyang/frontend/dist;
+    index index.html;
+
+    # 前端静态资源
+    location /assets/ {
+        expires 7d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # 后端 API 反向代理
+    location /api/ {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+        client_max_body_size 100M;
+    }
+
+    # 上传文件（开发环境）
+    location /uploads/ {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host $host;
+    }
+
+    # Vue Router history 模式：所有非文件请求返回 index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # 安全头
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+}
+
+# HTTPS 重定向（启用 SSL 后）
+# server {
+#     listen 443 ssl http2;
+#     server_name your-domain.com;
+#
+#     ssl_certificate /etc/ssl/certs/your-domain.com.pem;
+#     ssl_certificate_key /etc/ssl/private/your-domain.com.key;
+#
+#     # 同上 location 配置...
+# }

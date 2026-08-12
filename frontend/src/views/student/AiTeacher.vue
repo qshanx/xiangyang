@@ -1,0 +1,1334 @@
+<template>
+<div class="ai-teacher-page">
+  <PageHeader title="老师对话" description="与AI老师进行学习交流" />
+  <div class="ai-teacher-layout">
+    <div class="conversation-sidebar">
+      <div class="sidebar-header">
+        <h3>💬 对话</h3>
+        <button class="new-chat-btn" @click="createNewSession">+ 新建对话</button>
+      </div>
+      <div class="conversation-list">
+        <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
+          <div class="conv-main" @click="switchSession(session.id)">
+            <div class="conv-icon">💬</div>
+            <div class="conv-info">
+              <div v-if="editingId === session.id" class="rename-input-wrap">
+                <input v-model="renameTitle" class="rename-input" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keyup.esc="cancelRename" @click.stop autofocus />
+              </div>
+              <div v-else class="conv-title">{{ session.title || '新对话' }}</div>
+              <div class="conv-time">{{ formatTime(session.updatedAt) }}</div>
+            </div>
+          </div>
+          <div class="conv-actions">
+            <button class="conv-btn" @click.stop="startRename(session)" title="重命名">✏️</button>
+            <button class="conv-btn del" @click.stop="deleteSession(session.id)" title="删除">🗑️</button>
+          </div>
+        </div>
+        <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选择一个学科，新建对话</div>
+      </div>
+      <div class="sidebar-footer">
+        <button class="clear-all-btn" @click="clearAllSessions" :disabled="sessions.length === 0">🗑️ 清空所有对话</button>
+      </div>
+    </div>
+
+    <div class="chat-main">
+      <div class="chat-header">
+        <div class="chat-header-left">
+          <span class="chat-header-icon">🤖</span>
+          <div>
+            <div class="chat-header-title">Seven老师</div>
+            <div class="chat-header-sub">{{ subjectSlogan }}</div>
+          </div>
+        </div>
+        <div class="chat-header-right">
+          <span class="header-badge" :class="selectedKBs.length > 0 ? 'badge-on' : 'badge-off'">{{ kbStatusText }}</span>
+          <span class="header-badge" :class="availableModels.length > 0 ? 'badge-on' : 'badge-off'">{{ availableModels.length > 0 ? '✅ 老师对话已启用' : '🔴 老师对话未启用' }}</span>
+        </div>
+      </div>
+
+      <div class="subject-selector">
+        <span class="subj-label">学科：</span>
+        <span v-for="sub in subjects" :key="sub" class="subj-tag" :class="{ active: currentSubject === sub }" @click="switchSubject(sub)">{{ sub }}</span>
+        <span class="grade-label">年级：</span>
+        <span class="grade-value">{{ currentGrade }}</span>
+      </div>
+
+      <div v-if="connectionError" class="connection-error-banner">
+        ⚠️ 网络连接异常，正在尝试重新连接...
+        <button class="retry-btn" @click="retryConnection">立即重试</button>
+      </div>
+
+      <div class="messages-area" ref="messagesRef">
+        <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
+          <div class="msg-avatar">{{ msg.role === 'assistant' ? '🤖' : '👤' }}</div>
+          <div class="msg-bubble">
+            <div class="msg-name">{{ msg.role === 'assistant' ? 'Seven老师' : '我' }}</div>
+            <div v-if="msg.role === 'user' && editingMessageId === i" class="editing-area">
+              <el-input v-model="editContent" type="textarea" :rows="3" @keyup.enter.prevent="confirmEdit(i)" />
+              <div class="edit-actions">
+                <el-button size="small" @click="cancelEdit">取消</el-button>
+                <el-button size="small" type="primary" @click="confirmEdit(i)">保存并重新提问</el-button>
+              </div>
+            </div>
+            <template v-else>
+              <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
+              <div class="msg-text" v-else v-html="renderMarkdown(msg.content)"></div>
+            </template>
+            <!-- Phase26-A: 消息附件渲染 -->
+            <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
+              <div v-for="(att, j) in msg.attachments" :key="j" class="msg-att-item" :class="'att-' + att.type">
+                <div v-if="att.type === 'image'" class="msg-att-img-wrap">
+                  <img :src="att.url" class="msg-att-img" @click="previewImageUrl = att.url" />
+                </div>
+                <div v-else class="msg-att-file" @click="openFilePreview(att)" :title="att.type === 'pdf' ? '打开文件' : '预览内容'">
+                  <span class="msg-att-icon">{{ getFileIcon(att.type) }}</span>
+                  <div class="msg-att-info">
+                    <div class="msg-att-name">{{ att.fileName }}</div>
+                    <div class="msg-att-size">{{ formatFileSize(att.size) }}</div>
+                  </div>
+                  <a class="msg-att-download" :href="att.url" target="_blank" title="打开文件" @click.stop>📂</a>
+                </div>
+              </div>
+            </div>
+            <div v-if="msg.role === 'assistant' && msg.sources && msg.sources.length > 0" class="source-section">
+              <div class="source-section-title">本次检索依据</div>
+              <button
+                v-for="source in msg.sources"
+                :key="source.citationLabel + '-' + source.documentId + '-' + source.chunkId"
+                class="source-card"
+                type="button"
+                @click="openSource(source)"
+              >
+                <span class="source-label">[{{ source.citationLabel }}]</span>
+                <span class="source-card-main">
+                  <span class="source-document">{{ source.documentName }}</span>
+                  <span class="source-location">
+                    {{ source.knowledgeBaseName }}
+                    <template v-if="source.section || source.chapter"> · {{ source.section || source.chapter }}<template v-if="source.sectionCode"> ({{ source.sectionCode }})</template></template>
+                    <template v-if="source.pageStart"> · {{ formatSourcePages(source) }}</template>
+                  </span>
+                  <span class="source-snippet">{{ source.snippet }}</span>
+                </span>
+                <span class="source-open">查看原文 →</span>
+              </button>
+            </div>
+            <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId">
+              <button class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题">✏️</button>
+            </div>
+            <details v-if="msg.debug" class="msg-debug">
+              <summary>调试信息</summary>
+              <div class="debug-body">
+                AI调用：{{ msg.debug.llmCalled ? '是' : '否' }} | 模型：{{ msg.debug.provider || '无' }} | 耗时：{{ msg.debug.llmLatencyMs || '-' }}ms | 检索片段：{{ msg.debug.retrievedChunkCount || '-' }}
+                <span v-if="msg.debug.error" class="debug-error"><br>错误：{{ msg.debug.error }}</span>
+              </div>
+            </details>
+          </div>
+        </div>
+        
+        <div v-if="!currentSessionId" class="welcome-message">
+          <div class="welcome-icon">🤖</div>
+          <h3>你好！我是Seven老师</h3>
+          <p>选择学科后新建对话，开始学习之旅</p>
+        </div>
+      </div>
+
+      <div class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+
+        <!-- Phase26-A: 附件预览（发送前） -->
+        <div v-if="pendingAttachments.length > 0" class="pending-attachments">
+          <div v-for="(att, i) in pendingAttachments" :key="i" class="pending-att-item">
+            <div v-if="att.type === 'image'" class="pending-att-img-wrap">
+              <img :src="att.url" class="pending-att-img" @click="previewImageUrl = att.url" />
+            </div>
+            <div v-else class="pending-att-file">
+              <span class="pending-att-icon">{{ getFileIcon(att.type) }}</span>
+              <div class="pending-att-info">
+                <div class="pending-att-name">{{ att.fileName }}</div>
+                <div class="pending-att-size">{{ formatFileSize(att.size) }}</div>
+              </div>
+            </div>
+            <button class="pending-att-remove" @click="removeAttachment(i)" title="移除">✕</button>
+          </div>
+        </div>
+
+        <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
+          <span class="kb-bar-label">已引用：</span>
+          <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '+ 添加知识库' }}</button>
+          <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeKb(kb.id)">✕</span></span>
+          <span class="kb-count">{{ selectedKBs.length }} 个知识库</span>
+        </div>
+        <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
+          <span class="kb-bar-label">未引用知识库</span>
+          <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '引用知识库' }}</button>
+        </div>
+
+        <div v-if="showKbSelector && currentSessionId" class="kb-selector-dropdown">
+          <div class="kb-selector-header">
+            <div class="kb-header-title">📚 可选知识库（{{ currentSubject }}）</div>
+            <button class="kb-close-btn" @click="closeKbSelector">✕</button>
+          </div>
+          <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
+            <div class="kb-selected-label">已引用知识库：</div>
+            <div class="kb-selected-tags">
+              <span class="kb-tag" v-for="kb in draftSelectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeDraftKb(kb.id)">✕</span></span>
+            </div>
+          </div>
+          <div class="kb-list-scroll">
+            <div v-if="Object.keys(groupedKBs).length === 0" class="kb-empty">暂无可用知识库</div>
+            <div v-for="(group, textbook) in groupedKBs" :key="textbook" class="kb-group">
+              <div class="kb-group-header" @click="toggleGroup(textbook)">
+                <span class="kb-group-arrow">{{ expandedGroups.has(textbook) ? '▼' : '▶' }}</span>
+                <span class="kb-group-name">{{ textbook || '未设置教材' }}</span>
+                <span class="kb-group-count">（{{ group.length }}）</span>
+              </div>
+              <div v-if="expandedGroups.has(textbook)" class="kb-group-items">
+                <div v-for="kb in group" :key="kb.id" class="kb-option" :class="{ selected: isKbSelected(kb.id), 'kb-disabled': kb.studentUsable === false }" @click="toggleKb(kb)">
+                  <div class="kb-check">{{ isKbSelected(kb.id) ? '✅' : (kb.studentUsable === false ? '🚫' : '⬜') }}</div>
+                  <div class="kb-option-name">{{ getKbDisplayName(kb) }}</div>
+                  <div class="kb-quality">
+                    <span v-if="kb.documentStats" class="kb-doc-badge" :class="kb.documentStats.fail > 0 ? 'badge-fail' : kb.documentStats.warn > 0 ? 'badge-warn' : kb.documentStats.pass > 0 ? 'badge-pass' : ''">
+                      {{ kb.documentStats.pass || 0 }}✅ {{ kb.documentStats.warn || 0 }}⚠️ {{ kb.documentStats.fail || 0 }}❌
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="kb-selector-footer">
+            <button class="kb-save-btn" :disabled="kbSwitchPending" @click="confirmKbSelection">{{ kbSwitchPending ? '切换中…' : `确认选择（${draftSelectedKBs.length}）` }}</button>
+          </div>
+        </div>
+
+        <div class="model-selector-row">
+          <div class="model-selector" @click="showModelPanel = !showModelPanel">
+            <span class="model-label">当前老师：</span>
+            <span class="model-name">{{ currentModelLabel }}</span>
+            <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
+          </div>
+          <div v-if="showModelPanel" class="model-panel">
+            <div class="model-panel-title">选择老师</div>
+            <div class="model-list">
+              <div v-for="m in availableModels" :key="m.id" class="model-item" :class="{ active: selectedModelId === m.id }" @click="selectModel(m.id)">
+                <div class="model-item-name">{{ m.displayName }}</div>
+                <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
+              </div>
+              <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
+            </div>
+          </div>
+        </div>
+        <div class="input-row">
+          <!-- Phase26-A: 上传按钮 -->
+          <button class="upload-btn" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传文件'">
+            <svg v-if="!isUploading" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span v-else class="upload-spinner"></span>
+          </button>
+          <!-- Phase26-A: 隐藏的文件输入 -->
+          <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
+          <input v-model="userInput" type="text" class="chat-input" placeholder="输入你想问的问题..." @keydown="handleKeydown" />
+          <button class="send-btn" @click="sendMessage()" :disabled="kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase26-A: 图片预览灯箱 -->
+    <div v-if="previewImageUrl" class="image-lightbox" @click="previewImageUrl = ''">
+      <img :src="previewImageUrl" class="lightbox-img" @click.stop />
+      <button class="lightbox-close" @click="previewImageUrl = ''">✕</button>
+    </div>
+
+    <!-- Phase26-A: 文件内容预览弹窗 -->
+    <div v-if="previewDialogVisible" class="preview-dialog-overlay" @click="closePreview">
+      <div class="preview-dialog" @click.stop>
+        <div class="preview-dialog-header">
+          <span class="preview-dialog-title">{{ previewTitle }}</span>
+          <button class="preview-dialog-close" @click="closePreview">✕</button>
+        </div>
+        <div class="preview-dialog-body">
+          <div v-if="previewLoading" class="preview-loading">加载中...</div>
+          <pre v-else class="preview-text">{{ previewContent }}</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</template>
+
+<script setup lang="ts">
+import PageHeader from '@/components/PageHeader.vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
+import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentProfile } from '@/api/student'
+import type { Attachment } from '@/types/index'
+import request from '@/api/request'
+import MarkdownIt from 'markdown-it'
+import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
+
+// ─── Markdown-it instance ───
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+
+// ─── Session state ───
+const subjects = ref<string[]>([])
+const currentSubject = ref('')
+const currentGrade = ref('')
+const sessions = ref<any[]>([])
+const currentSessionId = ref<number | null>(null)
+const messages = ref<any[]>([])
+const userInput = ref('')
+const isLoading = ref(false)
+const messagesRef = ref<HTMLElement | null>(null)
+const editingId = ref<number | null>(null)
+const renameTitle = ref('')
+
+// ─── Connection state & health check ───
+const connectionError = ref(false)
+let healthCheckTimer: ReturnType<typeof setInterval> | null = null
+
+async function startHealthCheck() {
+  const check = async () => {
+    try {
+      const res = await fetch('/api/health')
+      if (res.ok) {
+        if (connectionError.value) {
+          connectionError.value = false
+          ElMessage.success('网络连接已恢复')
+          await loadAvailableModels()
+          await loadSubjects()
+          if (currentSubject.value) {
+            await loadKBs(currentSubject.value)
+            await loadSessions()
+          }
+        }
+      } else if (!connectionError.value) {
+        connectionError.value = true
+      }
+    } catch {
+      if (!connectionError.value) {
+        connectionError.value = true
+      }
+    }
+  }
+  await check()
+  healthCheckTimer = setInterval(check, 15000)
+}
+
+function stopHealthCheck() {
+  if (healthCheckTimer) {
+    clearInterval(healthCheckTimer)
+    healthCheckTimer = null
+  }
+}
+
+async function retryConnection() {
+  connectionError.value = false
+  ElMessage.info('正在重新连接...')
+  await loadAvailableModels()
+  await loadSubjects()
+  if (currentSubject.value) {
+    await loadKBs(currentSubject.value)
+    await loadSessions()
+  }
+  if (!connectionError.value) {
+    ElMessage.success('连接已恢复')
+  }
+}
+
+// ─── Model selector ───
+const availableModels = ref<any[]>([])
+const selectedModelId = ref<number | null>(null)
+const showModelPanel = ref(false)
+const subjectSlogans: Record<string, string> = {
+  数学: '万物皆有规律，数学负责发现它',
+  语文: '文字，是思想留下的痕迹',
+  英语: '学会一种语言，就多一种看世界的方式',
+  物理: '从苹果落地到星辰运行，都遵循同样的规律',
+  化学: '世界一直在变化，而化学解释为什么',
+  生物: '生命，是自然界最精妙的系统',
+  地理: '山川湖海之间，藏着世界运行的答案',
+}
+const subjectSlogan = computed(() => subjectSlogans[currentSubject.value] || '')
+
+const currentModelLabel = computed(() => {
+  if (availableModels.value.length === 0) return '暂无可用老师'
+  const m = availableModels.value.find(m => m.id === selectedModelId.value)
+  return m ? m.label : (availableModels.value[0]?.label || '暂无可用老师')
+})
+
+// KB quality-based status text
+const kbStatusText = computed(() => {
+  if (selectedKBs.value.length === 0) return '🔴 课程资料未启用'
+  const hasValid = selectedKBs.value.some(kb => kb.studentUsable !== false)
+  const allFailed = selectedKBs.value.every(kb => kb.documentStats && kb.documentStats.pass === 0 && kb.documentStats.fail > 0)
+  if (allFailed) return '🔴 课程资料全部不可用'
+  return hasValid ? '✅ 课程资料已启用' : '⚠️ 部分资料不可用'
+})
+
+// ─── Phase26-A: Attachment state ───
+const pendingAttachments = ref<Attachment[]>([])
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const isUploading = ref(false)
+const previewImageUrl = ref('')
+
+// ─── Phase26-A: 文件预览 ───
+const previewDialogVisible = ref(false)
+const previewTitle = ref('')
+const previewContent = ref('')
+const previewLoading = ref(false)
+
+async function openFilePreview(att: Attachment) {
+  if (att.type === 'image') {
+    previewImageUrl.value = att.url
+    return
+  }
+  if (att.type === 'pdf') {
+    window.open(att.url, '_blank')
+    return
+  }
+  // TXT / DOCX / 其他：加载内容并弹窗
+  previewTitle.value = att.fileName
+  previewDialogVisible.value = true
+  previewLoading.value = true
+  previewContent.value = ''
+  try {
+    // TXT / DOCX / 其他统一走后端 document-preview 端点
+    // 后端会自动处理 UTF-8 / GBK 编码检测和 docx 解析
+    const token = localStorage.getItem('xy-token')
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
+    const resp = await fetch(baseUrl + '/student/document-preview?url=' + encodeURIComponent(att.url), {
+      headers: { 'Authorization': 'Bearer ' + token }
+    })
+    const data = await resp.json()
+    const content = data?.data?.content || data?.content || ''
+    previewContent.value = content || '（暂无法预览此文件内容）'
+  } catch (err: any) {
+    previewContent.value = '文件加载失败：' + (err.message || '未知错误')
+  }
+  previewLoading.value = false
+}
+
+function closePreview() {
+  previewDialogVisible.value = false
+  previewContent.value = ''
+  previewTitle.value = ''
+}
+
+function formatSourcePages(source: any) {
+  if (!source.pageStart) return ''
+  return source.pageEnd && source.pageEnd !== source.pageStart
+    ? `第 ${source.pageStart}-${source.pageEnd} 页`
+    : `第 ${source.pageStart} 页`
+}
+
+async function openSource(source: any) {
+  const token = localStorage.getItem('xy-token') || localStorage.getItem('token')
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
+  const fileType = String(source.fileType || '').toLowerCase()
+
+  if (fileType.includes('pdf')) {
+    try {
+      const hashQuery = source.fileHash ? `?fileHash=${encodeURIComponent(source.fileHash)}` : ''
+      const response = await fetch(`${baseUrl}/student/sources/${source.documentId}/file${hashQuery}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const blobUrl = URL.createObjectURL(await response.blob())
+      const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
+      window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
+    } catch (error: any) {
+      ElMessage.error(`教材原文件打开失败：${error.message || '未知错误'}`)
+    }
+    return
+  }
+
+  previewTitle.value = `${source.documentName}${source.chapter ? ` · ${source.chapter}` : ''}`
+  previewDialogVisible.value = true
+  previewLoading.value = true
+  previewContent.value = ''
+  try {
+    const hashQuery = source.fileHash ? `?fileHash=${encodeURIComponent(source.fileHash)}` : ''
+    const response = await fetch(`${baseUrl}/student/sources/${source.documentId}/chunks/${source.chunkId}${hashQuery}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    previewContent.value = payload?.data?.content || payload?.content || '该来源暂无可预览的原文块。'
+  } catch (error: any) {
+    previewContent.value = `来源加载失败：${error.message || '未知错误'}`
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+// ─── KB state ───
+const showKbSelector = ref(false)
+const availableKBs = ref<any[]>([])
+const selectedKBs = ref<any[]>([])
+const draftSelectedKBs = ref<any[]>([])
+const kbSwitchPending = ref(false)
+const expandedGroups = ref<Set<string>>(new Set())
+
+// ─── 消息编辑 ───
+const editingMessageId = ref<number | null>(null)
+const editContent = ref('')
+
+function startEdit(idx: number, content: string) {
+  editingMessageId.value = idx
+  editContent.value = content
+}
+
+function cancelEdit() {
+  editingMessageId.value = null
+  editContent.value = ''
+}
+
+async function confirmEdit(idx: number) {
+  const newText = editContent.value.trim()
+  if (!newText) { ElMessage.warning('内容不能为空'); return }
+  if (isLoading.value) { ElMessage.warning('请等待当前回答完成'); return }
+
+  // 更新用户消息内容
+  messages.value[idx].content = newText
+  // 删除该用户消息之后的所有消息（旧的AI回复）
+  messages.value = messages.value.slice(0, idx + 1)
+  editingMessageId.value = null
+  editContent.value = ''
+
+  // 设置 userInput 并调用发送逻辑（重新发给 AI，跳过推消息）
+  userInput.value = newText
+  await sendMessage(true)
+}
+
+// ─── Helper functions ───
+function getKbTextbookName(kb: any): string {
+  return kb.textbookName ?? kb.textbook?.name ?? ''
+}
+function getKbGradeName(kb: any): string {
+  return kb.gradeName ?? kb.grade?.name ?? ''
+}
+function getKbPromptName(kb: any): string {
+  return kb.promptName ?? kb.prompt?.name ?? ''
+}
+function getKbDisplayName(kb: any): string {
+  const subj = kb.subjectName ?? kb.subject?.name ?? '未设置学科'
+  const grade = getKbGradeName(kb) || '未设置年级'
+  const prompt = getKbPromptName(kb)
+  let display = `${subj} - ${grade} - ${kb.name}`
+  if (prompt) display += ` - ${prompt}`
+  return display
+}
+const groupedKBs = computed(() => {
+  const groups: Record<string, any[]> = {}
+  for (const kb of availableKBs.value) {
+    const key = getKbTextbookName(kb) || '未设置教材'
+    if (!groups[key]) groups[key] = []
+    groups[key].push(kb)
+  }
+  return groups
+})
+
+function isKbSelected(id: number) { return draftSelectedKBs.value.some(k => k.id === id) }
+function normalizeKbIds(ids: number[]) {
+  return [...new Set(ids.filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
+}
+function parseSessionKbIds(value: string | null | undefined) {
+  try {
+    const parsed = value ? JSON.parse(value) : []
+    return Array.isArray(parsed) ? normalizeKbIds(parsed) : []
+  } catch {
+    return []
+  }
+}
+function sameKbIds(left: number[], right: number[]) {
+  return left.length === right.length && left.every((id, index) => id === right[index])
+}
+function toggleKb(kb: any) {
+  const idx = draftSelectedKBs.value.findIndex(k => k.id === kb.id)
+  if (idx >= 0) { draftSelectedKBs.value.splice(idx, 1); return }
+  // 检查 KB 是否全 FAIL
+  if (kb.studentUsable === false && kb.documentStats?.fail > 0) {
+    ElMessage.warning('该知识库所有文档均不可用（解析失败），请先联系管理员修复')
+    return
+  }
+  draftSelectedKBs.value.push(kb)
+}
+function toggleGroup(key: string) {
+  if (expandedGroups.value.has(key)) expandedGroups.value.delete(key)
+  else expandedGroups.value.add(key)
+}
+async function openKbSelector() {
+  if (isLoading.value) {
+    ElMessage.warning('请等待当前回答完成后再切换知识库')
+    return
+  }
+  if (kbSwitchPending.value) return
+  if (showKbSelector.value) {
+    closeKbSelector()
+    return
+  }
+  draftSelectedKBs.value = [...selectedKBs.value]
+  await loadKBs(currentSubject.value)
+  const keys = Object.keys(groupedKBs.value)
+  expandedGroups.value = new Set<string>()
+  if (keys.length > 0) expandedGroups.value.add(keys[0])
+  showKbSelector.value = true
+}
+function closeKbSelector() {
+  showKbSelector.value = false
+  draftSelectedKBs.value = []
+}
+function removeDraftKb(id: number) {
+  draftSelectedKBs.value = draftSelectedKBs.value.filter(kb => kb.id !== id)
+}
+async function createSessionForKnowledgeBases(nextKBs: any[]) {
+  const payload: any = {
+    subject: currentSubject.value,
+    grade: currentGrade.value,
+    kbIds: normalizeKbIds(nextKBs.map(kb => kb.id)),
+  }
+  if (selectedModelId.value) payload.modelId = selectedModelId.value
+  const res = await createChatSession(payload)
+  const session = res.data
+  sessions.value.unshift(session)
+  currentSessionId.value = session.id
+  messages.value = []
+  const persistedIds = parseSessionKbIds(session.selectedKbIds)
+  selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
+  if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
+  ElMessage.success('已为新知识库新建对话，旧记录已保留')
+}
+
+async function applyKnowledgeBaseSelection(nextKBs: any[]) {
+  if (isLoading.value) {
+    ElMessage.warning('请等待当前回答完成后再切换知识库')
+    return
+  }
+  if (kbSwitchPending.value) return
+  kbSwitchPending.value = true
+  closeKbSelector()
+  if (!currentSessionId.value) {
+    selectedKBs.value = nextKBs
+    kbSwitchPending.value = false
+    return
+  }
+
+  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
+  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
+  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
+  if (sameKbIds(currentIds, nextIds)) {
+    kbSwitchPending.value = false
+    return
+  }
+
+  const messageCount = Math.max(
+    messages.value.length,
+    Number(currentSession?.totalMessages || 0),
+    Number(currentSession?._count?.messages || 0),
+  )
+  try {
+    if (messageCount > 0) {
+      await createSessionForKnowledgeBases(nextKBs)
+      return
+    }
+    const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
+    const persistedSession = res.data || res
+    const persistedIds = parseSessionKbIds(persistedSession.selectedKbIds)
+    selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
+    if (currentSession) currentSession.selectedKbIds = JSON.stringify(persistedIds)
+  } catch (error: any) {
+    if (error?.response?.data?.errorCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
+      try {
+        await createSessionForKnowledgeBases(nextKBs)
+      } catch (createError: any) {
+        ElMessage.error(createError?.response?.data?.message || '新建对话失败，知识库未切换')
+      }
+      return
+    }
+    ElMessage.error(error?.response?.data?.message || '知识库切换失败')
+  } finally {
+    kbSwitchPending.value = false
+  }
+}
+
+async function removeKb(id: number) {
+  if (isLoading.value) {
+    ElMessage.warning('请等待当前回答完成后再切换知识库')
+    return
+  }
+  await applyKnowledgeBaseSelection(selectedKBs.value.filter(k => k.id !== id))
+}
+async function confirmKbSelection() {
+  await applyKnowledgeBaseSelection([...draftSelectedKBs.value])
+}
+
+// ─── Phase26-A: 文件上传 ───
+function triggerFileInput() {
+  if (isUploading.value) return
+  fileInputRef.value?.click()
+}
+
+async function handleFileSelect(e: Event) {
+  const input = e.target as HTMLInputElement
+  if (!input.files || input.files.length === 0) return
+  await uploadFiles(Array.from(input.files))
+  input.value = '' // reset so same file can be re-selected
+}
+
+async function handlePaste(e: ClipboardEvent) {
+  const items = e.clipboardData?.items
+  if (!items) return
+  const imageFiles: File[] = []
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (item.type.startsWith('image/')) {
+      const file = item.getAsFile()
+      if (file) imageFiles.push(file)
+    }
+  }
+  if (imageFiles.length > 0) {
+    e.preventDefault()
+    await uploadFiles(imageFiles)
+  }
+}
+
+async function handleDrop(e: DragEvent) {
+  const files = e.dataTransfer?.files
+  if (!files || files.length === 0) return
+  await uploadFiles(Array.from(files))
+}
+
+async function uploadFiles(files: File[]) {
+  isUploading.value = true
+  for (const file of files) {
+    try {
+      const res = await uploadFile(file)
+      const data = res.data
+      pendingAttachments.value.push({
+        type: data.type,
+        url: data.url,
+        fileName: data.fileName,
+        mimeType: data.mimeType,
+        size: data.size,
+      })
+    } catch (err: any) {
+      ElMessage.error(`上传失败: ${file.name} — ${err?.response?.data?.message || err.message || '未知错误'}`)
+    }
+  }
+  isUploading.value = false
+}
+
+function removeAttachment(index: number) {
+  pendingAttachments.value.splice(index, 1)
+}
+
+function getFileIcon(type: string): string {
+  const icons: Record<string, string> = {
+    image: '🖼️',
+    pdf: '📄',
+    word: '📝',
+    excel: '📊',
+    csv: '📊',
+    txt: '📃',
+  }
+  return icons[type] || '📁'
+}
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes === 0) return ''
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+}
+
+function formatTime(d: string) {
+  if (!d) return ''
+  const date = new Date(d); const now = new Date()
+  if (date.toDateString() === now.toDateString()) return `今天 ${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`
+  return `${date.getMonth()+1}/${date.getDate()}`
+}
+
+// ─── 智能滚动 ───
+const SCROLL_THRESHOLD = 80;
+function isNearBottom() {
+  var el = messagesRef.value;
+  if (!el) return true;
+  return el.scrollHeight - el.scrollTop - el.clientHeight < SCROLL_THRESHOLD;
+}
+
+function scrollToBottom(force: boolean) {
+  if (!force && !isNearBottom()) return;
+  nextTick(function() {
+    if (messagesRef.value) messagesRef.value.scrollTop = messagesRef.value.scrollHeight;
+  });
+}
+
+// ─── Markdown renderer using markdown-it ───
+function renderMarkdown(text: string): string {
+  if (!text) return "";
+  // Pre-process: strip LaTeX delimiters before markdown rendering
+  var h = text;
+  h = h.split('\\(').join('').split('\\)').join('').split('\\[').join('').split('\\]').join('');
+  h = h.split('\\times').join('×').split('\\div').join('÷');
+  h = h.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '$1/$2');
+  h = h.replace(/\\sqrt\{([^}]+)\}/g, '√($1)');
+  const diagramResult = extractMathDiagrams(h);
+  return restoreMathDiagrams(md.render(diagramResult.markdown), diagramResult.diagrams);
+}
+// ─── API calls ───
+async function loadStudentGrade() {
+  try {
+    const res = await getStudentProfile()
+    const gradeId = (res as any)?.data?.grade || (res as any)?.grade
+    if (gradeId) {
+      const gradeMap: Record<number, string> = { 1:'三年级', 2:'四年级', 3:'五年级', 5:'六年级', 6:'七年级', 7:'八年级', 8:'九年级' }
+      currentGrade.value = gradeMap[gradeId] || '五年级'
+    }
+  } catch {
+    if (!currentGrade.value) currentGrade.value = '五年级'
+  }
+}
+async function loadAvailableModels() {
+  try { const res = await request.get('/student/available-ai-models'); availableModels.value = res.data || [] }
+  catch { availableModels.value = []; connectionError.value = true }
+}
+async function selectModel(modelId: number) {
+  if (!currentSessionId.value) {
+    selectedModelId.value = modelId; showModelPanel.value = false; return
+  }
+  try {
+    await request.put('/student/chat-sessions/' + currentSessionId.value + '/model', { modelId })
+    selectedModelId.value = modelId; showModelPanel.value = false
+  } catch (err: any) { ElMessage.error(err?.response?.data?.message || '切换模型失败') }
+}
+async function loadSubjects() {
+  try {
+    const res = await request.get('/student/subjects')
+    const list = res.data || []
+    const names = list.filter((s: any) => s.isActive).map((s: any) => s.name)
+    subjects.value = names
+    if (names.length > 0 && !currentSubject.value) currentSubject.value = names[0]
+    if (names.length > 0 && names.indexOf(currentSubject.value) === -1) currentSubject.value = names[0]
+  } catch {
+    subjects.value = ['数学', '英语', '语文']
+    currentSubject.value = '数学'
+    connectionError.value = true
+  }
+}
+async function loadKBs(subject: string) {
+  if (!subject) return
+  try { const res = await request.get('/student/knowledge-bases', { params: { subject } }); availableKBs.value = res.data || [] }
+  catch { availableKBs.value = []; connectionError.value = true }
+}
+async function loadSessions() {
+  if (!currentSubject.value) return
+  try {
+    const res = await getChatSessions(currentSubject.value)
+    sessions.value = res.data || []
+    if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
+      currentSessionId.value = null; messages.value = []; selectedKBs.value = []
+    }
+    // 如果有历史对话且未选中任何对话，默认选中最近一次
+    if (!currentSessionId.value && sessions.value.length > 0) {
+      await switchSession(sessions.value[0].id)
+      return
+    }
+    if (currentSessionId.value) {
+      const cur = sessions.value.find(s => s.id === currentSessionId.value)
+      if (cur?.selectedModel?.id) selectedModelId.value = cur.selectedModel.id
+    }
+  } catch {
+    // 不丢失已有会话—静默失败，保留当前显示的数据
+    if (sessions.value.length === 0) connectionError.value = true
+  }
+}
+
+async function switchSession(id: number) {
+  currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
+  try {
+    const res = await getChatMessages(id)
+    messages.value = res.data || []
+    const session = sessions.value.find(s => s.id === id)
+    if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
+    if (session?.selectedKbIds) {
+      try {
+        const ids = JSON.parse(session.selectedKbIds)
+        if (ids.length > 0) {
+          const kbRes = await request.get('/student/knowledge-bases', { params: { subject: currentSubject.value } })
+          const allKBs = kbRes.data || []
+          selectedKBs.value = allKBs.filter((k: any) => ids.includes(k.id))
+        }
+      } catch {}
+    }
+    scrollToBottom(true)
+  } catch {
+    connectionError.value = true
+  }
+}
+async function createNewSession() {
+  if (!currentSubject.value) return
+  try {
+    const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
+    if (selectedKBs.value.length > 0) payload.kbIds = selectedKBs.value.map(k => k.id)
+    if (selectedModelId.value) payload.modelId = selectedModelId.value
+    const res = await createChatSession(payload)
+    const session = res.data
+    sessions.value.unshift(session)
+    currentSessionId.value = session.id
+    messages.value = []
+    showKbSelector.value = false
+    if (session.selectedModel) selectedModelId.value = session.selectedModel.id
+  } catch {
+    connectionError.value = true
+    ElMessage.error('创建对话失败，请检查网络连接')
+  }
+}
+function startRename(session: any) { editingId.value = session.id; renameTitle.value = session.title || '' }
+function cancelRename() { editingId.value = null; renameTitle.value = '' }
+async function confirmRename(id: number) {
+  const session = sessions.value.find(s => s.id === id)
+  if (!session) { cancelRename(); return }
+  const newTitle = renameTitle.value.trim()
+  if (newTitle === session.title) { cancelRename(); return }
+  if (!newTitle) { ElMessage.warning('对话名称不能为空'); cancelRename(); return }
+  try { await updateChatSession(id, { title: newTitle }); session.title = newTitle; cancelRename() }
+  catch { ElMessage.error('保存失败'); cancelRename() }
+}
+async function deleteSession(id: number) {
+  if (!confirm('确定要删除此对话吗？')) return
+  try {
+    await deleteChatSession(id)
+    sessions.value = sessions.value.filter(s => s.id !== id)
+    if (currentSessionId.value === id) { currentSessionId.value = null; messages.value = []; selectedKBs.value = [] }
+  } catch {
+    ElMessage.error('删除对话失败，请重试')
+  }
+}
+
+async function clearAllSessions() {
+  if (!confirm('⚠️ 确定要清空所有AI历史对话和记忆吗？此操作不可恢复！')) return
+  try {
+    const res: any = await clearAllChatSessions()
+    const d = res.data || res
+    sessions.value = []
+    currentSessionId.value = null
+    messages.value = []
+    selectedKBs.value = []
+    ElMessage.success(d.message || '已清空所有对话')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message || '清空失败，请重试')
+  }
+}
+async function switchSubject(sub: string) {
+  currentSubject.value = sub
+  currentSessionId.value = null; messages.value = []; selectedKBs.value = []; showKbSelector.value = false
+  await loadKBs(sub); await loadSessions()
+}
+
+// ─── Send message ───
+function handleKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault()
+    sendMessage()
+  }
+}
+
+async function sendMessage(skipUserPush?: boolean) {
+  if (kbSwitchPending.value) {
+    ElMessage.warning('知识库正在切换，请稍后再发送')
+    return
+  }
+  const sendContent = userInput.value.trim()
+  const hasAttachments = pendingAttachments.value.length > 0
+  if (!sendContent && !hasAttachments) return
+  if (!currentSessionId.value) {
+    console.warn('[sendMessage] No session, auto-creating...')
+    await createNewSession()
+    if (!currentSessionId.value) {
+      ElMessage.error('当前没有可用对话，请新建对话后再发送')
+      return
+    }
+  }
+
+  // Phase26-A: 提取附件并清空输入区
+  const attachments = hasAttachments ? pendingAttachments.value.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
+  pendingAttachments.value = []
+  userInput.value = ''
+  const content = sendContent
+  const sendingSessionId = currentSessionId.value
+  const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
+  const sendingMessages = messages.value
+
+  // Push user message (with attachments if any) — skip when editing existing message
+  if (!skipUserPush) {
+    sendingMessages.push({ role: 'user', content, attachments })
+  }
+  scrollToBottom(true)
+  isLoading.value = true
+
+  const msgIdx = sendingMessages.length;
+  sendingMessages.push({ role: 'assistant', content: '', streaming: true });
+  scrollToBottom(true);
+
+  // SSE 流式输出 — 添加60秒总超时，防止永久挂起
+  const controller = new AbortController();
+  const sseTimeout = setTimeout(() => controller.abort(), 60000);
+
+  try {
+    const token = localStorage.getItem('xy-token');
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
+    const url = baseUrl + '/student/chat-sessions/' + sendingSessionId + '/messages/stream';
+
+    const response = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds }),
+    });
+
+    if (!response.ok || !response.body) {
+      throw new Error('SSE not available (status=' + response.status + ')');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let fullContent = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+      buffer = parts.pop() || '';
+      for (const part of parts) {
+        if (part.startsWith('event: error')) {
+          // SSE error event from backend — extract and throw to trigger fallback
+          const dataMatch = part.match(/data:\s*(.*)/);
+          const errorMsg = dataMatch ? dataMatch[1] : '未知错误';
+          throw new Error('SSE error: ' + errorMsg);
+        } else if (part.startsWith('event: done')) {
+          const dataMatch = part.match(/data:\s*(.*)/);
+          if (dataMatch) {
+            try {
+              const donePayload = JSON.parse(dataMatch[1]);
+              sendingMessages[msgIdx].sources = donePayload.sources || [];
+            } catch {}
+          }
+        } else if (part.startsWith('data: ')) {
+          const dataStr = part.slice(6).trim();
+          if (dataStr === '{}') continue;
+          try {
+            const parsed = JSON.parse(dataStr);
+            if (parsed.t) {
+              fullContent += parsed.t;
+              sendingMessages[msgIdx].content = fullContent;
+              scrollToBottom(false);
+            }
+          } catch (e) {
+            fullContent += dataStr;
+            sendingMessages[msgIdx].content = fullContent;
+            scrollToBottom(false);
+          }
+        }
+      }
+    }
+
+    sendingMessages[msgIdx].content = fullContent;
+    delete sendingMessages[msgIdx].streaming;
+    // 后台刷新会话列表（失败也不影响当前显示）
+    try { await loadSessions() } catch {}
+  } catch (err) {
+    clearTimeout(sseTimeout);
+    console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
+    delete sendingMessages[msgIdx].streaming;
+
+    try {
+      const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', { content, attachments, kbIds: sendingKbIds });
+      const msg = (res as any).data || {};
+      sendingMessages[msgIdx].content = msg.content || '';
+      sendingMessages[msgIdx].sources = msg.sources || [];
+      sendingMessages[msgIdx].debug = msg.debug || null;
+      scrollToBottom(false);
+      try { await loadSessions() } catch {}
+    } catch (e2) {
+      console.error('[sendMessage] Fallback also failed:', (e2 as any)?.message || e2);
+      const errorData = (e2 as any)?.response?.data
+      sendingMessages[msgIdx].content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
+        ? errorData.message
+        : '抱歉，暂时无法回复，请稍后再试。';
+      scrollToBottom(false);
+    }
+  }
+  isLoading.value = false
+}
+
+onMounted(async () => {
+  await loadStudentGrade()
+  await loadAvailableModels()
+  await loadSubjects()
+  if (currentSubject.value) {
+    await loadKBs(currentSubject.value)
+    await loadSessions()
+  }
+  if (!selectedModelId.value && availableModels.value.length > 0) {
+    selectedModelId.value = availableModels.value[0].id
+  }
+  // Phase26-B: 启动健康检查，后端断连时用户可见
+  startHealthCheck()
+})
+
+onUnmounted(() => {
+  stopHealthCheck()
+})
+</script>
+
+<style scoped>
+/* ═══ 外层容器 — 填满父容器，禁止页面级滚动 ═══ */
+.ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+
+/* ═══ 对话主布局 — 左右分栏，填充剩余高度 ═══ */
+.ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; background: var(--color-bg-card); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
+
+.conversation-sidebar { width: 260px; border-right: 1px solid var(--color-border-light); display: flex; flex-direction: column; background: #fafaf8; flex-shrink: 0; }
+.sidebar-header { padding: var(--space-md); border-bottom: 1px solid var(--color-border-light); display: flex; justify-content: space-between; align-items: center; }
+.sidebar-header h3 { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); margin: 0; }
+.new-chat-btn { padding: 6px 12px; border: none; background: var(--color-primary); color: #fff; border-radius: var(--radius-md); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.conversation-list { flex: 1; overflow-y: auto; padding: var(--space-sm); }
+.conversation-item { display: flex; align-items: center; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-md); margin-bottom: 2px; }
+.conversation-item.active { background: var(--color-primary-bg); border-left: 3px solid var(--color-primary); }
+.conv-main { display: flex; gap: var(--space-sm); align-items: center; flex: 1; min-width: 0; cursor: pointer; padding: var(--space-xs) 0; }
+.conv-icon { font-size: 18px; flex-shrink: 0; }
+.conv-info { min-width: 0; flex: 1; }
+.conv-title { font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-time { font-size: 11px; color: var(--color-text-placeholder); }
+.conv-actions { display: flex; gap: 2px; opacity: 0; transition: opacity var(--transition-fast); flex-shrink: 0; }
+.conversation-item:hover .conv-actions { opacity: 1; }
+.conv-btn { background: none; border: none; font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+.rename-input { width: 100%; height: 24px; border: 1px solid var(--color-primary); border-radius: 4px; padding: 0 6px; font-size: 12px; outline: none; }
+.no-conv { text-align: center; padding: var(--space-xl); color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.chat-header { display: flex; justify-content: space-between; align-items: center; padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--color-border-light); }
+.chat-header-left { display: flex; align-items: center; gap: var(--space-sm); }
+.chat-header-icon { font-size: 28px; }
+.chat-header-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.chat-header-sub { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.chat-header-slogan { font-size: 11px; color: var(--color-text-placeholder); font-style: italic; margin-top: 1px; }
+.chat-header-right { display: flex; gap: var(--space-sm); }
+.header-badge { font-size: 11px; padding: 3px 8px; border-radius: 10px; }
+.badge-on { background: #F0FAF4; color: var(--color-success); }
+.badge-off { background: #FFF0F0; color: #E54545; }
+.subject-selector { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--color-border-light); background: var(--color-bg); }
+.subj-label { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.subj-tag { padding: 4px 14px; border: 1px solid var(--color-border); border-radius: 14px; font-size: var(--font-size-xs); cursor: pointer; color: var(--color-text-regular); }
+.subj-tag:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.subj-tag.active { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.grade-label { margin-left: auto; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.grade-value { font-size: var(--font-size-xs); color: var(--color-text-regular); font-weight: var(--font-weight-medium); }
+.connection-error-banner { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; background: #FFF3E0; color: #E65100; font-size: 13px; border-bottom: 1px solid #FFE0B2; }
+.retry-btn { padding: 4px 12px; border: 1px solid #E65100; background: #fff; color: #E65100; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.retry-btn:hover { background: #E65100; color: #fff; }
+.messages-area { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-lg) var(--space-lg) 24px; display: flex; flex-direction: column; gap: var(--space-md); scroll-behavior: smooth; }
+.message-row { display: flex; gap: var(--space-sm); max-width: 85%; }
+.message-row.user { align-self: flex-end; flex-direction: row-reverse; }
+.message-row.assistant { align-self: flex-start; }
+.msg-avatar { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; background: var(--color-bg); flex-shrink: 0; }
+.msg-bubble { padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md); }
+.message-row.assistant .msg-bubble { background: var(--color-bg); border: 1px solid var(--color-border-light); max-width: 820px; }
+.message-row.user .msg-bubble { background: var(--color-primary); color: #fff; }
+.msg-name { font-size: 11px; color: var(--color-text-secondary); margin-bottom: 4px; font-weight: var(--font-weight-medium); }
+.loading-text .dot { display: inline-block; font-size: 24px; animation: blink 1.4s infinite; }
+.loading-text .dot:nth-child(2) { animation-delay: 0.2s; }
+.loading-text .dot:nth-child(3) { animation-delay: 0.4s; }
+@keyframes blink { 0%,80%,100% { opacity:0 } 40% { opacity:1 } }
+.welcome-message { text-align: center; margin: auto; padding: var(--space-3xl); }
+.welcome-icon { font-size: 64px; margin-bottom: var(--space-md); }
+.welcome-message h3 { font-size: var(--font-size-xl); color: var(--color-text-primary); margin-bottom: var(--space-sm); }
+.welcome-message p { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.input-area { border-top: 1px solid var(--color-border-light); flex-shrink: 0; position: sticky; bottom: 0; z-index: 10; background: #fff; }
+.selected-kb-bar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-lg); background: var(--color-primary-bg); flex-wrap: wrap; }
+.kb-bar-empty { background: var(--color-bg); }
+.kb-bar-label { font-size: 11px; color: var(--color-text-secondary); }
+.kb-tag { font-size: 11px; background: #fff; border: 1px solid var(--color-primary); border-radius: 12px; padding: 2px 10px; color: var(--color-primary); display: inline-flex; align-items: center; gap: 4px; }
+.kb-remove { cursor: pointer; font-size: 10px; opacity: 0.6; }
+.kb-count { font-size: 10px; color: var(--color-text-placeholder); }
+.kb-add-btn, .kb-add-btn-first { font-size: 11px; color: var(--color-primary); background: none; border: 1px dashed var(--color-primary); border-radius: 12px; padding: 2px 10px; cursor: pointer; flex-shrink: 0; }
+.kb-add-btn-first { border-style: solid; background: var(--color-primary); color: #fff; margin-right: 4px; }
+.kb-selector-dropdown { position: absolute; bottom: 100%; left: 0; right: 0; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: 0 -4px 16px rgba(0,0,0,0.1); z-index: 10; display: flex; flex-direction: column; max-height: 50vh; }
+.kb-selector-header { display: flex; justify-content: space-between; align-items: center; padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--color-border-light); flex-shrink: 0; }
+.kb-header-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.kb-quality { display: flex; align-items: center; margin-left: 4px; flex-shrink: 0; }
+.kb-doc-badge { font-size: 10px; padding: 1px 4px; border-radius: 6px; white-space: nowrap; line-height: 1.4; }
+.kb-doc-badge.badge-pass { background: #e8f5e9; color: #2e7d32; }
+.kb-doc-badge.badge-warn { background: #fff8e1; color: #f57f17; }
+.kb-doc-badge.badge-fail { background: #ffebee; color: #c62828; }
+.kb-close-btn { background: none; border: none; font-size: 16px; cursor: pointer; color: var(--color-text-secondary); }
+.kb-selected-summary { padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--color-border-light); background: var(--color-primary-bg); flex-shrink: 0; }
+.kb-selected-label { font-size: 11px; color: var(--color-text-secondary); margin-bottom: 4px; }
+.kb-selected-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.kb-list-scroll { overflow-y: auto; flex: 1; }
+.kb-group-header { display: flex; align-items: center; gap: 6px; padding: 8px 16px; cursor: pointer; border-bottom: 1px solid var(--color-border-light); user-select: none; }
+.kb-group-header:hover { background: var(--color-primary-bg); }
+.kb-group-arrow { font-size: 10px; color: var(--color-text-placeholder); width: 12px; flex-shrink: 0; }
+.kb-group-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); flex: 1; }
+.kb-group-count { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.kb-group-items { padding-left: 32px; }
+.kb-option { display: flex; align-items: center; gap: 6px; padding: 6px 12px; cursor: pointer; border-bottom: 1px solid var(--color-border-light); }
+.kb-option:hover { background: var(--color-primary-bg); }
+.kb-option.selected { background: var(--color-primary-bg); }
+.kb-option.kb-disabled { opacity: 0.5; cursor: not-allowed; }
+.kb-check { font-size: 14px; flex-shrink: 0; }
+.kb-option-name { font-size: var(--font-size-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.kb-empty { padding: var(--space-lg); text-align: center; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.kb-selector-footer { padding: var(--space-sm) var(--space-lg); border-top: 1px solid var(--color-border-light); display: flex; justify-content: flex-end; flex-shrink: 0; }
+.kb-save-btn { padding: 8px 24px; background: var(--color-primary); color: #fff; border: none; border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; }
+.model-selector-row { position: relative; padding: var(--space-xs) var(--space-lg); }
+.model-selector { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); user-select: none; }
+.model-selector:hover { border-color: var(--color-primary); }
+.model-label { font-size: 12px; color: var(--color-text-secondary); }
+.model-name { font-size: 13px; color: var(--color-primary); font-weight: 600; }
+.model-arrow { font-size: 10px; color: var(--color-text-placeholder); }
+.model-panel { position: absolute; bottom: 100%; left: 16px; width: 280px; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 -4px 20px rgba(0,0,0,0.12); z-index: 20; margin-bottom: 8px; }
+.model-panel-title { padding: 12px 16px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--color-border-light); }
+.model-list { max-height: 260px; overflow-y: auto; padding: 4px; }
+.model-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: var(--radius-md); cursor: pointer; }
+.model-item:hover { background: var(--color-primary-bg); }
+.model-item.active { background: var(--color-primary-bg); border: 1px solid var(--color-primary); }
+.model-item-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
+.model-item-tag { font-size: 11px; color: var(--color-text-secondary); }
+.model-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 13px; }
+.input-row { display: flex; gap: var(--space-sm); padding: 0 var(--space-lg) 20px; background: #fff; }
+.chat-input { flex: 1; height: 44px; padding: 0 16px; border: 1px solid var(--color-border); border-radius: var(--radius-lg); outline: none; font-size: var(--font-size-sm); }
+.chat-input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary-bg); }
+.send-btn { width: 44px; height: 44px; border: none; border-radius: 50%; background: var(--color-primary); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.send-btn:hover { background: var(--color-primary-dark); }
+.send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.msg-debug { font-size: 11px; margin-top: 6px; padding-top: 4px; border-top: 1px dashed #eee; }
+.source-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
+.source-section-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
+.source-card { width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border: 1px solid #ead9b8; border-radius: 9px; background: #fffdf8; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.source-card:hover { border-color: var(--color-primary); box-shadow: 0 4px 12px rgba(253, 180, 65, .12); transform: translateY(-1px); }
+.source-label { flex-shrink: 0; color: #a66500; font-size: 12px; font-weight: 700; line-height: 1.5; }
+.source-card-main { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.source-document { color: var(--color-text-primary); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-location { color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
+.source-snippet { color: var(--color-text-regular); font-size: 11px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.source-open { flex-shrink: 0; color: var(--color-primary-dark); font-size: 11px; line-height: 1.5; }
+.msg-debug summary { color: #bbb; cursor: pointer; font-size: 11px; user-select: none; }
+.msg-debug .debug-body { color: #aaa; font-size: 10px; line-height: 1.6; margin-top: 4px; }
+.msg-row-actions { display: flex; gap: 4px; margin-top: 4px; }
+.msg-action-btn { background: none; border: none; font-size: 12px; cursor: pointer; padding: 2px 6px; border-radius: 4px; color: #909399; transition: all 0.15s; }
+.msg-action-btn:hover { background: #F5F5F5; color: #409EFF; }
+.editing-area { margin: 4px 0; }
+.edit-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+.debug-error { color: #f56c6c; }
+.msg-text h1, .msg-text h2, .msg-text h3 { margin: 8px 0 4px; font-weight: 600; color: var(--color-text-primary); }
+.msg-text p { margin: 6px 0; line-height: 1.7; }
+.msg-text ul, .msg-text ol { padding-left: 20px; margin: 4px 0; }
+.msg-text li { margin: 2px 0; line-height: 1.6; }
+.msg-text strong { font-weight: 700; color: var(--color-text-primary); }
+.msg-text blockquote { border-left: 3px solid var(--color-primary); padding: 4px 12px; margin: 8px 0; background: var(--color-primary-bg); border-radius: 0 4px 4px 0; color: var(--color-text-secondary); }
+
+/* ═══ 向阳学力教辅风格表格（仅 AI 消息区域内） ═══ */
+/* 使用 :deep() 穿透 scoped，让 v-html 注入的表格元素也能匹配 */
+.msg-text :deep(table) { width: 100%; min-width: 520px; margin: 12px 0; border-collapse: separate; border-spacing: 0; background: #fffdf8; border: 1px solid #f1dfbd; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(253, 180, 65, 0.08); font-size: 14px; }
+.msg-text :deep(thead) { background: #fff3d8; }
+.msg-text :deep(th) { padding: 10px 12px; color: #333; font-weight: 700; text-align: left; border-bottom: 1px solid #f0d8a8; white-space: nowrap; }
+.msg-text :deep(td) { padding: 10px 12px; color: #333; line-height: 1.7; vertical-align: top; border-bottom: 1px solid #f4ead8; word-break: break-word; white-space: normal; }
+.msg-text :deep(tbody tr:nth-child(even)) { background: #fffaf0; }
+.msg-text :deep(tbody tr:hover) { background: #fff7e8; }
+.msg-text :deep(tbody tr:last-child td) { border-bottom: none; }
+.msg-text :deep(td:first-child) { font-weight: 600; }
+.msg-text :deep(.math-diagram) { width: min(560px, 100%); margin: 14px 0; padding: 12px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #fff; }
+.msg-text :deep(.math-diagram figcaption) { margin: 0 0 8px; color: var(--color-text-primary); font-size: 13px; font-weight: 700; text-align: center; }
+.msg-text :deep(.math-diagram svg) { display: block; width: 100%; height: auto; min-height: 220px; }
+.msg-text :deep(.math-grid) { stroke: #e8ede9; stroke-width: 1; }
+.msg-text :deep(.math-axis) { stroke: #728078; stroke-width: 1.4; }
+.msg-text :deep(.math-shape) { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.msg-text :deep(.math-dashed) { stroke-dasharray: 7 6; }
+.msg-text :deep(.math-label) { fill: #33433a; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.msg-text :deep(.math-point) { stroke: #fff; stroke-width: 1.5; }
+/* 过宽表格在当前消息气泡内横向滚动 */
+.msg-text { overflow-x: auto; }
+
+@media (max-width: 768px) {
+  .msg-text :deep(table) { min-width: 480px; font-size: 13px; }
+  .msg-text :deep(th),
+  .msg-text :deep(td) { padding: 8px 10px; }
+}
+
+.msg-text code { background: #f5f5f5; padding: 1px 5px; border-radius: 3px; font-size: 12px; font-family: 'Menlo', 'Monaco', monospace; color: #d63384; }
+.msg-text pre { background: #f5f5f5; padding: 12px 16px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
+.msg-text pre code { background: none; padding: 0; color: #333; font-size: 13px; }
+.msg-text hr { border: none; border-top: 1px solid #e0e0e0; margin: 16px 0; }
+.msg-text h1 { font-size: 18px; }
+.msg-text h2 { font-size: 16px; }
+.msg-text h3 { font-size: 15px; }
+.msg-text p { margin: 6px 0; line-height: 1.7; }
+.msg-text ul, .msg-text ol { padding-left: 20px; margin: 6px 0; }
+.msg-text li { margin: 2px 0; }
+
+/* ═══ Phase26-A: 附件样式 ═══ */
+/* 发送前附件预览 */
+.pending-attachments { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--color-border-light); overflow-x: auto; background: #fafaf8; flex-shrink: 0; }
+.pending-att-item { position: relative; flex-shrink: 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--color-border); background: #fff; }
+.pending-att-img-wrap { width: 72px; height: 72px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.pending-att-img { width: 100%; height: 100%; object-fit: cover; cursor: pointer; }
+.pending-att-file { display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-width: 140px; }
+.pending-att-icon { font-size: 20px; }
+.pending-att-info { min-width: 0; flex: 1; }
+.pending-att-name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-primary); }
+.pending-att-size { font-size: 10px; color: var(--color-text-placeholder); }
+.pending-att-remove { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: none; background: rgba(0,0,0,0.5); color: #fff; border-radius: 50%; font-size: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.pending-att-remove:hover { background: rgba(0,0,0,0.7); }
+
+/* 上传按钮 */
+.upload-btn { width: 44px; height: 44px; border: 1px solid var(--color-border); border-radius: 50%; background: var(--color-bg); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--color-text-secondary); transition: all 0.2s; }
+.upload-btn:hover { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-primary-bg); }
+.upload-spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--color-border); border-top-color: var(--color-primary); border-radius: 50%; animation: uploadSpin 0.6s linear infinite; }
+@keyframes uploadSpin { to { transform: rotate(360deg); } }
+
+/* 消息附件 */
+.msg-attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.15); }
+.message-row.user .msg-attachments { border-top-color: rgba(255,255,255,0.2); }
+.message-row.assistant .msg-attachments { border-top-color: var(--color-border-light); }
+.msg-att-item { flex-shrink: 0; border-radius: 6px; overflow: hidden; }
+.msg-att-img-wrap { width: 120px; height: 120px; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; border-radius: 6px; border: 1px solid var(--color-border-light); }
+.msg-att-img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.2s; }
+.msg-att-img:hover { transform: scale(1.05); }
+.msg-att-file { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--color-border-light); border-radius: 6px; min-width: 160px; background: var(--color-bg); }
+.message-row.user .msg-att-file { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.2); }
+.msg-att-icon { font-size: 22px; }
+.msg-att-info { min-width: 0; flex: 1; }
+.msg-att-name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-text-primary); }
+.message-row.user .msg-att-name { color: #fff; }
+.msg-att-size { font-size: 10px; color: var(--color-text-placeholder); }
+.message-row.user .msg-att-size { color: rgba(255,255,255,0.6); }
+.msg-att-download { text-decoration: none; font-size: 16px; flex-shrink: 0; opacity: 0.7; }
+.msg-att-download:hover { opacity: 1; }
+
+/* 图片预览灯箱 */
+.image-lightbox { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); z-index: 9999; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.lightbox-img { max-width: 90vw; max-height: 90vh; object-fit: contain; border-radius: 8px; cursor: default; }
+.lightbox-close { position: absolute; top: 20px; right: 20px; width: 40px; height: 40px; border: none; background: rgba(255,255,255,0.2); color: #fff; border-radius: 50%; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.lightbox-close:hover { background: rgba(255,255,255,0.4); }
+
+/* Phase26-A: 文件内容预览弹窗 */
+.preview-dialog-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 9998; display: flex; align-items: center; justify-content: center; }
+.preview-dialog { background: #fff; border-radius: 12px; width: 700px; max-width: 90vw; max-height: 80vh; display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0,0,0,0.2); }
+.preview-dialog-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--color-border-light); flex-shrink: 0; }
+.preview-dialog-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 600px; }
+.preview-dialog-close { width: 28px; height: 28px; border: none; background: var(--color-bg); border-radius: 50%; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--color-text-secondary); }
+.preview-dialog-close:hover { background: var(--color-border-light); }
+.preview-dialog-body { flex: 1; overflow-y: auto; padding: 20px; }
+.preview-loading { text-align: center; color: var(--color-text-secondary); padding: 40px; font-size: 14px; }
+.preview-text { font-size: 13px; line-height: 1.8; color: var(--color-text-primary); white-space: pre-wrap; word-break: break-word; margin: 0; font-family: 'PingFang SC', 'Microsoft YaHei', monospace; }
+
+/* ─── 侧边栏底部：清空所有对话 ─── */
+.sidebar-footer { padding: 8px 12px; border-top: 1px solid var(--color-border-light); flex-shrink: 0; }
+.clear-all-btn { width: 100%; padding: 8px; border: 1px solid #f56c6c; background: #fff; color: #f56c6c; border-radius: var(--radius-md); font-size: 12px; cursor: pointer; transition: all 0.2s; }
+.clear-all-btn:hover:not(:disabled) { background: #fef0f0; }
+.clear-all-btn:disabled { border-color: var(--color-border); color: var(--color-text-placeholder); cursor: not-allowed; }
+
+</style>

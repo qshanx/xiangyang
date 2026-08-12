@@ -1,0 +1,75 @@
+import katex from 'katex'
+
+const SYMBOLS: Array<[RegExp, string]> = [
+  [/\\triangle\b/g, '△'],
+  [/\\angle\b/g, '∠'],
+  [/\\sim\b/g, '∼'],
+  [/\\cong\b/g, '≅'],
+  [/\\perp\b/g, '⟂'],
+  [/\\parallel\b/g, '∥'],
+  [/\\(?:leq|le)\b/g, '≤'],
+  [/\\(?:geq|ge)\b/g, '≥'],
+  [/\\(?:neq|ne)\b/g, '≠'],
+  [/\\times\b/g, '×'],
+  [/\\div\b/g, '÷'],
+  [/\\pm\b/g, '±'],
+  [/\\cdot\b/g, '·'],
+  [/\\infty\b/g, '∞'],
+]
+
+function transformOutsideCode(markdown: string, transform: (text: string) => string): string {
+  return markdown
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .map(segment => segment.startsWith('`') ? segment : transform(segment))
+    .join('')
+}
+
+function replaceSymbols(text: string): string {
+  return SYMBOLS.reduce((result, [pattern, symbol]) => result.replace(pattern, symbol), text)
+}
+
+export function normalizeMathSymbols(markdown: string): string {
+  return transformOutsideCode(markdown, replaceSymbols)
+}
+
+function renderFormula(source: string, displayMode: boolean): string {
+  return katex.renderToString(source.trim(), {
+    displayMode,
+    throwOnError: false,
+    strict: 'ignore',
+    trust: false,
+    output: 'htmlAndMathml',
+  })
+}
+
+export function extractMathExpressions(markdown: string): { markdown: string; expressions: string[] } {
+  const expressions: string[] = []
+  const markerFor = (source: string, displayMode: boolean) => {
+    const index = expressions.push(renderFormula(source, displayMode)) - 1
+    return displayMode
+      ? `\n\nXY_MATH_EXPRESSION_${index}\n\n`
+      : `XY_MATH_EXPRESSION_${index}`
+  }
+
+  const output = transformOutsideCode(markdown, text => {
+    let result = text
+      .replace(/\$\$([\s\S]+?)\$\$/g, (_original, source: string) => markerFor(source, true))
+      .replace(/\\\[([\s\S]+?)\\\]/g, (_original, source: string) => markerFor(source, true))
+      .replace(/\$([^$\n]+?)\$/g, (_original, source: string) => markerFor(source, false))
+      .replace(/\\\(([\s\S]+?)\\\)/g, (_original, source: string) => markerFor(source, false))
+      .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, (_original, numerator: string, denominator: string) =>
+        markerFor(`\\frac{${numerator}}{${denominator}}`, false),
+      )
+    result = replaceSymbols(result)
+    return result
+  })
+
+  return { markdown: output, expressions }
+}
+
+export function restoreMathExpressions(html: string, expressions: string[]): string {
+  return expressions.reduce((result, expression, index) => {
+    const marker = `XY_MATH_EXPRESSION_${index}`
+    return result.replace(`<p>${marker}</p>`, expression).replace(marker, expression)
+  }, html)
+}

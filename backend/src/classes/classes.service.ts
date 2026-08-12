@@ -1,0 +1,258 @@
+import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
+import { PrismaClient } from '@prisma/client'
+import { CreateClassDto, UpdateClassDto, AddStudentsDto, BindProjectDto } from './dto/class.dto'
+
+@Injectable()
+export class ClassesService {
+  private readonly logger = new Logger(ClassesService.name)
+  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
+
+  async findAll(query: { page?: number; pageSize?: number; keyword?: string; gradeId?: number; status?: string }) {
+    const page = query.page || 1
+    const pageSize = query.pageSize || 20
+    const where: any = {}
+    if (query.keyword) where.name = { contains: query.keyword }
+    if (query.gradeId) where.gradeId = query.gradeId
+    if (query.status === 'active') where.status = 1
+    else if (query.status === 'inactive') where.status = 0
+
+    const [list, total] = await Promise.all([
+      this.prisma.class.findMany({
+        where,
+        include: {
+          grade: { select: { id: true, name: true } },
+          _count: { select: { students: { where: { status: 1 } } } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.class.count({ where }),
+    ])
+
+    const mapped = list.map(c => ({
+      id: c.id,
+      name: c.name,
+      gradeId: c.gradeId,
+      gradeName: c.grade?.name || null,
+      schoolYear: c.schoolYear,
+      description: c.description,
+      status: c.status,
+      studentCount: c._count.students,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+    }))
+
+    return { list: mapped, total, page, pageSize }
+  }
+
+  async findOne(id: number) {
+    const cls = await this.prisma.class.findUnique({
+      where: { id },
+      include: {
+        grade: { select: { id: true, name: true } },
+        students: {
+          where: { status: 1 },
+          include: {
+            student: { select: { id: true, name: true, username: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    })
+    if (!cls) throw new NotFoundException('班级不存在')
+
+    return {
+      id: cls.id,
+      name: cls.name,
+      gradeId: cls.gradeId,
+      gradeName: cls.grade?.name || null,
+      schoolYear: cls.schoolYear,
+      description: cls.description,
+      status: cls.status,
+      studentCount: cls.students.length,
+      students: cls.students.map(s => ({
+        id: s.student.id,
+        name: s.student.name,
+        username: s.student.username,
+        joinedAt: s.createdAt,
+      })),
+      createdAt: cls.createdAt,
+      updatedAt: cls.updatedAt,
+    }
+  }
+
+  async create(dto: CreateClassDto) {
+    const dup = await this.prisma.class.findFirst({ where: { name: dto.name, gradeId: dto.gradeId } })
+    if (dup) throw new BadRequestException('同年级下已存在同名班级')
+    const cls = await this.prisma.class.create({
+      data: {
+        name: dto.name,
+        gradeId: dto.gradeId,
+        schoolYear: dto.schoolYear || null,
+        description: dto.description || null,
+        status: dto.status ?? 1,
+      },
+    })
+    this.logger.log(`班级已创建: id=${cls.id} name=${cls.name}`)
+    return cls
+  }
+
+  async update(id: number, dto: UpdateClassDto) {
+    const cls = await this.prisma.class.findUnique({ where: { id } })
+    if (!cls) throw new NotFoundException('班级不存在')
+    if (dto.name && dto.name !== cls.name) {
+      const dup = await this.prisma.class.findFirst({
+        where: { name: dto.name, gradeId: dto.gradeId || cls.gradeId, id: { not: id } },
+      })
+      if (dup) throw new BadRequestException('同年级下已存在同名班级')
+    }
+    const updated = await this.prisma.class.update({ where: { id }, data: dto })
+    return updated
+  }
+
+  async remove(id: number) {
+    const cls = await this.prisma.class.findUnique({ where: { id } })
+    if (!cls) throw new NotFoundException('班级不存在')
+    if (cls.status === 0) throw new BadRequestException('该班级已禁用')
+    await this.prisma.class.update({ where: { id }, data: { status: 0 } })
+    return { message: '班级已禁用' }
+  }
+
+  // ─── Students ───
+
+  async addStudents(classId: number, dto: AddStudentsDto) {
+    const cls = await this.prisma.class.findUnique({ where: { id: classId } })
+    if (!cls) throw new NotFoundException('班级不存在')
+
+    // 验证学生角色
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: dto.studentIds } },
+      include: { roles: { include: { role: { select: { name: true } } } } },
+    })
+    const studentMap = new Map(users.map(u => [u.id, u]))
+    const invalidIds = dto.studentIds.filter(id => {
+      const u = studentMap.get(id)
+      return !u || !u.roles.some(r => r.role.name === 'student')
+    })
+    if (invalidIds.length > 0) throw new BadRequestException(`以下用户不是学生角色: ${invalidIds.join(', ')}`)
+
+    let added = 0
+    for (const studentId of dto.studentIds) {
+      const existing = await this.prisma.classStudent.findUnique({
+        where: { classId_studentId: { classId, studentId } },
+      })
+      if (existing) {
+        if (existing.status === 0) {
+          await this.prisma.classStudent.update({
+            where: { id: existing.id },
+            data: { status: 1 },
+          })
+          added++
+        }
+        continue
+      }
+      await this.prisma.classStudent.create({
+        data: { classId, studentId, status: 1 },
+      })
+      added++
+    }
+    return { message: `成功添加 ${added} 名学生`, added }
+  }
+
+  async removeStudent(classId: number, studentId: number) {
+    const cs = await this.prisma.classStudent.findUnique({
+      where: { classId_studentId: { classId, studentId } },
+    })
+    if (!cs) throw new NotFoundException('该学生不在班级中')
+    if (cs.status === 0) throw new BadRequestException('该学生已不在班级')
+    await this.prisma.classStudent.update({
+      where: { id: cs.id },
+      data: { status: 0 },
+    })
+    return { message: '学生已从班级移除' }
+  }
+
+  // ─── Project Binding (教学方案) ───
+
+  async getBoundProjects(classId: number) {
+    const cls = await this.prisma.class.findUnique({ where: { id: classId } })
+    if (!cls) throw new NotFoundException('班级不存在')
+
+    const rows = await this.prisma.projectClass.findMany({
+      where: { classId, status: 1 },
+      include: {
+        project: {
+          include: {
+            grade: { select: { name: true } },
+            subject: { select: { name: true } },
+            _count: {
+              select: {
+                courses: true,
+                knowledgeBases: true,
+                prompts: true,
+                models: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    })
+
+    return rows.map(r => ({
+      projectId: r.project.id,
+      projectName: r.project.name,
+      gradeName: r.project.grade?.name || null,
+      subjectName: r.project.subject?.name || null,
+      status: r.project.status,
+      courseCount: r.project._count.courses,
+      knowledgeBaseCount: r.project._count.knowledgeBases,
+      promptCount: r.project._count.prompts,
+      modelCount: r.project._count.models,
+      boundAt: r.createdAt,
+    }))
+  }
+
+  async bindProject(classId: number, dto: BindProjectDto) {
+    const cls = await this.prisma.class.findUnique({ where: { id: classId } })
+    if (!cls) throw new NotFoundException('班级不存在')
+
+    // 只允许绑定已发布的教学方案
+    const project = await this.prisma.project.findUnique({ where: { id: dto.projectId } })
+    if (!project) throw new NotFoundException('教学方案不存在')
+    if (project.status !== 1) throw new BadRequestException('只能绑定已发布的教学方案')
+
+    const existing = await this.prisma.projectClass.findUnique({
+      where: { projectId_classId: { projectId: dto.projectId, classId } },
+    })
+    if (existing) {
+      if (existing.status === 1) throw new BadRequestException('该教学方案已绑定到此班级')
+      // 恢复已撤销的绑定
+      await this.prisma.projectClass.update({
+        where: { id: existing.id },
+        data: { status: 1 },
+      })
+      return { message: '教学方案绑定已恢复' }
+    }
+
+    await this.prisma.projectClass.create({
+      data: { classId, projectId: dto.projectId, status: 1 },
+    })
+    return { message: '教学方案绑定成功' }
+  }
+
+  async unbindProject(classId: number, projectId: number) {
+    const pc = await this.prisma.projectClass.findUnique({
+      where: { projectId_classId: { projectId, classId } },
+    })
+    if (!pc) throw new NotFoundException('该教学方案未绑定到此班级')
+    if (pc.status === 0) throw new BadRequestException('该教学方案已解绑')
+
+    await this.prisma.projectClass.update({
+      where: { id: pc.id },
+      data: { status: 0 },
+    })
+    return { message: '教学方案已解绑' }
+  }
+}

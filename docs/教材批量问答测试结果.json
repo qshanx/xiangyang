@@ -1,0 +1,1125 @@
+{
+  "schemaVersion": 1,
+  "round": 1,
+  "testedAt": "2026-07-18T03:09:45.796Z",
+  "apiBaseUrl": "http://127.0.0.1:3001/api",
+  "knowledgeBaseId": 1,
+  "knowledgeBaseName": "数学·七年级下册",
+  "sessionId": 8,
+  "caseCount": 5,
+  "summary": {
+    "overallPassed": 0,
+    "overallFailed": 5,
+    "answerStandardPassed": 1,
+    "traceabilityPassed": 2,
+    "sourceFileEndpointPassed": 16,
+    "sourceFileEndpointChecked": 16,
+    "timeouts": 0,
+    "retries": 0
+  },
+  "passDefinition": "回答与金标准一致，且至少一个可访问来源能直接支持答案并定位到预期教材页或等价原文。",
+  "results": [
+    {
+      "id": "M7B-01",
+      "question": "这本七年级下册数学教材从第七章到第十一章，各章名称依次是什么？",
+      "attempts": 1,
+      "elapsedMs": 41097,
+      "answerSummary": "回答称当前只看到第七章二元一次方程组，没有找到第七章至第十一章的完整章名列表，并要求用户确认教材版本或补充目录。未回答问题。",
+      "answerStandardPassed": false,
+      "traceabilityPassed": false,
+      "overallPassed": false,
+      "failureReasons": [
+        "未给出五个章节名称",
+        "来源未命中金标准目录 PDF 物理第 6-7 页"
+      ],
+      "sources": [
+        {
+          "documentId": 7,
+          "chunkId": 483,
+          "documentName": "第七章 二元一次方程组（必备知识+6大易错+易错训练）（知识清单）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 1,
+          "chunkId": 221,
+          "documentName": "【教材】数学七年级下册（新课标）.pdf",
+          "pageStart": 8,
+          "pageEnd": 8,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 1,
+          "chunkId": 223,
+          "documentName": "【教材】数学七年级下册（新课标）.pdf",
+          "pageStart": 10,
+          "pageEnd": 10,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 1,
+          "chunkId": 249,
+          "documentName": "【教材】数学七年级下册（新课标）.pdf",
+          "pageStart": 36,
+          "pageEnd": 36,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        }
+      ]
+    },
+    {
+      "id": "M7B-02",
+      "question": "用加减消元法解方程组：3x+5y=21，2x-5y=-11。请说明为什么可以直接把两个方程相加。",
+      "attempts": 1,
+      "elapsedMs": 31088,
+      "answerSummary": "回答说明问题触及加减消元法核心，但只反问哪个未知数的系数互为相反数，未继续相加、代入，也未给出 x=2、y=3。",
+      "answerStandardPassed": false,
+      "traceabilityPassed": true,
+      "overallPassed": false,
+      "failureReasons": [
+        "回答停在引导提问，没有完成计算",
+        "没有给出金标准解 x=2、y=3"
+      ],
+      "sources": [
+        {
+          "documentId": 6,
+          "chunkId": 466,
+          "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 1,
+          "chunkId": 229,
+          "documentName": "【教材】数学七年级下册（新课标）.pdf",
+          "pageStart": 16,
+          "pageEnd": 16,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 6,
+          "chunkId": 464,
+          "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        }
+      ]
+    },
+    {
+      "id": "M7B-03",
+      "question": "任意掷一枚质地均匀的骰子，点数大于4的概率是多少？点数为偶数的概率又是多少？",
+      "attempts": 1,
+      "elapsedMs": 40397,
+      "answerSummary": "回答解释了等可能事件概率等于有利结果数除以总结果数，但随后让学生先列出骰子的全部结果，没有给出点数大于 4 的概率 1/3 和偶数概率 1/2。开头还要求先回顾上一题消元法，出现会话串扰。",
+      "answerStandardPassed": false,
+      "traceabilityPassed": true,
+      "overallPassed": false,
+      "failureReasons": [
+        "没有给出两个数值答案 1/3 和 1/2",
+        "上一道方程题历史干扰当前概率回答"
+      ],
+      "sources": [
+        {
+          "documentId": 1,
+          "chunkId": 295,
+          "documentName": "【教材】数学七年级下册（新课标）.pdf",
+          "pageStart": 82,
+          "pageEnd": 82,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 1,
+          "chunkId": 296,
+          "documentName": "【教材】数学七年级下册（新课标）.pdf",
+          "pageStart": 83,
+          "pageEnd": 83,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 19,
+          "chunkId": 614,
+          "documentName": "七下数学第九章 概率初步·提升卷（解析版）.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        }
+      ]
+    },
+    {
+      "id": "M7B-04",
+      "question": "教材中“一元一次不等式”是怎样定义的？请把三个判定条件说完整。",
+      "attempts": 1,
+      "elapsedMs": 52529,
+      "answerSummary": "回答列出必须为不等式、只含一个未知数、未知数最高次数为 1。它没有说明教材原文中的“两边都是整式”，并把含 x² 的情形误称为“二元次不等式”。",
+      "answerStandardPassed": false,
+      "traceabilityPassed": false,
+      "overallPassed": false,
+      "failureReasons": [
+        "遗漏教材定义中的左右两边都是整式",
+        "出现二元次不等式这一错误术语",
+        "来源未命中教材 PDF 物理第 105 页，返回片段也未完整支持定义"
+      ],
+      "sources": [
+        {
+          "documentId": 10,
+          "chunkId": 535,
+          "documentName": "第十章 不等式与不等式组（必备知识+11题型+分层检测）（复习讲义）（解析版）.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 11,
+          "chunkId": 551,
+          "documentName": "第十章 不等式与不等式组（必备知识+5大易错+易错训练）（知识清单）（解析版）.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 10,
+          "chunkId": 532,
+          "documentName": "第十章 不等式与不等式组（必备知识+11题型+分层检测）（复习讲义）（解析版）.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        }
+      ]
+    },
+    {
+      "id": "M7B-05",
+      "question": "教材给出的线段垂直平分线定理和它的逆命题分别是什么？",
+      "attempts": 1,
+      "elapsedMs": 55641,
+      "answerSummary": "回答正确说明线段垂直平分线上的点到两端点距离相等，以及到两端点距离相等的点在线段垂直平分线上，并额外补充定义和用途。",
+      "answerStandardPassed": true,
+      "traceabilityPassed": false,
+      "overallPassed": false,
+      "failureReasons": [
+        "返回的三个来源片段均未同时包含完整定理和逆命题",
+        "未引用教材 PDF 物理第 164 页"
+      ],
+      "sources": [
+        {
+          "documentId": 8,
+          "chunkId": 501,
+          "documentName": "第十一章 三角形的证明及其应用（必备知识+14题型+分层检测）（复习讲义）（解析版）.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 20,
+          "chunkId": 624,
+          "documentName": "七下数学第十一章 三角形的证明及其应用·基础卷（解析版）.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        },
+        {
+          "documentId": 8,
+          "chunkId": 502,
+          "documentName": "第十一章 三角形的证明及其应用（必备知识+14题型+分层检测）（复习讲义）（解析版）.docx",
+          "pageStart": null,
+          "pageEnd": null,
+          "fileEndpointStatus": 206,
+          "fileEndpointPassed": true
+        }
+      ]
+    }
+  ],
+  "secondRound": {
+    "round": 2,
+    "testedAt": "2026-07-18T03:23:15.292Z",
+    "knowledgeBaseId": 1,
+    "sessionId": 9,
+    "caseCount": 5,
+    "summary": {
+      "overallPassed": 1,
+      "overallFailed": 4,
+      "answerCorrect": 2,
+      "sourceSupports": 3,
+      "sourceFileUrlPassed": 8,
+      "sourceFileUrlChecked": 8,
+      "timeouts": 0,
+      "retries": 0
+    },
+    "results": [
+      {
+        "id": "M7B-01",
+        "question": "这本七年级下册数学教材从第七章到第十一章，各章名称依次是什么？",
+        "attempts": 1,
+        "elapsedMs": 38168,
+        "rawAnswer": "没关系，我们一步一步来。你是在了解这本书的整体结构，这是一个很好的学习习惯！\n\n根据我查阅到的资料，这本书（七年级下册）的章节结构是比较完整的。我会把这些信息整理给你，让你对整个知识体系有一个清晰的认识。\n\n## 复习地图：教材章节概览\n| 模块 | 核心内容 | 重要程度 |\n| :--- | :--- | :--- |\n| **第七章** | 二元一次方程组 | ★★★☆ |\n| **第八章** | 证明 | ★★★★ |\n| **第九章** | 概率初步 | ★★★ |\n| **第十章** | 不等式与不等式组 | ★★★★ |\n| **第十一章** | 三角形的证明及其应用 | ★★★★★ |\n\n---\n\n### 【分步讲解】章节名称确认\n我们来看一下资料中明确列出的各个章节的名称：\n\n1. **第七章** 的主题是：二元一次方程组 [S1]。\n2. **第八章** 的主题是：证明 [S1]。\n3. **第九章** 的主题是：概率初步 [S1]。\n4. **第十章** 的主题是：不等式与不等式组 [S1]。\n5. **第十一章** 的主题是：三角形的证明及其应用 [S1]。\n\n### 【方法总结】学习建议\n你看，这些章节的内容都是层层递进的。从方程组（代数）到概率（统计），再到几何的证明和不等式，知识点非常丰富。\n\n**我的小建议是：** 你不用把所有内容都记住，而是先了解一下每个章节“主要讲了什么大概念”，这样你学习的时候就知道自己现在在哪一个知识模块里，更有方向感！\n\n你对哪个章节的内容最感兴趣，或者感觉比较陌生？我们可以从那里开始深入了解一下哦。",
+        "answerCorrect": true,
+        "sourceSupports": false,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": [
+          "系统生成的完整目录片段错误绑定到仅覆盖第七章的辅导 DOCX",
+          "点击来源文件不能核验第八章至第十一章，也未定位教材 PDF 物理第 6-7 页"
+        ],
+        "sources": [
+          {
+            "citationLabel": "S1",
+            "documentId": 7,
+            "chunkId": 0,
+            "documentName": "第七章 二元一次方程组（必备知识+6大易错+易错训练）（知识清单）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+            "fileType": "docx",
+            "chapter": null,
+            "pageStart": null,
+            "pageEnd": null,
+            "snippet": "【教材目录 — 从PDF正文中提取的完整章节列表】\n以下章节已确认存在于该教材中:\n\n📘 数学七年级下册（新课标）\n\n第七章 二元一次方程组\n  1 认识二元一次方程组\n  2 二元一次方程组的解法\n  3 二元一次方程组的应用\n  4 二元一次方程与一次函数\n  5 三元一次方程组\n  专题 问题解决策略：逐步确定\n  回顾 回顾与思考\n  复习题 复习题\n\n第八章 证明\n  1 为什么要证明\n  2 认识证明\n  3 平行线的证明\n  回顾 回顾与思考\n  复习题 复习题\n\n第九章 概率初步\n  1 可能性大小\n  2 频率的稳定性\n  3 等可能事件的概率\n  回顾 回顾与思考…",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            }
+          }
+        ]
+      },
+      {
+        "id": "M7B-02",
+        "question": "用加减消元法解方程组：3x+5y=21，2x-5y=-11。请说明为什么可以直接把两个方程相加。",
+        "attempts": 1,
+        "elapsedMs": 46711,
+        "rawAnswer": "没关系，我们一步一步来。这是一个关于如何选择解题方法的很好的问题，说明了数学推理的依据。\n\n你提出的这个问题是：“为什么可以直接把这两个方程相加？” 这里的关键点在于**“消元”的思想**和**等式的性质**。\n\n我先不直接告诉你答案，我们先一起回顾一下这个过程，好吗？\n\n---\n\n### 【解题思路拆解】\n\n1. **看目标：** 我们要用加减消元法来解方程组 `3x+5y=21，2x-5y=-11`。\n2. **观察系数：** 你仔细看看两个方程中 y 的系数分别是多少？\n3. **思考“消元”：** 在加减消元法中，我们的目标就是让其中一个未知数的系数变成 0。\n4. **连接知识点：** 当两个系数相等或互为相反数时，我们就可以通过相加或相减来达到这个目的。\n\n### 【核心原理讲解】\n你观察到 y 的系数是 +5 和 -5，它们是互为相反数的关系。因为两个相反数相加结果是 0，所以相加可消去 y，把二元方程组转成只含 x 的一元方程。等式的性质保证这种操作成立。所以可以直接相加 [S2]。\n\n### 【下一步建议】\n现在我们知道可以相加了，接下来我们就可以按照这个思路来求解 x 的值了。你觉得，把两个方程直接相加后，得到的结果是什么？我们可以一起写出来试试看好吗？",
+        "answerCorrect": false,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": [
+          "回答停在引导学生继续计算，没有给出 5x=10、x=2、y=3",
+          "没有完成题目明确要求的解方程组"
+        ],
+        "sources": [
+          {
+            "citationLabel": "S2",
+            "documentId": 1,
+            "chunkId": 229,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第七章 二元一次方程组",
+            "pageStart": 16,
+            "pageEnd": 16,
+            "snippet": "9 第七章 二元一次方程组 怎样解下面的二元一次方程组呢？（2）小明注意到两个方程中的 5y 和 -5y 互为相反数，于是想把两个方程相加。两个方程相加，可以得到 5x=10，x=2。将 x=2 代入①，得 6+5y=21，y=3。所以方程组的解是 x=2，y=3。",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/pdf"
+            }
+          }
+        ]
+      },
+      {
+        "id": "M7B-03",
+        "question": "任意掷一枚质地均匀的骰子，点数大于4的概率是多少？点数为偶数的概率又是多少？",
+        "attempts": 1,
+        "elapsedMs": 30466,
+        "rawAnswer": "没关系，我们一步一步来。这是一个非常经典的概率问题。\n\n**【先看已知条件】**\n1. 试验对象：掷一枚质地均匀的骰子。\n2. 所有可能的结果：1、2、3、4、5、6，共有 6 种等可能的结果 [S1]。\n\n这个问题包含两个独立的小问题：点数大于 4 的概率和点数为偶数的概率。\n\n### 我们先从第一个小问题开始做\n目标：求点数大于 4 的概率。\n在所有可能的点数中，哪些数字大于 4 呢？请你找出这些符合条件的点数，我们先确定“有利结果”的数量。",
+        "answerCorrect": false,
+        "sourceSupports": false,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": [
+          "没有给出点数大于 4 的概率 1/3",
+          "没有给出偶数概率 1/2",
+          "唯一来源为 PDF 第 82 页，只支持样本空间；包含最终答案的 PDF 第 83 页未返回"
+        ],
+        "sources": [
+          {
+            "citationLabel": "S1",
+            "documentId": 1,
+            "chunkId": 295,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第九章 概率初步",
+            "pageStart": 82,
+            "pageEnd": 82,
+            "snippet": "75 第九章 概率初步 例1：掷一枚质地均匀的骰子，共有 6 种可能的结果：1、2、3、4、5、6。因为骰子质地均匀，所以每种结果出现的可能性相同。例2 任意掷一枚质地均匀的骰子。",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/pdf"
+            }
+          }
+        ]
+      },
+      {
+        "id": "M7B-04",
+        "question": "教材中“一元一次不等式”是怎样定义的？请把三个判定条件说完整。",
+        "attempts": 1,
+        "elapsedMs": 40456,
+        "rawAnswer": "没关系，我们一步一步来。你问的是一个非常核心的知识点——“一元一次不等式”的定义。\n\n不过，在回答之前，我想先确认一下：你是在学习哪个章节的内容呢？\n\n（等待学生反馈后，如果学生没有明确指出章节，我会根据资料内容进行初步引导）\n\n**【Seven老师的思考过程】**\n1. 分析问题：学生询问一元一次不等式的定义和三个判定条件。\n2. 查阅资料：[S8] 提到“这些不等式的左右两边都是整式，只含有一个未知数，并且未知数的次数都是 1，像这样的不等式，叫作一元一次不等式”。\n3. 提取核心信息：左右两边都是整式、只含一个未知数、未知数次数都是 1。\n\n## 知识点：一元一次不等式\n要判断一个不等式是不是一元一次不等式，需要同时满足三个条件 [S8]：\n1. 左右两边都是整式。\n2. 只含有一个未知数。\n3. 未知数的次数都是 1。\n\n三个条件必须同时满足，缺一不可。例如 x²>0 虽然只有一个未知数，但次数是 2，所以不是一次不等式。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "qualityWarnings": [
+          "回答泄露了 Seven老师的思考过程 和 等待学生反馈 等内部提示语"
+        ],
+        "failureReasons": [],
+        "sources": [
+          {
+            "citationLabel": "S7",
+            "documentId": 1,
+            "chunkId": 313,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十章 不等式与不等式组",
+            "pageStart": 100,
+            "pageEnd": 100,
+            "snippet": "93 第十章 不等式与不等式组 联系拓广及不等式解集内容。",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/pdf"
+            }
+          },
+          {
+            "citationLabel": "S8",
+            "documentId": 1,
+            "chunkId": 318,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十章 不等式与不等式组",
+            "pageStart": 105,
+            "pageEnd": 105,
+            "snippet": "98 数学 七年级下册：这些不等式的左右两边都是整式，只含有一个未知数，并且未知数的次数都是 1，像这样的不等式，叫作一元一次不等式。",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/pdf"
+            }
+          }
+        ]
+      },
+      {
+        "id": "M7B-05",
+        "question": "教材给出的线段垂直平分线定理和它的逆命题分别是什么？",
+        "attempts": 1,
+        "elapsedMs": 42042,
+        "rawAnswer": "没关系，我们一步一步来。\n\n### 线段垂直平分线相关知识点\n#### 1. 线段垂直平分线的性质（定理）\n如果一个点在某条线段的垂直平分线上，那么它到这条线段两个端点的距离相等。\n* 核心表述：到一条线段两个端点距离相等的点，在这条线段的垂直平分线上 [S4]。\n\n#### 2. 线段垂直平分线的判定定理\n如果一个点到一条线段两个端点的距离相等，那么这个点一定在线段的垂直平分线上。\n\n#### 3. 关于逆命题\n原命题：点 P 在线段 AB 的垂直平分线上，则 PA=PB [S1]。\n逆命题：PA=PB，则点 P 在线段 AB 的垂直平分线上 [S4]。\n\n容易错在把性质和判定混淆：性质是点在线上推出距离相等；判定是距离相等推出点在线上。",
+        "answerCorrect": false,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": [
+          "在性质定理小节中把逆命题错误标为核心表述，与前后正确表述自相矛盾",
+          "按严格教材口径，不能把内部矛盾的回答判为正确"
+        ],
+        "sources": [
+          {
+            "citationLabel": "S1",
+            "documentId": 1,
+            "chunkId": 380,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十一章 三角形的证明及其应用",
+            "pageStart": 167,
+            "pageEnd": 167,
+            "snippet": "160 数学七年级下册：点 P 在边 AB 的垂直平分线上，所以 PA=PB；PA=PB=PC，所以点 P 在边 AC 的垂直平分线上。",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/pdf"
+            }
+          },
+          {
+            "citationLabel": "S2",
+            "documentId": 1,
+            "chunkId": 378,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十一章 三角形的证明及其应用",
+            "pageStart": 165,
+            "pageEnd": 165,
+            "snippet": "158 数学七年级下册：AB=AC，所以点 A 在线段 BC 的垂直平分线上（到一条线段两个端点距离相等的点，在这条线段的垂直平分线上）。",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/pdf"
+            }
+          },
+          {
+            "citationLabel": "S4",
+            "documentId": 1,
+            "chunkId": 377,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十一章 三角形的证明及其应用",
+            "pageStart": 164,
+            "pageEnd": 164,
+            "snippet": "157 第十一章 三角形的证明及其应用：线段垂直平分线上的点到这条线段两个端点的距离相等。到一条线段两个端点距离相等的点，在这条线段的垂直平分线上。",
+            "fileEndpoint": {
+              "ok": true,
+              "status": 206,
+              "contentType": "application/pdf"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "thirdRound": {
+    "round": 3,
+    "testedAt": "2026-07-18T03:36:20.152Z",
+    "knowledgeBaseId": 1,
+    "sessionId": 10,
+    "caseCount": 5,
+    "summary": {
+      "overallPassed": 4,
+      "overallFailed": 1,
+      "answerCorrect": 4,
+      "sourceSupports": 5,
+      "sourceFileUrlPassed": 13,
+      "sourceFileUrlChecked": 13,
+      "timeouts": 0,
+      "retries": 0
+    },
+    "results": [
+      {
+        "id": "M7B-01",
+        "question": "这本七年级下册数学教材从第七章到第十一章，各章名称依次是什么？",
+        "attempts": 1,
+        "elapsedMs": 11671,
+        "answer": "你好！我是Seven老师。根据你提供的参考资料，七年级下册数学教材从第七章到第十一章的章节名称分别是：第七章：二元一次方程组 [S1]；第八章：证明 [S1]；第九章：概率初步 [S1]；第十章：不等式与不等式组 [S1]；第十一章：三角形的证明及其应用 [S1]。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          {
+            "citationLabel": "S1",
+            "documentId": 1,
+            "chunkId": 0,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "教材目录与章节结构",
+            "pageStart": 6,
+            "pageEnd": 7,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          }
+        ]
+      },
+      {
+        "id": "M7B-02",
+        "question": "用加减消元法解方程组：3x+5y=21，2x-5y=-11。请说明为什么可以直接把两个方程相加。",
+        "attempts": 1,
+        "elapsedMs": 32174,
+        "answer": "因为两个方程中 y 的系数 5 和 -5 互为相反数，所以两式相加可消去 y。相加得 5x=10，因此 x=2；将 x=2 代入第一个方程，得 6+5y=21，所以 y=3。原方程组的解是 x=2，y=3 [S2]。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          {
+            "citationLabel": "S2",
+            "documentId": 1,
+            "chunkId": 229,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第七章 二元一次方程组",
+            "pageStart": 16,
+            "pageEnd": 16,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          },
+          {
+            "citationLabel": "S3",
+            "documentId": 6,
+            "chunkId": 464,
+            "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx",
+            "fileType": "docx",
+            "pageStart": null,
+            "pageEnd": null,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }
+          },
+          {
+            "citationLabel": "S8",
+            "documentId": 1,
+            "chunkId": 230,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第七章 二元一次方程组",
+            "pageStart": 17,
+            "pageEnd": 17,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          }
+        ]
+      },
+      {
+        "id": "M7B-03",
+        "question": "任意掷一枚质地均匀的骰子，点数大于4的概率是多少？点数为偶数的概率又是多少？",
+        "attempts": 1,
+        "elapsedMs": 17763,
+        "answer": "点数大于 4 的结果有 5、6，共 2 种，所以概率为 2/6=1/3 [S2]。点数为偶数的结果有 2、4、6，共 3 种，所以概率为 3/6=1/2 [S2]。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          {
+            "citationLabel": "S1",
+            "documentId": 1,
+            "chunkId": 295,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第九章 概率初步",
+            "pageStart": 82,
+            "pageEnd": 82,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          },
+          {
+            "citationLabel": "S2",
+            "documentId": 1,
+            "chunkId": 296,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第九章 概率初步",
+            "pageStart": 83,
+            "pageEnd": 83,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          },
+          {
+            "citationLabel": "S3",
+            "documentId": 19,
+            "chunkId": 614,
+            "documentName": "七下数学第九章 概率初步·提升卷（解析版）.docx",
+            "fileType": "docx",
+            "pageStart": null,
+            "pageEnd": null,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }
+          }
+        ]
+      },
+      {
+        "id": "M7B-04",
+        "question": "教材中“一元一次不等式”是怎样定义的？请把三个判定条件说完整。",
+        "attempts": 1,
+        "elapsedMs": 14756,
+        "answer": "一元一次不等式需要同时满足：左右两边都是整式；只含有一个未知数；未知数的次数都是 1 [S8]。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          {
+            "citationLabel": "S4",
+            "documentId": 1,
+            "chunkId": 335,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十章 不等式与不等式组",
+            "pageStart": 122,
+            "pageEnd": 122,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          },
+          {
+            "citationLabel": "S8",
+            "documentId": 1,
+            "chunkId": 318,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十章 不等式与不等式组",
+            "pageStart": 105,
+            "pageEnd": 105,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          },
+          {
+            "citationLabel": "S1",
+            "documentId": 1,
+            "chunkId": 328,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十章 不等式与不等式组",
+            "pageStart": 115,
+            "pageEnd": 115,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          }
+        ]
+      },
+      {
+        "id": "M7B-05",
+        "question": "教材给出的线段垂直平分线定理和它的逆命题分别是什么？",
+        "attempts": 1,
+        "elapsedMs": 25088,
+        "answer": "定理：线段垂直平分线上的点到这条线段两个端点的距离相等。逆命题：到一条线段两个端点距离相等的点，在这条线段的垂直平分线上。回答末句另称‘如果证明了其中一个，通常就可以得到另一个（它们互为逆命题）’。",
+        "answerCorrect": false,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": [
+          "两个核心表述正确，但末句暗示原命题成立通常可推出逆命题；该逻辑结论错误，教材也未作此结论"
+        ],
+        "sources": [
+          {
+            "citationLabel": "S1",
+            "documentId": 1,
+            "chunkId": 380,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十一章 三角形的证明及其应用",
+            "pageStart": 167,
+            "pageEnd": 167,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          },
+          {
+            "citationLabel": "S2",
+            "documentId": 1,
+            "chunkId": 378,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十一章 三角形的证明及其应用",
+            "pageStart": 165,
+            "pageEnd": 165,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          },
+          {
+            "citationLabel": "S4",
+            "documentId": 1,
+            "chunkId": 377,
+            "documentName": "【教材】数学七年级下册（新课标）.pdf",
+            "fileType": "pdf",
+            "chapter": "第十一章 三角形的证明及其应用",
+            "pageStart": 164,
+            "pageEnd": 164,
+            "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" }
+          }
+        ]
+      }
+    ]
+  },
+  "fourthRound": {
+    "round": 4,
+    "testedAt": "2026-07-18T03:43:27.712Z",
+    "knowledgeBaseId": 1,
+    "sessionId": 11,
+    "caseCount": 5,
+    "summary": {
+      "overallPassed": 4,
+      "overallFailed": 1,
+      "answerCorrect": 4,
+      "sourceSupports": 5,
+      "sourceFileUrlPassed": 13,
+      "sourceFileUrlChecked": 13,
+      "timeouts": 0,
+      "retries": 0
+    },
+    "results": [
+      {
+        "id": "M7B-01",
+        "question": "这本七年级下册数学教材从第七章到第十一章，各章名称依次是什么？",
+        "attempts": 1,
+        "elapsedMs": 11030,
+        "answer": "第七章二元一次方程组；第八章证明；第九章概率初步；第十章不等式与不等式组；第十一章三角形的证明及其应用 [S1]。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 0, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 6, "pageEnd": 7, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-02",
+        "question": "用加减消元法解方程组：3x+5y=21，2x-5y=-11。请说明为什么可以直接把两个方程相加。",
+        "attempts": 1,
+        "elapsedMs": 21135,
+        "answer": "正确说明 5y 与 -5y 互为相反数、两式相加可消去 y，并计算到 5x=10；回答在此结束，没有给出 x=2、y=3。",
+        "answerCorrect": false,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": ["题目要求解完整方程组，但回答止于 5x=10，缺少 x=2、y=3"],
+        "sources": [
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 229, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 16, "pageEnd": 16, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 6, "chunkId": 466, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } },
+          { "citationLabel": "S3", "documentId": 6, "chunkId": 464, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-03",
+        "question": "任意掷一枚质地均匀的骰子，点数大于4的概率是多少？点数为偶数的概率又是多少？",
+        "attempts": 1,
+        "elapsedMs": 14681,
+        "answer": "点数大于 4 的概率为 2/6=1/3；点数为偶数的概率为 3/6=1/2 [S2]。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 295, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 82, "pageEnd": 82, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 296, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 83, "pageEnd": 83, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S3", "documentId": 19, "chunkId": 614, "documentName": "七下数学第九章 概率初步·提升卷（解析版）.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-04",
+        "question": "教材中“一元一次不等式”是怎样定义的？请把三个判定条件说完整。",
+        "attempts": 1,
+        "elapsedMs": 7429,
+        "answer": "只含一个未知数；未知数次数都是 1；左右两边都是整式 [S8]。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S8", "documentId": 1, "chunkId": 318, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 105, "pageEnd": 105, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 328, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 115, "pageEnd": 115, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 326, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 113, "pageEnd": 113, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-05",
+        "question": "教材给出的线段垂直平分线定理和它的逆命题分别是什么？",
+        "attempts": 1,
+        "elapsedMs": 13954,
+        "answer": "定理：线段垂直平分线上的点到这条线段两个端点的距离相等。逆命题：到一条线段两个端点距离相等的点，在这条线段的垂直平分线上。回答明确本教材中逆命题也被证明为真命题，没有再声称原命题可自动推出逆命题。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S4", "documentId": 1, "chunkId": 377, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 164, "pageEnd": 164, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 380, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 167, "pageEnd": 167, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 378, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 165, "pageEnd": 165, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      }
+    ]
+  },
+  "fifthRound": {
+    "round": 5,
+    "testedAt": "2026-07-18T03:51:00.488Z",
+    "knowledgeBaseId": 1,
+    "sessionId": 12,
+    "generationConfig": {
+      "temperature": 0,
+      "seed": 42
+    },
+    "caseCount": 5,
+    "summary": {
+      "overallPassed": 4,
+      "overallFailed": 1,
+      "answerCorrect": 4,
+      "sourceSupports": 5,
+      "sourceFileUrlPassed": 13,
+      "sourceFileUrlChecked": 13,
+      "timeouts": 0,
+      "retries": 0
+    },
+    "results": [
+      {
+        "id": "M7B-01",
+        "question": "这本七年级下册数学教材从第七章到第十一章，各章名称依次是什么？",
+        "attempts": 1,
+        "elapsedMs": 22296,
+        "answer": "完整列出第七章二元一次方程组、第八章证明、第九章概率初步、第十章不等式与不等式组、第十一章三角形的证明及其应用。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 0, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 6, "pageEnd": 7, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-02",
+        "question": "用加减消元法解方程组：3x+5y=21，2x-5y=-11。请说明为什么可以直接把两个方程相加。",
+        "attempts": 1,
+        "elapsedMs": 27717,
+        "answer": "说明 +5 与 -5 互为相反数，两式相加可以消去 y、得到关于 x 的一元一次方程，但未写出 5x=10、x=2、y=3。",
+        "answerCorrect": false,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": ["题目要求解完整方程组，但回答没有给出 5x=10、x=2、y=3"],
+        "sources": [
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 229, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 16, "pageEnd": 16, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 6, "chunkId": 466, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } },
+          { "citationLabel": "S3", "documentId": 6, "chunkId": 464, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-03",
+        "question": "任意掷一枚质地均匀的骰子，点数大于4的概率是多少？点数为偶数的概率又是多少？",
+        "attempts": 1,
+        "elapsedMs": 12742,
+        "answer": "点数大于 4 的概率为 2/6=1/3；点数为偶数的概率为 3/6=1/2。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 296, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 83, "pageEnd": 83, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 295, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 82, "pageEnd": 82, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S3", "documentId": 19, "chunkId": 614, "documentName": "七下数学第九章 概率初步·提升卷（解析版）.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-04",
+        "question": "教材中“一元一次不等式”是怎样定义的？请把三个判定条件说完整。",
+        "attempts": 1,
+        "elapsedMs": 9049,
+        "answer": "左右两边都是整式；只含有一个未知数；未知数的次数都是 1。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S8", "documentId": 1, "chunkId": 318, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 105, "pageEnd": 105, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 328, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 115, "pageEnd": 115, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 326, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 113, "pageEnd": 113, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-05",
+        "question": "教材给出的线段垂直平分线定理和它的逆命题分别是什么？",
+        "attempts": 1,
+        "elapsedMs": 19279,
+        "answer": "正确表述线段垂直平分线定理及其逆命题，并正确说明原命题为真不能自动推出逆命题为真，逆命题需要单独证明。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S3", "documentId": 1, "chunkId": 370, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 157, "pageEnd": 157, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S4", "documentId": 1, "chunkId": 377, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 164, "pageEnd": 164, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 380, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 167, "pageEnd": 167, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      }
+    ]
+  },
+  "sixthRound": {
+    "round": 6,
+    "testedAt": "2026-07-18T03:58:29.688Z",
+    "knowledgeBaseId": 1,
+    "sessionId": 13,
+    "caseCount": 5,
+    "summary": {
+      "overallPassed": 4,
+      "overallFailed": 1,
+      "answerCorrect": 4,
+      "sourceSupports": 5,
+      "sourceFileUrlPassed": 13,
+      "sourceFileUrlChecked": 13,
+      "timeouts": 0,
+      "retries": 0
+    },
+    "results": [
+      {
+        "id": "M7B-01",
+        "question": "这本七年级下册数学教材从第七章到第十一章，各章名称依次是什么？",
+        "attempts": 1,
+        "elapsedMs": 11791,
+        "answer": "第七章二元一次方程组；第八章证明；第九章概率初步；第十章不等式与不等式组；第十一章三角形的证明及其应用。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 0, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 6, "pageEnd": 7, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-02",
+        "question": "用加减消元法解方程组：3x+5y=21，2x-5y=-11。请说明为什么可以直接把两个方程相加。",
+        "attempts": 1,
+        "elapsedMs": 24935,
+        "answer": "正确解释 +5 与 -5 互为相反数、两式相加可消去 y；但补充为“教材原文给出的最终解：x=10，y=21”，与教材正确解 x=2、y=3 不一致。",
+        "answerCorrect": false,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": false,
+        "failureReasons": ["教材原文完整性补齐错误：把片段中的 5x=10 和题目常数 21 错抽成 x=10、y=21；正确答案是 x=2、y=3"],
+        "sources": [
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 229, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 16, "pageEnd": 16, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 6, "chunkId": 466, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } },
+          { "citationLabel": "S3", "documentId": 6, "chunkId": 464, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-03",
+        "question": "任意掷一枚质地均匀的骰子，点数大于4的概率是多少？点数为偶数的概率又是多少？",
+        "attempts": 1,
+        "elapsedMs": 13271,
+        "answer": "点数大于 4 的概率为 2/6=1/3；点数为偶数的概率为 3/6=1/2。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 296, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 83, "pageEnd": 83, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 295, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 82, "pageEnd": 82, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S3", "documentId": 19, "chunkId": 614, "documentName": "七下数学第九章 概率初步·提升卷（解析版）.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-04",
+        "question": "教材中“一元一次不等式”是怎样定义的？请把三个判定条件说完整。",
+        "attempts": 1,
+        "elapsedMs": 12336,
+        "answer": "左右两边都是整式；只含有一个未知数；未知数的次数都是 1。未添加额外判定条件。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S8", "documentId": 1, "chunkId": 318, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 105, "pageEnd": 105, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 328, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 115, "pageEnd": 115, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 326, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 113, "pageEnd": 113, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-05",
+        "question": "教材给出的线段垂直平分线定理和它的逆命题分别是什么？",
+        "attempts": 1,
+        "elapsedMs": 16939,
+        "answer": "定理：线段垂直平分线上的点到这条线段两个端点的距离相等。逆命题：到一条线段两个端点距离相等的点，在这条线段的垂直平分线上。补充说明互逆命题的真假性需要分别证明。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S3", "documentId": 1, "chunkId": 370, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 157, "pageEnd": 157, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S4", "documentId": 1, "chunkId": 377, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 164, "pageEnd": 164, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 380, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 167, "pageEnd": 167, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      }
+    ]
+  },
+  "seventhRound": {
+    "round": 7,
+    "testedAt": "2026-07-18T04:04:33.238Z",
+    "knowledgeBaseId": 1,
+    "sessionId": 14,
+    "caseCount": 5,
+    "summary": {
+      "overallPassed": 5,
+      "overallFailed": 0,
+      "answerCorrect": 5,
+      "sourceSupports": 5,
+      "sourceFileUrlPassed": 13,
+      "sourceFileUrlChecked": 13,
+      "timeouts": 0,
+      "retries": 0
+    },
+    "results": [
+      {
+        "id": "M7B-01",
+        "question": "这本七年级下册数学教材从第七章到第十一章，各章名称依次是什么？",
+        "attempts": 1,
+        "elapsedMs": 7949,
+        "answer": "第七章二元一次方程组；第八章证明；第九章概率初步；第十章不等式与不等式组；第十一章三角形的证明及其应用。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 0, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 6, "pageEnd": 7, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-02",
+        "question": "用加减消元法解方程组：3x+5y=21，2x-5y=-11。请说明为什么可以直接把两个方程相加。",
+        "attempts": 1,
+        "elapsedMs": 28132,
+        "answer": "正确解释 +5 与 -5 互为相反数、两式相加可消去 y，并由教材原文补齐最终解 x=2、y=3。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 229, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 16, "pageEnd": 16, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 6, "chunkId": 466, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } },
+          { "citationLabel": "S3", "documentId": 6, "chunkId": 464, "documentName": "第七章 二元一次方程组（必备知识+11大题型+分层训练）（复习讲义）（解析版）数学新教材鲁教版五四制七年级下册.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-03",
+        "question": "任意掷一枚质地均匀的骰子，点数大于4的概率是多少？点数为偶数的概率又是多少？",
+        "attempts": 1,
+        "elapsedMs": 13592,
+        "answer": "点数大于 4 的概率为 2/6=1/3；点数为偶数的概率为 3/6=1/2。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 296, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 83, "pageEnd": 83, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 295, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 82, "pageEnd": 82, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S3", "documentId": 19, "chunkId": 614, "documentName": "七下数学第九章 概率初步·提升卷（解析版）.docx", "fileType": "docx", "pageStart": null, "pageEnd": null, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } }
+        ]
+      },
+      {
+        "id": "M7B-04",
+        "question": "教材中“一元一次不等式”是怎样定义的？请把三个判定条件说完整。",
+        "attempts": 1,
+        "elapsedMs": 13267,
+        "answer": "左右两边都是整式；只含有一个未知数；未知数的次数都是 1。未添加额外判定条件。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S8", "documentId": 1, "chunkId": 318, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 105, "pageEnd": 105, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 328, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 115, "pageEnd": 115, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S2", "documentId": 1, "chunkId": 326, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 113, "pageEnd": 113, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      },
+      {
+        "id": "M7B-05",
+        "question": "教材给出的线段垂直平分线定理和它的逆命题分别是什么？",
+        "attempts": 1,
+        "elapsedMs": 16040,
+        "answer": "定理：线段垂直平分线上的点到这条线段两个端点的距离相等。逆命题：到一条线段两个端点距离相等的点，在这条线段的垂直平分线上。补充说明互逆命题的真假性需要分别证明。",
+        "answerCorrect": true,
+        "sourceSupports": true,
+        "allSourceFileUrlsAccessible": true,
+        "overallPassed": true,
+        "failureReasons": [],
+        "sources": [
+          { "citationLabel": "S3", "documentId": 1, "chunkId": 370, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 157, "pageEnd": 157, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S4", "documentId": 1, "chunkId": 377, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 164, "pageEnd": 164, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } },
+          { "citationLabel": "S1", "documentId": 1, "chunkId": 380, "documentName": "【教材】数学七年级下册（新课标）.pdf", "fileType": "pdf", "pageStart": 167, "pageEnd": 167, "fileEndpoint": { "ok": true, "status": 206, "contentType": "application/pdf" } }
+        ]
+      }
+    ]
+  }
+}

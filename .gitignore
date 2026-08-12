@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+# build
+dist/
+# env & secrets
+.env
+.env.local
+*.pem
+*.key
+# runtime data / uploads / logs
+uploads/
+test_uploads/
+prompt_logs/
+*.log
+.runtime/
+.github-artifacts/
+# local editor / OS files
+.DS_Store
+.idea/
+.vscode/
+# temporary source backups
+*.bak
+*.tmp
+*.tsbuildinfo
+vite.config.d.ts
+# OCR 训练数据（大文件，单独管理）
+*.traineddata
+
+# local database backups and generated handoff artifacts
+backend/backups/
+backend/reports/
+deliverables/

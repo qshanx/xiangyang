@@ -1,0 +1,73 @@
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
+import { AiModelsService } from './ai-models.service'
+import { Permission } from '../auth/decorators/permission.decorator'
+import { CreateAiModelDto, UpdateAiModelDto, SortAiModelsDto } from './dto/create-ai-model.dto'
+
+@Controller('ai-models')
+export class AiModelsController {
+  constructor(private readonly service: AiModelsService) {}
+
+  @Get() @Permission('ai_model:view')
+  findAll(@Query('page') page?: number, @Query('pageSize') pageSize?: number, @Query('keyword') keyword?: string, @Query('status') status?: string) {
+    return this.service.findAll({ page: Number(page) || 1, pageSize: Number(pageSize) || 20, keyword, status })
+  }
+
+  @Get('active') @Permission('ai_model:view')
+  getActive() {
+    return this.service.getActiveModels()
+  }
+
+  @Get('providers') @Permission('ai_model:view')
+  getProviders() {
+    return this.service.getProviders()
+  }
+
+  @Get('providers/:provider/models') @Permission('ai_model:view')
+  getProviderModels(@Param('provider') provider: string, @Query('aiModelId') aiModelId?: string) {
+    return this.service.getProviderModels(provider, aiModelId ? Number(aiModelId) : undefined)
+  }
+
+  @Post('providers/:provider/refresh-models') @Permission('ai_model:edit')
+  refreshProviderModels(@Param('provider') provider: string, @Req() req: any) {
+    return this.service.refreshProviderModels(provider, req.user.id, req.ip || '127.0.0.1')
+  }
+
+  @Get('provider-endpoints') @Permission('ai_model:view')
+  getProviderEndpoints() {
+    return this.service.getProviderEndpoints()
+  }
+
+  @Get(':id') @Permission('ai_model:view')
+  findOne(@Param('id', ParseIntPipe) id: number) { return this.service.findOne(id) }
+
+  // ─── 批量拖拽排序（必须在 :id 之前，避免 "sort" 被当作 id 匹配）───
+  @Put('sort') @Permission('ai_model:edit')
+  batchSort(@Body() dto: SortAiModelsDto) {
+    return this.service.batchSort(dto.items)
+  }
+
+  @Post() @Permission('ai_model:create')
+  create(@Body() dto: CreateAiModelDto, @Req() req: any) {
+    return this.service.create(dto, req.user.id, req.ip || '127.0.0.1')
+  }
+
+  @Put(':id') @Permission('ai_model:edit')
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateAiModelDto, @Req() req: any) {
+    return this.service.update(id, dto, req.user.id, req.ip || '127.0.0.1')
+  }
+
+  @Delete(':id') @Permission('ai_model:delete')
+  remove(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.remove(id, req.user.id, req.ip || '127.0.0.1')
+  }
+
+  @Delete(':id/hard') @Permission('ai_model:delete')
+  hardDelete(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.service.hardDelete(id, req.user.id, req.ip || '127.0.0.1')
+  }
+
+  @Post(':id/test') @Permission('ai_model:view')
+  testConnection(@Param('id', ParseIntPipe) id: number) {
+    return this.service.testConnection(id)
+  }
+}

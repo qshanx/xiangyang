@@ -1,0 +1,144 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
+import { setupGuards } from './guard'
+
+const routes: RouteRecordRaw[] = [
+  // ═══════════════ 官网 ═══════════════
+  {
+    path: '/',
+    component: () => import('@/layout/LandingLayout.vue'),
+    children: [
+      {
+        path: '',
+        name: 'Home',
+        component: () => import('@/views/landing/index.vue'),
+        meta: { title: '向阳学力', isPublic: true },
+      },
+    ],
+  },
+
+  // ═══════════════ 认证 ═══════════════
+  {
+    path: '/login',
+    component: () => import('@/layout/AuthLayout.vue'),
+    meta: { isPublic: true },
+    children: [
+      {
+        path: '',
+        name: 'Login',
+        component: () => import('@/views/auth/login.vue'),
+        meta: { title: '登录' },
+      },
+    ],
+  },
+  {
+    path: '/register',
+    component: () => import('@/layout/AuthLayout.vue'),
+    meta: { isPublic: true },
+    children: [
+      {
+        path: '',
+        name: 'Register',
+        component: () => import('@/views/auth/register.vue'),
+        meta: { title: '注册' },
+      },
+    ],
+  },
+
+  // ═══════════════ 学生端 ═══════════════
+  {
+    path: '/student',
+    component: () => import('@/layout/StudentLayout.vue'),
+    meta: { roles: ['student'] },
+    children: [
+      { path: 'dashboard', name: 'StudentDashboard', component: () => import('@/views/student/Dashboard.vue'), meta: { title: '学习中心' } },
+      { path: 'courses', name: 'StudentCourses', component: () => import('@/views/student/Courses.vue'), meta: { title: '我的课程' } },
+      { path: 'courses/:id', name: 'StudentCourseDetail', component: () => import('@/views/student/CourseDetail.vue'), meta: { title: '课程详情' } },
+      { path: 'lesson/:id', name: 'StudentLesson', component: () => import('@/views/student/LessonView.vue'), meta: { title: '章节学习' } },
+      { path: 'lesson/:id/practice', name: 'StudentLessonPractice', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '课时练习' } },
+      { path: 'ai-teacher', name: 'StudentAiTeacher', component: () => import('@/views/student/AiTeacher.vue'), meta: { title: '老师对话' } },
+      { path: 'ai-teacher-v2', name: 'StudentAiTeacherV2', component: () => import('@/views/student/AiTeacherV2.vue'), meta: { title: 'AI对话新版' } },
+      { path: 'practice', name: 'StudentPractice', component: () => import('@/views/student/Practice.vue'), meta: { title: '练习中心' } },
+      { path: 'sync-practice', name: 'StudentSyncPractice', component: () => import('@/views/student/SyncPractice.vue'), meta: { title: '同步练习' } },
+      { path: 'special-practice', name: 'StudentSpecialPractice', component: () => import('@/views/student/SpecialPractice.vue'), meta: { title: '专项突破' } },
+      { path: 'smart-practice', name: 'StudentSmartPractice', component: () => import('@/views/student/SmartPractice.vue'), meta: { title: '智能练习' } },
+      { path: 'wrong-book', name: 'StudentWrongBook', component: () => import('@/views/student/WrongBook.vue'), meta: { title: '错题本' } },
+      { path: 'report', name: 'StudentReport', component: () => import('@/views/student/Report.vue'), meta: { title: '成长档案' } },
+      { path: 'profile', name: 'StudentProfile', component: () => import('@/views/student/Profile.vue'), meta: { title: '个人中心' } },
+      // 学习统计（待开发）
+      { path: 'study-records', name: 'StudentStudyRecords', component: () => import('@/views/student/StudyRecords.vue'), meta: { title: '学习记录' } },
+      { path: 'practice-history', name: 'StudentPracticeHistory', component: () => import('@/views/student/PracticeHistory.vue'), meta: { title: '练习历史' } },
+      { path: 'study-analysis', name: 'StudentStudyAnalysis', component: () => import('@/views/student/StudyAnalysis.vue'), meta: { title: '学习分析' } },
+      { path: 'study-calendar', name: 'StudentStudyCalendar', component: () => import('@/views/student/StudyCalendar.vue'), meta: { title: '学习日历' } },
+    ],
+  },
+
+  // ═══════════════ 家长端 ═══════════════
+  {
+    path: '/parent',
+    component: () => import('@/layout/ParentLayout.vue'),
+    meta: { roles: ['parent'] },
+    children: [
+      { path: 'dashboard', name: 'ParentDashboard', component: () => import('@/views/parent/Dashboard.vue'), meta: { title: '成长看板' } },
+      { path: 'report', name: 'ParentReport', component: () => import('@/views/parent/Report.vue'), meta: { title: '学习报告' } },
+      { path: 'wrong-book', name: 'ParentWrongBook', component: () => import('@/views/parent/WrongBook.vue'), meta: { title: '错题概览' } },
+      { path: 'notifications', name: 'ParentNotifications', component: () => import('@/views/parent/Notifications.vue'), meta: { title: '通知中心' } },
+      { path: 'profile', name: 'ParentProfile', component: () => import('@/views/parent/Profile.vue'), meta: { title: '个人中心' } },
+    ],
+  },
+
+  // ═══════════════ 教师端（统一后台入口） ═══════════════
+  // 管理员、教师账号均从 /teacher 进入，通过角色控制菜单显示
+  {
+    path: '/teacher',
+    component: () => import('@/layout/TeacherLayout.vue'),
+    meta: { roles: ['teacher', 'admin_super', 'admin_authorized', 'admin_regular'] },
+    children: [
+      // 教师工作台
+      { path: 'dashboard', name: 'TeacherDashboard', component: () => import('@/views/teacher/Dashboard.vue'), meta: { title: '教师工作台' } },
+      // 系统管理
+      { path: 'users', name: 'TeacherUsers', component: () => import('@/views/admin/Users.vue'), meta: { title: '用户管理' } },
+      { path: 'roles', name: 'TeacherRoles', component: () => import('@/views/admin/Roles.vue'), meta: { title: '角色权限' } },
+      // 基础资料
+      { path: 'grades', name: 'TeacherGrades', component: () => import('@/views/admin/GradeManage.vue'), meta: { title: '年级管理' } },
+      { path: 'subjects', name: 'TeacherSubjects', component: () => import('@/views/admin/SubjectManage.vue'), meta: { title: '学科管理' } },
+      { path: 'textbooks', name: 'TeacherTextbooks', component: () => import('@/views/admin/TextbookManage.vue'), meta: { title: '教材版本' } },
+      // 教学资源
+      { path: 'course-library', name: 'TeacherCourseLibrary', component: () => import('@/views/admin/CourseLibrary.vue'), meta: { title: '课程模板' } },
+      { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理' } },
+      { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理' } },
+      // 教学管理
+      { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生管理' } },
+      { path: 'classes', name: 'TeacherClasses', component: () => import('@/views/teacher/Classes.vue'), meta: { title: '班级管理' } },
+      { path: 'projects', name: 'TeacherProjects', component: () => import('@/views/teacher/Projects.vue'), meta: { title: '教学项目' } },
+      // AI 中心
+      { path: 'analytics', name: 'TeacherAnalytics', component: () => import('@/views/teacher/Analytics.vue'), meta: { title: 'AI 配置' } },
+      { path: 'models', name: 'TeacherModels', component: () => import('@/views/admin/AiModelManage.vue'), meta: { title: 'AI 模型管理' } },
+      { path: 'prompts', name: 'TeacherPrompts', component: () => import('@/views/teacher/Prompts.vue'), meta: { title: '指令库管理' } },
+      // 数据中心
+      { path: 'tokens', name: 'TeacherTokens', component: () => import('@/views/admin/Tokens.vue'), meta: { title: 'Token 统计' } },
+      { path: 'login-logs', name: 'TeacherLoginLogs', component: () => import('@/views/admin/LoginLogs.vue'), meta: { title: '登录日志' } },
+      { path: 'audit-logs', name: 'TeacherAuditLogs', component: () => import('@/views/admin/AuditLogs.vue'), meta: { title: '审计日志' } },
+      // 个人
+      { path: 'profile', name: 'TeacherProfile', component: () => import('@/views/teacher/Profile.vue'), meta: { title: '个人中心' } },
+    ],
+  },
+
+  // ═══════════════ 404 ═══════════════
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: () => import('@/views/error/NotFound.vue'),
+    meta: { title: '页面未找到', isPublic: true },
+  },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  scrollBehavior: () => ({ top: 0 }),
+})
+
+setupGuards(router)
+
+export default router

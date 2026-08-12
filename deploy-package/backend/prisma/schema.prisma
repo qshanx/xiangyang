@@ -1,0 +1,1428 @@
+// ═════════════════════════════════════════════════════════════════════
+// 向阳学力系统 - 业务数据模型 v2.0（增强版）
+// 共 42 个模型
+// ═════════════════════════════════════════════════════════════════════
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第一部分：用户与权限体系（9 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+/// 用户主表 — 所有角色统一存储（学生/家长/教师/管理员）
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique @db.VarChar(50)
+  password     String   @db.VarChar(255)
+  name         String   @db.VarChar(100)
+  phone        String?  @db.VarChar(20)
+  email        String?  @db.VarChar(100)
+  avatar       String?  @db.VarChar(500)
+  status       Int      @default(1) // 1=启用 0=禁用 -1=删除
+  tokenVersion Int      @default(1) @map("token_version")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // 1:1 角色档案
+  studentProfile StudentProfile?
+  parentProfile  ParentProfile?
+  teacherProfile TeacherProfile?
+
+  // 角色关联
+  roles     UserRole[]
+  loginLogs LoginLog[]
+  auditLogs AuditLog[]
+
+  // 知识库关联（作为创建者）
+  createdKnowledgeBases KnowledgeBase[]
+  uploadedDocuments     KnowledgeDocument[]
+  createdPrompts        KnowledgePrompt[]
+  createdPromptVersions KnowledgePromptVersion[]
+  createdKbPermissions  KnowledgeBasePermission[]
+
+  // 项目关联
+  createdProjects         Project[]
+  projectStudentEntries   ProjectStudent[] @relation("ProjectStudentUser")
+  assignedProjectStudents ProjectStudent[] @relation("ProjectStudentAssigner")
+  projectTeacherEntries   ProjectTeacher[] @relation("ProjectTeacherUser")
+  assignedProjectTeachers ProjectTeacher[] @relation("ProjectTeacherAssigner")
+
+  // 班级关联
+  classStudentEntries ClassStudent[] @relation("ClassStudentUser")
+  classTeacherEntries ClassTeacher[] @relation("ClassTeacherUser")
+
+  // 题库关联
+  createdQuestionBanks QuestionBank[]
+  createdQuestions     Question[]
+
+  // AI 会话
+  chatSessions ChatSession[]
+
+  // 学习体系
+  studyRecords         StudyRecord[]
+  studyReports         StudyReport[]
+  wrongQuestions       WrongQuestion[]
+  wrongQuestionReviews WrongQuestionReview[]
+  studyPlans           StudyPlan[]
+  studyTasks           StudyTask[]
+  learningGoals        LearningGoal[]
+  studentPortrait      StudentPortrait?
+  studentGrowth        StudentGrowth?
+  actionCards          ActionCard[]
+  reflectionCards      ReflectionCard[]
+  tokenUsages          TokenUsage[]
+
+  // 家长-孩子
+  parentChildren ParentChild[] @relation("ParentChildRelation")
+  childParents   ParentChild[] @relation("ChildParentRelation")
+
+  @@index([status])
+  @@index([phone])
+  @@index([createdAt])
+  @@map("users")
+}
+
+/// 学生档案 — 1:1
+model StudentProfile {
+  id             Int       @id @default(autoincrement())
+  userId         Int       @unique @map("user_id")
+  gradeId        Int?      @map("grade_id")
+  schoolName     String?   @map("school_name") @db.VarChar(200)
+  enrollmentDate DateTime? @map("enrollment_date")
+  learningGoal   String?   @map("learning_goal") @db.VarChar(500)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grade Grade? @relation(fields: [gradeId], references: [id])
+
+  @@map("student_profiles")
+}
+
+/// 家长档案 — 1:1
+model ParentProfile {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique @map("user_id")
+  relation  String?  @db.VarChar(20) // father / mother / other
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("parent_profiles")
+}
+
+/// 家长-孩子 绑定（多孩）
+model ParentChild {
+  id        Int      @id @default(autoincrement())
+  parentId  Int      @map("parent_id")
+  childId   Int      @map("child_id")
+  relation  String?  @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  parent User @relation("ParentChildRelation", fields: [parentId], references: [id], onDelete: Cascade)
+  child  User @relation("ChildParentRelation", fields: [childId], references: [id], onDelete: Cascade)
+
+  @@unique([parentId, childId])
+  @@map("parent_children")
+}
+
+/// 教师档案 — 1:1
+model TeacherProfile {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @unique @map("user_id")
+  employeeNo String?  @map("employee_no") @db.VarChar(50)
+  department String?  @db.VarChar(100)
+  title      String?  @db.VarChar(100)
+  subjects   String? // 逗号分隔学科 ID
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("teacher_profiles")
+}
+
+/// 角色
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(50)
+  displayName String   @map("display_name") @db.VarChar(100)
+  description String?  @db.VarChar(500)
+  isSystem    Int      @default(0) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+/// 权限
+model Permission {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique @db.VarChar(100)
+  name        String   @db.VarChar(100)
+  module      String   @db.VarChar(50)
+  moduleName  String?  @map("module_name") @db.VarChar(100) // 模块显示名称（如"用户管理"），用于权限树
+  action      String   @db.VarChar(50)
+  description String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  roles RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+/// 用户-角色（N:N）
+model UserRole {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  roleId    Int      @map("role_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+/// 角色-权限（N:N）
+model RolePermission {
+  id           Int      @id @default(autoincrement())
+  roleId       Int      @map("role_id")
+  permissionId Int      @map("permission_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第二部分：基础课程体系（4 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+model Grade {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(20) // grade_3 ~ grade_10
+  name      String   @db.VarChar(50)
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Int      @default(1) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  courses         Course[]
+  chapters        Chapter[]
+  knowledgeBases  KnowledgeBase[]
+  projects        Project[]
+  studentProfiles StudentProfile[]
+  questionBanks   QuestionBank[]
+  questions       Question[]
+  Class           Class[]
+
+  @@index([sortOrder])
+  @@map("grades")
+}
+
+model Subject {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(50)
+  icon      String?  @db.VarChar(100)
+  sortOrder Int      @default(0) @map("sort_order")
+  isActive  Int      @default(1) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  courses        Course[]
+  chapters       Chapter[]
+  knowledgeBases KnowledgeBase[]
+  projects       Project[]
+  questionBanks  QuestionBank[]
+  questions      Question[]
+  courseGenPrompts CourseGenerationPrompt[]
+
+  @@index([sortOrder])
+  @@map("subjects")
+}
+
+model Textbook {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  publisher   String?  @db.VarChar(100)
+  description String?  @db.Text
+  isActive    Int      @default(1) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  courses        Course[]
+  chapters       Chapter[]
+  knowledgeBases KnowledgeBase[]
+  projects       Project[]
+
+  @@map("textbooks")
+}
+
+model Course {
+  id           Int     @id @default(autoincrement())
+  name         String  @db.VarChar(200)
+  templateType String  @default("whole_book") @map("template_type") @db.VarChar(20) // whole_book / unit_course / topic_course / custom
+  gradeId      Int     @map("grade_id")
+  subjectId    Int     @map("subject_id")
+  textbookId   Int?    @map("textbook_id")
+  coverUrl     String? @map("cover_url") @db.VarChar(500)
+  description  String? @db.Text
+  status       Int     @default(0) // 0=草稿 1=发布 2=归档
+
+  // Phase 4: AI 配置绑定
+  defaultKnowledgeBaseId  Int?    @map("default_knowledge_base_id")
+  defaultPromptId         Int?    @map("default_prompt_id")
+  defaultAiModelId        Int?    @map("default_ai_model_id")
+  defaultPracticeStrategy String? @map("default_practice_strategy") @db.Text
+  defaultExamStrategy     String? @map("default_exam_strategy") @db.Text
+
+  // Sprint 2.1: AI 教学方案
+  teachingGoals          String?   @map("teaching_goals") @db.Text
+  teachingFocus          String?   @map("teaching_focus") @db.Text
+  teachingDifficulties   String?   @map("teaching_difficulties") @db.Text
+  suggestedHours         Int?      @map("suggested_hours")
+  suggestedWeeks         Int?      @map("suggested_weeks")
+  suggestedLearningPath  String?   @map("suggested_learning_path") @db.Text
+  suggestedPracticeCount Int?      @map("suggested_practice_count")
+  suggestedExamCount      Int?     @map("suggested_exam_count")
+  estimatedStudyHours    Float?    @map("estimated_study_hours")
+  difficultyLevel        String?   @map("difficulty_level") @db.VarChar(50)
+  aiGeneratedPlan        Json?     @map("ai_generated_plan")
+  aiPlanGeneratedAt      DateTime? @map("ai_plan_generated_at")
+
+  isFree    Int      @default(0) @map("is_free")
+  price     Decimal? @db.Decimal(10, 2)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  grade    Grade     @relation(fields: [gradeId], references: [id])
+  subject  Subject   @relation(fields: [subjectId], references: [id])
+  textbook Textbook? @relation(fields: [textbookId], references: [id])
+
+  chapters       Chapter[]
+  projectCourses ProjectCourse[]
+
+  // 课程生成 Prompt 引用
+  courseTypePromptId    Int?    @map("course_type_prompt_id")
+  subjectPromptId       Int?    @map("subject_prompt_id")
+  outputFormatPromptId  Int?    @map("output_format_prompt_id")
+  promptVersion         String? @map("prompt_version") @db.VarChar(20)
+
+  courseTypePrompt   CourseGenerationPrompt? @relation("CourseTypePrompt", fields: [courseTypePromptId], references: [id])
+  subjectPrompt      CourseGenerationPrompt? @relation("SubjectPrompt", fields: [subjectPromptId], references: [id])
+  outputFormatPrompt CourseGenerationPrompt? @relation("OutputFormatPrompt", fields: [outputFormatPromptId], references: [id])
+
+  @@index([gradeId, subjectId])
+  @@index([status])
+  @@map("courses")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第二部分 B：课程生成 Prompt 模板（独立于学生对话 Prompt）
+// ═════════════════════════════════════════════════════════════════════
+
+/// 课程生成 Prompt 模板 — 与学生 AI 对话 Prompt 完全隔离
+model CourseGenerationPrompt {
+  id            Int      @id @default(autoincrement())
+  name          String   @db.VarChar(200)
+  code          String   @unique @db.VarChar(50)
+  templateType  String?  @map("template_type") @db.VarChar(20)   // unit_course / topic_course / whole_book / null=学科/通用
+  subjectId     Int?     @map("subject_id")
+  gradeStage    String?  @map("grade_stage") @db.VarChar(20)     // primary / middle / high / null=通用
+  category      String   @default("course_type") @db.VarChar(30) // course_type / subject_rule / output_format
+  version       String   @default("V1.0") @db.VarChar(20)
+  promptContent String   @map("prompt_content") @db.Text
+  isActive      Int      @default(1) @map("is_active")
+  description   String?  @db.VarChar(500)
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  subject Subject? @relation(fields: [subjectId], references: [id])
+
+  // 被 Course 引用（三种类型）
+  courseTypeRef   Course[] @relation("CourseTypePrompt")
+  subjectRef      Course[] @relation("SubjectPrompt")
+  outputFormatRef Course[] @relation("OutputFormatPrompt")
+
+  @@index([category])
+  @@index([templateType])
+  @@index([isActive])
+  @@map("course_generation_prompts")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第三部分：章节与知识点体系（★ 新增 2 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+/// 章节 — 支持多级目录树（chapter.parentId 自引用）
+model Chapter {
+  id              Int      @id @default(autoincrement())
+  courseId        Int      @map("course_id")
+  parentId        Int?     @map("parent_id") // 父章节（NULL=根节点）
+  gradeId         Int?     @map("grade_id")
+  subjectId       Int?     @map("subject_id")
+  textbookId      Int?     @map("textbook_id")
+  title           String   @db.VarChar(200)
+  content         String?  @db.Text // Phase26: 课时内容/讲解 — 学生端直接读取此字段
+  lessonContent   Json?    @map("lesson_content") // Phase2: 完整11板块结构化课时内容
+  type            String   @default("lesson") @db.VarChar(20) // unit / lesson / section
+  sortOrder       Int      @default(0) @map("sort_order")
+  durationMinutes Int?     @map("duration_minutes")
+  isFree          Int      @default(0) @map("is_free")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  course   Course    @relation(fields: [courseId], references: [id])
+  parent   Chapter?  @relation("ChapterTree", fields: [parentId], references: [id])
+  children Chapter[] @relation("ChapterTree")
+  grade    Grade?    @relation(fields: [gradeId], references: [id])
+  subject  Subject?  @relation(fields: [subjectId], references: [id])
+  textbook Textbook? @relation(fields: [textbookId], references: [id])
+
+  knowledgePoints KnowledgePoint[]
+  questions       Question[]
+
+  @@index([courseId])
+  @@index([parentId])
+  @@index([gradeId, subjectId])
+  @@map("chapters")
+}
+
+/// 知识点（最小知识单元）
+model KnowledgePoint {
+  id          Int      @id @default(autoincrement())
+  chapterId   Int      @map("chapter_id")
+  parentId    Int?     @map("parent_id") // 父知识点（树结构）
+  name        String   @db.VarChar(200)
+  description String?  @db.Text
+  difficulty  Int      @default(1) // 1=容易 2=中等 3=困难
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  chapter  Chapter          @relation(fields: [chapterId], references: [id])
+  parent   KnowledgePoint?  @relation("KnowledgePointTree", fields: [parentId], references: [id])
+  children KnowledgePoint[] @relation("KnowledgePointTree")
+
+  questions QuestionKnowledgePoint[]
+
+  @@index([chapterId])
+  @@index([parentId])
+  @@map("knowledge_points")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第四部分：班级体系（★ 新增 3 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+/// 班级 — 教师管理学生的基本单元
+model Class {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100) // 三年级1班
+  gradeId     Int      @map("grade_id")
+  schoolYear  String?  @map("school_year") @db.VarChar(20) // 2026
+  description String?  @db.VarChar(500)
+  status      Int      @default(1) // 1=启用 0=禁用
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  grade Grade @relation(fields: [gradeId], references: [id])
+
+  students       ClassStudent[]
+  teachers       ClassTeacher[]
+  projectClasses ProjectClass[]
+
+  @@index([gradeId])
+  @@map("classes")
+}
+
+/// 班级-学生 关联
+model ClassStudent {
+  id        Int      @id @default(autoincrement())
+  classId   Int      @map("class_id")
+  studentId Int      @map("student_id")
+  seatNo    Int?     @map("seat_no")
+  status    Int      @default(1) // 1=在班 0=已转出
+  createdAt DateTime @default(now()) @map("created_at")
+
+  class   Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student User  @relation("ClassStudentUser", fields: [studentId], references: [id])
+
+  @@unique([classId, studentId])
+  @@index([studentId])
+  @@map("class_students")
+}
+
+/// 班级-教师 关联
+model ClassTeacher {
+  id        Int      @id @default(autoincrement())
+  classId   Int      @map("class_id")
+  teacherId Int      @map("teacher_id")
+  role      String   @default("head_teacher") @db.VarChar(20) // head_teacher / assistant / subject
+  createdAt DateTime @default(now()) @map("created_at")
+
+  class   Class @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacher User  @relation("ClassTeacherUser", fields: [teacherId], references: [id])
+
+  @@unique([classId, teacherId])
+  @@index([teacherId])
+  @@map("class_teachers")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第五部分：知识库体系（核心隔离 · 5 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+/// 知识库 — 与 KnowledgePrompt 1:1 强制绑定（隔离机制）
+model KnowledgeBase {
+  id              Int      @id @default(autoincrement())
+  name            String   @db.VarChar(200)
+  description     String?  @db.Text
+  gradeId         Int?     @map("grade_id")
+  subjectId       Int?     @map("subject_id")
+  textbookId      Int?     @map("textbook_id")
+  sortOrder       Int      @default(0) @map("sort_order")
+  isActive        Int      @default(1) @map("is_active")
+  status          Int      @default(0) // 0=草稿 1=发布 2=归档
+  version         String?  @db.VarChar(20)
+  promptName      String?  @map("prompt_name") @db.VarChar(200)
+  totalChunks     Int      @default(0) @map("total_chunks")
+  totalSizeBytes  BigInt   @default(0) @map("total_size_bytes")
+  parseStatus     Int      @default(0) @map("parse_status") // 0=未处理 1=处理中 2=完成 3=失败
+  embeddingStatus Int      @default(0) @map("embedding_status") // 0=未处理 1=处理中 2=完成 3=失败
+  createdById     Int      @map("created_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  prompt KnowledgePrompt? // 1:1 绑定指令（兼容旧字段）
+
+  // Phase23-A: 多指令绑定 N:N
+  instructions KnowledgeBaseInstruction[]
+
+  documents   KnowledgeDocument[]
+  permissions KnowledgeBasePermission[]
+  projectKbs  ProjectKnowledgeBase[]
+
+  grade    Grade?    @relation(fields: [gradeId], references: [id])
+  subject  Subject?  @relation(fields: [subjectId], references: [id])
+  textbook Textbook? @relation(fields: [textbookId], references: [id])
+  creator  User      @relation(fields: [createdById], references: [id])
+
+  @@index([createdById])
+  @@index([isActive])
+  @@index([gradeId, subjectId])
+  @@map("knowledge_bases")
+}
+
+/// 知识库文档（上传的原始文件）
+model KnowledgeDocument {
+  id              Int      @id @default(autoincrement())
+  knowledgeBaseId Int      @map("knowledge_base_id")
+  fileName        String   @map("file_name") @db.VarChar(500)
+  fileType        String   @map("file_type") @db.VarChar(20)
+  fileSizeBytes   Int      @map("file_size_bytes")
+  filePath        String   @map("file_path") @db.VarChar(1000)
+  fileHash        String   @map("file_hash") @db.VarChar(64)
+  chunkStatus     Int      @default(0) @map("chunk_status") // 0=未处理 1=处理中 2=完成 3=失败
+  totalChunks     Int      @default(0) @map("total_chunks")
+  uploadedById    Int      @map("uploaded_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  knowledgeBase KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  uploader      User          @relation(fields: [uploadedById], references: [id])
+
+  chunks KnowledgeChunk[]
+
+  @@index([knowledgeBaseId])
+  @@index([fileHash])
+  @@map("knowledge_documents")
+}
+
+/// ★ 知识库切片 — 用于 RAG 检索（新增）
+model KnowledgeChunk {
+  id          Int      @id @default(autoincrement())
+  documentId  Int      @map("document_id")
+  chunkIndex  Int      @map("chunk_index")
+  content     String   @db.Text
+  contentHash String   @map("content_hash") @db.VarChar(64)
+  tokenCount  Int      @default(0) @map("token_count")
+  metadata    Json? // 元数据（页码、标题、层级等）
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  embeddings KnowledgeEmbedding?
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId])
+  @@map("knowledge_chunks")
+}
+
+/// ★ 向量引用表（新增） — 存储向量 ID 和元数据，实际向量在专用向量数据库中
+model KnowledgeEmbedding {
+  id             Int      @id @default(autoincrement())
+  chunkId        Int      @unique @map("chunk_id")
+  vectorId       String   @map("vector_id") @db.VarChar(200) // 向量数据库中对应记录的 ID
+  embeddingModel String   @map("embedding_model") @db.VarChar(100)
+  dimension      Int      @default(1536)
+  metadata       Json? // 额外元数据（置信度等）
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  chunk KnowledgeChunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+
+  @@index([vectorId])
+  @@map("knowledge_embeddings")
+}
+
+/// ★ 知识库权限
+model KnowledgeBasePermission {
+  id              Int      @id @default(autoincrement())
+  knowledgeBaseId Int      @map("knowledge_base_id")
+  grantType       String   @map("grant_type") @db.VarChar(20) // user / role
+  grantId         Int      @map("grant_id")
+  permissionLevel String   @map("permission_level") @db.VarChar(20) // view / edit / manage / audit
+  createdById     Int      @map("created_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  knowledgeBase KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  creator       User          @relation(fields: [createdById], references: [id])
+
+  @@unique([knowledgeBaseId, grantType, grantId])
+  @@index([knowledgeBaseId])
+  @@map("knowledge_base_permissions")
+}
+
+/// Phase23-A: 知识库-指令多对多绑定关系
+model KnowledgeBaseInstruction {
+  id              Int      @id @default(autoincrement())
+  knowledgeBaseId Int      @map("knowledge_base_id")
+  instructionId   Int      @map("instruction_id")
+  sortOrder       Int      @default(0) @map("sort_order")
+  isDefault       Int      @default(0) @map("is_default") // 0=否 1=是
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  knowledgeBase KnowledgeBase   @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  instruction   KnowledgePrompt @relation(fields: [instructionId], references: [id], onDelete: Cascade)
+
+  @@unique([knowledgeBaseId, instructionId])
+  @@index([knowledgeBaseId])
+  @@index([instructionId])
+  @@map("knowledge_base_instructions")
+}
+
+/// ★ 知识库专属指令 — 与 KnowledgeBase 1:1 强制绑定（升级版，支持版本管理）
+model KnowledgePrompt {
+  id               Int      @id @default(autoincrement())
+  knowledgeBaseId  Int?     @unique @map("knowledge_base_id")
+  name             String   @db.VarChar(200)
+  description      String?  @db.Text
+  systemPrompt     String   @map("system_prompt") @db.Text
+  sortOrder        Int      @default(0) @map("sort_order")
+  constraints      Json?
+  temperature      Decimal? @default(0.7) @db.Decimal(2, 1)
+  maxTokens        Int?     @default(2048) @map("max_tokens")
+  currentVersionId Int?     @unique @map("current_version_id") // 当前启用版本
+  status           Int      @default(0) // 0=草稿 1=已发布 2=已归档
+  rollbackFrom     Int?     @map("rollback_from") // 从哪个版本回滚过来的
+  rollbackReason   String?  @map("rollback_reason") @db.VarChar(500)
+  createdById      Int      @map("created_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  knowledgeBase KnowledgeBase? @relation(fields: [knowledgeBaseId], references: [id], onDelete: SetNull)
+  creator       User           @relation(fields: [createdById], references: [id])
+
+  versions       KnowledgePromptVersion[]
+  currentVersion KnowledgePromptVersion?  @relation("CurrentPromptVersion", fields: [currentVersionId], references: [id])
+  projectPrompts ProjectPrompt[]
+
+  // Phase23-A: 多知识库绑定反向引用
+  kbBindings KnowledgeBaseInstruction[]
+
+  @@index([createdById])
+  @@index([status])
+  @@map("knowledge_prompts")
+}
+
+/// ★ Prompt 版本表（新增） — 支持版本历史、回滚、审计
+model KnowledgePromptVersion {
+  id           Int      @id @default(autoincrement())
+  promptId     Int      @map("prompt_id")
+  version      String   @db.VarChar(20) // v1.0, v2.3
+  systemPrompt String   @map("system_prompt") @db.Text
+  constraints  Json?
+  temperature  Decimal? @db.Decimal(2, 1)
+  maxTokens    Int?     @map("max_tokens")
+  changeLog    String?  @map("change_log") @db.VarChar(500)
+  createdById  Int      @map("created_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  prompt  KnowledgePrompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  creator User            @relation(fields: [createdById], references: [id])
+
+  // 反向引用：作为某个 Prompt 的当前版本
+  currentForPrompt KnowledgePrompt? @relation("CurrentPromptVersion")
+
+  @@unique([promptId, version])
+  @@index([promptId])
+  @@map("knowledge_prompt_versions")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第六部分：AI 模型体系（1 模型 · 修正版）
+// ═════════════════════════════════════════════════════════════════════
+
+model AiModel {
+  id               Int       @id @default(autoincrement())
+  name             String    @db.VarChar(100)
+  displayName      String?   @map("display_name") @db.VarChar(200)
+  provider         String    @db.VarChar(50)
+  modelCode        String    @map("model_code") @db.VarChar(100)
+  encryptedApiKey  String    @map("encrypted_api_key") @db.VarChar(500)
+  apiEndpoint      String?   @map("api_endpoint") @db.VarChar(500)
+  maxTokensLimit   Int       @map("max_tokens_limit")
+  tokenPriceInput  Decimal?  @map("token_price_input") @db.Decimal(10, 6)
+  tokenPriceOutput Decimal?  @map("token_price_output") @db.Decimal(10, 6)
+  isActive         Int       @default(1) @map("is_active")
+  sortOrder        Int       @default(0) @map("sort_order")
+  connectionStatus Int       @default(0) @map("connection_status") // 0=未测试 1=连接成功 2=连接失败
+  lastTestedAt     DateTime? @map("last_tested_at")
+
+  // Phase24-D.2.1: 高级配置
+  usageTag           String?  @map("usage_tag") @db.VarChar(50)
+  temperature        Decimal? @default(0.3) @map("temperature") @db.Decimal(3, 2)
+  topP               Decimal? @default(1.0) @map("top_p") @db.Decimal(3, 2)
+  timeoutMs          Int      @default(15000) @map("timeout_ms")
+  allowStudentSelect Int      @default(0) @map("allow_student_select")
+  isDefault          Int      @default(0) @map("is_default")
+  fallbackModelId    Int?     @map("fallback_model_id")
+  systemPrompt       String?  @map("system_prompt") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  projectModels ProjectModel[]
+  tokenUsages   TokenUsage[]
+  chatSessions  ChatSession[]
+
+  // 自引用降级关联
+  fallbackModel AiModel?  @relation("ModelFallback", fields: [fallbackModelId], references: [id])
+  fallbackFor   AiModel[] @relation("ModelFallback")
+
+  @@index([isActive])
+  @@map("ai_models")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第七部分：项目体系（核心枢纽 · 升级版）
+// ═════════════════════════════════════════════════════════════════════
+
+/// 项目 = 知识库 + 指令 + AI 模型 + 授权（班级/学生/教师）
+model Project {
+  id               Int       @id @default(autoincrement())
+  name             String    @db.VarChar(200)
+  description      String?   @db.Text
+  courseTemplateId Int?      @map("course_template_id")
+  gradeId          Int?      @map("grade_id")
+  subjectId        Int?      @map("subject_id")
+  textbookId       Int?      @map("textbook_id")
+  coverUrl         String?   @map("cover_url") @db.VarChar(500)
+  status           Int       @default(0) // 0=草稿 1=进行中 2=已暂停 3=已结课
+  startDate        DateTime? @map("start_date")
+  endDate          DateTime? @map("end_date")
+  testedAt         DateTime? @map("tested_at")
+  publishedAt      DateTime? @map("published_at")
+  createdById      Int       @map("created_by_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  grade    Grade?    @relation(fields: [gradeId], references: [id])
+  subject  Subject?  @relation(fields: [subjectId], references: [id])
+  textbook Textbook? @relation(fields: [textbookId], references: [id])
+  creator  User      @relation(fields: [createdById], references: [id])
+
+  // ═══ 三要素 ═══
+  knowledgeBases ProjectKnowledgeBase[]
+  prompts        ProjectPrompt[]
+  models         ProjectModel[]
+
+  // ═══ 三级授权 ═══
+  classes  ProjectClass[] // ★ 授权班级（新增）
+  students ProjectStudent[] // 授权学生
+  teachers ProjectTeacher[] // 授权教师
+
+  // 课程关联
+  courses ProjectCourse[]
+
+  // 使用
+  chatSessions ChatSession[]
+  tokenUsages  TokenUsage[]
+  studyTasks   StudyTask[]
+
+  @@index([createdById])
+  @@index([status])
+  @@index([gradeId, subjectId])
+  @@map("projects")
+}
+
+/// ★ 项目-课程 关联
+model ProjectCourse {
+  id        Int      @id @default(autoincrement())
+  projectId Int      @map("project_id")
+  courseId  Int      @map("course_id")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  course  Course  @relation(fields: [courseId], references: [id])
+
+  @@unique([projectId, courseId])
+  @@index([courseId])
+  @@map("project_courses")
+}
+
+model ProjectKnowledgeBase {
+  id              Int      @id @default(autoincrement())
+  projectId       Int      @map("project_id")
+  knowledgeBaseId Int      @map("knowledge_base_id")
+  isPrimary       Int      @default(1) @map("is_primary")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  knowledgeBase KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id])
+
+  @@unique([projectId, knowledgeBaseId])
+  @@map("project_knowledge_bases")
+}
+
+model ProjectPrompt {
+  id              Int      @id @default(autoincrement())
+  projectId       Int      @map("project_id")
+  promptId        Int      @map("prompt_id")
+  promptVersionId Int?     @map("prompt_version_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  prompt  KnowledgePrompt @relation(fields: [promptId], references: [id])
+
+  @@unique([projectId, promptId])
+  @@map("project_prompts")
+}
+
+model ProjectModel {
+  id          Int      @id @default(autoincrement())
+  projectId   Int      @map("project_id")
+  modelId     Int      @map("model_id")
+  modelConfig Json?    @map("model_config")
+  isActive    Int      @default(1) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  model   AiModel @relation(fields: [modelId], references: [id])
+
+  @@unique([projectId, modelId])
+  @@map("project_models")
+}
+
+/// ★ 项目-班级 授权（新增）
+model ProjectClass {
+  id        Int      @id @default(autoincrement())
+  projectId Int      @map("project_id")
+  classId   Int      @map("class_id")
+  status    Int      @default(1) // 1=生效 0=已撤销
+  createdAt DateTime @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  class   Class   @relation(fields: [classId], references: [id])
+
+  @@unique([projectId, classId])
+  @@index([classId])
+  @@map("project_classes")
+}
+
+model ProjectStudent {
+  id           Int      @id @default(autoincrement())
+  projectId    Int      @map("project_id")
+  studentId    Int      @map("student_id")
+  status       Int      @default(1)
+  assignedById Int      @map("assigned_by_id")
+  assignedAt   DateTime @default(now()) @map("assigned_at")
+
+  project  Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  student  User    @relation("ProjectStudentUser", fields: [studentId], references: [id])
+  assigner User    @relation("ProjectStudentAssigner", fields: [assignedById], references: [id])
+
+  @@unique([projectId, studentId])
+  @@index([studentId])
+  @@map("project_students")
+}
+
+model ProjectTeacher {
+  id           Int      @id @default(autoincrement())
+  projectId    Int      @map("project_id")
+  teacherId    Int      @map("teacher_id")
+  role         String   @default("editor") @db.VarChar(20)
+  assignedById Int      @map("assigned_by_id")
+  assignedAt   DateTime @default(now()) @map("assigned_at")
+
+  project  Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  teacher  User    @relation("ProjectTeacherUser", fields: [teacherId], references: [id])
+  assigner User    @relation("ProjectTeacherAssigner", fields: [assignedById], references: [id])
+
+  @@unique([projectId, teacherId])
+  @@index([teacherId])
+  @@map("project_teachers")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第八部分：AI 会话体系（2 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+model ChatSession {
+  id              Int       @id @default(autoincrement())
+  userId          Int       @map("user_id")
+  projectId       Int?      @map("project_id")
+  title           String?   @db.VarChar(200)
+  subjectId       Int?      @map("subject_id")
+  subject         String?   @db.VarChar(50)
+  grade           String?   @db.VarChar(50)
+  selectedKbIds   String?   @map("selected_kb_ids") @db.VarChar(500)
+  // Phase24-F: 学生端选择的AI模型
+  selectedModelId Int?      @map("selected_model_id")
+  totalMessages   Int       @default(0) @map("total_messages")
+  totalTokens     Int       @default(0) @map("total_tokens")
+  status          Int       @default(1)
+  startedAt       DateTime  @default(now()) @map("started_at")
+  endedAt         DateTime? @map("ended_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user    User     @relation(fields: [userId], references: [id])
+  project Project? @relation(fields: [projectId], references: [id])
+
+  selectedModel AiModel? @relation(fields: [selectedModelId], references: [id])
+
+  messages     ChatMessage[]
+  studyRecords StudyRecord[]
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id           Int      @id @default(autoincrement())
+  sessionId    Int      @map("session_id")
+  role         String   @db.VarChar(10)
+  content      String   @db.Text
+  attachments  Json? // Phase26: 附件列表 [{ type, url, fileName, mimeType, size }]
+  contentType  String?  @map("content_type") @db.VarChar(20)
+  inputTokens  Int?     @map("input_tokens")
+  outputTokens Int?     @map("output_tokens")
+  latencyMs    Int?     @map("latency_ms")
+  sequence     Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, sequence])
+  @@index([sessionId])
+  @@map("chat_messages")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第九部分：题库体系（3 模型 · 增强版）
+// ═════════════════════════════════════════════════════════════════════
+
+model QuestionBank {
+  id             Int      @id @default(autoincrement())
+  name           String   @db.VarChar(200)
+  description    String?  @db.Text
+  subjectId      Int?     @map("subject_id")
+  gradeId        Int?     @map("grade_id")
+  totalQuestions Int      @default(0) @map("total_questions")
+  status         Int      @default(0)
+  createdById    Int      @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  subject   Subject?   @relation(fields: [subjectId], references: [id])
+  grade     Grade?     @relation(fields: [gradeId], references: [id])
+  creator   User       @relation(fields: [createdById], references: [id])
+  questions Question[]
+
+  @@index([subjectId, gradeId])
+  @@map("question_banks")
+}
+
+/// ★ 试题（增强版 — 完整关联 Chapter + KnowledgePoint）
+model Question {
+  id             Int      @id @default(autoincrement())
+  questionBankId Int      @map("question_bank_id")
+  type           String   @db.VarChar(20)
+  title          String   @db.Text
+  content        Json
+  analysis       String?  @db.Text
+  correctAnswer  String   @map("correct_answer") @db.Text
+  difficulty     Int      @default(1)
+  score          Decimal? @default(1.0) @db.Decimal(5, 1)
+  status         Int      @default(0)
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdById    Int      @map("created_by_id")
+
+  // ★ 新增关联
+  chapterId        Int? @map("chapter_id")
+  knowledgePointId Int? @map("knowledge_point_id")
+  gradeId          Int? @map("grade_id")
+  subjectId        Int? @map("subject_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  questionBank QuestionBank @relation(fields: [questionBankId], references: [id])
+  creator      User         @relation(fields: [createdById], references: [id])
+  chapter      Chapter?     @relation(fields: [chapterId], references: [id])
+  grade        Grade?       @relation(fields: [gradeId], references: [id])
+  subject      Subject?     @relation(fields: [subjectId], references: [id])
+
+  knowledgePoints QuestionKnowledgePoint[]
+  options         QuestionOption[]
+  wrongQuestions  WrongQuestion[]
+
+  @@index([questionBankId])
+  @@index([type])
+  @@index([difficulty])
+  @@index([chapterId])
+  @@index([gradeId, subjectId])
+  @@map("questions")
+}
+
+/// 试题-知识点 关联
+model QuestionKnowledgePoint {
+  id               Int      @id @default(autoincrement())
+  questionId       Int      @map("question_id")
+  knowledgePointId Int      @map("knowledge_point_id")
+  weight           Decimal? @default(1.0) @db.Decimal(3, 2)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  question       Question       @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  knowledgePoint KnowledgePoint @relation(fields: [knowledgePointId], references: [id])
+
+  @@unique([questionId, knowledgePointId])
+  @@map("question_knowledge_points")
+}
+
+model QuestionOption {
+  id         Int      @id @default(autoincrement())
+  questionId Int      @map("question_id")
+  label      String   @db.VarChar(10)
+  content    String   @db.Text
+  isCorrect  Int      @default(0) @map("is_correct")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, label])
+  @@index([questionId])
+  @@map("question_options")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第十部分：学习计划与任务体系（★ 新增 3 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+/// 学习目标（长期/短期）
+model LearningGoal {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  title       String    @db.VarChar(200)
+  description String?   @db.Text
+  goalType    String    @map("goal_type") @db.VarChar(20) // long_term / short_term / weekly
+  targetValue String?   @map("target_value") @db.VarChar(200)
+  deadline    DateTime?
+  isAchieved  Int       @default(0) @map("is_achieved")
+  achievedAt  DateTime? @map("achieved_at")
+  sortOrder   Int       @default(0) @map("sort_order")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, goalType])
+  @@map("learning_goals")
+}
+
+/// 学习计划（按周期）
+model StudyPlan {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  planType    String   @map("plan_type") @db.VarChar(20) // daily / weekly / monthly
+  title       String   @db.VarChar(200)
+  description String?  @db.Text
+  startDate   DateTime @map("start_date")
+  endDate     DateTime @map("end_date")
+  status      Int      @default(0) // 0=待开始 1=进行中 2=已完成 3=已过期
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  user  User        @relation(fields: [userId], references: [id])
+  tasks StudyTask[]
+
+  @@index([userId, planType])
+  @@index([startDate, endDate])
+  @@map("study_plans")
+}
+
+/// 学习任务（学→练→测→问→错 闭环中的具体任务）
+model StudyTask {
+  id          Int       @id @default(autoincrement())
+  planId      Int?      @map("plan_id")
+  userId      Int       @map("user_id")
+  projectId   Int?      @map("project_id")
+  title       String    @db.VarChar(200)
+  taskType    String    @map("task_type") @db.VarChar(20) // learn / practice / exam / review / ai_ask
+  status      String    @default("pending") @db.VarChar(20) // pending / in_progress / completed / expired
+  progress    Decimal?  @default(0) @db.Decimal(5, 2)
+  startedAt   DateTime? @map("started_at")
+  completedAt DateTime? @map("completed_at")
+  dueAt       DateTime? @map("due_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  plan    StudyPlan? @relation(fields: [planId], references: [id])
+  user    User       @relation(fields: [userId], references: [id])
+  project Project?   @relation(fields: [projectId], references: [id])
+
+  studyRecords    StudyRecord[]
+  actionCards     ActionCard[]
+  reflectionCards ReflectionCard[]
+
+  @@index([userId, status])
+  @@index([planId])
+  @@index([projectId])
+  @@map("study_tasks")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第十一部分：学习执行体系（3 模型 · 增强版）
+// ═════════════════════════════════════════════════════════════════════
+
+/// ★ 学习记录（增强版 — 完整关联 StudyTask + ChatSession + WrongQuestion）
+model StudyRecord {
+  id              Int      @id @default(autoincrement())
+  userId          Int      @map("user_id")
+  projectId       Int?     @map("project_id")
+  studyTaskId     Int?     @map("study_task_id") // ★ 关联学习任务
+  chatSessionId   Int?     @map("chat_session_id") // ★ 关联 AI 会话
+  wrongQuestionId Int?     @map("wrong_question_id")
+  activityType    String   @map("activity_type") @db.VarChar(30)
+  durationMinutes Int      @default(0) @map("duration_minutes")
+  contentId       Int?     @map("content_id")
+  contentType     String?  @map("content_type") @db.VarChar(30)
+  score           Decimal? @db.Decimal(5, 2)
+  result          Json?
+  recordDate      DateTime @map("record_date")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  user          User           @relation(fields: [userId], references: [id])
+  studyTask     StudyTask?     @relation(fields: [studyTaskId], references: [id])
+  chatSession   ChatSession?   @relation(fields: [chatSessionId], references: [id])
+  wrongQuestion WrongQuestion? @relation(fields: [wrongQuestionId], references: [id])
+
+  @@index([userId, recordDate])
+  @@index([activityType])
+  @@index([studyTaskId])
+  @@index([chatSessionId])
+  @@index([wrongQuestionId])
+  @@map("study_records")
+}
+
+/// 错题本（四级权限隔离）
+model WrongQuestion {
+  id                Int       @id @default(autoincrement())
+  userId            Int       @map("user_id")
+  questionId        Int       @map("question_id")
+  projectId         Int?      @map("project_id")
+  sourceType        String    @map("source_type") @db.VarChar(20)
+  sourceId          Int?      @map("source_id")
+  userAnswer        String    @map("user_answer") @db.Text
+  correctAnswer     String    @map("correct_answer") @db.Text
+  errorReason       String?   @map("error_reason") @db.VarChar(50)
+  errorReasonDetail String?   @map("error_reason_detail") @db.Text
+  difficulty        Int?
+  wrongCount        Int       @default(1) @map("wrong_count")
+  isMastered        Int       @default(0) @map("is_mastered")
+  masteredAt        DateTime? @map("mastered_at")
+  lastWrongAt       DateTime? @map("last_wrong_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  user     User     @relation(fields: [userId], references: [id])
+  question Question @relation(fields: [questionId], references: [id])
+
+  reviews       WrongQuestionReview[]
+  linkedRecords StudyRecord[]
+
+  @@unique([userId, questionId])
+  @@index([userId, isMastered, lastWrongAt])
+  @@index([errorReason])
+  @@map("wrong_questions")
+}
+
+model WrongQuestionReview {
+  id              Int      @id @default(autoincrement())
+  wrongQuestionId Int      @map("wrong_question_id")
+  userId          Int      @map("user_id")
+  reviewResult    Int      @map("review_result") // 0=又错了 1=做对了
+  durationSeconds Int?     @map("duration_seconds")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id])
+
+  @@index([wrongQuestionId])
+  @@map("wrong_question_reviews")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第十二部分：学习画像与成长体系（★ 新增 2 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+/// ★ 学生学习画像 — AI 分析生成的综合画像
+model StudentPortrait {
+  id              Int      @id @default(autoincrement())
+  userId          Int      @unique @map("user_id")
+  weakPoints      Json?    @map("weak_points") // 薄弱知识点列表 [{subject, point, mastery}]
+  strongPoints    Json?    @map("strong_points") // 优势知识点列表
+  errorPatterns   Json?    @map("error_patterns") // 错因分布 [{reason, count, percent}]
+  learningHabits  Json?    @map("learning_habits") // 学习习惯分析 [{dimension, score}]
+  subjectAnalysis Json?    @map("subject_analysis") // 各学科分析 [{subject, score, trend}]
+  aiSummary       String?  @map("ai_summary") @db.Text // AI 生成的画像总结
+  generatedAt     DateTime @default(now()) @map("generated_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_portraits")
+}
+
+/// ★ 学生成长 — 成长值/向阳树/连续学习天数
+model StudentGrowth {
+  id             Int       @id @default(autoincrement())
+  userId         Int       @unique @map("user_id")
+  totalPoints    Int       @default(0) @map("total_points")
+  currentLevel   Int       @default(1) @map("current_level")
+  treeStage      String    @default("seed") @map("tree_stage") @db.VarChar(20) // seed/sprout/seedling/tree/flowering
+  streakDays     Int       @default(0) @map("streak_days")
+  maxStreakDays  Int       @default(0) @map("max_streak_days")
+  lastActiveDate DateTime? @map("last_active_date")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_growths")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第十三部分：行动卡与反思卡体系（★ 新增 2 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+/// ★ 行动卡 — 学习行动承诺
+model ActionCard {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  taskId      Int?      @map("task_id")
+  title       String    @db.VarChar(200)
+  description String?   @db.Text
+  targetType  String?   @map("target_type") @db.VarChar(30) // practice_count / duration / score
+  targetValue Int?      @map("target_value")
+  status      Int       @default(0) // 0=待执行 1=进行中 2=已完成 3=已放弃
+  startedAt   DateTime? @map("started_at")
+  completedAt DateTime? @map("completed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user User       @relation(fields: [userId], references: [id])
+  task StudyTask? @relation(fields: [taskId], references: [id])
+
+  records ActionCardRecord[]
+
+  @@index([userId, status])
+  @@map("action_cards")
+}
+
+/// 行动卡执行记录
+model ActionCardRecord {
+  id            Int      @id @default(autoincrement())
+  actionCardId  Int      @map("action_card_id")
+  recordDate    DateTime @map("record_date")
+  progressValue Int      @map("progress_value")
+  note          String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  actionCard ActionCard @relation(fields: [actionCardId], references: [id], onDelete: Cascade)
+
+  @@unique([actionCardId, recordDate])
+  @@map("action_card_records")
+}
+
+/// ★ 反思卡 — 学习反思模板与填写
+model ReflectionCard {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  taskId    Int?     @map("task_id")
+  title     String   @db.VarChar(200)
+  questions Json // 反思问题列表
+  status    Int      @default(0) // 0=待填写 1=已完成
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User       @relation(fields: [userId], references: [id])
+  task StudyTask? @relation(fields: [taskId], references: [id])
+
+  records ReflectionRecord[]
+
+  @@index([userId, status])
+  @@map("reflection_cards")
+}
+
+/// 反思卡填写记录
+model ReflectionRecord {
+  id               Int      @id @default(autoincrement())
+  reflectionCardId Int      @map("reflection_card_id")
+  answers          Json // 回答内容
+  sentiment        Int? // 情绪标识（1-5）
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  reflectionCard ReflectionCard @relation(fields: [reflectionCardId], references: [id], onDelete: Cascade)
+
+  @@index([reflectionCardId])
+  @@map("reflection_records")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第十四部分：学习报告体系（1 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+model StudyReport {
+  id                   Int       @id @default(autoincrement())
+  userId               Int       @map("user_id")
+  reportType           String    @map("report_type") @db.VarChar(10) // daily / weekly / monthly
+  reportDate           DateTime  @map("report_date")
+  weekStart            DateTime? @map("week_start")
+  weekEnd              DateTime? @map("week_end")
+  month                Int?
+  year                 Int?
+  totalDurationMinutes Int       @default(0) @map("total_duration_minutes")
+  practiceCount        Int       @default(0) @map("practice_count")
+  correctCount         Int       @default(0) @map("correct_count")
+  wrongCount           Int       @default(0) @map("wrong_count")
+  accuracy             Decimal?  @db.Decimal(5, 2)
+  newWrongCount        Int       @default(0) @map("new_wrong_count")
+  masteredCount        Int       @default(0) @map("mastered_count")
+  growthPointsEarned   Int       @default(0) @map("growth_points_earned")
+  aiAskCount           Int       @default(0) @map("ai_ask_count")
+  sunshineIndex        Int?      @map("sunshine_index")
+  summary              String?   @db.Text
+  rawData              Json?     @map("raw_data")
+  createdAt            DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, reportType, reportDate])
+  @@index([userId, reportType])
+  @@index([reportDate])
+  @@map("study_reports")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第十五部分：Token 统计体系（1 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+model TokenUsage {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  projectId    Int?     @map("project_id")
+  modelId      Int?     @map("model_id")
+  sessionId    Int?     @map("session_id")
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  totalTokens  Int      @default(0) @map("total_tokens")
+  cost         Decimal? @db.Decimal(12, 6)
+  usageDate    DateTime @map("usage_date")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user    User     @relation(fields: [userId], references: [id])
+  project Project? @relation(fields: [projectId], references: [id])
+  model   AiModel? @relation(fields: [modelId], references: [id])
+
+  @@index([usageDate])
+  @@index([projectId, usageDate])
+  @@index([userId, usageDate])
+  @@map("token_usages")
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// 第十六部分：日志审计体系（2 模型）
+// ═════════════════════════════════════════════════════════════════════
+
+model LoginLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?     @map("user_id")
+  loginType  String   @map("login_type") @db.VarChar(20)
+  ipAddress  String   @map("ip_address") @db.VarChar(45)
+  userAgent  String?  @map("user_agent") @db.VarChar(500)
+  deviceId   String?  @map("device_id") @db.VarChar(100)
+  status     Int
+  failReason String?  @map("fail_reason") @db.VarChar(200)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("login_logs")
+}
+
+model AuditLog {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  auditType    String   @map("audit_type") @db.VarChar(30)
+  targetType   String   @map("target_type") @db.VarChar(50)
+  targetId     Int      @map("target_id")
+  action       String   @db.VarChar(50)
+  beforeValue  Json?    @map("before_value")
+  afterValue   Json?    @map("after_value")
+  ipAddress    String?  @map("ip_address") @db.VarChar(45)
+  isSuspicious Int      @default(0) @map("is_suspicious")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([auditType])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
