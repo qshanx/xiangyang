@@ -9,6 +9,7 @@
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
     "test": "node --test --require ts-node/register test/*.spec.ts",
+    "test:ci": "node scripts/run-ci-tests.js",
     "test:rag-quality": "node --test --require ts-node/register test/textbook-rag-quality.spec.ts test/textbook-rag-quality-runner.spec.ts",
     "rag:quality": "node scripts/run-textbook-rag-quality.js",
     "rag:remediate": "node scripts/run-cloud-textbook-remediation.js",
