@@ -65,6 +65,7 @@ ln -s "$backend_dir/.env" "$release_dir/backend/.env"
   cd "$release_dir/backend"
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
+  pg_restore --list "$backup_dir/database.dump" >/dev/null
   npx prisma migrate deploy
   npm prune --omit=dev
 )

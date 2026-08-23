@@ -37,6 +37,37 @@ GitHub CI 不上传教材原文、MinerU 派生文本或历史对话证据，因
 
 生产发布仍会二次查询 GitHub Actions：只有所选 40 位 SHA 存在成功的 `CI` 运行记录时才继续，无 CI 或 CI 失败的旧版本不允许发布。
 
+### 国内服务器首次接入
+
+国内 SSH 恢复后，AI 按以下顺序执行一次性接入，不需要再向 GitHub 提供 root 密码：
+
+1. 以控制台或现有管理员通道登录，先确认 `/data/xiangyang`、生产 `.env`、PM2 进程和 PostgreSQL 不变。
+2. 创建无通用 sudo 权限的 `xiangyang-deploy` 用户，只安装 GitHub Actions 专用公钥。
+3. 在服务器生成只读仓库 Key，私钥固定为 `/root/.ssh/xiangyang-github-read`，公钥登记为 GitHub read-only Deploy key。
+4. 将 `deploy/server-bootstrap/domestic-release.sh` 安装为 root:root `0750` 的 `/usr/local/sbin/xiangyang-release`。
+5. sudoers 只放行 `xiangyang-deploy ALL=(root) NOPASSWD: /usr/local/sbin/xiangyang-release domestic *`，用 `visudo -cf` 验证后设为 root:root `0440`。
+6. 验证非法目标、非 40 位 SHA 和非 main 提交都会被拒绝；此阶段不执行真实发布。
+7. 将受限 SSH 私钥和主机指纹写入 GitHub `production` Secrets，将主机、端口、用户写入 Variables。
+
+国内服务器只从 `/data/xiangyang-source` 读取已验证的 main SHA；GitHub Actions 不再经 SSH 输入任意脚本。
+
+## 测试环境现状与目标
+
+**当前没有一套独立、可部署的测试环境。** GitHub 的 `CI` 是代码测试，`release-gate.yml` 是对手工输入 URL 执行真实验收，二者都不等于独立 staging 服务器。
+
+正式测试环境应建立 GitHub Environment `staging`，并与生产隔离：
+
+| 项目 | 测试环境要求 |
+| --- | --- |
+| 业务路径 | 独立服务器，或至少独立目录、PM2 进程和端口 |
+| 数据库 | 独立数据库与账号，不得连生产库 |
+| 用户数据 | 使用脱敏快照或专用测试账号，不复制真实密码和 Token |
+| 教材 | 只同步用于回归的少量受控教材，文件与数据库记录必须同步 |
+| AI 网关 | 使用独立网关凭据、限额和审计标记 |
+| 域名 | 独立 HTTPS 地址，例如 `staging-xiangyang.rippa.com` |
+
+在 staging 的服务器、SSH、域名和独立数据库参数确认前，不创建假的“可发布”工作流，也不得把生产地址当作 staging。
+
 ## 域名与服务器边界
 
 - 学生/教师/管理员网站域名应指向国内业务服务器。
@@ -66,7 +97,32 @@ Environment Variables（无敏感值）：
 
 CI 通过后，在 Actions 手工运行“生产发布”，输入 `main` 上已通过 CI 的 40 位 commit SHA。流水线按 SHA 拉取代码，不使用服务器上未提交的文件。
 
-国内发布前自动生成 PostgreSQL custom dump 和应用文件备份。应用或健康检查失败时会自动回滚应用文件；数据库迁移不自动逆转，因为自动恢复数据库会覆盖发布期间的新业务数据，必须由人工确认后恢复 dump。
+国内发布前自动生成 PostgreSQL custom dump 和应用文件备份。数据库备份位于 `/data/xiangyang-backups/<UTC时间>-pre-<SHA>/database.dump`，同目录包含 `database.dump.manifest.json`，记录大小和 SHA256。发布脚本在执行 Prisma 迁移前，会要求 `pg_dump` 成功、备份大于 1 KiB，并通过 `pg_restore --list` 归档结构检查。
+
+手工生成一个不覆盖旧文件的数据库备份：
+
+```bash
+cd /data/xiangyang/backend
+backup_dir="/data/xiangyang-backups/manual-$(date -u +%Y%m%dT%H%M%SZ)"
+npx ts-node scripts/backup-postgres.ts \
+  --output="$backup_dir/database.dump"
+pg_restore --list "$backup_dir/database.dump" >/dev/null
+```
+
+`DATABASE_URL` 从服务器的 `backend/.env` 读取，不应出现在命令行、GitHub 或文档中。
+
+应用或健康检查失败时会自动回滚应用文件；数据库迁移不自动逆转，因为自动恢复数据库会覆盖发布期间的新业务数据。恢复前必须停写、对当前库再做一份紧急备份，先在隔离数据库完成 `pg_restore --clean --if-exists --no-owner --no-privileges` 演练，再单独批准生产恢复。
+
+### 备份覆盖范围
+
+| 数据 | 发布前自动备份 | 说明 |
+| --- | --- | --- |
+| PostgreSQL 数据 | 是 | custom dump + manifest + 归档结构检查 |
+| 前后端应用产物 | 是 | 用于发布失败时快速回滚 |
+| `backend/uploads` 教材与学生附件 | **否** | 不会在发布中删除或覆盖，但目前缺少异机/对象存储备份 |
+| 服务器 `.env` | **否** | 发布复用原文件；需单独加密备份 |
+
+因此，现有机制是“发布恢复点”，不是完整灾备。完整备份还需要一个国内异机或对象存储目标，将数据库 dump、`backend/uploads` 和加密的运行时配置按日备份，并定期做隔离恢复演练。
 
 国外 AI 网关用 `current` 软链接切换 release，健康检查失败时自动切回上一版。
 

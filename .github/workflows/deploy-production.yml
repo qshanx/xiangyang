@@ -101,11 +101,9 @@ jobs:
           PORT: ${{ vars.DOMESTIC_SSH_PORT }}
           USER: ${{ vars.DOMESTIC_SSH_USER }}
           DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
-          REPOSITORY: ${{ github.repository }}
         run: |
           ssh -i ~/.ssh/domestic_deploy -p "${PORT:-22}" "$USER@$HOST" \
-            "bash -s -- domestic 'git@github.com:$REPOSITORY.git' '$DEPLOY_SHA'" \
-            < deploy/scripts/remote-release.sh
+            "sudo /usr/local/sbin/xiangyang-release domestic '$DEPLOY_SHA'"
 
   acceptance:
     name: 发布后教材问答与溯源验收
