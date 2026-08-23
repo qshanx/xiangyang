@@ -67,9 +67,9 @@ jobs:
 
       - name: 按 Git SHA 发布网关
         env:
-          HOST: ${{ secrets.FOREIGN_SSH_HOST }}
-          PORT: ${{ secrets.FOREIGN_SSH_PORT }}
-          USER: ${{ secrets.FOREIGN_SSH_USER }}
+          HOST: ${{ vars.FOREIGN_SSH_HOST }}
+          PORT: ${{ vars.FOREIGN_SSH_PORT }}
+          USER: ${{ vars.FOREIGN_SSH_USER }}
           DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -98,9 +98,9 @@ jobs:
 
       - name: 数据库备份后按 Git SHA 发布
         env:
-          HOST: ${{ secrets.DOMESTIC_SSH_HOST }}
-          PORT: ${{ secrets.DOMESTIC_SSH_PORT }}
-          USER: ${{ secrets.DOMESTIC_SSH_USER }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
           DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -130,11 +130,11 @@ jobs:
 
       - name: 执行真实学生教材 RAG 验收
         env:
-          XIANGYANG_ACCEPTANCE_BASE_URL: ${{ secrets.PRODUCTION_BASE_URL }}
+          XIANGYANG_ACCEPTANCE_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
           RELEASE_ARTIFACT_DIR: ${{ github.workspace }}/.runtime/release-gate
         run: |
           curl --fail --silent --show-error \
-            "${{ secrets.FOREIGN_AI_GATEWAY_URL }}/health" >/dev/null
+            "${{ vars.FOREIGN_AI_GATEWAY_URL }}/health" >/dev/null
           cd backend
           npm run rag:quality -- \
             --execute \

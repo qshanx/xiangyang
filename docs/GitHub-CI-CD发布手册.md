@@ -44,16 +44,21 @@ GitHub CI 不上传教材原文、MinerU 派生文本或历史对话证据，因
 - 国外网关不部署前端、业务 API、PostgreSQL、教材原文或学生历史记录。
 - 每个 HTTPS 域名的证书 SAN 必须包含实际访问的主机名，证书不匹配时禁止上线。
 
-Environment secrets：
+Environment secrets（仅敏感值）：
 
 | 密钥 | 用途 |
 | --- | --- |
-| `DOMESTIC_SSH_HOST/PORT/USER` | 国内业务服务器 SSH |
 | `DOMESTIC_SSH_PRIVATE_KEY` | GitHub Actions 登录国内服务器 |
 | `DOMESTIC_SSH_KNOWN_HOSTS` | 国内服务器主机指纹 |
-| `FOREIGN_SSH_HOST/PORT/USER` | 国外 AI 网关 SSH |
 | `FOREIGN_SSH_PRIVATE_KEY` | GitHub Actions 登录国外服务器 |
 | `FOREIGN_SSH_KNOWN_HOSTS` | 国外服务器主机指纹 |
+
+Environment Variables（无敏感值）：
+
+| 变量 | 用途 |
+| --- | --- |
+| `DOMESTIC_SSH_HOST/PORT/USER` | 国内业务服务器 SSH |
+| `FOREIGN_SSH_HOST/PORT/USER` | 国外 AI 网关 SSH |
 | `PRODUCTION_BASE_URL` | 国内学生端基础地址 |
 | `FOREIGN_AI_GATEWAY_URL` | 国外网关公网路径，不含 `/health` |
 
