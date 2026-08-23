@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: xiangyang-production
@@ -22,7 +23,7 @@ jobs:
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -35,6 +36,16 @@ jobs:
           git merge-base --is-ancestor "$REQUESTED_SHA" origin/main
           echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
 
+      - name: 确认该 SHA 的 CI 已通过
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ steps.ref.outputs.sha }}
+        run: |
+          success_count="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REQUESTED_SHA&status=completed&per_page=100" \
+            --jq '[.workflow_runs[] | select(.name == "CI" and .head_sha == env.REQUESTED_SHA and .conclusion == "success")] | length')"
+          test "$success_count" -ge 1
+
   ai-gateway:
     name: 发布国外 AI 网关
     needs: validate
@@ -42,7 +53,7 @@ jobs:
     environment: production
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 配置 SSH
         env:
@@ -73,7 +84,7 @@ jobs:
     environment: production
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 配置 SSH
         env:
@@ -104,11 +115,11 @@ jobs:
     environment: production
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.sha }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -134,7 +145,7 @@ jobs:
 
       - name: 保存验收证据
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: production-rag-acceptance-${{ needs.validate.outputs.sha }}
           path: .runtime/release-gate
