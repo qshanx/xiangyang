@@ -24,6 +24,8 @@ import { Inject } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import * as fs from 'fs'
 import * as crypto from 'crypto'
+import * as http from 'http'
+import * as https from 'https'
 import { OutlineService } from '../outline/outline.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { BlockifyService } from '../blockify/blockify.service'
@@ -33,6 +35,7 @@ import { splitOcrPages } from './ocr-pages.util'
 export class OcrService {
   private readonly logger = new Logger(OcrService.name)
   private readonly OCR_SERVICE_URL: string
+  private readonly OCR_TIMEOUT_MS: number
 
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
@@ -41,6 +44,7 @@ export class OcrService {
     private readonly blockifyService: BlockifyService,
   ) {
     this.OCR_SERVICE_URL = process.env.OCR_SERVICE_URL || ''
+    this.OCR_TIMEOUT_MS = Math.max(60_000, Number(process.env.OCR_TIMEOUT_MS) || 1_800_000)
     if (this.OCR_SERVICE_URL) {
       this.logger.log(`[OcrService] OCR 服务地址: ${this.OCR_SERVICE_URL}`)
     } else {
@@ -51,7 +55,10 @@ export class OcrService {
   /**
    * 对文档执行 OCR（完整链路）
    */
-  async ocrDocument(docId: number): Promise<{
+  async ocrDocument(
+    docId: number,
+    stagedResult?: { success: boolean; text: string; pages: number; error?: string },
+  ): Promise<{
     success: boolean
     pagesProcessed: number
     textLength: number
@@ -66,8 +73,8 @@ export class OcrService {
       return { success: false, pagesProcessed: 0, textLength: 0, chunksCreated: 0, error: '文件未找到' }
     }
 
-    // 检查 OCR 服务是否配置
-    if (!this.OCR_SERVICE_URL) {
+    // 检查 OCR 服务是否配置（通过验收的本地候选结果可原子入库，无需二次 OCR）
+    if (!stagedResult && !this.OCR_SERVICE_URL) {
       return {
         success: false, pagesProcessed: 0, textLength: 0, chunksCreated: 0,
         error: 'OCR 服务未配置。如需使用自动 OCR，请设置 OCR_SERVICE_URL 环境变量指向 OCR 服务地址。当前可点击"替换"上传文本版 PDF。',
@@ -78,10 +85,14 @@ export class OcrService {
 
     // 1. 调用外部 OCR 服务
     let ocrResult: { success: boolean; text: string; pages: number; error?: string }
-    try {
-      ocrResult = await this.callOcrService(doc.filePath)
-    } catch (e: any) {
-      return { success: false, pagesProcessed: 0, textLength: 0, chunksCreated: 0, error: `OCR 服务调用失败: ${e.message}` }
+    if (stagedResult) {
+      ocrResult = stagedResult
+    } else {
+      try {
+        ocrResult = await this.callOcrService(doc.filePath)
+      } catch (e: any) {
+        return { success: false, pagesProcessed: 0, textLength: 0, chunksCreated: 0, error: `OCR 服务调用失败: ${e.message}` }
+      }
     }
 
     if (!ocrResult.success || !ocrResult.text || ocrResult.text.trim().length < 100) {
@@ -107,30 +118,9 @@ export class OcrService {
       }
     }
 
-    // 2. 清除旧数据（幂等：清除全部历史解析产物）
-    await this.prisma.documentContent.deleteMany({ where: { documentId: docId } })
-    await this.prisma.knowledgeChunk.deleteMany({ where: { documentId: docId } })
-    await this.prisma.documentBlock.deleteMany({ where: { documentId: docId } })
-    await this.prisma.documentOutline.deleteMany({ where: { documentId: docId } })
-
     const pageContents = splitOcrPages(cleanedText, ocrResult.pages)
 
-    // 2a. ★ 按页写入 DocumentContent，保留 OCR 页码
-    await this.prisma.documentContent.createMany({
-      data: pageContents.map((page, index) => ({
-        documentId: docId,
-        knowledgeBaseId: doc.knowledgeBaseId,
-        contentType: 'PAGE',
-        pageNumber: page.pageNumber ?? null,
-        sectionIndex: index,
-        content: page.content,
-        charCount: page.content.length,
-        sortOrder: index,
-        metadata: { pageType: 'body', source: 'ocr', ocrPages: ocrResult.pages },
-      })),
-    })
-
-    // 3. ★ 复用 Blockify 主链，确保 chunk 能反查 DocumentBlock.source.pageNumber
+    // 2. ★ 在写库前完成纯计算，避免在事务中执行 OCR/分析。
     const tempResult = {
       fullText: cleanedText,
       contents: pageContents.map((page, index) => ({
@@ -150,41 +140,58 @@ export class OcrService {
       parseVersion: 'v5',
       pageCount: ocrResult.pages,
     })
-    await this.blockifyService.saveBlocks(docId, doc.knowledgeBaseId, blocks)
     const chunkInfos = this.blockifyService.buildChunksFromBlocks(blocks, { docType: 'textbook' })
-    for (let i = 0; i < chunkInfos.length; i++) {
-      const ci = chunkInfos[i]
-      const contentHash = crypto.createHash('sha256').update(ci.content).digest('hex')
-      await this.prisma.knowledgeChunk.create({
-        data: {
-          documentId: docId,
-          chunkIndex: i,
-          content: ci.content,
-          contentHash,
-          tokenCount: Math.ceil(ci.content.length / 1.5),
-          metadata: { ...ci.metadata, ocrGenerated: true, ocrPages: ocrResult.pages },
-          blockIdRange: ci.blockIdRange,
-        },
-      })
-    }
     const chunks = chunkInfos
 
-    // 4. 更新文档状态
-    await this.prisma.knowledgeDocument.update({
-      where: { id: docId },
-      data: {
-        chunkStatus: 2,
-        totalChunks: chunks.length,
-        failureReason: null,
-        qualityStatus: 2, // OCR 结果标记 WARN（非完美）
-        qualityCheckedAt: new Date(),
-      },
-    })
+    // 3. ★ 解析产物原子替换：任一写入失败都回滚，不会留下“半本教材”。
+    await this.prisma.$transaction(async tx => {
+      await tx.documentContent.deleteMany({ where: { documentId: docId } })
+      await tx.knowledgeChunk.deleteMany({ where: { documentId: docId } })
+      await tx.documentBlock.deleteMany({ where: { documentId: docId } })
+      await tx.documentOutline.deleteMany({ where: { documentId: docId } })
 
-    // 5. 生成语义 embedding（失败时不写入伪向量）
+      await tx.documentContent.createMany({
+        data: pageContents.map((page, index) => ({
+          documentId: docId,
+          knowledgeBaseId: doc.knowledgeBaseId,
+          contentType: 'PAGE',
+          pageNumber: page.pageNumber ?? null,
+          sectionIndex: index,
+          content: page.content,
+          charCount: page.content.length,
+          sortOrder: index,
+          metadata: { pageType: 'body', source: 'ocr', ocrPages: ocrResult.pages },
+        })),
+      })
+      await this.blockifyService.saveBlocks(docId, doc.knowledgeBaseId, blocks, tx)
+      await tx.knowledgeChunk.createMany({
+        data: chunkInfos.map((chunk, index) => ({
+          documentId: docId,
+          chunkIndex: index,
+          content: chunk.content,
+          contentHash: crypto.createHash('sha256').update(chunk.content).digest('hex'),
+          tokenCount: Math.ceil(chunk.content.length / 1.5),
+          metadata: { ...chunk.metadata, ocrGenerated: true, ocrPages: ocrResult.pages },
+          blockIdRange: chunk.blockIdRange,
+        })),
+      })
+      await tx.knowledgeDocument.update({
+        where: { id: docId },
+        data: {
+          chunkStatus: 2,
+          totalChunks: chunks.length,
+          totalPages: ocrResult.pages,
+          failureReason: null,
+          qualityStatus: 2, // OCR 结果标记 WARN（非完美）
+          qualityCheckedAt: new Date(),
+        },
+      })
+    }, { maxWait: 10_000, timeout: 120_000 })
+
+    // 4. 生成语义 embedding（失败时不写入伪向量）
     await this.embedder.embedDocument(docId)
 
-    // 6. ★ 复用 OutlineService 的统一大纲提取（替代 OCR 自有的 extractOutlineSimple）
+    // 5. ★ 复用 OutlineService 的统一大纲提取（替代 OCR 自有的 extractOutlineSimple）
     if (/教材|教科书|必修|选择性必修/.test(doc.fileName) && cleanedText.length > 1000) {
       try {
         const entries = this.outlineService.extractOutlineFromPages(pageContents.map(page => ({
@@ -209,31 +216,51 @@ export class OcrService {
    * 调用外部 OCR 服务（HTTP POST）
    */
   private async callOcrService(filePath: string): Promise<{ success: boolean; text: string; pages: number; error?: string }> {
-    // 使用 Node.js 原生 FormData + Blob（Node 20+）
     const fileBuf = fs.readFileSync(filePath)
-    const form = new FormData()
-    const blob = new Blob([fileBuf], { type: 'application/pdf' })
-    form.append('file', blob, 'document.pdf')
+    const boundary = `----xiangyang-ocr-${crypto.randomBytes(12).toString('hex')}`
+    const prefix = Buffer.from(
+      `--${boundary}\r\n`
+      + 'Content-Disposition: form-data; name="file"; filename="document.pdf"\r\n'
+      + 'Content-Type: application/pdf\r\n\r\n',
+    )
+    const suffix = Buffer.from(`\r\n--${boundary}--\r\n`)
+    const target = new URL(this.OCR_SERVICE_URL)
+    const client = target.protocol === 'https:' ? https : http
 
-    const controller = new AbortController()
-    const timeoutTimer = setTimeout(() => controller.abort(), 600000)
-    let res: Response
-    try {
-      res = await fetch(this.OCR_SERVICE_URL, {
+    const data = await new Promise<any>((resolve, reject) => {
+      const req = client.request({
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port || undefined,
+        path: `${target.pathname}${target.search}`,
         method: 'POST',
-        body: form,
-        signal: controller.signal,
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': prefix.length + fileBuf.length + suffix.length,
+        },
+      }, (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+        res.on('end', () => {
+          const body = Buffer.concat(chunks).toString('utf8')
+          if ((res.statusCode || 500) < 200 || (res.statusCode || 500) >= 300) {
+            reject(new Error(`OCR 服务返回 ${res.statusCode}: ${body.substring(0, 200)}`))
+            return
+          }
+          try {
+            resolve(JSON.parse(body))
+          } catch {
+            reject(new Error(`OCR 服务返回无效 JSON: ${body.substring(0, 200)}`))
+          }
+        })
       })
-    } finally {
-      clearTimeout(timeoutTimer)
-    }
+      req.setTimeout(this.OCR_TIMEOUT_MS, () => req.destroy(new Error(`OCR 服务超时（${this.OCR_TIMEOUT_MS}ms）`)))
+      req.on('error', reject)
+      req.write(prefix)
+      req.write(fileBuf)
+      req.end(suffix)
+    })
 
-    if (!res.ok) {
-      const errText = await res.text()
-      throw new Error(`OCR 服务返回 ${res.status}: ${errText.substring(0, 200)}`)
-    }
-
-    const data = await res.json() as any
     if (!data.success) {
       return { success: false, text: '', pages: data.pages || 0, error: data.error || 'OCR 服务处理失败' }
     }
@@ -314,6 +341,7 @@ export class OcrService {
       .map(l => l.trim())
       .filter(l => {
         if (!l) return false
+        if (/^---\s*第\s*\d+\s*页\s*---$/.test(l)) return true
         const readable = l.replace(/[一-鿿㐀-䶿a-zA-Z0-9,.!?;:，。！？；：、""''（）()《》【】—–]/g, '')
         const ratio = 1 - (readable.length / Math.max(l.length, 1))
         return ratio > 0.3

@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto } from './dto/chat-session.dto'
 import { UpdateProfileDto } from './dto/profile.dto'
@@ -10,6 +10,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { getStudentAccessibleKbIds } from './student-kb-access'
+import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
 
 /**
  * 学生端服务
@@ -31,6 +32,67 @@ export class StudentService {
     private readonly aiRouter: AiRouterService,
     private readonly sourceCitations: SourceCitationService,
   ) {}
+
+  private normalizeKbIds(kbIds: number[]): number[] {
+    return [...new Set(kbIds.filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
+  }
+
+  private parseSessionKbIds(value: string | null | undefined): number[] {
+    try {
+      const parsed = value ? JSON.parse(value) : []
+      return Array.isArray(parsed) ? this.normalizeKbIds(parsed) : []
+    } catch {
+      return []
+    }
+  }
+
+  private sameKbIds(left: number[], right: number[]): boolean {
+    return left.length === right.length && left.every((id, index) => id === right[index])
+  }
+
+  private assertRequestKbIdsMatch(sessionKbIds: string | null | undefined, requestKbIds?: number[]) {
+    if (requestKbIds === undefined) return
+    const stored = this.parseSessionKbIds(sessionKbIds)
+    const requested = this.normalizeKbIds(requestKbIds)
+    if (!this.sameKbIds(stored, requested)) {
+      throw new ConflictException({
+        code: 'KB_CONTEXT_MISMATCH',
+        message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
+      })
+    }
+  }
+
+  private async persistUserMessage(
+    sessionId: number,
+    userId: number,
+    expectedSessionKbIds: string | null,
+    content: string,
+    attachments?: unknown,
+  ): Promise<number> {
+    return this.prisma.$transaction(async tx => {
+      const nextSeq = (await tx.chatMessage.count({ where: { sessionId } })) + 1
+      const claimed = await tx.chatSession.updateMany({
+        where: { id: sessionId, userId, selectedKbIds: expectedSessionKbIds },
+        data: { totalMessages: nextSeq, updatedAt: new Date() },
+      })
+      if (claimed.count !== 1) {
+        throw new ConflictException({
+          code: 'KB_CONTEXT_MISMATCH',
+          message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
+        })
+      }
+      await tx.chatMessage.create({
+        data: {
+          sessionId,
+          role: 'user',
+          content,
+          sequence: nextSeq,
+          attachments: attachments as any,
+        },
+      })
+      return nextSeq
+    })
+  }
 
   // ─── 学生端可用AI模型 ───
   async getAvailableModels() {
@@ -144,13 +206,44 @@ export class StudentService {
   }
 
   async updateSession(id: number, userId: number, dto: UpdateChatSessionDto) {
-    const session = await this.prisma.chatSession.findFirst({ where: { id, userId } })
+    const session = await this.prisma.chatSession.findFirst({
+      where: { id, userId },
+      include: { _count: { select: { messages: true } } },
+    })
     if (!session) throw new NotFoundException('对话不存在')
 
     const data: any = {}
     if (dto.title !== undefined) data.title = dto.title
     if (dto.kbIds !== undefined) {
-      data.selectedKbIds = JSON.stringify(await this.filterAccessibleKbIds(userId, dto.kbIds))
+      const nextKbIds = this.normalizeKbIds(await this.filterAccessibleKbIds(userId, dto.kbIds))
+      const currentKbIds = this.parseSessionKbIds(session.selectedKbIds)
+      const kbChanged = !this.sameKbIds(currentKbIds, nextKbIds)
+      const messageCount = Math.max(session.totalMessages, session._count.messages)
+      if (messageCount > 0 && kbChanged) {
+        throw new ConflictException({
+          code: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+          message: '切换知识库需要新建对话，旧对话记录将保留',
+        })
+      }
+      data.selectedKbIds = JSON.stringify(nextKbIds)
+      if (kbChanged) {
+        const updated = await this.prisma.chatSession.updateMany({
+          where: {
+            id,
+            userId,
+            totalMessages: 0,
+            selectedKbIds: session.selectedKbIds,
+          },
+          data,
+        })
+        if (updated.count !== 1) {
+          throw new ConflictException({
+            code: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+            message: '切换知识库需要新建对话，旧对话记录将保留',
+          })
+        }
+        return this.prisma.chatSession.findUnique({ where: { id } })
+      }
     }
 
     return this.prisma.chatSession.update({ where: { id }, data })
@@ -276,7 +369,13 @@ export class StudentService {
 
   async getSourceFileDocument(userId: number, documentId: number, expectedFileHash?: string) {
     const document = await this.getAuthorizedSourceDocument(userId, documentId, expectedFileHash)
-    return { filePath: document.filePath, fileName: document.fileName, fileType: document.fileType }
+    return {
+      filePath: document.filePath,
+      fileName: document.fileName,
+      fileType: document.fileType,
+      fileSizeBytes: document.fileSizeBytes,
+      fileHash: document.fileHash,
+    }
   }
 
   // ─── Send Message with selected model ───
@@ -286,19 +385,16 @@ export class StudentService {
       include: { selectedModel: { select: { id: true, displayName: true, usageTag: true } } },
     })
     if (!session) throw new NotFoundException('对话不存在')
+    this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
     // Save user message (Phase26: support attachments)
-    const nextSeq = (await this.prisma.chatMessage.count({ where: { sessionId } })) + 1
-    await this.prisma.chatMessage.create({
-      data: {
-        sessionId, role: 'user', content: dto.content, sequence: nextSeq,
-        attachments: dto.attachments ? dto.attachments as any : undefined,
-      },
-    })
-    await this.prisma.chatSession.update({
-      where: { id: sessionId },
-      data: { totalMessages: nextSeq, updatedAt: new Date() },
-    })
+    const nextSeq = await this.persistUserMessage(
+      sessionId,
+      userId,
+      session.selectedKbIds,
+      dto.content,
+      dto.attachments,
+    )
 
 
     let answer: string
@@ -313,9 +409,7 @@ export class StudentService {
     const subjectInfo = session.subject || '数学'
 
     // Get selected KBs
-    let selectedKbIds: number[] = []
-    try { selectedKbIds = session.selectedKbIds ? JSON.parse(session.selectedKbIds) : [] } catch {}
-    if (dto.kbIds && dto.kbIds.length > 0) { selectedKbIds = dto.kbIds }
+    let selectedKbIds = this.parseSessionKbIds(session.selectedKbIds)
     selectedKbIds = await this.filterAccessibleKbIds(userId, selectedKbIds)
     this.logger.log('[STUDENT_RAG_TRACE] sessionId=' + sessionId + ' raw_selectedKbIds=' + JSON.stringify(selectedKbIds) + ' subject=' + (session.subject || '') + ' grade=' + (session.grade || ''))
 
@@ -437,7 +531,11 @@ export class StudentService {
     }
     this.logger.log(`[sendMessage] selectedKbIds=${JSON.stringify(selectedKbIds)}`)
 
-    if (selectedKbIds.length === 0) {
+    if (!dto.attachments?.length && isStudentGreeting(dto.content)) {
+      answer = buildStudentGreetingReply()
+      responseLength = answer.length
+      this.logger.log('[sendMessage] 本地问候语回复')
+    } else if (selectedKbIds.length === 0) {
       // ★ 重构：未选择知识库时，禁止AI回答
       answer = '请先选择知识库。当前没有可引用资料，无法回答。'
       this.logger.warn('[sendMessage] 未选择知识库，拒绝回答')
@@ -1928,6 +2026,11 @@ async getDailyTasks(userId: number) {
       where: { knowledgeBaseId: { in: kbs.map(k => k.id) } },
       _count: { id: true },
     })
+    const chunkAgg = await this.prisma.knowledgeDocument.groupBy({
+      by: ['knowledgeBaseId'],
+      where: { knowledgeBaseId: { in: kbs.map(k => k.id) } },
+      _sum: { totalChunks: true },
+    })
     const kbDocStats = new Map<number, { total: number; pass: number; warn: number; fail: number; unassessed: number }>()
     for (const d of docAgg) {
       if (!kbDocStats.has(d.knowledgeBaseId)) {
@@ -1941,11 +2044,17 @@ async getDailyTasks(userId: number) {
       else if (qs === 3) stats.fail += d._count.id
       else stats.unassessed += d._count.id
     }
+    const kbChunkStats = new Map<number, { total: number }>()
+    for (const item of chunkAgg) {
+      kbChunkStats.set(item.knowledgeBaseId, { total: item._sum.totalChunks || 0 })
+    }
 
     return kbs.map(kb => {
       const stats = kbDocStats.get(kb.id) || { total: 0, pass: 0, warn: 0, fail: 0, unassessed: 0 }
-      // Student-usable: KB has at least one PASS doc, OR has docs with no FAIL docs
+      const chunkStats = kbChunkStats.get(kb.id) || { total: 0 }
+      // Student-usable: allow already chunked textbook data even when older quality flags are stale.
       const studentUsable = stats.total > 0 && (
+        chunkStats.total > 0 ||
         stats.pass > 0 ||
         (stats.warn > 0 && stats.fail === 0) ||
         (stats.unassessed > 0 && stats.fail === 0)
@@ -1958,6 +2067,7 @@ async getDailyTasks(userId: number) {
         isActive: kb.isActive, status: kb.status,
         promptName: kb.prompt?.name || null,
         documentStats: stats,
+        chunkStats,
         studentUsable,
       }
     })
@@ -1981,6 +2091,7 @@ async getDailyTasks(userId: number) {
   async sendMessageStream(sessionId: number, userId: number, studentName: string | undefined, dto: SendMessageDto, res: Response) {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
     if (!session) { res.write('event:error\ndata:{}\n\n'); res.end(); return }
+    this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
     // Phase26: 处理附件——解析文档/表格内容，构建富文本问题
     const hasAttachments = dto.attachments && dto.attachments.length > 0
@@ -2000,21 +2111,15 @@ async getDailyTasks(userId: number) {
       }
     }
 
-    const nextSeq = (await this.prisma.chatMessage.count({ where: { sessionId } })) + 1
-    await this.prisma.chatMessage.create({
-      data: {
-        sessionId, role: 'user', content: dto.content, sequence: nextSeq,
-        attachments: hasAttachments ? dto.attachments as any : undefined,
-      },
-    })
-    await this.prisma.chatSession.update({
-      where: { id: sessionId },
-      data: { totalMessages: nextSeq, updatedAt: new Date() },
-    })
+    const nextSeq = await this.persistUserMessage(
+      sessionId,
+      userId,
+      session.selectedKbIds,
+      dto.content,
+      hasAttachments ? dto.attachments : undefined,
+    )
 
-    let selectedKbIds: number[] = []
-    try { selectedKbIds = session.selectedKbIds ? JSON.parse(session.selectedKbIds) : [] } catch {}
-    if (dto.kbIds && dto.kbIds.length > 0) { selectedKbIds = dto.kbIds }
+    let selectedKbIds = this.parseSessionKbIds(session.selectedKbIds)
     selectedKbIds = await this.filterAccessibleKbIds(userId, selectedKbIds)
 
     let activeModelId = session.selectedModelId
@@ -2090,7 +2195,11 @@ async getDailyTasks(userId: number) {
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
-    if (selectedKbIds.length === 0) {
+    if (!hasAttachments && isStudentGreeting(dto.content)) {
+      fullAnswer = buildStudentGreetingReply()
+      res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
+      this.logger.log('[sendMessageStream] 本地问候语回复')
+    } else if (selectedKbIds.length === 0) {
       fullAnswer = '请先选择知识库。当前没有可引用资料，无法回答。'
       res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
       this.logger.warn('[sendMessageStream] 未选择知识库，拒绝回答')

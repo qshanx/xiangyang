@@ -174,6 +174,7 @@ async function loadDashboard() {
     const res = await request.get('/student/dashboard')
     data.value = res.data || res
   } catch (e: any) {
+    if (e?.response?.status === 401) return
     error.value = '加载学习数据失败'
     ElMessage.error('加载学习数据失败')
   }

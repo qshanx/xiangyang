@@ -1,11 +1,12 @@
 import { Injectable, Inject, Logger, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
-import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto } from './dto/student-v2.dto'
+import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, MESSAGE_FEEDBACK_CATEGORIES, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
 import { getStudentAccessibleKbIds } from '../student/student-kb-access'
 import { RetrievalService } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { EmbeddingService } from '../rag/embedding.service'
+import { decrypt } from '../common/crypto.util'
 
 @Injectable()
 export class StudentV2Service {
@@ -18,6 +19,94 @@ export class StudentV2Service {
     private readonly sourceCitations: SourceCitationService,
     private readonly embedder: EmbeddingService,
   ) {}
+
+  private hasConfiguredApiKey(model: { provider: string; encryptedApiKey: string }): boolean {
+    if (model.provider === 'ollama') return true
+    const apiKey = decrypt(model.encryptedApiKey || '')
+    return Boolean(
+      apiKey
+      && apiKey.length >= 10
+      && !apiKey.includes('placeholder')
+      && !apiKey.startsWith('encrypted:'),
+    )
+  }
+
+  private async findAvailableModelRecords(modelId?: number) {
+    const where: any = {
+      isActive: 1,
+      allowStudentSelect: 1,
+      connectionStatus: 1,
+    }
+    if (modelId !== undefined) where.id = modelId
+
+    const models = await this.prisma.aiModel.findMany({
+      where,
+      orderBy: [
+        { isDefault: 'desc' },
+        { sortOrder: 'asc' },
+        { id: 'asc' },
+      ],
+      select: {
+        id: true,
+        name: true,
+        displayName: true,
+        usageTag: true,
+        isDefault: true,
+        fallbackModelId: true,
+        provider: true,
+        encryptedApiKey: true,
+      },
+    })
+    return models.filter(model => this.hasConfiguredApiKey(model))
+  }
+
+  /** 统一展示已启用模型；未连通的仅展示状态，不允许学生选中。 */
+  async getAvailableModels() {
+    const models = await this.prisma.aiModel.findMany({
+      where: { isActive: 1 },
+      orderBy: [
+        { isDefault: 'desc' },
+        { sortOrder: 'asc' },
+        { id: 'asc' },
+      ],
+      select: {
+        id: true,
+        name: true,
+        displayName: true,
+        usageTag: true,
+        isDefault: true,
+        fallbackModelId: true,
+        provider: true,
+        encryptedApiKey: true,
+        allowStudentSelect: true,
+        connectionStatus: true,
+      },
+    })
+
+    return models.map(model => {
+      const displayName = model.displayName || model.name
+      const hasKey = this.hasConfiguredApiKey(model)
+      const available = hasKey && model.connectionStatus === 1 && model.allowStudentSelect === 1
+      const statusLabel = !hasKey
+        ? '未配置 API Key'
+        : model.connectionStatus === 2
+          ? '连接失败'
+          : model.connectionStatus !== 1
+            ? '待连接测试'
+            : model.allowStudentSelect !== 1
+              ? '未开放学生使用'
+              : '可用'
+      return {
+        id: model.id,
+        displayName,
+        usageTag: model.usageTag || null,
+        label: model.usageTag ? `${displayName} - ${model.usageTag}` : displayName,
+        isDefault: model.isDefault === 1,
+        available,
+        statusLabel,
+      }
+    })
+  }
 
   // ══════════════════════════════════════════════════
   //  第一部分：会话管理
@@ -236,6 +325,57 @@ export class StudentV2Service {
     }
   }
 
+  private normalizeDocumentReference(value: unknown): string {
+    return String(value || '')
+      .normalize('NFKC')
+      .toLocaleLowerCase('zh-CN')
+      .replace(/【教材】|\.pdf$/gi, '')
+      .replace(/[\s·•・*\/《》〈〉，,。.（）()\[\]“”"'【】—–_:]/g, '')
+  }
+
+  private selectDocumentsForExplicitReference<T extends { id: number; fileName: string }>(documents: T[], content: string): T[] {
+    const normalizedContent = this.normalizeDocumentReference(content)
+    const quotedReferences = [...String(content || '').matchAll(/《([^\n》]{2,200})》/g)]
+      .map(match => this.normalizeDocumentReference(match[1]))
+      .filter(Boolean)
+    const embeddedReferences = documents
+      .map(document => this.normalizeDocumentReference(document.fileName))
+      .filter(reference => reference.length >= 6 && normalizedContent.includes(reference))
+    const references = [...new Set([...quotedReferences, ...embeddedReferences])]
+    if (references.length === 0) return documents
+    const longestReferenceLength = Math.max(...references.map(reference => reference.length))
+    const matched = documents.filter(document => {
+      const normalizedFileName = this.normalizeDocumentReference(document.fileName)
+      return references.some(reference => reference.length === longestReferenceLength
+        && (normalizedFileName === reference
+        || normalizedFileName.includes(reference)
+        || reference.includes(normalizedFileName)))
+    })
+    return matched.length > 0 ? matched : documents
+  }
+
+  private async inferChapterQueryFromOutline(content: string, docIds: number[]) {
+    if (!this.prisma.documentOutline?.findMany || docIds.length === 0) return null
+    const normalizedContent = this.normalizeDocumentReference(content)
+    const outlines = await this.prisma.documentOutline.findMany({
+      where: { documentId: { in: docIds } },
+      select: { chapterLabel: true, chapterTitle: true },
+    })
+    const matches = outlines.filter(outline => {
+      const title = this.normalizeDocumentReference(outline.chapterTitle)
+      return title.length >= 2 && normalizedContent.includes(title)
+    })
+    const chapterNames = [...new Set(matches.map(outline => outline.chapterLabel).filter(Boolean))]
+    if (chapterNames.length !== 1) return null
+    const chapterName = chapterNames[0]
+    return {
+      isChapter: true,
+      chapterName,
+      chapterNum: chapterName.replace(/^第|章$/g, ''),
+      isDirectory: false,
+    }
+  }
+
   async queryKnowledgeBase(sessionId: number, userId: number, dto: QueryKnowledgeBaseV2Dto) {
     const session = await this.prisma.chatSessionV2.findUnique({ where: { id: sessionId } })
     if (!session) throw new NotFoundException('新版对话不存在')
@@ -285,15 +425,19 @@ export class StudentV2Service {
       where: { knowledgeBaseId: session.knowledgeBaseId, qualityStatus: { not: 3 } },
       select: { id: true, fileName: true },
     })
-    const docIds = allDocs.map(d => d.id)
+    const scopedDocs = this.selectDocumentsForExplicitReference(allDocs, dto.content)
+    const normalizedQuery = this.normalizeDocumentReference(dto.content)
+    const hasExplicitDocumentScope = scopedDocs.some(document =>
+      normalizedQuery.includes(this.normalizeDocumentReference(document.fileName)))
+    const docIds = scopedDocs.map(d => d.id)
     if (docIds.length === 0) {
       return { queryPerformed: true, knowledgeBaseName: kb.name, message: '知识库中暂无可查询的资料内容。', results: [], totalAvailable: 0 }
     }
 
     // ★★★ 知识库结构/目录查询检测 ★★★
     // 识别"所有章节""章节目录""知识库目录""本书有哪些单元"等自然语言
-    const kbStructurePattern = /(所有章节|章节目录|教材目录|所有目录|知识库.*目录|引用.*知识库.*目录|输出.*目录|全部章节|本书.*哪些|引用.*知识库.*章节|所有单元|目录.*全部|本册|本册教材|多少章节|全书.*结构|全书.*目录|有多少.*章|有多少.*单元|有什么.*章|有什么.*单元|列出.*章|列出.*单元)/i
-    const isKbStructureQuery = kbStructurePattern.test(dto.content) && dto.content.length < 30
+    const kbStructurePattern = /(所有章节|章节目录|教材目录|所有目录|知识库.*目录|引用.*知识库.*目录|输出.*目录|全部章节|本书.*哪些|引用.*知识库.*章节|所有单元|目录.*全部|本册|本册教材|多少章节|全书.*结构|全书.*目录|有多少.*章|有多少.*单元|有什么.*章|有什么.*单元|列出.*章|列出.*单元|罗列.*章|罗列.*单元|(?:上册|下册|全册).*章节(?:内容|列表|结构|目录)?)/i
+    const isKbStructureQuery = kbStructurePattern.test(dto.content)
     if (isKbStructureQuery) {
       const outlines = await this.prisma.documentOutline.findMany({
         where: { documentId: { in: docIds } },
@@ -331,7 +475,10 @@ export class StudentV2Service {
     }
 
     // ★★★ 章节查询检测与路由 ★★★
-    const chapterInfo = this.isChapterQuery(dto.content)
+    let chapterInfo = this.isChapterQuery(dto.content)
+    if (!chapterInfo.isChapter && hasExplicitDocumentScope) {
+      chapterInfo = await this.inferChapterQueryFromOutline(dto.content, docIds) || chapterInfo
+    }
     if (chapterInfo.isChapter) {
       const chResult = await this.queryChapterContent(sessionId, userId, dto, chapterInfo, kb, docIds)
       if (chResult) return chResult
@@ -358,7 +505,7 @@ export class StudentV2Service {
 
     // 策略2: 文件名匹配
     const fileNameTerms = [...exactPhrases, ...titleWords].slice(0, 5)
-    if (fileNameTerms.length > 0) {
+    if (fileNameTerms.length > 0 && !hasExplicitDocumentScope) {
       const fileChunks = await this.prisma.knowledgeChunk.findMany({
         where: {
           documentId: { in: docIds },
@@ -485,7 +632,7 @@ export class StudentV2Service {
     results.sort((a, b) => b.topScore - a.topScore)
 
     // 完整性标记
-    const isListingQuestion = /(有哪些|有什么|列举|列出|全部|所有|目录|章节).*(章|节|单元|课文|篇|知识点|考点|公式|定理)/.test(dto.content)
+    const isListingQuestion = /(有哪些|有什么|列举|列出|罗列|全部|所有|目录|章节).*(章|节|单元|课文|篇|知识点|考点|公式|定理)/.test(dto.content)
     let completeness: 'partial' | 'complete' | 'unknown' = 'unknown'
     if (isListingQuestion) {
       const total = kb.totalChunks || 0
@@ -519,7 +666,7 @@ export class StudentV2Service {
     const allChunks = await this.prisma.knowledgeChunk.findMany({
       where: { documentId: { in: docIds } },
       orderBy: [{ documentId: 'asc' }, { chunkIndex: 'asc' }],
-      select: { id: true, chunkIndex: true, content: true, documentId: true },
+      select: { id: true, chunkIndex: true, content: true, documentId: true, metadata: true },
     })
     // ★ 优先从 DocumentOutline 读取结构化数据
     const outlines = await this.prisma.documentOutline.findMany({
@@ -527,17 +674,51 @@ export class StudentV2Service {
       include: { sections: { orderBy: { sortOrder: 'asc' } } },
       orderBy: { chapterNo: 'asc' },
     })
-    if (outlines.length > 0 && outlines.some(o => o.chunkStartIndex !== null)) {
+    if (outlines.length > 0) {
       const chMap = new Map<string, { startChunk: number; endChunk: number; sections: string[] }>()
       for (const o of outlines) {
-        if (o.chunkStartIndex === null) continue
+        let startChunk = o.chunkStartIndex
+        let endChunk = o.chunkEndIndex
+        let storedRangeValid = Number.isInteger(startChunk)
+          && Number.isInteger(endChunk)
+          && Number(endChunk) >= Number(startChunk)
+        if (storedRangeValid && Number.isInteger(o.pageStart) && Number.isInteger(o.pageEnd)) {
+          const storedChunks = allChunks.filter(chunk => chunk.documentId === o.documentId
+            && chunk.chunkIndex >= Number(startChunk) && chunk.chunkIndex <= Number(endChunk))
+          storedRangeValid = storedChunks.some(chunk => {
+            const metadata = chunk.metadata && typeof chunk.metadata === 'object' && !Array.isArray(chunk.metadata)
+              ? chunk.metadata as Record<string, unknown>
+              : {}
+            const pageStart = Number(metadata.pageStart)
+            const pageEnd = Number(metadata.pageEnd || metadata.pageStart)
+            return Number.isInteger(pageStart) && Number.isInteger(pageEnd)
+              && pageEnd >= Number(o.pageStart) && pageStart <= Number(o.pageEnd)
+          })
+        }
+        if (!storedRangeValid && Number.isInteger(o.pageStart) && Number.isInteger(o.pageEnd)) {
+          const pageChunks = allChunks.filter(chunk => {
+            if (chunk.documentId !== o.documentId) return false
+            const metadata = chunk.metadata && typeof chunk.metadata === 'object' && !Array.isArray(chunk.metadata)
+              ? chunk.metadata as Record<string, unknown>
+              : {}
+            const pageStart = Number(metadata.pageStart)
+            const pageEnd = Number(metadata.pageEnd || metadata.pageStart)
+            return Number.isInteger(pageStart) && Number.isInteger(pageEnd)
+              && pageEnd >= Number(o.pageStart) && pageStart <= Number(o.pageEnd)
+          })
+          if (pageChunks.length > 0) {
+            startChunk = Math.min(...pageChunks.map(chunk => chunk.chunkIndex))
+            endChunk = Math.max(...pageChunks.map(chunk => chunk.chunkIndex))
+          }
+        }
+        if (!Number.isInteger(startChunk) || !Number.isInteger(endChunk) || Number(endChunk) < Number(startChunk)) continue
         chMap.set(o.chapterLabel, {
-          startChunk: o.chunkStartIndex,
-          endChunk: (o.chunkEndIndex || o.chunkStartIndex + 1),
+          startChunk: Number(startChunk),
+          endChunk: Number(endChunk),
           sections: o.sections.map(s => s.sectionNo + ' ' + s.sectionTitle),
         })
       }
-      return chMap
+      if (chMap.size > 0) return chMap
     }
     if (allChunks.length === 0) return new Map()
 
@@ -584,13 +765,13 @@ export class StudentV2Service {
     const chapterMap = new Map<string, { startChunk: number; endChunk: number; sections: string[] }>()
     for (let i = 0; i < orderedChapters.length; i++) {
       const ch = orderedChapters[i]
-      const end = i + 1 < orderedChapters.length ? trueStart.get(orderedChapters[i + 1])! : lastChunkIdx + 1
+      const end = i + 1 < orderedChapters.length ? trueStart.get(orderedChapters[i + 1])! - 1 : lastChunkIdx
       chapterMap.set(ch, { startChunk: trueStart.get(ch)!, endChunk: end, sections: [] })
     }
 
     const sectionPattern = /^\s*\d+\s+\S.*$/gm
     for (const [chName, range] of chapterMap) {
-      const chText = allChunks.filter(c => c.chunkIndex >= range.startChunk && c.chunkIndex < range.endChunk).map(c => c.content).join('\n')
+      const chText = allChunks.filter(c => c.chunkIndex >= range.startChunk && c.chunkIndex <= range.endChunk).map(c => c.content).join('\n')
       const sections = [...new Set([...chText.matchAll(sectionPattern)].map(m => m[0].trim()))].filter(s => /[一-龥]/.test(s) && s.length >= 3).slice(0, 30)
       range.sections = sections
     }
@@ -650,7 +831,7 @@ export class StudentV2Service {
 
     // Load chunks within chapter range
     const allChunks = await this.prisma.knowledgeChunk.findMany({
-      where: { documentId: { in: docIds }, chunkIndex: { gte: range.startChunk, lt: range.endChunk } },
+      where: { documentId: { in: docIds }, chunkIndex: { gte: range.startChunk, lte: range.endChunk } },
       orderBy: { chunkIndex: 'asc' },
       select: { id: true, chunkIndex: true, content: true, document: { select: { id: true, fileName: true } } },
     })
@@ -692,23 +873,19 @@ export class StudentV2Service {
       const docName = docChunks[0]?.document.fileName || '未知文件'
 
       // Clean chunks: remove parts that belong to other chapters
+      let previousContent = ''
       const cleanedChunks = docChunks.map(c => {
         let content = c.content
-        // If this chunk contains the previous chapter's header, trim it
-        const otherChapterPattern = /第[一二三四五六七八九十百零]+章[^\n]*\n?/g
-        const allChs = [...content.matchAll(/第[一二三四五六七八九十百零]+章/g)].map(m => m[0])
-        const otherChs = allChs.filter(ch => ch !== chapterInfo.chapterName)
-        for (const och of otherChs) {
-          const idx = content.indexOf(och)
-          if (idx >= 0) {
-            // If the other chapter appears BEFORE our target chapter, trim preceding content
-            const targetIdx = content.indexOf(chapterInfo.chapterName)
-            if (targetIdx >= 0 && targetIdx < idx) {
-              // Target is before other — trim from other onward
-              content = content.substring(0, idx)
-            }
-          }
+        const targetIndex = content.indexOf(chapterInfo.chapterName)
+        if (targetIndex >= 0) content = content.substring(targetIndex)
+        const nextChapter = [...content.matchAll(/第[一二三四五六七八九十百零]+章/g)]
+          .find(match => match[0] !== chapterInfo.chapterName)
+        if (nextChapter?.index != null) content = content.substring(0, nextChapter.index)
+        if (previousContent) {
+          const overlap = previousContent.slice(-180)
+          content = `${overlap}${content}`
         }
+        previousContent = content
         return { chunkIndex: c.chunkIndex, content: content.substring(0, 1500), matchType: 'chapter_content', score: 1500 }
       })
 
@@ -717,11 +894,11 @@ export class StudentV2Service {
 
     return {
       queryPerformed: true, knowledgeBaseName: kb.name,
-      message: `${chapterInfo.chapterName} 完整内容（从片段${range.startChunk}到片段${range.endChunk - 1}）`,
+      message: `${chapterInfo.chapterName} 完整内容（从片段${range.startChunk}到片段${range.endChunk}）`,
       totalFound: results.reduce((s, r) => s + r.matchCount, 0),
       results, totalAvailable: kb.totalChunks || null,
       chapterQuery: true, chapterName: chapterInfo.chapterName,
-      chapterRange: { fromChunk: range.startChunk, toChunk: range.endChunk - 1 },
+      chapterRange: { fromChunk: range.startChunk, toChunk: range.endChunk },
     }
   }
   // ══════════════════════════════════════════════════
@@ -730,10 +907,99 @@ export class StudentV2Service {
     const session = await this.prisma.chatSessionV2.findUnique({ where: { id: sessionId } })
     if (!session) throw new NotFoundException('新版对话不存在')
     if (session.userId !== userId) throw new ForbiddenException('无权查看该对话')
-    return this.prisma.chatMessageV2.findMany({
+    const messages = await this.prisma.chatMessageV2.findMany({
       where: { sessionId },
       orderBy: { sequence: 'asc' },
-      select: { id: true, sessionId: true, role: true, content: true, sources: true, sequence: true, createdAt: true },
+      select: {
+        id: true,
+        sessionId: true,
+        role: true,
+        content: true,
+        sources: true,
+        sequence: true,
+        createdAt: true,
+        feedbacks: {
+          where: { userId },
+          take: 1,
+          select: {
+            id: true,
+            rating: true,
+            category: true,
+            detail: true,
+            reviewStatus: true,
+            updatedAt: true,
+          },
+        },
+      },
+    })
+    return messages.map(({ feedbacks, ...message }) => ({
+      ...message,
+      feedback: feedbacks[0] || null,
+    }))
+  }
+
+  /** 保存可复现的回答快照；同一用户对同一回答重复提交时更新原记录。 */
+  async submitMessageFeedback(messageId: number, userId: number, dto: SubmitMessageFeedbackV2Dto) {
+    const message = await this.prisma.chatMessageV2.findUnique({
+      where: { id: messageId },
+      select: {
+        id: true,
+        sessionId: true,
+        role: true,
+        content: true,
+        sources: true,
+        sequence: true,
+        session: { select: { userId: true, subject: true, knowledgeBaseId: true } },
+      },
+    })
+    if (!message) throw new NotFoundException('AI 回答不存在')
+    if (message.session.userId !== userId) throw new ForbiddenException('无权反馈该回答')
+    if (message.role !== 'assistant') throw new BadRequestException('只能对 AI 回答提交反馈')
+    if (dto.rating === 'NOT_HELPFUL' && !MESSAGE_FEEDBACK_CATEGORIES.includes(dto.category as any)) {
+      throw new BadRequestException('请选择不满意的原因')
+    }
+
+    const question = await this.prisma.chatMessageV2.findFirst({
+      where: { sessionId: message.sessionId, role: 'user', sequence: { lt: message.sequence } },
+      orderBy: { sequence: 'desc' },
+      select: { id: true, content: true },
+    })
+    const isNegative = dto.rating === 'NOT_HELPFUL'
+    const category = isNegative ? dto.category! : null
+    const detail = isNegative ? dto.detail?.trim() || null : null
+    const correction = isNegative ? dto.correction?.trim() || null : null
+    const snapshot = {
+      questionMessageId: question?.id || null,
+      rating: dto.rating,
+      category,
+      detail,
+      correction,
+      questionSnapshot: question?.content || '',
+      answerSnapshot: message.content,
+      sourcesSnapshot: message.sources as any,
+      subject: message.session.subject,
+      knowledgeBaseId: message.session.knowledgeBaseId,
+      reviewStatus: isNegative ? 'PENDING' : 'NOT_REQUIRED',
+    }
+
+    return this.prisma.chatMessageFeedbackV2.upsert({
+      where: { messageId_userId: { messageId, userId } },
+      create: {
+        messageId,
+        userId,
+        sessionId: message.sessionId,
+        ...snapshot,
+      },
+      update: snapshot,
+      select: {
+        id: true,
+        rating: true,
+        category: true,
+        detail: true,
+        correction: true,
+        reviewStatus: true,
+        updatedAt: true,
+      },
     })
   }
 
@@ -742,6 +1008,13 @@ export class StudentV2Service {
     const session = await this.prisma.chatSessionV2.findUnique({ where: { id: sessionId } })
     if (!session) throw new NotFoundException('新版对话不存在')
     if (session.userId !== userId) throw new ForbiddenException('无权操作该对话')
+
+    const requestedModel = dto.modelId == null
+      ? null
+      : (await this.findAvailableModelRecords(dto.modelId))[0] || null
+    if (dto.modelId != null && !requestedModel) {
+      throw new BadRequestException('该 AI 老师当前不可用')
+    }
 
     const lastMsg = await this.prisma.chatMessageV2.findFirst({
       where: { sessionId }, orderBy: { sequence: 'desc' }, select: { sequence: true },
@@ -764,78 +1037,98 @@ export class StudentV2Service {
         throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
       }
       try {
-        if (!(await this.embedder.areKnowledgeBasesReady([session.knowledgeBaseId]))) {
+        const requiresSemanticIndex = this.retrieval.requiresSemanticIndex?.(dto.content) ?? true
+        if (requiresSemanticIndex
+          && !(await this.embedder.areKnowledgeBasesReady([session.knowledgeBaseId]))) {
           assistantContent = '当前教材的语义索引尚未就绪，请稍后再试。'
         } else {
-          const documents = await this.prisma.knowledgeDocument.findMany({
+          const historyMessages = this.needsConversationHistory(dto.content)
+            ? await this.prisma.chatMessageV2.findMany({
+              where: { sessionId, sequence: { lt: nextSeq } },
+              orderBy: { sequence: 'desc' },
+              take: 10,
+              select: { role: true, content: true, sources: true },
+            })
+            : []
+          historyMessages.reverse()
+          const normalizedHistory = historyMessages.map(message => ({
+            role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
+            content: message.content,
+          }))
+          const retrievalQuestion = this.buildContextualRetrievalQuestion(dto.content, normalizedHistory)
+          const availableDocuments = await this.prisma.knowledgeDocument.findMany({
             where: { knowledgeBaseId: session.knowledgeBaseId, qualityStatus: { not: 3 } },
             select: { id: true },
           })
-          const documentIds = documents.map(document => document.id)
-          const chunks = documentIds.length > 0
-            ? await this.retrieval.retrieve(dto.content, [session.knowledgeBaseId], 8, documentIds)
+          const availableDocumentIds = availableDocuments.map(document => document.id)
+          const historyDocumentIds = this.resolveConversationDocumentIds(historyMessages, availableDocumentIds)
+          const documentIds = historyDocumentIds.length > 0 ? historyDocumentIds : availableDocumentIds
+          if (historyDocumentIds.length > 0) {
+            this.logger.log(`[V2] 会话追问锁定教材文档: ${historyDocumentIds.join(',')}`)
+          }
+          const retrievedChunks = documentIds.length > 0
+            ? await this.retrieval.retrieve(retrievalQuestion, [session.knowledgeBaseId], 8, documentIds)
             : []
+          const questionScopedChunks = this.filterChunksToExplicitQuestionScope(retrievedChunks, retrievalQuestion)
+          const chunks = this.filterChunksToConversationScope(questionScopedChunks, historyMessages, dto.content)
+          const retrievalMode = this.retrieval.isDeterministicSectionLocationRequest?.(retrievalQuestion)
+            ? 'section_location'
+            : this.retrieval.isDeterministicOutlineRequest?.(retrievalQuestion)
+              ? 'outline'
+              : 'semantic'
           queryDetail = {
             queryPerformed: true,
             knowledgeBaseId: session.knowledgeBaseId,
             totalFound: chunks.length,
-            retrievalMode: 'semantic',
+            retrievalMode,
           }
           if (chunks.length === 0) {
             assistantContent = '当前教材中没有找到足以支持这个问题的内容。你可以换一种说法再问。'
+          } else if (this.retrieval.isMissingChapterResult?.(chunks)) {
+            assistantContent = chunks[0].content
+            responseSources = []
           } else {
             const candidateSources = await this.sourceCitations.resolve(chunks)
             responseSources = candidateSources.slice(0, 3)
-            const activeModel = await this.prisma.aiModel.findFirst({
-              where: { isActive: 1, connectionStatus: 1, allowStudentSelect: 1 },
-              orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
-              select: { id: true, displayName: true, name: true, fallbackModelId: true },
-            })
-            if (!activeModel) {
-              assistantContent = '已找到教材原文，但当前没有可用的 AI 老师。请联系管理员启用模型。'
+            const deterministicOutline = chunks.every(chunk => chunk.chunkId <= 0)
+              && (this.retrieval.isDeterministicOutlineRequest?.(retrievalQuestion) ?? false)
+            if (deterministicOutline) {
+              assistantContent = this.buildDeterministicOutlineAnswer(dto.content, chunks, responseSources)
+            } else if (this.retrieval.isDeterministicSectionLocationResult?.(chunks)) {
+              assistantContent = this.buildDeterministicSectionLocationAnswer(dto.content, responseSources)
             } else {
-              const historyMessages = this.needsConversationHistory(dto.content)
-                ? await this.prisma.chatMessageV2.findMany({
-                  where: { sessionId, sequence: { lt: nextSeq } },
-                  orderBy: { sequence: 'desc' },
-                  take: 10,
-                  select: { role: true, content: true },
-                })
-                : []
-              historyMessages.reverse()
-              const normalizedHistory = historyMessages.map(message => ({
-                role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
-                content: message.content,
-              }))
-              const answerOptions = {
-                subject: session.subject,
-                teacherName: activeModel.displayName || activeModel.name || 'Seven老师',
-                historyMessages: normalizedHistory,
-                responseMode: 'direct_answer' as const,
+              const activeModel = requestedModel || (await this.findAvailableModelRecords())[0] || null
+              if (!activeModel) {
+                assistantContent = '已找到教材原文，但当前没有可用的 AI 老师。请联系管理员启用模型。'
+              } else {
+                const answerOptions = {
+                  subject: session.subject,
+                  teacherName: activeModel.displayName || activeModel.name || 'Seven老师',
+                  historyMessages: normalizedHistory,
+                  responseMode: 'direct_answer' as const,
+                }
+                let answer
+                try {
+                  answer = await this.llm.answerWithModel(dto.content, chunks, activeModel.id, answerOptions)
+                } catch (primaryError: any) {
+                  const fallbackModel = activeModel.fallbackModelId
+                    ? (await this.findAvailableModelRecords(activeModel.fallbackModelId))[0] || null
+                    : String(activeModel.provider).toLowerCase() === 'moonshot'
+                      ? (await this.findAvailableModelRecords()).find(model => (
+                          model.id !== activeModel.id
+                          && String(model.provider).toLowerCase() === 'deepseek'
+                        )) || null
+                      : null
+                  if (!fallbackModel) throw primaryError
+                  this.logger.warn(`[V2] 主模型 ${activeModel.id} 不可用，切换备用模型 ${fallbackModel.id}`)
+                  answer = await this.llm.answerWithModel(dto.content, chunks, fallbackModel.id, {
+                    ...answerOptions,
+                    teacherName: fallbackModel.displayName || fallbackModel.name || answerOptions.teacherName,
+                  })
+                }
+                assistantContent = answer.content
+                responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
               }
-              let answer
-              try {
-                answer = await this.llm.answerWithModel(dto.content, chunks, activeModel.id, answerOptions)
-              } catch (primaryError: any) {
-                if (!activeModel.fallbackModelId) throw primaryError
-                const fallbackModel = await this.prisma.aiModel.findFirst({
-                  where: {
-                    id: activeModel.fallbackModelId,
-                    isActive: 1,
-                    connectionStatus: 1,
-                    allowStudentSelect: 1,
-                  },
-                  select: { id: true, displayName: true, name: true },
-                })
-                if (!fallbackModel) throw primaryError
-                this.logger.warn(`[V2] 主模型 ${activeModel.id} 不可用，切换备用模型 ${fallbackModel.id}`)
-                answer = await this.llm.answerWithModel(dto.content, chunks, fallbackModel.id, {
-                  ...answerOptions,
-                  teacherName: fallbackModel.displayName || fallbackModel.name || answerOptions.teacherName,
-                })
-              }
-              assistantContent = answer.content
-              responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
             }
           }
         }
@@ -880,8 +1173,167 @@ export class StudentV2Service {
     }
   }
 
+  private buildDeterministicOutlineAnswer(
+    question: string,
+    chunks: Array<{ content: string }>,
+    sources: SourceCitation[],
+  ): string {
+    const outline = chunks
+      .map(chunk => this.selectRequestedOutlineBlock(question, chunk.content))
+      .filter(Boolean)
+      .join('\n\n')
+    const labels = sources.map(source => `[${source.citationLabel}]`).join('')
+    return `${outline}${labels ? `\n\n教材来源：${labels}` : ''}`
+  }
+
+  /**
+   * 指代式追问必须沿用上一条已展示来源的单一教材，避免同一知识库内
+   * 不同册本中相同的“第一章/第三章”被混检。若上一条回答引用多册，
+   * 则不擅自猜测，交回常规检索处理。
+   */
+  private resolveConversationDocumentIds(
+    historyMessages: Array<{ role: string; sources?: unknown }>,
+    availableDocumentIds: number[],
+  ): number[] {
+    const available = new Set(availableDocumentIds)
+    for (const message of [...historyMessages].reverse()) {
+      if (message.role !== 'assistant' || !Array.isArray(message.sources)) continue
+      const documentIds = [...new Set(message.sources
+        .map((source: any) => Number(source?.documentId))
+        .filter(documentId => Number.isInteger(documentId) && available.has(documentId)))]
+      if (documentIds.length === 1) return documentIds
+      if (documentIds.length > 1) return []
+    }
+    return []
+  }
+
+  private filterChunksToConversationScope<T extends { documentId: number; sectionCode?: string }>(
+    chunks: T[],
+    historyMessages: Array<{ role: string; sources?: unknown }>,
+    currentQuestion = '',
+  ): T[] {
+    const latestAssistantWithSources = [...historyMessages].reverse().find(message => (
+      message.role === 'assistant' && Array.isArray(message.sources) && message.sources.length > 0
+    ))
+    if (!latestAssistantWithSources || !Array.isArray(latestAssistantWithSources.sources)) return chunks
+
+    let scopes = latestAssistantWithSources.sources
+      .map((source: any) => ({
+        documentId: Number(source?.documentId),
+        sectionCode: String(source?.sectionCode || '').trim(),
+      }))
+      .filter(scope => Number.isInteger(scope.documentId) && scope.sectionCode && scope.sectionCode !== '0')
+    const explicitSectionCode = currentQuestion.match(/\b\d+(?:-\d+){1,3}\b/)?.[0]
+    if (explicitSectionCode) {
+      scopes = scopes.map(scope => ({ ...scope, sectionCode: explicitSectionCode }))
+    }
+    if (scopes.length === 0) return chunks
+
+    const scopedChunks = chunks.filter(chunk => {
+      const sectionCode = String(chunk.sectionCode || '').trim()
+      if (!sectionCode || sectionCode === '0') return true
+      return scopes.some(scope => (
+        scope.documentId === chunk.documentId
+        && (sectionCode === scope.sectionCode
+          || scope.sectionCode.startsWith(`${sectionCode}-`)
+          || sectionCode.startsWith(`${scope.sectionCode}-`))
+      ))
+    })
+    return scopedChunks
+  }
+
+  private filterChunksToExplicitQuestionScope<T extends {
+    documentId: number
+    sectionCode?: string
+    sectionPath?: string
+  }>(chunks: T[], question: string): T[] {
+    const normalize = (value: string) => value
+      .toLowerCase()
+      .replace(/[\s，。、“”"「」《》()（）·：:；;、—–_-]/g, '')
+    const normalizedQuestion = normalize(question)
+    const matchedScopes = chunks
+      .map(chunk => {
+        const leaf = String(chunk.sectionPath || '').split('/').at(-1)?.trim() || ''
+        const title = leaf.replace(
+          /^(?:(?:第\s*)?[一二三四五六七八九十百零〇\d]+(?:章|单元|节|课)?|unit\s*\d+|lesson\s*\d+)[*．.\s、-]*/i,
+          '',
+        )
+        return {
+          documentId: chunk.documentId,
+          sectionCode: String(chunk.sectionCode || '').trim(),
+          title: normalize(title),
+        }
+      })
+      .filter(scope => (
+        scope.sectionCode
+        && scope.sectionCode !== '0'
+        && scope.title.length >= 2
+        && normalizedQuestion.includes(scope.title)
+      ))
+    if (matchedScopes.length === 0) return chunks
+
+    return chunks.filter(chunk => {
+      const sectionCode = String(chunk.sectionCode || '').trim()
+      if (!sectionCode || sectionCode === '0') return true
+      return matchedScopes.some(scope => (
+        scope.documentId === chunk.documentId
+        && (sectionCode === scope.sectionCode
+          || scope.sectionCode.startsWith(`${sectionCode}-`)
+          || sectionCode.startsWith(`${scope.sectionCode}-`))
+      ))
+    })
+  }
+
+  private buildDeterministicSectionLocationAnswer(
+    question: string,
+    sources: SourceCitation[],
+  ): string {
+    const source = sources.find(item => item.sectionCode && item.pageStart) || sources[0]
+    if (!source) return '当前教材中没有找到可核验的章节定位。'
+    const quoted = [...question.matchAll(/(?:「([^」\n]{2,160})」|[“"]([^”"\n]{2,120})[”"])/g)]
+      .map(match => (match[1] || match[2]).trim())
+      .filter(Boolean)
+      .at(-1)
+    const target = quoted || source.section || '该目录项'
+    const chapter = source.chapter || '教材对应章节'
+    const pageLine = source.pageStart && source.pageEnd
+      ? `- **PDF 物理页范围**：第 ${source.pageStart}–${source.pageEnd} 页${source.pageStart === source.pageEnd ? '（单页）' : ''}`
+      : `- **PDF 物理页范围**：${source.pageStart ? `第 ${source.pageStart} 页起` : '未标注'}`
+    return [
+      `“${target}”属于**${chapter}**。`,
+      '',
+      `- **章节编号**：${source.sectionCode || '未标注'}`,
+      pageLine,
+      `- **教材来源**：[${source.citationLabel}]`,
+    ].join('\n')
+  }
+
+  private selectRequestedOutlineBlock(question: string, content: string): string {
+    const lines = content.trim().split('\n')
+    const rootPattern = /^(?:第\s*[一二三四五六七八九十百\d]+\s*(?:章|单元)|(?:BRIDGING\s+)?UNIT\s+\d+|WELCOME\s+UNIT)/i
+    const rootIndices = lines
+      .map((line, index) => ({ line, index }))
+      .filter(item => rootPattern.test(item.line))
+    if (rootIndices.length === 0) return content.trim()
+
+    const explicit = question.match(/(?:第\s*[一二三四五六七八九十百\d]+\s*(?:章|单元)|(?:BRIDGING\s+)?UNIT\s+\d+|WELCOME\s+UNIT)/i)?.[0]
+    const normalize = (value: string) => value.replace(/\s+/g, '').toLocaleLowerCase('zh-CN')
+    const requested = explicit
+      ? rootIndices.find(item => normalize(item.line).startsWith(normalize(explicit)))
+      : /最后一个(?:单元|\s*Unit)/i.test(question)
+        ? [...rootIndices].reverse().find(item => /(?:单元|\bUNIT\b)/i.test(item.line))
+        : undefined
+    if (!requested) return content.trim()
+
+    const next = rootIndices.find(item => item.index > requested.index)
+    return lines.slice(requested.index, next?.index ?? lines.length).join('\n').trim()
+  }
+
   private getGreetingReply(content: string): string | null {
     const normalized = content.trim()
+    if (/^(?:我)?准备好了[！!。.?？]*$/.test(normalized)) {
+      return '好，我们开始。你可以直接问教材章节、知识点或一道具体问题，我会同时给出可点击的原文来源。'
+    }
     const greetingPattern = /^(你好(?:呀|啊)?|您好|老师好|嗨|哈[喽啦]|hello|hi|好|好的|行|可以)[！!。.?？]*$/i
     if (!greetingPattern.test(normalized)) return null
     if (/^(好|好的|行|可以)/.test(normalized)) {
@@ -892,8 +1344,34 @@ export class StudentV2Service {
 
   private needsConversationHistory(content: string): boolean {
     const normalized = content.trim()
+    if (/\b\d+(?:-\d+){1,3}\b/.test(normalized)
+      && /(?:你)?少了|是什么|原文|哪一页|哪页|来源/.test(normalized)) return true
+    if (/^(?:输出完整的?|具体的?章节(?:是|有|包括|分别)?什么|一共(?:有)?多少(?:章|章节|单元|节课|课))[！!。.?？]*$/.test(normalized)) return true
+    if (/^(?:请)?(?:告诉我|给我).*(?:原文|出处|哪一页)/.test(normalized)) return true
     if (/^(继续|接着|再讲|然后呢|上一题|上一步|刚才|你说的)/.test(normalized)) return true
     if (/^(这个|那个|它|其中)/.test(normalized) && normalized.length <= 12) return true
+    if (/^(这个|那个|它|其中).*(?:章|单元|节|目录|多少|哪些|小节|课文)/.test(normalized)) return true
+    if (/^(这个|那个|它|其中).*(属于|第几章|第几节|第几小节|原文|哪一页)/.test(normalized)) return true
+    if (/^(这个|那个|它|其中).*(表达|含义|意思|作用|主旨|思想感情|说明|体现|表现|出处|作者|讲了|为什么|怎么)/.test(normalized)) return true
     return normalized.length <= 8 && /^(为什么|怎么|哪一步|什么意思)[？?]?$/.test(normalized)
+  }
+
+  private buildContextualRetrievalQuestion(
+    content: string,
+    historyMessages: Array<{ role: 'user' | 'assistant'; content: string }>,
+  ): string {
+    if (!this.needsConversationHistory(content)) return content
+    const previousUserMessages = [...historyMessages].reverse()
+      .filter(message => message.role === 'user' && message.content.trim())
+    const concreteReferenceQuestion = previousUserMessages.find(message => (
+      !this.getGreetingReply(message.content)
+      && (/[《“"][^》”"\n]{2,120}[》”"]/.test(message.content)
+        || /\b\d+(?:-\d+){1,3}\b/.test(message.content))
+    ))?.content.trim()
+    const previousUserQuestion = concreteReferenceQuestion || previousUserMessages.find(message => (
+      !this.needsConversationHistory(message.content)
+      && !this.getGreetingReply(message.content)
+    ))?.content.trim() || previousUserMessages[0]?.content.trim()
+    return previousUserQuestion ? `${previousUserQuestion}\n追问：${content.trim()}` : content
   }
 }

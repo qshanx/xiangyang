@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gate:
+    name: 代码与教材质量门禁
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            ocr-service/package-lock.json
+
+      - name: 安装依赖
+        run: |
+          (cd backend && npm ci)
+          (cd frontend && npm ci)
+          (cd ocr-service && npm ci)
+
+      - name: 执行上线前代码门禁
+        run: bash scripts/pre-release-check.sh --ci

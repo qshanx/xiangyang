@@ -5,8 +5,8 @@
  *
  * 策略（按优先级）：
  *   1. pdfjs-dist getTextContent() — 提取文本层（支持大部分PDF，包括pdf-parse不兼容的）
- *   2. pdftoppm (poppler-utils) → tesseract.js — Linux OCR
- *   3. pdfjs + @napi-rs/canvas → tesseract.js — 跨平台 OCR 回退
+ *   2. macOS: JPEG 分页 → Apple Vision 分批 OCR
+ *   3. Linux / Vision 失败: JPEG 分页 → tesseract.js
  *
  * API：
  *   POST /ocr   — 上传 PDF，返回识别文本
@@ -21,11 +21,32 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { execSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
+const { promisify } = require('util');
+const {
+  aggregatePhysicalPages,
+  hasSufficientTextLayer,
+  recognizeAppleVisionBatches,
+  recognizePageImages,
+  recognizeWithPlatformFallback,
+  validateRenderedPages,
+} = require('./ocr-batch');
+
+const execFileAsync = promisify(execFile);
 
 const app = express();
 const PORT = process.env.OCR_PORT || 3090;
-const MAX_PAGES = parseInt(process.env.OCR_MAX_PAGES || '300', 10);
+const MAX_PAGES = boundedInteger(process.env.OCR_MAX_PAGES, 300, 1, 1000);
+const RENDER_DPI = boundedInteger(process.env.OCR_RENDER_DPI, 144, 96, 200);
+const JPEG_QUALITY = boundedInteger(process.env.OCR_JPEG_QUALITY, 85, 60, 95);
+const VISION_BATCH_SIZE = boundedInteger(process.env.OCR_VISION_BATCH_SIZE, 8, 1, 20);
+const VISION_BATCH_TIMEOUT_MS = boundedInteger(
+  process.env.OCR_VISION_BATCH_TIMEOUT_MS,
+  180000,
+  30000,
+  600000,
+);
+const APPLE_VISION_SCRIPT = path.resolve(__dirname, '../backend/scripts/ocr-page-images.swift');
 const upload = multer({ dest: os.tmpdir() + '/xy-ocr-uploads/' });
 
 app.get('/health', (req, res) => {
@@ -69,8 +90,9 @@ app.post('/ocr', upload.single('file'), async (req, res) => {
     }
 
     // 文本充足 → 直接返回
-    // 严格阈值: >50%的页面有实际文本内容(>50字/页), 且平均>100字符/页
-    if (textPages > pageCount * 0.5 && totalText > pageCount * 100) {
+    // 严格阈值: 至少95%的页面有实际文本内容(>50字/页), 且平均>=100字符/页。
+    // 不能用“过半”阈值：部分教材仅后半册有文本层，会导致前 99 页被静默丢弃。
+    if (hasSufficientTextLayer({ textPages, pageCount, totalText })) {
       const fullText = textByPages.map((t, i) => `--- 第 ${i + 1} 页 ---\n${t}`).join('\n\n');
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
       console.log(`[OCR] Text done: ${pageCount}p, ${totalText}c, ${elapsed}s`);
@@ -86,19 +108,34 @@ app.post('/ocr', upload.single('file'), async (req, res) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xy-ocr-pages-'));
     try {
       const pageImages = await renderPdfPages(filePath, tempDir, pageCount);
-      const pageTexts = [];
-      let fullText2 = '';
-      for (let i = 0; i < pageImages.length; i++) {
-        const pageText = await ocrImage(pageImages[i], i + 1, pageCount);
-        pageTexts.push(pageText);
-        fullText2 += `\n\n--- 第 ${i + 1} 页 ---\n${pageText}`;
-        try { if (i < pageImages.length - 5) fs.unlinkSync(pageImages[i]); } catch {}
-      }
+      const ocrResult = await recognizeWithPlatformFallback(pageImages, {
+        platform: process.platform,
+        recognizeAppleVision: images => recognizeAppleVisionBatches(images, {
+          batchSize: VISION_BATCH_SIZE,
+          runBatch: runAppleVisionBatch,
+        }),
+        recognizeTesseract: async (images) => {
+          const { createWorker } = require('tesseract.js');
+          return recognizePageImages(images, {
+            createWorker,
+            timeoutMs: 60000,
+            onPage: ({ pageNumber, text, error }) => {
+              if (error?.message === 'TIMEOUT') console.warn(`[OCR] page ${pageNumber} timeout`);
+              if (pageNumber % 20 === 0) console.log(`[OCR] page ${pageNumber}/${pageCount}: ${text.length}c`);
+            },
+          });
+        },
+        onFallback: error => console.warn(`[OCR] Apple Vision failed, fallback to Tesseract: ${error.message}`),
+      });
+      const fullText2 = aggregatePhysicalPages(ocrResult.pages);
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-      console.log(`[OCR] OCR done: ${pageCount}p, ${fullText2.length}c, ${elapsed}s`);
+      console.log(`[OCR] ${ocrResult.source} done: ${pageCount}p, ${fullText2.length}c, ${elapsed}s`);
       return res.json({
         success: true, pages: pageCount, text: fullText2.trim(),
-        duration: elapsed + 's', confidence: 'medium', source: 'ocr',
+        duration: elapsed + 's', confidence: 'medium', source: ocrResult.source,
+        ...(ocrResult.fallbackReason
+          ? { warning: `Apple Vision 不可用，已回退 Tesseract: ${ocrResult.fallbackReason}` }
+          : {}),
       });
     } catch (ocrErr) {
       // OCR 不可用：返回 pdfjs 提取到的文本（如果有）
@@ -125,6 +162,34 @@ app.post('/ocr', upload.single('file'), async (req, res) => {
 
 function cleanup(fp) { try { fs.unlinkSync(fp); } catch {} }
 
+function boundedInteger(value, fallback, minimum, maximum) {
+  const parsed = Number.parseInt(value || '', 10);
+  if (!Number.isInteger(parsed)) return fallback;
+  return Math.min(maximum, Math.max(minimum, parsed));
+}
+
+async function runAppleVisionBatch(pageImages) {
+  if (!fs.existsSync(APPLE_VISION_SCRIPT)) {
+    throw new Error(`APPLE_VISION_SCRIPT_MISSING:${APPLE_VISION_SCRIPT}`);
+  }
+  const { stdout } = await execFileAsync(
+    'swift',
+    [APPLE_VISION_SCRIPT, ...pageImages],
+    {
+      timeout: VISION_BATCH_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024,
+      encoding: 'utf8',
+    },
+  );
+  try {
+    const output = JSON.parse(stdout);
+    if (!Array.isArray(output)) throw new Error('not an array');
+    return output;
+  } catch (error) {
+    throw new Error(`APPLE_VISION_INVALID_JSON:${error.message}`);
+  }
+}
+
 // ─── PDF 页数 ───
 async function getPageCount(filePath) {
   try {
@@ -141,20 +206,29 @@ async function getPageCount(filePath) {
 
 // ─── 渲染 PDF 页面为图片 ───
 async function renderPdfPages(filePath, outputDir, pageCount) {
-  const images = [];
+  let images = [];
 
-  // 方法 1: pdftoppm (Linux)
+  // 方法 1: pdftoppm（Linux/macOS 均可用）
   try {
     const ppmDir = path.join(outputDir, 'ppm');
     fs.mkdirSync(ppmDir);
-    execSync(`pdftoppm -png -r 200 "${filePath}" "${ppmDir}/page"`, { timeout: 300000 });
-    const files = fs.readdirSync(ppmDir).sort();
-    for (const f of files) { if (f.endsWith('.png')) images.push(path.join(ppmDir, f)); }
-    if (images.length > 0) { console.log(`[Render] pdftoppm: ${images.length}`); return images; }
+    execFileSync('pdftoppm', [
+      '-jpeg',
+      '-jpegopt', `quality=${JPEG_QUALITY}`,
+      '-r', String(RENDER_DPI),
+      filePath,
+      path.join(ppmDir, 'page'),
+    ], { timeout: 300000 });
+    const files = fs.readdirSync(ppmDir);
+    for (const f of files) { if (/\.jpe?g$/i.test(f)) images.push(path.join(ppmDir, f)); }
+    images = validateRenderedPages(images, pageCount);
+    console.log(`[Render] pdftoppm JPEG ${RENDER_DPI}dpi: ${images.length}`);
+    return images;
   } catch (e) { console.log(`[Render] pdftoppm unavailable: ${e.message}`); }
 
   // 方法 2: pdfjs + @napi-rs/canvas
   try {
+    images = [];
     const pdfjsLib = await importPdfjs();
     const { createCanvas } = require('@napi-rs/canvas');
     const buf = fs.readFileSync(filePath);
@@ -162,53 +236,26 @@ async function renderPdfPages(filePath, outputDir, pageCount) {
 
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
-      const scale = 1.5;
+      const scale = RENDER_DPI / 72;
       const viewport = page.getViewport({ scale });
       const w = Math.floor(viewport.width), h = Math.floor(viewport.height);
       const canvas = createCanvas(w, h);
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, w, h);
-      try {
-        await page.render({ canvasContext: ctx, viewport }).promise;
-      } catch (renderErr) {
-        console.log(`[Render] page ${i} render failed: ${renderErr.message}`);
-        ctx.fillStyle = '#000000';
-        ctx.font = '20px sans-serif';
-        ctx.fillText(`[Page ${i} render unavailable]`, 20, 40);
-      }
-      const pngBuf = await canvas.encode('png');
-      const imgPath = path.join(outputDir, `page_${i}.png`);
-      fs.writeFileSync(imgPath, pngBuf);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const jpegBuffer = await canvas.encode('jpeg', JPEG_QUALITY);
+      const imgPath = path.join(outputDir, `page_${i}.jpg`);
+      fs.writeFileSync(imgPath, jpegBuffer);
       images.push(imgPath);
       if (i % 20 === 0) console.log(`[Render] page ${i}/${doc.numPages}`);
     }
-    console.log(`[Render] pdfjs+canvas: ${images.length}`);
+    images = validateRenderedPages(images, pageCount);
+    console.log(`[Render] pdfjs+canvas JPEG ${RENDER_DPI}dpi: ${images.length}`);
     return images;
   } catch (e) { console.log(`[Render] pdfjs+canvas unavailable: ${e.message}`); }
 
   throw new Error('当前环境无可用 PDF 渲染引擎。请安装 poppler-utils (Linux) 或确认 @napi-rs/canvas 可用');
-}
-
-// ─── OCR 单张图片 ───
-async function ocrImage(imagePath, pageNum, totalPages) {
-  const { createWorker } = require('tesseract.js');
-  const worker = await createWorker('chi_sim+eng');
-  try {
-    const result = await Promise.race([
-      worker.recognize(imagePath),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 60000)),
-    ]);
-    if (!result) return '';
-    const text = (result.data?.text || '').replace(/\n{4,}/g, '\n\n').trim();
-    if (pageNum % 20 === 0) console.log(`[OCR] page ${pageNum}/${totalPages}: ${text.length}c`);
-    return text;
-  } catch (e) {
-    if (e.message === 'TIMEOUT') console.warn(`[OCR] page ${pageNum} timeout`);
-    return '';
-  } finally {
-    await worker.terminate();
-  }
 }
 
 // ─── pdfjs-dist 导入 ───

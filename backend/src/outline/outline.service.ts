@@ -17,9 +17,15 @@ import { PrismaClient } from '@prisma/client'
 
 export interface OutlineEntry {
   chapterNo: number
+  chapterCode?: string
   chapterLabel: string
   chapterTitle: string
-  sections: Array<{ sectionNo: string; sectionTitle: string; pageNumber?: number }>
+  sections: Array<{
+    sectionNo: string
+    sectionTitle: string
+    sectionCode?: string
+    pageNumber?: number
+  }>
   pageStart?: number
   pageEnd?: number
   sourceText?: string
@@ -30,6 +36,29 @@ export interface OutlinePageContent {
   pageNumber?: number | null
   pageType?: string
   content: string
+}
+
+export interface OutlineValidationIssue {
+  code: string
+  message: string
+  chapterIndex?: number
+  sectionIndex?: number
+}
+
+export interface OutlineValidationResult {
+  ok: boolean
+  issues: OutlineValidationIssue[]
+}
+
+export interface OutlineValidationOptions {
+  requireCompleteTextbook?: boolean
+}
+
+export class OutlineValidationError extends Error {
+  constructor(public readonly issues: OutlineValidationIssue[]) {
+    super(`教材目录候选未通过校验: ${issues.map(issue => issue.code).join(', ')}`)
+    this.name = 'OutlineValidationError'
+  }
 }
 
 @Injectable()
@@ -52,14 +81,25 @@ export class OutlineService {
     if (orderedPages.length === 0) return []
 
     const tocPages = orderedPages.filter(page => this.isTocPage(page))
+    if (tocPages.length === 0 && this.isClearlyTailOnly(orderedPages)) {
+      this.logger.warn('[OutlineService] Refused outline extraction from an incomplete tail-only page set')
+      return []
+    }
     const tocText = tocPages.map(page => page.content).join(' ')
     const entries = tocText ? this.extractOutlineFromToc(tocText) : []
+    const plainUnitEntries = entries.length === 0 && tocText
+      ? this.extractPlainUnitOutline(tocText, orderedPages, new Set(tocPages.map(page => page.pageNumber)))
+      : []
     const result = entries.length > 0
       ? entries
-      : this.extractOutline(orderedPages.map(page => page.content).join('\n'))
+      : plainUnitEntries.length > 0
+        ? plainUnitEntries
+        : this.extractOutline(orderedPages.map(page => page.content).join('\n'))
 
-    this.attachPdfPages(result, orderedPages, new Set(tocPages.map(page => page.pageNumber)))
-    return result
+    if (plainUnitEntries.length === 0) {
+      this.attachPdfPages(result, orderedPages, new Set(tocPages.map(page => page.pageNumber)))
+    }
+    return tocPages.length > 0 ? result : result.filter(entry => entry.pageStart !== undefined)
   }
 
   /**
@@ -235,25 +275,27 @@ export class OutlineService {
     }
 
     // ★ 提取中文数字章节（青岛版等教材的"一 大数知多少"格式）
-    const cnChapterRe = /^([一二三四五六七八九十])\s+(\S{2,30})/gm
-    while ((match = cnChapterRe.exec(fullText)) !== null) {
-      const chStr = match[1]
-      const title = match[2].trim()
-      const chNum = this.parseChineseNumber(chStr)
-      if (!chNum || chNum < 1 || chNum > 20) continue
-      if (seenChapters.has(chNum)) continue
-      // 跳过常见非章节词
-      if (/^[的了个是就也在和与有都]/ .test(title)) continue
-      if (title.length < 2 || title.length > 30) continue
-      seenChapters.add(chNum)
-      entries.push({
-        chapterNo: chNum,
-        chapterLabel: `第${chStr}章`,
-        chapterTitle: this.cleanChapterTitle(title),
-        sections: [],
-        sourceText: match[0],
-        confidence: 'high',
-      })
+    if (entries.length === 0) {
+      const cnChapterRe = /^([一二三四五六七八九十])\s+(\S{2,30})/gm
+      while ((match = cnChapterRe.exec(fullText)) !== null) {
+        const chStr = match[1]
+        const title = match[2].trim()
+        const chNum = this.parseChineseNumber(chStr)
+        if (!chNum || chNum < 1 || chNum > 20) continue
+        if (seenChapters.has(chNum)) continue
+        // 跳过常见非章节词
+        if (/^[的了个是就也在和与有都]/ .test(title)) continue
+        if (title.length < 2 || title.length > 30) continue
+        seenChapters.add(chNum)
+        entries.push({
+          chapterNo: chNum,
+          chapterLabel: `第${chStr}章`,
+          chapterTitle: this.cleanChapterTitle(title),
+          sections: [],
+          sourceText: match[0],
+          confidence: 'high',
+        })
+      }
     }
 
     // 按章号排序
@@ -333,6 +375,31 @@ export class OutlineService {
       }
       entries.push(entry)
       chapterMatches.push({ index: match.index, end: chapterRe.lastIndex, entry })
+    }
+
+    if (entries.length === 0) {
+      const unitMatches: Array<{ index: number; end: number; entry: OutlineEntry }> = []
+      const unitRe = /第\s*([一二三四五六七八九十百\d]+)\s*单\s*元(?:\s+([^.…·]{1,30}?))?\s*[.…·]{4,}\s*(\d{1,3})/g
+      while ((match = unitRe.exec(text)) !== null) {
+        const unitNo = /^\d+$/.test(match[1]) ? Number(match[1]) : this.parseChineseNumber(match[1])
+        if (!unitNo || unitNo > 20 || entries.some(entry => entry.chapterNo === 100 + unitNo)) continue
+        const entry: OutlineEntry = {
+          chapterNo: 100 + unitNo,
+          chapterLabel: `第${match[1]}单元`,
+          chapterTitle: this.cleanChapterTitle(match[2] || ''),
+          sections: [],
+          sourceText: match[0].trim(),
+          confidence: 'high',
+        }
+        entries.push(entry)
+        unitMatches.push({ index: match.index, end: unitRe.lastIndex, entry })
+      }
+      for (let index = 0; index < unitMatches.length; index++) {
+        const current = unitMatches[index]
+        const nextUnit = unitMatches[index + 1]?.index ?? text.length
+        current.entry.sections = this.extractTocSections(text.slice(current.end, nextUnit))
+      }
+      if (entries.length > 0) return entries
     }
 
     const specialStart = text.indexOf('综合与实践')
@@ -426,6 +493,167 @@ export class OutlineService {
     return sections
   }
 
+  /**
+   * 语文教材常见的多栏目录没有点线，PDF 文本层还会先读出多列的单元标题。
+   * 这里先按目录原序取出条目，再用正文标题逐项反查物理页和所属单元。
+   */
+  private extractPlainUnitOutline(
+    rawText: string,
+    pages: Array<OutlinePageContent & { pageNumber: number }>,
+    tocPageNumbers: Set<number | null | undefined>,
+  ): OutlineEntry[] {
+    const text = rawText.replace(/\s+/g, ' ').trim()
+    if (!/目\s*录/.test(text) || /[.…]{4,}/.test(text)) return []
+
+    const entries: OutlineEntry[] = []
+    const seenUnits = new Set<number>()
+    const unitRe = /第\s*([一二三四五六七八九十百\d]+)\s*单\s*元/g
+    let match: RegExpExecArray | null
+    while ((match = unitRe.exec(text)) !== null) {
+      const unitNo = /^\d+$/.test(match[1]) ? Number(match[1]) : this.parseChineseNumber(match[1])
+      if (!unitNo || unitNo > 20 || seenUnits.has(unitNo)) continue
+      seenUnits.add(unitNo)
+      entries.push({
+        chapterNo: 100 + unitNo,
+        chapterLabel: `第${match[1]}单元`,
+        chapterTitle: '',
+        sections: [],
+        sourceText: match[0].trim(),
+        confidence: 'high',
+      })
+    }
+    if (entries.length < 2) return []
+
+    const contentPages = pages.filter(page => !tocPageNumbers.has(page.pageNumber))
+    const compact = (value: string) => value
+      .normalize('NFKC')
+      .replace(/[\s，,。:：()（）【】《》]/g, '')
+      .toLocaleLowerCase('zh-CN')
+    let previousStart = 0
+    for (const entry of entries) {
+      const target = compact(entry.chapterLabel)
+      const bodyPage = contentPages.find(page =>
+        page.pageNumber > previousStart && compact(page.content).includes(target),
+      )
+      if (bodyPage) {
+        entry.pageStart = bodyPage.pageNumber
+        previousStart = bodyPage.pageNumber
+        if (/活动\s*[·•]?\s*探究/.test(bodyPage.content)) entry.chapterTitle = '活动·探究'
+        else if (/阅\s*读/.test(bodyPage.content)) entry.chapterTitle = '阅读'
+      }
+    }
+    const lastPage = Math.max(...pages.map(page => page.pageNumber))
+    for (let index = 0; index < entries.length; index++) {
+      entries[index].pageEnd = entries[index + 1]?.pageStart
+        ? entries[index + 1].pageStart! - 1
+        : lastPage
+    }
+
+    const candidates: Array<{
+      order: number
+      sectionNo: string
+      sectionTitle: string
+      printedPage: number
+    }> = []
+    const numberedRe = /(?<!\S)(\d{1,2}\s*\*?)\s+/g
+    while ((match = numberedRe.exec(text)) !== null) {
+      const sectionNo = match[1].replace(/\s+/g, '')
+      const sectionNumber = Number(sectionNo.replace('*', ''))
+      const value = text.slice(numberedRe.lastIndex).match(/^([^\d]{2,100}?)\s+(\d{1,3})(?=\s|$)/)
+      const title = this.cleanChapterTitle(value?.[1] || '')
+      if (sectionNumber < 1 || sectionNumber > 99 || !title
+        || /^(?:阅读|目录|单元|写作|口语交际|综合性学习|名著导读|课外古诗词|任务[一二三])(?:\s|$)/.test(title)) continue
+      candidates.push({ order: match.index, sectionNo, sectionTitle: title, printedPage: Number(value![2]) })
+    }
+
+    const namedRe = /(?:^|\s)(写作|口语交际|综合性学习|名著导读|课外古诗词诵读|课外古诗词|任务[一二三])\s+([^\d]{0,100}?)\s*(\d{1,3})(?=\s|$)/g
+    while ((match = namedRe.exec(text)) !== null) {
+      const sectionNo = match[1]
+      const title = this.cleanChapterTitle(match[2]) || sectionNo
+      candidates.push({ order: match.index, sectionNo, sectionTitle: title, printedPage: Number(match[3]) })
+    }
+
+    candidates.sort((left, right) => left.order - right.order)
+    // 保留所有目录候选；断号、重号交由校验层显式拒绝，
+    // 不在提取阶段静默丢弃第一个异常项及其后的课文。
+    const orderedCandidates = candidates
+    const unitIntroPages = new Set(entries.map(entry => entry.pageStart).filter(Number.isInteger))
+    const strictBodyPages = new Map<typeof orderedCandidates[number], Array<typeof contentPages[number]>>()
+    const offsetEvidence: number[] = []
+    for (const candidate of orderedCandidates) {
+      const titleNeedle = candidate.sectionTitle.split('/')[0].trim()
+      const normalizedTitle = compact(titleNeedle)
+      if (normalizedTitle.length < 2) continue
+      const numberedSection = /^\d+\*?$/.test(candidate.sectionNo)
+      const sectionNumber = Number(candidate.sectionNo.replace('*', ''))
+      const headerMatchingPages = contentPages.filter(page => {
+        const compactContent = compact(page.content)
+        if (!numberedSection) {
+          return compactContent.includes(compact(`${candidate.sectionNo}${titleNeedle}`))
+        }
+        let titleIndex = compactContent.indexOf(normalizedTitle)
+        while (titleIndex >= 0) {
+          const prefix = compactContent.slice(Math.max(0, titleIndex - 24), titleIndex)
+          if (new RegExp(`(?:^|\\D)${sectionNumber}\\*?$`).test(prefix)) return true
+          titleIndex = compactContent.indexOf(normalizedTitle, titleIndex + normalizedTitle.length)
+        }
+        return false
+      })
+      if (headerMatchingPages.length === 0) continue
+      // 单元导语页常会提前列出任务或课文，优先使用后续独立正文页。
+      strictBodyPages.set(candidate, [
+        ...headerMatchingPages.filter(page => !unitIntroPages.has(page.pageNumber)),
+        ...headerMatchingPages.filter(page => unitIntroPages.has(page.pageNumber)),
+      ])
+      if (numberedSection) {
+        const bodyPage = strictBodyPages.get(candidate)![0]
+        offsetEvidence.push(bodyPage.pageNumber - candidate.printedPage)
+      }
+    }
+
+    const offsetCounts = new Map<number, number>()
+    for (const offset of offsetEvidence) {
+      offsetCounts.set(offset, (offsetCounts.get(offset) || 0) + 1)
+    }
+    const rankedOffsetEntries = [...offsetCounts.entries()]
+      .sort((left, right) => right[1] - left[1])
+    const reliableOffsetEntry = rankedOffsetEntries[0]
+    const secondOffsetEntry = rankedOffsetEntries[1]
+    // 偏移只能在至少三个正文标题锚点且唯一占优时推广。
+    // 2:2 平局或仅两个锚点都不能证明全书偏移。
+    const reliablePageOffset = reliableOffsetEntry?.[1] >= 3
+      && reliableOffsetEntry[1] > (secondOffsetEntry?.[1] || 0)
+      ? reliableOffsetEntry[0]
+      : undefined
+
+    const pageByNumber = new Map(contentPages.map(page => [page.pageNumber, page]))
+    let minimumPage = entries[0].pageStart || 1
+    for (const candidate of orderedCandidates) {
+      const mappedPage = reliablePageOffset === undefined
+        ? undefined
+        : pageByNumber.get(candidate.printedPage + reliablePageOffset)
+      const strictBodyPage = strictBodyPages.get(candidate)
+        ?.find(page => page.pageNumber >= minimumPage)
+      const bodyPage = mappedPage && mappedPage.pageNumber >= minimumPage
+        ? mappedPage
+        : strictBodyPage
+      const pageNumber = bodyPage?.pageNumber
+      if (pageNumber !== undefined) minimumPage = pageNumber
+      const parent = pageNumber === undefined
+        ? undefined
+        : entries.find(entry => entry.pageStart !== undefined && entry.pageEnd !== undefined
+          && pageNumber >= entry.pageStart && pageNumber <= entry.pageEnd)
+      if (!parent) continue
+      parent.sections.push({
+        sectionNo: candidate.sectionNo,
+        sectionTitle: candidate.sectionTitle,
+        pageNumber,
+      })
+    }
+
+    return entries
+  }
+
   private attachPdfPages(
     entries: OutlineEntry[],
     pages: Array<OutlinePageContent & { pageNumber: number }>,
@@ -498,6 +726,14 @@ export class OutlineService {
     return (page.content.match(/[.…]{4,}/g) || []).length >= 3
   }
 
+  private isClearlyTailOnly(pages: Array<OutlinePageContent & { pageNumber: number }>): boolean {
+    const pageNumbers = [...new Set(pages.map(page => page.pageNumber).filter(Number.isInteger))]
+    if (pageNumbers.length === 0) return false
+    const firstPage = Math.min(...pageNumbers)
+    const lastPage = Math.max(...pageNumbers)
+    return lastPage >= 40 && firstPage > 10 && firstPage / lastPage > 0.25
+  }
+
   private mostCommonNumber(values: number[]): number | undefined {
     if (values.length === 0) return undefined
     const counts = new Map<number, number>()
@@ -506,83 +742,417 @@ export class OutlineService {
   }
 
   /**
+   * 上线前校验候选目录。这里只检查可由候选本身确定的硬约束；
+   * 与 PDF 金标准逐项一致的校验由批量验收脚本负责。
+   */
+  validateOutlineCandidate(
+    entries: OutlineEntry[],
+    totalPages: number,
+    options?: OutlineValidationOptions,
+  ): OutlineValidationResult {
+    const issues: OutlineValidationIssue[] = []
+    const addIssue = (
+      code: string,
+      message: string,
+      chapterIndex?: number,
+      sectionIndex?: number,
+    ) => issues.push({ code, message, chapterIndex, sectionIndex })
+
+    if (!Array.isArray(entries) || entries.length === 0) {
+      addIssue('OUTLINE_CANDIDATE_EMPTY', '候选目录为空')
+      return { ok: false, issues }
+    }
+    if (!Number.isInteger(totalPages) || totalPages < 1) {
+      addIssue('DOCUMENT_TOTAL_PAGES_INVALID', `PDF 总页数无效: ${totalPages}`)
+    }
+
+    const chapterNumbers = new Set<number>()
+    const chapterIdentities = new Set<string>()
+    let previousPageEnd: number | undefined
+
+    entries.forEach((entry, chapterIndex) => {
+      const chapterLabel = String(entry.chapterLabel || '').trim()
+      const chapterTitle = String(entry.chapterTitle || '').trim()
+      const chapterIdentity = `${chapterLabel}\u0000${chapterTitle}`.toLocaleLowerCase('zh-CN')
+
+      if (!chapterLabel && !chapterTitle) {
+        addIssue('OUTLINE_TITLE_EMPTY', '章/单元标签与标题不能同时为空', chapterIndex)
+      }
+      if (chapterTitle.length > 200) {
+        addIssue(
+          'OUTLINE_TITLE_TOO_LONG',
+          `章/单元标题长度 ${chapterTitle.length} 超过数据库上限 200`,
+          chapterIndex,
+        )
+      }
+      if (chapterNumbers.has(entry.chapterNo)) {
+        addIssue('OUTLINE_NUMBER_DUPLICATE', `章号重复: ${entry.chapterNo}`, chapterIndex)
+      }
+      chapterNumbers.add(entry.chapterNo)
+      if (chapterIdentities.has(chapterIdentity)) {
+        addIssue('OUTLINE_TITLE_DUPLICATE', `章/单元重复: ${chapterLabel} ${chapterTitle}`.trim(), chapterIndex)
+      }
+      chapterIdentities.add(chapterIdentity)
+      if (entry.confidence === 'low') {
+        addIssue('OUTLINE_CONFIDENCE_LOW', `章/单元置信度过低: ${chapterLabel}`, chapterIndex)
+      }
+
+      const pageStart = entry.pageStart
+      const pageEnd = entry.pageEnd
+      if (!Number.isInteger(pageStart) || !Number.isInteger(pageEnd)) {
+        addIssue('OUTLINE_PAGE_MISSING', `章/单元缺少可核验 PDF 页码: ${chapterLabel}`, chapterIndex)
+      } else {
+        if (pageStart! < 1 || pageEnd! > totalPages) {
+          addIssue(
+            'OUTLINE_PAGE_OUT_OF_RANGE',
+            `章/单元页码 ${pageStart}-${pageEnd} 超出 PDF 1-${totalPages}`,
+            chapterIndex,
+          )
+        }
+        if (pageStart! > pageEnd!) {
+          addIssue('OUTLINE_PAGE_ORDER_INVALID', `pageStart(${pageStart}) > pageEnd(${pageEnd})`, chapterIndex)
+        }
+        // 同一 PDF 物理页可同时开始多个附录/索引项；顺序非递减即可。
+        if (previousPageEnd !== undefined && pageStart! < previousPageEnd) {
+          addIssue(
+            'OUTLINE_PAGE_OVERLAP',
+            `当前章起始页 ${pageStart} 早于上一章结束页 ${previousPageEnd}`,
+            chapterIndex,
+          )
+        }
+        previousPageEnd = pageEnd
+      }
+
+      const sections = Array.isArray(entry.sections) ? entry.sections : []
+      const isNumberedOutline = /(?:第\s*[0-9零〇一二两三四五六七八九十百]+\s*(?:章|单\s*元)|\bUnit\s*\d+)/i
+        .test(chapterLabel)
+      if (isNumberedOutline && sections.length === 0) {
+        addIssue('OUTLINE_SECTIONS_MISSING', `正式章/单元没有小节: ${chapterLabel}`, chapterIndex)
+      }
+
+      const sectionNumbers = new Set<string>()
+      let previousSectionPage: number | undefined
+      sections.forEach((section, sectionIndex) => {
+        const sectionNo = String(section.sectionNo || '').trim()
+        const sectionTitle = String(section.sectionTitle || '').trim()
+        const normalizedSectionNo = sectionNo.toLocaleLowerCase('zh-CN')
+        if (!sectionNo) {
+          addIssue('SECTION_NUMBER_EMPTY', '小节编号为空', chapterIndex, sectionIndex)
+        } else if (sectionNumbers.has(normalizedSectionNo)) {
+          addIssue('SECTION_NUMBER_DUPLICATE', `小节编号重复: ${sectionNo}`, chapterIndex, sectionIndex)
+        }
+        if (sectionNo.length > 20) {
+          addIssue(
+            'SECTION_NUMBER_TOO_LONG',
+            `小节编号长度 ${sectionNo.length} 超过数据库上限 20`,
+            chapterIndex,
+            sectionIndex,
+          )
+        }
+        sectionNumbers.add(normalizedSectionNo)
+        if (!sectionTitle) {
+          addIssue('SECTION_TITLE_EMPTY', `小节标题为空: ${sectionNo}`, chapterIndex, sectionIndex)
+        }
+        if (sectionTitle.length > 200) {
+          addIssue(
+            'SECTION_TITLE_TOO_LONG',
+            `小节标题长度 ${sectionTitle.length} 超过数据库上限 200: ${sectionNo}`,
+            chapterIndex,
+            sectionIndex,
+          )
+        }
+
+        const pageNumber = section.pageNumber
+        if (!Number.isInteger(pageNumber)) {
+          addIssue('SECTION_PAGE_MISSING', `小节缺少可核验 PDF 页码: ${sectionNo} ${sectionTitle}`, chapterIndex, sectionIndex)
+          return
+        }
+        if (pageNumber! < 1 || pageNumber! > totalPages) {
+          addIssue(
+            'SECTION_PAGE_OUT_OF_RANGE',
+            `小节页码 ${pageNumber} 超出 PDF 1-${totalPages}`,
+            chapterIndex,
+            sectionIndex,
+          )
+        }
+        if (Number.isInteger(pageStart) && Number.isInteger(pageEnd)
+          && (pageNumber! < pageStart! || pageNumber! > pageEnd!)) {
+          addIssue(
+            'SECTION_PAGE_OUTSIDE_OUTLINE',
+            `小节页码 ${pageNumber} 不在所属章 ${pageStart}-${pageEnd} 内`,
+            chapterIndex,
+            sectionIndex,
+          )
+        }
+        if (previousSectionPage !== undefined && pageNumber! < previousSectionPage) {
+          addIssue(
+            'SECTION_PAGE_ORDER_INVALID',
+            `小节页码 ${pageNumber} 早于上一小节 ${previousSectionPage}`,
+            chapterIndex,
+            sectionIndex,
+          )
+        }
+        previousSectionPage = pageNumber
+      })
+    })
+
+    if (options?.requireCompleteTextbook) {
+      const unitEntries = entries.filter(entry => /单\s*元/.test(entry.chapterLabel))
+      const numberedLessons = unitEntries.flatMap((entry, chapterIndex) =>
+        entry.sections.flatMap((section, sectionIndex) => {
+          if (!/^\d+\*?$/.test(section.sectionNo)) return []
+          if (/^第\s*[\d一二三四五六七八九十]+\s*节/.test(section.sectionTitle)) return []
+          return [{
+            number: Number(section.sectionNo.replace('*', '')),
+            title: section.sectionTitle,
+            chapterIndex,
+            sectionIndex,
+          }]
+        }),
+      )
+      if (unitEntries.length >= 4 && numberedLessons.length >= 4) {
+        const seenLessonNumbers = new Set<number>()
+        for (const lesson of numberedLessons) {
+          if (seenLessonNumbers.has(lesson.number)) {
+            addIssue(
+              'TEXTBOOK_LESSON_NUMBER_DUPLICATE',
+              `整本教材课文编号重复: ${lesson.number}`,
+              lesson.chapterIndex,
+              lesson.sectionIndex,
+            )
+          }
+          seenLessonNumbers.add(lesson.number)
+        }
+        const maximumLessonNumber = Math.max(...numberedLessons.map(lesson => lesson.number))
+        const missingLessonNumbers = Array.from(
+          { length: maximumLessonNumber },
+          (_, index) => index + 1,
+        ).filter(number => !seenLessonNumbers.has(number))
+        if (missingLessonNumbers.length > 0) {
+          addIssue(
+            'TEXTBOOK_LESSON_NUMBER_GAP',
+            `整本教材课文编号断号: 缺 ${missingLessonNumbers.join(', ')}`,
+          )
+        }
+
+        for (let index = 1; index < numberedLessons.length; index++) {
+          const previous = numberedLessons[index - 1]
+          const current = numberedLessons[index]
+          const normalizeTitle = (value: string) => value
+            .split('/')[0]
+            .replace(/[\s　，,。.·•—–_]/g, '')
+            .toLocaleLowerCase('zh-CN')
+          if (current.number === previous.number + 1
+            && normalizeTitle(current.title) === normalizeTitle(previous.title)) {
+            addIssue(
+              'TEXTBOOK_LESSON_TITLE_DUPLICATE',
+              `相邻课文标题重复: ${previous.number}/${current.number} ${current.title}`,
+              current.chapterIndex,
+              current.sectionIndex,
+            )
+          }
+        }
+      }
+    }
+
+    return { ok: issues.length === 0, issues }
+  }
+
+  /**
    * 将提取到的 outline 持久化到数据库。
    * 先清除该文档已有的 outline，再写入新的。
    * 同时计算并存储每个章节的 chunkStartIndex / chunkEndIndex。
-   */
-  async saveOutline(docId: number, entries: OutlineEntry[]): Promise<void> {
-    if (entries.length === 0) return
+  */
+  async saveOutline(
+    docId: number,
+    entries: OutlineEntry[],
+    options?: { dryRun?: boolean; requireCompleteTextbook?: boolean },
+  ): Promise<void> {
+    const document = await this.prisma.knowledgeDocument.findUnique({
+      where: { id: docId },
+      select: { totalPages: true, fileHash: true },
+    })
+    const validation = this.validateOutlineCandidate(entries, document?.totalPages || 0, options)
+    if (!validation.ok) {
+      throw new OutlineValidationError(validation.issues)
+    }
 
     // 获取该文档的 chunk 列表 → 用于计算章节范围
     const chunks = await this.prisma.knowledgeChunk.findMany({
       where: { documentId: docId },
       orderBy: { chunkIndex: 'asc' },
-      select: { id: true, chunkIndex: true, content: true },
+      select: { id: true, chunkIndex: true, content: true, blockIdRange: true, metadata: true },
     })
 
-    // 清除旧数据
-    await this.prisma.documentOutline.deleteMany({
-      where: { documentId: docId },
-    })
-
-    for (let i = 0; i < entries.length; i++) {
-      const e = entries[i]
-
-      // 计算 chunk 范围
-      let chunkStart: number | null = null
-      let chunkEnd: number | null = null
-      if (chunks.length > 0) {
-        for (const chunk of chunks) {
-          if (chunk.content.includes(e.chapterLabel)) {
-            chunkStart = chunk.chunkIndex
-            break
-          }
-        }
-        if (chunkStart !== null) {
-          if (i + 1 < entries.length) {
-            const nextLabel = entries[i + 1].chapterLabel
-            for (const chunk of chunks) {
-              if (chunk.content.includes(nextLabel)) {
-                chunkEnd = chunk.chunkIndex - 1
-                if (chunkEnd < chunkStart) chunkEnd = chunkStart
-                break
-              }
-            }
-          }
-          if (chunkEnd === null) {
-            chunkEnd = chunks[chunks.length - 1].chunkIndex
-          }
-        }
-      }
-
-      const outline = await this.prisma.documentOutline.create({
-        data: {
-          documentId: docId,
-          chapterNo: e.chapterNo,
-          chapterLabel: e.chapterLabel,
-          chapterTitle: e.chapterTitle,
-          chunkStartIndex: chunkStart,
-          chunkEndIndex: chunkEnd,
-          pageStart: e.pageStart || null,
-          pageEnd: e.pageEnd || null,
-          sourceText: e.sourceText || null,
-          confidence: e.confidence,
-          sortOrder: i,
-        },
+    const blockIndices = [...new Set(chunks.flatMap(chunk => {
+      const value = chunk.blockIdRange as any
+      return Array.isArray(value?.blockIndices)
+        ? value.blockIndices.filter((index: unknown): index is number => Number.isInteger(index))
+        : []
+    }))]
+    const blocks = blockIndices.length > 0
+      ? await this.prisma.documentBlock.findMany({
+        where: { documentId: docId, blockIndex: { in: blockIndices } },
+        select: { blockIndex: true, source: true },
       })
-
-      if (e.sections.length > 0) {
-        await this.prisma.documentSection.createMany({
-          data: e.sections.map((s, si) => ({
-            outlineId: outline.id,
-            sectionNo: s.sectionNo,
-            sectionTitle: s.sectionTitle,
-            pageNumber: s.pageNumber || null,
-            sortOrder: si,
-          })),
-        })
+      : []
+    const physicalPageByBlock = new Map<number, number>()
+    for (const block of blocks) {
+      const source = block.source as any
+      const pageNumber = source?.pageNumber ?? source?.page ?? source?.pageNum
+      if (Number.isInteger(pageNumber) && pageNumber > 0) {
+        physicalPageByBlock.set(block.blockIndex, pageNumber)
       }
     }
+
+    const chunkBindings: Array<{ id: number; metadata: Record<string, unknown> }> = []
+    const chunkIssues: OutlineValidationIssue[] = []
+    for (const chunk of chunks) {
+      const metadata = (chunk.metadata && typeof chunk.metadata === 'object' && !Array.isArray(chunk.metadata))
+        ? { ...(chunk.metadata as Record<string, unknown>) }
+        : {}
+      const contentType = String(metadata.contentType || '').toLowerCase()
+      const isNonBody = ['cover', 'title_page', 'toc', 'appendix'].includes(contentType)
+      if (isNonBody) continue
+
+      const range = chunk.blockIdRange as any
+      const indices = Array.isArray(range?.blockIndices)
+        ? range.blockIndices.filter((index: unknown): index is number => Number.isInteger(index))
+        : []
+      const missingIndices = indices.filter((index: number) => !physicalPageByBlock.has(index))
+      if (indices.length === 0 || missingIndices.length > 0) {
+        chunkIssues.push({
+          code: 'CHUNK_PHYSICAL_PAGE_MISSING',
+          message: `chunk ${chunk.id} 缺少可核验物理页${missingIndices.length ? `: block ${missingIndices.join(',')}` : ''}`,
+        })
+        continue
+      }
+
+      const pages = indices.map((index: number) => physicalPageByBlock.get(index)!)
+      const pageStart = Math.min(...pages)
+      const pageEnd = Math.max(...pages)
+      const outlineIndex = entries.findIndex(entry =>
+        Number.isInteger(entry.pageStart) && Number.isInteger(entry.pageEnd)
+        && pageStart >= entry.pageStart! && pageStart <= entry.pageEnd!,
+      )
+      const entry = outlineIndex >= 0 ? entries[outlineIndex] : undefined
+      const chapterCode = entry
+        ? (entry.chapterCode || (entry.chapterNo >= 101 && entry.chapterNo <= 199
+          ? String(entry.chapterNo - 100)
+          : (entry.chapterNo >= 1 && entry.chapterNo <= 99 ? String(entry.chapterNo) : String(outlineIndex + 1))))
+        : (pageStart < (entries[0].pageStart || 1) ? '0' : String(entries.length + 1))
+      const chapterPath = entry
+        ? `${entry.chapterLabel} ${entry.chapterTitle}`.trim()
+        : (pageStart < (entries[0].pageStart || 1) ? '教材前置内容' : '教材附录内容')
+      const sectionIndex = entry
+        ? entry.sections.reduce((latest, section, index) =>
+          Number.isInteger(section.pageNumber) && section.pageNumber! <= pageStart ? index : latest,
+        -1)
+        : -1
+      const section = entry && sectionIndex >= 0 ? entry.sections[sectionIndex] : undefined
+      const sectionCode = section
+        ? (section.sectionCode || `${chapterCode}-${sectionIndex + 1}`)
+        : chapterCode
+      const sectionPath = section
+        ? `${chapterPath} / ${section.sectionNo} ${section.sectionTitle}`.trim()
+        : chapterPath
+
+      chunkBindings.push({
+        id: chunk.id,
+        metadata: {
+          ...metadata,
+          pageStart,
+          pageEnd,
+          chapterPath,
+          sectionPath,
+          sectionCode,
+          fileHash: document?.fileHash || '',
+          sourceUrl: `/api/student/sources/${docId}/file?fileHash=${document?.fileHash || ''}#page=${pageStart}`,
+        },
+      })
+    }
+    if (chunkIssues.length > 0) {
+      throw new OutlineValidationError(chunkIssues)
+    }
+    if (options?.dryRun) {
+      this.logger.log(
+        `[OutlineService] Dry-run passed for doc ${docId}: ${entries.length} outlines, ${chunkBindings.length} chunk bindings`,
+      )
+      return
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      // 候选通过全部门禁后，才在同一事务内删除旧目录并写入新目录。
+      await tx.documentOutline.deleteMany({
+        where: { documentId: docId },
+      })
+
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i]
+
+        // 计算 chunk 范围
+        let chunkStart: number | null = null
+        let chunkEnd: number | null = null
+        if (chunks.length > 0) {
+          for (const chunk of chunks) {
+            if (chunk.content.includes(e.chapterLabel)) {
+              chunkStart = chunk.chunkIndex
+              break
+            }
+          }
+          if (chunkStart !== null) {
+            if (i + 1 < entries.length) {
+              const nextLabel = entries[i + 1].chapterLabel
+              for (const chunk of chunks) {
+                if (chunk.content.includes(nextLabel)) {
+                  chunkEnd = chunk.chunkIndex - 1
+                  if (chunkEnd < chunkStart) chunkEnd = chunkStart
+                  break
+                }
+              }
+            }
+            if (chunkEnd === null) {
+              chunkEnd = chunks[chunks.length - 1].chunkIndex
+            }
+          }
+        }
+
+        const outline = await tx.documentOutline.create({
+          data: {
+            documentId: docId,
+            chapterNo: e.chapterNo,
+            chapterLabel: e.chapterLabel,
+            chapterTitle: e.chapterTitle,
+            chunkStartIndex: chunkStart,
+            chunkEndIndex: chunkEnd,
+            pageStart: e.pageStart || null,
+            pageEnd: e.pageEnd || null,
+            sourceText: e.sourceText || null,
+            confidence: e.confidence,
+            sortOrder: i,
+          },
+        })
+
+        if (e.sections.length > 0) {
+          await tx.documentSection.createMany({
+            data: e.sections.map((s, si) => ({
+              outlineId: outline.id,
+              sectionNo: s.sectionNo,
+              sectionTitle: s.sectionTitle,
+              pageNumber: s.pageNumber || null,
+              sortOrder: si,
+            })),
+          })
+        }
+      }
+
+      for (const binding of chunkBindings) {
+        await tx.knowledgeChunk.update({
+          where: { id: binding.id },
+          data: { metadata: binding.metadata as any },
+        })
+      }
+    })
 
     this.logger.log(`[OutlineService] Saved ${entries.length} outlines for doc ${docId} with chunk ranges`)
   }
@@ -591,21 +1161,65 @@ export class OutlineService {
    * 获取指定文档的结构化目录。
    */
   async getOutline(docId: number): Promise<OutlineEntry[]> {
-    const outlines = await this.prisma.documentOutline.findMany({
-      where: { documentId: docId },
-      include: { sections: { orderBy: { sortOrder: 'asc' } } },
-      orderBy: { sortOrder: 'asc' },
-    })
+    const [outlines, chunkBindings] = await Promise.all([
+      this.prisma.documentOutline.findMany({
+        where: { documentId: docId },
+        include: { sections: { orderBy: { sortOrder: 'asc' } } },
+        orderBy: { sortOrder: 'asc' },
+      }),
+      this.prisma.knowledgeChunk.findMany({
+        where: { documentId: docId },
+        orderBy: { chunkIndex: 'asc' },
+        select: { metadata: true },
+      }),
+    ])
+    const normalize = (value: unknown) => String(value || '')
+      .normalize('NFKC')
+      .toLocaleLowerCase('zh-CN')
+      .replace(/[\s·•・*/\\《》〈〉，,。.（）()[\]“”"'【】—–_:/]/g, '')
+    const bindings = chunkBindings.map(chunk => {
+      const metadata = chunk.metadata as any
+      return {
+        chapterPath: String(metadata?.chapterPath || ''),
+        sectionPath: String(metadata?.sectionPath || ''),
+        sectionCode: String(metadata?.sectionCode || ''),
+        pageStart: Number(metadata?.pageStart || 0),
+      }
+    }).filter(binding => binding.sectionCode && binding.pageStart > 0)
 
     return outlines.map(o => ({
       chapterNo: o.chapterNo,
       chapterLabel: o.chapterLabel,
       chapterTitle: o.chapterTitle,
-      sections: o.sections.map(s => ({
-        sectionNo: s.sectionNo,
-        sectionTitle: s.sectionTitle,
-        pageNumber: s.pageNumber || undefined,
-      })),
+      sections: o.sections.map((s, sectionIndex) => {
+        const chapterMatch = String(o.chapterLabel || '').trim()
+          .match(/^第\s*([一二三四五六七八九十百零〇\d]+)\s*章$/)
+        const displayChapterNo = chapterMatch
+          ? (/^\d+$/.test(chapterMatch[1])
+            ? Number(chapterMatch[1])
+            : this.parseChineseNumber(chapterMatch[1]))
+          : null
+        const structuralBindings = bindings.filter(binding => (
+          normalize(binding.chapterPath).includes(normalize(o.chapterLabel))
+          && normalize(binding.sectionPath).includes(normalize(s.sectionTitle))
+        ))
+        const matchedBinding = structuralBindings.find(item => item.pageStart === (s.pageNumber || 0))
+          || structuralBindings.find(item => item.pageStart >= (s.pageNumber || 0))
+          || structuralBindings[0]
+        const binding = displayChapterNo
+          && !matchedBinding?.sectionCode.startsWith(`${displayChapterNo}-`)
+          ? undefined
+          : matchedBinding
+        return {
+          sectionNo: s.sectionNo,
+          sectionTitle: s.sectionTitle,
+          sectionCode: binding?.sectionCode
+            || (!String(o.chapterLabel || '').includes('/') && (displayChapterNo || o.chapterNo) > 0
+              ? `${displayChapterNo || o.chapterNo}-${sectionIndex + 1}`
+              : undefined),
+          pageNumber: s.pageNumber || undefined,
+        }
+      }),
       pageStart: o.pageStart || undefined,
       pageEnd: o.pageEnd || undefined,
       sourceText: o.sourceText || undefined,
@@ -672,6 +1286,8 @@ export class OutlineService {
   private cleanChapterTitle(title: string): string {
     return title
       .replace(/^[※★*#\s]+/, '')
+      .replace(/\s*[.…·]{3,}\s*\d{0,3}\s*$/, '')
+      .replace(/\s*,\s*/g, '，')
       .replace(/[\s]+$/, '')
       .replace(/\s+/g, ' ')
       .trim()

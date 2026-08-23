@@ -1,5 +1,21 @@
 import axios from 'axios'
 
+let redirectingToLogin = false
+
+function clearLocalSession() {
+  localStorage.removeItem('xy-token')
+  localStorage.removeItem('token')
+  localStorage.removeItem('xy-role')
+}
+
+function redirectToLogin() {
+  if (redirectingToLogin || window.location.pathname === '/login') return
+
+  redirectingToLogin = true
+  const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  window.location.replace(`/login?redirect=${encodeURIComponent(redirect)}`)
+}
+
 const request = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 120000,
@@ -24,7 +40,10 @@ request.interceptors.request.use(
 request.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    // 骨架：后续扩展错误处理
+    if (error?.response?.status === 401) {
+      clearLocalSession()
+      redirectToLogin()
+    }
     return Promise.reject(error)
   },
 )

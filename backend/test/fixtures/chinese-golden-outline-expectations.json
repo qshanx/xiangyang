@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 1,
+  "countingRule": "直接子项只计算独立编号课文、单元任务和目录明确列出的教学模块；诗组内单篇、无独立编号的伴读文本、书级附录不升格为单元直接子项。",
+  "records": [
+    {
+      "documentId": 433,
+      "fileHash": "8fc46001e32d24f4616cf804891ca14e8f503ba538de1df6bb7e3839e454fa40",
+      "fileName": "【教材】人教版语文必修 上册.pdf",
+      "family": "chinese_pep_high_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元", "第八单元"],
+      "directChildCounts": [4, 4, 4, 3, 1, 5, 4, 3],
+      "sectionTitleCorrections": [
+        { "chapterLabel": "第二单元", "sectionNo": "6", "sectionTitle": "芣苢" }
+      ],
+      "bodyAnchors": [
+        { "title": "沁园春·长沙", "printedPage": 2, "physicalPage": 9 },
+        { "title": "家乡文化生活", "printedPage": 71, "physicalPage": 78 },
+        { "title": "鹊桥仙", "printedPage": 143, "physicalPage": 150 }
+      ]
+    },
+    {
+      "documentId": 434,
+      "fileHash": "e01d5fdd9b19f71dae8b9afc7f72ea0ae5ea192da52cfadc9f7d3cd55985cf79",
+      "fileName": "【教材】人教版语文必修 下册.pdf",
+      "family": "chinese_pep_high_mixed_unit",
+      "tocPhysicalPages": [4, 5],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元", "第八单元"],
+      "directChildCounts": [4, 4, 4, 3, 3, 4, 1, 3],
+      "bodyAnchors": [
+        { "title": "子路、曾皙、冉有、公西华侍坐", "printedPage": 2, "physicalPage": 9 },
+        { "title": "谏逐客书", "printedPage": 85, "physicalPage": 92 },
+        { "title": "游园", "printedPage": 158, "physicalPage": 165 }
+      ]
+    },
+    {
+      "documentId": 435,
+      "fileHash": "59f554868f974b0c31686a2978c785f5de6dab40dfb1d7a5496775cb6fdbd456",
+      "fileName": "【教材】人教版语文选择性必修 上册.pdf",
+      "family": "chinese_pep_high_mixed_unit",
+      "tocPhysicalPages": [4],
+      "physicalPageOffset": 5,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元"],
+      "directChildCounts": [5, 4, 5, 3],
+      "bodyAnchors": [
+        { "title": "中国人民站起来了", "printedPage": 2, "physicalPage": 7 },
+        { "title": "大卫·科波菲尔", "printedPage": 56, "physicalPage": 61 },
+        { "title": "江城子", "printedPage": 106, "physicalPage": 111 }
+      ]
+    },
+    {
+      "documentId": 436,
+      "fileHash": "16a6d823c56a4842a53cb69839d216971a210892d47b3d16877349174d0abc67",
+      "fileName": "【教材】人教版语文选择性必修 下册.pdf",
+      "family": "chinese_pep_high_mixed_unit",
+      "tocPhysicalPages": [4, 5],
+      "physicalPageOffset": 5,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元"],
+      "directChildCounts": [5, 5, 5, 3],
+      "bodyAnchors": [
+        { "title": "离骚", "printedPage": 3, "physicalPage": 8 },
+        { "title": "项脊轩志", "printedPage": 72, "physicalPage": 77 },
+        { "title": "临安春雨初霁", "printedPage": 114, "physicalPage": 119 }
+      ]
+    },
+    {
+      "documentId": 437,
+      "fileHash": "5b561935422047b1f7f1b99c1340b5d623a77013062a6bf8bdb863fc010cd269",
+      "fileName": "【教材】人教版语文选择性必修 中册.pdf",
+      "family": "chinese_pep_high_mixed_unit",
+      "tocPhysicalPages": [4, 5],
+      "physicalPageOffset": 5,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元"],
+      "directChildCounts": [6, 4, 4, 3],
+      "bodyAnchors": [
+        { "title": "社会历史的决定性基础", "printedPage": 2, "physicalPage": 7 },
+        { "title": "苏武传", "printedPage": 87, "physicalPage": 92 },
+        { "title": "书愤", "printedPage": 130, "physicalPage": 135 }
+      ]
+    },
+    {
+      "documentId": 441,
+      "fileHash": "4fa46a2446840067189ff2f0ab09fd86007a3c6706a002c948ddd5b5922f4c7d",
+      "fileName": "【教材】四年级上册语文人教部编版.pdf",
+      "family": "chinese_pep_primary_two_column",
+      "tocPhysicalPages": [3, 4],
+      "physicalPageOffset": 4,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元", "第八单元"],
+      "directChildCounts": [7, 6, 6, 7, 5, 6, 6, 6],
+      "multiRowSpecialPrefixes": ["习作例文"],
+      "sectionTitleCorrections": [
+        { "chapterLabel": "第四单元", "sectionNo": "15", "sectionTitle": "女娲补天" },
+        { "chapterLabel": "第四单元", "sectionNo": "习作", "sectionTitle": "我和____过一天" }
+      ],
+      "bodyAnchors": [
+        { "title": "观潮", "printedPage": 2, "physicalPage": 6 },
+        { "title": "走月亮", "printedPage": 5, "physicalPage": 9 },
+        { "title": "现代诗二首", "printedPage": 8, "physicalPage": 12 }
+      ]
+    },
+    {
+      "documentId": 446,
+      "fileHash": "d0a39b40344592302481e990e5e64f08a9ef580cc5f4dadb1a3cfa6454e76250",
+      "fileName": "【教材】五年级上册语文人教部编版(OCR).pdf",
+      "family": "chinese_pep_primary_two_column",
+      "tocPhysicalPages": [3, 4],
+      "physicalPageOffset": 4,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元", "第八单元"],
+      "directChildCounts": [7, 6, 7, 6, 5, 6, 6, 6],
+      "multiRowSpecialPrefixes": ["习作例文"],
+      "sectionTitleCorrections": [
+        { "chapterLabel": "第七单元", "sectionNo": "习作", "sectionTitle": "______即景" }
+      ],
+      "bodyAnchors": [
+        { "title": "桂花雨", "printedPage": 6, "physicalPage": 10 },
+        { "title": "小岛", "printedPage": 58, "physicalPage": 62 },
+        { "title": "长相思", "printedPage": 93, "physicalPage": 97 }
+      ]
+    },
+    {
+      "documentId": 455,
+      "fileHash": "507892068217a8e12974c7743ae7c265f8b611dc748eb91f9bf0a0ff0e5c253e",
+      "fileName": "【教材】六年级上册语文人教版.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元"],
+      "directChildCounts": [6, 6, 6, 6, 5, 7, 7],
+      "bodyAnchors": [
+        { "title": "草原", "printedPage": 2, "physicalPage": 9 },
+        { "title": "笔尖流出的故事", "printedPage": 83, "physicalPage": 90 },
+        { "title": "课外古诗词诵读", "printedPage": 134, "physicalPage": 141 }
+      ]
+    },
+    {
+      "documentId": 456,
+      "fileHash": "39470dfabcf0063754d1c11cf2f2ba33ffcab756bf647d9069f325d389f85390",
+      "fileName": "【教材】六年级下册语文人教版.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元"],
+      "directChildCounts": [6, 6, 6, 7, 5, 5, 6],
+      "bodyAnchors": [
+        { "title": "北京的春节", "printedPage": 2, "physicalPage": 9 },
+        { "title": "万卡", "printedPage": 54, "physicalPage": 61 },
+        { "title": "课外古诗词诵读", "printedPage": 133, "physicalPage": 140 }
+      ]
+    },
+    {
+      "documentId": 464,
+      "fileHash": "d1959d0e4dea7b6e865314061cf2d964204084d31a7dda28ed637f7c4c3dadeb",
+      "fileName": "【教材】七年级上册语文人教统编版（五·四学制）.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"],
+      "directChildCounts": [6, 7, 8, 7, 7, 7],
+      "bodyAnchors": [
+        { "title": "春", "printedPage": 2, "physicalPage": 9 },
+        { "title": "课外古诗词诵读", "printedPage": 75, "physicalPage": 82 },
+        { "title": "西游记", "printedPage": 154, "physicalPage": 161 }
+      ]
+    },
+    {
+      "documentId": 465,
+      "fileHash": "17187f2b7a0f51924653a05b01c5bf757ce0ec5d3d454b9ee7219339fb9d6f4b",
+      "fileName": "【教材】七年级下册语文人教统编版（五·四学制）.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"],
+      "directChildCounts": [6, 8, 8, 7, 7, 7],
+      "bodyAnchors": [
+        { "title": "邓稼先", "printedPage": 2, "physicalPage": 9 },
+        { "title": "课外古诗词诵读", "printedPage": 93, "physicalPage": 100 },
+        { "title": "表达与呈现", "printedPage": 173, "physicalPage": 180 }
+      ]
+    },
+    {
+      "documentId": 471,
+      "fileHash": "fa3a1f1ce7b105cb417536ac2733cbce555fad9d7cd5ed126a0d275b2fc7c16b",
+      "fileName": "【教材】八年级上册语文人教统编版（五•四学制）.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6, 7],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"],
+      "directChildCounts": [9, 7, 8, 7, 7, 7],
+      "bodyAnchors": [
+        { "title": "第一单元", "printedPage": 1, "physicalPage": 8 },
+        { "title": "人无信不立", "printedPage": 77, "physicalPage": 84 },
+        { "title": "课外古诗词诵读", "printedPage": 163, "physicalPage": 170 }
+      ]
+    },
+    {
+      "documentId": 472,
+      "fileHash": "b03a898b410bd3a2b54489b12d746186ce06a2657b3da2167f03cbfb1018c2ca",
+      "fileName": "【教材】八年级下册语文人教统编版（五•四学制）.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6, 7],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"],
+      "directChildCounts": [6, 7, 8, 7, 7, 8],
+      "bodyAnchors": [
+        { "title": "社戏", "printedPage": 2, "physicalPage": 9 },
+        { "title": "第四单元", "printedPage": 83, "physicalPage": 90 },
+        { "title": "课外古诗词诵读", "printedPage": 156, "physicalPage": 163 }
+      ]
+    },
+    {
+      "documentId": 478,
+      "fileHash": "70f9747e2abea29c244f82ae1d890da9bf4801450b416bcbe933d2d39cf3c015",
+      "fileName": "【教材】九年级上册语文人教版（五·四学制）.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"],
+      "directChildCounts": [10, 6, 6, 5, 6, 7],
+      "bodyAnchors": [
+        { "title": "学习鉴赏", "printedPage": 2, "physicalPage": 9 },
+        { "title": "议论要言之有据", "printedPage": 63, "physicalPage": 70 },
+        { "title": "课外古诗词诵读", "printedPage": 148, "physicalPage": 155 }
+      ]
+    },
+    {
+      "documentId": 479,
+      "fileHash": "0e64d7d43493a0142e36b3cbc2c02203d34b29e624f3843d568602aa9821cf19",
+      "fileName": "【教材】九年级下册语文人教版（五·四学制）.pdf",
+      "family": "chinese_pep_54_mixed_unit",
+      "tocPhysicalPages": [4, 5, 6],
+      "physicalPageOffset": 7,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元"],
+      "directChildCounts": [5, 6, 7, 6, 6, 8],
+      "bodyAnchors": [
+        { "title": "祖国啊，我亲爱的祖国", "printedPage": 2, "physicalPage": 9 },
+        { "title": "短文两篇", "printedPage": 72, "physicalPage": 79 },
+        { "title": "课外古诗词诵读", "printedPage": 147, "physicalPage": 154 }
+      ]
+    },
+    {
+      "documentId": 480,
+      "fileHash": "ad3cd54670bc91f4332b6613650825d906d77c6d9cbc7484f9c4994922b4aa35",
+      "fileName": "【教材】四年级下册语文人教部编版.pdf",
+      "family": "chinese_pep_primary_two_column",
+      "tocPhysicalPages": [4, 5],
+      "physicalPageOffset": 5,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元", "第八单元"],
+      "directChildCounts": [7, 8, 6, 5, 5, 7, 7, 5],
+      "multiRowSpecialPrefixes": ["习作例文"],
+      "bodyAnchors": [
+        { "title": "古诗词三首", "printedPage": 2, "physicalPage": 7 },
+        { "title": "海上日出", "printedPage": 64, "physicalPage": 69 },
+        { "title": "写字表", "printedPage": 140, "physicalPage": 145 }
+      ]
+    },
+    {
+      "documentId": 481,
+      "fileHash": "5f77f10b66974ae92f3d22e75bb5933ae923bc59d9e7cba2fef5c7ee3cc30beb",
+      "fileName": "【教材】五年级下册语文人教部编版.pdf",
+      "family": "chinese_pep_primary_two_column",
+      "tocPhysicalPages": [4, 5],
+      "physicalPageOffset": 5,
+      "rootLabels": ["第一单元", "第二单元", "第三单元", "第四单元", "第五单元", "第六单元", "第七单元", "第八单元"],
+      "directChildCounts": [7, 8, 6, 5, 5, 6, 6, 2],
+      "multiRowSpecialPrefixes": ["习作例文"],
+      "sectionTitleCorrections": [
+        { "chapterLabel": "第三单元", "sectionNo": "习作", "sectionTitle": "他____了" }
+      ],
+      "bodyAnchors": [
+        { "title": "古诗三首", "printedPage": 2, "physicalPage": 7 },
+        { "title": "刷子李", "printedPage": 64, "physicalPage": 69 },
+        { "title": "词语表", "printedPage": 137, "physicalPage": 142 }
+      ]
+    }
+  ]
+}

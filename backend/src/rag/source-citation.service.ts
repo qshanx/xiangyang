@@ -12,6 +12,8 @@ export interface SourceCitation {
   fileType: string
   fileHash: string
   chapter?: string
+  section?: string
+  sectionCode?: string
   pageStart?: number
   pageEnd?: number
   snippet: string
@@ -55,7 +57,14 @@ export class SourceCitationService {
 
     const blockFilters = chunks.flatMap(chunk => {
       const indices = this.readBlockIndices(chunk.blockIdRange)
-      return indices.length > 0 ? [{ documentId: chunk.documentId, blockIndex: { in: indices } }] : []
+      if (indices.length === 0) return []
+      return [{
+        documentId: chunk.documentId,
+        blockIndex: {
+          gte: Math.max(0, Math.min(...indices) - 12),
+          lte: Math.max(...indices),
+        },
+      }]
     })
     const blocks = blockFilters.length > 0
       ? await this.prisma.documentBlock.findMany({
@@ -83,29 +92,110 @@ export class SourceCitationService {
       const blockPages = matchedBlocks
         .map((block: any) => this.readPageNumber(block.source))
         .filter((page): page is number => page !== undefined)
-      const metadataPage = this.readPageNumber(chunk?.metadata)
-      const pages = blockPages.length > 0 ? blockPages : (metadataPage ? [metadataPage] : [])
+      const metadataPageStart = this.readPageNumber(chunk?.metadata)
+      const metadataPageEnd = this.readPositiveInteger(chunk?.metadata?.pageEnd)
+      const pages = blockPages.length > 0 ? blockPages : (metadataPageStart ? [metadataPageStart] : [])
       let pageStart = pages.length > 0 ? Math.min(...pages) : undefined
-      let pageEnd = pages.length > 0 ? Math.max(...pages) : undefined
+      let pageEnd = blockPages.length > 0
+        ? Math.max(...blockPages)
+        : (metadataPageEnd || pageStart)
+      if (result.retrievalKind === 'section_location' && result.pageStart) {
+        pageStart = result.pageStart
+        pageEnd = Math.max(result.pageStart, result.pageEnd || result.pageStart)
+      }
       const documentOutlines = outlinesByDocument.get(result.documentId) || []
-      const isOutlineResult = !chunk && result.chunkId <= 0 && documentOutlines.length > 0
+      const isOutlineResult = !chunk
+        && result.chunkId <= 0
+        && result.retrievalKind !== 'section_location'
+        && documentOutlines.length > 0
       if (isOutlineResult) {
         const outlineStarts = documentOutlines.map((item: any) => item.pageStart).filter((page: unknown): page is number => Number.isInteger(page))
         const outlineEnds = documentOutlines.map((item: any) => item.pageEnd).filter((page: unknown): page is number => Number.isInteger(page))
         const firstChapterPage = outlineStarts.length > 0 ? Math.min(...outlineStarts) : undefined
-        const tocPages = (outlineContentsByDocument.get(result.documentId) || [])
+        const preChapterContents = (outlineContentsByDocument.get(result.documentId) || [])
           .filter((content: any) => content.pageNumber && (!firstChapterPage || content.pageNumber < firstChapterPage))
-          .filter((content: any) => /目录/.test(content.content) || (content.content.match(/第[一二三四五六七八九十\d]+章/g) || []).length >= 2)
+        const strictTocPages = preChapterContents
+          .filter((content: any) => /^\s*目\s*录(?:\s|$)|\bCONTENTS\b/i.test(String(content.content || '')))
           .map((content: any) => content.pageNumber as number)
+        const firstStrictTocPage = strictTocPages.length > 0 ? Math.min(...strictTocPages) : undefined
+        const directTocPages = preChapterContents
+          .filter((content: any) => {
+            const text = String(content.content || '')
+            const englishUnitCount = (text.match(/\bUnit\s+\d+\b/gi) || []).length
+            const englishLessonCount = (text.match(/\bLesson\s+\d+\b/gi) || []).length
+            const isIntroPage = /亲爱的同学|致同学|编写说明|编者的话/.test(text)
+            return content.pageNumber === firstStrictTocPage
+              || (!isIntroPage && (
+                /^\s*Unit\s+Section\s+A\b/i.test(text)
+              || /^\s*Section\s+B\b/i.test(text)
+              || (englishUnitCount >= 1 && englishLessonCount >= 3)
+              || (englishUnitCount >= 3 && /\b(?:Review|Vocabulary|Words\s+in)\b/i.test(text))
+              || (text.match(/第\s*[一二三四五六七八九十\d]+\s*章/g) || []).length >= 2
+              || (text.match(/第\s*[一二三四五六七八九十\d]+\s*单元/g) || []).length >= 2
+              || (text.match(/附录[Ⅰ-ⅫIVX\d]*/gi) || []).length >= 2
+              ))
+          })
+          .map((content: any) => content.pageNumber as number)
+        const hasEnglishToc = preChapterContents.some((content: any) => /\bCONTENTS\b/i.test(String(content.content || '')))
+        const firstTocPage = directTocPages.length > 0 ? Math.min(...directTocPages) : undefined
+        let lastTocPage = directTocPages.length > 0 ? Math.max(...directTocPages) : undefined
+        if (firstTocPage && lastTocPage) {
+          const followingPages = preChapterContents
+            .filter((content: any) => content.pageNumber > lastTocPage!)
+            .sort((left: any, right: any) => left.pageNumber - right.pageNumber)
+          for (const content of followingPages) {
+            if (content.pageNumber !== lastTocPage + 1) break
+            const text = String(content.content || '')
+            const chineseChapterCount = (text.match(/第\s*[一二三四五六七八九十\d]+\s*章/g) || []).length
+            const chineseSectionCount = (text.match(/第\s*[一二三四五六七八九十\d]+\s*节/g) || []).length
+            const chineseUnitCount = (text.match(/第\s*[一二三四五六七八九十\d]+\s*单元/g) || []).length
+            const numberedChineseLessonCount = (text.match(/(?:^|\s)\d{1,2}\*?\s+[\u3400-\u9fff《]/g) || []).length
+            const chineseTocTopicCount = (text.match(/阅读综合实践|整本书阅读|专题学习活动|课外古诗词诵读|(?:^|\s)写作(?:\s|$)/g) || []).length
+            const bareChineseRootCount = (text.match(/(?:^|\s)[一二三四五六七八九十]\s+[\u3400-\u9fff]/g) || []).length
+            const isChineseTocContinuation = (chineseChapterCount >= 1 && chineseSectionCount >= 2)
+              || (chineseUnitCount >= 1 && /单元(?:学习|研习)任务/.test(text))
+              || (chineseUnitCount >= 1 && numberedChineseLessonCount >= 2)
+              || chineseTocTopicCount >= 2
+              || (bareChineseRootCount >= 2 && /[⋯…•·.]{3,}/.test(text))
+              || /^\s*附\s*录(?:\s|$)/.test(text)
+              || (lastTocPage === firstTocPage && /^\s*注\s*[：:].*篇名前标有/.test(text))
+            const isEnglishTocContinuation = hasEnglishToc
+              && Boolean(text.trim())
+              && !/^\s*(?:List\s+of\s+(?:the\s+)?Main\s+Characters|Main\s+Characters|Characters)\b/i.test(text)
+            if (!isChineseTocContinuation && !isEnglishTocContinuation) break
+            lastTocPage = content.pageNumber
+          }
+        }
+        const tocPages = firstTocPage && lastTocPage
+          ? preChapterContents
+            .filter((content: any) => content.pageNumber >= firstTocPage
+              && content.pageNumber <= lastTocPage
+              && String(content.content || '').trim())
+            .map((content: any) => content.pageNumber as number)
+          : []
         pageStart = tocPages.length > 0 ? Math.min(...tocPages) : firstChapterPage
         pageEnd = tocPages.length > 0
           ? Math.max(...tocPages)
           : (outlineEnds.length > 0 ? Math.max(...outlineEnds) : pageStart)
       }
-      const outline = this.findOutline(documentOutlines, chunk?.chunkIndex, pageStart)
+      const nearbyOutline = this.findOutlineFromNearbyBlocks(
+        documentOutlines,
+        blocksByDocument.get(result.documentId) || [],
+        blockIndices,
+      )
+      const outline = nearbyOutline || this.findOutline(documentOutlines, chunk?.chunkIndex, pageStart)
+      const metadataChapter = this.readNonEmptyString(chunk?.metadata?.chapterPath)
+        || this.readNonEmptyString(result.chapterPath)
+      const metadataSection = this.readNonEmptyString(chunk?.metadata?.sectionPath)
+        || this.readNonEmptyString(result.sectionPath)
+      const metadataSectionCode = this.readNonEmptyString(chunk?.metadata?.sectionCode)
+        || this.readNonEmptyString(result.sectionCode)
       const chapter = isOutlineResult
         ? '教材目录与章节结构'
-        : (outline ? `${outline.chapterLabel} ${outline.chapterTitle}`.trim() : undefined)
+        : (metadataChapter || (outline ? `${outline.chapterLabel} ${outline.chapterTitle}`.trim() : undefined))
+      const section = !isOutlineResult && metadataSection && metadataSection !== metadataChapter
+        ? metadataSection
+        : undefined
       const snippet = this.buildSnippet(matchedBlocks, chunk?.content || result.content)
 
       citations.push({
@@ -118,6 +208,8 @@ export class SourceCitationService {
         fileType: document.fileType,
         fileHash: document.fileHash,
         ...(chapter ? { chapter } : {}),
+        ...(section ? { section } : {}),
+        ...(metadataSectionCode ? { sectionCode: metadataSectionCode } : {}),
         ...(pageStart !== undefined ? { pageStart } : {}),
         ...(pageEnd !== undefined ? { pageEnd } : {}),
         snippet,
@@ -128,7 +220,19 @@ export class SourceCitationService {
 
   selectForAnswer(answer: string, sources: SourceCitation[]): SourceCitation[] {
     const labels = new Set<string>()
-    for (const match of answer.matchAll(/\[S(\d+)\]/gi)) labels.add(`S${Number(match[1])}`)
+    const normalizedAnswer = answer.normalize('NFKC')
+      .replace(/[【〔]/g, '[')
+      .replace(/[】〕]/g, ']')
+    for (const match of normalizedAnswer.matchAll(/\[S(\d+)\]/gi)) labels.add(`S${Number(match[1])}`)
+    for (const match of normalizedAnswer.matchAll(/\[\^S(\d+)\]/gi)) labels.add(`S${Number(match[1])}`)
+    for (const match of normalizedAnswer.matchAll(/\[(\d+)\]/g)) labels.add(`S${Number(match[1])}`)
+    for (const match of normalizedAnswer.matchAll(/\(S(\d+)\)/gi)) labels.add(`S${Number(match[1])}`)
+    for (const match of normalizedAnswer.matchAll(/\bS(\d+)\b(?=(?:\*{1,2})?\s*[:：])/gi)) {
+      labels.add(`S${Number(match[1])}`)
+    }
+    for (const bracket of normalizedAnswer.matchAll(/\[(?:来源于|来源|教材来源|资料来源)[^\]]+\]/gi)) {
+      for (const match of bracket[0].matchAll(/\bS(\d+)\b/gi)) labels.add(`S${Number(match[1])}`)
+    }
     if (labels.size === 0) return []
     return sources.filter(source => labels.has(source.citationLabel))
   }
@@ -151,6 +255,29 @@ export class SourceCitationService {
     return undefined
   }
 
+  private findOutlineFromNearbyBlocks(outlines: any[], blocks: any[], blockIndices: number[]): any | undefined {
+    if (outlines.length === 0 || blockIndices.length === 0) return undefined
+    const firstBlockIndex = Math.min(...blockIndices)
+    const nearbyBlocks = blocks
+      .filter(block => block.blockIndex >= firstBlockIndex - 12 && block.blockIndex <= firstBlockIndex)
+      .sort((a, b) => b.blockIndex - a.blockIndex)
+
+    for (const block of nearbyBlocks) {
+      const text = this.normalizeHeadingText(block.content)
+      const matched = outlines.find(outline => {
+        const label = this.normalizeHeadingText(outline.chapterLabel)
+        const title = this.normalizeHeadingText(outline.chapterTitle)
+        return Boolean(label) && text.includes(label) && (!title || text.includes(title))
+      })
+      if (matched) return matched
+    }
+    return undefined
+  }
+
+  private normalizeHeadingText(value: unknown): string {
+    return String(value || '').replace(/[\s·•，,。:：()（）【】]/g, '')
+  }
+
   private buildSnippet(blocks: any[], fallback: string): string {
     const text = blocks.length > 0 ? blocks.map(block => block.content).join('\n') : fallback
     return text.length > 300 ? `${text.slice(0, 300)}…` : text
@@ -163,8 +290,17 @@ export class SourceCitationService {
   }
 
   private readPageNumber(value: any): number | undefined {
-    const page = value?.pageNumber ?? value?.page ?? value?.pageNum
+    const page = value?.pageStart ?? value?.pageNumber ?? value?.page ?? value?.pageNum
     return Number.isInteger(page) && page > 0 ? page : undefined
+  }
+
+  private readPositiveInteger(value: unknown): number | undefined {
+    return Number.isInteger(value) && Number(value) > 0 ? Number(value) : undefined
+  }
+
+  private readNonEmptyString(value: unknown): string | undefined {
+    const text = typeof value === 'string' ? value.trim() : ''
+    return text || undefined
   }
 
   private groupBy<T, K>(items: T[], keyOf: (item: T) => K): Map<K, T[]> {

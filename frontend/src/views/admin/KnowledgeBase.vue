@@ -541,9 +541,16 @@ const currentActiveInstruction = computed(() => {
 const currentActiveInstructionId = computed(() => currentActiveInstruction.value?.id || null)
 
 const outlineDocuments = computed<any[]>(() => detail.value?.documents || [])
+function preferredOutlineDocument(documents: any[]): any | null {
+  return documents.find(doc => doc.outlines?.length)
+    || documents.find(doc => doc.fileType?.toLowerCase() === 'pdf')
+    || documents[0]
+    || null
+}
 const selectedOutlineDocument = computed<any | null>(() => {
   if (outlineDocuments.value.length === 0) return null
-  return outlineDocuments.value.find(doc => doc.id === selectedOutlineDocId.value) || outlineDocuments.value[0]
+  return outlineDocuments.value.find(doc => doc.id === selectedOutlineDocId.value)
+    || preferredOutlineDocument(outlineDocuments.value)
 })
 const readerFrameUrl = computed(() => readerBlobUrl.value
   ? `${readerBlobUrl.value}#page=${readerPage.value}&view=FitH`
@@ -686,9 +693,7 @@ async function openDetail(id: number) {
     if (!data || !data.id) throw new Error('数据异常')
     detail.value = data
     view.value = 'detail'
-    if (!data.documents?.some((doc: any) => doc.id === selectedOutlineDocId.value)) {
-      selectedOutlineDocId.value = data.documents?.[0]?.id || null
-    }
+    selectedOutlineDocId.value = preferredOutlineDocument(data.documents || [])?.id || null
     const defaultInst = data.instructions?.find((i: any) => i.isDefault) || data.instructions?.[0]
     selectedPromptId.value = defaultInst?.id || null
   } catch (e: any) {
@@ -956,7 +961,7 @@ async function confirmUpload() {
     const res: any = await request.post('/knowledge-admin/' + detail.value!.id + '/documents/confirm', {
       previewToken: uploadPreviewToken.value,
       fileName: uploadPreviewFile.value?.name || '',
-    }, { timeout: 60000 })
+    }, { timeout: 1_800_000 })
     const data = (res?.data || res) as any
     ElMessage.success('✅ ' + (data.message || '保存成功'))
     uploadPreviewFile.value = null

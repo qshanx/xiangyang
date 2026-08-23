@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "evidencePolicy": "Immutable source SHA-256 + original TOC page visual review + at least three original body-page anchors with one stable printed-to-physical-page offset",
+  "records": [
+    {
+      "documentId": 439,
+      "fileHash": "a79eb0fb0f9060e86e65c546af168330352f7897187185dc2a3b9470b22f4779",
+      "subject": "mathematics",
+      "adapterFamily": "math_qingdao_primary_scenario_reviewed_ocr",
+      "tocPhysicalPages": [5, 6],
+      "physicalPageOffset": 5,
+      "review": {
+        "method": "MinerU 3.4.4 OCR + macOS Vision accurate OCR + original-page visual inspection",
+        "reviewedAt": "2026-07-20",
+        "verifiedPhysicalPages": [5, 6, 7, 13, 22, 37, 54, 79, 83, 96, 106]
+      },
+      "bodyAnchors": [
+        { "title": "计算器", "printedPage": 2, "physicalPage": 7 },
+        { "title": "认识多边形", "printedPage": 32, "physicalPage": 37 },
+        { "title": "消费知多少", "printedPage": 101, "physicalPage": 106 }
+      ],
+      "outline": [
+        { "chapterLabel": "一", "chapterTitle": "泰山古树", "pageStart": 7, "pageEnd": 12, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "计算器", "sectionCode": "1-1", "pageNumber": 7 }] },
+        { "chapterLabel": "二", "chapterTitle": "节能减排", "pageStart": 13, "pageEnd": 21, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "用字母表示数", "sectionCode": "2-1", "pageNumber": 13 }] },
+        { "chapterLabel": "三", "chapterTitle": "快乐农场", "pageStart": 22, "pageEnd": 36, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "运算律", "sectionCode": "3-1", "pageNumber": 22 }] },
+        { "chapterLabel": "四", "chapterTitle": "巧手小工匠", "pageStart": 37, "pageEnd": 53, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "认识多边形", "sectionCode": "4-1", "pageNumber": 37 }] },
+        { "chapterLabel": "五", "chapterTitle": "动物世界", "pageStart": 54, "pageEnd": 78, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "小数的意义和性质", "sectionCode": "5-1", "pageNumber": 54 }] },
+        { "chapterLabel": "六", "chapterTitle": "趣味拼搭", "pageStart": 79, "pageEnd": 82, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "观察物体", "sectionCode": "6-1", "pageNumber": 79 }] },
+        { "chapterLabel": "七", "chapterTitle": "奇异的克隆牛", "pageStart": 83, "pageEnd": 95, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "小数加减法", "sectionCode": "7-1", "pageNumber": 83 }] },
+        { "chapterLabel": "八", "chapterTitle": "我锻炼我健康", "pageStart": 96, "pageEnd": 122, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "平均数", "sectionCode": "8-1", "pageNumber": 96 }] }
+      ],
+      "supplements": [
+        { "title": "图形的密铺", "printedPage": 47, "physicalPage": 52 },
+        { "title": "智慧广场", "printedPage": 89, "physicalPage": 94 },
+        { "title": "消费知多少", "printedPage": 101, "physicalPage": 106 },
+        { "title": "总复习", "printedPage": 103, "physicalPage": 108 }
+      ]
+    },
+    {
+      "documentId": 443,
+      "fileHash": "cd0e1c408182d292450c58702287a64491e889c13c36392b54cef86408a8734e",
+      "subject": "mathematics",
+      "adapterFamily": "math_qingdao_primary_scenario_reviewed_ocr",
+      "tocPhysicalPages": [5, 6],
+      "physicalPageOffset": 5,
+      "review": {
+        "method": "MinerU 3.4.4 OCR + macOS Vision accurate OCR + original-page visual inspection",
+        "reviewedAt": "2026-07-20",
+        "verifiedPhysicalPages": [5, 6, 7, 14, 34, 55, 63, 76, 87]
+      },
+      "bodyAnchors": [
+        { "title": "认识负数", "printedPage": 2, "physicalPage": 7 },
+        { "title": "分数加减法（一）", "printedPage": 29, "physicalPage": 34 },
+        { "title": "长方体和正方体", "printedPage": 82, "physicalPage": 87 }
+      ],
+      "outline": [
+        { "chapterLabel": "一", "chapterTitle": "中国的热极", "pageStart": 7, "pageEnd": 13, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "认识负数", "sectionCode": "1-1", "pageNumber": 7 }] },
+        { "chapterLabel": "二", "chapterTitle": "校园艺术节", "pageStart": 14, "pageEnd": 33, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "分数的意义和性质", "sectionCode": "2-1", "pageNumber": 14 }] },
+        { "chapterLabel": "三", "chapterTitle": "剪纸中的数学", "pageStart": 34, "pageEnd": 54, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "分数加减法（一）", "sectionCode": "3-1", "pageNumber": 34 }] },
+        { "chapterLabel": "四", "chapterTitle": "走进军营", "pageStart": 55, "pageEnd": 62, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "方向与位置", "sectionCode": "4-1", "pageNumber": 55 }] },
+        { "chapterLabel": "五", "chapterTitle": "关注环境", "pageStart": 63, "pageEnd": 75, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "分数加减法（二）", "sectionCode": "5-1", "pageNumber": 63 }] },
+        { "chapterLabel": "六", "chapterTitle": "爱护眼睛", "pageStart": 76, "pageEnd": 86, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "复式统计图", "sectionCode": "6-1", "pageNumber": 76 }] },
+        { "chapterLabel": "七", "chapterTitle": "包装盒", "pageStart": 87, "pageEnd": 125, "coreSectionCount": 1, "supportSectionCount": 0, "sections": [{ "sectionNo": "1", "sectionTitle": "长方体和正方体", "sectionCode": "7-1", "pageNumber": 87 }] }
+      ],
+      "supplements": [
+        { "title": "我能长多高", "printedPage": 48, "physicalPage": 53 },
+        { "title": "智慧广场", "printedPage": 69, "physicalPage": 74 },
+        { "title": "有趣的溶解现象", "printedPage": 106, "physicalPage": 111 },
+        { "title": "总复习", "printedPage": 108, "physicalPage": 113 }
+      ]
+    },
+    {
+      "documentId": 466,
+      "fileHash": "c7a7bb892c16f7914f07d5c2b261f3b366583baa0d60c5261c3f0ca1628da7f7",
+      "subject": "chemistry",
+      "adapterFamily": "lujia_chemistry_units_reviewed_ocr",
+      "tocPhysicalPages": [6, 7],
+      "physicalPageOffset": 7,
+      "review": {
+        "method": "MinerU 3.4.4 OCR + original-page visual inspection + seven distributed body-page anchors",
+        "reviewedAt": "2026-07-20",
+        "verifiedPhysicalPages": [6, 7, 37, 67, 101, 118, 156, 162, 177]
+      },
+      "bodyAnchors": [
+        { "title": "运动的水分子", "printedPage": 30, "physicalPage": 37 },
+        { "title": "元素", "printedPage": 60, "physicalPage": 67 },
+        { "title": "基于特定需求设计和制作简易供氧器", "printedPage": 94, "physicalPage": 101 },
+        { "title": "基于绿色化学探究实验室制氧气的原理", "printedPage": 111, "physicalPage": 118 },
+        { "title": "碳达峰与碳中和", "printedPage": 149, "physicalPage": 156 },
+        { "title": "基于碳中和理念设计低碳行动方案", "printedPage": 155, "physicalPage": 162 },
+        { "title": "初中化学实验常用仪器", "printedPage": 170, "physicalPage": 177 }
+      ],
+      "outline": [
+        { "chapterLabel": "第一单元", "chapterTitle": "步入化学殿堂", "pageStart": 8, "pageEnd": 35, "sections": [
+          { "sectionNo": "第一节", "sectionTitle": "化学真奇妙", "sectionCode": "1-1", "pageNumber": 9 },
+          { "sectionNo": "第二节", "sectionTitle": "体验化学探究", "sectionCode": "1-2", "pageNumber": 18 },
+          { "sectionNo": "第三节", "sectionTitle": "到化学实验室去", "sectionCode": "1-3", "pageNumber": 24 }
+        ] },
+        { "chapterLabel": "第二单元", "chapterTitle": "探秘水世界", "pageStart": 36, "pageEnd": 55, "sections": [
+          { "sectionNo": "第一节", "sectionTitle": "运动的水分子", "sectionCode": "2-1", "pageNumber": 37 },
+          { "sectionNo": "第二节", "sectionTitle": "自然界中的水", "sectionCode": "2-2", "pageNumber": 41 },
+          { "sectionNo": "第三节", "sectionTitle": "水分子的变化", "sectionCode": "2-3", "pageNumber": 47 },
+          { "sectionNo": "跨学科实践活动1", "sectionTitle": "自制简易净水器", "sectionCode": "2-P1", "pageNumber": 52 }
+        ] },
+        { "chapterLabel": "第三单元", "chapterTitle": "认识物质的构成", "pageStart": 56, "pageEnd": 81, "sections": [
+          { "sectionNo": "第一节", "sectionTitle": "原子", "sectionCode": "3-1", "pageNumber": 57 },
+          { "sectionNo": "第二节", "sectionTitle": "元素", "sectionCode": "3-2", "pageNumber": 67 },
+          { "sectionNo": "第三节", "sectionTitle": "物质组成的表示", "sectionCode": "3-3", "pageNumber": 72 }
+        ] },
+        { "chapterLabel": "第四单元", "chapterTitle": "我们周围的空气", "pageStart": 82, "pageEnd": 105, "sections": [
+          { "sectionNo": "第一节", "sectionTitle": "空气的组成", "sectionCode": "4-1", "pageNumber": 83 },
+          { "sectionNo": "第二节", "sectionTitle": "氧气的性质", "sectionCode": "4-2", "pageNumber": 91 },
+          { "sectionNo": "第三节", "sectionTitle": "氧气的实验室制取", "sectionCode": "4-3", "pageNumber": 96 },
+          { "sectionNo": "跨学科实践活动2", "sectionTitle": "基于特定需求设计和制作简易供氧器", "sectionCode": "4-P2", "pageNumber": 101 }
+        ] },
+        { "chapterLabel": "第五单元", "chapterTitle": "定量研究化学反应", "pageStart": 106, "pageEnd": 121, "sections": [
+          { "sectionNo": "第一节", "sectionTitle": "化学反应中的质量守恒", "sectionCode": "5-1", "pageNumber": 107 },
+          { "sectionNo": "第二节", "sectionTitle": "化学反应的表示", "sectionCode": "5-2", "pageNumber": 111 },
+          { "sectionNo": "第三节", "sectionTitle": "化学反应中的有关计算", "sectionCode": "5-3", "pageNumber": 115 },
+          { "sectionNo": "跨学科实践活动3", "sectionTitle": "基于绿色化学探究实验室制氧气的原理", "sectionCode": "5-P3", "pageNumber": 118 }
+        ] },
+        { "chapterLabel": "第六单元", "chapterTitle": "碳和碳的化合物", "pageStart": 122, "pageEnd": 141, "sections": [
+          { "sectionNo": "第一节", "sectionTitle": "认识碳单质", "sectionCode": "6-1", "pageNumber": 123 },
+          { "sectionNo": "第二节", "sectionTitle": "探究二氧化碳的性质与制法", "sectionCode": "6-2", "pageNumber": 129 },
+          { "sectionNo": "第三节", "sectionTitle": "综合利用化石燃料", "sectionCode": "6-3", "pageNumber": 134 }
+        ] },
+        { "chapterLabel": "第七单元", "chapterTitle": "燃烧及其控制", "pageStart": 142, "pageEnd": 166, "sections": [
+          { "sectionNo": "第一节", "sectionTitle": "燃烧的条件与灭火的原理", "sectionCode": "7-1", "pageNumber": 143 },
+          { "sectionNo": "第二节", "sectionTitle": "促进燃烧与防止爆炸", "sectionCode": "7-2", "pageNumber": 149 },
+          { "sectionNo": "第三节", "sectionTitle": "碳达峰与碳中和", "sectionCode": "7-3", "pageNumber": 156 },
+          { "sectionNo": "跨学科实践活动4", "sectionTitle": "基于碳中和理念设计低碳行动方案", "sectionCode": "7-P4", "pageNumber": 162 }
+        ] }
+      ],
+      "supplements": [
+        { "title": "学生实验1 化学实验基本技能训练", "printedPage": 160, "physicalPage": 167 },
+        { "title": "学生实验2 水的组成及变化的探究", "printedPage": 162, "physicalPage": 169 },
+        { "title": "学生实验3 氧气的实验室制取与性质", "printedPage": 164, "physicalPage": 171 },
+        { "title": "学生实验4 二氧化碳的实验室制取与性质", "printedPage": 166, "physicalPage": 173 },
+        { "title": "学生实验5 燃烧条件的探究", "printedPage": 168, "physicalPage": 175 },
+        { "title": "附录I 初中化学实验常用仪器", "printedPage": 170, "physicalPage": 177 },
+        { "title": "附录II 相对原子质量表", "printedPage": 173, "physicalPage": 180 },
+        { "title": "附录III 化学名词索引", "printedPage": 174, "physicalPage": 181 }
+      ]
+    }
+  ]
+}

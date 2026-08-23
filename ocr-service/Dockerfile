@@ -15,7 +15,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
-COPY server.js .
+COPY server.js ocr-batch.js ./
 
 ENV OCR_PORT=3090
 EXPOSE 3090

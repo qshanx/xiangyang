@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsNotEmpty, IsNumber, MinLength, MaxLength } from 'class-validator'
+import { IsOptional, IsString, IsNotEmpty, IsNumber, MinLength, MaxLength, IsIn, ValidateIf } from 'class-validator'
 
 export class CreateSessionV2Dto {
   @IsOptional()
@@ -26,6 +26,10 @@ export class SendMessageV2Dto {
   @IsString()
   @MinLength(1)
   content: string
+
+  @IsOptional()
+  @IsNumber()
+  modelId?: number
 }
 
 /** 选择知识库 */
@@ -40,4 +44,35 @@ export class QueryKnowledgeBaseV2Dto {
   @IsString()
   @MinLength(1)
   content: string
+}
+
+export const MESSAGE_FEEDBACK_RATINGS = ['HELPFUL', 'NOT_HELPFUL'] as const
+export const MESSAGE_FEEDBACK_CATEGORIES = [
+  'ANSWER_INCORRECT',
+  'CHAPTER_PAGE_WRONG',
+  'SOURCE_WRONG',
+  'INCOMPLETE',
+  'IRRELEVANT',
+  'OTHER',
+] as const
+
+/** AI 回答反馈；不满意时必须标注问题类型。 */
+export class SubmitMessageFeedbackV2Dto {
+  @IsIn(MESSAGE_FEEDBACK_RATINGS)
+  rating: typeof MESSAGE_FEEDBACK_RATINGS[number]
+
+  @ValidateIf(dto => dto.rating === 'NOT_HELPFUL')
+  @IsIn(MESSAGE_FEEDBACK_CATEGORIES)
+  category?: typeof MESSAGE_FEEDBACK_CATEGORIES[number]
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  detail?: string
+
+  /** 用户建议的正确内容；仅作为待审核纠正依据，不直接覆盖 benchmark。 */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  correction?: string
 }

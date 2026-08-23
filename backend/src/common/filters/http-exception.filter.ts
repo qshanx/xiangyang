@@ -20,6 +20,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR
     let message = '服务器内部错误'
     let errors: any = undefined
+    let errorCode: string | undefined
 
     if (exception instanceof HttpException) {
       status = exception.getStatus()
@@ -31,6 +32,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         const obj = res as any
         message = obj.message || message
         errors = obj.errors
+        if (typeof obj.code === 'string') errorCode = obj.code
       }
     }
 
@@ -60,6 +62,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     response.status(status).json({
       code: status,
+      errorCode,
       message,
       data: null,
       errors,

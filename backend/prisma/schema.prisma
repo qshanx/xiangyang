@@ -66,7 +66,8 @@ model User {
   chatSessions ChatSession[]
 
   // AI 会话 V2（新版，完全独立）
-  chatSessionsV2 ChatSessionV2[]
+  chatSessionsV2        ChatSessionV2[]
+  chatMessageFeedbacksV2 ChatMessageFeedbackV2[]
 
   // 学习体系
   studyRecords         StudyRecord[]
@@ -1098,11 +1099,41 @@ model ChatMessageV2 {
   sequence  Int
   createdAt DateTime @default(now()) @map("created_at")
 
-  session ChatSessionV2 @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session   ChatSessionV2             @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  feedbacks ChatMessageFeedbackV2[]
 
   @@unique([sessionId, sequence])
   @@index([sessionId])
   @@map("chat_messages_v2")
+}
+
+/// 学生对新版 AI 回答的真实反馈。不满意样本默认进入待审核 benchmark 队列。
+model ChatMessageFeedbackV2 {
+  id                Int      @id @default(autoincrement())
+  messageId         Int      @map("message_id")
+  userId            Int      @map("user_id")
+  sessionId         Int      @map("session_id")
+  questionMessageId Int?     @map("question_message_id")
+  rating            String   @db.VarChar(20)
+  category          String?  @db.VarChar(40)
+  detail            String?  @db.VarChar(1000)
+  correction        String?  @db.VarChar(2000)
+  questionSnapshot  String   @map("question_snapshot") @db.Text
+  answerSnapshot    String   @map("answer_snapshot") @db.Text
+  sourcesSnapshot   Json?    @map("sources_snapshot")
+  subject           String   @db.VarChar(50)
+  knowledgeBaseId   Int?     @map("knowledge_base_id")
+  reviewStatus      String   @default("PENDING") @map("review_status") @db.VarChar(20)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  message ChatMessageV2 @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([reviewStatus, createdAt])
+  @@index([userId, createdAt])
+  @@map("chat_message_feedback_v2")
 }
 
 // ═════════════════════════════════════════════════════════════════════

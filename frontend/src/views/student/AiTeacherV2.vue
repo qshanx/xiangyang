@@ -1,5 +1,5 @@
 <template>
-<div class="ai-teacher-v2-page">
+<div class="ai-teacher-v2-page" :data-active-session-id="activeSessionId || undefined">
   <PageHeader title="AI对话 · 新版" description="全新的AI学习对话体验" />
 
   <div class="ai-teacher-layout">
@@ -11,7 +11,7 @@
       </div>
       <div class="conversation-list">
         <div v-for="item in filteredSessions" :key="item.id"
-          class="conversation-item" :class="{ active: activeSessionId === item.id }"
+          class="conversation-item" :class="{ active: activeSessionId === item.id }" :data-session-id="item.id"
           @click="switchSession(item.id)">
           <div class="conv-main">
             <div class="conv-icon">{{ subjectIcon(item.subject) }}</div>
@@ -81,6 +81,7 @@
         <div class="kb-list" v-else>
           <div v-for="kb in availableKbs" :key="kb.id"
             class="kb-item" :class="{ 'kb-item-active': currentKbId === kb.id }"
+            :data-kb-id="kb.id"
             @click="selectKbForSession(kb.id)">
             <div class="kb-item-name">{{ kb.name }}</div>
             <div class="kb-item-meta">
@@ -114,7 +115,13 @@
           <div class="message-avatar">{{ msg.role === 'user' ? '👤' : '🤖' }}</div>
           <div class="message-content">
             <div class="message-bubble">
-              <div class="message-text">{{ msg.content }}</div>
+              <div
+                v-if="msg.role === 'assistant'"
+                class="message-text message-markdown"
+                v-html="renderMessageMarkdown(msg)"
+                @click="handleMessageClick($event, msg)"
+              ></div>
+              <div v-else class="message-text">{{ msg.content }}</div>
             </div>
             <div v-if="msg.role === 'assistant' && msg.sources?.length" class="source-section">
               <div class="source-heading">教材来源</div>
@@ -123,6 +130,12 @@
                 :key="`${msg.id}-${source.citationLabel}-${source.chunkId}`"
                 type="button"
                 class="source-card"
+                :data-document-id="source.documentId"
+                :data-chunk-id="source.chunkId"
+                :data-file-hash="source.fileHash"
+                :data-section-code="source.sectionCode || undefined"
+                :data-page-start="source.pageStart || undefined"
+                :data-page-end="source.pageEnd || undefined"
                 :disabled="openingSourceKey === sourceKey(source)"
                 @click="openSource(source)"
               >
@@ -130,13 +143,37 @@
                 <span class="source-main">
                   <strong>{{ source.documentName }}</strong>
                   <span class="source-position">
-                    {{ source.chapter || '教材原文' }}
+                    {{ source.section || source.chapter || '教材原文' }}<template v-if="source.sectionCode"> ({{ source.sectionCode }})</template>
                     <template v-if="source.pageStart">，PDF 第 {{ source.pageStart }}<template v-if="source.pageEnd && source.pageEnd !== source.pageStart">-{{ source.pageEnd }}</template> 页</template>
                   </span>
                   <span class="source-snippet">{{ source.snippet }}</span>
                 </span>
-                <span class="source-action">{{ openingSourceKey === sourceKey(source) ? '打开中' : '查看原页' }}</span>
+                <span class="source-action">{{ openingSourceKey === sourceKey(source) ? '打开中' : '查看原文' }}</span>
               </button>
+            </div>
+            <div v-if="msg.role === 'assistant' && msg.id > 0" class="answer-feedback" :data-message-id="msg.id">
+              <template v-if="msg.feedback">
+                <span class="feedback-submitted">
+                  {{ msg.feedback.rating === 'HELPFUL' ? '✓ 已记录有帮助' : '✓ 已提交问题' }}
+                </span>
+                <button type="button" class="feedback-link" @click="openNegativeFeedback(msg)">修改反馈</button>
+                <button v-if="msg.feedback.rating === 'NOT_HELPFUL'" type="button" class="feedback-link" @click="submitHelpful(msg)">改为有帮助</button>
+              </template>
+              <template v-else>
+                <span>这个回答有帮助吗？</span>
+                <button
+                  type="button"
+                  class="feedback-button"
+                  :disabled="feedbackSubmittingId === msg.id"
+                  @click="submitHelpful(msg)"
+                >👍 有帮助</button>
+                <button
+                  type="button"
+                  class="feedback-button"
+                  :disabled="feedbackSubmittingId === msg.id"
+                  @click="openNegativeFeedback(msg)"
+                >👎 不满意</button>
+              </template>
             </div>
           </div>
         </div>
@@ -152,7 +189,36 @@
       <div class="chat-footer">
         <div class="footer-teacher-info">
           <span class="footer-avatar">🤖</span>
-          <span class="footer-name">Seven老师正在为您服务</span>
+          <div class="footer-model-selector">
+            <button
+              type="button"
+              class="model-selector-trigger"
+              :disabled="availableModelCount === 0"
+              :aria-expanded="showModelPanel"
+              @click="showModelPanel = !showModelPanel"
+            >
+              <span>当前老师：</span>
+              <strong>{{ currentModelLabel }}</strong>
+              <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
+            </button>
+            <div v-if="showModelPanel" class="model-selector-panel">
+              <div class="model-panel-title">选择老师 <small>{{ availableModelCount }}/{{ availableModels.length }} 可用</small></div>
+              <button
+                v-for="model in availableModels"
+                :key="model.id"
+                type="button"
+                class="model-option"
+                :class="{ active: selectedModelId === model.id, unavailable: !model.available }"
+                :disabled="!model.available"
+                @click="selectModel(model.id)"
+              >
+                <span>{{ model.displayName }}</span>
+                <small :class="{ 'model-status-unavailable': !model.available }">
+                  {{ model.available ? (model.usageTag || '可用') : model.statusLabel }}
+                </small>
+              </button>
+            </div>
+          </div>
           <span class="footer-session-subject" v-if="activeSessionSubject"> · {{ activeSessionSubject }}</span>
           <span class="footer-kb" v-if="activeSessionKbName"> · 📚 {{ activeSessionKbName }}</span>
         </div>
@@ -166,14 +232,90 @@
         </div>
       </div>
     </div>
+
+    <aside v-if="selectedSource" class="source-preview-panel" aria-label="教材原文溯源">
+      <div class="source-preview-header">
+        <div>
+          <span class="source-preview-kicker">原文溯源</span>
+          <strong>{{ selectedSource.documentName }}</strong>
+        </div>
+        <button type="button" class="source-preview-close" aria-label="关闭原文面板" @click="closeSourcePreview">×</button>
+      </div>
+
+      <div class="source-preview-meta">
+        <span class="source-preview-label">{{ selectedSource.citationLabel }}</span>
+        <span>{{ selectedSource.chapter || '教材原文' }}</span>
+        <span v-if="selectedSource.pageStart">PDF 第 {{ selectedSource.pageStart }}<template v-if="selectedSource.pageEnd && selectedSource.pageEnd !== selectedSource.pageStart">-{{ selectedSource.pageEnd }}</template> 页</span>
+      </div>
+
+      <div v-if="sourcePreviewLoading" class="source-preview-state" aria-live="polite">
+        <span class="source-skeleton source-skeleton-title"></span>
+        <span class="source-skeleton"></span>
+        <span class="source-skeleton"></span>
+        <span class="source-skeleton source-skeleton-short"></span>
+      </div>
+      <div v-else-if="sourcePreviewError" class="source-preview-state source-preview-error">
+        <strong>原文加载失败</strong>
+        <span>{{ sourcePreviewError }}</span>
+        <button type="button" @click="openSource(selectedSource)">重新加载</button>
+      </div>
+      <template v-else>
+        <blockquote v-if="sourcePreviewContent" class="source-preview-quote">{{ sourcePreviewContent }}</blockquote>
+        <div v-if="sourceFrameUrl" class="source-pdf-reader">
+          <iframe :key="sourceFrameUrl" :src="sourceFrameUrl" :title="`${selectedSource.documentName} 原文`" />
+        </div>
+        <div v-else-if="sourcePreviewContent" class="source-text-reader">{{ sourcePreviewContent }}</div>
+        <div v-else class="source-preview-state">当前来源没有可预览的原文。</div>
+      </template>
+
+      <div class="source-preview-footer">
+        <button type="button" class="source-window-button" :disabled="sourcePreviewLoading" @click="openSourceInNewWindow">新窗口打开原文</button>
+      </div>
+    </aside>
+  </div>
+
+  <div v-if="feedbackTarget" class="feedback-dialog-backdrop" role="presentation" @click.self="closeFeedbackDialog">
+    <section class="feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="feedback-dialog-title">
+      <div class="feedback-dialog-header">
+        <div>
+          <strong id="feedback-dialog-title">这个回答哪里有问题？</strong>
+          <span>你的反馈会连同问题和教材来源交给人工复核。</span>
+        </div>
+        <button type="button" aria-label="关闭反馈弹窗" @click="closeFeedbackDialog">×</button>
+      </div>
+      <div class="feedback-options">
+        <label v-for="option in feedbackOptions" :key="option.value" :class="{ active: feedbackCategory === option.value }">
+          <input v-model="feedbackCategory" type="radio" name="feedback-category" :value="option.value" />
+          <span>{{ option.label }}</span>
+        </label>
+      </div>
+      <label class="feedback-detail-label">
+        <span>补充说明（选填）</span>
+        <textarea v-model="feedbackDetail" maxlength="1000" rows="3" placeholder="例如：第 8-2 节页码不对，或回答在中间断了。"></textarea>
+      </label>
+      <label class="feedback-detail-label">
+        <span>建议如何纠正（选填）</span>
+        <textarea v-model="feedbackCorrection" maxlength="2000" rows="3" placeholder="例如：正确章节应为第 8-2 节，教材 PDF 第 71 页。"></textarea>
+      </label>
+      <div class="feedback-dialog-actions">
+        <button type="button" class="feedback-cancel" :disabled="feedbackSubmittingId !== null" @click="closeFeedbackDialog">取消</button>
+        <button type="button" class="feedback-submit" :disabled="!feedbackCategory || feedbackSubmittingId !== null" @click="submitNegativeFeedback">
+          {{ feedbackSubmittingId !== null ? '提交中...' : '提交问题' }}
+        </button>
+      </div>
+    </section>
   </div>
 </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
+import MarkdownIt from 'markdown-it'
+import 'katex/dist/katex.min.css'
 import PageHeader from '@/components/PageHeader.vue'
+import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
+import { extractMathExpressions, restoreMathExpressions } from '@/utils/mathMarkdown'
 
 const API_BASE = '/api/student-v2'
 
@@ -184,6 +326,16 @@ interface SessionV2 {
 }
 interface MessageV2 {
   id: number; sessionId: number; role: string; content: string; sources?: SourceCitationV2[]; sequence: number; createdAt: string
+  feedback?: MessageFeedbackV2 | null
+}
+interface MessageFeedbackV2 {
+  id: number
+  rating: 'HELPFUL' | 'NOT_HELPFUL'
+  category?: string | null
+  detail?: string | null
+  correction?: string | null
+  reviewStatus: 'PENDING' | 'NOT_REQUIRED' | string
+  updatedAt: string
 }
 interface SourceCitationV2 {
   citationLabel: string
@@ -195,6 +347,8 @@ interface SourceCitationV2 {
   fileType: string
   fileHash: string
   chapter?: string
+  section?: string
+  sectionCode?: string
   pageStart?: number
   pageEnd?: number
   snippet: string
@@ -203,6 +357,15 @@ interface KnowledgeBaseV2 {
   id: number; name: string; description?: string | null
   grade?: string | null; textbook?: string | null; version?: string | null
   totalChunks: number; parseStatus: number; embeddingStatus: number; availableDocs: number
+}
+interface AvailableModelV2 {
+  id: number
+  displayName: string
+  usageTag?: string | null
+  label: string
+  isDefault: boolean
+  available: boolean
+  statusLabel: string
 }
 
 const subjects = ['语文', '数学', '英语', '物理', '化学', '生物', '地理']
@@ -223,6 +386,30 @@ const sessionList = ref<SessionV2[]>([])
 const messagesRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
 const openingSourceKey = ref('')
+const selectedSource = ref<SourceCitationV2 | null>(null)
+const sourcePreviewContent = ref('')
+const sourcePreviewLoading = ref(false)
+const sourcePreviewError = ref('')
+const sourceFileUrl = ref('')
+const feedbackTarget = ref<MessageV2 | null>(null)
+const feedbackCategory = ref('')
+const feedbackDetail = ref('')
+const feedbackCorrection = ref('')
+const feedbackSubmittingId = ref<number | null>(null)
+const feedbackOptions = [
+  { value: 'ANSWER_INCORRECT', label: '回答不准确' },
+  { value: 'CHAPTER_PAGE_WRONG', label: '章节或页码错误' },
+  { value: 'SOURCE_WRONG', label: '原文来源错误或打不开' },
+  { value: 'INCOMPLETE', label: '内容不完整或断块' },
+  { value: 'IRRELEVANT', label: '与问题无关' },
+  { value: 'OTHER', label: '其他' },
+]
+
+// ─── AI 老师状态 ───
+const availableModels = ref<AvailableModelV2[]>([])
+const selectedModelId = ref<number | null>(null)
+const showModelPanel = ref(false)
+const availableModelCount = computed(() => availableModels.value.filter(model => model.available).length)
 
 // ─── 知识库状态 ───
 const availableKbs = ref<KnowledgeBaseV2[]>([])
@@ -263,6 +450,11 @@ const activeSessionKbMode = computed(() => {
   return retrievalModeLabel(kb.embeddingStatus)
 })
 
+const currentModelLabel = computed(() => {
+  const selected = availableModels.value.find(model => model.id === selectedModelId.value)
+  return selected?.label || '暂无可用老师'
+})
+
 function retrievalModeLabel(embeddingStatus: number): string {
   if (embeddingStatus === 2) return '语义检索'
   if (embeddingStatus === 1) return '语义索引生成中'
@@ -296,30 +488,150 @@ function sourceKey(source: SourceCitationV2): string {
   return `${source.documentId}-${source.chunkId}`
 }
 
+function citationNumber(label: string): string {
+  return label.replace(/^S/i, '') || label
+}
+
+const messageMarkdown = new MarkdownIt({ html: false, linkify: true, breaks: true })
+
+function renderMessageMarkdown(message: MessageV2): string {
+  const sourceLabels = new Set(message.sources?.map(source => source.citationLabel.toUpperCase()) || [])
+  const contentWithCitations = message.content.replace(/\[(S\d+(?:\s*,\s*S\d+)*)\]/gi, (original, labels: string) => {
+    const links = labels.split(',').map(label => label.trim().toUpperCase())
+    if (!links.every(label => sourceLabels.has(label))) return original
+    return links.map(label => `[${citationNumber(label)}](#citation-${label})`).join(' ')
+  })
+  const diagramResult = extractMathDiagrams(contentWithCitations)
+  const mathResult = extractMathExpressions(diagramResult.markdown)
+  const rendered = messageMarkdown.render(mathResult.markdown)
+  return restoreMathDiagrams(
+    restoreMathExpressions(rendered, mathResult.expressions),
+    diagramResult.diagrams,
+  )
+}
+
+function handleMessageClick(event: MouseEvent, message: MessageV2) {
+  const target = event.target as HTMLElement
+  const citation = target.closest<HTMLAnchorElement>('a[href^="#citation-"]')
+  if (!citation) return
+  event.preventDefault()
+  const label = citation.getAttribute('href')?.replace('#citation-', '').toUpperCase()
+  const source = message.sources?.find(item => item.citationLabel.toUpperCase() === label)
+  if (source && openingSourceKey.value !== sourceKey(source)) openSource(source)
+}
+
+const sourceFrameUrl = computed(() => {
+  if (!sourceFileUrl.value || !selectedSource.value) return ''
+  const pageAnchor = selectedSource.value.pageStart ? `#page=${selectedSource.value.pageStart}&view=FitH` : ''
+  return `${sourceFileUrl.value}${pageAnchor}`
+})
+
+function releaseSourceBlob() {
+  sourceFileUrl.value = ''
+}
+
+function closeSourcePreview() {
+  selectedSource.value = null
+  sourcePreviewContent.value = ''
+  sourcePreviewError.value = ''
+  releaseSourceBlob()
+}
+
 async function openSource(source: SourceCitationV2) {
   const key = sourceKey(source)
   if (openingSourceKey.value) return
   openingSourceKey.value = key
-  const target = window.open('about:blank', '_blank')
+  selectedSource.value = source
+  sourcePreviewLoading.value = true
+  sourcePreviewError.value = ''
+  sourcePreviewContent.value = source.snippet || ''
+  releaseSourceBlob()
   try {
     const hashQuery = source.fileHash ? `?fileHash=${encodeURIComponent(source.fileHash)}` : ''
-    const response = await fetch(`/api/student/sources/${source.documentId}/file${hashQuery}`, {
-      headers: { Authorization: `Bearer ${getToken()}` },
-    })
-    if (!response.ok) throw new Error('原文件读取失败')
-    const blob = await response.blob()
-    const blobUrl = URL.createObjectURL(blob)
-    const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
-    if (target) target.location.href = `${blobUrl}${pageAnchor}`
-    else window.open(`${blobUrl}${pageAnchor}`, '_blank', 'noopener,noreferrer')
-    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
+    const previewPromise = source.chunkId > 0
+      ? authFetch(`/api/student/sources/${source.documentId}/chunks/${source.chunkId}${hashQuery}`)
+      : Promise.resolve({ content: source.snippet || '' })
+    const filePromise = source.fileType.toLowerCase() === 'pdf'
+      ? authFetch(`/api/student/sources/${source.documentId}/access-url${hashQuery}`)
+      : Promise.resolve(null)
+    const [preview, fileAccess] = await Promise.all([previewPromise, filePromise])
+    sourcePreviewContent.value = preview?.content || preview?.source?.snippet || source.snippet || ''
+    if (fileAccess) {
+      if (!fileAccess.url) throw new Error('原文件读取失败')
+      sourceFileUrl.value = fileAccess.url
+    }
   } catch (error: any) {
-    target?.close()
     console.warn('[V2] 来源打开失败:', error)
-    ElMessage.error(`教材原文件打开失败：${error?.message || '未知错误'}`)
+    sourcePreviewError.value = error?.message || '未知错误'
+    ElMessage.error(`教材原文加载失败：${sourcePreviewError.value}`)
   } finally {
     openingSourceKey.value = ''
+    sourcePreviewLoading.value = false
   }
+}
+
+async function openSourceInNewWindow() {
+  if (!selectedSource.value) return
+  if (sourceFrameUrl.value) {
+    window.open(sourceFrameUrl.value, '_blank', 'noopener,noreferrer')
+    return
+  }
+  ElMessage.error('请先从来源卡片打开教材原文')
+}
+
+function applyMessageFeedback(messageId: number, feedback: MessageFeedbackV2) {
+  const message = messages.value.find(item => item.id === messageId)
+  if (message) message.feedback = feedback
+}
+
+async function submitFeedback(message: MessageV2, payload: { rating: 'HELPFUL' | 'NOT_HELPFUL'; category?: string; detail?: string; correction?: string }) {
+  if (feedbackSubmittingId.value !== null) return
+  feedbackSubmittingId.value = message.id
+  try {
+    const feedback = await authFetch(`${API_BASE}/messages/${message.id}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+    applyMessageFeedback(message.id, feedback)
+    ElMessage.success(payload.rating === 'HELPFUL' ? '谢谢你的反馈' : '问题已提交，将进入待复核 benchmark')
+    feedbackTarget.value = null
+    feedbackCategory.value = ''
+    feedbackDetail.value = ''
+    feedbackCorrection.value = ''
+  } catch (error: any) {
+    ElMessage.error(error?.message || '反馈提交失败')
+  } finally {
+    feedbackSubmittingId.value = null
+  }
+}
+
+function submitHelpful(message: MessageV2) {
+  return submitFeedback(message, { rating: 'HELPFUL' })
+}
+
+function openNegativeFeedback(message: MessageV2) {
+  feedbackTarget.value = message
+  feedbackCategory.value = message.feedback?.rating === 'NOT_HELPFUL' ? message.feedback.category || '' : ''
+  feedbackDetail.value = message.feedback?.rating === 'NOT_HELPFUL' ? message.feedback.detail || '' : ''
+  feedbackCorrection.value = message.feedback?.rating === 'NOT_HELPFUL' ? message.feedback.correction || '' : ''
+}
+
+function closeFeedbackDialog() {
+  if (feedbackSubmittingId.value !== null) return
+  feedbackTarget.value = null
+  feedbackCategory.value = ''
+  feedbackDetail.value = ''
+  feedbackCorrection.value = ''
+}
+
+function submitNegativeFeedback() {
+  if (!feedbackTarget.value || !feedbackCategory.value) return
+  return submitFeedback(feedbackTarget.value, {
+    rating: 'NOT_HELPFUL',
+    category: feedbackCategory.value,
+    detail: feedbackDetail.value.trim() || undefined,
+    correction: feedbackCorrection.value.trim() || undefined,
+  })
 }
 
 // ─── 加载当前学科的知识库列表 ───
@@ -363,6 +675,28 @@ async function deselectKb() {
 }
 
 // ─── API 方法 ───
+
+async function loadAvailableModels() {
+  try {
+    const models = await authFetch(`${API_BASE}/models`)
+    availableModels.value = models || []
+    if (!availableModels.value.some(model => model.id === selectedModelId.value && model.available)) {
+      selectedModelId.value = availableModels.value.find(model => model.isDefault && model.available)?.id
+        ?? availableModels.value.find(model => model.available)?.id
+        ?? null
+    }
+  } catch {
+    availableModels.value = []
+    selectedModelId.value = null
+    console.warn('[V2] 加载 AI 老师列表失败')
+  }
+}
+
+function selectModel(modelId: number) {
+  if (!availableModels.value.some(model => model.id === modelId && model.available)) return
+  selectedModelId.value = modelId
+  showModelPanel.value = false
+}
 
 async function loadSessions() {
   try {
@@ -444,8 +778,10 @@ async function handleSend() {
   isThinking.value = true
 
   try {
+    const messagePayload: { content: string; modelId?: number } = { content: text }
+    if (selectedModelId.value !== null) messagePayload.modelId = selectedModelId.value
     const result = await authFetch(`${API_BASE}/sessions/${activeSessionId.value}/messages`, {
-      method: 'POST', body: JSON.stringify({ content: text }),
+      method: 'POST', body: JSON.stringify(messagePayload),
     })
     if (result.userMessage) {
       const idx = messages.value.findIndex(m => m.role === 'user' && m.content === text && m.id < 0)
@@ -513,6 +849,7 @@ function scrollToBottom() {
 
 // ─── 初始化 ───
 onMounted(async () => {
+  await loadAvailableModels()
   await loadSessions()
   if (sessionList.value.length > 0) {
     const first = sessionList.value[0]
@@ -523,11 +860,13 @@ onMounted(async () => {
     await loadKbsForSubject()
   }
 })
+
+onBeforeUnmount(() => releaseSourceBlob())
 </script>
 
 <style scoped>
 .ai-teacher-v2-page { height: 100%; display: flex; flex-direction: column; }
-.ai-teacher-layout { flex: 1; display: flex; border-radius: var(--radius-lg); overflow: hidden; background: var(--color-bg-card); box-shadow: var(--shadow-sm); min-height: 0; }
+.ai-teacher-layout { position: relative; flex: 1; display: flex; border-radius: var(--radius-lg); overflow: hidden; background: var(--color-bg-card); box-shadow: var(--shadow-sm); min-height: 0; }
 .conversation-sidebar { width: 260px; border-right: 1px solid var(--color-border-light); display: flex; flex-direction: column; background: #fafaf8; flex-shrink: 0; }
 .sidebar-header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--color-border-light); flex-shrink: 0; }
 .sidebar-header h3 { margin: 0; font-size: 15px; }
@@ -606,6 +945,46 @@ onMounted(async () => {
 .message-assistant { align-self: flex-start; }
 .message-avatar { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; background: var(--color-bg); }
 .message-text { white-space: pre-wrap; word-break: break-word; }
+.message-markdown { max-width: 72ch; overflow-x: auto; white-space: normal; line-height: 1.72; }
+.message-markdown :deep(> :first-child) { margin-top: 0; }
+.message-markdown :deep(> :last-child) { margin-bottom: 0; }
+.message-markdown :deep(p) { margin: 0 0 10px; }
+.message-markdown :deep(h1),
+.message-markdown :deep(h2),
+.message-markdown :deep(h3),
+.message-markdown :deep(h4) { margin: 18px 0 8px; color: var(--color-text-primary); font-weight: 700; line-height: 1.4; }
+.message-markdown :deep(h1) { font-size: 20px; }
+.message-markdown :deep(h2) { padding-bottom: 5px; border-bottom: 1px solid var(--color-border-light); font-size: 17px; }
+.message-markdown :deep(h3) { font-size: 15px; }
+.message-markdown :deep(h4) { font-size: 14px; }
+.message-markdown :deep(strong) { color: #1f4f38; font-weight: 750; }
+.message-markdown :deep(ul),
+.message-markdown :deep(ol) { margin: 8px 0 12px; padding-left: 24px; }
+.message-markdown :deep(li) { margin: 5px 0; padding-left: 2px; }
+.message-markdown :deep(li::marker) { color: var(--color-primary); font-weight: 700; }
+.message-markdown :deep(blockquote) { margin: 12px 0; padding: 9px 13px; border-left: 3px solid var(--color-primary); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--color-primary-bg); color: var(--color-text-secondary); }
+.message-markdown :deep(blockquote p) { margin: 0; }
+.message-markdown :deep(code) { padding: 2px 5px; border-radius: 4px; background: #edf1ee; color: #a43d57; font-family: 'SFMono-Regular', Consolas, monospace; font-size: .88em; }
+.message-markdown :deep(pre) { margin: 12px 0; padding: 14px 16px; overflow-x: auto; border: 1px solid #dfe5e1; border-radius: var(--radius-md); background: #f4f7f5; line-height: 1.65; }
+.message-markdown :deep(pre code) { padding: 0; background: transparent; color: #26332c; }
+.message-markdown :deep(hr) { margin: 18px 0; border: 0; border-top: 1px solid var(--color-border); }
+.message-markdown :deep(table) { width: 100%; min-width: 480px; margin: 12px 0; border-collapse: collapse; background: var(--color-bg-card); font-size: 13px; }
+.message-markdown :deep(th),
+.message-markdown :deep(td) { padding: 9px 11px; border: 1px solid var(--color-border-light); text-align: left; vertical-align: top; }
+.message-markdown :deep(th) { background: var(--color-primary-bg); font-weight: 700; }
+.message-markdown :deep(a) { color: var(--color-primary); font-weight: 600; text-underline-offset: 3px; }
+.message-markdown :deep(a[href^="#citation-"]) { display: inline-flex; min-width: 20px; height: 20px; margin: 0 2px; padding: 0 6px; align-items: center; justify-content: center; border-radius: 7px; background: #e9f7ef; color: #248454; font-size: 11px; font-weight: 700; line-height: 1; text-decoration: none; vertical-align: 1px; }
+.message-markdown :deep(a[href^="#citation-"]:hover) { background: #d8efdf; color: #17643e; }
+.message-markdown :deep(a[href^="#citation-"]:focus-visible) { outline: 2px solid #248454; outline-offset: 2px; }
+.message-markdown :deep(.math-diagram) { width: min(560px, 100%); margin: 14px 0; padding: 12px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #fff; }
+.message-markdown :deep(.math-diagram figcaption) { margin: 0 0 8px; color: var(--color-text-primary); font-size: 13px; font-weight: 700; text-align: center; }
+.message-markdown :deep(.math-diagram svg) { display: block; width: 100%; height: auto; min-height: 220px; }
+.message-markdown :deep(.math-grid) { stroke: #e8ede9; stroke-width: 1; }
+.message-markdown :deep(.math-axis) { stroke: #728078; stroke-width: 1.4; }
+.message-markdown :deep(.math-shape) { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.message-markdown :deep(.math-dashed) { stroke-dasharray: 7 6; }
+.message-markdown :deep(.math-label) { fill: #33433a; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.message-markdown :deep(.math-point) { stroke: #fff; stroke-width: 1.5; }
 .message-bubble { padding: 10px 14px; border-radius: var(--radius-md); font-size: 14px; line-height: 1.6; }
 .message-user .message-bubble { background: var(--color-primary); color: #fff; border-bottom-right-radius: 4px; }
 .message-assistant .message-bubble { background: var(--color-bg); color: var(--color-text-primary); border-bottom-left-radius: 4px; }
@@ -622,6 +1001,55 @@ onMounted(async () => {
 .source-position { color: var(--color-primary); font-size: 12px; line-height: 1.5; }
 .source-snippet { display: -webkit-box; overflow: hidden; color: var(--color-text-secondary); font-size: 12px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .source-action { align-self: center; color: var(--color-primary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.answer-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 8px; color: var(--color-text-secondary); font-size: 11px; }
+.feedback-button, .feedback-link { padding: 3px 8px; border: 1px solid var(--color-border-light); border-radius: 12px; background: #fff; color: var(--color-text-secondary); font-size: 11px; cursor: pointer; }
+.feedback-button:hover:not(:disabled), .feedback-link:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.feedback-button:disabled { cursor: wait; opacity: .55; }
+.feedback-submitted { color: #248454; font-weight: 600; }
+.feedback-link { padding: 0; border: 0; border-radius: 0; background: transparent; text-decoration: underline; text-underline-offset: 2px; }
+.feedback-dialog-backdrop { position: fixed; z-index: 30; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(23 31 27 / 38%); }
+.feedback-dialog { width: min(520px, 100%); padding: 20px; border-radius: var(--radius-lg); background: #fff; box-shadow: 0 24px 70px rgb(20 35 27 / 24%); }
+.feedback-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.feedback-dialog-header > div { display: grid; gap: 5px; }
+.feedback-dialog-header strong { color: var(--color-text-primary); font-size: 17px; }
+.feedback-dialog-header span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.6; }
+.feedback-dialog-header > button { width: 30px; height: 30px; border: 0; background: transparent; color: var(--color-text-secondary); font-size: 24px; cursor: pointer; }
+.feedback-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 0; }
+.feedback-options label { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); color: var(--color-text-primary); font-size: 13px; cursor: pointer; }
+.feedback-options label.active { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.feedback-options input { accent-color: var(--color-primary); }
+.feedback-detail-label { display: grid; gap: 7px; color: var(--color-text-secondary); font-size: 12px; }
+.feedback-detail-label textarea { box-sizing: border-box; width: 100%; resize: vertical; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); color: var(--color-text-primary); font: inherit; line-height: 1.6; }
+.feedback-detail-label textarea:focus { border-color: var(--color-primary); outline: none; }
+.feedback-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
+.feedback-dialog-actions button { padding: 8px 16px; border-radius: var(--radius-md); font-size: 13px; cursor: pointer; }
+.feedback-cancel { border: 1px solid var(--color-border); background: #fff; color: var(--color-text-secondary); }
+.feedback-submit { border: 1px solid var(--color-primary); background: var(--color-primary); color: #fff; }
+.feedback-dialog-actions button:disabled { cursor: not-allowed; opacity: .5; }
+.source-preview-panel { width: 430px; min-width: 360px; display: flex; flex-direction: column; border-left: 1px solid var(--color-border-light); background: #fff; color: var(--color-text-primary); }
+.source-preview-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 18px 14px; border-bottom: 1px solid var(--color-border-light); }
+.source-preview-header > div { min-width: 0; display: grid; gap: 4px; }
+.source-preview-header strong { overflow: hidden; font-size: 15px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.source-preview-kicker { color: #248454; font-size: 12px; font-weight: 700; }
+.source-preview-close { width: 30px; height: 30px; flex: 0 0 auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; color: var(--color-text-secondary); font-size: 22px; line-height: 1; cursor: pointer; }
+.source-preview-close:hover { border-color: #248454; color: #248454; }
+.source-preview-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 18px; border-bottom: 1px solid var(--color-border-light); color: var(--color-text-secondary); font-size: 12px; }
+.source-preview-label { display: inline-flex; min-width: 28px; height: 22px; align-items: center; justify-content: center; border-radius: 7px; background: #e9f7ef; color: #248454; font-weight: 700; }
+.source-preview-state { display: grid; gap: 9px; padding: 22px 18px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.7; }
+.source-preview-error { margin: 18px; border: 1px solid #f2c8c8; border-radius: var(--radius-md); background: #fff7f7; color: #b83b3b; }
+.source-preview-error button { width: max-content; padding: 6px 12px; border: 1px solid #b83b3b; border-radius: var(--radius-md); background: #fff; color: #b83b3b; cursor: pointer; }
+.source-skeleton { display: block; height: 13px; border-radius: 6px; background: #eef0ed; animation: source-pulse 1.2s ease-in-out infinite alternate; }
+.source-skeleton-title { width: 72%; height: 18px; }
+.source-skeleton-short { width: 48%; }
+@keyframes source-pulse { from { opacity: .55; } to { opacity: 1; } }
+.source-preview-quote { margin: 14px 18px; padding: 12px 14px; border-left: 3px solid #65af82; border-radius: 0 var(--radius-md) var(--radius-md) 0; background: #f5faf6; color: #365341; font-size: 12px; line-height: 1.7; }
+.source-pdf-reader { flex: 1; min-height: 0; margin: 0 12px 12px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #f4f4f2; }
+.source-pdf-reader iframe { width: 100%; height: 100%; min-height: 460px; border: 0; }
+.source-text-reader { flex: 1; min-height: 0; margin: 0 18px 12px; padding: 16px; overflow-y: auto; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #fafaf8; font-size: 13px; line-height: 1.85; white-space: pre-wrap; }
+.source-preview-footer { padding: 12px 18px; border-top: 1px solid var(--color-border-light); }
+.source-window-button { width: 100%; padding: 9px 14px; border: 1px solid #248454; border-radius: var(--radius-md); background: #fff; color: #248454; font-size: 13px; font-weight: 600; cursor: pointer; }
+.source-window-button:hover:not(:disabled) { background: #edf8f1; }
+.source-window-button:disabled { cursor: wait; opacity: .55; }
 .thinking-dots { display: flex; gap: 2px; align-items: center; padding: 10px 14px; font-size: 24px; }
 .dot { animation: blink 1.4s infinite; opacity: 0.3; }
 .dot:nth-child(2) { animation-delay: 0.2s; }
@@ -630,7 +1058,22 @@ onMounted(async () => {
 .chat-footer { border-top: 1px solid var(--color-border-light); flex-shrink: 0; }
 .footer-teacher-info { display: flex; align-items: center; gap: 6px; padding: 6px 16px; font-size: 12px; color: var(--color-text-secondary); background: #fafaf8; }
 .footer-avatar { font-size: 14px; }
-.footer-name { font-size: 12px; }
+.footer-model-selector { position: relative; }
+.model-selector-trigger { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; color: var(--color-text-secondary); font-size: 12px; cursor: pointer; }
+.model-selector-trigger strong { color: var(--color-primary); font-weight: 600; }
+.model-selector-trigger:hover:not(:disabled) { border-color: var(--color-primary); }
+.model-selector-trigger:disabled { cursor: not-allowed; opacity: .65; }
+.model-arrow { color: var(--color-text-placeholder); font-size: 10px; }
+.model-selector-panel { position: absolute; z-index: 6; bottom: calc(100% + 7px); left: 0; width: 300px; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: #fff; box-shadow: 0 -8px 24px rgb(51 54 52 / 14%); }
+.model-panel-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--color-border-light); color: var(--color-text-primary); font-size: 13px; font-weight: 600; }
+.model-panel-title small { color: var(--color-text-secondary); font-size: 10px; font-weight: 500; }
+.model-option { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--color-border-light); background: #fff; color: var(--color-text-primary); text-align: left; cursor: pointer; }
+.model-option:last-child { border-bottom: 0; }
+.model-option:hover:not(:disabled) { background: #f8faf8; }
+.model-option.active { background: var(--color-primary-bg); color: var(--color-primary); }
+.model-option small { color: var(--color-text-secondary); font-size: 11px; }
+.model-option.unavailable { cursor: not-allowed; background: #fafafa; color: var(--color-text-placeholder); }
+.model-option.unavailable small, .model-status-unavailable { color: #b56b6b; }
 .footer-session-subject { color: var(--color-primary); font-weight: 500; }
 .footer-kb { color: #1a6b3c; }
 .input-area { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-lg); }
@@ -641,5 +1084,19 @@ onMounted(async () => {
 .send-btn { padding: 8px 20px; background: var(--color-primary); color: #fff; border: none; border-radius: var(--radius-md); font-size: 14px; cursor: pointer; white-space: nowrap; }
 .send-btn:hover:not(:disabled) { opacity: 0.9; }
 .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-@media (max-width: 768px) { .conversation-sidebar { width: 180px; } .message-item { max-width: 95%; } .source-card { grid-template-columns: auto minmax(0, 1fr); } .source-action { grid-column: 2; justify-self: start; } }
+@media (max-width: 1280px) {
+  .source-preview-panel { position: absolute; z-index: 4; inset: 0 0 0 auto; width: min(460px, 88%); min-width: 0; box-shadow: -18px 0 48px rgb(64 71 66 / 16%); }
+}
+@media (max-width: 768px) {
+  .conversation-sidebar { width: 180px; }
+  .message-item { max-width: 95%; }
+  .source-card { grid-template-columns: auto minmax(0, 1fr); }
+  .source-action { grid-column: 2; justify-self: start; }
+  .source-preview-panel { width: 100%; }
+  .source-pdf-reader iframe { min-height: 380px; }
+  .feedback-options { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .source-skeleton { animation: none; }
+}
 </style>
