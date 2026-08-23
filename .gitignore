@@ -14,6 +14,11 @@ prompt_logs/
 *.log
 .runtime/
 .github-artifacts/
+backend/backups/
+backend/reports/
+deliverables/
+*.dump
+*.dump.manifest.json
 # local editor / OS files
 .DS_Store
 .idea/
@@ -25,8 +30,3 @@ prompt_logs/
 vite.config.d.ts
 # OCR 训练数据（大文件，单独管理）
 *.traineddata
-
-# local database backups and generated handoff artifacts
-backend/backups/
-backend/reports/
-deliverables/

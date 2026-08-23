@@ -1117,7 +1117,7 @@ test('六年级数学：“具体的章节/第八章小章节”返回第八章�
   }, {
     embeddingCalls: 0,
     concreteChapterCount: 9,
-    concreteDocumentIds: [449],
+    concreteDocumentIds: [449, 450],
     countDocumentIds: [450],
     formalSectionCount: 4,
     allOutlineItemCount: 6,
