@@ -74,8 +74,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           ssh -i ~/.ssh/foreign_deploy -p "${PORT:-22}" "$USER@$HOST" \
-            "bash -s -- ai-gateway 'git@github.com:$REPOSITORY.git' '$DEPLOY_SHA'" \
-            < deploy/scripts/remote-release.sh
+            "sudo /usr/local/sbin/xiangyang-release ai-gateway '$DEPLOY_SHA'"
 
   domestic:
     name: 发布国内业务服务
