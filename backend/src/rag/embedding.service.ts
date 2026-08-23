@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client'
 import { proxyFetch, ProxyFetchOptions } from '../common/proxy-fetch'
 
 export type EmbeddingTextType = 'query' | 'document'
-export type EmbeddingProvider = 'dashscope' | 'ollama' | 'lexical'
+export type EmbeddingProvider = 'dashscope' | 'ollama'
 export type EmbeddingFetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 export interface EmbeddingConfig {
@@ -28,14 +28,11 @@ export class EmbeddingService {
     @Optional() @Inject('EMBEDDING_CONFIG') config?: Partial<EmbeddingConfig>,
   ) {
     this.fetcher = fetcher || proxyFetch
-    const envProvider = process.env.EMBEDDING_PROVIDER
-    const provider = config?.provider ?? (envProvider === 'ollama' || envProvider === 'lexical' ? envProvider : 'dashscope')
+    const provider = config?.provider ?? (process.env.EMBEDDING_PROVIDER === 'ollama' ? 'ollama' : 'dashscope')
     this.config = {
       provider,
       apiKey: config?.apiKey ?? process.env.DASHSCOPE_API_KEY ?? '',
-      model: config?.model ?? process.env.EMBEDDING_MODEL ?? (provider === 'ollama'
-        ? 'bge-m3'
-        : provider === 'lexical' ? 'lexical-bigram-v1' : 'text-embedding-v4'),
+      model: config?.model ?? process.env.EMBEDDING_MODEL ?? (provider === 'ollama' ? 'bge-m3' : 'text-embedding-v4'),
       dimension: config?.dimension ?? this.parsePositiveInt(process.env.EMBEDDING_DIMENSION, 1024),
       batchSize: Math.max(1, Math.min(10, config?.batchSize ?? this.parsePositiveInt(process.env.EMBEDDING_BATCH_SIZE, 10))),
       maxRetries: config?.maxRetries ?? 2,
@@ -49,18 +46,9 @@ export class EmbeddingService {
     return { model: this.config.model, dimension: this.config.dimension }
   }
 
-  isLexicalMode(): boolean {
-    return this.config.provider === 'lexical'
-  }
-
   async areKnowledgeBasesReady(kbIds: number[]): Promise<boolean> {
     const uniqueIds = [...new Set(kbIds)]
     if (uniqueIds.length === 0) return false
-    if (this.isLexicalMode()) {
-      return (await this.prisma.knowledgeChunk.count({
-        where: { document: { knowledgeBaseId: { in: uniqueIds }, qualityStatus: { not: 3 } } },
-      })) > 0
-    }
     const [readyKbCount, chunkCount, embeddingCount] = await Promise.all([
       this.prisma.knowledgeBase.count({
         where: { id: { in: uniqueIds }, embeddingStatus: 2 },
@@ -100,16 +88,6 @@ export class EmbeddingService {
   }
 
   async embedKnowledgeBase(kbId: number): Promise<{ total: number; created: number }> {
-    if (this.isLexicalMode()) {
-      const total = await this.prisma.knowledgeChunk.count({
-        where: { document: { knowledgeBaseId: kbId, qualityStatus: { not: 3 } } },
-      })
-      await this.prisma.knowledgeBase.update({
-        where: { id: kbId },
-        data: { embeddingStatus: total > 0 ? 2 : 0 },
-      })
-      return { total, created: 0 }
-    }
     await this.markPendingWhenUnconfigured(kbId)
     await this.prisma.knowledgeBase.update({ where: { id: kbId }, data: { embeddingStatus: 1 } })
 
@@ -157,15 +135,6 @@ export class EmbeddingService {
       select: { knowledgeBaseId: true },
     })
     if (!document) throw new Error(`文档 ${documentId} 不存在`)
-
-    if (this.isLexicalMode()) {
-      const total = await this.prisma.knowledgeChunk.count({ where: { documentId } })
-      await this.prisma.knowledgeBase.update({
-        where: { id: document.knowledgeBaseId },
-        data: { embeddingStatus: total > 0 ? 2 : 0 },
-      })
-      return { total, created: 0 }
-    }
 
     await this.markPendingWhenUnconfigured(document.knowledgeBaseId)
     await this.prisma.knowledgeBase.update({
@@ -215,9 +184,6 @@ export class EmbeddingService {
   }
 
   private async requestBatch(texts: string[], textType: EmbeddingTextType): Promise<number[][]> {
-    if (this.isLexicalMode()) {
-      throw new Error('文本检索模式不生成语义向量')
-    }
     let lastError: Error | null = null
     for (let attempt = 0; attempt <= this.config.maxRetries; attempt++) {
       try {
@@ -319,21 +285,18 @@ export class EmbeddingService {
   }
 
   private hasProviderConfig(): boolean {
-    if (this.config.provider === 'lexical') return true
     if (this.config.provider === 'ollama') return Boolean(this.config.endpoint && this.config.model)
     return Boolean(this.config.apiKey && this.config.apiKey.length >= 8)
   }
 
   private configurationErrorMessage(): string {
-    return this.config.provider === 'lexical'
-      ? '文本检索模式不生成语义向量'
-      : this.config.provider === 'ollama'
+    return this.config.provider === 'ollama'
       ? 'Ollama 向量服务未配置，无法生成语义向量'
       : 'DASHSCOPE_API_KEY 未配置，无法生成语义向量'
   }
 
   private providerLabel(): string {
-    return this.config.provider === 'ollama' ? 'Ollama' : this.config.provider === 'lexical' ? 'Lexical' : 'DashScope'
+    return this.config.provider === 'ollama' ? 'Ollama' : 'DashScope'
   }
 
   private parsePositiveInt(raw: string | undefined, fallback: number): number {

@@ -20,14 +20,10 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
     const tokenParam: Record<string, number> = {}
     const usesNewParam = /^(gpt-5|o[0-9])/.test(modelCode)
     const isKimiK2 = /^kimi-k2(?:\.|$)/.test(modelCode)
-    const shouldDisableKimiThinking = /^kimi-k2\.(?:5|6)(?:$|-)/.test(modelCode)
     tokenParam[usesNewParam ? 'max_completion_tokens' : 'max_tokens'] = 50
 
     const extraParams: Record<string, any> = { ...tokenParam }
-    if (!usesNewParam) extraParams.temperature = isKimiK2
-      ? shouldDisableKimiThinking ? 0.6 : 1
-      : 0.1
-    if (shouldDisableKimiThinking) extraParams.thinking = { type: 'disabled' }
+    if (!usesNewParam) extraParams.temperature = isKimiK2 ? 1 : 0.1
 
     return {
       url: this.defaultEndpoint,
@@ -94,7 +90,6 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
     const tokenParam: Record<string, number> = {}
     const usesNewParam = /^(gpt-5|o[0-9])/.test(params.model)
     const isKimiK2 = /^kimi-k2(?:\.|$)/.test(params.model)
-    const shouldDisableKimiThinking = /^kimi-k2\.(?:5|6)(?:$|-)/.test(params.model)
     tokenParam[usesNewParam ? 'max_completion_tokens' : 'max_tokens'] = params.maxTokens
 
     const body: Record<string, any> = {
@@ -103,12 +98,9 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
       ...tokenParam,
     }
     if (!usesNewParam) {
-      body.temperature = isKimiK2
-        ? shouldDisableKimiThinking ? 0.6 : 1
-        : params.temperature
+      body.temperature = isKimiK2 ? 1 : params.temperature
       body.top_p = isKimiK2 ? 0.95 : params.topP
     }
-    if (shouldDisableKimiThinking) body.thinking = { type: 'disabled' }
 
     return {
       url: params.stream && this.supportsStreaming()

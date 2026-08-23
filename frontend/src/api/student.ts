@@ -7,7 +7,7 @@ export function getChatSessions(subject?: string) {
   return request.get('/student/chat-sessions', { params })
 }
 
-export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number }) {
+export function createChatSession(data: { title?: string; subject: string; grade: string }) {
   return request.post('/student/chat-sessions', data)
 }
 

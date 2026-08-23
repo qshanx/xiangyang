@@ -8,10 +8,9 @@ const adapter = new GenericOpenAiCompatibleAdapter(
   'https://api.moonshot.cn/v1/chat/completions',
 )
 
-test('Kimi K2.6 requests disable thinking for responsive student answers', () => {
+test('Kimi K2 requests use the provider-required temperature', () => {
   const testRequest = adapter.buildTestConnectionRequest('test-key', 'kimi-k2.6')
-  assert.equal((testRequest.body as any).temperature, 0.6)
-  assert.deepEqual((testRequest.body as any).thinking, { type: 'disabled' })
+  assert.equal((testRequest.body as any).temperature, 1)
 
   const chatRequest = adapter.buildChatRequest('test-key', {
     model: 'kimi-k2.6',
@@ -20,9 +19,8 @@ test('Kimi K2.6 requests disable thinking for responsive student answers', () =>
     temperature: 0.3,
     topP: 1,
   })
-  assert.equal((chatRequest.body as any).temperature, 0.6)
+  assert.equal((chatRequest.body as any).temperature, 1)
   assert.equal((chatRequest.body as any).top_p, 0.95)
-  assert.deepEqual((chatRequest.body as any).thinking, { type: 'disabled' })
 })
 
 test('other OpenAI-compatible models keep their configured temperature', () => {
@@ -34,5 +32,4 @@ test('other OpenAI-compatible models keep their configured temperature', () => {
     topP: 1,
   })
   assert.equal((chatRequest.body as any).temperature, 0.3)
-  assert.equal((chatRequest.body as any).thinking, undefined)
 })

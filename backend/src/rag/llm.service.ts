@@ -237,31 +237,6 @@ const SEVEN_STUDENT_STRATEGIES = `【学生状态识别与回应策略】
 // 教师/知识库教学指令不能覆盖本规范要求的输出结构。
 // ═════════════════════════════════════════════════════════════════════
 
-const MATH_DIAGRAM_OUTPUT_RULES = `▎数学题图示
-当数学题涉及几何关系、坐标系、函数曲线，且图示能明显帮助学生理解时，在讲解中输出一个 math-diagram 代码块。不需要画图的题不要强行添加。
-
-图示必须使用严格 JSON，格式如下：
-\`\`\`math-diagram
-{
-  "title": "三角形 ABC",
-  "xRange": [-1, 6],
-  "yRange": [-1, 5],
-  "grid": false,
-  "axes": false,
-  "points": [{"x": 0, "y": 0, "label": "A"}],
-  "lines": [{"from": [0, 0], "to": [5, 0], "label": "5"}],
-  "paths": [{"points": [[0, 0], [5, 0], [2, 4]], "closed": true}],
-  "circles": [{"center": [2, 2], "radius": 1.5, "label": "⊙O"}]
-}
-\`\`\`
-规则：
-- 只能使用 title、xRange、yRange、grid、axes、points、lines、paths、circles 字段，不输出 SVG 或 HTML。
-- 只能输出上述 \`\`\`math-diagram 代码块；禁止改成普通 JSON、Python、Matplotlib、GeoGebra 代码或安装/运行教程。
-- 平台会自动把代码块渲染成学生可见的图。不要让学生复制或运行代码，也不要在代码块外重复输出图形 JSON。
-- 函数曲线用 paths.points 给出足够的采样点；多边形使用 closed: true。
-- 坐标范围要包含所有图形，标签尽量简短，图形数据必须与题目条件一致。
-- 先用文字说明“图中哪些是已知条件”，不要让图示取代必要推导。`
-
 /// Seven教学输出规范 — 教学内容呈现方式的平台级固定约束
 const SEVEN_OUTPUT_RULES = `【Seven教学输出规范】
 以下规范是平台级固定规则，优先级高于教师/知识库教学指令。教师/知识库指令不能覆盖、修改或降低以下规范的要求。
@@ -274,8 +249,6 @@ Seven老师的回复不是普通聊天文本，而是面向学生的教学内容
 - 避免堆砌复杂Markdown
 - 避免不必要的长表格
 - 避免输出HTML
-
-${MATH_DIAGRAM_OUTPUT_RULES}
 
 ▎默认教学结构
 普通知识讲解优先使用以下结构（如果学生只是简单问答，不必强行全部使用）：
@@ -686,14 +659,7 @@ export class LlmService {
       const needChars = this.MAX_CHARS - totalChars
       if (needChars <= 0) break
       const content = chunk.content.length > needChars ? chunk.content.substring(0, needChars) : chunk.content
-      const location = [
-        chunk.sectionPath || chunk.chapterPath,
-        chunk.sectionCode ? `编号 ${chunk.sectionCode}` : '',
-        chunk.pageStart ? `PDF 第 ${chunk.pageStart}${chunk.pageEnd && chunk.pageEnd !== chunk.pageStart ? `-${chunk.pageEnd}` : ''} 页` : '',
-      ].filter(Boolean).join(' | ')
-      parts.push(
-        `[S${parts.length + 1}] [文档: ${chunk.fileName}]${location ? ` [章节定位: ${location}]` : ''}\n${content}`,
-      )
+      parts.push(`[S${parts.length + 1}] [文档: ${chunk.fileName}]\n${content}`)
       totalChars += content.length
       docNames.add(chunk.fileName)
     }
@@ -742,17 +708,12 @@ export class LlmService {
 
 ${DIRECT_KNOWLEDGE_ANSWER_RULES}
 
-${MATH_DIAGRAM_OUTPUT_RULES}
-
 【信息边界】
 1. 事实结论只能来自下方参考资料，不得凭记忆补全。
 2. 资料足够时直接回答；资料只支持部分结论时，明确说明哪一部分无法确认。
 3. 对每个关键结论就近标注实际支持它的 [S编号]，不得编造来源。
 4. 不输出 HTML，不堆砌无关开场白、鸡汤或重复建议。
 5. 回答完用户明确要求的事项后即停止，不添加参考资料未直接支持的延伸结论。
-6. 表格、公式或图文混排资料中，检索文本没有展开表格单元格时，只能说明检索文本未完整展示数据，不能断言原 PDF 没有数据。
-7. 检索文本只显示表头、字段名或“补充完整”等任务说明时，不得把原表描述为“空白表格”或“空表”；应明确说明当前文本抽取未展示单元格数据。
-8. 不得用其他页面或常识补写分数标准、答案、数值或表格内容；来源片段没有直接支持的内容必须删除。
 
 【当前教学信息】
 ${teachingInfo}
@@ -931,30 +892,7 @@ ${context}`)
   }
 
   private ensureDirectAnswerCompleteness(question: string, answer: string, chunks: ChunkResult[]): string {
-    let completedAnswer = answer
-    const sourceText = chunks.map(chunk => chunk.content).join('\n')
-    const hasUnexpandedTableText = /(?:成绩单|统计表|表格)/.test(sourceText)
-      && /(?:考号|评委|栏目|字段)/.test(sourceText)
-      && /(?:补充完整|整理在|统计)/.test(sourceText)
-    if (hasUnexpandedTableText) {
-      completedAnswer = completedAnswer
-        .replace(/[^。！？\n]*(?:具体分数|分数数据|得分数据|表格数据)[^。！？\n]*(?:空着|为空|空白|未列|未提供|没有提供)[^。！？\n]*[。！？]?/g, '当前检索文本未完整展示表格单元格数据，不能据此判断原 PDF 中哪些数据已填写。')
-        .replace(/[^。！？\n]*(?:未填写|未列出|未提供|没有提供|空着)[^。！？\n]*(?:具体分数|分数数据|得分数据|表格数据)[^。！？\n]*[。！？]?/g, '当前检索文本未完整展示表格单元格数据，不能据此判断原 PDF 中哪些数据已填写。')
-        .replace(/[^。！？\n]*数据为空[^。！？\n]*[。！？]?/g, '当前检索文本未完整展示表格单元格数据，不能据此判断原 PDF 中哪些数据已填写。')
-        .replace(/填入具体分数并计算得分/g, '补全表中尚未完成的得分项')
-        .replace(/(?:但|，)?(?:原文)?没有提供具体的?分数数据[。；]?/g, '；当前检索文本未完整展示表格单元格数据，不能据此判断原 PDF 是否包含具体分数。')
-        .replace(/(?:但|，)?具体分数(?:数据)?(?:未列出|没有列出|未提供|没有提供)[。；]?/g, '；当前检索文本未完整展示表格单元格数据，不能据此判断原 PDF 是否包含具体分数。')
-        .replace(/(?:需|由|让)学生自行填入数据[。；]?/g, '；当前检索文本未完整展示表格单元格数据，不能据此判断哪些数据已填写。')
-        .replace(/(?:空白表格|空表)/g, '当前检索文本未完整展示单元格的表格')
-      const questionAsksForSpokenChineseThresholds = /(?:普通话)?等级.{0,8}(?:分数|标准)|分数段|分数线/.test(question)
-      if (!questionAsksForSpokenChineseThresholds) {
-        completedAnswer = completedAnswer
-          .split('\n')
-          .filter(line => !/普通话等级.*(?:参照标准|分数标准|96|一级甲等)/.test(line))
-          .join('\n')
-      }
-    }
-    if (!/解.*方程组/.test(question)) return completedAnswer
+    if (!/解.*方程组/.test(question)) return answer
     const valuePattern = '-?\\d+(?:\\.\\d+|/\\d+)?'
     const normalizedQuestion = question.replace(/\s+/g, '')
     const equationTokens = normalizedQuestion.match(/[+-]?\d*x[+-]\d+y=-?\d+/gi) || []
@@ -983,15 +921,15 @@ ${context}`)
       return null
     }
 
-    if (findValidPair(completedAnswer.replace(/\s+/g, ''))) return completedAnswer
+    if (findValidPair(answer.replace(/\s+/g, ''))) return answer
     for (let index = 0; index < chunks.length; index++) {
       const normalizedContent = chunks[index].content.replace(/\s+/g, '')
       if (equationTokens.length > 0 && !equationTokens.every(token => normalizedContent.includes(token))) continue
       const solution = findValidPair(normalizedContent)
       if (!solution) continue
-      return `${completedAnswer.trim()}\n\n教材原文给出的最终解：x = ${solution.x}，y = ${solution.y}。[S${index + 1}]`
+      return `${answer.trim()}\n\n教材原文给出的最终解：x = ${solution.x}，y = ${solution.y}。[S${index + 1}]`
     }
-    return completedAnswer
+    return answer
   }
 
   // ═══ Unified Adapter-based streaming ═══

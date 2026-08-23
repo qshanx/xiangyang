@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
 import { StudentV2Service } from './student-v2.service'
-import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
+import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto } from './dto/student-v2.dto'
 
 /**
  * 新版AI对话 V2 API — 完全独立于旧版 student controller
@@ -8,9 +8,6 @@ import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowled
 @Controller('student-v2')
 export class StudentV2Controller {
   constructor(private readonly service: StudentV2Service) {}
-
-  @Get('models')
-  getAvailableModels() { return this.service.getAvailableModels() }
 
   // ─── 会话 ───
 
@@ -47,15 +44,6 @@ export class StudentV2Controller {
   @Post('sessions/:id/messages')
   sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageV2Dto, @Req() req: any) {
     return this.service.sendMessage(id, req.user.id, dto)
-  }
-
-  @Post('messages/:messageId/feedback')
-  submitMessageFeedback(
-    @Param('messageId', ParseIntPipe) messageId: number,
-    @Body() dto: SubmitMessageFeedbackV2Dto,
-    @Req() req: any,
-  ) {
-    return this.service.submitMessageFeedback(messageId, req.user.id, dto)
   }
 
   // ─── 知识库（完全独立，不复用旧版逻辑） ───

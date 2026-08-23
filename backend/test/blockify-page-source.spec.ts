@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { BlockifyService } from '../src/blockify/blockify.service'
 
-test('PDF body blocks keep separate physical-page sources while chunks may span adjacent pages', async () => {
+test('PDF body blocks keep separate physical-page sources', async () => {
   const service = new BlockifyService({} as any)
   const blocks = await service.blockify({
     contents: [
@@ -22,6 +22,6 @@ test('PDF body blocks keep separate physical-page sources while chunks may span 
   assert.deepEqual(blocks.map(block => block.source.pageNumber), [8, 9])
 
   const chunks = service.buildChunksFromBlocks(blocks, { docType: 'textbook' })
-  assert.equal(chunks.length, 1)
-  assert.deepEqual(chunks[0].blockIdRange.blockIndices, [0, 1])
+  assert.equal(chunks.length, 2)
+  assert.deepEqual(chunks.map(chunk => chunk.blockIdRange.blockIndices), [[0], [1]])
 })

@@ -18,7 +18,7 @@
  *   - content 和 normalizedContent 采用两阶段清洗
  */
 import { Injectable, Logger, Inject } from '@nestjs/common'
-import { Prisma, PrismaClient } from '@prisma/client'
+import { PrismaClient } from '@prisma/client'
 import { BlockType, QualityLevel, BlockStats, BlockSource, DocumentBlockData, BlockifyOptions } from './blockify.types'
 
 // ─── 常量 ───
@@ -197,29 +197,36 @@ export class BlockifyService {
     let rawChunks: Array<{ content: string; blockIndices: number[] }> = []
     let currentContent = ''
     let currentIndices: number[] = []
-    const overlapTail = (content: string) => content.slice(-Math.min(180, Math.max(24, Math.floor(MAX * 0.2))))
+    let currentPageNumber: number | undefined
 
     for (const block of eligible) {
       const text = block.normalizedContent
       if (!text) continue
 
       const isHeading = [BlockType.CHAPTER, BlockType.SECTION, BlockType.SUBSECTION].includes(block.blockType)
-      if (isHeading && currentContent.length >= MIN && currentIndices.length > 0) {
+      const blockPageNumber = block.source.pageNumber
+      const pageChanged = currentIndices.length > 0
+        && currentPageNumber !== undefined
+        && blockPageNumber !== undefined
+        && currentPageNumber !== blockPageNumber
+
+      if (pageChanged) {
+        rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
+        currentContent = text + '\n'
+        currentIndices = [block.blockIndex]
+      } else if (isHeading && currentContent.length >= MIN && currentIndices.length > 0) {
         rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
         currentContent = text + '\n'
         currentIndices = [block.blockIndex]
       } else if (currentContent.length + text.length > MAX && currentContent.length >= MIN) {
         rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
-        const overlap = overlapTail(currentContent)
-        currentContent = `${overlap}${overlap ? '\n' : ''}${text}\n`
-        currentIndices = [...new Set([
-          currentIndices.at(-1),
-          block.blockIndex,
-        ].filter((index): index is number => Number.isInteger(index)))]
+        currentContent = text + '\n'
+        currentIndices = [block.blockIndex]
       } else {
         currentContent += (currentContent ? '\n\n' : '') + text
         currentIndices.push(block.blockIndex)
       }
+      currentPageNumber = blockPageNumber
     }
     if (currentContent.trim().length > 0) {
       rawChunks.push({ content: currentContent.trim(), blockIndices: currentIndices })
@@ -286,14 +293,9 @@ export class BlockifyService {
   /**
    * 将 blocks 写入数据库。
    */
-  async saveBlocks(
-    docId: number,
-    kbId: number,
-    blocks: DocumentBlockData[],
-    db: PrismaClient | Prisma.TransactionClient = this.prisma,
-  ): Promise<void> {
+  async saveBlocks(docId: number, kbId: number, blocks: DocumentBlockData[]): Promise<void> {
     // 先清除旧 blocks（幂等）
-    await db.documentBlock.deleteMany({ where: { documentId: docId } })
+    await this.prisma.documentBlock.deleteMany({ where: { documentId: docId } })
 
     const data = blocks.map(b => ({
       documentId: docId,
@@ -311,7 +313,7 @@ export class BlockifyService {
     }))
     // 批量插入（每次最多500条）
     for (let i = 0; i < data.length; i += 500) {
-      await db.documentBlock.createMany({ data: data.slice(i, i + 500) })
+      await this.prisma.documentBlock.createMany({ data: data.slice(i, i + 500) })
     }
     this.logger.log(`[Blockify] Saved ${blocks.length} blocks for doc ${docId}`)
   }
@@ -328,10 +330,7 @@ export class BlockifyService {
     if (!text) return ''
     let t = text
     t = t.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\x9F]/g, '')
-    // 保留合法 UTF-16 代理对，只移除孤立高/低代理项。旧规则会留下高代理项、
-    // 删掉低代理项，形成 PostgreSQL JSON 无法接受的非法 Unicode。
-    t = t.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')
-    t = t.replace(/(^|[^\uD800-\uDBFF])([\uDC00-\uDFFF])/g, '$1')
+    t = t.replace(/[\uD800-\uDFFF](?![\uD800-\uDFFF])/g, '')
     t = t.replace(/[￰-￿]/g, '')
     t = t.replace(new RegExp('[' + String.fromCodePoint(0x200B) + '-' + String.fromCodePoint(0x200F) + String.fromCodePoint(0x2028) + '-' + String.fromCodePoint(0x202F) + String.fromCodePoint(0xFEFF) + ']', 'g'), '')
     return t.trim()

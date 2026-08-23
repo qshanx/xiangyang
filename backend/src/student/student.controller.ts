@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
 import { FileInterceptor } from '@nestjs/platform-express'
@@ -9,8 +9,6 @@ import { StudentService } from './student.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
 import { UpdateProfileDto } from './dto/profile.dto'
-import { SourceFileTicketService } from './source-file-ticket.service'
-import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
@@ -38,7 +36,6 @@ export class StudentController {
   constructor(
     private readonly service: StudentService,
     private readonly aiRouter: AiRouterService,
-    private readonly sourceTickets: SourceFileTicketService,
   ) {}
 
   @Get('available-ai-models')
@@ -314,55 +311,8 @@ export class StudentController {
     @Res() res: Response,
   ) {
     const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
-    return this.sendSourceFile(res, file)
-  }
-
-  @Get('sources/:documentId/access-url')
-  async getSourceFileAccessUrl(
-    @Param('documentId', ParseIntPipe) documentId: number,
-    @Query('fileHash') fileHash: string | undefined,
-    @Req() req: any,
-  ) {
-    const file = await this.service.getSourceFileDocument(req.user.id, documentId, fileHash)
-    const ticket = await this.sourceTickets.issue({
-      userId: req.user.id,
-      documentId,
-      fileHash: file.fileHash,
-    })
-    return {
-      url: `/api/student/source-files/${documentId}?ticket=${encodeURIComponent(ticket)}`,
-      expiresInSeconds: 300,
-    }
-  }
-
-  @Public()
-  @Get('source-files/:documentId')
-  async getSourceFileByTicket(
-    @Param('documentId', ParseIntPipe) documentId: number,
-    @Query('ticket') ticket: string | undefined,
-    @Res() res: Response,
-  ) {
-    const payload = await this.sourceTickets.verify(ticket, documentId)
-    const file = await this.service.getSourceFileDocument(payload.userId, documentId, payload.fileHash)
-    return this.sendSourceFile(res, file)
-  }
-
-  private async sendSourceFile(
-    res: Response,
-    file: { filePath: string; fileName: string; fileType: string; fileSizeBytes: number; fileHash: string },
-  ) {
-    try {
-      await assertSourceFileIntegrity(file)
-    } catch (error) {
-      if (error instanceof SourceFileIntegrityError) {
-        throw new ConflictException('原文文件已损坏或不是上传时的原始版本，请联系管理员重新上传')
-      }
-      throw error
-    }
+    if (!existsSync(file.filePath)) throw new BadRequestException('来源文件不存在')
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
-    res.setHeader('Accept-Ranges', 'bytes')
-    res.setHeader('Cache-Control', 'private, no-store')
-    res.setHeader('ETag', `"sha256-${file.fileHash}"`)
     if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
     return res.sendFile(file.filePath)
   }

@@ -58,19 +58,6 @@ export class KnowledgeAdminController {
     return this.service.getAvailableForInstruction(instructionId ? Number(instructionId) : undefined)
   }
 
-  @Get('benchmark/feedback') @Permission('knowledge_base:view')
-  getBenchmarkFeedback(
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-    @Query('reviewStatus') reviewStatus?: string,
-  ) {
-    return this.service.getBenchmarkFeedback(
-      Number(page) || 1,
-      Number(pageSize) || 20,
-      reviewStatus || 'PENDING',
-    )
-  }
-
   @Get(':id') @Permission('knowledge_base:view')
   findOne(@Param('id', ParseIntPipe) id: number) { return this.service.findOne(id) }
 

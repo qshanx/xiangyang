@@ -11,7 +11,7 @@ export class CreateChatSessionDto {
   @IsString()
   grade!: string
 
-  @IsOptional() @IsArray() @IsInt({ each: true })
+  @IsOptional() @IsArray()
   kbIds?: number[]
 
   @IsOptional() @IsInt()
@@ -22,7 +22,7 @@ export class UpdateChatSessionDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(200)
   title?: string
 
-  @IsOptional() @IsArray() @IsInt({ each: true })
+  @IsOptional() @IsArray()
   kbIds?: number[]
 }
 

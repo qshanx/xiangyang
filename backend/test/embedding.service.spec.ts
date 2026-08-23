@@ -140,19 +140,3 @@ test('areKnowledgeBasesReady rejects legacy model rows even when status is compl
 
   assert.equal(await service.areKnowledgeBasesReady([5]), false)
 })
-
-test('lexical mode treats parsed chunks as ready without vector rows', async () => {
-  const prisma: any = {
-    knowledgeChunk: {
-      count: async ({ where }: any) => {
-        assert.deepEqual(where.document.knowledgeBaseId.in, [5])
-        return 8
-      },
-    },
-  }
-  const service = new EmbeddingService(prisma, undefined, {
-    provider: 'lexical', model: 'lexical-bigram-v1', dimension: 1,
-  })
-
-  assert.equal(await service.areKnowledgeBasesReady([5]), true)
-})

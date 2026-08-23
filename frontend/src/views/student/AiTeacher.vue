@@ -104,7 +104,7 @@
                   <span class="source-document">{{ source.documentName }}</span>
                   <span class="source-location">
                     {{ source.knowledgeBaseName }}
-                    <template v-if="source.section || source.chapter"> · {{ source.section || source.chapter }}<template v-if="source.sectionCode"> ({{ source.sectionCode }})</template></template>
+                    <template v-if="source.chapter"> · {{ source.chapter }}</template>
                     <template v-if="source.pageStart"> · {{ formatSourcePages(source) }}</template>
                   </span>
                   <span class="source-snippet">{{ source.snippet }}</span>
@@ -165,12 +165,12 @@
         <div v-if="showKbSelector && currentSessionId" class="kb-selector-dropdown">
           <div class="kb-selector-header">
             <div class="kb-header-title">📚 可选知识库（{{ currentSubject }}）</div>
-            <button class="kb-close-btn" @click="closeKbSelector">✕</button>
+            <button class="kb-close-btn" @click="showKbSelector = false">✕</button>
           </div>
-          <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
+          <div v-if="selectedKBs.length > 0" class="kb-selected-summary">
             <div class="kb-selected-label">已引用知识库：</div>
             <div class="kb-selected-tags">
-              <span class="kb-tag" v-for="kb in draftSelectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeDraftKb(kb.id)">✕</span></span>
+              <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeKb(kb.id)">✕</span></span>
             </div>
           </div>
           <div class="kb-list-scroll">
@@ -195,7 +195,7 @@
             </div>
           </div>
           <div class="kb-selector-footer">
-            <button class="kb-save-btn" :disabled="kbSwitchPending" @click="confirmKbSelection">{{ kbSwitchPending ? '切换中…' : `确认选择（${draftSelectedKBs.length}）` }}</button>
+            <button class="kb-save-btn" @click="confirmKbSelection">确认选择（{{ selectedKBs.length }}）</button>
           </div>
         </div>
 
@@ -225,7 +225,7 @@
           <!-- Phase26-A: 隐藏的文件输入 -->
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
           <input v-model="userInput" type="text" class="chat-input" placeholder="输入你想问的问题..." @keydown="handleKeydown" />
-          <button class="send-btn" @click="sendMessage()" :disabled="kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
+          <button class="send-btn" @click="sendMessage()" :disabled="!userInput.trim() && pendingAttachments.length === 0">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
         </div>
@@ -263,7 +263,6 @@ import { getChatSessions, createChatSession, updateChatSession, deleteChatSessio
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import MarkdownIt from 'markdown-it'
-import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
 
 // ─── Markdown-it instance ───
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -465,8 +464,6 @@ async function openSource(source: any) {
 const showKbSelector = ref(false)
 const availableKBs = ref<any[]>([])
 const selectedKBs = ref<any[]>([])
-const draftSelectedKBs = ref<any[]>([])
-const kbSwitchPending = ref(false)
 const expandedGroups = ref<Set<string>>(new Set())
 
 // ─── 消息编辑 ───
@@ -528,138 +525,41 @@ const groupedKBs = computed(() => {
   return groups
 })
 
-function isKbSelected(id: number) { return draftSelectedKBs.value.some(k => k.id === id) }
-function normalizeKbIds(ids: number[]) {
-  return [...new Set(ids.filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
-}
-function parseSessionKbIds(value: string | null | undefined) {
-  try {
-    const parsed = value ? JSON.parse(value) : []
-    return Array.isArray(parsed) ? normalizeKbIds(parsed) : []
-  } catch {
-    return []
-  }
-}
-function sameKbIds(left: number[], right: number[]) {
-  return left.length === right.length && left.every((id, index) => id === right[index])
-}
+function isKbSelected(id: number) { return selectedKBs.value.some(k => k.id === id) }
 function toggleKb(kb: any) {
-  const idx = draftSelectedKBs.value.findIndex(k => k.id === kb.id)
-  if (idx >= 0) { draftSelectedKBs.value.splice(idx, 1); return }
+  const idx = selectedKBs.value.findIndex(k => k.id === kb.id)
+  if (idx >= 0) { selectedKBs.value.splice(idx, 1); return }
   // 检查 KB 是否全 FAIL
   if (kb.studentUsable === false && kb.documentStats?.fail > 0) {
     ElMessage.warning('该知识库所有文档均不可用（解析失败），请先联系管理员修复')
     return
   }
-  draftSelectedKBs.value.push(kb)
+  selectedKBs.value.push(kb)
 }
 function toggleGroup(key: string) {
   if (expandedGroups.value.has(key)) expandedGroups.value.delete(key)
   else expandedGroups.value.add(key)
 }
-async function openKbSelector() {
-  if (isLoading.value) {
-    ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return
+function openKbSelector() {
+  if (!showKbSelector.value) {
+    loadKBs(currentSubject.value)
+    const keys = Object.keys(groupedKBs.value)
+    expandedGroups.value = new Set<string>()
+    if (keys.length > 0) expandedGroups.value.add(keys[0])
   }
-  if (kbSwitchPending.value) return
-  if (showKbSelector.value) {
-    closeKbSelector()
-    return
-  }
-  draftSelectedKBs.value = [...selectedKBs.value]
-  await loadKBs(currentSubject.value)
-  const keys = Object.keys(groupedKBs.value)
-  expandedGroups.value = new Set<string>()
-  if (keys.length > 0) expandedGroups.value.add(keys[0])
-  showKbSelector.value = true
+  showKbSelector.value = !showKbSelector.value
 }
-function closeKbSelector() {
-  showKbSelector.value = false
-  draftSelectedKBs.value = []
-}
-function removeDraftKb(id: number) {
-  draftSelectedKBs.value = draftSelectedKBs.value.filter(kb => kb.id !== id)
-}
-async function createSessionForKnowledgeBases(nextKBs: any[]) {
-  const payload: any = {
-    subject: currentSubject.value,
-    grade: currentGrade.value,
-    kbIds: normalizeKbIds(nextKBs.map(kb => kb.id)),
-  }
-  if (selectedModelId.value) payload.modelId = selectedModelId.value
-  const res = await createChatSession(payload)
-  const session = res.data
-  sessions.value.unshift(session)
-  currentSessionId.value = session.id
-  messages.value = []
-  const persistedIds = parseSessionKbIds(session.selectedKbIds)
-  selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-  if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
-  ElMessage.success('已为新知识库新建对话，旧记录已保留')
-}
-
-async function applyKnowledgeBaseSelection(nextKBs: any[]) {
-  if (isLoading.value) {
-    ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return
-  }
-  if (kbSwitchPending.value) return
-  kbSwitchPending.value = true
-  closeKbSelector()
-  if (!currentSessionId.value) {
-    selectedKBs.value = nextKBs
-    kbSwitchPending.value = false
-    return
-  }
-
-  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
-  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
-  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
-  if (sameKbIds(currentIds, nextIds)) {
-    kbSwitchPending.value = false
-    return
-  }
-
-  const messageCount = Math.max(
-    messages.value.length,
-    Number(currentSession?.totalMessages || 0),
-    Number(currentSession?._count?.messages || 0),
-  )
-  try {
-    if (messageCount > 0) {
-      await createSessionForKnowledgeBases(nextKBs)
-      return
-    }
-    const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
-    const persistedSession = res.data || res
-    const persistedIds = parseSessionKbIds(persistedSession.selectedKbIds)
-    selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
-    if (currentSession) currentSession.selectedKbIds = JSON.stringify(persistedIds)
-  } catch (error: any) {
-    if (error?.response?.data?.errorCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
-      try {
-        await createSessionForKnowledgeBases(nextKBs)
-      } catch (createError: any) {
-        ElMessage.error(createError?.response?.data?.message || '新建对话失败，知识库未切换')
-      }
-      return
-    }
-    ElMessage.error(error?.response?.data?.message || '知识库切换失败')
-  } finally {
-    kbSwitchPending.value = false
-  }
-}
-
 async function removeKb(id: number) {
-  if (isLoading.value) {
-    ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return
+  selectedKBs.value = selectedKBs.value.filter(k => k.id !== id)
+  if (currentSessionId.value) {
+    updateChatSession(currentSessionId.value, { kbIds: selectedKBs.value.map(k => k.id) }).catch(() => {})
   }
-  await applyKnowledgeBaseSelection(selectedKBs.value.filter(k => k.id !== id))
 }
-async function confirmKbSelection() {
-  await applyKnowledgeBaseSelection([...draftSelectedKBs.value])
+function confirmKbSelection() {
+  showKbSelector.value = false
+  if (currentSessionId.value) {
+    updateChatSession(currentSessionId.value, { kbIds: selectedKBs.value.map(k => k.id) }).catch(() => {})
+  }
 }
 
 // ─── Phase26-A: 文件上传 ───
@@ -772,8 +672,8 @@ function renderMarkdown(text: string): string {
   h = h.split('\\times').join('×').split('\\div').join('÷');
   h = h.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '$1/$2');
   h = h.replace(/\\sqrt\{([^}]+)\}/g, '√($1)');
-  const diagramResult = extractMathDiagrams(h);
-  return restoreMathDiagrams(md.render(diagramResult.markdown), diagramResult.diagrams);
+  // Render with markdown-it
+  return md.render(h);
 }
 // ─── API calls ───
 async function loadStudentGrade() {
@@ -935,10 +835,6 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 async function sendMessage(skipUserPush?: boolean) {
-  if (kbSwitchPending.value) {
-    ElMessage.warning('知识库正在切换，请稍后再发送')
-    return
-  }
   const sendContent = userInput.value.trim()
   const hasAttachments = pendingAttachments.value.length > 0
   if (!sendContent && !hasAttachments) return
@@ -956,19 +852,16 @@ async function sendMessage(skipUserPush?: boolean) {
   pendingAttachments.value = []
   userInput.value = ''
   const content = sendContent
-  const sendingSessionId = currentSessionId.value
-  const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
-  const sendingMessages = messages.value
 
   // Push user message (with attachments if any) — skip when editing existing message
   if (!skipUserPush) {
-    sendingMessages.push({ role: 'user', content, attachments })
+    messages.value.push({ role: 'user', content, attachments })
   }
   scrollToBottom(true)
   isLoading.value = true
 
-  const msgIdx = sendingMessages.length;
-  sendingMessages.push({ role: 'assistant', content: '', streaming: true });
+  const msgIdx = messages.value.length;
+  messages.value.push({ role: 'assistant', content: '', streaming: true });
   scrollToBottom(true);
 
   // SSE 流式输出 — 添加60秒总超时，防止永久挂起
@@ -978,13 +871,13 @@ async function sendMessage(skipUserPush?: boolean) {
   try {
     const token = localStorage.getItem('xy-token');
     const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api';
-    const url = baseUrl + '/student/chat-sessions/' + sendingSessionId + '/messages/stream';
+    const url = baseUrl + '/student/chat-sessions/' + currentSessionId.value + '/messages/stream';
 
     const response = await fetch(url, {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds }),
+      body: JSON.stringify({ content, attachments, kbIds: selectedKBs.value.map(k => k.id) }),
     });
 
     if (!response.ok || !response.body) {
@@ -1013,7 +906,7 @@ async function sendMessage(skipUserPush?: boolean) {
           if (dataMatch) {
             try {
               const donePayload = JSON.parse(dataMatch[1]);
-              sendingMessages[msgIdx].sources = donePayload.sources || [];
+              messages.value[msgIdx].sources = donePayload.sources || [];
             } catch {}
           }
         } else if (part.startsWith('data: ')) {
@@ -1023,41 +916,38 @@ async function sendMessage(skipUserPush?: boolean) {
             const parsed = JSON.parse(dataStr);
             if (parsed.t) {
               fullContent += parsed.t;
-              sendingMessages[msgIdx].content = fullContent;
+              messages.value[msgIdx].content = fullContent;
               scrollToBottom(false);
             }
           } catch (e) {
             fullContent += dataStr;
-            sendingMessages[msgIdx].content = fullContent;
+            messages.value[msgIdx].content = fullContent;
             scrollToBottom(false);
           }
         }
       }
     }
 
-    sendingMessages[msgIdx].content = fullContent;
-    delete sendingMessages[msgIdx].streaming;
+    messages.value[msgIdx].content = fullContent;
+    delete messages.value[msgIdx].streaming;
     // 后台刷新会话列表（失败也不影响当前显示）
     try { await loadSessions() } catch {}
   } catch (err) {
     clearTimeout(sseTimeout);
     console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
-    delete sendingMessages[msgIdx].streaming;
+    delete messages.value[msgIdx].streaming;
 
     try {
-      const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', { content, attachments, kbIds: sendingKbIds });
+      const res = await request.post('/student/chat-sessions/' + currentSessionId.value + '/messages', { content, attachments, kbIds: selectedKBs.value.map(k => k.id) });
       const msg = (res as any).data || {};
-      sendingMessages[msgIdx].content = msg.content || '';
-      sendingMessages[msgIdx].sources = msg.sources || [];
-      sendingMessages[msgIdx].debug = msg.debug || null;
+      messages.value[msgIdx].content = msg.content || '';
+      messages.value[msgIdx].sources = msg.sources || [];
+      messages.value[msgIdx].debug = msg.debug || null;
       scrollToBottom(false);
       try { await loadSessions() } catch {}
     } catch (e2) {
       console.error('[sendMessage] Fallback also failed:', (e2 as any)?.message || e2);
-      const errorData = (e2 as any)?.response?.data
-      sendingMessages[msgIdx].content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
-        ? errorData.message
-        : '抱歉，暂时无法回复，请稍后再试。';
+      messages.value[msgIdx].content = '抱歉，暂时无法回复，请稍后再试。';
       scrollToBottom(false);
     }
   }
@@ -1240,15 +1130,6 @@ onUnmounted(() => {
 .msg-text :deep(tbody tr:hover) { background: #fff7e8; }
 .msg-text :deep(tbody tr:last-child td) { border-bottom: none; }
 .msg-text :deep(td:first-child) { font-weight: 600; }
-.msg-text :deep(.math-diagram) { width: min(560px, 100%); margin: 14px 0; padding: 12px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #fff; }
-.msg-text :deep(.math-diagram figcaption) { margin: 0 0 8px; color: var(--color-text-primary); font-size: 13px; font-weight: 700; text-align: center; }
-.msg-text :deep(.math-diagram svg) { display: block; width: 100%; height: auto; min-height: 220px; }
-.msg-text :deep(.math-grid) { stroke: #e8ede9; stroke-width: 1; }
-.msg-text :deep(.math-axis) { stroke: #728078; stroke-width: 1.4; }
-.msg-text :deep(.math-shape) { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.msg-text :deep(.math-dashed) { stroke-dasharray: 7 6; }
-.msg-text :deep(.math-label) { fill: #33433a; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
-.msg-text :deep(.math-point) { stroke: #fff; stroke-width: 1.5; }
 /* 过宽表格在当前消息气泡内横向滚动 */
 .msg-text { overflow-x: auto; }
 

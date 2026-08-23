@@ -1343,12 +1343,14 @@ private async parsePdfWithPdfjs(filePath: string): Promise<ParseResult | null> {
     // 总字符太少 → 扫描件
     if (ft.trim().length < result.pageCount * 10) return true
 
-    // 即使剩余页面文字很多，也不能掩盖大量空白页。
-    // 否则扫描版教材可能只保留尾部有文本层的几十页，却被当成完整教材。
-    const pagesWithContent = result.contents.filter(c => c.content.length > 50).length
-    if (result.pageCount > 10 && pagesWithContent < result.pageCount * 0.5) return true
-
+    // ♻️ 修复: 当总文本量 > 50 chars/页，说明 pdf-parse 实际提取到了大量文本，
+    //    pagesWithContent 比例低只是因为 \f 分页在该 PDF 上不准确，
+    //    这时不应判定为扫描件——应当信任已有文本进入正常链路。
     if (ft.trim().length >= result.pageCount * 50) return false
+
+    // Check content pages: most pages are empty
+    const pagesWithContent = result.contents.filter(c => c.content.length > 50).length
+    if (result.pageCount > 10 && pagesWithContent < result.pageCount * 0.3) return true
     return false
   }
 

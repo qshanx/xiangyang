@@ -11,7 +11,6 @@ import { BlockifyService } from '../blockify/blockify.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { OcrService } from '../ocr/ocr.service'
 import { OutlineService } from '../outline/outline.service'
-import { buildFeedbackEvidenceBundle } from './benchmark-feedback-evidence'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const yauzl = require('yauzl')
@@ -165,27 +164,6 @@ export class KnowledgeAdminService {
     private readonly outlineService: OutlineService,
     private readonly ocrService: OcrService,
   ) {}
-
-  async getBenchmarkFeedback(page = 1, pageSize = 20, reviewStatus = 'PENDING') {
-    const safePage = Math.max(1, Number(page) || 1)
-    const safePageSize = Math.min(100, Math.max(1, Number(pageSize) || 20))
-    const where = reviewStatus ? { reviewStatus } : {}
-    const [total, feedbacks] = await Promise.all([
-      this.prisma.chatMessageFeedbackV2.count({ where }),
-      this.prisma.chatMessageFeedbackV2.findMany({
-        where,
-        orderBy: { createdAt: 'asc' },
-        skip: (safePage - 1) * safePageSize,
-        take: safePageSize,
-      }),
-    ])
-    return {
-      items: feedbacks.map(buildFeedbackEvidenceBundle),
-      total,
-      page: safePage,
-      pageSize: safePageSize,
-    }
-  }
 
   async findAll(query: {
     page?: number; pageSize?: number; keyword?: string;
@@ -1503,6 +1481,9 @@ export class KnowledgeAdminService {
   async reoutlineDocument(docId: number) {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) throw new NotFoundException('文档不存在')
+
+    // 清除旧大纲
+    await this.prisma.documentOutline.deleteMany({ where: { documentId: docId } })
 
     const pageContents = await this.prisma.documentContent.findMany({
       where: { documentId: docId, pageNumber: { not: null } },
