@@ -3,13 +3,19 @@ import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, MESSAGE_FEEDBACK_CATEGORIES, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
 import { getStudentAccessibleKbIds } from '../student/student-kb-access'
-import { RetrievalService } from '../rag/retrieval.service'
+import { RetrievalService, type ChunkResult } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { decrypt } from '../common/crypto.util'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
+import { CONTENT_SUPPLY, type ContentSupply } from '../learning-core/content/public/v1'
+import {
+  filterLegacyContentSources,
+  toLegacyContentChunks,
+  toLegacyContentSources,
+} from '../learning-core/content/compatibility/legacy-rag-content'
 
 class LearningEvidenceReplayRequired extends Error {}
 
@@ -24,6 +30,7 @@ export class StudentV2Service {
     private readonly sourceCitations: SourceCitationService,
     private readonly embedder: EmbeddingService,
     private readonly chatGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
+    @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
   ) {}
 
   private hasConfiguredApiKey(model: { provider: string; encryptedApiKey: string }): boolean {
@@ -1076,13 +1083,16 @@ export class StudentV2Service {
     } else if (!session.knowledgeBaseId) {
       assistantContent = '请先选择知识库。当前没有可查询的课程资料。'
     } else {
-      const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
-      if (!accessibleIds.has(session.knowledgeBaseId)) {
-        throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
+      const requiresSemanticIndex = this.retrieval.requiresSemanticIndex?.(dto.content) ?? true
+      const usesContentSupply = Boolean(this.contentSupply && requiresSemanticIndex)
+      if (!usesContentSupply) {
+        const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
+        if (!accessibleIds.has(session.knowledgeBaseId)) {
+          throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
+        }
       }
       try {
-        const requiresSemanticIndex = this.retrieval.requiresSemanticIndex?.(dto.content) ?? true
-        if (requiresSemanticIndex
+        if (!usesContentSupply && requiresSemanticIndex
           && !(await this.embedder.areKnowledgeBasesReady([session.knowledgeBaseId]))) {
           assistantContent = '当前教材的语义索引尚未就绪，请稍后再试。'
         } else {
@@ -1100,39 +1110,70 @@ export class StudentV2Service {
             content: message.content,
           }))
           const retrievalQuestion = this.buildContextualRetrievalQuestion(dto.content, normalizedHistory)
-          const availableDocuments = await this.prisma.knowledgeDocument.findMany({
-            where: { knowledgeBaseId: session.knowledgeBaseId, qualityStatus: { not: 3 } },
-            select: { id: true },
-          })
-          const availableDocumentIds = availableDocuments.map(document => document.id)
-          const historyDocumentIds = this.resolveConversationDocumentIds(historyMessages, availableDocumentIds)
-          const documentIds = historyDocumentIds.length > 0 ? historyDocumentIds : availableDocumentIds
-          if (historyDocumentIds.length > 0) {
-            this.logger.log(`[V2] 会话追问锁定教材文档: ${historyDocumentIds.join(',')}`)
+          let retrievedChunks: ChunkResult[] = []
+          let suppliedSources: SourceCitation[] | undefined
+          let retrievalMode: 'section_location' | 'outline' | 'semantic' = 'semantic'
+          let supplyFailure: string | null = null
+
+          if (usesContentSupply) {
+            const resolution = await this.contentSupply!.resolve({
+              requesterRef: `student:${userId}`,
+              contentRef: `knowledge-base:${session.knowledgeBaseId}`,
+              query: retrievalQuestion,
+              sourceRefs: this.resolveConversationDocumentRefs(historyMessages),
+              limit: 8,
+            })
+            if (resolution.status === 'ready') {
+              retrievedChunks = toLegacyContentChunks(resolution)
+              suppliedSources = toLegacyContentSources(resolution)
+              retrievalMode = resolution.retrievalMode
+            } else if (resolution.status === 'not_accessible') {
+              throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
+            } else if (resolution.status === 'not_ready') {
+              supplyFailure = '当前教材的语义索引尚未就绪，请稍后再试。'
+            } else {
+              supplyFailure = '教材检索或 AI 老师暂时不可用，请稍后再试。'
+            }
+          } else {
+            const availableDocuments = await this.prisma.knowledgeDocument.findMany({
+              where: { knowledgeBaseId: session.knowledgeBaseId, qualityStatus: { not: 3 } },
+              select: { id: true },
+            })
+            const availableDocumentIds = availableDocuments.map(document => document.id)
+            const historyDocumentIds = this.resolveConversationDocumentIds(historyMessages, availableDocumentIds)
+            const documentIds = historyDocumentIds.length > 0 ? historyDocumentIds : availableDocumentIds
+            if (historyDocumentIds.length > 0) {
+              this.logger.log(`[V2] 会话追问锁定教材文档: ${historyDocumentIds.join(',')}`)
+            }
+            retrievedChunks = documentIds.length > 0
+              ? await this.retrieval.retrieve(retrievalQuestion, [session.knowledgeBaseId], 8, documentIds)
+              : []
+            retrievalMode = this.retrieval.isDeterministicSectionLocationRequest?.(retrievalQuestion)
+              ? 'section_location'
+              : this.retrieval.isDeterministicOutlineRequest?.(retrievalQuestion)
+                ? 'outline'
+                : 'semantic'
           }
-          const retrievedChunks = documentIds.length > 0
-            ? await this.retrieval.retrieve(retrievalQuestion, [session.knowledgeBaseId], 8, documentIds)
-            : []
           const questionScopedChunks = this.filterChunksToExplicitQuestionScope(retrievedChunks, retrievalQuestion)
           const chunks = this.filterChunksToConversationScope(questionScopedChunks, historyMessages, dto.content)
-          const retrievalMode = this.retrieval.isDeterministicSectionLocationRequest?.(retrievalQuestion)
-            ? 'section_location'
-            : this.retrieval.isDeterministicOutlineRequest?.(retrievalQuestion)
-              ? 'outline'
-              : 'semantic'
-          queryDetail = {
+          if (supplyFailure) {
+            assistantContent = supplyFailure
+          } else {
+            queryDetail = {
             queryPerformed: true,
             knowledgeBaseId: session.knowledgeBaseId,
             totalFound: chunks.length,
             retrievalMode,
-          }
+            }
           if (chunks.length === 0) {
             assistantContent = '当前教材中没有找到足以支持这个问题的内容。你可以换一种说法再问。'
           } else if (this.retrieval.isMissingChapterResult?.(chunks)) {
             assistantContent = chunks[0].content
             responseSources = []
           } else {
-            const candidateSources = await this.sourceCitations.resolve(chunks)
+            const candidateSources = suppliedSources
+              ? filterLegacyContentSources(suppliedSources, chunks)
+              : await this.sourceCitations.resolve(chunks)
             responseSources = candidateSources.slice(0, 3)
             const deterministicOutline = chunks.every(chunk => chunk.chunkId <= 0)
               && (this.retrieval.isDeterministicOutlineRequest?.(retrievalQuestion) ?? false)
@@ -1190,8 +1231,10 @@ export class StudentV2Service {
               }
             }
           }
+          }
         }
       } catch (error: any) {
+        if (error instanceof ForbiddenException) throw error
         this.logger.error(`[V2] 教材问答失败 session=${sessionId}: ${error?.message || error}`)
         assistantContent = '教材检索或 AI 老师暂时不可用，请稍后再试。'
       }
@@ -1411,6 +1454,20 @@ export class StudentV2Service {
         .filter(documentId => Number.isInteger(documentId) && available.has(documentId)))]
       if (documentIds.length === 1) return documentIds
       if (documentIds.length > 1) return []
+    }
+    return []
+  }
+
+  private resolveConversationDocumentRefs(
+    historyMessages: Array<{ role: string; sources?: unknown }>,
+  ): string[] {
+    for (const message of [...historyMessages].reverse()) {
+      if (message.role !== 'assistant' || !Array.isArray(message.sources)) continue
+      const refs = [...new Set(message.sources
+        .map((source: any) => Number(source?.documentId))
+        .filter(documentId => Number.isInteger(documentId) && documentId > 0)
+        .map(documentId => `document:${documentId}`))]
+      return refs.length === 1 ? refs : []
     }
     return []
   }

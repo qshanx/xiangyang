@@ -24,12 +24,13 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | P2-A 范围已与其他任务分离；另有持续变动且未归属本次提交的产品架构/UI 原型工作树（`CONTEXT.md`、`.scratch/`、`prototypes/ui-redesign/`），本地 `main` 跟踪 `origin/main` | P2-A 单独归档；其他工作树由对应产品任务确认；保持本地/远程 `main` 同步 | 黄 |
+| Git 文件级状态项 | P2-B 范围已与其他任务分离；另有持续变动且未归属本次提交的家庭学习、产品架构/UI 原型工作树，本地 `main` 跟踪 `origin/main` | P2-B 单独归档；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 3560 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
-| 后端 Nest Module 文件 | 28 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | 63 个 `*.spec.ts`；全量 331/331 通过 | 保持 LearningUnit/LearningEvidence Interface 纯度；迁移状态所有权时保持事务与外部兼容 | 绿 |
+| 后端 Nest Module 文件 | 29 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
+| 后端测试基线 | 65 个 `*.spec.ts`；全量 337/337 通过 | 保持 LearningUnit/LearningEvidence/ContentSupply Interface 纯度；迁移状态所有权时保持事务与外部兼容 | 绿 |
 | 统一学习事实 | `LearningEvidence` v1、Prisma/In-memory Adapter 和追加式表已建立；V2 Ask 事务内写入 | 逐条收口 V1 Ask、StudyRecord、练习、错题、订正和任务；生产先执行 migration | 黄 |
+| 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 语义 Ask 只消费稳定引用和失败态 | 逐条收口 outline/section、V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 3 个文件；10/10 通过；build 通过 | 关键三端投影和权限路径有回归覆盖 | 黄 |
 | OCR 测试基线 | 3 个文件；8/8 通过 | HTTP Adapter 的成功、超时和降级路径持续覆盖 | 绿 |
 | AI 网关测试基线 | 网关 9 项 Chat 契约通过；业务侧 Chat Port + V1 SSE/V2 非流式默认关闭试点通过 | 先按发布审批配置灰度；`/v1/embeddings` 仍待迁 | 黄 |
@@ -40,7 +41,8 @@
 - `learning-core/public/v1` 已激活 Ask 与 V1 SSE Interface，V1/V2 当前公开问答路径已接入 Legacy Adapter；这是兼容切入点，不是状态所有权迁移完成。
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A 已建立 LearningEvidence 单一 Interface 和首条 V2 Ask 事实链，但不能把“有新表”表述为全部学习事实已收口；旧事实写入仍需逐条迁移。
-- 下一步按 Issue #5 建立 ContentSupply 稳定内容引用，不顺手开始画像、教师干预或家长投影。
+- P2-B 已建立 ContentSupply 稳定内容引用，并接入一条 V2 语义 Ask 纵向切片；outline/section、V1 Ask、原始查询和导入编排仍在兼容窗。
+- 下一步按 Issue #6 跑通知识点 3 题微测与订正闭环，复用 LearningUnit、LearningEvidence 和 ContentSupply，不顺手开始画像、教师干预或家长投影。
 - `StudentService` 同时承担聊天、课程、练习、错题、任务、报告和来源文件访问，Interface 与实现都过宽。
 - 多个业务 Module 仍直接注入全局 Prisma；LearningEvidence 已拥有新事实表，但旧 `StudyRecord`、练习、错题、订正、任务和画像写入尚未归一。
 - `knowledge-admin`、`document-parser`、`outline`、`blockify`、`rag` 和 `ocr` 形成高耦合导入链，需通过教材导入用例而不是目录名验证改动。

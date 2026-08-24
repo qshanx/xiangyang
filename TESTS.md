@@ -24,6 +24,9 @@
 | TEST-EVIDENCE-001 | 未来受信任 Module 只通过 v1 Interface 写入和查询类型化学习事实 | `learning-evidence-interface.spec.ts` 的 In-memory/Prisma Adapter 场景 | 已覆盖 |
 | TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
 | TEST-EVIDENCE-003 | V2 LearningUnit Ask 在同一消息事务写入 `tutor_answered`，外部 HTTP 兼容形状不新增字段 | `learning-evidence-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
+| TEST-CONTENT-001 | 未来 Module 只通过 v1 Interface 获取稳定内容、来源和修订引用，不接触 ORM/解析/向量/文件路径字段 | `content-supply-interface.spec.ts` 的 In-memory/Prisma Adapter 与纯度检查 | 已覆盖 |
+| TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果 | `content-supply-interface.spec.ts` | 已覆盖 |
+| TEST-CONTENT-003 | V2 LearningUnit 语义 Ask 只经 ContentSupply 完成授权、就绪、检索和来源解析，同时保持旧响应兼容 | `content-supply-ask.spec.ts` | 已覆盖 |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -98,3 +101,13 @@
 | 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 331/331 通过；构建通过 |
 
 P2-A 只迁入 V2 Ask 事实。V1 Ask、`StudyRecord`、练习、错题、订正和任务仍是后续收口范围。
+
+## 2026-08-24 P2-B 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| ContentSupply Interface / Adapter | `content-supply-interface.spec.ts` | 未来 Module、In-memory/Prisma Adapter、稳定引用、稳定失败态、空范围拒绝与公开类型纯度通过 |
+| V2 语义 Ask 接入 | `content-supply-ask.spec.ts` + LearningUnit/V2 定向回归 | 调用方不绕过授权、就绪、检索或来源组装；ready/not_ready/not_accessible/failed 与旧响应兼容 |
+| 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 337/337 通过；构建通过 |
+
+P2-B 只迁入 V2 语义 Ask 的读取链。outline/section、原始教材查询、V1 Ask 和导入编排仍是兼容范围。

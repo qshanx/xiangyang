@@ -1,6 +1,6 @@
 # CONTRACT.md —— 学习问答外部契约
 
-> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask 与 LearningEvidence v1 内部 Interface 已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
+> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask、LearningEvidence v1 与 ContentSupply v1 内部 Interface 已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
 ## 全局 HTTP 契约
 
@@ -232,6 +232,24 @@ interface LearningEvidence {
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
 P2-A 不表示全部学习事实已迁移。`StudyRecord`、练习、错题、订正、任务和 V1 Ask 仍处于兼容窗。
+
+## P2-B ContentSupply v1 内部契约
+
+当前权威定义是 `backend/src/learning-core/content/public/v1/`：
+
+```ts
+interface ContentSupply {
+  resolve(request: ContentSupplyRequest): Promise<ContentSupplyResolution>
+}
+```
+
+- 请求只包含受信任 `requesterRef`、不透明 `contentRef`、问题、可选 `sourceRefs` 和结果上限；调用方不传数据库 ID、文件路径、解析状态或向量配置。
+- `ready` 结果只返回稳定的 content/source/document/excerpt/revision 引用、检索模式、教材片段和来源身份。当前旧 RAG 数字标识的解析只存在于 ContentSupply 内部兼容层，不泄漏给未来调用 Module。
+- 不可用结果固定为 `not_ready | not_accessible | failed`，并配套稳定 code；无效的显式来源范围按空范围处理，不能回退成全库检索。
+- 生产 `CONTENT_SUPPLY` 必须由 Nest 组装并绑定 `PrismaContentSupplyAdapter`；测试和未来 Module 可使用 `InMemoryContentSupply`。生产调用不得静默绕过该 token。
+- 当前仅 V2 `LearningUnit` 的语义 Ask 接入；外部 V2 `SourceCitation`、回答、`queryDetail` 和错误语义保持兼容。outline/section、原始教材查询和导入命令仍在旧路径，不能据此宣称全部内容链已收口。
+
+ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、Embedding、存储或 ORM 细节变成公共契约；这些实现可以替换而不要求调用 Module 修改。
 
 ## 变更规则
 

@@ -33,3 +33,5 @@
 ## [2026-08-24] refactor | 完成 P1-D V1 SSE 到 `LearningUnit.stream` 的收口，Controller 只保留 HTTP/SSE 转换；ChatCompletionPort 增加流式 alias 能力和默认关闭的 V1 试点，保持来源、附件、稳定错误与先用户后助手的持久化顺序；后端 326/326 通过，未切生产流量
 
 ## [2026-08-24] refactor | 完成 P2-A LearningEvidence v1 类型化 `record/query`、Prisma/In-memory Adapter、追加式事实 migration 与 ADR；V2 LearningUnit Ask 已在消息事务内写入 `tutor_answered` 并返回内部 evidenceRefs，外部 HTTP 兼容不变；后端 331/331 与构建通过，未操作生产数据库
+
+## [2026-08-24] refactor | 完成 P2-B ContentSupply v1 稳定内容/来源引用、Prisma/In-memory Adapter 与 V2 语义 Ask 纵向切片；授权、就绪、文档范围、检索和来源组装收进深模块，外部 V2 来源兼容不变；后端 337/337 与构建通过

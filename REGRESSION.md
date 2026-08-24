@@ -10,6 +10,7 @@
 | `backend/src/student-v2/` | `AiTeacherV2.vue`、V2 反馈与原始教材查询 | V2 messages/feedback/query/section spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-004、TEST-TUTOR-005、TEST-TUTOR-007、TEST-TUTOR-008、TEST-TUTOR-009 |
 | `backend/src/learning-core/` Interface / Adapter | V1 非流式 + SSE controller、V2 非流式 controller、Student V1/V2 服务、两套对话表 | LearningUnit 纯度/内存测试 + V1/V2 HTTP/SSE 转换 + 兼容特征 + 后端 build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-CONTRACT-001 |
 | `backend/src/learning-core/evidence/`、`LearningEvidenceRecord` | V2 LearningUnit Ask、未来画像/投影/任务 Module、Prisma migration | Evidence Interface/In-memory/Prisma Adapter + V2 Ask 事务 + Prisma validate/generate + 后端全量/build | TEST-EVIDENCE-001、TEST-EVIDENCE-002、TEST-EVIDENCE-003 |
+| `backend/src/learning-core/content/` | V2 语义 Ask、未来微测/推荐 Module、RAG/来源服务 | ContentSupply Interface/In-memory/Prisma Adapter + V2 Ask 兼容 + RAG/OCR + 后端全量/build | TEST-CONTENT-001、TEST-CONTENT-002、TEST-CONTENT-003、TEST-TUTOR-006、TEST-TUTOR-007 |
 | `backend/src/learning-core/ports/`、`adapters/ai-gateway/` | V2 非流式 Chat、V1 SSE Chat、RAG LLM、境外 AI Gateway | Chat Port/内存 Adapter + V1/V2 Gateway 试点 + AI 边界扫描 + Gateway 契约 + 后端 build | TEST-AI-GATEWAY-001、TEST-AI-BOUNDARY-001、TEST-TUTOR-005、TEST-TUTOR-008、TEST-TUTOR-010 |
 | `backend/src/rag/` 检索/引用/LLM | Student V1/V2、Knowledge Admin 解析与重建 | retrieval/source/embedding/LLM/RAG quality + 后端 build | TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-007、TEST-TUTOR-008 |
 | `backend/src/knowledge-admin/`、`document-parser/`、`outline/`、`blockify/` | 知识库管理页、OCR Adapter、RAG 检索和来源 | 教材解析/章节/页码/黄金目录 spec + RAG 质量 dry-run | TEST-TUTOR-006、TEST-TUTOR-007 |
@@ -31,6 +32,8 @@ cd backend && node --test --require ts-node/register \
   test/learning-unit-http-adapter.spec.ts \
   test/learning-evidence-interface.spec.ts \
   test/learning-evidence-ask.spec.ts \
+  test/content-supply-interface.spec.ts \
+  test/content-supply-ask.spec.ts \
   test/chat-completion-port.spec.ts \
   test/student-v1-sse-gateway-pilot.spec.ts \
   test/student-v2-gateway-pilot.spec.ts \
