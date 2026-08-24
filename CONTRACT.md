@@ -351,7 +351,7 @@ interface LearningProjection {
 - 三个角色 Adapter 只从 `learning-core/public/v1` 导入公共契约，共用外层 `common/learning-core-http.ts` 的请求/关联标识生成与稳定错误转换；不导入核心内部 Adapter，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
 - 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/accessAuditRef/activity`；学生 `learner_full` 可含知识点证据计数和 `evidenceRefs`，家长 `guardian_summary` 必须删除两者，教师 `instructor_summary` 可含两者但必须同时返回可验证 `teachingScope` 和 `learning_summary_without_private_content` 字段策略。
 - 无事实不是空白成功：返回 `status: insufficient_data`、`asOf: null`；投影落后于事实版本时返回 `freshness: updating`。授权、审计或依赖失败按 Learning Core 稳定错误映射为 HTTP 状态。
-- 学生首页画像区域与主 Dashboard 同时发起读取，但不得阻塞主页先展示；`/api/student/learning-insight` 只将稳定阶段码映射为“需要强化 / 等待思路阐述 / 初步掌握 / 证据积累中”数量，保留整体 `insufficient_data` 和 `updating` 语义。该投影读取迟缓或失败时只保持局部加载/降级，不将旧 Dashboard `weakPoints` 回退为掌握结论。其他学生字段、家长 `learning-overview`/页面、教师页面、周期报告和班级工作清单仍未激活；不得因这一字段切流宣称家庭闭环或三端页面已经完成。
+- 学生首页和学习分析页的画像区域都与各自主数据同时发起读取，但不得阻塞主内容先展示；两处只经前端 `learning-insight` Module 将 `/api/student/learning-insight` 的稳定阶段码映射为“需要强化 / 等待思路阐述 / 初步掌握 / 证据积累中”数量，保留整体 `insufficient_data` 和 `updating` 语义。该 Module 统一收口局部加载/失败、重试时过期响应丢弃和主页非阻塞；不将旧 Dashboard `weakPoints` 或 `study-analysis.weakKnowledge` 回退为掌握结论。其他学生字段、家长 `learning-overview`/页面、教师页面、周期报告和班级工作清单仍未激活；不得因这两处学生页面切流宣称家庭闭环或三端页面已经完成。
 
 ## P2-B ContentSupply v1 内部契约
 

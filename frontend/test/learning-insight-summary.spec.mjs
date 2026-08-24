@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  startLearningInsightPageLoad,
+  createLearningInsightPageResource,
   summarizeLearningInsight,
 } from '../src/modules/learning-insight.ts'
 
@@ -50,25 +50,64 @@ test('证据不足或投影落后时不伪造学习结论', () => {
   })
 })
 
-test('可选画像一直未完成时主页数据仍先返回', async () => {
-  let insightStarted = false
-  const loads = startLearningInsightPageLoad({
-    loadPage: async () => ({ profile: { name: '小向' } }),
-    loadInsight: () => {
-      insightStarted = true
-      return new Promise(() => {})
-    },
-  })
+test('画像一直未完成时深 Module 仍先返回主页数据', async () => {
+  const resource = createLearningInsightPageResource(
+    () => new Promise(() => {}),
+  )
 
-  assert.equal(insightStarted, true)
-  assert.deepEqual(await loads.page, { profile: { name: '小向' } })
+  const page = await resource.load(async () => ({ page: 'analysis' }))
+
+  assert.deepEqual(page, { page: 'analysis' })
+  assert.deepEqual(resource.state.value, { status: 'loading' })
 })
 
-test('可选画像失败被收敛为局部降级结果', async () => {
-  const loads = startLearningInsightPageLoad({
-    loadPage: async () => ({ profile: { name: '小向' } }),
-    loadInsight: async () => { throw new Error('projection unavailable') },
+test('画像异步失败被收敛为局部降级状态', async () => {
+  const resource = createLearningInsightPageResource(
+    async () => { throw new Error('projection unavailable') },
+  )
+
+  const page = await resource.load(async () => ({ page: 'analysis' }))
+  await Promise.resolve()
+
+  assert.deepEqual(page, { page: 'analysis' })
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+})
+
+test('重试后较旧的画像响应不得覆盖新结果', async () => {
+  const resolvers = []
+  const resource = createLearningInsightPageResource(
+    () => new Promise(resolve => resolvers.push(resolve)),
+  )
+
+  await resource.load(async () => ({ run: 1 }))
+  await resource.load(async () => ({ run: 2 }))
+  resolvers[1]({
+    status: 'observed',
+    freshness: 'current',
+    knowledgePoints: [{ stage: 'initial_mastery' }],
+  })
+  await Promise.resolve()
+  resolvers[0]({
+    status: 'insufficient_data',
+    freshness: 'updating',
+    knowledgePoints: [],
+  })
+  await Promise.resolve()
+
+  assert.equal(resource.state.value.status, 'loaded')
+  assert.equal(resource.state.value.summary.title, '学习画像')
+  assert.deepEqual(resource.state.value.summary.groups, [
+    { stage: 'initial_mastery', label: '初步掌握', count: 1 },
+  ])
+})
+
+test('画像 Adapter 同步抛错也只降级局部状态', async () => {
+  const resource = createLearningInsightPageResource(() => {
+    throw new Error('adapter failed before returning a promise')
   })
 
-  assert.deepEqual(await loads.insight, { status: 'failed' })
+  const page = await resource.load(async () => ({ page: 'analysis' }))
+
+  assert.deepEqual(page, { page: 'analysis' })
+  assert.deepEqual(resource.state.value, { status: 'failed' })
 })

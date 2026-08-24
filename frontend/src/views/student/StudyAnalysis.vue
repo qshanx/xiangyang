@@ -57,17 +57,7 @@
       </div>
 
       <div class="section">
-        <h3 class="section-title">📌 薄弱知识</h3>
-        <div v-if="sortedWeak.length > 0" class="weak-list">
-          <div class="weak-card" v-for="w in sortedWeak" :key="w.subject" @click="goWrongBook(w.subject)">
-            <div class="weak-card-body">
-              <span class="weak-subj">📕 {{ w.subject }}</span>
-              <span class="weak-count">{{ w.count }}道错题</span>
-            </div>
-            <span class="weak-arrow">立即复习 →</span>
-          </div>
-        </div>
-        <div v-else class="empty-minor">暂无薄弱知识</div>
+        <LearningInsightCard :state="insightState" />
       </div>
 
       <div class="section">
@@ -93,6 +83,9 @@ import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/request'
+import { getStudentLearningInsight } from '@/api/student'
+import { createLearningInsightPageResource } from '@/modules/learning-insight'
+import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import { ElMessage } from 'element-plus'
 
 const router = useRouter()
@@ -101,6 +94,10 @@ const stats = reactive({ totalMinutes: 0, lessonCount: 0, completionRate: 0, acc
 const accuracyTrend = ref<any[]>([])
 const courseProgress = ref<any[]>([])
 const weakKnowledge = ref<any[]>([])
+const {
+  state: insightState,
+  load: loadAnalysisWithInsight,
+} = createLearningInsightPageResource(async () => (await getStudentLearningInsight()).data)
 
 function goBack() {
   if (window.history.length > 1) router.back()
@@ -179,8 +176,10 @@ const suggs = computed(() => {
 async function loadAnalysis() {
   loading.value = true
   try {
-    const res = await request.get('/student/study-analysis')
-    const data = res?.data || res || {}
+    const data: any = await loadAnalysisWithInsight(async () => {
+      const response: any = await request.get('/student/study-analysis')
+      return response?.data || response || {}
+    })
     Object.assign(stats, data.stats || {})
     accuracyTrend.value = (data.accuracyTrend || []).map((d: any) => ({ ...d, accuracy: d.accuracy < 0 ? 0 : d.accuracy }))
     courseProgress.value = data.courseProgress || []
@@ -223,15 +222,6 @@ onMounted(() => { loadAnalysis() })
 .course-meta { font-size: 12px; color: var(--color-text-secondary); }
 .course-btn { padding: 7px 16px; border: none; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; font-size: 13px; cursor: pointer; white-space: nowrap; transition: all var(--transition-fast); }
 .course-btn:hover { background: var(--color-primary-dark); transform: translateY(-1px); }
-
-/* Weak knowledge */
-.weak-list { display: flex; flex-direction: column; gap: var(--space-sm); }
-.weak-card { display: flex; align-items: center; justify-content: space-between; background: var(--color-bg-card); border-radius: var(--radius-lg); padding: 14px 18px; box-shadow: var(--shadow-sm); cursor: pointer; transition: all var(--transition-fast); }
-.weak-card:hover { transform: translateX(3px); box-shadow: var(--shadow-md); }
-.weak-card-body { display: flex; align-items: center; gap: 10px; }
-.weak-subj { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
-.weak-count { font-size: 13px; color: var(--color-danger); }
-.weak-arrow { font-size: 13px; color: var(--color-primary); font-weight: 500; }
 
 /* Suggestions */
 .suggestion-list { display: flex; flex-direction: column; gap: var(--space-sm); }

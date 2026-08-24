@@ -1,3 +1,5 @@
+import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
+
 export type LearningInsightStage =
   | 'insufficient_data'
   | 'needs_reinforcement'
@@ -9,10 +11,6 @@ export type LearningInsightProjection = {
   freshness: 'current' | 'updating'
   knowledgePoints: Array<{ stage: LearningInsightStage }>
 }
-
-export type LearningInsightLoadResult =
-  | { status: 'loaded'; data: LearningInsightProjection }
-  | { status: 'failed' }
 
 export type LearningInsightSummary = {
   state: 'insufficient_data' | 'observed'
@@ -26,6 +24,16 @@ export type LearningInsightSummary = {
   }>
 }
 
+export type LearningInsightViewState =
+  | { status: 'loading' }
+  | { status: 'loaded'; summary: LearningInsightSummary }
+  | { status: 'failed' }
+
+export type LearningInsightPageResource = {
+  state: DeepReadonly<Ref<LearningInsightViewState>>
+  load<TPage>(loadPage: () => Promise<TPage>): Promise<TPage>
+}
+
 const visibleStages = [
   { stage: 'needs_reinforcement', label: '需要强化' },
   { stage: 'awaiting_teachback', label: '等待思路阐述' },
@@ -33,19 +41,34 @@ const visibleStages = [
   { stage: 'insufficient_data', label: '证据积累中' },
 ] as const
 
-export function startLearningInsightPageLoad<TPage>(options: {
-  loadPage: () => Promise<TPage>
-  loadInsight: () => Promise<LearningInsightProjection>
-}): {
-  page: Promise<TPage>
-  insight: Promise<LearningInsightLoadResult>
-} {
-  const page = options.loadPage()
-  const insight = options.loadInsight().then<LearningInsightLoadResult, LearningInsightLoadResult>(
-    data => ({ status: 'loaded', data }),
-    () => ({ status: 'failed' }),
-  )
-  return { page, insight }
+export function createLearningInsightPageResource(
+  loadInsight: () => Promise<LearningInsightProjection>,
+): LearningInsightPageResource {
+  const state = ref<LearningInsightViewState>({ status: 'loading' })
+  let loadRun = 0
+
+  return {
+    state: readonly(state),
+    load<TPage>(loadPage: () => Promise<TPage>): Promise<TPage> {
+      const currentRun = ++loadRun
+      state.value = { status: 'loading' }
+      try {
+        void loadInsight().then(
+          projection => {
+            if (currentRun !== loadRun) return
+            state.value = { status: 'loaded', summary: summarizeLearningInsight(projection) }
+          },
+          () => {
+            if (currentRun !== loadRun) return
+            state.value = { status: 'failed' }
+          },
+        )
+      } catch {
+        state.value = { status: 'failed' }
+      }
+      return loadPage()
+    },
+  }
 }
 
 export function summarizeLearningInsight(
