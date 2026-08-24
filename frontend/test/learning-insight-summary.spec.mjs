@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   createAuthorizedLearningLearnerListResource,
@@ -259,4 +260,17 @@ test('画像 HTTP Adapter 拒绝畸形投影和授权清单', async () => {
     () => malformedRoster.listAuthorizedLearners(),
     /learning_insight_invalid_response/,
   )
+})
+
+test('学生成长档案只通过共享画像 Module 表达掌握阶段', () => {
+  const source = readFileSync(
+    new URL('../src/views/student/Report.vue', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /<LearningInsightCard :state="insightState" \/>/)
+  assert.match(source, /createLearningInsightPageResource\(\(\) => learningInsightHttpAdapter\.read\(\{ role: 'student' \}\)\)/)
+  assert.match(source, /loadReportWithInsight\(async \(\) =>/)
+  assert.doesNotMatch(source, /\babilityChanges\b/)
+  assert.equal(source.match(/learningInsightHttpAdapter\.read/g)?.length, 1)
 })

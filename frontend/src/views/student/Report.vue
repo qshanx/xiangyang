@@ -120,147 +120,12 @@
 </section>
 
       <!-- ════════════════════════════════════════════ -->
-      <!-- 第二行并排：能力变化 55% + 成长档案 45%        -->
+      <!-- 第二行：授权学习画像 + 成长档案 -->
       <!-- ════════════════════════════════════════════ -->
-      <div class="row-2col ability-row">
-        <!-- ═══ 模块二：学习能力画像 ═══ -->
-        <section class="module module-ability">
-          <div class="ac-header">
-            <h3 class="module-title" style="margin-bottom:2px">学习能力画像</h3>
-            <span class="ac-subtitle">持续记录各学科成长趋势，帮助你发现优势与短板。</span>
-          </div>
-
-          <!-- 能力变化总结 -->
-          <div v-if="data.abilityChanges.hasEnoughData && !selectedSubject" class="ac-summary">
-            <div class="acs-row">
-              <span class="acs-label">最近7天</span>
-              <span class="acs-change" :class="overallChangeClassSafe">
-                {{ overallChangeTextSafe }}
-              </span>
-            </div>
-            <div v-if="data.abilityChanges?.highlights?.bestSubject" class="acs-detail">
-              <span class="acs-dot acs-dot-best"></span>提升最快：<strong>{{ data.abilityChanges?.highlights?.improvedMost || '--' }}</strong>
-            </div>
-            <div v-if="data.abilityChanges?.highlights?.weakestSubject" class="acs-detail">
-              <span class="acs-dot acs-dot-warn"></span>需重点关注：<strong>{{ data.abilityChanges?.highlights?.weakestSubject }}</strong>
-            </div>
-            <div class="acs-text">{{ data.abilityChanges?.summary?.text || '' }}</div>
-          </div>
-          <div v-if="!data.abilityChanges.hasEnoughData && !selectedSubject" class="ac-summary ac-summary-empty">
-            暂无历史数据，继续学习后系统将自动生成能力变化分析。
-          </div>
-
-          <!-- 雷达图（放大，占主体） -->
-          <div class="radar-main">
-            <!-- 有数据时 -->
-            <template v-if="data.abilityChanges.radarCurrent && data.abilityChanges.radarCurrent.length >= 2">
-              <div class="radar-chart-wrap radar-chart-lg" @mouseleave="onRadarLeave">
-                <svg :viewBox="'0 0 ' + rSizeLg + ' ' + rSizeLg" width="100%" :height="rSizeLg" class="radar-svg">
-                  <!-- 网格 -->
-                  <polygon v-for="lv in [0.2,0.4,0.6,0.8,1]" :key="lv"
-                    :points="rGridLg(lv, radarLabelsLg)" fill="none" stroke="#F0F0F0" stroke-width="1" />
-                  <!-- 轴线 -->
-                  <line v-for="(_, i) in radarLabelsLg" :key="'ax'+i"
-                    :x1="rCxLg" :y1="rCyLg" :x2="rPointLg(i, 1, radarLabelsLg).x" :y2="rPointLg(i, 1, radarLabelsLg).y"
-                    stroke="#ECECEC" stroke-width="1" stroke-dasharray="3,2" :class="{ 'axis-highlight': hoveredSubject === i }" />
-                  <!-- 历史能力（可切换） -->
-                  <polygon v-if="showHistory && hasRadarHistory" :points="rDataPolyLg(historyValsLg)" fill="rgba(192,196,204,0.2)" stroke="#C0C4CC" stroke-width="1.5" stroke-dasharray="4,2" class="poly-history" />
-                  <!-- 最近能力（可切换） -->
-                  <polygon v-if="showCurrent" :points="rDataPolyLg(currentValsLg)" fill="rgba(255,184,77,0.25)" stroke="#FFB84D" stroke-width="2" class="poly-current" />
-                  <!-- 历史能力节点 -->
-                  <circle v-for="(v, i) in historyValsLg" :key="'h'+i"
-                    v-if="showHistory && hasRadarHistory"
-                    :cx="rPointLg(i, Math.max(v / 100, 0.02), radarLabelsLg).x"
-                    :cy="rPointLg(i, Math.max(v / 100, 0.02), radarLabelsLg).y"
-                    r="4" fill="#C0C4CC" stroke="#fff" stroke-width="1.5" class="node-history"
-                    @mouseenter="hoveredSubject=i;hoveredIsHistory=true;tooltipVisible=true" @mouseleave="onNodeLeave()" @click="selectSubject(i)" />
-                  <!-- 最近能力节点 -->
-                  <circle v-for="(v, i) in currentValsLg" :key="'c'+i"
-                    v-if="showCurrent"
-                    :cx="rPointLg(i, Math.max(v / 100, 0.02), radarLabelsLg).x"
-                    :cy="rPointLg(i, Math.max(v / 100, 0.02), radarLabelsLg).y"
-                    r="6" fill="#FFB84D" stroke="#fff" stroke-width="2" class="node-current"
-                    :class="{ 'node-hover': hoveredSubject === i, 'node-selected': selectedSubjectIdx === i }"
-                    @mouseenter="onNodeEnter(i)" @mouseleave="onNodeLeave()" @click="selectSubject(i)" />
-                  <!-- 标签 -->
-                  <text v-for="(lbl, i) in radarLabelsLg" :key="'lb'+i"
-                    :x="rPointLg(i, 1.22, radarLabelsLg).x" :y="rPointLg(i, 1.22, radarLabelsLg).y"
-                    text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#606266" font-weight="500"
-                    :class="{ 'label-active': hoveredSubject === i || selectedSubjectIdx === i }"
-                    @mouseenter="onNodeEnter(i)" @click="selectSubject(i)" style="cursor:pointer">{{ lbl }}</text>
-                </svg>
-              </div>
-
-              <!-- Hover Tooltip — 产品级信息卡 -->
-              <transition name="tooltip-fade">
-                <div v-if="hoveredSubject >= 0 && hoveredSubject < subjectDetails.length" class="radar-tooltip"
-                  :style="tooltipPos">
-                  <div class="rt-hdr">{{ subjectDetails[hoveredSubject]?.subject }}</div>
-                  <div class="rt-r"><span class="rt-l">当前能力</span><span class="rt-v rt-cur">{{ currentValsLg[hoveredSubject] }}分</span></div>
-                  <div v-if="hasRadarHistory" class="rt-r"><span class="rt-l">历史能力</span><span class="rt-v rt-his">{{ historyValsLg[hoveredSubject] }}分</span></div>
-                  <div v-if="hasRadarHistory" class="rt-r">
-                    <span class="rt-l">能力变化</span>
-                    <span class="rt-v" :class="changeClass(subjectDetails[hoveredSubject])">{{ changeTextShort(subjectDetails[hoveredSubject]) }}</span>
-                  </div>
-                  <div class="rt-r"><span class="rt-l">完成练习</span><span class="rt-v rt-cnt">{{ subjectDetails[hoveredSubject]?.practiceCount }} 题</span></div>
-                  <div class="rt-r"><span class="rt-l">正确率</span><span class="rt-v rt-acc">{{ subjectDetails[hoveredSubject]?.accuracy }}%</span></div>
-                  <div class="rt-r"><span class="rt-l">最近学习</span><span class="rt-v rt-dt">{{ subjectDetails[hoveredSubject]?.lastStudyDate }}</span></div>
-                </div>
-              </transition>
-
-              <!-- 图例（可点击切换） -->
-              <div class="radar-legend">
-                <span v-if="hasRadarHistory" class="legend-item" :class="{ 'legend-dim': !showHistory }" @click="showHistory = !showHistory">
-                  <span class="legend-dot dot-early" :class="{ 'dot-dim': !showHistory }"></span>历史能力
-                </span>
-                <span class="legend-item" :class="{ 'legend-dim': !showCurrent }" @click="showCurrent = !showCurrent">
-                  <span class="legend-dot dot-recent" :class="{ 'dot-dim': !showCurrent }"></span>最近能力
-                </span>
-              </div>
-              <p class="radar-note">用于对比不同学科当前掌握情况，数据来自最近学习与练习记录，不作为成绩排名。</p>
-            </template>
-
-            <!-- 空状态（数据不足） -->
-            <template v-else>
-              <div class="radar-chart-wrap radar-chart-lg rc-empty-state">
-                <svg :viewBox="'0 0 ' + rSizeLg + ' ' + rSizeLg" width="100%" :height="rSizeLg" class="radar-svg">
-                  <polygon v-for="lv in [0.2,0.4,0.6,0.8,1]" :key="lv"
-                    :points="rGridLg(lv, ['语文','数学','英语'])" fill="none" stroke="#F5F5F5" stroke-width="1" />
-                  <line v-for="(_, i) in ['语文','数学','英语']" :key="'ax'+i"
-                    :x1="rCxLg" :y1="rCyLg" :x2="rPointLg(i, 1, ['语文','数学','英语']).x" :y2="rPointLg(i, 1, ['语文','数学','英语']).y"
-                    stroke="#F5F5F5" stroke-width="1" />
-                  <text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle" font-size="13" fill="#C0C4CC">暂无能力成长画像</text>
-                </svg>
-              </div>
-              <p class="rc-empty-text">完成至少两次学习记录后，系统将自动生成你的学习能力画像。</p>
-            </template>
-          </div>
-
-          <!-- 学科详情卡（点击展开） -->
-          <transition name="fade-slide">
-            <div v-if="selectedSubject" class="ac-detail-card">
-              <div class="acd-top">
-                <div class="acd-hdr">
-                  <span class="acd-t">{{ selectedSubject.subject }}</span>
-                  <span class="acd-lvl" :class="'lvl-'+selectedSubject.levelLabel">{{ selectedSubject.levelLabel }}</span>
-                </div>
-                <button class="acd-x" @click="closeDetail">✕</button>
-              </div>
-              <div class="acd-grid">
-                <div class="acd-cell"><span class="acd-cl">当前能力</span><span class="acd-cv acd-orange">{{ selectedSubject.currentScore }}分</span><span class="acd-g" :class="'g-'+scoreGrade(selectedSubject.currentScore)">{{ scoreGrade(selectedSubject.currentScore) }}</span></div>
-                <div class="acd-cell"><span class="acd-cl">历史能力</span><span class="acd-cv acd-gray">{{ selectedSubject.historyScore != null ? selectedSubject.historyScore + '分' : '--' }}</span></div>
-                <div class="acd-cell"><span class="acd-cl">能力变化</span><span class="acd-cv" :class="changeClass(selectedSubject)">{{ changeTextShort(selectedSubject) }}</span></div>
-                <div class="acd-cell"><span class="acd-cl">正确率</span><span class="acd-cv">{{ selectedSubject.accuracy }}%</span></div>
-                <div class="acd-cell"><span class="acd-cl">完成练习</span><span class="acd-cv">{{ selectedSubject.practiceCount }} 题</span></div>
-                <div class="acd-cell"><span class="acd-cl">最近学习</span><span class="acd-cv">{{ selectedSubject.lastStudyDate }}</span></div>
-              </div>
-              <div class="acd-sug">
-                <span class="acd-sg-l">💡 成长建议</span>
-                <p class="acd-sg-t">{{ buildSuggestion(selectedSubject) }}</p>
-              </div>
-            </div>
-          </transition>
-        </section>
+      <div class="row-2col insight-row">
+        <div class="module-insight">
+          <LearningInsightCard :state="insightState" />
+        </div>
 
         <!-- ═══ 模块三：成长档案 ═══ -->
         <section class="module module-archive">
@@ -445,9 +310,24 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { subjectColor } from '@/config/subjectColors'
 import PageHeader from '@/components/PageHeader.vue'
+import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import { LEVEL_ORDER } from '@/mock/reportMock'
 import type { ReportMockData } from '@/mock/reportMock'
 import request from '@/api/request'
+import { learningInsightHttpAdapter } from '@/api/learning-insight'
+import { createLearningInsightPageResource } from '@/modules/learning-insight'
+
+type ReportPageData = Pick<
+  ReportMockData,
+  | 'overview'
+  | 'archive'
+  | 'diagnosis'
+  | 'suggestions'
+  | 'growthOverview'
+  | 'dailyTasks'
+  | 'growthPrediction'
+  | 'timeline'
+>
 
 // ═══════════════════════════════════════════════════
 // 状态管理
@@ -456,20 +336,23 @@ import request from '@/api/request'
 const route = useRoute()
 const pageState = ref<'loading' | 'loaded' | 'error'>('loading')
 const isOffline = ref(false)
-const radarOpen = ref(true)
 
 
 /** URL 参数 mock=empty/error/loading 仅用于 Mock 验收调试 */
 const mockParam = route.query.mock as string | undefined
 
 /** Mock 数据容器 */
-const data = reactive<ReportMockData>({
+const data = reactive<ReportPageData>({
   overview: { level: '', changes: [], weeklyStory: '', summary: '' },
-  abilityChanges: { subjects: [], radarData: null },
   archive: { firstStudyDate: '', totalDays: 0, totalQuestions: 0, completedLessons: 0, consecutiveDays: 0, badges: [] },
   diagnosis: { weakPoints: [] },
   suggestions: [],
 })
+
+const {
+  state: insightState,
+  load: loadReportWithInsight,
+} = createLearningInsightPageResource(() => learningInsightHttpAdapter.read({ role: 'student' }))
 
 // ═══════════════════════════════════════════════════
 // 成长名片 Growth Card 计算属性
@@ -534,167 +417,10 @@ const v6Quests = computed(() => {
   })
 })
 
-const gcWeeklyConsecutive = computed(() => data.archive?.consecutiveDays || 0)
-const gcWeeklyTotalQ = computed(() => gv.value?.weeklyStats?.totalQuestions || 0)
-const gcBestSubj = computed(() => data.abilityChanges?.highlights?.improvedMost || data.abilityChanges?.highlights?.bestSubject || null)
-const gcWeakSubj = computed(() => data.abilityChanges?.highlights?.declineMost || data.abilityChanges?.highlights?.weakestSubject || null)
-
 /** 成长档案等级路径 */
 const levelOrder = LEVEL_ORDER
 const levelList = ['D', 'C', 'B', 'A', 'S']
-const currentLevelIdx = computed(() => { const idx = levelOrder.indexOf(data.overview.level); return idx >= 0 ? idx : -1 })// 雷达图
-// ═══════════════════════════════════════════════════
-
-// ═══════════════════════════════════════════════════
-// ═══════════════════════════════════════════════════
-// 学习能力画像 — Phase 2 交互
-// ═══════════════════════════════════════════════════
-
-const hoveredSubject = ref(-1)
-const hoveredIsHistory = ref(false)
-const selectedSubject: any = ref(null)
-const selectedSubjectIdx = ref(-1)
-const showHistory = ref(true)
-const showCurrent = ref(true)
-const tooltipVisible = ref(false)
-
-/** 学科详情列表（供 tooltip 使用） */
-const subjectDetails = computed(() =>  data.abilityChanges.subjects || [])
-
-/** Tooltip 位置 — 智能定位 */
-const tooltipPos = computed((): any => {
-  const idx = hoveredSubject.value
-  if (idx < 0) return { display: 'none' }
-  const TW = 185
-  const p = rPointLg(idx, 1.2, radarLabelsLg.value)
-  const isLeft = p.x < rCxLg
-  let left = isLeft ? Math.round(p.x + 18) : Math.round(p.x - TW - 18)
-  let top = Math.round(p.y - 50)
-  const M = 6
-  if (left < M) left = M
-  if (left + TW > rSizeLg - M) left = rSizeLg - TW - M
-  if (top < M) top = M
-  if (top + 160 > rSizeLg - M) top = rSizeLg - 166
-  return { left: left + 'px', top: top + 'px' }
-})
-
-function onNodeEnter(idx: number) {
-  hoveredSubject.value = idx
-  tooltipVisible.value = true
-}
-function onNodeLeave() {
-  hoveredSubject.value = -1
-  tooltipVisible.value = false
-}
-function onRadarLeave() {
-  hoveredSubject.value = -1
-  tooltipVisible.value = false
-}
-
-function selectSubject(idx: any) {
-  const details = subjectDetails.value
-  if (idx >= 0 && idx < details.length) {
-    if (selectedSubjectIdx.value === idx) {
-      closeDetail()
-    } else {
-      selectedSubject.value = details[idx]
-      selectedSubjectIdx.value = idx
-    }
-  }
-}
-function closeDetail() {
-  selectedSubject.value = null
-  selectedSubjectIdx.value = -1
-}
-
-function changeTextShort(s: any) {
-  if (!s) return '--'
-  if (s.change == null) return '新增'
-  if (s.change > 0) return '↑ +' + s.change
-  if (s.change < 0) return '↓ ' + s.change
-  return '→ 0'
-}
-
-function scoreGrade(score: any): string { if (score >= 90) return "S"; if (score >= 80) return "A"; if (score >= 60) return "B"; if (score >= 40) return "C"; return "D"; }
-
-function changeClass(s: any) {
-  if (!s || s.change == null) return 'ch-flat'
-  if (s.change > 0) return 'ch-up'
-  if (s.change < 0) return 'ch-down'
-  return 'ch-flat'
-}
-
-function buildSuggestion(s: any): string {
-  if (!s) return ''
-  if (s.suggestion && s.suggestion.length > 10) return s.suggestion
-  if (s.change != null && s.change < -5) return '该学科近期能力有所下降。建议每周至少完成 2 次练习，回顾错题本中的相关题目，重点关注薄弱题型。持续 2 周预计可回升 5~8 分。'
-  if (s.currentScore < 40) return '该学科当前较为薄弱。建议从基础课时开始重新学习，每完成一课时后做对应的练习题巩固。持续投入 1~2 周预计可提升 10~15 分。'
-  if (s.currentScore < 60) return '该学科还有提升空间。建议每周安排固定时间练习，配合错题本复盘。持续 2 周预计可提升 5~10 分。'
-  if (s.currentScore < 80) return '该学科掌握情况良好。建议保持现有学习节奏，适当增加专项练习突破难点。持续巩固有助于进入优秀等级。'
-  return '该学科能力较稳定，继续保持即可。建议适当关注其他薄弱学科，做到均衡发展。'
-}
-
-// ═══════════════════════════════════════════════════
-// 学习能力画像 — 雷达图（放大版）
-// ═══════════════════════════════════════════════════
-// ═══════════════════════════════════════════════════
-
-const rSizeLg = 280
-const rCxLg = rSizeLg / 2
-const rCyLg = rSizeLg / 2
-const rRadiusLg = rSizeLg / 2 - 34
-
-const radarLabelsLg = computed(() =>  {
-  const rc = data.abilityChanges.radarCurrent
-  return rc ? rc.map((r: any) => r.subject) : []
-})
-
-const currentValsLg = computed(() =>  {
-  const rc = data.abilityChanges.radarCurrent
-  return rc ? rc.map((r: any) => r.score) : []
-})
-
-const historyValsLg = computed(() =>  {
-  const rh = data.abilityChanges.radarHistory
-  return rh ? rh.map((r: any) => r.score) : []
-})
-
-const hasRadarHistory = computed(() =>  historyValsLg.value.some(v => v > 0))
-
-function rPointLg(index: number, ratio: number, labels: string[]) {
-  const count = labels.length
-  if (count === 0) return { x: rCxLg, y: rCyLg }
-  const angle = (Math.PI * 2 / count) * index - Math.PI / 2
-  return { x: rCxLg + rRadiusLg * ratio * Math.cos(angle), y: rCyLg + rRadiusLg * ratio * Math.sin(angle) }
-}
-
-function rGridLg(ratio: number, labels: string[]) {
-  return labels.map((_, i) => { const p = rPointLg(i, ratio, labels); return `${p.x},${p.y}` }).join(' ')
-}
-
-function rDataPolyLg(vals: number[]) {
-  const labels = radarLabelsLg.value
-  return labels.map((_, i) => {
-    const ratio = Math.max((vals[i] || 0) / 100, 0.02)
-    const p = rPointLg(i, ratio, labels)
-    return `${p.x},${p.y}`
-  }).join(' ')
-}
-
-/** 能力总结 — 安全访问 */
-const overallChangeSafe = computed(() =>  data.abilityChanges?.summary?.overallChange ?? 0)
-const overallChangeClassSafe = computed(() =>  {
-  const v = overallChangeSafe.value
-  if (v > 0) return 'ch-up'
-  if (v < 0) return 'ch-down'
-  return 'ch-flat'
-})
-const overallChangeTextSafe = computed(() =>  {
-  const v = overallChangeSafe.value
-  if (v > 0) return '↑ +' + v + '%'
-  if (v < 0) return '↓ ' + v + '%'
-  return '→ 0%'
-})
+const currentLevelIdx = computed(() => { const idx = levelOrder.indexOf(data.overview.level); return idx >= 0 ? idx : -1 })
 
 // ═══════════════════════════════════════════════════
 // 成长档案辅助
@@ -844,7 +570,6 @@ async function loadData() {
 
   // 初始化所有模块为空（无 Mock fallback）
   data.archive = { firstStudyDate: '', totalDays: 0, totalQuestions: 0, completedLessons: 0, consecutiveDays: 0, badges: [] }
-  data.abilityChanges = { subjects: [], radarData: null }
   data.diagnosis = { weakPoints: [] }
   data.overview = { level: '', levelText: '', levelReason: '', nextLevel: null, nextLevelTargets: [], changes: [], weeklyStory: '', summary: '' }
   data.suggestions = []
@@ -857,8 +582,10 @@ async function loadData() {
     // 全部 5 个模块均使用真实 API 数据
     if (mockParam !== 'empty') {
       try {
-        const res = await request.get('/student/report')
-        const reportData = res.data || res
+        const reportData = await loadReportWithInsight(async () => {
+          const res = await request.get('/student/report')
+          return res.data || res
+        })
         if (!reportData) throw new Error('no data')
 
         // archive
@@ -869,37 +596,6 @@ async function loadData() {
             archive.firstStudyDate = `${y}年${m}月${d}日`
           }
           data.archive = archive
-        }
-
-        // abilityChanges — 学习能力画像
-        if (reportData.abilityChanges) {
-          const ac = reportData.abilityChanges
-          const subjects = Array.isArray(ac.subjects) ? ac.subjects : []
-          data.abilityChanges = {
-            title: ac.title || '学习能力画像',
-            subtitle: ac.subtitle || '',
-            hasEnoughData: !!ac.hasEnoughData,
-            hasHistory: !!ac.hasHistory,
-            summary: ac.summary || { text: '', overallChange: 0, bestSubject: null, weakestSubject: null },
-            subjects: subjects.map((s: any) => ({
-              subject: s.subject || '',
-              accuracy: s.accuracy ?? 0,
-              currentScore: s.currentScore ?? 0,
-              historyScore: s.historyScore,
-              change: s.change,
-              practiceCount: s.practiceCount ?? 0,
-              lastStudyDate: s.lastStudyDate || '',
-              levelLabel: s.levelLabel || '',
-              suggestion: s.suggestion || '',
-              metricLabel: s.metricLabel || '练习正确率',
-            })),
-            radarData: ac.radarData && Array.isArray(ac.radarData.labels) && ac.radarData.labels.length >= 3
-              ? { labels: ac.radarData.labels, early: ac.radarData.early || [], recent: ac.radarData.recent || [] }
-              : null,
-            radarCurrent: Array.isArray(ac.radarCurrent) ? ac.radarCurrent : [],
-            radarHistory: Array.isArray(ac.radarHistory) ? ac.radarHistory : [],
-            highlights: ac.highlights || { bestSubject: null, weakestSubject: null },
-          }
         }
 
         // diagnosis
@@ -995,9 +691,6 @@ async function loadData() {
     pageState.value = 'error'
   }
 }
-
-/** 当前是否有能力变化数据 */
-const hasAbilityData = computed(() =>  data.abilityChanges.subjects.length > 0)
 
 // ═══════════════════════════════════════════════════
 // 离线检测
@@ -1185,7 +878,6 @@ onUnmounted(() => {
 /* ═══════════════════════════════════════════════
    并排行容器
    ═══════════════════════════════════════════════ */
-.row-2col.ability-row { overflow:visible; }
 .row-2col {
   display: grid;
   grid-template-columns: 55% 45%;
@@ -1197,236 +889,8 @@ onUnmounted(() => {
 }
 
 /* ═══════════════════════════════════════════════
-   模块 2：能力变化
+   模块 2：授权学习画像
    ═══════════════════════════════════════════════ */
-.module-ability {}
-.module-archive {}
-
-/* 学科排行 */
-.subject-rank { margin-bottom: 12px; }
-.sr-row {
-  display: flex;
-  align-items: center;
-  padding: 8px 4px;
-  border-bottom: 1px solid #F5F5F5;
-  transition: background 0.15s;
-  cursor: default;
-}
-.sr-row:hover { background: #F5F6FA; }
-.sr-subject {
-  font-size: 14px;
-  font-weight: 600;
-  width: 60px;
-  flex-shrink: 0;
-}
-.sr-metric {
-  font-size: 11px;
-  color: #909399;
-  margin: 0 4px;
-  white-space: nowrap;
-}
-/* 学习能力画像 - 头部 */
-.ac-header { margin-bottom: 12px; }
-.ac-subtitle { font-size: 12px; color: #909399; display: block; line-height: 1.5; }
-
-/* 能力变化总结 */
-.ac-summary {
-  background: #FFFBF5;
-  border: 1px solid #FFE8C2;
-  border-radius: 10px;
-  padding: 12px 16px;
-  margin-bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ac-summary-empty {
-  text-align: center;
-  color: #C0C4CC;
-  font-size: 13px;
-  padding: 20px 16px;
-}
-.acs-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.acs-label {
-  font-size: 13px;
-  color: #909399;
-  font-weight: 500;
-}
-.acs-change {
-  font-size: 18px;
-  font-weight: 700;
-}
-.acs-change.ch-up { color: #52B87A; }
-.acs-change.ch-down { color: #F56C6C; }
-.acs-change.ch-flat { color: #909399; }
-.acs-detail {
-  font-size: 13px;
-  color: #606266;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.acs-detail strong { font-weight: 600; color: #303133; }
-.acs-dot {
-  width: 8px; height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-}
-.acs-dot-best { background: #52B87A; }
-.acs-dot-warn { background: #E6A23C; }
-.acs-text {
-  font-size: 12px;
-  color: #909399;
-  line-height: 1.5;
-  border-top: 1px solid #FFE8C2;
-  padding-top: 6px;
-}
-
-/* 雷达图主体（放大） */
-.radar-main { position:relative; }
-.radar-chart-lg { margin: 0; padding: 4px 0; position:relative; overflow:visible; }
-.radar-svg { display: block; }
-
-.radar-legend {
-  display: flex;
-  gap: 16px;
-  justify-content: center;
-  margin-top: 6px;
-}
-.legend-item {
-  font-size: 12px;
-  color: #909399;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.legend-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: inline-block;
-}
-.dot-early { background: #C0C4CC; }
-.dot-recent { background: #FFB84D; }
-
-/* Phase 2.5 — Tooltip（正式产品级） */
-.radar-tooltip {
-position:absolute; z-index:100; background:#fff;
-border:1px solid #E8E8E8; border-radius:12px;
-padding:12px 14px; box-shadow:0 6px 24px rgba(0,0,0,0.1);
-min-width:180px; max-width:210px;
-pointer-events:none; font-family:"PingFang SC","Microsoft YaHei",sans-serif;
-}
-.rt-hdr { font-size:14px; font-weight:700; color:#303133; margin-bottom:8px;
-border-bottom:1px solid #F0F0F0; padding-bottom:6px; letter-spacing:0.5px; }
-.rt-r { display:flex; justify-content:space-between; align-items:center;
-padding:3px 0; font-size:12px; line-height:1.6; }
-.rt-l { color:#909399; font-size:11px; white-space:nowrap; }
-.rt-v { font-weight:600; font-size:13px; text-align:right; }
-.rt-v.rt-cur { color:#FFB84D; font-size:15px; }
-.rt-v.rt-his { color:#C0C4CC; }
-.rt-v.rt-cnt { color:#303133; }
-.rt-v.rt-acc { color:#409EFF; }
-.rt-v.rt-dt { color:#C0C4CC; font-weight:400; font-size:11px; }
-.rt-v.ch-up { color:#52B87A; }
-.rt-v.ch-down { color:#F56C6C; }
-.rt-v.ch-flat { color:#909399; }
-.rt-v.ch-new { color:#909399; }
-.radar-chart-lg { overflow:visible; }
-.tooltip-fade-enter-active { transition:all 0.15s ease-out; }
-.tooltip-fade-leave-active { transition:all 0.1s ease-in; }
-.tooltip-fade-enter-from { opacity:0; transform:translateY(3px); }
-.tooltip-fade-leave-to { opacity:0; }
-
-/* Phase 2.5 — 详情卡（替换Summary区域） */
-.ac-detail-card {
-  background:#FFFBF5; border:1px solid #FFE8C2; border-radius:12px; padding:14px 16px; margin-bottom:10px;
-}
-.acd-top { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
-.acd-hdr { flex:1; display:flex; align-items:center; gap:8px; }
-.acd-t { font-size:15px; font-weight:700; color:#303133; }
-.acd-lvl { font-size:11px; padding:2px 10px; border-radius:6px; font-weight:600; }
-.acd-x { width:22px;height:22px;border:none;background:#F5F5F5;border-radius:50%;cursor:pointer;font-size:11px;color:#909399;flex-shrink:0;line-height:1; }
-.acd-x:hover { background:#E8E8E8; }
-.acd-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-bottom:10px; }
-.acd-cell { background:#fff; border-radius:8px; padding:6px 8px; display:flex; flex-direction:column; gap:1px; }
-.acd-cl { font-size:10px; color:#909399; }
-.acd-cv { font-size:15px; font-weight:700; color:#303133; }
-.acd-cv.acd-orange { color:#FFB84D; }
-.acd-cv.acd-gray { color:#C0C4CC; }
-.acd-g { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:4px; margin-left:6px; vertical-align:middle; background:#F5F5F5; color:#909399; }
-.g-S { background:#FFB84D; color:#fff; }
-.g-A { background:#52B87A; color:#fff; }
-.g-B { background:#409EFF; color:#fff; }
-.g-C { background:#E6A23C; color:#fff; }
-.g-D { background:#F56C6C; color:#fff; }
-
-.acd-cv.ch-up { color:#52B87A; }
-.acd-cv.ch-down { color:#F56C6C; }
-.acd-cv.ch-flat { color:#909399; }
-.acd-sug { background:#fff; border-radius:8px; padding:8px 10px; border:1px solid #F0F0F0; }
-.acd-sg-l { font-size:11px; font-weight:600; color:#909399; display:block; margin-bottom:2px; }
-.acd-sg-t { font-size:12px; color:#606266; line-height:1.6; margin:0; }
-.fade-slide-enter-active { transition:all 0.2s ease-out; overflow:hidden; }
-.fade-slide-leave-active { transition:all 0.12s ease-in; overflow:hidden; }
-.fade-slide-enter-from { max-height:0; opacity:0; }
-.fade-slide-leave-to { max-height:0; opacity:0; }
-
-/* Phase 2.5 — 图例+节点+动画 */
-.legend-item,.lg-item { cursor:pointer; transition:all 0.2s ease; user-select:none; display:flex; align-items:center; gap:4px; }
-.lg-item:hover { opacity:0.75; }
-.lg-dim { opacity:0.35; text-decoration:line-through; }
-.lg-dot { width:10px;height:10px;border-radius:50%;display:inline-block;transition:opacity 0.2s; }
-.lg-early { background:#C0C4CC; }
-.lg-recent { background:#FFB84D; }
-.lg-dot-dim { opacity:0.25; }
-
-circle.node-history,circle.node-current,circle { transition: r 0.18s ease, fill 0.18s ease, stroke-width 0.18s ease; cursor:pointer; }
-/* Compatibility: old class names point to same styles */
-.node-hover { r:6; fill:#FFB84D; stroke-width:2.5; }
-.node-selected { r:6; fill:#E6A030; stroke-width:3; stroke:#FFB84D; }
-.label-active { fill:#FFB84D !important; font-weight:700 !important; font-size:12px !important; }
-.axis-highlight { stroke:#FFD89A !important; stroke-width:1.5 !important; }
-
-.n-hv { r:6; fill:#FFB84D; stroke-width:2.5; }
-circle.n-sl { r:6; fill:#E6A030; stroke-width:3; stroke:#FFB84D; }
-text { transition: fill 0.15s ease, font-size 0.15s ease; }
-.lb-hl { fill:#FFB84D !important; font-weight:700 !important; font-size:12px !important; }
-line { transition: stroke 0.15s ease, stroke-width 0.15s ease; }
-.ax-hl { stroke:#FFD89A !important; stroke-width:1.5 !important; }
-polygon { transition: fill-opacity 0.25s ease; }
-
-.lvl-优秀 { background:#F0FAF4; color:#52B87A; }
-.lvl-良好 { background:#F0F9FF; color:#409EFF; }
-.lvl-一般 { background:#FFF5E6; color:#E6A23C; }
-.lvl-待加强 { background:#FFF0F0; color:#F56C6C; }
-.lvl-薄弱 { background:#FEF0F0; color:#F56C6C; }
-
-.radar-note {
-  font-size: 11px;
-  color: #C0C4CC;
-  text-align: center;
-  margin: 6px 0 0;
-  padding: 0 8px;
-  line-height: 1.5;
-}
-
-/* 空状态 */
-.rc-empty-state { opacity: 0.5; }
-.rc-empty-text {
-  font-size: 13px;
-  color: #C0C4CC;
-  text-align: center;
-  padding: 12px 0 4px;
-  margin: 0;
-  line-height: 1.6;
-}
-
 /* ═══════════════════════════════════════════════
    模块 3：成长档案
    ═══════════════════════════════════════════════ */
@@ -1916,7 +1380,6 @@ polygon { transition: fill-opacity 0.25s ease; }
    Pad 响应式（768px ~ 1023px）
    ═══════════════════════════════════════════════ */
 @media (max-width: 1023px) {
-  .ability-row { overflow:visible; }
   .report-page {
     padding: 0 20px 32px;
     gap: 16px;
@@ -1938,7 +1401,6 @@ polygon { transition: fill-opacity 0.25s ease; }
    Mobile 响应式（<768px）
    ═══════════════════════════════════════════════ */
 @media (max-width: 767px) {
-  .ability-row { overflow:visible; }
   .report-page {
     padding: 0 16px 24px;
     gap: 12px;
@@ -1958,9 +1420,6 @@ polygon { transition: fill-opacity 0.25s ease; }
   .module-title { font-size: 15px; margin-bottom: 12px; }
   .as-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .as-val { font-size: 16px; }
-  .sr-subject { width: 48px; font-size: 13px; }
-  .sr-accuracy { font-size: 13px; }
-  .sr-change { font-size: 12px; min-width: 48px; }
   .wp-metrics { flex-direction: column; gap: 4px; }
   .sg-path, .wp-path { flex-wrap: wrap; }
   .story-text { font-size: 13px; }
