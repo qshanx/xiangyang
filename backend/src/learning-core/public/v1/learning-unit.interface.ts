@@ -81,6 +81,11 @@ export type MicroAssessmentGrade = {
   items: Array<{
     questionRef: string
     correct: boolean
+    title?: string
+    type?: string
+    userAnswer?: string
+    correctAnswer?: string
+    analysis?: string | null
   }>
   knowledgePointRefs?: string[]
 }

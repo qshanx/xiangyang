@@ -101,7 +101,7 @@
 | Prisma migration | `npx prisma validate && npx prisma generate` | 新增表 Schema 与客户端生成通过；未操作生产数据库 |
 | 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 331/331 通过；构建通过 |
 
-P2-A 首批只迁入 V2 Ask 事实；后续已追加 V1 Ask、微测、费曼阐述、错题订正和变式题。旧 `submitPractice/StudyRecord` 和任务仍是后续收口范围。
+P2-A 首批只迁入 V2 Ask 事实；后续已追加 V1 Ask、微测、费曼阐述、错题订正和变式题。旧 `submitPractice` 旁路已收口，任务和其他旧进度写入仍是后续范围。
 
 ## 2026-08-24 P2-B 实跑证据
 
@@ -122,7 +122,7 @@ P2-B 只迁入 V2 语义 Ask 的读取链。outline/section、原始教材查询
 | Prisma 事务/幂等 | `learning-evidence-correction.spec.ts` | `WrongQuestion`、`WrongQuestionReview`、`correction_completed` 同进同退；相同输入重放，不同输入冲突，证据失败回滚 |
 | 变式题事务/幂等 | `learning-evidence-variant-practice.spec.ts` | `StudyRecord`、可选新错题和 `practice_submitted` 同进同退；相同输入重放，不同输入冲突，证据失败回滚 |
 | 生产题目选择 | `learning-evidence-correction.spec.ts` | 同课时、共享知识点、排除原题并按难度/题号稳定排序；无候选时安全回到微测 |
-| 旧 HTTP 兼容 | `learning-unit-http-adapter.spec.ts` | Controller 不再绕过 LearningUnit；订正保留原字段并可选追加 `variantPractice`，变式题路由只转发公开命令 |
-| 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 364 项中 362 项在受限沙箱通过；2 项 `proxyFetch` 仅因禁止监听回环端口失败，在允许本地端口的环境复测 2/2 通过；构建通过 |
+| 旧 HTTP 兼容 | `learning-unit-http-adapter.spec.ts` | Controller 不再绕过 LearningUnit；旧练习提交成为固定 3 题微测兼容别名并保留原响应，订正保留原字段并可选追加 `variantPractice`，变式题路由只转发公开命令 |
+| 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 365 项中 363 项在受限沙箱通过；2 项 `proxyFetch` 仅因禁止监听回环端口失败，在允许本地端口的环境复测 2/2 通过；构建通过 |
 
-P3 功能闭环及微测、订正、变式题三条原子证据链已通过。状态收口尚未完成：旧 `submitPractice` 与任务事实仍在兼容窗，下一票应迁移旧练习提交旁路而不扩张公开 Interface。
+P3 功能闭环及微测、订正、变式题三条原子证据链已通过。旧 `submitPractice` 旁路已删除，新旧微测 HTTP 入口共用同一 LearningUnit 状态机；任务事实仍在兼容窗，下一票应迁移任务完成链而不扩张公开 Interface。

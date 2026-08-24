@@ -5,6 +5,9 @@ import { LearningCoreError } from '../../public/v1'
 type QuestionRow = {
   id: number
   correctAnswer: string
+  title?: string
+  type?: string
+  analysis?: string | null
   knowledgePointId?: number | null
   knowledgePoints?: Array<{ knowledgePointId: number }>
 }
@@ -32,6 +35,9 @@ export class PrismaMicroAssessmentGrader implements MicroAssessmentGrader {
       select: {
         id: true,
         correctAnswer: true,
+        title: true,
+        type: true,
+        analysis: true,
         knowledgePointId: true,
         knowledgePoints: { select: { knowledgePointId: true } },
       },
@@ -52,9 +58,15 @@ export class PrismaMicroAssessmentGrader implements MicroAssessmentGrader {
       items: request.responses.map(response => {
         const questionId = this.readNumericRef(response.questionRef, 'question')
         const question = byId.get(questionId)!
+        const correct = this.normalize(response.answer) === this.normalize(question.correctAnswer)
         return {
           questionRef: response.questionRef,
-          correct: this.normalize(response.answer) === this.normalize(question.correctAnswer),
+          correct,
+          userAnswer: response.answer,
+          ...(question.title !== undefined ? { title: question.title } : {}),
+          ...(question.type !== undefined ? { type: question.type } : {}),
+          ...(!correct ? { correctAnswer: question.correctAnswer } : {}),
+          ...(question.analysis !== undefined ? { analysis: question.analysis } : {}),
         }
       }),
       knowledgePointRefs: [...knowledgePointIds].map(id => `knowledge-point:${id}`),

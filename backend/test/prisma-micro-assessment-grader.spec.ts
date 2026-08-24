@@ -13,9 +13,9 @@ test('the Prisma micro-assessment grader checks answers inside the selected less
           status: 1,
         })
         return [
-          { id: 1, correctAnswer: 'A', knowledgePointId: 12, knowledgePoints: [] },
-          { id: 2, correctAnswer: 'B', knowledgePointId: 12, knowledgePoints: [] },
-          { id: 3, correctAnswer: 'C', knowledgePointId: null, knowledgePoints: [{ knowledgePointId: 13 }] },
+          { id: 1, title: '第一题', type: 'choice', correctAnswer: 'A', analysis: '解析一', knowledgePointId: 12, knowledgePoints: [] },
+          { id: 2, title: '第二题', type: 'choice', correctAnswer: 'B', analysis: '解析二', knowledgePointId: 12, knowledgePoints: [] },
+          { id: 3, title: '第三题', type: 'choice', correctAnswer: 'C', analysis: null, knowledgePointId: null, knowledgePoints: [{ knowledgePointId: 13 }] },
         ]
       },
     },
@@ -35,9 +35,31 @@ test('the Prisma micro-assessment grader checks answers inside the selected less
 
   assert.deepEqual(grade, {
     items: [
-      { questionRef: 'question:1', correct: true },
-      { questionRef: 'question:2', correct: false },
-      { questionRef: 'question:3', correct: true },
+      {
+        questionRef: 'question:1',
+        correct: true,
+        userAnswer: ' a ',
+        title: '第一题',
+        type: 'choice',
+        analysis: '解析一',
+      },
+      {
+        questionRef: 'question:2',
+        correct: false,
+        userAnswer: 'D',
+        title: '第二题',
+        type: 'choice',
+        correctAnswer: 'B',
+        analysis: '解析二',
+      },
+      {
+        questionRef: 'question:3',
+        correct: true,
+        userAnswer: 'c',
+        title: '第三题',
+        type: 'choice',
+        analysis: null,
+      },
     ],
     knowledgePointRefs: ['knowledge-point:12', 'knowledge-point:13'],
   })

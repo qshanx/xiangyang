@@ -41,3 +41,5 @@
 ## [2026-08-24] refactor | 跑通 P3“2/3 微测 → 错题引用 → 订正 → 确定性变式题 → 再微测”统一 Interface 闭环；变式题的 `StudyRecord`、可选错题和证据同事务，旧订正响应兼容；后端 364 项中 362 项沙箱内通过、2 项回环端口沙箱外复测通过，构建通过；微测原子提交留作下一票
 
 ## [2026-08-24] refactor | 将微测 `StudyRecord`、可选 `WrongQuestion` 与 `practice_submitted` 证据收进同一 Prisma 事务；相同输入重放不重复累计，同键不同答案冲突，证据失败整体回滚；LearningUnit 公开 Interface 不变
+
+## [2026-08-24] refactor | 将旧 `/student/practice/submit` 收口为固定 3 题微测兼容 Adapter；删除 StudentService 第二套判题、`StudyRecord` 和错题写入，题目反馈由 LearningUnit 结果提供，新旧入口共用同一命令与事务状态机；后端 365 项中 363 项沙箱内通过、2 项回环端口沙箱外复测通过，构建通过

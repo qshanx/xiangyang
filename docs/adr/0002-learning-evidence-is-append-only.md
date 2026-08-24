@@ -18,6 +18,6 @@ status: accepted
 
 - 同一幂等键和相同负载返回原 `evidenceRef` 与 `duplicate`；同一键不同负载返回 `conflict`，不创建第二条事实。
 - 事实表不提供 update/delete Interface。纠错必须追加新的更正事实并引用原事实，不能覆盖历史。
-- 当前已迁入 V1/V2 Ask、微测、费曼阐述、错题订正和变式题事实；Ask、微测、订正和变式题已与各自业务状态原子提交，旧 `submitPractice/StudyRecord`、任务和其他旧写入仍在兼容窗，不能宣称全部学习事实已经收口。
+- 当前已迁入 V1/V2 Ask、微测、费曼阐述、错题订正和变式题事实；Ask、微测、订正和变式题已与各自业务状态原子提交，旧 `/student/practice/submit` 也已改为同一微测命令的兼容 Adapter。任务和其他旧写入仍在兼容窗，不能宣称全部学习事实已经收口。
 - 发布采用 expand-first：先执行新增表 migration，再发布写入代码。应用回滚时旧版本会忽略新表；确认新事实未被下游消费前可单独删除表，开始被画像/投影消费后不得丢表回滚，只能停止新写入并保留已有证据。
 - `LearningEvidence` 留在业务服务和 PostgreSQL；无状态 AI 网关不得存储或查询学习事实。

@@ -346,6 +346,137 @@ test('TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a
   assert.equal(ended, true)
 })
 
+test('legacy practice submit adapts the three-question LearningUnit result without regrading', async () => {
+  const commands: any[] = []
+  const service: any = {
+    submitPractice: async () => assert.fail('Controller must not bypass LearningUnit'),
+  }
+  const learningUnit = {
+    execute: async (command: any) => {
+      commands.push(command)
+      return {
+        unitId: 'lesson:41',
+        correlationId: command.context.correlationId,
+        stateVersion: 1,
+        state: 'correcting',
+        assessment: {
+          assessmentRef: command.assessmentRef,
+          total: 3,
+          correct: 2,
+          score: 67,
+          items: [
+            {
+              questionRef: 'question:1',
+              title: '1 + 1 = ?',
+              type: 'choice',
+              userAnswer: 'B',
+              correct: true,
+              analysis: '基础加法。',
+            },
+            {
+              questionRef: 'question:2',
+              title: '2 + 2 = ?',
+              type: 'choice',
+              userAnswer: 'A',
+              correctAnswer: 'B',
+              correct: false,
+              analysis: '两个 2 相加等于 4。',
+            },
+            {
+              questionRef: 'question:3',
+              title: '3 + 3 = ?',
+              type: 'choice',
+              userAnswer: 'C',
+              correct: true,
+              analysis: null,
+            },
+          ],
+        },
+        mastery: 'reinforcing',
+        wrongQuestionRefs: ['wrong-question:9'],
+        evidenceRefs: ['learning-evidence:9'],
+        nextAction: 'correction',
+      }
+    },
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
+
+  const result = await controller.submitPractice(
+    {
+      lessonId: 41,
+      answers: [
+        { questionId: 1, answer: 'B' },
+        { questionId: 2, answer: 'A' },
+        { questionId: 3, answer: 'C' },
+      ],
+    },
+    {
+      user: { id: 8 },
+      headers: {
+        'x-request-id': 'request-practice-1',
+        'idempotency-key': 'practice-1',
+        'x-correlation-id': 'cycle-1',
+      },
+    },
+  )
+
+  assert.deepEqual(commands[0], {
+    type: 'submit_micro_assessment',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-practice-1',
+      idempotencyKey: 'practice-1',
+      correlationId: 'cycle-1',
+      occurredAt: commands[0].context.occurredAt,
+    },
+    unitRef: 'lesson:41',
+    assessmentRef: 'micro-assessment:41:request-practice-1',
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: [],
+    responses: [
+      { questionRef: 'question:1', answer: 'B' },
+      { questionRef: 'question:2', answer: 'A' },
+      { questionRef: 'question:3', answer: 'C' },
+    ],
+  })
+  assert.deepEqual(result, {
+    total: 3,
+    correct: 2,
+    wrong: 1,
+    accuracy: 67,
+    results: [
+      {
+        questionId: 1,
+        title: '1 + 1 = ?',
+        type: 'choice',
+        userAnswer: 'B',
+        correctAnswer: undefined,
+        isCorrect: true,
+        analysis: '基础加法。',
+      },
+      {
+        questionId: 2,
+        title: '2 + 2 = ?',
+        type: 'choice',
+        userAnswer: 'A',
+        correctAnswer: 'B',
+        isCorrect: false,
+        analysis: '两个 2 相加等于 4。',
+      },
+      {
+        questionId: 3,
+        title: '3 + 3 = ?',
+        type: 'choice',
+        userAnswer: 'C',
+        correctAnswer: undefined,
+        isCorrect: true,
+        analysis: null,
+      },
+    ],
+  })
+})
+
 test('wrong-question review preserves legacy fields and exposes an optional variant practice', async () => {
   const commands: any[] = []
   const service: any = {

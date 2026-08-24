@@ -4,7 +4,7 @@
 
 ## 1. 架构摘要
 
-当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、ContentSupply、LearningEvidenceReader、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交。2/3 微测会返回稳定错题引用；订正成功时按同课时、共享知识点、排除原题的规则选出变式题；变式题通过后回到新一轮 3 题微测。微测、订正与变式题的业务状态和证据均同事务写入，并支持输入指纹、幂等重放和冲突识别。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
+当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、ContentSupply、LearningEvidenceReader、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter，不再维护第二套判题和写库流程。2/3 微测会返回稳定错题引用；订正成功时按同课时、共享知识点、排除原题的规则选出变式题；变式题通过后回到新一轮 3 题微测。微测、订正与变式题的业务状态和证据均同事务写入，并支持输入指纹、幂等重放和冲突识别。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排、任务事实和其他旧学习状态写入仍在兼容窗。
 
 ## 2. Module 权责与状态归属
 
@@ -12,8 +12,8 @@
 |---|---|---|---|---|---|
 | Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 状态 | `frontend/src/api/` | 业务服务 HTTP | 四类路由与角色限制已存在；家长学习投影和部分教师学情仍为占位，教师资源管理已有部分真实接口 |
 | Identity & Access | 登录、用户、角色、权限、班级关系 | `User`、角色权限、班级成员关系 | Nest Controller + Guard | Prisma | 亲子与任课关系已在 Schema，但协同访问 Interface 尚未统一 |
-| Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正与变式题实现修改旧练习/错题表 | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、AI Gateway；不直接依赖角色 Module | P3 功能闭环与三条原子证据链已进入统一 Interface；旧 `submitPractice` 仍存在 |
-| Learning Evidence P2-A | 类型化记录、原子批量、业务幂等、冲突识别和按学生查询学习事实 | 追加式 `LearningEvidenceRecord`、幂等键和证据来源 | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/任务 Module | V1/V2 Ask、微测、费曼阐述、错题订正和变式题已接入；旧 `submitPractice/StudyRecord` 与任务尚未收口 |
+| Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正与变式题实现修改旧练习/错题表 | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、AI Gateway；不直接依赖角色 Module | P3 功能闭环与三条原子证据链已进入统一 Interface；新旧微测 HTTP 入口共用同一命令与状态机 |
+| Learning Evidence P2-A | 类型化记录、原子批量、业务幂等、冲突识别和按学生查询学习事实 | 追加式 `LearningEvidenceRecord`、幂等键和证据来源 | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/任务 Module | V1/V2 Ask、微测、费曼阐述、错题订正和变式题已接入；任务与其他旧进度写入尚未收口 |
 | Content Supply P2-B | 按调用者和稳定内容引用提供可用教材片段与来源身份 | 不拥有业务真相；封装内容访问、知识库/文档派生状态读取与 RAG 调用 | `ContentSupply.resolve` | 内部 ContentAccess、Prisma、RAG | V2 Ask 三种检索模式已接入；原始教材查询与导入命令尚未收口 |
 | Student V1 | 学生问答、课程、练习、错题、任务、报告与来源访问 | 多个学习相关表、聊天 V1 | `/student/*`；问答由 LearningUnit 适配 | Prisma、RAG、AI Router、Auth | 内部仍过宽；SSE 生成已去除 Express 依赖，但状态所有权与其他 Module 仍重叠 |
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply；原始查询和其他路由仍在兼容窗 |

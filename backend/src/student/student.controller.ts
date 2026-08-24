@@ -369,8 +369,27 @@ export class StudentController {
   }
 
   @Post('practice/submit')
-  submitPractice(@Body() body: { lessonId: number; answers: { questionId: number; answer: string }[]; durationMinutes?: number; practiceType?: string }, @Req() req: any) {
-    return this.service.submitPractice(req.user.id, body)
+  async submitPractice(@Body() body: { lessonId: number; answers: { questionId: number; answer: string }[]; durationMinutes?: number; practiceType?: string }, @Req() req: any) {
+    const outcome = await this.learningUnit.execute(this.buildMicroAssessmentCommand(
+      body.lessonId,
+      body,
+      req,
+    ))
+    return {
+      total: outcome.assessment.total,
+      correct: outcome.assessment.correct,
+      wrong: outcome.assessment.total - outcome.assessment.correct,
+      accuracy: outcome.assessment.score,
+      results: outcome.assessment.items.map(item => ({
+        questionId: Number(item.questionRef.slice('question:'.length)),
+        title: item.title || '',
+        type: item.type || '',
+        userAnswer: item.userAnswer || '',
+        correctAnswer: item.correctAnswer,
+        isCorrect: item.correct,
+        analysis: item.analysis ?? null,
+      })),
+    }
   }
 
   @Post('lessons/:id/micro-assessment')
@@ -382,8 +401,23 @@ export class StudentController {
     },
     @Req() req: any,
   ) {
+    return this.learningUnit.execute(this.buildMicroAssessmentCommand(
+      lessonId,
+      body,
+      req,
+    ))
+  }
+
+  private buildMicroAssessmentCommand(
+    lessonId: number,
+    body: {
+      answers: { questionId: number; answer: string }[]
+      knowledgePointIds?: number[]
+    },
+    req: any,
+  ): SubmitMicroAssessmentCommand {
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
-    const command: SubmitMicroAssessmentCommand = {
+    return {
       type: 'submit_micro_assessment',
       actor: { actorId: `student:${req.user.id}`, role: 'student' },
       context: {
@@ -401,7 +435,6 @@ export class StudentController {
         answer: answer.answer,
       })),
     }
-    return this.learningUnit.execute(command)
   }
 
   @Post('lessons/:id/teachback')
