@@ -57,3 +57,5 @@
 ## [2026-08-25] refactor | 激活 P4-D `LearningProjection.read`；先由 LearningAccess 授权，再将同一 LearnerInsight 裁剪为学生完整、家长聚合、教师任课三类视图，家长不见 evidenceRefs/单证据计数，仅学科教师在无知识点—学科映射时失败关闭；无证据返回 `insufficient_data/asOf:null`，快照落后返回 `updating`；不改 HTTP、不新增表、不开放内部 Insight；后端当前工作区全量 431 项中 429 项沙箱内通过、2 项回环端口沙箱外复测通过，CI 365 项同口径，后端 build、Prisma validate、前端 vue-tsc/build 通过
 
 ## [2026-08-25] refactor | 将 Intervention 生产装配从 `LearningRuntimeNestModule` 下沉至 `LearningCoreNestModule`；未来业务 Module 只导入核心即可注入并执行 `INTERVENTION`，窄 TaskTransaction 与原始 Prisma 事务分工保证任务、LearningEvidence、Outbox 原子提交；Legacy Runtime 仅保留依赖 Student V1/V2/RAG 的 LearningUnit 组合；公开 Interface、HTTP 与 Schema 不变；后端当前工作区全量 432 项中 430 项沙箱内通过、2 项回环端口沙箱外复测通过，CI 366 项同口径，后端 build、Prisma validate、前端 vue-tsc/build 通过
+
+## [2026-08-25] refactor | 激活 Seam B 首个角色调用方 `GET /api/student/learning-insight`；学生 HTTP Adapter 只用认证学生身份构造本人 `learner_full` 查询，非学生在进入 Projection 前拒绝，经 LearningAccess 授权与 LearningProjection 裁剪后原样返回，不读取 Insight/Evidence/Prisma、不复算画像，并保持稳定核心错误码；家长/教师 Adapter 与三端页面切流待续；后端当前工作区全量 435 项中 433 项沙箱内通过、2 项回环端口沙箱外复测通过，CI 369 项同口径，真实 HTTP 烟测 1/1，后端 build、Nest 组装、Prisma validate、前端 vue-tsc/build 通过

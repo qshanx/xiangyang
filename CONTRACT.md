@@ -1,6 +1,6 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
-> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask、LearningEvidence v1、ContentSupply v1 与内部 LearnerInsight 快照已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
+> 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生端已开放首个授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
 ## 全局 HTTP 契约
 
@@ -49,6 +49,7 @@
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds? }` | 返回 V1 助手消息结果 |
 | POST | `/chat-sessions/:id/messages/stream` | 同上 | SSE 文本块 + done/error 事件 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
+| GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
 | POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正，保留原字段；有候选时追加 `variantPractice` |
 | POST | `/wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
@@ -300,7 +301,7 @@ interface LearnerInsightReader {
 - 当前知识点阶段只有 `insufficient_data | needs_reinforcement | awaiting_teachback | initial_mastery`。普通微测满分进入等待阐述，满分阐述进入初步掌握；变式练习或纠错不能单独提升掌握等级。
 - 快照返回 `sourceVersion/evidenceCount/asOf/correlationId/recentEvidenceRefs`、活动计数和知识点证据计数。无事实时明确返回数据不足，不生成标签。
 - 内部重建逐页回放 LearningEvidence，并在学生级锁内校验起始 `sourceVersion`后原子替换该学生快照和处理凭证；遇到实时事件竞争则重放，且重建一个学生不能影响其他学生的幂等状态。
-- 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。后续必须先经过 `LearningAccess` 授权，再由 `LearningProjection` 做字段裁剪和表达。当前无外部 HTTP 变化，也不发布 insight updated 事件。
+- 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。学生端 `GET /api/student/learning-insight` 已只经 `LearningProjection` 间接读取；家长与教师 Adapter 仍待后续。当前不发布 insight updated 事件。
 - migration 纯新增 `learner_insight_snapshots` 和 `learner_insight_processed_events`；生产发布先执行 LearningEvidence、Outbox、Insight 三组新增 migration，再发布消费者。详见 ADR-0004。
 
 ## P4-B LearningAccess v1 授权契约
@@ -320,7 +321,23 @@ interface LearningAccess {
 - 允许和拒绝都追加 `AuditLog`，决策返回不透明 `auditRef`。拒绝理由固定为 `not_authorized`，不用“学生不存在”“未绑定”等差异结果暴露关系。
 - 非规范 actor/learner 引用、未知 capability、空追踪标识或不能按 UTC ISO 毫秒格式完整往返的时间在访问任何存储前抛出 `LEARNING_ACCESS_INVALID_REQUEST`；这是受信任调用方编程错误，不是可忽略的 deny 决策。
 - 关系读取或审计写入失败时不会返回 allow，而是抛出稳定 `LEARNING_ACCESS_UNAVAILABLE`；Prisma 错误和数据库细节不进入公共 Interface。
-- 管理员在显式的受审计特授流程落地前默认拒绝。当前不改 HTTP 路由，不向角色 Controller 暴露 Insight，也无 Schema migration。详见 ADR-0005。
+- 管理员在显式的受审计特授流程落地前默认拒绝。学生画像 HTTP Adapter 会调用该授权链，但角色 Controller 仍不得直接读取 Insight；本轮无 Schema migration。详见 ADR-0005。
+
+## P4-D LearningProjection 与学生 HTTP Adapter 契约
+
+权威 Interface 从 `backend/src/learning-core/public/v1/` 导出：
+
+```ts
+interface LearningProjection {
+  read(query: LearningProjectionQuery): Promise<LearningProjectionResult>
+}
+```
+
+- `GET /api/student/learning-insight` 是当前唯一激活的角色 HTTP Adapter。它只接受认证上下文中带有 `student` 角色的当前用户，并据此构造 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色，非学生在调用投影前即被拒绝。
+- HTTP Adapter 只转换请求追踪信息、稳定引用和 Learning Core 错误，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
+- 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/accessAuditRef/activity`；学生 `learner_full` 结果可含知识点证据计数和 `evidenceRefs`。
+- 无事实不是空白成功：返回 `status: insufficient_data`、`asOf: null`；投影落后于事实版本时返回 `freshness: updating`。授权、审计或依赖失败按 Learning Core 稳定错误映射为 HTTP 状态。
+- 家长与教师 HTTP Adapter、前端切流、周期报告和班级工作清单仍未激活；不得因学生首切片宣称三端页面已经完成。
 
 ## P2-B ContentSupply v1 内部契约
 
