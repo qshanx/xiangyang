@@ -16,3 +16,4 @@ export type {
 export { LEARNING_EVIDENCE_READER } from '../../evidence/public/v1'
 export * from '../../projection/public/v1'
 export * from '../../correction/public/v1'
+export * from '../../journey/public/v1'

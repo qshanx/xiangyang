@@ -317,21 +317,6 @@ export class StudentController {
     return this.service.getGrades()
   }
 
-  @Get('courses')
-  getCourses(@Req() req: any) {
-    return this.service.getCourses(req.user.id)
-  }
-
-  @Get('courses/:id')
-  getCourseDetail(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.getCourseDetail(id, req.user.id)
-  }
-
-  @Get('lessons/:id')
-  getLessonDetail(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.getLessonDetail(id, req.user.id)
-  }
-
   @Post('study-records')
   createStudyRecord(@Body() body: { courseId: number; lessonId: number; durationMinutes: number }, @Req() req: any) {
     return this.service.createStudyRecord(req.user.id, body)

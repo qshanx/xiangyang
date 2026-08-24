@@ -9,6 +9,7 @@ import { SourceFileTicketService } from './source-file-ticket.service'
 import { LearningCoreNestModule } from '../learning-core/learning-core.nest-module'
 import { StudentLearningProjectionController } from './student-learning-projection.controller'
 import { StudentWrongQuestionBookController } from './student-wrong-question-book.controller'
+import { StudentCourseJourneyController } from './student-course-journey.controller'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMasteryReader,
@@ -20,6 +21,7 @@ import {
     StudentController,
     StudentLearningProjectionController,
     StudentWrongQuestionBookController,
+    StudentCourseJourneyController,
   ],
   providers: [
     StudentService,

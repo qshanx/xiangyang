@@ -6,6 +6,7 @@ import { LearnerInsightNestModule } from './insight/learner-insight.nest-module'
 import { InterventionNestModule } from './intervention/intervention.nest-module'
 import { LearningProjectionNestModule } from './projection/learning-projection.nest-module'
 import { WrongQuestionBookNestModule } from './correction/wrong-question-book.nest-module'
+import { LearnerCourseJourneyNestModule } from './journey/learner-course-journey.nest-module'
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { WrongQuestionBookNestModule } from './correction/wrong-question-book.ne
     InterventionNestModule,
     LearningProjectionNestModule,
     WrongQuestionBookNestModule,
+    LearnerCourseJourneyNestModule,
   ],
   exports: [
     LearningAccessNestModule,
@@ -24,6 +26,7 @@ import { WrongQuestionBookNestModule } from './correction/wrong-question-book.ne
     InterventionNestModule,
     LearningProjectionNestModule,
     WrongQuestionBookNestModule,
+    LearnerCourseJourneyNestModule,
   ],
 })
 export class LearningCoreNestModule {}

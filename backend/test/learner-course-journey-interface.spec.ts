@@ -1,0 +1,229 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { InMemoryLearnerCourseJourneyReader } from '../src/learning-core/journey/adapters/in-memory-learner-course-journey-reader'
+import { LearnerCourseJourneyHandler } from '../src/learning-core/journey/implementation/learner-course-journey-handler'
+import { LearningCoreError } from '../src/learning-core/public/v1'
+
+test('a future Module reads one learner course journey through stable references', async () => {
+  const journey = new LearnerCourseJourneyHandler(new InMemoryLearnerCourseJourneyReader({
+    'student:8': {
+      courses: [{
+        courseRef: 'course:3',
+        projectRef: 'project:5',
+        name: '七年级数学',
+        subject: '数学',
+        grade: '七年级',
+        totalLessons: 4,
+        completedLessons: 1,
+        progress: 25,
+        lastStudy: '2026-08-24',
+        receivedAt: '2026-08-20T00:00:00.000Z',
+      }],
+    },
+  }))
+
+  const result = await journey.read({ view: 'courses', actorRef: 'student:8' })
+
+  assert.deepEqual(result, {
+    view: 'courses',
+    courses: [{
+      courseRef: 'course:3',
+      projectRef: 'project:5',
+      name: '七年级数学',
+      subject: '数学',
+      grade: '七年级',
+      totalLessons: 4,
+      completedLessons: 1,
+      progress: 25,
+      lastStudy: '2026-08-24',
+      receivedAt: '2026-08-20T00:00:00.000Z',
+    }],
+  })
+  assert.equal('courseId' in result.courses[0], false)
+  assert.equal('projectId' in result.courses[0], false)
+  assert.equal('userId' in result.courses[0], false)
+})
+
+test('the learner course journey rejects non-student and malformed actors before reading', async () => {
+  let reads = 0
+  const journey = new LearnerCourseJourneyHandler({
+    read: async () => {
+      reads += 1
+      return { view: 'courses', courses: [] }
+    },
+  })
+
+  for (const actorRef of [
+    'parent:8',
+    'student:0',
+    'student:not-a-number',
+    'student:9007199254740992',
+  ]) {
+    await assert.rejects(
+      () => journey.read({ view: 'courses', actorRef }),
+      (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden',
+    )
+  }
+  assert.equal(reads, 0)
+})
+
+test('the learner course journey closes dependency failures behind one stable error', async () => {
+  const journey = new LearnerCourseJourneyHandler({
+    read: async () => {
+      throw new Error('database password leaked')
+    },
+  })
+
+  await assert.rejects(
+    () => journey.read({ view: 'courses', actorRef: 'student:8' }),
+    (error: unknown) => {
+      assert.equal(error instanceof LearningCoreError, true)
+      assert.equal((error as LearningCoreError).code, 'dependency_unavailable')
+      assert.equal((error as Error).message.includes('password'), false)
+      return true
+    },
+  )
+})
+
+test('a future Module reads course and lesson detail through the same journey Interface', async () => {
+  const journey = new LearnerCourseJourneyHandler(new InMemoryLearnerCourseJourneyReader({
+    'student:8': {
+      courses: [],
+      coursesByRef: {
+        'course:3': {
+          courseRef: 'course:3',
+          name: '七年级数学',
+          subject: '数学',
+          grade: '七年级',
+          totalLessons: 1,
+          completedLessons: 1,
+          progress: 100,
+          units: [{
+            unitRef: 'chapter:20',
+            title: '第一章',
+            type: 'unit',
+            durationMinutes: 15,
+            isFree: true,
+            lessons: [{
+              lessonRef: 'lesson:21',
+              title: '有理数',
+              type: 'lesson',
+              durationMinutes: 15,
+              isFree: true,
+              completed: true,
+              hasContent: true,
+            }],
+          }],
+        },
+      },
+      lessonsByRef: {
+        'lesson:21': {
+          lessonRef: 'lesson:21',
+          courseRef: 'course:3',
+          title: '有理数',
+          content: '# 有理数',
+          durationMinutes: 15,
+          courseName: '七年级数学',
+          chapterTitle: '第一章',
+          completed: true,
+          completedAt: '2026-08-24T00:00:00.000Z',
+          progress: { totalLessons: 1, completedLessons: 1, percent: 100 },
+          previousLesson: undefined,
+          nextLesson: undefined,
+        },
+      },
+    },
+  }))
+
+  const course = await journey.read({
+    view: 'course',
+    actorRef: 'student:8',
+    courseRef: 'course:3',
+  })
+  const lesson = await journey.read({
+    view: 'lesson',
+    actorRef: 'student:8',
+    lessonRef: 'lesson:21',
+  })
+
+  assert.equal(course.view, 'course')
+  assert.equal(course.course.courseRef, 'course:3')
+  assert.equal(course.course.units[0].lessons[0].lessonRef, 'lesson:21')
+  assert.equal(lesson.view, 'lesson')
+  assert.equal(lesson.lesson.lessonRef, 'lesson:21')
+  assert.equal(lesson.lesson.courseRef, 'course:3')
+})
+
+test('the learner course journey rejects malformed target references before reading', async () => {
+  let reads = 0
+  const journey = new LearnerCourseJourneyHandler({
+    read: async () => {
+      reads += 1
+      return { view: 'courses', courses: [] }
+    },
+  })
+
+  await assert.rejects(
+    () => journey.read({
+      view: 'course',
+      actorRef: 'student:8',
+      courseRef: 'course:not-a-number',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+  await assert.rejects(
+    () => journey.read({
+      view: 'lesson',
+      actorRef: 'student:8',
+      lessonRef: 'lesson:9007199254740992',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+  assert.equal(reads, 0)
+})
+
+test('the learner course journey hides missing or inaccessible detail behind not found', async () => {
+  const journey = new LearnerCourseJourneyHandler(new InMemoryLearnerCourseJourneyReader({
+    'student:8': { courses: [] },
+  }))
+
+  await assert.rejects(
+    () => journey.read({ view: 'course', actorRef: 'student:8', courseRef: 'course:3' }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+  await assert.rejects(
+    () => journey.read({ view: 'lesson', actorRef: 'student:8', lessonRef: 'lesson:21' }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+})
+
+test('the learner course journey rejects malformed dependency output', async () => {
+  const baseCourse = {
+    courseRef: 'course:3',
+    projectRef: 'project:5',
+    name: '七年级数学',
+    subject: '数学',
+    grade: '七年级',
+    totalLessons: 4,
+    completedLessons: 1,
+    progress: 25,
+  }
+  const malformedResults = [
+    { view: 'courses', courses: [{ ...baseCourse, courseRef: 'course:not-a-number' }] },
+    { view: 'courses', courses: [{ ...baseCourse, progress: 99 }] },
+    { view: 'courses', courses: [{ ...baseCourse, receivedAt: '25/08/2026' }] },
+    { view: 'courses', courses: [{ ...baseCourse, lastStudy: '2026-02-30' }] },
+  ]
+
+  for (const malformed of malformedResults) {
+    const journey = new LearnerCourseJourneyHandler({
+      read: async () => malformed as any,
+    })
+    await assert.rejects(
+      () => journey.read({ view: 'courses', actorRef: 'student:8' }),
+      (error: unknown) => (
+        error instanceof LearningCoreError && error.code === 'dependency_unavailable'
+      ),
+    )
+  }
+})

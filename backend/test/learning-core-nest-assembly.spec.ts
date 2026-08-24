@@ -5,12 +5,15 @@ import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
 import {
   INTERVENTION,
+  LEARNER_COURSE_JOURNEY,
   WRONG_QUESTION_BOOK,
   type Intervention,
+  type LearnerCourseJourney,
   type WrongQuestionBook,
 } from '../src/learning-core/public/v1'
 
 const FUTURE_MODULE_INTERVENTION = Symbol('FUTURE_MODULE_INTERVENTION')
+const FUTURE_MODULE_COURSE_JOURNEY = Symbol('FUTURE_MODULE_COURSE_JOURNEY')
 const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
 
 let task = {
@@ -65,6 +68,8 @@ const prisma: any = {
   wrongQuestion: { findMany: async () => [] },
   question: { findMany: async () => [] },
   subject: { findMany: async () => [] },
+  projectStudent: { findMany: async () => [] },
+  classStudent: { findMany: async () => [] },
 }
 
 @Global()
@@ -77,6 +82,11 @@ class TestDatabaseModule {}
 @Module({
   imports: [LearningCoreNestModule],
   providers: [
+    {
+      provide: FUTURE_MODULE_COURSE_JOURNEY,
+      useFactory: (journey: LearnerCourseJourney) => journey,
+      inject: [LEARNER_COURSE_JOURNEY],
+    },
     {
       provide: FUTURE_MODULE_INTERVENTION,
       useFactory: (intervention: Intervention) => intervention,
@@ -95,6 +105,19 @@ class FutureModule {}
   imports: [TestDatabaseModule, FutureModule],
 })
 class TestApplicationModule {}
+
+test('a future Nest Module resolves LearnerCourseJourney from LearningCoreNestModule', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const journey = application.get<LearnerCourseJourney>(FUTURE_MODULE_COURSE_JOURNEY)
+    assert.deepEqual(await journey.read({ view: 'courses', actorRef: 'student:8' }), {
+      view: 'courses',
+      courses: [],
+    })
+  } finally {
+    await application.close()
+  }
+})
 
 test('a future Nest Module resolves WrongQuestionBook from LearningCoreNestModule', async () => {
   const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })

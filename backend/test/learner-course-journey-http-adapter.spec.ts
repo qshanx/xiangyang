@@ -1,0 +1,160 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { HttpException } from '@nestjs/common'
+import type { LearnerCourseJourney } from '../src/learning-core/journey/public/v1'
+import { StudentCourseJourneyController } from '../src/student/student-course-journey.controller'
+
+test('the student HTTP Adapter preserves course-list, course-detail and lesson-detail JSON', async () => {
+  const requests: unknown[] = []
+  const journey = {
+    read: async (query: any) => {
+      requests.push(query)
+      if (query.view === 'courses') {
+        return {
+          view: 'courses',
+          courses: [{
+            courseRef: 'course:3',
+            projectRef: 'project:5',
+            name: '七年级数学',
+            subject: '数学',
+            grade: '七年级',
+            totalLessons: 2,
+            completedLessons: 1,
+            progress: 50,
+            lastStudy: '2026-08-24',
+            receivedAt: '2026-08-20T00:00:00.000Z',
+          }],
+        }
+      }
+      if (query.view === 'course') {
+        return {
+          view: 'course',
+          course: {
+            courseRef: 'course:3',
+            name: '七年级数学',
+            subject: '数学',
+            grade: '七年级',
+            totalLessons: 1,
+            completedLessons: 1,
+            progress: 100,
+            units: [{
+              unitRef: 'chapter:20',
+              title: '第一章',
+              type: 'unit',
+              durationMinutes: 15,
+              isFree: true,
+              lessons: [{
+                lessonRef: 'lesson:21',
+                title: '有理数',
+                type: 'lesson',
+                durationMinutes: 15,
+                isFree: true,
+                completed: true,
+                hasContent: true,
+              }],
+            }],
+          },
+        }
+      }
+      return {
+        view: 'lesson',
+        lesson: {
+          lessonRef: 'lesson:21',
+          courseRef: 'course:3',
+          title: '有理数',
+          content: '# 有理数',
+          durationMinutes: 15,
+          courseName: '七年级数学',
+          chapterTitle: '第一章',
+          completed: true,
+          completedAt: '2026-08-24T00:00:00.000Z',
+          progress: { totalLessons: 2, completedLessons: 1, percent: 50 },
+          nextLesson: { lessonRef: 'lesson:22', title: '数轴', index: 2 },
+        },
+      }
+    },
+  } as unknown as LearnerCourseJourney
+  const controller = new StudentCourseJourneyController(journey)
+  const request = { user: { id: 8, roles: ['student'] } }
+
+  const courses = await controller.getCourses(request)
+  const course = await controller.getCourseDetail(3, request)
+  const lesson = await controller.getLessonDetail(21, request)
+
+  assert.deepEqual(requests, [
+    { view: 'courses', actorRef: 'student:8' },
+    { view: 'course', actorRef: 'student:8', courseRef: 'course:3' },
+    { view: 'lesson', actorRef: 'student:8', lessonRef: 'lesson:21' },
+  ])
+  assert.deepEqual(courses, [{
+    id: 3,
+    projectId: 5,
+    name: '七年级数学',
+    subject: '数学',
+    grade: '七年级',
+    totalLessons: 2,
+    completedLessons: 1,
+    progress: 50,
+    lastStudy: '2026-08-24',
+    receivedAt: '2026-08-20T00:00:00.000Z',
+  }])
+  assert.deepEqual(course, {
+    id: 3,
+    name: '七年级数学',
+    subject: '数学',
+    grade: '七年级',
+    totalLessons: 1,
+    completedLessons: 1,
+    progress: 100,
+    chapters: [{
+      id: 20,
+      title: '第一章',
+      type: 'unit',
+      duration: '15min',
+      isFree: 1,
+      children: [{
+        id: 21,
+        title: '有理数',
+        type: 'lesson',
+        duration: '15min',
+        isFree: 1,
+        completed: true,
+        hasContent: true,
+      }],
+    }],
+  })
+  assert.deepEqual(lesson, {
+    id: 21,
+    title: '有理数',
+    content: '# 有理数',
+    durationMinutes: 15,
+    courseId: 3,
+    courseName: '七年级数学',
+    chapterTitle: '第一章',
+    completed: true,
+    completedAt: '2026-08-24T00:00:00.000Z',
+    progress: { totalLessons: 2, completedLessons: 1, percent: 50 },
+    prevLesson: null,
+    nextLesson: { id: 22, title: '数轴', index: 2 },
+  })
+})
+
+test('the student course-journey HTTP Adapter rejects non-students before reading', async () => {
+  let reads = 0
+  const controller = new StudentCourseJourneyController({
+    read: async () => {
+      reads += 1
+      return { view: 'courses', courses: [] }
+    },
+  } as unknown as LearnerCourseJourney)
+
+  await assert.rejects(
+    () => controller.getCourses({ user: { id: 8, roles: ['parent'] } }),
+    (error: unknown) => {
+      if (!(error instanceof HttpException)) return false
+      assert.equal(error.getStatus(), 403)
+      return true
+    },
+  )
+  assert.equal(reads, 0)
+})

@@ -1,0 +1,302 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { PrismaLearnerCourseJourneyReader } from '../src/learning-core/journey/adapters/prisma-learner-course-journey-reader'
+import { LearnerCourseJourneyHandler } from '../src/learning-core/journey/implementation/learner-course-journey-handler'
+import { LearningCoreError } from '../src/learning-core/public/v1'
+
+test('the Prisma journey Adapter hides assignments, catalog joins and learner progress', async () => {
+  const queries: Array<{ model: string; query: unknown }> = []
+  const prisma: any = {
+    projectStudent: {
+      findMany: async (query: unknown) => {
+        queries.push({ model: 'projectStudent', query })
+        return [{ projectId: 5, assignedAt: new Date('2026-08-20T00:00:00.000Z') }]
+      },
+    },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: {
+      findMany: async (query: unknown) => {
+        queries.push({ model: 'projectCourse', query })
+        return [{ projectId: 5, courseId: 3 }]
+      },
+    },
+    course: {
+      findMany: async (query: unknown) => {
+        queries.push({ model: 'course', query })
+        return [{
+          id: 3,
+          name: '七年级数学',
+          status: 1,
+          grade: { name: '七年级' },
+          subject: { name: '数学' },
+        }]
+      },
+    },
+    studyRecord: {
+      findMany: async (query: any) => {
+        queries.push({ model: 'studyRecord', query })
+        if (query.orderBy) {
+          return [{ contentId: 21, recordDate: new Date('2026-08-24T08:30:00.000Z') }]
+        }
+        return [{ contentId: 21 }]
+      },
+    },
+    chapter: {
+      findMany: async (query: unknown) => {
+        queries.push({ model: 'chapter', query })
+        return [
+          { id: 21, courseId: 3 },
+          { id: 22, courseId: 3 },
+        ]
+      },
+    },
+  }
+  const journey = new LearnerCourseJourneyHandler(new PrismaLearnerCourseJourneyReader(prisma))
+
+  const result = await journey.read({ view: 'courses', actorRef: 'student:8' })
+
+  assert.deepEqual(result, {
+    view: 'courses',
+    courses: [{
+      courseRef: 'course:3',
+      projectRef: 'project:5',
+      name: '七年级数学',
+      subject: '数学',
+      grade: '七年级',
+      totalLessons: 2,
+      completedLessons: 1,
+      progress: 50,
+      lastStudy: '2026-08-24',
+      receivedAt: '2026-08-20T00:00:00.000Z',
+    }],
+  })
+  assert.equal(queries.some(entry => entry.model === 'projectStudent'), true)
+  assert.equal(queries.some(entry => entry.model === 'projectCourse'), true)
+  assert.equal(queries.some(entry => entry.model === 'studyRecord'), true)
+})
+
+test('the Prisma journey Adapter includes courses assigned through an active class project', async () => {
+  const prisma: any = {
+    projectStudent: { findMany: async () => [] },
+    classStudent: { findMany: async () => [{ classId: 12 }] },
+    projectClass: {
+      findMany: async () => [{
+        projectId: 6,
+        createdAt: new Date('2026-08-21T00:00:00.000Z'),
+      }],
+    },
+    projectCourse: { findMany: async () => [{ projectId: 6, courseId: 4 }] },
+    course: {
+      findMany: async () => [{
+        id: 4,
+        name: '八年级物理',
+        status: 1,
+        grade: { name: '八年级' },
+        subject: { name: '物理' },
+      }],
+    },
+    studyRecord: { findMany: async () => [] },
+    chapter: { findMany: async () => [{ id: 31, courseId: 4 }] },
+  }
+  const journey = new LearnerCourseJourneyHandler(new PrismaLearnerCourseJourneyReader(prisma))
+
+  const result = await journey.read({ view: 'courses', actorRef: 'student:8' })
+
+  assert.deepEqual(result, {
+    view: 'courses',
+    courses: [{
+      courseRef: 'course:4',
+      projectRef: 'project:6',
+      name: '八年级物理',
+      subject: '物理',
+      grade: '八年级',
+      totalLessons: 1,
+      completedLessons: 0,
+      progress: 0,
+      receivedAt: '2026-08-21T00:00:00.000Z',
+    }],
+  })
+})
+
+test('the Prisma journey Adapter assembles authorized course and lesson detail', async () => {
+  const prisma: any = {
+    projectStudent: {
+      findMany: async () => [{ projectId: 5, assignedAt: null }],
+    },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: {
+      findMany: async () => [{ projectId: 5, courseId: 3 }],
+    },
+    course: {
+      findUnique: async () => ({
+        id: 3,
+        name: '七年级数学',
+        status: 1,
+        grade: { name: '七年级' },
+        subject: { name: '数学' },
+        chapters: [{
+          id: 20,
+          title: '第一章',
+          type: 'unit',
+          durationMinutes: 0,
+          isFree: 1,
+        }],
+      }),
+    },
+    chapter: {
+      findUnique: async () => ({
+        id: 21,
+        courseId: 3,
+        title: '有理数',
+        content: 'legacy content',
+        lessonContent: { introduction: '从数轴认识有理数' },
+        durationMinutes: 0,
+        parent: { title: '第一章' },
+        course: { id: 3, name: '七年级数学', subjectId: 1, gradeId: 2 },
+      }),
+      findMany: async (query: any) => {
+        if (query.where.parentId) {
+          return [
+            {
+              id: 21,
+              courseId: 3,
+              parentId: 20,
+              title: '有理数',
+              type: 'lesson',
+              durationMinutes: 15,
+              isFree: 1,
+              content: 'legacy content',
+            },
+            {
+              id: 22,
+              courseId: 3,
+              parentId: 20,
+              title: '数轴',
+              type: 'lesson',
+              durationMinutes: 15,
+              isFree: 0,
+              content: null,
+            },
+          ]
+        }
+        return [
+          { id: 21, courseId: 3, title: '有理数' },
+          { id: 22, courseId: 3, title: '数轴' },
+        ]
+      },
+    },
+    studyRecord: {
+      findMany: async () => [{ contentId: 21 }],
+      findFirst: async () => ({
+        durationMinutes: 15,
+        recordDate: new Date('2026-08-24T00:00:00.000Z'),
+      }),
+    },
+  }
+  const journey = new LearnerCourseJourneyHandler(new PrismaLearnerCourseJourneyReader(prisma))
+
+  const course = await journey.read({
+    view: 'course',
+    actorRef: 'student:8',
+    courseRef: 'course:3',
+  })
+  const lesson = await journey.read({
+    view: 'lesson',
+    actorRef: 'student:8',
+    lessonRef: 'lesson:21',
+  })
+
+  assert.deepEqual(course, {
+    view: 'course',
+    course: {
+      courseRef: 'course:3',
+      name: '七年级数学',
+      subject: '数学',
+      grade: '七年级',
+      totalLessons: 2,
+      completedLessons: 1,
+      progress: 50,
+      units: [{
+        unitRef: 'chapter:20',
+        title: '第一章',
+        type: 'unit',
+        durationMinutes: 30,
+        isFree: true,
+        lessons: [
+          {
+            lessonRef: 'lesson:21',
+            title: '有理数',
+            type: 'lesson',
+            durationMinutes: 15,
+            isFree: true,
+            completed: true,
+            hasContent: true,
+          },
+          {
+            lessonRef: 'lesson:22',
+            title: '数轴',
+            type: 'lesson',
+            durationMinutes: 15,
+            isFree: false,
+            completed: false,
+            hasContent: false,
+          },
+        ],
+      }],
+    },
+  })
+  assert.deepEqual(lesson, {
+    view: 'lesson',
+    lesson: {
+      lessonRef: 'lesson:21',
+      courseRef: 'course:3',
+      title: '有理数',
+      content: '📌 从数轴认识有理数',
+      durationMinutes: 15,
+      courseName: '七年级数学',
+      chapterTitle: '第一章',
+      completed: true,
+      completedAt: '2026-08-24T00:00:00.000Z',
+      progress: { totalLessons: 2, completedLessons: 1, percent: 50 },
+      nextLesson: { lessonRef: 'lesson:22', title: '数轴', index: 2 },
+    },
+  })
+})
+
+test('the Prisma journey Adapter does not reveal unassigned course or lesson detail', async () => {
+  let courseReads = 0
+  let lessonReads = 0
+  const prisma: any = {
+    projectStudent: { findMany: async () => [{ projectId: 5, assignedAt: null }] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: { findMany: async () => [{ projectId: 5, courseId: 3 }] },
+    course: {
+      findUnique: async () => {
+        courseReads += 1
+        return null
+      },
+    },
+    chapter: {
+      findUnique: async () => {
+        lessonReads += 1
+        return { id: 99, courseId: 99 }
+      },
+    },
+  }
+  const journey = new LearnerCourseJourneyHandler(new PrismaLearnerCourseJourneyReader(prisma))
+
+  for (const request of [
+    () => journey.read({ view: 'course', actorRef: 'student:8', courseRef: 'course:99' }),
+    () => journey.read({ view: 'lesson', actorRef: 'student:8', lessonRef: 'lesson:99' }),
+  ]) {
+    await assert.rejects(
+      request,
+      (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
+    )
+  }
+  assert.equal(courseReads, 0)
+  assert.equal(lessonReads, 1)
+})

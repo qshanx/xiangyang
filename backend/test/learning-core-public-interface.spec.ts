@@ -8,6 +8,7 @@ import {
   LEARNING_ACCESS,
   LEARNING_EVIDENCE_READER,
   LEARNING_EVENTS,
+  LEARNER_COURSE_JOURNEY,
   LEARNING_PROJECTION,
   LEARNING_UNIT,
   WRONG_QUESTION_BOOK,
@@ -16,6 +17,7 @@ import {
   type LearningAccess,
   type LearningEvidenceReader,
   type LearningEvents,
+  type LearnerCourseJourney,
   type LearningProjection,
   type LearningUnit,
   type WrongQuestionBook,
@@ -29,15 +31,17 @@ test('future Modules consume all reusable learning capabilities through one publ
     CONTENT_SUPPLY,
     LEARNING_EVIDENCE_READER,
     LEARNING_EVENTS,
+    LEARNER_COURSE_JOURNEY,
     LEARNING_PROJECTION,
     WRONG_QUESTION_BOOK,
   ]
   const interfaces: Array<
     LearningUnit | Intervention | LearningAccess | ContentSupply | LearningEvidenceReader
       | LearningEvents | LearningProjection | WrongQuestionBook
+      | LearnerCourseJourney
   > = []
 
-  assert.equal(tokens.length, 8)
+  assert.equal(tokens.length, 9)
   assert.deepEqual(interfaces, [])
 })
 
@@ -65,6 +69,45 @@ test('the production WrongQuestionBook assembly preserves its narrow Store type'
 
   assert.doesNotMatch(source, /as any/)
   assert.match(source, /createPrismaWrongQuestionBookStore/)
+})
+
+test('the public LearnerCourseJourney Interface is one stable read seam', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/journey/public/v1/learner-course-journey.interface.ts',
+  ), 'utf8')
+  const coreNestModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/learning-core.nest-module.ts',
+  ), 'utf8')
+
+  assert.match(source, /interface LearnerCourseJourney/)
+  assert.match(source, /read\(query:/)
+  assert.doesNotMatch(source, /Prisma|userId|courseId|projectId|chapterId|lessonId/)
+  assert.match(coreNestModule, /exports: \[[^\]]*LearnerCourseJourneyNestModule/)
+})
+
+test('the student course-journey HTTP Adapter owns the only three compatibility routes', () => {
+  const adapter = readFileSync(join(
+    process.cwd(),
+    'src/student/student-course-journey.controller.ts',
+  ), 'utf8')
+  const oldController = readFileSync(join(
+    process.cwd(),
+    'src/student/student.controller.ts',
+  ), 'utf8')
+  const oldService = readFileSync(join(
+    process.cwd(),
+    'src/student/student.service.ts',
+  ), 'utf8')
+  const learningCoreImports = [...adapter.matchAll(
+    /from ['"]([^'"]*learning-core\/[^'"]+)['"]/g,
+  )].map(match => match[1])
+
+  assert.deepEqual(learningCoreImports, ['../learning-core/public/v1'])
+  assert.doesNotMatch(adapter, /StudentService|Prisma/)
+  assert.doesNotMatch(oldController, /@Get\('courses'\)|@Get\('courses\/:id'\)|@Get\('lessons\/:id'\)/)
+  assert.doesNotMatch(oldService, /getCourses\(|getCourseDetail\(|getLessonDetail\(/)
 })
 
 test('the student wrong-question HTTP Adapter depends only on the public learning seam', () => {

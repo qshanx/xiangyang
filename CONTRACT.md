@@ -48,6 +48,9 @@
 | GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds? }` | 返回 V1 助手消息结果 |
 | POST | `/chat-sessions/:id/messages/stream` | 同上 | SSE 文本块 + done/error 事件 |
+| GET | `/courses` | 无 body | 仅认证学生本人；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回旧课程列表 JSON |
+| GET | `/courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |
+| GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
@@ -241,6 +244,24 @@ interface WrongQuestionBook {
 - `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
 
 该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有，旧手工 master 与 AI 分析路由仍在兼容窗。
+
+## 已激活的 LearnerCourseJourney Interface（课程旅程读侧）
+
+当前权威定义由 `backend/src/learning-core/public/v1/` 导出：
+
+```ts
+interface LearnerCourseJourney {
+  read(query: { view: 'courses'; actorRef: string }): Promise<LearnerCoursesResult>
+  read(query: { view: 'course'; actorRef: string; courseRef: string }): Promise<LearnerCourseResult>
+  read(query: { view: 'lesson'; actorRef: string; lessonRef: string }): Promise<LearnerLessonResult>
+}
+```
+
+- 对外只有一个 `read` 行为，用 `view` 区分课程列表、课程详情和课时详情。当前只接受合法安全整数 `student:<id>`；非学生、畸形 actor 或畸形目标引用在进入 Reader 前失败。
+- 公共结果只使用 `courseRef/projectRef/unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。
+- 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权，并拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
+- `GET /student/courses`、`GET /student/courses/:id` 和 `GET /student/lessons/:id` 只是 HTTP 兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`。`StudentService` 中对应三段读实现和内容展示辅助函数已删除。
+- 这一 Interface 目前不向家长或教师开放学生原始课时内容；三端后续复用必须在角色授权与字段裁剪之后进行，不能绕过 LearningAccess/LearningProjection 边界。
 
 ## 已激活的 Intervention Interface（P2-C/P5 首切片）
 
