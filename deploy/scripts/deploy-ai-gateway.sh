@@ -19,15 +19,14 @@ switched=0
 
 start_gateway() {
   local cwd="$1"
+  set -a
+  # shellcheck disable=SC1090
+  source "$shared_env"
+  set +a
   if pm2 describe "$PM2_NAME" >/dev/null 2>&1; then
-    pm2 restart "$PM2_NAME" --update-env
-  else
-    set -a
-    # shellcheck disable=SC1090
-    source "$shared_env"
-    set +a
-    pm2 start "$cwd/server.mjs" --name "$PM2_NAME" --cwd "$cwd" --time
+    pm2 delete "$PM2_NAME"
   fi
+  pm2 start "$cwd/server.mjs" --name "$PM2_NAME" --cwd "$cwd" --time
 }
 
 rollback() {
@@ -76,7 +75,8 @@ switched=1
 
 start_gateway "$DEPLOY_PATH/current"
 pm2 save
-curl --fail --silent --show-error "http://127.0.0.1:$APP_PORT/health" >/dev/null
+curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
+  "http://127.0.0.1:$APP_PORT/health" >/dev/null
 
 trap - ERR
 echo "✅ AI 网关发布成功: $DEPLOY_SHA"

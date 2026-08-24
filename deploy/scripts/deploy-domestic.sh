@@ -61,6 +61,13 @@ ln -s "$backend_dir/.env" "$release_dir/backend/.env"
   npm run build
 )
 
+cp -a "$backend_dir/dist" "$backup_dir/backend-dist"
+cp -a "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
+cp -a "$backend_dir/prisma" "$backup_dir/backend-prisma"
+cp -a "$backend_dir/package.json" "$backup_dir/backend-package.json"
+cp -a "$backend_dir/package-lock.json" "$backup_dir/backend-package-lock.json"
+cp -a "$frontend_dir/dist" "$backup_dir/frontend-dist"
+
 (
   cd "$release_dir/backend"
   npx ts-node scripts/backup-postgres.ts \
@@ -69,13 +76,6 @@ ln -s "$backend_dir/.env" "$release_dir/backend/.env"
   npx prisma migrate deploy
   npm prune --omit=dev
 )
-
-cp -a "$backend_dir/dist" "$backup_dir/backend-dist"
-cp -a "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
-cp -a "$backend_dir/prisma" "$backup_dir/backend-prisma"
-cp -a "$backend_dir/package.json" "$backup_dir/backend-package.json"
-cp -a "$backend_dir/package-lock.json" "$backup_dir/backend-package-lock.json"
-cp -a "$frontend_dir/dist" "$backup_dir/frontend-dist"
 
 rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next" "$frontend_dir/dist.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
@@ -95,6 +95,7 @@ cp -a "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"
 pm2 restart "$BACKEND_PM2_NAME" --update-env
 pm2 save
 curl --fail --silent --show-error \
+  --retry 5 --retry-all-errors --retry-delay 2 \
   --header "Host: $HEALTH_HOST" \
   "$HEALTH_URL" >/dev/null
 

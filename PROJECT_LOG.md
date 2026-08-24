@@ -25,3 +25,5 @@
 ## [2026-08-24] refactor | 完成 P1-A LearningUnit Ask 纯 public/v1 Interface、生产 Legacy/测试 In-memory Adapter 和 V1/V2 非流式 HTTP 兼容切入；保留 V1 SSE 与当前 AI 调用链，后端 307/307、前端 10/10、两端构建及 Nest 组装验证通过
 
 ## [2026-08-24] contract | 完成 P1-B V1 SSE 稳定错误帧、AI 调用边界扫描和无状态 Chat 网关 alias/fallback/超时/错误契约；未切业务流量，后端 310/310 与网关 9 类本地契约验证通过
+
+## [2026-08-24] audit | 完成生产发布对抗审查，补齐全局参数/SSH 预检、受管验收 URL 和 PM2 真实切版；因国内 SSH、密钥、DNS/证书、灾备与 staging 缺失保持 NO-GO，未触发生产发布

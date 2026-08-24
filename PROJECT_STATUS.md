@@ -12,7 +12,7 @@
 
 - P0：预 P0 的 204 项、收口时的 212 项未提交状态已全部归入治理、产品 Wayfinder、发布网关和 RAG 可追溯 4 个本地提交，当时工作树已干净。P1-A/P1-B 已保存为本地提交；分支 `codex/rag-source-traceability` 仍没有 upstream，且按阿磊选择尚未推送 GitHub。在多人协作或进入发布前应先复核远程差异并建立远程备份。详见 `docs/audits/2026-08-23-p0-worktree-baseline.md`。
 - P0：已接受的 ADR 要求“业务服务 → 无状态 AI 网关 → 模型提供商”。Student V1/V2、Courses Admin、RAG LLM、Embedding 和 AI Models 的凭据/直连入口已全量盘点并冻结新增；P1-B 已补网关 Chat 前置契约和扫描基线，但当前业务调用链尚未迁往网关。在 Chat、Embedding、模型管理三条链迁往网关或用新 ADR 明确例外前，不得宣称 ADR 已完全落地。详见 `docs/AI调用边界迁移清单-2026-08-23.md`。
-- P0：正式生产发布仍被无效模型 Key、国内 SSH 不可达、域名/证书和 GitHub 生产参数缺失阻断；不得把健康页 200 当成完整上线成功。
+- P0：正式生产发布仍被无效模型 Key、国内 SSH 不可达、域名/证书、GitHub 生产参数、隔离恢复演练和 uploads 异机备份缺失阻断；工作流已改为在发布任何服务器前统一预检，但不得把健康页 200 或代码 CI 当成完整上线成功。详见 `docs/audits/2026-08-24-production-release-review.md`。
 
 ### 审计保鲜度
 
