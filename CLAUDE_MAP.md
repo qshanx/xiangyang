@@ -23,6 +23,7 @@
 |---|---|---|
 | 后端真实组装入口 | `backend/src/app.module.ts` | 当前是扁平 NestJS 模块组装，不以旧架构报告为准 |
 | 学习核心 P1 公开 Interface | `backend/src/learning-core/public/v1/` | 当前只激活 Ask；生产由 Legacy Adapter 调 V1/V2，不要把它误判为已完成状态迁移 |
+| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts`、`adapters/ai-gateway/` | V2 非流式试点默认关闭；HTTP Adapter 只接受业务 alias，内存 Adapter 用于确定性测试 |
 | 数据模型与状态载体 | `backend/prisma/schema.prisma` | 状态归属仍需结合写入方判断，不能只看模型名 |
 | 学生端 V1 业务入口 | `backend/src/student/` | 同时承载问答、课程、练习、错题、任务和报告，当前不是理想边界 |
 | 学生端 V2 对话入口 | `backend/src/student-v2/` | 与 V1 并存，不能默认它已替代 V1 |

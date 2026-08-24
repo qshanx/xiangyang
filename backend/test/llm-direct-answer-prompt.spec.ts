@@ -4,7 +4,7 @@ import * as assert from 'node:assert/strict'
 import { LlmService } from '../src/rag/llm.service'
 
 test('教材直接问答使用精简专用提示词，完整作答且不泄露思考过程', () => {
-  const service = new LlmService({} as any, {} as any)
+  const service = new LlmService({} as any, {} as any, {} as any)
   const prompt = (service as any).buildSystemPrompt('[S1] 5x=10，x=2，y=3。', {
     subject: '数学',
     teacherName: 'Seven老师',
@@ -24,7 +24,7 @@ test('教材直接问答使用精简专用提示词，完整作答且不泄露�
 })
 
 test('教材方程组答案不完整时，从命中原文补齐最终解', () => {
-  const service = new LlmService({} as any, {} as any)
+  const service = new LlmService({} as any, {} as any, {} as any)
   const chunks = [
     { chunkId: 1, documentId: 2, fileName: '讲义.docx', knowledgeBaseId: 1, score: 1, content: '加减消元法可以消去一个未知数。' },
     { chunkId: 2, documentId: 1, fileName: '教材.pdf', knowledgeBaseId: 1, score: 2, content: '上一个例题的解是 x = 10，y = 21。3 x + 5 y = 21，2 x - 5 y = -11。两式相加得 5 x = 10，x = 2。将 x = 2 代入得 y = 3。' },
@@ -40,7 +40,7 @@ test('教材方程组答案不完整时，从命中原文补齐最终解', () =>
 })
 
 test('表格单元格未展开时，不把文本抽取缺失误报为原 PDF 没有数据', () => {
-  const service = new LlmService({} as any, {} as any)
+  const service = new LlmService({} as any, {} as any, {} as any)
   const chunks = [{
     chunkId: 1,
     documentId: 439,

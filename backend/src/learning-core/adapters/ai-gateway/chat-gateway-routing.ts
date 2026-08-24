@@ -1,0 +1,62 @@
+export type ChatModelIdentity = {
+  provider: string
+  modelCode: string
+}
+
+type GatewayRoutingEnvironment = Record<string, string | undefined>
+
+export class ChatGatewayRouting {
+  private readonly aliases = new Map<string, string>()
+
+  constructor(
+    readonly enabled: boolean,
+    aliases: Readonly<Record<string, string>>,
+  ) {
+    for (const [identity, alias] of Object.entries(aliases)) {
+      const normalizedIdentity = this.normalizeConfiguredIdentity(identity)
+      const normalizedAlias = String(alias || '').trim()
+      if (!normalizedIdentity || !normalizedAlias) {
+        throw new Error('AI_GATEWAY_MODEL_ALIASES must map provider:modelCode to a non-empty alias')
+      }
+      this.aliases.set(normalizedIdentity, normalizedAlias)
+    }
+    if (enabled && this.aliases.size === 0) {
+      throw new Error('AI_GATEWAY_MODEL_ALIASES is required when STUDENT_V2_AI_GATEWAY_ENABLED=true')
+    }
+  }
+
+  static disabled(): ChatGatewayRouting {
+    return new ChatGatewayRouting(false, {})
+  }
+
+  static fromEnv(env: GatewayRoutingEnvironment): ChatGatewayRouting {
+    const enabled = String(env.STUDENT_V2_AI_GATEWAY_ENABLED || '').trim().toLowerCase() === 'true'
+    if (!enabled) return ChatGatewayRouting.disabled()
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(env.AI_GATEWAY_MODEL_ALIASES || '')
+    } catch {
+      throw new Error('AI_GATEWAY_MODEL_ALIASES must be valid JSON')
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('AI_GATEWAY_MODEL_ALIASES must be an object')
+    }
+    return new ChatGatewayRouting(true, parsed as Record<string, string>)
+  }
+
+  resolve(model: ChatModelIdentity): string | null {
+    if (!this.enabled) return null
+    return this.aliases.get(this.identityKey(model.provider, model.modelCode)) || null
+  }
+
+  private normalizeConfiguredIdentity(value: string): string | null {
+    const separator = value.indexOf(':')
+    if (separator <= 0 || separator === value.length - 1) return null
+    return this.identityKey(value.slice(0, separator), value.slice(separator + 1))
+  }
+
+  private identityKey(provider: string, modelCode: string): string {
+    return `${String(provider || '').trim().toLowerCase()}:${String(modelCode || '').trim()}`
+  }
+}

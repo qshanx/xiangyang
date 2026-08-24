@@ -7,6 +7,7 @@ import { LlmService } from '../rag/llm.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { decrypt } from '../common/crypto.util'
+import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 @Injectable()
 export class StudentV2Service {
@@ -18,6 +19,7 @@ export class StudentV2Service {
     private readonly llm: LlmService,
     private readonly sourceCitations: SourceCitationService,
     private readonly embedder: EmbeddingService,
+    private readonly chatGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
   ) {}
 
   private hasConfiguredApiKey(model: { provider: string; encryptedApiKey: string }): boolean {
@@ -31,67 +33,97 @@ export class StudentV2Service {
     )
   }
 
+  private hasExecutionRoute(model: {
+    provider: string
+    modelCode?: string
+    encryptedApiKey?: string
+  }): boolean {
+    if (this.chatGatewayRouting.enabled) {
+      return Boolean(this.chatGatewayRouting.resolve({
+        provider: model.provider,
+        modelCode: model.modelCode || '',
+      }))
+    }
+    return this.hasConfiguredApiKey({
+      provider: model.provider,
+      encryptedApiKey: model.encryptedApiKey || '',
+    })
+  }
+
   private async findAvailableModelRecords(modelId?: number) {
     const where: any = {
       isActive: 1,
       allowStudentSelect: 1,
-      connectionStatus: 1,
     }
+    if (!this.chatGatewayRouting.enabled) where.connectionStatus = 1
     if (modelId !== undefined) where.id = modelId
 
-    const models = await this.prisma.aiModel.findMany({
+    const select: any = {
+      id: true,
+      name: true,
+      displayName: true,
+      usageTag: true,
+      isDefault: true,
+      fallbackModelId: true,
+      provider: true,
+    }
+    if (this.chatGatewayRouting.enabled) {
+      select.modelCode = true
+      select.maxTokensLimit = true
+    } else {
+      select.encryptedApiKey = true
+    }
+
+    const models: any[] = await (this.prisma.aiModel.findMany as any)({
       where,
       orderBy: [
         { isDefault: 'desc' },
         { sortOrder: 'asc' },
         { id: 'asc' },
       ],
-      select: {
-        id: true,
-        name: true,
-        displayName: true,
-        usageTag: true,
-        isDefault: true,
-        fallbackModelId: true,
-        provider: true,
-        encryptedApiKey: true,
-      },
+      select,
     })
-    return models.filter(model => this.hasConfiguredApiKey(model))
+    return models.filter(model => this.hasExecutionRoute(model))
   }
 
   /** 统一展示已启用模型；未连通的仅展示状态，不允许学生选中。 */
   async getAvailableModels() {
-    const models = await this.prisma.aiModel.findMany({
+    const select: any = {
+      id: true,
+      name: true,
+      displayName: true,
+      usageTag: true,
+      isDefault: true,
+      fallbackModelId: true,
+      provider: true,
+      allowStudentSelect: true,
+      connectionStatus: true,
+    }
+    if (this.chatGatewayRouting.enabled) select.modelCode = true
+    else select.encryptedApiKey = true
+
+    const models: any[] = await (this.prisma.aiModel.findMany as any)({
       where: { isActive: 1 },
       orderBy: [
         { isDefault: 'desc' },
         { sortOrder: 'asc' },
         { id: 'asc' },
       ],
-      select: {
-        id: true,
-        name: true,
-        displayName: true,
-        usageTag: true,
-        isDefault: true,
-        fallbackModelId: true,
-        provider: true,
-        encryptedApiKey: true,
-        allowStudentSelect: true,
-        connectionStatus: true,
-      },
+      select,
     })
 
     return models.map(model => {
       const displayName = model.displayName || model.name
-      const hasKey = this.hasConfiguredApiKey(model)
-      const available = hasKey && model.connectionStatus === 1 && model.allowStudentSelect === 1
-      const statusLabel = !hasKey
-        ? '未配置 API Key'
-        : model.connectionStatus === 2
+      const hasRoute = this.hasExecutionRoute(model)
+      const connectionAvailable = this.chatGatewayRouting.enabled || model.connectionStatus === 1
+      const available = hasRoute && connectionAvailable && model.allowStudentSelect === 1
+      const statusLabel = !hasRoute
+        ? this.chatGatewayRouting.enabled
+          ? '未配置 AI Gateway 模型别名'
+          : '未配置 API Key'
+        : !this.chatGatewayRouting.enabled && model.connectionStatus === 2
           ? '连接失败'
-          : model.connectionStatus !== 1
+          : !this.chatGatewayRouting.enabled && model.connectionStatus !== 1
             ? '待连接测试'
             : model.allowStudentSelect !== 1
               ? '未开放学生使用'
@@ -1108,23 +1140,38 @@ export class StudentV2Service {
                   responseMode: 'direct_answer' as const,
                 }
                 let answer
-                try {
-                  answer = await this.llm.answerWithModel(dto.content, chunks, activeModel.id, answerOptions)
-                } catch (primaryError: any) {
-                  const fallbackModel = activeModel.fallbackModelId
-                    ? (await this.findAvailableModelRecords(activeModel.fallbackModelId))[0] || null
-                    : String(activeModel.provider).toLowerCase() === 'moonshot'
-                      ? (await this.findAvailableModelRecords()).find(model => (
-                          model.id !== activeModel.id
-                          && String(model.provider).toLowerCase() === 'deepseek'
-                        )) || null
-                      : null
-                  if (!fallbackModel) throw primaryError
-                  this.logger.warn(`[V2] 主模型 ${activeModel.id} 不可用，切换备用模型 ${fallbackModel.id}`)
-                  answer = await this.llm.answerWithModel(dto.content, chunks, fallbackModel.id, {
-                    ...answerOptions,
-                    teacherName: fallbackModel.displayName || fallbackModel.name || answerOptions.teacherName,
+                if (this.chatGatewayRouting.enabled) {
+                  const modelAlias = this.chatGatewayRouting.resolve({
+                    provider: activeModel.provider,
+                    modelCode: activeModel.modelCode,
                   })
+                  if (!modelAlias) throw new Error('AI Gateway model alias is not configured')
+                  answer = await this.llm.answerWithGatewayModel(
+                    dto.content,
+                    chunks,
+                    modelAlias,
+                    activeModel.maxTokensLimit || 65536,
+                    answerOptions,
+                  )
+                } else {
+                  try {
+                    answer = await this.llm.answerWithModel(dto.content, chunks, activeModel.id, answerOptions)
+                  } catch (primaryError: any) {
+                    const fallbackModel = activeModel.fallbackModelId
+                      ? (await this.findAvailableModelRecords(activeModel.fallbackModelId))[0] || null
+                      : String(activeModel.provider).toLowerCase() === 'moonshot'
+                        ? (await this.findAvailableModelRecords()).find(model => (
+                            model.id !== activeModel.id
+                            && String(model.provider).toLowerCase() === 'deepseek'
+                          )) || null
+                        : null
+                    if (!fallbackModel) throw primaryError
+                    this.logger.warn(`[V2] 主模型 ${activeModel.id} 不可用，切换备用模型 ${fallbackModel.id}`)
+                    answer = await this.llm.answerWithModel(dto.content, chunks, fallbackModel.id, {
+                      ...answerOptions,
+                      teacherName: fallbackModel.displayName || fallbackModel.name || answerOptions.teacherName,
+                    })
+                  }
                 }
                 assistantContent = answer.content
                 responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)

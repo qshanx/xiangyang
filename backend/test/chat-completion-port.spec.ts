@@ -1,0 +1,161 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import {
+  ChatCompletionError,
+  type ChatCompletionRequest,
+} from '../src/learning-core/ports/chat-completion.port'
+import { HttpChatCompletionAdapter } from '../src/learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { LlmService } from '../src/rag/llm.service'
+
+const request: ChatCompletionRequest = {
+  modelAlias: 'teacher-primary',
+  messages: [
+    { role: 'system', content: '只依据教材回答。' },
+    { role: 'user', content: '二元一次方程组怎么解？' },
+  ],
+  maxTokens: 2048,
+  temperature: 0,
+  topP: 1,
+}
+
+test('HTTP Chat Adapter sends only a business alias and generation inputs to AI Gateway', async () => {
+  let capturedUrl = ''
+  let capturedOptions: RequestInit | undefined
+  const adapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com/ai-gateway/',
+    accessSecret: 'gateway-access-secret',
+    timeoutMs: 1234,
+  }, async (url, options) => {
+    capturedUrl = url
+    capturedOptions = options
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: '先把一个未知数表示出来。[S1]' } }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } })
+  })
+
+  const result = await adapter.complete(request)
+
+  assert.deepEqual(result, { content: '先把一个未知数表示出来。[S1]' })
+  assert.equal(capturedUrl, 'https://gateway.example.com/ai-gateway/v1/chat/completions')
+  assert.deepEqual(capturedOptions?.headers, {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer gateway-access-secret',
+  })
+  const body: any = JSON.parse(String(capturedOptions?.body))
+  assert.deepEqual(body, {
+    model: 'teacher-primary',
+    messages: request.messages,
+    max_tokens: 2048,
+    temperature: 0,
+    top_p: 1,
+    stream: false,
+  })
+  assert.equal('apiKey' in body, false)
+  assert.equal('providerKey' in body, false)
+  assert.equal('provider' in body, false)
+  assert.equal('endpoint' in body, false)
+})
+
+test('HTTP Chat Adapter maps Gateway timeout and model errors to stable codes', async () => {
+  const timeoutAdapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com',
+    accessSecret: 'gateway-access-secret',
+  }, async () => new Response(JSON.stringify({
+    error: { code: 'upstream_timeout', message: 'Upstream request timed out' },
+  }), { status: 504 }))
+  const missingModelAdapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com',
+    accessSecret: 'gateway-access-secret',
+  }, async () => new Response(JSON.stringify({
+    error: { code: 'model_not_available', message: 'Unknown model alias' },
+  }), { status: 400 }))
+
+  await assert.rejects(
+    () => timeoutAdapter.complete(request),
+    (error: unknown) => {
+      assert.ok(error instanceof ChatCompletionError)
+      assert.equal(error.code, 'upstream_timeout')
+      return true
+    },
+  )
+  await assert.rejects(
+    () => missingModelAdapter.complete(request),
+    (error: unknown) => {
+      assert.ok(error instanceof ChatCompletionError)
+      assert.equal(error.code, 'model_not_available')
+      return true
+    },
+  )
+})
+
+test('in-memory Chat Adapter is deterministic and records only Port requests', async () => {
+  const adapter = new InMemoryChatCompletionAdapter({
+    'teacher-primary': '内存回答',
+  })
+
+  assert.deepEqual(await adapter.complete(request), { content: '内存回答' })
+  assert.deepEqual(adapter.requests, [request])
+})
+
+test('RAG LLM calls ChatCompletionPort with the alias and preserves answer sources', async () => {
+  const adapter = new InMemoryChatCompletionAdapter({
+    'teacher-primary': '代入消元法是先把一个未知数用另一个未知数表示，再代入另一个方程。[S1]',
+  })
+  const service = new LlmService({} as any, {} as any, adapter)
+
+  const result = await service.answerWithGatewayModel(
+    '什么是代入消元法？',
+    [{
+      chunkId: 11,
+      documentId: 9,
+      fileName: '数学七年级下册.pdf',
+      content: '代入消元法可以把二元一次方程组转化为一元一次方程。',
+      score: 0.91,
+      knowledgeBaseId: 1,
+    }],
+    'teacher-primary',
+    8192,
+    { subject: '数学', responseMode: 'direct_answer' },
+  )
+
+  assert.equal(result.content, '代入消元法是先把一个未知数用另一个未知数表示，再代入另一个方程。[S1]')
+  assert.equal(result.sources[0].documentId, 9)
+  assert.equal(adapter.requests.length, 1)
+  assert.equal(adapter.requests[0].modelAlias, 'teacher-primary')
+  assert.equal(adapter.requests[0].maxTokens, 8192)
+  assert.deepEqual(adapter.requests[0].messages.map(message => message.role), ['system', 'user'])
+})
+
+test('RAG LLM keeps the legacy empty-or-short answer rejection on the Gateway path', async () => {
+  const adapter = new InMemoryChatCompletionAdapter({
+    'teacher-primary': '回答太短',
+  })
+  const service = new LlmService({} as any, {} as any, adapter)
+
+  await assert.rejects(
+    () => service.answerWithGatewayModel('请回答这个问题', [], 'teacher-primary', 8192),
+    (error: unknown) => {
+      assert.ok(error instanceof ChatCompletionError)
+      assert.equal(error.code, 'invalid_gateway_response')
+      return true
+    },
+  )
+})
+
+test('V2 Gateway routing is default-off and resolves configured provider:modelCode aliases', () => {
+  const disabled = ChatGatewayRouting.fromEnv({})
+  const enabled = ChatGatewayRouting.fromEnv({
+    STUDENT_V2_AI_GATEWAY_ENABLED: 'true',
+    AI_GATEWAY_MODEL_ALIASES: JSON.stringify({
+      'deepseek:deepseek-chat': 'teacher-primary',
+    }),
+  })
+
+  assert.equal(disabled.enabled, false)
+  assert.equal(disabled.resolve({ provider: 'deepseek', modelCode: 'deepseek-chat' }), null)
+  assert.equal(enabled.enabled, true)
+  assert.equal(enabled.resolve({ provider: 'DeepSeek', modelCode: 'deepseek-chat' }), 'teacher-primary')
+  assert.equal(enabled.resolve({ provider: 'moonshot', modelCode: 'kimi-k2' }), null)
+})

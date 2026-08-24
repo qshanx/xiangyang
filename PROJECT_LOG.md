@@ -27,3 +27,5 @@
 ## [2026-08-24] contract | 完成 P1-B V1 SSE 稳定错误帧、AI 调用边界扫描和无状态 Chat 网关 alias/fallback/超时/错误契约；未切业务流量，后端 310/310 与网关 9 类本地契约验证通过
 
 ## [2026-08-24] audit | 完成生产发布对抗审查，补齐全局参数/SSH 预检、受管验收 URL 和 PM2 真实切版；因国内 SSH、密钥、DNS/证书、灾备与 staging 缺失保持 NO-GO，未触发生产发布
+
+## [2026-08-24] refactor | 完成 P1-C ChatCompletionPort、HTTP/In-memory Adapter 与默认关闭的 V2 非流式 Gateway alias 试点；开启后不读取模型 Key、不回国内直连，后端 318/318、RAG 9/9、网关 9 项、Nest 组装、构建与安全门禁通过，未切生产流量

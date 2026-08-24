@@ -9,6 +9,7 @@
 | `backend/src/student/` V1 对话 | `frontend/src/api/student.ts`、`AiTeacher.vue`、V1 来源文件访问 | V1 学生相关 spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-003、TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-010、TEST-TUTOR-011 |
 | `backend/src/student-v2/` | `AiTeacherV2.vue`、V2 反馈与原始教材查询 | V2 messages/feedback/query/section spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-004、TEST-TUTOR-005、TEST-TUTOR-007、TEST-TUTOR-008、TEST-TUTOR-009 |
 | `backend/src/learning-core/` Interface / Adapter | V1 非流式 controller、V2 非流式 controller、Student V1/V2 服务、两套对话表 | LearningUnit 纯度/内存测试 + V1/V2 HTTP 转换 + 兼容特征 + 后端 build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-CONTRACT-001 |
+| `backend/src/learning-core/ports/`、`adapters/ai-gateway/` | V2 非流式 Chat、RAG LLM、境外 AI Gateway | Chat Port/内存 Adapter + V2 Gateway 试点 + AI 边界扫描 + Gateway 契约 + 后端 build | TEST-AI-GATEWAY-001、TEST-AI-BOUNDARY-001、TEST-TUTOR-005、TEST-TUTOR-008 |
 | `backend/src/rag/` 检索/引用/LLM | Student V1/V2、Knowledge Admin 解析与重建 | retrieval/source/embedding/LLM/RAG quality + 后端 build | TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-007、TEST-TUTOR-008 |
 | `backend/src/knowledge-admin/`、`document-parser/`、`outline/`、`blockify/` | 知识库管理页、OCR Adapter、RAG 检索和来源 | 教材解析/章节/页码/黄金目录 spec + RAG 质量 dry-run | TEST-TUTOR-006、TEST-TUTOR-007 |
 | `backend/src/ai-models/`、`backend/src/rag/llm.service.ts` | Courses Admin、Student V1/V2、网关迁移链 | adapter/LLM/student spec + gateway test | TEST-TUTOR-008、TEST-AI-BOUNDARY-001 |
@@ -27,6 +28,8 @@ cd backend && npm run test:ci
 cd backend && node --test --require ts-node/register \
   test/learning-unit-interface.spec.ts \
   test/learning-unit-http-adapter.spec.ts \
+  test/chat-completion-port.spec.ts \
+  test/student-v2-gateway-pilot.spec.ts \
   test/tutor-compatibility.spec.ts \
   test/ai-boundary.spec.ts \
   test/student-kb-context-switch.spec.ts \

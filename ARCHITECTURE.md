@@ -4,7 +4,7 @@
 
 ## 1. 架构摘要
 
-当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和已验证但尚未完全接入的境外 AI 网关。后端共有 27 个 Module 文件。P1 已增加纯 `public/v1` LearningUnit Interface 和单一 Nest token，V1/V2 非流式消息 Controller 已经由它进入现有实现；网关 Chat 已具备 alias、fallback、超时与稳定错误前置契约。会话、RAG、模型和持久化仍由 Student V1/V2 服务承担，V1 SSE 也仍走旧路径；业务服务尚未通过 Chat Port 调网关。多数其他业务状态仍通过全局 Prisma 直接读写，学习领域的状态归属和依赖方向尚未完全收敛。
+当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。后端共有 27 个 Module 文件。P1 已增加纯 `public/v1` LearningUnit Interface 和单一 Nest token，V1/V2 非流式消息 Controller 已经由它进入现有实现；V2 非流式 Chat 具备默认关闭的 Gateway 试点路径，通过业务模型 alias 和 `ChatCompletionPort` 调用网关。会话、RAG、模型和持久化仍由 Student V1/V2 服务承担，V1 SSE、Embedding、模型管理和开关关闭时的 V2 仍走旧路径；生产尚未启用试点。多数其他业务状态仍通过全局 Prisma 直接读写，学习领域的状态归属和依赖方向尚未完全收敛。
 
 ## 2. Module 权责与状态归属
 
@@ -12,15 +12,15 @@
 |---|---|---|---|---|---|
 | Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 状态 | `frontend/src/api/` | 业务服务 HTTP | 四类路由与角色限制已存在；家长学习投影和部分教师学情仍为占位，教师资源管理已有部分真实接口 |
 | Identity & Access | 登录、用户、角色、权限、班级关系 | `User`、角色权限、班级成员关系 | Nest Controller + Guard | Prisma | 亲子与任课关系已在 Schema，但协同访问 Interface 尚未统一 |
-| Learning Core P1-A | 对外提供版本化 Ask 命令和统一结果，组装当前 V1/V2 兼容实现 | 不直接拥有表；通过 Legacy Adapter 沿用 V1/V2 当前写入 | `learning-core/public/v1` 的 `LearningUnit.execute/stream`、`LEARNING_UNIT` | Student V1/V2 现有服务 | 非流式 HTTP 已切入；生产 `stream` 尚未接管 V1 SSE。网关 Chat 前置契约已就绪，但 AI Gateway Port 尚未接入业务链 |
+| Learning Core P1 | 对外提供版本化 Ask 命令和统一结果；内部提供 Chat 网络 Seam | 不直接拥有表；通过 Legacy Adapter 沿用 V1/V2 当前写入 | `LearningUnit.execute/stream`；内部 `ChatCompletionPort` | Student V1/V2 现有服务、AI Gateway | 非流式 HTTP 已切入；V2 可按默认关闭开关走 Gateway；生产 `stream` 尚未接管 V1 SSE |
 | Student V1 | 学生问答、课程、练习、错题、任务、报告与来源访问 | 多个学习相关表、聊天 V1 | `/student/*` | Prisma、RAG、AI Router、Auth | 3476 行，Interface 过宽，状态所有权与其他 Module 重叠 |
-| Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈 | `/student-v2/*` | Prisma、RAG | 与 V1 并存且共享底层能力，替代关系未完成 |
+| Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈 | `/student-v2/*` | Prisma、RAG、Chat Gateway 路由配置 | 与 V1 并存；Gateway 试点开启时按 alias 可用性选模型且不做国内直连 fallback，默认仍关闭 |
 | Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD | 教材、课程、章节、知识点、班级、项目 | 各管理 Controller | Prisma、AI 模型配置 | 面向资源 CRUD，尚未形成“教师发现—干预—回收”的深 Module |
 | Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排 | 知识库、文档、内容块、章节树、Embedding | `/knowledge-admin/*` | Prisma、Parser、Blockify、Outline、RAG、OCR | 编排集中但依赖链深，异步与失败状态需要用真实流程验证 |
-| RAG & Model Calling | Embedding、检索、引用组装和 LLM 请求 | Embedding 与检索派生数据；`TokenUsage` 尚未由当前 RAG 调用链记账 | Nest provider methods | Prisma、Outline、AdapterRegistry | Adapter 已存在，但 LLM 与 Embedding 仍可在业务服务内持有凭据并直连提供商 |
+| RAG & Model Calling | Embedding、检索、引用组装和 LLM 请求 | Embedding 与检索派生数据；`TokenUsage` 尚未由当前 RAG 调用链记账 | Nest provider methods、内部 `ChatCompletionPort` | Prisma、Outline、AdapterRegistry、AI Gateway | V2 非流式可走 Gateway；V1、Embedding、管理端及默认关闭路径仍可在业务服务内持有凭据并直连提供商 |
 | OCR | 调用独立 OCR 进程并把结果写回文档处理链 | OCR 结果及后续章节/向量派生状态 | `OcrService` | Prisma、Outline、RAG、Blockify、OCR HTTP | 远程进程是实际 Seam，但 Interface 仍与持久化编排耦合 |
 | Persistence | 提供 PostgreSQL 连接和 Prisma Client | 全部业务权威数据 | 全局 `PRISMA` token | PostgreSQL | 几乎所有 Module 可直接写库，领域状态缺少单一拥有者 |
-| AI Gateway | 境外鉴权并转发模型请求 | 仅运行配置；不得持久化业务数据 | `/v1/chat/completions`：model alias、fallback、超时、稳定错误 | 模型提供商 | Chat 契约已验证；业务服务尚未通过 Port 切到该 Seam，Embedding 尚未实现 |
+| AI Gateway | 境外鉴权并转发模型请求 | 仅运行配置；不得持久化业务数据 | `/v1/chat/completions`：model alias、fallback、超时、稳定错误 | 模型提供商 | Chat 契约和业务侧 Port 已验证；V2 试点默认关闭且未发布生产配置，Embedding 尚未实现 |
 
 ## 3. 当前代码依赖图
 
@@ -37,6 +37,9 @@ flowchart LR
     HTTP --> INGEST["Knowledge Ingestion"]
     S1 --> RAG["RAG & Model Calling"]
     S2 --> RAG
+    S2 --> ROUTING["ChatGatewayRouting"]
+    RAG --> CHATPORT["ChatCompletionPort"]
+    CHATPORT --> GATEWAY["Stateless AI Gateway"]
     S1 --> AIROUTER["AI Router"]
     MODEL["AI Model Config / Adapters"]
     INGEST --> RAG
@@ -49,7 +52,8 @@ flowchart LR
     INGEST --> DB
     RAG --> DB
     OCR --> DB
-    MODEL --> PROVIDER["Model Provider / configured Gateway URL"]
+    MODEL --> PROVIDER["Model Provider / legacy configured URL"]
+    GATEWAY --> PROVIDER
     S1 -.->|direct fetch| PROVIDER
     ADMIN -.->|direct fetch| PROVIDER
     RAG -.->|LLM / Embedding direct path| PROVIDER
@@ -71,8 +75,14 @@ flowchart LR
     API -->|"V1 SSE 兼容窗"| CHAT
     CHAT --> RETRIEVE["RAG 检索与引用"]
     RETRIEVE --> DB["PostgreSQL 教材/会话数据"]
-    CHAT --> LLM["LLM 调用"]
-    LLM --> MODEL["模型提供商或配置的网关地址"]
+    CHAT --> ROUTE{"Student V2 且 Gateway 试点开启?"}
+    ROUTE -->|"是：业务 alias"| GATEWAYLLM["LlmService.answerWithGatewayModel"]
+    GATEWAYLLM --> PORT["ChatCompletionPort"]
+    PORT --> GATEWAY["无状态 AI Gateway"]
+    GATEWAY --> PROVIDER["模型提供商"]
+    ROUTE -->|"否：兼容窗"| LEGACYLLM["LlmService.answerWithModel"]
+    LEGACYLLM --> MODEL["当前模型 Adapter / 直连"]
+    PROVIDER --> CHAT
     MODEL --> CHAT
     CHAT --> DB
     CHAT --> FE
@@ -101,6 +111,7 @@ flowchart LR
 | Interface / Seam | 定义位置 | 调用方 | Adapter | 约束唯一来源 |
 |---|---|---|---|---|
 | 学习问答公开 Interface | `backend/src/learning-core/public/v1/` 的 `LearningUnit` 和 `LEARNING_UNIT` | Student V1/V2 非流式 Controller；未来业务 Module | 生产 `LegacyTutorLearningUnit`；测试 `InMemoryLearningUnit` | 代码 Interface + `CONTRACT.md` |
+| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式 LLM 兼容实现 | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
 | OCR 网络 Seam | `backend/src/ocr/ocr.service.ts` 的 OCR 请求行为 | Knowledge Ingestion | `ocr-service/server.js` 的 HTTP 实现 | 代码 + `OCR_SERVICE_URL` |
 | 数据库连接 Interface | `backend/src/database/database.module.ts` 的 `PRISMA` token | 多数后端 Module | Prisma/PostgreSQL | Prisma Schema |

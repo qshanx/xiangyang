@@ -20,6 +20,7 @@
 | TEST-TUTOR-012 | 同一套 Tutor 内核分别经 V1/V2 Adapter 后，对外路由、字段、状态码、删除与持久化语义不变 | `learning-unit-interface.spec.ts`、`learning-unit-http-adapter.spec.ts`、`tutor-compatibility.spec.ts` 已覆盖 V1/V2 非流式和差异语义；SSE 仍在兼容窗 | 部分覆盖 |
 | TEST-CONTRACT-001 | `CONTRACT.md` 的路由/核心 Schema 能由机器校验，不只靠人工目测 | 当前仅有 DTO 和消费端代码 | 缺口 |
 | TEST-AI-BOUNDARY-001 | 国内业务服务不新增模型提供商密钥、解密或直连路径 | `ai-boundary.spec.ts` 对照显式遗留清单扫描；`prototypes/ai-gateway-prototype/verify.mjs` 覆盖网关凭据替换 | 已覆盖（遗留路径尚未迁出） |
+| TEST-AI-GATEWAY-001 | V2 非流式 Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -56,9 +57,21 @@
 | AI Gateway Chat | `cd prototypes/ai-gateway-prototype && npm test` | alias allowlist、默认别名、fallback、上游拒绝、超时、流式及凭据替换通过 |
 | 后端全量 / 构建 | `cd backend && npm test && npm run build` | 310/310 通过；构建通过 |
 
+## 2026-08-24 P1-C 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| ChatCompletionPort / V2 试点 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts`、LearningUnit/V2 定向回归 | HTTP + In-memory Adapter、默认关闭、alias 映射、不读取加密 Key、不回国内直连与原子持久化通过 |
+| AI 边界 | `cd backend && node --test --require ts-node/register test/ai-boundary.spec.ts` | 通过；未新增供应商凭据、解密或直连信号 |
+| 后端全量 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 318/318 通过；沙箱内唯一 `proxyFetch` 回环端口 `EPERM` 已在允许端口的环境复测通过 |
+| RAG 质量特征 | `cd backend && npm run test:rag-quality` | 9/9 通过 |
+| Nest 组装 / 构建 | application context 解析 `CHAT_COMPLETION_PORT`；`cd backend && npm run build` | 通过 |
+| AI Gateway Chat | `cd prototypes/ai-gateway-prototype && npm test` | 9 项契约通过；首次沙箱 `EPERM` 后在允许回环端口的环境复测通过 |
+| 仓库安全 | `bash scripts/repository-safety-check.sh` | 通过 |
+
 ## P1 剩余切流条件
 
 - V1 SSE 切入 `LearningUnit.stream` 前，补齐 TEST-TUTOR-010 的中途上游失败和结束事件与现有持久化顺序的完整对照。
 - 收口 V1/V2 旧实现前，将 TEST-TUTOR-012 扩展到 SSE、状态码和真实持久化对照。
-- 改 AI 调用链前先定义 `AiModel` 到网关 alias 的映射；Chat 的网关契约已验证，Embedding 契约与 `/v1/embeddings` 仍未实现。
+- V2 已定义 `AiModel provider:modelCode` 到网关 alias 的默认关闭映射；正式灰度前仍需生产 URL、独立网关鉴权、alias 配置和发布审批。Embedding 契约与 `/v1/embeddings` 仍未实现。
 - 任何 TEST-ID 状态变更都必须附上可重跑的文件或命令。

@@ -5,6 +5,11 @@ import { ChunkResult } from './retrieval.service'
 import { proxyFetch } from '../common/proxy-fetch'
 import { decrypt } from '../common/crypto.util'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
+import {
+  CHAT_COMPLETION_PORT,
+  ChatCompletionError,
+  type ChatCompletionPort,
+} from '../learning-core/ports/chat-completion.port'
 
 export interface AnswerResult {
   content: string
@@ -469,13 +474,14 @@ export class LlmService {
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly adapterRegistry: AdapterRegistry,
+    @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletionPort: ChatCompletionPort,
   ) {}
   /**
    * Phase24-G.3: Build the complete messages array for LLM calls.
    * Format: [system, ...historyMessages (cleaned), currentUser]
    */
-  private buildLlmMessages(systemPrompt: string, question: string, historyMessages?: Array<{role: string; content: string}>): Array<{role: string; content: string}> {
-    const messages: Array<{role: string; content: string}> = [
+  private buildLlmMessages(systemPrompt: string, question: string, historyMessages?: Array<{role: string; content: string}>): Array<{role: 'system' | 'user' | 'assistant'; content: string}> {
+    const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = [
       { role: 'system', content: systemPrompt },
     ];
 
@@ -499,14 +505,7 @@ export class LlmService {
     modelId: number,
     options?: AnswerOptions,
   ): Promise<AnswerResult> {
-    const sources = chunks.map((c, index) => ({
-      citationLabel: `S${index + 1}`,
-      knowledgeBaseId: c.knowledgeBaseId,
-      documentId: c.documentId,
-      chunkId: c.chunkId,
-      fileName: c.fileName,
-      snippet: c.content.length > 200 ? c.content.substring(0, 200) + '...' : c.content,
-    }))
+    const sources = this.buildAnswerSources(chunks)
 
     // Phase26-B: 无chunks（无知识库）时仍调用LLM，传空context
     // LLM会用自身知识回答，而不是直接返回"未在知识库中找到"
@@ -598,15 +597,43 @@ export class LlmService {
     throw new Error(`模型 ${model.name} (ID=${modelId}) 返回内容为空`)
   }
 
+  async answerWithGatewayModel(
+    question: string,
+    chunks: ChunkResult[],
+    modelAlias: string,
+    effectiveMaxTokens: number,
+    options?: AnswerOptions,
+  ): Promise<AnswerResult> {
+    const sources = this.buildAnswerSources(chunks)
+    const context = this.buildContext(chunks)
+    const systemPrompt = this.buildSystemPrompt(context, options)
+    const startedAt = Date.now()
+    this.logger.log(`[AI_GATEWAY_CALL_START] modelAlias=${modelAlias}`)
+
+    try {
+      const completion = await this.chatCompletionPort.complete({
+        modelAlias,
+        messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
+        maxTokens: effectiveMaxTokens || 65536,
+        temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
+        topP: 1,
+      })
+      if (!completion.content || completion.content === '（模型返回为空）' || completion.content.length <= 10) {
+        throw new ChatCompletionError('invalid_gateway_response', 'AI Gateway returned an empty chat response')
+      }
+      const result = options?.responseMode === 'direct_answer'
+        ? this.ensureDirectAnswerCompleteness(question, completion.content, chunks)
+        : completion.content
+      this.logger.log(`[AI_GATEWAY_CALL_SUCCESS] modelAlias=${modelAlias} latencyMs=${Date.now() - startedAt} responseLength=${result.length}`)
+      return { content: result, sources }
+    } catch (error: any) {
+      this.logger.warn(`[AI_GATEWAY_CALL_FAILED] modelAlias=${modelAlias} latencyMs=${Date.now() - startedAt} code=${error?.code || 'gateway_request_failed'}`)
+      throw error
+    }
+  }
+
   async answer(question: string, chunks: ChunkResult[]): Promise<AnswerResult> {
-    const sources = chunks.map((c, index) => ({
-      citationLabel: `S${index + 1}`,
-      knowledgeBaseId: c.knowledgeBaseId,
-      documentId: c.documentId,
-      chunkId: c.chunkId,
-      fileName: c.fileName,
-      snippet: c.content.length > 200 ? c.content.substring(0, 200) + '...' : c.content,
-    }))
+    const sources = this.buildAnswerSources(chunks)
 
     if (chunks.length === 0) {
       return { content: '未在知识库中找到相关答案，请尝试换个问题或选择其他知识库。', sources: [] }
@@ -1175,5 +1202,16 @@ ${context}`)
     const data = await res.json()
     const content = adapter.parseChatResponse(data)
     return content || '（模型返回为空）'
+  }
+
+  private buildAnswerSources(chunks: ChunkResult[]): AnswerResult['sources'] {
+    return chunks.map((chunk, index) => ({
+      citationLabel: `S${index + 1}`,
+      knowledgeBaseId: chunk.knowledgeBaseId,
+      documentId: chunk.documentId,
+      chunkId: chunk.chunkId,
+      fileName: chunk.fileName,
+      snippet: chunk.content.length > 200 ? `${chunk.content.substring(0, 200)}...` : chunk.content,
+    }))
   }
 }

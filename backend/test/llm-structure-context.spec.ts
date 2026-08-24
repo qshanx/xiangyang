@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { LlmService } from '../src/rag/llm.service'
 
 test('Kimi 参考资料上下文包含二级章节、稳定显示码和 PDF 物理页', () => {
-  const service = new LlmService({} as any, {} as any)
+  const service = new LlmService({} as any, {} as any, {} as any)
   const context = (service as any).buildContext([{
     chunkId: 92,
     documentId: 450,

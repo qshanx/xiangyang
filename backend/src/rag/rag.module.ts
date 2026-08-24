@@ -3,9 +3,29 @@ import { EmbeddingService } from './embedding.service'
 import { RetrievalService } from './retrieval.service'
 import { LlmService } from './llm.service'
 import { SourceCitationService } from './source-citation.service'
+import { CHAT_COMPLETION_PORT } from '../learning-core/ports/chat-completion.port'
+import { HttpChatCompletionAdapter } from '../learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 @Module({
-  providers: [EmbeddingService, RetrievalService, LlmService, SourceCitationService],
-  exports: [EmbeddingService, RetrievalService, LlmService, SourceCitationService],
+  providers: [
+    EmbeddingService,
+    RetrievalService,
+    LlmService,
+    SourceCitationService,
+    {
+      provide: CHAT_COMPLETION_PORT,
+      useFactory: () => new HttpChatCompletionAdapter({
+        baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
+        accessSecret: process.env.AI_GATEWAY_SECRET,
+        timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,
+      }),
+    },
+    {
+      provide: ChatGatewayRouting,
+      useFactory: () => ChatGatewayRouting.fromEnv(process.env),
+    },
+  ],
+  exports: [EmbeddingService, RetrievalService, LlmService, SourceCitationService, ChatGatewayRouting],
 })
 export class RagModule {}

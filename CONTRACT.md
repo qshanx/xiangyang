@@ -191,9 +191,18 @@ interface LearningUnit {
 - 生产 `LEARNING_UNIT` 当前绑定 `LegacyTutorLearningUnit`，它把命令适配到现有 Student V1/V2 服务；不改表，不合并删除或事务语义。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `public/v1`。
 - `/student/.../messages` 和 `/student-v2/.../messages` 的非流式 POST 已经调用该 Interface，Controller 只转换 HTTP DTO 与旧响应形状。V1 调试字段通过 Legacy Adapter 内部非枚举兼容通道返回，不进入公开 Interface。
 - V1 SSE HTTP 仍直接调用原 `sendMessageStream`；`LearningUnit.stream` 已有公开语义和内存测试，但尚未作为生产 SSE Adapter 的默认路径。
-- AI Gateway 的 Chat 前置契约已支持 model alias、fallback、超时和稳定错误，但业务侧 `ChatCompletionPort` 及其 V2 试点尚未建立，Embedding 也未接入；因此当前模型调用链不变。
+- AI Gateway 的 Chat 契约与业务侧 `ChatCompletionPort` 已建立；V2 非流式可由默认关闭的试点开关接入，V1 SSE、Embedding 和其他模型调用仍保持兼容路径。
 
 这是兼容切入点，不表示 Tutor 复杂性已经从 `StudentService` 内部迁完。后续只有在 SSE 、错误语义和 AI Gateway 前置契约分别验收后，才能收口旧路径。
+
+## P1-C V2 Chat Gateway 试点契约
+
+- `STUDENT_V2_AI_GATEWAY_ENABLED` 默认是 `false`。关闭时，V2 模型可用性、直连和 fallback 行为保持原兼容语义。
+- 开启时，`AI_GATEWAY_MODEL_ALIASES` 必须用 JSON 把现有 `provider:modelCode` 映射为网关业务 alias；V2 只把 `isActive + allowStudentSelect + alias 存在` 的模型视为可执行，不读取 `encryptedApiKey`，也不依赖旧供应商连通性状态。
+- HTTP Adapter 只发送 `model` alias、`messages`、生成参数和独立网关鉴权；Port 请求类型不接受供应商 Key、URL 或 provider 路由字段。
+- 请求一旦由 Gateway 接管，fallback 只允许发生在网关配置的 alias 链内；业务服务不会静默调用国内直连路径。整体回滚方式是关闭试点开关。
+- `model_not_available`、`upstream_timeout`、`upstream_rejected`、`upstream_unavailable` 等网关错误在 Chat Seam 保持稳定 code。V2 当前仍按原契约原子保存一问一答，并向学生返回通用“暂时不可用”说明，不泄露网关或供应商细节。
+- 本试点不改变 V1 SSE、Embedding、AI Models 管理、数据库 Schema 或生产流量；实际启用还需要网关 URL、独立鉴权和 alias 配置的发布审批。
 
 ## 变更规则
 
