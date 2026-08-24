@@ -266,3 +266,30 @@ test('the production Adapter rejects malformed opaque references with a stable p
     },
   )
 })
+
+test('the production stream maps framework and provider failures to stable public error codes', async () => {
+  const v1Tutor: any = {
+    async *streamMessage() {
+      throw {
+        code: 'PROVIDER_SECRET_ERROR',
+        message: '上游暂时不可用',
+        getStatus: () => 503,
+      }
+    },
+  }
+  const learningUnit = new LegacyTutorLearningUnit(v1Tutor, {} as any)
+  const events: LearningStreamEvent[] = []
+
+  for await (const event of learningUnit.stream({
+    ...askCommand,
+    conversationRef: 'student-v1:41',
+  })) {
+    events.push(event)
+  }
+
+  assert.deepEqual(events, [{
+    type: 'failed',
+    code: 'dependency_unavailable',
+    message: '上游暂时不可用',
+  }])
+})

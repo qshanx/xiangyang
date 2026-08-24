@@ -1,3 +1,5 @@
+import type { LearningCoreErrorCode } from './errors'
+
 export type ActorContext = {
   actorId: string
   role: 'student' | 'parent' | 'teacher' | 'admin'
@@ -40,6 +42,72 @@ export type AskLearningCommand = {
   attachments?: LearningAttachment[]
 }
 
+export type MicroAssessmentResponse = {
+  questionRef: string
+  answer: string
+}
+
+export type SubmitMicroAssessmentCommand = {
+  type: 'submit_micro_assessment'
+  actor: ActorContext
+  context: CommandContext
+  unitRef: string
+  assessmentRef: string
+  contentRefs: string[]
+  knowledgePointRefs: string[]
+  responses: MicroAssessmentResponse[]
+}
+
+export type SubmitCorrectionCommand = {
+  type: 'submit_correction'
+  actor: ActorContext
+  context: CommandContext
+  wrongQuestionRef: string
+  answer: string
+  durationSeconds?: number
+}
+
+export type SubmitVariantPracticeCommand = {
+  type: 'submit_variant_practice'
+  actor: ActorContext
+  context: CommandContext
+  unitRef: string
+  wrongQuestionRef: string
+  questionRef: string
+  answer: string
+}
+
+export type MicroAssessmentGrade = {
+  items: Array<{
+    questionRef: string
+    correct: boolean
+  }>
+  knowledgePointRefs?: string[]
+}
+
+export type ExplainReasoningCommand = {
+  type: 'explain_reasoning'
+  actor: ActorContext
+  context: CommandContext
+  unitRef: string
+  assessmentRef: string
+  contentRefs: string[]
+  knowledgePointRefs: string[]
+  explanation: string
+  followUpQuestion?: string
+  followUpAnswer?: string
+  modelRef?: string
+}
+
+export type TeachbackEvaluation = {
+  conceptCorrect: boolean
+  evidenceUsed: boolean
+  logicalSteps: boolean
+  followUpHandled: boolean
+  feedback: string
+  followUpQuestion?: string
+}
+
 export type LearningAttachment = {
   type: 'image' | 'pdf' | 'word' | 'excel' | 'csv' | 'txt'
   url: string
@@ -66,6 +134,93 @@ export type LearningOutcome = {
   nextAction: 'continue'
 }
 
+export type MicroAssessmentOutcome = {
+  unitId: string
+  correlationId: string
+  stateVersion: number
+  state: 'learning' | 'checking' | 'correcting'
+  assessment: {
+    assessmentRef: string
+    total: number
+    correct: number
+    score: number
+    items: MicroAssessmentGrade['items']
+  }
+  mastery: 'not_mastered' | 'reinforcing' | 'awaiting_teachback'
+  wrongQuestionRefs: string[]
+  evidenceRefs: string[]
+  nextAction: 'reteach' | 'correction' | 'explain_reasoning'
+}
+
+export type CorrectionOutcome = {
+  unitId: string
+  correlationId: string
+  stateVersion: number
+  state: 'checking' | 'correcting'
+  correction: {
+    wrongQuestionRef: string
+    questionRef: string
+    correct: boolean
+    correctAnswer: string
+    analysis: string | null
+    wrongCount: number
+    resolved: boolean
+  }
+  variantPractice?: VariantPracticeQuestion
+  evidenceRefs: string[]
+  nextAction: 'variant_practice' | 'repeat_micro_assessment' | 'retry_correction'
+}
+
+export type VariantPracticeQuestion = {
+  questionRef: string
+  type: string
+  title: string
+  difficulty: number
+  options: Array<{ label: string; content: string }>
+}
+
+export type VariantPracticeOutcome = {
+  unitId: string
+  correlationId: string
+  stateVersion: number
+  state: 'checking' | 'correcting'
+  variantPractice: {
+    wrongQuestionRef: string
+    questionRef: string
+    correct: boolean
+    correctAnswer: string
+    analysis: string | null
+  }
+  mastery: 'reinforcing'
+  evidenceRefs: string[]
+  nextAction: 'repeat_micro_assessment' | 'retry_variant_practice'
+}
+
+export type TeachbackOutcome = {
+  unitId: string
+  correlationId: string
+  stateVersion: number
+  state: 'checking' | 'completed'
+  teachback: {
+    passed: boolean
+    score: number
+    dimensions: Omit<TeachbackEvaluation, 'feedback' | 'followUpQuestion'>
+    feedback: string
+    followUpQuestion?: string
+  }
+  mastery: 'awaiting_teachback' | 'initial_mastery'
+  retest?: {
+    earliestAt: string
+    latestAt: string
+  }
+  nextTask?: {
+    taskRef: string
+    dueAt: string
+  }
+  evidenceRefs: string[]
+  nextAction: 'explain_reasoning' | 'spaced_retest'
+}
+
 export type LearningMessage = {
   messageRef: string
   conversationRef: string
@@ -85,9 +240,13 @@ export type LearningRetrievalSummary = {
 export type LearningStreamEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'completed'; outcome: LearningOutcome }
-  | { type: 'failed'; code: string; message: string }
+  | { type: 'failed'; code: LearningCoreErrorCode; message: string }
 
 export interface LearningUnit {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
+  execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
+  execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }

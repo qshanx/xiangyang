@@ -15,9 +15,13 @@ import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-fi
 import { LEARNING_UNIT } from '../learning-core/public/v1'
 import type {
   AskLearningCommand,
+  ExplainReasoningCommand,
   LearningAttachment,
   LearningSourceCitation,
   LearningUnit,
+  SubmitMicroAssessmentCommand,
+  SubmitCorrectionCommand,
+  SubmitVariantPracticeCommand,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 
@@ -369,6 +373,73 @@ export class StudentController {
     return this.service.submitPractice(req.user.id, body)
   }
 
+  @Post('lessons/:id/micro-assessment')
+  submitMicroAssessment(
+    @Param('id', ParseIntPipe) lessonId: number,
+    @Body() body: {
+      answers: { questionId: number; answer: string }[]
+      knowledgePointIds?: number[]
+    },
+    @Req() req: any,
+  ) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const command: SubmitMicroAssessmentCommand = {
+      type: 'submit_micro_assessment',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        occurredAt: new Date().toISOString(),
+      },
+      unitRef: `lesson:${lessonId}`,
+      assessmentRef: `micro-assessment:${lessonId}:${requestId}`,
+      contentRefs: [`lesson:${lessonId}`],
+      knowledgePointRefs: (body.knowledgePointIds || []).map(id => `knowledge-point:${id}`),
+      responses: (body.answers || []).map(answer => ({
+        questionRef: `question:${answer.questionId}`,
+        answer: answer.answer,
+      })),
+    }
+    return this.learningUnit.execute(command)
+  }
+
+  @Post('lessons/:id/teachback')
+  submitTeachback(
+    @Param('id', ParseIntPipe) lessonId: number,
+    @Body() body: {
+      assessmentRef: string
+      explanation: string
+      followUpQuestion?: string
+      followUpAnswer?: string
+      knowledgePointIds?: number[]
+      modelId?: number
+    },
+    @Req() req: any,
+  ) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const command: ExplainReasoningCommand = {
+      type: 'explain_reasoning',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        causationId: body.assessmentRef,
+        occurredAt: new Date().toISOString(),
+      },
+      unitRef: `lesson:${lessonId}`,
+      assessmentRef: body.assessmentRef,
+      contentRefs: [`lesson:${lessonId}`],
+      knowledgePointRefs: (body.knowledgePointIds || []).map(id => `knowledge-point:${id}`),
+      explanation: body.explanation,
+      ...(body.followUpQuestion ? { followUpQuestion: body.followUpQuestion } : {}),
+      ...(body.followUpAnswer ? { followUpAnswer: body.followUpAnswer } : {}),
+      ...(body.modelId ? { modelRef: `model:${body.modelId}` } : {}),
+    }
+    return this.learningUnit.execute(command)
+  }
+
   @Get('wrong-questions')
   getWrongQuestions(@Req() req: any) {
     return this.service.getWrongQuestions(req.user.id)
@@ -380,13 +451,62 @@ export class StudentController {
   }
 
   @Post('wrong-questions/:id/review')
-  reviewWrongQuestion(@Param('id', ParseIntPipe) id: number, @Body() body: { answer: string; durationSeconds?: number }, @Req() req: any) {
-    return this.service.reviewWrongQuestion(id, req.user.id, body.answer, body.durationSeconds)
+  async reviewWrongQuestion(@Param('id', ParseIntPipe) id: number, @Body() body: { answer: string; durationSeconds?: number }, @Req() req: any) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const command: SubmitCorrectionCommand = {
+      type: 'submit_correction',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        occurredAt: new Date().toISOString(),
+      },
+      wrongQuestionRef: `wrong-question:${id}`,
+      answer: body.answer,
+      ...(body.durationSeconds === undefined
+        ? {}
+        : { durationSeconds: body.durationSeconds }),
+    }
+    const outcome = await this.learningUnit.execute(command)
+    return {
+      isCorrect: outcome.correction.correct,
+      correctAnswer: outcome.correction.correctAnswer,
+      analysis: outcome.correction.analysis || '',
+      wrongCount: outcome.correction.wrongCount,
+      isMastered: outcome.correction.resolved ? 1 : 0,
+      ...(outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
+    }
   }
 
   @Post('wrong-questions/:id/master')
   toggleWrongQuestionMaster(@Param('id', ParseIntPipe) id: number, @Body() body: { isMastered: boolean }, @Req() req: any) {
     return this.service.toggleWrongQuestionMaster(id, req.user.id, body.isMastered)
+  }
+
+  @Post('wrong-questions/:id/variant-practice')
+  submitVariantPractice(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { lessonId: number; questionId: number; answer: string },
+    @Req() req: any,
+  ) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const command: SubmitVariantPracticeCommand = {
+      type: 'submit_variant_practice',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        causationId: `wrong-question:${id}`,
+        occurredAt: new Date().toISOString(),
+      },
+      unitRef: `lesson:${body.lessonId}`,
+      wrongQuestionRef: `wrong-question:${id}`,
+      questionRef: `question:${body.questionId}`,
+      answer: body.answer,
+    }
+    return this.learningUnit.execute(command)
   }
 
   @Post('wrong-questions/:id/ai-analysis')

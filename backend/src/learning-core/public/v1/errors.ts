@@ -1,6 +1,7 @@
 export type LearningCoreErrorCode =
   | 'unauthenticated'
   | 'forbidden'
+  | 'invalid_command'
   | 'not_found'
   | 'invalid_state'
   | 'idempotency_conflict'

@@ -1,0 +1,160 @@
+import { createHash } from 'node:crypto'
+import type { LearningEvidence } from '../evidence/public/v1'
+import {
+  LearningCoreError,
+  type MicroAssessmentOutcome,
+  type SubmitMicroAssessmentCommand,
+} from '../public/v1'
+import type { MicroAssessmentGrader, MicroAssessmentRecorder } from './ports'
+
+export class MicroAssessmentHandler {
+  constructor(
+    private readonly grader: MicroAssessmentGrader,
+    private readonly evidence?: LearningEvidence,
+    private readonly recorder?: MicroAssessmentRecorder,
+  ) {}
+
+  async execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome> {
+    this.validate(command)
+    const grade = await this.grader.grade({
+      learnerRef: command.actor.actorId,
+      unitRef: command.unitRef,
+      assessmentRef: command.assessmentRef,
+      responses: command.responses,
+    })
+    if (grade.items.length !== command.responses.length) {
+      throw new LearningCoreError('dependency_unavailable', '微测判分结果不完整')
+    }
+
+    const total = grade.items.length
+    const correct = grade.items.filter(item => item.correct).length
+    const score = Math.round(correct / total * 100)
+    const knowledgePointRefs = grade.knowledgePointRefs?.length
+      ? grade.knowledgePointRefs
+      : command.knowledgePointRefs
+    const decision = correct === 3
+      ? {
+          state: 'checking' as const,
+          mastery: 'awaiting_teachback' as const,
+          nextAction: 'explain_reasoning' as const,
+          summary: '微测 3/3，进入费曼阐述',
+        }
+      : correct === 2
+        ? {
+            state: 'correcting' as const,
+            mastery: 'reinforcing' as const,
+            nextAction: 'correction' as const,
+            summary: '微测 2/3，订正错题后完成 1 道变式题',
+          }
+        : {
+            state: 'learning' as const,
+            mastery: 'not_mastered' as const,
+            nextAction: 'reteach' as const,
+            summary: `微测 ${correct}/3，返回知识点重新学习`,
+          }
+
+    const inputHash = this.inputHash(command)
+    const persistence = this.recorder
+      ? await this.recorder.record({
+        learnerRef: command.actor.actorId,
+        context: command.context,
+        unitRef: command.unitRef,
+        assessmentRef: command.assessmentRef,
+        contentRefs: command.contentRefs,
+        knowledgePointRefs,
+        responses: command.responses,
+        grade,
+        score,
+        allCorrect: correct === total,
+        summary: decision.summary,
+        inputHash,
+      })
+      : { wrongQuestionRefs: [] }
+    const evidenceRefs = persistence.evidenceRefs ?? await this.recordEvidence(
+      command,
+      grade.items,
+      score,
+      correct === total,
+      decision.summary,
+      knowledgePointRefs,
+      inputHash,
+    )
+    return {
+      unitId: command.unitRef,
+      correlationId: command.context.correlationId,
+      stateVersion: 1,
+      state: decision.state,
+      assessment: {
+        assessmentRef: command.assessmentRef,
+        total,
+        correct,
+        score,
+        items: grade.items,
+      },
+      mastery: decision.mastery,
+      wrongQuestionRefs: persistence.wrongQuestionRefs,
+      evidenceRefs,
+      nextAction: decision.nextAction,
+    }
+  }
+
+  private validate(command: SubmitMicroAssessmentCommand): void {
+    if (command.actor.role !== 'student') {
+      throw new LearningCoreError('forbidden', '只有学生可以提交微测')
+    }
+    if (command.responses.length !== 3) {
+      throw new LearningCoreError('invalid_command', '每次微测必须提交 3 道题')
+    }
+    const questionRefs = command.responses.map(response => response.questionRef)
+    if (new Set(questionRefs).size !== questionRefs.length) {
+      throw new LearningCoreError('invalid_command', '微测题目不能重复')
+    }
+  }
+
+  private async recordEvidence(
+    command: SubmitMicroAssessmentCommand,
+    items: MicroAssessmentOutcome['assessment']['items'],
+    score: number,
+    allCorrect: boolean,
+    summary: string,
+    knowledgePointRefs: string[],
+    inputHash: string,
+  ): Promise<string[]> {
+    if (!this.evidence) return []
+    const receipt = await this.evidence.record([{
+      idempotencyKey: command.context.idempotencyKey,
+      learnerRef: command.actor.actorId,
+      behaviorType: 'practice_submitted',
+      source: { type: 'practice', ref: command.assessmentRef },
+      contentRefs: command.contentRefs,
+      knowledgePointRefs,
+      occurredAt: command.context.occurredAt,
+      result: { status: 'completed', stateVersion: 1, score, correct: allCorrect },
+      evidence: {
+        refs: items.map(item => item.questionRef),
+        summary,
+        inputHash,
+      },
+    }], {
+      requestId: command.context.requestId,
+      correlationId: command.context.correlationId,
+      ...(command.context.causationId ? { causationId: command.context.causationId } : {}),
+    })
+    const conflict = receipt.results.find(result => result.status === 'conflict')
+    if (conflict) {
+      throw new LearningCoreError('idempotency_conflict', '微测提交幂等键与已有记录冲突')
+    }
+    return receipt.results.map(result => result.evidenceRef)
+  }
+
+  private inputHash(command: SubmitMicroAssessmentCommand): string {
+    return createHash('sha256').update(JSON.stringify({
+      unitRef: command.unitRef,
+      assessmentRef: command.assessmentRef,
+      responses: command.responses.map(response => ({
+        questionRef: response.questionRef,
+        answer: response.answer.trim().toUpperCase(),
+      })),
+    })).digest('hex')
+  }
+}

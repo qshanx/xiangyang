@@ -4,7 +4,6 @@ import {
   type LearningOutcome,
   type LearningSourceCitation,
   type LearningStreamEvent,
-  type LearningUnit,
   type LearningAttachment,
 } from '../../public/v1'
 import { validateAskCommand } from '../../implementation/validate-ask-command'
@@ -14,6 +13,7 @@ import type {
   BindLearningEvidenceTransaction,
   LearningUnitEvidenceContext,
 } from '../../compatibility/learning-unit-evidence-context'
+import { normalizeLearningCoreError } from '../../implementation/normalize-learning-core-error'
 
 type LegacySource = {
   citationLabel: string
@@ -39,6 +39,7 @@ type LegacyV1Tutor = {
     userId: number,
     dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[] },
     studentName?: string,
+    evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<LegacyV1Response>
   getMessages(sessionId: number, userId: number): Promise<Array<{ sequence: number }>>
   streamMessage(
@@ -46,9 +47,19 @@ type LegacyV1Tutor = {
     userId: number,
     studentName: string | undefined,
     dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[] },
+    evidenceContext?: LearningUnitEvidenceContext,
   ): AsyncIterable<
     | { type: 'text_delta'; text: string }
-    | { type: 'completed'; content: string; sources: LegacySource[]; stateVersion: number }
+    | {
+        type: 'completed'
+        content: string
+        sources: LegacySource[]
+        stateVersion: number
+        evidenceRefs?: string[]
+        evidenceCorrelationId?: string
+        userMessage?: LegacyV2Message
+        assistantMessage?: LegacyV2Message & { sources?: LegacySource[] }
+      }
   >
 }
 
@@ -84,10 +95,15 @@ type LegacyV2Message = {
 type LegacyV1Response = {
   content: string
   sources?: LegacySource[]
+  evidenceRefs?: string[]
+  evidenceCorrelationId?: string
+  stateVersion?: number
+  userMessage?: LegacyV2Message
+  assistantMessage?: LegacyV2Message & { sources?: LegacySource[] }
   [key: string]: unknown
 }
 
-export class LegacyTutorLearningUnit implements LearningUnit {
+export class LegacyTutorLearningUnit {
   constructor(
     private readonly v1Tutor: LegacyV1Tutor,
     private readonly v2Tutor: LegacyV2Tutor,
@@ -96,6 +112,14 @@ export class LegacyTutorLearningUnit implements LearningUnit {
   ) {}
 
   async execute(command: AskLearningCommand): Promise<LearningOutcome> {
+    try {
+      return await this.executeCommand(command)
+    } catch (error: unknown) {
+      throw normalizeLearningCoreError(error)
+    }
+  }
+
+  private async executeCommand(command: AskLearningCommand): Promise<LearningOutcome> {
     validateAskCommand(command)
     const userId = this.readNumericRef(command.actor.actorId, 'student')
     const [adapter, sessionId] = this.readConversationRef(command.conversationRef)
@@ -112,11 +136,30 @@ export class LegacyTutorLearningUnit implements LearningUnit {
             : {}),
         },
         command.studentName,
+        this.toEvidenceContext(command),
       )
       const messages = await this.v1Tutor.getMessages(sessionId, userId)
-      const outcome = this.toOutcome(command, answer.content, answer.sources || [], messages.at(-1)?.sequence || 0)
-      attachLegacyV1Response(outcome, answer)
-      return outcome
+      const outcome = this.toOutcome(
+        command,
+        answer.content,
+        answer.sources || [],
+        answer.stateVersion || messages.at(-1)?.sequence || 0,
+      )
+      const normalized = {
+        ...outcome,
+        correlationId: answer.evidenceCorrelationId || outcome.correlationId,
+        evidenceRefs: answer.evidenceRefs || [],
+        ...(answer.userMessage && answer.assistantMessage
+          ? {
+              messages: {
+                learner: this.toMessage(answer.userMessage, 'student-v1'),
+                tutor: this.toMessage(answer.assistantMessage, 'student-v1'),
+              },
+            }
+          : {}),
+      }
+      attachLegacyV1Response(normalized, answer)
+      return normalized
     }
 
     const result = await this.v2Tutor.sendMessage(
@@ -128,18 +171,7 @@ export class LegacyTutorLearningUnit implements LearningUnit {
           ? { modelId: this.readNumericRef(command.modelRef, 'model') }
           : {}),
       },
-      {
-        ...command.context,
-        conversationRef: command.conversationRef,
-        ...(this.learningEvidence && this.bindLearningEvidenceTransaction
-          ? {
-              record: (transaction: unknown, facts: Parameters<LearningEvidence['record']>[0], context: Parameters<LearningEvidence['record']>[1]) => (
-                this.bindLearningEvidenceTransaction!(transaction).record(facts, context)
-              ),
-              query: this.learningEvidence.query.bind(this.learningEvidence),
-            }
-          : {}),
-      },
+      this.toEvidenceContext(command),
     )
     const outcome = this.toOutcome(
       command,
@@ -152,8 +184,8 @@ export class LegacyTutorLearningUnit implements LearningUnit {
       correlationId: result.evidenceCorrelationId || outcome.correlationId,
       evidenceRefs: result.evidenceRefs || [],
       messages: {
-        learner: this.toMessage(result.userMessage),
-        tutor: this.toMessage(result.assistantMessage),
+        learner: this.toMessage(result.userMessage, 'student-v2'),
+        tutor: this.toMessage(result.assistantMessage, 'student-v2'),
       },
       ...(result.queryDetail
         ? {
@@ -191,17 +223,31 @@ export class LegacyTutorLearningUnit implements LearningUnit {
             ? { kbIds: command.knowledgeBaseRefs.map(ref => this.readNumericRef(ref, 'knowledge-base')) }
             : {}),
         },
+        this.toEvidenceContext(command),
       )) {
         if (event.type === 'text_delta') {
           yield event
           continue
         }
-        const outcome = this.toOutcome(
+        const baseOutcome = this.toOutcome(
           command,
           event.content,
           event.sources,
           event.stateVersion,
         )
+        const outcome = {
+          ...baseOutcome,
+          correlationId: event.evidenceCorrelationId || baseOutcome.correlationId,
+          evidenceRefs: event.evidenceRefs || [],
+          ...(event.userMessage && event.assistantMessage
+            ? {
+                messages: {
+                  learner: this.toMessage(event.userMessage, 'student-v1'),
+                  tutor: this.toMessage(event.assistantMessage, 'student-v1'),
+                },
+              }
+            : {}),
+        }
         attachLegacyV1Response(outcome, { content: event.content, sources: event.sources })
         yield { type: 'completed', outcome }
       }
@@ -211,38 +257,8 @@ export class LegacyTutorLearningUnit implements LearningUnit {
   }
 
   private toStreamFailure(error: unknown): LearningStreamEvent {
-    if (error instanceof LearningCoreError) {
-      return { type: 'failed', code: error.code, message: error.message }
-    }
-    const candidate = error as {
-      code?: unknown
-      message?: unknown
-      getResponse?: () => unknown
-      getStatus?: () => number
-    }
-    const responseBody = typeof candidate?.getResponse === 'function'
-      ? candidate.getResponse()
-      : undefined
-    const details = responseBody && typeof responseBody === 'object'
-      ? responseBody as { code?: unknown; errorCode?: unknown; message?: unknown }
-      : undefined
-    const code = typeof details?.errorCode === 'string'
-      ? details.errorCode
-      : typeof details?.code === 'string'
-        ? details.code
-        : typeof candidate?.code === 'string'
-          ? candidate.code
-          : typeof candidate?.getStatus === 'function'
-            ? `HTTP_${candidate.getStatus()}`
-            : 'STREAM_REQUEST_FAILED'
-    const message = typeof details?.message === 'string'
-      ? details.message
-      : typeof responseBody === 'string'
-        ? responseBody
-        : typeof candidate?.message === 'string'
-          ? candidate.message
-          : '流式问答请求失败'
-    return { type: 'failed', code, message }
+    const normalized = normalizeLearningCoreError(error)
+    return { type: 'failed', code: normalized.code, message: normalized.message }
   }
 
   private toOutcome(
@@ -286,10 +302,25 @@ export class LegacyTutorLearningUnit implements LearningUnit {
     }
   }
 
-  private toMessage(message: LegacyV2Message) {
+  private toEvidenceContext(command: AskLearningCommand): LearningUnitEvidenceContext {
     return {
-      messageRef: `student-v2-message:${message.id}`,
-      conversationRef: `student-v2:${message.sessionId}`,
+      ...command.context,
+      conversationRef: command.conversationRef,
+      ...(this.learningEvidence && this.bindLearningEvidenceTransaction
+        ? {
+            record: (transaction: unknown, facts: Parameters<LearningEvidence['record']>[0], context: Parameters<LearningEvidence['record']>[1]) => (
+              this.bindLearningEvidenceTransaction!(transaction).record(facts, context)
+            ),
+            query: this.learningEvidence.query.bind(this.learningEvidence),
+          }
+        : {}),
+    }
+  }
+
+  private toMessage(message: LegacyV2Message, adapter: 'student-v1' | 'student-v2') {
+    return {
+      messageRef: `${adapter}-message:${message.id}`,
+      conversationRef: `${adapter}:${message.sessionId}`,
       role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
       content: message.content,
       sequence: message.sequence,

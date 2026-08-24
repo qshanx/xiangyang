@@ -1,4 +1,4 @@
-# CONTRACT.md —— 学习问答外部契约
+# CONTRACT.md —— 学习核心与兼容接口契约
 
 > 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask、LearningEvidence v1 与 ContentSupply v1 内部 Interface 已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
@@ -48,6 +48,8 @@
 | GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds? }` | 返回 V1 助手消息结果 |
 | POST | `/chat-sessions/:id/messages/stream` | 同上 | SSE 文本块 + done/error 事件 |
+| POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正，保留原字段；有候选时追加 `variantPractice` |
+| POST | `/wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
 
 V1 附件的当前形状：
 
@@ -175,13 +177,17 @@ type SourceCitation = {
 | 删除 | 单条软删，全部硬删 | 单条/全部硬删 | 不在 Tutor 抽取中顺手改语义 |
 | 反馈 | 无 | 有，含证据快照 | 反馈属于学习证据，不塞进模型网关 |
 
-## 已激活的 LearningUnit Ask Interface（P1-A）
+## 已激活的 LearningUnit Interface（P1/P3）
 
 当前权威定义是 `backend/src/learning-core/public/v1/`：
 
 ```ts
 interface LearningUnit {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
+  execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
+  execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }
 ```
@@ -192,6 +198,12 @@ interface LearningUnit {
 - `/student/.../messages`、`/student-v2/.../messages` 的非流式 POST 和 V1 `/messages/stream` 已经调用该 Interface，Controller 只转换 HTTP DTO、SSE 帧与旧响应形状。V1 调试字段和 SSE 来源通过 Legacy Adapter 内部兼容通道返回，不进入公开 Interface。
 - `LearningUnit.stream` 仅输出 `text_delta | completed | failed`；不暴露 Nest、Express、Prisma 或供应商类型。`StudentService.streamMessage` 保持“先持久化用户消息、再流式产生、最后持久化助手消息”的当前顺序；Express 只停留在 HTTP Controller 的 SSE 协议转换层。
 - AI Gateway 的 `ChatCompletionPort` 同时支持非流式与流式输出；V2 非流式和 V1 SSE 各自通过默认关闭的试点开关接入。Embedding 和其他模型调用仍保持兼容路径。
+- `SubmitCorrectionCommand` 只公开学生、追踪上下文、不透明错题引用、答案和可选用时。正确时逐次减少累积错误次数，降为 0 后进入 `variant_practice`；未解决则返回 `retry_correction`。
+- 生产订正将 `WrongQuestion` 状态、新 `WrongQuestionReview` 和 `correction_completed` 证据放在同一 Prisma 事务。证据包含题目/微测内容引用、知识点、对错、剩余错误次数、是否解决和输入指纹。
+- `/student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。
+- 2/3 微测的 `MicroAssessmentOutcome.wrongQuestionRefs` 直接返回已创建/累积的错题引用，调用方不能通过查表推测。
+- 订正解决后，实现按同课时、共享知识点、排除原题、难度/题号稳定排序选择可选 `variantPractice`；无候选时返回 `repeat_micro_assessment`，不回滚已完成订正。
+- `SubmitVariantPracticeCommand` 仅接受已解决原错题的同课时、共享知识点且非原题的候选。`StudyRecord`、新增/累积变式错题和 `practice_submitted` 证据同事务；正确后回到新一轮 3 题微测。
 
 这是兼容切入点，不表示 Tutor 复杂性已经从 `StudentService` 内部迁完。SSE、错误语义和 AI Gateway 前置契约已完成 P1 验收；后续迁移状态所有权时仍须保持这些契约。
 
@@ -227,11 +239,11 @@ interface LearningEvidence {
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
 - `query` 第一版只提供按学生、行为、来源和数量裁剪的事实读取；调用方不接触 Prisma Model、表名或数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
-- 当前仅 V2 `LearningUnit Ask` 成功链写入 `tutor_answered`：用户消息、助手消息、会话计数和事实处于同一个 Prisma 事务；完整问题和回答正文仍留在消息表，事实只保存消息/教材等不透明引用。
+- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、错题订正和变式题会写入类型化证据。Ask、微测、订正与变式题的业务状态/事实各自同事务；微测相同输入重放不重复创建 `StudyRecord` 或累积错题，同键不同答案返回 `idempotency_conflict`。
 - V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
-P2-A 不表示全部学习事实已迁移。`StudyRecord`、练习、错题、订正、任务和 V1 Ask 仍处于兼容窗。
+P2-A 不表示全部学习事实已迁移。旧 `submitPractice/StudyRecord`、任务和其他旧进度写入仍处于兼容窗。
 
 ## P2-B ContentSupply v1 内部契约
 

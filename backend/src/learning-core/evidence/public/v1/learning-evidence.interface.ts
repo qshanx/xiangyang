@@ -4,17 +4,19 @@ export type LearningEvidenceBehaviorType =
   | 'correction_completed'
   | 'task_completed'
   | 'teachback_submitted'
+  | 'legacy_imported'
 
 export type LearningEvidenceSource = {
   type: 'learning_unit' | 'practice' | 'wrong_question' | 'task' | 'teachback' | 'legacy_import'
   ref: string
 }
 
-export type LearningEvidenceResult = {
+export type LearningEvidenceBaseResult = {
   status: 'completed' | 'failed' | 'observed'
   stateVersion?: number
-  score?: number
-  correct?: boolean
+}
+
+export type TutorAnsweredEvidenceResult = LearningEvidenceBaseResult & {
   retrieval?: {
     knowledgeBaseRef: string
     totalFound: number
@@ -22,23 +24,70 @@ export type LearningEvidenceResult = {
   }
 }
 
+export type AssessedEvidenceResult =
+  | (LearningEvidenceBaseResult & {
+      status: 'completed' | 'observed'
+      score: number
+      correct: boolean
+    })
+  | (LearningEvidenceBaseResult & { status: 'failed' })
+
+export type CorrectionEvidenceResult =
+  | (LearningEvidenceBaseResult & {
+      status: 'completed' | 'observed'
+      correct: boolean
+      wrongCount: number
+      resolved: boolean
+    })
+  | (LearningEvidenceBaseResult & { status: 'failed' })
+
 export type LearningEvidenceDetails = {
   refs?: string[]
   summary?: string
   inputHash?: string
 }
 
-export type LearningEvidenceFact = {
+type LearningEvidenceFactBase = {
   idempotencyKey: string
   learnerRef: string
-  behaviorType: LearningEvidenceBehaviorType
-  source: LearningEvidenceSource
   contentRefs: string[]
   knowledgePointRefs: string[]
   occurredAt: string
-  result: LearningEvidenceResult
   evidence?: LearningEvidenceDetails
 }
+
+export type LearningEvidenceFact = LearningEvidenceFactBase & (
+  | {
+      behaviorType: 'tutor_answered'
+      source: LearningEvidenceSource & { type: 'learning_unit' }
+      result: TutorAnsweredEvidenceResult
+    }
+  | {
+      behaviorType: 'practice_submitted'
+      source: LearningEvidenceSource & { type: 'practice' }
+      result: AssessedEvidenceResult
+    }
+  | {
+      behaviorType: 'correction_completed'
+      source: LearningEvidenceSource & { type: 'wrong_question' }
+      result: CorrectionEvidenceResult
+    }
+  | {
+      behaviorType: 'task_completed'
+      source: LearningEvidenceSource & { type: 'task' }
+      result: LearningEvidenceBaseResult
+    }
+  | {
+      behaviorType: 'teachback_submitted'
+      source: LearningEvidenceSource & { type: 'teachback' }
+      result: AssessedEvidenceResult
+    }
+  | {
+      behaviorType: 'legacy_imported'
+      source: LearningEvidenceSource & { type: 'legacy_import' }
+      result: LearningEvidenceBaseResult & { score?: number; correct?: boolean }
+    }
+)
 
 export type LearningEvidenceRecordContext = {
   requestId: string
@@ -74,11 +123,15 @@ export type LearningEvidenceQueryResult = {
   records: LearningEvidenceRecord[]
 }
 
-export interface LearningEvidence {
+export interface LearningEvidenceWriter {
   record(
     facts: LearningEvidenceFact[],
     context: LearningEvidenceRecordContext,
   ): Promise<LearningEvidenceReceipt>
+}
 
+export interface LearningEvidenceReader {
   query(query: LearningEvidenceQuery): Promise<LearningEvidenceQueryResult>
 }
+
+export interface LearningEvidence extends LearningEvidenceWriter, LearningEvidenceReader {}

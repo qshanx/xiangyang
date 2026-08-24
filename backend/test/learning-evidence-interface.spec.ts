@@ -149,3 +149,105 @@ test('the Prisma Adapter resolves a concurrent idempotency race without a second
     evidenceRef: 'learning-evidence:7',
   })
 })
+
+test('trace identifiers do not turn the same business fact retry into an idempotency conflict', async () => {
+  const evidence = new InMemoryLearningEvidence()
+
+  await evidence.record([fact], context)
+  const retry = await evidence.record([fact], {
+    requestId: 'request-evidence-retry',
+    correlationId: 'cycle-evidence-retry',
+    causationId: 'retry-after-timeout',
+  })
+
+  assert.equal(retry.results[0].status, 'duplicate')
+})
+
+test('the Prisma Adapter records an evidence batch atomically', async () => {
+  let rows: any[] = []
+  let transactionCount = 0
+  const store: any = {
+    $transaction: async (work: (transaction: any) => Promise<unknown>) => {
+      transactionCount++
+      const snapshot = [...rows]
+      try {
+        return await work(store)
+      } catch (error) {
+        rows = snapshot
+        throw error
+      }
+    },
+    learningEvidenceRecord: {
+      findUnique: async ({ where }: any) => rows.find(row => (
+        row.idempotencyKey === where.idempotencyKey
+      )) || null,
+      createMany: async ({ data }: any) => {
+        if (data[0].idempotencyKey === 'ask-evidence-2') throw new Error('database_write_failed')
+        rows.push({ id: rows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
+      findMany: async () => rows,
+    },
+  }
+  const evidence = new PrismaLearningEvidenceAdapter(store)
+
+  await assert.rejects(() => evidence.record([
+    fact,
+    { ...fact, idempotencyKey: 'ask-evidence-2' },
+  ], context), /database_write_failed/)
+
+  assert.equal(transactionCount, 1)
+  assert.equal(rows.length, 0)
+})
+
+test('an idempotency conflict rolls back every new fact in the same evidence batch', async () => {
+  let rows: any[] = []
+  const store: any = {
+    $transaction: async (work: (transaction: any) => Promise<unknown>) => {
+      const snapshot = [...rows]
+      try {
+        return await work(store)
+      } catch (error) {
+        rows = snapshot
+        throw error
+      }
+    },
+    learningEvidenceRecord: {
+      findUnique: async ({ where }: any) => rows.find(row => (
+        row.idempotencyKey === where.idempotencyKey
+      )) || null,
+      createMany: async ({ data }: any) => {
+        rows.push({ id: rows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
+      findMany: async () => rows,
+    },
+  }
+  const evidence = new PrismaLearningEvidenceAdapter(store)
+  await evidence.record([fact], context)
+
+  await assert.rejects(
+    () => evidence.record([
+      { ...fact, idempotencyKey: 'ask-evidence-new' },
+      { ...fact, result: { status: 'completed', stateVersion: 9 } },
+    ], context),
+    (error: any) => error?.code === 'idempotency_conflict',
+  )
+
+  assert.deepEqual(rows.map(row => row.idempotencyKey), ['ask-evidence-1'])
+})
+
+test('evidence rejects behavior payloads that cannot be interpreted by future projections', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const invalidPractice = {
+    ...fact,
+    behaviorType: 'practice_submitted',
+    source: { type: 'practice', ref: 'practice:41' },
+    result: { status: 'completed' },
+  }
+
+  await assert.rejects(
+    () => evidence.record([invalidPractice as any], context),
+    /practice_submitted.*score.*correct/,
+  )
+})

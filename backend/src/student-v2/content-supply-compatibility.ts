@@ -1,6 +1,6 @@
-import type { ChunkResult } from '../../../rag/retrieval.service'
-import type { SourceCitation } from '../../../rag/source-citation.service'
-import type { ContentSupplyReady } from '../public/v1'
+import type { ChunkResult } from '../rag/retrieval.service'
+import type { SourceCitation } from '../rag/source-citation.service'
+import type { ContentSupplyReady } from '../learning-core/public/v1'
 
 export function toLegacyContentChunks(content: ContentSupplyReady): ChunkResult[] {
   const knowledgeBaseId = readRef(content.contentRef, 'knowledge-base')

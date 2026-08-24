@@ -25,14 +25,14 @@ import { BlockifyModule } from './blockify/blockify.module'
 import { StudentV2Module } from './student-v2/student-v2.module'
 import { OcrModule } from './ocr/ocr.module'
 import { AppController } from './app.controller'
-import { LearningCoreNestModule } from './learning-core/learning-core.nest-module'
+import { LearningRuntimeNestModule } from './learning-runtime/learning-runtime.nest-module'
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }),
     CommonModule, DatabaseModule,
     AuthModule, UsersModule, RolesModule, PermissionsModule,
-    GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module, LearningCoreNestModule,
+    GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module, LearningRuntimeNestModule,
   ],
   controllers: [AppController],
 })

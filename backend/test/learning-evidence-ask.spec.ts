@@ -2,9 +2,156 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentV2Service } from '../src/student-v2/student-v2.service'
+import { StudentService } from '../src/student/student.service'
 import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
+import { LearningCoreError } from '../src/learning-core/public/v1'
+
+test('V1 LearningUnit Ask atomically writes one traceable evidence and replays the response', async () => {
+  let insideTransaction = false
+  let transactionCount = 0
+  let messageId = 0
+  const messageRows: any[] = []
+  const evidenceRows: any[] = []
+  const session = {
+    id: 41,
+    userId: 8,
+    subject: '数学',
+    grade: '七年级',
+    selectedKbIds: '[]',
+    selectedModelId: null,
+    selectedModel: null,
+  }
+  const prisma: any = {
+    $transaction: async (work: any) => {
+      transactionCount++
+      insideTransaction = true
+      const messageCount = messageRows.length
+      const evidenceCount = evidenceRows.length
+      try {
+        return await work(prisma)
+      } catch (error) {
+        messageRows.splice(messageCount)
+        evidenceRows.splice(evidenceCount)
+        throw error
+      } finally {
+        insideTransaction = false
+      }
+    },
+    chatSession: {
+      findFirst: async () => session,
+      updateMany: async () => ({ count: 1 }),
+      update: async () => session,
+    },
+    chatMessage: {
+      count: async () => messageRows.length,
+      create: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        const row = {
+          id: ++messageId,
+          ...data,
+          createdAt: new Date('2026-08-24T06:00:00.000Z'),
+        }
+        messageRows.push(row)
+        return row
+      },
+      findMany: async ({ where }: any) => messageRows.filter(row => (
+        row.sessionId === where.sessionId && (!where.id?.in || where.id.in.includes(row.id))
+      )),
+    },
+    aiModel: { findFirst: async () => null },
+    learningEvidenceRecord: {
+      findUnique: async ({ where }: any) => evidenceRows.find(row => (
+        row.idempotencyKey === where.idempotencyKey
+      )) || null,
+      createMany: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        if (data[0].idempotencyKey === 'v1-ask-evidence-failure') {
+          throw new Error('evidence store unavailable')
+        }
+        evidenceRows.push({ id: evidenceRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
+      findMany: async ({ where }: any) => evidenceRows.filter(row => (
+        row.learnerId === where.learnerId
+        && (!where.idempotencyKey || row.idempotencyKey === where.idempotencyKey)
+      )),
+    },
+  }
+  const evidence = new PrismaLearningEvidenceAdapter(prisma)
+  const service = new StudentService(
+    prisma,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    { selectForAnswer: () => [] } as any,
+  )
+  const learningUnit = new LegacyTutorLearningUnit(
+    service,
+    {} as any,
+    evidence,
+    transaction => evidence.inTransaction(transaction),
+  )
+  const command = {
+    type: 'ask',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-v1-ask-evidence-1',
+      idempotencyKey: 'v1-ask-evidence-1',
+      correlationId: 'cycle-v1-evidence-1',
+      occurredAt: '2026-08-24T06:00:00.000Z',
+    },
+    conversationRef: 'student-v1:41',
+    content: '你好',
+  } as const
+
+  const outcome = await learningUnit.execute(command)
+  const replay = await learningUnit.execute(command)
+  const streamCommand = {
+    ...command,
+    context: {
+      ...command.context,
+      requestId: 'request-v1-stream-evidence-1',
+      idempotencyKey: 'v1-stream-evidence-1',
+    },
+  }
+  const streamEvents: any[] = []
+  for await (const event of learningUnit.stream(streamCommand)) streamEvents.push(event)
+  const completed = streamEvents.find(event => event.type === 'completed')
+  assert.ok(completed)
+  const streamReplay = await learningUnit.execute(streamCommand)
+  assert.deepEqual(completed.outcome, streamReplay)
+  await assert.rejects(
+    () => learningUnit.execute({ ...command, content: '不同的问题' }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+  await assert.rejects(
+    () => learningUnit.execute({
+      ...command,
+      context: {
+        ...command.context,
+        requestId: 'request-v1-ask-evidence-failure',
+        idempotencyKey: 'v1-ask-evidence-failure',
+      },
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+
+  assert.equal(transactionCount, 3)
+  assert.equal(messageRows.length, 4)
+  assert.equal(evidenceRows.length, 2)
+  assert.equal(evidenceRows[0].behaviorType, 'tutor_answered')
+  assert.equal(evidenceRows[0].sourceRef, 'student-v1:41')
+  assert.deepEqual(evidenceRows[0].evidence.refs, [
+    'student-v1-message:1',
+    'student-v1-message:2',
+  ])
+  assert.deepEqual(outcome.evidenceRefs, ['learning-evidence:1'])
+  assert.deepEqual(completed.outcome.evidenceRefs, ['learning-evidence:2'])
+  assert.deepEqual(replay, outcome)
+})
 
 test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays the winning response', async () => {
   let insideTransaction = false
@@ -124,7 +271,7 @@ test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays t
   const replay = await learningUnit.execute(command)
   await assert.rejects(
     () => learningUnit.execute({ ...command, content: '不同的问题' }),
-    (error: any) => error?.getResponse?.().code === 'LEARNING_EVIDENCE_IDEMPOTENCY_CONFLICT',
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
   )
   await assert.rejects(
     () => learningUnit.execute({
@@ -132,7 +279,7 @@ test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays t
       actor: { actorId: 'student:9', role: 'student' },
       conversationRef: 'student-v2:2',
     }),
-    (error: any) => error?.getResponse?.().code === 'LEARNING_EVIDENCE_IDEMPOTENCY_CONFLICT',
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
   )
 
   assert.equal(transactionCount, 3)

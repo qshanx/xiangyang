@@ -35,3 +35,9 @@
 ## [2026-08-24] refactor | 完成 P2-A LearningEvidence v1 类型化 `record/query`、Prisma/In-memory Adapter、追加式事实 migration 与 ADR；V2 LearningUnit Ask 已在消息事务内写入 `tutor_answered` 并返回内部 evidenceRefs，外部 HTTP 兼容不变；后端 331/331 与构建通过，未操作生产数据库
 
 ## [2026-08-24] refactor | 完成 P2-B ContentSupply v1 稳定内容/来源引用、Prisma/In-memory Adapter 与 V2 语义 Ask 纵向切片；授权、就绪、文档范围、检索和来源组装收进深模块，外部 V2 来源兼容不变；后端 337/337 与构建通过
+
+## [2026-08-24] refactor | 完成 P3 错题订正纵切片；`submit_correction` 由 LearningUnit 统一调度，`WrongQuestion`、`WrongQuestionReview` 与 `correction_completed` 在同一 Prisma 事务写入，支持幂等重放/冲突，旧 HTTP 响应不变；后端 356 项沙箱内通过 + 2 项回环端口沙箱外复测通过，构建通过
+
+## [2026-08-24] refactor | 跑通 P3“2/3 微测 → 错题引用 → 订正 → 确定性变式题 → 再微测”统一 Interface 闭环；变式题的 `StudyRecord`、可选错题和证据同事务，旧订正响应兼容；后端 364 项中 362 项沙箱内通过、2 项回环端口沙箱外复测通过，构建通过；微测原子提交留作下一票
+
+## [2026-08-24] refactor | 将微测 `StudyRecord`、可选 `WrongQuestion` 与 `practice_submitted` 证据收进同一 Prisma 事务；相同输入重放不重复累计，同键不同答案冲突，证据失败整体回滚；LearningUnit 公开 Interface 不变

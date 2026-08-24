@@ -1,5 +1,6 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
+import { createHash } from 'crypto'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto } from './dto/chat-session.dto'
 import { UpdateProfileDto } from './dto/profile.dto'
 import { ChunkResult, RetrievalService } from '../rag/retrieval.service'
@@ -14,10 +15,54 @@ import {
   ChatGatewayRouting,
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
+import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
+
+class LearningEvidenceReplayRequired extends Error {}
+
+type StudentV1LearningUnitMessage = {
+  id: number
+  sessionId: number
+  role: string
+  content: string
+  sequence: number
+  createdAt: Date | string
+}
+
+type StudentV1SendMessageResponse = {
+  role: 'assistant'
+  content: string
+  sources: SourceCitation[]
+  modelName: string
+  debug?: Record<string, unknown>
+  evidenceRefs?: string[]
+  evidenceCorrelationId?: string
+  stateVersion?: number
+  userMessage?: StudentV1LearningUnitMessage
+  assistantMessage?: StudentV1LearningUnitMessage & { sources?: SourceCitation[] }
+}
+
+type StudentV1RecordedTurn = {
+  userMessage: StudentV1LearningUnitMessage
+  assistantMessage: StudentV1LearningUnitMessage
+  evidenceRefs: string[]
+}
+
+type StudentV1TurnPersistence =
+  | { kind: 'recorded'; turn: StudentV1RecordedTurn }
+  | { kind: 'replay'; response: StudentV1SendMessageResponse }
 
 type StudentMessageStreamEvent =
   | { type: 'text_delta'; text: string }
-  | { type: 'completed'; content: string; sources: SourceCitation[]; stateVersion: number }
+  | {
+      type: 'completed'
+      content: string
+      sources: SourceCitation[]
+      stateVersion: number
+      evidenceRefs?: string[]
+      evidenceCorrelationId?: string
+      userMessage?: StudentV1LearningUnitMessage
+      assistantMessage?: StudentV1LearningUnitMessage & { sources?: SourceCitation[] }
+    }
 
 class StudentMessageStreamError extends Error {
   constructor(readonly code: string, message: string) {
@@ -432,7 +477,13 @@ export class StudentService {
   }
 
   // ─── Send Message with selected model ───
-  async sendMessage(sessionId: number, userId: number, dto: SendMessageDto, studentName?: string) {
+  async sendMessage(
+    sessionId: number,
+    userId: number,
+    dto: SendMessageDto,
+    studentName?: string,
+    evidenceContext?: LearningUnitEvidenceContext,
+  ): Promise<StudentV1SendMessageResponse> {
     const session = await this.prisma.chatSession.findFirst({
       where: { id: sessionId, userId },
       include: { selectedModel: { select: { id: true, displayName: true, usageTag: true } } },
@@ -440,15 +491,14 @@ export class StudentService {
     if (!session) throw new NotFoundException('对话不存在')
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
-    // Save user message (Phase26: support attachments)
-    const nextSeq = await this.persistUserMessage(
+    const replay = await this.findLearningUnitEvidenceReplay(
       sessionId,
       userId,
-      session.selectedKbIds,
-      dto.content,
-      dto.attachments,
+      dto,
+      studentName,
+      evidenceContext,
     )
-
+    if (replay) return replay
 
     let answer: string
     let llmCalled = false
@@ -698,18 +748,21 @@ export class StudentService {
     this.logger.log(`[sendMessage] ========================`)
     this.logger.log(`[sendMessage] 最终回答前200字: ${answer.substring(0, 200)}`)
 
-    // Save AI message
-    const aiSeq = nextSeq + 1
-    await this.prisma.chatMessage.create({
-      data: { sessionId, role: 'assistant', content: reply, sequence: aiSeq, sources: responseSources as any },
+    const persistence = await this.persistLearningUnitTurn({
+      sessionId,
+      userId,
+      expectedSessionKbIds: session.selectedKbIds,
+      dto,
+      studentName,
+      assistantContent: reply,
+      responseSources,
+      evidenceContext,
     })
-    await this.prisma.chatSession.update({
-      where: { id: sessionId },
-      data: { totalMessages: aiSeq, updatedAt: new Date() },
-    })
+    if (persistence.kind === 'replay') return persistence.response
+    const transactionResult = persistence.turn
 
     // Phase24-G.0: 返回调试字段
-    return {
+    const response: StudentV1SendMessageResponse = {
       role: 'assistant',
       content: reply,
       sources: responseSources,
@@ -730,6 +783,205 @@ export class StudentService {
         error: llmError || undefined,
       },
     }
+    return this.attachLearningUnitEvidenceMetadata(response, {
+      ...transactionResult,
+      evidenceCorrelationId: evidenceContext?.correlationId,
+      stateVersion: transactionResult.assistantMessage.sequence,
+    })
+  }
+
+  private async persistLearningUnitTurn(input: {
+    sessionId: number
+    userId: number
+    expectedSessionKbIds: string | null
+    dto: SendMessageDto
+    studentName?: string
+    assistantContent: string
+    responseSources: SourceCitation[]
+    evidenceContext?: LearningUnitEvidenceContext
+  }): Promise<StudentV1TurnPersistence> {
+    const {
+      sessionId,
+      userId,
+      expectedSessionKbIds,
+      dto,
+      studentName,
+      assistantContent,
+      responseSources,
+      evidenceContext,
+    } = input
+    try {
+      const turn = await this.prisma.$transaction(async tx => {
+        const nextSeq = (await tx.chatMessage.count({ where: { sessionId } })) + 1
+        const claimed = await tx.chatSession.updateMany({
+          where: { id: sessionId, userId, selectedKbIds: expectedSessionKbIds },
+          data: { totalMessages: nextSeq + 1, updatedAt: new Date() },
+        })
+        if (claimed.count !== 1) {
+          throw new ConflictException({
+            code: 'KB_CONTEXT_MISMATCH',
+            message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
+          })
+        }
+        const userMessage = await tx.chatMessage.create({
+          data: {
+            sessionId,
+            role: 'user',
+            content: dto.content,
+            sequence: nextSeq,
+            attachments: dto.attachments as any,
+          },
+        })
+        const assistantMessage = await tx.chatMessage.create({
+          data: {
+            sessionId,
+            role: 'assistant',
+            content: assistantContent,
+            sequence: nextSeq + 1,
+            sources: responseSources as any,
+          },
+        })
+        let evidenceRefs: string[] = []
+        if (evidenceContext?.record) {
+          const contentRefs = [...new Set(responseSources.flatMap(source => [
+            source.knowledgeBaseId ? `knowledge-base:${source.knowledgeBaseId}` : '',
+            source.documentId ? `document:${source.documentId}` : '',
+            source.chunkId ? `chunk:${source.chunkId}` : '',
+          ]).filter(Boolean))]
+          const receipt = await evidenceContext.record(tx, [{
+            idempotencyKey: evidenceContext.idempotencyKey,
+            learnerRef: `student:${userId}`,
+            behaviorType: 'tutor_answered',
+            source: { type: 'learning_unit', ref: evidenceContext.conversationRef },
+            contentRefs,
+            knowledgePointRefs: [],
+            occurredAt: evidenceContext.occurredAt,
+            result: { status: 'completed', stateVersion: nextSeq + 1 },
+            evidence: {
+              refs: [
+                `student-v1-message:${userMessage.id}`,
+                `student-v1-message:${assistantMessage.id}`,
+              ],
+              inputHash: this.hashLearningUnitAskInput(dto, studentName),
+            },
+          }], {
+            requestId: evidenceContext.requestId,
+            correlationId: evidenceContext.correlationId,
+            ...(evidenceContext.causationId ? { causationId: evidenceContext.causationId } : {}),
+          })
+          const result = receipt.results[0]
+          if (result.status !== 'recorded') throw new LearningEvidenceReplayRequired()
+          evidenceRefs = [result.evidenceRef]
+        }
+        return { userMessage, assistantMessage, evidenceRefs }
+      })
+      return { kind: 'recorded', turn }
+    } catch (error) {
+      if (!(error instanceof LearningEvidenceReplayRequired)
+        && !this.isPrismaUniqueConflict(error)) throw error
+      const replay = await this.findLearningUnitEvidenceReplay(
+        sessionId,
+        userId,
+        dto,
+        studentName,
+        evidenceContext,
+      )
+      if (replay) return { kind: 'replay', response: replay }
+      if (error instanceof LearningEvidenceReplayRequired) {
+        throw new ConflictException({
+          code: 'LEARNING_EVIDENCE_IDEMPOTENCY_CONFLICT',
+          message: '学习事实幂等键已被不同内容使用',
+        })
+      }
+      throw error
+    }
+  }
+
+  private async findLearningUnitEvidenceReplay(
+    sessionId: number,
+    userId: number,
+    dto: SendMessageDto,
+    studentName: string | undefined,
+    evidenceContext: LearningUnitEvidenceContext | undefined,
+  ): Promise<StudentV1SendMessageResponse | null> {
+    if (!evidenceContext?.query) return null
+    const query = await evidenceContext.query({
+      learnerRef: `student:${userId}`,
+      idempotencyKey: evidenceContext.idempotencyKey,
+      limit: 1,
+    })
+    const record = query.records[0]
+    if (!record) return null
+    if (record.behaviorType !== 'tutor_answered'
+      || record.source.ref !== evidenceContext.conversationRef
+      || record.evidence?.inputHash !== this.hashLearningUnitAskInput(dto, studentName)) {
+      throw new ConflictException({
+        code: 'LEARNING_EVIDENCE_IDEMPOTENCY_CONFLICT',
+        message: '学习事实幂等键已被不同内容使用',
+      })
+    }
+    const messageIds = (record.evidence.refs || [])
+      .map(ref => this.readLearningUnitEvidenceMessageId(ref))
+    if (messageIds.length !== 2) throw new Error('learning_evidence_message_refs_invalid')
+    const messages = await this.prisma.chatMessage.findMany({
+      where: { sessionId, id: { in: messageIds } },
+      orderBy: { sequence: 'asc' },
+    })
+    const userMessage = messages.find(message => message.role === 'user')
+    const assistantMessage = messages.find(message => message.role === 'assistant')
+    if (!userMessage || !assistantMessage) throw new Error('learning_evidence_messages_not_found')
+    const normalizedAssistantMessage = {
+      ...assistantMessage,
+      sources: (assistantMessage.sources || []) as unknown as SourceCitation[],
+    }
+    const response: StudentV1SendMessageResponse = {
+      role: 'assistant',
+      content: assistantMessage.content,
+      sources: normalizedAssistantMessage.sources,
+      modelName: 'Seven老师',
+    }
+    return this.attachLearningUnitEvidenceMetadata(response, {
+      userMessage,
+      assistantMessage: normalizedAssistantMessage,
+      evidenceRefs: [record.evidenceRef],
+      evidenceCorrelationId: record.correlationId,
+      stateVersion: record.result.stateVersion || assistantMessage.sequence,
+    })
+  }
+
+  private hashLearningUnitAskInput(dto: SendMessageDto, studentName?: string): string {
+    return createHash('sha256').update(JSON.stringify({
+      content: dto.content,
+      kbIds: dto.kbIds ? this.normalizeKbIds(dto.kbIds) : null,
+      attachments: dto.attachments || [],
+      studentName: studentName || null,
+    })).digest('hex')
+  }
+
+  private readLearningUnitEvidenceMessageId(ref: string): number {
+    const prefix = 'student-v1-message:'
+    const value = Number(ref.slice(prefix.length))
+    if (!ref.startsWith(prefix) || !Number.isInteger(value) || value <= 0) {
+      throw new Error('learning_evidence_message_ref_invalid')
+    }
+    return value
+  }
+
+  private isPrismaUniqueConflict(error: unknown): boolean {
+    return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'P2002')
+  }
+
+  private attachLearningUnitEvidenceMetadata(
+    response: StudentV1SendMessageResponse,
+    metadata: Pick<
+      StudentV1SendMessageResponse,
+      'evidenceRefs' | 'evidenceCorrelationId' | 'stateVersion' | 'userMessage' | 'assistantMessage'
+    >,
+  ): StudentV1SendMessageResponse {
+    for (const [key, value] of Object.entries(metadata)) {
+      if (value !== undefined) Object.defineProperty(response, key, { value })
+    }
+    return response
   }
 
 
@@ -2146,12 +2398,35 @@ async getDailyTasks(userId: number) {
     userId: number,
     studentName: string | undefined,
     dto: SendMessageDto,
+    evidenceContext?: LearningUnitEvidenceContext,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
     if (!session) {
       throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
     }
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
+
+    const replay = await this.findLearningUnitEvidenceReplay(
+      sessionId,
+      userId,
+      dto,
+      studentName,
+      evidenceContext,
+    )
+    if (replay) {
+      yield { type: 'text_delta', text: replay.content }
+      yield {
+        type: 'completed',
+        content: replay.content,
+        sources: replay.sources,
+        stateVersion: replay.stateVersion || replay.assistantMessage?.sequence || 0,
+        evidenceRefs: replay.evidenceRefs || [],
+        evidenceCorrelationId: replay.evidenceCorrelationId,
+        userMessage: replay.userMessage,
+        assistantMessage: replay.assistantMessage,
+      }
+      return
+    }
 
     // Phase26: 处理附件——解析文档/表格内容，构建富文本问题
     const hasAttachments = dto.attachments && dto.attachments.length > 0
@@ -2170,14 +2445,6 @@ async getDailyTasks(userId: number) {
         llmQuestion = dto.content
       }
     }
-
-    const nextSeq = await this.persistUserMessage(
-      sessionId,
-      userId,
-      session.selectedKbIds,
-      dto.content,
-      hasAttachments ? dto.attachments : undefined,
-    )
 
     let selectedKbIds = this.parseSessionKbIds(session.selectedKbIds)
     selectedKbIds = await this.filterAccessibleKbIds(userId, selectedKbIds)
@@ -2330,16 +2597,42 @@ async getDailyTasks(userId: number) {
     }
 
     const responseSources = this.sourceCitations.selectForAnswer(fullAnswer, candidateSources)
-    const aiSeq = nextSeq + 1
-    await this.prisma.chatMessage.create({
-      data: { sessionId, role: 'assistant', content: fullAnswer, sequence: aiSeq, sources: responseSources as any },
+    const persistence = await this.persistLearningUnitTurn({
+      sessionId,
+      userId,
+      expectedSessionKbIds: session.selectedKbIds,
+      dto,
+      studentName,
+      assistantContent: fullAnswer,
+      responseSources,
+      evidenceContext,
     })
-    await this.prisma.chatSession.update({
-      where: { id: sessionId },
-      data: { totalMessages: aiSeq, updatedAt: new Date() },
-    })
+    if (persistence.kind === 'replay') {
+      const replayAfterConflict = persistence.response
+      yield {
+        type: 'completed',
+        content: replayAfterConflict.content,
+        sources: replayAfterConflict.sources,
+        stateVersion: replayAfterConflict.stateVersion || replayAfterConflict.assistantMessage?.sequence || 0,
+        evidenceRefs: replayAfterConflict.evidenceRefs || [],
+        evidenceCorrelationId: replayAfterConflict.evidenceCorrelationId,
+        userMessage: replayAfterConflict.userMessage,
+        assistantMessage: replayAfterConflict.assistantMessage,
+      }
+      return
+    }
+    const transactionResult = persistence.turn
 
-    yield { type: 'completed', content: fullAnswer, sources: responseSources, stateVersion: aiSeq }
+    yield {
+      type: 'completed',
+      content: fullAnswer,
+      sources: responseSources,
+      stateVersion: transactionResult.assistantMessage.sequence,
+      evidenceRefs: transactionResult.evidenceRefs,
+      evidenceCorrelationId: evidenceContext?.correlationId,
+      userMessage: transactionResult.userMessage,
+      assistantMessage: { ...transactionResult.assistantMessage, sources: responseSources },
+    }
   }
 
   // ═══ Phase26-B-3: 我的课程 V1 ═══
@@ -3439,40 +3732,6 @@ async getDailyTasks(userId: number) {
       type: q.type,
       title: q.title,
       options: q.options.map(o => ({ label: o.label, content: o.content })),
-    }
-  }
-
-  async reviewWrongQuestion(wrongQuestionId: number, userId: number, userAnswer: string, durationSeconds?: number) {
-    const wq = await this.prisma.wrongQuestion.findUnique({
-      where: { id: wrongQuestionId },
-      include: { question: true },
-    })
-    if (!wq) throw new NotFoundException('错题不存在')
-    if (wq.userId !== userId) throw new BadRequestException('无权操作该错题')
-
-    const correct = userAnswer.trim().toUpperCase() === wq.question.correctAnswer.trim().toUpperCase()
-    let newWrongCount = wq.wrongCount
-    let newMastered = wq.isMastered
-
-    if (correct) {
-      newWrongCount = Math.max(0, newWrongCount - 1)
-      newMastered = newWrongCount <= 0 ? 1 : 0
-    } else {
-      newWrongCount += 1
-      newMastered = 0
-    }
-
-    await this.prisma.wrongQuestion.update({
-      where: { id: wrongQuestionId },
-      data: { wrongCount: newWrongCount, isMastered: newMastered, lastWrongAt: new Date() },
-    })
-
-    return {
-      isCorrect: correct,
-      correctAnswer: wq.question.correctAnswer,
-      analysis: wq.question.analysis || '',
-      wrongCount: newWrongCount,
-      isMastered: newMastered,
     }
   }
 

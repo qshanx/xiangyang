@@ -24,6 +24,7 @@
 | TEST-EVIDENCE-001 | 未来受信任 Module 只通过 v1 Interface 写入和查询类型化学习事实 | `learning-evidence-interface.spec.ts` 的 In-memory/Prisma Adapter 场景 | 已覆盖 |
 | TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
 | TEST-EVIDENCE-003 | V2 LearningUnit Ask 在同一消息事务写入 `tutor_answered`，外部 HTTP 兼容形状不新增字段 | `learning-evidence-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
+| TEST-CORRECTION-001 | 错题订正只经 LearningUnit；错题状态、复盘记录与证据同事务，重放/冲突稳定，旧 HTTP 形状不变 | `learning-cycle-correction.spec.ts`、`learning-evidence-correction.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 | TEST-CONTENT-001 | 未来 Module 只通过 v1 Interface 获取稳定内容、来源和修订引用，不接触 ORM/解析/向量/文件路径字段 | `content-supply-interface.spec.ts` 的 In-memory/Prisma Adapter 与纯度检查 | 已覆盖 |
 | TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果 | `content-supply-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-003 | V2 LearningUnit 语义 Ask 只经 ContentSupply 完成授权、就绪、检索和来源解析，同时保持旧响应兼容 | `content-supply-ask.spec.ts` | 已覆盖 |
@@ -100,7 +101,7 @@
 | Prisma migration | `npx prisma validate && npx prisma generate` | 新增表 Schema 与客户端生成通过；未操作生产数据库 |
 | 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 331/331 通过；构建通过 |
 
-P2-A 只迁入 V2 Ask 事实。V1 Ask、`StudyRecord`、练习、错题、订正和任务仍是后续收口范围。
+P2-A 首批只迁入 V2 Ask 事实；后续已追加 V1 Ask、微测、费曼阐述、错题订正和变式题。旧 `submitPractice/StudyRecord` 和任务仍是后续收口范围。
 
 ## 2026-08-24 P2-B 实跑证据
 
@@ -111,3 +112,17 @@ P2-A 只迁入 V2 Ask 事实。V1 Ask、`StudyRecord`、练习、错题、订正
 | 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 337/337 通过；构建通过 |
 
 P2-B 只迁入 V2 语义 Ask 的读取链。outline/section、原始教材查询、V1 Ask 和导入编排仍是兼容范围。
+
+## 2026-08-24 P3 微测—订正—变式题闭环实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| Interface 级完整闭环 | `learning-cycle-micro-assessment.spec.ts`、`learning-cycle-correction.spec.ts` | 2/3 微测返回错题引用，经订正选出确定性变式题，变式题通过后回到新一轮微测；错误分支返回稳定重试动作 |
+| 微测事务/幂等 | `learning-evidence-micro-assessment.spec.ts` | `StudyRecord`、可选错题和 `practice_submitted` 同进同退；相同输入重放不重复累计，同键不同答案冲突，证据失败回滚 |
+| Prisma 事务/幂等 | `learning-evidence-correction.spec.ts` | `WrongQuestion`、`WrongQuestionReview`、`correction_completed` 同进同退；相同输入重放，不同输入冲突，证据失败回滚 |
+| 变式题事务/幂等 | `learning-evidence-variant-practice.spec.ts` | `StudyRecord`、可选新错题和 `practice_submitted` 同进同退；相同输入重放，不同输入冲突，证据失败回滚 |
+| 生产题目选择 | `learning-evidence-correction.spec.ts` | 同课时、共享知识点、排除原题并按难度/题号稳定排序；无候选时安全回到微测 |
+| 旧 HTTP 兼容 | `learning-unit-http-adapter.spec.ts` | Controller 不再绕过 LearningUnit；订正保留原字段并可选追加 `variantPractice`，变式题路由只转发公开命令 |
+| 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 364 项中 362 项在受限沙箱通过；2 项 `proxyFetch` 仅因禁止监听回环端口失败，在允许本地端口的环境复测 2/2 通过；构建通过 |
+
+P3 功能闭环及微测、订正、变式题三条原子证据链已通过。状态收口尚未完成：旧 `submitPractice` 与任务事实仍在兼容窗，下一票应迁移旧练习提交旁路而不扩张公开 Interface。

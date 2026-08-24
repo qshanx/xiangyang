@@ -166,11 +166,10 @@ test('LearningUnit V1 stream uses the Gateway alias and completes after assistan
   assert.equal(completed.outcome.answer.sources[0].documentRef, 'document:9')
   assert.equal(completed.outcome.stateVersion, 2)
   assert.deepEqual(fixture.order, [
+    'first-delta',
     'claim-user-sequence',
     'persist-user',
-    'first-delta',
     'persist-assistant',
-    'complete-session',
     'completed-event',
   ])
   assert.equal(fixture.getModelSelect()?.encryptedApiKey, undefined)

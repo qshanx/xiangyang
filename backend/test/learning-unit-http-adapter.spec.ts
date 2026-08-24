@@ -11,7 +11,7 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
   const legacyService: any = {
     sendMessage: async () => assert.fail('V2 Controller must not bypass LearningUnit'),
   }
-  const learningUnit: LearningUnit = {
+  const learningUnit = {
     execute: async command => {
       receivedCommands.push(command)
       return {
@@ -65,7 +65,7 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
       }
     },
     async *stream() {},
-  }
+  } as unknown as LearningUnit
   const controller = new StudentV2Controller(legacyService, learningUnit)
 
   const result = await controller.sendMessage(
@@ -156,7 +156,12 @@ test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attach
     getMessages: async () => [{ sequence: 1 }, { sequence: 2 }],
   }
   const learningUnit = new LegacyTutorLearningUnit(v1Tutor, {} as any)
-  const controller = new StudentController(v1Tutor, {} as any, {} as any, learningUnit)
+  const controller = new StudentController(
+    v1Tutor,
+    {} as any,
+    {} as any,
+    learningUnit as unknown as LearningUnit,
+  )
   const attachment = {
     type: 'pdf',
     url: '/uploads/chat/math.pdf',
@@ -178,12 +183,21 @@ test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attach
     },
   )
 
-  assert.deepEqual(calls, [[
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].slice(0, 4), [
     41,
     8,
     { content: '请看这道题', attachments: [attachment], kbIds: [6] },
     '小满',
-  ]])
+  ])
+  assert.deepEqual(calls[0][4], {
+    requestId: 'request-v1',
+    idempotencyKey: 'ask-v1',
+    correlationId: 'cycle-v1',
+    occurredAt: calls[0][4].occurredAt,
+    conversationRef: 'student-v1:41',
+  })
+  assert.match(calls[0][4].occurredAt, /^\d{4}-\d{2}-\d{2}T/)
   assert.equal(result, legacyResponse)
 })
 
@@ -192,7 +206,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
     sendMessageStream: async () => assert.fail('V1 SSE Controller must not bypass LearningUnit'),
   }
   const commands: AskLearningCommand[] = []
-  const learningUnit: LearningUnit = {
+  const learningUnit = {
     execute: async () => assert.fail('V1 SSE must use the streaming Interface'),
     async *stream(command) {
       commands.push(command)
@@ -221,7 +235,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
         },
       }
     },
-  }
+  } as unknown as LearningUnit
   const controller = new StudentController(service, {} as any, {} as any, learningUnit)
   const writes: string[] = []
   let ended = false
@@ -267,16 +281,16 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable LearningUnit failur
   const service: any = {
     sendMessageStream: async () => assert.fail('V1 SSE Controller must not bypass LearningUnit'),
   }
-  const learningUnit: LearningUnit = {
+  const learningUnit = {
     execute: async () => assert.fail('V1 SSE must use the streaming Interface'),
     async *stream() {
       yield {
         type: 'failed',
-        code: 'KB_CONTEXT_MISMATCH',
+        code: 'invalid_state',
         message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
       }
     },
-  }
+  } as unknown as LearningUnit
   const controller = new StudentController(service, {} as any, {} as any, learningUnit)
   const writes: string[] = []
   let ended = false
@@ -294,19 +308,19 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable LearningUnit failur
   )
 
   assert.deepEqual(writes, [
-    'event: error\ndata: {"errorCode":"KB_CONTEXT_MISMATCH","message":"当前对话的知识库状态已变化，请刷新页面或新建对话"}\n\n',
+    'event: error\ndata: {"errorCode":"invalid_state","message":"当前对话的知识库状态已变化，请刷新页面或新建对话"}\n\n',
   ])
   assert.equal(ended, true)
 })
 
 test('TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a done frame', async () => {
-  const learningUnit: LearningUnit = {
+  const learningUnit = {
     execute: async () => assert.fail('V1 SSE must use the streaming Interface'),
     async *stream() {
       yield { type: 'text_delta', text: '已生成部分' }
-      yield { type: 'failed', code: 'upstream_stream_failed', message: '上游流式连接中断' }
+      yield { type: 'failed', code: 'dependency_unavailable', message: '上游流式连接中断' }
     },
-  }
+  } as unknown as LearningUnit
   const controller = new StudentController({} as any, {} as any, {} as any, learningUnit)
   const writes: string[] = []
   let ended = false
@@ -326,8 +340,142 @@ test('TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a
   assert.deepEqual(writes, [
     'event: start\ndata: {}\n\n',
     'data: {"t":"已生成部分"}\n\n',
-    'event: error\ndata: {"errorCode":"upstream_stream_failed","message":"上游流式连接中断"}\n\n',
+    'event: error\ndata: {"errorCode":"dependency_unavailable","message":"上游流式连接中断"}\n\n',
   ])
   assert.equal(writes.some(chunk => chunk.startsWith('event: done')), false)
   assert.equal(ended, true)
+})
+
+test('wrong-question review preserves legacy fields and exposes an optional variant practice', async () => {
+  const commands: any[] = []
+  const service: any = {
+    reviewWrongQuestion: async () => assert.fail('Controller must not bypass LearningUnit'),
+  }
+  const learningUnit = {
+    execute: async (command: any) => {
+      commands.push(command)
+      return {
+        unitId: 'wrong-question:9',
+        correlationId: command.context.correlationId,
+        stateVersion: 3,
+        state: 'checking',
+        correction: {
+          wrongQuestionRef: 'wrong-question:9',
+          questionRef: 'question:2',
+          correct: true,
+          correctAnswer: 'B',
+          analysis: null,
+          wrongCount: 0,
+          resolved: true,
+        },
+        variantPractice: {
+          questionRef: 'question:7',
+          type: 'choice',
+          title: '下列哪一步移项正确？',
+          difficulty: 2,
+          options: [{ label: 'B', content: 'x = 5 - 2' }],
+        },
+        evidenceRefs: ['learning-evidence:7'],
+        nextAction: 'variant_practice',
+      }
+    },
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
+
+  const result = await controller.reviewWrongQuestion(
+    9,
+    { answer: 'b', durationSeconds: 35 },
+    {
+      user: { id: 8 },
+      headers: {
+        'x-request-id': 'request-correction-1',
+        'idempotency-key': 'correction-1',
+        'x-correlation-id': 'cycle-1',
+      },
+    },
+  )
+
+  assert.deepEqual(commands[0], {
+    type: 'submit_correction',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-correction-1',
+      idempotencyKey: 'correction-1',
+      correlationId: 'cycle-1',
+      occurredAt: commands[0].context.occurredAt,
+    },
+    wrongQuestionRef: 'wrong-question:9',
+    answer: 'b',
+    durationSeconds: 35,
+  })
+  assert.deepEqual(result, {
+    isCorrect: true,
+    correctAnswer: 'B',
+    analysis: '',
+    wrongCount: 0,
+    isMastered: 1,
+    variantPractice: {
+      questionRef: 'question:7',
+      type: 'choice',
+      title: '下列哪一步移项正确？',
+      difficulty: 2,
+      options: [{ label: 'B', content: 'x = 5 - 2' }],
+    },
+  })
+})
+
+test('variant-practice HTTP Adapter forwards the reusable LearningUnit outcome', async () => {
+  const commands: any[] = []
+  const outcome = {
+    unitId: 'lesson:41',
+    correlationId: 'cycle-1',
+    stateVersion: 4,
+    state: 'checking',
+    variantPractice: {
+      wrongQuestionRef: 'wrong-question:9',
+      questionRef: 'question:7',
+      correct: true,
+      correctAnswer: 'B',
+      analysis: '移项后符号要改变。',
+    },
+    mastery: 'reinforcing',
+    evidenceRefs: ['learning-evidence:8'],
+    nextAction: 'repeat_micro_assessment',
+  }
+  const learningUnit = {
+    execute: async (command: any) => { commands.push(command); return outcome },
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentController({} as any, {} as any, {} as any, learningUnit)
+
+  const result = await controller.submitVariantPractice(
+    9,
+    { lessonId: 41, questionId: 7, answer: 'b' },
+    {
+      user: { id: 8 },
+      headers: {
+        'x-request-id': 'request-variant-1',
+        'idempotency-key': 'variant-1',
+        'x-correlation-id': 'cycle-1',
+      },
+    },
+  )
+
+  assert.deepEqual(commands[0], {
+    type: 'submit_variant_practice',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-variant-1',
+      idempotencyKey: 'variant-1',
+      correlationId: 'cycle-1',
+      causationId: 'wrong-question:9',
+      occurredAt: commands[0].context.occurredAt,
+    },
+    unitRef: 'lesson:41',
+    wrongQuestionRef: 'wrong-question:9',
+    questionRef: 'question:7',
+    answer: 'b',
+  })
+  assert.equal(result, outcome)
 })

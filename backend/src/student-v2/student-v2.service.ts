@@ -10,12 +10,12 @@ import { EmbeddingService } from '../rag/embedding.service'
 import { decrypt } from '../common/crypto.util'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
-import { CONTENT_SUPPLY, type ContentSupply } from '../learning-core/content/public/v1'
+import { CONTENT_SUPPLY, type ContentSupply } from '../learning-core/public/v1'
 import {
   filterLegacyContentSources,
   toLegacyContentChunks,
   toLegacyContentSources,
-} from '../learning-core/content/compatibility/legacy-rag-content'
+} from './content-supply-compatibility'
 
 class LearningEvidenceReplayRequired extends Error {}
 
@@ -1084,7 +1084,9 @@ export class StudentV2Service {
       assistantContent = '请先选择知识库。当前没有可查询的课程资料。'
     } else {
       const requiresSemanticIndex = this.retrieval.requiresSemanticIndex?.(dto.content) ?? true
-      const usesContentSupply = Boolean(this.contentSupply && requiresSemanticIndex)
+      // Nest 运行时始终注入 ContentSupply；未注入仅保留给旧单元测试和兼容调用。
+      // 目录、章节定位和语义检索必须走同一个内容规则源，不能再按检索模式旁路。
+      const usesContentSupply = Boolean(this.contentSupply)
       if (!usesContentSupply) {
         const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
         if (!accessibleIds.has(session.knowledgeBaseId)) {
@@ -1353,7 +1355,8 @@ export class StudentV2Service {
     })
     const record = query.records[0]
     if (!record) return null
-    if (record.source.ref !== evidenceContext.conversationRef
+    if (record.behaviorType !== 'tutor_answered'
+      || record.source.ref !== evidenceContext.conversationRef
       || record.evidence?.inputHash !== this.hashAskInput(dto)) {
       throw new ConflictException({
         code: 'LEARNING_EVIDENCE_IDEMPOTENCY_CONFLICT',

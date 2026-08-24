@@ -16,12 +16,8 @@ function stableValue(value: unknown): unknown {
 
 export function fingerprintLearningEvidence(
   fact: LearningEvidenceFact,
-  context: LearningEvidenceRecordContext,
+  _context: LearningEvidenceRecordContext,
 ): string {
-  const payload = JSON.stringify(stableValue({
-    fact,
-    correlationId: context.correlationId,
-    causationId: context.causationId || null,
-  }))
+  const payload = JSON.stringify(stableValue({ fact }))
   return createHash('sha256').update(payload).digest('hex')
 }

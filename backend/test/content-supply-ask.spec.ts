@@ -92,7 +92,13 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
         pageEnd: 14,
       }],
   }
-  const contentSupply = { resolve: async () => supplyResult }
+  let supplyCalls = 0
+  const contentSupply = {
+    resolve: async () => {
+      supplyCalls++
+      return supplyResult
+    },
+  }
   const service = new StudentV2Service(
     prisma,
     retrieval,
@@ -139,6 +145,20 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
     totalFound: 1,
     mode: 'semantic',
   })
+
+  retrieval.requiresSemanticIndex = () => false
+  supplyResult = { ...supplyResult, retrievalMode: 'outline' }
+  const outline = await learningUnit.execute({
+    ...command,
+    content: '请列出这本书的完整目录',
+    context: {
+      ...command.context,
+      requestId: 'request-content-supply-outline',
+      idempotencyKey: 'ask-content-supply-outline',
+    },
+  })
+  assert.equal(outline.retrieval?.mode, 'outline')
+  assert.equal(supplyCalls, 2)
 
   supplyResult = {
     status: 'not_ready',

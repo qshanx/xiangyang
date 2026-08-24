@@ -6,12 +6,14 @@ import type {
   LearningEvidenceRecordContext,
 } from '../public/v1'
 import { fingerprintLearningEvidence } from '../implementation/evidence-payload'
+import { validateLearningEvidenceFacts } from '../implementation/validate-learning-evidence'
 
 export class InMemoryLearningEvidence implements LearningEvidence {
   private readonly records: LearningEvidenceRecord[] = []
   private readonly fingerprints = new Map<string, string>()
 
   async record(facts: LearningEvidenceFact[], context: LearningEvidenceRecordContext) {
+    validateLearningEvidenceFacts(facts)
     const results = facts.map(fact => {
       const existing = this.records.find(record => record.idempotencyKey === fact.idempotencyKey)
       const fingerprint = fingerprintLearningEvidence(fact, context)

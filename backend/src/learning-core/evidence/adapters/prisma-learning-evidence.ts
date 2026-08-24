@@ -7,6 +7,8 @@ import type {
   LearningEvidenceRecordResult,
 } from '../public/v1'
 import { fingerprintLearningEvidence } from '../implementation/evidence-payload'
+import { validateLearningEvidenceFacts } from '../implementation/validate-learning-evidence'
+import { LearningCoreError } from '../../public/v1'
 
 type StoredEvidence = {
   id: number
@@ -27,6 +29,7 @@ type StoredEvidence = {
 }
 
 type EvidenceStore = {
+  $transaction?<T>(work: (transaction: EvidenceStore) => Promise<T>): Promise<T>
   learningEvidenceRecord: {
     findUnique(args: unknown): Promise<StoredEvidence | null>
     createMany(args: unknown): Promise<{ count: number }>
@@ -35,13 +38,36 @@ type EvidenceStore = {
 }
 
 export class PrismaLearningEvidenceAdapter implements LearningEvidence {
-  constructor(private readonly store: EvidenceStore) {}
+  constructor(
+    private readonly store: EvidenceStore,
+    private readonly transactionBound = false,
+  ) {}
 
   inTransaction(transaction: unknown) {
-    return new PrismaLearningEvidenceAdapter(transaction as EvidenceStore)
+    return new PrismaLearningEvidenceAdapter(transaction as EvidenceStore, true)
   }
 
   async record(facts: LearningEvidenceFact[], context: LearningEvidenceRecordContext) {
+    validateLearningEvidenceFacts(facts)
+    if (facts.length > 1 && !this.transactionBound) {
+      if (!this.store.$transaction) {
+        throw new LearningCoreError(
+          'dependency_unavailable',
+          'learning evidence batch requires a transaction-capable store',
+        )
+      }
+      return this.store.$transaction(async transaction => {
+        const receipt = await new PrismaLearningEvidenceAdapter(transaction, true)
+          .record(facts, context)
+        if (receipt.results.some(result => result.status === 'conflict')) {
+          throw new LearningCoreError(
+            'idempotency_conflict',
+            'learning evidence batch contains an idempotency conflict',
+          )
+        }
+        return receipt
+      })
+    }
     const results: LearningEvidenceRecordResult[] = []
     for (const fact of facts) results.push(await this.recordOne(fact, context))
     return { results }
@@ -114,10 +140,7 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
   }
 
   private toRecord(row: StoredEvidence): LearningEvidenceRecord {
-    return {
-      evidenceRef: `learning-evidence:${row.id}`,
-      correlationId: row.correlationId,
-      ...(row.causationId ? { causationId: row.causationId } : {}),
+    const fact = {
       idempotencyKey: row.idempotencyKey,
       learnerRef: `student:${row.learnerId}`,
       behaviorType: row.behaviorType,
@@ -127,6 +150,13 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
       occurredAt: new Date(row.occurredAt).toISOString(),
       result: row.result,
       ...(row.evidence ? { evidence: row.evidence } : {}),
+    } as LearningEvidenceFact
+    validateLearningEvidenceFacts([fact])
+    return {
+      evidenceRef: `learning-evidence:${row.id}`,
+      correlationId: row.correlationId,
+      ...(row.causationId ? { causationId: row.causationId } : {}),
+      ...fact,
     }
   }
 
