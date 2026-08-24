@@ -57,6 +57,48 @@ test('streaming completes with the same observable LearningOutcome as execute', 
   ])
 })
 
+test('a future Module can consume the production V1 stream without an HTTP Controller', async () => {
+  const v1Tutor: any = {
+    sendMessage: async () => assert.fail('stream must not fall back to the non-streaming tutor method'),
+    async *streamMessage() {
+      yield { type: 'text_delta', text: '先找已知条件。' }
+      yield { type: 'text_delta', text: '再列方程。' }
+      yield {
+        type: 'completed',
+        content: '先找已知条件。再列方程。',
+        sources: [{
+          citationLabel: 'S1',
+          knowledgeBaseId: 3,
+          documentId: 9,
+          chunkId: 11,
+          documentName: '数学七年级下册.pdf',
+          snippet: '代入消元法',
+        }],
+        stateVersion: 4,
+      }
+    },
+  }
+  const learningUnit = new LegacyTutorLearningUnit(v1Tutor, {} as any)
+  const events: LearningStreamEvent[] = []
+
+  for await (const event of learningUnit.stream({
+    ...askCommand,
+    conversationRef: 'student-v1:41',
+  })) {
+    events.push(event)
+  }
+
+  assert.deepEqual(events.slice(0, 2), [
+    { type: 'text_delta', text: '先找已知条件。' },
+    { type: 'text_delta', text: '再列方程。' },
+  ])
+  assert.equal(events[2].type, 'completed')
+  if (events[2].type !== 'completed') assert.fail('expected completed event')
+  assert.equal(events[2].outcome.answer.content, '先找已知条件。再列方程。')
+  assert.equal(events[2].outcome.stateVersion, 4)
+  assert.equal(events[2].outcome.answer.sources[0].documentRef, 'document:9')
+})
+
 test('the production compatibility Adapter normalizes a V1 answer behind LearningUnit', async () => {
   const v1Tutor: any = {
     sendMessage: async () => ({

@@ -136,49 +136,35 @@ test('TEST-TUTOR-010: V1 streaming and non-streaming greetings keep the same ans
     { content: '你好' },
     '小满',
   )
-  const writes: string[] = []
-  let ended = false
-  const response: any = {
-    write: (chunk: string) => writes.push(chunk),
-    end: () => { ended = true },
-  }
-
-  await createV1Service(streaming.prisma).sendMessageStream(
+  const events: any[] = []
+  for await (const event of createV1Service(streaming.prisma).streamMessage(
     41,
     8,
     '小满',
     { content: '你好' },
-    response,
-  )
+  )) events.push(event)
 
-  const streamedText = writes
-    .filter(chunk => chunk.startsWith('data: '))
-    .map(chunk => JSON.parse(chunk.slice('data: '.length)))
-    .map(payload => payload.t || '')
+  const streamedText = events
+    .filter(event => event.type === 'text_delta')
+    .map(event => event.text)
     .join('')
-  const doneChunk = writes.find(chunk => chunk.startsWith('event: done'))
+  const completed = events.find(event => event.type === 'completed')
   assert.equal(streamedText, normalResult.content)
-  assert.match(doneChunk || '', /"sources":\[\]/)
-  assert.equal(ended, true)
+  assert.deepEqual(completed?.sources, [])
 })
 
 test('TEST-TUTOR-010: V1 stream reports a stable error when the conversation is unavailable', async () => {
-  const writes: string[] = []
-  let ended = false
-  const response: any = {
-    write: (chunk: string) => writes.push(chunk),
-    end: () => { ended = true },
-  }
   const service = createV1Service({
     chatSession: { findFirst: async () => null },
   })
 
-  await service.sendMessageStream(41, 8, '小满', { content: '你好' }, response)
-
-  assert.deepEqual(writes, [
-    'event: error\ndata: {"errorCode":"CHAT_SESSION_NOT_FOUND","message":"对话不存在或无权访问"}\n\n',
-  ])
-  assert.equal(ended, true)
+  await assert.rejects(
+    async () => {
+      for await (const _event of service.streamMessage(41, 8, '小满', { content: '你好' })) {}
+    },
+    (error: any) => error?.code === 'CHAT_SESSION_NOT_FOUND'
+      && error?.message === '对话不存在或无权访问',
+  )
 })
 
 test('TEST-TUTOR-011: V1 attachment metadata remains observable through the conversation Interface', async () => {

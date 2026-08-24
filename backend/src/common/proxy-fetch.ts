@@ -47,6 +47,8 @@ export interface ProxyFetchOptions extends RequestInit {
   proxyUrl?: string
   /** 超时毫秒（默认 15000） */
   timeout?: number
+  /** 保留响应体流，不在代理层预先缓冲完整内容。 */
+  streamResponse?: boolean
 }
 
 export async function proxyFetch(
@@ -61,8 +63,9 @@ export async function proxyFetch(
   if (!proxyUrl) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeout)
+    const { proxyUrl: _proxyUrl, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
     try {
-      return await fetch(url, { ...options, signal: controller.signal } as RequestInit)
+      return await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
     } finally {
       clearTimeout(timer)
     }
@@ -86,6 +89,23 @@ export async function proxyFetch(
     }
 
     const req = mod.request(requestOptions, (res) => {
+      if (options?.streamResponse) {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            res.on('data', (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)))
+            res.on('end', () => controller.close())
+            res.on('error', error => controller.error(error))
+          },
+          cancel() {
+            res.destroy()
+          },
+        })
+        resolve(new Response(body, {
+          status: res.statusCode || 500,
+          statusText: res.statusMessage || '',
+        }))
+        return
+      }
       const chunks: Buffer[] = []
       res.on('data', (chunk: Buffer) => chunks.push(chunk))
       res.on('end', () => {

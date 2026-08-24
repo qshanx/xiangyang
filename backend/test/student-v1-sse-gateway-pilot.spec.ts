@@ -1,0 +1,189 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { StudentService } from '../src/student/student.service'
+import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
+import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import type { AskLearningCommand, LearningStreamEvent } from '../src/learning-core/public/v1'
+
+const command: AskLearningCommand = {
+  type: 'ask',
+  actor: { actorId: 'student:8', role: 'student' },
+  context: {
+    requestId: 'request-v1-stream',
+    idempotencyKey: 'ask-v1-stream',
+    correlationId: 'cycle-v1-stream',
+    occurredAt: '2026-08-24T05:00:00.000Z',
+  },
+  conversationRef: 'student-v1:41',
+  content: '代入消元法怎么用？',
+  studentName: '小满',
+  knowledgeBaseRefs: ['knowledge-base:6'],
+}
+
+function createFixture(options?: { failGateway?: boolean }) {
+  const order: string[] = []
+  const messages: any[] = []
+  let modelSelect: Record<string, boolean> | undefined
+  let domesticDirectCalls = 0
+  const session = {
+    id: 41,
+    userId: 8,
+    subject: '数学',
+    selectedKbIds: '[6]',
+    selectedModelId: 7,
+  }
+  const source = {
+    citationLabel: 'S1',
+    knowledgeBaseId: 6,
+    knowledgeBaseName: '七年级数学',
+    documentId: 9,
+    chunkId: 11,
+    documentName: '数学七年级下册.pdf',
+    fileType: 'pdf',
+    fileHash: 'book-hash',
+    snippet: '代入消元法可以把二元一次方程组转化为一元一次方程。',
+  }
+  const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
+    chatSession: {
+      findFirst: async () => session,
+      updateMany: async () => {
+        order.push('claim-user-sequence')
+        return { count: 1 }
+      },
+      update: async () => {
+        order.push('complete-session')
+        return session
+      },
+    },
+    chatMessage: {
+      count: async () => messages.length,
+      create: async ({ data }: any) => {
+        order.push(data.role === 'user' ? 'persist-user' : 'persist-assistant')
+        const message = { id: messages.length + 1, createdAt: new Date(), ...data }
+        messages.push(message)
+        return message
+      },
+      findMany: async () => [...messages],
+    },
+    aiModel: {
+      findMany: async ({ select }: any) => {
+        modelSelect = select
+        return [{
+          id: 7,
+          provider: 'deepseek',
+          modelCode: 'deepseek-chat',
+          maxTokensLimit: 8192,
+        }]
+      },
+    },
+    userRole: {
+      findMany: async () => [{ roleId: 1, role: { name: 'admin_super' } }],
+    },
+    knowledgeBase: {
+      findMany: async () => [{ id: 6 }],
+    },
+    knowledgeBaseInstruction: {
+      findMany: async () => [],
+    },
+    knowledgeDocument: {
+      findMany: async () => [{ id: 9, fileName: '数学七年级下册.pdf' }],
+    },
+  }
+  const llm: any = {
+    answerWithGatewayModelStream: async () => {
+      const stream = async function* () {
+        if (options?.failGateway) throw new Error('upstream stream failed')
+        yield '先把一个未知数表示出来'
+        yield '，再代入另一个方程。[S1]'
+      }
+      return { sources: [], stream: stream() }
+    },
+    answerWithGatewayModel: async () => {
+      if (options?.failGateway) throw new Error('upstream unavailable')
+      return { content: '不应调用', sources: [] }
+    },
+    answerWithModelStream: async () => {
+      domesticDirectCalls += 1
+      assert.fail('Gateway-enabled V1 stream must not call the domestic direct stream')
+    },
+    answerWithModel: async () => {
+      domesticDirectCalls += 1
+      assert.fail('Gateway-enabled V1 stream must not call the domestic direct completion')
+    },
+    answer: async () => {
+      domesticDirectCalls += 1
+      assert.fail('Gateway-enabled V1 stream must not call the domestic synthesized fallback')
+    },
+  }
+  const service = new StudentService(
+    prisma,
+    {
+      retrieve: async () => [{
+        chunkId: 11,
+        documentId: 9,
+        fileName: '数学七年级下册.pdf',
+        content: source.snippet,
+        score: 0.91,
+        knowledgeBaseId: 6,
+      }],
+    } as any,
+    llm,
+    { areKnowledgeBasesReady: async () => true } as any,
+    {} as any,
+    {
+      resolve: async () => [source],
+      selectForAnswer: () => [source],
+    } as any,
+    new ChatGatewayRouting(true, {
+      'deepseek:deepseek-chat': 'teacher-primary',
+    }),
+  )
+  return {
+    learningUnit: new LegacyTutorLearningUnit(service, {} as any),
+    order,
+    messages,
+    getModelSelect: () => modelSelect,
+    getDomesticDirectCalls: () => domesticDirectCalls,
+  }
+}
+
+test('LearningUnit V1 stream uses the Gateway alias and completes after assistant persistence', async () => {
+  const fixture = createFixture()
+  const events: LearningStreamEvent[] = []
+
+  for await (const event of fixture.learningUnit.stream(command)) {
+    if (event.type === 'text_delta' && !fixture.order.includes('first-delta')) {
+      fixture.order.push('first-delta')
+    }
+    if (event.type === 'completed') fixture.order.push('completed-event')
+    events.push(event)
+  }
+
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'text_delta', 'completed'])
+  const completed = events[2]
+  if (completed.type !== 'completed') assert.fail('expected completed event')
+  assert.equal(completed.outcome.answer.sources[0].documentRef, 'document:9')
+  assert.equal(completed.outcome.stateVersion, 2)
+  assert.deepEqual(fixture.order, [
+    'claim-user-sequence',
+    'persist-user',
+    'first-delta',
+    'persist-assistant',
+    'complete-session',
+    'completed-event',
+  ])
+  assert.equal(fixture.getModelSelect()?.encryptedApiKey, undefined)
+  assert.equal(fixture.getDomesticDirectCalls(), 0)
+})
+
+test('a Gateway-enabled V1 stream failure never falls back to a domestic direct provider', async () => {
+  const fixture = createFixture({ failGateway: true })
+  const events: LearningStreamEvent[] = []
+
+  for await (const event of fixture.learningUnit.stream(command)) events.push(event)
+
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
+  assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '抱歉，我暂时无法回答，请稍后再试。')
+  assert.equal(fixture.getDomesticDirectCalls(), 0)
+})

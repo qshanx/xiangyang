@@ -5,6 +5,8 @@ export type ChatModelIdentity = {
 
 type GatewayRoutingEnvironment = Record<string, string | undefined>
 
+export const STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING = Symbol('STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING')
+
 export class ChatGatewayRouting {
   private readonly aliases = new Map<string, string>()
 
@@ -21,7 +23,7 @@ export class ChatGatewayRouting {
       this.aliases.set(normalizedIdentity, normalizedAlias)
     }
     if (enabled && this.aliases.size === 0) {
-      throw new Error('AI_GATEWAY_MODEL_ALIASES is required when STUDENT_V2_AI_GATEWAY_ENABLED=true')
+      throw new Error('AI_GATEWAY_MODEL_ALIASES is required when Chat Gateway routing is enabled')
     }
   }
 
@@ -29,8 +31,11 @@ export class ChatGatewayRouting {
     return new ChatGatewayRouting(false, {})
   }
 
-  static fromEnv(env: GatewayRoutingEnvironment): ChatGatewayRouting {
-    const enabled = String(env.STUDENT_V2_AI_GATEWAY_ENABLED || '').trim().toLowerCase() === 'true'
+  static fromEnv(
+    env: GatewayRoutingEnvironment,
+    enabledVariable: string = 'STUDENT_V2_AI_GATEWAY_ENABLED',
+  ): ChatGatewayRouting {
+    const enabled = String(env[enabledVariable] || '').trim().toLowerCase() === 'true'
     if (!enabled) return ChatGatewayRouting.disabled()
 
     let parsed: unknown

@@ -5,7 +5,10 @@ import { LlmService } from './llm.service'
 import { SourceCitationService } from './source-citation.service'
 import { CHAT_COMPLETION_PORT } from '../learning-core/ports/chat-completion.port'
 import { HttpChatCompletionAdapter } from '../learning-core/adapters/ai-gateway/http-chat-completion.adapter'
-import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
+import {
+  ChatGatewayRouting,
+  STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
+} from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 @Module({
   providers: [
@@ -25,7 +28,18 @@ import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-ga
       provide: ChatGatewayRouting,
       useFactory: () => ChatGatewayRouting.fromEnv(process.env),
     },
+    {
+      provide: STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
+      useFactory: () => ChatGatewayRouting.fromEnv(process.env, 'STUDENT_V1_SSE_AI_GATEWAY_ENABLED'),
+    },
   ],
-  exports: [EmbeddingService, RetrievalService, LlmService, SourceCitationService, ChatGatewayRouting],
+  exports: [
+    EmbeddingService,
+    RetrievalService,
+    LlmService,
+    SourceCitationService,
+    ChatGatewayRouting,
+    STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
+  ],
 })
 export class RagModule {}

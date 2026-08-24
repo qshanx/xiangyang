@@ -36,6 +36,15 @@ type LegacyV1Tutor = {
     studentName?: string,
   ): Promise<LegacyV1Response>
   getMessages(sessionId: number, userId: number): Promise<Array<{ sequence: number }>>
+  streamMessage(
+    sessionId: number,
+    userId: number,
+    studentName: string | undefined,
+    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[] },
+  ): AsyncIterable<
+    | { type: 'text_delta'; text: string }
+    | { type: 'completed'; content: string; sources: LegacySource[]; stateVersion: number }
+  >
 }
 
 type LegacyV2Tutor = {
@@ -132,9 +141,80 @@ export class LegacyTutorLearningUnit implements LearningUnit {
   }
 
   async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
-    const outcome = await this.execute(command)
-    yield { type: 'text_delta', text: outcome.answer.content }
-    yield { type: 'completed', outcome }
+    try {
+      validateAskCommand(command)
+      const userId = this.readNumericRef(command.actor.actorId, 'student')
+      const [adapter, sessionId] = this.readConversationRef(command.conversationRef)
+      if (adapter === 'student-v2') {
+        const outcome = await this.execute(command)
+        yield { type: 'text_delta', text: outcome.answer.content }
+        yield { type: 'completed', outcome }
+        return
+      }
+
+      for await (const event of this.v1Tutor.streamMessage(
+        sessionId,
+        userId,
+        command.studentName,
+        {
+          content: command.content,
+          ...(command.attachments ? { attachments: command.attachments } : {}),
+          ...(command.knowledgeBaseRefs
+            ? { kbIds: command.knowledgeBaseRefs.map(ref => this.readNumericRef(ref, 'knowledge-base')) }
+            : {}),
+        },
+      )) {
+        if (event.type === 'text_delta') {
+          yield event
+          continue
+        }
+        const outcome = this.toOutcome(
+          command,
+          event.content,
+          event.sources,
+          event.stateVersion,
+        )
+        attachLegacyV1Response(outcome, { content: event.content, sources: event.sources })
+        yield { type: 'completed', outcome }
+      }
+    } catch (error: unknown) {
+      yield this.toStreamFailure(error)
+    }
+  }
+
+  private toStreamFailure(error: unknown): LearningStreamEvent {
+    if (error instanceof LearningCoreError) {
+      return { type: 'failed', code: error.code, message: error.message }
+    }
+    const candidate = error as {
+      code?: unknown
+      message?: unknown
+      getResponse?: () => unknown
+      getStatus?: () => number
+    }
+    const responseBody = typeof candidate?.getResponse === 'function'
+      ? candidate.getResponse()
+      : undefined
+    const details = responseBody && typeof responseBody === 'object'
+      ? responseBody as { code?: unknown; errorCode?: unknown; message?: unknown }
+      : undefined
+    const code = typeof details?.errorCode === 'string'
+      ? details.errorCode
+      : typeof details?.code === 'string'
+        ? details.code
+        : typeof candidate?.code === 'string'
+          ? candidate.code
+          : typeof candidate?.getStatus === 'function'
+            ? `HTTP_${candidate.getStatus()}`
+            : 'STREAM_REQUEST_FAILED'
+    const message = typeof details?.message === 'string'
+      ? details.message
+      : typeof responseBody === 'string'
+        ? responseBody
+        : typeof candidate?.message === 'string'
+          ? candidate.message
+          : '流式问答请求失败'
+    return { type: 'failed', code, message }
   }
 
   private toOutcome(

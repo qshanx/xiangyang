@@ -13,7 +13,12 @@ import { UpdateProfileDto } from './dto/profile.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
 import { LEARNING_UNIT } from '../learning-core/public/v1'
-import type { LearningAttachment, LearningUnit } from '../learning-core/public/v1'
+import type {
+  AskLearningCommand,
+  LearningAttachment,
+  LearningSourceCitation,
+  LearningUnit,
+} from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 
 // 确保上传目录存在
@@ -88,8 +93,15 @@ export class StudentController {
 
   @Post('chat-sessions/:id/messages')
   async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any) {
+    const outcome = await this.learningUnit.execute(this.buildLearningCommand(id, dto, req))
+    const legacyResponse = readLegacyV1Response(outcome)
+    if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
+    return legacyResponse
+  }
+
+  private buildLearningCommand(id: number, dto: SendMessageDto, req: any): AskLearningCommand {
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
-    const outcome = await this.learningUnit.execute({
+    return {
       type: 'ask',
       actor: { actorId: `student:${req.user.id}`, role: 'student' },
       context: {
@@ -110,10 +122,7 @@ export class StudentController {
           }
         : {}),
       ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.map(kbId => `knowledge-base:${kbId}`) } : {}),
-    })
-    const legacyResponse = readLegacyV1Response(outcome)
-    if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
-    return legacyResponse
+    }
   }
 
   private readLearningHeader(req: any, name: string): string | undefined {
@@ -140,8 +149,41 @@ export class StudentController {
         : error instanceof Error
           ? error.message
           : '流式问答请求失败'
+    this.writeStreamFailure(res, errorCode, message)
+  }
+
+  private writeStreamFailure(res: Response, errorCode: string, message: string) {
     res.write(`event: error\ndata: ${JSON.stringify({ errorCode, message })}\n\n`)
     res.end()
+  }
+
+  private toLegacyStreamSource(source: LearningSourceCitation) {
+    return {
+      citationLabel: source.citationLabel,
+      ...(source.knowledgeBaseRef
+        ? { knowledgeBaseId: this.readNumericLearningRef(source.knowledgeBaseRef, 'knowledge-base') }
+        : {}),
+      ...(source.knowledgeBaseName ? { knowledgeBaseName: source.knowledgeBaseName } : {}),
+      documentId: this.readNumericLearningRef(source.documentRef, 'document'),
+      ...(source.chunkRef ? { chunkId: this.readNumericLearningRef(source.chunkRef, 'chunk') } : {}),
+      ...(source.documentName ? { documentName: source.documentName } : {}),
+      ...(source.fileType ? { fileType: source.fileType } : {}),
+      ...(source.fileHash ? { fileHash: source.fileHash } : {}),
+      ...(source.chapter ? { chapter: source.chapter } : {}),
+      ...(source.section ? { section: source.section } : {}),
+      ...(source.sectionCode ? { sectionCode: source.sectionCode } : {}),
+      ...(source.pageStart !== undefined ? { pageStart: source.pageStart } : {}),
+      ...(source.pageEnd !== undefined ? { pageEnd: source.pageEnd } : {}),
+      snippet: source.snippet,
+    }
+  }
+
+  private readNumericLearningRef(ref: string, prefix: string): number {
+    const value = Number(ref.slice(prefix.length + 1))
+    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
+      throw new Error(`Invalid ${prefix} reference`)
+    }
+    return value
   }
 
   @Post('chat-sessions/:id/messages/stream')
@@ -150,8 +192,32 @@ export class StudentController {
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
     res.setHeader('X-Accel-Buffering', 'no')
+    let started = false
+    const ensureStarted = () => {
+      if (started) return
+      res.write('event: start\ndata: {}\n\n')
+      started = true
+    }
     try {
-      await this.service.sendMessageStream(id, req.user.id, req.user.name, dto, res)
+      for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req))) {
+        if (event.type === 'text_delta') {
+          ensureStarted()
+          res.write('data: ' + JSON.stringify({ t: event.text }) + '\n\n')
+          continue
+        }
+        if (event.type === 'failed') {
+          this.writeStreamFailure(res, event.code, event.message)
+          return
+        }
+        ensureStarted()
+        const legacyResponse = readLegacyV1Response(event.outcome)
+        const sources = legacyResponse?.sources
+          || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
+        res.write('event: done\ndata: ' + JSON.stringify({ sources }) + '\n\n')
+        res.end()
+        return
+      }
+      this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
     } catch (error: unknown) {
       this.writeStreamError(res, error)
     }

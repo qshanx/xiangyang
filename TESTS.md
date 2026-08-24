@@ -15,12 +15,12 @@
 | TEST-TUTOR-007 | 指代式追问尽可能锁定上一条已展示的单一教材/章节 | `retrieval-textbook-history.spec.ts`、`student-v2-section-location.spec.ts` | 已覆盖 |
 | TEST-TUTOR-008 | 主模型不可用时按明确规则降级，两次失败时返回可理解结果而非泄漏密钥/栈 | `student-v2-messages.spec.ts`、`llm-direct-answer-prompt.spec.ts` 部分覆盖 | 部分覆盖 |
 | TEST-TUTOR-009 | V2 只能对 AI 回答反馈，同用户重复提交为 upsert，保留问题/答案/来源快照 | `student-v2-feedback.spec.ts` | 已覆盖 |
-| TEST-TUTOR-010 | V1 SSE 与非流式的答案、来源、错误语义兼容 | `tutor-compatibility.spec.ts` 锁定本地问候的答案/来源与缺失会话错误；`learning-unit-http-adapter.spec.ts` 锁定 Controller 的稳定 SSE 业务错误转换；SSE 尚未切 LearningUnit | 部分覆盖 |
+| TEST-TUTOR-010 | V1 SSE 与非流式的答案、来源、错误语义兼容 | `tutor-compatibility.spec.ts` 锁定问候、来源与缺失会话；`learning-unit-http-adapter.spec.ts` 锁定 LearningUnit 到 start/delta/done/error 帧、附件和中途失败；`student-v1-sse-gateway-pilot.spec.ts` 锁定持久化顺序 | 已覆盖 |
 | TEST-TUTOR-011 | V1 附件类型、字段和上传后问答路径在 Tutor Adapter 下保持兼容 | `tutor-compatibility.spec.ts` + `learning-unit-http-adapter.spec.ts` 覆盖解析、存储和 HTTP 转发 | 已覆盖 |
-| TEST-TUTOR-012 | 同一套 Tutor 内核分别经 V1/V2 Adapter 后，对外路由、字段、状态码、删除与持久化语义不变 | `learning-unit-interface.spec.ts`、`learning-unit-http-adapter.spec.ts`、`tutor-compatibility.spec.ts` 已覆盖 V1/V2 非流式和差异语义；SSE 仍在兼容窗 | 部分覆盖 |
+| TEST-TUTOR-012 | 同一套 Tutor 内核分别经 V1/V2 Adapter 后，对外路由、字段、状态码、删除与持久化语义不变 | `learning-unit-interface.spec.ts`、`learning-unit-http-adapter.spec.ts`、`tutor-compatibility.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` 已覆盖 V1/V2 当前公开路径、V1 SSE 与差异语义 | 已覆盖 |
 | TEST-CONTRACT-001 | `CONTRACT.md` 的路由/核心 Schema 能由机器校验，不只靠人工目测 | 当前仅有 DTO 和消费端代码 | 缺口 |
 | TEST-AI-BOUNDARY-001 | 国内业务服务不新增模型提供商密钥、解密或直连路径 | `ai-boundary.spec.ts` 对照显式遗留清单扫描；`prototypes/ai-gateway-prototype/verify.mjs` 覆盖网关凭据替换 | 已覆盖（遗留路径尚未迁出） |
-| TEST-AI-GATEWAY-001 | V2 非流式 Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |
+| TEST-AI-GATEWAY-001 | V2 非流式与 V1 SSE Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -69,9 +69,18 @@
 | AI Gateway Chat | `cd prototypes/ai-gateway-prototype && npm test` | 9 项契约通过；首次沙箱 `EPERM` 后在允许回环端口的环境复测通过 |
 | 仓库安全 | `bash scripts/repository-safety-check.sh` | 通过 |
 
+## 2026-08-24 P1-D 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| LearningUnit V1 SSE | `learning-unit-interface.spec.ts`、`learning-unit-http-adapter.spec.ts`、`tutor-compatibility.spec.ts` | 未来 Module 直接消费 Interface、SSE 帧/来源/附件/错误兼容通过 |
+| V1 SSE Gateway 试点 | `chat-completion-port.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` | 流式 alias、稳定错误、不读取加密 Key、不回国内直连、助手持久化后 completed 通过 |
+| AI 边界 / 后端构建 | `ai-boundary.spec.ts`；`cd backend && npm run build` | 通过 |
+| 后端全量 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 326/326 通过；本机回环端口项在允许端口的环境执行 |
+| Nest 组装 / 仓库安全 | application context 解析 `LEARNING_UNIT`、V1/V2 Gateway routing 与 `CHAT_COMPLETION_PORT`；`bash scripts/repository-safety-check.sh` | 通过 |
+
 ## P1 剩余切流条件
 
-- V1 SSE 切入 `LearningUnit.stream` 前，补齐 TEST-TUTOR-010 的中途上游失败和结束事件与现有持久化顺序的完整对照。
-- 收口 V1/V2 旧实现前，将 TEST-TUTOR-012 扩展到 SSE、状态码和真实持久化对照。
-- V2 已定义 `AiModel provider:modelCode` 到网关 alias 的默认关闭映射；正式灰度前仍需生产 URL、独立网关鉴权、alias 配置和发布审批。Embedding 契约与 `/v1/embeddings` 仍未实现。
+- V1 SSE 已切入 `LearningUnit.stream`，Express 只留在 Controller 协议转换层；但底层 Tutor 状态仍由 Student V1 兼容实现持有。
+- V1 SSE 与 V2 非流式已定义 `AiModel provider:modelCode` 到网关 alias 的默认关闭映射；正式灰度前仍需生产 URL、独立网关鉴权、alias 配置和发布审批。Embedding 契约与 `/v1/embeddings` 仍未实现。
 - 任何 TEST-ID 状态变更都必须附上可重跑的文件或命令。

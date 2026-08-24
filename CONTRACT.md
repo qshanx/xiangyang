@@ -189,11 +189,11 @@ interface LearningUnit {
 - `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`。
 - `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。
 - 生产 `LEARNING_UNIT` 当前绑定 `LegacyTutorLearningUnit`，它把命令适配到现有 Student V1/V2 服务；不改表，不合并删除或事务语义。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `public/v1`。
-- `/student/.../messages` 和 `/student-v2/.../messages` 的非流式 POST 已经调用该 Interface，Controller 只转换 HTTP DTO 与旧响应形状。V1 调试字段通过 Legacy Adapter 内部非枚举兼容通道返回，不进入公开 Interface。
-- V1 SSE HTTP 仍直接调用原 `sendMessageStream`；`LearningUnit.stream` 已有公开语义和内存测试，但尚未作为生产 SSE Adapter 的默认路径。
-- AI Gateway 的 Chat 契约与业务侧 `ChatCompletionPort` 已建立；V2 非流式可由默认关闭的试点开关接入，V1 SSE、Embedding 和其他模型调用仍保持兼容路径。
+- `/student/.../messages`、`/student-v2/.../messages` 的非流式 POST 和 V1 `/messages/stream` 已经调用该 Interface，Controller 只转换 HTTP DTO、SSE 帧与旧响应形状。V1 调试字段和 SSE 来源通过 Legacy Adapter 内部兼容通道返回，不进入公开 Interface。
+- `LearningUnit.stream` 仅输出 `text_delta | completed | failed`；不暴露 Nest、Express、Prisma 或供应商类型。`StudentService.streamMessage` 保持“先持久化用户消息、再流式产生、最后持久化助手消息”的当前顺序；Express 只停留在 HTTP Controller 的 SSE 协议转换层。
+- AI Gateway 的 `ChatCompletionPort` 同时支持非流式与流式输出；V2 非流式和 V1 SSE 各自通过默认关闭的试点开关接入。Embedding 和其他模型调用仍保持兼容路径。
 
-这是兼容切入点，不表示 Tutor 复杂性已经从 `StudentService` 内部迁完。后续只有在 SSE 、错误语义和 AI Gateway 前置契约分别验收后，才能收口旧路径。
+这是兼容切入点，不表示 Tutor 复杂性已经从 `StudentService` 内部迁完。SSE、错误语义和 AI Gateway 前置契约已完成 P1 验收；后续迁移状态所有权时仍须保持这些契约。
 
 ## P1-C V2 Chat Gateway 试点契约
 
@@ -203,6 +203,14 @@ interface LearningUnit {
 - 请求一旦由 Gateway 接管，fallback 只允许发生在网关配置的 alias 链内；业务服务不会静默调用国内直连路径。整体回滚方式是关闭试点开关。
 - `model_not_available`、`upstream_timeout`、`upstream_rejected`、`upstream_unavailable` 等网关错误在 Chat Seam 保持稳定 code。V2 当前仍按原契约原子保存一问一答，并向学生返回通用“暂时不可用”说明，不泄露网关或供应商细节。
 - 本试点不改变 V1 SSE、Embedding、AI Models 管理、数据库 Schema 或生产流量；实际启用还需要网关 URL、独立鉴权和 alias 配置的发布审批。
+
+## P1-D V1 SSE LearningUnit 契约
+
+- `STUDENT_V1_SSE_AI_GATEWAY_ENABLED` 默认是 `false`。关闭时保留 V1 现有模型选择、流式调用和回退语义；开启时用同一 `AI_GATEWAY_MODEL_ALIASES` 解析业务 alias。
+- 开启后，V1 SSE 仅读取模型的 `provider/modelCode/maxTokensLimit` 与业务启用状态，不读取 `encryptedApiKey`；流式失败可在同一 Gateway alias 上做非流式回退，但不得改走国内供应商直连。
+- 对外 SSE 仍为 `event: start` → 零个或多个 `data: {"t":...}` → `event: done`；业务失败或中途上游失败输出 `event: error` + 稳定 `errorCode/message`，失败后不再输出 `done`。
+- `completed` 事件只在助手消息与会话计数已持久化后发出；来源字段、附件命令映射、路由和 SSE 帧形状保持 V1 兼容。
+- 本轮未改数据库 Schema、前端路由或生产开关；回滚方式是关闭 V1 SSE 试点开关，LearningUnit 公开契约不回滚。
 
 ## 变更规则
 

@@ -632,6 +632,29 @@ export class LlmService {
     }
   }
 
+  async answerWithGatewayModelStream(
+    question: string,
+    chunks: ChunkResult[],
+    modelAlias: string,
+    effectiveMaxTokens: number,
+    options?: AnswerOptions,
+  ): Promise<{ sources: AnswerResult['sources']; stream: AsyncGenerator<string> }> {
+    const sources = this.buildAnswerSources(chunks)
+    const context = this.buildContext(chunks)
+    const systemPrompt = this.buildSystemPrompt(context, options)
+    const gatewayStream = this.chatCompletionPort.stream({
+      modelAlias,
+      messages: this.buildLlmMessages(systemPrompt, question, options?.historyMessages),
+      maxTokens: effectiveMaxTokens || 65536,
+      temperature: options?.responseMode === 'direct_answer' ? 0 : 0.3,
+      topP: 1,
+    })
+    const stream = async function* () {
+      for await (const event of gatewayStream) yield event.content
+    }
+    return { sources, stream: stream() }
+  }
+
   async answer(question: string, chunks: ChunkResult[]): Promise<AnswerResult> {
     const sources = this.buildAnswerSources(chunks)
 

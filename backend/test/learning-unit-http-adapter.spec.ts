@@ -1,7 +1,6 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { ConflictException } from '@nestjs/common'
 import { StudentV2Controller } from '../src/student-v2/student-v2.controller'
 import { StudentController } from '../src/student/student.controller'
 import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
@@ -188,16 +187,97 @@ test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attach
   assert.equal(result, legacyResponse)
 })
 
-test('TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable business error code', async () => {
+test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and preserves frames and sources', async () => {
   const service: any = {
-    sendMessageStream: async () => {
-      throw new ConflictException({
-        code: 'KB_CONTEXT_MISMATCH',
-        message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
-      })
+    sendMessageStream: async () => assert.fail('V1 SSE Controller must not bypass LearningUnit'),
+  }
+  const commands: AskLearningCommand[] = []
+  const learningUnit: LearningUnit = {
+    execute: async () => assert.fail('V1 SSE must use the streaming Interface'),
+    async *stream(command) {
+      commands.push(command)
+      yield { type: 'text_delta', text: '先看' }
+      yield { type: 'text_delta', text: '已知条件。' }
+      yield {
+        type: 'completed',
+        outcome: {
+          unitId: 'student-v1:41',
+          correlationId: command.context.correlationId,
+          stateVersion: 2,
+          state: 'learning',
+          answer: {
+            content: '先看已知条件。',
+            sources: [{
+              citationLabel: 'S1',
+              knowledgeBaseRef: 'knowledge-base:6',
+              documentRef: 'document:9',
+              chunkRef: 'chunk:11',
+              documentName: '数学七年级下册.pdf',
+              snippet: '已知条件',
+            }],
+          },
+          evidenceRefs: [],
+          nextAction: 'continue',
+        },
+      }
     },
   }
-  const controller = new StudentController(service, {} as any, {} as any, {} as any)
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
+  const writes: string[] = []
+  let ended = false
+  const response: any = {
+    setHeader: () => {},
+    write: (chunk: string) => writes.push(chunk),
+    end: () => { ended = true },
+  }
+
+  await controller.sendMessageStream(
+    41,
+    {
+      content: '请继续讲解',
+      kbIds: [6],
+      attachments: [{
+        type: 'pdf',
+        url: '/uploads/chat/math.pdf',
+        fileName: '数学题.pdf',
+        mimeType: 'application/pdf',
+        size: 1024,
+      }],
+    },
+    {
+      user: { id: 8, name: '小满' },
+      headers: { 'x-request-id': 'request-sse', 'x-correlation-id': 'cycle-sse' },
+    },
+    response,
+  )
+
+  assert.deepEqual(writes, [
+    'event: start\ndata: {}\n\n',
+    'data: {"t":"先看"}\n\n',
+    'data: {"t":"已知条件。"}\n\n',
+    'event: done\ndata: {"sources":[{"citationLabel":"S1","knowledgeBaseId":6,"documentId":9,"chunkId":11,"documentName":"数学七年级下册.pdf","snippet":"已知条件"}]}\n\n',
+  ])
+  assert.equal(commands[0].conversationRef, 'student-v1:41')
+  assert.equal(commands[0].context.correlationId, 'cycle-sse')
+  assert.equal(commands[0].attachments?.[0].fileName, '数学题.pdf')
+  assert.equal(ended, true)
+})
+
+test('TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable LearningUnit failure code', async () => {
+  const service: any = {
+    sendMessageStream: async () => assert.fail('V1 SSE Controller must not bypass LearningUnit'),
+  }
+  const learningUnit: LearningUnit = {
+    execute: async () => assert.fail('V1 SSE must use the streaming Interface'),
+    async *stream() {
+      yield {
+        type: 'failed',
+        code: 'KB_CONTEXT_MISMATCH',
+        message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
+      }
+    },
+  }
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
   const writes: string[] = []
   let ended = false
   const response: any = {
@@ -216,5 +296,38 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable business error code
   assert.deepEqual(writes, [
     'event: error\ndata: {"errorCode":"KB_CONTEXT_MISMATCH","message":"当前对话的知识库状态已变化，请刷新页面或新建对话"}\n\n',
   ])
+  assert.equal(ended, true)
+})
+
+test('TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a done frame', async () => {
+  const learningUnit: LearningUnit = {
+    execute: async () => assert.fail('V1 SSE must use the streaming Interface'),
+    async *stream() {
+      yield { type: 'text_delta', text: '已生成部分' }
+      yield { type: 'failed', code: 'upstream_stream_failed', message: '上游流式连接中断' }
+    },
+  }
+  const controller = new StudentController({} as any, {} as any, {} as any, learningUnit)
+  const writes: string[] = []
+  let ended = false
+  const response: any = {
+    setHeader: () => {},
+    write: (chunk: string) => writes.push(chunk),
+    end: () => { ended = true },
+  }
+
+  await controller.sendMessageStream(
+    41,
+    { content: '请继续讲解' },
+    { user: { id: 8, name: '小满' } },
+    response,
+  )
+
+  assert.deepEqual(writes, [
+    'event: start\ndata: {}\n\n',
+    'data: {"t":"已生成部分"}\n\n',
+    'event: error\ndata: {"errorCode":"upstream_stream_failed","message":"上游流式连接中断"}\n\n',
+  ])
+  assert.equal(writes.some(chunk => chunk.startsWith('event: done')), false)
   assert.equal(ended, true)
 })

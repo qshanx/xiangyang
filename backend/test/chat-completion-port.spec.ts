@@ -90,6 +90,57 @@ test('HTTP Chat Adapter maps Gateway timeout and model errors to stable codes', 
   )
 })
 
+test('HTTP Chat Adapter streams Gateway deltas using only the business alias', async () => {
+  let capturedBody: any = null
+  const adapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com',
+    accessSecret: 'gateway-access-secret',
+  }, async (_url, options) => {
+    capturedBody = JSON.parse(String(options?.body))
+    return new Response([
+      'data: {"choices":[{"delta":{"content":"先看"}}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":"已知条件"}}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  })
+  const deltas: string[] = []
+
+  for await (const event of adapter.stream(request)) {
+    deltas.push(event.content)
+  }
+
+  assert.deepEqual(deltas, ['先看', '已知条件'])
+  assert.equal(capturedBody.model, 'teacher-primary')
+  assert.equal(capturedBody.stream, true)
+  assert.equal('apiKey' in capturedBody, false)
+  assert.equal('providerKey' in capturedBody, false)
+})
+
+test('HTTP Chat Adapter maps a Gateway stream failure to a stable code', async () => {
+  const adapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com',
+    accessSecret: 'gateway-access-secret',
+  }, async () => new Response([
+    'event: error',
+    'data: {"error":{"code":"upstream_stream_failed","message":"Upstream stream ended unexpectedly"}}',
+    '',
+  ].join('\n'), { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+
+  await assert.rejects(
+    async () => {
+      for await (const _event of adapter.stream(request)) {}
+    },
+    (error: unknown) => {
+      assert.ok(error instanceof ChatCompletionError)
+      assert.equal(error.code, 'upstream_stream_failed')
+      return true
+    },
+  )
+})
+
 test('in-memory Chat Adapter is deterministic and records only Port requests', async () => {
   const adapter = new InMemoryChatCompletionAdapter({
     'teacher-primary': '内存回答',

@@ -17,6 +17,10 @@ export type ChatCompletionResult = {
   content: string
 }
 
+export type ChatCompletionStreamEvent = {
+  content: string
+}
+
 export type ChatCompletionErrorCode =
   | 'gateway_not_configured'
   | 'unauthorized'
@@ -24,6 +28,7 @@ export type ChatCompletionErrorCode =
   | 'upstream_timeout'
   | 'upstream_rejected'
   | 'upstream_unavailable'
+  | 'upstream_stream_failed'
   | 'gateway_request_failed'
   | 'invalid_gateway_response'
 
@@ -40,6 +45,7 @@ export class ChatCompletionError extends Error {
 
 export interface ChatCompletionPort {
   complete(request: ChatCompletionRequest): Promise<ChatCompletionResult>
+  stream(request: ChatCompletionRequest): AsyncIterable<ChatCompletionStreamEvent>
 }
 
 export const CHAT_COMPLETION_PORT = Symbol('CHAT_COMPLETION_PORT')

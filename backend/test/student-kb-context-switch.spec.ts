@@ -239,28 +239,23 @@ test('the same knowledge-base set in a different order is not treated as a switc
 })
 
 test('the streaming message endpoint rejects a knowledge-base mismatch before writing', async () => {
-  let responseWriteCount = 0
   const prisma: any = {
     chatSession: {
       findFirst: async () => ({ id: 281, userId: 1, selectedKbIds: '[62]' }),
     },
   }
-  const response: any = {
-    write: () => { responseWriteCount++ },
-    end: () => {},
-  }
 
   await assert.rejects(
-    () => createService(prisma).sendMessageStream(
-      281,
-      1,
-      '小满',
-      { content: '本册有哪些章节？', kbIds: [73] },
-      response,
-    ),
+    async () => {
+      for await (const _event of createService(prisma).streamMessage(
+        281,
+        1,
+        '小满',
+        { content: '本册有哪些章节？', kbIds: [73] },
+      )) {}
+    },
     (error: unknown) => error instanceof ConflictException && error.getStatus() === 409,
   )
-  assert.equal(responseWriteCount, 0)
 })
 
 test('persisting the first message claims the session KB before writing', async () => {

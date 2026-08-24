@@ -29,3 +29,5 @@
 ## [2026-08-24] audit | 完成生产发布对抗审查，补齐全局参数/SSH 预检、受管验收 URL 和 PM2 真实切版；因国内 SSH、密钥、DNS/证书、灾备与 staging 缺失保持 NO-GO，未触发生产发布
 
 ## [2026-08-24] refactor | 完成 P1-C ChatCompletionPort、HTTP/In-memory Adapter 与默认关闭的 V2 非流式 Gateway alias 试点；开启后不读取模型 Key、不回国内直连，后端 318/318、RAG 9/9、网关 9 项、Nest 组装、构建与安全门禁通过，未切生产流量
+
+## [2026-08-24] refactor | 完成 P1-D V1 SSE 到 `LearningUnit.stream` 的收口，Controller 只保留 HTTP/SSE 转换；ChatCompletionPort 增加流式 alias 能力和默认关闭的 V1 试点，保持来源、附件、稳定错误与先用户后助手的持久化顺序；后端 326/326 通过，未切生产流量

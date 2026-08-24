@@ -2,7 +2,6 @@ import { Injectable, Inject, NotFoundException, BadRequestException, ConflictExc
 import { PrismaClient } from '@prisma/client'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto } from './dto/chat-session.dto'
 import { UpdateProfileDto } from './dto/profile.dto'
-import { Response } from 'express'
 import { ChunkResult, RetrievalService } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
 import { EmbeddingService } from '../rag/embedding.service'
@@ -11,6 +10,21 @@ import type { AttachmentInfo } from '../ai/ai-router.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
+import {
+  ChatGatewayRouting,
+  STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
+} from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
+
+type StudentMessageStreamEvent =
+  | { type: 'text_delta'; text: string }
+  | { type: 'completed'; content: string; sources: SourceCitation[]; stateVersion: number }
+
+class StudentMessageStreamError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+    this.name = 'StudentMessageStreamError'
+  }
+}
 
 /**
  * 学生端服务
@@ -31,7 +45,46 @@ export class StudentService {
     private readonly embedder: EmbeddingService,
     private readonly aiRouter: AiRouterService,
     private readonly sourceCitations: SourceCitationService,
+    @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING)
+    private readonly streamGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
   ) {}
+
+  private async findGatewayStreamModel(modelId?: number): Promise<{
+    id: number
+    modelAlias: string
+    maxTokens: number
+  } | null> {
+    const models: Array<{
+      id: number
+      provider: string
+      modelCode: string
+      maxTokensLimit: number | null
+    }> = await this.prisma.aiModel.findMany({
+      where: {
+        ...(modelId ? { id: modelId } : {}),
+        isActive: 1,
+        allowStudentSelect: 1,
+      },
+      orderBy: { sortOrder: 'asc' },
+      select: {
+        id: true,
+        provider: true,
+        modelCode: true,
+        maxTokensLimit: true,
+      },
+    })
+    for (const model of models) {
+      const modelAlias = this.streamGatewayRouting.resolve(model)
+      if (modelAlias) {
+        return {
+          id: model.id,
+          modelAlias,
+          maxTokens: model.maxTokensLimit || 65536,
+        }
+      }
+    }
+    return null
+  }
 
   private normalizeKbIds(kbIds: number[]): number[] {
     return [...new Set(kbIds.filter(id => Number.isInteger(id) && id > 0))].sort((a, b) => a - b)
@@ -2088,12 +2141,15 @@ async getDailyTasks(userId: number) {
 
   // ═══ Phase24-G.2E: SSE 流式输出 ═══
   // ═══ Phase26: 支持 attachments（图片/文档/表格） ═══
-  async sendMessageStream(sessionId: number, userId: number, studentName: string | undefined, dto: SendMessageDto, res: Response) {
+  async *streamMessage(
+    sessionId: number,
+    userId: number,
+    studentName: string | undefined,
+    dto: SendMessageDto,
+  ): AsyncIterable<StudentMessageStreamEvent> {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
     if (!session) {
-      res.write('event: error\ndata: {"errorCode":"CHAT_SESSION_NOT_FOUND","message":"对话不存在或无权访问"}\n\n')
-      res.end()
-      return
+      throw new StudentMessageStreamError('CHAT_SESSION_NOT_FOUND', '对话不存在或无权访问')
     }
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
@@ -2127,13 +2183,20 @@ async getDailyTasks(userId: number) {
     selectedKbIds = await this.filterAccessibleKbIds(userId, selectedKbIds)
 
     let activeModelId = session.selectedModelId
-    if (activeModelId) {
-      const available = await this.isModelAvailableForStudent(activeModelId)
-      if (!available) activeModelId = null
+    let gatewayModel: Awaited<ReturnType<StudentService['findGatewayStreamModel']>> = null
+    if (this.streamGatewayRouting.enabled) {
+      gatewayModel = activeModelId ? await this.findGatewayStreamModel(activeModelId) : null
+      if (!gatewayModel) gatewayModel = await this.findGatewayStreamModel()
+      activeModelId = gatewayModel?.id || null
+    } else {
+      if (activeModelId) {
+        const available = await this.isModelAvailableForStudent(activeModelId)
+        if (!available) activeModelId = null
+      }
+      if (!activeModelId) activeModelId = await this.getFirstAvailableModel()
     }
-    if (!activeModelId) {
-      activeModelId = await this.getFirstAvailableModel()
-      if (activeModelId) { await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } }) }
+    if (activeModelId && activeModelId !== session.selectedModelId) {
+      await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } })
     }
 
     let instructionPrompts: string[] = []
@@ -2193,23 +2256,21 @@ async getDailyTasks(userId: number) {
       studentName,
     }
 
-    res.write('event: start\ndata: {}\n\n')
-
     let fullAnswer = ''
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
     if (!hasAttachments && isStudentGreeting(dto.content)) {
       fullAnswer = buildStudentGreetingReply()
-      res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
+      yield { type: 'text_delta', text: fullAnswer }
       this.logger.log('[sendMessageStream] 本地问候语回复')
     } else if (selectedKbIds.length === 0) {
       fullAnswer = '请先选择知识库。当前没有可引用资料，无法回答。'
-      res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
+      yield { type: 'text_delta', text: fullAnswer }
       this.logger.warn('[sendMessageStream] 未选择知识库，拒绝回答')
     } else if (indexNotReady) {
       fullAnswer = '当前知识库的语义索引尚未就绪，请稍后再试或联系老师重建索引。'
-      res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
+      yield { type: 'text_delta', text: fullAnswer }
     } else if (chunks.length === 0) {
       const chapterPattern = /第[一二三四五六七八九十]+章|第\s*\d+\s*章/g
       if (chapterPattern.test(dto.content)) {
@@ -2217,35 +2278,55 @@ async getDailyTasks(userId: number) {
       } else {
         fullAnswer = '当前选择的知识库中没有找到支持该问题的内容，因此无法回答。'
       }
-      res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
+      yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
       try {
-        const { stream } = await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
+        const { stream } = gatewayModel
+          ? await this.llm.answerWithGatewayModelStream(
+              llmQuestion,
+              chunks,
+              gatewayModel.modelAlias,
+              gatewayModel.maxTokens,
+              options,
+            )
+          : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
         for await (const token of stream) {
           fullAnswer += token
-          res.write('data: ' + JSON.stringify({ t: token }) + '\n\n')
+          yield { type: 'text_delta', text: token }
         }
         this.logger.log('[sendMessageStream] 完成: ' + fullAnswer.length + ' 字符')
       } catch (e: any) {
         this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
         try {
-          const result = await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, options)
+          const result = gatewayModel
+            ? await this.llm.answerWithGatewayModel(
+                llmQuestion,
+                chunks,
+                gatewayModel.modelAlias,
+                gatewayModel.maxTokens,
+                options,
+              )
+            : await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, options)
           fullAnswer = result.content
         } catch (e2: any) {
-          this.logger.error('[sendMessageStream] answerWithModel回退也失败: ' + e2.message)
-          // Phase26-Fix: 最终降级 — 使用answer()至少返回chunk内容
-          try {
-            const result = await this.llm.answer(llmQuestion, chunks)
-            fullAnswer = result.content
-          } catch {
+          this.logger.error('[sendMessageStream] 非流式回退也失败: ' + e2.message)
+          if (gatewayModel) {
             fullAnswer = '抱歉，我暂时无法回答，请稍后再试。'
+          } else {
+            // Phase26-Fix: 最终降级 — 使用answer()至少返回chunk内容
+            try {
+              const result = await this.llm.answer(llmQuestion, chunks)
+              fullAnswer = result.content
+            } catch {
+              fullAnswer = '抱歉，我暂时无法回答，请稍后再试。'
+            }
           }
         }
-        res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
+        yield { type: 'text_delta', text: fullAnswer }
       }
     } else {
       fullAnswer = '暂无可用老师，请联系老师配置AI模型。'
-      res.write('data: ' + JSON.stringify({ t: fullAnswer }) + '\n\n')
+      yield { type: 'text_delta', text: fullAnswer }
     }
 
     const responseSources = this.sourceCitations.selectForAnswer(fullAnswer, candidateSources)
@@ -2258,8 +2339,7 @@ async getDailyTasks(userId: number) {
       data: { totalMessages: aiSeq, updatedAt: new Date() },
     })
 
-    res.write('event: done\ndata: ' + JSON.stringify({ sources: responseSources }) + '\n\n')
-    res.end()
+    yield { type: 'completed', content: fullAnswer, sources: responseSources, stateVersion: aiSeq }
   }
 
   // ═══ Phase26-B-3: 我的课程 V1 ═══
