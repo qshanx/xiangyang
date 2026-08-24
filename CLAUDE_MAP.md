@@ -1,0 +1,50 @@
+# CLAUDE_MAP.md —— 非显然路径地图
+
+> 这里只记录仅看文件树容易判断错的内容，不复制目录结构或架构正文。
+
+## 架构与知识入口
+
+- 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
+- 当前产品架构基线 → `docs/向阳学习产品-PRD与决策过程/README.md`
+- 可复用学习核心迁移路线 → `docs/可复用学习核心模块改造方案.md`
+- 深 Module、窄 Interface、状态所有权与 P1 票据 → `docs/深模块窄接口-可复用学习核心详细设计方案.md`
+- 稳定领域词汇 → `CONTEXT.md`
+- 难回退架构决策 → `docs/adr/README.md`
+- 对外 API、字段和 V1/V2 兼容线 → `CONTRACT.md`
+- 关键特征测试与缺口 → `TESTS.md`
+- 下游影响和回归命令 → `REGRESSION.md`
+- AI 凭据/直连迁移清单 → `docs/AI调用边界迁移清单-2026-08-23.md`
+- P0 工作树与 Git 基线边界 → `docs/audits/2026-08-23-p0-worktree-baseline.md`
+- 生产与 CI 当前风险 → `docs/AI全权CI-CD审查-2026-08-23.md`
+
+## 不好找的东西在哪
+
+| 要找 | 去 | 备注 |
+|---|---|---|
+| 后端真实组装入口 | `backend/src/app.module.ts` | 当前是扁平 NestJS 模块组装，不以旧架构报告为准 |
+| 学习核心 P1 公开 Interface | `backend/src/learning-core/public/v1/` | 当前只激活 Ask；生产由 Legacy Adapter 调 V1/V2，不要把它误判为已完成状态迁移 |
+| 数据模型与状态载体 | `backend/prisma/schema.prisma` | 状态归属仍需结合写入方判断，不能只看模型名 |
+| 学生端 V1 业务入口 | `backend/src/student/` | 同时承载问答、课程、练习、错题、任务和报告，当前不是理想边界 |
+| 学生端 V2 对话入口 | `backend/src/student-v2/` | 与 V1 并存，不能默认它已替代 V1 |
+| RAG 与模型调用链 | `backend/src/rag/`、`backend/src/ai-models/adapters/` | 仍有部分业务代码绕过 Adapter 直接请求模型 |
+| 教材导入编排 | `backend/src/knowledge-admin/` | 解析、Blockify、章节树、Embedding 和 OCR 在这里汇合 |
+| 产品需求当前真相 | `docs/向阳学习产品-PRD与决策过程/01-PRD/PRD-学生家长教师协同学习平台V1.md` | 历史 Phase 报告不自动代表当前产品范围 |
+
+## 树真实但会骗你的
+
+| 路径 | 真相 |
+|---|---|
+| `backend/dist/`、`frontend/dist/` | 构建产物，禁止手改；修改对应源码后重新构建 |
+| `deploy-package/` | 已跟踪的部署快照/副本，不是日常开发源码入口；变更前先确认发布流程是否仍消费它 |
+| `deliverables/` | 交接副本和历史证据，已被 `.gitignore` 忽略；不要从这里反向覆盖主工作区 |
+| `prototypes/ai-gateway-prototype/` | 名字仍叫 prototype，但 `deploy/scripts/deploy-ai-gateway.sh` 当前会发布其中的 `server.mjs`；它不是国内业务服务，却是迁出前的真实网关运行源码 |
+| `docs/Phase*.md`、历史设计报告 | 历史阶段材料，可能与当前代码和 PRD 漂移；先查当前架构、状态和 ADR |
+| `.github/`、`deploy/` | 当前尚未纳入本分支基线的发布资产；不能因本地存在就认定已进入主干 |
+| `.scratch/xiangyang-learning-product-wayfinder/` | 产品架构任务的决策地图与候选 Issue，不是运行代码；在收敛为 Spec/PRD 前保留原样，不与工程实施状态混写 |
+
+## 别碰区
+
+- 真实 `.env`、API Key、SSH 私钥、数据库口令和生产凭据 —— 不读值、不改、不提交。
+- `backend/uploads/`、数据库 dump、教材原文和学生数据 —— 属于业务数据，不得进入 Git 或境外 AI 网关。
+- `backend/package-lock.json`、`frontend/package-lock.json` —— 只允许包管理器因明确依赖变更而更新，禁止手改。
+- `frontend/vite.config.*` 的 `/api` 代理、生产发布脚本和 Prisma 迁移 —— 改动前先说明影响、回滚和验证方式。

@@ -1,0 +1,205 @@
+import {
+  LearningCoreError,
+  type AskLearningCommand,
+  type LearningOutcome,
+  type LearningSourceCitation,
+  type LearningStreamEvent,
+  type LearningUnit,
+  type LearningAttachment,
+} from '../../public/v1'
+import { validateAskCommand } from '../../implementation/validate-ask-command'
+import { attachLegacyV1Response } from '../http/v1-legacy-response'
+
+type LegacySource = {
+  citationLabel: string
+  knowledgeBaseId?: number
+  knowledgeBaseName?: string
+  documentId: number
+  chunkId?: number
+  documentName?: string
+  fileName?: string
+  fileType?: string
+  fileHash?: string
+  chapter?: string
+  section?: string
+  sectionCode?: string
+  pageStart?: number
+  pageEnd?: number
+  snippet: string
+}
+
+type LegacyV1Tutor = {
+  sendMessage(
+    sessionId: number,
+    userId: number,
+    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[] },
+    studentName?: string,
+  ): Promise<LegacyV1Response>
+  getMessages(sessionId: number, userId: number): Promise<Array<{ sequence: number }>>
+}
+
+type LegacyV2Tutor = {
+  sendMessage(
+    sessionId: number,
+    userId: number,
+    dto: { content: string; modelId?: number },
+  ): Promise<{
+    userMessage: LegacyV2Message
+    assistantMessage: LegacyV2Message & { sources?: LegacySource[] }
+    queryDetail: null | {
+      queryPerformed: true
+      knowledgeBaseId: number
+      totalFound: number
+      retrievalMode: 'section_location' | 'outline' | 'semantic'
+    }
+  }>
+}
+
+type LegacyV2Message = {
+  id: number
+  sessionId: number
+  role: string
+  content: string
+  sequence: number
+  createdAt: Date | string
+}
+
+type LegacyV1Response = {
+  content: string
+  sources?: LegacySource[]
+  [key: string]: unknown
+}
+
+export class LegacyTutorLearningUnit implements LearningUnit {
+  constructor(
+    private readonly v1Tutor: LegacyV1Tutor,
+    private readonly v2Tutor: LegacyV2Tutor,
+  ) {}
+
+  async execute(command: AskLearningCommand): Promise<LearningOutcome> {
+    validateAskCommand(command)
+    const userId = this.readNumericRef(command.actor.actorId, 'student')
+    const [adapter, sessionId] = this.readConversationRef(command.conversationRef)
+
+    if (adapter === 'student-v1') {
+      const answer = await this.v1Tutor.sendMessage(
+        sessionId,
+        userId,
+        {
+          content: command.content,
+          ...(command.attachments ? { attachments: command.attachments } : {}),
+          ...(command.knowledgeBaseRefs
+            ? { kbIds: command.knowledgeBaseRefs.map(ref => this.readNumericRef(ref, 'knowledge-base')) }
+            : {}),
+        },
+        command.studentName,
+      )
+      const messages = await this.v1Tutor.getMessages(sessionId, userId)
+      const outcome = this.toOutcome(command, answer.content, answer.sources || [], messages.at(-1)?.sequence || 0)
+      attachLegacyV1Response(outcome, answer)
+      return outcome
+    }
+
+    const result = await this.v2Tutor.sendMessage(sessionId, userId, {
+      content: command.content,
+      ...(command.modelRef
+        ? { modelId: this.readNumericRef(command.modelRef, 'model') }
+        : {}),
+    })
+    const outcome = this.toOutcome(
+      command,
+      result.assistantMessage.content,
+      result.assistantMessage.sources || [],
+      result.assistantMessage.sequence,
+    )
+    return {
+      ...outcome,
+      messages: {
+        learner: this.toMessage(result.userMessage),
+        tutor: this.toMessage(result.assistantMessage),
+      },
+      ...(result.queryDetail
+        ? {
+            retrieval: {
+              performed: true as const,
+              knowledgeBaseRef: `knowledge-base:${result.queryDetail.knowledgeBaseId}`,
+              totalFound: result.queryDetail.totalFound,
+              mode: result.queryDetail.retrievalMode,
+            },
+          }
+        : {}),
+    }
+  }
+
+  async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
+    const outcome = await this.execute(command)
+    yield { type: 'text_delta', text: outcome.answer.content }
+    yield { type: 'completed', outcome }
+  }
+
+  private toOutcome(
+    command: AskLearningCommand,
+    content: string,
+    sources: LegacySource[],
+    stateVersion: number,
+  ): LearningOutcome {
+    return {
+      unitId: command.conversationRef,
+      correlationId: command.context.correlationId,
+      stateVersion,
+      state: 'learning',
+      answer: {
+        content,
+        sources: sources.map(source => this.toSource(source)),
+      },
+      evidenceRefs: [],
+      nextAction: 'continue',
+    }
+  }
+
+  private toSource(source: LegacySource): LearningSourceCitation {
+    return {
+      citationLabel: source.citationLabel,
+      ...(source.knowledgeBaseId ? { knowledgeBaseRef: `knowledge-base:${source.knowledgeBaseId}` } : {}),
+      ...(source.knowledgeBaseName ? { knowledgeBaseName: source.knowledgeBaseName } : {}),
+      documentRef: `document:${source.documentId}`,
+      ...(source.chunkId ? { chunkRef: `chunk:${source.chunkId}` } : {}),
+      ...(source.documentName || source.fileName
+        ? { documentName: source.documentName || source.fileName }
+        : {}),
+      ...(source.fileType ? { fileType: source.fileType } : {}),
+      ...(source.fileHash ? { fileHash: source.fileHash } : {}),
+      ...(source.chapter ? { chapter: source.chapter } : {}),
+      ...(source.section ? { section: source.section } : {}),
+      ...(source.sectionCode ? { sectionCode: source.sectionCode } : {}),
+      ...(source.pageStart !== undefined ? { pageStart: source.pageStart } : {}),
+      ...(source.pageEnd !== undefined ? { pageEnd: source.pageEnd } : {}),
+      snippet: source.snippet,
+    }
+  }
+
+  private toMessage(message: LegacyV2Message) {
+    return {
+      messageRef: `student-v2-message:${message.id}`,
+      conversationRef: `student-v2:${message.sessionId}`,
+      role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
+      content: message.content,
+      sequence: message.sequence,
+      occurredAt: new Date(message.createdAt).toISOString(),
+    }
+  }
+
+  private readConversationRef(ref: string): ['student-v1' | 'student-v2', number] {
+    if (ref.startsWith('student-v1:')) return ['student-v1', this.readNumericRef(ref, 'student-v1')]
+    if (ref.startsWith('student-v2:')) return ['student-v2', this.readNumericRef(ref, 'student-v2')]
+    throw new LearningCoreError('invalid_state', '不支持的对话引用')
+  }
+
+  private readNumericRef(ref: string, prefix: string): number {
+    const value = Number(ref.slice(prefix.length + 1))
+    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
+      throw new LearningCoreError('invalid_state', `无效的 ${prefix} 引用`)
+    }
+    return value
+  }
+}

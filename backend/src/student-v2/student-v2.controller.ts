@@ -1,13 +1,19 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Inject } from '@nestjs/common'
+import { randomUUID } from 'crypto'
 import { StudentV2Service } from './student-v2.service'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
+import { LEARNING_UNIT } from '../learning-core/public/v1'
+import type { LearningMessage, LearningSourceCitation, LearningUnit } from '../learning-core/public/v1'
 
 /**
  * 新版AI对话 V2 API — 完全独立于旧版 student controller
  */
 @Controller('student-v2')
 export class StudentV2Controller {
-  constructor(private readonly service: StudentV2Service) {}
+  constructor(
+    private readonly service: StudentV2Service,
+    @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
+  ) {}
 
   @Get('models')
   getAvailableModels() { return this.service.getAvailableModels() }
@@ -45,8 +51,80 @@ export class StudentV2Controller {
   }
 
   @Post('sessions/:id/messages')
-  sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageV2Dto, @Req() req: any) {
-    return this.service.sendMessage(id, req.user.id, dto)
+  async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageV2Dto, @Req() req: any) {
+    const requestId = this.readHeader(req, 'x-request-id') || randomUUID()
+    const outcome = await this.learningUnit.execute({
+      type: 'ask',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readHeader(req, 'x-correlation-id') || requestId,
+        occurredAt: new Date().toISOString(),
+      },
+      conversationRef: `student-v2:${id}`,
+      content: dto.content,
+      ...(dto.modelId ? { modelRef: `model:${dto.modelId}` } : {}),
+    })
+    if (!outcome.messages) throw new Error('LearningUnit did not return V2 message references')
+    return {
+      userMessage: this.toLegacyMessage(outcome.messages.learner),
+      assistantMessage: {
+        ...this.toLegacyMessage(outcome.messages.tutor),
+        sources: outcome.answer.sources.map(source => this.toLegacySource(source)),
+      },
+      queryDetail: outcome.retrieval
+        ? {
+            queryPerformed: true,
+            knowledgeBaseId: this.readNumericRef(outcome.retrieval.knowledgeBaseRef, 'knowledge-base'),
+            totalFound: outcome.retrieval.totalFound,
+            retrievalMode: outcome.retrieval.mode,
+          }
+        : null,
+    }
+  }
+
+  private readHeader(req: any, name: string): string | undefined {
+    const value = req?.headers?.[name]
+    return Array.isArray(value) ? value[0] : value
+  }
+
+  private toLegacyMessage(message: LearningMessage) {
+    return {
+      id: this.readNumericRef(message.messageRef, 'student-v2-message'),
+      sessionId: this.readNumericRef(message.conversationRef, 'student-v2'),
+      role: message.role,
+      content: message.content,
+      sequence: message.sequence,
+      createdAt: message.occurredAt,
+    }
+  }
+
+  private toLegacySource(source: LearningSourceCitation) {
+    return {
+      citationLabel: source.citationLabel,
+      knowledgeBaseId: this.readNumericRef(source.knowledgeBaseRef || '', 'knowledge-base'),
+      knowledgeBaseName: source.knowledgeBaseName,
+      documentId: this.readNumericRef(source.documentRef, 'document'),
+      chunkId: this.readNumericRef(source.chunkRef || '', 'chunk'),
+      documentName: source.documentName,
+      fileType: source.fileType,
+      fileHash: source.fileHash,
+      ...(source.chapter ? { chapter: source.chapter } : {}),
+      ...(source.section ? { section: source.section } : {}),
+      ...(source.sectionCode ? { sectionCode: source.sectionCode } : {}),
+      ...(source.pageStart !== undefined ? { pageStart: source.pageStart } : {}),
+      ...(source.pageEnd !== undefined ? { pageEnd: source.pageEnd } : {}),
+      snippet: source.snippet,
+    }
+  }
+
+  private readNumericRef(ref: string, prefix: string): number {
+    const value = Number(ref.slice(prefix.length + 1))
+    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
+      throw new Error(`Invalid ${prefix} reference`)
+    }
+    return value
   }
 
   @Post('messages/:messageId/feedback')

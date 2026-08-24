@@ -1,0 +1,64 @@
+# TESTS.md —— 关键特征与契约测试目录
+
+> 本文档管理可复用学习核心的高价值测试资产，不枚举每个单元函数。“已覆盖”表示当前工作树有可重跑证据；“部分覆盖”表示仍有明确兼容窗；“缺口”表示切换对应生产路径前必须先补。
+
+## Interface 级测试资产
+
+| TEST-ID | 要保护的行为 | 现有证据 | 状态 |
+|---|---|---|---|
+| TEST-TUTOR-001 | 学生只能读写自己的会话、消息、反馈和有权知识库 | `student-kb-access.spec.ts`、`student-v2-messages.spec.ts`、`student-v2-feedback.spec.ts` | 已覆盖 |
+| TEST-TUTOR-002 | V1/V2 会话创建、列表、更名、删除的当前差异不被抽取意外改写 | `tutor-compatibility.spec.ts` 锁定默认创建和 V1 软删/V2 硬删；其余列表/更名由现有 V1/V2 spec 保护 | 已覆盖 |
+| TEST-TUTOR-003 | V1 有消息后禁止切库，请求 KB 与会话 KB 不一致时返回稳定 409/errorCode | `student-kb-context-switch.spec.ts` | 已覆盖 |
+| TEST-TUTOR-004 | 未选知识库时不用常识猜答；纯问候可本地回复 | `student-greeting.spec.ts`、`student-v2-messages.spec.ts` | 已覆盖 |
+| TEST-TUTOR-005 | V2 在生成完整回答后，以一个事务保存用户/助手消息并更新计数 | `student-v2-messages.spec.ts` | 已覆盖 |
+| TEST-TUTOR-006 | 回答保存结构化来源快照，来源文件访问受权限和完整性保护 | `source-citation.service.spec.ts`、`source-file-integrity.spec.ts`、`source-file-ticket.service.spec.ts` | 已覆盖 |
+| TEST-TUTOR-007 | 指代式追问尽可能锁定上一条已展示的单一教材/章节 | `retrieval-textbook-history.spec.ts`、`student-v2-section-location.spec.ts` | 已覆盖 |
+| TEST-TUTOR-008 | 主模型不可用时按明确规则降级，两次失败时返回可理解结果而非泄漏密钥/栈 | `student-v2-messages.spec.ts`、`llm-direct-answer-prompt.spec.ts` 部分覆盖 | 部分覆盖 |
+| TEST-TUTOR-009 | V2 只能对 AI 回答反馈，同用户重复提交为 upsert，保留问题/答案/来源快照 | `student-v2-feedback.spec.ts` | 已覆盖 |
+| TEST-TUTOR-010 | V1 SSE 与非流式的答案、来源、错误语义兼容 | `tutor-compatibility.spec.ts` 锁定本地问候的答案/来源与缺失会话错误；`learning-unit-http-adapter.spec.ts` 锁定 Controller 的稳定 SSE 业务错误转换；SSE 尚未切 LearningUnit | 部分覆盖 |
+| TEST-TUTOR-011 | V1 附件类型、字段和上传后问答路径在 Tutor Adapter 下保持兼容 | `tutor-compatibility.spec.ts` + `learning-unit-http-adapter.spec.ts` 覆盖解析、存储和 HTTP 转发 | 已覆盖 |
+| TEST-TUTOR-012 | 同一套 Tutor 内核分别经 V1/V2 Adapter 后，对外路由、字段、状态码、删除与持久化语义不变 | `learning-unit-interface.spec.ts`、`learning-unit-http-adapter.spec.ts`、`tutor-compatibility.spec.ts` 已覆盖 V1/V2 非流式和差异语义；SSE 仍在兼容窗 | 部分覆盖 |
+| TEST-CONTRACT-001 | `CONTRACT.md` 的路由/核心 Schema 能由机器校验，不只靠人工目测 | 当前仅有 DTO 和消费端代码 | 缺口 |
+| TEST-AI-BOUNDARY-001 | 国内业务服务不新增模型提供商密钥、解密或直连路径 | `ai-boundary.spec.ts` 对照显式遗留清单扫描；`prototypes/ai-gateway-prototype/verify.mjs` 覆盖网关凭据替换 | 已覆盖（遗留路径尚未迁出） |
+
+## 2026-08-23 P0 实跑基线
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 仓库安全 | `bash scripts/repository-safety-check.sh` | 通过 |
+| Prisma Client | `cd backend && npx prisma generate` | 通过 |
+| 后端全量 | `cd backend && npm test` | 294/294 通过 |
+| RAG 质量特征 | `cd backend && npm run test:rag-quality` | 9/9 通过 |
+| RAG 质量配置 | `cd backend && npm run rag:quality -- --dry-run` | 6 个 case 通过 |
+| 后端构建 | `cd backend && npm run build` | 通过 |
+| 前端测试 | `cd frontend && npm test` | 10/10 通过 |
+| 前端构建 | `cd frontend && npm run build` | 通过；保留大 chunk/Sass 告警 |
+| OCR | `cd ocr-service && npm test` | 8/8 通过 |
+| AI 网关原型 | `cd prototypes/ai-gateway-prototype && npm test` | health、未授权、普通/流式转发、提供商凭据替换全通过 |
+
+说明：后端、OCR 和网关的本地 HTTP 绑定在受限沙箱中会返回 `EPERM`；已在允许本地端口的执行环境中重跑并通过，不记为代码失败。本次未执行 `--live` 真实下游/生产验收。
+
+## 2026-08-24 P1-A 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| LearningUnit Interface / Adapter | `learning-unit-interface.spec.ts`、`learning-unit-http-adapter.spec.ts`、`tutor-compatibility.spec.ts` | 纯 Interface、内存 Adapter、V1/V2 兼容 Adapter 和非流式 HTTP 转换通过 |
+| 后端全量 | `cd backend && npm test` | 307/307 通过；其中 `proxy-fetch` 因受限沙箱无法监听回环端口，已在允许本地端口的执行环境单独复测通过 |
+| Nest 组装 | 启动 `AppModule` application context 并解析 `LEARNING_UNIT` | 通过 |
+| 后端构建 | `cd backend && npm run build` | 通过 |
+
+## 2026-08-24 P1-B 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| V1 SSE 错误兼容 | `tutor-compatibility.spec.ts`、`learning-unit-http-adapter.spec.ts` | 缺失会话与 409 业务异常的 `event: error` 形状和稳定 `errorCode` 通过 |
+| AI 边界防回归 | `cd backend && node --test --require ts-node/register test/ai-boundary.spec.ts` | 现有 12 个直连/凭据遗留文件已显式冻结；新增信号会失败 |
+| AI Gateway Chat | `cd prototypes/ai-gateway-prototype && npm test` | alias allowlist、默认别名、fallback、上游拒绝、超时、流式及凭据替换通过 |
+| 后端全量 / 构建 | `cd backend && npm test && npm run build` | 310/310 通过；构建通过 |
+
+## P1 剩余切流条件
+
+- V1 SSE 切入 `LearningUnit.stream` 前，补齐 TEST-TUTOR-010 的中途上游失败和结束事件与现有持久化顺序的完整对照。
+- 收口 V1/V2 旧实现前，将 TEST-TUTOR-012 扩展到 SSE、状态码和真实持久化对照。
+- 改 AI 调用链前先定义 `AiModel` 到网关 alias 的映射；Chat 的网关契约已验证，Embedding 契约与 `/v1/embeddings` 仍未实现。
+- 任何 TEST-ID 状态变更都必须附上可重跑的文件或命令。

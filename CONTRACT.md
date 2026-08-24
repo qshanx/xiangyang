@@ -1,0 +1,203 @@
+# CONTRACT.md —— 学习问答外部契约
+
+> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask 的 P1-A 内部 Interface 已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
+
+## 全局 HTTP 契约
+
+- 业务 API 前缀为 `/api`，默认使用 Bearer Token 认证。
+- 请求和响应字段使用 `camelCase`；整数 ID 保持 number；时间序列化为 ISO 8601 字符串。
+- 除手动写入的 SSE/文件响应外，成功 JSON 响应由全局 interceptor 统一包装：
+
+```ts
+{
+  code: number
+  message: '操作成功'
+  data: unknown
+  timestamp: string
+}
+```
+
+- `frontend/src/api/request.ts` 的 Axios interceptor 只剥掉 Axios 自身的 `response`，因此页面仍通过 `res.data` 取业务 payload；V2 页面的 `authFetch` 也显式返回 `json.data`。
+- 非 SSE 失败响应形状为：
+
+```ts
+{
+  code: number
+  errorCode?: string
+  message: string
+  data: null
+  errors?: unknown
+  timestamp: string
+  path: string
+}
+```
+
+- DTO 校验使用 whitelist + forbid unknown fields + transform；不能靠忽略未声明字段维持兼容。
+
+## 当前 V1 契约：`/api/student`
+
+| Method | Path | 请求 | `data` payload / 语义 |
+|---|---|---|---|
+| GET | `/available-ai-models` | — | 当前学生可用模型列表 |
+| GET | `/chat-sessions?subject=` | 可选学科 | 未删除会话，按 `updatedAt` 降序 |
+| POST | `/chat-sessions` | `{ subject, grade, title?, kbIds?, modelId? }` | 创建 V1 会话；多知识库；会话级模型 |
+| PATCH | `/chat-sessions/:id` | `{ title?, kbIds? }` | 更名或在首条消息前更改知识库 |
+| DELETE | `/chat-sessions/:id` | — | 单会话软删除，返回 `{ message }` |
+| DELETE | `/chat-sessions` | — | 硬删当前用户全部 V1 会话及消息，返回 `{ message, deletedCount }` |
+| PUT | `/chat-sessions/:id/model` | `{ modelId }` | 保存会话级模型，返回 `{ id, selectedModelId }` |
+| GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
+| POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds? }` | 返回 V1 助手消息结果 |
+| POST | `/chat-sessions/:id/messages/stream` | 同上 | SSE 文本块 + done/error 事件 |
+
+V1 附件的当前形状：
+
+```ts
+type V1Attachment = {
+  type: 'image' | 'pdf' | 'word' | 'excel' | 'csv' | 'txt'
+  url: string
+  fileName: string
+  mimeType: string
+  size?: number
+}
+```
+
+V1 非流式发送响应的 `data` payload：
+
+```ts
+{
+  role: 'assistant'
+  content: string
+  sources: SourceCitation[]
+  modelName: string
+  debug: {
+    llmCalled: boolean
+    fallbackUsed: boolean
+    selectedModelId: number | null
+    provider: string | null
+    modelCode: string | null
+    retrievedChunkCount: number
+    instructionPromptCount: number
+    instructionPromptUsed: boolean
+    instructionPromptNames: string[]
+    instructionPromptSource: string | null
+    llmLatencyMs: number
+    responseLength: number
+    error?: string
+  }
+}
+```
+
+V1 SSE 帧：
+
+```text
+data: {"t":"<text chunk>"}
+
+event: done
+data: {"sources":[...]}
+
+event: error
+data: {"errorCode":"<stable-code>","message":"<message>"}
+```
+
+V1 必须保留的特殊语义：
+
+- 会话产生消息后不得更换知识库；返回 HTTP 409 + `KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION`。
+- 发送时传入的 `kbIds` 与会话上下文不一致时，返回 HTTP 409 + `KB_CONTEXT_MISMATCH`。
+- 流式请求找不到或无权访问会话时，返回 `event: error` + `CHAT_SESSION_NOT_FOUND`；已写出 SSE 头后的业务异常也以同一 `{ errorCode, message }` 形状发送。客户端可据此显示提示或走既有非流式降级，不能依赖错误文案判断。
+- 当前实现先持久化用户消息，再产生与持久化助手消息；这是现状，不是未来的事务目标。
+
+## 当前 V2 契约：`/api/student-v2`
+
+| Method | Path | 请求 | `data` payload / 语义 |
+|---|---|---|---|
+| GET | `/models` | — | V2 可用模型列表 |
+| GET | `/sessions` | — | V2 会话列表 |
+| POST | `/sessions` | `{ subject, title? }` | 创建会话；学科不可后改 |
+| PATCH | `/sessions/:id` | `{ title? }` | 仅修改标题 |
+| DELETE | `/sessions/:id` | — | 单会话硬删，返回 `{ deleted: true }` |
+| DELETE | `/sessions` | — | 当前用户 V2 会话硬删，返回 `{ deleted }` |
+| GET | `/sessions/:id/messages` | — | 消息列表，每条可含 `feedback` |
+| POST | `/sessions/:id/messages` | `{ content, modelId? }` | 原子保存一问一答 |
+| POST | `/messages/:messageId/feedback` | 见下 | 对同一用户/回答 upsert 反馈和快照 |
+| GET | `/knowledge-bases?subject=` | 必填学科 | 经权限、激活、解析、向量和可用文档筛选后的知识库 |
+| PATCH | `/sessions/:id/knowledge-base` | `{ knowledgeBaseId?: number \| null }` | 选择或取消单一知识库 |
+| POST | `/sessions/:id/query` | `{ content }` | 查询原始教材资料，不调用 LLM |
+
+V2 发送响应的 `data` payload：
+
+```ts
+{
+  userMessage: MessageV2
+  assistantMessage: MessageV2 & { sources: SourceCitation[] }
+  queryDetail: null | {
+    queryPerformed: true
+    knowledgeBaseId: number
+    totalFound: number
+    retrievalMode: 'section_location' | 'outline' | 'semantic'
+  }
+}
+```
+
+V2 反馈请求：`rating` 为 `HELPFUL | NOT_HELPFUL`；不满意时 `category` 必填，值域为 `ANSWER_INCORRECT | CHAPTER_PAGE_WRONG | SOURCE_WRONG | INCOMPLETE | IRRELEVANT | OTHER`；可选 `detail` 和 `correction`。
+
+## 共享来源快照
+
+```ts
+type SourceCitation = {
+  citationLabel: string
+  knowledgeBaseId: number
+  knowledgeBaseName: string
+  documentId: number
+  chunkId: number
+  documentName: string
+  fileType: string
+  fileHash: string
+  chapter?: string
+  section?: string
+  sectionCode?: string
+  pageStart?: number
+  pageEnd?: number
+  snippet: string
+}
+```
+
+`SourceCitation` 是已展示回答与反馈证据的快照契约。不得仅返回临时文件 URL，也不得在不做兼容处理时删除字段。
+
+## V1/V2 差异与兼容决策
+
+| 维度 | V1 | V2 | Tutor 改造约束 |
+|---|---|---|---|
+| 存储 | `ChatSession` / `ChatMessage` | 独立 V2 表 | P1 首刀不迁表，由 Adapter 维持两套外部契约 |
+| 知识库 | 会话多选 | 会话单选 | Tutor 内部用显式 context 表达，不强迫现有客户端立即改参数 |
+| 模型 | 会话级 | 消息级 | 模型选择是 Adapter 输入，不泄漏到 Tutor 领域状态 |
+| 发送 | 非流 + SSE，支持附件 | 非流，无附件 | 两个入口在兼容窗内继续存在 |
+| 持久化 | 用户/助手分步 | 一问一答事务 | 先用特征测试锁住两者，后续单独 ADR 决定是否统一 |
+| 删除 | 单条软删，全部硬删 | 单条/全部硬删 | 不在 Tutor 抽取中顺手改语义 |
+| 反馈 | 无 | 有，含证据快照 | 反馈属于学习证据，不塞进模型网关 |
+
+## 已激活的 LearningUnit Ask Interface（P1-A）
+
+当前权威定义是 `backend/src/learning-core/public/v1/`：
+
+```ts
+interface LearningUnit {
+  execute(command: AskLearningCommand): Promise<LearningOutcome>
+  stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
+}
+```
+
+- `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`。
+- `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。
+- 生产 `LEARNING_UNIT` 当前绑定 `LegacyTutorLearningUnit`，它把命令适配到现有 Student V1/V2 服务；不改表，不合并删除或事务语义。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `public/v1`。
+- `/student/.../messages` 和 `/student-v2/.../messages` 的非流式 POST 已经调用该 Interface，Controller 只转换 HTTP DTO 与旧响应形状。V1 调试字段通过 Legacy Adapter 内部非枚举兼容通道返回，不进入公开 Interface。
+- V1 SSE HTTP 仍直接调用原 `sendMessageStream`；`LearningUnit.stream` 已有公开语义和内存测试，但尚未作为生产 SSE Adapter 的默认路径。
+- AI Gateway 的 Chat 前置契约已支持 model alias、fallback、超时和稳定错误，但业务侧 `ChatCompletionPort` 及其 V2 试点尚未建立，Embedding 也未接入；因此当前模型调用链不变。
+
+这是兼容切入点，不表示 Tutor 复杂性已经从 `StudentService` 内部迁完。后续只有在 SSE 、错误语义和 AI Gateway 前置契约分别验收后，才能收口旧路径。
+
+## 变更规则
+
+1. 先修改本契约，标明兼容窗、数据迁移与回滚。
+2. 同次更新 `TESTS.md` 的 Interface 特征测试和 `REGRESSION.md` 的下游命令。
+3. 破坏性路由、存储或语义变更必须新建 ADR；兼容窗结束前不删旧入口。
+4. 未通过契约与回归验证，不得将新 Tutor 路径设为默认。

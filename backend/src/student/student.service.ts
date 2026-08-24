@@ -2090,7 +2090,11 @@ async getDailyTasks(userId: number) {
   // ═══ Phase26: 支持 attachments（图片/文档/表格） ═══
   async sendMessageStream(sessionId: number, userId: number, studentName: string | undefined, dto: SendMessageDto, res: Response) {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
-    if (!session) { res.write('event:error\ndata:{}\n\n'); res.end(); return }
+    if (!session) {
+      res.write('event: error\ndata: {"errorCode":"CHAT_SESSION_NOT_FOUND","message":"对话不存在或无权访问"}\n\n')
+      res.end()
+      return
+    }
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
     // Phase26: 处理附件——解析文档/表格内容，构建富文本问题

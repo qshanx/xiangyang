@@ -4,15 +4,29 @@ import { createServer } from 'node:http'
 const host = process.env.HOST || '127.0.0.1'
 const port = Number(process.env.PORT || 3107)
 const gatewaySecret = process.env.GATEWAY_SECRET || ''
-const providerKey = process.env.DEEPSEEK_API_KEY || ''
-const upstreamUrl =
-  process.env.DEEPSEEK_BASE_URL ||
-  'https://api.deepseek.com/v1/chat/completions'
-const upstreamModel = process.env.DEEPSEEK_MODEL || 'deepseek-chat'
 const maxBodyBytes = 2 * 1024 * 1024
+const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS)
+const modelRoutes = loadModelRoutes()
 
-if (!gatewaySecret || !providerKey) {
-  throw new Error('GATEWAY_SECRET and DEEPSEEK_API_KEY are required')
+if (!gatewaySecret) {
+  throw new Error('GATEWAY_SECRET is required')
+}
+
+class GatewayError extends Error {
+  constructor(code, status, message) {
+    super(message)
+    this.code = code
+    this.status = status
+  }
+}
+
+function readTimeout(value) {
+  if (value === undefined || value === '') return 65_000
+  const timeout = Number(value)
+  if (!Number.isInteger(timeout) || timeout < 10 || timeout > 120_000) {
+    throw new Error('AI_GATEWAY_TIMEOUT_MS must be an integer between 10 and 120000')
+  }
+  return timeout
 }
 
 function secretsMatch(actual, expected) {
@@ -29,48 +43,218 @@ function sendJson(response, status, body) {
   response.end(JSON.stringify(body))
 }
 
+function sendError(response, status, code, message) {
+  sendJson(response, status, { error: { code, message } })
+}
+
 async function readJson(request) {
   const chunks = []
   let size = 0
   for await (const chunk of request) {
     size += chunk.length
     if (size > maxBodyBytes) {
-      const error = new Error('Request body too large')
-      error.statusCode = 413
-      throw error
+      throw new GatewayError('request_too_large', 413, 'Request body too large')
     }
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    if (!body || Array.isArray(body) || typeof body !== 'object') {
+      throw new Error('Request body must be an object')
+    }
+    return body
+  } catch (error) {
+    if (error instanceof GatewayError) throw error
+    throw new GatewayError('invalid_request', 400, 'Request body must be valid JSON')
+  }
+}
+
+function readEnvironmentName(value, field, alias) {
+  if (typeof value !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(value)) {
+    throw new Error(`Model route ${alias} requires a valid ${field}`)
+  }
+  return value
+}
+
+function loadModelRoutes() {
+  const configured = process.env.AI_GATEWAY_MODEL_ROUTES
+  if (!configured) {
+    const providerKey = process.env.DEEPSEEK_API_KEY || ''
+    const endpoint = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1/chat/completions'
+    const model = process.env.DEEPSEEK_MODEL || 'deepseek-chat'
+    if (!providerKey) throw new Error('DEEPSEEK_API_KEY is required when AI_GATEWAY_MODEL_ROUTES is unset')
+    return {
+      isLegacySingleRoute: true,
+      defaultAlias: model,
+      routes: new Map([[model, { alias: model, model, endpoint, providerKey }]]),
+    }
+  }
+
+  let definitions
+  try {
+    definitions = JSON.parse(configured)
+  } catch {
+    throw new Error('AI_GATEWAY_MODEL_ROUTES must be valid JSON')
+  }
+  if (!definitions || Array.isArray(definitions) || typeof definitions !== 'object') {
+    throw new Error('AI_GATEWAY_MODEL_ROUTES must be an object keyed by model alias')
+  }
+
+  const routes = new Map()
+  for (const [alias, definition] of Object.entries(definitions)) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias)) {
+      throw new Error(`Invalid model alias: ${alias}`)
+    }
+    if (!definition || Array.isArray(definition) || typeof definition !== 'object') {
+      throw new Error(`Model route ${alias} must be an object`)
+    }
+    const model = definition.model
+    if (typeof model !== 'string' || model.length === 0) {
+      throw new Error(`Model route ${alias} requires a model`)
+    }
+    const endpointEnv = readEnvironmentName(definition.endpointEnv, 'endpointEnv', alias)
+    const apiKeyEnv = readEnvironmentName(definition.apiKeyEnv, 'apiKeyEnv', alias)
+    const endpoint = process.env[endpointEnv]
+    const providerKey = process.env[apiKeyEnv]
+    if (!endpoint || !providerKey) {
+      throw new Error(`Model route ${alias} is missing its endpoint or provider credential`)
+    }
+    try {
+      const url = new URL(endpoint)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
+    } catch {
+      throw new Error(`Model route ${alias} has an invalid endpoint`)
+    }
+    if (definition.fallbackAlias !== undefined && typeof definition.fallbackAlias !== 'string') {
+      throw new Error(`Model route ${alias} has an invalid fallbackAlias`)
+    }
+    routes.set(alias, {
+      alias,
+      model,
+      endpoint,
+      providerKey,
+      fallbackAlias: definition.fallbackAlias,
+    })
+  }
+
+  if (routes.size === 0) throw new Error('AI_GATEWAY_MODEL_ROUTES must contain at least one model alias')
+  for (const route of routes.values()) {
+    if (route.fallbackAlias && !routes.has(route.fallbackAlias)) {
+      throw new Error(`Model route ${route.alias} references an unknown fallback alias`)
+    }
+  }
+  const defaultAlias = process.env.AI_GATEWAY_DEFAULT_MODEL_ALIAS || routes.keys().next().value
+  if (!routes.has(defaultAlias)) throw new Error('AI_GATEWAY_DEFAULT_MODEL_ALIAS must reference a configured alias')
+  return { isLegacySingleRoute: false, defaultAlias, routes }
+}
+
+function resolveRoute(body) {
+  if (modelRoutes.isLegacySingleRoute) {
+    return modelRoutes.routes.get(modelRoutes.defaultAlias)
+  }
+  const alias = body.model === undefined ? modelRoutes.defaultAlias : body.model
+  if (typeof alias !== 'string' || !modelRoutes.routes.has(alias)) {
+    throw new GatewayError('model_not_available', 400, 'The requested model alias is not available')
+  }
+  return modelRoutes.routes.get(alias)
+}
+
+function sanitizeRequestBody(body, route) {
+  const { apiKey, api_key, providerKey, provider_key, authorization, ...sanitized } = body
+  return { ...sanitized, model: route.model }
+}
+
+function isRetryableUpstreamStatus(status) {
+  return status === 429 || status >= 500
+}
+
+async function discardResponseBody(upstream) {
+  try {
+    await upstream.body?.cancel()
+  } catch {
+    // The response is already unusable; no further action is required.
+  }
+}
+
+async function requestUpstream(route, body, signal) {
+  const visitedAliases = new Set()
+  let activeRoute = route
+
+  while (activeRoute && !visitedAliases.has(activeRoute.alias)) {
+    visitedAliases.add(activeRoute.alias)
+    let upstream
+    try {
+      upstream = await fetch(activeRoute.endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${activeRoute.providerKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(sanitizeRequestBody(body, activeRoute)),
+        signal,
+      })
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new GatewayError('upstream_timeout', 504, 'Upstream request timed out')
+      }
+      if (activeRoute.fallbackAlias) {
+        activeRoute = modelRoutes.routes.get(activeRoute.fallbackAlias)
+        continue
+      }
+      throw new GatewayError('upstream_unavailable', 502, 'Upstream model is unavailable')
+    }
+
+    if (upstream.ok) return upstream
+    if (isRetryableUpstreamStatus(upstream.status) && activeRoute.fallbackAlias) {
+      await discardResponseBody(upstream)
+      activeRoute = modelRoutes.routes.get(activeRoute.fallbackAlias)
+      continue
+    }
+
+    await discardResponseBody(upstream)
+    if (isRetryableUpstreamStatus(upstream.status)) {
+      throw new GatewayError('upstream_unavailable', 502, 'Upstream model is unavailable')
+    }
+    throw new GatewayError('upstream_rejected', 502, 'Upstream model rejected the request')
+  }
+
+  throw new GatewayError('upstream_unavailable', 502, 'No usable model route is available')
+}
+
+function writeStreamFailure(response) {
+  response.write(`event: error\ndata: ${JSON.stringify({
+    error: { code: 'upstream_stream_failed', message: 'Upstream stream ended unexpectedly' },
+  })}\n\n`)
+  response.end()
 }
 
 const server = createServer(async (request, response) => {
   const startedAt = Date.now()
   let status = 500
+  let streamRequested = false
 
   response.on('finish', () => {
-    console.log(
-      JSON.stringify({
-        method: request.method,
-        path: request.url,
-        status,
-        durationMs: Date.now() - startedAt,
-      }),
-    )
+    console.log(JSON.stringify({
+      method: request.method,
+      path: request.url,
+      status,
+      durationMs: Date.now() - startedAt,
+    }))
   })
 
   if (request.method === 'GET' && request.url === '/health') {
     status = 200
-    sendJson(response, status, { status: 'ok', service: 'ai-gateway-prototype' })
+    sendJson(response, status, {
+      status: 'ok',
+      service: 'ai-gateway-prototype',
+      models: [...modelRoutes.routes.keys()],
+    })
     return
   }
 
-  if (
-    request.method !== 'POST' ||
-    request.url !== '/v1/chat/completions'
-  ) {
+  if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
     status = 404
-    sendJson(response, status, { error: 'Not found' })
+    sendError(response, status, 'not_found', 'Not found')
     return
   }
 
@@ -80,12 +264,12 @@ const server = createServer(async (request, response) => {
     : ''
   if (!secretsMatch(suppliedSecret, gatewaySecret)) {
     status = 401
-    sendJson(response, status, { error: 'Unauthorized' })
+    sendError(response, status, 'unauthorized', 'Unauthorized')
     return
   }
 
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 65_000)
+  const timeout = setTimeout(() => controller.abort(), upstreamTimeoutMs)
   request.on('aborted', () => controller.abort())
   response.on('close', () => {
     if (!response.writableEnded) controller.abort()
@@ -93,22 +277,13 @@ const server = createServer(async (request, response) => {
 
   try {
     const body = await readJson(request)
-    body.model = upstreamModel
-
-    const upstream = await fetch(upstreamUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${providerKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    })
+    streamRequested = body.stream === true
+    const route = resolveRoute(body)
+    const upstream = await requestUpstream(route, body, controller.signal)
 
     status = upstream.status
     response.writeHead(status, {
-      'Content-Type':
-        upstream.headers.get('content-type') || 'application/json; charset=utf-8',
+      'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Accel-Buffering': 'no',
     })
@@ -118,20 +293,29 @@ const server = createServer(async (request, response) => {
       return
     }
 
-    for await (const chunk of upstream.body) {
-      if (!response.write(chunk)) {
-        await new Promise((resolve) => response.once('drain', resolve))
+    try {
+      for await (const chunk of upstream.body) {
+        if (!response.write(chunk)) {
+          await new Promise(resolve => response.once('drain', resolve))
+        }
       }
-    }
-    response.end()
-  } catch (error) {
-    if (!response.headersSent) {
-      status = error.statusCode || (error.name === 'AbortError' ? 504 : 502)
-      sendJson(response, status, {
-        error: status === 504 ? 'Upstream timeout' : 'Gateway request failed',
-      })
-    } else {
       response.end()
+    } catch {
+      status = 502
+      if (streamRequested) writeStreamFailure(response)
+      else response.destroy()
+    }
+  } catch (error) {
+    const gatewayError = error instanceof GatewayError
+      ? error
+      : new GatewayError('gateway_request_failed', 502, 'Gateway request failed')
+    status = gatewayError.status
+    if (!response.headersSent) {
+      sendError(response, status, gatewayError.code, gatewayError.message)
+    } else if (streamRequested) {
+      writeStreamFailure(response)
+    } else {
+      response.destroy()
     }
   } finally {
     clearTimeout(timeout)
@@ -139,12 +323,11 @@ const server = createServer(async (request, response) => {
 })
 
 server.listen(port, host, () => {
-  console.log(
-    JSON.stringify({
-      event: 'ready',
-      service: 'ai-gateway-prototype',
-      host,
-      port,
-    }),
-  )
+  console.log(JSON.stringify({
+    event: 'ready',
+    service: 'ai-gateway-prototype',
+    host,
+    port,
+    models: [...modelRoutes.routes.keys()],
+  }))
 })

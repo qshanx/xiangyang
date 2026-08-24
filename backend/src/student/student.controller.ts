@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, HttpException, Inject } from '@nestjs/common'
+import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
 import { FileInterceptor } from '@nestjs/platform-express'
@@ -11,6 +12,9 @@ import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionM
 import { UpdateProfileDto } from './dto/profile.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
+import { LEARNING_UNIT } from '../learning-core/public/v1'
+import type { LearningAttachment, LearningUnit } from '../learning-core/public/v1'
+import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
@@ -39,6 +43,7 @@ export class StudentController {
     private readonly service: StudentService,
     private readonly aiRouter: AiRouterService,
     private readonly sourceTickets: SourceFileTicketService,
+    @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
   ) {}
 
   @Get('available-ai-models')
@@ -82,8 +87,61 @@ export class StudentController {
   }
 
   @Post('chat-sessions/:id/messages')
-  sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any) {
-    return this.service.sendMessage(id, req.user.id, dto, req.user.name)
+  async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const outcome = await this.learningUnit.execute({
+      type: 'ask',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        occurredAt: new Date().toISOString(),
+      },
+      conversationRef: `student-v1:${id}`,
+      content: dto.content,
+      studentName: req.user.name,
+      ...(dto.attachments
+        ? {
+            attachments: dto.attachments.map(attachment => ({
+              ...attachment,
+              type: attachment.type as LearningAttachment['type'],
+            })),
+          }
+        : {}),
+      ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.map(kbId => `knowledge-base:${kbId}`) } : {}),
+    })
+    const legacyResponse = readLegacyV1Response(outcome)
+    if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
+    return legacyResponse
+  }
+
+  private readLearningHeader(req: any, name: string): string | undefined {
+    const value = req?.headers?.[name]
+    return Array.isArray(value) ? value[0] : value
+  }
+
+  private writeStreamError(res: Response, error: unknown) {
+    const responseBody = error instanceof HttpException ? error.getResponse() : undefined
+    const details = responseBody && typeof responseBody === 'object'
+      ? responseBody as { code?: unknown; errorCode?: unknown; message?: unknown }
+      : undefined
+    const errorCode = typeof details?.errorCode === 'string'
+      ? details.errorCode
+      : typeof details?.code === 'string'
+        ? details.code
+        : error instanceof HttpException
+          ? `HTTP_${error.getStatus()}`
+          : 'STREAM_REQUEST_FAILED'
+    const message = typeof details?.message === 'string'
+      ? details.message
+      : typeof responseBody === 'string'
+        ? responseBody
+        : error instanceof Error
+          ? error.message
+          : '流式问答请求失败'
+    res.write(`event: error\ndata: ${JSON.stringify({ errorCode, message })}\n\n`)
+    res.end()
   }
 
   @Post('chat-sessions/:id/messages/stream')
@@ -94,9 +152,8 @@ export class StudentController {
     res.setHeader('X-Accel-Buffering', 'no')
     try {
       await this.service.sendMessageStream(id, req.user.id, req.user.name, dto, res)
-    } catch (e: any) {
-      res.write(`event: error\ndata: ${JSON.stringify({ error: e.message })}\n\n`)
-      res.end()
+    } catch (error: unknown) {
+      this.writeStreamError(res, error)
     }
   }
 

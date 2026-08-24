@@ -1,0 +1,65 @@
+# REGRESSION.md —— 变更影响与回归地图
+
+> 下游关系基于 2026-08-24 对 import、Nest 注入、controller 路由和前端调用的 `rg` 扫描。它是变更选测地图，不代替发布门禁。
+
+## 模块到下游
+
+| 变更区 | 已确认的直接下游 | 最少回归 | 关键 TEST-ID |
+|---|---|---|---|
+| `backend/src/student/` V1 对话 | `frontend/src/api/student.ts`、`AiTeacher.vue`、V1 来源文件访问 | V1 学生相关 spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-003、TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-010、TEST-TUTOR-011 |
+| `backend/src/student-v2/` | `AiTeacherV2.vue`、V2 反馈与原始教材查询 | V2 messages/feedback/query/section spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-004、TEST-TUTOR-005、TEST-TUTOR-007、TEST-TUTOR-008、TEST-TUTOR-009 |
+| `backend/src/learning-core/` Interface / Adapter | V1 非流式 controller、V2 非流式 controller、Student V1/V2 服务、两套对话表 | LearningUnit 纯度/内存测试 + V1/V2 HTTP 转换 + 兼容特征 + 后端 build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-CONTRACT-001 |
+| `backend/src/rag/` 检索/引用/LLM | Student V1/V2、Knowledge Admin 解析与重建 | retrieval/source/embedding/LLM/RAG quality + 后端 build | TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-007、TEST-TUTOR-008 |
+| `backend/src/knowledge-admin/`、`document-parser/`、`outline/`、`blockify/` | 知识库管理页、OCR Adapter、RAG 检索和来源 | 教材解析/章节/页码/黄金目录 spec + RAG 质量 dry-run | TEST-TUTOR-006、TEST-TUTOR-007 |
+| `backend/src/ai-models/`、`backend/src/rag/llm.service.ts` | Courses Admin、Student V1/V2、网关迁移链 | adapter/LLM/student spec + gateway test | TEST-TUTOR-008、TEST-AI-BOUNDARY-001 |
+| `backend/src/rag/embedding.service.ts` | 教材导入、重建、检索就绪判断 | embedding spec + RAG quality + 网关 embedding 契约（待补） | TEST-AI-BOUNDARY-001 |
+| `frontend/src/api/request.ts`、`frontend/src/api/student.ts` | 所有前端 API 消费者，其中 V1 对话有 SSE 降级 | 前端 test + build + 主要路由冒烟 | TEST-CONTRACT-001、TEST-TUTOR-010 |
+| `ocr-service/` | Knowledge Admin 文档处理 | OCR test + 后端 OCR/parse 相关 spec | — |
+| `prototypes/ai-gateway-prototype/`、`.github/`、`deploy/` | 国内业务服务的 AI 调用和发布链 | gateway test + `ai-boundary.spec.ts` + repository safety + pre-release CI | TEST-AI-BOUNDARY-001 |
+
+## 快速选测
+
+```bash
+# 后端常规 CI 集（排除需外部数据的验收集）
+cd backend && npm run test:ci
+
+# 对话、来源和检索的定向回归
+cd backend && node --test --require ts-node/register \
+  test/learning-unit-interface.spec.ts \
+  test/learning-unit-http-adapter.spec.ts \
+  test/tutor-compatibility.spec.ts \
+  test/ai-boundary.spec.ts \
+  test/student-kb-context-switch.spec.ts \
+  test/student-kb-access.spec.ts \
+  test/student-greeting.spec.ts \
+  test/student-v2-messages.spec.ts \
+  test/student-v2-feedback.spec.ts \
+  test/student-v2-query-knowledge.spec.ts \
+  test/student-v2-section-location.spec.ts \
+  test/retrieval-textbook-history.spec.ts \
+  test/source-citation.service.spec.ts \
+  test/source-file-integrity.spec.ts \
+  test/source-file-ticket.service.spec.ts
+
+# 前端
+cd frontend && npm test && npm run build
+```
+
+## 阶段门禁
+
+```bash
+# 阶段收口：安全、后端、RAG、前端、OCR、网关和构建
+bash scripts/pre-release-check.sh --ci
+
+# 发布前如需真实下游验收，在明确环境和凭据后单独执行
+XIANGYANG_ACCEPTANCE_BASE_URL=https://staging.example.com \
+  bash scripts/pre-release-check.sh --live
+```
+
+`--live` 会触及真实服务，不属于普通本地回归；未获得发布/验收范围时不自动执行。
+
+## 基线与失败处理
+
+- 上次全绿基线：2026-08-23，`f9c7067..HEAD` 的 P0 四个本地提交；工作树干净，详见 `TESTS.md`。
+- 任一门禁失败时，先区分代码失败、数据/凭据阻塞和沙箱端口限制，不把后两者伪装为通过。
+- 变更造成失败时仅回滚当次变更；不覆盖未归属的工作树内容。

@@ -1,0 +1,74 @@
+{
+  "backend/src/ai-models/adapters/adapter-registry.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 8,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/ai-models/adapters/provider-adapter.interface.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 1,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/ai-models/adapters/providers/deepseek.adapter.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 1,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/ai-models/adapters/providers/google.adapter.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 1,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/ai-models/adapters/providers/openai.adapter.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 1,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/ai-models/adapters/providers/openrouter.adapter.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 1,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/ai-models/ai-models.service.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 4,
+    "providerEndpointLiteral": 0,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/courses-admin/courses-admin.service.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 5,
+    "providerEndpointLiteral": 5,
+    "dynamicProviderFetch": 5
+  },
+  "backend/src/rag/embedding.service.ts": {
+    "providerCredentialEnv": 1,
+    "encryptedCredentialDecrypt": 0,
+    "providerEndpointLiteral": 1,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/rag/llm.service.ts": {
+    "providerCredentialEnv": 3,
+    "encryptedCredentialDecrypt": 3,
+    "providerEndpointLiteral": 2,
+    "dynamicProviderFetch": 1
+  },
+  "backend/src/student-v2/student-v2.service.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 1,
+    "providerEndpointLiteral": 0,
+    "dynamicProviderFetch": 0
+  },
+  "backend/src/student/student.service.ts": {
+    "providerCredentialEnv": 0,
+    "encryptedCredentialDecrypt": 1,
+    "providerEndpointLiteral": 1,
+    "dynamicProviderFetch": 1
+  }
+}
