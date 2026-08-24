@@ -18,13 +18,16 @@ test('Intervention atomically completes a daily task and records task_completed 
   let outboxRows: any[] = []
   let transactionCount = 0
   const store: any = {
-    $transaction: async (work: (transaction: any) => Promise<unknown>) => {
+    $transaction: async (work: (
+      transaction: any,
+      rawTransaction: any,
+    ) => Promise<unknown>) => {
       transactionCount++
       const taskSnapshot = { ...task }
       const evidenceSnapshot = [...evidenceRows]
       const outboxSnapshot = [...outboxRows]
       try {
-        return await work(store)
+        return await work(store, store)
       } catch (error) {
         task = taskSnapshot
         evidenceRows = evidenceSnapshot
@@ -219,13 +222,16 @@ function createHarness(
     transactionCount: 0,
   }
   const store: any = {
-    $transaction: async (work: (transaction: any) => Promise<unknown>) => {
+    $transaction: async (work: (
+      transaction: any,
+      rawTransaction: any,
+    ) => Promise<unknown>) => {
       state.transactionCount++
       const taskSnapshot = state.tasks.map(task => ({ ...task }))
       const evidenceSnapshot = [...state.evidenceRows]
       const outboxSnapshot = [...state.outboxRows]
       try {
-        return await work(store)
+        return await work(store, store)
       } catch (error) {
         state.tasks = taskSnapshot
         state.evidenceRows = evidenceSnapshot

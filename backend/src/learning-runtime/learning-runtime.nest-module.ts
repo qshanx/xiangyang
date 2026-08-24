@@ -11,7 +11,6 @@ import { LegacyTutorLearningUnit } from '../learning-core/adapters/legacy/legacy
 import { PrismaMicroAssessmentGrader } from '../learning-core/adapters/prisma/prisma-micro-assessment-grader'
 import { PrismaMicroAssessmentRecorder } from '../learning-core/adapters/prisma/prisma-micro-assessment-recorder'
 import { PrismaLearningTaskScheduler } from '../learning-core/adapters/prisma/prisma-learning-task-scheduler'
-import { PrismaTaskCompletionProcessor } from '../learning-core/adapters/prisma/prisma-task-completion-processor'
 import { LlmTeachbackEvaluator } from '../learning-core/adapters/llm/llm-teachback-evaluator'
 import { PrismaCorrectionAttemptProcessor } from '../learning-core/adapters/prisma/prisma-correction-attempt-processor'
 import { PrismaVariantPracticeAttemptProcessor } from '../learning-core/adapters/prisma/prisma-variant-practice-attempt-processor'
@@ -19,11 +18,10 @@ import { MicroAssessmentHandler } from '../learning-core/implementation/micro-as
 import { TeachbackHandler } from '../learning-core/implementation/teachback-handler'
 import { CorrectionHandler } from '../learning-core/implementation/correction-handler'
 import { VariantPracticeHandler } from '../learning-core/implementation/variant-practice-handler'
-import { InterventionHandler } from '../learning-core/implementation/intervention-handler'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
-import { INTERVENTION, LEARNING_UNIT } from '../learning-core/public/v1'
+import { LEARNING_UNIT } from '../learning-core/public/v1'
 
 @Global()
 @Module({
@@ -73,18 +71,7 @@ import { INTERVENTION, LEARNING_UNIT } from '../learning-core/public/v1'
       },
       inject: [StudentService, StudentV2Service, LEARNING_EVIDENCE, 'PRISMA', LlmService],
     },
-    {
-      provide: INTERVENTION,
-      useFactory: (prisma: PrismaClient, evidence: PrismaLearningEvidenceAdapter) => (
-        new InterventionHandler(new PrismaTaskCompletionProcessor(
-          prisma as any,
-          evidence,
-          transaction => evidence.inTransaction(transaction),
-        ))
-      ),
-      inject: ['PRISMA', LEARNING_EVIDENCE],
-    },
   ],
-  exports: [INTERVENTION, LEARNING_UNIT],
+  exports: [LEARNING_UNIT, LearningCoreNestModule],
 })
 export class LearningRuntimeNestModule {}

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { PrismaClient } from '@prisma/client'
 import type { LearningEvidence, LearningEvidenceRecord } from '../../evidence/public/v1'
 import type { LearningTaskType } from '../../public/v1'
 import { LearningCoreError } from '../../public/v1'
@@ -11,22 +12,54 @@ import type {
 type DailyTask = {
   id: number
   userId: number
-  taskType: LearningTaskType
+  taskType: string
   sourceType: string | null
   sourceId: number | null
   status: string
   completedAt: Date | string | null
 }
 
-type TaskStore = {
-  $transaction<T>(work: (transaction: TaskStore) => Promise<T>): Promise<T>
+type TaskTransaction = {
   studyTasksDaily: {
-    findFirst(args: unknown): Promise<DailyTask | null>
-    updateMany(args: unknown): Promise<{ count: number }>
+    findFirst(args: {
+      where: { id: number; userId: number }
+    }): Promise<DailyTask | null>
+    updateMany(args: {
+      where: {
+        id: number
+        userId: number
+        status: string
+        completedAt: Date | string | null
+      }
+      data: { status: string; completedAt: Date }
+    }): Promise<{ count: number }>
   }
 }
 
+type TaskStore = TaskTransaction & {
+  $transaction<T>(
+    work: (transaction: TaskTransaction, rawTransaction: unknown) => Promise<T>,
+  ): Promise<T>
+}
+
 type BindEvidenceTransaction = (transaction: unknown) => LearningEvidence
+
+export function createPrismaTaskCompletionStore(prisma: PrismaClient): TaskStore {
+  const bindTransaction = (
+    transaction: Pick<PrismaClient, 'studyTasksDaily'>,
+  ): TaskTransaction => ({
+    studyTasksDaily: {
+      findFirst: args => transaction.studyTasksDaily.findFirst(args),
+      updateMany: args => transaction.studyTasksDaily.updateMany(args),
+    },
+  })
+  return {
+    ...bindTransaction(prisma),
+    $transaction: work => prisma.$transaction(transaction => (
+      work(bindTransaction(transaction), transaction)
+    )),
+  }
+}
 
 export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
   constructor(
@@ -41,7 +74,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     if (existing) return this.replay(request, inputHash, existing)
 
     try {
-      return await this.store.$transaction(async transaction => {
+      return await this.store.$transaction(async (transaction, rawTransaction) => {
         const task = await this.loadTask(transaction, request)
         if (task.status !== 'pending' && task.status !== 'completed') {
           throw new LearningCoreError('invalid_state', '当前任务状态不允许完成')
@@ -66,7 +99,8 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
           throw new LearningCoreError('invalid_state', '当前任务状态不允许完成')
         }
 
-        const transactionEvidence = this.bindEvidenceTransaction(transaction)
+        const taskType = this.readTaskType(currentTask.taskType)
+        const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
         const sourceRecord = await this.findByTaskRef(transactionEvidence, request)
         if (sourceRecord) return this.replay(request, inputHash, sourceRecord)
 
@@ -82,7 +116,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
           result: {
             status: 'completed',
             stateVersion: 1,
-            taskType: currentTask.taskType,
+            taskType,
           },
           evidence: {
             refs: contentRefs.slice(1),
@@ -105,7 +139,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
         return {
           stateVersion: 1,
           completedAt: completedAt.toISOString(),
-          taskType: currentTask.taskType,
+          taskType,
           evidenceRefs: [receipt.results[0].evidenceRef],
           correlationId: request.context.correlationId,
         }
@@ -116,7 +150,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     }
   }
 
-  private async loadTask(store: TaskStore, request: TaskCompletionRequest): Promise<DailyTask> {
+  private async loadTask(store: TaskTransaction, request: TaskCompletionRequest): Promise<DailyTask> {
     const id = this.readNumericRef(request.taskRef, 'daily-task')
     const userId = this.readNumericRef(request.learnerRef, 'student')
     const task = await store.studyTasksDaily.findFirst({ where: { id, userId } })
@@ -184,5 +218,12 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
       throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
     }
     return value
+  }
+
+  private readTaskType(value: string): LearningTaskType {
+    if (value === 'practice' || value === 'review' || value === 'lesson' || value === 'daily') {
+      return value
+    }
+    throw new LearningCoreError('invalid_state', '学习任务类型不受支持')
   }
 }

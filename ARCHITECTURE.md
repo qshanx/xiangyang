@@ -4,7 +4,7 @@
 
 ## 1. 架构摘要
 
-当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口或角色 HTTP 暴露。LearningAccess 已统一本人、已确认亲子关系和可验证任课范围的画像读取决策与审计，亲子申请/确认/拒绝/解绑、幂等和变更审计已收口到同一 Interface；待确认不授权，解绑立即失效。LearningProjection 现在先授权、后读取同一 Insight，按 `learner_full | guardian_summary | instructor_summary` 裁剪学生、家长、教师视图，并显式返回 `insufficient_data` 与 `current | updating` 新鲜度；尚未接角色 HTTP 页面。教师发布、家长支持和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
+当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；外层 `LearningRuntimeNestModule` 只组合仍依赖旧角色实现的 LearningUnit，Intervention 生产装配已回到 `LearningCoreNestModule`。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口或角色 HTTP 暴露。LearningAccess 已统一本人、已确认亲子关系和可验证任课范围的画像读取决策与审计，亲子申请/确认/拒绝/解绑、幂等和变更审计已收口到同一 Interface；待确认不授权，解绑立即失效。LearningProjection 现在先授权、后读取同一 Insight，按 `learner_full | guardian_summary | instructor_summary` 裁剪学生、家长、教师视图，并显式返回 `insufficient_data` 与 `current | updating` 新鲜度；尚未接角色 HTTP 页面。教师发布、家长支持和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
 
 ## 2. Module 权责与状态归属
 
@@ -39,7 +39,8 @@ flowchart LR
     HTTP --> S1["Student V1\n其他路由"]
     HTTP --> S2["Student V2\n其他路由"]
     RUNTIME["LearningRuntime\n外层组合根"] --> CORE
-    RUNTIME --> INTERVENTION
+    RUNTIME --> CORENEST["LearningCoreNestModule\n核心生产装配"]
+    CORENEST --> INTERVENTION
     RUNTIME --> LEGACY["Legacy Tutor Adapter"]
     RUNTIME --> S1
     RUNTIME --> S2
@@ -182,7 +183,7 @@ flowchart LR
 
 | Interface / Seam | 定义位置 | 调用方 | Adapter | 约束唯一来源 |
 |---|---|---|---|---|
-| 学习核心统一公共入口 | `backend/src/learning-core/public/v1/` | Student V1/V2 Controller、未来家长/教师/业务 Module | `LearningRuntimeNestModule` 在外层组合生产 LearningUnit/Intervention Adapter；测试使用 In-memory Adapter | 新增业务 Module 不得 import `implementation/`、`adapters/`、`compatibility/`；仅组合根和登记在迁移清单中的 Legacy Adapter 可临时例外 |
+| 学习核心统一公共入口 | `backend/src/learning-core/public/v1/` | Student V1/V2 Controller、未来家长/教师/业务 Module | `LearningCoreNestModule` 组装 Intervention 及其他核心自有能力；`LearningRuntimeNestModule` 只在外层组合仍依赖 Student/RAG 的 LearningUnit Legacy Adapter；测试使用 In-memory Adapter | 新增业务 Module 不得 import `implementation/`、`adapters/`、`compatibility/`；仅组合根和登记在迁移清单中的 Legacy Adapter 可临时例外 |
 | 学习事实 Seam | 公共入口导出 `LearningEvidenceReader`；写入 Interface 保留在 `learning-core/evidence/public/v1` 内部 | 受信任的 LearningUnit/任务 Module 写；未来投影 Module 读 | 生产 `PrismaLearningEvidenceAdapter`；测试 `InMemoryLearningEvidence` | 角色 Controller 不得直接写入；批量写入必须原子化 |
 | 学习事件 Seam | 公共入口导出 `LearningEvents` 和 `LEARNING_EVENTS` | 当前 LearnerInsight；未来 LearningProjection 和干预 Module | 生产 `InProcessLearningEvents` + Prisma Outbox；测试使用 In-memory Outbox | 事实与事件同事务；提交后至少一次；无订阅者不确认；订阅者按 `eventId` 幂等；事件不含私密证据详情 |
 | 学习者洞察内部 Seam | `backend/src/learning-core/insight/public/v1/` 只导出 Reader；根公共入口不导出 | 后续 LearningProjection，不允许角色 Controller 直接依赖 | 生产 Prisma 快照/凭证 + 事件订阅；测试 In-memory Store | LearningEvidence 是真相；Insight 可重建；角色读取必须经 LearningAccess 和 LearningProjection |

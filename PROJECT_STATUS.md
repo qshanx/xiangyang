@@ -24,11 +24,11 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | P4-D 三端授权投影已与持续变动的家庭学习、教材脚本、产品架构/UI 原型工作树分离；本地 `main` 跟踪 `origin/main` | 本票单独提交；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
+| Git 文件级状态项 | Intervention 装配归属改造已与持续变动的家庭学习、教材脚本、产品架构/UI 原型工作树分离；本地 `main` 跟踪 `origin/main` | 本票单独提交；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 3758 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
-| Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 35 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | 本轮提交后 Git 跟踪 89 个 `*.spec.ts`、430 项；当前工作区另含 1 项未跟踪家庭测试，全量 431 项中 429 项沙箱内通过 + 2 项回环端口沙箱外复测通过；CI 365 项同口径；后端 build、Prisma validate、前端 vue-tsc/build 通过 | 保持 LearningUnit/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
+| Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 36 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
+| 后端测试基线 | 本轮提交后 Git 跟踪 90 个 `*.spec.ts`、431 项；当前工作区另含 1 项未跟踪家庭测试，全量 432 项中 430 项沙箱内通过 + 2 项回环端口沙箱外复测通过；CI 366 项同口径；后端 build、Prisma validate、前端 vue-tsc/build 通过 | 保持 LearningUnit/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
 | 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 统一三端范围；LearningProjection 已按授权裁剪同一 Insight 并返回新鲜度 | 接入角色 HTTP Adapter；在真实映射完成前保持学科教师失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 语义 Ask 只消费稳定引用和失败态 | 逐条收口 outline/section、V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 3 个文件；10/10 通过；build 通过 | 关键三端投影和权限路径有回归覆盖 | 黄 |
@@ -39,6 +39,7 @@
 ## P1 关注项
 
 - `learning-core/public/v1` 已激活 LearningUnit、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader 和 LearningEvents；未来 Module 可直接调用命令、授权投影、读取事实或订阅版本化事件，不经过角色 HTTP。
+- Intervention 生产装配已由 `LearningCoreNestModule` 拥有，真实 Nest 上下文已验证未来 Module 只导入该核心 Module 即可注入并执行 `INTERVENTION`，任务、LearningEvidence 与 Outbox 共用原始 Prisma 事务；`LearningRuntimeNestModule` 不再 import Intervention Handler/Prisma Processor，仅保留 Legacy LearningUnit 组合。
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A/P2-C 已建立 LearningEvidence 单一 Interface 并接入 Ask/微测/阐述/订正/变式题/每日任务完成；练习和任务完成旁路已删除，但任务创建/反馈及其他旧写入仍在，不能表述为全部学习事实已收口。
 - P2-B 已建立 ContentSupply 稳定内容引用，并接入一条 V2 语义 Ask 纵向切片；outline/section、V1 Ask、原始查询和导入编排仍在兼容窗。

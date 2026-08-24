@@ -77,8 +77,18 @@ test('the public Intervention Interface does not expose persistence processors',
     process.cwd(),
     'src/learning-core/public/v1/intervention.interface.ts',
   ), 'utf8')
+  const coreNestModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/learning-core.nest-module.ts',
+  ), 'utf8')
+  const legacyRuntime = readFileSync(join(
+    process.cwd(),
+    'src/learning-runtime/learning-runtime.nest-module.ts',
+  ), 'utf8')
 
   assert.doesNotMatch(source, /TaskCompletionProcessor|Prisma|Nest|StudyTasksDaily/)
+  assert.match(coreNestModule, /exports: \[[^\]]*InterventionNestModule/)
+  assert.doesNotMatch(legacyRuntime, /PrismaTaskCompletionProcessor|InterventionHandler/)
 })
 
 test('the public LearningEvents Interface does not expose Outbox delivery machinery', () => {
