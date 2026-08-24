@@ -53,3 +53,5 @@
 ## [2026-08-24] refactor | 激活 P4-B `LearningAccess.authorize`；学生本人、存量亲子绑定和可证任课范围统一返回三种投影范围，教师仅获得排除私密内容的班级/学科摘要，范围不可证默认拒绝；账号/真实角色二次核对，允许与拒绝均追加 AuditLog，无效请求在依赖零调用前拒绝，依赖失败以 `LEARNING_ACCESS_UNAVAILABLE` 失败关闭；不新增表、不改 HTTP、不开放 Insight；后端全量 410 项中 408 项沙箱内通过、2 项回环端口沙箱外复测通过，CI 344 项同口径，Prisma Schema 与构建通过
 
 ## [2026-08-25] refactor | 激活 P4-C `LearningAccess.changeRelation`；亲子申请、学生/管理员确认或拒绝、双方/管理员解绑统一进入可重试状态机，成功变更与领域事件、active `ParentChild` 兼容投影同事务，失败操作留 AuditLog；待确认不授权，解绑立即失效，持久化幂等重放不受账号后续状态变化影响；存量 `ParentChild` 回填为 active 并建立迁移审计；不改 HTTP、不开放 Insight；后端全量 419 项中 417 项沙箱内通过、2 项回环端口沙箱外复测通过，CI 353 项同口径，Prisma Schema 与构建通过
+
+## [2026-08-25] refactor | 激活 P4-D `LearningProjection.read`；先由 LearningAccess 授权，再将同一 LearnerInsight 裁剪为学生完整、家长聚合、教师任课三类视图，家长不见 evidenceRefs/单证据计数，仅学科教师在无知识点—学科映射时失败关闭；无证据返回 `insufficient_data/asOf:null`，快照落后返回 `updating`；不改 HTTP、不新增表、不开放内部 Insight；后端当前工作区全量 431 项中 429 项沙箱内通过、2 项回环端口沙箱外复测通过，CI 365 项同口径，后端 build、Prisma validate、前端 vue-tsc/build 通过

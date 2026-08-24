@@ -8,12 +8,14 @@ import {
   LEARNING_ACCESS,
   LEARNING_EVIDENCE_READER,
   LEARNING_EVENTS,
+  LEARNING_PROJECTION,
   LEARNING_UNIT,
   type ContentSupply,
   type Intervention,
   type LearningAccess,
   type LearningEvidenceReader,
   type LearningEvents,
+  type LearningProjection,
   type LearningUnit,
 } from '../src/learning-core/public/v1'
 
@@ -25,12 +27,14 @@ test('future Modules consume all reusable learning capabilities through one publ
     CONTENT_SUPPLY,
     LEARNING_EVIDENCE_READER,
     LEARNING_EVENTS,
+    LEARNING_PROJECTION,
   ]
   const interfaces: Array<
-    LearningUnit | Intervention | LearningAccess | ContentSupply | LearningEvidenceReader | LearningEvents
+    LearningUnit | Intervention | LearningAccess | ContentSupply | LearningEvidenceReader
+      | LearningEvents | LearningProjection
   > = []
 
-  assert.equal(tokens.length, 6)
+  assert.equal(tokens.length, 7)
   assert.deepEqual(interfaces, [])
 })
 
@@ -104,6 +108,18 @@ test('LearnerInsight remains internal and exposes only a read snapshot seam', ()
   assert.match(insightInterface, /interface LearnerInsightReader/)
   assert.doesNotMatch(insightInterface, /consume\(|rebuild\(|Prisma|Nest|LearningEvidenceRecordedEvent/)
   assert.doesNotMatch(nestModule, /exports: \[[^\]]*LearnerInsightNestModule/)
+  assert.match(nestModule, /exports: \[[^\]]*LearningProjectionNestModule/)
+})
+
+test('the public LearningProjection Interface hides insight and persistence machinery', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/projection/public/v1/learning-projection.interface.ts',
+  ), 'utf8')
+
+  assert.match(source, /interface LearningProjection/)
+  assert.match(source, /read\(query: LearningProjectionQuery\)/)
+  assert.doesNotMatch(source, /LearnerInsight|Prisma|Nest|LearningEvidenceRecord/)
 })
 
 test('learning-core never imports student role Modules', () => {

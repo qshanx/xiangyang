@@ -14,3 +14,4 @@ export type {
   LearningTaskType,
 } from '../../evidence/public/v1'
 export { LEARNING_EVIDENCE_READER } from '../../evidence/public/v1'
+export * from '../../projection/public/v1'

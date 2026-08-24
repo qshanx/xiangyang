@@ -1,0 +1,1 @@
+export const LEARNING_PROJECTION = Symbol('LEARNING_PROJECTION')

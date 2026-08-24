@@ -1,0 +1,38 @@
+import { Module } from '@nestjs/common'
+import type { PrismaClient } from '@prisma/client'
+import { LearningAccessNestModule } from '../access/learning-access.nest-module'
+import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
+import { LearnerInsightNestModule } from '../insight/learner-insight.nest-module'
+import {
+  LEARNER_INSIGHT_READER,
+  type LearnerInsightReader,
+} from '../insight/public/v1'
+import { PrismaLearningProjectionFreshness } from './adapters/prisma/prisma-learning-projection-freshness'
+import { LearningProjectionHandler } from './implementation/learning-projection-handler'
+import { LEARNING_PROJECTION } from './public/v1'
+
+@Module({
+  imports: [LearningAccessNestModule, LearnerInsightNestModule],
+  providers: [
+    {
+      provide: PrismaLearningProjectionFreshness,
+      useFactory: (prisma: PrismaClient) => new PrismaLearningProjectionFreshness(prisma),
+      inject: ['PRISMA'],
+    },
+    {
+      provide: LearningProjectionHandler,
+      useFactory: (
+        access: LearningAccess,
+        insights: LearnerInsightReader,
+        freshness: PrismaLearningProjectionFreshness,
+      ) => new LearningProjectionHandler(access, insights, freshness),
+      inject: [LEARNING_ACCESS, LEARNER_INSIGHT_READER, PrismaLearningProjectionFreshness],
+    },
+    {
+      provide: LEARNING_PROJECTION,
+      useExisting: LearningProjectionHandler,
+    },
+  ],
+  exports: [LEARNING_PROJECTION],
+})
+export class LearningProjectionNestModule {}

@@ -1,0 +1,400 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { InMemoryLearningAccessAudit } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-audit'
+import { InMemoryLearningAccessRelations } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-relations'
+import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
+import type { LearningAccess } from '../src/learning-core/access/public/v1'
+import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
+import type { LearningEvidenceRecordedEvent } from '../src/learning-core/events/public/v1'
+import { InMemoryLearnerInsightStore } from '../src/learning-core/insight/adapters/in-memory/in-memory-learner-insight-store'
+import { LearnerInsightHandler } from '../src/learning-core/insight/implementation/learner-insight-handler'
+import { InMemoryLearningProjectionFreshness } from '../src/learning-core/projection/adapters/in-memory/in-memory-learning-projection-freshness'
+import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
+import { LearningCoreError } from '../src/learning-core/public/v1'
+
+test('a learner reads one full, evidence-backed insight through LearningProjection', async () => {
+  const insight = new LearnerInsightHandler(
+    new InMemoryLearnerInsightStore(),
+    new InMemoryLearningEvidence(),
+  )
+  await insight.consume(assessmentEvent())
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'student:8', roles: ['student'], active: true }],
+    learners: [{ learnerRef: 'student:8', active: true }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+
+  const result = await projection.read({
+    view: 'learner_insight',
+    actor: { actorId: 'student:8', role: 'student' },
+    learnerRef: 'student:8',
+    context: {
+      requestId: 'request:student-insight',
+      correlationId: 'correlation:student-insight-read',
+      occurredAt: '2026-08-25T01:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    view: 'learner_insight',
+    scope: 'learner_full',
+    learnerRef: 'student:8',
+    status: 'observed',
+    sourceVersion: 1,
+    asOf: '2026-08-24T08:00:00.000Z',
+    correlationId: 'cycle-projection-1',
+    freshness: 'current',
+    accessAuditRef: 'learning-access-audit:1',
+    activity: {
+      tutorAnswers: 0,
+      assessmentSubmissions: 1,
+      corrections: 0,
+      teachbacks: 0,
+      completedTasks: 0,
+    },
+    knowledgePoints: [{
+      knowledgePointRef: 'knowledge-point:12',
+      stage: 'needs_reinforcement',
+      evidenceCount: 1,
+      assessmentSubmissions: 1,
+      perfectAssessments: 0,
+      corrections: 0,
+      resolvedCorrections: 0,
+      teachbacks: 0,
+      passedTeachbacks: 0,
+      lastObservedAt: '2026-08-24T08:00:00.000Z',
+    }],
+    evidenceRefs: ['learning-evidence:1'],
+  })
+})
+
+test('a bound guardian reads only the child learning summary', async () => {
+  const insight = await observedInsight()
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [
+      { actorRef: 'parent:3', roles: ['parent'], active: true },
+      { actorRef: 'student:8', roles: ['student'], active: true },
+    ],
+    learners: [{ learnerRef: 'student:8', active: true }],
+    guardianBindings: [{ guardianRef: 'parent:3', learnerRef: 'student:8' }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+
+  const result = await projection.read({
+    view: 'learner_insight',
+    actor: { actorId: 'parent:3', role: 'parent' },
+    learnerRef: 'student:8',
+    context: readContext('guardian-insight'),
+  })
+
+  assert.deepEqual(result, {
+    view: 'learner_insight',
+    scope: 'guardian_summary',
+    learnerRef: 'student:8',
+    status: 'observed',
+    sourceVersion: 1,
+    asOf: '2026-08-24T08:00:00.000Z',
+    correlationId: 'cycle-projection-1',
+    freshness: 'current',
+    accessAuditRef: 'learning-access-audit:1',
+    activity: {
+      tutorAnswers: 0,
+      assessmentSubmissions: 1,
+      corrections: 0,
+      teachbacks: 0,
+      completedTasks: 0,
+    },
+    knowledgePoints: [{
+      knowledgePointRef: 'knowledge-point:12',
+      stage: 'needs_reinforcement',
+      lastObservedAt: '2026-08-24T08:00:00.000Z',
+    }],
+  })
+  assert.equal('evidenceRefs' in result, false)
+  assert.equal('evidenceCount' in result.knowledgePoints[0], false)
+})
+
+test('an assigned teacher reads aggregate insight with explicit teaching scope', async () => {
+  const insight = await observedInsight()
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [
+      { actorRef: 'teacher:5', roles: ['teacher'], active: true },
+      { actorRef: 'student:8', roles: ['student'], active: true },
+    ],
+    learners: [{ learnerRef: 'student:8', active: true }],
+    teachingAssignments: [{
+      instructorRef: 'teacher:5',
+      learnerRef: 'student:8',
+      classRef: 'class:2',
+      assignmentRole: 'head_teacher',
+    }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+
+  const result = await projection.read({
+    view: 'learner_insight',
+    actor: { actorId: 'teacher:5', role: 'teacher' },
+    learnerRef: 'student:8',
+    context: readContext('teacher-insight'),
+  })
+
+  assert.deepEqual(result, {
+    view: 'learner_insight',
+    scope: 'instructor_summary',
+    learnerRef: 'student:8',
+    status: 'observed',
+    sourceVersion: 1,
+    asOf: '2026-08-24T08:00:00.000Z',
+    correlationId: 'cycle-projection-1',
+    freshness: 'current',
+    accessAuditRef: 'learning-access-audit:1',
+    activity: {
+      tutorAnswers: 0,
+      assessmentSubmissions: 1,
+      corrections: 0,
+      teachbacks: 0,
+      completedTasks: 0,
+    },
+    knowledgePoints: [{
+      knowledgePointRef: 'knowledge-point:12',
+      stage: 'needs_reinforcement',
+      evidenceCount: 1,
+      assessmentSubmissions: 1,
+      perfectAssessments: 0,
+      corrections: 0,
+      resolvedCorrections: 0,
+      teachbacks: 0,
+      passedTeachbacks: 0,
+      lastObservedAt: '2026-08-24T08:00:00.000Z',
+    }],
+    evidenceRefs: ['learning-evidence:1'],
+    teachingScope: {
+      assignments: [{ classRef: 'class:2', coverage: 'class_summary' }],
+      fieldPolicy: 'learning_summary_without_private_content',
+    },
+  })
+})
+
+test('a subject-only teacher fails closed until insight can be cropped by subject', async () => {
+  const insight = await observedInsight()
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'teacher:5', roles: ['teacher'], active: true }],
+    learners: [{ learnerRef: 'student:8', active: true }],
+    teachingAssignments: [{
+      instructorRef: 'teacher:5',
+      learnerRef: 'student:8',
+      classRef: 'class:2',
+      assignmentRole: 'subject',
+      subjectRefs: ['subject:4'],
+    }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+
+  await assert.rejects(
+    projection.read({
+      view: 'learner_insight',
+      actor: { actorId: 'teacher:5', role: 'teacher' },
+      learnerRef: 'student:8',
+      context: readContext('subject-teacher-insight'),
+    }),
+    error => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+})
+
+test('an unrelated guardian is denied instead of receiving a projection', async () => {
+  const insight = await observedInsight()
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'parent:3', roles: ['parent'], active: true }],
+    learners: [{ learnerRef: 'student:8', active: true }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+
+  await assert.rejects(
+    projection.read({
+      view: 'learner_insight',
+      actor: { actorId: 'parent:3', role: 'parent' },
+      learnerRef: 'student:8',
+      context: readContext('unrelated-guardian'),
+    }),
+    error => error instanceof LearningCoreError && error.code === 'forbidden',
+  )
+})
+
+test('a projection reports insufficient_data without invented insight', async () => {
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'student:8', roles: ['student'], active: true }],
+    learners: [{ learnerRef: 'student:8', active: true }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    new LearnerInsightHandler(
+      new InMemoryLearnerInsightStore(),
+      new InMemoryLearningEvidence(),
+    ),
+    new InMemoryLearningProjectionFreshness(),
+  )
+
+  const result = await projection.read({
+    view: 'learner_insight',
+    actor: { actorId: 'student:8', role: 'student' },
+    learnerRef: 'student:8',
+    context: readContext('empty-insight'),
+  })
+
+  assert.deepEqual(result, {
+    view: 'learner_insight',
+    scope: 'learner_full',
+    learnerRef: 'student:8',
+    status: 'insufficient_data',
+    sourceVersion: 0,
+    asOf: null,
+    correlationId: null,
+    freshness: 'current',
+    accessAuditRef: 'learning-access-audit:1',
+    activity: {
+      tutorAnswers: 0,
+      assessmentSubmissions: 0,
+      corrections: 0,
+      teachbacks: 0,
+      completedTasks: 0,
+    },
+    knowledgePoints: [],
+    evidenceRefs: [],
+  })
+})
+
+test('a lagging projection is marked updating against the evidence version', async () => {
+  const insight = await observedInsight()
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'student:8', roles: ['student'], active: true }],
+    learners: [{ learnerRef: 'student:8', active: true }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 2 }),
+  )
+
+  const result = await projection.read({
+    view: 'learner_insight',
+    actor: { actorId: 'student:8', role: 'student' },
+    learnerRef: 'student:8',
+    context: readContext('updating-insight'),
+  })
+
+  assert.equal(result.freshness, 'updating')
+  assert.equal(result.sourceVersion, 1)
+})
+
+test('an invalid projection query fails with the stable public error', async () => {
+  const relations = new InMemoryLearningAccessRelations()
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    new LearnerInsightHandler(
+      new InMemoryLearnerInsightStore(),
+      new InMemoryLearningEvidence(),
+    ),
+    new InMemoryLearningProjectionFreshness(),
+  )
+
+  await assert.rejects(
+    projection.read({
+      view: 'learner_insight',
+      actor: { actorId: 'student:0', role: 'student' },
+      learnerRef: 'student:0',
+      context: readContext('invalid-insight'),
+    }),
+    error => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+})
+
+test('a mismatched authorization result fails closed before projection data is returned', async () => {
+  const forgedAccess: LearningAccess = {
+    authorize: async () => ({
+      decision: 'allow',
+      reason: 'self',
+      capability: 'learner_insight.read',
+      learnerRef: 'student:9',
+      projectionScope: 'learner_full',
+      auditRef: 'learning-access-audit:1',
+    }),
+    changeRelation: async () => { throw new Error('not_used') },
+  }
+  const projection = new LearningProjectionHandler(
+    forgedAccess,
+    await observedInsight(),
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+
+  await assert.rejects(
+    projection.read({
+      view: 'learner_insight',
+      actor: { actorId: 'student:8', role: 'student' },
+      learnerRef: 'student:8',
+      context: readContext('mismatched-authorization'),
+    }),
+    error => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+})
+
+async function observedInsight(): Promise<LearnerInsightHandler> {
+  const insight = new LearnerInsightHandler(
+    new InMemoryLearnerInsightStore(),
+    new InMemoryLearningEvidence(),
+  )
+  await insight.consume(assessmentEvent())
+  return insight
+}
+
+function readContext(suffix: string) {
+  return {
+    requestId: `request:${suffix}`,
+    correlationId: `correlation:${suffix}`,
+    occurredAt: '2026-08-25T01:00:00.000Z',
+  }
+}
+
+function assessmentEvent(): LearningEvidenceRecordedEvent {
+  return {
+    eventId: 'learning-evidence-recorded:1',
+    eventType: 'learning-evidence.recorded.v1',
+    aggregateRef: 'learning-evidence:1',
+    stateVersion: 1,
+    correlationId: 'cycle-projection-1',
+    occurredAt: '2026-08-24T08:00:00.000Z',
+    payload: {
+      evidenceRef: 'learning-evidence:1',
+      learnerRef: 'student:8',
+      behaviorType: 'practice_submitted',
+      source: { type: 'practice', ref: 'micro-assessment:41-1' },
+      contentRefs: ['lesson:41'],
+      knowledgePointRefs: ['knowledge-point:12'],
+      result: {
+        status: 'completed',
+        stateVersion: 1,
+        score: 67,
+        correct: false,
+      },
+    },
+  }
+}

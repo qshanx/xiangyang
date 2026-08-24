@@ -3,6 +3,7 @@ import { LearningAccessNestModule } from './access/learning-access.nest-module'
 import { LearningEvidenceNestModule } from './evidence/learning-evidence.nest-module'
 import { LearningEventsNestModule } from './events/learning-events.nest-module'
 import { LearnerInsightNestModule } from './insight/learner-insight.nest-module'
+import { LearningProjectionNestModule } from './projection/learning-projection.nest-module'
 
 @Module({
   imports: [
@@ -10,7 +11,13 @@ import { LearnerInsightNestModule } from './insight/learner-insight.nest-module'
     LearningEvidenceNestModule,
     LearningEventsNestModule,
     LearnerInsightNestModule,
+    LearningProjectionNestModule,
   ],
-  exports: [LearningAccessNestModule, LearningEvidenceNestModule, LearningEventsNestModule],
+  exports: [
+    LearningAccessNestModule,
+    LearningEvidenceNestModule,
+    LearningEventsNestModule,
+    LearningProjectionNestModule,
+  ],
 })
 export class LearningCoreNestModule {}
