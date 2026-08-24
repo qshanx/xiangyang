@@ -71,3 +71,5 @@
 ## [2026-08-25] refactor | 将学生学习分析页的“薄弱知识”展示切到同一 `GET /api/student/learning-insight`，不再把 `study-analysis.weakKnowledge` 的错题聚合解释为掌握度；前端 `createLearningInsightPageResource` 将两个学生页面重复的加载、局部失败、非阻塞与重试过期响应丢弃收进一个窄 Interface，并抽取只接受 `state` 的共享 `LearningInsightCard` 收口模板/CSS；前端 16/16、vue-tsc/build 与后端投影影响集 27/27 通过，Playwright 桌面/390px 画像卡自身溢出 0、无 console/page error、失败局部降级，故意延迟 3.5s 时主分析约 209–663ms 先显示、画像约 4.0–4.5s 独立出现；全局 `StudentLayout` 手机端侧栏问题仍保持独立票
 
 ## [2026-08-25] feat | 激活教师端首个真实画像页面：`LearningAccess.listAuthorizedLearners` 从在职班主任关系生成并审计只读学生清单，教师页不复用全局班级 CRUD、不信任 URL 姓名，清单未授权或响应 `learnerRef` 不匹配时失败关闭。前端 `LearningInsightHttpAdapter` 统一三角色路径并运行时解码投影/清单，清单与画像资源均丢弃过期响应，解码或摘要转换异常收敛为局部失败。共享 `AppMainLayout` 在手机端改为默认收起的导航抽屉；前端 22/22、后端影响集 36/36、前后端 build 通过，学生与教师桌面/390px 真实渲染无溢出，伪造姓名不显示，越权 URL/清单失败均未发起画像请求
+
+## [2026-08-25] refactor | `/student/report` 保留唯一正式成长档案 Module；删除 850 行未路由、无导入且重复以正确率推断掌握/风险的嵌套旧页面，新增路由与文件唯一性门禁；前端 24/24 与生产构建通过，不改 HTTP、数据模型或现有页面行为，旧实现可从 Git 固定点 `4823188` 只读追溯

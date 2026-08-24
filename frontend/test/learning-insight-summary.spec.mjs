@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   createAuthorizedLearningLearnerListResource,
@@ -273,4 +273,22 @@ test('学生成长档案只通过共享画像 Module 表达掌握阶段', () => 
   assert.match(source, /loadReportWithInsight\(async \(\) =>/)
   assert.doesNotMatch(source, /\babilityChanges\b/)
   assert.equal(source.match(/learningInsightHttpAdapter\.read/g)?.length, 1)
+})
+
+test('学生成长档案只保留路由对外的单一页面 Module', () => {
+  const routerSource = readFileSync(
+    new URL('../src/router/index.ts', import.meta.url),
+    'utf8',
+  )
+  const reportPages = readdirSync(
+    new URL('../src/views/student/', import.meta.url),
+    { recursive: true },
+  ).filter(path => String(path).endsWith('Report.vue'))
+
+  assert.deepEqual(reportPages, ['Report.vue'])
+  assert.equal(routerSource.match(/name:\s*['"]StudentReport['"]/g)?.length, 1)
+  assert.equal(
+    routerSource.match(/import\(\s*['"]@\/views\/student\/Report\.vue['"]\s*\)/g)?.length,
+    1,
+  )
 })

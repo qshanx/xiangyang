@@ -6,7 +6,7 @@
 
 ### 删除区（故意删掉，别再重建）
 
-暂无已确认的故意删除项。删除旧入口前必须先登记替代物和兼容窗口。
+- `frontend/src/views/student/student/Report.vue`：已于 2026-08-25 删除。引用扫描确认无路由、无导入；替代物为 `/student/report` 唯一指向的 `frontend/src/views/student/Report.vue`，路由/文件唯一性门禁与生产构建通过。无 HTTP 或数据兼容窗；如需对照，可从 Git 固定点 `4823188:frontend/src/views/student/student/Report.vue` 只读恢复，不得重新挂载路由或恢复其正确率掌握口径。
 
 ### 未决违规 / P0 行动
 
@@ -24,14 +24,14 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | 学生成长档案切流与持续变动的家庭提醒、家长页面、教材脚本和产品架构/UI 原型工作树分离 | 本票只提交成长档案、画像验收和架构账本；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
+| Git 文件级状态项 | 学生成长档案旧副本删除与持续变动的家庭提醒、家长页面、教材脚本和产品架构/UI 原型工作树分离 | 本票只提交旧页面删除、唯一路由门禁和架构账本；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 3758 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 38 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
 | 后端测试基线 | 本轮提交后 Git 跟踪 93 个 `*.spec.ts`、444 项；当前工作区另含 1 项未跟踪家庭测试，全量 445 项中 443 项沙箱内通过 + 2 项回环端口沙箱外复测通过；教师授权清单/Projection 影响集 36/36；后端 build/tsc、前端 vue-tsc/build 通过 | 保持 LearningUnit/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；保持角色 Adapter 只依赖根 `public/v1`；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
 | 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 统一三端范围并对教师只读学生清单审计；LearningProjection 已按授权裁剪同一 Insight 并返回新鲜度；三个角色 HTTP Adapter 已激活，学生首页/学习分析/成长档案与教师单生学情页共用前端深 Module 消费投影 | 继续切换学生其他画像字段及家长页面；学科教师/助教在真实班级—学科映射完成前继续失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 语义 Ask 只消费稳定引用和失败态 | 逐条收口 outline/section、V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
-| 前端测试基线 | 4 个文件；23/23 通过；vue-tsc/build 通过；投影/清单运行时解码、异常收敛、过期响应丢弃与成长档案单一画像口径已覆盖；学生/教师桌面与 390px 真实渲染通过，教师越权 URL 与清单失败均失败关闭 | 继续为家长投影页面和权限降级路径补回归覆盖 | 黄 |
+| 前端测试基线 | 4 个文件；24/24 通过；vue-tsc/build 通过；投影/清单运行时解码、异常收敛、过期响应丢弃、成长档案单一画像口径与唯一路由页面已覆盖；学生/教师桌面与 390px 真实渲染通过，教师越权 URL 与清单失败均失败关闭 | 继续为家长投影页面和权限降级路径补回归覆盖 | 黄 |
 | OCR 测试基线 | 3 个文件；8/8 通过 | HTTP Adapter 的成功、超时和降级路径持续覆盖 | 绿 |
 | AI 网关测试基线 | 网关 9 项 Chat 契约通过；业务侧 Chat Port + V1 SSE/V2 非流式默认关闭试点通过 | 先按发布审批配置灰度；`/v1/embeddings` 仍待迁 | 黄 |
 | ADR 索引 | 已建立 | 新难回退决策可发现、状态明确 | 绿 |
@@ -43,7 +43,7 @@
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A/P2-C 已建立 LearningEvidence 单一 Interface 并接入 Ask/微测/阐述/订正/变式题/每日任务完成；练习和任务完成旁路已删除，但任务创建/反馈及其他旧写入仍在，不能表述为全部学习事实已收口。
 - P2-B 已建立 ContentSupply 稳定内容引用，并接入一条 V2 语义 Ask 纵向切片；outline/section、V1 Ask、原始查询和导入编排仍在兼容窗。
-- `learning-evidence.recorded.v1` 已通过事务型 Outbox 交付给最小 LearnerInsight；Insight 仍不对角色暴露。LearningProjection 已内部消费 LearningAccess 的 `learner_full | guardian_summary | instructor_summary`、teachingScope 和字段策略，家长不见 evidenceRefs/单证据计数，仅学科教师在缺少可证知识点—学科映射时失败关闭；学生、家长与教师 `learning-insight` 是三个角色 HTTP 生产调用方，只 import 根 `public/v1` 并通过外层 `common/learning-core-http.ts` 转换追踪上下文与 HTTP 错误。学生首页、学习分析页、成长档案和教师单生学情页已共用前端三角色 HTTP Adapter、资源 Module 与画像卡片；成长档案已删除旧 `abilityChanges` 掌握阶段计算，其他学生字段和家长页面待切流。
+- `learning-evidence.recorded.v1` 已通过事务型 Outbox 交付给最小 LearnerInsight；Insight 仍不对角色暴露。LearningProjection 已内部消费 LearningAccess 的 `learner_full | guardian_summary | instructor_summary`、teachingScope 和字段策略，家长不见 evidenceRefs/单证据计数，仅学科教师在缺少可证知识点—学科映射时失败关闭；学生、家长与教师 `learning-insight` 是三个角色 HTTP 生产调用方，只 import 根 `public/v1` 并通过外层 `common/learning-core-http.ts` 转换追踪上下文与 HTTP 错误。学生首页、学习分析页、成长档案和教师单生学情页已共用前端三角色 HTTP Adapter、资源 Module 与画像卡片；成长档案已删除旧 `abilityChanges` 掌握阶段计算及未路由的嵌套旧副本，其他学生字段和家长页面待切流。
 - `StudentService` 同时承担聊天、课程、练习、错题、任务、报告和来源文件访问，Interface 与实现都过宽。
 - 共享 `AppMainLayout` 已在 768px 以下使用默认收起的导航抽屉，并在遮罩点击或路由切换时关闭；学生与教师 390px 真实渲染已验证不再被固定侧栏挤压。部分旧页面仍需逐页优化自身的窄屏信息密度。
 - 多个业务 Module 仍直接注入全局 Prisma；LearningEvidence 与内部 Insight 已拥有单一写入者，旧 `StudentPortrait`、任务创建/反馈和角色投影仍未归一。
