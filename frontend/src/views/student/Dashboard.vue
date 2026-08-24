@@ -113,7 +113,7 @@
       </router-link>
     </div>
 
-    <!-- ═══ 底部两栏：最近课程 + 薄弱提醒 ═══ -->
+    <!-- ═══ 底部两栏：最近课程 + 授权学习画像 ═══ -->
     <div class="bottom-row">
       <div class="bottom-col">
         <div class="section-header"><h3 class="section-title">📚 最近课程</h3><router-link to="/student/courses" class="section-more">更多 →</router-link></div>
@@ -137,17 +137,24 @@
         </div>
       </div>
       <div class="bottom-col">
-        <div class="section-header"><h3 class="section-title">📌 薄弱知识提醒</h3><router-link to="/student/wrong-book" class="section-more">详情 →</router-link></div>
-        <div v-if="data.weakPoints.length > 0" class="weakness-cards">
-          <div class="weakness-card" v-for="item in data.weakPoints" :key="item.subject">
-            <div class="weakness-item">
-              <div class="weakness-header"><span class="weakness-subject" :style="{ color: subjectColor(item.subject) }">{{ item.subject }}</span><span class="weakness-tag" :style="subjectTagStyle(item.subject)">{{ item.badgeText }}</span></div>
-              <router-link :to="item.route" class="weakness-btn">去练习 →</router-link>
-            </div>
-          </div>
+        <div class="section-header">
+          <h3 class="section-title">🌱 学习画像</h3>
+          <span v-if="insightSummary?.freshnessLabel" class="insight-freshness">{{ insightSummary.freshnessLabel }}</span>
         </div>
-        <div v-else class="empty-section">
-          <p class="empty-text">🎉 暂无薄弱知识提醒</p>
+        <el-skeleton v-if="insightLoading" :rows="3" animated class="insight-card" />
+        <div v-else-if="insightFailed" class="empty-section">
+          <p class="empty-text">学习画像暂时没有加载出来，其他学习功能不受影响。</p>
+        </div>
+        <div v-else-if="insightSummary" class="insight-card">
+          <h4>{{ insightSummary.title }}</h4>
+          <p>{{ insightSummary.description }}</p>
+          <div v-if="insightSummary.groups.length > 0" class="insight-groups">
+            <article v-for="group in insightSummary.groups" :key="group.stage" :class="'insight-' + group.stage">
+              <strong>{{ group.count }}</strong>
+              <span>{{ group.label }}</span>
+            </article>
+          </div>
+          <p v-else-if="insightSummary.state === 'observed'" class="insight-empty-copy">当前没有需要额外提示的学习阶段。</p>
         </div>
       </div>
     </div>
@@ -156,23 +163,52 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { subjectColor, subjectTagStyle } from '@/config/subjectColors'
-import request from '@/api/request'
+import { subjectColor } from '@/config/subjectColors'
+import { getStudentDashboard, getStudentLearningInsight } from '@/api/student'
+import {
+  startLearningInsightPageLoad,
+  summarizeLearningInsight,
+  type LearningInsightProjection,
+} from '@/modules/learning-insight'
 import { ElMessage } from 'element-plus'
 
 const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const data = ref<any>(null)
+const insight = ref<LearningInsightProjection | null>(null)
+const insightLoading = ref(true)
+const insightFailed = ref(false)
+const insightSummary = computed(() => insight.value ? summarizeLearningInsight(insight.value) : null)
+let loadRun = 0
 
 async function loadDashboard() {
+  const currentRun = ++loadRun
   loading.value = true
   error.value = ''
+  insightLoading.value = true
+  insightFailed.value = false
+  insight.value = null
+  const loads = startLearningInsightPageLoad({
+    loadPage: async () => {
+      const response = await getStudentDashboard()
+      return response.data ?? response
+    },
+    loadInsight: async () => (await getStudentLearningInsight()).data,
+  })
+  void loads.insight.then(result => {
+    if (currentRun !== loadRun) return
+    insightLoading.value = false
+    if (result.status === 'loaded') {
+      insight.value = result.data
+    } else {
+      insightFailed.value = true
+    }
+  })
   try {
-    const res = await request.get('/student/dashboard')
-    data.value = res.data || res
+    data.value = await loads.page
   } catch (e: any) {
     if (e?.response?.status === 401) return
     error.value = '加载学习数据失败'
@@ -256,12 +292,19 @@ onMounted(() => { loadDashboard() })
 .course-bar { display: flex; align-items: center; gap: var(--space-sm); }
 .course-btn { padding: 4px 14px; border: 1px solid; border-radius: var(--radius-md); background: transparent; font-size: var(--font-size-xs); cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 
-.weakness-cards { display: flex; flex-direction: column; gap: var(--space-sm); }
-.weakness-card { background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-md); box-shadow: var(--shadow-sm); }
-.weakness-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-xs); }
-.weakness-subject { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
-.weakness-tag { font-size: var(--font-size-xs); padding: 2px 8px; border-radius: 10px; }
-.weakness-btn { text-align: right; font-size: var(--font-size-xs); color: var(--color-primary); text-decoration: none; }
+.insight-freshness { color: var(--color-warning); font-size: var(--font-size-xs); }
+.insight-card { min-height: 154px; padding: var(--space-md); background: var(--color-bg-card); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.insight-card h4 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-sm); }
+.insight-card > p { margin: var(--space-xs) 0 var(--space-md); color: var(--color-text-secondary); font-size: var(--font-size-xs); line-height: 1.6; }
+.insight-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: var(--space-sm); }
+.insight-groups article { padding: var(--space-sm); border-radius: var(--radius-md); text-align: center; background: var(--color-bg-page); }
+.insight-groups strong { display: block; font-size: var(--font-size-lg); }
+.insight-groups span { display: block; margin-top: 2px; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.insight-needs_reinforcement strong { color: var(--color-danger); }
+.insight-awaiting_teachback strong { color: var(--color-warning); }
+.insight-initial_mastery strong { color: var(--color-success); }
+.insight-insufficient_data strong { color: var(--color-text-secondary); }
+.insight-empty-copy { margin-bottom: 0 !important; }
 
 .progress-bar { flex: 1; height: 6px; background: #F0F0F0; border-radius: 3px; overflow: hidden; }
 .progress-fill { height: 100%; border-radius: 3px; transition: width var(--transition-normal); }

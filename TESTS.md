@@ -35,6 +35,7 @@
 | TEST-PROJECTION-003 | 家长角色 HTTP Adapter 只把认证家长与正整数孩子引用交给授权 Projection，非家长不进入 Projection | `parent-learning-projection-http-adapter.spec.ts` | 已覆盖（家长 overview/页面待续） |
 | TEST-PROJECTION-004 | 学生/家长/教师投影 Adapter 的全部 Learning Core import 严格只能是根 `learning-core/public/v1`，并只共用外层 HTTP 转换 | `learning-core-public-interface.spec.ts` 静态依赖边界 | 已覆盖 |
 | TEST-PROJECTION-005 | 教师角色 HTTP Adapter 只把认证教师与正整数学生引用交给授权 Projection，非教师不进入 Projection；真实 HTTP 证明三端 JWT、路由、全局响应序列化和 Nest 组装 | `teacher-learning-projection-http-adapter.spec.ts`、`learning-projection-http.smoke.ts`；`AppModule` application context 真实组装 | 已覆盖（HTTP 烟测需允许本机回环端口；教师页面与班级工作清单待续） |
+| TEST-PROJECTION-006 | 学生首页只把授权投影的稳定阶段码归纳为可展示摘要；数据不足不生成结论，投影落后显式标记更新中；可选画像迟缓/失败不阻塞主 Dashboard | `frontend/test/learning-insight-summary.spec.mjs`；`Dashboard.vue` 消费 `getStudentLearningInsight` | 已覆盖（只切学生首页画像区域） |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -192,3 +193,13 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 | 当前工作区后端全量 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 410 项中 408 项在受限沙箱通过；相同 2 项回环端口测试沙箱外复测 2/2 通过 |
 
 本轮提交后 Git 跟踪范围将有 85 个 `*.spec.ts`、409 项测试；当前工作区另有 1 项未归属本票的家庭提醒测试，所以全量 glob 为 86 个文件、410 项。本票不新增表或 HTTP 路由；亲子申请/确认/解绑与 LearningProjection 仍未激活。
+
+## 2026-08-25 学生首页画像切流实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 前端投影摘要 | `cd frontend && npm test` | 4 个文件、14/14 通过；包含阶段归纳、数据不足、更新中、可选画像不阻塞主页与局部失败语义 |
+| 前端类型/构建 | `npx vue-tsc --noEmit`、`npm run build` | 通过；仅保留既有 Sass/Rollup/大 chunk 告警 |
+| 后端 Projection Seam | Projection Interface/Prisma/三角色 HTTP/公共边界 6 个 spec | 27/27 通过 |
+| 真实 HTTP | `learning-projection-http.smoke.ts` | 学生/家长/教师 JWT、路由和响应包 1/1 通过（需本机回环端口） |
+| 浏览器渲染 | Playwright 模拟 Dashboard + learner_full 投影 | 桌面端与 390px 下四阶段画像卡片可见、自身溢出 0、无 console/page error；画像故意延迟 4s 时主页约 216ms 先显示并保持局部 skeleton，画像约 4.5s 后独立出现；全局 `StudentLayout` 手机端固定侧栏挤压主内容为既有独立问题 |
