@@ -26,7 +26,7 @@ import type {
   SubmitVariantPracticeCommand,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
-import { throwLearningCoreHttpException } from '../learning-core/adapters/http/learning-core-http-error'
+import { throwLearningCoreHttpException } from '../common/learning-core-http'
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')

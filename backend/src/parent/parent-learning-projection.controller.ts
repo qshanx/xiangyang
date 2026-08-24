@@ -4,8 +4,10 @@ import {
   LearningCoreError,
   type LearningProjection,
 } from '../learning-core/public/v1'
-import { throwLearningCoreHttpException } from '../learning-core/adapters/http/learning-core-http-error'
-import { learningCoreHttpContext } from '../learning-core/adapters/http/learning-core-http-context'
+import {
+  learningCoreHttpContext,
+  throwLearningCoreHttpException,
+} from '../common/learning-core-http'
 
 @Controller('parent')
 export class ParentLearningProjectionController {

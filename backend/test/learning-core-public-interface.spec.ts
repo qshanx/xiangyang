@@ -132,6 +132,21 @@ test('the public LearningProjection Interface hides insight and persistence mach
   assert.doesNotMatch(source, /LearnerInsight|Prisma|Nest|LearningEvidenceRecord/)
 })
 
+test('role projection Adapters depend only on the public learning seam', () => {
+  for (const relativePath of [
+    'src/student/student-learning-projection.controller.ts',
+    'src/parent/parent-learning-projection.controller.ts',
+  ]) {
+    const source = readFileSync(join(process.cwd(), relativePath), 'utf8')
+    const learningCoreImports = [...source.matchAll(
+      /from ['"]([^'"]*learning-core\/[^'"]+)['"]/g,
+    )].map(match => match[1])
+
+    assert.deepEqual(learningCoreImports, ['../learning-core/public/v1'])
+    assert.match(source, /common\/learning-core-http/)
+  }
+})
+
 test('learning-core never imports student role Modules', () => {
   const root = join(process.cwd(), 'src/learning-core')
   const violations = listTypeScriptFiles(root).flatMap(file => {
