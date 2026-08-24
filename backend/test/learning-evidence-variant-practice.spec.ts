@@ -9,6 +9,7 @@ test('LearningUnit atomically records a variant practice and evidence, then repl
   let insideTransaction = false
   const studyRecords: any[] = []
   const evidenceRows: any[] = []
+  const outboxRows: any[] = []
   const originalWrongQuestion = {
     id: 9,
     userId: 8,
@@ -33,12 +34,14 @@ test('LearningUnit atomically records a variant practice and evidence, then repl
     $transaction: async (work: any) => {
       const studyRecordCount = studyRecords.length
       const evidenceCount = evidenceRows.length
+      const outboxCount = outboxRows.length
       insideTransaction = true
       try {
         return await work(prisma)
       } catch (error) {
         studyRecords.splice(studyRecordCount)
         evidenceRows.splice(evidenceCount)
+        outboxRows.splice(outboxCount)
         throw error
       } finally {
         insideTransaction = false
@@ -80,6 +83,13 @@ test('LearningUnit atomically records a variant practice and evidence, then repl
         row.learnerId === where.learnerId
         && (!where.idempotencyKey || row.idempotencyKey === where.idempotencyKey)
       )),
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        outboxRows.push({ id: outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
@@ -139,6 +149,7 @@ test('LearningUnit atomically records a variant practice and evidence, then repl
     questionRef: 'question:7',
   })
   assert.equal(evidenceRows.length, 1)
+  assert.equal(outboxRows.length, 1)
   assert.equal(evidenceRows[0].sourceRef, 'variant-practice:wrong-question:9:question:7')
   assert.deepEqual(evidenceRows[0].evidence.refs, ['question:7', 'study-record:1'])
 })

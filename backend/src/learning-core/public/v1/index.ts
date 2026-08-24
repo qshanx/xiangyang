@@ -3,6 +3,7 @@ export * from './intervention.interface'
 export * from './errors'
 export { INTERVENTION, LEARNING_UNIT } from '../tokens'
 export * from '../../content/public/v1'
+export * from '../../events/public/v1'
 export type {
   LearningEvidenceReader,
   LearningEvidenceQuery,

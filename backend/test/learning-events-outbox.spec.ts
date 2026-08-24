@@ -1,0 +1,195 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { InProcessLearningEvents } from '../src/learning-core/events/adapters/in-process/in-process-learning-events'
+import { InMemoryLearningEventOutbox } from '../src/learning-core/events/adapters/in-memory/in-memory-learning-event-outbox'
+import { PrismaLearningEventOutbox } from '../src/learning-core/events/adapters/prisma/prisma-learning-event-outbox'
+import { LearningEventOutboxDispatcher } from '../src/learning-core/events/implementation/learning-event-outbox-dispatcher'
+import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
+import type { LearningEvidenceFact } from '../src/learning-core/evidence/public/v1'
+
+const fact: LearningEvidenceFact = {
+  idempotencyKey: 'task-evidence-outbox-1',
+  learnerRef: 'student:8',
+  behaviorType: 'task_completed',
+  source: { type: 'task', ref: 'daily-task:77' },
+  contentRefs: ['daily-task:77', 'lesson:41'],
+  knowledgePointRefs: ['knowledge-point:12'],
+  occurredAt: '2026-08-24T08:30:00.000Z',
+  result: {
+    status: 'completed',
+    stateVersion: 3,
+    taskType: 'review',
+  },
+  evidence: {
+    summary: 'private detail must stay in the evidence store',
+  },
+}
+
+test('TEST-EVENT-001: a future Module receives a committed learning-evidence.recorded.v1 event once', async () => {
+  const harness = createPrismaHarness()
+  const evidence = new PrismaLearningEvidenceAdapter(harness.store)
+  const events = new InProcessLearningEvents()
+  const dispatcher = new LearningEventOutboxDispatcher(
+    new PrismaLearningEventOutbox(harness.store),
+    events,
+  )
+  const received: unknown[] = []
+  events.subscribe('learning-evidence.recorded.v1', event => {
+    received.push(event)
+  })
+
+  const first = await evidence.record([fact], {
+    requestId: 'request-outbox-1',
+    correlationId: 'cycle-outbox-1',
+    causationId: 'complete-task-command-1',
+  })
+  const duplicate = await evidence.record([fact], {
+    requestId: 'request-outbox-retry',
+    correlationId: 'cycle-outbox-retry',
+  })
+
+  assert.equal(received.length, 0)
+  assert.equal(harness.state.outboxRows.length, 1)
+  assert.equal(first.results[0].status, 'recorded')
+  assert.equal(duplicate.results[0].status, 'duplicate')
+
+  const result = await dispatcher.dispatchPending({
+    now: new Date('2100-01-01T00:00:00.000Z'),
+    limit: 10,
+  })
+
+  assert.deepEqual(result, { selected: 1, published: 1, failed: 0 })
+  assert.deepEqual(received, [{
+    eventId: 'learning-evidence-recorded:1',
+    eventType: 'learning-evidence.recorded.v1',
+    aggregateRef: 'learning-evidence:1',
+    stateVersion: 3,
+    correlationId: 'cycle-outbox-1',
+    causationId: 'complete-task-command-1',
+    occurredAt: '2026-08-24T08:30:00.000Z',
+    payload: {
+      evidenceRef: 'learning-evidence:1',
+      learnerRef: 'student:8',
+      behaviorType: 'task_completed',
+      source: { type: 'task', ref: 'daily-task:77' },
+      contentRefs: ['daily-task:77', 'lesson:41'],
+      knowledgePointRefs: ['knowledge-point:12'],
+      result: {
+        status: 'completed',
+        stateVersion: 3,
+        taskType: 'review',
+      },
+    },
+  }])
+
+  assert.deepEqual(await dispatcher.dispatchPending({
+    now: new Date('2100-01-01T00:00:01.000Z'),
+    limit: 10,
+  }), { selected: 0, published: 0, failed: 0 })
+})
+
+test('failed in-process delivery remains pending and can be retried', async () => {
+  const outbox = new InMemoryLearningEventOutbox()
+  const events = new InProcessLearningEvents()
+  const dispatcher = new LearningEventOutboxDispatcher(outbox, events, 1_000)
+  let attempts = 0
+  events.subscribe('learning-evidence.recorded.v1', () => {
+    attempts++
+    if (attempts === 1) throw new Error('projection_temporarily_unavailable')
+  })
+  await outbox.append({
+    eventId: 'learning-evidence-recorded:9',
+    eventType: 'learning-evidence.recorded.v1',
+    aggregateRef: 'learning-evidence:9',
+    stateVersion: 1,
+    correlationId: 'cycle-retry-1',
+    occurredAt: '2026-08-24T09:00:00.000Z',
+    payload: {
+      evidenceRef: 'learning-evidence:9',
+      learnerRef: 'student:8',
+      behaviorType: 'tutor_answered',
+      source: { type: 'learning_unit', ref: 'student-v2:41' },
+      contentRefs: ['document:9'],
+      knowledgePointRefs: [],
+      result: { status: 'completed', stateVersion: 1 },
+    },
+  })
+
+  assert.deepEqual(await dispatcher.dispatchPending({
+    now: new Date('2026-08-24T09:00:00.000Z'),
+    limit: 10,
+  }), { selected: 1, published: 0, failed: 1 })
+  assert.deepEqual(await dispatcher.dispatchPending({
+    now: new Date('2026-08-24T09:00:00.999Z'),
+    limit: 10,
+  }), { selected: 0, published: 0, failed: 0 })
+  assert.deepEqual(await dispatcher.dispatchPending({
+    now: new Date('2026-08-24T09:00:01.000Z'),
+    limit: 10,
+  }), { selected: 1, published: 1, failed: 0 })
+  assert.equal(attempts, 2)
+})
+
+function createPrismaHarness() {
+  const state = {
+    evidenceRows: [] as any[],
+    outboxRows: [] as any[],
+  }
+  const store: any = {
+    $transaction: async (work: (transaction: any) => Promise<unknown>) => {
+      const evidenceSnapshot = state.evidenceRows.map(row => ({ ...row }))
+      const outboxSnapshot = state.outboxRows.map(row => ({ ...row }))
+      try {
+        return await work(store)
+      } catch (error) {
+        state.evidenceRows = evidenceSnapshot
+        state.outboxRows = outboxSnapshot
+        throw error
+      }
+    },
+    learningEvidenceRecord: {
+      findUnique: async ({ where }: any) => state.evidenceRows.find(row => (
+        row.idempotencyKey === where.idempotencyKey
+      )) || null,
+      createMany: async ({ data }: any) => {
+        if (state.evidenceRows.some(row => row.idempotencyKey === data[0].idempotencyKey)) {
+          return { count: 0 }
+        }
+        state.evidenceRows.push({ id: state.evidenceRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
+      findMany: async () => state.evidenceRows,
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        if (state.outboxRows.some(row => row.eventId === data[0].eventId)) return { count: 0 }
+        state.outboxRows.push({
+          id: state.outboxRows.length + 1,
+          status: 'pending',
+          attempts: 0,
+          availableAt: new Date(0),
+          publishedAt: null,
+          lastError: null,
+          ...data[0],
+        })
+        return { count: 1 }
+      },
+      findMany: async ({ where, take }: any) => state.outboxRows
+        .filter(row => row.status === where.status && row.availableAt <= where.availableAt.lte)
+        .slice(0, take),
+      updateMany: async ({ where, data }: any) => {
+        const row = state.outboxRows.find(item => (
+          item.eventId === where.eventId && item.status === where.status
+        ))
+        if (!row) return { count: 0 }
+        Object.assign(row, data, {
+          attempts: typeof data.attempts === 'object'
+            ? row.attempts + data.attempts.increment
+            : data.attempts ?? row.attempts,
+        })
+        return { count: 1 }
+      },
+    },
+  }
+  return { state, store }
+}

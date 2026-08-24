@@ -13,11 +13,13 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
   const studyRecords: any[] = []
   const wrongQuestions: any[] = []
   const evidenceRows: any[] = []
+  const outboxRows: any[] = []
   const prisma: any = {
     $transaction: async (work: any) => {
       const studyRecordSnapshot = structuredClone(studyRecords)
       const wrongQuestionSnapshot = structuredClone(wrongQuestions)
       const evidenceSnapshot = structuredClone(evidenceRows)
+      const outboxSnapshot = structuredClone(outboxRows)
       insideTransaction = true
       try {
         return await work(prisma)
@@ -25,6 +27,7 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
         studyRecords.splice(0, studyRecords.length, ...studyRecordSnapshot)
         wrongQuestions.splice(0, wrongQuestions.length, ...wrongQuestionSnapshot)
         evidenceRows.splice(0, evidenceRows.length, ...evidenceSnapshot)
+        outboxRows.splice(0, outboxRows.length, ...outboxSnapshot)
         throw error
       } finally {
         insideTransaction = false
@@ -82,6 +85,13 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
         row.learnerId === where.learnerId
         && (!where.idempotencyKey || row.idempotencyKey === where.idempotencyKey)
       )),
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        outboxRows.push({ id: outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
@@ -158,6 +168,7 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
   assert.equal(wrongQuestions.length, 1)
   assert.equal(wrongQuestions[0].wrongCount, 1)
   assert.equal(evidenceRows.length, 1)
+  assert.equal(outboxRows.length, 1)
   assert.deepEqual(evidenceRows[0].evidence.refs, [
     'question:1',
     'question:2',

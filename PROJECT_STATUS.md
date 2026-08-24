@@ -28,8 +28,8 @@
 | 最大业务源码文件 | 3758 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | 后端 Nest Module 文件 | 29 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | Git 跟踪 79 个 `*.spec.ts`、372 项；当前工作区另含 1 项未跟踪家庭测试，全量 373 项中 371 项沙箱内通过 + 2 项回环端口沙箱外复测通过；build 通过 | 保持 LearningUnit/Intervention/LearningEvidence/ContentSupply Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
-| 统一学习事实 | `LearningEvidence` v1 已接入 V1/V2 Ask、微测、费曼阐述、错题订正、变式题和每日任务完成；上述业务状态与事实同事务，旧练习/任务完成入口只做 Adapter | 收口任务创建/反馈和其他旧进度写入；增加可靠 Outbox；生产先执行 migration | 黄 |
+| 后端测试基线 | 本轮提交后 Git 跟踪 80 个 `*.spec.ts`、376 项；当前工作区另含 1 项未跟踪家庭测试，全量 377 项中 375 项沙箱内通过 + 2 项回环端口沙箱外复测通过；build 通过 | 保持 LearningUnit/Intervention/LearningEvidence/LearningEvents/ContentSupply Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
+| 统一学习事实与事件 | `LearningEvidence` v1 已接入 V1/V2 Ask、微测、费曼阐述、错题订正、变式题和每日任务完成；业务状态、事实与 `learning-evidence.recorded.v1` Outbox 同事务，提交后至少一次分发 | 收口任务创建/反馈和其他旧进度写入；激活首个幂等 LearnerInsight 消费者；生产先执行两张 learning migration | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 语义 Ask 只消费稳定引用和失败态 | 逐条收口 outline/section、V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 3 个文件；10/10 通过；build 通过 | 关键三端投影和权限路径有回归覆盖 | 黄 |
 | OCR 测试基线 | 3 个文件；8/8 通过 | HTTP Adapter 的成功、超时和降级路径持续覆盖 | 绿 |
@@ -38,11 +38,11 @@
 
 ## P1 关注项
 
-- `learning-core/public/v1` 已激活 LearningUnit 的 Ask、V1 SSE、微测、费曼阐述、错题订正和变式题，以及 Intervention 的每日任务完成；未来 Module 可直接注入两个稳定 Interface。
+- `learning-core/public/v1` 已激活 LearningUnit、Intervention、ContentSupply、LearningEvidenceReader 和 LearningEvents；未来 Module 可直接调用命令、读取事实或订阅版本化事件，不经过角色 HTTP。
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A/P2-C 已建立 LearningEvidence 单一 Interface 并接入 Ask/微测/阐述/订正/变式题/每日任务完成；练习和任务完成旁路已删除，但任务创建/反馈及其他旧写入仍在，不能表述为全部学习事实已收口。
 - P2-B 已建立 ContentSupply 稳定内容引用，并接入一条 V2 语义 Ask 纵向切片；outline/section、V1 Ask、原始查询和导入编排仍在兼容窗。
-- 下一步为 LearningEvidence 增加与事实同事务的 `learning-evidence.recorded.v1` Outbox 和 In-memory Dispatcher；不顺手开始画像、完整教师干预或家长投影。
+- `learning-evidence.recorded.v1` 已通过事务型 Outbox 和进程内 Dispatcher 激活；下一步只做最小 LearnerInsight 幂等消费者和可重建状态，不顺手扩展完整教师干预或家长页面。
 - `StudentService` 同时承担聊天、课程、练习、错题、任务、报告和来源文件访问，Interface 与实现都过宽。
 - 多个业务 Module 仍直接注入全局 Prisma；LearningEvidence 已拥有新事实表，旧练习提交旁路已归一，但任务和画像写入尚未归一。
 - `knowledge-admin`、`document-parser`、`outline`、`blockify`、`rag` 和 `ocr` 形成高耦合导入链，需通过教材导入用例而不是目录名验证改动。

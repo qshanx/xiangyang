@@ -28,11 +28,13 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   }
   const reviews: any[] = []
   const evidenceRows: any[] = []
+  const outboxRows: any[] = []
   const prisma: any = {
     $transaction: async (work: any) => {
       const wrongQuestionSnapshot = { ...wrongQuestion }
       const reviewCount = reviews.length
       const evidenceCount = evidenceRows.length
+      const outboxCount = outboxRows.length
       insideTransaction = true
       try {
         return await work(prisma)
@@ -40,6 +42,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
         wrongQuestion = { ...wrongQuestion, ...wrongQuestionSnapshot }
         reviews.splice(reviewCount)
         evidenceRows.splice(evidenceCount)
+        outboxRows.splice(outboxCount)
         throw error
       } finally {
         insideTransaction = false
@@ -104,6 +107,13 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
         row.learnerId === where.learnerId
         && (!where.idempotencyKey || row.idempotencyKey === where.idempotencyKey)
       )),
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        outboxRows.push({ id: outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
@@ -173,6 +183,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     createdAt: new Date('2026-08-24T10:00:00.000Z'),
   })
   assert.equal(evidenceRows.length, 1)
+  assert.equal(outboxRows.length, 1)
   assert.equal(evidenceRows[0].behaviorType, 'correction_completed')
   assert.deepEqual(evidenceRows[0].contentRefs, ['lesson:41', 'question:2'])
   assert.deepEqual(evidenceRows[0].knowledgePointRefs, [

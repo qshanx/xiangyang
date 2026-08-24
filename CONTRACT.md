@@ -265,6 +265,26 @@ interface LearningEvidence {
 
 P2-A 不表示全部学习事实已迁移。旧练习提交旁路和学生每日任务完成已收口；任务创建/反馈、教师任务、家长支持和其他旧进度写入仍处于兼容窗。
 
+## P2-D LearningEvents v1 与事务型 Outbox 契约
+
+`backend/src/learning-core/public/v1/` 公开一个订阅行为，不公开 Outbox 仓储或轮询控制：
+
+```ts
+interface LearningEvents {
+  subscribe(
+    eventType: 'learning-evidence.recorded.v1',
+    subscriber: (event: LearningEvidenceRecordedEvent) => void | Promise<void>,
+  ): () => void
+}
+```
+
+- 新增事实、对应 `learning-evidence.recorded.v1` 和业务状态处于同一 Prisma 事务；事实或 Outbox 任一写入失败，整个业务动作回滚。相同事实重放不会生成第二条事件。
+- 事件固定包含 `eventId/eventType/aggregateRef/stateVersion/correlationId/causationId/occurredAt/payload`。payload 只含证据引用、学生引用、行为/来源、内容/知识点引用和类型化结果，不复制 `evidence.summary/inputHash`、私密问答正文或完整答案。
+- 事务提交后，`LearningEventOutboxPump` 通过 `InProcessLearningEvents` 至少一次交付。订阅者异常时记录尝试次数和错误摘要，5 秒后可重试；只有全部当前订阅者成功后才标记 `published`。
+- 至少一次意味着订阅者必须按 `eventId` 幂等。当前事件以不可变 `learning-evidence:<id>` 为 aggregate，每个 aggregate 只有 stateVersion 1 或事实结果版本；不承诺跨 aggregate 全局顺序。
+- 当前 Adapter 只覆盖单体进程内订阅，没有持久化消费者 offset，也不是跨服务消息代理。未来拆服务前必须新增数据库 claim/lease 或消息代理 Adapter，不能让角色端轮询 Outbox 表。
+- migration 纯新增 `learning_event_outbox` 表；生产发布顺序为先 migrate、再发布写入和 Pump。外部 HTTP 请求/响应无变化。详见 ADR-0003。
+
 ## P2-B ContentSupply v1 内部契约
 
 当前权威定义是 `backend/src/learning-core/content/public/v1/`：

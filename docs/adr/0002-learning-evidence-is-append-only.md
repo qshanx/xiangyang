@@ -21,3 +21,4 @@ status: accepted
 - 当前已迁入 V1/V2 Ask、微测、费曼阐述、错题订正、变式题和每日任务完成事实；Ask、微测、订正、变式题和任务完成已与各自业务状态原子提交，旧 `/student/practice/submit` 也已改为同一微测命令的兼容 Adapter。任务创建/反馈、教师任务、家长支持和其他旧写入仍在兼容窗，不能宣称全部学习事实已经收口。
 - 发布采用 expand-first：先执行新增表 migration，再发布写入代码。应用回滚时旧版本会忽略新表；确认新事实未被下游消费前可单独删除表，开始被画像/投影消费后不得丢表回滚，只能停止新写入并保留已有证据。
 - `LearningEvidence` 留在业务服务和 PostgreSQL；无状态 AI 网关不得存储或查询学习事实。
+- 每条新事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加；交付、重试和消费者幂等由 ADR-0003 约束。

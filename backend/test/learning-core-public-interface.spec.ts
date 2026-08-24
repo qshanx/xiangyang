@@ -6,10 +6,12 @@ import {
   CONTENT_SUPPLY,
   INTERVENTION,
   LEARNING_EVIDENCE_READER,
+  LEARNING_EVENTS,
   LEARNING_UNIT,
   type ContentSupply,
   type Intervention,
   type LearningEvidenceReader,
+  type LearningEvents,
   type LearningUnit,
 } from '../src/learning-core/public/v1'
 
@@ -19,12 +21,13 @@ test('future Modules consume all reusable learning capabilities through one publ
     INTERVENTION,
     CONTENT_SUPPLY,
     LEARNING_EVIDENCE_READER,
+    LEARNING_EVENTS,
   ]
   const interfaces: Array<
-    LearningUnit | Intervention | ContentSupply | LearningEvidenceReader
+    LearningUnit | Intervention | ContentSupply | LearningEvidenceReader | LearningEvents
   > = []
 
-  assert.equal(tokens.length, 4)
+  assert.equal(tokens.length, 5)
   assert.deepEqual(interfaces, [])
 })
 
@@ -54,6 +57,15 @@ test('the public Intervention Interface does not expose persistence processors',
   ), 'utf8')
 
   assert.doesNotMatch(source, /TaskCompletionProcessor|Prisma|Nest|StudyTasksDaily/)
+})
+
+test('the public LearningEvents Interface does not expose Outbox delivery machinery', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/events/public/v1/learning-events.interface.ts',
+  ), 'utf8')
+
+  assert.doesNotMatch(source, /Outbox|Prisma|Nest|attempts|publishedAt|availableAt/)
 })
 
 test('learning-core never imports student role Modules', () => {

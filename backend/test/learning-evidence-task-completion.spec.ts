@@ -15,17 +15,20 @@ test('Intervention atomically completes a daily task and records task_completed 
     completedAt: null as Date | null,
   }
   let evidenceRows: any[] = []
+  let outboxRows: any[] = []
   let transactionCount = 0
   const store: any = {
     $transaction: async (work: (transaction: any) => Promise<unknown>) => {
       transactionCount++
       const taskSnapshot = { ...task }
       const evidenceSnapshot = [...evidenceRows]
+      const outboxSnapshot = [...outboxRows]
       try {
         return await work(store)
       } catch (error) {
         task = taskSnapshot
         evidenceRows = evidenceSnapshot
+        outboxRows = outboxSnapshot
         throw error
       }
     },
@@ -60,6 +63,12 @@ test('Intervention atomically completes a daily task and records task_completed 
         .filter(row => !where.sourceRef || row.sourceRef === where.sourceRef)
         .filter(row => !where.behaviorType || where.behaviorType.in.includes(row.behaviorType))
         .slice(0, take),
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        outboxRows.push({ id: outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(store)
@@ -97,6 +106,8 @@ test('Intervention atomically completes a daily task and records task_completed 
   assert.equal(transactionCount, 1)
   assert.equal(task.status, 'completed')
   assert.deepEqual(task.completedAt, new Date('2026-08-24T08:30:00.000Z'))
+  assert.equal(outboxRows.length, 1)
+  assert.equal(outboxRows[0].eventType, 'learning-evidence.recorded.v1')
   assert.deepEqual(recorded.records, [{
     evidenceRef: 'learning-evidence:1',
     correlationId: 'cycle-task-1',
@@ -149,7 +160,7 @@ test('reusing a task-completion idempotency key for another task is rejected', a
 })
 
 test('task state rolls back when task_completed evidence cannot be recorded', async () => {
-  const harness = createHarness([77], true)
+  const harness = createHarness([77], { evidence: true })
 
   await assert.rejects(
     () => harness.intervention.dispatch(taskCommand()),
@@ -159,6 +170,20 @@ test('task state rolls back when task_completed evidence cannot be recorded', as
   assert.equal(harness.state.tasks[0].status, 'pending')
   assert.equal(harness.state.tasks[0].completedAt, null)
   assert.equal(harness.state.evidenceRows.length, 0)
+})
+
+test('task state and evidence roll back when their outbox event cannot be recorded', async () => {
+  const harness = createHarness([77], { outbox: true })
+
+  await assert.rejects(
+    () => harness.intervention.dispatch(taskCommand()),
+    (error: any) => error?.code === 'dependency_unavailable',
+  )
+
+  assert.equal(harness.state.tasks[0].status, 'pending')
+  assert.equal(harness.state.tasks[0].completedAt, null)
+  assert.equal(harness.state.evidenceRows.length, 0)
+  assert.equal(harness.state.outboxRows.length, 0)
 })
 
 function taskCommand() {
@@ -175,7 +200,10 @@ function taskCommand() {
   }
 }
 
-function createHarness(ids = [77], failEvidence = false) {
+function createHarness(
+  ids = [77],
+  failures: { evidence?: boolean; outbox?: boolean } = {},
+) {
   const state = {
     tasks: ids.map(id => ({
       id,
@@ -187,6 +215,7 @@ function createHarness(ids = [77], failEvidence = false) {
       completedAt: null as Date | null,
     })),
     evidenceRows: [] as any[],
+    outboxRows: [] as any[],
     transactionCount: 0,
   }
   const store: any = {
@@ -194,11 +223,13 @@ function createHarness(ids = [77], failEvidence = false) {
       state.transactionCount++
       const taskSnapshot = state.tasks.map(task => ({ ...task }))
       const evidenceSnapshot = [...state.evidenceRows]
+      const outboxSnapshot = [...state.outboxRows]
       try {
         return await work(store)
       } catch (error) {
         state.tasks = taskSnapshot
         state.evidenceRows = evidenceSnapshot
+        state.outboxRows = outboxSnapshot
         throw error
       }
     },
@@ -221,7 +252,7 @@ function createHarness(ids = [77], failEvidence = false) {
         row.idempotencyKey === where.idempotencyKey
       )) || null,
       createMany: async ({ data }: any) => {
-        if (failEvidence) throw new Error('evidence_write_failed')
+        if (failures.evidence) throw new Error('evidence_write_failed')
         if (state.evidenceRows.some(row => row.idempotencyKey === data[0].idempotencyKey)) {
           return { count: 0 }
         }
@@ -234,6 +265,16 @@ function createHarness(ids = [77], failEvidence = false) {
         .filter(row => !where.sourceRef || row.sourceRef === where.sourceRef)
         .filter(row => !where.behaviorType || where.behaviorType.in.includes(row.behaviorType))
         .slice(0, take),
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        if (failures.outbox) throw new Error('outbox_write_failed')
+        if (state.outboxRows.some(row => row.eventId === data[0].eventId)) {
+          return { count: 0 }
+        }
+        state.outboxRows.push({ id: state.outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(store)

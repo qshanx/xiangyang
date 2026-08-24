@@ -1,0 +1,1 @@
+export const LEARNING_EVENTS = Symbol('LEARNING_EVENTS')

@@ -139,4 +139,17 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 本轮提交后的 Git 跟踪范围共有 79 个 `*.spec.ts`、372 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，所以全量 glob 实际运行 373 项。干净 worktree 的教材验收测试仍依赖未纳入 Git 的 `backend/reports/**` 夹具，不能把其 `ENOENT` 当成本票代码失败，也不能据此声称仓库已具备完全自包含的全量测试环境。
 
-P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、家长支持和 `progress` 仍未迁入完整 Intervention；下一票建立 LearningEvidence Outbox，为未来画像和三端投影提供可靠订阅点。
+P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、家长支持和 `progress` 仍未迁入完整 Intervention；学习事实的可靠订阅点由下方 P2-D 继续收口。
+
+## 2026-08-24 P2-D LearningEvents Outbox 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 未来 Module 订阅（TEST-EVENT-001） | `learning-events-outbox.spec.ts`、`learning-core-public-interface.spec.ts` | 未来 Module 只依赖 `LearningEvents.subscribe`；事实提交前不分发，提交后收到版本化事件，私密 evidence 详情不进入 payload |
+| 事实 / Outbox 原子与幂等 | `learning-events-outbox.spec.ts`、全部 `learning-evidence-*.spec.ts` | 新事实与事件同进同退；相同事实重放不追加第二条事件；所有既有 Ask、微测、订正、变式题和任务链继续通过 |
+| 任务 / 事实 / Outbox 三者回滚 | `learning-evidence-task-completion.spec.ts` | Outbox 写入失败时 `StudyTasksDaily` 和 `LearningEvidenceRecord` 同时回滚，外部返回稳定依赖失败 |
+| 至少一次与重试 | `learning-events-outbox.spec.ts` | 订阅者失败后保持 pending；重试窗口前不重复尝试，到期后成功交付并标记 published |
+| Schema / 构建 | `npx prisma validate`；`npm run build` | Prisma Schema 有效；后端构建通过；未操作生产数据库 |
+| 当前工作区后端全量 | `node --test --test-reporter=tap --require ts-node/register test/*.spec.ts` | 377 项中 375 项在受限沙箱通过；2 项 `proxyFetch` 在允许回环端口的环境复测 2/2 通过 |
+
+本轮提交后 Git 跟踪范围共有 80 个 `*.spec.ts`、376 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，因此全量 glob 为 377 项。Outbox migration 尚未应用生产，发布必须先迁表再发布写入/Pump。当前只有进程内 Adapter，没有外部消息代理和持久化消费者 offset。

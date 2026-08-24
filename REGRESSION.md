@@ -11,6 +11,7 @@
 | `backend/src/learning-core/` Interface / Adapter | V1/V2 Ask、V1 SSE、新旧微测入口、费曼阐述、错题订正、变式题与旧 HTTP 兼容 | LearningUnit 纯度/内存完整闭环 + HTTP/SSE/练习兼容转换 + 微测/订正/变式题事务与幂等 + 后端全量/build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-CORRECTION-001、TEST-CONTRACT-001 |
 | `backend/src/learning-core/` Intervention | 学生每日任务完成、未来教师任务/家长支持/业务 Module | Intervention public/v1 纯度 + In-memory 复用 + HTTP 转换 + Prisma 任务/证据事务、幂等与回滚 + 后端全量/build | TEST-INTERVENTION-001、TEST-EVIDENCE-003、TEST-CONTRACT-001 |
 | `backend/src/learning-core/evidence/`、`LearningEvidenceRecord` | V1/V2 Ask、微测、费曼阐述、错题订正、变式题、每日任务完成、未来画像/投影 | Evidence Interface/In-memory/Prisma Adapter + Ask/练习/任务事务 + 幂等冲突/重放 + 后端全量/build | TEST-EVIDENCE-001、TEST-EVIDENCE-002、TEST-EVIDENCE-003、TEST-CORRECTION-001、TEST-INTERVENTION-001 |
+| `backend/src/learning-core/events/`、`LearningEventOutbox` | 全部新学习事实、未来 LearnerInsight/LearningProjection/Intervention 订阅者 | 公共 Interface 纯度 + 事实/Outbox 原子性 + 提交后分发 + 重试/隐私裁剪 + Prisma Schema/migration + 后端全量/build | TEST-EVENT-001、TEST-EVIDENCE-003、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/content/` | V2 语义 Ask、未来微测/推荐 Module、RAG/来源服务 | ContentSupply Interface/In-memory/Prisma Adapter + V2 Ask 兼容 + RAG/OCR + 后端全量/build | TEST-CONTENT-001、TEST-CONTENT-002、TEST-CONTENT-003、TEST-TUTOR-006、TEST-TUTOR-007 |
 | `backend/src/learning-core/ports/`、`adapters/ai-gateway/` | V2 非流式 Chat、V1 SSE Chat、RAG LLM、境外 AI Gateway | Chat Port/内存 Adapter + V1/V2 Gateway 试点 + AI 边界扫描 + Gateway 契约 + 后端 build | TEST-AI-GATEWAY-001、TEST-AI-BOUNDARY-001、TEST-TUTOR-005、TEST-TUTOR-008、TEST-TUTOR-010 |
 | `backend/src/rag/` 检索/引用/LLM | Student V1/V2、Knowledge Admin 解析与重建 | retrieval/source/embedding/LLM/RAG quality + 后端 build | TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-007、TEST-TUTOR-008 |
@@ -42,6 +43,7 @@ cd backend && node --test --require ts-node/register \
   test/learning-evidence-correction.spec.ts \
   test/learning-evidence-variant-practice.spec.ts \
   test/learning-evidence-task-completion.spec.ts \
+  test/learning-events-outbox.spec.ts \
   test/content-supply-interface.spec.ts \
   test/content-supply-ask.spec.ts \
   test/chat-completion-port.spec.ts \

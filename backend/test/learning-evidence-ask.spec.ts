@@ -14,6 +14,7 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
   let messageId = 0
   const messageRows: any[] = []
   const evidenceRows: any[] = []
+  const outboxRows: any[] = []
   const session = {
     id: 41,
     userId: 8,
@@ -29,11 +30,13 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
       insideTransaction = true
       const messageCount = messageRows.length
       const evidenceCount = evidenceRows.length
+      const outboxCount = outboxRows.length
       try {
         return await work(prisma)
       } catch (error) {
         messageRows.splice(messageCount)
         evidenceRows.splice(evidenceCount)
+        outboxRows.splice(outboxCount)
         throw error
       } finally {
         insideTransaction = false
@@ -77,6 +80,13 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
         row.learnerId === where.learnerId
         && (!where.idempotencyKey || row.idempotencyKey === where.idempotencyKey)
       )),
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        outboxRows.push({ id: outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
@@ -142,6 +152,7 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
   assert.equal(transactionCount, 3)
   assert.equal(messageRows.length, 4)
   assert.equal(evidenceRows.length, 2)
+  assert.equal(outboxRows.length, 2)
   assert.equal(evidenceRows[0].behaviorType, 'tutor_answered')
   assert.equal(evidenceRows[0].sourceRef, 'student-v1:41')
   assert.deepEqual(evidenceRows[0].evidence.refs, [
@@ -159,6 +170,7 @@ test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays t
   let messageId = 0
   const messageRows: any[] = []
   const evidenceRows: any[] = []
+  const outboxRows: any[] = []
   let releaseInitialLookups!: () => void
   const initialLookupsReady = new Promise<void>(resolve => { releaseInitialLookups = resolve })
   let initialLookupCount = 0
@@ -173,11 +185,13 @@ test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays t
       insideTransaction = true
       const messageCount = messageRows.length
       const evidenceCount = evidenceRows.length
+      const outboxCount = outboxRows.length
       try {
         return await work(prisma)
       } catch (error) {
         messageRows.splice(messageCount)
         evidenceRows.splice(evidenceCount)
+        outboxRows.splice(outboxCount)
         throw error
       } finally {
         insideTransaction = false
@@ -235,6 +249,14 @@ test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays t
         ))
       },
     },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        if (outboxRows.some(row => row.eventId === data[0].eventId)) return { count: 0 }
+        outboxRows.push({ id: outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
+    },
   }
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
   const service = new StudentV2Service(
@@ -285,6 +307,7 @@ test('concurrent V2 LearningUnit Ask writes one traceable evidence and replays t
   assert.equal(transactionCount, 3)
   assert.equal(messageRows.length, 2)
   assert.equal(evidenceRows.length, 1)
+  assert.equal(outboxRows.length, 1)
   assert.equal(evidenceRows[0].behaviorType, 'tutor_answered')
   assert.equal(evidenceRows[0].sourceRef, 'student-v2:1')
   assert.deepEqual(outcome.evidenceRefs, ['learning-evidence:1'])

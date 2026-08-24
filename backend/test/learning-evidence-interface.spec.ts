@@ -97,7 +97,7 @@ test('the Prisma Adapter preserves the v1 record and query semantics', async () 
         .slice(0, take),
     },
   }
-  const evidence = new PrismaLearningEvidenceAdapter(store)
+  const evidence = new PrismaLearningEvidenceAdapter(withOutbox(store))
 
   const first = await evidence.record([fact], context)
   const duplicate = await evidence.record([fact], context)
@@ -126,7 +126,7 @@ test('the Prisma Adapter resolves a concurrent idempotency race without a second
       findMany: async () => rows,
     },
   }
-  await new PrismaLearningEvidenceAdapter(seedStore).record([fact], context)
+  await new PrismaLearningEvidenceAdapter(withOutbox(seedStore)).record([fact], context)
   const concurrentRow = rows[0]
   let lookupCount = 0
   const store: any = {
@@ -139,7 +139,7 @@ test('the Prisma Adapter resolves a concurrent idempotency race without a second
       findMany: async () => [],
     },
   }
-  const evidence = new PrismaLearningEvidenceAdapter(store)
+  const evidence = new PrismaLearningEvidenceAdapter(withOutbox(store))
 
   const receipt = await evidence.record([fact], context)
 
@@ -189,7 +189,7 @@ test('the Prisma Adapter records an evidence batch atomically', async () => {
       findMany: async () => rows,
     },
   }
-  const evidence = new PrismaLearningEvidenceAdapter(store)
+  const evidence = new PrismaLearningEvidenceAdapter(withOutbox(store))
 
   await assert.rejects(() => evidence.record([
     fact,
@@ -223,7 +223,7 @@ test('an idempotency conflict rolls back every new fact in the same evidence bat
       findMany: async () => rows,
     },
   }
-  const evidence = new PrismaLearningEvidenceAdapter(store)
+  const evidence = new PrismaLearningEvidenceAdapter(withOutbox(store))
   await evidence.record([fact], context)
 
   await assert.rejects(
@@ -251,3 +251,18 @@ test('evidence rejects behavior payloads that cannot be interpreted by future pr
     /practice_submitted.*score.*correct/,
   )
 })
+
+function withOutbox(store: any) {
+  const rows: any[] = []
+  store.learningEventOutbox = {
+    createMany: async ({ data }: any) => {
+      if (rows.some(row => row.eventId === data[0].eventId)) return { count: 0 }
+      rows.push({ id: rows.length + 1, ...data[0] })
+      return { count: 1 }
+    },
+  }
+  if (!store.$transaction) {
+    store.$transaction = async (work: (transaction: any) => Promise<unknown>) => work(store)
+  }
+  return store
+}

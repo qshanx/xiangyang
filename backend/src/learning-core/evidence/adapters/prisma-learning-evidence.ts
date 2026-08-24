@@ -8,6 +8,8 @@ import type {
 } from '../public/v1'
 import { fingerprintLearningEvidence } from '../implementation/evidence-payload'
 import { validateLearningEvidenceFacts } from '../implementation/validate-learning-evidence'
+import { learningEvidenceRecordedEvent } from '../implementation/learning-evidence-recorded-event'
+import { learningEventOutboxData } from '../../events/implementation/learning-event-outbox'
 import { LearningCoreError } from '../../public/v1'
 
 type StoredEvidence = {
@@ -35,6 +37,9 @@ type EvidenceStore = {
     createMany(args: unknown): Promise<{ count: number }>
     findMany(args: unknown): Promise<StoredEvidence[]>
   }
+  learningEventOutbox: {
+    createMany(args: unknown): Promise<{ count: number }>
+  }
 }
 
 export class PrismaLearningEvidenceAdapter implements LearningEvidence {
@@ -49,11 +54,11 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
 
   async record(facts: LearningEvidenceFact[], context: LearningEvidenceRecordContext) {
     validateLearningEvidenceFacts(facts)
-    if (facts.length > 1 && !this.transactionBound) {
+    if (!this.transactionBound) {
       if (!this.store.$transaction) {
         throw new LearningCoreError(
           'dependency_unavailable',
-          'learning evidence batch requires a transaction-capable store',
+          'learning evidence requires a transaction-capable store',
         )
       }
       return this.store.$transaction(async transaction => {
@@ -120,6 +125,12 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
     const row = await this.findByIdempotencyKey(fact.idempotencyKey)
     if (!row) throw new Error('learning_evidence_insert_not_visible')
     if (inserted.count === 0) return this.toExistingResult(row, payloadHash)
+    const event = learningEvidenceRecordedEvent(row.id, fact, context)
+    const outbox = await this.store.learningEventOutbox.createMany({
+      data: [learningEventOutboxData(event)],
+      skipDuplicates: true,
+    })
+    if (outbox.count !== 1) throw new Error('learning_event_outbox_insert_failed')
     return {
       status: 'recorded',
       idempotencyKey: fact.idempotencyKey,

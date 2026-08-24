@@ -1422,6 +1422,31 @@ model LearningEvidenceRecord {
   @@map("learning_evidence_records")
 }
 
+/// 事务型学习事件出口。与业务事实同事务追加，提交后由分发器至少一次交付。
+model LearningEventOutbox {
+  id             Int       @id @default(autoincrement())
+  eventId        String    @unique @map("event_id") @db.VarChar(200)
+  eventType      String    @map("event_type") @db.VarChar(100)
+  aggregateRef   String    @map("aggregate_ref") @db.VarChar(200)
+  stateVersion   Int       @map("state_version")
+  correlationId  String    @map("correlation_id") @db.VarChar(100)
+  causationId    String?   @map("causation_id") @db.VarChar(100)
+  occurredAt     DateTime  @map("occurred_at")
+  payload        Json
+  status         String    @default("pending") @db.VarChar(20)
+  attempts       Int       @default(0)
+  availableAt    DateTime  @default(now()) @map("available_at")
+  publishedAt    DateTime? @map("published_at")
+  lastError      String?   @map("last_error") @db.VarChar(1000)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([status, availableAt, id])
+  @@index([aggregateRef, stateVersion])
+  @@index([correlationId])
+  @@map("learning_event_outbox")
+}
+
 /// 错题本（四级权限隔离）
 model WrongQuestion {
   id                Int       @id @default(autoincrement())
