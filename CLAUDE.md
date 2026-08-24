@@ -33,3 +33,17 @@
 - 关键特征测试和待补缺口 → `TESTS.md`
 - 变更影响与选测命令 → `REGRESSION.md`
 - 开发与验证规范 → `docs/DEV-STANDARDS.md`
+
+## Agent skills
+
+### Issue tracker
+
+研发 Spec 与票据统一使用本仓库 GitHub Issues。详见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+使用五个默认分流标签管理票据状态。详见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+采用单上下文布局：根目录 `CONTEXT.md` + `docs/adr/`。详见 `docs/agents/domain.md`。
