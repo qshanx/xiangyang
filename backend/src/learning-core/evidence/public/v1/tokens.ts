@@ -1,0 +1,1 @@
+export const LEARNING_EVIDENCE = Symbol('LEARNING_EVIDENCE')

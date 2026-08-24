@@ -1,0 +1,140 @@
+import type {
+  LearningEvidence,
+  LearningEvidenceFact,
+  LearningEvidenceQuery,
+  LearningEvidenceRecord,
+  LearningEvidenceRecordContext,
+  LearningEvidenceRecordResult,
+} from '../public/v1'
+import { fingerprintLearningEvidence } from '../implementation/evidence-payload'
+
+type StoredEvidence = {
+  id: number
+  learnerId: number
+  behaviorType: LearningEvidenceFact['behaviorType']
+  sourceType: LearningEvidenceFact['source']['type']
+  sourceRef: string
+  contentRefs: string[]
+  knowledgePointRefs: string[]
+  occurredAt: Date | string
+  result: LearningEvidenceFact['result']
+  evidence?: LearningEvidenceFact['evidence'] | null
+  requestId: string
+  correlationId: string
+  causationId?: string | null
+  idempotencyKey: string
+  payloadHash: string
+}
+
+type EvidenceStore = {
+  learningEvidenceRecord: {
+    findUnique(args: unknown): Promise<StoredEvidence | null>
+    createMany(args: unknown): Promise<{ count: number }>
+    findMany(args: unknown): Promise<StoredEvidence[]>
+  }
+}
+
+export class PrismaLearningEvidenceAdapter implements LearningEvidence {
+  constructor(private readonly store: EvidenceStore) {}
+
+  inTransaction(transaction: unknown) {
+    return new PrismaLearningEvidenceAdapter(transaction as EvidenceStore)
+  }
+
+  async record(facts: LearningEvidenceFact[], context: LearningEvidenceRecordContext) {
+    const results: LearningEvidenceRecordResult[] = []
+    for (const fact of facts) results.push(await this.recordOne(fact, context))
+    return { results }
+  }
+
+  async query(query: LearningEvidenceQuery) {
+    const learnerId = this.readLearnerId(query.learnerRef)
+    const rows = await this.store.learningEvidenceRecord.findMany({
+      where: {
+        learnerId,
+        ...(query.idempotencyKey ? { idempotencyKey: query.idempotencyKey } : {}),
+        ...(query.behaviorTypes ? { behaviorType: { in: query.behaviorTypes } } : {}),
+        ...(query.sourceRef ? { sourceRef: query.sourceRef } : {}),
+      },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: query.limit ?? 100,
+    })
+    return { records: rows.map(row => this.toRecord(row)) }
+  }
+
+  private async recordOne(
+    fact: LearningEvidenceFact,
+    context: LearningEvidenceRecordContext,
+  ): Promise<LearningEvidenceRecordResult> {
+    const payloadHash = fingerprintLearningEvidence(fact, context)
+    const existing = await this.findByIdempotencyKey(fact.idempotencyKey)
+    if (existing) return this.toExistingResult(existing, payloadHash)
+
+    const data = {
+      evidenceVersion: 1,
+      learnerId: this.readLearnerId(fact.learnerRef),
+      behaviorType: fact.behaviorType,
+      sourceType: fact.source.type,
+      sourceRef: fact.source.ref,
+      contentRefs: fact.contentRefs,
+      knowledgePointRefs: fact.knowledgePointRefs,
+      result: fact.result,
+      evidence: fact.evidence || undefined,
+      requestId: context.requestId,
+      correlationId: context.correlationId,
+      causationId: context.causationId || undefined,
+      idempotencyKey: fact.idempotencyKey,
+      payloadHash,
+      occurredAt: new Date(fact.occurredAt),
+    }
+    const inserted = await this.store.learningEvidenceRecord.createMany({
+      data: [data],
+      skipDuplicates: true,
+    })
+    const row = await this.findByIdempotencyKey(fact.idempotencyKey)
+    if (!row) throw new Error('learning_evidence_insert_not_visible')
+    if (inserted.count === 0) return this.toExistingResult(row, payloadHash)
+    return {
+      status: 'recorded',
+      idempotencyKey: fact.idempotencyKey,
+      evidenceRef: `learning-evidence:${row.id}`,
+    }
+  }
+
+  private findByIdempotencyKey(idempotencyKey: string) {
+    return this.store.learningEvidenceRecord.findUnique({ where: { idempotencyKey } })
+  }
+
+  private toExistingResult(row: StoredEvidence, payloadHash: string): LearningEvidenceRecordResult {
+    return {
+      status: row.payloadHash === payloadHash ? 'duplicate' : 'conflict',
+      idempotencyKey: row.idempotencyKey,
+      evidenceRef: `learning-evidence:${row.id}`,
+    }
+  }
+
+  private toRecord(row: StoredEvidence): LearningEvidenceRecord {
+    return {
+      evidenceRef: `learning-evidence:${row.id}`,
+      correlationId: row.correlationId,
+      ...(row.causationId ? { causationId: row.causationId } : {}),
+      idempotencyKey: row.idempotencyKey,
+      learnerRef: `student:${row.learnerId}`,
+      behaviorType: row.behaviorType,
+      source: { type: row.sourceType, ref: row.sourceRef },
+      contentRefs: row.contentRefs,
+      knowledgePointRefs: row.knowledgePointRefs,
+      occurredAt: new Date(row.occurredAt).toISOString(),
+      result: row.result,
+      ...(row.evidence ? { evidence: row.evidence } : {}),
+    }
+  }
+
+  private readLearnerId(learnerRef: string): number {
+    const value = Number(learnerRef.slice('student:'.length))
+    if (!learnerRef.startsWith('student:') || !Number.isInteger(value) || value <= 0) {
+      throw new Error('invalid_learning_evidence_learner_ref')
+    }
+    return value
+  }
+}

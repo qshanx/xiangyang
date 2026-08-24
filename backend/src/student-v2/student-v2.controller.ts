@@ -53,13 +53,14 @@ export class StudentV2Controller {
   @Post('sessions/:id/messages')
   async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageV2Dto, @Req() req: any) {
     const requestId = this.readHeader(req, 'x-request-id') || randomUUID()
+    const idempotencyKey = this.readHeader(req, 'idempotency-key') || requestId
     const outcome = await this.learningUnit.execute({
       type: 'ask',
       actor: { actorId: `student:${req.user.id}`, role: 'student' },
       context: {
         requestId,
-        idempotencyKey: this.readHeader(req, 'idempotency-key') || requestId,
-        correlationId: this.readHeader(req, 'x-correlation-id') || requestId,
+        idempotencyKey,
+        correlationId: this.readHeader(req, 'x-correlation-id') || idempotencyKey,
         occurredAt: new Date().toISOString(),
       },
       conversationRef: `student-v2:${id}`,

@@ -71,6 +71,7 @@ model User {
 
   // 学习体系
   studyRecords         StudyRecord[]
+  learningEvidenceRecords LearningEvidenceRecord[]
   studyReports         StudyReport[]
   wrongQuestions       WrongQuestion[]
   wrongQuestionReviews WrongQuestionReview[]
@@ -1390,6 +1391,35 @@ model StudyRecord {
   @@index([chatSessionId])
   @@index([wrongQuestionId])
   @@map("study_records")
+}
+
+/// 追加式学习事实。角色端不得直接写入；只由受信任的学习核心 Module 通过 LearningEvidence Interface 记录。
+model LearningEvidenceRecord {
+  id                 Int      @id @default(autoincrement())
+  evidenceVersion    Int      @default(1) @map("evidence_version")
+  learnerId          Int      @map("learner_id")
+  behaviorType       String   @map("behavior_type") @db.VarChar(40)
+  sourceType         String   @map("source_type") @db.VarChar(40)
+  sourceRef          String   @map("source_ref") @db.VarChar(200)
+  contentRefs        String[] @default([]) @map("content_refs")
+  knowledgePointRefs String[] @default([]) @map("knowledge_point_refs")
+  result             Json
+  evidence           Json?
+  requestId          String   @map("request_id") @db.VarChar(100)
+  correlationId      String   @map("correlation_id") @db.VarChar(100)
+  causationId        String?  @map("causation_id") @db.VarChar(100)
+  idempotencyKey     String   @unique @map("idempotency_key") @db.VarChar(200)
+  payloadHash        String   @map("payload_hash") @db.Char(64)
+  occurredAt         DateTime @map("occurred_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@index([learnerId, occurredAt])
+  @@index([behaviorType, occurredAt])
+  @@index([sourceRef])
+  @@index([correlationId])
+  @@map("learning_evidence_records")
 }
 
 /// 错题本（四级权限隔离）

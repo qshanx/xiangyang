@@ -1,5 +1,6 @@
-import { Injectable, Inject, Logger, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common'
+import { Injectable, Inject, Logger, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
+import { createHash } from 'crypto'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, MESSAGE_FEEDBACK_CATEGORIES, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
 import { getStudentAccessibleKbIds } from '../student/student-kb-access'
 import { RetrievalService } from '../rag/retrieval.service'
@@ -8,6 +9,9 @@ import { SourceCitation, SourceCitationService } from '../rag/source-citation.se
 import { EmbeddingService } from '../rag/embedding.service'
 import { decrypt } from '../common/crypto.util'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
+import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
+
+class LearningEvidenceReplayRequired extends Error {}
 
 @Injectable()
 export class StudentV2Service {
@@ -1036,10 +1040,18 @@ export class StudentV2Service {
   }
 
   /** 发送消息：统一语义检索、模型回答与可持续来源快照。 */
-  async sendMessage(sessionId: number, userId: number, dto: SendMessageV2Dto) {
+  async sendMessage(
+    sessionId: number,
+    userId: number,
+    dto: SendMessageV2Dto,
+    evidenceContext?: LearningUnitEvidenceContext,
+  ) {
     const session = await this.prisma.chatSessionV2.findUnique({ where: { id: sessionId } })
     if (!session) throw new NotFoundException('新版对话不存在')
     if (session.userId !== userId) throw new ForbiddenException('无权操作该对话')
+
+    const replay = await this.findEvidenceReplay(sessionId, userId, dto, evidenceContext)
+    if (replay) return replay
 
     const requestedModel = dto.modelId == null
       ? null
@@ -1185,25 +1197,87 @@ export class StudentV2Service {
       }
     }
 
-    const { userMsg, assistantMsg } = await this.prisma.$transaction(async tx => {
-      const userMsg = await tx.chatMessageV2.create({
-        data: { sessionId, role: 'user', content: dto.content, sequence: nextSeq },
+    let transactionResult
+    try {
+      transactionResult = await this.prisma.$transaction(async tx => {
+        const userMsg = await tx.chatMessageV2.create({
+          data: { sessionId, role: 'user', content: dto.content, sequence: nextSeq },
+        })
+        const assistantMsg = await tx.chatMessageV2.create({
+          data: {
+            sessionId,
+            role: 'assistant',
+            content: assistantContent,
+            sources: responseSources as any,
+            sequence: nextSeq + 1,
+          },
+        })
+        await tx.chatSessionV2.update({
+          where: { id: sessionId },
+          data: { totalMessages: { increment: 2 }, updatedAt: new Date() },
+        })
+        let evidenceRefs: string[] = []
+        if (evidenceContext?.record) {
+          const contentRefs = [...new Set(responseSources.flatMap(source => [
+            source.knowledgeBaseId ? `knowledge-base:${source.knowledgeBaseId}` : '',
+            source.documentId ? `document:${source.documentId}` : '',
+            source.chunkId ? `chunk:${source.chunkId}` : '',
+          ]).filter(Boolean))]
+          const receipt = await evidenceContext.record(tx, [{
+            idempotencyKey: evidenceContext.idempotencyKey,
+            learnerRef: `student:${userId}`,
+            behaviorType: 'tutor_answered',
+            source: { type: 'learning_unit', ref: evidenceContext.conversationRef },
+            contentRefs,
+            knowledgePointRefs: [],
+            occurredAt: evidenceContext.occurredAt,
+            result: {
+              status: 'completed',
+              stateVersion: nextSeq + 1,
+              ...(queryDetail
+                ? {
+                    retrieval: {
+                      knowledgeBaseRef: `knowledge-base:${queryDetail.knowledgeBaseId}`,
+                      totalFound: queryDetail.totalFound,
+                      mode: queryDetail.retrievalMode,
+                    },
+                  }
+                : {}),
+            },
+            evidence: {
+              refs: [
+                `student-v2-message:${userMsg.id}`,
+                `student-v2-message:${assistantMsg.id}`,
+              ],
+              inputHash: this.hashAskInput(dto),
+            },
+          }], {
+            requestId: evidenceContext.requestId,
+            correlationId: evidenceContext.correlationId,
+            ...(evidenceContext.causationId ? { causationId: evidenceContext.causationId } : {}),
+          })
+          const result = receipt.results[0]
+          if (result.status !== 'recorded') throw new LearningEvidenceReplayRequired()
+          evidenceRefs = [result.evidenceRef]
+        }
+        return { userMsg, assistantMsg, evidenceRefs }
       })
-      const assistantMsg = await tx.chatMessageV2.create({
-        data: {
-          sessionId,
-          role: 'assistant',
-          content: assistantContent,
-          sources: responseSources as any,
-          sequence: nextSeq + 1,
-        },
-      })
-      await tx.chatSessionV2.update({
-        where: { id: sessionId },
-        data: { totalMessages: { increment: 2 }, updatedAt: new Date() },
-      })
-      return { userMsg, assistantMsg }
-    })
+    } catch (error) {
+      if (!(error instanceof LearningEvidenceReplayRequired)
+        && !this.isPrismaUniqueConflict(error)) throw error
+      const replay = await this.findEvidenceReplay(sessionId, userId, dto, evidenceContext)
+      if (!replay) {
+        if (error instanceof LearningEvidenceReplayRequired) {
+          throw new ConflictException({
+            code: 'LEARNING_EVIDENCE_IDEMPOTENCY_CONFLICT',
+            message: '学习事实幂等键已被不同内容使用',
+          })
+        }
+        throw error
+      }
+      return replay
+    }
+    const { userMsg, assistantMsg, evidenceRefs } = transactionResult
 
     return {
       userMessage: { id: userMsg.id, sessionId: userMsg.sessionId, role: userMsg.role, content: userMsg.content, sequence: userMsg.sequence, createdAt: userMsg.createdAt },
@@ -1217,7 +1291,94 @@ export class StudentV2Service {
         createdAt: assistantMsg.createdAt,
       },
       queryDetail, // 前端可据此判断是否真实查询
+      evidenceRefs,
+      evidenceCorrelationId: evidenceContext?.correlationId,
     }
+  }
+
+  private async findEvidenceReplay(
+    sessionId: number,
+    userId: number,
+    dto: SendMessageV2Dto,
+    evidenceContext?: LearningUnitEvidenceContext,
+  ) {
+    if (!evidenceContext?.query) return null
+    const query = await evidenceContext.query({
+      learnerRef: `student:${userId}`,
+      idempotencyKey: evidenceContext.idempotencyKey,
+      limit: 1,
+    })
+    const record = query.records[0]
+    if (!record) return null
+    if (record.source.ref !== evidenceContext.conversationRef
+      || record.evidence?.inputHash !== this.hashAskInput(dto)) {
+      throw new ConflictException({
+        code: 'LEARNING_EVIDENCE_IDEMPOTENCY_CONFLICT',
+        message: '学习事实幂等键已被不同内容使用',
+      })
+    }
+    const messageIds = (record.evidence.refs || []).map(ref => this.readEvidenceMessageId(ref))
+    if (messageIds.length !== 2) throw new Error('learning_evidence_message_refs_invalid')
+    const messages = await this.prisma.chatMessageV2.findMany({
+      where: { sessionId, id: { in: messageIds } },
+      orderBy: { sequence: 'asc' },
+    })
+    const userMsg = messages.find(message => message.role === 'user')
+    const assistantMsg = messages.find(message => message.role === 'assistant')
+    if (!userMsg || !assistantMsg) throw new Error('learning_evidence_messages_not_found')
+    const retrieval = record.result.retrieval
+    return {
+      userMessage: {
+        id: userMsg.id,
+        sessionId: userMsg.sessionId,
+        role: userMsg.role,
+        content: userMsg.content,
+        sequence: userMsg.sequence,
+        createdAt: userMsg.createdAt,
+      },
+      assistantMessage: {
+        id: assistantMsg.id,
+        sessionId: assistantMsg.sessionId,
+        role: assistantMsg.role,
+        content: assistantMsg.content,
+        sources: (assistantMsg.sources || []) as unknown as SourceCitation[],
+        sequence: assistantMsg.sequence,
+        createdAt: assistantMsg.createdAt,
+      },
+      queryDetail: retrieval
+        ? {
+            queryPerformed: true as const,
+            knowledgeBaseId: this.readEvidenceNumericRef(retrieval.knowledgeBaseRef, 'knowledge-base'),
+            totalFound: retrieval.totalFound,
+            retrievalMode: retrieval.mode,
+          }
+        : null,
+      evidenceRefs: [record.evidenceRef],
+      evidenceCorrelationId: record.correlationId,
+    }
+  }
+
+  private hashAskInput(dto: SendMessageV2Dto): string {
+    return createHash('sha256').update(JSON.stringify({
+      content: dto.content,
+      modelId: dto.modelId ?? null,
+    })).digest('hex')
+  }
+
+  private isPrismaUniqueConflict(error: unknown): boolean {
+    return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'P2002')
+  }
+
+  private readEvidenceMessageId(ref: string): number {
+    return this.readEvidenceNumericRef(ref, 'student-v2-message')
+  }
+
+  private readEvidenceNumericRef(ref: string, prefix: string): number {
+    const value = Number(ref.slice(prefix.length + 1))
+    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
+      throw new Error(`invalid_${prefix}_reference`)
+    }
+    return value
   }
 
   private buildDeterministicOutlineAnswer(

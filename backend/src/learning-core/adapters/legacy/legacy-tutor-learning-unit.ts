@@ -9,6 +9,11 @@ import {
 } from '../../public/v1'
 import { validateAskCommand } from '../../implementation/validate-ask-command'
 import { attachLegacyV1Response } from '../http/v1-legacy-response'
+import type { LearningEvidence } from '../../evidence/public/v1'
+import type {
+  BindLearningEvidenceTransaction,
+  LearningUnitEvidenceContext,
+} from '../../compatibility/learning-unit-evidence-context'
 
 type LegacySource = {
   citationLabel: string
@@ -52,6 +57,7 @@ type LegacyV2Tutor = {
     sessionId: number,
     userId: number,
     dto: { content: string; modelId?: number },
+    evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<{
     userMessage: LegacyV2Message
     assistantMessage: LegacyV2Message & { sources?: LegacySource[] }
@@ -61,6 +67,8 @@ type LegacyV2Tutor = {
       totalFound: number
       retrievalMode: 'section_location' | 'outline' | 'semantic'
     }
+    evidenceRefs?: string[]
+    evidenceCorrelationId?: string
   }>
 }
 
@@ -83,6 +91,8 @@ export class LegacyTutorLearningUnit implements LearningUnit {
   constructor(
     private readonly v1Tutor: LegacyV1Tutor,
     private readonly v2Tutor: LegacyV2Tutor,
+    private readonly learningEvidence?: LearningEvidence,
+    private readonly bindLearningEvidenceTransaction?: BindLearningEvidenceTransaction,
   ) {}
 
   async execute(command: AskLearningCommand): Promise<LearningOutcome> {
@@ -109,12 +119,28 @@ export class LegacyTutorLearningUnit implements LearningUnit {
       return outcome
     }
 
-    const result = await this.v2Tutor.sendMessage(sessionId, userId, {
-      content: command.content,
-      ...(command.modelRef
-        ? { modelId: this.readNumericRef(command.modelRef, 'model') }
-        : {}),
-    })
+    const result = await this.v2Tutor.sendMessage(
+      sessionId,
+      userId,
+      {
+        content: command.content,
+        ...(command.modelRef
+          ? { modelId: this.readNumericRef(command.modelRef, 'model') }
+          : {}),
+      },
+      {
+        ...command.context,
+        conversationRef: command.conversationRef,
+        ...(this.learningEvidence && this.bindLearningEvidenceTransaction
+          ? {
+              record: (transaction: unknown, facts: Parameters<LearningEvidence['record']>[0], context: Parameters<LearningEvidence['record']>[1]) => (
+                this.bindLearningEvidenceTransaction!(transaction).record(facts, context)
+              ),
+              query: this.learningEvidence.query.bind(this.learningEvidence),
+            }
+          : {}),
+      },
+    )
     const outcome = this.toOutcome(
       command,
       result.assistantMessage.content,
@@ -123,6 +149,8 @@ export class LegacyTutorLearningUnit implements LearningUnit {
     )
     return {
       ...outcome,
+      correlationId: result.evidenceCorrelationId || outcome.correlationId,
+      evidenceRefs: result.evidenceRefs || [],
       messages: {
         learner: this.toMessage(result.userMessage),
         tutor: this.toMessage(result.assistantMessage),

@@ -1,0 +1,6 @@
+# 架构决策索引
+
+| ADR | 状态 | 决策 |
+|---|---|---|
+| [0001](./0001-ai-gateway-owns-model-credentials.md) | accepted | 境外 AI 网关持有模型凭据 |
+| [0002](./0002-learning-evidence-is-append-only.md) | accepted | LearningEvidence 使用追加式事实记录 |

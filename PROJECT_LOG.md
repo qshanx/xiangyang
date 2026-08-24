@@ -31,3 +31,5 @@
 ## [2026-08-24] refactor | 完成 P1-C ChatCompletionPort、HTTP/In-memory Adapter 与默认关闭的 V2 非流式 Gateway alias 试点；开启后不读取模型 Key、不回国内直连，后端 318/318、RAG 9/9、网关 9 项、Nest 组装、构建与安全门禁通过，未切生产流量
 
 ## [2026-08-24] refactor | 完成 P1-D V1 SSE 到 `LearningUnit.stream` 的收口，Controller 只保留 HTTP/SSE 转换；ChatCompletionPort 增加流式 alias 能力和默认关闭的 V1 试点，保持来源、附件、稳定错误与先用户后助手的持久化顺序；后端 326/326 通过，未切生产流量
+
+## [2026-08-24] refactor | 完成 P2-A LearningEvidence v1 类型化 `record/query`、Prisma/In-memory Adapter、追加式事实 migration 与 ADR；V2 LearningUnit Ask 已在消息事务内写入 `tutor_answered` 并返回内部 evidenceRefs，外部 HTTP 兼容不变；后端 331/331 与构建通过，未操作生产数据库

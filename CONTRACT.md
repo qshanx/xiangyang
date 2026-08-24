@@ -1,6 +1,6 @@
 # CONTRACT.md —— 学习问答外部契约
 
-> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask 的 P1-A 内部 Interface 已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
+> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask 与 LearningEvidence v1 内部 Interface 已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
 ## 全局 HTTP 契约
 
@@ -211,6 +211,27 @@ interface LearningUnit {
 - 对外 SSE 仍为 `event: start` → 零个或多个 `data: {"t":...}` → `event: done`；业务失败或中途上游失败输出 `event: error` + 稳定 `errorCode/message`，失败后不再输出 `done`。
 - `completed` 事件只在助手消息与会话计数已持久化后发出；来源字段、附件命令映射、路由和 SSE 帧形状保持 V1 兼容。
 - 本轮未改数据库 Schema、前端路由或生产开关；回滚方式是关闭 V1 SSE 试点开关，LearningUnit 公开契约不回滚。
+
+## P2-A LearningEvidence v1 内部契约
+
+权威定义位于 `backend/src/learning-core/evidence/public/v1/`：
+
+```ts
+interface LearningEvidence {
+  record(facts: LearningEvidenceFact[], context: LearningEvidenceRecordContext): Promise<LearningEvidenceReceipt>
+  query(query: LearningEvidenceQuery): Promise<LearningEvidenceQueryResult>
+}
+```
+
+- 每条事实必须包含全局幂等键、学生引用、行为类型、来源类型/引用、内容引用、知识点引用、发生时间和类型化结果；`requestId/correlationId/causationId` 由受信任调用上下文提供。
+- `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
+- `query` 第一版只提供按学生、行为、来源和数量裁剪的事实读取；调用方不接触 Prisma Model、表名或数据库 ID，事实引用统一为 `learning-evidence:<id>`。
+- 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
+- 当前仅 V2 `LearningUnit Ask` 成功链写入 `tutor_answered`：用户消息、助手消息、会话计数和事实处于同一个 Prisma 事务；完整问题和回答正文仍留在消息表，事实只保存消息/教材等不透明引用。
+- V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
+- migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
+
+P2-A 不表示全部学习事实已迁移。`StudyRecord`、练习、错题、订正、任务和 V1 Ask 仍处于兼容窗。
 
 ## 变更规则
 

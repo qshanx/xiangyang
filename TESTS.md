@@ -21,6 +21,9 @@
 | TEST-CONTRACT-001 | `CONTRACT.md` 的路由/核心 Schema 能由机器校验，不只靠人工目测 | 当前仅有 DTO 和消费端代码 | 缺口 |
 | TEST-AI-BOUNDARY-001 | 国内业务服务不新增模型提供商密钥、解密或直连路径 | `ai-boundary.spec.ts` 对照显式遗留清单扫描；`prototypes/ai-gateway-prototype/verify.mjs` 覆盖网关凭据替换 | 已覆盖（遗留路径尚未迁出） |
 | TEST-AI-GATEWAY-001 | V2 非流式与 V1 SSE Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |
+| TEST-EVIDENCE-001 | 未来受信任 Module 只通过 v1 Interface 写入和查询类型化学习事实 | `learning-evidence-interface.spec.ts` 的 In-memory/Prisma Adapter 场景 | 已覆盖 |
+| TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
+| TEST-EVIDENCE-003 | V2 LearningUnit Ask 在同一消息事务写入 `tutor_answered`，外部 HTTP 兼容形状不新增字段 | `learning-evidence-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -84,3 +87,14 @@
 - V1 SSE 已切入 `LearningUnit.stream`，Express 只留在 Controller 协议转换层；但底层 Tutor 状态仍由 Student V1 兼容实现持有。
 - V1 SSE 与 V2 非流式已定义 `AiModel provider:modelCode` 到网关 alias 的默认关闭映射；正式灰度前仍需生产 URL、独立网关鉴权、alias 配置和发布审批。Embedding 契约与 `/v1/embeddings` 仍未实现。
 - 任何 TEST-ID 状态变更都必须附上可重跑的文件或命令。
+
+## 2026-08-24 P2-A 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| LearningEvidence Interface / Adapter | `learning-evidence-interface.spec.ts` | 未来 Module、In-memory/Prisma Adapter、duplicate/conflict 和查询语义通过 |
+| V2 Ask 事务接入 | `learning-evidence-ask.spec.ts` + LearningUnit/V2 HTTP 定向回归 | 消息、会话计数和 `tutor_answered` 事实同事务；HTTP 兼容形状不变 |
+| Prisma migration | `npx prisma validate && npx prisma generate` | 新增表 Schema 与客户端生成通过；未操作生产数据库 |
+| 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 331/331 通过；构建通过 |
+
+P2-A 只迁入 V2 Ask 事实。V1 Ask、`StudyRecord`、练习、错题、订正和任务仍是后续收口范围。
