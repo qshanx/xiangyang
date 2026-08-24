@@ -3,6 +3,15 @@ import type {
   LearningAccessRelations,
   LearningAccessRelationState,
 } from '../../implementation/learning-access-relations'
+import type { GuardianRelationChanges } from '../../implementation/guardian-relation-changes'
+import { guardianRelationFingerprint } from '../../implementation/guardian-relation-fingerprint'
+import { nextGuardianRelationStatus } from '../../implementation/guardian-relation-state-machine'
+import type {
+  GuardianRelationChange,
+  GuardianRelationChangeCommand,
+  GuardianRelationshipLabel,
+} from '../../public/v1'
+import { LearningRelationChangeError } from '../../public/v1'
 
 type InMemoryLearningAccessSeed = {
   actors?: Array<{
@@ -21,8 +30,107 @@ type InMemoryLearningAccessSeed = {
   }>
 }
 
-export class InMemoryLearningAccessRelations implements LearningAccessRelations {
-  constructor(private readonly seed: InMemoryLearningAccessSeed = {}) {}
+type GuardianRelationState = {
+  id: number
+  guardianRef: string
+  learnerRef: string
+  relationshipLabel?: GuardianRelationshipLabel
+  status: GuardianRelationChange['status']
+  stateVersion: number
+}
+
+export class InMemoryLearningAccessRelations implements LearningAccessRelations, GuardianRelationChanges {
+  private readonly guardianRelations: GuardianRelationState[]
+  private readonly relationEvents = new Map<string, {
+    fingerprint: string
+    result: GuardianRelationChange
+  }>()
+
+  constructor(private readonly seed: InMemoryLearningAccessSeed = {}) {
+    this.guardianRelations = (seed.guardianBindings ?? []).map((binding, index) => ({
+      id: index + 1,
+      guardianRef: binding.guardianRef,
+      learnerRef: binding.learnerRef,
+      status: 'active',
+      stateVersion: 1,
+    }))
+  }
+
+  async change(command: GuardianRelationChangeCommand): Promise<GuardianRelationChange> {
+    const eventKey = `${command.actor.actorId}:${command.context.idempotencyKey}`
+    const replay = this.relationEvents.get(eventKey)
+    const fingerprint = guardianRelationFingerprint(command)
+    if (replay) {
+      if (replay.fingerprint !== fingerprint) {
+        throw new LearningRelationChangeError('idempotency_conflict')
+      }
+      return { ...replay.result, replayed: true }
+    }
+
+    const actor = this.seed.actors?.find(item => item.actorRef === command.actor.actorId)
+    const guardian = this.seed.actors?.find(item => item.actorRef === command.guardianRef)
+    const learnerActor = this.seed.actors?.find(item => item.actorRef === command.learnerRef)
+    const learner = this.seed.learners?.find(item => item.learnerRef === command.learnerRef)
+    const activeTargetsRequired = command.action !== 'unbind_guardian_binding'
+    if (
+      actor?.active !== true
+      || !actor.roles.includes(command.actor.role)
+      || !guardian?.roles.includes('parent')
+      || !learnerActor?.roles.includes('student')
+      || !learner
+      || (activeTargetsRequired && (
+        guardian.active !== true
+        || learnerActor.active !== true
+        || learner.active !== true
+      ))
+    ) {
+      throw new LearningRelationChangeError('forbidden')
+    }
+    const existing = this.guardianRelations.find(
+      item => item.guardianRef === command.guardianRef && item.learnerRef === command.learnerRef,
+    )
+    const nextStatus = nextGuardianRelationStatus(command.action, existing?.status ?? null)
+    if (existing) {
+      existing.status = nextStatus
+      existing.stateVersion += 1
+      if (command.action === 'request_guardian_binding' && command.relationshipLabel) {
+        existing.relationshipLabel = command.relationshipLabel
+      }
+      const change = this.changeResult(existing, command)
+      this.relationEvents.set(eventKey, { fingerprint, result: change })
+      return change
+    }
+    const relation: GuardianRelationState = {
+      id: this.guardianRelations.length + 1,
+      guardianRef: command.guardianRef,
+      learnerRef: command.learnerRef,
+      relationshipLabel: command.relationshipLabel,
+      status: nextStatus,
+      stateVersion: 1,
+    }
+    this.guardianRelations.push(relation)
+    const change = this.changeResult(relation, command)
+    this.relationEvents.set(eventKey, { fingerprint, result: change })
+    return change
+  }
+
+  private changeResult(
+    relation: GuardianRelationState,
+    command: GuardianRelationChangeCommand,
+  ): GuardianRelationChange {
+    return {
+      relationRef: `guardian-relation:${relation.id}`,
+      guardianRef: relation.guardianRef,
+      learnerRef: relation.learnerRef,
+      ...(relation.relationshipLabel ? { relationshipLabel: relation.relationshipLabel } : {}),
+      status: relation.status,
+      stateVersion: relation.stateVersion,
+      correlationId: command.context.correlationId,
+      changedAt: command.context.occurredAt,
+      auditRef: `guardian-relation-event:${this.relationEvents.size + 1}`,
+      replayed: false,
+    }
+  }
 
   async inspect(actorRef: string, learnerRef: string): Promise<LearningAccessRelationState> {
     const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
@@ -31,8 +139,10 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations 
       actorActive: actor?.active === true,
       actorRoles: actor?.roles ?? [],
       learnerActive: learner?.active === true,
-      guardianLinked: this.seed.guardianBindings?.some(
-        item => item.guardianRef === actorRef && item.learnerRef === learnerRef,
+      guardianLinked: this.guardianRelations.some(
+        item => item.guardianRef === actorRef
+          && item.learnerRef === learnerRef
+          && item.status === 'active',
       ) ?? false,
       instructorAssignments: (this.seed.teachingAssignments ?? [])
         .filter(item => item.instructorRef === actorRef && item.learnerRef === learnerRef)

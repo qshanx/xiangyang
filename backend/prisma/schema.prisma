@@ -1745,3 +1745,47 @@ model AuditLog {
   @@index([createdAt])
   @@map("audit_logs")
 }
+
+// 亲子关系状态是申请、确认、拒绝和解绑的唯一真相；ParentChild 仅保留已生效关系的兼容投影。
+model GuardianRelationState {
+  id                Int      @id @default(autoincrement())
+  parentId          Int      @map("parent_id")
+  childId           Int      @map("child_id")
+  relationshipLabel String?  @map("relationship_label") @db.VarChar(20)
+  status            String   @db.VarChar(20)
+  version           Int      @default(1)
+  requestedAt       DateTime @map("requested_at")
+  confirmedAt       DateTime? @map("confirmed_at")
+  rejectedAt        DateTime? @map("rejected_at")
+  unboundAt         DateTime? @map("unbound_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([parentId, childId])
+  @@index([childId, status])
+  @@map("guardian_relation_states")
+}
+
+// 关系变更日志与状态同事务写入，也是幂等重放的持久化根据。
+model GuardianRelationEvent {
+  id                Int      @id @default(autoincrement())
+  relationStateId   Int      @map("relation_state_id")
+  parentId          Int      @map("parent_id")
+  childId           Int      @map("child_id")
+  actorRef          String   @map("actor_ref") @db.VarChar(80)
+  action            String   @db.VarChar(40)
+  fromStatus        String?  @map("from_status") @db.VarChar(20)
+  toStatus          String   @map("to_status") @db.VarChar(20)
+  relationshipLabel String?  @map("relationship_label") @db.VarChar(20)
+  stateVersion      Int      @map("state_version")
+  idempotencyKey    String   @map("idempotency_key") @db.VarChar(120)
+  inputHash         String   @map("input_hash") @db.Char(64)
+  requestId         String   @map("request_id") @db.VarChar(120)
+  correlationId     String   @map("correlation_id") @db.VarChar(120)
+  changedAt         DateTime @map("changed_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@unique([actorRef, idempotencyKey])
+  @@index([parentId, childId, changedAt])
+  @@index([relationStateId, changedAt])
+  @@map("guardian_relation_events")

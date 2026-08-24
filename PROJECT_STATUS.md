@@ -24,12 +24,12 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | P4-B LearningAccess 范围已与持续变动的家庭学习、教材脚本、产品架构/UI 原型工作树分离；本地 `main` 跟踪 `origin/main` | 本票单独提交；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
+| Git 文件级状态项 | P4-C 亲子关系生命周期已与持续变动的家庭学习、教材脚本、产品架构/UI 原型工作树分离；本地 `main` 跟踪 `origin/main` | 本票单独提交；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 3758 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 34 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | 本轮提交后 Git 跟踪 85 个 `*.spec.ts`、409 项；当前工作区另含 1 项未跟踪家庭测试，全量 410 项中 408 项沙箱内通过 + 2 项回环端口沙箱外复测通过；CI 344 项同口径；build 通过 | 保持 LearningUnit/Intervention/LearningAccess/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
-| 统一学习事实、事件、洞察与授权 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 已统一本人/家长/任课教师画像读取范围，教师只得到可证的非私密摘要范围 | 先补亲子申请/确认/解绑状态机，再开放 LearningProjection；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
+| 后端测试基线 | 本轮提交后 Git 跟踪 87 个 `*.spec.ts`、418 项；当前工作区另含 1 项未跟踪家庭测试，全量 419 项中 417 项沙箱内通过 + 2 项回环端口沙箱外复测通过；CI 353 项同口径；build 通过 | 保持 LearningUnit/Intervention/LearningAccess/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
+| 统一学习事实、事件、洞察与授权 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 已统一三端读取范围，并拥有亲子申请/确认/拒绝/解绑、幂等和审计 | 下一步开放 LearningProjection 役割同一 Insight；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 语义 Ask 只消费稳定引用和失败态 | 逐条收口 outline/section、V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 3 个文件；10/10 通过；build 通过 | 关键三端投影和权限路径有回归覆盖 | 黄 |
 | OCR 测试基线 | 3 个文件；8/8 通过 | HTTP Adapter 的成功、超时和降级路径持续覆盖 | 绿 |
@@ -42,7 +42,7 @@
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A/P2-C 已建立 LearningEvidence 单一 Interface 并接入 Ask/微测/阐述/订正/变式题/每日任务完成；练习和任务完成旁路已删除，但任务创建/反馈及其他旧写入仍在，不能表述为全部学习事实已收口。
 - P2-B 已建立 ContentSupply 稳定内容引用，并接入一条 V2 语义 Ask 纵向切片；outline/section、V1 Ask、原始查询和导入编排仍在兼容窗。
-- `learning-evidence.recorded.v1` 已通过事务型 Outbox 交付给最小 LearnerInsight；Insight 仍不对角色暴露。LearningAccess 已可返回 `learner_full | guardian_summary | instructor_summary` 范围并审计允许/拒绝；教师决策还携带可证班级/学科范围与排除私密内容的字段策略，但暂无生产调用方；下一步先完成亲子关系状态机，再由 LearningProjection 消费该范围。
+- `learning-evidence.recorded.v1` 已通过事务型 Outbox 交付给最小 LearnerInsight；Insight 仍不对角色暴露。LearningAccess 已可返回 `learner_full | guardian_summary | instructor_summary` 范围，并收口亲子关系全生命周期；教师决策还携带可证班级/学科范围与排除私密内容的字段策略，但暂无生产调用方；下一步由 LearningProjection 消费该范围。
 - `StudentService` 同时承担聊天、课程、练习、错题、任务、报告和来源文件访问，Interface 与实现都过宽。
 - 多个业务 Module 仍直接注入全局 Prisma；LearningEvidence 与内部 Insight 已拥有单一写入者，旧 `StudentPortrait`、任务创建/反馈和角色投影仍未归一。
 - `knowledge-admin`、`document-parser`、`outline`、`blockify`、`rag` 和 `ocr` 形成高耦合导入链，需通过教材导入用例而不是目录名验证改动。

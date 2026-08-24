@@ -4,6 +4,12 @@ import { PrismaLearningAccessAudit } from '../src/learning-core/access/adapters/
 import { PrismaLearningAccessRelations } from '../src/learning-core/access/adapters/prisma/prisma-learning-access-relations'
 import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
 
+const UNUSED_RELATION_CHANGES = {
+  change: async (): Promise<never> => {
+    throw new Error('relation changes are outside this authorization test')
+  },
+}
+
 test('the Prisma-backed public seam authorizes an active parent-child binding and records the decision', async () => {
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
@@ -29,6 +35,7 @@ test('the Prisma-backed public seam authorizes an active parent-child binding an
         },
       },
     }),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({
@@ -91,6 +98,7 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
         },
       },
     }),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({
@@ -155,6 +163,7 @@ test('subject instructors and assistants are denied until a class-subject assign
           },
         },
       }),
+      UNUSED_RELATION_CHANGES,
     )
 
     const decision = await access.authorize({
@@ -194,6 +203,7 @@ test('a claimed role not held by the actor is denied and marked suspicious in th
         },
       },
     }),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({

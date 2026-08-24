@@ -7,3 +7,4 @@
 | [0003](./0003-learning-events-use-transactional-outbox.md) | accepted | 学习事件使用事务型 Outbox 交付 |
 | [0004](./0004-learner-insight-is-a-rebuildable-internal-read-model.md) | accepted | LearnerInsight 是可重建的内部读模型 |
 | [0005](./0005-learning-access-centralizes-relationship-authorization.md) | accepted | LearningAccess 集中关系授权与访问审计 |
+| [0006](./0006-learning-access-owns-guardian-relation-lifecycle.md) | accepted | LearningAccess 拥有亲子关系生命周期 |

@@ -8,6 +8,12 @@ import {
   LearningAccessUnavailableError,
 } from '../src/learning-core/access/public/v1'
 
+const UNUSED_RELATION_CHANGES = {
+  change: async (): Promise<never> => {
+    throw new Error('relation changes are outside this authorization test')
+  },
+}
+
 test('a student is authorized to read their own learner insight through the public seam', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({
@@ -15,6 +21,7 @@ test('a student is authorized to read their own learner insight through the publ
       learners: [{ learnerRef: 'student:8', active: true }],
     }),
     new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({
@@ -46,6 +53,7 @@ test('a linked guardian receives only the learner summary projection scope', asy
       guardianBindings: [{ guardianRef: 'parent:12', learnerRef: 'student:8' }],
     }),
     new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({
@@ -76,6 +84,7 @@ test('a guardian without a binding is denied with no relationship details', asyn
       learners: [{ learnerRef: 'student:9', active: true }],
     }),
     new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({
@@ -112,6 +121,7 @@ test('an assigned instructor can read the learner insight in their teaching scop
       }],
     }),
     new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({
@@ -184,6 +194,7 @@ test('invalid requests fail before authorization dependencies are used', async (
           throw new Error('must not audit invalid requests')
         },
       },
+      UNUSED_RELATION_CHANGES,
     )
 
     await assert.rejects(
@@ -213,6 +224,7 @@ test('an instructor without a provable teaching scope is denied', async () => {
       }],
     }),
     new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
   )
 
   const decision = await access.authorize({
@@ -240,6 +252,7 @@ test('authorization fails closed with a stable error when its audit cannot be pe
         throw new Error('database connection details')
       },
     },
+    UNUSED_RELATION_CHANGES,
   )
 
   await assert.rejects(
@@ -270,6 +283,7 @@ test('authorization hides relationship-store failures behind the same stable una
       },
     },
     new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
   )
 
   await assert.rejects(
@@ -322,6 +336,7 @@ test('disabled accounts and unaudited administrator access remain denied', async
     const access = new LearningAccessHandler(
       new InMemoryLearningAccessRelations(scenario.seed),
       new InMemoryLearningAccessAudit(),
+      UNUSED_RELATION_CHANGES,
     )
     const decision = await access.authorize({
       actor: scenario.actor,

@@ -61,6 +61,35 @@ export type AuthorizationDecision =
       auditRef: string
     }
 
+export type GuardianRelationshipLabel = 'father' | 'mother' | 'guardian' | 'other'
+
+export type GuardianRelationChangeCommand = {
+  action:
+    | 'request_guardian_binding'
+    | 'confirm_guardian_binding'
+    | 'reject_guardian_binding'
+    | 'unbind_guardian_binding'
+  actor: ActorContext
+  guardianRef: string
+  learnerRef: string
+  relationshipLabel?: GuardianRelationshipLabel
+  context: LearningAccessContext & { idempotencyKey: string }
+}
+
+export type GuardianRelationChange = {
+  relationRef: string
+  guardianRef: string
+  learnerRef: string
+  relationshipLabel?: GuardianRelationshipLabel
+  status: 'pending' | 'active' | 'rejected' | 'unbound'
+  stateVersion: number
+  correlationId: string
+  changedAt: string
+  auditRef: string
+  replayed: boolean
+}
+
 export interface LearningAccess {
   authorize(query: AuthorizationQuery): Promise<AuthorizationDecision>
+  changeRelation(command: GuardianRelationChangeCommand): Promise<GuardianRelationChange>
 }

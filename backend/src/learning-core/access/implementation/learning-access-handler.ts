@@ -1,11 +1,14 @@
 import type {
   AuthorizationDecision,
   AuthorizationQuery,
+  GuardianRelationChange,
+  GuardianRelationChangeCommand,
   InstructorTeachingScope,
   LearningAccess,
 } from '../public/v1'
 import {
   LearningAccessInvalidRequestError,
+  LearningRelationChangeError,
   LearningAccessUnavailableError,
 } from '../public/v1'
 import type {
@@ -13,12 +16,30 @@ import type {
   UnauditedAuthorizationDecision,
 } from './learning-access-audit'
 import type { LearningAccessRelations } from './learning-access-relations'
+import type { GuardianRelationChanges } from './guardian-relation-changes'
+import { LearningCoreError } from '../../public/v1/errors'
 
 export class LearningAccessHandler implements LearningAccess {
   constructor(
     private readonly relations: LearningAccessRelations,
     private readonly audit: LearningAccessAudit,
+    private readonly relationChanges: GuardianRelationChanges,
   ) {}
+
+  async changeRelation(
+    command: GuardianRelationChangeCommand,
+  ): Promise<GuardianRelationChange> {
+    this.assertValidRelationChange(command)
+    try {
+      return await this.relationChanges.change(command)
+    } catch (error) {
+      if (error instanceof LearningRelationChangeError) throw error
+      throw new LearningCoreError(
+        'dependency_unavailable',
+        'Guardian relation change is unavailable',
+      )
+    }
+  }
 
   async authorize(query: AuthorizationQuery): Promise<AuthorizationDecision> {
     this.assertValidQuery(query)
@@ -42,6 +63,44 @@ export class LearningAccessHandler implements LearningAccess {
       || !this.isCanonicalUtcInstant(query.context.occurredAt)
     ) {
       throw new LearningAccessInvalidRequestError()
+    }
+  }
+
+  private assertValidRelationChange(command: GuardianRelationChangeCommand): void {
+    const validRelationshipLabel = command.relationshipLabel === undefined
+      || (
+        command.action === 'request_guardian_binding'
+        && ['father', 'mother', 'guardian', 'other'].includes(command.relationshipLabel)
+      )
+    const actorCanRequest = command.action === 'request_guardian_binding'
+      && command.actor.role === 'parent'
+      && command.actor.actorId === command.guardianRef
+    const actorCanDecide = (
+      command.action === 'confirm_guardian_binding'
+      || command.action === 'reject_guardian_binding'
+    )
+      && (
+        (command.actor.role === 'student' && command.actor.actorId === command.learnerRef)
+        || command.actor.role === 'admin'
+      )
+    const actorCanUnbind = command.action === 'unbind_guardian_binding'
+      && (
+        (command.actor.role === 'parent' && command.actor.actorId === command.guardianRef)
+        || (command.actor.role === 'student' && command.actor.actorId === command.learnerRef)
+        || command.actor.role === 'admin'
+      )
+    if (
+      (!actorCanRequest && !actorCanDecide && !actorCanUnbind)
+      || !validRelationshipLabel
+      || !this.isCanonicalRef(command.actor.actorId, command.actor.role)
+      || !this.isCanonicalRef(command.guardianRef, 'parent')
+      || !this.isCanonicalRef(command.learnerRef, 'student')
+      || !command.context.requestId.trim()
+      || !command.context.idempotencyKey.trim()
+      || !command.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(command.context.occurredAt)
+    ) {
+      throw new LearningCoreError('invalid_command', 'Guardian relation change command is invalid')
     }
   }
 

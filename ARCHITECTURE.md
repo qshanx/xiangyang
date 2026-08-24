@@ -4,15 +4,15 @@
 
 ## 1. 架构摘要
 
-当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、LearningAccess、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口或角色 HTTP 暴露。LearningAccess 已统一学生本人、存量亲子绑定和可验证任课范围的画像读取决策与审计，教师只获得排除私密内容的受限摘要，但尚未开放角色投影或关系变更。教师发布、家长支持、授权后的角色投影和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
+当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、LearningAccess、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口或角色 HTTP 暴露。LearningAccess 已统一本人、已确认亲子关系和可验证任课范围的画像读取决策与审计，亲子申请/确认/拒绝/解绑、幂等和变更审计已收口到同一 Interface；待确认不授权，解绑立即失效。教师发布、家长支持、授权后的角色投影和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
 
 ## 2. Module 权责与状态归属
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |
 |---|---|---|---|---|---|
 | Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 状态 | `frontend/src/api/` | 业务服务 HTTP | 四类路由与角色限制已存在；家长学习投影和部分教师学情仍为占位，教师资源管理已有部分真实接口 |
-| Identity & Access | 登录、用户、角色、权限和班级/亲子关系维护 | `User`、角色权限、班级成员和存量亲子关系 | Nest Controller + Guard | Prisma | 亲子申请/确认/解绑状态机尚未建立；不对外决定学习投影范围 |
-| Learning Access P4-B | 对学习资源集中做角色真实性、关系和投影范围决策，并审计每次决策 | 不拥有关系真相；只追加现有 `AuditLog` | `LearningAccess.authorize` | Identity 关系表、PostgreSQL/Prisma | 当前只激活 `learner_insight.read`；绑定变更、管理员特授和角色投影未激活 |
+| Identity & Access | 登录、用户、角色、权限和班级成员维护 | `User`、角色权限和班级成员 | Nest Controller + Guard | Prisma | 不对外决定学习投影范围；亲子关系生命周期由 LearningAccess 拥有 |
+| Learning Access P4-B/P4-C | 集中管理亲子关系生命周期，并对学习资源做角色、关系和投影范围决策 | `GuardianRelationState/Event`；追加访问 `AuditLog`；`ParentChild` 为 active 兼容投影 | `LearningAccess.authorize/changeRelation` | Identity 账号/角色、PostgreSQL/Prisma | 已激活 `learner_insight.read` 与亲子关系变更；对外 HTTP Adapter、管理员特授和角色投影未激活 |
 | Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正与变式题实现修改旧练习/错题表 | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、AI Gateway；不直接依赖角色 Module | P3 功能闭环与三条原子证据链已进入统一 Interface；新旧微测 HTTP 入口共用同一命令与状态机 |
 | Learning Evidence P2-A/P2-D | 类型化记录、原子批量、业务幂等、冲突识别、按学生查询，并为新事实生成版本化事件 | 追加式 `LearningEvidenceRecord`、幂等键、证据来源和同事务 `LearningEventOutbox` | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/Intervention | 已接入的事实链都有 Outbox；任务创建/反馈与其他旧进度写入尚未收口 |
 | Learning Events P2-D | 提交后扫描 Outbox、顺序调用进程内订阅者、成功确认、失败或无订阅者时延迟重试 | `LearningEventOutbox` 的交付状态、次数、下次可用时间和错误摘要 | `LearningEvents.subscribe(eventType, subscriber)` | PostgreSQL/Prisma、进程内 subscriber | 当前只有 `learning-evidence.recorded.v1`；已接 Insight，尚无三端投影订阅者或外部消息代理 |
@@ -181,7 +181,7 @@ flowchart LR
 | 学习事实 Seam | 公共入口导出 `LearningEvidenceReader`；写入 Interface 保留在 `learning-core/evidence/public/v1` 内部 | 受信任的 LearningUnit/任务 Module 写；未来投影 Module 读 | 生产 `PrismaLearningEvidenceAdapter`；测试 `InMemoryLearningEvidence` | 角色 Controller 不得直接写入；批量写入必须原子化 |
 | 学习事件 Seam | 公共入口导出 `LearningEvents` 和 `LEARNING_EVENTS` | 当前 LearnerInsight；未来 LearningProjection 和干预 Module | 生产 `InProcessLearningEvents` + Prisma Outbox；测试使用 In-memory Outbox | 事实与事件同事务；提交后至少一次；无订阅者不确认；订阅者按 `eventId` 幂等；事件不含私密证据详情 |
 | 学习者洞察内部 Seam | `backend/src/learning-core/insight/public/v1/` 只导出 Reader；根公共入口不导出 | 后续 LearningProjection，不允许角色 Controller 直接依赖 | 生产 Prisma 快照/凭证 + 事件订阅；测试 In-memory Store | LearningEvidence 是真相；Insight 可重建；角色读取必须经 LearningAccess 和 LearningProjection |
-| 学习授权 Seam | 根公共入口导出 `LearningAccess` 和 `LEARNING_ACCESS` | 后续 LearningProjection 与其他受信任核心 Module | 生产 Prisma 关系 + AuditLog Adapter；测试 In-memory 关系/审计 Adapter | 只接受受信任 ActorContext；同时核对实际角色/账号/关系；教师决策携带班级/学科范围与排除私密内容的字段策略；范围不可证则拒绝；审计失败则失败关闭 |
+| 学习授权 Seam | 根公共入口导出 `LearningAccess` 和 `LEARNING_ACCESS` | 后续 LearningProjection 与其他受信任核心 Module | 生产 Prisma 关系状态/事件 + active 兼容投影 + AuditLog Adapter；测试 In-memory Adapter | 只接受受信任 ActorContext；关系变更幂等、可审计并核对实际角色/账号；待确认不授权、解绑立即失效；教师决策携带可证范围与排除私密内容字段策略；依赖/审计失败则失败关闭 |
 | 内容供给 Seam | 公共入口导出 `ContentSupply` 和 `CONTENT_SUPPLY` | LearningUnit 与未来测评/推荐 Module；当前调用方是 V2 Ask | 生产 `PrismaContentSupplyAdapter`；测试 `InMemoryContentSupply` | 调用方不得读取解析、向量、文件路径或 ORM 字段；内容访问经内部 ContentAccess |
 | AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式与 V1 SSE LLM 兼容实现 | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
