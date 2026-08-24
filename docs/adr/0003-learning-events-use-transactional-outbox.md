@@ -16,7 +16,7 @@ status: accepted
 
 - 每条事件有稳定 `eventId`；消费者必须保存或推导已处理 eventId，重复收到同一事件不得重复累计画像、提醒或任务。
 - 当前只激活 `learning-evidence.recorded.v1`。事件 payload 只携带稳定引用和类型化结果，不携带私密 AI 对话、完整单题答案、输入指纹或未裁剪备注。
-- 当前生产 Adapter 是 Prisma Outbox + 单体内 `InProcessLearningEvents`。订阅失败保留 pending 状态并延迟重试；没有订阅者时视为当前进程已完成广播。
+- 当前生产 Adapter 是 Prisma Outbox + 单体内 `InProcessLearningEvents`。订阅失败或尚无订阅者时都保留 pending 状态并延迟重试；全部当前订阅者成功接收后才标记 published。
 - 当前每条学习证据本身是独立 aggregate，单个 aggregate 只有一个 recorded 事件；不承诺跨 aggregate 全局顺序。未来引入同 aggregate 多版本事件或多实例 Pump 前，必须增加数据库 claim/lease 或外部消息代理 Adapter。
 - `LearningEventOutbox` 不是角色端查询表，也不是永久审计真相；可审计真相仍是追加式 `LearningEvidenceRecord`。投影需要历史重建时从 LearningEvidence Reader 回放，而不是依赖已发布 Outbox。
 - 发布采用 expand-first：先执行新增表 migration，再发布事实写入和 Pump。回滚应用时保留 Outbox 和事实；已经被消费者处理的事件不得通过删表“撤回”。

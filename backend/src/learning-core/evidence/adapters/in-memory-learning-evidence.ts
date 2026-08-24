@@ -45,12 +45,43 @@ export class InMemoryLearningEvidence implements LearningEvidence {
 
   async query(query: LearningEvidenceQuery) {
     const limit = query.limit ?? 100
-    const records = this.records
+    const cursor = query.cursor
+      ? this.records.find(record => (
+          record.evidenceRef === query.cursor && record.learnerRef === query.learnerRef
+        ))
+      : undefined
+    if (query.cursor) {
+      this.readEvidenceId(query.cursor)
+      if (!cursor) throw new Error('learning_evidence_cursor_not_found')
+    }
+    const matches = this.records
       .filter(record => record.learnerRef === query.learnerRef)
       .filter(record => !query.idempotencyKey || record.idempotencyKey === query.idempotencyKey)
       .filter(record => !query.behaviorTypes || query.behaviorTypes.includes(record.behaviorType))
       .filter(record => !query.sourceRef || record.source.ref === query.sourceRef)
-      .slice(0, limit)
-    return { records }
+      .filter(record => !cursor || this.compareRecords(record, cursor) > 0)
+      .sort((left, right) => this.compareRecords(left, right))
+    const records = matches.slice(0, limit)
+    return {
+      records,
+      ...(matches.length > limit && records.length
+        ? { nextCursor: records[records.length - 1].evidenceRef }
+        : {}),
+    }
+  }
+
+  private readEvidenceId(evidenceRef: string): number {
+    const id = Number(evidenceRef.slice('learning-evidence:'.length))
+    if (!evidenceRef.startsWith('learning-evidence:') || !Number.isInteger(id) || id <= 0) {
+      throw new Error('invalid_learning_evidence_cursor')
+    }
+    return id
+  }
+
+  private compareRecords(left: LearningEvidenceRecord, right: LearningEvidenceRecord): number {
+    const occurredAtOrder = Date.parse(right.occurredAt) - Date.parse(left.occurredAt)
+    return occurredAtOrder || (
+      this.readEvidenceId(right.evidenceRef) - this.readEvidenceId(left.evidenceRef)
+    )
   }
 }

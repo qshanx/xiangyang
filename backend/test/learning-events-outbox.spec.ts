@@ -130,6 +130,49 @@ test('failed in-process delivery remains pending and can be retried', async () =
   assert.equal(attempts, 2)
 })
 
+test('an event stays pending until its first in-process subscriber is ready', async () => {
+  const outbox = new InMemoryLearningEventOutbox()
+  const events = new InProcessLearningEvents()
+  const dispatcher = new LearningEventOutboxDispatcher(outbox, events, 1_000)
+  const delivered: string[] = []
+  await outbox.append(recordedEvent('learning-evidence-recorded:10'))
+
+  assert.deepEqual(await dispatcher.dispatchPending({
+    now: new Date('2026-08-24T09:00:00.000Z'),
+    limit: 10,
+  }), { selected: 1, published: 0, failed: 1 })
+
+  events.subscribe('learning-evidence.recorded.v1', event => {
+    delivered.push(event.eventId)
+  })
+  assert.deepEqual(await dispatcher.dispatchPending({
+    now: new Date('2026-08-24T09:00:01.000Z'),
+    limit: 10,
+  }), { selected: 1, published: 1, failed: 0 })
+  assert.deepEqual(delivered, ['learning-evidence-recorded:10'])
+})
+
+function recordedEvent(eventId: string) {
+  const evidenceId = eventId.slice('learning-evidence-recorded:'.length)
+  return {
+    eventId,
+    eventType: 'learning-evidence.recorded.v1' as const,
+    aggregateRef: `learning-evidence:${evidenceId}`,
+    stateVersion: 1,
+    correlationId: 'cycle-retry-1',
+    occurredAt: '2026-08-24T09:00:00.000Z',
+    payload: {
+      evidenceRef: `learning-evidence:${evidenceId}`,
+      learnerRef: 'student:8',
+      behaviorType: 'tutor_answered' as const,
+      source: { type: 'learning_unit' as const, ref: 'student-v2:41' },
+      contentRefs: ['document:9'],
+      knowledgePointRefs: [],
+      result: { status: 'completed' as const, stateVersion: 1 },
+    },
+  }
+}
+
 function createPrismaHarness() {
   const state = {
     evidenceRows: [] as any[],

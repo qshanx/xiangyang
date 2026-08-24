@@ -153,3 +153,19 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 | 当前工作区后端全量 | `node --test --test-reporter=tap --require ts-node/register test/*.spec.ts` | 377 项中 375 项在受限沙箱通过；2 项 `proxyFetch` 在允许回环端口的环境复测 2/2 通过 |
 
 本轮提交后 Git 跟踪范围共有 80 个 `*.spec.ts`、376 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，因此全量 glob 为 377 项。Outbox migration 尚未应用生产，发布必须先迁表再发布写入/Pump。当前只有进程内 Adapter，没有外部消息代理和持久化消费者 offset。
+
+## 2026-08-24 P4-A LearnerInsight 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 归约语义（TEST-INSIGHT-001） | `learner-insight-interface.spec.ts` | 不完美微测、普通满分、费曼阐述、纠错、变式题、乱序与同毫秒 evidenceId 顺序均形成确定性阶段；变式/纠错不越权宣称掌握 |
+| 幂等与可重建 | `learner-insight-interface.spec.ts` | 重复事件只累计一次；复合游标分页回放得到与在线消费相同快照；重建一个学生不清除其他学生凭证 |
+| Prisma 事务与并发 | `learner-insight-prisma.spec.ts` | 同一学生事务级串行；事件凭证与快照同事务；快照失败回滚凭证；替换只影响目标学生 |
+| Outbox 自动订阅 | `learner-insight-events.spec.ts`、`learning-events-outbox.spec.ts` | Nest 订阅者消费 committed event；未注册订阅者时事件保持 pending；解绑后不会被误确认 |
+| Interface 边界 | `learning-core-public-interface.spec.ts` | Insight 根公共入口不导出；子模块只读 Interface 只有 `snapshot`，不暴露 consume/rebuild/Prisma/Nest/事件载荷 |
+| Schema / 构建 | `npx prisma validate`；`npm run build` | Prisma Schema 有效；Nest 构建通过；未操作生产数据库 |
+| 聚焦影响集 | 证据、Outbox、Insight、公共边界 6 个 spec | 34/34 通过 |
+| 当前工作区 CI | `npm run test:ci` | 330 项中 328 项在受限沙箱通过；2 项 `proxyFetch` 回环端口测试沙箱外复测 2/2 通过 |
+| 当前工作区后端全量 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 396 项中 394 项在受限沙箱通过；相同 2 项回环端口测试沙箱外复测 2/2 通过 |
+
+本轮提交后 Git 跟踪范围将有 83 个 `*.spec.ts`、395 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，因此全量 glob 为 84 个文件、396 项。Insight migration 尚未应用生产；发布必须依次具备 LearningEvidence、LearningEventOutbox、LearnerInsight 新表后再启动消费者。当前不接角色页面，也不发布 `learner-insight.updated.v1`。

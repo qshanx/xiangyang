@@ -68,6 +68,26 @@ test('the public LearningEvents Interface does not expose Outbox delivery machin
   assert.doesNotMatch(source, /Outbox|Prisma|Nest|attempts|publishedAt|availableAt/)
 })
 
+test('LearnerInsight remains internal and exposes only a read snapshot seam', () => {
+  const rootEntry = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/public/v1/index.ts',
+  ), 'utf8')
+  const insightInterface = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/insight/public/v1/learner-insight.interface.ts',
+  ), 'utf8')
+  const nestModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/learning-core.nest-module.ts',
+  ), 'utf8')
+
+  assert.doesNotMatch(rootEntry, /LearnerInsight|LEARNER_INSIGHT/)
+  assert.match(insightInterface, /interface LearnerInsightReader/)
+  assert.doesNotMatch(insightInterface, /consume\(|rebuild\(|Prisma|Nest|LearningEvidenceRecordedEvent/)
+  assert.doesNotMatch(nestModule, /exports: \[[^\]]*LearnerInsightNestModule/)
+})
+
 test('learning-core never imports student role Modules', () => {
   const root = join(process.cwd(), 'src/learning-core')
   const violations = listTypeScriptFiles(root).flatMap(file => {

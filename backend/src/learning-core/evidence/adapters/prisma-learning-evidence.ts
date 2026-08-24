@@ -80,17 +80,37 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
 
   async query(query: LearningEvidenceQuery) {
     const learnerId = this.readLearnerId(query.learnerRef)
+    const cursorId = query.cursor ? this.readEvidenceId(query.cursor) : undefined
+    const cursor = cursorId
+      ? await this.store.learningEvidenceRecord.findUnique({ where: { id: cursorId } })
+      : undefined
+    if (cursorId && (!cursor || cursor.learnerId !== learnerId)) {
+      throw new Error('learning_evidence_cursor_not_found')
+    }
+    const limit = query.limit ?? 100
     const rows = await this.store.learningEvidenceRecord.findMany({
       where: {
         learnerId,
+        ...(cursorId && cursor ? {
+          OR: [
+            { occurredAt: { lt: new Date(cursor.occurredAt) } },
+            { occurredAt: new Date(cursor.occurredAt), id: { lt: cursorId } },
+          ],
+        } : {}),
         ...(query.idempotencyKey ? { idempotencyKey: query.idempotencyKey } : {}),
         ...(query.behaviorTypes ? { behaviorType: { in: query.behaviorTypes } } : {}),
         ...(query.sourceRef ? { sourceRef: query.sourceRef } : {}),
       },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-      take: query.limit ?? 100,
+      take: limit + 1,
     })
-    return { records: rows.map(row => this.toRecord(row)) }
+    const selected = rows.slice(0, limit)
+    return {
+      records: selected.map(row => this.toRecord(row)),
+      ...(rows.length > limit && selected.length
+        ? { nextCursor: `learning-evidence:${selected[selected.length - 1].id}` }
+        : {}),
+    }
   }
 
   private async recordOne(
@@ -175,6 +195,14 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
     const value = Number(learnerRef.slice('student:'.length))
     if (!learnerRef.startsWith('student:') || !Number.isInteger(value) || value <= 0) {
       throw new Error('invalid_learning_evidence_learner_ref')
+    }
+    return value
+  }
+
+  private readEvidenceId(evidenceRef: string): number {
+    const value = Number(evidenceRef.slice('learning-evidence:'.length))
+    if (!evidenceRef.startsWith('learning-evidence:') || !Number.isInteger(value) || value <= 0) {
+      throw new Error('invalid_learning_evidence_cursor')
     }
     return value
   }

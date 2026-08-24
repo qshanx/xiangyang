@@ -123,11 +123,13 @@ export type LearningEvidenceQuery = {
   idempotencyKey?: string
   behaviorTypes?: LearningEvidenceBehaviorType[]
   sourceRef?: string
+  cursor?: string
   limit?: number
 }
 
 export type LearningEvidenceQueryResult = {
   records: LearningEvidenceRecord[]
+  nextCursor?: string
 }
 
 export interface LearningEvidenceWriter {

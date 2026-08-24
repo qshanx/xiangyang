@@ -4,7 +4,7 @@
 
 ## 1. 架构摘要
 
-当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实现在与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后由进程内分发器至少一次交付；教师发布、家长支持、画像/角色投影和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
+当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口或角色 HTTP 暴露。教师发布、家长支持、授权后的角色投影和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
 
 ## 2. Module 权责与状态归属
 
@@ -14,7 +14,8 @@
 | Identity & Access | 登录、用户、角色、权限、班级关系 | `User`、角色权限、班级成员关系 | Nest Controller + Guard | Prisma | 亲子与任课关系已在 Schema，但协同访问 Interface 尚未统一 |
 | Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正与变式题实现修改旧练习/错题表 | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、AI Gateway；不直接依赖角色 Module | P3 功能闭环与三条原子证据链已进入统一 Interface；新旧微测 HTTP 入口共用同一命令与状态机 |
 | Learning Evidence P2-A/P2-D | 类型化记录、原子批量、业务幂等、冲突识别、按学生查询，并为新事实生成版本化事件 | 追加式 `LearningEvidenceRecord`、幂等键、证据来源和同事务 `LearningEventOutbox` | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/Intervention | 已接入的事实链都有 Outbox；任务创建/反馈与其他旧进度写入尚未收口 |
-| Learning Events P2-D | 提交后扫描 Outbox、顺序调用进程内订阅者、成功确认、失败延迟重试 | `LearningEventOutbox` 的交付状态、次数、下次可用时间和错误摘要 | `LearningEvents.subscribe(eventType, subscriber)` | PostgreSQL/Prisma、进程内 subscriber | 当前只有 `learning-evidence.recorded.v1`；消费者必须按 eventId 幂等，尚无画像/三端投影订阅者或外部消息代理 |
+| Learning Events P2-D | 提交后扫描 Outbox、顺序调用进程内订阅者、成功确认、失败或无订阅者时延迟重试 | `LearningEventOutbox` 的交付状态、次数、下次可用时间和错误摘要 | `LearningEvents.subscribe(eventType, subscriber)` | PostgreSQL/Prisma、进程内 subscriber | 当前只有 `learning-evidence.recorded.v1`；已接 Insight，尚无三端投影订阅者或外部消息代理 |
+| Learner Insight P4-A | 从追加式证据归约知识点阶段和活动计数，提供可重建内部快照 | `LearnerInsightSnapshot` 与每事件处理凭证 | 子模块内 `LearnerInsightReader.snapshot`；根 `public/v1` 不导出 | LearningEvidenceReader、LearningEvents、PostgreSQL/Prisma | 已支持幂等、乱序、并发串行和重建；稳定掌握、风险/习惯和角色投影未激活 |
 | Intervention P2-C/P5 首切片 | 完成学习任务并隐藏归属校验、状态转换、幂等、证据和事务 | 当前仅拥有 `StudyTasksDaily` 的完成转换；其他任务写入仍在兼容窗 | `Intervention.dispatch(complete_task)` | LearningEvidence、PostgreSQL/Prisma；不依赖角色 Module | 学生每日任务完成已接入；发布、进度、反馈和家长支持尚未激活 |
 | Content Supply P2-B | 按调用者和稳定内容引用提供可用教材片段与来源身份 | 不拥有业务真相；封装内容访问、知识库/文档派生状态读取与 RAG 调用 | `ContentSupply.resolve` | 内部 ContentAccess、Prisma、RAG | V2 Ask 三种检索模式已接入；原始教材查询与导入命令尚未收口 |
 | Student V1 | 学生问答、课程、练习、错题、任务、报告与来源访问 | 多个学习相关表、聊天 V1 | `/student/*`；问答/练习由 LearningUnit、任务完成由 Intervention 适配 | Prisma、RAG、AI Router、Auth | 内部仍过宽；SSE 与任务完成已迁出部分复杂性，但状态所有权与其他 Module 仍重叠 |
@@ -64,6 +65,8 @@ flowchart LR
     EVIDENCE --> OUTBOX["LearningEventOutbox\npending / published / retry"]
     PUMP["Outbox Pump"] --> OUTBOX
     PUMP --> EVENTS["LearningEvents public/v1\nsubscribe"]
+    EVENTS --> INSIGHT["LearnerInsight internal\nidempotent reduce / rebuild"]
+    INSIGHT --> DB
     CORE -->|"micro / correction / variant transactions"| EVIDENCE
     CORE -->|"WrongQuestion + Review"| DB
     INTERVENTION -->|"task state + task_completed\none transaction"| EVIDENCE
@@ -175,7 +178,8 @@ flowchart LR
 |---|---|---|---|---|
 | 学习核心统一公共入口 | `backend/src/learning-core/public/v1/` | Student V1/V2 Controller、未来家长/教师/业务 Module | `LearningRuntimeNestModule` 在外层组合生产 LearningUnit/Intervention Adapter；测试使用 In-memory Adapter | 新增业务 Module 不得 import `implementation/`、`adapters/`、`compatibility/`；仅组合根和登记在迁移清单中的 Legacy Adapter 可临时例外 |
 | 学习事实 Seam | 公共入口导出 `LearningEvidenceReader`；写入 Interface 保留在 `learning-core/evidence/public/v1` 内部 | 受信任的 LearningUnit/任务 Module 写；未来投影 Module 读 | 生产 `PrismaLearningEvidenceAdapter`；测试 `InMemoryLearningEvidence` | 角色 Controller 不得直接写入；批量写入必须原子化 |
-| 学习事件 Seam | 公共入口导出 `LearningEvents` 和 `LEARNING_EVENTS` | 未来 LearnerInsight、LearningProjection 和干预 Module | 生产 `InProcessLearningEvents` + Prisma Outbox；测试使用 In-memory Outbox | 事实与事件同事务；提交后至少一次；订阅者按 `eventId` 幂等；事件不含私密证据详情 |
+| 学习事件 Seam | 公共入口导出 `LearningEvents` 和 `LEARNING_EVENTS` | 当前 LearnerInsight；未来 LearningProjection 和干预 Module | 生产 `InProcessLearningEvents` + Prisma Outbox；测试使用 In-memory Outbox | 事实与事件同事务；提交后至少一次；无订阅者不确认；订阅者按 `eventId` 幂等；事件不含私密证据详情 |
+| 学习者洞察内部 Seam | `backend/src/learning-core/insight/public/v1/` 只导出 Reader；根公共入口不导出 | 后续 LearningProjection，不允许角色 Controller 直接依赖 | 生产 Prisma 快照/凭证 + 事件订阅；测试 In-memory Store | LearningEvidence 是真相；Insight 可重建；角色读取必须经 LearningAccess 和 LearningProjection |
 | 内容供给 Seam | 公共入口导出 `ContentSupply` 和 `CONTENT_SUPPLY` | LearningUnit 与未来测评/推荐 Module；当前调用方是 V2 Ask | 生产 `PrismaContentSupplyAdapter`；测试 `InMemoryContentSupply` | 调用方不得读取解析、向量、文件路径或 ORM 字段；内容访问经内部 ContentAccess |
 | AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式与 V1 SSE LLM 兼容实现 | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |

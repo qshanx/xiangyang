@@ -252,6 +252,91 @@ test('evidence rejects behavior payloads that cannot be interpreted by future pr
   )
 })
 
+test('evidence pagination follows occurredAt and id without skipping a late-recorded fact', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  await evidence.record([
+    { ...fact, idempotencyKey: 'page-1', occurredAt: '2026-08-24T10:00:00.000Z' },
+    { ...fact, idempotencyKey: 'page-2', occurredAt: '2026-08-24T12:00:00.000Z' },
+    { ...fact, idempotencyKey: 'page-3', occurredAt: '2026-08-24T09:00:00.000Z' },
+  ], context)
+
+  const first = await evidence.query({ learnerRef: 'student:8', limit: 2 })
+  const second = await evidence.query({
+    learnerRef: 'student:8',
+    limit: 2,
+    cursor: first.nextCursor,
+  })
+
+  assert.deepEqual(first.records.map(record => record.evidenceRef), [
+    'learning-evidence:2',
+    'learning-evidence:1',
+  ])
+  assert.equal(first.nextCursor, 'learning-evidence:1')
+  assert.deepEqual(second.records.map(record => record.evidenceRef), ['learning-evidence:3'])
+  assert.equal(second.nextCursor, undefined)
+})
+
+test('the Prisma Adapter uses the same composite evidence cursor as its ordering', async () => {
+  const cursorOccurredAt = new Date('2026-08-24T10:00:00.000Z')
+  const cursorRow = {
+    id: 2,
+    learnerId: 8,
+    behaviorType: fact.behaviorType,
+    sourceType: fact.source.type,
+    sourceRef: fact.source.ref,
+    contentRefs: fact.contentRefs,
+    knowledgePointRefs: fact.knowledgePointRefs,
+    occurredAt: cursorOccurredAt,
+    result: fact.result,
+    requestId: context.requestId,
+    correlationId: context.correlationId,
+    idempotencyKey: 'page-cursor',
+    payloadHash: 'page-cursor-hash',
+  }
+  let queryArgs: any
+  const store: any = {
+    learningEvidenceRecord: {
+      findUnique: async ({ where }: any) => where.id === 2 ? cursorRow : null,
+      createMany: async () => ({ count: 0 }),
+      findMany: async (args: any) => {
+        queryArgs = args
+        return []
+      },
+    },
+  }
+  const evidence = new PrismaLearningEvidenceAdapter(withOutbox(store))
+
+  await evidence.query({
+    learnerRef: 'student:8',
+    cursor: 'learning-evidence:2',
+    limit: 10,
+  })
+
+  assert.deepEqual(queryArgs.where, {
+    learnerId: 8,
+    OR: [
+      { occurredAt: { lt: cursorOccurredAt } },
+      { occurredAt: cursorOccurredAt, id: { lt: 2 } },
+    ],
+  })
+  assert.deepEqual(queryArgs.orderBy, [{ occurredAt: 'desc' }, { id: 'desc' }])
+})
+
+test('the in-memory evidence order compares instants instead of timestamp text', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  await evidence.record([
+    { ...fact, idempotencyKey: 'offset-older', occurredAt: '2026-08-24T10:00:00.000+08:00' },
+    { ...fact, idempotencyKey: 'utc-newer', occurredAt: '2026-08-24T03:00:00.000Z' },
+  ], context)
+
+  const result = await evidence.query({ learnerRef: 'student:8' })
+
+  assert.deepEqual(result.records.map(record => record.idempotencyKey), [
+    'utc-newer',
+    'offset-older',
+  ])
+})
+
 function withOutbox(store: any) {
   const rows: any[] = []
   store.learningEventOutbox = {

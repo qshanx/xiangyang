@@ -47,3 +47,5 @@
 ## [2026-08-24] refactor | 激活 Intervention v1 `complete_task` 首切片；学生每日任务状态与 `task_completed` 事实同事务，支持跨请求重放、同键冲突和证据失败回滚，旧 HTTP 响应与稳定错误语义保留；暂存区影响集 37/37、构建通过，当前工作区后端 373 项中 371 项沙箱内通过、2 项回环端口沙箱外复测通过
 
 ## [2026-08-24] refactor | 激活 P2-D `learning-evidence.recorded.v1` 事务型 Outbox 和 `LearningEvents.subscribe`；全部新学习事实与事件同事务，相同事实重放不重复发事件，提交后进程内至少一次分发且失败延迟重试；后端全量 377 项中 375 项沙箱内通过、2 项回环端口沙箱外复测通过，Prisma Schema 与构建通过，未操作生产数据库
+
+## [2026-08-24] refactor | 激活 P4-A 最小 LearnerInsight；按 eventId 幂等消费学习证据事件，以 UTC 时间和数字 evidenceId 抵抗乱序/同毫秒覆盖，使用学生级事务锁与重建版本栅栏避免并发丢更新，并支持从复合游标 LearningEvidence 全量重建；Insight 保持内部且不从根 Nest Module 导出，角色端未接入；后端全量 396 项中 394 项沙箱内通过、2 项回环端口沙箱外复测通过，Prisma Schema 与构建通过，未操作生产数据库

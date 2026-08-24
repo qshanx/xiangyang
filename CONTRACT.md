@@ -1,6 +1,6 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
-> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask、LearningEvidence v1 与 ContentSupply v1 内部 Interface 已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
+> 本文档记录从当前代码反推并验证的对外基线。2026-08-24 起，LearningUnit Ask、LearningEvidence v1、ContentSupply v1 与内部 LearnerInsight 快照已激活；对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
 ## 全局 HTTP 契约
 
@@ -257,7 +257,7 @@ interface LearningEvidence {
 
 - 每条事实必须包含全局幂等键、学生引用、行为类型、来源类型/引用、内容引用、知识点引用、发生时间和类型化结果；`requestId/correlationId/causationId` 由受信任调用上下文提供。
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
-- `query` 第一版只提供按学生、行为、来源和数量裁剪的事实读取；调用方不接触 Prisma Model、表名或数据库 ID，事实引用统一为 `learning-evidence:<id>`。
+- `query` 提供按学生、行为、来源和数量裁剪的事实读取，并以 `occurredAt + evidenceId` 复合顺序返回不透明游标；调用方不接触 Prisma Model、表名或裸数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
 - 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、错题订正、变式题和 `Intervention.complete_task` 会写入类型化证据。Ask、微测、订正、变式题与任务完成的业务状态/事实各自同事务；微测相同输入重放不重复创建 `StudyRecord` 或累积错题，同键不同答案返回 `idempotency_conflict`。
 - V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
@@ -280,10 +280,28 @@ interface LearningEvents {
 
 - 新增事实、对应 `learning-evidence.recorded.v1` 和业务状态处于同一 Prisma 事务；事实或 Outbox 任一写入失败，整个业务动作回滚。相同事实重放不会生成第二条事件。
 - 事件固定包含 `eventId/eventType/aggregateRef/stateVersion/correlationId/causationId/occurredAt/payload`。payload 只含证据引用、学生引用、行为/来源、内容/知识点引用和类型化结果，不复制 `evidence.summary/inputHash`、私密问答正文或完整答案。
-- 事务提交后，`LearningEventOutboxPump` 通过 `InProcessLearningEvents` 至少一次交付。订阅者异常时记录尝试次数和错误摘要，5 秒后可重试；只有全部当前订阅者成功后才标记 `published`。
+- 事务提交后，`LearningEventOutboxPump` 通过 `InProcessLearningEvents` 至少一次交付。订阅者异常或尚无订阅者时记录尝试次数和错误摘要，5 秒后可重试；只有全部当前订阅者成功后才标记 `published`。
 - 至少一次意味着订阅者必须按 `eventId` 幂等。当前事件以不可变 `learning-evidence:<id>` 为 aggregate，每个 aggregate 只有 stateVersion 1 或事实结果版本；不承诺跨 aggregate 全局顺序。
 - 当前 Adapter 只覆盖单体进程内订阅，没有持久化消费者 offset，也不是跨服务消息代理。未来拆服务前必须新增数据库 claim/lease 或消息代理 Adapter，不能让角色端轮询 Outbox 表。
 - migration 纯新增 `learning_event_outbox` 表；生产发布顺序为先 migrate、再发布写入和 Pump。外部 HTTP 请求/响应无变化。详见 ADR-0003。
+
+## P4-A LearnerInsight 内部读模型契约
+
+权威只读 Interface 位于 `backend/src/learning-core/insight/public/v1/`，但不会从学习核心根 `public/v1` 导出：
+
+```ts
+interface LearnerInsightReader {
+  snapshot(query: { learnerRef: string }): Promise<LearnerInsightSnapshot>
+}
+```
+
+- Nest 组装会订阅 `learning-evidence.recorded.v1`。生产消费者以 eventId 保存处理凭证，并在同一事务更新 Insight 快照；相同事件重复交付返回 duplicate，不重复累计。
+- 同一学生的事件在 PostgreSQL 事务级锁内串行归约。状态先后使用 `occurredAt + 数字 evidenceId`，较旧或同毫秒低序号事实不能覆盖较新阶段。
+- 当前知识点阶段只有 `insufficient_data | needs_reinforcement | awaiting_teachback | initial_mastery`。普通微测满分进入等待阐述，满分阐述进入初步掌握；变式练习或纠错不能单独提升掌握等级。
+- 快照返回 `sourceVersion/evidenceCount/asOf/correlationId/recentEvidenceRefs`、活动计数和知识点证据计数。无事实时明确返回数据不足，不生成标签。
+- 内部重建逐页回放 LearningEvidence，并在学生级锁内校验起始 `sourceVersion`后原子替换该学生快照和处理凭证；遇到实时事件竞争则重放，且重建一个学生不能影响其他学生的幂等状态。
+- 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。后续必须先经过 `LearningAccess` 授权，再由 `LearningProjection` 做字段裁剪和表达。当前无外部 HTTP 变化，也不发布 insight updated 事件。
+- migration 纯新增 `learner_insight_snapshots` 和 `learner_insight_processed_events`；生产发布先执行 LearningEvidence、Outbox、Insight 三组新增 migration，再发布消费者。详见 ADR-0004。
 
 ## P2-B ContentSupply v1 内部契约
 

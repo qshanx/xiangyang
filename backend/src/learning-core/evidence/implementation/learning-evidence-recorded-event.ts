@@ -1,4 +1,7 @@
-import type { LearningCoreEvent } from '../../events/public/v1'
+import type {
+  LearningCoreEvent,
+  LearningEvidenceRecordedPayload,
+} from '../../events/public/v1'
 import type {
   LearningEvidenceFact,
   LearningEvidenceRecordContext,
@@ -26,6 +29,6 @@ export function learningEvidenceRecordedEvent(
       contentRefs: fact.contentRefs,
       knowledgePointRefs: fact.knowledgePointRefs,
       result: fact.result,
-    },
+    } as LearningEvidenceRecordedPayload,
   }
 }

@@ -1447,6 +1447,35 @@ model LearningEventOutbox {
   @@map("learning_event_outbox")
 }
 
+/// 由追加式学习证据重建的内部学习者洞察。角色端不得直接读取，必须经过授权投影。
+model LearnerInsightSnapshot {
+  learnerId     Int       @id @map("learner_id")
+  sourceVersion Int       @map("source_version")
+  asOf          DateTime? @map("as_of")
+  correlationId String?   @map("correlation_id") @db.VarChar(100)
+  state         Json
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  processedEvents LearnerInsightProcessedEvent[]
+
+  @@index([asOf])
+  @@map("learner_insight_snapshots")
+}
+
+/// 学习者洞察的消费凭证。与快照同事务写入，保证至少一次事件只归约一次。
+model LearnerInsightProcessedEvent {
+  id          Int      @id @default(autoincrement())
+  eventId     String   @unique @map("event_id") @db.VarChar(200)
+  learnerId   Int      @map("learner_id")
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  snapshot LearnerInsightSnapshot @relation(fields: [learnerId], references: [learnerId], onDelete: Cascade)
+
+  @@index([learnerId, processedAt])
+  @@map("learner_insight_processed_events")
+}
+
 /// 错题本（四级权限隔离）
 model WrongQuestion {
   id                Int       @id @default(autoincrement())

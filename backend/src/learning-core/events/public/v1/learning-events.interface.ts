@@ -1,7 +1,20 @@
-import type {
-  LearningEvidenceBehaviorType,
-  LearningEvidenceFact,
-} from '../../../evidence/public/v1'
+import type { LearningEvidenceFact } from '../../../evidence/public/v1'
+
+type LearningEvidenceRecordedPayloadFor<T extends LearningEvidenceFact> = {
+  evidenceRef: string
+  learnerRef: T['learnerRef']
+  behaviorType: T['behaviorType']
+  source: T['source']
+  contentRefs: T['contentRefs']
+  knowledgePointRefs: T['knowledgePointRefs']
+  result: T['result']
+}
+
+export type LearningEvidenceRecordedPayload = LearningEvidenceFact extends infer T
+  ? T extends LearningEvidenceFact
+    ? LearningEvidenceRecordedPayloadFor<T>
+    : never
+  : never
 
 export type LearningEvidenceRecordedEvent = {
   eventId: string
@@ -11,15 +24,7 @@ export type LearningEvidenceRecordedEvent = {
   correlationId: string
   causationId?: string
   occurredAt: string
-  payload: {
-    evidenceRef: string
-    learnerRef: string
-    behaviorType: LearningEvidenceBehaviorType
-    source: LearningEvidenceFact['source']
-    contentRefs: string[]
-    knowledgePointRefs: string[]
-    result: LearningEvidenceFact['result']
-  }
+  payload: LearningEvidenceRecordedPayload
 }
 
 export type LearningCoreEvent = LearningEvidenceRecordedEvent

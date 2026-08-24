@@ -20,7 +20,10 @@ export class InProcessLearningEvents implements LearningEvents, LearningEventPub
   }
 
   async publish(event: LearningCoreEvent): Promise<void> {
-    const subscribers = this.subscribers.get(event.eventType) || []
+    const subscribers = this.subscribers.get(event.eventType)
+    if (!subscribers?.size) {
+      throw new Error(`no_subscriber_for_${event.eventType}`)
+    }
     for (const subscriber of subscribers) await subscriber(event)
   }
 }
