@@ -1,0 +1,107 @@
+import type { ActorContext } from '../../../public/v1/learning-unit.interface'
+import type {
+  LearningAccessRelations,
+  LearningAccessRelationState,
+} from '../../implementation/learning-access-relations'
+
+type UserAccessRow = {
+  id: number
+  status: number
+  roles: Array<{ role: { name: string } }>
+}
+
+type LearningAccessStore = {
+  user: {
+    findMany(args: unknown): Promise<UserAccessRow[]>
+  }
+  parentChild: {
+    findUnique(args: unknown): Promise<{ id: number } | null>
+  }
+  classTeacher: {
+    findMany(args: unknown): Promise<Array<{ classId: number; role: string }>>
+  }
+}
+
+const actorRoles = new Set<ActorContext['role']>(['student', 'parent', 'teacher', 'admin'])
+
+export class PrismaLearningAccessRelations implements LearningAccessRelations {
+  constructor(private readonly store: LearningAccessStore) {}
+
+  async inspect(actorRef: string, learnerRef: string): Promise<LearningAccessRelationState> {
+    const actor = this.readRef(actorRef)
+    const learner = this.readRef(learnerRef, 'student')
+    if (!actor || !learner) return this.emptyState()
+
+    const users = await this.store.user.findMany({
+      where: { id: { in: [...new Set([actor.id, learner.id])] } },
+      select: {
+        id: true,
+        status: true,
+        roles: { select: { role: { select: { name: true } } } },
+      },
+    })
+    const actorUser = users.find(user => user.id === actor.id)
+    const learnerUser = users.find(user => user.id === learner.id)
+    const roles = (actorUser?.roles ?? [])
+      .map(item => item.role.name)
+      .filter((role): role is ActorContext['role'] => actorRoles.has(role as ActorContext['role']))
+    const learnerIsActiveStudent = learnerUser?.status === 1
+      && learnerUser.roles.some(item => item.role.name === 'student')
+
+    const guardian = actor.prefix === 'parent'
+      ? await this.store.parentChild.findUnique({
+          where: { parentId_childId: { parentId: actor.id, childId: learner.id } },
+          select: { id: true },
+        })
+      : null
+    const instructorRows = actor.prefix === 'teacher'
+      ? await this.store.classTeacher.findMany({
+          where: {
+            teacherId: actor.id,
+            class: {
+              status: 1,
+              students: { some: { studentId: learner.id, status: 1 } },
+            },
+          },
+          select: { classId: true, role: true },
+        })
+      : []
+    const instructorAssignments: LearningAccessRelationState['instructorAssignments'] = []
+    for (const row of instructorRows) {
+      const classRef = `class:${row.classId}`
+      if (row.role === 'head_teacher') {
+        instructorAssignments.push({ classRef, assignmentRole: 'head_teacher' })
+        continue
+      }
+    }
+
+    return {
+      actorActive: actorUser?.status === 1,
+      actorRoles: roles,
+      learnerActive: learnerIsActiveStudent,
+      guardianLinked: guardian !== null,
+      instructorAssignments,
+    }
+  }
+
+  private readRef(ref: string, expectedPrefix?: ActorContext['role']): {
+    prefix: ActorContext['role']
+    id: number
+  } | null {
+    const match = /^(student|parent|teacher|admin):([1-9]\d*)$/.exec(ref)
+    if (!match) return null
+    const prefix = match[1] as ActorContext['role']
+    if (expectedPrefix && prefix !== expectedPrefix) return null
+    return { prefix, id: Number(match[2]) }
+  }
+
+  private emptyState(): LearningAccessRelationState {
+    return {
+      actorActive: false,
+      actorRoles: [],
+      learnerActive: false,
+      guardianLinked: false,
+      instructorAssignments: [],
+    }
+  }
+}

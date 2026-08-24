@@ -1,0 +1,214 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { PrismaLearningAccessAudit } from '../src/learning-core/access/adapters/prisma/prisma-learning-access-audit'
+import { PrismaLearningAccessRelations } from '../src/learning-core/access/adapters/prisma/prisma-learning-access-relations'
+import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
+
+test('the Prisma-backed public seam authorizes an active parent-child binding and records the decision', async () => {
+  const auditWrites: any[] = []
+  const access = new LearningAccessHandler(
+    new PrismaLearningAccessRelations({
+      user: {
+        findMany: async () => [
+          { id: 12, status: 1, roles: [{ role: { name: 'parent' } }] },
+          { id: 8, status: 1, roles: [{ role: { name: 'student' } }] },
+        ],
+      },
+      parentChild: {
+        findUnique: async () => ({ id: 91 }),
+      },
+      classTeacher: {
+        findMany: async () => [],
+      },
+    }),
+    new PrismaLearningAccessAudit({
+      auditLog: {
+        create: async (args: any) => {
+          auditWrites.push(args)
+          return { id: 41 }
+        },
+      },
+    }),
+  )
+
+  const decision = await access.authorize({
+    actor: { actorId: 'parent:12', role: 'parent' },
+    capability: 'learner_insight.read',
+    learnerRef: 'student:8',
+    context: {
+      requestId: 'request:prisma-parent',
+      correlationId: 'correlation:prisma-parent',
+      occurredAt: '2026-08-24T08:05:00.000Z',
+    },
+  })
+
+  assert.equal(decision.decision, 'allow')
+  assert.equal(decision.auditRef, 'learning-access-audit:41')
+  assert.deepEqual(auditWrites[0].data, {
+    userId: 12,
+    auditType: 'learning_access',
+    targetType: 'learner_insight',
+    targetId: 8,
+    action: 'authorize',
+    afterValue: {
+      decision: 'allow',
+      reason: 'guardian_binding',
+      capability: 'learner_insight.read',
+      projectionScope: 'guardian_summary',
+      actorRole: 'parent',
+      requestId: 'request:prisma-parent',
+      correlationId: 'correlation:prisma-parent',
+      occurredAt: '2026-08-24T08:05:00.000Z',
+    },
+    isSuspicious: 0,
+  })
+})
+
+test('the Prisma-backed public seam returns a restricted, verifiable head-teacher class scope', async () => {
+  const assignmentQueries: any[] = []
+  const auditWrites: any[] = []
+  const access = new LearningAccessHandler(
+    new PrismaLearningAccessRelations({
+      user: {
+        findMany: async () => [
+          { id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] },
+          { id: 8, status: 1, roles: [{ role: { name: 'student' } }] },
+        ],
+      },
+      parentChild: { findUnique: async () => null },
+      classTeacher: {
+        findMany: async (args: any) => {
+          assignmentQueries.push(args)
+          return [{ classId: 5, role: 'head_teacher' }]
+        },
+      },
+    }),
+    new PrismaLearningAccessAudit({
+      auditLog: {
+        create: async (args: any) => {
+          auditWrites.push(args)
+          return { id: 42 }
+        },
+      },
+    }),
+  )
+
+  const decision = await access.authorize({
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'learner_insight.read',
+    learnerRef: 'student:8',
+    context: {
+      requestId: 'request:prisma-teacher',
+      correlationId: 'correlation:prisma-teacher',
+      occurredAt: '2026-08-24T08:08:00.000Z',
+    },
+  })
+
+  assert.equal(decision.decision, 'allow')
+  if (decision.decision !== 'allow') return
+  assert.equal(decision.projectionScope, 'instructor_summary')
+  assert.deepEqual(decision.teachingScope, {
+    assignments: [{
+      classRef: 'class:5',
+      coverage: 'class_summary',
+    }],
+    fieldPolicy: 'learning_summary_without_private_content',
+  })
+  assert.equal(decision.teachingScope.fieldPolicy, 'learning_summary_without_private_content')
+  assert.equal('privateConversation' in decision, false)
+  assert.deepEqual(auditWrites[0].data.afterValue.teachingScope, decision.teachingScope)
+  assert.deepEqual(assignmentQueries[0], {
+    where: {
+      teacherId: 21,
+      class: {
+        status: 1,
+        students: { some: { studentId: 8, status: 1 } },
+      },
+    },
+    select: { classId: true, role: true },
+  })
+})
+
+test('subject instructors and assistants are denied until a class-subject assignment exists', async () => {
+  for (const assignment of [
+    { classId: 5, role: 'subject' },
+    { classId: 6, role: 'subject' },
+    { classId: 5, role: 'assistant' },
+  ]) {
+    const auditWrites: any[] = []
+    const access = new LearningAccessHandler(
+      new PrismaLearningAccessRelations({
+        user: {
+          findMany: async () => [
+            { id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] },
+            { id: 8, status: 1, roles: [{ role: { name: 'student' } }] },
+          ],
+        },
+        parentChild: { findUnique: async () => null },
+        classTeacher: { findMany: async () => [assignment] },
+      }),
+      new PrismaLearningAccessAudit({
+        auditLog: {
+          create: async (args: any) => {
+            auditWrites.push(args)
+            return { id: 44 }
+          },
+        },
+      }),
+    )
+
+    const decision = await access.authorize({
+      actor: { actorId: 'teacher:21', role: 'teacher' },
+      capability: 'learner_insight.read',
+      learnerRef: 'student:8',
+      context: {
+        requestId: `request:unscoped-${assignment.role}`,
+        correlationId: `correlation:unscoped-${assignment.role}`,
+        occurredAt: '2026-08-24T08:08:00.000Z',
+      },
+    })
+
+    assert.equal(decision.decision, 'deny')
+    assert.equal(auditWrites[0].data.isSuspicious, 1)
+  }
+})
+
+test('a claimed role not held by the actor is denied and marked suspicious in the audit', async () => {
+  const auditWrites: any[] = []
+  const access = new LearningAccessHandler(
+    new PrismaLearningAccessRelations({
+      user: {
+        findMany: async () => [
+          { id: 12, status: 1, roles: [{ role: { name: 'student' } }] },
+          { id: 8, status: 1, roles: [{ role: { name: 'student' } }] },
+        ],
+      },
+      parentChild: { findUnique: async () => ({ id: 91 }) },
+      classTeacher: { findMany: async () => [] },
+    }),
+    new PrismaLearningAccessAudit({
+      auditLog: {
+        create: async (args: any) => {
+          auditWrites.push(args)
+          return { id: 43 }
+        },
+      },
+    }),
+  )
+
+  const decision = await access.authorize({
+    actor: { actorId: 'parent:12', role: 'parent' },
+    capability: 'learner_insight.read',
+    learnerRef: 'student:8',
+    context: {
+      requestId: 'request:spoofed-role',
+      correlationId: 'correlation:spoofed-role',
+      occurredAt: '2026-08-24T08:09:00.000Z',
+    },
+  })
+
+  assert.equal(decision.decision, 'deny')
+  assert.equal(auditWrites[0].data.isSuspicious, 1)
+  assert.equal(auditWrites[0].data.afterValue.reason, 'not_authorized')
+  assert.equal('projectionScope' in auditWrites[0].data.afterValue, false)
+})

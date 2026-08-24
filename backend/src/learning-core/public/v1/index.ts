@@ -2,6 +2,7 @@ export * from './learning-unit.interface'
 export * from './intervention.interface'
 export * from './errors'
 export { INTERVENTION, LEARNING_UNIT } from '../tokens'
+export * from '../../access/public/v1'
 export * from '../../content/public/v1'
 export * from '../../events/public/v1'
 export type {

@@ -5,11 +5,13 @@ import { join } from 'node:path'
 import {
   CONTENT_SUPPLY,
   INTERVENTION,
+  LEARNING_ACCESS,
   LEARNING_EVIDENCE_READER,
   LEARNING_EVENTS,
   LEARNING_UNIT,
   type ContentSupply,
   type Intervention,
+  type LearningAccess,
   type LearningEvidenceReader,
   type LearningEvents,
   type LearningUnit,
@@ -19,16 +21,32 @@ test('future Modules consume all reusable learning capabilities through one publ
   const tokens: symbol[] = [
     LEARNING_UNIT,
     INTERVENTION,
+    LEARNING_ACCESS,
     CONTENT_SUPPLY,
     LEARNING_EVIDENCE_READER,
     LEARNING_EVENTS,
   ]
   const interfaces: Array<
-    LearningUnit | Intervention | ContentSupply | LearningEvidenceReader | LearningEvents
+    LearningUnit | Intervention | LearningAccess | ContentSupply | LearningEvidenceReader | LearningEvents
   > = []
 
-  assert.equal(tokens.length, 5)
+  assert.equal(tokens.length, 6)
   assert.deepEqual(interfaces, [])
+})
+
+test('the public LearningAccess Interface hides relationships, persistence and audit storage', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/access/public/v1/learning-access.interface.ts',
+  ), 'utf8')
+  const nestModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/learning-core.nest-module.ts',
+  ), 'utf8')
+
+  assert.doesNotMatch(source, /Prisma|ParentChild|ClassStudent|ClassTeacher|AuditLog/)
+  assert.match(source, /authorize\(query: AuthorizationQuery\)/)
+  assert.match(nestModule, /exports: \[[^\]]*LearningAccessNestModule/)
 })
 
 test('the public LearningUnit Interface does not expose implementation ports', () => {

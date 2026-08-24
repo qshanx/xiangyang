@@ -28,6 +28,8 @@
 | TEST-CONTENT-001 | 未来 Module 只通过 v1 Interface 获取稳定内容、来源和修订引用，不接触 ORM/解析/向量/文件路径字段 | `content-supply-interface.spec.ts` 的 In-memory/Prisma Adapter 与纯度检查 | 已覆盖 |
 | TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果 | `content-supply-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-003 | V2 LearningUnit 语义 Ask 只经 ContentSupply 完成授权、就绪、检索和来源解析，同时保持旧响应兼容 | `content-supply-ask.spec.ts` | 已覆盖 |
+| TEST-ACCESS-001 | 学生本人、已绑定家长和有效任课教师经同一 Interface 获得不同投影范围；伪造角色、禁用账号、未绑定和未特授管理员默认拒绝 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖（当前只激活画像读取） |
+| TEST-ACCESS-002 | 授权和拒绝都形成 AuditLog 引用；关系或审计存储故障不返回无审计 allow，且不泄露 Prisma 错误 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts` | 已覆盖 |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -169,3 +171,19 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 | 当前工作区后端全量 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 396 项中 394 项在受限沙箱通过；相同 2 项回环端口测试沙箱外复测 2/2 通过 |
 
 本轮提交后 Git 跟踪范围将有 83 个 `*.spec.ts`、395 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，因此全量 glob 为 84 个文件、396 项。Insight migration 尚未应用生产；发布必须依次具备 LearningEvidence、LearningEventOutbox、LearnerInsight 新表后再启动消费者。当前不接角色页面，也不发布 `learner-insight.updated.v1`。
+
+## 2026-08-24 P4-B LearningAccess 实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 授权策略（TEST-ACCESS-001） | `learning-access-interface.spec.ts` | 学生本人 `learner_full`、已绑定家长 `guardian_summary`、可证任课教师 `instructor_summary`；教师决策携带班级/学科 assignment 与排除私密内容的字段策略；范围不可证默认拒绝 |
+| Prisma 关系与审计（TEST-ACCESS-002） | `learning-access-prisma.spec.ts` | 复用 User/ParentChild/ClassTeacher/ClassStudent/Class/AuditLog；核对数据库角色；班主任返回可证班级摘要，学科教师和助教在缺少班级—学科关系时默认拒绝；范围进入审计，deny 标记 suspicious |
+| 失败关闭 | `learning-access-interface.spec.ts` | 关系查询或审计写入失败统一抛出 `LEARNING_ACCESS_UNAVAILABLE`，不泄露存储错误 |
+| Interface 边界 | `learning-core-public-interface.spec.ts` | 根 `public/v1` 导出 LearningAccess/token；Interface 不暴露 ParentChild/Class/AuditLog/Prisma；根 Nest Module 对未来 Module 导出生产 token |
+| 无效请求前置拒绝 | `learning-access-interface.spec.ts` | 非法日期、无时区时间、未知 capability、空 request/correlation 和非规范引用均返回稳定错误，关系/审计依赖零调用 |
+| 聚焦影响集 | Access + 公共边界 + Insight 共 6 个 spec | 34/34 通过 |
+| Schema / 构建 | `npx prisma validate`；`npm run build` | Prisma Schema 有效；Nest 构建通过；无新 migration，未操作生产数据库 |
+| 当前工作区 CI | `npm run test:ci` | 344 项中 342 项在受限沙箱通过；2 项 `proxyFetch` 回环端口测试沙箱外复测 2/2 通过 |
+| 当前工作区后端全量 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 410 项中 408 项在受限沙箱通过；相同 2 项回环端口测试沙箱外复测 2/2 通过 |
+
+本轮提交后 Git 跟踪范围将有 85 个 `*.spec.ts`、409 项测试；当前工作区另有 1 项未归属本票的家庭提醒测试，所以全量 glob 为 86 个文件、410 项。本票不新增表或 HTTP 路由；亲子申请/确认/解绑与 LearningProjection 仍未激活。

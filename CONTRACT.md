@@ -303,6 +303,25 @@ interface LearnerInsightReader {
 - 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。后续必须先经过 `LearningAccess` 授权，再由 `LearningProjection` 做字段裁剪和表达。当前无外部 HTTP 变化，也不发布 insight updated 事件。
 - migration 纯新增 `learner_insight_snapshots` 和 `learner_insight_processed_events`；生产发布先执行 LearningEvidence、Outbox、Insight 三组新增 migration，再发布消费者。详见 ADR-0004。
 
+## P4-B LearningAccess v1 授权契约
+
+权威 Interface 从 `backend/src/learning-core/public/v1/` 导出：
+
+```ts
+interface LearningAccess {
+  authorize(query: AuthorizationQuery): Promise<AuthorizationDecision>
+}
+```
+
+- 当前只接受 `learner_insight.read`。请求携带由受信任认证 Adapter 构造的 `ActorContext`、`student:<id>` 学生引用与 `requestId/correlationId/occurredAt`；客户端不能自由声明角色。
+- 生产 Adapter 仍核对账号启用状态和数据库实际角色。仅学生本人获得 `learner_full`；存在 `ParentChild` 的已绑定家长获得 `guardian_summary`；教师最多获得 `instructor_summary`，并必须携带可验证的班级/学科 assignment 与 `learning_summary_without_private_content` 字段策略。
+- 当前存量 `ParentChild` 行视为有效绑定；不表示已完成未来的申请、学生确认、撤销和解绑状态机。家长投影正式开放前须另行完成该状态机。
+- 任课教师班级范围由 `ClassTeacher + 启用 Class + 启用 ClassStudent` 证明。当前生产 Adapter 只允许 `head_teacher` 的班级摘要；现有 `TeacherProfile.subjects` 只是全局教师学科列表，不能证明具体班级的任课学科，因此 `subject`、`assistant` 在新增可审计的班级—教师—学科关系前默认拒绝。单一教学项目关系不会自动扩大为对学生全部画像的访问。
+- 允许和拒绝都追加 `AuditLog`，决策返回不透明 `auditRef`。拒绝理由固定为 `not_authorized`，不用“学生不存在”“未绑定”等差异结果暴露关系。
+- 非规范 actor/learner 引用、未知 capability、空追踪标识或不能按 UTC ISO 毫秒格式完整往返的时间在访问任何存储前抛出 `LEARNING_ACCESS_INVALID_REQUEST`；这是受信任调用方编程错误，不是可忽略的 deny 决策。
+- 关系读取或审计写入失败时不会返回 allow，而是抛出稳定 `LEARNING_ACCESS_UNAVAILABLE`；Prisma 错误和数据库细节不进入公共 Interface。
+- 管理员在显式的受审计特授流程落地前默认拒绝。当前不改 HTTP 路由，不向角色 Controller 暴露 Insight，也无 Schema migration。详见 ADR-0005。
+
 ## P2-B ContentSupply v1 内部契约
 
 当前权威定义是 `backend/src/learning-core/content/public/v1/`：

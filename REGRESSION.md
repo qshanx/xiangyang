@@ -13,6 +13,7 @@
 | `backend/src/learning-core/evidence/`、`LearningEvidenceRecord` | V1/V2 Ask、微测、费曼阐述、错题订正、变式题、每日任务完成、未来画像/投影 | Evidence Interface/In-memory/Prisma Adapter + Ask/练习/任务事务 + 幂等冲突/重放 + 后端全量/build | TEST-EVIDENCE-001、TEST-EVIDENCE-002、TEST-EVIDENCE-003、TEST-CORRECTION-001、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/events/`、`LearningEventOutbox` | 全部新学习事实、未来 LearnerInsight/LearningProjection/Intervention 订阅者 | 公共 Interface 纯度 + 事实/Outbox 原子性 + 提交后分发 + 重试/隐私裁剪 + Prisma Schema/migration + 后端全量/build | TEST-EVENT-001、TEST-EVIDENCE-003、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/insight/`、`LearnerInsightSnapshot` | LearningEvidence 事件消费、未来 LearningProjection 与三端授权视图 | Insight 归约/乱序/幂等/重建 + Prisma 事务/回滚/学生隔离 + 事件订阅 + 根公共入口隔离 + Schema/migration + 后端全量/build | TEST-INSIGHT-001、TEST-EVENT-001、TEST-CONTRACT-001 |
+| `backend/src/learning-core/access/`、`ParentChild/ClassStudent/ClassTeacher/AuditLog` | 未来 LearningProjection、家长绑定和所有受信任核心 Module | LearningAccess Interface/In-memory/Prisma Adapter + 本人/亲子/可证班级任课范围 + 学科/助教默认拒绝 + 教师排除私密内容字段策略 + 无效请求依赖零调用 + 角色伪造/禁用/范围不可证拒绝 + 审计失败关闭 + 根公共入口纯度 + 后端全量/build | TEST-ACCESS-001、TEST-CONTRACT-001 |
 | `backend/src/learning-core/content/` | V2 语义 Ask、未来微测/推荐 Module、RAG/来源服务 | ContentSupply Interface/In-memory/Prisma Adapter + V2 Ask 兼容 + RAG/OCR + 后端全量/build | TEST-CONTENT-001、TEST-CONTENT-002、TEST-CONTENT-003、TEST-TUTOR-006、TEST-TUTOR-007 |
 | `backend/src/learning-core/ports/`、`adapters/ai-gateway/` | V2 非流式 Chat、V1 SSE Chat、RAG LLM、境外 AI Gateway | Chat Port/内存 Adapter + V1/V2 Gateway 试点 + AI 边界扫描 + Gateway 契约 + 后端 build | TEST-AI-GATEWAY-001、TEST-AI-BOUNDARY-001、TEST-TUTOR-005、TEST-TUTOR-008、TEST-TUTOR-010 |
 | `backend/src/rag/` 检索/引用/LLM | Student V1/V2、Knowledge Admin 解析与重建 | retrieval/source/embedding/LLM/RAG quality + 后端 build | TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-007、TEST-TUTOR-008 |
@@ -48,6 +49,8 @@ cd backend && node --test --require ts-node/register \
   test/learner-insight-interface.spec.ts \
   test/learner-insight-events.spec.ts \
   test/learner-insight-prisma.spec.ts \
+  test/learning-access-interface.spec.ts \
+  test/learning-access-prisma.spec.ts \
   test/content-supply-interface.spec.ts \
   test/content-supply-ask.spec.ts \
   test/chat-completion-port.spec.ts \

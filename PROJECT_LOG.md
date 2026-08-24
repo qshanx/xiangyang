@@ -49,3 +49,5 @@
 ## [2026-08-24] refactor | 激活 P2-D `learning-evidence.recorded.v1` 事务型 Outbox 和 `LearningEvents.subscribe`；全部新学习事实与事件同事务，相同事实重放不重复发事件，提交后进程内至少一次分发且失败延迟重试；后端全量 377 项中 375 项沙箱内通过、2 项回环端口沙箱外复测通过，Prisma Schema 与构建通过，未操作生产数据库
 
 ## [2026-08-24] refactor | 激活 P4-A 最小 LearnerInsight；按 eventId 幂等消费学习证据事件，以 UTC 时间和数字 evidenceId 抵抗乱序/同毫秒覆盖，使用学生级事务锁与重建版本栅栏避免并发丢更新，并支持从复合游标 LearningEvidence 全量重建；Insight 保持内部且不从根 Nest Module 导出，角色端未接入；后端全量 396 项中 394 项沙箱内通过、2 项回环端口沙箱外复测通过，Prisma Schema 与构建通过，未操作生产数据库
+
+## [2026-08-24] refactor | 激活 P4-B `LearningAccess.authorize`；学生本人、存量亲子绑定和可证任课范围统一返回三种投影范围，教师仅获得排除私密内容的班级/学科摘要，范围不可证默认拒绝；账号/真实角色二次核对，允许与拒绝均追加 AuditLog，无效请求在依赖零调用前拒绝，依赖失败以 `LEARNING_ACCESS_UNAVAILABLE` 失败关闭；不新增表、不改 HTTP、不开放 Insight；后端全量 410 项中 408 项沙箱内通过、2 项回环端口沙箱外复测通过，CI 344 项同口径，Prisma Schema 与构建通过
