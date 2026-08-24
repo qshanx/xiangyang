@@ -148,7 +148,8 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { subjectColor } from '@/config/subjectColors'
-import { getStudentDashboard, getStudentLearningInsight } from '@/api/student'
+import { getStudentDashboard } from '@/api/student'
+import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
 import { ElMessage } from 'element-plus'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
@@ -160,7 +161,7 @@ const data = ref<any>(null)
 const {
   state: insightState,
   load: loadDashboardWithInsight,
-} = createLearningInsightPageResource(async () => (await getStudentLearningInsight()).data)
+} = createLearningInsightPageResource(() => learningInsightHttpAdapter.read({ role: 'student' }))
 
 async function loadDashboard() {
   loading.value = true

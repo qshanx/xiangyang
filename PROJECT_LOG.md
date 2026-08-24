@@ -69,3 +69,5 @@
 ## [2026-08-25] refactor | 将学生首页画像区域切到 `GET /api/student/learning-insight`；前端 `learning-insight` Module 只将授权投影的稳定阶段码映射为展示摘要，保留 `insufficient_data`/`updating`，并保证可选画像迟缓/失败不阻塞主 Dashboard，不再把旧 `weakPoints` 当成掌握结论；前端 14/14、vue-tsc/build、后端投影影响集 27/27 和三端真实 HTTP 烟测 1/1 通过，四阶段卡片桌面/390px 无溢出，故意延迟画像 4s 时主页约 216ms 先显示、画像约 4.5s 独立出现；现有 `StudentLayout` 手机端固定侧栏挤压主内容已单独记录，未混入本票
 
 ## [2026-08-25] refactor | 将学生学习分析页的“薄弱知识”展示切到同一 `GET /api/student/learning-insight`，不再把 `study-analysis.weakKnowledge` 的错题聚合解释为掌握度；前端 `createLearningInsightPageResource` 将两个学生页面重复的加载、局部失败、非阻塞与重试过期响应丢弃收进一个窄 Interface，并抽取只接受 `state` 的共享 `LearningInsightCard` 收口模板/CSS；前端 16/16、vue-tsc/build 与后端投影影响集 27/27 通过，Playwright 桌面/390px 画像卡自身溢出 0、无 console/page error、失败局部降级，故意延迟 3.5s 时主分析约 209–663ms 先显示、画像约 4.0–4.5s 独立出现；全局 `StudentLayout` 手机端侧栏问题仍保持独立票
+
+## [2026-08-25] feat | 激活教师端首个真实画像页面：`LearningAccess.listAuthorizedLearners` 从在职班主任关系生成并审计只读学生清单，教师页不复用全局班级 CRUD、不信任 URL 姓名，清单未授权或响应 `learnerRef` 不匹配时失败关闭。前端 `LearningInsightHttpAdapter` 统一三角色路径并运行时解码投影/清单，清单与画像资源均丢弃过期响应，解码或摘要转换异常收敛为局部失败。共享 `AppMainLayout` 在手机端改为默认收起的导航抽屉；前端 22/22、后端影响集 36/36、前后端 build 通过，学生与教师桌面/390px 真实渲染无溢出，伪造姓名不显示，越权 URL/清单失败均未发起画像请求

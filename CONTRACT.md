@@ -348,10 +348,11 @@ interface LearningProjection {
 - `GET /api/student/learning-insight` 只接受认证上下文中带有 `student` 角色的当前用户，并据此构造同一个 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色。
 - `GET /api/parent/children/:childId/learning-insight` 只接受认证上下文中带有 `parent` 角色的当前用户；客户端只提供正整数孩子标识，是否存在已确认绑定由 LearningAccess 统一判断，Controller 不查询或泄露关系状态。非目标角色都在调用 Projection 前被拒绝。
 - `GET /api/teacher/students/:studentId/learning-insight` 只接受认证上下文中带有 `teacher` 角色的当前用户；客户端只提供正整数学生标识，Controller 不接收任课范围或字段权限，由 LearningAccess 从可验证关系生成 `teachingScope`。非教师在调用 Projection 前被拒绝。
+- `GET /api/teacher/learning-students` 只接受受信任教师身份，通过 `LearningAccess.listAuthorizedLearners` 列出当前在职班主任在活跃班级内可读的活跃学生。结果只包含稳定 `learnerRef`、受信任姓名和班级引用，并返回清单审计引用；学科教师/助教在班级—学科关系可证前不进入清单。
 - 三个角色 Adapter 只从 `learning-core/public/v1` 导入公共契约，共用外层 `common/learning-core-http.ts` 的请求/关联标识生成与稳定错误转换；不导入核心内部 Adapter，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
 - 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/accessAuditRef/activity`；学生 `learner_full` 可含知识点证据计数和 `evidenceRefs`，家长 `guardian_summary` 必须删除两者，教师 `instructor_summary` 可含两者但必须同时返回可验证 `teachingScope` 和 `learning_summary_without_private_content` 字段策略。
 - 无事实不是空白成功：返回 `status: insufficient_data`、`asOf: null`；投影落后于事实版本时返回 `freshness: updating`。授权、审计或依赖失败按 Learning Core 稳定错误映射为 HTTP 状态。
-- 学生首页和学习分析页的画像区域都与各自主数据同时发起读取，但不得阻塞主内容先展示；两处只经前端 `learning-insight` Module 将 `/api/student/learning-insight` 的稳定阶段码映射为“需要强化 / 等待思路阐述 / 初步掌握 / 证据积累中”数量，保留整体 `insufficient_data` 和 `updating` 语义。该 Module 统一收口局部加载/失败、重试时过期响应丢弃和主页非阻塞；不将旧 Dashboard `weakPoints` 或 `study-analysis.weakKnowledge` 回退为掌握结论。其他学生字段、家长 `learning-overview`/页面、教师页面、周期报告和班级工作清单仍未激活；不得因这两处学生页面切流宣称家庭闭环或三端页面已经完成。
+- 学生首页和学习分析页的画像区域都与各自主数据同时发起读取，但不得阻塞主内容先展示；教师学情页必须先经 `listAuthorizedLearners()` 读取受信任只读清单，匹配后才可读取画像，不得复用全局班级 CRUD 或信任 URL 姓名。三处只经前端 `learning-insight` Module 将稳定阶段码映射为“需要强化 / 等待思路阐述 / 初步掌握 / 证据积累中”数量，保留整体 `insufficient_data` 和 `updating` 语义。三端角色路径、清单解包和家长/教师 `learnerRef` 响应校验由单一 `LearningInsightHttpAdapter` 收口，资源 Module 统一处理局部加载/失败、重试时过期响应丢弃和学生页主数据非阻塞；教师页明确提示只展示任课摘要，不包含私密对话或原始证据。不得将旧 Dashboard `weakPoints` 或 `study-analysis.weakKnowledge` 回退为掌握结论。其他学生字段、家长 `learning-overview`/页面、周期报告和班级工作清单仍未激活；不得因三个页面切流宣称家庭闭环或三端页面已经完成。
 
 ## P2-B ContentSupply v1 内部契约
 

@@ -83,7 +83,7 @@ import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/request'
-import { getStudentLearningInsight } from '@/api/student'
+import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import { ElMessage } from 'element-plus'
@@ -97,7 +97,7 @@ const weakKnowledge = ref<any[]>([])
 const {
   state: insightState,
   load: loadAnalysisWithInsight,
-} = createLearningInsightPageResource(async () => (await getStudentLearningInsight()).data)
+} = createLearningInsightPageResource(() => learningInsightHttpAdapter.read({ role: 'student' }))
 
 function goBack() {
   if (window.history.length > 1) router.back()

@@ -1,4 +1,6 @@
 import type {
+  AuthorizedLearnerListQuery,
+  AuthorizedLearnerListResult,
   AuthorizationDecision,
   AuthorizationQuery,
   GuardianRelationChange,
@@ -53,11 +55,64 @@ export class LearningAccessHandler implements LearningAccess {
     }
   }
 
+  async listAuthorizedLearners(
+    query: AuthorizedLearnerListQuery,
+  ): Promise<AuthorizedLearnerListResult> {
+    this.assertValidLearnerListQuery(query)
+    try {
+      const relation = await this.relations.listAuthorizedLearners(query.actor.actorId)
+      const validActor = relation.actorActive
+        && relation.actorRoles.includes('teacher')
+      if (!validActor) {
+        await this.audit.record({ query, decision: 'deny', learnerRefs: [] })
+        throw new LearningCoreError('forbidden', 'Teacher learning roster is not authorized')
+      }
+      const learners = relation.learners.flatMap(learner => {
+        if (!this.isCanonicalRef(learner.learnerRef, 'student')) return []
+        const displayName = learner.displayName.trim()
+        if (!displayName) return []
+        const assignments = learner.assignments.flatMap(assignment => {
+          const className = assignment.className.trim()
+          if (
+            assignment.assignmentRole !== 'head_teacher'
+            || !this.isCanonicalRef(assignment.classRef, 'class')
+            || !className
+          ) return []
+          return [{ classRef: assignment.classRef, className }]
+        })
+        if (assignments.length === 0) return []
+        return [{ learnerRef: learner.learnerRef, displayName, assignments }]
+      }).sort((left, right) => left.learnerRef.localeCompare(right.learnerRef))
+      const auditRef = await this.audit.record({
+        query,
+        decision: 'allow',
+        learnerRefs: learners.map(learner => learner.learnerRef),
+      })
+      return { learners, auditRef }
+    } catch (error) {
+      if (error instanceof LearningCoreError && error.code === 'forbidden') throw error
+      throw new LearningAccessUnavailableError()
+    }
+  }
+
   private assertValidQuery(query: AuthorizationQuery): void {
     if (
       query.capability !== 'learner_insight.read'
       || !this.isCanonicalRef(query.actor.actorId, query.actor.role)
       || !this.isCanonicalRef(query.learnerRef, 'student')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) {
+      throw new LearningAccessInvalidRequestError()
+    }
+  }
+
+  private assertValidLearnerListQuery(query: AuthorizedLearnerListQuery): void {
+    if (
+      query.capability !== 'learner_insight.read'
+      || query.actor.role !== 'teacher'
+      || !this.isCanonicalRef(query.actor.actorId, 'teacher')
       || !query.context.requestId.trim()
       || !query.context.correlationId.trim()
       || !this.isCanonicalUtcInstant(query.context.occurredAt)

@@ -1,6 +1,11 @@
 <template>
   <div class="app-main-layout">
-    <aside class="sidebar" :class="{ collapsed: isCollapsed }">
+    <aside
+      class="sidebar"
+      :class="{ collapsed: isCollapsed }"
+      :aria-hidden="isMobile && isCollapsed"
+      :inert="isMobile && isCollapsed"
+    >
       <div class="sidebar-header">
         <span class="sidebar-logo">☀️</span>
         <span v-show="!isCollapsed" class="sidebar-title">向阳学力</span>
@@ -18,9 +23,22 @@
       </div>
     </aside>
 
+    <button
+      v-if="isMobile && !isCollapsed"
+      class="sidebar-overlay"
+      type="button"
+      aria-label="关闭导航"
+      @click="isCollapsed = true"
+    ></button>
+
     <div class="main-area">
       <header class="topbar">
-        <button class="collapse-btn" @click="isCollapsed = !isCollapsed">
+        <button
+          class="collapse-btn"
+          type="button"
+          :aria-label="isCollapsed ? '打开导航' : '收起导航'"
+          @click="isCollapsed = !isCollapsed"
+        >
           <span class="collapse-icon">{{ isCollapsed ? '☰' : '✕' }}</span>
         </button>
         <div class="topbar-right">
@@ -41,8 +59,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 defineProps<{
@@ -50,8 +68,23 @@ defineProps<{
 }>()
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
-const isCollapsed = ref(false)
+const viewportQuery = window.matchMedia('(max-width: 768px)')
+const isMobile = ref(viewportQuery.matches)
+const isCollapsed = ref(viewportQuery.matches)
+
+function handleViewportChange(event: MediaQueryListEvent) {
+  isMobile.value = event.matches
+  isCollapsed.value = event.matches
+}
+
+watch(() => route.fullPath, () => {
+  if (isMobile.value) isCollapsed.value = true
+})
+
+onMounted(() => viewportQuery.addEventListener('change', handleViewportChange))
+onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewportChange))
 
 function handleLogout() {
   authStore.logout()
@@ -82,6 +115,8 @@ function handleLogout() {
 .sidebar.collapsed {
   width: 64px;
 }
+
+.sidebar-overlay { display: none; }
 
 .sidebar-header {
   height: 60px;
@@ -239,5 +274,40 @@ function handleLogout() {
   overflow-y: auto;
   width: 100%;
   box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 1001;
+    width: min(82vw, 280px);
+    box-shadow: var(--shadow-lg);
+    transform: translateX(0);
+    transition: transform var(--transition-normal);
+  }
+
+  .sidebar.collapsed {
+    width: min(82vw, 280px);
+    transform: translateX(-100%);
+    pointer-events: none;
+  }
+
+  .sidebar-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: block;
+    padding: 0;
+    border: 0;
+    background: rgb(0 0 0 / 35%);
+  }
+
+  .main-area { width: 100%; }
+  .topbar { padding: 0 12px; gap: 8px; }
+  .topbar-right { gap: 8px; }
+  .user-divider { display: none; }
+  .logout-btn { padding: 6px 10px; }
+  .content-body { padding: 16px; }
 }
 </style>

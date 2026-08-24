@@ -1,5 +1,6 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 import type {
+  LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
 } from '../../implementation/learning-access-relations'
@@ -10,6 +11,17 @@ type UserAccessRow = {
   roles: Array<{ role: { name: string } }>
 }
 
+type InstructorAssignmentRow = {
+  classId: number
+  role: string
+  class?: {
+    name: string
+    students: Array<{
+      student: { id: number; name: string | null; username: string }
+    }>
+  }
+}
+
 type LearningAccessStore = {
   user: {
     findMany(args: unknown): Promise<UserAccessRow[]>
@@ -18,7 +30,7 @@ type LearningAccessStore = {
     findUnique(args: unknown): Promise<{ id: number } | null>
   }
   classTeacher: {
-    findMany(args: unknown): Promise<Array<{ classId: number; role: string }>>
+    findMany(args: unknown): Promise<InstructorAssignmentRow[]>
   }
 }
 
@@ -81,6 +93,76 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       learnerActive: learnerIsActiveStudent,
       guardianLinked: guardian !== null,
       instructorAssignments,
+    }
+  }
+
+  async listAuthorizedLearners(actorRef: string): Promise<LearningAccessLearnerListState> {
+    const actor = this.readRef(actorRef, 'teacher')
+    if (!actor) return { actorActive: false, actorRoles: [], learners: [] }
+    const users = await this.store.user.findMany({
+      where: { id: { in: [actor.id] } },
+      select: {
+        id: true,
+        status: true,
+        roles: { select: { role: { select: { name: true } } } },
+      },
+    })
+    const actorUser = users[0]
+    const roles = (actorUser?.roles ?? [])
+      .map(item => item.role.name)
+      .filter((role): role is ActorContext['role'] => actorRoles.has(role as ActorContext['role']))
+    const rows = await this.store.classTeacher.findMany({
+      where: {
+        teacherId: actor.id,
+        role: 'head_teacher',
+        class: { status: 1 },
+      },
+      select: {
+        classId: true,
+        role: true,
+        class: {
+          select: {
+            name: true,
+            students: {
+              where: {
+                status: 1,
+                student: {
+                  status: 1,
+                  roles: { some: { role: { name: 'student' } } },
+                },
+              },
+              select: {
+                student: { select: { id: true, name: true, username: true } },
+              },
+              orderBy: { studentId: 'asc' },
+            },
+          },
+        },
+      },
+      orderBy: { classId: 'asc' },
+    })
+    const learners = new Map<string, LearningAccessLearnerListState['learners'][number]>()
+    for (const row of rows) {
+      if (row.role !== 'head_teacher' || !row.class) continue
+      for (const membership of row.class.students) {
+        const learnerRef = `student:${membership.student.id}`
+        const learner = learners.get(learnerRef) ?? {
+          learnerRef,
+          displayName: membership.student.name?.trim() || membership.student.username,
+          assignments: [],
+        }
+        learner.assignments.push({
+          classRef: `class:${row.classId}`,
+          className: row.class.name,
+          assignmentRole: 'head_teacher',
+        })
+        learners.set(learnerRef, learner)
+      }
+    }
+    return {
+      actorActive: actorUser?.status === 1,
+      actorRoles: roles,
+      learners: [...learners.values()],
     }
   }
 

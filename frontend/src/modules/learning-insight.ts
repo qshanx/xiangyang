@@ -7,9 +7,41 @@ export type LearningInsightStage =
   | 'initial_mastery'
 
 export type LearningInsightProjection = {
+  learnerRef: string
   status: 'insufficient_data' | 'observed'
   freshness: 'current' | 'updating'
   knowledgePoints: Array<{ stage: LearningInsightStage }>
+}
+
+export type AuthorizedLearningLearner = {
+  learnerRef: string
+  displayName: string
+  assignments: Array<{ classRef: string; className: string }>
+}
+
+export type AuthorizedLearningLearnerList = {
+  learners: AuthorizedLearningLearner[]
+  auditRef: string
+}
+
+export type AuthorizedLearningLearnerListViewState =
+  | { status: 'loading' }
+  | { status: 'loaded'; result: AuthorizedLearningLearnerList }
+  | { status: 'failed' }
+
+export type AuthorizedLearningLearnerListResource = {
+  state: DeepReadonly<Ref<AuthorizedLearningLearnerListViewState>>
+  refresh(): void
+}
+
+export type LearningInsightAudience =
+  | { role: 'student' }
+  | { role: 'parent'; learnerId: number }
+  | { role: 'teacher'; learnerId: number }
+
+export type LearningInsightHttpAdapter = {
+  read(audience: LearningInsightAudience): Promise<LearningInsightProjection>
+  listAuthorizedLearners(): Promise<AuthorizedLearningLearnerList>
 }
 
 export type LearningInsightSummary = {
@@ -31,6 +63,7 @@ export type LearningInsightViewState =
 
 export type LearningInsightPageResource = {
   state: DeepReadonly<Ref<LearningInsightViewState>>
+  refresh(): void
   load<TPage>(loadPage: () => Promise<TPage>): Promise<TPage>
 }
 
@@ -40,6 +73,62 @@ const visibleStages = [
   { stage: 'initial_mastery', label: '初步掌握' },
   { stage: 'insufficient_data', label: '证据积累中' },
 ] as const
+const learningInsightStages = new Set<LearningInsightStage>(visibleStages.map(item => item.stage))
+
+export function createLearningInsightHttpAdapter(
+  request: (path: string) => Promise<{ data: unknown }>,
+): LearningInsightHttpAdapter {
+  return {
+    async read(audience) {
+      const path = audience.role === 'student'
+        ? '/student/learning-insight'
+        : audience.role === 'parent'
+          ? `/parent/children/${audience.learnerId}/learning-insight`
+          : `/teacher/students/${audience.learnerId}/learning-insight`
+      const projection = decodeLearningInsightProjection((await request(path)).data)
+      if (
+        audience.role !== 'student'
+        && projection.learnerRef !== `student:${audience.learnerId}`
+      ) {
+        throw new Error('learning_insight_learner_mismatch')
+      }
+      return projection
+    },
+    async listAuthorizedLearners() {
+      return decodeAuthorizedLearningLearnerList(
+        (await request('/teacher/learning-students')).data,
+      )
+    },
+  }
+}
+
+export function createAuthorizedLearningLearnerListResource(
+  loadLearners: () => Promise<AuthorizedLearningLearnerList>,
+): AuthorizedLearningLearnerListResource {
+  const state = ref<AuthorizedLearningLearnerListViewState>({ status: 'loading' })
+  let loadRun = 0
+
+  function refresh() {
+    const currentRun = ++loadRun
+    state.value = { status: 'loading' }
+    try {
+      void loadLearners()
+        .then(result => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'loaded', result }
+        })
+        .catch(() => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'failed' }
+        })
+    } catch {
+      if (currentRun !== loadRun) return
+      state.value = { status: 'failed' }
+    }
+  }
+
+  return { state: readonly(state), refresh }
+}
 
 export function createLearningInsightPageResource(
   loadInsight: () => Promise<LearningInsightProjection>,
@@ -47,28 +136,112 @@ export function createLearningInsightPageResource(
   const state = ref<LearningInsightViewState>({ status: 'loading' })
   let loadRun = 0
 
+  function refresh() {
+    const currentRun = ++loadRun
+    state.value = { status: 'loading' }
+    try {
+      void loadInsight()
+        .then(projection => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'loaded', summary: summarizeLearningInsight(projection) }
+        })
+        .catch(() => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'failed' }
+        })
+    } catch {
+      if (currentRun !== loadRun) return
+      state.value = { status: 'failed' }
+    }
+  }
+
   return {
     state: readonly(state),
+    refresh,
     load<TPage>(loadPage: () => Promise<TPage>): Promise<TPage> {
-      const currentRun = ++loadRun
-      state.value = { status: 'loading' }
-      try {
-        void loadInsight().then(
-          projection => {
-            if (currentRun !== loadRun) return
-            state.value = { status: 'loaded', summary: summarizeLearningInsight(projection) }
-          },
-          () => {
-            if (currentRun !== loadRun) return
-            state.value = { status: 'failed' }
-          },
-        )
-      } catch {
-        state.value = { status: 'failed' }
-      }
+      refresh()
       return loadPage()
     },
   }
+}
+
+function decodeLearningInsightProjection(value: unknown): LearningInsightProjection {
+  if (
+    !isRecord(value)
+    || !isCanonicalRef(value.learnerRef, 'student')
+    || (value.status !== 'insufficient_data' && value.status !== 'observed')
+    || (value.freshness !== 'current' && value.freshness !== 'updating')
+    || !Array.isArray(value.knowledgePoints)
+  ) {
+    throw new Error('learning_insight_invalid_response')
+  }
+  const knowledgePoints = value.knowledgePoints.map(item => {
+    if (
+      !isRecord(item)
+      || typeof item.stage !== 'string'
+      || !learningInsightStages.has(item.stage as LearningInsightStage)
+    ) {
+      throw new Error('learning_insight_invalid_response')
+    }
+    return { stage: item.stage as LearningInsightStage }
+  })
+  return {
+    learnerRef: value.learnerRef,
+    status: value.status,
+    freshness: value.freshness,
+    knowledgePoints,
+  }
+}
+
+function decodeAuthorizedLearningLearnerList(value: unknown): AuthorizedLearningLearnerList {
+  if (
+    !isRecord(value)
+    || !Array.isArray(value.learners)
+    || typeof value.auditRef !== 'string'
+    || !value.auditRef.trim()
+  ) {
+    throw new Error('learning_insight_invalid_response')
+  }
+  const learners = value.learners.map(learner => {
+    if (
+      !isRecord(learner)
+      || !isCanonicalRef(learner.learnerRef, 'student')
+      || typeof learner.displayName !== 'string'
+      || !learner.displayName.trim()
+      || !Array.isArray(learner.assignments)
+      || learner.assignments.length === 0
+    ) {
+      throw new Error('learning_insight_invalid_response')
+    }
+    const assignments = learner.assignments.map(assignment => {
+      if (
+        !isRecord(assignment)
+        || !isCanonicalRef(assignment.classRef, 'class')
+        || typeof assignment.className !== 'string'
+        || !assignment.className.trim()
+      ) {
+        throw new Error('learning_insight_invalid_response')
+      }
+      return {
+        classRef: assignment.classRef,
+        className: assignment.className.trim(),
+      }
+    })
+    return {
+      learnerRef: learner.learnerRef,
+      displayName: learner.displayName.trim(),
+      assignments,
+    }
+  })
+  return { learners, auditRef: value.auditRef }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isCanonicalRef(value: unknown, prefix: 'student' | 'class'): value is string {
+  return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)
 }
 
 export function summarizeLearningInsight(

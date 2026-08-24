@@ -137,6 +137,119 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
   })
 })
 
+test('the Prisma-backed roster lists active students from head-teacher classes and audits the refs', async () => {
+  const actorQueries: any[] = []
+  const rosterQueries: any[] = []
+  const auditWrites: any[] = []
+  const access = new LearningAccessHandler(
+    new PrismaLearningAccessRelations({
+      user: {
+        findMany: async (args: any) => {
+          actorQueries.push(args)
+          return [{ id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] }]
+        },
+      },
+      parentChild: { findUnique: async () => null },
+      classTeacher: {
+        findMany: async (args: any) => {
+          rosterQueries.push(args)
+          return [{
+            classId: 5,
+            role: 'head_teacher',
+            class: {
+              name: '五年级一班',
+              students: [{ student: { id: 8, name: '小林', username: 'student8' } }],
+            },
+          }]
+        },
+      },
+    }),
+    new PrismaLearningAccessAudit({
+      auditLog: {
+        create: async (args: any) => {
+          auditWrites.push(args)
+          return { id: 51 }
+        },
+      },
+    }),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const result = await access.listAuthorizedLearners({
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'learner_insight.read',
+    context: {
+      requestId: 'request:prisma-roster',
+      correlationId: 'correlation:prisma-roster',
+      occurredAt: '2026-08-25T08:08:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      assignments: [{ classRef: 'class:5', className: '五年级一班' }],
+    }],
+    auditRef: 'learning-access-audit:51',
+  })
+  assert.deepEqual(actorQueries[0], {
+    where: { id: { in: [21] } },
+    select: {
+      id: true,
+      status: true,
+      roles: { select: { role: { select: { name: true } } } },
+    },
+  })
+  assert.deepEqual(rosterQueries[0], {
+    where: {
+      teacherId: 21,
+      role: 'head_teacher',
+      class: { status: 1 },
+    },
+    select: {
+      classId: true,
+      role: true,
+      class: {
+        select: {
+          name: true,
+          students: {
+            where: {
+              status: 1,
+              student: {
+                status: 1,
+                roles: { some: { role: { name: 'student' } } },
+              },
+            },
+            select: {
+              student: { select: { id: true, name: true, username: true } },
+            },
+            orderBy: { studentId: 'asc' },
+          },
+        },
+      },
+    },
+    orderBy: { classId: 'asc' },
+  })
+  assert.deepEqual(auditWrites[0].data, {
+    userId: 21,
+    auditType: 'learning_access',
+    targetType: 'learner_insight_roster',
+    targetId: 21,
+    action: 'list_authorized_learners',
+    afterValue: {
+      decision: 'allow',
+      capability: 'learner_insight.read',
+      actorRole: 'teacher',
+      learnerRefs: ['student:8'],
+      requestId: 'request:prisma-roster',
+      correlationId: 'correlation:prisma-roster',
+      occurredAt: '2026-08-25T08:08:00.000Z',
+    },
+    isSuspicious: 0,
+  })
+})
+
 test('subject instructors and assistants are denied until a class-subject assignment exists', async () => {
   for (const assignment of [
     { classId: 5, role: 'subject' },

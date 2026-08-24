@@ -1,12 +1,4 @@
 import request from './request'
-import type { LearningInsightProjection } from '@/modules/learning-insight'
-
-type ApiEnvelope<T> = {
-  code: number
-  message: string
-  data: T
-  timestamp: string
-}
 
 // ─── Chat Sessions ───
 export function getChatSessions(subject?: string) {
@@ -58,10 +50,6 @@ export function uploadFile(file: File) {
 // ─── Dashboard ───
 export function getStudentDashboard() {
   return request.get('/student/dashboard')
-}
-
-export function getStudentLearningInsight(): Promise<ApiEnvelope<LearningInsightProjection>> {
-  return request.get<unknown, ApiEnvelope<LearningInsightProjection>>('/student/learning-insight')
 }
 
 // ─── Courses ───

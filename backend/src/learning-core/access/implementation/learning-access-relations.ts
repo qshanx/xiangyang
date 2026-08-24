@@ -18,6 +18,21 @@ export type LearningAccessRelationState = {
   >
 }
 
+export type LearningAccessLearnerListState = {
+  actorActive: boolean
+  actorRoles: ActorContext['role'][]
+  learners: Array<{
+    learnerRef: string
+    displayName: string
+    assignments: Array<{
+      classRef: string
+      className: string
+      assignmentRole: 'head_teacher'
+    }>
+  }>
+}
+
 export interface LearningAccessRelations {
   inspect(actorRef: string, learnerRef: string): Promise<LearningAccessRelationState>
+  listAuthorizedLearners(actorRef: string): Promise<LearningAccessLearnerListState>
 }

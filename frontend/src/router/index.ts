@@ -112,7 +112,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'classes', name: 'TeacherClasses', component: () => import('@/views/teacher/Classes.vue'), meta: { title: '班级管理' } },
       { path: 'projects', name: 'TeacherProjects', component: () => import('@/views/teacher/Projects.vue'), meta: { title: '教学项目' } },
       // AI 中心
-      { path: 'analytics', name: 'TeacherAnalytics', component: () => import('@/views/teacher/Analytics.vue'), meta: { title: 'AI 配置' } },
+      { path: 'analytics', name: 'TeacherAnalytics', component: () => import('@/views/teacher/Analytics.vue'), meta: { title: '学情分析' } },
       { path: 'models', name: 'TeacherModels', component: () => import('@/views/admin/AiModelManage.vue'), meta: { title: 'AI 模型管理' } },
       { path: 'prompts', name: 'TeacherPrompts', component: () => import('@/views/teacher/Prompts.vue'), meta: { title: '指令库管理' } },
       // 数据中心

@@ -2,11 +2,18 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { HttpException } from '@nestjs/common'
 import type {
+  LearningAccess,
   LearningProjection,
   LearningProjectionQuery,
   LearningProjectionResult,
 } from '../src/learning-core/public/v1'
 import { TeacherLearningProjectionController } from '../src/teacher/teacher-learning-projection.controller'
+
+const UNUSED_ACCESS: LearningAccess = {
+  authorize: async () => { throw new Error('not_used') },
+  listAuthorizedLearners: async () => { throw new Error('not_used') },
+  changeRelation: async () => { throw new Error('not_used') },
+}
 
 test('a teacher reads one assigned student through the authorized projection seam', async () => {
   const queries: LearningProjectionQuery[] = []
@@ -51,7 +58,7 @@ test('a teacher reads one assigned student through the authorized projection sea
       return projectionResult
     },
   }
-  const controller = new TeacherLearningProjectionController(projection)
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
 
   const result = await controller.getStudentLearningInsight(8, {
     user: { id: 21, roles: ['teacher'] },
@@ -82,7 +89,7 @@ test('the teacher projection Adapter rejects a non-teacher before reading a stud
       throw new Error('must not be called')
     },
   }
-  const controller = new TeacherLearningProjectionController(projection)
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
 
   await assert.rejects(
     () => controller.getStudentLearningInsight(8, {
@@ -100,4 +107,73 @@ test('the teacher projection Adapter rejects a non-teacher before reading a stud
     },
   )
   assert.equal(readCount, 0)
+})
+
+test('a teacher lists only the learners returned by the authorized access seam', async () => {
+  const queries: Parameters<LearningAccess['listAuthorizedLearners']>[0][] = []
+  const access: LearningAccess = {
+    ...UNUSED_ACCESS,
+    listAuthorizedLearners: async query => {
+      queries.push(query)
+      return {
+        learners: [{
+          learnerRef: 'student:8',
+          displayName: '小林',
+          assignments: [{ classRef: 'class:5', className: '五年级一班' }],
+        }],
+        auditRef: 'learning-access-audit:51',
+      }
+    },
+  }
+  const projection: LearningProjection = {
+    read: async () => { throw new Error('not_used') },
+  }
+  const controller = new TeacherLearningProjectionController(projection, access)
+
+  const result = await controller.listAuthorizedLearners({
+    user: { id: 21, roles: ['teacher'] },
+    headers: {
+      'x-request-id': 'request-teacher-roster-1',
+      'x-correlation-id': 'cycle-teacher-roster-1',
+    },
+  })
+
+  assert.deepEqual(queries, [{
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'learner_insight.read',
+    context: {
+      requestId: 'request-teacher-roster-1',
+      correlationId: 'cycle-teacher-roster-1',
+      occurredAt: queries[0].context.occurredAt,
+    },
+  }])
+  assert.deepEqual(result, {
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      assignments: [{ classRef: 'class:5', className: '五年级一班' }],
+    }],
+    auditRef: 'learning-access-audit:51',
+  })
+})
+
+test('the teacher roster Adapter rejects a non-teacher before reading access relations', async () => {
+  let listCount = 0
+  const access: LearningAccess = {
+    ...UNUSED_ACCESS,
+    listAuthorizedLearners: async () => {
+      listCount += 1
+      throw new Error('must_not_list')
+    },
+  }
+  const projection: LearningProjection = {
+    read: async () => { throw new Error('not_used') },
+  }
+  const controller = new TeacherLearningProjectionController(projection, access)
+
+  await assert.rejects(
+    () => controller.listAuthorizedLearners({ user: { id: 12, roles: ['parent'] }, headers: {} }),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 403,
+  )
+  assert.equal(listCount, 0)
 })

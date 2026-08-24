@@ -1,5 +1,6 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 import type {
+  LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
 } from '../../implementation/learning-access-relations'
@@ -19,12 +20,13 @@ type InMemoryLearningAccessSeed = {
     roles: ActorContext['role'][]
     active: boolean
   }>
-  learners?: Array<{ learnerRef: string; active: boolean }>
+  learners?: Array<{ learnerRef: string; displayName?: string; active: boolean }>
   guardianBindings?: Array<{ guardianRef: string; learnerRef: string }>
   teachingAssignments?: Array<{
     instructorRef: string
     learnerRef: string
     classRef: string
+    className?: string
     assignmentRole: 'head_teacher' | 'subject'
     subjectRefs?: string[]
   }>
@@ -156,6 +158,33 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
               assignmentRole: item.assignmentRole,
               subjectRefs: item.subjectRefs ?? [],
             }),
+    }
+  }
+
+  async listAuthorizedLearners(actorRef: string): Promise<LearningAccessLearnerListState> {
+    const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
+    const learners = (this.seed.learners ?? []).flatMap(learner => {
+      if (!learner.active) return []
+      const assignments = (this.seed.teachingAssignments ?? [])
+        .filter(item => item.instructorRef === actorRef
+          && item.learnerRef === learner.learnerRef
+          && item.assignmentRole === 'head_teacher')
+        .map(item => ({
+          classRef: item.classRef,
+          className: item.className ?? item.classRef,
+          assignmentRole: 'head_teacher' as const,
+        }))
+      if (assignments.length === 0) return []
+      return [{
+        learnerRef: learner.learnerRef,
+        displayName: learner.displayName ?? learner.learnerRef,
+        assignments,
+      }]
+    })
+    return {
+      actorActive: actor?.active === true,
+      actorRoles: actor?.roles ?? [],
+      learners,
     }
   }
 }

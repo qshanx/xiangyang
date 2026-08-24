@@ -338,6 +338,7 @@ test('a mismatched authorization result fails closed before projection data is r
       projectionScope: 'learner_full',
       auditRef: 'learning-access-audit:1',
     }),
+    listAuthorizedLearners: async () => { throw new Error('not_used') },
     changeRelation: async () => { throw new Error('not_used') },
   }
   const projection = new LearningProjectionHandler(

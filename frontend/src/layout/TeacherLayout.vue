@@ -41,7 +41,12 @@
         </a>
       </div>
 
-      <!-- 学生中心和班级管理已移除，保留section占位以备后续 -->
+      <div v-if="canViewLearningInsight" class="nav-section">
+        <p class="nav-section-title">👥 学生中心</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/analytics') }" @click="goTo('/teacher/analytics')">
+          <span class="nav-icon">📊</span><span class="nav-label">学情分析</span>
+        </a>
+      </div>
 
       <div v-if="isAdmin" class="nav-section">
         <p class="nav-section-title">🤖 AI 中心</p>
@@ -121,8 +126,10 @@ import { useRoute, useRouter } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'
 import request from '@/api/request'
 import { useBatchGenerateStore } from '@/stores/batchGenerate'
+import { useAuthStore } from '@/stores/auth'
 
 const batchStore = useBatchGenerateStore()
+const authStore = useAuthStore()
 const router = useRouter()
 
 function restoreBatchProgress() {
@@ -147,6 +154,7 @@ const userRoles = ref<string[]>([])
 const isAdmin = computed(() =>
   userRoles.value.some(r => ['admin_super', 'admin_authorized', 'admin_regular'].includes(r))
 )
+const canViewLearningInsight = computed(() => authStore.selectedRole === 'teacher')
 
 const userDisplayName = computed(() => {
   if (userRoles.value.includes('admin_super')) return '超级管理员'

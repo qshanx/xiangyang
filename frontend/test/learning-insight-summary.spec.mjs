@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  createAuthorizedLearningLearnerListResource,
+  createLearningInsightHttpAdapter,
   createLearningInsightPageResource,
   summarizeLearningInsight,
 } from '../src/modules/learning-insight.ts'
@@ -110,4 +112,151 @@ test('画像 Adapter 同步抛错也只降级局部状态', async () => {
 
   assert.deepEqual(page, { page: 'analysis' })
   assert.deepEqual(resource.state.value, { status: 'failed' })
+})
+
+test('教师学情页可独立刷新画像而不伪造页面主请求', async () => {
+  const resource = createLearningInsightPageResource(async () => ({
+    status: 'observed',
+    freshness: 'current',
+    knowledgePoints: [{ stage: 'initial_mastery' }],
+  }))
+
+  resource.refresh()
+  await Promise.resolve()
+
+  assert.deepEqual(resource.state.value, {
+    status: 'loaded',
+    summary: {
+      state: 'observed',
+      title: '学习画像',
+      description: '依据已记录的作答、订正和思路阐述更新',
+      freshnessLabel: null,
+      groups: [{ stage: 'initial_mastery', label: '初步掌握', count: 1 }],
+    },
+  })
+})
+
+test('三端画像 HTTP Adapter 通过同一 Interface 选择角色路径并解包投影', async () => {
+  const paths = []
+  const projection = {
+    learnerRef: 'student:12',
+    status: 'insufficient_data',
+    freshness: 'current',
+    knowledgePoints: [],
+  }
+  const adapter = createLearningInsightHttpAdapter(async path => {
+    paths.push(path)
+    if (path === '/teacher/learning-students') {
+      return {
+        data: {
+          learners: [{
+            learnerRef: 'student:12',
+            displayName: '小林',
+            assignments: [{ classRef: 'class:5', className: '五年级一班' }],
+          }],
+          auditRef: 'learning-access-audit:51',
+        },
+      }
+    }
+    return { data: projection }
+  })
+
+  assert.deepEqual(await adapter.read({ role: 'student' }), projection)
+  assert.deepEqual(await adapter.read({ role: 'parent', learnerId: 12 }), projection)
+  assert.deepEqual(await adapter.read({ role: 'teacher', learnerId: 12 }), projection)
+  assert.deepEqual(await adapter.listAuthorizedLearners(), {
+    learners: [{
+      learnerRef: 'student:12',
+      displayName: '小林',
+      assignments: [{ classRef: 'class:5', className: '五年级一班' }],
+    }],
+    auditRef: 'learning-access-audit:51',
+  })
+  assert.deepEqual(paths, [
+    '/student/learning-insight',
+    '/parent/children/12/learning-insight',
+    '/teacher/students/12/learning-insight',
+    '/teacher/learning-students',
+  ])
+})
+
+test('教师和家长画像 Adapter 校验后端返回的学生身份', async () => {
+  const adapter = createLearningInsightHttpAdapter(async () => ({
+    data: {
+      learnerRef: 'student:99',
+      status: 'insufficient_data',
+      freshness: 'current',
+      knowledgePoints: [],
+    },
+  }))
+
+  await assert.rejects(
+    () => adapter.read({ role: 'teacher', learnerId: 12 }),
+    /learning_insight_learner_mismatch/,
+  )
+  await assert.rejects(
+    () => adapter.read({ role: 'parent', learnerId: 12 }),
+    /learning_insight_learner_mismatch/,
+  )
+})
+
+test('画像摘要转换异常也收敛为局部失败', async () => {
+  const resource = createLearningInsightPageResource(async () => ({
+    learnerRef: 'student:8',
+    status: 'observed',
+    freshness: 'current',
+    knowledgePoints: null,
+  }))
+
+  resource.refresh()
+  await Promise.resolve()
+  await Promise.resolve()
+
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+})
+
+test('教师授权清单丢弃较旧响应', async () => {
+  const runs = []
+  const resource = createAuthorizedLearningLearnerListResource(
+    () => new Promise((resolve, reject) => runs.push({ resolve, reject })),
+  )
+
+  resource.refresh()
+  resource.refresh()
+  runs[1].reject(new Error('latest request failed'))
+  await Promise.resolve()
+  runs[0].resolve({
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '已撤销学生',
+      assignments: [{ classRef: 'class:5', className: '五年级一班' }],
+    }],
+    auditRef: 'learning-access-audit:51',
+  })
+  await Promise.resolve()
+
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+})
+
+test('画像 HTTP Adapter 拒绝畸形投影和授权清单', async () => {
+  const malformedProjection = createLearningInsightHttpAdapter(async () => ({
+    data: {
+      learnerRef: 'student:8',
+      status: 'observed',
+      freshness: 'current',
+      knowledgePoints: null,
+    },
+  }))
+  await assert.rejects(
+    () => malformedProjection.read({ role: 'teacher', learnerId: 8 }),
+    /learning_insight_invalid_response/,
+  )
+
+  const malformedRoster = createLearningInsightHttpAdapter(async () => ({
+    data: { learners: null, auditRef: 'learning-access-audit:51' },
+  }))
+  await assert.rejects(
+    () => malformedRoster.listAuthorizedLearners(),
+    /learning_insight_invalid_response/,
+  )
 })

@@ -153,6 +153,137 @@ test('an assigned instructor can read the learner insight in their teaching scop
   })
 })
 
+test('a teacher lists only active learners in their provable head-teacher scope', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+      learners: [
+        { learnerRef: 'student:8', displayName: '小林', active: true },
+        { learnerRef: 'student:9', displayName: '小周', active: false },
+        { learnerRef: 'student:10', displayName: '小陈', active: true },
+      ],
+      teachingAssignments: [
+        {
+          instructorRef: 'teacher:21',
+          learnerRef: 'student:8',
+          classRef: 'class:5',
+          className: '五年级一班',
+          assignmentRole: 'head_teacher',
+        },
+        {
+          instructorRef: 'teacher:21',
+          learnerRef: 'student:9',
+          classRef: 'class:5',
+          className: '五年级一班',
+          assignmentRole: 'head_teacher',
+        },
+        {
+          instructorRef: 'teacher:21',
+          learnerRef: 'student:10',
+          classRef: 'class:6',
+          className: '五年级二班',
+          assignmentRole: 'subject',
+          subjectRefs: [],
+        },
+      ],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const result = await access.listAuthorizedLearners({
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'learner_insight.read',
+    context: {
+      requestId: 'request:teacher-roster',
+      correlationId: 'correlation:teacher-roster',
+      occurredAt: '2026-08-25T08:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      assignments: [{ classRef: 'class:5', className: '五年级一班' }],
+    }],
+    auditRef: 'learning-access-audit:1',
+  })
+})
+
+test('the teacher roster audits denied actors and fails closed on dependency errors', async () => {
+  const deniedAudits: any[] = []
+  const deniedAccess = new LearningAccessHandler(
+    {
+      inspect: async () => { throw new Error('not_used') },
+      listAuthorizedLearners: async () => ({
+        actorActive: false,
+        actorRoles: ['teacher'],
+        learners: [],
+      }),
+    },
+    {
+      record: async entry => {
+        deniedAudits.push(entry)
+        return 'learning-access-audit:2'
+      },
+    },
+    UNUSED_RELATION_CHANGES,
+  )
+  const query = {
+    actor: { actorId: 'teacher:21', role: 'teacher' as const },
+    capability: 'learner_insight.read' as const,
+    context: {
+      requestId: 'request:teacher-roster-denied',
+      correlationId: 'correlation:teacher-roster-denied',
+      occurredAt: '2026-08-25T08:01:00.000Z',
+    },
+  }
+
+  await assert.rejects(
+    deniedAccess.listAuthorizedLearners(query),
+    (error: any) => error?.code === 'forbidden',
+  )
+  assert.deepEqual(deniedAudits, [{
+    query,
+    decision: 'deny',
+    learnerRefs: [],
+  }])
+
+  const dependencyFailures = [
+    new LearningAccessHandler(
+      {
+        inspect: async () => { throw new Error('not_used') },
+        listAuthorizedLearners: async () => { throw new Error('relation details') },
+      },
+      new InMemoryLearningAccessAudit(),
+      UNUSED_RELATION_CHANGES,
+    ),
+    new LearningAccessHandler(
+      {
+        inspect: async () => { throw new Error('not_used') },
+        listAuthorizedLearners: async () => ({
+          actorActive: true,
+          actorRoles: ['teacher'],
+          learners: [],
+        }),
+      },
+      { record: async () => { throw new Error('audit details') } },
+      UNUSED_RELATION_CHANGES,
+    ),
+  ]
+  for (const access of dependencyFailures) {
+    await assert.rejects(
+      access.listAuthorizedLearners(query),
+      (error: unknown) => {
+        assert.ok(error instanceof LearningAccessUnavailableError)
+        assert.equal(error.code, 'LEARNING_ACCESS_UNAVAILABLE')
+        return true
+      },
+    )
+  }
+})
+
 test('invalid requests fail before authorization dependencies are used', async () => {
   const validQuery = {
     actor: { actorId: 'student:8', role: 'student' as const },
@@ -186,6 +317,9 @@ test('invalid requests fail before authorization dependencies are used', async (
         inspect: async () => {
           relationCalls += 1
           throw new Error('must not inspect invalid requests')
+        },
+        listAuthorizedLearners: async () => {
+          throw new Error('must not list invalid requests')
         },
       },
       {
@@ -279,6 +413,9 @@ test('authorization hides relationship-store failures behind the same stable una
   const access = new LearningAccessHandler(
     {
       inspect: async () => {
+        throw new Error('relation query details')
+      },
+      listAuthorizedLearners: async () => {
         throw new Error('relation query details')
       },
     },

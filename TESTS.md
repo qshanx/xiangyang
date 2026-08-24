@@ -34,8 +34,8 @@
 | TEST-PROJECTION-002 | 学生角色 HTTP Adapter 只能用认证学生读取本人画像，非学生不进入 Projection，并保留追踪上下文、投影结果和稳定错误 | `learning-projection-http-adapter.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-003 | 家长角色 HTTP Adapter 只把认证家长与正整数孩子引用交给授权 Projection，非家长不进入 Projection | `parent-learning-projection-http-adapter.spec.ts` | 已覆盖（家长 overview/页面待续） |
 | TEST-PROJECTION-004 | 学生/家长/教师投影 Adapter 的全部 Learning Core import 严格只能是根 `learning-core/public/v1`，并只共用外层 HTTP 转换 | `learning-core-public-interface.spec.ts` 静态依赖边界 | 已覆盖 |
-| TEST-PROJECTION-005 | 教师角色 HTTP Adapter 只把认证教师与正整数学生引用交给授权 Projection，非教师不进入 Projection；真实 HTTP 证明三端 JWT、路由、全局响应序列化和 Nest 组装 | `teacher-learning-projection-http-adapter.spec.ts`、`learning-projection-http.smoke.ts`；`AppModule` application context 真实组装 | 已覆盖（HTTP 烟测需允许本机回环端口；教师页面与班级工作清单待续） |
-| TEST-PROJECTION-006 | 学生首页和学习分析页只把授权投影的稳定阶段码归纳为可展示摘要；数据不足不生成结论，投影落后显式标记更新中；可选画像迟缓/失败不阻塞主数据，重试时旧响应不覆盖新结果；两页共用同一展示形状 | `frontend/test/learning-insight-summary.spec.mjs`；`Dashboard.vue`/`StudyAnalysis.vue` 共用 `createLearningInsightPageResource` 和 `LearningInsightCard` | 已覆盖（两个学生页面画像区域） |
+| TEST-PROJECTION-005 | 教师角色 HTTP Adapter 只把认证教师与正整数学生引用交给授权 Projection，非教师不进入 Projection；真实 HTTP 证明三端 JWT、路由、全局响应序列化和 Nest 组装 | `teacher-learning-projection-http-adapter.spec.ts`、`learning-projection-http.smoke.ts`；`AppModule` application context 真实组装 | 已覆盖（HTTP 烟测需允许本机回环端口；教师单生学情页已接入，班级工作清单待续） |
+| TEST-PROJECTION-006 | 学生首页、学习分析页和教师单生学情页只把授权投影的稳定阶段码归纳为可展示摘要；数据不足不生成结论，投影落后显式标记更新中；可选画像迟缓/失败不阻塞学生主数据，独立刷新和重试时旧响应不覆盖新结果；三角色 HTTP 路径和解包共用一个 Interface，三页共用同一展示形状 | `frontend/test/learning-insight-summary.spec.mjs`；`LearningInsightHttpAdapter`、`createLearningInsightPageResource`、`LearningInsightCard` | 已覆盖（两个学生页面 + 教师单生学情页） |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -198,8 +198,8 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
-| 前端投影摘要/资源 | `cd frontend && npm test` | 4 个文件、16/16 通过；包含阶段归纳、数据不足、更新中、可选画像不阻塞主页、同步/异步局部失败与重试过期响应丢弃 |
+| 前端投影摘要/资源 | `cd frontend && npm test` | 4 个文件、22/22 通过；包含阶段归纳、数据不足、更新中、可选画像不阻塞主页、同步/异步/摘要转换局部失败、独立刷新、三角色路径、教师受信任清单、投影/清单运行时解码、家长/教师 `learnerRef` 不匹配拒绝与清单/画像过期响应丢弃 |
 | 前端类型/构建 | `npx vue-tsc --noEmit`、`npm run build` | 通过；仅保留既有 Sass/Rollup/大 chunk 告警 |
-| 后端 Projection Seam | Projection Interface/Prisma/三角色 HTTP/公共边界 6 个 spec | 27/27 通过 |
+| 后端 Projection/Access Seam | Access/Projection Interface、Prisma 与三角色 HTTP 7 个 spec | 36/36 通过；教师清单只返回活跃班主任范围，列表允许/拒绝均经审计，非教师在调用 Access 前被拒绝，关系/审计失败映射为稳定 unavailable |
 | 真实 HTTP | `learning-projection-http.smoke.ts` | 学生/家长/教师 JWT、路由和响应包 1/1 通过（需本机回环端口） |
-| 浏览器渲染 | Playwright 模拟 Dashboard/StudyAnalysis + learner_full 投影 | Dashboard 既有验证保持；抽取共享 `LearningInsightCard` 后，StudyAnalysis 在桌面与 390px 下四阶段画像卡自身溢出 0、无 console/page error，局部失败文案可见；画像故意延迟 3.5s 时主分析约 209–663ms 先显示并保持局部 skeleton，画像约 4.0–4.5s 后独立出现；全局 `StudentLayout` 手机端固定侧栏挤压主内容为既有独立问题 |
+| 浏览器渲染 | Playwright 模拟 Student StudyAnalysis + Teacher Analytics 授权投影 | 学生 StudyAnalysis 在桌面/390px 下主分析约 207–209ms 显示，画像延迟 3.5s 后约 4.0s 独立出现；教师 Analytics 在桌面/390px 下先读取受信任清单，再显示学生上下文和 skeleton，画像更新标记、授权摘要、失败重试与无学生引导均可见。伪造 URL 姓名不显示；越权 `studentId`、无选择和清单失败均不发起画像请求。两页 body/画像卡溢出均为 0、无非预期 page error；共享 `AppMainLayout` 手机端默认收起侧栏，抽屉打开与遮罩关闭状态通过。 |
