@@ -1,6 +1,6 @@
 # CONTRACT.md —— 学习核心与兼容接口契约
 
-> 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生与家长端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
+> 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生、家长与教师端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
 ## 全局 HTTP 契约
 
@@ -59,6 +59,12 @@
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证家长可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`，只有已确认绑定才返回 `guardian_summary`；未绑定与越权统一拒绝，不暴露关系细节 |
+
+## 当前教师授权投影契约：`/api/teacher`
+
+| Method | Path | 请求 | `data` payload / 语义 |
+|---|---|---|---|
+| GET | `/students/:studentId/learning-insight` | 正整数 `studentId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>` 和 `student:<studentId>` 调用 `LearningProjection.read`，只有 LearningAccess 能证明教学关系时才返回携带 `teachingScope` 与排除私密内容字段策略的 `instructor_summary`；当前仅班主任班级范围可证，学科教师/助教默认拒绝 |
 
 V1 附件的当前形状：
 
@@ -307,7 +313,7 @@ interface LearnerInsightReader {
 - 当前知识点阶段只有 `insufficient_data | needs_reinforcement | awaiting_teachback | initial_mastery`。普通微测满分进入等待阐述，满分阐述进入初步掌握；变式练习或纠错不能单独提升掌握等级。
 - 快照返回 `sourceVersion/evidenceCount/asOf/correlationId/recentEvidenceRefs`、活动计数和知识点证据计数。无事实时明确返回数据不足，不生成标签。
 - 内部重建逐页回放 LearningEvidence，并在学生级锁内校验起始 `sourceVersion`后原子替换该学生快照和处理凭证；遇到实时事件竞争则重放，且重建一个学生不能影响其他学生的幂等状态。
-- 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。学生端与家长端 `learning-insight` 已只经 `LearningProjection` 间接读取；教师 Adapter 仍待后续。当前不发布 insight updated 事件。
+- 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。三端 `learning-insight` 已只经 `LearningProjection` 间接读取。当前不发布 insight updated 事件。
 - migration 纯新增 `learner_insight_snapshots` 和 `learner_insight_processed_events`；生产发布先执行 LearningEvidence、Outbox、Insight 三组新增 migration，再发布消费者。详见 ADR-0004。
 
 ## P4-B LearningAccess v1 授权契约
@@ -327,9 +333,9 @@ interface LearningAccess {
 - 允许和拒绝都追加 `AuditLog`，决策返回不透明 `auditRef`。拒绝理由固定为 `not_authorized`，不用“学生不存在”“未绑定”等差异结果暴露关系。
 - 非规范 actor/learner 引用、未知 capability、空追踪标识或不能按 UTC ISO 毫秒格式完整往返的时间在访问任何存储前抛出 `LEARNING_ACCESS_INVALID_REQUEST`；这是受信任调用方编程错误，不是可忽略的 deny 决策。
 - 关系读取或审计写入失败时不会返回 allow，而是抛出稳定 `LEARNING_ACCESS_UNAVAILABLE`；Prisma 错误和数据库细节不进入公共 Interface。
-- 管理员在显式的受审计特授流程落地前默认拒绝。学生与家长画像 HTTP Adapter 都调用该授权链，但角色 Controller 仍不得直接读取 Insight；本轮无 Schema migration。详见 ADR-0005。
+- 管理员在显式的受审计特授流程落地前默认拒绝。学生、家长与教师画像 HTTP Adapter 都调用该授权链，但角色 Controller 仍不得直接读取 Insight；本轮无 Schema migration。详见 ADR-0005。
 
-## P4-D LearningProjection 与学生/家长 HTTP Adapter 契约
+## P4-D LearningProjection 与学生/家长/教师 HTTP Adapter 契约
 
 权威 Interface 从 `backend/src/learning-core/public/v1/` 导出：
 
@@ -341,10 +347,11 @@ interface LearningProjection {
 
 - `GET /api/student/learning-insight` 只接受认证上下文中带有 `student` 角色的当前用户，并据此构造同一个 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色。
 - `GET /api/parent/children/:childId/learning-insight` 只接受认证上下文中带有 `parent` 角色的当前用户；客户端只提供正整数孩子标识，是否存在已确认绑定由 LearningAccess 统一判断，Controller 不查询或泄露关系状态。非目标角色都在调用 Projection 前被拒绝。
-- 两个角色 Adapter 只从 `learning-core/public/v1` 导入公共契约，共用外层 `common/learning-core-http.ts` 的请求/关联标识生成与稳定错误转换；不导入核心内部 Adapter，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
-- 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/accessAuditRef/activity`；学生 `learner_full` 结果可含知识点证据计数和 `evidenceRefs`。
+- `GET /api/teacher/students/:studentId/learning-insight` 只接受认证上下文中带有 `teacher` 角色的当前用户；客户端只提供正整数学生标识，Controller 不接收任课范围或字段权限，由 LearningAccess 从可验证关系生成 `teachingScope`。非教师在调用 Projection 前被拒绝。
+- 三个角色 Adapter 只从 `learning-core/public/v1` 导入公共契约，共用外层 `common/learning-core-http.ts` 的请求/关联标识生成与稳定错误转换；不导入核心内部 Adapter，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
+- 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/accessAuditRef/activity`；学生 `learner_full` 可含知识点证据计数和 `evidenceRefs`，家长 `guardian_summary` 必须删除两者，教师 `instructor_summary` 可含两者但必须同时返回可验证 `teachingScope` 和 `learning_summary_without_private_content` 字段策略。
 - 无事实不是空白成功：返回 `status: insufficient_data`、`asOf: null`；投影落后于事实版本时返回 `freshness: updating`。授权、审计或依赖失败按 Learning Core 稳定错误映射为 HTTP 状态。
-- 家长 `learning-overview` 聚合/页面切流、教师 HTTP Adapter、周期报告和班级工作清单仍未激活；不得因两个读取 Adapter 宣称家庭闭环或三端页面已经完成。
+- 家长 `learning-overview` 聚合/页面切流、学生/教师页面切流、周期报告和班级工作清单仍未激活；不得因三个读取 Adapter 宣称家庭闭环或三端页面已经完成。
 
 ## P2-B ContentSupply v1 内部契约
 

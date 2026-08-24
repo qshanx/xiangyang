@@ -27,6 +27,7 @@ import { OcrModule } from './ocr/ocr.module'
 import { AppController } from './app.controller'
 import { LearningRuntimeNestModule } from './learning-runtime/learning-runtime.nest-module'
 import { ParentLearningProjectionNestModule } from './parent/parent-learning-projection.nest-module'
+import { TeacherLearningProjectionNestModule } from './teacher/teacher-learning-projection.nest-module'
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { ParentLearningProjectionNestModule } from './parent/parent-learning-pro
     AuthModule, UsersModule, RolesModule, PermissionsModule,
     GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module, LearningRuntimeNestModule,
     ParentLearningProjectionNestModule,
+    TeacherLearningProjectionNestModule,
   ],
   controllers: [AppController],
 })

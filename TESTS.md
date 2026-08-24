@@ -32,8 +32,9 @@
 | TEST-ACCESS-002 | 授权和拒绝都形成 AuditLog 引用；关系或审计存储故障不返回无审计 allow，且不泄露 Prisma 错误 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-001 | 学生、家长、教师读取同一 Insight 时只获得授权 scope；家长不见单证据计数/evidenceRefs，范围不可证失败关闭 | `learning-projection-interface.spec.ts`、`learning-projection-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-002 | 学生角色 HTTP Adapter 只能用认证学生读取本人画像，非学生不进入 Projection，并保留追踪上下文、投影结果和稳定错误 | `learning-projection-http-adapter.spec.ts` | 已覆盖 |
-| TEST-PROJECTION-003 | 家长角色 HTTP Adapter 只把认证家长与正整数孩子引用交给授权 Projection，非家长不进入 Projection；真实 HTTP 证明学生/家长 JWT、路由、全局响应序列化和 Nest 组装 | `parent-learning-projection-http-adapter.spec.ts`、`learning-projection-http.smoke.ts`；`AppModule` application context 真实组装 | 已覆盖（HTTP 烟测需允许本机回环端口；家长 overview/页面与教师 Adapter 待续） |
-| TEST-PROJECTION-004 | 学生/家长投影 Adapter 只 import `learning-core/public/v1` 和外层 HTTP 转换，不穿透核心 `adapters/implementation/insight/evidence` 目录 | `learning-core-public-interface.spec.ts` 静态依赖边界 | 已覆盖 |
+| TEST-PROJECTION-003 | 家长角色 HTTP Adapter 只把认证家长与正整数孩子引用交给授权 Projection，非家长不进入 Projection | `parent-learning-projection-http-adapter.spec.ts` | 已覆盖（家长 overview/页面待续） |
+| TEST-PROJECTION-004 | 学生/家长/教师投影 Adapter 的全部 Learning Core import 严格只能是根 `learning-core/public/v1`，并只共用外层 HTTP 转换 | `learning-core-public-interface.spec.ts` 静态依赖边界 | 已覆盖 |
+| TEST-PROJECTION-005 | 教师角色 HTTP Adapter 只把认证教师与正整数学生引用交给授权 Projection，非教师不进入 Projection；真实 HTTP 证明三端 JWT、路由、全局响应序列化和 Nest 组装 | `teacher-learning-projection-http-adapter.spec.ts`、`learning-projection-http.smoke.ts`；`AppModule` application context 真实组装 | 已覆盖（HTTP 烟测需允许本机回环端口；教师页面与班级工作清单待续） |
 
 ## 2026-08-23 P0 实跑基线
 

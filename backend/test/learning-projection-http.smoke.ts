@@ -17,8 +17,37 @@ import {
 } from '../src/learning-core/public/v1'
 import { StudentLearningProjectionController } from '../src/student/student-learning-projection.controller'
 import { ParentLearningProjectionController } from '../src/parent/parent-learning-projection.controller'
+import { TeacherLearningProjectionController } from '../src/teacher/teacher-learning-projection.controller'
 
-test('real HTTP authenticates and serializes student and parent learning insight routes', async () => {
+async function assertProjectionHttpResponse(options: {
+  url: string
+  token: string
+  requestId: string
+  correlationId: string
+  expected: LearningProjectionResult
+}): Promise<void> {
+  const response = await fetch(options.url, {
+    headers: {
+      authorization: `Bearer ${options.token}`,
+      'x-request-id': options.requestId,
+      'x-correlation-id': options.correlationId,
+    },
+  })
+
+  assert.equal(response.status, 200)
+  const body = await response.json() as {
+    code: number
+    message: string
+    data: LearningProjectionResult
+    timestamp: string
+  }
+  assert.equal(body.code, 200)
+  assert.equal(body.message, '操作成功')
+  assert.deepEqual(body.data, options.expected)
+  assert.ok(!Number.isNaN(Date.parse(body.timestamp)))
+}
+
+test('real HTTP authenticates and serializes student, parent and teacher learning insight routes', async () => {
   const jwtSecret = 'student-learning-projection-http-smoke-secret'
   const previousSecret = process.env.JWT_SECRET
   process.env.JWT_SECRET = jwtSecret
@@ -63,25 +92,54 @@ test('real HTTP authenticates and serializes student and parent learning insight
     },
     knowledgePoints: [],
   }
+  const teacherProjectionResult: LearningProjectionResult = {
+    view: 'learner_insight',
+    learnerRef: 'student:8',
+    scope: 'instructor_summary',
+    status: 'insufficient_data',
+    sourceVersion: 0,
+    asOf: null,
+    correlationId: 'cycle-teacher-http-smoke-1',
+    freshness: 'current',
+    accessAuditRef: 'audit:teacher-smoke-1',
+    activity: {
+      tutorAnswers: 0,
+      assessmentSubmissions: 0,
+      corrections: 0,
+      teachbacks: 0,
+      completedTasks: 0,
+    },
+    knowledgePoints: [],
+    evidenceRefs: [],
+    teachingScope: {
+      assignments: [{ classRef: 'class:5', coverage: 'class_summary' }],
+      fieldPolicy: 'learning_summary_without_private_content',
+    },
+  }
   const projection: LearningProjection = {
     read: async query => {
       queries.push(query)
-      return query.actor.role === 'parent'
-        ? parentProjectionResult
-        : studentProjectionResult
+      if (query.actor.role === 'parent') return parentProjectionResult
+      if (query.actor.role === 'teacher') return teacherProjectionResult
+      return studentProjectionResult
     },
   }
 
   const { JwtStrategy } = await import('../src/auth/strategies/jwt.strategy')
+  const rolesByUserId = new Map<number, 'student' | 'parent' | 'teacher'>([
+    [8, 'student'],
+    [3, 'parent'],
+    [21, 'teacher'],
+  ])
   const prisma = {
     user: {
       findUnique: async ({ where }: { where: { id: number } }) => {
-        const role = where.id === 8 ? 'student' : where.id === 3 ? 'parent' : null
+        const role = rolesByUserId.get(where.id)
         return role
           ? {
               id: where.id,
               username: `${role}${where.id}`,
-              name: role === 'student' ? '学生八' : '家长三',
+              name: role === 'student' ? '学生八' : role === 'parent' ? '家长三' : '教师二十一',
               status: 1,
               tokenVersion: 1,
               roles: [{ role: { name: role, permissions: [] } }],
@@ -96,6 +154,7 @@ test('real HTTP authenticates and serializes student and parent learning insight
     controllers: [
       StudentLearningProjectionController,
       ParentLearningProjectionController,
+      TeacherLearningProjectionController,
     ],
     providers: [
       JwtStrategy,
@@ -104,9 +163,9 @@ test('real HTTP authenticates and serializes student and parent learning insight
       { provide: APP_GUARD, useClass: JwtAuthGuard },
     ],
   })
-  class StudentProjectionHttpSmokeModule {}
+  class LearningProjectionHttpSmokeModule {}
 
-  const app = await NestFactory.create(StudentProjectionHttpSmokeModule, {
+  const app = await NestFactory.create(LearningProjectionHttpSmokeModule, {
     logger: false,
   })
   app.setGlobalPrefix('api')
@@ -125,25 +184,13 @@ test('real HTTP authenticates and serializes student and parent learning insight
       username: 'student8',
       tver: 1,
     })
-    const response = await fetch(url, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        'x-request-id': 'request-http-smoke-1',
-        'x-correlation-id': 'cycle-http-smoke-1',
-      },
+    await assertProjectionHttpResponse({
+      url,
+      token,
+      requestId: 'request-http-smoke-1',
+      correlationId: 'cycle-http-smoke-1',
+      expected: studentProjectionResult,
     })
-
-    assert.equal(response.status, 200)
-    const body = await response.json() as {
-      code: number
-      message: string
-      data: LearningProjectionResult
-      timestamp: string
-    }
-    assert.equal(body.code, 200)
-    assert.equal(body.message, '操作成功')
-    assert.deepEqual(body.data, studentProjectionResult)
-    assert.ok(!Number.isNaN(Date.parse(body.timestamp)))
     assert.deepEqual(queries, [{
       view: 'learner_insight',
       actor: { actorId: 'student:8', role: 'student' },
@@ -160,28 +207,13 @@ test('real HTTP authenticates and serializes student and parent learning insight
       username: 'parent3',
       tver: 1,
     })
-    const parentResponse = await fetch(
-      `http://127.0.0.1:${address.port}/api/parent/children/8/learning-insight`,
-      {
-        headers: {
-          authorization: `Bearer ${parentToken}`,
-          'x-request-id': 'request-parent-http-smoke-1',
-          'x-correlation-id': 'cycle-parent-http-smoke-1',
-        },
-      },
-    )
-
-    assert.equal(parentResponse.status, 200)
-    const parentBody = await parentResponse.json() as {
-      code: number
-      message: string
-      data: LearningProjectionResult
-      timestamp: string
-    }
-    assert.equal(parentBody.code, 200)
-    assert.equal(parentBody.message, '操作成功')
-    assert.deepEqual(parentBody.data, parentProjectionResult)
-    assert.ok(!Number.isNaN(Date.parse(parentBody.timestamp)))
+    await assertProjectionHttpResponse({
+      url: `http://127.0.0.1:${address.port}/api/parent/children/8/learning-insight`,
+      token: parentToken,
+      requestId: 'request-parent-http-smoke-1',
+      correlationId: 'cycle-parent-http-smoke-1',
+      expected: parentProjectionResult,
+    })
     assert.deepEqual(queries[1], {
       view: 'learner_insight',
       actor: { actorId: 'parent:3', role: 'parent' },
@@ -190,6 +222,29 @@ test('real HTTP authenticates and serializes student and parent learning insight
         requestId: 'request-parent-http-smoke-1',
         correlationId: 'cycle-parent-http-smoke-1',
         occurredAt: queries[1].context.occurredAt,
+      },
+    })
+
+    const teacherToken = new JwtService({ secret: jwtSecret }).sign({
+      sub: 21,
+      username: 'teacher21',
+      tver: 1,
+    })
+    await assertProjectionHttpResponse({
+      url: `http://127.0.0.1:${address.port}/api/teacher/students/8/learning-insight`,
+      token: teacherToken,
+      requestId: 'request-teacher-http-smoke-1',
+      correlationId: 'cycle-teacher-http-smoke-1',
+      expected: teacherProjectionResult,
+    })
+    assert.deepEqual(queries[2], {
+      view: 'learner_insight',
+      actor: { actorId: 'teacher:21', role: 'teacher' },
+      learnerRef: 'student:8',
+      context: {
+        requestId: 'request-teacher-http-smoke-1',
+        correlationId: 'cycle-teacher-http-smoke-1',
+        occurredAt: queries[2].context.occurredAt,
       },
     })
   } finally {

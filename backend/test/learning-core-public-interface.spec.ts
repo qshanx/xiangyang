@@ -136,6 +136,7 @@ test('role projection Adapters depend only on the public learning seam', () => {
   for (const relativePath of [
     'src/student/student-learning-projection.controller.ts',
     'src/parent/parent-learning-projection.controller.ts',
+    'src/teacher/teacher-learning-projection.controller.ts',
   ]) {
     const source = readFileSync(join(process.cwd(), relativePath), 'utf8')
     const learningCoreImports = [...source.matchAll(
