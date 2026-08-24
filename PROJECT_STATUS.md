@@ -24,12 +24,12 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | 学生 LearningProjection HTTP Adapter 已与持续变动的家庭学习、教材脚本、产品架构/UI 原型工作树分离；本地 `main` 跟踪 `origin/main` | 本票单独提交；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
+| Git 文件级状态项 | 家长 LearningProjection HTTP Adapter 已与持续变动的家庭提醒/页面、教材脚本和产品架构/UI 原型工作树分离；本地 `main` 跟踪 `origin/main` | 本票单独提交；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 3758 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
-| Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 36 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | 本轮提交后 Git 跟踪 91 个 `*.spec.ts`、434 项；当前工作区另含 1 项未跟踪家庭测试，全量 435 项中 433 项沙箱内通过 + 2 项回环端口沙箱外复测通过；CI 369 项同口径；学生投影真实 HTTP 烟测 1/1；后端 build、Nest 组装、Prisma validate、前端 vue-tsc/build 通过 | 保持 LearningUnit/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
-| 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 统一三端范围；LearningProjection 已按授权裁剪同一 Insight 并返回新鲜度；学生本人已通过窄 HTTP Adapter 读取授权投影 | 继续接入家长/教师 Adapter 与三端页面；在真实映射完成前保持学科教师失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
+| Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 37 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
+| 后端测试基线 | 本轮提交后 Git 跟踪 92 个 `*.spec.ts`、436 项；当前工作区另含 1 项未跟踪家庭测试，全量 437 项中 435 项沙箱内通过 + 2 项回环端口沙箱外复测通过；CI 371 项同口径；学生/家长投影真实 HTTP 烟测 1/1；后端 build、Nest 组装、Prisma validate、前端 vue-tsc/build 通过 | 保持 LearningUnit/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
+| 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 统一三端范围；LearningProjection 已按授权裁剪同一 Insight 并返回新鲜度；学生本人和家长已分别通过窄 HTTP Adapter 读取本人/绑定孩子授权投影 | 把家长 overview/页面的画像字段切到投影并接入学生页面；教师 Adapter 仍在后续，在真实映射完成前保持学科教师失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 语义 Ask 只消费稳定引用和失败态 | 逐条收口 outline/section、V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 3 个文件；10/10 通过；build 通过 | 关键三端投影和权限路径有回归覆盖 | 黄 |
 | OCR 测试基线 | 3 个文件；8/8 通过 | HTTP Adapter 的成功、超时和降级路径持续覆盖 | 绿 |
@@ -43,7 +43,7 @@
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A/P2-C 已建立 LearningEvidence 单一 Interface 并接入 Ask/微测/阐述/订正/变式题/每日任务完成；练习和任务完成旁路已删除，但任务创建/反馈及其他旧写入仍在，不能表述为全部学习事实已收口。
 - P2-B 已建立 ContentSupply 稳定内容引用，并接入一条 V2 语义 Ask 纵向切片；outline/section、V1 Ask、原始查询和导入编排仍在兼容窗。
-- `learning-evidence.recorded.v1` 已通过事务型 Outbox 交付给最小 LearnerInsight；Insight 仍不对角色暴露。LearningProjection 已内部消费 LearningAccess 的 `learner_full | guardian_summary | instructor_summary`、teachingScope 和字段策略，家长不见 evidenceRefs/单证据计数，仅学科教师在缺少可证知识点—学科映射时失败关闭；`GET /api/student/learning-insight` 是首个角色 HTTP 生产调用方，只按认证学生身份查询本人投影，家长/教师 Adapter 仍待接入。
+- `learning-evidence.recorded.v1` 已通过事务型 Outbox 交付给最小 LearnerInsight；Insight 仍不对角色暴露。LearningProjection 已内部消费 LearningAccess 的 `learner_full | guardian_summary | instructor_summary`、teachingScope 和字段策略，家长不见 evidenceRefs/单证据计数，仅学科教师在缺少可证知识点—学科映射时失败关闭；学生与家长 `learning-insight` 是两个角色 HTTP 生产调用方，只按认证身份查询本人或绑定孩子投影，家长 overview/页面和教师 Adapter 仍待接入。
 - `StudentService` 同时承担聊天、课程、练习、错题、任务、报告和来源文件访问，Interface 与实现都过宽。
 - 多个业务 Module 仍直接注入全局 Prisma；LearningEvidence 与内部 Insight 已拥有单一写入者，旧 `StudentPortrait`、任务创建/反馈和角色投影仍未归一。
 - `knowledge-admin`、`document-parser`、`outline`、`blockify`、`rag` 和 `ocr` 形成高耦合导入链，需通过教材导入用例而不是目录名验证改动。
