@@ -161,6 +161,7 @@ test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attach
     {} as any,
     {} as any,
     learningUnit as unknown as LearningUnit,
+    {} as any,
   )
   const attachment = {
     type: 'pdf',
@@ -236,7 +237,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
       }
     },
   } as unknown as LearningUnit
-  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit, {} as any)
   const writes: string[] = []
   let ended = false
   const response: any = {
@@ -291,7 +292,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable LearningUnit failur
       }
     },
   } as unknown as LearningUnit
-  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit, {} as any)
   const writes: string[] = []
   let ended = false
   const response: any = {
@@ -321,7 +322,7 @@ test('TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a
       yield { type: 'failed', code: 'dependency_unavailable', message: '上游流式连接中断' }
     },
   } as unknown as LearningUnit
-  const controller = new StudentController({} as any, {} as any, {} as any, learningUnit)
+  const controller = new StudentController({} as any, {} as any, {} as any, learningUnit, {} as any)
   const writes: string[] = []
   let ended = false
   const response: any = {
@@ -400,7 +401,7 @@ test('legacy practice submit adapts the three-question LearningUnit result witho
     },
     async *stream() {},
   } as unknown as LearningUnit
-  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit, {} as any)
 
   const result = await controller.submitPractice(
     {
@@ -512,7 +513,7 @@ test('wrong-question review preserves legacy fields and exposes an optional vari
     },
     async *stream() {},
   } as unknown as LearningUnit
-  const controller = new StudentController(service, {} as any, {} as any, learningUnit)
+  const controller = new StudentController(service, {} as any, {} as any, learningUnit, {} as any)
 
   const result = await controller.reviewWrongQuestion(
     9,
@@ -578,7 +579,7 @@ test('variant-practice HTTP Adapter forwards the reusable LearningUnit outcome',
     execute: async (command: any) => { commands.push(command); return outcome },
     async *stream() {},
   } as unknown as LearningUnit
-  const controller = new StudentController({} as any, {} as any, {} as any, learningUnit)
+  const controller = new StudentController({} as any, {} as any, {} as any, learningUnit, {} as any)
 
   const result = await controller.submitVariantPractice(
     9,

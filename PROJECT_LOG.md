@@ -43,3 +43,5 @@
 ## [2026-08-24] refactor | 将微测 `StudyRecord`、可选 `WrongQuestion` 与 `practice_submitted` 证据收进同一 Prisma 事务；相同输入重放不重复累计，同键不同答案冲突，证据失败整体回滚；LearningUnit 公开 Interface 不变
 
 ## [2026-08-24] refactor | 将旧 `/student/practice/submit` 收口为固定 3 题微测兼容 Adapter；删除 StudentService 第二套判题、`StudyRecord` 和错题写入，题目反馈由 LearningUnit 结果提供，新旧入口共用同一命令与事务状态机；后端 365 项中 363 项沙箱内通过、2 项回环端口沙箱外复测通过，构建通过
+
+## [2026-08-24] refactor | 激活 Intervention v1 `complete_task` 首切片；学生每日任务状态与 `task_completed` 事实同事务，支持跨请求重放、同键冲突和证据失败回滚，旧 HTTP 响应与稳定错误语义保留；暂存区影响集 37/37、构建通过，当前工作区后端 373 项中 371 项沙箱内通过、2 项回环端口沙箱外复测通过

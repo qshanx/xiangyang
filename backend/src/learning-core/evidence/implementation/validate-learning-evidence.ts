@@ -34,4 +34,11 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       'correction_completed evidence requires correct, wrongCount and resolved',
     )
   }
+  if (fact.behaviorType === 'task_completed'
+    && !['practice', 'review', 'lesson', 'daily'].includes(fact.result.taskType)) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'task_completed evidence requires a supported taskType',
+    )
+  }
 }

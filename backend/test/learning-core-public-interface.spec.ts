@@ -4,18 +4,27 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   CONTENT_SUPPLY,
+  INTERVENTION,
   LEARNING_EVIDENCE_READER,
   LEARNING_UNIT,
   type ContentSupply,
+  type Intervention,
   type LearningEvidenceReader,
   type LearningUnit,
 } from '../src/learning-core/public/v1'
 
 test('future Modules consume all reusable learning capabilities through one public/v1 entrypoint', () => {
-  const tokens: symbol[] = [LEARNING_UNIT, CONTENT_SUPPLY, LEARNING_EVIDENCE_READER]
-  const interfaces: Array<LearningUnit | ContentSupply | LearningEvidenceReader> = []
+  const tokens: symbol[] = [
+    LEARNING_UNIT,
+    INTERVENTION,
+    CONTENT_SUPPLY,
+    LEARNING_EVIDENCE_READER,
+  ]
+  const interfaces: Array<
+    LearningUnit | Intervention | ContentSupply | LearningEvidenceReader
+  > = []
 
-  assert.equal(tokens.length, 3)
+  assert.equal(tokens.length, 4)
   assert.deepEqual(interfaces, [])
 })
 
@@ -36,6 +45,15 @@ test('the public LearningUnit Interface does not expose implementation ports', (
   ]) {
     assert.doesNotMatch(source, new RegExp(`interface ${internalPort}`))
   }
+})
+
+test('the public Intervention Interface does not expose persistence processors', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/public/v1/intervention.interface.ts',
+  ), 'utf8')
+
+  assert.doesNotMatch(source, /TaskCompletionProcessor|Prisma|Nest|StudyTasksDaily/)
 })
 
 test('learning-core never imports student role Modules', () => {

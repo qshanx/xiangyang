@@ -4,7 +4,7 @@
 
 ## 1. 架构摘要
 
-当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、ContentSupply、LearningEvidenceReader、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter，不再维护第二套判题和写库流程。2/3 微测会返回稳定错题引用；订正成功时按同课时、共享知识点、排除原题的规则选出变式题；变式题通过后回到新一轮 3 题微测。微测、订正与变式题的业务状态和证据均同事务写入，并支持输入指纹、幂等重放和冲突识别。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排、任务事实和其他旧学习状态写入仍在兼容窗。
+当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、ContentSupply、LearningEvidenceReader、token 和稳定错误码。核心代码不再 import Student V1/V2；旧角色实现只在外层 `LearningRuntimeNestModule` 组合。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交；教师发布、家长支持、任务进度查询和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
 
 ## 2. Module 权责与状态归属
 
@@ -13,9 +13,10 @@
 | Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 状态 | `frontend/src/api/` | 业务服务 HTTP | 四类路由与角色限制已存在；家长学习投影和部分教师学情仍为占位，教师资源管理已有部分真实接口 |
 | Identity & Access | 登录、用户、角色、权限、班级关系 | `User`、角色权限、班级成员关系 | Nest Controller + Guard | Prisma | 亲子与任课关系已在 Schema，但协同访问 Interface 尚未统一 |
 | Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正与变式题实现修改旧练习/错题表 | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、AI Gateway；不直接依赖角色 Module | P3 功能闭环与三条原子证据链已进入统一 Interface；新旧微测 HTTP 入口共用同一命令与状态机 |
-| Learning Evidence P2-A | 类型化记录、原子批量、业务幂等、冲突识别和按学生查询学习事实 | 追加式 `LearningEvidenceRecord`、幂等键和证据来源 | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/任务 Module | V1/V2 Ask、微测、费曼阐述、错题订正和变式题已接入；任务与其他旧进度写入尚未收口 |
+| Learning Evidence P2-A | 类型化记录、原子批量、业务幂等、冲突识别和按学生查询学习事实 | 追加式 `LearningEvidenceRecord`、幂等键和证据来源 | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/Intervention | V1/V2 Ask、练习闭环和每日任务完成已接入；任务创建/反馈与其他旧进度写入尚未收口 |
+| Intervention P2-C/P5 首切片 | 完成学习任务并隐藏归属校验、状态转换、幂等、证据和事务 | 当前仅拥有 `StudyTasksDaily` 的完成转换；其他任务写入仍在兼容窗 | `Intervention.dispatch(complete_task)` | LearningEvidence、PostgreSQL/Prisma；不依赖角色 Module | 学生每日任务完成已接入；发布、进度、反馈和家长支持尚未激活 |
 | Content Supply P2-B | 按调用者和稳定内容引用提供可用教材片段与来源身份 | 不拥有业务真相；封装内容访问、知识库/文档派生状态读取与 RAG 调用 | `ContentSupply.resolve` | 内部 ContentAccess、Prisma、RAG | V2 Ask 三种检索模式已接入；原始教材查询与导入命令尚未收口 |
-| Student V1 | 学生问答、课程、练习、错题、任务、报告与来源访问 | 多个学习相关表、聊天 V1 | `/student/*`；问答由 LearningUnit 适配 | Prisma、RAG、AI Router、Auth | 内部仍过宽；SSE 生成已去除 Express 依赖，但状态所有权与其他 Module 仍重叠 |
+| Student V1 | 学生问答、课程、练习、错题、任务、报告与来源访问 | 多个学习相关表、聊天 V1 | `/student/*`；问答/练习由 LearningUnit、任务完成由 Intervention 适配 | Prisma、RAG、AI Router、Auth | 内部仍过宽；SSE 与任务完成已迁出部分复杂性，但状态所有权与其他 Module 仍重叠 |
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply；原始查询和其他路由仍在兼容窗 |
 | Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD | 教材、课程、章节、知识点、班级、项目 | 各管理 Controller | Prisma、AI 模型配置 | 面向资源 CRUD，尚未形成“教师发现—干预—回收”的深 Module |
 | Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排 | 知识库、文档、内容块、章节树、Embedding | `/knowledge-admin/*` | Prisma、Parser、Blockify、Outline、RAG、OCR | 编排集中但依赖链深，异步与失败状态需要用真实流程验证 |
@@ -30,9 +31,11 @@
 flowchart LR
     FE["Vue Frontend"] --> HTTP["Nest Controllers"]
     HTTP --> CORE["LearningUnit public/v1\nAsk + micro + teachback + correction + variant"]
+    HTTP --> INTERVENTION["Intervention public/v1\ncomplete_task"]
     HTTP --> S1["Student V1\n其他路由"]
     HTTP --> S2["Student V2\n其他路由"]
     RUNTIME["LearningRuntime\n外层组合根"] --> CORE
+    RUNTIME --> INTERVENTION
     RUNTIME --> LEGACY["Legacy Tutor Adapter"]
     RUNTIME --> S1
     RUNTIME --> S2
@@ -59,6 +62,8 @@ flowchart LR
     EVIDENCE --> DB
     CORE -->|"micro / correction / variant transactions"| EVIDENCE
     CORE -->|"WrongQuestion + Review"| DB
+    INTERVENTION -->|"task state + task_completed\none transaction"| EVIDENCE
+    INTERVENTION --> DB
     ADMIN --> DB
     INGEST --> DB
     RAG --> DB
@@ -142,11 +147,25 @@ flowchart LR
 
 Controller 仅把版本化结果转回旧 HTTP 形状。相同幂等键与相同输入重放原结果；同键不同答案返回稳定 `idempotency_conflict`，证据写入失败时整个订正事务回滚。
 
+### 每日任务完成
+
+```mermaid
+flowchart LR
+    STUDENT["学生"] --> HTTP["PATCH /student/daily-tasks/:id/complete"]
+    HTTP --> INT["Intervention.dispatch\ncomplete_task"]
+    INT --> TX["one Prisma transaction"]
+    TX --> TASK["StudyTasksDaily\ncompleted + completedAt"]
+    TX --> EVIDENCE["LearningEvidence\ntask_completed"]
+    INT --> HTTP
+```
+
+任务归属、可完成状态、并发锁定、幂等重放和证据原子性都在 Intervention 内；Controller 只把认证用户、追踪头和任务引用转换为命令，再映射旧响应。当前只激活“学生完成每日任务”，不表示教师发布、家长支持或任务投影已经迁移。
+
 ## 5. 已存在的真实 Seam 与 Adapter
 
 | Interface / Seam | 定义位置 | 调用方 | Adapter | 约束唯一来源 |
 |---|---|---|---|---|
-| 学习核心统一公共入口 | `backend/src/learning-core/public/v1/` | Student V1/V2 Controller、未来家长/教师/业务 Module | `LearningRuntimeNestModule` 在外层组合生产 Adapter；测试使用 In-memory Adapter | 新增业务 Module 不得 import `implementation/`、`adapters/`、`compatibility/`；仅组合根和登记在迁移清单中的 Legacy Adapter 可临时例外 |
+| 学习核心统一公共入口 | `backend/src/learning-core/public/v1/` | Student V1/V2 Controller、未来家长/教师/业务 Module | `LearningRuntimeNestModule` 在外层组合生产 LearningUnit/Intervention Adapter；测试使用 In-memory Adapter | 新增业务 Module 不得 import `implementation/`、`adapters/`、`compatibility/`；仅组合根和登记在迁移清单中的 Legacy Adapter 可临时例外 |
 | 学习事实 Seam | 公共入口导出 `LearningEvidenceReader`；写入 Interface 保留在 `learning-core/evidence/public/v1` 内部 | 受信任的 LearningUnit/任务 Module 写；未来投影 Module 读 | 生产 `PrismaLearningEvidenceAdapter`；测试 `InMemoryLearningEvidence` | 角色 Controller 不得直接写入；批量写入必须原子化 |
 | 内容供给 Seam | 公共入口导出 `ContentSupply` 和 `CONTENT_SUPPLY` | LearningUnit 与未来测评/推荐 Module；当前调用方是 V2 Ask | 生产 `PrismaContentSupplyAdapter`；测试 `InMemoryContentSupply` | 调用方不得读取解析、向量、文件路径或 ORM 字段；内容访问经内部 ContentAccess |
 | AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式与 V1 SSE LLM 兼容实现 | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |

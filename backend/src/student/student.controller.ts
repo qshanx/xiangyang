@@ -12,10 +12,12 @@ import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionM
 import { UpdateProfileDto } from './dto/profile.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
-import { LEARNING_UNIT } from '../learning-core/public/v1'
+import { INTERVENTION, LEARNING_UNIT } from '../learning-core/public/v1'
 import type {
   AskLearningCommand,
+  CompleteTaskCommand,
   ExplainReasoningCommand,
+  Intervention,
   LearningAttachment,
   LearningSourceCitation,
   LearningUnit,
@@ -24,6 +26,7 @@ import type {
   SubmitVariantPracticeCommand,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
+import { throwLearningCoreHttpException } from '../learning-core/adapters/http/learning-core-http-error'
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
@@ -53,6 +56,7 @@ export class StudentController {
     private readonly aiRouter: AiRouterService,
     private readonly sourceTickets: SourceFileTicketService,
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
+    @Inject(INTERVENTION) private readonly intervention: Intervention,
   ) {}
 
   @Get('available-ai-models')
@@ -553,8 +557,29 @@ export class StudentController {
   }
 
   @Patch('daily-tasks/:id/complete')
-  completeDailyTask(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.completeDailyTask(id, req.user.id)
+  async completeDailyTask(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const command: CompleteTaskCommand = {
+      type: 'complete_task',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        occurredAt: new Date().toISOString(),
+      },
+      taskRef: `daily-task:${id}`,
+    }
+    try {
+      const outcome = await this.intervention.dispatch(command)
+      return {
+        message: '任务已完成',
+        taskId: id,
+        completedAt: outcome.completedAt,
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Post('task-feedback')

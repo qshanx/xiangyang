@@ -41,6 +41,13 @@ export type CorrectionEvidenceResult =
     })
   | (LearningEvidenceBaseResult & { status: 'failed' })
 
+export type LearningTaskType = 'practice' | 'review' | 'lesson' | 'daily'
+
+export type TaskCompletedEvidenceResult = LearningEvidenceBaseResult & {
+  status: 'completed' | 'observed'
+  taskType: LearningTaskType
+}
+
 export type LearningEvidenceDetails = {
   refs?: string[]
   summary?: string
@@ -75,7 +82,7 @@ export type LearningEvidenceFact = LearningEvidenceFactBase & (
   | {
       behaviorType: 'task_completed'
       source: LearningEvidenceSource & { type: 'task' }
-      result: LearningEvidenceBaseResult
+      result: TaskCompletedEvidenceResult
     }
   | {
       behaviorType: 'teachback_submitted'

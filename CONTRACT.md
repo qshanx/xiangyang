@@ -49,6 +49,7 @@
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds? }` | 返回 V1 助手消息结果 |
 | POST | `/chat-sessions/:id/messages/stream` | 同上 | SSE 文本块 + done/error 事件 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
+| PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
 | POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正，保留原字段；有候选时追加 `variantPractice` |
 | POST | `/wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
 
@@ -209,6 +210,23 @@ interface LearningUnit {
 
 这是兼容切入点，不表示 Tutor 复杂性已经从 `StudentService` 内部迁完。SSE、错误语义和 AI Gateway 前置契约已完成 P1 验收；后续迁移状态所有权时仍须保持这些契约。
 
+## 已激活的 Intervention Interface（P2-C/P5 首切片）
+
+当前权威定义同样由 `backend/src/learning-core/public/v1/` 导出：
+
+```ts
+interface Intervention {
+  dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
+}
+```
+
+- 当前只激活 `complete_task`。调用方提供受信任学生 actor、追踪上下文和不透明 `daily-task:<id>`；不接触 Prisma Model 或学习事实写入 Interface。
+- Intervention 内部校验任务归属和可完成状态，把 `StudyTasksDaily.status/completedAt` 与 `task_completed` 事实放在同一 Prisma 事务。
+- 相同幂等键和相同任务返回原结果；同一幂等键改投另一任务返回 `idempotency_conflict`；同一任务用新请求重试也只保留一条完成事实。
+- 证据写入失败时任务状态回滚。`not_found/forbidden/invalid_command/invalid_state/idempotency_conflict/dependency_unavailable` 在 HTTP Adapter 映射为稳定状态码和 `errorCode`。
+- 学生旧路由仍返回 `{ message: '任务已完成', taskId, completedAt }`，不向客户端暴露 `evidenceRefs`。未来 Module 可直接注入 `INTERVENTION`，不调用学生 Controller。
+- `assign`、`progress`、教师回收、任务反馈和 `parent_support` 尚未激活；不得把这个切片表述为完整 Intervention。
+
 ## P1-C V2 Chat Gateway 试点契约
 
 - `STUDENT_V2_AI_GATEWAY_ENABLED` 默认是 `false`。关闭时，V2 模型可用性、直连和 fallback 行为保持原兼容语义。
@@ -241,11 +259,11 @@ interface LearningEvidence {
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
 - `query` 第一版只提供按学生、行为、来源和数量裁剪的事实读取；调用方不接触 Prisma Model、表名或数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
-- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、错题订正和变式题会写入类型化证据。Ask、微测、订正与变式题的业务状态/事实各自同事务；微测相同输入重放不重复创建 `StudyRecord` 或累积错题，同键不同答案返回 `idempotency_conflict`。
+- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、错题订正、变式题和 `Intervention.complete_task` 会写入类型化证据。Ask、微测、订正、变式题与任务完成的业务状态/事实各自同事务；微测相同输入重放不重复创建 `StudyRecord` 或累积错题，同键不同答案返回 `idempotency_conflict`。
 - V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
-P2-A 不表示全部学习事实已迁移。旧练习提交旁路已收口；任务和其他旧进度写入仍处于兼容窗。
+P2-A 不表示全部学习事实已迁移。旧练习提交旁路和学生每日任务完成已收口；任务创建/反馈、教师任务、家长支持和其他旧进度写入仍处于兼容窗。
 
 ## P2-B ContentSupply v1 内部契约
 

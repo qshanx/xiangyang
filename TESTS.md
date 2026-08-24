@@ -125,4 +125,18 @@ P2-B 只迁入 V2 语义 Ask 的读取链。outline/section、原始教材查询
 | 旧 HTTP 兼容 | `learning-unit-http-adapter.spec.ts` | Controller 不再绕过 LearningUnit；旧练习提交成为固定 3 题微测兼容别名并保留原响应，订正保留原字段并可选追加 `variantPractice`，变式题路由只转发公开命令 |
 | 后端全量 / 构建 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`；`npm run build` | 365 项中 363 项在受限沙箱通过；2 项 `proxyFetch` 仅因禁止监听回环端口失败，在允许本地端口的环境复测 2/2 通过；构建通过 |
 
-P3 功能闭环及微测、订正、变式题三条原子证据链已通过。旧 `submitPractice` 旁路已删除，新旧微测 HTTP 入口共用同一 LearningUnit 状态机；任务事实仍在兼容窗，下一票应迁移任务完成链而不扩张公开 Interface。
+P3 功能闭环及微测、订正、变式题三条原子证据链已通过。旧 `submitPractice` 旁路已删除，新旧微测 HTTP 入口共用同一 LearningUnit 状态机；每日任务完成事实由下方 P2-C Intervention 切片继续收口。
+
+## 2026-08-24 P2-C Intervention 任务完成实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 未来 Module 直接调用 | `intervention-interface.spec.ts`、`learning-core-public-interface.spec.ts` | 未来 Module 只依赖 `public/v1` 的 `Intervention.dispatch`；In-memory Adapter 可完成任务和跨请求重放，公开 Interface 不暴露 Prisma、Nest 或内部 Processor |
+| 学生 HTTP 兼容 | `intervention-http-adapter.spec.ts` | `/student/daily-tasks/:id/complete` 只组装 `complete_task` 命令并保留 `{ message, taskId, completedAt }`；稳定 Learning Core 错误映射为 HTTP 状态和 `errorCode` |
+| Prisma 事务/幂等 | `learning-evidence-task-completion.spec.ts` | `StudyTasksDaily` 完成状态与 `task_completed` 同进同退；相同请求重放，同键换任务冲突，证据失败回滚 |
+| 暂存区隔离影响集 / 构建 | 37 项 LearningUnit、Intervention、LearningEvidence、HTTP 和任务调度测试；`npm run build` | 37/37 通过；构建通过，不依赖未提交的家庭学习/UI 代码 |
+| 当前工作区后端全量 | `node --test --test-reporter=tap --require ts-node/register test/*.spec.ts` | 373 项中 371 项在受限沙箱通过；2 项 `proxyFetch` 在允许回环端口的环境复测 2/2 通过；构建通过 |
+
+本轮提交后的 Git 跟踪范围共有 79 个 `*.spec.ts`、372 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，所以全量 glob 实际运行 373 项。干净 worktree 的教材验收测试仍依赖未纳入 Git 的 `backend/reports/**` 夹具，不能把其 `ENOENT` 当成本票代码失败，也不能据此声称仓库已具备完全自包含的全量测试环境。
+
+P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、家长支持和 `progress` 仍未迁入完整 Intervention；下一票建立 LearningEvidence Outbox，为未来画像和三端投影提供可靠订阅点。

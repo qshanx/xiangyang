@@ -1,6 +1,7 @@
 export * from './learning-unit.interface'
+export * from './intervention.interface'
 export * from './errors'
-export { LEARNING_UNIT } from '../tokens'
+export { INTERVENTION, LEARNING_UNIT } from '../tokens'
 export * from '../../content/public/v1'
 export type {
   LearningEvidenceReader,
@@ -8,5 +9,6 @@ export type {
   LearningEvidenceQueryResult,
   LearningEvidenceRecord,
   LearningEvidenceBehaviorType,
+  LearningTaskType,
 } from '../../evidence/public/v1'
 export { LEARNING_EVIDENCE_READER } from '../../evidence/public/v1'
