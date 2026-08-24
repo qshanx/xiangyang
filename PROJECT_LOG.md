@@ -77,3 +77,5 @@
 ## [2026-08-25] refactor | 正式 `/student/report` 解除对 `@/mock/reportMock` 的生产依赖，把唯一消费者需要的数据形状内聚到页面并复用既有真实 HTTP 与 `learning-insight` Module；删除 272 行无调用的数据生成器、雷达图、能力变化和建议 Mock，新增生产页面不得依赖或恢复该 Mock 文件的门禁；前端 25/25 与生产构建通过，不改 HTTP、数据模型或页面行为，旧模块可从 Git 固定点 `b77c21c` 只读追溯
 
 ## [2026-08-25] refactor | 将两个学生调用方共用的 `GrowthFeedback` 收口为无副作用的学习完成投影：纯 `summarizeLearningCompletion` Interface 只把合法练习计数或课时完成转换为展示与导航，非法计数失败关闭为中性反馈；组件不再因弹窗打开 POST `/student/task-feedback`，也不再自行估算成长指数、能力提升、风险下降或掌握状态；行为测试与纯依赖门禁覆盖该约束，前端 29/29 与生产构建通过；后端兼容路由和旧表暂留，待外部调用证据确认后另票删除
+
+## [2026-08-25] refactor | 将错题订正与知识点掌握语义拆开：错题列表与 `POST /student/wrong-questions/:id/review` 新增 canonical `resolved` 并保留数值型 `isMastered` 兼容，列表从 `wrongCount === 0` 得出订正状态，不受旧手工掌握位影响；前端纯 Adapter 严格解码后只展示“待订正 / 已订正”，删除只改前端内存的手工掌握按钮，拒绝字符串等畸形状态；订正解决继续只作为 LearningEvidence，不越过 LearnerInsight/LearningProjection 提升掌握阶段；后端错题影响集 23/23、前端 32/32 与两端生产构建通过，旧 master 路由待外部调用证据确认后另票删除

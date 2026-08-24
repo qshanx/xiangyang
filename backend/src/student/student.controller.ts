@@ -511,6 +511,7 @@ export class StudentController {
       correctAnswer: outcome.correction.correctAnswer,
       analysis: outcome.correction.analysis || '',
       wrongCount: outcome.correction.wrongCount,
+      resolved: outcome.correction.resolved,
       isMastered: outcome.correction.resolved ? 1 : 0,
       ...(outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
     }

@@ -3330,6 +3330,7 @@ async getDailyTasks(userId: number) {
         analysis: q?.analysis || null,
         errorReason: w.errorReason || '练习错误',
         wrongCount: w.wrongCount,
+        resolved: w.wrongCount === 0,
         isMastered: w.isMastered,
         createdAt: w.createdAt,
       }

@@ -478,8 +478,9 @@ test('legacy practice submit adapts the three-question LearningUnit result witho
   })
 })
 
-test('wrong-question review preserves legacy fields and exposes an optional variant practice', async () => {
+test('wrong-question review exposes resolved while preserving legacy fields and optional variant practice', async () => {
   const commands: any[] = []
+  let correctionResolved = true
   const service: any = {
     reviewWrongQuestion: async () => assert.fail('Controller must not bypass LearningUnit'),
   }
@@ -498,7 +499,7 @@ test('wrong-question review preserves legacy fields and exposes an optional vari
           correctAnswer: 'B',
           analysis: null,
           wrongCount: 0,
-          resolved: true,
+          resolved: correctionResolved,
         },
         variantPractice: {
           questionRef: 'question:7',
@@ -546,6 +547,7 @@ test('wrong-question review preserves legacy fields and exposes an optional vari
     correctAnswer: 'B',
     analysis: '',
     wrongCount: 0,
+    resolved: true,
     isMastered: 1,
     variantPractice: {
       questionRef: 'question:7',
@@ -555,6 +557,15 @@ test('wrong-question review preserves legacy fields and exposes an optional vari
       options: [{ label: 'B', content: 'x = 5 - 2' }],
     },
   })
+
+  correctionResolved = false
+  const unresolvedResult = await controller.reviewWrongQuestion(
+    9,
+    { answer: 'a' },
+    { user: { id: 8 }, headers: {} },
+  )
+  assert.equal(unresolvedResult.resolved, false)
+  assert.equal(unresolvedResult.isMastered, 0)
 })
 
 test('variant-practice HTTP Adapter forwards the reusable LearningUnit outcome', async () => {

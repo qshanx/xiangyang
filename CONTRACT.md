@@ -51,7 +51,8 @@
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
-| POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正，保留原字段；有候选时追加 `variantPractice` |
+| GET | `/wrong-questions` | 无 body | 列表返回 canonical `resolved`（由订正状态 `wrongCount === 0` 得出）并保留旧 `isMastered`；新调用方不得用旧字段判断订正状态 |
+| POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正；返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；有候选时追加 `variantPractice` |
 | POST | `/wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
 
 ## 当前家长授权投影契约：`/api/parent`
@@ -215,7 +216,7 @@ interface LearningUnit {
 - AI Gateway 的 `ChatCompletionPort` 同时支持非流式与流式输出；V2 非流式和 V1 SSE 各自通过默认关闭的试点开关接入。Embedding 和其他模型调用仍保持兼容路径。
 - `SubmitCorrectionCommand` 只公开学生、追踪上下文、不透明错题引用、答案和可选用时。正确时逐次减少累积错误次数，降为 0 后进入 `variant_practice`；未解决则返回 `retry_correction`。
 - 生产订正将 `WrongQuestion` 状态、新 `WrongQuestionReview` 和 `correction_completed` 证据放在同一 Prisma 事务。证据包含题目/微测内容引用、知识点、对错、剩余错误次数、是否解决和输入指纹。
-- `/student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。
+- `/student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。Adapter 原样公开核心 `correction.resolved`，同时保留数值型 `isMastered` 旧字段；新调用方必须使用 `resolved` 表达“本题订正已解决”，不得把任一字段解释为知识点掌握。
 - 2/3 微测的 `MicroAssessmentOutcome.wrongQuestionRefs` 直接返回已创建/累积的错题引用，调用方不能通过查表推测。
 - 3 题微测的题目、用户答案、判定、错误时正确答案和解析由 LearningUnit 结果直接提供；Controller 不查题库、不重新判题。`/student/practice/submit` 与 `/student/lessons/:id/micro-assessment` 共用同一命令构造和状态机，前者只映射旧响应字段。
 - 订正解决后，实现按同课时、共享知识点、排除原题、难度/题号稳定排序选择可选 `variantPractice`；无候选时返回 `repeat_micro_assessment`，不回滚已完成订正。

@@ -3,7 +3,7 @@
     
 
     <!-- Subject filter -->
-<StudentPageHeader title="错题本" description="复习错题，消灭每一个知识盲点" />
+<StudentPageHeader title="错题本" description="重新作答并完成订正，掌握阶段由学习画像统一判断" />
 
     <div class="filter-bar">
       <span class="filter-tag" :class="{ active: filterSubject === '' }" @click="filterSubject = ''">全部 {{ wrongList.length }}</span>
@@ -12,8 +12,8 @@
 
     <!-- Status filter -->
     <div class="status-bar">
-      <span class="status-tag" :class="{ active: filterStatus === 'pending' }" @click="filterStatus = 'pending'">待复习 <span class="status-badge">{{ waitingCount }}</span></span>
-      <span class="status-tag" :class="{ active: filterStatus === 'mastered' }" @click="filterStatus = 'mastered'">已掌握 <span class="status-badge">{{ masteredCount }}</span></span>
+      <span class="status-tag" :class="{ active: filterStatus === 'pending' }" @click="filterStatus = 'pending'">待订正 <span class="status-badge">{{ pendingCount }}</span></span>
+      <span class="status-tag" :class="{ active: filterStatus === 'resolved' }" @click="filterStatus = 'resolved'">已订正 <span class="status-badge">{{ resolvedCount }}</span></span>
       <span class="status-tag" :class="{ active: filterStatus === 'all' }" @click="filterStatus = 'all'">全部错题 <span class="status-badge">{{ filteredBySubject.length }}</span></span>
     </div>
 
@@ -31,15 +31,15 @@
         </div>
 
         <template v-for="w in group" :key="w.id">
-          <div class="wrong-card" :class="{ 'card-mastered': w.isMastered }">
+          <div class="wrong-card" :class="{ 'card-resolved': w.isResolved }">
             <div class="wc-top">
               <span class="wc-subject" :style="{ background: subjectColor(w.subject) }">{{ w.subject || '其他' }}</span>
               <span class="wc-type">{{ w.questionType || '' }}</span>
               <span class="wc-count">{{ w.wrongCount > 1 ? w.wrongCount + '次错误' : '首次错误' }}</span>
             </div>
             <div class="wc-header">
-              <span class="wc-status" v-if="w.isMastered">✅ 已掌握</span>
-              <span class="wc-status pending" v-else>⏳ 待复习</span>
+              <span class="wc-status" v-if="w.isResolved">✅ 已订正</span>
+              <span class="wc-status pending" v-else>⏳ 待订正</span>
               <span class="wc-date" v-if="w.createdAt">🕐 {{ formatTime(w.createdAt) }}</span>
             </div>
             <p class="wc-title">{{ w.title || ('题目 ID: ' + w.questionId) }}</p>
@@ -53,9 +53,6 @@
             </div>
             <div class="wc-actions">
               <button class="wc-btn primary" @click="startReview(w)">🔄 重新练习</button>
-              <button class="wc-btn" :class="w.isMastered ? 'mastered' : ''" @click="toggleMastered(w)">
-                {{ w.isMastered ? '✅ 已掌握' : '标记已掌握' }}
-              </button>
               <button class="wc-btn" @click="toggleAnswer(w.id)">👁️ 查看解析</button>
             </div>
                         <!-- 展示正确解析 -->
@@ -112,7 +109,7 @@
             <p><strong>正确答案：</strong>{{ reviewResult?.correctAnswer }}</p>
             <p v-if="!reviewResult?.isCorrect"><strong>你的答案：</strong>{{ reviewAnswer }}</p>
             <p><strong>错误次数变化：</strong>{{ reviewWasCount }} → {{ reviewResult?.wrongCount }}</p>
-            <p v-if="reviewResult?.isMastered" class="mastered-note">🎉 已掌握此题！</p>
+            <p v-if="reviewResult?.resolved" class="resolved-note">✅ 本题已完成订正，接下来通过变式练习与复测继续验证。</p>
             <div class="result-analysis">
               <p><strong>解析：</strong>{{ reviewResult?.analysis }}</p>
             </div>
@@ -132,6 +129,10 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import request from '@/api/request'
 import { ElMessage } from 'element-plus'
+import {
+  toCorrectionResult,
+  toWrongQuestionView,
+} from '@/modules/wrong-question-correction'
 
 const route = useRoute()
 const wrongList = ref<any[]>([])
@@ -150,14 +151,14 @@ const filteredBySubject = computed(() => {
   if (!filterSubject.value) return wrongList.value
   return wrongList.value.filter((w: any) => w.subject === filterSubject.value)
 })
-const masteredCount = computed(() => filteredBySubject.value.filter((w: any) => w.isMastered).length)
-const waitingCount = computed(() => filteredBySubject.value.filter((w: any) => !w.isMastered).length)
+const resolvedCount = computed(() => filteredBySubject.value.filter((w: any) => w.isResolved).length)
+const pendingCount = computed(() => filteredBySubject.value.filter((w: any) => !w.isResolved).length)
 
 const filteredList = computed(() => {
   let list = wrongList.value
   if (filterSubject.value) list = list.filter((w: any) => w.subject === filterSubject.value)
-  if (filterStatus.value === 'pending') list = list.filter((w: any) => !w.isMastered)
-  else if (filterStatus.value === 'mastered') list = list.filter((w: any) => w.isMastered)
+  if (filterStatus.value === 'pending') list = list.filter((w: any) => !w.isResolved)
+  else if (filterStatus.value === 'resolved') list = list.filter((w: any) => w.isResolved)
   // 'all': show all, no filter
   return list
 })
@@ -173,8 +174,8 @@ const groupedList = computed(() => {
 })
 
 const emptyText = computed(() => {
-  if (filterStatus.value === 'mastered') return '🎉 还没有已掌握的错题，继续练习！'
-  if (filterStatus.value === 'pending') return '🎉 暂无待复习错题！'
+  if (filterStatus.value === 'resolved') return '还没有已订正的错题，完成一次重新作答后会显示在这里。'
+  if (filterStatus.value === 'pending') return '🎉 暂无待订正错题！'
   if (filterSubject.value) return '当前学科下暂无错题'
   return '🎉 暂无错题，继续保持！'
 })
@@ -262,12 +263,6 @@ function subjectColor(s: string) {
   return map[s] || '#909399'
 }
 
-async function toggleMastered(w: any) {
-  const newVal = w.isMastered ? 0 : 1
-  w.isMastered = newVal
-  ElMessage.success(newVal ? '已标记为已掌握' : '已取消掌握')
-}
-
 async function startReview(w: any) {
   currentReviewWq = w
   reviewAnswer.value = ''
@@ -301,10 +296,10 @@ async function submitReview() {
     reviewWasCount.value = currentReviewWq.wrongCount
     const res = await request.post('/student/wrong-questions/' + currentReviewWq.id + '/review', { answer: reviewAnswer.value })
     const data = res?.data || res
-    reviewResult.value = data
+    reviewResult.value = toCorrectionResult(data)
     reviewSubmitted.value = true
     currentReviewWq.wrongCount = data.wrongCount
-    currentReviewWq.isMastered = data.isMastered
+    currentReviewWq.isResolved = reviewResult.value.resolved
   } catch {
     ElMessage.error('提交失败')
   }
@@ -314,7 +309,8 @@ async function loadWrongQuestions() {
   loading.value = true
   try {
     const res = await request.get('/student/wrong-questions')
-    wrongList.value = res?.data || res || []
+    const items = res?.data || res || []
+    wrongList.value = Array.isArray(items) ? items.map(toWrongQuestionView) : []
     // 如果 URL 中有 ?subject= 参数，自动设置筛选
     const subjectParam = route.query.subject as string
     if (subjectParam && subjectList.value.includes(subjectParam)) {
@@ -375,10 +371,9 @@ async function askAiAnalysis(w: any) {
 
 .wrong-card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); cursor: pointer; transition: all 0.15s; border: 1px solid transparent; }
 .wrong-card:hover { border-color: #FFB84D; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
-.card-mastered { border-color: #E8F5E9; background: #F5FBF5; }
-.card-mastered .wc-btn.mastered { color: #52B87A; border-color: #52B87A; background: #F0FAF4; }
-.card-mastered .wc-answer-row .wc-avalue.wrong { opacity: 0.6; }
-.card-mastered:hover { border-color: #A5D6A7; }
+.card-resolved { border-color: #E8F5E9; background: #F5FBF5; }
+.card-resolved .wc-answer-row .wc-avalue.wrong { opacity: 0.6; }
+.card-resolved:hover { border-color: #A5D6A7; }
 .wc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .wc-subject { font-size: 11px; padding: 1px 10px; border-radius: 8px; color: #fff; }
 .wc-type { font-size: 11px; color: #909399; }
@@ -411,7 +406,6 @@ async function askAiAnalysis(w: any) {
 .wc-btn:hover { border-color: #FFB84D; color: #FFB84D; }
 .wc-btn.primary { background: #FFB84D; color: #fff; border-color: #FFB84D; }
 .wc-btn.primary:hover { background: #E6A030; }
-.wc-btn.mastered { color: #52B87A; border-color: #52B87A; }
 .empty { text-align: center; padding: var(--space-3xl); color: var(--color-text-secondary); }
 
 /* Review dialog */
@@ -437,6 +431,6 @@ async function askAiAnalysis(w: any) {
 .result-badge.correct { background: #F0FAF4; color: #52B87A; }
 .result-badge.wrong { background: #FEF0F0; color: #F56C6C; }
 .result-detail { text-align: left; font-size: 14px; color: #606266; line-height: 1.8; margin-bottom: 16px; }
-.mastered-note { color: #52B87A; font-weight: 600; }
+.resolved-note { color: #52B87A; font-weight: 600; }
 .result-analysis { background: #fafafa; border-radius: 8px; padding: 12px 16px; margin-top: 8px; }
 </style>
