@@ -51,7 +51,7 @@
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
-| GET | `/wrong-questions` | 无 body | 列表返回 canonical `resolved`（由订正状态 `wrongCount === 0` 得出）并保留旧 `isMastered`；新调用方不得用旧字段判断订正状态 |
+| GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态 |
 | POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正；返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；有候选时追加 `variantPractice` |
 | POST | `/wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
 
@@ -223,6 +223,24 @@ interface LearningUnit {
 - `SubmitVariantPracticeCommand` 仅接受已解决原错题的同课时、共享知识点且非原题的候选。`StudyRecord`、新增/累积变式错题和 `practice_submitted` 证据同事务；正确后回到新一轮 3 题微测。
 
 这是兼容切入点，不表示 Tutor 复杂性已经从 `StudentService` 内部迁完。SSE、错误语义和 AI Gateway 前置契约已完成 P1 验收；后续迁移状态所有权时仍须保持这些契约。
+
+## 已激活的 WrongQuestionBook Interface（P3 读侧）
+
+当前权威定义由 `backend/src/learning-core/public/v1/` 导出：
+
+```ts
+interface WrongQuestionBook {
+  list(query: { actorRef: string }): Promise<{ items: WrongQuestionBookItem[] }>
+}
+```
+
+- 只接受合法 `student:<id>`，非学生或畸形引用以稳定 `forbidden` 失败，且不得进入读取 Adapter。
+- 公共条目使用 `wrongQuestionRef/questionRef`、教材展示字段、作答内容、`wrongCount/resolved` 与 ISO 时间；不暴露 Prisma ID、表名或 `isMastered` 字段名。
+- 旧数值型 `isMastered` 不进入根 `public/v1`；学生 HTTP Adapter 通过角色端内部的私有兼容 Reader 回填原值。它不能覆盖 canonical `resolved`，未来业务 Module 也无法从该 Interface 依赖旧掌握位。
+- 生产由 `PrismaWrongQuestionBookReader` 通过显式窄 Store 批量拼装错题、题目、学科、章节与知识点，测试使用 In-memory Reader；两者都经同一 Handler。Handler 拒绝非安全整数引用和畸形条目，未知读依赖异常统一为 `dependency_unavailable`。`StudentService.getWrongQuestions` 已删除。
+- `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
+
+该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有，旧手工 master 与 AI 分析路由仍在兼容窗。
 
 ## 已激活的 Intervention Interface（P2-C/P5 首切片）
 

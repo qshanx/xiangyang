@@ -1,0 +1,1 @@
+export const WRONG_QUESTION_BOOK = Symbol('WRONG_QUESTION_BOOK')

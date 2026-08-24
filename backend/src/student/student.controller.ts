@@ -477,11 +477,6 @@ export class StudentController {
     return this.learningUnit.execute(command)
   }
 
-  @Get('wrong-questions')
-  getWrongQuestions(@Req() req: any) {
-    return this.service.getWrongQuestions(req.user.id)
-  }
-
   @Get('questions/:id')
   getQuestion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     return this.service.getQuestion(id)

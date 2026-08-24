@@ -3,9 +3,15 @@ import * as assert from 'node:assert/strict'
 import { Global, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
-import { INTERVENTION, type Intervention } from '../src/learning-core/public/v1'
+import {
+  INTERVENTION,
+  WRONG_QUESTION_BOOK,
+  type Intervention,
+  type WrongQuestionBook,
+} from '../src/learning-core/public/v1'
 
 const FUTURE_MODULE_INTERVENTION = Symbol('FUTURE_MODULE_INTERVENTION')
+const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
 
 let task = {
   id: 77,
@@ -56,6 +62,9 @@ const prisma: any = {
     findMany: async () => [],
     updateMany: async () => ({ count: 0 }),
   },
+  wrongQuestion: { findMany: async () => [] },
+  question: { findMany: async () => [] },
+  subject: { findMany: async () => [] },
 }
 
 @Global()
@@ -67,11 +76,18 @@ class TestDatabaseModule {}
 
 @Module({
   imports: [LearningCoreNestModule],
-  providers: [{
-    provide: FUTURE_MODULE_INTERVENTION,
-    useFactory: (intervention: Intervention) => intervention,
-    inject: [INTERVENTION],
-  }],
+  providers: [
+    {
+      provide: FUTURE_MODULE_INTERVENTION,
+      useFactory: (intervention: Intervention) => intervention,
+      inject: [INTERVENTION],
+    },
+    {
+      provide: FUTURE_MODULE_WRONG_QUESTION_BOOK,
+      useFactory: (book: WrongQuestionBook) => book,
+      inject: [WRONG_QUESTION_BOOK],
+    },
+  ],
 })
 class FutureModule {}
 
@@ -79,6 +95,16 @@ class FutureModule {}
   imports: [TestDatabaseModule, FutureModule],
 })
 class TestApplicationModule {}
+
+test('a future Nest Module resolves WrongQuestionBook from LearningCoreNestModule', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const book = application.get<WrongQuestionBook>(FUTURE_MODULE_WRONG_QUESTION_BOOK)
+    assert.deepEqual(await book.list({ actorRef: 'student:8' }), { items: [] })
+  } finally {
+    await application.close()
+  }
+})
 
 test('a future Nest Module resolves Intervention from LearningCoreNestModule', async () => {
   const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })

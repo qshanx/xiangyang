@@ -4,7 +4,7 @@
 
 ## 1. 架构摘要
 
-当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；外层 `LearningRuntimeNestModule` 只组合仍依赖旧角色实现的 LearningUnit，Intervention 生产装配已回到 `LearningCoreNestModule`。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口暴露。LearningAccess 已统一本人、已确认亲子关系和可验证任课范围的画像读取决策与审计，亲子申请/确认/拒绝/解绑、幂等和变更审计已收口到同一 Interface；待确认不授权，解绑立即失效。LearningProjection 现在先授权、后读取同一 Insight，按 `learner_full | guardian_summary | instructor_summary` 裁剪学生、家长、教师视图，并显式返回 `insufficient_data` 与 `current | updating` 新鲜度；学生 `GET /api/student/learning-insight`、家长 `GET /api/parent/children/:childId/learning-insight` 与教师 `GET /api/teacher/students/:studentId/learning-insight` 已成为三个只依赖该 Interface 的角色 HTTP Adapter。教师 `GET /api/teacher/learning-students` 另通过 `LearningAccess.listAuthorizedLearners` 返回经审计的班主任学生清单，不暴露通用班级 CRUD。这些 Adapter 只 import `learning-core/public/v1`，追踪上下文与稳定错误到 HTTP 的转换位于外层 `common/learning-core-http.ts`，不再穿透核心内部 Adapter。学生首页、学生学习分析页、学生成长档案和教师学情分析页已读取该投影；教师页先读取受信任清单并校验 `learnerRef`，只展示授权摘要与字段策略说明。学生其他画像字段、家长页面和教师班级工作清单仍未完成切流。当前只有可验证班主任范围可读，学科教师/助教继续失败关闭。教师发布、家长支持和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
+当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、WrongQuestionBook、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；外层 `LearningRuntimeNestModule` 只组合仍依赖旧角色实现的 LearningUnit，WrongQuestionBook 与 Intervention 等核心自有能力由 `LearningCoreNestModule` 直接装配。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；WrongQuestionBook 已接管学生错题列表的本人校验、稳定引用、题目/学科/章节/知识点批量拼装与订正状态，旧数值字段只在 HTTP Adapter 回填。旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已激活首个 `complete_task` 切片，学生每日任务状态与 `task_completed` 证据同事务提交。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口暴露。LearningAccess 已统一本人、已确认亲子关系和可验证任课范围的画像读取决策与审计，亲子申请/确认/拒绝/解绑、幂等和变更审计已收口到同一 Interface；待确认不授权，解绑立即失效。LearningProjection 现在先授权、后读取同一 Insight，按 `learner_full | guardian_summary | instructor_summary` 裁剪学生、家长、教师视图，并显式返回 `insufficient_data` 与 `current | updating` 新鲜度；学生 `GET /api/student/learning-insight`、家长 `GET /api/parent/children/:childId/learning-insight` 与教师 `GET /api/teacher/students/:studentId/learning-insight` 已成为三个只依赖该 Interface 的角色 HTTP Adapter。教师 `GET /api/teacher/learning-students` 另通过 `LearningAccess.listAuthorizedLearners` 返回经审计的班主任学生清单，不暴露通用班级 CRUD。这些 Adapter 只 import `learning-core/public/v1`，追踪上下文与稳定错误到 HTTP 的转换位于外层 `common/learning-core-http.ts`，不再穿透核心内部 Adapter。学生首页、学生学习分析页、学生成长档案和教师学情分析页已读取该投影；教师页先读取受信任清单并校验 `learnerRef`，只展示授权摘要与字段策略说明。学生其他画像字段、家长页面和教师班级工作清单仍未完成切流。当前只有可验证班主任范围可读，学科教师/助教继续失败关闭。教师发布、家长支持和其他旧任务写入尚未迁入。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
 
 学生首页、学习分析页、成长档案和教师学情分析页已成为四个真实页面消费者；成长档案不再用练习正确率重复判定掌握阶段。`/student/report` 只指向 `frontend/src/views/student/Report.vue`，未被导入且重复计算掌握与风险的嵌套旧页面已删除，路由/文件唯一性由前端门禁固定；正式页面通过真实 HTTP 与共享 `learning-insight` Module 取数，页面私有数据形状不再依赖已删除的报告 Mock Module，并由生产依赖门禁固定。三端前端通过 `LearningInsightHttpAdapter.read({ role, learnerId? })` 选择稳定角色路径并统一解包投影；教师候选学生只来自同一 Adapter 的 `listAuthorizedLearners()`，前端不信任 URL 姓名，并在家长/教师投影响应上核对 `learnerRef`。`learning-insight` 资源 Module 收口独立刷新、局部失败、主数据非阻塞与重试过期响应丢弃，`LearningInsightCard` 收口稳定阶段展示。错题列表与订正响应都公开 canonical `resolved`；前端纯 Adapter 严格解码为页面私有 `isResolved`，只显示“待订正 / 已订正”并移除手工标记掌握，旧 `isMastered` 不能覆盖列表订正事实。知识点掌握阶段继续只由 LearningProjection 表达。共享 `GrowthFeedback` 通过纯 `summarizeLearningCompletion` Interface 将已提交的练习计数或课时完成转换为展示与导航；练习计数非法时失败关闭为中性反馈。该 Module 不再 POST `/student/task-feedback`，也不自行估算成长、能力、风险或掌握阶段；后端该兼容路由目前仍保留，删除需另行证明无外部调用。共享 `AppMainLayout` 在手机端改为默认收起的导航抽屉，学生、家长、教师三端不再被固定侧栏挤压。
 
@@ -16,13 +16,14 @@
 | Identity & Access | 登录、用户、角色、权限和班级成员维护 | `User`、角色权限和班级成员 | Nest Controller + Guard | Prisma | 不对外决定学习投影范围；亲子关系生命周期由 LearningAccess 拥有 |
 | Learning Access P4-B/P4-C | 集中管理亲子关系生命周期，并对学习资源做角色、关系和投影范围决策 | `GuardianRelationState/Event`；追加访问 `AuditLog`；`ParentChild` 为 active 兼容投影 | `LearningAccess.authorize/listAuthorizedLearners/changeRelation` | Identity 账号/角色、PostgreSQL/Prisma | 已激活 `learner_insight.read`、受信任教师学生清单与亲子关系变更；管理员特授未激活，学科教师/助教继续失败关闭 |
 | Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正与变式题实现修改旧练习/错题表 | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、AI Gateway；不直接依赖角色 Module | P3 功能闭环与三条原子证据链已进入统一 Interface；新旧微测 HTTP 入口共用同一命令与状态机 |
+| WrongQuestionBook P3 读侧 | 为学生本人读取错题订正清单，隐藏引用校验、题目/学科/章节/知识点批量拼装和依赖失败收敛 | 不修改状态；读取 `WrongQuestion` 与内容目录 | `WrongQuestionBook.list({ actorRef })` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 学生列表已接入；公共结果只含 canonical `resolved`，旧 `isMastered` 由学生 HTTP 私有兼容端口回填；家长/教师不得用该 Interface 读取原始答案 |
 | Learning Evidence P2-A/P2-D | 类型化记录、原子批量、业务幂等、冲突识别、按学生查询，并为新事实生成版本化事件 | 追加式 `LearningEvidenceRecord`、幂等键、证据来源和同事务 `LearningEventOutbox` | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/Intervention | 已接入的事实链都有 Outbox；任务创建/反馈与其他旧进度写入尚未收口 |
 | Learning Events P2-D | 提交后扫描 Outbox、顺序调用进程内订阅者、成功确认、失败或无订阅者时延迟重试 | `LearningEventOutbox` 的交付状态、次数、下次可用时间和错误摘要 | `LearningEvents.subscribe(eventType, subscriber)` | PostgreSQL/Prisma、进程内 subscriber | 当前只有 `learning-evidence.recorded.v1`；已接 Insight，尚无三端投影订阅者或外部消息代理 |
 | Learner Insight P4-A | 从追加式证据归约知识点阶段和活动计数，提供可重建内部快照 | `LearnerInsightSnapshot` 与每事件处理凭证 | 子模块内 `LearnerInsightReader.snapshot`；根 `public/v1` 不导出 | LearningEvidenceReader、LearningEvents、PostgreSQL/Prisma | 已支持幂等、乱序、并发串行和重建；稳定掌握、风险/习惯和角色投影未激活 |
 | Learning Projection P4-D | 授权后将同一 Insight 裁剪为三端视图，隐藏关系查询、内部快照和证据版本对比 | 不拥有业务真相；当前无独立持久化投影 | `LearningProjection.read` | LearningAccess、内部 LearnerInsight、PostgreSQL/Prisma 证据版本 | 已激活 `learner_insight`、三个角色 HTTP Adapter、三个学生画像页和教师单生学情页；学生其他字段、家长页面、报告周期、班级工作清单和证据详情下钻未激活 |
 | Intervention P2-C/P5 首切片 | 完成学习任务并隐藏归属校验、状态转换、幂等、证据和事务 | 当前仅拥有 `StudyTasksDaily` 的完成转换；其他任务写入仍在兼容窗 | `Intervention.dispatch(complete_task)` | LearningEvidence、PostgreSQL/Prisma；不依赖角色 Module | 学生每日任务完成已接入；发布、进度、反馈和家长支持尚未激活 |
 | Content Supply P2-B | 按调用者和稳定内容引用提供可用教材片段与来源身份 | 不拥有业务真相；封装内容访问、知识库/文档派生状态读取与 RAG 调用 | `ContentSupply.resolve` | 内部 ContentAccess、Prisma、RAG | V2 Ask 三种检索模式已接入；原始教材查询与导入命令尚未收口 |
-| Student V1 | 学生问答、课程、练习、错题、任务、报告与来源访问 | 多个学习相关表、聊天 V1 | `/student/*`；问答/练习由 LearningUnit、任务完成由 Intervention 适配 | Prisma、RAG、AI Router、Auth | 内部仍过宽；SSE 与任务完成已迁出部分复杂性，但状态所有权与其他 Module 仍重叠 |
+| Student V1 | 学生问答、课程、练习、错题兼容写入、任务、报告与来源访问 | 多个学习相关表、聊天 V1 | `/student/*`；问答/练习由 LearningUnit、错题列表由 WrongQuestionBook、任务完成由 Intervention 适配 | Prisma、RAG、AI Router、Auth | 内部仍过宽；SSE、错题列表与任务完成已迁出部分复杂性，但状态所有权与其他 Module 仍重叠 |
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply；原始查询和其他路由仍在兼容窗 |
 | Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD | 教材、课程、章节、知识点、班级、项目 | 各管理 Controller | Prisma、AI 模型配置 | 面向资源 CRUD，尚未形成“教师发现—干预—回收”的深 Module |
 | Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排 | 知识库、文档、内容块、章节树、Embedding | `/knowledge-admin/*` | Prisma、Parser、Blockify、Outline、RAG、OCR | 编排集中但依赖链深，异步与失败状态需要用真实流程验证 |
@@ -38,12 +39,14 @@ flowchart LR
     FE["Vue Frontend"] --> HTTP["Nest Controllers"]
     HTTP --> CORE["LearningUnit public/v1\nAsk + micro + teachback + correction + variant"]
     HTTP --> INTERVENTION["Intervention public/v1\ncomplete_task"]
+    HTTP --> BOOK["WrongQuestionBook public/v1\nlist own corrections"]
     HTTP --> PROJECTION
     HTTP --> S1["Student V1\n其他路由"]
     HTTP --> S2["Student V2\n其他路由"]
     RUNTIME["LearningRuntime\n外层组合根"] --> CORE
     RUNTIME --> CORENEST["LearningCoreNestModule\n核心生产装配"]
     CORENEST --> INTERVENTION
+    CORENEST --> BOOK
     RUNTIME --> LEGACY["Legacy Tutor Adapter"]
     RUNTIME --> S1
     RUNTIME --> S2
@@ -81,6 +84,7 @@ flowchart LR
     CORE -->|"WrongQuestion + Review"| DB
     INTERVENTION -->|"task state + task_completed\none transaction"| EVIDENCE
     INTERVENTION --> DB
+    BOOK --> DB
     ADMIN --> DB
     INGEST --> DB
     RAG --> DB
@@ -145,10 +149,14 @@ flowchart LR
     EMBED --> DB
 ```
 
-### 错题订正
+### 错题本读取与订正
 
 ```mermaid
 flowchart LR
+    STUDENT --> LISTHTTP["GET /student/wrong-questions"]
+    LISTHTTP --> BOOK["WrongQuestionBook.list\nstable refs + canonical resolved"]
+    BOOK --> BOOKDB["WrongQuestion + Question + Subject\nbulk read"]
+    BOOK --> LISTHTTP
     STUDENT["学生"] --> HTTP["POST /student/wrong-questions/:id/review"]
     HTTP --> UNIT["LearningUnit.execute\nsubmit_correction"]
     UNIT --> HANDLER["CorrectionHandler"]
@@ -164,7 +172,7 @@ flowchart LR
     VTX --> NEXT["通过：repeat_micro_assessment\n未通过：retry_variant_practice"]
 ```
 
-Controller 仅把版本化结果转回 HTTP：canonical `resolved` 表示本题订正是否解决，数值型 `isMastered` 只为旧调用方兼容，不代表知识点掌握。相同幂等键与相同输入重放原结果；同键不同答案返回稳定 `idempotency_conflict`，证据写入失败时整个订正事务回滚。
+列表读侧已经从 StudentService 迁入 WrongQuestionBook；公共结果只用稳定引用与 canonical `resolved`，Prisma 字段与多表拼装保持私有。Handler 对引用、ISO 时间、计数和状态一致性失败关闭，并把未知读依赖异常收敛为稳定 `dependency_unavailable`。旧 HTTP `isMastered` 由学生 Adapter 私有兼容 Reader 回填，不穿过根 `public/v1`。订正 Controller 仅把版本化结果转回 HTTP：canonical `resolved` 表示本题订正是否解决，数值型 `isMastered` 只为旧调用方兼容，不代表知识点掌握。相同幂等键与相同输入重放原结果；同键不同答案返回稳定 `idempotency_conflict`，证据写入失败时整个订正事务回滚。
 
 ### 每日任务完成
 
@@ -193,6 +201,7 @@ flowchart LR
 | 学习授权 Seam | 根公共入口导出 `LearningAccess` 和 `LEARNING_ACCESS` | 后续 LearningProjection 与其他受信任核心 Module | 生产 Prisma 关系状态/事件 + active 兼容投影 + AuditLog Adapter；测试 In-memory Adapter | 只接受受信任 ActorContext；关系变更幂等、可审计并核对实际角色/账号；待确认不授权、解绑立即失效；教师决策携带可证范围与排除私密内容字段策略；依赖/审计失败则失败关闭 |
 | 三端投影 Seam | 根公共入口导出 `LearningProjection` 和 `LEARNING_PROJECTION` | 当前学生/家长/教师 HTTP Adapter；未来业务 Module | 生产组合 LearningAccess + 内部 LearnerInsight + Prisma 证据计数；测试用 In-memory 新鲜度 Adapter；外层 `common/learning-core-http.ts` 统一转换 HTTP 错误与追踪上下文 | 必须先授权再读 Insight；角色投影 Adapter 只依赖根 `public/v1`，不 import 核心内部路径；家长不得获得 evidenceRefs/单证据计数；教师必须绑定可验证 teachingScope 和字段策略；无数据不伪造；派生版本落后显式标记 `updating` |
 | 内容供给 Seam | 公共入口导出 `ContentSupply` 和 `CONTENT_SUPPLY` | LearningUnit 与未来测评/推荐 Module；当前调用方是 V2 Ask | 生产 `PrismaContentSupplyAdapter`；测试 `InMemoryContentSupply` | 调用方不得读取解析、向量、文件路径或 ORM 字段；内容访问经内部 ContentAccess |
+| 错题本读侧 Seam | 公共入口导出 `WrongQuestionBook` 和 `WRONG_QUESTION_BOOK` | 当前学生错题列表 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaWrongQuestionBookReader` + 显式窄 Store；测试 `InMemoryWrongQuestionBookReader`，统一经 `WrongQuestionBookHandler` | 只允许合法且安全整数 `student:<id>` 读取本人；公共结果对稳定引用、时间与状态失败关闭，不暴露 Prisma ID/旧字段名；家长/教师只读聚合 LearningProjection，不读取原始答案 |
 | AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式与 V1 SSE LLM 兼容实现 | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
 | OCR 网络 Seam | `backend/src/ocr/ocr.service.ts` 的 OCR 请求行为 | Knowledge Ingestion | `ocr-service/server.js` 的 HTTP 实现 | 代码 + `OCR_SERVICE_URL` |

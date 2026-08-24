@@ -1,0 +1,139 @@
+import type { Prisma, PrismaClient } from '@prisma/client'
+import type { WrongQuestionBookItem } from '../public/v1'
+import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
+
+const wrongQuestionSelect = {
+  id: true,
+  questionId: true,
+  userAnswer: true,
+  correctAnswer: true,
+  errorReason: true,
+  wrongCount: true,
+  createdAt: true,
+} satisfies Prisma.WrongQuestionSelect
+
+const questionSelect = {
+  id: true,
+  type: true,
+  subjectId: true,
+  title: true,
+  analysis: true,
+  chapter: {
+    select: {
+      title: true,
+      courseId: true,
+      course: { select: { name: true } },
+    },
+  },
+  knowledgePoints: {
+    select: { knowledgePoint: { select: { name: true } } },
+  },
+  options: {
+    select: { label: true, content: true },
+    orderBy: { sortOrder: 'asc' },
+  },
+} satisfies Prisma.QuestionSelect
+
+const subjectSelect = {
+  id: true,
+  name: true,
+} satisfies Prisma.SubjectSelect
+
+type WrongQuestionRow = Prisma.WrongQuestionGetPayload<{ select: typeof wrongQuestionSelect }>
+type QuestionRow = Prisma.QuestionGetPayload<{ select: typeof questionSelect }>
+type SubjectRow = Prisma.SubjectGetPayload<{ select: typeof subjectSelect }>
+
+type WrongQuestionBookStore = {
+  wrongQuestion: {
+    findMany(args: {
+      where: { userId: number }
+      orderBy: { createdAt: 'desc' }
+      select: typeof wrongQuestionSelect
+    }): Promise<WrongQuestionRow[]>
+  }
+  question: {
+    findMany(args: {
+      where: { id: { in: number[] } }
+      select: typeof questionSelect
+    }): Promise<QuestionRow[]>
+  }
+  subject: {
+    findMany(args: {
+      where: { id: { in: number[] } }
+      select: typeof subjectSelect
+    }): Promise<SubjectRow[]>
+  }
+}
+
+export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQuestionBookStore {
+  return {
+    wrongQuestion: {
+      findMany: args => prisma.wrongQuestion.findMany(args),
+    },
+    question: {
+      findMany: args => prisma.question.findMany(args),
+    },
+    subject: {
+      findMany: args => prisma.subject.findMany(args),
+    },
+  }
+}
+
+export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
+  constructor(private readonly store: WrongQuestionBookStore) {}
+
+  async list(actorRef: string): Promise<WrongQuestionBookItem[]> {
+    const userId = Number(actorRef.slice('student:'.length))
+    const wrongQuestions = await this.store.wrongQuestion.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      select: wrongQuestionSelect,
+    })
+    const questionIds = wrongQuestions.map(item => item.questionId)
+    const questions = await this.store.question.findMany({
+      where: { id: { in: questionIds } },
+      select: questionSelect,
+    })
+    const questionById = new Map(questions.map(question => [question.id, question]))
+    const subjectIds = [...new Set(
+      questions.flatMap(question => question.subjectId === null ? [] : [question.subjectId]),
+    )]
+    const subjects = subjectIds.length === 0
+      ? []
+      : await this.store.subject.findMany({
+          where: { id: { in: subjectIds } },
+          select: subjectSelect,
+        })
+    const subjectById = new Map(subjects.map(subject => [subject.id, subject.name]))
+
+    return wrongQuestions.map(item => {
+      const question = questionById.get(item.questionId)
+      const subject = question?.subjectId === null || question?.subjectId === undefined
+        ? undefined
+        : subjectById.get(question.subjectId)
+      return {
+        wrongQuestionRef: `wrong-question:${item.id}`,
+        questionRef: `question:${item.questionId}`,
+        ...(subject ? { subject } : {}),
+        title: question?.title ?? '',
+        ...(question?.type ? { questionType: question.type } : {}),
+        ...(question?.chapter?.course?.name
+          ? { sourceCourseName: question.chapter.course.name }
+          : {}),
+        ...(question?.chapter?.title
+          ? { sourceLessonTitle: question.chapter.title }
+          : {}),
+        knowledgePoints: question?.knowledgePoints
+          .flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) ?? [],
+        options: question?.options.map(option => ({ ...option })) ?? [],
+        learnerAnswer: item.userAnswer,
+        correctAnswer: item.correctAnswer,
+        ...(question?.analysis ? { analysis: question.analysis } : {}),
+        errorReason: item.errorReason || '练习错误',
+        wrongCount: item.wrongCount,
+        resolved: item.wrongCount === 0,
+        createdAt: item.createdAt.toISOString(),
+      }
+    })
+  }
+}

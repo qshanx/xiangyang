@@ -3285,58 +3285,6 @@ async getDailyTasks(userId: number) {
     }))
   }
 
-  /**
-   * Phase XX: 获取当前用户可访问的课程ID列表
-   * 通过 学生 → 项目 → 课程 链路查询
-   */
-  async getWrongQuestions(userId: number) {
-    const wqs = await this.prisma.wrongQuestion.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-    })
-    // 批量获取题目信息以关联学科、章节、课程、知识点
-    const qIds = wqs.map(w => w.questionId)
-    const questions = await this.prisma.question.findMany({
-      where: { id: { in: qIds } },
-      select: {
-        id: true, type: true, subjectId: true, title: true, analysis: true, chapterId: true,
-        chapter: { select: { title: true, courseId: true, course: { select: { name: true } } } },
-        knowledgePoints: { select: { knowledgePoint: { select: { name: true } } } },
-        options: { select: { label: true, content: true }, orderBy: { sortOrder: 'asc' } },
-      },
-    })
-    const qMap = new Map(questions.map(q => [q.id, q]))
-    // 获取学科名称
-    const subjIds = [...new Set(questions.map(q => q.subjectId).filter(Boolean))] as number[]
-    const subjects = subjIds.length > 0
-      ? await this.prisma.subject.findMany({ where: { id: { in: subjIds } }, select: { id: true, name: true } })
-      : []
-    const subjMap = new Map(subjects.map(s => [s.id, s.name]))
-
-    return wqs.map(w => {
-      const q = qMap.get(w.questionId)
-      return {
-        id: w.id,
-        questionId: w.questionId,
-        subject: q?.subjectId ? (subjMap.get(q.subjectId) || null) : null,
-        title: q?.title || '',
-        questionType: q?.type || null,
-        sourceCourseName: q?.chapter?.course?.name || null,
-        sourceLessonTitle: q?.chapter?.title || null,
-        knowledgePoints: q?.knowledgePoints?.map((kp: any) => kp.knowledgePoint?.name).filter(Boolean) || [],
-        options: q?.options || [],
-        userAnswer: w.userAnswer,
-        correctAnswer: w.correctAnswer,
-        analysis: q?.analysis || null,
-        errorReason: w.errorReason || '练习错误',
-        wrongCount: w.wrongCount,
-        resolved: w.wrongCount === 0,
-        isMastered: w.isMastered,
-        createdAt: w.createdAt,
-      }
-    })
-  }
-
   // ─── 同步练习课程列表 ───
 
   async getSyncPractice(userId: number) {

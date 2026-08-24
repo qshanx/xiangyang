@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import type { PrismaClient } from '@prisma/client'
 import { StudentController } from './student.controller'
 import { StudentService } from './student.service'
 import { RagModule } from '../rag/rag.module'
@@ -7,10 +8,30 @@ import { AuthModule } from '../auth/auth.module'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { LearningCoreNestModule } from '../learning-core/learning-core.nest-module'
 import { StudentLearningProjectionController } from './student-learning-projection.controller'
+import { StudentWrongQuestionBookController } from './student-wrong-question-book.controller'
+import {
+  createPrismaLegacyMasteryStore,
+  PrismaStudentWrongQuestionLegacyMasteryReader,
+  STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
+} from './student-wrong-question-legacy-mastery'
 
 @Module({
-  controllers: [StudentController, StudentLearningProjectionController],
-  providers: [StudentService, SourceFileTicketService],
+  controllers: [
+    StudentController,
+    StudentLearningProjectionController,
+    StudentWrongQuestionBookController,
+  ],
+  providers: [
+    StudentService,
+    SourceFileTicketService,
+    {
+      provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
+      useFactory: (prisma: PrismaClient) => new PrismaStudentWrongQuestionLegacyMasteryReader(
+        createPrismaLegacyMasteryStore(prisma),
+      ),
+      inject: ['PRISMA'],
+    },
+  ],
   exports: [StudentService],
   imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule],
 })

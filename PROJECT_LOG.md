@@ -79,3 +79,5 @@
 ## [2026-08-25] refactor | 将两个学生调用方共用的 `GrowthFeedback` 收口为无副作用的学习完成投影：纯 `summarizeLearningCompletion` Interface 只把合法练习计数或课时完成转换为展示与导航，非法计数失败关闭为中性反馈；组件不再因弹窗打开 POST `/student/task-feedback`，也不再自行估算成长指数、能力提升、风险下降或掌握状态；行为测试与纯依赖门禁覆盖该约束，前端 29/29 与生产构建通过；后端兼容路由和旧表暂留，待外部调用证据确认后另票删除
 
 ## [2026-08-25] refactor | 将错题订正与知识点掌握语义拆开：错题列表与 `POST /student/wrong-questions/:id/review` 新增 canonical `resolved` 并保留数值型 `isMastered` 兼容，列表从 `wrongCount === 0` 得出订正状态，不受旧手工掌握位影响；前端纯 Adapter 严格解码后只展示“待订正 / 已订正”，删除只改前端内存的手工掌握按钮，拒绝字符串等畸形状态；订正解决继续只作为 LearningEvidence，不越过 LearnerInsight/LearningProjection 提升掌握阶段；后端错题影响集 23/23、前端 32/32 与两端生产构建通过，旧 master 路由待外部调用证据确认后另票删除
+
+## [2026-08-25] refactor | 激活 WrongQuestionBook 读侧深 Module：未来 Module 通过根 `public/v1` 的单一 `list({ actorRef })` 读取稳定错题/题目引用，Handler 对非学生/非安全整数引用、依赖异常和畸形条目失败关闭，Prisma Reader 通过显式窄 Store 内聚错题、题目、学科、章节和知识点批量拼装；独立学生 HTTP Adapter 保持 `GET /student/wrong-questions` 路由与旧 JSON 字段，旧 `isMastered` 由角色端私有兼容 Reader 回填，不穿过根 v1 也不覆盖 canonical `resolved`。删除 StudentService 中 52 行列表实现，学习核心生产装配与未来 Nest Module 注入已验证；对抗审查的 3 个 P2 已全部收口，全量 456 项中 454 项沙箱内通过、2 项回环端口沙箱外通过，后端构建通过；不改表、不删旧写路由，故不新增 ADR

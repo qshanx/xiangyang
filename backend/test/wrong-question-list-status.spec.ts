@@ -1,11 +1,15 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { StudentService } from '../src/student/student.service'
+import { PrismaWrongQuestionBookReader } from '../src/learning-core/correction/adapters/prisma-wrong-question-book-reader'
+import { WrongQuestionBookHandler } from '../src/learning-core/correction/implementation/wrong-question-book-handler'
 
-test('wrong-question list derives canonical resolved from correction state, not legacy mastery', async () => {
+test('the Prisma correction-book Adapter hides joins and derives canonical resolved status', async () => {
+  const wrongQuestionQueries: any[] = []
   const prisma: any = {
     wrongQuestion: {
-      findMany: async () => [
+      findMany: async (query: any) => {
+        wrongQuestionQueries.push(query)
+        return [
         {
           id: 1,
           questionId: 11,
@@ -26,27 +30,78 @@ test('wrong-question list derives canonical resolved from correction state, not 
           isMastered: 1,
           createdAt: new Date('2026-08-24T00:00:00.000Z'),
         },
-      ],
+        ]
+      },
     },
-    question: { findMany: async () => [] },
-    subject: { findMany: async () => [] },
+    question: {
+      findMany: async () => [{
+        id: 11,
+        type: 'choice',
+        subjectId: 5,
+        title: '2 + 2 = ?',
+        analysis: '两个 2 相加等于 4。',
+        chapter: {
+          title: '有理数',
+          courseId: 3,
+          course: { name: '七年级数学' },
+        },
+        knowledgePoints: [{ knowledgePoint: { name: '有理数加法' } }],
+        options: [
+          { label: 'A', content: '3' },
+          { label: 'B', content: '4' },
+        ],
+      }],
+    },
+    subject: { findMany: async () => [{ id: 5, name: '数学' }] },
   }
-  const service = new StudentService(
-    prisma,
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
-    {} as any,
-  )
+  const book = new WrongQuestionBookHandler(new PrismaWrongQuestionBookReader(prisma))
 
-  const result = await service.getWrongQuestions(8)
+  const result = await book.list({ actorRef: 'student:8' })
 
+  assert.deepEqual(wrongQuestionQueries, [{
+    where: { userId: 8 },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      questionId: true,
+      userAnswer: true,
+      correctAnswer: true,
+      errorReason: true,
+      wrongCount: true,
+      createdAt: true,
+    },
+  }])
   assert.deepEqual(
-    result.map(item => ({ id: item.id, resolved: item.resolved, isMastered: item.isMastered })),
+    result.items.map(item => ({
+      wrongQuestionRef: item.wrongQuestionRef,
+      questionRef: item.questionRef,
+      subject: item.subject,
+      sourceCourseName: item.sourceCourseName,
+      sourceLessonTitle: item.sourceLessonTitle,
+      knowledgePoints: item.knowledgePoints,
+      resolved: item.resolved,
+    })),
     [
-      { id: 1, resolved: true, isMastered: 0 },
-      { id: 2, resolved: false, isMastered: 1 },
+      {
+        wrongQuestionRef: 'wrong-question:1',
+        questionRef: 'question:11',
+        subject: '数学',
+        sourceCourseName: '七年级数学',
+        sourceLessonTitle: '有理数',
+        knowledgePoints: ['有理数加法'],
+        resolved: true,
+      },
+      {
+        wrongQuestionRef: 'wrong-question:2',
+        questionRef: 'question:12',
+        subject: undefined,
+        sourceCourseName: undefined,
+        sourceLessonTitle: undefined,
+        knowledgePoints: [],
+        resolved: false,
+      },
     ],
   )
+  assert.equal('isMastered' in result.items[0], false)
+  assert.equal('legacyMastered' in result.items[0], false)
 })

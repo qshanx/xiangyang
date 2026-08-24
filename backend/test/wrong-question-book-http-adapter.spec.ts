@@ -1,0 +1,89 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { HttpException } from '@nestjs/common'
+import type { WrongQuestionBook } from '../src/learning-core/correction/public/v1'
+import { StudentWrongQuestionBookController } from '../src/student/student-wrong-question-book.controller'
+
+test('the student HTTP Adapter preserves the wrong-question list while calling the reusable book', async () => {
+  const actorRefs: string[] = []
+  const book: WrongQuestionBook = {
+    list: async query => {
+      actorRefs.push(query.actorRef)
+      return {
+        items: [{
+          wrongQuestionRef: 'wrong-question:9',
+          questionRef: 'question:12',
+          subject: '数学',
+          title: '2 + 2 = ?',
+          questionType: 'choice',
+          sourceCourseName: '七年级数学',
+          sourceLessonTitle: '有理数',
+          knowledgePoints: ['有理数加法'],
+          options: [{ label: 'B', content: '4' }],
+          learnerAnswer: 'A',
+          correctAnswer: 'B',
+          analysis: '两个 2 相加等于 4。',
+          errorReason: '概念混淆',
+          wrongCount: 1,
+          resolved: false,
+          createdAt: '2026-08-25T00:00:00.000Z',
+        }],
+      }
+    },
+  }
+  const controller = new StudentWrongQuestionBookController(book, {
+    list: async () => new Map([[9, 1]]),
+  })
+
+  const result = await controller.getWrongQuestions({
+    user: { id: 8, roles: ['student'] },
+  })
+
+  assert.deepEqual(actorRefs, ['student:8'])
+  assert.deepEqual(result, [{
+    id: 9,
+    questionId: 12,
+    subject: '数学',
+    title: '2 + 2 = ?',
+    questionType: 'choice',
+    sourceCourseName: '七年级数学',
+    sourceLessonTitle: '有理数',
+    knowledgePoints: ['有理数加法'],
+    options: [{ label: 'B', content: '4' }],
+    userAnswer: 'A',
+    correctAnswer: 'B',
+    analysis: '两个 2 相加等于 4。',
+    errorReason: '概念混淆',
+    wrongCount: 1,
+    resolved: false,
+    isMastered: 1,
+    createdAt: '2026-08-25T00:00:00.000Z',
+  }])
+})
+
+test('the student wrong-question Adapter rejects a non-student before reading the book', async () => {
+  let reads = 0
+  const controller = new StudentWrongQuestionBookController(
+    {
+      list: async () => {
+        reads += 1
+        return { items: [] }
+      },
+    },
+    { list: async () => new Map() },
+  )
+
+  await assert.rejects(
+    () => controller.getWrongQuestions({ user: { id: 8, roles: ['parent'] } }),
+    (error: unknown) => {
+      if (!(error instanceof HttpException)) return false
+      assert.equal(error.getStatus(), 403)
+      assert.deepEqual(error.getResponse(), {
+        code: 'forbidden',
+        message: '仅学生可读取本人错题本',
+      })
+      return true
+    },
+  )
+  assert.equal(reads, 0)
+})
