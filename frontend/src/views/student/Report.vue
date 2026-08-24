@@ -311,23 +311,56 @@ import { useRoute } from 'vue-router'
 import { subjectColor } from '@/config/subjectColors'
 import PageHeader from '@/components/PageHeader.vue'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
-import { LEVEL_ORDER } from '@/mock/reportMock'
-import type { ReportMockData } from '@/mock/reportMock'
 import request from '@/api/request'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
 
-type ReportPageData = Pick<
-  ReportMockData,
-  | 'overview'
-  | 'archive'
-  | 'diagnosis'
-  | 'suggestions'
-  | 'growthOverview'
-  | 'dailyTasks'
-  | 'growthPrediction'
-  | 'timeline'
->
+type ReportPageData = {
+  growthOverview?: any
+  overview: {
+    level: string
+    levelText?: string
+    levelReason?: string
+    nextLevel?: string | null
+    nextLevelTargets?: Array<{ label: string; value: string }>
+    changes: Array<{
+      label: string
+      value: string
+      direction: 'up' | 'down' | 'flat'
+    }>
+    weeklyStory: string
+    summary: string
+  }
+  archive: {
+    firstStudyDate: string
+    totalDays: number
+    totalQuestions: number
+    completedLessons: number
+    consecutiveDays: number
+    badges: Array<{ icon: string; text: string; achievedAt?: string | null }>
+  }
+  diagnosis: {
+    weakPoints: Array<{
+      subject: string
+      knowledgePoint: string
+      diagnosisLevel?: string
+      errorCount: number
+      errorRate: number | null
+      analysis: string
+      suggestionPath: string
+      lessonId: number | null
+    }>
+  }
+  suggestions: Array<{
+    type: 'positive' | 'reminder' | 'info'
+    title: string
+    reason: string
+    plan: string[]
+    expectedResult: string
+    path?: string
+    lessonId?: number
+  }>
+}
 
 // ═══════════════════════════════════════════════════
 // 状态管理
@@ -418,8 +451,8 @@ const v6Quests = computed(() => {
 })
 
 /** 成长档案等级路径 */
-const levelOrder = LEVEL_ORDER
-const levelList = ['D', 'C', 'B', 'A', 'S']
+const levelOrder: string[] = ['D', 'C', 'B', 'A', 'S']
+const levelList = levelOrder
 const currentLevelIdx = computed(() => { const idx = levelOrder.indexOf(data.overview.level); return idx >= 0 ? idx : -1 })
 
 // ═══════════════════════════════════════════════════
@@ -652,21 +685,6 @@ async function loadData() {
         // growthOverview — 成长名片
         if (reportData.growthOverview) {
           data.growthOverview = { ...reportData.growthOverview }
-        }
-
-                // dailyTasks — 今日成长任务
-        if (reportData.dailyTasks) {
-          data.dailyTasks = reportData.dailyTasks
-        }
-
-        // growthPrediction — 成长预测
-        if (reportData.growthPrediction) {
-          data.growthPrediction = reportData.growthPrediction
-        }
-
-        // timeline — 成长历程
-        if (reportData.timeline) {
-          data.timeline = reportData.timeline
         }
 
         // suggestions

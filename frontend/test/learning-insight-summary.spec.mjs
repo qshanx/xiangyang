@@ -292,3 +292,18 @@ test('学生成长档案只保留路由对外的单一页面 Module', () => {
     1,
   )
 })
+
+test('正式学生成长档案不依赖报告 Mock Module', () => {
+  const sourceRoot = new URL('../src/', import.meta.url)
+  const sourceFiles = readdirSync(sourceRoot, { recursive: true }).map(path => String(path))
+  const productionSourceFiles = sourceFiles.filter(path => /\.(?:[cm]?[jt]sx?|vue)$/.test(path))
+
+  for (const path of productionSourceFiles) {
+    const source = readFileSync(new URL(path, sourceRoot), 'utf8')
+    assert.doesNotMatch(source, /reportMock/, `${path} 不得依赖报告 Mock Module`)
+  }
+  assert.equal(
+    sourceFiles.some(path => path.split(/[\\/]/).at(-1) === 'reportMock.ts'),
+    false,
+  )
+})
