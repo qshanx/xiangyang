@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { ConflictException } from '@nestjs/common'
 import { StudentService } from '../src/student/student.service'
+import { StudentController } from '../src/student/student.controller'
 import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 
 function createService(prisma: any) {
@@ -180,33 +181,42 @@ test('the actual message count blocks a switch even when the cached counter is s
   assert.equal(updateCalled, false)
 })
 
-test('subject knowledge bases remain selectable when parsed chunks exist despite failed document quality', async () => {
-  const prisma: any = {
-    subject: {
-      findFirst: async () => ({ id: 3, name: '语文', isActive: 1 }),
-    },
-    userRole: {
-      findMany: async () => [{ roleId: 1, role: { name: 'admin_super' } }],
-    },
-    knowledgeBase: {
-      findMany: async () => [{ id: 77, name: '七年级语文·人教版（上下册）', description: null, subjectId: 3, gradeId: 6, textbookId: 11, isActive: 1, status: 1, createdAt: new Date('2026-07-01T00:00:00Z'), subject: { name: '语文' }, grade: { name: '七年级', sortOrder: 6 }, textbook: { name: '人教版' }, prompt: null }],
-    },
-    knowledgeDocument: {
-      groupBy: async ({ by }: any) => {
-        if (by.length === 2 && by.includes('qualityStatus')) {
-          return [{ knowledgeBaseId: 77, qualityStatus: 3, _count: { id: 1 } }]
-        }
-        return [{ knowledgeBaseId: 77, _sum: { totalChunks: 128 } }]
-      },
-    },
-  }
+test('subject knowledge bases are listed through ContentCatalog rather than the legacy student service', async () => {
+  const controller = new StudentController(
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {
+      listAvailable: async () => [{
+        contentRef: 'knowledge-base:77',
+        title: '七年级语文·人教版（上下册）',
+        description: null,
+        subject: '语文',
+        grade: '七年级',
+        textbook: '人教版',
+        version: null,
+        availableDocumentCount: 1,
+      }],
+    } as any,
+  )
 
-  const result = await createService(prisma).getSubjectKbs('语文', 1)
+  const result = await controller.getSubjectKbs('语文', { user: { id: 1 } })
 
-  assert.equal(result.length, 1)
-  assert.equal(result[0].studentUsable, true)
-  assert.deepEqual(result[0].documentStats, { total: 1, pass: 0, warn: 0, fail: 1, unassessed: 0 })
-  assert.deepEqual(result[0].chunkStats, { total: 128 })
+  assert.deepEqual(result, [{
+    id: 77,
+    name: '七年级语文·人教版（上下册）',
+    description: null,
+    subjectName: '语文',
+    gradeName: '七年级',
+    textbookName: '人教版',
+    version: null,
+    studentUsable: true,
+    documentStats: { total: 1, pass: 1, warn: 0, fail: 0, unassessed: 0 },
+    chunkStats: { total: 0 },
+    promptName: null,
+  }])
 })
 
 test('the same knowledge-base set in a different order is not treated as a switch', async () => {

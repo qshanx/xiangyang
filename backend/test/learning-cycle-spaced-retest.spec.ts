@@ -258,7 +258,7 @@ test('same-key retry completes the task after a transient Intervention failure',
       },
     },
     {
-      dispatch: async command => {
+      dispatch: (async (command: any) => {
         interventionCalls += 1
         completionKeys.push(command.context.idempotencyKey)
         if (interventionCalls === 1) {
@@ -269,11 +269,14 @@ test('same-key retry completes the task after a transient Intervention failure',
           learnerRef: command.actor.actorId,
           correlationId: command.context.correlationId,
           stateVersion: 1,
-          status: 'completed',
+          status: 'completed' as const,
           completedAt: command.context.occurredAt,
           evidenceRefs: ['learning-evidence:5'],
         }
-      },
+      }) as any,
+      progress: (async () => {
+        throw new Error('Intervention progress is not used by this spaced-retest test')
+      }) as any,
     },
   )
 
@@ -360,18 +363,21 @@ function scheduledFact(
 
 function successfulIntervention(commands: any[] = []): Intervention {
   return {
-    dispatch: async command => {
+    dispatch: (async (command: any) => {
       commands.push(command)
       return {
         taskRef: command.taskRef,
         learnerRef: command.actor.actorId,
         correlationId: command.context.correlationId,
         stateVersion: 1,
-        status: 'completed',
+        status: 'completed' as const,
         completedAt: command.context.occurredAt,
         evidenceRefs: ['learning-evidence:5'],
       }
-    },
+    }) as any,
+    progress: (async () => {
+      throw new Error('Intervention progress is not used by this spaced-retest test')
+    }) as any,
   }
 }
 

@@ -1,25 +1,36 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { StudentV2Service } from '../src/student-v2/student-v2.service'
+import { StudentV2Controller } from '../src/student-v2/student-v2.controller'
 
-test('student V2 hides parsed textbooks until semantic vectors are ready', async () => {
-  const prisma: any = {
-    subject: { findFirst: async () => ({ id: 2, name: '数学' }) },
-    userRole: {
-      findMany: async () => [{ roleId: 1, role: { name: 'admin_super' } }],
-    },
-    knowledgeBase: {
-      findMany: async ({ where }: any) => {
-        if (Object.keys(where).length === 1 && where.isActive === 1) return [{ id: 1 }]
-        assert.equal(where.embeddingStatus, 2)
-        return []
-      },
-    },
-  }
-  const service = new StudentV2Service(prisma, {} as any, {} as any, {} as any, {} as any)
+test('student V2 lists available textbooks through ContentCatalog', async () => {
+  const controller = new StudentV2Controller(
+    {} as any,
+    {} as any,
+    {
+      listAvailable: async () => [{
+        contentRef: 'knowledge-base:18',
+        title: '七年级数学下册',
+        description: '教材原文',
+        subject: '数学',
+        grade: '七年级',
+        textbook: '人教版',
+        version: '2026.1',
+        availableDocumentCount: 2,
+      }],
+    } as any,
+  )
 
-  const result = await service.getAvailableKnowledgeBases(1, '数学')
+  const result = await controller.getAvailableKnowledgeBases({ user: { id: 1 } }, '数学')
 
-  assert.deepEqual(result, [])
+  assert.deepEqual(result, [{
+    id: 18,
+    name: '七年级数学下册',
+    description: '教材原文',
+    grade: '七年级',
+    textbook: '人教版',
+    version: '2026.1',
+    availableDocs: 2,
+    available: true,
+  }])
 })
