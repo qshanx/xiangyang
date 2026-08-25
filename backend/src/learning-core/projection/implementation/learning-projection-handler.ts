@@ -5,6 +5,8 @@ import type {
   GuardianLearningOverviewProjection,
   GuardianLearningOverviewProjectionQuery,
   IndividualProjectionQuery,
+  LearnerDashboardProjection,
+  LearnerDashboardProjectionQuery,
   LearningProjection,
   LearningProjectionQuery,
   LearningProjectionResult,
@@ -15,6 +17,7 @@ import type {
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { GuardianLearningOverviewSource } from './guardian-learning-overview-source'
+import type { LearnerDashboardSource } from './learner-dashboard-source'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -22,12 +25,45 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly insights: LearnerInsightReader,
     private readonly freshness: LearningProjectionFreshness,
     private readonly guardianOverview?: GuardianLearningOverviewSource,
+    private readonly learnerDashboard?: LearnerDashboardSource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
+    if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
     return this.readLearnerInsight(query)
+  }
+
+  private async readLearnerDashboard(
+    query: LearnerDashboardProjectionQuery,
+  ): Promise<LearnerDashboardProjection> {
+    this.assertValidDashboardQuery(query)
+    const decision = await this.authorize(query)
+    this.assertValidDecision(query, decision)
+    if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') {
+      throw new LearningCoreError('forbidden', '学生学习看板未获授权')
+    }
+    const source = this.requireLearnerDashboard()
+    try {
+      const dashboard = await source.read({
+        learnerRef: query.learnerRef,
+        occurredAt: query.context.occurredAt,
+      })
+      if (dashboard.profile.userId <= 0 || dashboard.profile.userId !== Number(query.learnerRef.slice(8))) {
+        throw new LearningCoreError('dependency_unavailable', '学生学习看板数据不一致')
+      }
+      return {
+        view: 'learner_dashboard',
+        scope: 'learner_full',
+        learnerRef: query.learnerRef,
+        accessAuditRef: decision.auditRef,
+        dashboard,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '学生学习看板暂时不可用')
+    }
   }
 
   private async readGuardianLearningOverview(
@@ -264,7 +300,7 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
-  private async authorize(query: IndividualProjectionQuery | GuardianLearningOverviewProjectionQuery) {
+  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | GuardianLearningOverviewProjectionQuery) {
     try {
       return await this.access.authorize({
         actor: query.actor,
@@ -290,6 +326,21 @@ export class LearningProjectionHandler implements LearningProjection {
       || !this.isCanonicalUtcInstant(query.context.occurredAt)
     ) {
       throw new LearningCoreError('invalid_command', 'Learning projection query is invalid')
+    }
+  }
+
+  private assertValidDashboardQuery(query: LearnerDashboardProjectionQuery): void {
+    if (
+      query.view !== 'learner_dashboard'
+      || query.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+      || query.actor.actorId !== query.learnerRef
+      || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) {
+      throw new LearningCoreError('invalid_command', '学生学习看板查询无效')
     }
   }
 
@@ -321,7 +372,7 @@ export class LearningProjectionHandler implements LearningProjection {
   }
 
   private assertValidDecision(
-    query: IndividualProjectionQuery | GuardianLearningOverviewProjectionQuery,
+    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
   ): void {
     const unsupportedSubjectOnlyProjection = decision.decision === 'allow'
@@ -366,6 +417,13 @@ export class LearningProjectionHandler implements LearningProjection {
       throw new LearningCoreError('dependency_unavailable', '家长学习概览模块暂时不可用')
     }
     return this.guardianOverview
+  }
+
+  private requireLearnerDashboard(): LearnerDashboardSource {
+    if (!this.learnerDashboard) {
+      throw new LearningCoreError('dependency_unavailable', '学生学习看板模块暂时不可用')
+    }
+    return this.learnerDashboard
   }
 
   private toTeacherWorklistLearner(

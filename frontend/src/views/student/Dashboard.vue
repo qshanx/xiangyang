@@ -25,7 +25,7 @@
               :stroke-dashoffset="314 - 314 * Math.min(data.summary.learningIndex, 100) / 100"
               stroke-linecap="round" transform="rotate(-90 60 60)" />
             <text x="60" y="54" text-anchor="middle" fill="#FFB84D" font-size="28" font-weight="700">{{ data.summary.learningIndex }}</text>
-            <text x="60" y="72" text-anchor="middle" fill="#909399" font-size="10">学习指数</text>
+            <text x="60" y="72" text-anchor="middle" fill="#909399" font-size="10">学习活跃度</text>
           </svg>
         </div>
         <div class="sunshine-info">

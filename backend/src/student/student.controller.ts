@@ -14,7 +14,7 @@ import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionM
 import { UpdateProfileDto } from './dto/profile.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
-import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT } from '../learning-core/public/v1'
+import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT } from '../learning-core/public/v1'
 import type {
   AskLearningCommand,
   CompleteTaskCommand,
@@ -22,6 +22,7 @@ import type {
   Intervention,
   ContentCatalog,
   LearningAttachment,
+  LearningProjection,
   LearningSourceCitation,
   LearningUnit,
   SubmitMicroAssessmentCommand,
@@ -30,7 +31,7 @@ import type {
   SubmitSpacedRetestCommand,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
-import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
@@ -64,6 +65,7 @@ export class StudentController {
     @Inject(INTERVENTION) private readonly intervention: Intervention,
     @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
     private readonly chatSessions?: StudentChatSessionService,
+    @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
   ) {}
 
   @Get('available-ai-models')
@@ -331,8 +333,24 @@ export class StudentController {
   }
 
   @Get('dashboard')
-  getDashboard(@Req() req: any) {
-    return this.service.getDashboard(req.user.id)
+  async getDashboard(@Req() req: any) {
+    try {
+      if (!req.user?.roles?.includes('student')) {
+        throw new HttpException({ code: 'forbidden', message: '仅学生可读取本人学习看板' }, 403)
+      }
+      const result = await this.learningProjection!.read({
+        view: 'learner_dashboard',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        learnerRef: `student:${req.user.id}`,
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'learner_dashboard') {
+        throw new Error('learner_dashboard_projection_mismatch')
+      }
+      return result.dashboard
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Public()

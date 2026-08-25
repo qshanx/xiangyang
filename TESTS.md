@@ -45,6 +45,7 @@
 | TEST-PROJECTION-004 | 学生/家长/教师投影 Adapter 的全部 Learning Core import 严格只能是根 `learning-core/public/v1`，并只共用外层 HTTP 转换 | `learning-core-public-interface.spec.ts` 静态依赖边界 | 已覆盖 |
 | TEST-PROJECTION-005 | 教师角色 HTTP Adapter 只把认证教师与正整数学生引用交给授权 Projection，非教师不进入 Projection；真实 HTTP 证明三端 JWT、路由、全局响应序列化和 Nest 组装 | `teacher-learning-projection-http-adapter.spec.ts`、`learning-projection-http.smoke.ts`；`AppModule` application context 真实组装 | 已覆盖（HTTP 烟测需允许本机回环端口；教师单生学情页已接入，班级工作清单待续） |
 | TEST-PROJECTION-006 | 学生首页、学习分析页和教师单生学情页只把授权投影的稳定阶段码归纳为可展示摘要；数据不足不生成结论，投影落后显式标记更新中；可选画像迟缓/失败不阻塞学生主数据，独立刷新和重试时旧响应不覆盖新结果；三角色 HTTP 路径和解包共用一个 Interface，三页共用同一展示形状 | `frontend/test/learning-insight-summary.spec.mjs`；`LearningInsightHttpAdapter`、`createLearningInsightPageResource`、`LearningInsightCard` | 已覆盖（两个学生页面 + 教师单生学情页） |
+| TEST-PROJECTION-007 | 学生 Dashboard 只经 `LearningProjection.read({ view: 'learner_dashboard' })` 获取本人活跃度/进度/待订正聚合；伪造 learner 拒绝，待订正只依赖 canonical `wrongCount > 0`，不读旧 `isMastered` | `learner-dashboard-projection.spec.ts`、后端/前端构建 | 已覆盖 |
 
 ## 2026-08-23 P0 实跑基线
 
