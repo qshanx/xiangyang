@@ -14,7 +14,7 @@ const askCommand: AskLearningCommand = {
     correlationId: 'cycle-1',
     occurredAt: '2026-08-24T02:00:00.000Z',
   },
-  conversationRef: 'conversation:41',
+  conversationRef: 'student-v1:41',
   content: '二元一次方程组怎么解？',
 }
 
@@ -27,7 +27,7 @@ test('a future Module can execute an Ask command through public/v1 only', async 
   const outcome = await learningUnit.execute(askCommand)
 
   assert.deepEqual(outcome, {
-    unitId: 'conversation:41',
+    unitId: 'student-v1:41',
     correlationId: 'cycle-1',
     stateVersion: 1,
     state: 'learning',
@@ -261,7 +261,7 @@ test('the production Adapter rejects malformed opaque references with a stable p
     }),
     (error: unknown) => {
       assert.ok(error instanceof LearningCoreError)
-      assert.equal(error.code, 'invalid_state')
+      assert.equal(error.code, 'forbidden')
       return true
     },
   )

@@ -8,6 +8,7 @@ import {
   type LearnerCourseJourneyReader,
 } from '../implementation/learner-course-journey-reader'
 import { readLearnerCourseProjectAccess } from '../../implementation/learner-course-project-access'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type LearnerCourseJourneyStore = Pick<
   PrismaClient,
@@ -30,7 +31,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
   }
 
   private async readCourses(actorRef: string): Promise<LearnerCourseJourneyResult> {
-    const userId = this.readRef(actorRef)
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
     const projectEntries = await readLearnerCourseProjectAccess(this.store, userId)
     const projectIds = projectEntries.map(entry => entry.projectId)
     if (projectIds.length === 0) return { view: 'courses', courses: [] }
@@ -122,8 +123,8 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
   }
 
   private async readCourse(actorRef: string, courseRef: string): Promise<LearnerCourseJourneyResult> {
-    const userId = this.readRef(actorRef)
-    const courseId = this.readRef(courseRef)
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const courseId = requireCanonicalNumericLearningRef(courseRef, 'course')
     const authorizedCourseIds = await this.readAuthorizedCourseIds(userId)
     if (!authorizedCourseIds.has(courseId)) throw new LearnerCourseJourneyNotFound('course')
 
@@ -224,8 +225,8 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
   }
 
   private async readLesson(actorRef: string, lessonRef: string): Promise<LearnerCourseJourneyResult> {
-    const userId = this.readRef(actorRef)
-    const lessonId = this.readRef(lessonRef)
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const lessonId = requireCanonicalNumericLearningRef(lessonRef, 'lesson')
     const lesson = await this.store.chapter.findUnique({
       where: { id: lessonId },
       select: {
@@ -366,7 +367,4 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
     return parts.join('\n\n')
   }
 
-  private readRef(ref: string): number {
-    return Number(ref.slice(ref.indexOf(':') + 1))
-  }
 }

@@ -7,6 +7,7 @@ import type {
   LearningProjectionResult,
 } from '../public/v1'
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -91,8 +92,8 @@ export class LearningProjectionHandler implements LearningProjection {
   private assertValidQuery(query: LearningProjectionQuery): void {
     if (
       query.view !== 'learner_insight'
-      || !this.isCanonicalRef(query.actor.actorId, query.actor.role)
-      || !this.isCanonicalRef(query.learnerRef, 'student')
+      || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
+      || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
       || !query.context.requestId.trim()
       || !query.context.correlationId.trim()
       || !this.isCanonicalUtcInstant(query.context.occurredAt)
@@ -140,10 +141,6 @@ export class LearningProjectionHandler implements LearningProjection {
         'Learner insight projection source is inconsistent',
       )
     }
-  }
-
-  private isCanonicalRef(ref: string, prefix: string): boolean {
-    return new RegExp(`^${prefix}:[1-9]\\d*$`).test(ref)
   }
 
   private isCanonicalUtcInstant(value: string): boolean {

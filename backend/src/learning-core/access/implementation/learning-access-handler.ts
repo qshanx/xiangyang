@@ -20,6 +20,7 @@ import type {
 import type { LearningAccessRelations } from './learning-access-relations'
 import type { GuardianRelationChanges } from './guardian-relation-changes'
 import { LearningCoreError } from '../../public/v1/errors'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export class LearningAccessHandler implements LearningAccess {
   constructor(
@@ -68,14 +69,14 @@ export class LearningAccessHandler implements LearningAccess {
         throw new LearningCoreError('forbidden', 'Teacher learning roster is not authorized')
       }
       const learners = relation.learners.flatMap(learner => {
-        if (!this.isCanonicalRef(learner.learnerRef, 'student')) return []
+        if (!isCanonicalNumericLearningRef(learner.learnerRef, 'student')) return []
         const displayName = learner.displayName.trim()
         if (!displayName) return []
         const assignments = learner.assignments.flatMap(assignment => {
           const className = assignment.className.trim()
           if (
             assignment.assignmentRole !== 'head_teacher'
-            || !this.isCanonicalRef(assignment.classRef, 'class')
+            || !isCanonicalNumericLearningRef(assignment.classRef, 'class')
             || !className
           ) return []
           return [{ classRef: assignment.classRef, className }]
@@ -98,8 +99,8 @@ export class LearningAccessHandler implements LearningAccess {
   private assertValidQuery(query: AuthorizationQuery): void {
     if (
       query.capability !== 'learner_insight.read'
-      || !this.isCanonicalRef(query.actor.actorId, query.actor.role)
-      || !this.isCanonicalRef(query.learnerRef, 'student')
+      || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
+      || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
       || !query.context.requestId.trim()
       || !query.context.correlationId.trim()
       || !this.isCanonicalUtcInstant(query.context.occurredAt)
@@ -112,7 +113,7 @@ export class LearningAccessHandler implements LearningAccess {
     if (
       query.capability !== 'learner_insight.read'
       || query.actor.role !== 'teacher'
-      || !this.isCanonicalRef(query.actor.actorId, 'teacher')
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
       || !query.context.requestId.trim()
       || !query.context.correlationId.trim()
       || !this.isCanonicalUtcInstant(query.context.occurredAt)
@@ -147,9 +148,9 @@ export class LearningAccessHandler implements LearningAccess {
     if (
       (!actorCanRequest && !actorCanDecide && !actorCanUnbind)
       || !validRelationshipLabel
-      || !this.isCanonicalRef(command.actor.actorId, command.actor.role)
-      || !this.isCanonicalRef(command.guardianRef, 'parent')
-      || !this.isCanonicalRef(command.learnerRef, 'student')
+      || !isCanonicalNumericLearningRef(command.actor.actorId, command.actor.role)
+      || !isCanonicalNumericLearningRef(command.guardianRef, 'parent')
+      || !isCanonicalNumericLearningRef(command.learnerRef, 'student')
       || !command.context.requestId.trim()
       || !command.context.idempotencyKey.trim()
       || !command.context.correlationId.trim()
@@ -195,7 +196,7 @@ export class LearningAccessHandler implements LearningAccess {
     }
     const teachingAssignments: InstructorTeachingScope['assignments'] = []
     for (const assignment of relation.instructorAssignments) {
-      if (!this.isCanonicalRef(assignment.classRef, 'class')) continue
+      if (!isCanonicalNumericLearningRef(assignment.classRef, 'class')) continue
       if (assignment.assignmentRole === 'head_teacher') {
         teachingAssignments.push({
           classRef: assignment.classRef,
@@ -204,7 +205,7 @@ export class LearningAccessHandler implements LearningAccess {
         continue
       }
       const subjectRefs = [...new Set(assignment.subjectRefs)]
-        .filter(subjectRef => this.isCanonicalRef(subjectRef, 'subject'))
+        .filter(subjectRef => isCanonicalNumericLearningRef(subjectRef, 'subject'))
         .sort()
       if (subjectRefs.length === 0) continue
       teachingAssignments.push({
@@ -237,10 +238,6 @@ export class LearningAccessHandler implements LearningAccess {
       capability: query.capability,
       learnerRef: query.learnerRef,
     }
-  }
-
-  private isCanonicalRef(ref: string, prefix: string): boolean {
-    return new RegExp(`^${prefix}:[1-9]\\d*$`).test(ref)
   }
 
   private isCanonicalUtcInstant(value: string): boolean {

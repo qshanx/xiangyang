@@ -14,6 +14,7 @@ import type {
   VariantPracticeOutcome,
 } from '../../public/v1'
 import { validateAskCommand } from '../../implementation/validate-ask-command'
+import { validateLearningSourceCitations } from '../../implementation/validate-learning-ref-result'
 import { LearningCoreError } from '../../public/v1'
 import type { LearningEvidence } from '../../evidence/public/v1'
 import { MicroAssessmentHandler } from '../../implementation/micro-assessment-handler'
@@ -81,6 +82,7 @@ export class InMemoryLearningUnit implements LearningUnit {
       return new VariantPracticeHandler(this.options.variantPracticeAttemptProcessor).execute(command)
     }
     validateAskCommand(command)
+    validateLearningSourceCitations(this.answer.sources || [])
     return {
       unitId: command.conversationRef,
       correlationId: command.context.correlationId,

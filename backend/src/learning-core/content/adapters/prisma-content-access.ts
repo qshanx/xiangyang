@@ -1,4 +1,5 @@
 import type { ContentAccess } from '../implementation/content-access'
+import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 type ContentAccessStore = {
   userRole: { findMany(args: unknown): Promise<any[]> }
@@ -77,9 +78,13 @@ export class PrismaContentAccessAdapter implements ContentAccess {
   }
 
   private readOpaqueId(ref: string, expectedPrefix?: string): number | null {
-    const match = /^([a-z][a-z0-9-]*):(\d+)$/.exec(ref)
-    if (!match || (expectedPrefix && match[1] !== expectedPrefix)) return null
-    const value = Number(match[2])
-    return Number.isInteger(value) && value > 0 ? value : null
+    const prefixes = expectedPrefix
+      ? [expectedPrefix]
+      : ['student', 'parent', 'teacher', 'admin']
+    for (const prefix of prefixes) {
+      const id = readCanonicalNumericLearningRef(ref, prefix)
+      if (id !== null) return id
+    }
+    return null
   }
 }

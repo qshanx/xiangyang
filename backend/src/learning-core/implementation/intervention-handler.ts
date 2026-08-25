@@ -5,6 +5,8 @@ import type {
 } from '../public/v1'
 import { LearningCoreError } from '../public/v1'
 import type { TaskCompletionProcessor } from './intervention-ports'
+import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
+import { validateDependencyRefs } from './validate-learning-ref-result'
 
 export class InterventionHandler implements Intervention {
   constructor(private readonly taskCompletion: TaskCompletionProcessor) {}
@@ -16,6 +18,11 @@ export class InterventionHandler implements Intervention {
       taskRef: command.taskRef,
       context: command.context,
     })
+    validateDependencyRefs(
+      result.evidenceRefs,
+      'learning-evidence',
+      '任务完成模块返回了无效的证据引用',
+    )
     return {
       taskRef: command.taskRef,
       learnerRef: command.actor.actorId,
@@ -31,10 +38,11 @@ export class InterventionHandler implements Intervention {
     if (command.type !== 'complete_task') {
       throw new LearningCoreError('invalid_command', '不支持的干预命令')
     }
-    if (command.actor.role !== 'student' || !this.isNumericRef(command.actor.actorId, 'student')) {
+    if (command.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')) {
       throw new LearningCoreError('forbidden', '只有学生可以完成自己的学习任务')
     }
-    if (!this.isNumericRef(command.taskRef, 'daily-task')) {
+    if (!isCanonicalNumericLearningRef(command.taskRef, 'daily-task')) {
       throw new LearningCoreError('invalid_command', '每日任务引用格式错误')
     }
     if (!command.context.requestId.trim()
@@ -45,8 +53,4 @@ export class InterventionHandler implements Intervention {
     }
   }
 
-  private isNumericRef(ref: string, prefix: string): boolean {
-    const value = Number(ref.slice(prefix.length + 1))
-    return ref.startsWith(`${prefix}:`) && Number.isInteger(value) && value > 0
-  }
 }

@@ -14,6 +14,7 @@ import {
   type LearnerCourseJourneyReader,
 } from './learner-course-journey-reader'
 import { LearningCoreError } from '../../public/v1/errors'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
   constructor(private readonly reader: LearnerCourseJourneyReader) {}
@@ -22,14 +23,15 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
   read(query: LearnerCourseQuery): Promise<LearnerCourseResult>
   read(query: LearnerLessonQuery): Promise<LearnerLessonResult>
   async read(query: LearnerCourseJourneyQuery): Promise<LearnerCourseJourneyResult> {
-    const match = /^student:([1-9]\d*)$/.exec(query.actorRef)
-    if (!match || !Number.isSafeInteger(Number(match[1]))) {
+    if (!isCanonicalNumericLearningRef(query.actorRef, 'student')) {
       throw new LearningCoreError('forbidden', '仅学生可读取本人课程旅程')
     }
-    if (query.view === 'course' && !this.isStableRef(query.courseRef, 'course')) {
+    if (query.view === 'course'
+      && !isCanonicalNumericLearningRef(query.courseRef, 'course')) {
       throw new LearningCoreError('invalid_command', '无效的课程引用')
     }
-    if (query.view === 'lesson' && !this.isStableRef(query.lessonRef, 'lesson')) {
+    if (query.view === 'lesson'
+      && !isCanonicalNumericLearningRef(query.lessonRef, 'lesson')) {
       throw new LearningCoreError('invalid_command', '无效的课时引用')
     }
     try {
@@ -47,11 +49,6 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
     }
   }
 
-  private isStableRef(value: string, prefix: string): boolean {
-    const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value)
-    return Boolean(match && Number.isSafeInteger(Number(match[1])))
-  }
-
   private isValidResult(
     query: LearnerCourseJourneyQuery,
     result: LearnerCourseJourneyResult,
@@ -60,8 +57,8 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
     if (result.view === 'courses') {
       return Array.isArray(result.courses)
         && result.courses.every(course => (
-          this.isStableRef(course.courseRef, 'course')
-          && this.isStableRef(course.projectRef, 'project')
+          isCanonicalNumericLearningRef(course.courseRef, 'course')
+          && isCanonicalNumericLearningRef(course.projectRef, 'project')
           && this.isText(course.name)
           && this.isText(course.subject)
           && this.isText(course.grade)
@@ -77,7 +74,7 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
     if (result.view === 'course') {
       if (query.view !== 'course') return false
       const course = result.course
-      return this.isStableRef(course.courseRef, 'course')
+      return isCanonicalNumericLearningRef(course.courseRef, 'course')
         && course.courseRef === query.courseRef
         && this.isText(course.name)
         && this.isString(course.subject)
@@ -85,7 +82,7 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
         && this.isProgress(course.totalLessons, course.completedLessons, course.progress)
         && Array.isArray(course.units)
         && course.units.every(unit => (
-          this.isStableRef(unit.unitRef, 'chapter')
+          isCanonicalNumericLearningRef(unit.unitRef, 'chapter')
           && this.isText(unit.title)
           && this.isText(unit.type)
           && Number.isInteger(unit.durationMinutes)
@@ -93,7 +90,7 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
           && typeof unit.isFree === 'boolean'
           && Array.isArray(unit.lessons)
           && unit.lessons.every(lesson => (
-            this.isStableRef(lesson.lessonRef, 'lesson')
+            isCanonicalNumericLearningRef(lesson.lessonRef, 'lesson')
             && this.isText(lesson.title)
             && this.isText(lesson.type)
             && Number.isInteger(lesson.durationMinutes)
@@ -106,9 +103,9 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
     }
     if (query.view !== 'lesson') return false
     const lesson = result.lesson
-    return this.isStableRef(lesson.lessonRef, 'lesson')
+    return isCanonicalNumericLearningRef(lesson.lessonRef, 'lesson')
       && lesson.lessonRef === query.lessonRef
-      && this.isStableRef(lesson.courseRef, 'course')
+      && isCanonicalNumericLearningRef(lesson.courseRef, 'course')
       && this.isText(lesson.title)
       && typeof lesson.content === 'string'
       && Number.isInteger(lesson.durationMinutes)
@@ -131,7 +128,7 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
     title: string
     index: number
   }): boolean {
-    return this.isStableRef(value.lessonRef, 'lesson')
+    return isCanonicalNumericLearningRef(value.lessonRef, 'lesson')
       && this.isText(value.title)
       && Number.isInteger(value.index)
       && value.index > 0

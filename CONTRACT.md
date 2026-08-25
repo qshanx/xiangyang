@@ -197,6 +197,13 @@ type SourceCitation = {
 | 删除 | 单条软删，全部硬删 | 单条/全部硬删 | 不在 Tutor 抽取中顺手改语义 |
 | 反馈 | 无 | 有，含证据快照 | 反馈属于学习证据，不塞进模型网关 |
 
+## Learning Core 数字稳定引用契约
+
+- 核心数字引用的 canonical 形式固定为 `prefix:[1-9]\d*`，数值必须是 JavaScript 安全正整数。`0`、负数、`+1`、前导零、科学计数法、首尾空格、超安全整数和错前缀均为非法引用。
+- LearningUnit 与 Intervention 必须在调用判分、证据、数据库或 LLM 等依赖前拒绝非 canonical actor/业务引用；伪造学生 actor 保持 `forbidden`，其他非法业务引用保持 `invalid_command`。Ask 会话引用当前只接受 `student-v1:<id> | student-v2:<id>`，测试与生产 Adapter 不得自行扩展前缀。
+- LearningEvidence 的非 `legacy_import` source、`contentRefs/knowledgePointRefs/evidence.refs` 及 result 中的数字引用都必须 canonical；`legacy_import` 只保留自由 source identity，不放宽其他数字引用。ContentSupply 的旧 RAG 非正 chunk ID 不得泄漏为 `chunk:0/-n`，应映射为 canonical document ref。
+- 数字解析只存在于 Learning Core 内部纯 `canonical-learning-ref` seam；命令失败、内部持久化状态和依赖结果分别在调用边界映射为稳定错误。根 `public/v1` 只传递稳定引用，不导出 parser，不暴露 ORM ID 或角色兼容细节。
+
 ## 已激活的 LearningUnit Interface（P1/P3）
 
 当前权威定义是 `backend/src/learning-core/public/v1/`：

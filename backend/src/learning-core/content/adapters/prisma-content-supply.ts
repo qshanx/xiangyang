@@ -6,6 +6,11 @@ import type {
   ContentSupplyRequest,
   ContentSupplyRetrievalMode,
 } from '../public/v1'
+import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import {
+  isCanonicalContentRequesterRef,
+  stableRetrievalRef,
+} from '../implementation/canonical-content-supply'
 
 type ContentStore = {
   knowledgeBase: {
@@ -39,8 +44,10 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
   constructor(private readonly dependencies: ContentSupplyDependencies) {}
 
   async resolve(request: ContentSupplyRequest) {
-    const contentId = this.readRef(request.contentRef, 'knowledge-base')
-    if (!contentId) return this.notAccessible(request.contentRef)
+    const contentId = readCanonicalNumericLearningRef(request.contentRef, 'knowledge-base')
+    if (!contentId || !isCanonicalContentRequesterRef(request.requesterRef)) {
+      return this.notAccessible(request.contentRef)
+    }
 
     try {
       const content = await this.dependencies.store.knowledgeBase.findUnique({
@@ -70,7 +77,7 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
       }
 
       const requestedDocumentIds = (request.sourceRefs || [])
-        .map(ref => this.readRef(ref, 'document'))
+        .map(ref => readCanonicalNumericLearningRef(ref, 'document'))
         .filter((id): id is number => Boolean(id))
       const hasRequestedScope = Boolean(request.sourceRefs?.length)
       const documents = await this.dependencies.store.knowledgeDocument.findMany({
@@ -107,12 +114,21 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
     chunks: ChunkResult[],
     citations: SourceCitation[],
   ): ContentSupplyReady {
+    const sourceRefs = citations.map(citation => (
+      stableRetrievalRef(citation.chunkId, citation.documentId)
+    ))
+    const excerptRefs = chunks.map(chunk => (
+      stableRetrievalRef(chunk.chunkId, chunk.documentId)
+    ))
+    if (sourceRefs.some(ref => ref === null) || excerptRefs.some(ref => ref === null)) {
+      throw new Error('invalid_content_supply_reference')
+    }
     return {
       status: 'ready',
       contentRef,
       retrievalMode,
-      sources: citations.map(citation => ({
-        sourceRef: `chunk:${citation.chunkId}`,
+      sources: citations.map((citation, index) => ({
+        sourceRef: sourceRefs[index]!,
         contentRef,
         contentTitle: citation.knowledgeBaseName,
         documentRef: `document:${citation.documentId}`,
@@ -127,8 +143,8 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
         ...(citation.pageEnd !== undefined ? { pageEnd: citation.pageEnd } : {}),
         snippet: citation.snippet,
       })),
-      excerpts: chunks.map(chunk => ({
-        excerptRef: `chunk:${chunk.chunkId}`,
+      excerpts: chunks.map((chunk, index) => ({
+        excerptRef: excerptRefs[index]!,
         contentRef,
         documentRef: `document:${chunk.documentId}`,
         title: chunk.fileName,
@@ -158,8 +174,4 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
     }
   }
 
-  private readRef(ref: string, prefix: string): number | null {
-    const value = Number(ref.slice(prefix.length + 1))
-    return ref.startsWith(`${prefix}:`) && Number.isInteger(value) && value > 0 ? value : null
-  }
 }

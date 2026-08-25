@@ -1,4 +1,5 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
+import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 import type {
   LearningAccessLearnerListState,
   LearningAccessRelations,
@@ -170,11 +171,14 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
     prefix: ActorContext['role']
     id: number
   } | null {
-    const match = /^(student|parent|teacher|admin):([1-9]\d*)$/.exec(ref)
-    if (!match) return null
-    const prefix = match[1] as ActorContext['role']
-    if (expectedPrefix && prefix !== expectedPrefix) return null
-    return { prefix, id: Number(match[2]) }
+    const prefixes: ActorContext['role'][] = expectedPrefix
+      ? [expectedPrefix]
+      : ['student', 'parent', 'teacher', 'admin']
+    for (const prefix of prefixes) {
+      const id = readCanonicalNumericLearningRef(ref, prefix)
+      if (id !== null) return { prefix, id }
+    }
+    return null
   }
 
   private emptyState(): LearningAccessRelationState {

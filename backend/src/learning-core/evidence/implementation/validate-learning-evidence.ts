@@ -1,16 +1,68 @@
 import { LearningCoreError } from '../../public/v1'
 import type { LearningEvidenceFact } from '../public/v1'
+import {
+  isCanonicalNumericLearningRef,
+  isCanonicalNumericLearningRefValue,
+} from '../../implementation/canonical-learning-ref'
+
+const numericRefPrefixes = new Set([
+  'admin',
+  'chunk',
+  'conversation',
+  'course',
+  'daily-task',
+  'document',
+  'knowledge-base',
+  'knowledge-point',
+  'learner-insight',
+  'learning-evidence',
+  'lesson',
+  'model',
+  'parent',
+  'practice',
+  'question',
+  'student',
+  'student-v1',
+  'student-v1-message',
+  'student-v2',
+  'student-v2-message',
+  'study-record',
+  'teacher',
+  'wrong-question',
+  'wrong-question-review',
+])
 
 export function validateLearningEvidenceFacts(facts: LearningEvidenceFact[]): void {
   for (const fact of facts) validateLearningEvidenceFact(fact)
 }
 
 function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
-  if (!fact.idempotencyKey.trim() || !fact.learnerRef.trim() || !fact.source.ref.trim()) {
+  if (!fact.idempotencyKey.trim()
+    || !isCanonicalNumericLearningRef(fact.learnerRef, 'student')
+    || !fact.source.ref.trim()) {
     throw new LearningCoreError('invalid_command', 'learning evidence identity fields are required')
   }
   if (!Number.isFinite(Date.parse(fact.occurredAt))) {
     throw new LearningCoreError('invalid_command', 'learning evidence occurredAt must be an ISO timestamp')
+  }
+  if (!fact.contentRefs.every(isCanonicalNumericLearningRefValue)
+    || !fact.knowledgePointRefs.every(ref => (
+      isCanonicalNumericLearningRef(ref, 'knowledge-point')
+    ))
+    || !(fact.evidence?.refs || []).every(isCanonicalLearningRef)
+    || (fact.behaviorType === 'tutor_answered'
+      && fact.result.retrieval?.knowledgeBaseRef !== undefined
+      && !isCanonicalNumericLearningRef(
+        fact.result.retrieval.knowledgeBaseRef,
+        'knowledge-base',
+      ))
+    || (fact.behaviorType === 'lesson_completed'
+      && fact.result.nextLessonRef !== undefined
+      && !isCanonicalNumericLearningRef(fact.result.nextLessonRef, 'lesson'))) {
+    throw new LearningCoreError('invalid_command', 'learning evidence references must be canonical')
+  }
+  if (fact.source.type !== 'legacy_import' && !isCanonicalEvidenceSource(fact.source)) {
+    throw new LearningCoreError('invalid_command', 'learning evidence source reference must be canonical')
   }
   if (fact.source.type === 'legacy_import' || fact.result.status === 'failed') return
 
@@ -54,4 +106,55 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       'lesson_completed evidence requires valid duration, progress and completion state',
     )
   }
+}
+
+function isCanonicalEvidenceSource(source: LearningEvidenceFact['source']): boolean {
+  if (source.type === 'learning_unit') {
+    return ['conversation', 'student-v1', 'student-v2'].some(prefix => (
+      isCanonicalNumericLearningRef(source.ref, prefix)
+    ))
+  }
+  if (source.type === 'wrong_question') {
+    return isCanonicalNumericLearningRef(source.ref, 'wrong-question')
+  }
+  if (source.type === 'lesson') return isCanonicalNumericLearningRef(source.ref, 'lesson')
+  if (source.type === 'task') return isCanonicalNumericLearningRef(source.ref, 'daily-task')
+  if (source.type === 'practice' || source.type === 'teachback') {
+    return isCanonicalLearningRef(source.ref)
+  }
+  return source.type === 'legacy_import'
+}
+
+function isCanonicalLearningRef(value: string): boolean {
+  const prefix = value.split(':', 1)[0]
+  if (numericRefPrefixes.has(prefix) || isCanonicalNumericLearningRefValue(value)) {
+    return isCanonicalNumericLearningRefValue(value)
+  }
+  if (value.startsWith('micro-assessment:')) return isCanonicalMicroAssessmentRef(value)
+  if (value.startsWith('variant-practice:')) return isCanonicalVariantPracticeRef(value)
+  if (value.startsWith('teachback:')) {
+    return isCanonicalMicroAssessmentRef(value.slice('teachback:'.length))
+  }
+  return false
+}
+
+function isCanonicalMicroAssessmentRef(value: string): boolean {
+  const nestedRef = value.slice('micro-assessment:'.length)
+  if (isCanonicalNumericLearningRefValue(nestedRef)) return true
+  const match = /^micro-assessment:([1-9]\d*)(?:-([1-9]\d*)|:([^:\s]+))$/.exec(value)
+  if (!match) return false
+  return isCanonicalNumericLearningRef(`lesson:${match[1]}`, 'lesson')
+    && (!match[2] || isCanonicalNumericLearningRef(`assessment-sequence:${match[2]}`, 'assessment-sequence'))
+}
+
+function isCanonicalVariantPracticeRef(value: string): boolean {
+  const legacy = /^variant-practice:([1-9]\d*)-([1-9]\d*)$/.exec(value)
+  if (legacy) {
+    return isCanonicalNumericLearningRef(`lesson:${legacy[1]}`, 'lesson')
+      && isCanonicalNumericLearningRef(`practice-sequence:${legacy[2]}`, 'practice-sequence')
+  }
+  const match = /^variant-practice:(wrong-question:[^:]+):(question:[^:]+)$/.exec(value)
+  return Boolean(match
+    && isCanonicalNumericLearningRef(match[1], 'wrong-question')
+    && isCanonicalNumericLearningRef(match[2], 'question'))
 }

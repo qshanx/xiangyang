@@ -1,6 +1,7 @@
 import type { MicroAssessmentGrade } from '../../public/v1'
 import type { MicroAssessmentGrader } from '../../implementation/ports'
 import { LearningCoreError } from '../../public/v1'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type QuestionRow = {
   id: number
@@ -22,9 +23,9 @@ export class PrismaMicroAssessmentGrader implements MicroAssessmentGrader {
   constructor(private readonly store: QuestionStore) {}
 
   async grade(request: Parameters<MicroAssessmentGrader['grade']>[0]): Promise<MicroAssessmentGrade> {
-    const lessonId = this.readNumericRef(request.unitRef, 'lesson')
+    const lessonId = requireCanonicalNumericLearningRef(request.unitRef, 'lesson')
     const questionIds = request.responses.map(response => (
-      this.readNumericRef(response.questionRef, 'question')
+      requireCanonicalNumericLearningRef(response.questionRef, 'question')
     ))
     const questions = await this.store.question.findMany({
       where: {
@@ -56,7 +57,7 @@ export class PrismaMicroAssessmentGrader implements MicroAssessmentGrader {
     }
     return {
       items: request.responses.map(response => {
-        const questionId = this.readNumericRef(response.questionRef, 'question')
+        const questionId = requireCanonicalNumericLearningRef(response.questionRef, 'question')
         const question = byId.get(questionId)!
         const correct = this.normalize(response.answer) === this.normalize(question.correctAnswer)
         return {
@@ -77,11 +78,4 @@ export class PrismaMicroAssessmentGrader implements MicroAssessmentGrader {
     return value.trim().toUpperCase()
   }
 
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-      throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
-    }
-    return value
-  }
 }

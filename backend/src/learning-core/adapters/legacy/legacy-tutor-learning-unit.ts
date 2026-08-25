@@ -14,6 +14,9 @@ import type {
   LearningUnitEvidenceContext,
 } from '../../compatibility/learning-unit-evidence-context'
 import { normalizeLearningCoreError } from '../../implementation/normalize-learning-core-error'
+import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { validateDependencyRef, validateDependencyRefs } from '../../implementation/validate-learning-ref-result'
 
 type LegacySource = {
   citationLabel: string
@@ -121,7 +124,7 @@ export class LegacyTutorLearningUnit {
 
   private async executeCommand(command: AskLearningCommand): Promise<LearningOutcome> {
     validateAskCommand(command)
-    const userId = this.readNumericRef(command.actor.actorId, 'student')
+    const userId = requireCanonicalNumericLearningRef(command.actor.actorId, 'student')
     const [adapter, sessionId] = this.readConversationRef(command.conversationRef)
 
     if (adapter === 'student-v1') {
@@ -132,7 +135,11 @@ export class LegacyTutorLearningUnit {
           content: command.content,
           ...(command.attachments ? { attachments: command.attachments } : {}),
           ...(command.knowledgeBaseRefs
-            ? { kbIds: command.knowledgeBaseRefs.map(ref => this.readNumericRef(ref, 'knowledge-base')) }
+            ? {
+                kbIds: command.knowledgeBaseRefs.map(ref => (
+                  requireCanonicalNumericLearningRef(ref, 'knowledge-base')
+                )),
+              }
             : {}),
         },
         command.studentName,
@@ -148,7 +155,7 @@ export class LegacyTutorLearningUnit {
       const normalized = {
         ...outcome,
         correlationId: answer.evidenceCorrelationId || outcome.correlationId,
-        evidenceRefs: answer.evidenceRefs || [],
+        evidenceRefs: this.validatedEvidenceRefs(answer.evidenceRefs || []),
         ...(answer.userMessage && answer.assistantMessage
           ? {
               messages: {
@@ -168,7 +175,7 @@ export class LegacyTutorLearningUnit {
       {
         content: command.content,
         ...(command.modelRef
-          ? { modelId: this.readNumericRef(command.modelRef, 'model') }
+          ? { modelId: requireCanonicalNumericLearningRef(command.modelRef, 'model') }
           : {}),
       },
       this.toEvidenceContext(command),
@@ -179,10 +186,17 @@ export class LegacyTutorLearningUnit {
       result.assistantMessage.sources || [],
       result.assistantMessage.sequence,
     )
+    if (result.queryDetail) {
+      validateDependencyRef(
+        `knowledge-base:${result.queryDetail.knowledgeBaseId}`,
+        'knowledge-base',
+        '学习问答返回了无效的知识库引用',
+      )
+    }
     return {
       ...outcome,
       correlationId: result.evidenceCorrelationId || outcome.correlationId,
-      evidenceRefs: result.evidenceRefs || [],
+      evidenceRefs: this.validatedEvidenceRefs(result.evidenceRefs || []),
       messages: {
         learner: this.toMessage(result.userMessage, 'student-v2'),
         tutor: this.toMessage(result.assistantMessage, 'student-v2'),
@@ -203,7 +217,7 @@ export class LegacyTutorLearningUnit {
   async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
     try {
       validateAskCommand(command)
-      const userId = this.readNumericRef(command.actor.actorId, 'student')
+      const userId = requireCanonicalNumericLearningRef(command.actor.actorId, 'student')
       const [adapter, sessionId] = this.readConversationRef(command.conversationRef)
       if (adapter === 'student-v2') {
         const outcome = await this.execute(command)
@@ -220,7 +234,11 @@ export class LegacyTutorLearningUnit {
           content: command.content,
           ...(command.attachments ? { attachments: command.attachments } : {}),
           ...(command.knowledgeBaseRefs
-            ? { kbIds: command.knowledgeBaseRefs.map(ref => this.readNumericRef(ref, 'knowledge-base')) }
+            ? {
+                kbIds: command.knowledgeBaseRefs.map(ref => (
+                  requireCanonicalNumericLearningRef(ref, 'knowledge-base')
+                )),
+              }
             : {}),
         },
         this.toEvidenceContext(command),
@@ -238,7 +256,7 @@ export class LegacyTutorLearningUnit {
         const outcome = {
           ...baseOutcome,
           correlationId: event.evidenceCorrelationId || baseOutcome.correlationId,
-          evidenceRefs: event.evidenceRefs || [],
+          evidenceRefs: this.validatedEvidenceRefs(event.evidenceRefs || []),
           ...(event.userMessage && event.assistantMessage
             ? {
                 messages: {
@@ -282,12 +300,33 @@ export class LegacyTutorLearningUnit {
   }
 
   private toSource(source: LegacySource): LearningSourceCitation {
+    const documentRef = `document:${source.documentId}`
+    validateDependencyRef(
+      documentRef,
+      'document',
+      '学习问答返回了无效的文档引用',
+    )
+    const knowledgeBaseRef = source.knowledgeBaseId === undefined
+      ? undefined
+      : `knowledge-base:${source.knowledgeBaseId}`
+    if (knowledgeBaseRef) {
+      validateDependencyRef(
+        knowledgeBaseRef,
+        'knowledge-base',
+        '学习问答返回了无效的知识库引用',
+      )
+    }
+    const chunkRef = source.chunkId === undefined
+      ? undefined
+      : `chunk:${source.chunkId}`
     return {
       citationLabel: source.citationLabel,
-      ...(source.knowledgeBaseId ? { knowledgeBaseRef: `knowledge-base:${source.knowledgeBaseId}` } : {}),
+      ...(knowledgeBaseRef ? { knowledgeBaseRef } : {}),
       ...(source.knowledgeBaseName ? { knowledgeBaseName: source.knowledgeBaseName } : {}),
-      documentRef: `document:${source.documentId}`,
-      ...(source.chunkId ? { chunkRef: `chunk:${source.chunkId}` } : {}),
+      documentRef,
+      ...(chunkRef && readCanonicalNumericLearningRef(chunkRef, 'chunk') !== null
+        ? { chunkRef }
+        : {}),
       ...(source.documentName || source.fileName
         ? { documentName: source.documentName || source.fileName }
         : {}),
@@ -318,9 +357,13 @@ export class LegacyTutorLearningUnit {
   }
 
   private toMessage(message: LegacyV2Message, adapter: 'student-v1' | 'student-v2') {
+    const messageRef = `${adapter}-message:${message.id}`
+    const conversationRef = `${adapter}:${message.sessionId}`
+    validateDependencyRef(messageRef, `${adapter}-message`, '学习问答返回了无效的消息引用')
+    validateDependencyRef(conversationRef, adapter, '学习问答返回了无效的会话引用')
     return {
-      messageRef: `${adapter}-message:${message.id}`,
-      conversationRef: `${adapter}:${message.sessionId}`,
+      messageRef,
+      conversationRef,
       role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
       content: message.content,
       sequence: message.sequence,
@@ -329,16 +372,19 @@ export class LegacyTutorLearningUnit {
   }
 
   private readConversationRef(ref: string): ['student-v1' | 'student-v2', number] {
-    if (ref.startsWith('student-v1:')) return ['student-v1', this.readNumericRef(ref, 'student-v1')]
-    if (ref.startsWith('student-v2:')) return ['student-v2', this.readNumericRef(ref, 'student-v2')]
+    const v1 = readCanonicalNumericLearningRef(ref, 'student-v1')
+    if (v1 !== null) return ['student-v1', v1]
+    const v2 = readCanonicalNumericLearningRef(ref, 'student-v2')
+    if (v2 !== null) return ['student-v2', v2]
     throw new LearningCoreError('invalid_state', '不支持的对话引用')
   }
 
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-      throw new LearningCoreError('invalid_state', `无效的 ${prefix} 引用`)
-    }
-    return value
+  private validatedEvidenceRefs(refs: string[]): string[] {
+    validateDependencyRefs(
+      refs,
+      'learning-evidence',
+      '学习问答返回了无效的证据引用',
+    )
+    return refs
   }
 }

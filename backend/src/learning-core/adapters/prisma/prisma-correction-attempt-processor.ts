@@ -7,6 +7,7 @@ import type {
   CorrectionAttemptRequest,
   CorrectionAttemptResult,
 } from '../../implementation/ports'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type CorrectionTarget = {
   id: number
@@ -186,8 +187,11 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
   }
 
   private async loadTarget(store: CorrectionStore, request: CorrectionAttemptRequest) {
-    const id = Number(request.wrongQuestionRef.slice('wrong-question:'.length))
-    const userId = Number(request.learnerRef.slice('student:'.length))
+    const id = requireCanonicalNumericLearningRef(
+      request.wrongQuestionRef,
+      'wrong-question',
+    )
+    const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
     const target = await store.wrongQuestion.findFirst({
       where: { id, userId },
       include: {

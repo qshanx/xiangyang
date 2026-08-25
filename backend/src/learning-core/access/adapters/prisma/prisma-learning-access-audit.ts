@@ -2,6 +2,7 @@ import type {
   LearningAccessAudit,
   LearningAccessAuditRecord,
 } from '../../implementation/learning-access-audit'
+import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 
 type LearningAccessAuditStore = {
   auditLog: {
@@ -73,8 +74,13 @@ export class PrismaLearningAccessAudit implements LearningAccessAudit {
   }
 
   private readId(ref: string, expectedPrefix?: string): number | null {
-    const match = /^(student|parent|teacher|admin):([1-9]\d*)$/.exec(ref)
-    if (!match || (expectedPrefix && match[1] !== expectedPrefix)) return null
-    return Number(match[2])
+    const prefixes = expectedPrefix
+      ? [expectedPrefix]
+      : ['student', 'parent', 'teacher', 'admin']
+    for (const prefix of prefixes) {
+      const id = readCanonicalNumericLearningRef(ref, prefix)
+      if (id !== null) return id
+    }
+    return null
   }
 }

@@ -25,11 +25,11 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | LearnerCourseProgress 课时完成写侧迁移与持续变动的家庭提醒、家长页面、学生练习页、教材脚本和产品架构/UI 原型工作树分离 | 本票只提交课时完成公共 Interface、核心装配、Prisma/In-memory Adapter、学生 HTTP 兼容 Adapter、旧写实现删除和账本；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
+| Git 文件级状态项 | Learning Core 数字稳定引用策略收口与持续变动的家庭提醒、家长页面、学生练习页、教材脚本和产品架构/UI 原型工作树分离 | 本票只提交 Learning Core parser/边界校验、窄 Adapter 对齐、特征测试和账本；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 本轮提交后 3363 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 41 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | 本轮提交后 Git 跟踪 102 个 `*.spec.ts`、485 项；当前工作区另含 1 项未跟踪家庭测试，全量 486 项中 484 项沙箱内通过 + 2 项回环端口沙箱外复测通过；后端 build/tsc 通过 | 保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；保持角色 Adapter 只依赖根 `public/v1`；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
+| 后端测试基线 | 本轮提交后 Git 跟踪 103 个 `*.spec.ts`、495 项；当前工作区另含 1 项未跟踪家庭测试，全量 496 项中 494 项沙箱内通过 + 2 项回环端口沙箱外复测通过；后端 build/tsc 通过 | 保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；保持角色 Adapter 只依赖根 `public/v1`；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
 | 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 统一三端范围并对教师只读学生清单审计；LearningProjection 已按授权裁剪同一 Insight 并返回新鲜度；三个角色 HTTP Adapter 已激活，学生首页/学习分析/成长档案与教师单生学情页共用前端深 Module 消费投影 | 继续切换学生其他画像字段及家长页面；学科教师/助教在真实班级—学科映射完成前继续失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 语义 Ask 只消费稳定引用和失败态 | 逐条收口 outline/section、V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 6 个文件；32/32 通过；vue-tsc/build 通过；投影/清单运行时解码、异常收敛、过期响应丢弃、成长档案单一画像口径、唯一路由页面、生产 Mock 独立性、完成反馈纯依赖/非法计数失败关闭与错题订正严格解码已覆盖；学生/教师桌面与 390px 真实渲染通过，教师越权 URL 与清单失败均失败关闭 | 继续为家长投影页面和权限降级路径补回归覆盖 | 黄 |

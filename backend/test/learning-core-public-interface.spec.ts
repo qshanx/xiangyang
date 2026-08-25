@@ -199,6 +199,18 @@ test('the public LearningUnit Interface does not expose implementation ports', (
   }
 })
 
+test('the canonical numeric reference policy remains an internal learning-core seam', () => {
+  const rootEntry = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/public/v1/index.ts',
+  ), 'utf8')
+
+  assert.doesNotMatch(
+    rootEntry,
+    /canonical-learning-ref|CanonicalNumericLearningRef/,
+  )
+})
+
 test('the public Intervention Interface does not expose persistence processors', () => {
   const source = readFileSync(join(
     process.cwd(),

@@ -10,6 +10,8 @@
 
 学生首页、学习分析页、成长档案和教师学情分析页已成为四个真实页面消费者；成长档案不再用练习正确率重复判定掌握阶段。`/student/report` 只指向 `frontend/src/views/student/Report.vue`，未被导入且重复计算掌握与风险的嵌套旧页面已删除，路由/文件唯一性由前端门禁固定；正式页面通过真实 HTTP 与共享 `learning-insight` Module 取数，页面私有数据形状不再依赖已删除的报告 Mock Module，并由生产依赖门禁固定。三端前端通过 `LearningInsightHttpAdapter.read({ role, learnerId? })` 选择稳定角色路径并统一解包投影；教师候选学生只来自同一 Adapter 的 `listAuthorizedLearners()`，前端不信任 URL 姓名，并在家长/教师投影响应上核对 `learnerRef`。`learning-insight` 资源 Module 收口独立刷新、局部失败、主数据非阻塞与重试过期响应丢弃，`LearningInsightCard` 收口稳定阶段展示。错题列表与订正响应都公开 canonical `resolved`；前端纯 Adapter 严格解码为页面私有 `isResolved`，只显示“待订正 / 已订正”并移除手工标记掌握，旧 `isMastered` 不能覆盖列表订正事实。知识点掌握阶段继续只由 LearningProjection 表达。共享 `GrowthFeedback` 通过纯 `summarizeLearningCompletion` Interface 将已提交的练习计数或课时完成转换为展示与导航；练习计数非法时失败关闭为中性反馈。该 Module 不再 POST `/student/task-feedback`，也不自行估算成长、能力、风险或掌握阶段；后端该兼容路由目前仍保留，删除需另行证明无外部调用。共享 `AppMainLayout` 在手机端改为默认收起的导航抽屉，学生、家长、教师三端不再被固定侧栏挤压。
 
+Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` Module 解析：只接受 `prefix:[1-9]\d*` 且 ID 不超过 JavaScript 安全整数上限。`require-command-learning-ref` 只负责将命令边界的解析失败映射为 `invalid_command`；持久化状态和依赖返回值的畸形引用映射为 `invalid_state`。LearningUnit、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidence、LearnerInsight、WrongQuestionBook、LearnerCourseJourney 与 LearnerCourseProgress 的 Handler/Adapter 不再各自解码，且在输入、Adapter 结果和公开输出三个边界失败关闭。该策略只是核心内部 seam，不从根 `public/v1` 导出；角色 HTTP Adapter 仍只负责数字 ID 与稳定引用之间的兼容转换。
+
 ## 2. Module 权责与状态归属
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |

@@ -3,6 +3,7 @@ import {
   type TeachbackEvaluation,
 } from '../../public/v1'
 import type { TeachbackEvaluator } from '../../implementation/ports'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type EvaluationStore = {
   aiModel: {
@@ -45,10 +46,12 @@ export class LlmTeachbackEvaluator implements TeachbackEvaluator {
   ) {}
 
   async evaluate(request: Parameters<TeachbackEvaluator['evaluate']>[0]): Promise<TeachbackEvaluation> {
-    const lessonId = this.readNumericRef(request.unitRef, 'lesson')
-    const questionIds = request.questionRefs.map(ref => this.readNumericRef(ref, 'question'))
+    const lessonId = requireCanonicalNumericLearningRef(request.unitRef, 'lesson')
+    const questionIds = request.questionRefs.map(ref => (
+      requireCanonicalNumericLearningRef(ref, 'question')
+    ))
     const knowledgePointIds = request.knowledgePointRefs.map(ref => (
-      this.readNumericRef(ref, 'knowledge-point')
+      requireCanonicalNumericLearningRef(ref, 'knowledge-point')
     ))
     const [model, questions, knowledgePoints] = await Promise.all([
       this.findModel(request.modelRef),
@@ -79,7 +82,9 @@ export class LlmTeachbackEvaluator implements TeachbackEvaluator {
   }
 
   private findModel(modelRef?: string) {
-    const requestedId = modelRef ? this.readNumericRef(modelRef, 'model') : undefined
+    const requestedId = modelRef
+      ? requireCanonicalNumericLearningRef(modelRef, 'model')
+      : undefined
     return this.store.aiModel.findFirst({
       where: {
         ...(requestedId ? { id: requestedId } : {}),
@@ -156,11 +161,4 @@ ${request.followUpAnswer || '无'}
     }
   }
 
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-      throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
-    }
-    return value
-  }
 }

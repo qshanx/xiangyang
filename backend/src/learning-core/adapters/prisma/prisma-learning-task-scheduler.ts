@@ -1,5 +1,6 @@
 import { LearningCoreError } from '../../public/v1'
 import type { LearningTaskScheduler } from '../../implementation/ports'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type TaskStore = {
   chapter: {
@@ -14,8 +15,8 @@ export class PrismaLearningTaskScheduler implements LearningTaskScheduler {
   constructor(private readonly store: TaskStore) {}
 
   async schedule(request: Parameters<LearningTaskScheduler['schedule']>[0]) {
-    const userId = this.readNumericRef(request.learnerRef, 'student')
-    const lessonId = this.readNumericRef(request.unitRef, 'lesson')
+    const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const lessonId = requireCanonicalNumericLearningRef(request.unitRef, 'lesson')
     const lesson = await this.store.chapter.findUnique({
       where: { id: lessonId },
       select: { id: true, title: true },
@@ -53,11 +54,4 @@ export class PrismaLearningTaskScheduler implements LearningTaskScheduler {
     }
   }
 
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-      throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
-    }
-    return value
-  }
 }

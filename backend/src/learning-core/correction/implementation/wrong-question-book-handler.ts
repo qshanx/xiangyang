@@ -5,13 +5,13 @@ import type {
 } from '../public/v1'
 import type { WrongQuestionBookReader } from './wrong-question-book-reader'
 import { LearningCoreError } from '../../public/v1/errors'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export class WrongQuestionBookHandler implements WrongQuestionBook {
   constructor(private readonly reader: WrongQuestionBookReader) {}
 
   async list(query: WrongQuestionBookQuery): Promise<WrongQuestionBookResult> {
-    const match = /^student:([1-9]\d*)$/.exec(query.actorRef)
-    if (!match || !Number.isSafeInteger(Number(match[1]))) {
+    if (!isCanonicalNumericLearningRef(query.actorRef, 'student')) {
       throw new LearningCoreError('forbidden', '仅学生可读取本人错题本')
     }
     try {
@@ -28,8 +28,8 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
   private isValidItem(item: unknown): item is WrongQuestionBookResult['items'][number] {
     if (!item || typeof item !== 'object') return false
     const value = item as Record<string, unknown>
-    return this.isStableRef(value.wrongQuestionRef, 'wrong-question')
-      && this.isStableRef(value.questionRef, 'question')
+    return isCanonicalNumericLearningRef(value.wrongQuestionRef, 'wrong-question')
+      && isCanonicalNumericLearningRef(value.questionRef, 'question')
       && this.isOptionalString(value.subject)
       && typeof value.title === 'string'
       && this.isOptionalString(value.questionType)
@@ -47,12 +47,6 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
       && Number(value.wrongCount) >= 0
       && value.resolved === (value.wrongCount === 0)
       && this.isCanonicalIsoDate(value.createdAt)
-  }
-
-  private isStableRef(value: unknown, prefix: string): boolean {
-    if (typeof value !== 'string') return false
-    const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value)
-    return Boolean(match && Number.isSafeInteger(Number(match[1])))
   }
 
   private isOptionalString(value: unknown): boolean {

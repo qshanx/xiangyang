@@ -4,6 +4,8 @@ import {
   type SubmitCorrectionCommand,
 } from '../public/v1'
 import type { CorrectionAttemptProcessor } from './ports'
+import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
+import { validateDependencyRef, validateDependencyRefs } from './validate-learning-ref-result'
 
 export class CorrectionHandler {
   constructor(private readonly processor: CorrectionAttemptProcessor) {}
@@ -19,6 +21,23 @@ export class CorrectionHandler {
         ? {}
         : { durationSeconds: command.durationSeconds }),
     })
+    validateDependencyRef(
+      result.questionRef,
+      'question',
+      '错题订正模块返回了无效的题目引用',
+    )
+    validateDependencyRefs(
+      result.evidenceRefs,
+      'learning-evidence',
+      '错题订正模块返回了无效的证据引用',
+    )
+    if (result.variantPractice) {
+      validateDependencyRef(
+        result.variantPractice.questionRef,
+        'question',
+        '错题订正模块返回了无效的变式题引用',
+      )
+    }
 
     return {
       unitId: command.wrongQuestionRef,
@@ -45,10 +64,11 @@ export class CorrectionHandler {
   }
 
   private validate(command: SubmitCorrectionCommand): void {
-    if (command.actor.role !== 'student') {
+    if (command.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')) {
       throw new LearningCoreError('forbidden', '只有学生可以提交错题订正')
     }
-    if (!/^wrong-question:\d+$/.test(command.wrongQuestionRef)) {
+    if (!isCanonicalNumericLearningRef(command.wrongQuestionRef, 'wrong-question')) {
       throw new LearningCoreError('invalid_command', '错题引用格式错误')
     }
     if (!command.answer.trim()) {

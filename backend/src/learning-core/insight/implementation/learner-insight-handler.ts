@@ -4,8 +4,11 @@ import type {
   LearnerInsightReader,
   LearnerInsightSnapshot,
 } from '../public/v1'
+import { LearningCoreError } from '../../public/v1'
 import { emptyLearnerInsightState, reduceLearnerInsight } from './reduce-learner-insight'
 import type { LearnerInsightState, LearnerInsightStore } from './learner-insight-store'
+import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 export class LearnerInsightHandler implements LearnerInsightReader {
   constructor(
@@ -83,16 +86,16 @@ export class LearnerInsightHandler implements LearnerInsightReader {
   }
 
   private validateLearnerRef(learnerRef: string) {
-    const id = Number(learnerRef.slice('student:'.length))
-    if (!learnerRef.startsWith('student:') || !Number.isInteger(id) || id <= 0) {
-      throw new Error('invalid_learner_insight_learner_ref')
-    }
+    requireCanonicalNumericLearningRef(learnerRef, 'student')
   }
 
   private recordedEvent(record: LearningEvidenceRecord): LearningEvidenceRecordedEvent {
-    const evidenceId = Number(record.evidenceRef.slice('learning-evidence:'.length))
-    if (!Number.isInteger(evidenceId) || evidenceId <= 0) {
-      throw new Error('invalid_learning_evidence_ref')
+    const evidenceId = readCanonicalNumericLearningRef(
+      record.evidenceRef,
+      'learning-evidence',
+    )
+    if (evidenceId === null) {
+      throw new LearningCoreError('invalid_state', '学习画像重建读到无效的证据引用')
     }
     return {
       eventId: `learning-evidence-recorded:${evidenceId}`,

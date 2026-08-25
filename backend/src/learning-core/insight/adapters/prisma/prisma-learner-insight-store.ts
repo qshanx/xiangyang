@@ -5,6 +5,7 @@ import type {
   LearnerInsightStore,
   ReplaceLearnerInsightResult,
 } from '../../implementation/learner-insight-store'
+import { requireCanonicalNumericLearningRef } from '../../../implementation/require-command-learning-ref'
 
 type StoredInsightSnapshot = {
   learnerId: number
@@ -172,10 +173,6 @@ export class PrismaLearnerInsightStore implements LearnerInsightStore {
   }
 
   private readLearnerId(learnerRef: string): number {
-    const value = Number(learnerRef.slice('student:'.length))
-    if (!learnerRef.startsWith('student:') || !Number.isInteger(value) || value <= 0) {
-      throw new Error('invalid_learner_insight_learner_ref')
-    }
-    return value
+    return requireCanonicalNumericLearningRef(learnerRef, 'student')
   }
 }

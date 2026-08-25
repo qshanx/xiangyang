@@ -7,6 +7,7 @@ import type {
   GuardianRelationshipLabel,
 } from '../../public/v1'
 import { LearningRelationChangeError } from '../../public/v1'
+import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 
 type UserRow = {
   id: number
@@ -271,8 +272,7 @@ export class PrismaGuardianRelationChanges implements GuardianRelationChanges {
   }
 
   private readId(ref: string, expectedPrefix: string): number | null {
-    const match = new RegExp(`^${expectedPrefix}:([1-9]\\d*)$`).exec(ref)
-    return match ? Number(match[1]) : null
+    return readCanonicalNumericLearningRef(ref, expectedPrefix)
   }
 
   private readRelationshipLabel(value: string | null): GuardianRelationshipLabel | undefined {

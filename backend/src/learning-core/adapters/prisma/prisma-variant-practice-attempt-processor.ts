@@ -6,6 +6,7 @@ import type {
   VariantPracticeAttemptRequest,
   VariantPracticeAttemptResult,
 } from '../../implementation/ports'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type OriginalWrongQuestion = {
   id: number
@@ -230,10 +231,13 @@ export class PrismaVariantPracticeAttemptProcessor implements VariantPracticeAtt
     store: VariantPracticeStore,
     request: VariantPracticeAttemptRequest,
   ) {
-    const userId = this.readNumericRef(request.learnerRef, 'student')
-    const lessonId = this.readNumericRef(request.unitRef, 'lesson')
-    const wrongQuestionId = this.readNumericRef(request.wrongQuestionRef, 'wrong-question')
-    const questionId = this.readNumericRef(request.questionRef, 'question')
+    const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const lessonId = requireCanonicalNumericLearningRef(request.unitRef, 'lesson')
+    const wrongQuestionId = requireCanonicalNumericLearningRef(
+      request.wrongQuestionRef,
+      'wrong-question',
+    )
+    const questionId = requireCanonicalNumericLearningRef(request.questionRef, 'question')
     const original = await store.wrongQuestion.findFirst({
       where: { id: wrongQuestionId, userId, sourceId: lessonId, isMastered: 1 },
       include: {
@@ -289,14 +293,6 @@ export class PrismaVariantPracticeAttemptProcessor implements VariantPracticeAtt
 
   private knowledgePointRefs(question: VariantQuestion): string[] {
     return this.knowledgePointIds(question).map(id => `knowledge-point:${id}`)
-  }
-
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-      throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
-    }
-    return value
   }
 
   private inputHash(request: VariantPracticeAttemptRequest): string {

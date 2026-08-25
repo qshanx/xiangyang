@@ -8,6 +8,7 @@ import type {
   LearnerCourseProgressProcessor,
   LearnerLessonCompletionResult,
 } from './learner-course-progress-processor'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export class LearnerCourseProgressHandler implements LearnerCourseProgress {
   constructor(private readonly processor: LearnerCourseProgressProcessor) {}
@@ -48,10 +49,10 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
 
   private validateCommand(command: CompleteLearnerLessonCommand): void {
     if (command.actor.role !== 'student'
-      || !this.isNumericRef(command.actor.actorId, 'student')) {
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')) {
       throw new LearningCoreError('forbidden', '只有学生可以完成自己的课时')
     }
-    if (!this.isNumericRef(command.lessonRef, 'lesson')) {
+    if (!isCanonicalNumericLearningRef(command.lessonRef, 'lesson')) {
       throw new LearningCoreError('invalid_command', '课时引用格式错误')
     }
     if (!Number.isInteger(command.durationMinutes) || command.durationMinutes <= 0) {
@@ -73,7 +74,7 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
     if (result.learnerRef !== command.actor.actorId
       || result.lessonRef !== command.lessonRef
       || !result.correlationId.trim()
-      || !this.isNumericRef(result.courseRef, 'course')
+      || !isCanonicalNumericLearningRef(result.courseRef, 'course')
       || !Number.isInteger(result.stateVersion)
       || result.stateVersion <= 0
       || (result.completion !== 'created' && result.completion !== 'updated')
@@ -81,9 +82,11 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
       || result.durationMinutes !== command.durationMinutes
       || !this.isProgress(result.completedLessons, result.totalLessons)
       || (result.nextLessonRef !== undefined
-        && !this.isNumericRef(result.nextLessonRef, 'lesson'))
+        && !isCanonicalNumericLearningRef(result.nextLessonRef, 'lesson'))
       || result.evidenceRefs.length === 0
-      || !result.evidenceRefs.every(ref => this.isNumericRef(ref, 'learning-evidence'))) {
+      || !result.evidenceRefs.every(ref => (
+        isCanonicalNumericLearningRef(ref, 'learning-evidence')
+      ))) {
       throw new Error('invalid_learner_course_progress_result')
     }
   }
@@ -98,11 +101,6 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
 
   private percent(completed: number, total: number): number {
     return total > 0 ? Math.round(completed / total * 100) : 0
-  }
-
-  private isNumericRef(ref: string, prefix: string): boolean {
-    const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(ref)
-    return Boolean(match && Number.isSafeInteger(Number(match[1])))
   }
 
   private isCanonicalIsoDate(value: string): boolean {

@@ -5,6 +5,8 @@ import type {
   LearningEvidenceRecord,
 } from '../../evidence/public/v1'
 import { readLearnerCourseProjectAccess } from '../../implementation/learner-course-project-access'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 import { LearningCoreError } from '../../public/v1'
 import type {
   LearnerCourseProgressProcessor,
@@ -169,8 +171,8 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
 
     try {
       return await this.store.$transaction(async (transaction, rawTransaction) => {
-        const userId = this.readNumericRef(request.learnerRef, 'student')
-        const lessonId = this.readNumericRef(request.lessonRef, 'lesson')
+        const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
+        const lessonId = requireCanonicalNumericLearningRef(request.lessonRef, 'lesson')
         await transaction.lockLesson(userId, lessonId)
 
         const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
@@ -319,7 +321,7 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
 
   private readContentRef(refs: string[], prefix: string): string {
     const ref = refs.find(item => item.startsWith(`${prefix}:`))
-    if (!ref || !this.isNumericRef(ref, prefix)) {
+    if (!ref || !isCanonicalNumericLearningRef(ref, prefix)) {
       throw new LearningCoreError('invalid_state', '课时完成证据引用无效')
     }
     return ref
@@ -333,16 +335,4 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
     })).digest('hex')
   }
 
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!this.isNumericRef(ref, prefix)) {
-      throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
-    }
-    return value
-  }
-
-  private isNumericRef(ref: string, prefix: string): boolean {
-    const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(ref)
-    return Boolean(match && Number.isSafeInteger(Number(match[1])))
-  }
 }

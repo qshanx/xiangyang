@@ -8,6 +8,7 @@ import type {
   TaskCompletionRequest,
   TaskCompletionResult,
 } from '../../implementation/intervention-ports'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type DailyTask = {
   id: number
@@ -151,8 +152,8 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
   }
 
   private async loadTask(store: TaskTransaction, request: TaskCompletionRequest): Promise<DailyTask> {
-    const id = this.readNumericRef(request.taskRef, 'daily-task')
-    const userId = this.readNumericRef(request.learnerRef, 'student')
+    const id = requireCanonicalNumericLearningRef(request.taskRef, 'daily-task')
+    const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
     const task = await store.studyTasksDaily.findFirst({ where: { id, userId } })
     if (!task) throw new LearningCoreError('not_found', '学习任务不存在')
     return task
@@ -210,14 +211,6 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     return createHash('sha256')
       .update(JSON.stringify({ learnerRef: request.learnerRef, taskRef: request.taskRef }))
       .digest('hex')
-  }
-
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-      throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
-    }
-    return value
   }
 
   private readTaskType(value: string): LearningTaskType {

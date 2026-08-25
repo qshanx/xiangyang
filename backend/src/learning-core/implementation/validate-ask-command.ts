@@ -1,8 +1,25 @@
 import { LearningCoreError } from '../public/v1'
 import type { AskLearningCommand } from '../public/v1'
+import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 
 export function validateAskCommand(command: AskLearningCommand): void {
   if (command.actor.role !== 'student') {
     throw new LearningCoreError('forbidden', '只有学生可以执行学习问答')
+  }
+  if (!isCanonicalNumericLearningRef(command.actor.actorId, 'student')) {
+    throw new LearningCoreError('forbidden', '只有学生可以执行学习问答')
+  }
+  const conversationRefIsCanonical = (
+    isCanonicalNumericLearningRef(command.conversationRef, 'student-v1')
+    || isCanonicalNumericLearningRef(command.conversationRef, 'student-v2')
+  )
+  if (!conversationRefIsCanonical
+    || (command.modelRef !== undefined
+      && !isCanonicalNumericLearningRef(command.modelRef, 'model'))
+    || (command.knowledgeBaseRefs !== undefined
+      && !command.knowledgeBaseRefs.every(ref => (
+        isCanonicalNumericLearningRef(ref, 'knowledge-base')
+      )))) {
+    throw new LearningCoreError('invalid_command', '学习问答引用格式错误')
   }
 }

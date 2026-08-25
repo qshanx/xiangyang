@@ -6,6 +6,11 @@ import {
   type SubmitMicroAssessmentCommand,
 } from '../public/v1'
 import type { MicroAssessmentGrader, MicroAssessmentRecorder } from './ports'
+import {
+  isCanonicalNumericLearningRef,
+  isCanonicalNumericLearningRefValue,
+} from './canonical-learning-ref'
+import { validateDependencyRefs } from './validate-learning-ref-result'
 
 export class MicroAssessmentHandler {
   constructor(
@@ -25,6 +30,16 @@ export class MicroAssessmentHandler {
     if (grade.items.length !== command.responses.length) {
       throw new LearningCoreError('dependency_unavailable', '微测判分结果不完整')
     }
+    validateDependencyRefs(
+      grade.items.map(item => item.questionRef),
+      'question',
+      '微测判分返回了无效的题目引用',
+    )
+    validateDependencyRefs(
+      grade.knowledgePointRefs || [],
+      'knowledge-point',
+      '微测判分返回了无效的知识点引用',
+    )
 
     const total = grade.items.length
     const correct = grade.items.filter(item => item.correct).length
@@ -70,6 +85,16 @@ export class MicroAssessmentHandler {
         inputHash,
       })
       : { wrongQuestionRefs: [] }
+    validateDependencyRefs(
+      persistence.wrongQuestionRefs,
+      'wrong-question',
+      '微测持久化返回了无效的错题引用',
+    )
+    validateDependencyRefs(
+      persistence.evidenceRefs || [],
+      'learning-evidence',
+      '微测持久化返回了无效的证据引用',
+    )
     const evidenceRefs = persistence.evidenceRefs ?? await this.recordEvidence(
       command,
       grade.items,
@@ -99,8 +124,19 @@ export class MicroAssessmentHandler {
   }
 
   private validate(command: SubmitMicroAssessmentCommand): void {
-    if (command.actor.role !== 'student') {
+    if (command.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')) {
       throw new LearningCoreError('forbidden', '只有学生可以提交微测')
+    }
+    if (!isCanonicalNumericLearningRef(command.unitRef, 'lesson')
+      || !command.contentRefs.every(isCanonicalNumericLearningRefValue)
+      || !command.responses.every(response => (
+        isCanonicalNumericLearningRef(response.questionRef, 'question')
+      ))
+      || !command.knowledgePointRefs.every(ref => (
+        isCanonicalNumericLearningRef(ref, 'knowledge-point')
+      ))) {
+      throw new LearningCoreError('invalid_command', '微测引用格式错误')
     }
     if (command.responses.length !== 3) {
       throw new LearningCoreError('invalid_command', '每次微测必须提交 3 道题')
@@ -144,7 +180,13 @@ export class MicroAssessmentHandler {
     if (conflict) {
       throw new LearningCoreError('idempotency_conflict', '微测提交幂等键与已有记录冲突')
     }
-    return receipt.results.map(result => result.evidenceRef)
+    const evidenceRefs = receipt.results.map(result => result.evidenceRef)
+    validateDependencyRefs(
+      evidenceRefs,
+      'learning-evidence',
+      '微测证据模块返回了无效的证据引用',
+    )
+    return evidenceRefs
   }
 
   private inputHash(command: SubmitMicroAssessmentCommand): string {

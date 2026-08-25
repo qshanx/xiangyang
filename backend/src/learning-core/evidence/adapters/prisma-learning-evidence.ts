@@ -11,6 +11,7 @@ import { validateLearningEvidenceFacts } from '../implementation/validate-learni
 import { learningEvidenceRecordedEvent } from '../implementation/learning-evidence-recorded-event'
 import { learningEventOutboxData } from '../../events/implementation/learning-event-outbox'
 import { LearningCoreError } from '../../public/v1'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type StoredEvidence = {
   id: number
@@ -192,18 +193,10 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
   }
 
   private readLearnerId(learnerRef: string): number {
-    const value = Number(learnerRef.slice('student:'.length))
-    if (!learnerRef.startsWith('student:') || !Number.isInteger(value) || value <= 0) {
-      throw new Error('invalid_learning_evidence_learner_ref')
-    }
-    return value
+    return requireCanonicalNumericLearningRef(learnerRef, 'student')
   }
 
   private readEvidenceId(evidenceRef: string): number {
-    const value = Number(evidenceRef.slice('learning-evidence:'.length))
-    if (!evidenceRef.startsWith('learning-evidence:') || !Number.isInteger(value) || value <= 0) {
-      throw new Error('invalid_learning_evidence_cursor')
-    }
-    return value
+    return requireCanonicalNumericLearningRef(evidenceRef, 'learning-evidence')
   }
 }

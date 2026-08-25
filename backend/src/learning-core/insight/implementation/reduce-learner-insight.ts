@@ -1,5 +1,7 @@
 import type { LearningEvidenceRecordedEvent } from '../../events/public/v1'
 import type { LearnerInsightState } from './learner-insight-store'
+import { LearningCoreError } from '../../public/v1'
+import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export function reduceLearnerInsight(
   current: LearnerInsightState | undefined,
@@ -85,10 +87,9 @@ export function reduceLearnerInsight(
 }
 
 function evidenceSequence(evidenceRef: string): string {
-  const prefix = 'learning-evidence:'
-  const value = Number(evidenceRef.slice(prefix.length))
-  if (!evidenceRef.startsWith(prefix) || !Number.isInteger(value) || value <= 0) {
-    throw new Error('invalid_learning_evidence_ref')
+  const value = readCanonicalNumericLearningRef(evidenceRef, 'learning-evidence')
+  if (value === null) {
+    throw new LearningCoreError('invalid_state', '学习画像事件包含无效的证据引用')
   }
   return String(value).padStart(20, '0')
 }

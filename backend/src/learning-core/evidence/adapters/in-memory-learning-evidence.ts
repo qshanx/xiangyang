@@ -7,6 +7,7 @@ import type {
 } from '../public/v1'
 import { fingerprintLearningEvidence } from '../implementation/evidence-payload'
 import { validateLearningEvidenceFacts } from '../implementation/validate-learning-evidence'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 export class InMemoryLearningEvidence implements LearningEvidence {
   private readonly records: LearningEvidenceRecord[] = []
@@ -44,6 +45,7 @@ export class InMemoryLearningEvidence implements LearningEvidence {
   }
 
   async query(query: LearningEvidenceQuery) {
+    requireCanonicalNumericLearningRef(query.learnerRef, 'student')
     const limit = query.limit ?? 100
     const cursor = query.cursor
       ? this.records.find(record => (
@@ -71,11 +73,7 @@ export class InMemoryLearningEvidence implements LearningEvidence {
   }
 
   private readEvidenceId(evidenceRef: string): number {
-    const id = Number(evidenceRef.slice('learning-evidence:'.length))
-    if (!evidenceRef.startsWith('learning-evidence:') || !Number.isInteger(id) || id <= 0) {
-      throw new Error('invalid_learning_evidence_cursor')
-    }
-    return id
+    return requireCanonicalNumericLearningRef(evidenceRef, 'learning-evidence')
   }
 
   private compareRecords(left: LearningEvidenceRecord, right: LearningEvidenceRecord): number {

@@ -1,6 +1,7 @@
 import type { LearningEvidence } from '../../evidence/public/v1'
 import type { MicroAssessmentRecorder } from '../../implementation/ports'
 import { LearningCoreError } from '../../public/v1'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type RecorderStore = {
   $transaction<T>(work: (transaction: RecorderStore) => Promise<T>): Promise<T>
@@ -50,9 +51,11 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
     store: RecorderStore,
     request: Parameters<MicroAssessmentRecorder['record']>[0],
   ): Promise<Awaited<ReturnType<MicroAssessmentRecorder['record']>>> {
-    const userId = this.readNumericRef(request.learnerRef, 'student')
-    const lessonId = this.readNumericRef(request.unitRef, 'lesson')
-    const questionIds = request.responses.map(response => this.readNumericRef(response.questionRef, 'question'))
+    const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const lessonId = requireCanonicalNumericLearningRef(request.unitRef, 'lesson')
+    const questionIds = request.responses.map(response => (
+      requireCanonicalNumericLearningRef(response.questionRef, 'question')
+    ))
     const questions = await store.question.findMany({
       where: { id: { in: questionIds }, chapterId: lessonId, status: 1 },
       select: { id: true, correctAnswer: true },
@@ -78,7 +81,7 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
     const wrongQuestionRefs: string[] = []
     for (const response of request.responses) {
       if (gradeByRef.get(response.questionRef) !== false) continue
-      const questionId = this.readNumericRef(response.questionRef, 'question')
+      const questionId = requireCanonicalNumericLearningRef(response.questionRef, 'question')
       const question = questionById.get(questionId)
       if (!question) continue
       const existing = await store.wrongQuestion.findFirst({ where: { userId, questionId } })
@@ -154,11 +157,4 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
     return result
   }
 
-  private readNumericRef(ref: string, prefix: string): number {
-    const value = Number(ref.slice(prefix.length + 1))
-    if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-      throw new LearningCoreError('invalid_command', `无效的 ${prefix} 引用`)
-    }
-    return value
-  }
 }

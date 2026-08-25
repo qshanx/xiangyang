@@ -6,6 +6,11 @@ import {
   type TeachbackOutcome,
 } from '../public/v1'
 import type { LearningTaskScheduler, TeachbackEvaluator } from './ports'
+import {
+  isCanonicalNumericLearningRef,
+  isCanonicalNumericLearningRefValue,
+} from './canonical-learning-ref'
+import { validateDependencyRef, validateDependencyRefs } from './validate-learning-ref-result'
 
 export class TeachbackHandler {
   constructor(
@@ -17,6 +22,16 @@ export class TeachbackHandler {
   async execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome> {
     this.validate(command)
     const microAssessment = await this.assertPerfectMicroAssessment(command)
+    validateDependencyRefs(
+      microAssessment.knowledgePointRefs,
+      'knowledge-point',
+      '学习证据返回了无效的知识点引用',
+    )
+    validateDependencyRefs(
+      microAssessment.evidence?.refs || [],
+      'question',
+      '学习证据返回了无效的题目引用',
+    )
     const knowledgePointRefs = microAssessment.knowledgePointRefs.length
       ? microAssessment.knowledgePointRefs
       : command.knowledgePointRefs
@@ -49,6 +64,13 @@ export class TeachbackHandler {
           dueAt: retest.earliestAt,
         })
       : undefined
+    if (nextTask) {
+      validateDependencyRef(
+        nextTask.taskRef,
+        'daily-task',
+        '复测任务模块返回了无效的任务引用',
+      )
+    }
 
     return {
       unitId: command.unitRef,
@@ -76,8 +98,18 @@ export class TeachbackHandler {
   }
 
   private validate(command: ExplainReasoningCommand): void {
-    if (command.actor.role !== 'student') {
+    if (command.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')) {
       throw new LearningCoreError('forbidden', '只有学生可以提交学习思路')
+    }
+    if (!isCanonicalNumericLearningRef(command.unitRef, 'lesson')
+      || !command.contentRefs.every(isCanonicalNumericLearningRefValue)
+      || !command.knowledgePointRefs.every(ref => (
+        isCanonicalNumericLearningRef(ref, 'knowledge-point')
+      ))
+      || (command.modelRef !== undefined
+        && !isCanonicalNumericLearningRef(command.modelRef, 'model'))) {
+      throw new LearningCoreError('invalid_command', '学习思路引用格式错误')
     }
     if (!command.explanation.trim()) {
       throw new LearningCoreError('invalid_command', '请先用自己的话阐述解题思路')
@@ -139,7 +171,13 @@ export class TeachbackHandler {
     if (receipt.results.some(result => result.status === 'conflict')) {
       throw new LearningCoreError('idempotency_conflict', '学习思路提交幂等键与已有记录冲突')
     }
-    return receipt.results.map(result => result.evidenceRef)
+    const evidenceRefs = receipt.results.map(result => result.evidenceRef)
+    validateDependencyRefs(
+      evidenceRefs,
+      'learning-evidence',
+      '学习证据模块返回了无效的证据引用',
+    )
+    return evidenceRefs
   }
 
   private retestWindow(occurredAt: string) {
