@@ -44,6 +44,77 @@ test('TEST-INTERVENTION-001: a future Module can complete and replay a task thro
   assert.deepEqual(replay, first)
 })
 
+test('TEST-INTERVENTION-008: a student reads only their own tasks scheduled for the current UTC day', async () => {
+  const intervention: Intervention = new InMemoryIntervention([
+    {
+      taskRef: 'daily-task:17',
+      learnerRef: 'student:8',
+      taskType: 'lesson',
+      title: '阅读分数除法',
+      description: '完成例题讲解',
+      status: 'pending',
+      scheduledFor: '2026-08-25T00:00:00.000Z',
+    },
+    {
+      taskRef: 'daily-task:18',
+      learnerRef: 'student:8',
+      taskType: 'practice',
+      title: '完成三道练习',
+      status: 'completed',
+      scheduledFor: '2026-08-25T00:00:00.000Z',
+    },
+    {
+      taskRef: 'daily-task:19',
+      learnerRef: 'student:8',
+      taskType: 'review',
+      title: '明天再测',
+      status: 'pending',
+      scheduledFor: '2026-08-26T00:00:00.000Z',
+    },
+    {
+      taskRef: 'daily-task:20',
+      learnerRef: 'student:9',
+      taskType: 'practice',
+      title: '其他学生任务',
+      status: 'pending',
+      scheduledFor: '2026-08-25T00:00:00.000Z',
+    },
+  ])
+
+  const result = await intervention.progress({
+    view: 'learner_today_tasks',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request:today-tasks',
+      correlationId: 'correlation:today-tasks',
+      occurredAt: '2026-08-25T08:30:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    view: 'learner_today_tasks',
+    learnerRef: 'student:8',
+    tasks: [
+      {
+        taskRef: 'daily-task:18',
+        taskType: 'practice',
+        title: '完成三道练习',
+        description: null,
+        status: 'completed',
+        scheduledFor: '2026-08-25T00:00:00.000Z',
+      },
+      {
+        taskRef: 'daily-task:17',
+        taskType: 'lesson',
+        title: '阅读分数除法',
+        description: '完成例题讲解',
+        status: 'pending',
+        scheduledFor: '2026-08-25T00:00:00.000Z',
+      },
+    ],
+  })
+})
+
 test('TEST-INTERVENTION-002: a bound parent can send one task-linked support reminder and a student can reply through Intervention v1', async () => {
   const intervention: Intervention = new InMemoryIntervention([{
     taskRef: 'daily-task:77',

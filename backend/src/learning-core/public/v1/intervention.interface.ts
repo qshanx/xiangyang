@@ -86,9 +86,16 @@ export type ParentSupportOutboxQuery = {
   context: Omit<CommandContext, 'idempotencyKey'>
 }
 
+export type LearnerTodayTasksQuery = {
+  view: 'learner_today_tasks'
+  actor: ActorContext
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
 export type InterventionProgressQuery =
   | LearnerSupportInboxQuery
   | ParentSupportOutboxQuery
+  | LearnerTodayTasksQuery
 
 export type LearnerSupportInboxProgress = {
   view: 'learner_support_inbox'
@@ -102,9 +109,25 @@ export type ParentSupportOutboxProgress = {
   reminders: ParentSupportReminder[]
 }
 
+export type LearnerTodayTask = {
+  taskRef: string
+  taskType: 'practice' | 'review' | 'lesson' | 'daily'
+  title: string
+  description: string | null
+  status: 'pending' | 'completed' | 'skipped'
+  scheduledFor: string
+}
+
+export type LearnerTodayTasksProgress = {
+  view: 'learner_today_tasks'
+  learnerRef: string
+  tasks: LearnerTodayTask[]
+}
+
 export type InterventionProgress =
   | LearnerSupportInboxProgress
   | ParentSupportOutboxProgress
+  | LearnerTodayTasksProgress
 
 export interface Intervention {
   dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
@@ -113,5 +136,6 @@ export interface Intervention {
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
+  progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   progress(query: InterventionProgressQuery): Promise<InterventionProgress>
 }

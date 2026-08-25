@@ -2059,11 +2059,6 @@ if (content && content.length > 0) {
 
   // ─── 每日任务 ───
 
-async getDailyTasks(userId: number) {
-    return []
-  }
-
-
   async createTaskFeedback(userId: number, body: any) {
     return { message: 'ok' }
   }

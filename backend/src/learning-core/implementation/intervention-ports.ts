@@ -1,5 +1,6 @@
 import type {
   CommandContext,
+  LearnerTodayTask,
   ParentSupportReminder,
   ParentSupportReply,
   ParentSupportShortcut,
@@ -22,6 +23,15 @@ export type TaskCompletionResult = {
 
 export interface TaskCompletionProcessor {
   complete(request: TaskCompletionRequest): Promise<TaskCompletionResult>
+}
+
+export type LearnerTodayTasksRequest = {
+  learnerRef: string
+  scheduledFor: string
+}
+
+export interface LearnerTaskReader {
+  listToday(request: LearnerTodayTasksRequest): Promise<LearnerTodayTask[]>
 }
 
 export type ParentSupportRequest = {

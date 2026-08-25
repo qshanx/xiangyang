@@ -15,6 +15,10 @@ import {
   createPrismaParentSupportStore,
   PrismaParentSupportProcessor,
 } from '../adapters/prisma/prisma-parent-support-processor'
+import {
+  createPrismaLearnerTodayTaskStore,
+  PrismaLearnerTodayTaskReader,
+} from '../adapters/prisma/prisma-learner-today-task-reader'
 
 @Module({
   imports: [LearningEvidenceNestModule, LearningAccessNestModule],
@@ -29,7 +33,8 @@ import {
         createPrismaTaskCompletionStore(prisma),
         evidence,
         transaction => evidence.inTransaction(transaction),
-      ), access, new PrismaParentSupportProcessor(createPrismaParentSupportStore(prisma)))
+      ), access, new PrismaParentSupportProcessor(createPrismaParentSupportStore(prisma)),
+      new PrismaLearnerTodayTaskReader(createPrismaLearnerTodayTaskStore(prisma)))
     ),
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS],
   }],

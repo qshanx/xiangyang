@@ -45,6 +45,35 @@ test('a student is authorized to read their own learner insight through the publ
   })
 })
 
+test('a student can read only their own task list through the public access seam', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'student:8', roles: ['student'], active: true }],
+      learners: [{ learnerRef: 'student:8', active: true }],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+  const context = {
+    requestId: 'request:self-tasks',
+    correlationId: 'correlation:self-tasks',
+    occurredAt: '2026-08-25T08:00:00.000Z',
+  }
+
+  assert.equal((await access.authorize({
+    actor: { actorId: 'student:8', role: 'student' },
+    capability: 'learner_tasks.read',
+    learnerRef: 'student:8',
+    context,
+  })).decision, 'allow')
+  assert.equal((await access.authorize({
+    actor: { actorId: 'parent:12', role: 'parent' },
+    capability: 'learner_tasks.read',
+    learnerRef: 'student:8',
+    context,
+  })).decision, 'deny')
+})
+
 test('a linked guardian receives only the learner summary projection scope', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({

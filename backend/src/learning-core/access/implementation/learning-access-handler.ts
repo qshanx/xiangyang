@@ -129,6 +129,7 @@ export class LearningAccessHandler implements LearningAccess {
     if (
       ![
         'learner_insight.read',
+        'learner_tasks.read',
         'parent_support.send',
         'parent_support.reply',
       ].includes(query.capability)
@@ -219,6 +220,7 @@ export class LearningAccessHandler implements LearningAccess {
       && query.actor.actorId === query.learnerRef
       && (
         query.capability === 'learner_insight.read'
+        || query.capability === 'learner_tasks.read'
         || query.capability === 'parent_support.reply'
       )
     ) {
@@ -272,6 +274,7 @@ export class LearningAccessHandler implements LearningAccess {
       validActor
       && relation.learnerActive
       && query.actor.role === 'teacher'
+      && query.capability === 'learner_insight.read'
       && teachingAssignments.length > 0
     ) {
       return {

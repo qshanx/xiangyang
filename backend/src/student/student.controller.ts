@@ -558,8 +558,32 @@ export class StudentController {
   }
 
   @Get('daily-tasks')
-  getDailyTasks(@Req() req: any) {
-    return this.service.getDailyTasks(req.user.id)
+  async getDailyTasks(@Req() req: any) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    try {
+      const result = await this.intervention.progress({
+        view: 'learner_today_tasks',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: {
+          requestId,
+          correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+          occurredAt: new Date().toISOString(),
+        },
+      })
+      if (result.view !== 'learner_today_tasks') {
+        throw new Error('Intervention returned an incompatible today task progress result')
+      }
+      return result.tasks.map(task => ({
+        id: this.readNumericLearningRef(task.taskRef, 'daily-task'),
+        taskType: task.taskType,
+        title: task.title,
+        description: task.description,
+        status: task.status,
+        taskDate: task.scheduledFor,
+      }))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Patch('daily-tasks/:id/complete')

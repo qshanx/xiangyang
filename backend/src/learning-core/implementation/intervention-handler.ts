@@ -5,6 +5,8 @@ import type {
   InterventionOutcome,
   InterventionProgress,
   InterventionProgressQuery,
+  LearnerTodayTasksProgress,
+  LearnerTodayTasksQuery,
   LearnerSupportInboxProgress,
   LearnerSupportInboxQuery,
   ParentSupportOutboxProgress,
@@ -18,6 +20,7 @@ import { LearningCoreError } from '../public/v1'
 import type { LearningAccess } from '../access/public/v1'
 import type {
   ParentSupportProcessor,
+  LearnerTaskReader,
   TaskCompletionProcessor,
 } from './intervention-ports'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
@@ -28,6 +31,7 @@ export class InterventionHandler implements Intervention {
     private readonly taskCompletion: TaskCompletionProcessor,
     private readonly access?: LearningAccess,
     private readonly parentSupport?: ParentSupportProcessor,
+    private readonly taskReader?: LearnerTaskReader,
   ) {}
 
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
@@ -42,11 +46,27 @@ export class InterventionHandler implements Intervention {
 
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
+  async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
+    this.validateProgressContext(query)
+    if (query.view === 'learner_today_tasks') {
+      if (query.actor.role !== 'student'
+        || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')) {
+        throw new LearningCoreError('forbidden', '只有学生可以读取自己的今日学习任务')
+      }
+      await this.authorize(query.actor, query.actor.actorId, 'learner_tasks.read', query.context)
+      return {
+        view: query.view,
+        learnerRef: query.actor.actorId,
+        tasks: await this.requireTaskReader().listToday({
+          learnerRef: query.actor.actorId,
+          scheduledFor: this.utcDayStart(query.context.occurredAt),
+        }),
+      }
+    }
     const parentSupport = this.requireParentSupport()
     if (query.view === 'learner_support_inbox') {
-      this.validateProgressContext(query)
       if (query.actor.role !== 'student'
         || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')) {
         throw new LearningCoreError('forbidden', '只有学生可以读取自己的家庭支持提醒')
@@ -58,7 +78,6 @@ export class InterventionHandler implements Intervention {
         reminders: await parentSupport.listForLearner(query.actor.actorId),
       }
     }
-    this.validateProgressContext(query)
     if (query.actor.role !== 'parent'
       || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')) {
       throw new LearningCoreError('forbidden', '只有家长可以读取家庭支持记录')
@@ -197,7 +216,7 @@ export class InterventionHandler implements Intervention {
   private async authorize(
     actor: SendParentSupportCommand['actor'],
     learnerRef: string,
-    capability: 'parent_support.send' | 'parent_support.reply',
+    capability: 'parent_support.send' | 'parent_support.reply' | 'learner_tasks.read',
     context: Omit<CompleteTaskCommand['context'], 'idempotencyKey'>,
   ): Promise<void> {
     const decision = await this.requireAccess().authorize({
@@ -223,6 +242,19 @@ export class InterventionHandler implements Intervention {
       throw new LearningCoreError('dependency_unavailable', '家庭支持模块暂时不可用')
     }
     return this.parentSupport
+  }
+
+  private requireTaskReader(): LearnerTaskReader {
+    if (!this.taskReader) {
+      throw new LearningCoreError('dependency_unavailable', '今日学习任务模块暂时不可用')
+    }
+    return this.taskReader
+  }
+
+  private utcDayStart(occurredAt: string): string {
+    const date = new Date(occurredAt)
+    date.setUTCHours(0, 0, 0, 0)
+    return date.toISOString()
   }
 
 }

@@ -1,0 +1,115 @@
+import type { PrismaClient } from '@prisma/client'
+import type { LearnerTodayTask } from '../../public/v1'
+import { LearningCoreError } from '../../public/v1'
+import type {
+  LearnerTaskReader,
+  LearnerTodayTasksRequest,
+} from '../../implementation/intervention-ports'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+
+type DailyTaskRow = {
+  id: number
+  taskType: string
+  title: string
+  description: string | null
+  status: string
+  taskDate: Date | string
+}
+
+type LearnerTodayTaskStore = {
+  studyTasksDaily: {
+    findMany(args: {
+      where: {
+        userId: number
+        taskDate: { gte: Date; lt: Date }
+      }
+      orderBy: Array<{ status: 'asc' } | { sortOrder: 'asc' } | { id: 'asc' }>
+      select: {
+        id: true
+        taskType: true
+        title: true
+        description: true
+        status: true
+        taskDate: true
+      }
+    }): Promise<DailyTaskRow[]>
+  }
+}
+
+export function createPrismaLearnerTodayTaskStore(
+  prisma: PrismaClient,
+): LearnerTodayTaskStore {
+  return prisma as unknown as LearnerTodayTaskStore
+}
+
+export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
+  constructor(private readonly store: LearnerTodayTaskStore) {}
+
+  async listToday(request: LearnerTodayTasksRequest): Promise<LearnerTodayTask[]> {
+    const learnerId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const from = this.readUtcDayStart(request.scheduledFor)
+    const until = new Date(from)
+    until.setUTCDate(until.getUTCDate() + 1)
+    try {
+      const tasks = await this.store.studyTasksDaily.findMany({
+        where: { userId: learnerId, taskDate: { gte: from, lt: until } },
+        orderBy: [{ status: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          taskType: true,
+          title: true,
+          description: true,
+          status: true,
+          taskDate: true,
+        },
+      })
+      return tasks.map(task => this.toPublicTask(task))
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '今日学习任务暂时无法读取')
+    }
+  }
+
+  private toPublicTask(task: DailyTaskRow): LearnerTodayTask {
+    const taskType = this.readTaskType(task.taskType)
+    const status = this.readStatus(task.status)
+    const title = task.title.trim()
+    if (!title || (task.description !== null && typeof task.description !== 'string')) {
+      throw new LearningCoreError('invalid_state', '今日学习任务数据无效')
+    }
+    const scheduledFor = new Date(task.taskDate)
+    if (!Number.isFinite(scheduledFor.getTime())) {
+      throw new LearningCoreError('invalid_state', '今日学习任务日期无效')
+    }
+    return {
+      taskRef: `daily-task:${task.id}`,
+      taskType,
+      title,
+      description: task.description,
+      status,
+      scheduledFor: scheduledFor.toISOString(),
+    }
+  }
+
+  private readUtcDayStart(value: string): Date {
+    const date = new Date(value)
+    if (!Number.isFinite(date.getTime()) || date.toISOString() !== value
+      || date.getUTCHours() !== 0 || date.getUTCMinutes() !== 0
+      || date.getUTCSeconds() !== 0 || date.getUTCMilliseconds() !== 0) {
+      throw new LearningCoreError('invalid_command', '今日学习任务日期无效')
+    }
+    return date
+  }
+
+  private readTaskType(value: string): LearnerTodayTask['taskType'] {
+    if (value === 'practice' || value === 'review' || value === 'lesson' || value === 'daily') {
+      return value
+    }
+    throw new LearningCoreError('invalid_state', '今日学习任务类型不受支持')
+  }
+
+  private readStatus(value: string): LearnerTodayTask['status'] {
+    if (value === 'pending' || value === 'completed' || value === 'skipped') return value
+    throw new LearningCoreError('invalid_state', '今日学习任务状态无效')
+  }
+}

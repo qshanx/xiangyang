@@ -6,6 +6,9 @@ import type {
   InterventionProgressQuery,
   LearnerSupportInboxProgress,
   LearnerSupportInboxQuery,
+  LearnerTodayTask,
+  LearnerTodayTasksProgress,
+  LearnerTodayTasksQuery,
   ParentSupportOutboxProgress,
   ParentSupportOutboxQuery,
   ParentSupportOutcome,
@@ -27,6 +30,8 @@ import type {
   TaskCompletionProcessor,
   TaskCompletionRequest,
   TaskCompletionResult,
+  LearnerTaskReader,
+  LearnerTodayTasksRequest,
 } from '../../implementation/intervention-ports'
 
 export type InMemoryLearningTask = {
@@ -34,8 +39,11 @@ export type InMemoryLearningTask = {
   learnerRef: string
   taskType: LearningTaskType
   title?: string
+  description?: string | null
   status?: 'pending' | 'completed' | 'skipped'
   completedAt?: string
+  scheduledFor?: string
+  sortOrder?: number
 }
 
 export type InMemoryGuardianBinding = {
@@ -99,6 +107,28 @@ class InMemoryTaskCompletionProcessor implements TaskCompletionProcessor {
     this.byTaskRef.set(request.taskRef, completion)
     this.byIdempotencyKey.set(request.context.idempotencyKey, completion)
     return completion.result
+  }
+}
+
+class InMemoryLearnerTaskReader implements LearnerTaskReader {
+  constructor(private readonly tasks: Map<string, InMemoryLearningTask>) {}
+
+  async listToday(request: LearnerTodayTasksRequest): Promise<LearnerTodayTask[]> {
+    return [...this.tasks.values()]
+      .filter(task => task.learnerRef === request.learnerRef && task.scheduledFor === request.scheduledFor)
+      .sort((left, right) => (
+        (left.status || 'pending').localeCompare(right.status || 'pending')
+        || (left.sortOrder || 0) - (right.sortOrder || 0)
+        || left.taskRef.localeCompare(right.taskRef)
+      ))
+      .map(task => ({
+        taskRef: task.taskRef,
+        taskType: task.taskType,
+        title: task.title || task.taskRef,
+        description: task.description || null,
+        status: task.status || 'pending',
+        scheduledFor: task.scheduledFor!,
+      }))
   }
 }
 
@@ -279,6 +309,10 @@ function inMemoryAccess(bindings: InMemoryGuardianBinding[]): LearningAccess {
         query.capability === 'parent_support.reply'
         && query.actor.role === 'student'
         && query.actor.actorId === query.learnerRef
+      ) || (
+        query.capability === 'learner_tasks.read'
+        && query.actor.role === 'student'
+        && query.actor.actorId === query.learnerRef
       )
       if (!allowed) {
         return {
@@ -323,6 +357,7 @@ export class InMemoryIntervention implements Intervention {
       new InMemoryTaskCompletionProcessor(taskMap),
       inMemoryAccess(options.guardianBindings || []),
       new InMemoryParentSupportProcessor(taskMap),
+      new InMemoryLearnerTaskReader(taskMap),
     )
   }
 
@@ -336,6 +371,7 @@ export class InMemoryIntervention implements Intervention {
 
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
+  async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
     return this.handler.progress(query)

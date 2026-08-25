@@ -4,6 +4,59 @@ import { HttpException } from '@nestjs/common'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 import { StudentController } from '../src/student/student.controller'
 
+test('daily task list reads the reusable Intervention progress instead of StudentService', async () => {
+  const progressQueries: any[] = []
+  const controller = new (StudentController as any)(
+    { getDailyTasks: async () => assert.fail('Controller must not read daily task tables') },
+    {} as any,
+    {} as any,
+    {} as any,
+    {
+      progress: async (query: any) => {
+        progressQueries.push(query)
+        return {
+          view: 'learner_today_tasks',
+          learnerRef: 'student:8',
+          tasks: [{
+            taskRef: 'daily-task:77',
+            taskType: 'lesson',
+            title: '阅读分数除法',
+            description: '完成例题讲解',
+            status: 'pending',
+            scheduledFor: '2026-08-25T00:00:00.000Z',
+          }],
+        }
+      },
+    },
+  ) as StudentController
+
+  const result = await controller.getDailyTasks({
+    user: { id: 8 },
+    headers: {
+      'x-request-id': 'request-tasks-1',
+      'x-correlation-id': 'cycle-tasks-1',
+    },
+  })
+
+  assert.deepEqual(progressQueries, [{
+    view: 'learner_today_tasks',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-tasks-1',
+      correlationId: 'cycle-tasks-1',
+      occurredAt: progressQueries[0].context.occurredAt,
+    },
+  }])
+  assert.deepEqual(result, [{
+    id: 77,
+    taskType: 'lesson',
+    title: '阅读分数除法',
+    description: '完成例题讲解',
+    status: 'pending',
+    taskDate: '2026-08-25T00:00:00.000Z',
+  }])
+})
+
 test('daily task completion dispatches one reusable Intervention command', async () => {
   const commands: any[] = []
   const service: any = {
