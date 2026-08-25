@@ -163,7 +163,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           ssh -i ~/.ssh/foreign_deploy -p "${PORT:-22}" "$USER@$HOST" \
-            "sudo /usr/local/sbin/xiangyang-release ai-gateway '$DEPLOY_SHA'"
+            "sudo /usr/local/sbin/xiangyang-release-ai-gateway '$DEPLOY_SHA'"
 
   domestic:
     name: 发布国内业务服务
