@@ -23,6 +23,7 @@ type TeacherTaskPublicationRow = {
   id: number
   correlationId: string
   contentScope: unknown
+  guidance: unknown
 }
 
 type LearnerTodayTaskStore = {
@@ -48,7 +49,7 @@ type LearnerTodayTaskStore = {
   teacherTaskPublication: {
     findMany(args: {
       where: { id: { in: number[] } }
-      select: { id: true; correlationId: true; contentScope: true }
+      select: { id: true; correlationId: true; contentScope: true; guidance: true }
     }): Promise<TeacherTaskPublicationRow[]>
   }
 }
@@ -97,7 +98,7 @@ export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
     if (publicationIds.length === 0) return new Map<number, TeacherTaskPublicationContext>()
     const rows = await this.store.teacherTaskPublication.findMany({
       where: { id: { in: publicationIds } },
-      select: { id: true, correlationId: true, contentScope: true },
+      select: { id: true, correlationId: true, contentScope: true, guidance: true },
     })
     const publications = new Map(rows.map(row => [row.id, readTeacherTaskPublicationContext(row)]))
     for (const task of tasks) {
@@ -134,6 +135,8 @@ export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
         ? {
           correlationId: publication.correlationId,
           ...(publication.contentScope ? { contentScope: publication.contentScope } : {}),
+          taskOrigin: { kind: 'teacher', publicationRef: publication.publicationRef },
+          guidance: publication.guidance,
         }
         : {}),
     }

@@ -32,6 +32,13 @@ export type ReplyParentSupportCommand = {
 
 export type TeacherTaskType = 'practice' | 'review' | 'lesson' | 'daily'
 
+export type TaskGuidance = {
+  reason: string
+  estimatedMinutes: number
+  completionCriteria: string
+  nextStep: string
+}
+
 export type AssignTaskCommand = {
   type: 'assign'
   actor: ActorContext
@@ -40,6 +47,7 @@ export type AssignTaskCommand = {
   title: string
   description?: string
   taskType: TeacherTaskType
+  guidance: TaskGuidance
   scheduledFor: string
   dueAt?: string
   contentScope?: ContentScope
@@ -79,6 +87,7 @@ export type TeacherTaskPublication = {
   classRef: string
   title: string
   taskType: TeacherTaskType
+  guidance: TaskGuidance
   scheduledFor: string
   dueAt: string | null
   learnerCount: number
@@ -157,6 +166,8 @@ export type LearnerTodayTask = {
   scheduledFor: string
   correlationId?: string
   contentScope?: ContentScope
+  taskOrigin?: { kind: 'teacher'; publicationRef: string }
+  guidance?: TaskGuidance
 }
 
 export type LearnerTodayTasksProgress = {

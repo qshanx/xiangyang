@@ -96,6 +96,12 @@ export class TeacherLearningProjectionController {
         title: dto.title,
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         taskType: dto.taskType,
+        guidance: {
+          reason: dto.reason,
+          estimatedMinutes: dto.estimatedMinutes,
+          completionCriteria: dto.completionCriteria,
+          nextStep: dto.nextStep,
+        },
         scheduledFor: dto.scheduledFor,
         ...(dto.dueAt !== undefined ? { dueAt: dto.dueAt } : {}),
         ...(contentScope ? { contentScope } : {}),

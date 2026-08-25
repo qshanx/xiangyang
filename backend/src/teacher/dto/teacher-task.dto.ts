@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsISO8601, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
+import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
 
 export class PublishTeacherTaskDto {
   @IsString() @MinLength(1) @MaxLength(200)
@@ -9,6 +9,18 @@ export class PublishTeacherTaskDto {
 
   @IsIn(['practice', 'review', 'lesson', 'daily'])
   taskType!: 'practice' | 'review' | 'lesson' | 'daily'
+
+  @IsString() @MinLength(1) @MaxLength(500)
+  reason!: string
+
+  @IsInt() @Min(1) @Max(240)
+  estimatedMinutes!: number
+
+  @IsString() @MinLength(1) @MaxLength(500)
+  completionCriteria!: string
+
+  @IsString() @MinLength(1) @MaxLength(500)
+  nextStep!: string
 
   @IsISO8601()
   scheduledFor!: string

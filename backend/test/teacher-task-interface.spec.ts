@@ -11,6 +11,13 @@ const context = {
   occurredAt: '2026-08-25T08:00:00.000Z',
 }
 
+const guidance = {
+  reason: '巩固本章核心方法',
+  estimatedMinutes: 20,
+  completionCriteria: '独立完成练习并提交结果',
+  nextStep: '完成后进行三题微测',
+}
+
 class InMemoryTeacherTaskStore implements TeacherTaskStore {
   publications: any[] = []
   tasks: any[] = []
@@ -85,6 +92,7 @@ test('teacher publishes one idempotent task batch through Intervention into ever
     title: '完成第四章练习',
     description: '先独立完成，再向 AI 提问。',
     taskType: 'practice',
+    guidance,
     scheduledFor: '2026-08-26T00:00:00.000Z',
     dueAt: '2026-08-26T16:00:00.000Z',
     contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
@@ -96,6 +104,7 @@ test('teacher publishes one idempotent task batch through Intervention into ever
   assert.equal(first.publicationRef, 'teacher-task-publication:1')
   assert.equal(first.learnerCount, 2)
   assert.equal(first.replayed, false)
+  assert.deepEqual(first.guidance, guidance)
   assert.equal(replay.replayed, true)
   assert.equal(store.publications.length, 1)
   assert.deepEqual(store.createdInputs.map(item => ({
@@ -109,6 +118,21 @@ test('teacher publishes one idempotent task batch through Intervention into ever
   ])
 })
 
+test('teacher task requires complete actionable guidance', async () => {
+  const { handler, store } = createHandler()
+  await assert.rejects(() => handler.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context,
+    classRef: 'class:12',
+    title: '缺少完成标准的任务',
+    taskType: 'practice',
+    guidance: { ...guidance, estimatedMinutes: 0 },
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command')
+  assert.equal(store.publications.length, 0)
+})
+
 test('teacher worklist aggregates task completion only for the authorized class roster', async () => {
   const { handler, store } = createHandler()
   await handler.dispatch({
@@ -118,6 +142,7 @@ test('teacher worklist aggregates task completion only for the authorized class 
     classRef: 'class:12',
     title: '复习错题',
     taskType: 'review',
+    guidance,
     scheduledFor: '2026-08-26T00:00:00.000Z',
   })
   store.tasks[0].status = 'completed'
@@ -146,6 +171,7 @@ test('teacher cannot publish across a class missing from the authorized roster',
     classRef: 'class:13',
     title: '越权任务',
     taskType: 'daily',
+    guidance,
     scheduledFor: '2026-08-26T00:00:00.000Z',
   }), (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden')
   assert.equal(store.publications.length, 0)
@@ -160,6 +186,7 @@ test('idempotency key cannot be reused for a different teacher task', async () =
     classRef: 'class:12',
     title: '第一份任务',
     taskType: 'daily',
+    guidance,
     scheduledFor: '2026-08-26T00:00:00.000Z',
   }
   await handler.dispatch(base)

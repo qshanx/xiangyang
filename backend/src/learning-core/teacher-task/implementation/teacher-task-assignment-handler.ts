@@ -3,6 +3,7 @@ import type { LearningAccess } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
 import type {
   AssignTaskCommand,
+  TaskGuidance,
   TeacherTaskPublication,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
@@ -17,6 +18,7 @@ type PublicationRow = {
   classId: number
   title: string
   taskType: string
+  guidance: unknown
   scheduledFor: Date
   dueAt: Date | null
   correlationId: string
@@ -42,6 +44,7 @@ export type TeacherTaskTransaction = {
     title: string
     description: string | null
     taskType: string
+    guidance: unknown
     scheduledFor: Date
     dueAt: Date | null
     contentScope: unknown
@@ -99,6 +102,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
           title: command.title.trim(),
           description: command.description?.trim() || null,
           taskType: command.taskType,
+          guidance: command.guidance,
           scheduledFor: new Date(command.scheduledFor),
           dueAt: command.dueAt ? new Date(command.dueAt) : null,
           contentScope: command.contentScope || null,
@@ -194,6 +198,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       classRef,
       title: row.title,
       taskType: row.taskType as TeacherTaskPublication['taskType'],
+      guidance: this.readGuidance(row.guidance),
       scheduledFor: row.scheduledFor.toISOString(),
       dueAt: row.dueAt?.toISOString() || null,
       learnerCount,
@@ -220,6 +225,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       || !command.title.trim() || command.title.trim().length > 200
       || (command.description !== undefined && command.description.trim().length > 2000)
       || !['practice', 'review', 'lesson', 'daily'].includes(command.taskType)
+      || !this.isGuidance(command.guidance)
       || !this.isInstant(command.scheduledFor)
       || (command.dueAt !== undefined && (!this.isInstant(command.dueAt)
         || Date.parse(command.dueAt) < Date.parse(command.scheduledFor)))
@@ -249,6 +255,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       title: command.title.trim(),
       description: command.description?.trim() || null,
       taskType: command.taskType,
+      guidance: command.guidance,
       scheduledFor: command.scheduledFor,
       dueAt: command.dueAt || null,
       contentScope: command.contentScope || null,
@@ -269,6 +276,40 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
 
   private isInstant(value: string): boolean {
     return Number.isFinite(Date.parse(value))
+  }
+
+  private isGuidance(value: unknown): value is TaskGuidance {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const guidance = value as Record<string, unknown>
+    return typeof guidance.reason === 'string'
+      && Boolean(guidance.reason.trim())
+      && guidance.reason.trim().length <= 500
+      && typeof guidance.estimatedMinutes === 'number'
+      && Number.isInteger(guidance.estimatedMinutes)
+      && guidance.estimatedMinutes >= 1
+      && guidance.estimatedMinutes <= 240
+      && typeof guidance.completionCriteria === 'string'
+      && Boolean(guidance.completionCriteria.trim())
+      && guidance.completionCriteria.trim().length <= 500
+      && typeof guidance.nextStep === 'string'
+      && Boolean(guidance.nextStep.trim())
+      && guidance.nextStep.trim().length <= 500
+  }
+
+  private readGuidance(value: unknown): TeacherTaskPublication['guidance'] {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new LearningCoreError('invalid_state', '教师任务指引数据无效')
+    }
+    const guidance = value as Record<string, unknown>
+    if (!this.isGuidance(guidance)) {
+      throw new LearningCoreError('invalid_state', '教师任务指引数据无效')
+    }
+    return {
+      reason: String(guidance.reason).trim(),
+      estimatedMinutes: Number(guidance.estimatedMinutes),
+      completionCriteria: String(guidance.completionCriteria).trim(),
+      nextStep: String(guidance.nextStep).trim(),
+    }
   }
 
   private requireContentScopeValidator(): TeacherTaskContentScopeValidator {

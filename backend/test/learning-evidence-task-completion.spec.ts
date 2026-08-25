@@ -173,6 +173,12 @@ test('a teacher-assigned task preserves its publication cycle and textbook scope
       documentRef: 'document:382',
       chapterRef: 'document-outline:101',
     },
+    guidance: {
+      reason: '巩固第一章基础',
+      estimatedMinutes: 20,
+      completionCriteria: '独立完成并提交',
+      nextStep: '完成后进入微测',
+    },
   })
 
   const outcome = await harness.intervention.dispatch({

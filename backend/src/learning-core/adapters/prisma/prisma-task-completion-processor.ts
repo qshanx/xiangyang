@@ -25,6 +25,7 @@ type TeacherTaskPublicationRow = {
   id: number
   correlationId: string
   contentScope: unknown
+  guidance: unknown
 }
 
 type TaskTransaction = {
@@ -45,7 +46,7 @@ type TaskTransaction = {
   teacherTaskPublication: {
     findUnique(args: {
       where: { id: number }
-      select: { id: true; correlationId: true; contentScope: true }
+      select: { id: true; correlationId: true; contentScope: true; guidance: true }
     }): Promise<TeacherTaskPublicationRow | null>
   }
 }
@@ -204,7 +205,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     }
     const publication = await transaction.teacherTaskPublication.findUnique({
       where: { id: task.sourceId },
-      select: { id: true, correlationId: true, contentScope: true },
+      select: { id: true, correlationId: true, contentScope: true, guidance: true },
     })
     if (!publication) {
       throw new LearningCoreError('invalid_state', '教师任务发布批次不存在')

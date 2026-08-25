@@ -600,6 +600,8 @@ export class StudentController {
         taskDate: task.scheduledFor,
         ...(task.correlationId ? { correlationId: task.correlationId } : {}),
         ...(task.contentScope ? { contentScope: task.contentScope } : {}),
+        ...(task.taskOrigin ? { taskOrigin: task.taskOrigin } : {}),
+        ...(task.guidance ? { guidance: task.guidance } : {}),
       }))
     } catch (error) {
       throwLearningCoreHttpException(error)

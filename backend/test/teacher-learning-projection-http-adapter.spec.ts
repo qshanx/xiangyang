@@ -286,6 +286,10 @@ test('teacher task routes delegate publication and worklist reads to the Interve
   await controller.publishTeacherTask(5, {
     title: '完成第一章练习',
     taskType: 'practice',
+    reason: '巩固第一章基础',
+    estimatedMinutes: 20,
+    completionCriteria: '独立完成并提交',
+    nextStep: '完成后进入微测',
     scheduledFor: '2026-08-26T00:00:00.000Z',
     documentId: 382,
     chapterId: 101,
@@ -297,6 +301,7 @@ test('teacher task routes delegate publication and worklist reads to the Interve
     actor: command.actor,
     classRef: command.classRef,
     contentScope: command.contentScope,
+    guidance: command.guidance,
     idempotencyKey: command.context.idempotencyKey,
     correlationId: command.context.correlationId,
   })), [{
@@ -304,6 +309,12 @@ test('teacher task routes delegate publication and worklist reads to the Interve
     actor: { actorId: 'teacher:21', role: 'teacher' },
     classRef: 'class:5',
     contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+    guidance: {
+      reason: '巩固第一章基础',
+      estimatedMinutes: 20,
+      completionCriteria: '独立完成并提交',
+      nextStep: '完成后进入微测',
+    },
     idempotencyKey: 'publish-teacher-task-1',
     correlationId: 'cycle-teacher-task-1',
   }])

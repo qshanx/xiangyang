@@ -1377,6 +1377,7 @@ model TeacherTaskPublication {
   scheduledFor       DateTime  @map("scheduled_for")
   dueAt              DateTime? @map("due_at")
   contentScope       Json?     @map("content_scope")
+  guidance           Json      @map("guidance")
   idempotencyKey     String    @unique @map("idempotency_key") @db.VarChar(100)
   commandFingerprint String    @map("command_fingerprint") @db.VarChar(64)
   correlationId      String    @map("correlation_id") @db.VarChar(100)

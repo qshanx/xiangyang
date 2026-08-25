@@ -7,6 +7,7 @@ type PrismaPublication = {
   classId: number
   title: string
   taskType: string
+  guidance: unknown
   scheduledFor: Date
   dueAt: Date | null
   correlationId: string
@@ -44,6 +45,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
         classId: true,
         title: true,
         taskType: true,
+        guidance: true,
         scheduledFor: true,
         dueAt: true,
         correlationId: true,
@@ -77,6 +79,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
           classId: true,
           title: true,
           taskType: true,
+          guidance: true,
           scheduledFor: true,
           dueAt: true,
           correlationId: true,
@@ -93,6 +96,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
           classId: true,
           title: true,
           taskType: true,
+          guidance: true,
           scheduledFor: true,
           dueAt: true,
           correlationId: true,

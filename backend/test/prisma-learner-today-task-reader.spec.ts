@@ -79,6 +79,12 @@ test('teacher-assigned tasks retain their trusted publication correlation and te
           documentRef: 'document:382',
           chapterRef: 'document-outline:101',
         },
+        guidance: {
+          reason: '巩固第一章基础',
+          estimatedMinutes: 20,
+          completionCriteria: '独立完成并提交',
+          nextStep: '完成后进入微测',
+        },
       }],
     },
   } as any)
@@ -98,5 +104,45 @@ test('teacher-assigned tasks retain their trusted publication correlation and te
       documentRef: 'document:382',
       chapterRef: 'document-outline:101',
     },
+    taskOrigin: { kind: 'teacher', publicationRef: 'teacher-task-publication:11' },
+    guidance: {
+      reason: '巩固第一章基础',
+      estimatedMinutes: 20,
+      completionCriteria: '独立完成并提交',
+      nextStep: '完成后进入微测',
+    },
   }])
+})
+
+test('teacher-assigned tasks fail closed for malformed persisted guidance', async () => {
+  const reader = new PrismaLearnerTodayTaskReader({
+    studyTasksDaily: {
+      findMany: async () => [{
+        id: 78,
+        taskType: 'practice',
+        title: '完成第一章练习',
+        description: null,
+        status: 'pending',
+        taskDate: new Date('2026-08-25T00:00:00.000Z'),
+        sourceType: 'teacher_assignment',
+        sourceId: 11,
+      }],
+    },
+    teacherTaskPublication: {
+      findMany: async () => [{
+        id: 11,
+        correlationId: 'cycle-teacher-11',
+        contentScope: null,
+        guidance: { reason: 1 },
+      }],
+    },
+  } as any)
+
+  await assert.rejects(
+    () => reader.listToday({
+      learnerRef: 'student:8',
+      scheduledFor: '2026-08-25T00:00:00.000Z',
+    }),
+    (error: any) => error?.code === 'invalid_state',
+  )
 })
