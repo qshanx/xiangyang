@@ -652,6 +652,32 @@ export class StudentController {
     }))
   }
 
+  @Get('knowledge-bases/:id/outline')
+  async getKnowledgeBaseOutline(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')
+    const documents = await this.contentCatalog.readOutline({
+      requesterRef: `student:${req.user.id}`,
+      contentRef: `knowledge-base:${id}`,
+    })
+    return documents.map(document => ({
+      documentId: this.readNumericLearningRef(document.documentRef, 'document'),
+      title: document.title,
+      chapters: document.chapters.map(chapter => ({
+        id: this.readNumericLearningRef(chapter.chapterRef, 'document-outline'),
+        label: chapter.label,
+        title: chapter.title,
+        pageStart: chapter.pageStart,
+        pageEnd: chapter.pageEnd,
+        sections: chapter.sections.map(section => ({
+          id: this.readNumericLearningRef(section.sectionRef, 'document-section'),
+          label: section.label,
+          title: section.title,
+          page: section.page,
+        })),
+      })),
+    }))
+  }
+
   @Get('sources/:documentId/chunks/:chunkId')
   getSourcePreview(
     @Param('documentId', ParseIntPipe) documentId: number,

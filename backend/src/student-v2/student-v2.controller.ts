@@ -160,6 +160,32 @@ export class StudentV2Controller {
     }))
   }
 
+  @Get('knowledge-bases/:id/outline')
+  async getKnowledgeBaseOutline(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')
+    const documents = await this.contentCatalog.readOutline({
+      requesterRef: `student:${req.user.id}`,
+      contentRef: `knowledge-base:${id}`,
+    })
+    return documents.map(document => ({
+      documentId: this.readNumericRef(document.documentRef, 'document'),
+      title: document.title,
+      chapters: document.chapters.map(chapter => ({
+        id: this.readNumericRef(chapter.chapterRef, 'document-outline'),
+        label: chapter.label,
+        title: chapter.title,
+        pageStart: chapter.pageStart,
+        pageEnd: chapter.pageEnd,
+        sections: chapter.sections.map(section => ({
+          id: this.readNumericRef(section.sectionRef, 'document-section'),
+          label: section.label,
+          title: section.title,
+          page: section.page,
+        })),
+      })),
+    }))
+  }
+
   /** 为会话选择知识库 */
   @Patch('sessions/:id/knowledge-base')
   selectKnowledgeBase(

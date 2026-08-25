@@ -2,6 +2,8 @@ import type {
   AvailableLearningMaterial,
   ContentCatalog,
   ContentCatalogQuery,
+  ContentOutlineQuery,
+  LearningMaterialOutline,
 } from '../public/v1'
 import type { ContentAccess } from '../implementation/content-access'
 import { isCanonicalContentRequesterRef } from '../implementation/canonical-content-supply'
@@ -20,6 +22,31 @@ type ContentCatalogStore = {
       grade: { name: string } | null
       textbook: { name: string } | null
       _count: { documents: number }
+    }>>
+    findUnique(args: unknown): Promise<{
+      id: number
+      isActive: number
+      parseStatus: number
+      embeddingStatus: number
+    } | null>
+  }
+  knowledgeDocument: {
+    findMany(args: unknown): Promise<Array<{
+      id: number
+      fileName: string
+      outlines: Array<{
+        id: number
+        chapterLabel: string
+        chapterTitle: string
+        pageStart: number | null
+        pageEnd: number | null
+        sections: Array<{
+          id: number
+          sectionNo: string
+          sectionTitle: string
+          pageNumber: number | null
+        }>
+      }>
     }>>
   }
 }
@@ -82,5 +109,73 @@ export class PrismaContentCatalog implements ContentCatalog {
     } catch {
       return []
     }
+  }
+
+  async readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]> {
+    if (!isCanonicalContentRequesterRef(query.requesterRef)) return []
+    const contentId = this.readContentId(query.contentRef)
+    if (contentId === null) return []
+    try {
+      const [content, allowed] = await Promise.all([
+        this.store.knowledgeBase.findUnique({
+          where: { id: contentId },
+          select: { id: true, isActive: true, parseStatus: true, embeddingStatus: true },
+        }),
+        this.access.canAccess({
+          actorRef: query.requesterRef,
+          action: 'content.read',
+          targetRef: query.contentRef,
+        }),
+      ])
+      if (!allowed || !content || content.isActive !== 1 || content.parseStatus !== 2) return []
+      const documents = await this.store.knowledgeDocument.findMany({
+        where: { knowledgeBaseId: contentId, qualityStatus: { not: 3 } },
+        select: {
+          id: true,
+          fileName: true,
+          outlines: {
+            select: {
+              id: true,
+              chapterLabel: true,
+              chapterTitle: true,
+              pageStart: true,
+              pageEnd: true,
+              sections: {
+                select: { id: true, sectionNo: true, sectionTitle: true, pageNumber: true },
+                orderBy: { sortOrder: 'asc' },
+              },
+            },
+            orderBy: { sortOrder: 'asc' },
+          },
+        },
+        orderBy: { id: 'asc' },
+      })
+      return documents.map(document => ({
+        documentRef: `document:${document.id}`,
+        title: document.fileName,
+        chapters: document.outlines.map(chapter => ({
+          chapterRef: `document-outline:${chapter.id}`,
+          label: chapter.chapterLabel,
+          title: chapter.chapterTitle,
+          pageStart: chapter.pageStart,
+          pageEnd: chapter.pageEnd,
+          sections: chapter.sections.map(section => ({
+            sectionRef: `document-section:${section.id}`,
+            label: section.sectionNo,
+            title: section.sectionTitle,
+            page: section.pageNumber,
+          })),
+        })),
+      }))
+    } catch {
+      return []
+    }
+  }
+
+  private readContentId(ref: string): number | null {
+    const match = /^knowledge-base:([1-9]\d*)$/.exec(ref)
+    if (!match) return null
+    const id = Number(match[1])
+    return Number.isSafeInteger(id) ? id : null
   }
 }

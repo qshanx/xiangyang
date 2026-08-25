@@ -64,6 +64,7 @@ test('a future learning entry lists only ready, authorized textbooks through sta
 
 test('student V1 and V2 adapters both use the shared catalog and keep their response shapes', async () => {
   const queries: any[] = []
+  const outlineQueries: any[] = []
   const catalog = {
     listAvailable: async (query: any) => {
       queries.push(query)
@@ -76,6 +77,26 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
         textbook: '人教版五年级下册',
         version: '2026.1',
         availableDocumentCount: 3,
+      }]
+    },
+    readOutline: async (query: any) => {
+      outlineQueries.push(query)
+      return [{
+        documentRef: 'document:382',
+        title: '五年级数学下册.pdf',
+        chapters: [{
+          chapterRef: 'document-outline:101',
+          label: '第四单元',
+          title: '分数的意义和性质',
+          pageStart: 41,
+          pageEnd: 68,
+          sections: [{
+            sectionRef: 'document-section:201',
+            label: '1',
+            title: '分数的意义',
+            page: 42,
+          }],
+        }],
       }]
     },
   }
@@ -120,4 +141,65 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
     { requesterRef: 'student:8', subject: '数学' },
     { requesterRef: 'student:8', subject: '数学' },
   ])
+  const outline = [{
+    documentId: 382,
+    title: '五年级数学下册.pdf',
+    chapters: [{
+      id: 101,
+      label: '第四单元',
+      title: '分数的意义和性质',
+      pageStart: 41,
+      pageEnd: 68,
+      sections: [{ id: 201, label: '1', title: '分数的意义', page: 42 }],
+    }],
+  }]
+  assert.deepEqual(await v1.getKnowledgeBaseOutline(46, { user: { id: 8 } }), outline)
+  assert.deepEqual(await v2.getKnowledgeBaseOutline(46, { user: { id: 8 } }), outline)
+  assert.deepEqual(outlineQueries, [
+    { requesterRef: 'student:8', contentRef: 'knowledge-base:46' },
+    { requesterRef: 'student:8', contentRef: 'knowledge-base:46' },
+  ])
+})
+
+test('a future learning entry reads only the authorized textbook outline with stable chapter references', async () => {
+  const catalog = new PrismaContentCatalog({
+    knowledgeBase: { findUnique: async () => ({ id: 46, isActive: 1, parseStatus: 2, embeddingStatus: 2 }) },
+    knowledgeDocument: {
+      findMany: async () => [{
+        id: 382,
+        fileName: '五年级数学下册.pdf',
+        outlines: [{
+          id: 101,
+          chapterLabel: '第四单元',
+          chapterTitle: '分数的意义和性质',
+          pageStart: 41,
+          pageEnd: 68,
+          sections: [{ id: 201, sectionNo: '1', sectionTitle: '分数的意义', pageNumber: 42 }],
+        }],
+      }],
+    },
+  } as any, {
+    canAccess: async () => true,
+  })
+
+  assert.deepEqual(await catalog.readOutline({
+    requesterRef: 'student:8',
+    contentRef: 'knowledge-base:46',
+  }), [{
+    documentRef: 'document:382',
+    title: '五年级数学下册.pdf',
+    chapters: [{
+      chapterRef: 'document-outline:101',
+      label: '第四单元',
+      title: '分数的意义和性质',
+      pageStart: 41,
+      pageEnd: 68,
+      sections: [{
+        sectionRef: 'document-section:201',
+        label: '1',
+        title: '分数的意义',
+        page: 42,
+      }],
+    }],
+  }])
 })
