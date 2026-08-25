@@ -103,3 +103,5 @@
 ## [2026-08-25] refactor | 收口 ContentSupply 的可复用装配：`LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`，Student V2 只依赖核心 Module 而不了解 ContentSupply 的物理路径。模型 Adapter 注册与大纲依赖声明到 `RagModule` 自身，独立未来 Nest Module 可启动并注入公共 Interface；未改 HTTP、Schema 或内容授权语义。
 
 ## [2026-08-25] refactor | 收口 Courses Admin 的 5 处 AI 直连循环：课程方案、课时 V1/V2、练习重生成和模板生成统一只调用私有 `CourseGenerationAiService.completeJson`。开启 `COURSES_ADMIN_AI_GATEWAY_ENABLED` 且配置 `provider:modelCode → alias` 后，业务侧仅向 Chat Port 传 alias、提示词和生成参数，不读取模型 Key；未映射模型暂保留单一 AdapterRegistry 兼容调用器，方便按模型灰度。`TEST-AI-GATEWAY-003`、AI 边界基线、Chat/Embedding Port 影响集 14/14 与后端构建通过；未改 HTTP/Schema，未启用生产开关。
+
+## [2026-08-25] refactor | 在原 Knowledge Admin 模块内收口 OCR/教材导入编排：`DocumentImportService.run` 统一普通上传、ZIP、预览确认、重解析、手动 OCR 与文件替换，标准解析不足的 PDF 才自动 OCR；同文档进程内并发合并、每次完成统一同步 KB 总 chunk/解析状态。Parser 和 OCR 继续各自拥有格式解析/远程识别及产物写入，不新增微服务或数据库表；上传后台执行仍是 best-effort，重启后通过文档状态和既有重试入口恢复。`TEST-IMPORT-001`、OCR 页面、Embedding/AI 边界影响集 9/9 及后端构建通过；未改 HTTP/Schema。

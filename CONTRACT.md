@@ -347,6 +347,13 @@ interface Intervention {
 - 未配置 alias 的存量模型暂由调用器内部 `AdapterRegistry` 兼容路径处理，使单个 alias 可以灰度切入而不改变课程生成 HTTP 契约。该兼容路径不得回流到课程业务 Service，也不得再新增第二个直接调用循环。
 - 回滚只需关闭该开关或移除对应 alias；网关路径失败会尝试同一排序中的下一模型，未显式映射的模型才可使用兼容路径。
 
+## P2-F Document Import 生命周期契约
+
+- `DocumentImportService.run(documentId, standard | automatic | ocr)` 是知识库文档进入解析链的唯一协调入口；普通上传、ZIP、预览确认、单文档重解析、手动 OCR 与替换文件均复用它，Controller/CRUD Service 不再自行决定 Parser 与 OCR 的串联。
+- `standard` 只走格式解析；`automatic` 先走格式解析，仅当 PDF 的 `totalChunks=0` 或 `qualityStatus=3` 时尝试 OCR；`ocr` 是人工明确触发的 OCR 路径。OCR 仍只负责远程识别与它原有的原子产物替换，不被拆成独立微服务。
+- 同一进程内同一文档的并发导入请求复用同一个执行结果；每次结束后由协调器统一回写 KnowledgeBase 的 `totalChunks/parseStatus`。Parser/OCR 本身保留可重复执行的清理/原子替换语义，因此可从 `KnowledgeDocument` 的持久状态由既有重解析/OCR端点恢复。
+- 上传后的后台执行仍是进程内 best-effort，不宣称为持久队列；若进程在后台执行前或中途退出，应以文档状态和显式重试恢复，而不是将其误认为已完成的异步任务。
+
 ## P2-A LearningEvidence v1 内部契约
 
 权威定义位于 `backend/src/learning-core/evidence/public/v1/`：

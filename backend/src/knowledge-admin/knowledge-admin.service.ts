@@ -9,8 +9,8 @@ import { v4 as uuidv4 } from 'uuid'
 import { DocumentParserService } from '../document-parser/document-parser.service'
 import { BlockifyService } from '../blockify/blockify.service'
 import { EmbeddingService } from '../rag/embedding.service'
-import { OcrService } from '../ocr/ocr.service'
 import { OutlineService } from '../outline/outline.service'
+import { DocumentImportService } from './document-import.service'
 import { buildFeedbackEvidenceBundle } from './benchmark-feedback-evidence'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -163,7 +163,7 @@ export class KnowledgeAdminService {
     private readonly blockifyService: BlockifyService,
     private readonly embedder: EmbeddingService,
     private readonly outlineService: OutlineService,
-    private readonly ocrService: OcrService,
+    private readonly documentImport: DocumentImportService,
   ) {}
 
   async getBenchmarkFeedback(page = 1, pageSize = 20, reviewStatus = 'PENDING') {
@@ -790,11 +790,9 @@ export class KnowledgeAdminService {
       docs.push(doc)
     }
 
-    // Phase24-A: trigger async parsing after upload
+    // 上传后进入统一导入流程；状态保存在文档记录，可由重试接口恢复。
     for (const doc of docs) {
-      this.parser.parseDocument(doc.id).catch(err =>
-        this.logger.error(`[UploadParse] Doc ${doc.id} parse failed: ${err.message}`)
-      )
+      this.documentImport.runInBackground(doc.id)
     }
 
     const result: any = { total: docs.length, docs }
@@ -987,11 +985,9 @@ export class KnowledgeAdminService {
     // Clean up ZIP file
     try { fs.unlinkSync(file.path) } catch {}
 
-    // Phase24-A: trigger async parsing after ZIP import
+    // ZIP 内每个文档也走同一导入入口，避免与普通上传产生不同状态语义。
     for (const doc of docs) {
-      this.parser.parseDocument(doc.id).catch(err =>
-        this.logger.error(`[ZipParse] Doc ${doc.id} parse failed: ${err.message}`)
-      )
+      this.documentImport.runInBackground(doc.id)
     }
 
     return { total: docs.length, docs }
@@ -1054,12 +1050,25 @@ export class KnowledgeAdminService {
   }
 
   async parseKnowledgeBase(kbId: number) {
-    const result = await this.parser.parseKnowledgeBase(kbId)
-    // Verify
+    const documents = await this.prisma.knowledgeDocument.findMany({
+      where: { knowledgeBaseId: kbId, chunkStatus: 0 },
+      select: { id: true },
+    })
+    let parsed = 0
+    let failed = 0
+    for (const document of documents) {
+      try {
+        const result = await this.documentImport.run(document.id, 'standard')
+        if (result.chunkStatus === 2) parsed++
+        else failed++
+      } catch {
+        failed++
+      }
+    }
     const totalChunks = await this.prisma.knowledgeChunk.count({
       where: { document: { knowledgeBaseId: kbId } },
     })
-    return { ...result, totalChunks }
+    return { parsed, failed, totalChunks }
   }
 
   /** 根据年级排序(低→高)+名称自动重算 sortOrder */
@@ -1316,24 +1325,13 @@ export class KnowledgeAdminService {
       },
     })
 
-    // 调用标准解析管道（与上传文件完全同一套逻辑）
-    await this.parser.parseDocument(doc.id)
-    let updated = await this.prisma.knowledgeDocument.findUnique({ where: { id: doc.id }, select: { chunkStatus: true, totalChunks: true, qualityStatus: true } })
-
-    // 如果解析结果不足（0 chunks 或失败），自动尝试 OCR（对130-200页大文件也生效）
-    if ((updated?.totalChunks || 0) === 0 || updated?.qualityStatus === 3) {
-      try {
-        this.logger.log(`[ConfirmUpload] pdfjs extraction poor, triggering OCR for doc ${doc.id}`)
-        const ocrResult = await this.ocrService.ocrDocument(doc.id)
-        if (ocrResult.success) {
-          updated = await this.prisma.knowledgeDocument.findUnique({ where: { id: doc.id }, select: { chunkStatus: true, totalChunks: true, qualityStatus: true } })
-        }
-      } catch (ocrErr: any) {
-        this.logger.warn(`[ConfirmUpload] OCR failed: ${ocrErr.message}`)
-      }
+    // 预览确认采用自动策略：先标准解析，只有 PDF 结果不足时才尝试 OCR。
+    const importResult = await this.documentImport.run(doc.id, 'automatic')
+    const updated = {
+      chunkStatus: importResult.chunkStatus,
+      totalChunks: importResult.totalChunks,
+      qualityStatus: importResult.qualityStatus,
     }
-
-    await this.syncKbAfterDelete(kbId)
 
     // ═══ 推送逻辑 V2：解析成功后自动生成 embedding ═══
     // 使文件对学生端立即可用，无需等待首次提问才生成
@@ -1375,15 +1373,8 @@ export class KnowledgeAdminService {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) throw new NotFoundException('文档不存在')
 
-    // 重置状态（parseDocument 内部做幂等清理，无需手动删 chunk/outline/content）
-    await this.prisma.knowledgeDocument.update({
-      where: { id: docId },
-      data: { chunkStatus: 0, totalChunks: 0, failureReason: null, qualityStatus: 0, qualityCheckedAt: null },
-    })
-
-    await this.parser.parseDocument(docId)
-    const updated = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
-    return { message: '重新解析完成', documentId: docId, chunkStatus: updated?.chunkStatus, totalChunks: updated?.totalChunks, failureReason: updated?.failureReason, qualityStatus: updated?.qualityStatus }
+    const result = await this.documentImport.run(docId, 'standard')
+    return { message: '重新解析完成', documentId: docId, chunkStatus: result.chunkStatus, totalChunks: result.totalChunks, failureReason: result.failureReason, qualityStatus: result.qualityStatus }
   }
 
   /** ★ 批量重新解析知识库下所有已完成文档 */
@@ -1397,11 +1388,7 @@ export class KnowledgeAdminService {
     let success = 0, failed = 0
     for (const doc of docs) {
       try {
-        await this.prisma.knowledgeDocument.update({
-          where: { id: doc.id },
-          data: { chunkStatus: 0, totalChunks: 0, failureReason: null, qualityStatus: 0, qualityCheckedAt: null },
-        })
-        await this.parser.parseDocument(doc.id)
+        await this.documentImport.run(doc.id, 'standard')
         success++
         this.logger.log(`[ReparseAll] ✅ ${doc.fileName} (${doc.id})`)
       } catch (e: any) {
@@ -1432,19 +1419,18 @@ export class KnowledgeAdminService {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) throw new NotFoundException('文档不存在')
 
-    const result = await this.ocrService.ocrDocument(docId)
-    if (!result.success) {
-      throw new BadRequestException(result.error || 'OCR处理失败')
+    let result
+    try {
+      result = await this.documentImport.run(docId, 'ocr')
+    } catch (error: any) {
+      throw new BadRequestException(error.message || 'OCR处理失败')
     }
-
-    // 更新 KB 总chunk数
-    await this.syncKbAfterDelete(doc.knowledgeBaseId)
     return {
       message: 'OCR处理完成',
       documentId: docId,
-      pagesProcessed: result.pagesProcessed,
-      textLength: result.textLength,
-      chunksCreated: result.chunksCreated,
+      pagesProcessed: result.pagesProcessed || 0,
+      textLength: result.textLength || 0,
+      chunksCreated: result.totalChunks,
     }
   }
 
@@ -1486,16 +1472,14 @@ export class KnowledgeAdminService {
     // 删除旧文件
     try { if (oldPath !== newPath) fs.unlinkSync(oldPath) } catch {}
 
-    // 触发重新解析
-    await this.parser.parseDocument(docId)
-
-    const updated = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
+    // 替换后仍从统一导入入口恢复解析产物。
+    const updated = await this.documentImport.run(docId, 'standard')
     return {
       message: '文件替换完成，已触发重新解析',
       documentId: docId,
       fileName: newFile.originalname,
-      chunkStatus: updated?.chunkStatus,
-      failureReason: updated?.failureReason,
+      chunkStatus: updated.chunkStatus,
+      failureReason: updated.failureReason,
     }
   }
 
