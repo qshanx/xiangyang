@@ -2063,9 +2063,6 @@ async getDailyTasks(userId: number) {
     return []
   }
 
-  async completeDailyTask(taskId: number, userId: number) {
-    return { message: 'ok' }
-  }
 
   async createTaskFeedback(userId: number, body: any) {
     return { message: 'ok' }
