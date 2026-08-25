@@ -2,8 +2,8 @@ import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Q
 import { randomUUID } from 'crypto'
 import { StudentV2Service } from './student-v2.service'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
-import { LEARNING_UNIT } from '../learning-core/public/v1'
-import type { LearningMessage, LearningSourceCitation, LearningUnit } from '../learning-core/public/v1'
+import { CONTENT_CATALOG, LEARNING_UNIT } from '../learning-core/public/v1'
+import type { ContentCatalog, LearningMessage, LearningSourceCitation, LearningUnit } from '../learning-core/public/v1'
 
 /**
  * 新版AI对话 V2 API — 完全独立于旧版 student controller
@@ -13,6 +13,7 @@ export class StudentV2Controller {
   constructor(
     private readonly service: StudentV2Service,
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
+    @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
   ) {}
 
   @Get('models')
@@ -141,8 +142,22 @@ export class StudentV2Controller {
 
   /** 获取当前学科下可用的知识库列表 */
   @Get('knowledge-bases')
-  getAvailableKnowledgeBases(@Req() req: any, @Query('subject') subject: string) {
-    return this.service.getAvailableKnowledgeBases(req.user.id, subject)
+  async getAvailableKnowledgeBases(@Req() req: any, @Query('subject') subject: string) {
+    if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')
+    const materials = await this.contentCatalog.listAvailable({
+      requesterRef: `student:${req.user.id}`,
+      subject,
+    })
+    return materials.map(material => ({
+      id: this.readNumericRef(material.contentRef, 'knowledge-base'),
+      name: material.title,
+      description: material.description,
+      grade: material.grade,
+      textbook: material.textbook,
+      version: material.version,
+      availableDocs: material.availableDocumentCount,
+      available: true,
+    }))
   }
 
   /** 为会话选择知识库 */

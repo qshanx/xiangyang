@@ -211,58 +211,6 @@ export class StudentV2Service {
    * 获取当前学生在该学科下可用的知识库清单
    * 权限过滤 + 状态过滤 + 资料完整性检查
    */
-  async getAvailableKnowledgeBases(userId: number, subject: string) {
-    if (!subject) throw new BadRequestException('必须指定学科')
-
-    const subjectRecord = await this.prisma.subject.findFirst({
-      where: { name: subject, isActive: 1 },
-    })
-    if (!subjectRecord) return []
-
-    // 获取学生可用的知识库ID集合
-    const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
-
-    // ★ 权限默认拒绝：无任何授权路径的学生看不到任何知识库
-    if (accessibleIds.size === 0) return []
-
-    // 查询条件：学科匹配 + 启用 + 解析完成 + 有可用文档 + 权限过滤
-    const kbs = await this.prisma.knowledgeBase.findMany({
-      where: {
-        subjectId: subjectRecord.id,
-        isActive: 1,
-        parseStatus: 2,
-        embeddingStatus: 2,
-        totalChunks: { gt: 0 },
-        id: { in: Array.from(accessibleIds) },
-      },
-      select: {
-        id: true, name: true, description: true,
-        gradeId: true, textbookId: true, version: true,
-        totalChunks: true, parseStatus: true, embeddingStatus: true,
-        grade: { select: { name: true } },
-        textbook: { select: { name: true } },
-        _count: { select: { documents: { where: { qualityStatus: { not: 3 } } } } },
-      },
-      orderBy: { sortOrder: 'asc' },
-    })
-
-    return kbs
-      .filter(kb => kb._count.documents > 0) // 必须有可用文档
-      .map(kb => ({
-        id: kb.id,
-        name: kb.name,
-        description: kb.description,
-        grade: kb.grade?.name || null,
-        textbook: kb.textbook?.name || null,
-        version: kb.version || null,
-        totalChunks: kb.totalChunks,
-        parseStatus: kb.parseStatus,
-        embeddingStatus: kb.embeddingStatus,
-        availableDocs: kb._count.documents,
-        available: true,
-      }))
-  }
-
   /**
    * 为会话选择知识库（严格校验可用性）
    */

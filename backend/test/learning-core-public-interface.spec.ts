@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  CONTENT_CATALOG,
   CONTENT_SUPPLY,
   INTERVENTION,
   LEARNING_ACCESS,
@@ -13,6 +14,7 @@ import {
   LEARNING_PROJECTION,
   LEARNING_UNIT,
   WRONG_QUESTION_BOOK,
+  type ContentCatalog,
   type ContentSupply,
   type Intervention,
   type LearningAccess,
@@ -30,6 +32,7 @@ test('future Modules consume all reusable learning capabilities through one publ
     LEARNING_UNIT,
     INTERVENTION,
     LEARNING_ACCESS,
+    CONTENT_CATALOG,
     CONTENT_SUPPLY,
     LEARNING_EVIDENCE_READER,
     LEARNING_EVENTS,
@@ -39,16 +42,16 @@ test('future Modules consume all reusable learning capabilities through one publ
     WRONG_QUESTION_BOOK,
   ]
   const interfaces: Array<
-    LearningUnit | Intervention | LearningAccess | ContentSupply | LearningEvidenceReader
+    LearningUnit | Intervention | LearningAccess | ContentCatalog | ContentSupply | LearningEvidenceReader
       | LearningEvents | LearningProjection | WrongQuestionBook
       | LearnerCourseJourney | LearnerCourseProgress
   > = []
 
-  assert.equal(tokens.length, 10)
+  assert.equal(tokens.length, 11)
   assert.deepEqual(interfaces, [])
 })
 
-test('LearningCoreNestModule exports ContentSupply without exposing its physical module path to callers', () => {
+test('LearningCoreNestModule exports content public interfaces without exposing physical module paths to callers', () => {
   const coreNestModule = readFileSync(join(
     process.cwd(),
     'src/learning-core/learning-core.nest-module.ts',

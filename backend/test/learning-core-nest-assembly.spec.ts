@@ -4,11 +4,13 @@ import { Global, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
 import {
+  CONTENT_CATALOG,
   CONTENT_SUPPLY,
   INTERVENTION,
   LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
   WRONG_QUESTION_BOOK,
+  type ContentCatalog,
   type ContentSupply,
   type Intervention,
   type LearnerCourseProgress,
@@ -18,6 +20,7 @@ import {
 
 const FUTURE_MODULE_INTERVENTION = Symbol('FUTURE_MODULE_INTERVENTION')
 const FUTURE_MODULE_CONTENT_SUPPLY = Symbol('FUTURE_MODULE_CONTENT_SUPPLY')
+const FUTURE_MODULE_CONTENT_CATALOG = Symbol('FUTURE_MODULE_CONTENT_CATALOG')
 const FUTURE_MODULE_COURSE_PROGRESS = Symbol('FUTURE_MODULE_COURSE_PROGRESS')
 const FUTURE_MODULE_COURSE_JOURNEY = Symbol('FUTURE_MODULE_COURSE_JOURNEY')
 const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
@@ -136,6 +139,11 @@ class TestDatabaseModule {}
       inject: [CONTENT_SUPPLY],
     },
     {
+      provide: FUTURE_MODULE_CONTENT_CATALOG,
+      useFactory: (contentCatalog: ContentCatalog) => contentCatalog,
+      inject: [CONTENT_CATALOG],
+    },
+    {
       provide: FUTURE_MODULE_WRONG_QUESTION_BOOK,
       useFactory: (book: WrongQuestionBook) => book,
       inject: [WRONG_QUESTION_BOOK],
@@ -228,6 +236,16 @@ test('a future Nest Module resolves ContentSupply from LearningCoreNestModule', 
   try {
     const contentSupply = application.get<ContentSupply>(FUTURE_MODULE_CONTENT_SUPPLY)
     assert.equal(typeof contentSupply.resolve, 'function')
+  } finally {
+    await application.close()
+  }
+})
+
+test('a future Nest Module resolves ContentCatalog from LearningCoreNestModule', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const contentCatalog = application.get<ContentCatalog>(FUTURE_MODULE_CONTENT_CATALOG)
+    assert.equal(typeof contentCatalog.listAvailable, 'function')
   } finally {
     await application.close()
   }

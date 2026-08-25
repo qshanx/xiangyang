@@ -12,12 +12,13 @@ import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionM
 import { UpdateProfileDto } from './dto/profile.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
-import { INTERVENTION, LEARNING_UNIT } from '../learning-core/public/v1'
+import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT } from '../learning-core/public/v1'
 import type {
   AskLearningCommand,
   CompleteTaskCommand,
   ExplainReasoningCommand,
   Intervention,
+  ContentCatalog,
   LearningAttachment,
   LearningSourceCitation,
   LearningUnit,
@@ -58,6 +59,7 @@ export class StudentController {
     private readonly sourceTickets: SourceFileTicketService,
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
     @Inject(INTERVENTION) private readonly intervention: Intervention,
+    @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
   ) {}
 
   @Get('available-ai-models')
@@ -624,7 +626,30 @@ export class StudentController {
 
   @Get('knowledge-bases')
   async getSubjectKbs(@Query('subject') subject: string, @Req() req: any) {
-    return this.service.getSubjectKbs(subject, req.user.id)
+    if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')
+    const materials = await this.contentCatalog.listAvailable({
+      requesterRef: `student:${req.user.id}`,
+      subject,
+    })
+    return materials.map(material => ({
+      id: this.readNumericLearningRef(material.contentRef, 'knowledge-base'),
+      name: material.title,
+      description: material.description,
+      subjectName: material.subject,
+      gradeName: material.grade,
+      textbookName: material.textbook,
+      version: material.version,
+      studentUsable: true,
+      documentStats: {
+        total: material.availableDocumentCount,
+        pass: material.availableDocumentCount,
+        warn: 0,
+        fail: 0,
+        unassessed: 0,
+      },
+      chunkStats: { total: 0 },
+      promptName: null,
+    }))
   }
 
   @Get('sources/:documentId/chunks/:chunkId')

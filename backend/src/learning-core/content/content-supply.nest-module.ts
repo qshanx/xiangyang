@@ -5,9 +5,10 @@ import { EmbeddingService } from '../../rag/embedding.service'
 import { RetrievalService } from '../../rag/retrieval.service'
 import { SourceCitationService } from '../../rag/source-citation.service'
 import { PrismaContentAccessAdapter } from './adapters/prisma-content-access'
+import { PrismaContentCatalog } from './adapters/prisma-content-catalog'
 import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
 import { CONTENT_ACCESS, type ContentAccess } from './implementation/content-access'
-import { CONTENT_SUPPLY } from './public/v1'
+import { CONTENT_CATALOG, CONTENT_SUPPLY } from './public/v1'
 
 @Module({
   imports: [RagModule],
@@ -38,7 +39,15 @@ import { CONTENT_SUPPLY } from './public/v1'
       }),
       inject: ['PRISMA', CONTENT_ACCESS, EmbeddingService, RetrievalService, SourceCitationService],
     },
+    {
+      provide: CONTENT_CATALOG,
+      useFactory: (prisma: PrismaClient, access: ContentAccess) => new PrismaContentCatalog(
+        prisma as any,
+        access,
+      ),
+      inject: ['PRISMA', CONTENT_ACCESS],
+    },
   ],
-  exports: [CONTENT_SUPPLY],
+  exports: [CONTENT_CATALOG, CONTENT_SUPPLY],
 })
 export class ContentSupplyNestModule {}
