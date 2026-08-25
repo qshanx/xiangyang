@@ -35,6 +35,10 @@ export function getDailyTasks() {
   return request.get('/student/daily-tasks')
 }
 
+export function completeDailyTask(taskId: number) {
+  return request.patch(`/student/daily-tasks/${taskId}/complete`)
+}
+
 // ─── Phase26-A: 文件上传 ───
 /**
  * 学生端附件上传
