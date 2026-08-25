@@ -13,7 +13,7 @@ import {
   learningCoreHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
-import { PublishTeacherTaskDto } from './dto/teacher-task.dto'
+import { PublishTeacherTaskDto, SendTeacherTaskFeedbackDto } from './dto/teacher-task.dto'
 
 @Controller('teacher')
 export class TeacherLearningProjectionController {
@@ -105,6 +105,26 @@ export class TeacherLearningProjectionController {
         scheduledFor: dto.scheduledFor,
         ...(dto.dueAt !== undefined ? { dueAt: dto.dueAt } : {}),
         ...(contentScope ? { contentScope } : {}),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('learning-tasks/:taskId/feedback')
+  async sendTeacherTaskFeedback(
+    @Param('taskId', ParseIntPipe) taskId: number,
+    @Body() dto: SendTeacherTaskFeedbackDto,
+    @Req() req: any,
+  ) {
+    try {
+      this.requireTeacher(req)
+      return await this.intervention.dispatch({
+        type: 'send_teacher_task_feedback',
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        context: learningCoreCommandHttpContext(req),
+        taskRef: `daily-task:${taskId}`,
+        message: dto.message,
       })
     } catch (error) {
       throwLearningCoreHttpException(error)

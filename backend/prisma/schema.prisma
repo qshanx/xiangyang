@@ -1331,6 +1331,7 @@ model StudyTasksDaily {
 
   user     User              @relation(fields: [userId], references: [id])
   reminder LearningReminder?
+  teacherTaskFeedbacks TeacherTaskFeedback[]
 
   @@unique([userId, taskDate, sourceType, sourceId])
   @@index([userId, taskDate, status])
@@ -1384,9 +1385,34 @@ model TeacherTaskPublication {
   stateVersion       Int       @default(1) @map("state_version")
   createdAt          DateTime  @default(now()) @map("created_at")
 
+  feedbacks TeacherTaskFeedback[]
+
   @@index([teacherId, classId, scheduledFor])
   @@index([classId, scheduledFor])
   @@map("teacher_task_publications")
+}
+
+/// 教师对已完成教学任务给学生的可见反馈；家长投影不读取该表。
+model TeacherTaskFeedback {
+  id                 Int      @id @default(autoincrement())
+  teacherId          Int      @map("teacher_id")
+  learnerId          Int      @map("learner_id")
+  dailyTaskId        Int      @map("daily_task_id")
+  publicationId      Int      @map("publication_id")
+  message            String   @db.Text
+  idempotencyKey     String   @unique @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String   @map("command_fingerprint") @db.VarChar(64)
+  correlationId      String   @map("correlation_id") @db.VarChar(100)
+  stateVersion       Int      @default(1) @map("state_version")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  dailyTask   StudyTasksDaily        @relation(fields: [dailyTaskId], references: [id], onDelete: Cascade)
+  publication TeacherTaskPublication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([teacherId, createdAt])
+  @@index([learnerId, createdAt])
+  @@index([dailyTaskId, createdAt])
+  @@map("teacher_task_feedbacks")
 }
 
 /// 任务反馈记录（每次学习完成后的反馈数据）

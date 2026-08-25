@@ -21,6 +21,7 @@ const guidance = {
 class InMemoryTeacherTaskStore implements TeacherTaskStore {
   publications: any[] = []
   tasks: any[] = []
+  feedbacks: any[] = []
   createdInputs: any[] = []
 
   async transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T> {
@@ -40,9 +41,20 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
         this.createdInputs.push(...input)
         for (const task of input) {
           if (!this.tasks.some(item => item.userId === task.userId && item.sourceId === task.sourceId)) {
-            this.tasks.push({ ...task, status: 'pending' })
+            this.tasks.push({ id: this.tasks.length + 100, ...task, status: 'pending' })
           }
         }
+      },
+      findFeedbackByIdempotency: async key => this.feedbacks.find(item => item.idempotencyKey === key) || null,
+      createFeedback: async input => {
+        const row = {
+          id: this.feedbacks.length + 1,
+          ...input,
+          stateVersion: 1,
+          createdAt: new Date('2026-08-25T08:10:00.000Z'),
+        }
+        this.feedbacks.push(row)
+        return row
       },
     })
   }
@@ -51,6 +63,19 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
     return this.publications
       .filter(item => item.teacherId === input.teacherId && item.classId === input.classId)
       .map(item => ({ ...item }))
+  }
+
+  async findFeedbackTask(input: { dailyTaskId: number }) {
+    const task = this.tasks.find(item => item.id === input.dailyTaskId)
+    if (!task) return null
+    return {
+      id: task.id,
+      learnerId: task.userId,
+      status: task.status,
+      sourceType: task.sourceType,
+      sourceId: task.sourceId,
+      publication: this.publications.find(item => item.id === task.sourceId) || null,
+    }
   }
 
   async listTasks(input: { publicationIds: number[]; learnerIds: number[] }) {
@@ -131,6 +156,54 @@ test('teacher task requires complete actionable guidance', async () => {
     scheduledFor: '2026-08-26T00:00:00.000Z',
   }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command')
   assert.equal(store.publications.length, 0)
+})
+
+test('teacher gives idempotent feedback only after an assigned learner completes the task', async () => {
+  const { handler, store } = createHandler()
+  await handler.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context,
+    classRef: 'class:12',
+    title: '完成第一章练习',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  })
+  const task = store.tasks[0]
+  await assert.rejects(() => handler.dispatch({
+    type: 'send_teacher_task_feedback',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'feedback-1' },
+    taskRef: `daily-task:${task.id}`,
+    message: '请先完成任务再查看反馈。',
+  }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state')
+
+  task.status = 'completed'
+  const command = {
+    type: 'send_teacher_task_feedback' as const,
+    actor: { actorId: 'teacher:4', role: 'teacher' as const },
+    context: { ...context, idempotencyKey: 'feedback-1' },
+    taskRef: `daily-task:${task.id}`,
+    message: '解题步骤完整，下一步做三题微测。',
+  }
+  const first = await handler.dispatch(command)
+  const replay = await handler.dispatch(command)
+
+  assert.deepEqual(first, {
+    kind: 'teacher_task_feedback',
+    feedbackRef: 'teacher-task-feedback:1',
+    teacherRef: 'teacher:4',
+    learnerRef: 'student:8',
+    taskRef: `daily-task:${task.id}`,
+    message: '解题步骤完整，下一步做三题微测。',
+    correlationId: 'cycle-1',
+    stateVersion: 1,
+    createdAt: '2026-08-25T08:10:00.000Z',
+    replayed: false,
+  })
+  assert.equal(replay.replayed, true)
+  assert.equal(store.feedbacks.length, 1)
 })
 
 test('teacher worklist aggregates task completion only for the authorized class roster', async () => {

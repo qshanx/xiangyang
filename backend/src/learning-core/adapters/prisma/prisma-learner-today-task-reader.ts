@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
-import type { LearnerTodayTask } from '../../public/v1'
+import type { LearnerTodayTask, TeacherTaskFeedback } from '../../public/v1'
 import { LearningCoreError } from '../../public/v1'
 import type {
   LearnerTaskReader,
@@ -24,6 +24,16 @@ type TeacherTaskPublicationRow = {
   correlationId: string
   contentScope: unknown
   guidance: unknown
+}
+
+type TeacherTaskFeedbackRow = {
+  id: number
+  teacherId: number
+  dailyTaskId: number
+  message: string
+  correlationId: string
+  stateVersion: number
+  createdAt: Date
 }
 
 type LearnerTodayTaskStore = {
@@ -51,6 +61,21 @@ type LearnerTodayTaskStore = {
       where: { id: { in: number[] } }
       select: { id: true; correlationId: true; contentScope: true; guidance: true }
     }): Promise<TeacherTaskPublicationRow[]>
+  }
+  teacherTaskFeedback: {
+    findMany(args: {
+      where: { dailyTaskId: { in: number[] } }
+      orderBy: Array<{ createdAt: 'asc' } | { id: 'asc' }>
+      select: {
+        id: true
+        teacherId: true
+        dailyTaskId: true
+        message: true
+        correlationId: true
+        stateVersion: true
+        createdAt: true
+      }
+    }): Promise<TeacherTaskFeedbackRow[]>
   }
 }
 
@@ -84,7 +109,12 @@ export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
         },
       })
       const publications = await this.readTeacherPublications(tasks)
-      return tasks.map(task => this.toPublicTask(task, publications.get(task.sourceId || -1)))
+      const feedbackByTaskId = await this.readTeacherFeedback(tasks)
+      return tasks.map(task => this.toPublicTask(
+        task,
+        publications.get(task.sourceId || -1),
+        feedbackByTaskId.get(task.id) || [],
+      ))
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '今日学习任务暂时无法读取')
@@ -113,6 +143,7 @@ export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
   private toPublicTask(
     task: DailyTaskRow,
     publication?: TeacherTaskPublicationContext,
+    teacherFeedback: TeacherTaskFeedback[] = [],
   ): LearnerTodayTask {
     const taskType = this.readTaskType(task.taskType)
     const status = this.readStatus(task.status)
@@ -137,8 +168,57 @@ export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
           ...(publication.contentScope ? { contentScope: publication.contentScope } : {}),
           taskOrigin: { kind: 'teacher', publicationRef: publication.publicationRef },
           guidance: publication.guidance,
+          ...(teacherFeedback.length > 0 ? { teacherFeedback } : {}),
         }
         : {}),
+    }
+  }
+
+  private async readTeacherFeedback(tasks: DailyTaskRow[]) {
+    const taskIds = tasks
+      .filter(task => task.sourceType === 'teacher_assignment')
+      .map(task => task.id)
+    if (taskIds.length === 0) return new Map<number, TeacherTaskFeedback[]>()
+    const rows = await this.store.teacherTaskFeedback.findMany({
+      where: { dailyTaskId: { in: taskIds } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        teacherId: true,
+        dailyTaskId: true,
+        message: true,
+        correlationId: true,
+        stateVersion: true,
+        createdAt: true,
+      },
+    })
+    const feedbackByTaskId = new Map<number, TeacherTaskFeedback[]>()
+    for (const row of rows) {
+      const current = feedbackByTaskId.get(row.dailyTaskId) || []
+      current.push(this.toTeacherFeedback(row))
+      feedbackByTaskId.set(row.dailyTaskId, current)
+    }
+    return feedbackByTaskId
+  }
+
+  private toTeacherFeedback(row: TeacherTaskFeedbackRow): TeacherTaskFeedback {
+    if (!Number.isSafeInteger(row.id) || row.id <= 0
+      || !Number.isSafeInteger(row.teacherId) || row.teacherId <= 0
+      || !Number.isSafeInteger(row.dailyTaskId) || row.dailyTaskId <= 0
+      || !row.message.trim() || row.message.trim().length > 1000
+      || !row.correlationId.trim()
+      || !Number.isSafeInteger(row.stateVersion) || row.stateVersion <= 0
+      || !Number.isFinite(row.createdAt.getTime())) {
+      throw new LearningCoreError('invalid_state', '教师任务反馈数据无效')
+    }
+    return {
+      feedbackRef: `teacher-task-feedback:${row.id}`,
+      teacherRef: `teacher:${row.teacherId}`,
+      taskRef: `daily-task:${row.dailyTaskId}`,
+      message: row.message.trim(),
+      correlationId: row.correlationId,
+      stateVersion: row.stateVersion,
+      createdAt: row.createdAt.toISOString(),
     }
   }
 

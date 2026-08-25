@@ -6,6 +6,8 @@ import type {
   ParentSupportReply,
   ParentSupportShortcut,
   TeacherTaskPublication,
+  TeacherTaskFeedbackOutcome,
+  SendTeacherTaskFeedbackCommand,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
 } from '../public/v1'
@@ -75,5 +77,6 @@ export interface ParentSupportProcessor {
 
 export interface TeacherTaskProcessor {
   assign(command: AssignTaskCommand): Promise<TeacherTaskPublication>
+  sendFeedback(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
 }

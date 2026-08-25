@@ -16,6 +16,31 @@ type PrismaPublication = {
   commandFingerprint: string
 }
 
+type PrismaFeedback = {
+  id: number
+  teacherId: number
+  learnerId: number
+  dailyTaskId: number
+  message: string
+  correlationId: string
+  stateVersion: number
+  createdAt: Date
+  commandFingerprint: string
+}
+
+type PrismaFeedbackTask = {
+  id: number
+  learnerId: number
+  status: string
+  sourceType: string | null
+  sourceId: number | null
+  publication: PrismaPublication | null
+}
+
+type PrismaDailyTaskForFeedback = Omit<PrismaFeedbackTask, 'learnerId' | 'publication'> & {
+  userId: number
+}
+
 type PrismaStore = {
   $transaction<T>(callback: (transaction: PrismaStore) => Promise<T>): Promise<T>
   teacherTaskPublication: {
@@ -23,9 +48,14 @@ type PrismaStore = {
     create(args: unknown): Promise<PrismaPublication>
     findMany(args: unknown): Promise<PrismaPublication[]>
   }
+  teacherTaskFeedback: {
+    findUnique(args: unknown): Promise<PrismaFeedback | null>
+    create(args: unknown): Promise<PrismaFeedback>
+  }
   studyTasksDaily: {
     createMany(args: unknown): Promise<unknown>
     findMany(args: unknown): Promise<Array<{ sourceId: number | null; status: string }>>
+    findUnique(args: unknown): Promise<PrismaDailyTaskForFeedback | null>
   }
 }
 
@@ -55,6 +85,54 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
       },
       orderBy: [{ scheduledFor: 'desc' }, { id: 'desc' }],
     })
+  }
+
+  async findFeedbackTask(input: { dailyTaskId: number }): Promise<PrismaFeedbackTask | null> {
+    const task = await this.prisma.studyTasksDaily.findUnique({
+      where: { id: input.dailyTaskId },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        sourceType: true,
+        sourceId: true,
+      },
+    })
+    if (!task || task.sourceType !== 'teacher_assignment' || !task.sourceId) {
+      return task ? {
+        id: task.id,
+        learnerId: task.userId,
+        status: task.status,
+        sourceType: task.sourceType,
+        sourceId: task.sourceId,
+        publication: null,
+      } : null
+    }
+    const publication = await this.prisma.teacherTaskPublication.findUnique({
+      where: { id: task.sourceId },
+      select: {
+        id: true,
+        teacherId: true,
+        classId: true,
+        title: true,
+        taskType: true,
+        guidance: true,
+        scheduledFor: true,
+        dueAt: true,
+        correlationId: true,
+        stateVersion: true,
+        createdAt: true,
+        commandFingerprint: true,
+      },
+    })
+    return {
+      id: task.id,
+      learnerId: task.userId,
+      status: task.status,
+      sourceType: task.sourceType,
+      sourceId: task.sourceId,
+      publication,
+    }
   }
 
   async listTasks(input: { publicationIds: number[]; learnerIds: number[] }) {
@@ -106,6 +184,34 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
         },
       }),
       createDailyTasks: input => transaction.studyTasksDaily.createMany({ data: input, skipDuplicates: true }).then(() => undefined),
+      findFeedbackByIdempotency: key => transaction.teacherTaskFeedback.findUnique({
+        where: { idempotencyKey: key },
+        select: {
+          id: true,
+          teacherId: true,
+          learnerId: true,
+          dailyTaskId: true,
+          message: true,
+          correlationId: true,
+          stateVersion: true,
+          createdAt: true,
+          commandFingerprint: true,
+        },
+      }),
+      createFeedback: input => transaction.teacherTaskFeedback.create({
+        data: input,
+        select: {
+          id: true,
+          teacherId: true,
+          learnerId: true,
+          dailyTaskId: true,
+          message: true,
+          correlationId: true,
+          stateVersion: true,
+          createdAt: true,
+          commandFingerprint: true,
+        },
+      }),
     }
   }
 }

@@ -65,7 +65,7 @@ test('teacher-assigned tasks retain their trusted publication correlation and te
         taskType: 'practice',
         title: '完成第一章练习',
         description: null,
-        status: 'pending',
+        status: 'completed',
         taskDate: new Date('2026-08-25T00:00:00.000Z'),
         sourceType: 'teacher_assignment',
         sourceId: 11,
@@ -87,6 +87,17 @@ test('teacher-assigned tasks retain their trusted publication correlation and te
         },
       }],
     },
+    teacherTaskFeedback: {
+      findMany: async () => [{
+        id: 15,
+        teacherId: 4,
+        dailyTaskId: 78,
+        message: '解题步骤完整，下一步做三题微测。',
+        correlationId: 'cycle-teacher-11',
+        stateVersion: 1,
+        createdAt: new Date('2026-08-25T08:10:00.000Z'),
+      }],
+    },
   } as any)
 
   assert.deepEqual(await reader.listToday({
@@ -97,7 +108,7 @@ test('teacher-assigned tasks retain their trusted publication correlation and te
     taskType: 'practice',
     title: '完成第一章练习',
     description: null,
-    status: 'pending',
+    status: 'completed',
     scheduledFor: '2026-08-25T00:00:00.000Z',
     correlationId: 'cycle-teacher-11',
     contentScope: {
@@ -111,6 +122,15 @@ test('teacher-assigned tasks retain their trusted publication correlation and te
       completionCriteria: '独立完成并提交',
       nextStep: '完成后进入微测',
     },
+    teacherFeedback: [{
+      feedbackRef: 'teacher-task-feedback:15',
+      teacherRef: 'teacher:4',
+      taskRef: 'daily-task:78',
+      message: '解题步骤完整，下一步做三题微测。',
+      correlationId: 'cycle-teacher-11',
+      stateVersion: 1,
+      createdAt: '2026-08-25T08:10:00.000Z',
+    }],
   }])
 })
 
@@ -136,6 +156,7 @@ test('teacher-assigned tasks fail closed for malformed persisted guidance', asyn
         guidance: { reason: 1 },
       }],
     },
+    teacherTaskFeedback: { findMany: async () => [] },
   } as any)
 
   await assert.rejects(

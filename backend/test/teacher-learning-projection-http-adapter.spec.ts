@@ -330,3 +330,43 @@ test('teacher task routes delegate publication and worklist reads to the Interve
     correlationId: 'cycle-teacher-task-1',
   }])
 })
+
+test('teacher task feedback route delegates one student-visible feedback command to Intervention', async () => {
+  const dispatched: any[] = []
+  const intervention = {
+    dispatch: async (command: any) => {
+      dispatched.push(command)
+      return { kind: 'teacher_task_feedback', taskRef: command.taskRef }
+    },
+    progress: async () => { throw new Error('not_used') },
+  } as unknown as Intervention
+  const projection: LearningProjection = { read: async () => { throw new Error('not_used') } }
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS, intervention)
+
+  await controller.sendTeacherTaskFeedback(78, {
+    message: '解题步骤完整，下一步做三题微测。',
+  }, {
+    user: { id: 21, roles: ['teacher'] },
+    headers: {
+      'x-request-id': 'request-teacher-feedback-1',
+      'x-correlation-id': 'cycle-teacher-feedback-1',
+      'idempotency-key': 'teacher-feedback-1',
+    },
+  })
+
+  assert.deepEqual(dispatched.map(command => ({
+    type: command.type,
+    actor: command.actor,
+    taskRef: command.taskRef,
+    message: command.message,
+    idempotencyKey: command.context.idempotencyKey,
+    correlationId: command.context.correlationId,
+  })), [{
+    type: 'send_teacher_task_feedback',
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    taskRef: 'daily-task:78',
+    message: '解题步骤完整，下一步做三题微测。',
+    idempotencyKey: 'teacher-feedback-1',
+    correlationId: 'cycle-teacher-feedback-1',
+  }])
+})

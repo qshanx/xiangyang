@@ -19,6 +19,8 @@ import type {
   CompleteTaskCommand,
   TaskCompletionOutcome,
   TeacherTaskPublication,
+  SendTeacherTaskFeedbackCommand,
+  TeacherTaskFeedbackOutcome,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
 } from '../../public/v1'
@@ -369,6 +371,7 @@ export class InMemoryIntervention implements Intervention {
   async dispatch(command: import('../../public/v1').SendParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: import('../../public/v1').ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
+  async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     return this.handler.dispatch(command)

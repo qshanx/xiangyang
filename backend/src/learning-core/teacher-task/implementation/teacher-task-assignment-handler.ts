@@ -3,7 +3,10 @@ import type { LearningAccess } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
 import type {
   AssignTaskCommand,
+  SendTeacherTaskFeedbackCommand,
   TaskGuidance,
+  TeacherTaskFeedback,
+  TeacherTaskFeedbackOutcome,
   TeacherTaskPublication,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
@@ -27,9 +30,31 @@ type PublicationRow = {
   commandFingerprint: string
 }
 
+type FeedbackTaskRow = {
+  id: number
+  learnerId: number
+  status: string
+  sourceType: string | null
+  sourceId: number | null
+  publication: PublicationRow | null
+}
+
+type FeedbackRow = {
+  id: number
+  teacherId: number
+  learnerId: number
+  dailyTaskId: number
+  message: string
+  correlationId: string
+  stateVersion: number
+  createdAt: Date
+  commandFingerprint: string
+}
+
 export type TeacherTaskStore = {
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T>
   listPublications(input: { teacherId: number; classId: number }): Promise<PublicationRow[]>
+  findFeedbackTask(input: { dailyTaskId: number }): Promise<FeedbackTaskRow | null>
   listTasks(input: { publicationIds: number[]; learnerIds: number[] }): Promise<Array<{
     sourceId: number | null
     status: string
@@ -61,6 +86,17 @@ export type TeacherTaskTransaction = {
     sourceType: string
     sourceId: number
   }>): Promise<void>
+  findFeedbackByIdempotency(key: string): Promise<FeedbackRow | null>
+  createFeedback(input: {
+    teacherId: number
+    learnerId: number
+    dailyTaskId: number
+    publicationId: number
+    message: string
+    idempotencyKey: string
+    commandFingerprint: string
+    correlationId: string
+  }): Promise<FeedbackRow>
 }
 
 export interface TeacherTaskContentScopeValidator {
@@ -128,6 +164,58 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     }
   }
 
+  async sendFeedback(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome> {
+    const teacherId = this.readTeacherId(command.actor.actorId)
+    const dailyTaskId = this.readDailyTaskId(command.taskRef)
+    const task = await this.readFeedbackTask(dailyTaskId)
+    if (task.sourceType !== 'teacher_assignment' || !task.sourceId || !task.publication) {
+      throw new LearningCoreError('invalid_state', '当前任务不支持教师反馈')
+    }
+    const publication = task.publication
+    if (task.status !== 'completed') {
+      throw new LearningCoreError('invalid_state', '学生完成任务后才能给出教师反馈')
+    }
+    if (publication.teacherId !== teacherId) {
+      throw new LearningCoreError('forbidden', '只有任务发布教师可以给出反馈')
+    }
+    const roster = await this.readClassRoster(command.actor, `class:${publication.classId}`, command.context)
+    if (!roster.includes(task.learnerId)) {
+      throw new LearningCoreError('forbidden', '教师无权向该学生反馈学习任务')
+    }
+    const fingerprint = this.feedbackFingerprint(command)
+    try {
+      const result = await this.store.transaction(async transaction => {
+        const existing = await transaction.findFeedbackByIdempotency(command.context.idempotencyKey)
+        if (existing) {
+          if (existing.commandFingerprint !== fingerprint) {
+            throw new LearningCoreError('idempotency_conflict', '任务反馈幂等键与已有反馈不一致')
+          }
+          return { row: existing, replayed: true }
+        }
+        const row = await transaction.createFeedback({
+          teacherId,
+          learnerId: task.learnerId,
+          dailyTaskId,
+          publicationId: publication.id,
+          message: command.message.trim(),
+          idempotencyKey: command.context.idempotencyKey,
+          commandFingerprint: fingerprint,
+          correlationId: publication.correlationId,
+        })
+        return { row, replayed: false }
+      })
+      return {
+        kind: 'teacher_task_feedback',
+        ...this.toFeedback(result.row),
+        learnerRef: `student:${task.learnerId}`,
+        replayed: result.replayed,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '教师任务反馈暂时无法保存')
+    }
+  }
+
   async worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress> {
     this.assertWorklistQuery(query)
     const classId = this.readClassId(query.classRef)
@@ -184,6 +272,17 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       .filter((id): id is number => id !== null)
   }
 
+  private async readFeedbackTask(dailyTaskId: number): Promise<FeedbackTaskRow> {
+    try {
+      const task = await this.store.findFeedbackTask({ dailyTaskId })
+      if (!task) throw new LearningCoreError('not_found', '学习任务不存在')
+      return task
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '教师任务反馈暂时无法读取')
+    }
+  }
+
   private toPublication(
     row: PublicationRow,
     classRef: string,
@@ -206,6 +305,27 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       stateVersion: row.stateVersion,
       createdAt: row.createdAt.toISOString(),
       replayed,
+    }
+  }
+
+  private toFeedback(row: FeedbackRow): TeacherTaskFeedback {
+    if (!Number.isSafeInteger(row.id) || row.id <= 0
+      || !isCanonicalNumericLearningRef(`teacher:${row.teacherId}`, 'teacher')
+      || !isCanonicalNumericLearningRef(`daily-task:${row.dailyTaskId}`, 'daily-task')
+      || !row.message.trim() || row.message.trim().length > 1000
+      || !row.correlationId.trim()
+      || !Number.isSafeInteger(row.stateVersion) || row.stateVersion <= 0
+      || !Number.isFinite(row.createdAt.getTime())) {
+      throw new LearningCoreError('invalid_state', '教师任务反馈数据无效')
+    }
+    return {
+      feedbackRef: `teacher-task-feedback:${row.id}`,
+      teacherRef: `teacher:${row.teacherId}`,
+      taskRef: `daily-task:${row.dailyTaskId}`,
+      message: row.message.trim(),
+      correlationId: row.correlationId,
+      stateVersion: row.stateVersion,
+      createdAt: row.createdAt.toISOString(),
     }
   }
 
@@ -274,6 +394,12 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     return id
   }
 
+  private readDailyTaskId(ref: string): number {
+    const id = readCanonicalNumericLearningRef(ref, 'daily-task')
+    if (id === null) throw new LearningCoreError('invalid_command', '每日任务引用无效')
+    return id
+  }
+
   private isInstant(value: string): boolean {
     return Number.isFinite(Date.parse(value))
   }
@@ -310,6 +436,14 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       completionCriteria: String(guidance.completionCriteria).trim(),
       nextStep: String(guidance.nextStep).trim(),
     }
+  }
+
+  private feedbackFingerprint(command: SendTeacherTaskFeedbackCommand): string {
+    return createHash('sha256').update(JSON.stringify({
+      actor: command.actor.actorId,
+      taskRef: command.taskRef,
+      message: command.message.trim(),
+    })).digest('hex')
   }
 
   private requireContentScopeValidator(): TeacherTaskContentScopeValidator {

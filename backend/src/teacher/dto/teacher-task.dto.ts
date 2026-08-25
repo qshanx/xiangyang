@@ -37,3 +37,8 @@ export class PublishTeacherTaskDto {
   @IsOptional() @IsInt()
   sectionId?: number
 }
+
+export class SendTeacherTaskFeedbackDto {
+  @IsString() @MinLength(1) @MaxLength(1000)
+  message!: string
+}

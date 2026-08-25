@@ -53,11 +53,20 @@ export type AssignTaskCommand = {
   contentScope?: ContentScope
 }
 
+export type SendTeacherTaskFeedbackCommand = {
+  type: 'send_teacher_task_feedback'
+  actor: ActorContext
+  context: CommandContext
+  taskRef: string
+  message: string
+}
+
 export type InterventionCommand =
   | CompleteTaskCommand
   | SendParentSupportCommand
   | ReplyParentSupportCommand
   | AssignTaskCommand
+  | SendTeacherTaskFeedbackCommand
 
 export type TaskCompletionOutcome = {
   taskRef: string
@@ -97,7 +106,23 @@ export type TeacherTaskPublication = {
   replayed: boolean
 }
 
-export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication
+export type TeacherTaskFeedback = {
+  feedbackRef: string
+  teacherRef: string
+  taskRef: string
+  message: string
+  correlationId: string
+  stateVersion: number
+  createdAt: string
+}
+
+export type TeacherTaskFeedbackOutcome = TeacherTaskFeedback & {
+  kind: 'teacher_task_feedback'
+  learnerRef: string
+  replayed: boolean
+}
+
+export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome
 
 export type ParentSupportReminder = {
   supportRef: string
@@ -168,6 +193,7 @@ export type LearnerTodayTask = {
   contentScope?: ContentScope
   taskOrigin?: { kind: 'teacher'; publicationRef: string }
   guidance?: TaskGuidance
+  teacherFeedback?: TeacherTaskFeedback[]
 }
 
 export type LearnerTodayTasksProgress = {
@@ -197,6 +223,7 @@ export interface Intervention {
   dispatch(command: SendParentSupportCommand): Promise<ParentSupportOutcome>
   dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
+  dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>

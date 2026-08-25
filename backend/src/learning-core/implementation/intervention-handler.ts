@@ -15,8 +15,10 @@ import type {
   ParentSupportOutcome,
   ReplyParentSupportCommand,
   SendParentSupportCommand,
+  SendTeacherTaskFeedbackCommand,
   TaskCompletionOutcome,
   TeacherTaskPublication,
+  TeacherTaskFeedbackOutcome,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
 } from '../public/v1'
@@ -44,9 +46,11 @@ export class InterventionHandler implements Intervention {
   async dispatch(command: SendParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
+  async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     if (command.type === 'assign') return this.assignTask(command)
+    if (command.type === 'send_teacher_task_feedback') return this.sendTeacherTaskFeedback(command)
     if (command.type === 'send_parent_support') return this.sendParentSupport(command)
     if (command.type === 'reply_parent_support') return this.replyParentSupport(command)
     return this.completeTask(command)
@@ -112,6 +116,13 @@ export class InterventionHandler implements Intervention {
 
   private async assignTask(command: AssignTaskCommand): Promise<TeacherTaskPublication> {
     return this.requireTeacherTasks().assign(command)
+  }
+
+  private async sendTeacherTaskFeedback(
+    command: SendTeacherTaskFeedbackCommand,
+  ): Promise<TeacherTaskFeedbackOutcome> {
+    this.validateTeacherTaskFeedback(command)
+    return this.requireTeacherTasks().sendFeedback(command)
   }
 
   private async completeTask(command: CompleteTaskCommand): Promise<TaskCompletionOutcome> {
@@ -204,6 +215,19 @@ export class InterventionHandler implements Intervention {
       || !['知道了', '马上开始', '需要帮助'].includes(command.reply)
     ) {
       throw new LearningCoreError('invalid_command', '家庭支持回复命令无效')
+    }
+    this.validateCommandContext(command.context)
+  }
+
+  private validateTeacherTaskFeedback(command: SendTeacherTaskFeedbackCommand): void {
+    if (
+      command.actor.role !== 'teacher'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'teacher')
+      || !isCanonicalNumericLearningRef(command.taskRef, 'daily-task')
+      || !command.message.trim()
+      || command.message.trim().length > 1000
+    ) {
+      throw new LearningCoreError('invalid_command', '教师任务反馈命令无效')
     }
     this.validateCommandContext(command.context)
   }
