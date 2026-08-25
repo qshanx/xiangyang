@@ -257,7 +257,7 @@ interface WrongQuestionBook {
 - 生产由 `PrismaWrongQuestionBookReader` 通过显式窄 Store 批量拼装错题、题目、学科、章节与知识点，测试使用 In-memory Reader；两者都经同一 Handler。Handler 拒绝非安全整数引用和畸形条目，未知读依赖异常统一为 `dependency_unavailable`。`StudentService.getWrongQuestions` 已删除。
 - `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
 
-该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered/masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。AI 分析路由仍在兼容窗。
+该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered/masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
 
 ## 已激活的 LearnerCourseJourney Interface（课程旅程读侧）
 
@@ -346,6 +346,13 @@ interface Intervention {
 - `COURSES_ADMIN_AI_GATEWAY_ENABLED=false` 为默认值。启用后复用 `AI_GATEWAY_MODEL_ALIASES`，已映射的 `provider:modelCode` 只将业务 alias、提示词和生成参数交给 `ChatCompletionPort`，不读取该模型的 `encryptedApiKey`。
 - 未配置 alias 的存量模型暂由调用器内部 `AdapterRegistry` 兼容路径处理，使单个 alias 可以灰度切入而不改变课程生成 HTTP 契约。该兼容路径不得回流到课程业务 Service，也不得再新增第二个直接调用循环。
 - 回滚只需关闭该开关或移除对应 alias；网关路径失败会尝试同一排序中的下一模型，未显式映射的模型才可使用兼容路径。
+
+## P1-G Student V1 Wrong-question Analysis Gateway 契约
+
+- `POST /student/wrong-questions/:id/ai-analysis` 的 Controller 只将路由参数、认证学生与 HTTP DTO 交给私有 `StudentWrongQuestionAiAnalysisService.analyze(...)`；服务先以 `id + userId` 查询，越权或不存在均返回既有 not-found 语义，不得读取他人的错题或模型配置。
+- `STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED=false` 为默认值。开启且 `AI_GATEWAY_MODEL_ALIASES` 含该 `provider:modelCode` 时，分析服务只通过 `ChatCompletionPort` 传业务 alias、提示词和生成参数；此路径不读取 `encryptedApiKey`，不拼 provider endpoint，也不直接发起 provider `fetch`。
+- 未映射的存量模型暂由该深 Module 内唯一的 `AdapterRegistry` 兼容路径处理，保留既有 `{ analysis }` 响应和“模型未配置 / API 错误”提示；兼容逻辑不得回流到 `StudentService` 或 Controller。
+- 回滚只需关闭开关或移除 alias。Gateway 配置与模型凭据完成迁移、并经灰度验证后，才可另票删除兼容路径。
 
 ## P2-F Document Import 生命周期契约
 

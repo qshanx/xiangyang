@@ -12,6 +12,7 @@ import { OutlineModule } from '../outline/outline.module'
 import {
   ChatGatewayRouting,
   COURSES_ADMIN_CHAT_GATEWAY_ROUTING,
+  STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 
@@ -50,6 +51,10 @@ import {
       provide: STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
       useFactory: () => ChatGatewayRouting.fromEnv(process.env, 'STUDENT_V1_SSE_AI_GATEWAY_ENABLED'),
     },
+    {
+      provide: STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,
+      useFactory: () => ChatGatewayRouting.fromEnv(process.env, 'STUDENT_WRONG_QUESTION_AI_GATEWAY_ENABLED'),
+    },
   ],
   exports: [
     EmbeddingService,
@@ -59,6 +64,7 @@ import {
     CHAT_COMPLETION_PORT,
     ChatGatewayRouting,
     COURSES_ADMIN_CHAT_GATEWAY_ROUTING,
+    STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING,
     STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
   ],
 })

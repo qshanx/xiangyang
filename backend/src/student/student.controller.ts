@@ -7,6 +7,7 @@ import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
+import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
 import { UpdateProfileDto } from './dto/profile.dto'
@@ -55,6 +56,7 @@ const chatStorage = diskStorage({
 export class StudentController {
   constructor(
     private readonly service: StudentService,
+    private readonly wrongQuestionAiAnalysis: StudentWrongQuestionAiAnalysisService,
     private readonly aiRouter: AiRouterService,
     private readonly sourceTickets: SourceFileTicketService,
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
@@ -568,7 +570,7 @@ export class StudentController {
 
   @Post('wrong-questions/:id/ai-analysis')
   async aiAnalysis(@Param('id', ParseIntPipe) id: number, @Body() body: any, @Req() req: any) {
-    return this.service.aiAnalysis(id, req.user.id, body)
+    return this.wrongQuestionAiAnalysis.analyze(id, req.user.id, body)
   }
 
   @Get('daily-tasks')

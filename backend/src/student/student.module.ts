@@ -12,6 +12,7 @@ import { StudentWrongQuestionBookController } from './student-wrong-question-boo
 import { StudentCourseJourneyController } from './student-course-journey.controller'
 import { StudentCourseProgressController } from './student-course-progress.controller'
 import { StudentWrongQuestionLegacyMasteryController } from './student-wrong-question-legacy-mastery.controller'
+import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMastery,
@@ -29,6 +30,7 @@ import {
   ],
   providers: [
     StudentService,
+    StudentWrongQuestionAiAnalysisService,
     SourceFileTicketService,
     {
       provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY,

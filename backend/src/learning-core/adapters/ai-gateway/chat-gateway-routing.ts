@@ -7,6 +7,7 @@ type GatewayRoutingEnvironment = Record<string, string | undefined>
 
 export const STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING = Symbol('STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING')
 export const COURSES_ADMIN_CHAT_GATEWAY_ROUTING = Symbol('COURSES_ADMIN_CHAT_GATEWAY_ROUTING')
+export const STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING = Symbol('STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING')
 
 export class ChatGatewayRouting {
   private readonly aliases = new Map<string, string>()
