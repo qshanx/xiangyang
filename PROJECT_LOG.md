@@ -101,3 +101,5 @@
 ## [2026-08-25] feat | 激活家长学习报告切片：`LearningAccess.listBoundLearners` 从有效亲子绑定返回已启用孩子的稳定引用、姓名与审计引用，家长 HTTP Adapter 不直读关系表；报告页先取该授权清单，再以选中孩子调用既有 `LearningProjection.read` 的 `guardian_summary`。前端深 Module 严格解码、丢弃额外字段与过期列表响应，页面不计算掌握阶段、不展示私密对话或单题答案；无孩子、权限/依赖失败均清晰降级。未改 Schema 或 migration；验证结果见 `TESTS.md`。
 
 ## [2026-08-25] refactor | 收口 ContentSupply 的可复用装配：`LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`，Student V2 只依赖核心 Module 而不了解 ContentSupply 的物理路径。模型 Adapter 注册与大纲依赖声明到 `RagModule` 自身，独立未来 Nest Module 可启动并注入公共 Interface；未改 HTTP、Schema 或内容授权语义。
+
+## [2026-08-25] refactor | 收口 Courses Admin 的 5 处 AI 直连循环：课程方案、课时 V1/V2、练习重生成和模板生成统一只调用私有 `CourseGenerationAiService.completeJson`。开启 `COURSES_ADMIN_AI_GATEWAY_ENABLED` 且配置 `provider:modelCode → alias` 后，业务侧仅向 Chat Port 传 alias、提示词和生成参数，不读取模型 Key；未映射模型暂保留单一 AdapterRegistry 兼容调用器，方便按模型灰度。`TEST-AI-GATEWAY-003`、AI 边界基线、Chat/Embedding Port 影响集 14/14 与后端构建通过；未改 HTTP/Schema，未启用生产开关。

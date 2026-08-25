@@ -340,6 +340,13 @@ interface Intervention {
 - 默认 `EMBEDDING_PROVIDER=dashscope` 不变。只有显式配置 `EMBEDDING_PROVIDER=gateway`、`AI_GATEWAY_EMBEDDING_ALIAS` 且 Gateway 已部署对应 alias 时，教材向量化才走 Gateway；本地 Ollama 与 lexical 仍是各自明确的本地模式。
 - Gateway alias 不可用、固定维度不匹配、上游超时/拒绝/不可用均返回稳定错误；切流失败以 `EMBEDDING_PROVIDER` 回到已验证的前一模式，不在业务 Module 增加提供商分支。
 
+## P1-F Courses Admin AI Gateway 契约
+
+- `CoursesAdminService` 的课程方案、课时 V1/V2、练习重生成与模板生成只调用私有 `CourseGenerationAiService.completeJson(...)`；业务流程不解密 Key、不拼供应商 endpoint，也不发起 provider `fetch`。
+- `COURSES_ADMIN_AI_GATEWAY_ENABLED=false` 为默认值。启用后复用 `AI_GATEWAY_MODEL_ALIASES`，已映射的 `provider:modelCode` 只将业务 alias、提示词和生成参数交给 `ChatCompletionPort`，不读取该模型的 `encryptedApiKey`。
+- 未配置 alias 的存量模型暂由调用器内部 `AdapterRegistry` 兼容路径处理，使单个 alias 可以灰度切入而不改变课程生成 HTTP 契约。该兼容路径不得回流到课程业务 Service，也不得再新增第二个直接调用循环。
+- 回滚只需关闭该开关或移除对应 alias；网关路径失败会尝试同一排序中的下一模型，未显式映射的模型才可使用兼容路径。
+
 ## P2-A LearningEvidence v1 内部契约
 
 权威定义位于 `backend/src/learning-core/evidence/public/v1/`：

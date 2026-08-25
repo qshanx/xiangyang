@@ -11,6 +11,7 @@ import { AdapterRegistryModule } from '../ai-models/adapters/adapter-registry.mo
 import { OutlineModule } from '../outline/outline.module'
 import {
   ChatGatewayRouting,
+  COURSES_ADMIN_CHAT_GATEWAY_ROUTING,
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 
@@ -42,6 +43,10 @@ import {
       useFactory: () => ChatGatewayRouting.fromEnv(process.env),
     },
     {
+      provide: COURSES_ADMIN_CHAT_GATEWAY_ROUTING,
+      useFactory: () => ChatGatewayRouting.fromEnv(process.env, 'COURSES_ADMIN_AI_GATEWAY_ENABLED'),
+    },
+    {
       provide: STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
       useFactory: () => ChatGatewayRouting.fromEnv(process.env, 'STUDENT_V1_SSE_AI_GATEWAY_ENABLED'),
     },
@@ -51,7 +56,9 @@ import {
     RetrievalService,
     LlmService,
     SourceCitationService,
+    CHAT_COMPLETION_PORT,
     ChatGatewayRouting,
+    COURSES_ADMIN_CHAT_GATEWAY_ROUTING,
     STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
   ],
 })

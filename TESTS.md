@@ -166,6 +166,7 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 | 任务 / 事实 / Outbox 三者回滚 | `learning-evidence-task-completion.spec.ts` | Outbox 写入失败时 `StudyTasksDaily` 和 `LearningEvidenceRecord` 同时回滚，外部返回稳定依赖失败 |
 | 至少一次与重试 | `learning-events-outbox.spec.ts` | 订阅者失败后保持 pending；重试窗口前不重复尝试，到期后成功交付并标记 published |
 | Schema / 构建 | `npx prisma validate`；`npm run build` | Prisma Schema 有效；后端构建通过；未操作生产数据库 |
+| 课程生成 AI 边界（TEST-AI-GATEWAY-003） | `course-generation-ai-boundary.spec.ts` | 配置 alias 时只向 Chat Port 发送业务 alias/提示词；课程业务 Service 不得解密 Key、拼 provider endpoint 或直接 fetch |
 | 当前工作区后端全量 | `node --test --test-reporter=tap --require ts-node/register test/*.spec.ts` | 377 项中 375 项在受限沙箱通过；2 项 `proxyFetch` 在允许回环端口的环境复测 2/2 通过 |
 
 本轮提交后 Git 跟踪范围共有 80 个 `*.spec.ts`、376 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，因此全量 glob 为 377 项。Outbox migration 尚未应用生产，发布必须先迁表再发布写入/Pump。当前只有进程内 Adapter，没有外部消息代理和持久化消费者 offset。

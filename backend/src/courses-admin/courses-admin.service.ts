@@ -2,6 +2,7 @@ import { Injectable, Inject, NotFoundException, BadRequestException, Logger } fr
 import { PrismaClient } from '@prisma/client'
 import { RetrievalService } from '../rag/retrieval.service'
 import { CourseGenPromptsService } from '../course-gen-prompts/course-gen-prompts.service'
+import { CourseGenerationAiService } from './course-generation-ai.service'
 import { CreateCourseDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto } from './dto/course.dto'
 
 @Injectable()
@@ -11,6 +12,7 @@ export class CoursesAdminService {
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly retrieval: RetrievalService,
     private readonly courseGenPrompts: CourseGenPromptsService,
+    private readonly courseGenerationAi: CourseGenerationAiService,
   ) {}
 
   async findAll(query: { page?: number; pageSize?: number; keyword?: string; templateType?: string; gradeId?: number; subjectId?: number; textbookId?: number; status?: string }) {
@@ -181,25 +183,15 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
     this.logger.log(`[generateAiPlan] 开始生成 ${id} "${course.name}"`)
     let planJson: any = null
     try {
-      const allModels = await this.prisma.aiModel.findMany({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } })
-      const { decrypt } = require('../common/crypto.util')
-      let lastError = ''
-      for (const aiModel of allModels) {
-        try {
-          const apiKey = decrypt(aiModel.encryptedApiKey)
-          if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) continue
-          const endpoint = aiModel.apiEndpoint || 'https://api.deepseek.com/v1/chat/completions'
-          const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` }, body: JSON.stringify({ model: aiModel.modelCode, messages: [{ role: 'system', content: '只输出JSON。' }, { role: 'user', content: prompt }], max_tokens: 65536, temperature: 0.7 }) })
-          if (!res.ok) { lastError = `API ${res.status}`; continue }
-          const data = await res.json()
-          const content = data.choices?.[0]?.message?.content || data.content?.[0]?.text || ''
-          if (!content) { lastError = '空'; continue }
-          planJson = JSON.parse(content.replace(/```json\s*|\s*```/g, '').trim())
-          this.logger.log(`[generateAiPlan] ${aiModel.name} 成功`)
-          break
-        } catch (e: any) { lastError = e.message }
-      }
-      if (!planJson) throw new Error(lastError || '全部失败')
+      const result = await this.courseGenerationAi.completeJson({
+        systemPrompt: '只输出JSON。',
+        userPrompt: prompt,
+        maxTokens: 65536,
+        temperature: 0.7,
+        timeoutMs: 60000,
+      })
+      planJson = JSON.parse(result.content.replace(/```json\s*|\s*```/g, '').trim())
+      this.logger.log(`[generateAiPlan] ${result.modelName} 成功 (${result.transport})`)
     } catch (e: any) {
       throw new BadRequestException(`AI 生成失败，请检查模型配置或稍后重试。${e.message ? '(' + e.message.substring(0, 150) + ')' : ''}`)
     }
@@ -345,37 +337,20 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
       '约束：至少2知识点，至少1例题，至少2练习，只输出JSON',
     ].join('\n')
 
-    const { decrypt } = require('../common/crypto.util')
-    const allModels = await this.prisma.aiModel.findMany({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } })
-    if (course.defaultAiModelId) {
-      const idx = allModels.findIndex((m: any) => m.id === course.defaultAiModelId)
-      if (idx >= 0) { const p = allModels.splice(idx, 1)[0]; allModels.unshift(p) }
+    let result: any
+    try {
+      const completion = await this.courseGenerationAi.completeJson({
+        systemPrompt: '你是一个专业的学科教师。只输出JSON。',
+        userPrompt: prompt,
+        preferredModelId: course.defaultAiModelId,
+        maxTokens: 65536,
+        temperature: 0.7,
+        timeoutMs: 60000,
+      })
+      result = JSON.parse(completion.content.replace(/```json\s*|\s*```/g, '').trim())
+    } catch (error: any) {
+      throw new BadRequestException('生成失败: ' + error.message)
     }
-    if (!allModels.length) throw new BadRequestException('无可用 AI 模型')
-
-    let result: any = null, lastError = ''
-    for (const m of allModels) {
-      try {
-        const key = decrypt(m.encryptedApiKey)
-        if (!key || key.length < 10 || key.includes('placeholder')) { lastError = 'Key无效'; continue }
-        const ep = m.apiEndpoint || 'https://api.deepseek.com/v1/chat/completions'
-        const ctrl = new AbortController()
-        const tid = setTimeout(() => ctrl.abort(), 60000)
-        const res = await fetch(ep, {
-          method: 'POST', signal: ctrl.signal,
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-          body: JSON.stringify({ model: m.modelCode, messages: [{ role: 'system', content: '你是一个专业的学科教师。只输出JSON。' }, { role: 'user', content: prompt }], max_tokens: 65536, temperature: 0.7 }),
-        })
-        clearTimeout(tid)
-        if (!res.ok) { lastError = 'HTTP' + res.status; continue }
-        const data = await res.json()
-        const raw = data.choices?.[0]?.message?.content || data.content?.[0]?.text || ''
-        if (!raw) { lastError = '空'; continue }
-        result = JSON.parse(raw.replace(/```json\s*|\s*```/g, '').trim())
-        break
-      } catch (e: any) { lastError = e.message }
-    }
-    if (!result) throw new BadRequestException('生成失败: ' + lastError)
     if (!result.learningGoals?.length || result.learningGoals.length < 2) throw new BadRequestException('学习目标不足')
     /* 知识点校验已移除 */
     if (!result.examples?.length) throw new BadRequestException('缺少例题')
@@ -460,37 +435,20 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
       '8. 只输出JSON，不要附带其他文字',
     ].join('\n')
 
-    const { decrypt } = require('../common/crypto.util')
-    const allModels = await this.prisma.aiModel.findMany({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } })
-    if (course.defaultAiModelId) {
-      const idx = allModels.findIndex((m: any) => m.id === course.defaultAiModelId)
-      if (idx >= 0) { const p = allModels.splice(idx, 1)[0]; allModels.unshift(p) }
+    let result: any
+    try {
+      const completion = await this.courseGenerationAi.completeJson({
+        systemPrompt: '你是一个专业的学科教师。只输出JSON。',
+        userPrompt: prompt,
+        preferredModelId: course.defaultAiModelId,
+        maxTokens: 65536,
+        temperature: 0.7,
+        timeoutMs: 120000,
+      })
+      result = JSON.parse(completion.content.replace(/```json\s*|\s*```/g, '').trim())
+    } catch (error: any) {
+      throw new BadRequestException('生成失败: ' + error.message)
     }
-    if (!allModels.length) throw new BadRequestException('无可用 AI 模型')
-
-    let result: any = null, lastError = ''
-    for (const m of allModels) {
-      try {
-        const key = decrypt(m.encryptedApiKey)
-        if (!key || key.length < 10 || key.includes('placeholder')) { lastError = 'Key无效'; continue }
-        const ep = m.apiEndpoint || 'https://api.deepseek.com/v1/chat/completions'
-        const ctrl = new AbortController()
-        const tid = setTimeout(() => ctrl.abort(), 120000)
-        const res = await fetch(ep, {
-          method: 'POST', signal: ctrl.signal,
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-          body: JSON.stringify({ model: m.modelCode, messages: [{ role: 'system', content: '你是一个专业的学科教师。只输出JSON。' }, { role: 'user', content: prompt }], max_tokens: 65536, temperature: 0.7 }),
-        })
-        clearTimeout(tid)
-        if (!res.ok) { lastError = 'HTTP' + res.status; continue }
-        const data = await res.json()
-        const raw = data.choices?.[0]?.message?.content || data.content?.[0]?.text || ''
-        if (!raw) { lastError = '空'; continue }
-        result = JSON.parse(raw.replace(/```json\s*|\s*```/g, '').trim())
-        break
-      } catch (e: any) { lastError = e.message }
-    }
-    if (!result) throw new BadRequestException('生成失败: ' + lastError)
 
     // 验证 11 板块
     if (!result.introduction) throw new BadRequestException('缺少课程导入')
@@ -700,31 +658,19 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
       '6. 只输出JSON',
     ].join('\n')
 
-    const { decrypt } = require('../common/crypto.util')
-    const allModels = await this.prisma.aiModel.findMany({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } })
-    let result: any = null, lastError = ''
-    for (const m of allModels) {
-      try {
-        const key = decrypt(m.encryptedApiKey)
-        if (!key || key.length < 10 || key.includes('placeholder')) { lastError = 'Key无效'; continue }
-        const ep = m.apiEndpoint || 'https://api.deepseek.com/v1/chat/completions'
-        const ctrl = new AbortController()
-        const tid = setTimeout(() => ctrl.abort(), 120000)
-        const res = await fetch(ep, {
-          method: 'POST', signal: ctrl.signal,
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
-          body: JSON.stringify({ model: m.modelCode, messages: [{ role: 'system', content: '你是一个专业的学科教师。只输出JSON。' }, { role: 'user', content: prompt }], max_tokens: 65536, temperature: 0.7 }),
-        })
-        clearTimeout(tid)
-        if (!res.ok) { lastError = 'HTTP' + res.status; continue }
-        const data = await res.json()
-        const raw = data.choices?.[0]?.message?.content || data.content?.[0]?.text || ''
-        if (!raw) { lastError = '空'; continue }
-        result = JSON.parse(raw.replace(/```json\s*|\s*```/g, '').trim())
-        break
-      } catch (e: any) { lastError = e.message }
+    let result: any
+    try {
+      const completion = await this.courseGenerationAi.completeJson({
+        systemPrompt: '你是一个专业的学科教师。只输出JSON。',
+        userPrompt: prompt,
+        maxTokens: 65536,
+        temperature: 0.7,
+        timeoutMs: 120000,
+      })
+      result = JSON.parse(completion.content.replace(/```json\s*|\s*```/g, '').trim())
+    } catch (error: any) {
+      throw new BadRequestException('生成失败: ' + error.message)
     }
-    if (!result) throw new BadRequestException('生成失败: ' + lastError)
 
     // 合并新练习到现有内容
     existingContent.classExercises = result.classExercises || []
@@ -881,8 +827,6 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
     try { fs.writeFileSync(promptFile, '==== System ====\n' + systemPrompt + '\n\n==== User ====\n' + userPrompt, 'utf-8'); } catch (e: any) {}
     this.logger.log('[EVIDENCE:prompt_file] ' + promptFile + ' length=' + (systemPrompt.length + userPrompt.length));
 
-    const requestBody = { model: '', messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }], max_tokens: 65536, temperature: 0.7 };
-
     // ═══ PART 5: 调用 AI ═══
     this.logger.log('');
     this.logger.log('╔═══════════════════════════════════════════════════╗');
@@ -890,34 +834,20 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
     this.logger.log('╚═══════════════════════════════════════════════════╝');
     let planJson: any = null, aiModelName = '', rawResponse = '';
     try {
-      let allModels = await this.prisma.aiModel.findMany({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } });
-      if (dto.aiModelId) { const sel = allModels.find((m: any) => m.id === dto.aiModelId); if (sel) allModels = [sel].concat(allModels.filter((m: any) => m.id !== dto.aiModelId)); }
-      if (!allModels.length) throw new Error('无可用 AI 模型');
-      const { decrypt } = require('../common/crypto.util');
-      let lastErr = '';
-      for (const m of allModels) {
-        try {
-          const key = decrypt(m.encryptedApiKey);
-          if (!key || key.length < 10 || key.includes('placeholder')) { lastErr = m.name + ' 无有效 Key'; continue; }
-          aiModelName = m.name;
-          requestBody.model = m.modelCode;
-          const ep = m.apiEndpoint || 'https://api.deepseek.com/v1/chat/completions';
-          const ctrl = new AbortController();
-          const tid = setTimeout(() => ctrl.abort(), 60000);
-          const res = await fetch(ep, { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key }, body: JSON.stringify(requestBody) });
-          clearTimeout(tid);
-          if (!res.ok) { lastErr = m.name + ' HTTP ' + res.status; continue; }
-          const data = await res.json();
-          rawResponse = data.choices?.[0]?.message?.content || data.content?.[0]?.text || '';
-          if (!rawResponse) { lastErr = m.name + ' 空响应'; continue; }
-          const respFile = path.join(promptDir, requestId + '_response.txt');
-          try { fs.writeFileSync(respFile, rawResponse, 'utf-8'); } catch (e: any) {}
-          this.logger.log('[EVIDENCE:raw] ' + rawResponse.substring(0, 2000));
-          planJson = JSON.parse(rawResponse.replace(/\```json\s*|\s*\```/g, '').trim());
-          break;
-        } catch (e: any) { lastErr = (e.name === 'AbortError') ? '超时' : e.message; }
-      }
-      if (!planJson) throw new Error(lastErr || '全部失败');
+      const completion = await this.courseGenerationAi.completeJson({
+        systemPrompt,
+        userPrompt,
+        preferredModelId: dto.aiModelId,
+        maxTokens: 65536,
+        temperature: 0.7,
+        timeoutMs: 60000,
+      });
+      aiModelName = completion.modelName;
+      rawResponse = completion.content;
+      const respFile = path.join(promptDir, requestId + '_response.txt');
+      try { fs.writeFileSync(respFile, rawResponse, 'utf-8'); } catch (e: any) {}
+      this.logger.log('[EVIDENCE:raw] ' + rawResponse.substring(0, 2000));
+      planJson = JSON.parse(rawResponse.replace(/\```json\s*|\s*\```/g, '').trim());
     } catch (e: any) { throw new BadRequestException('生成失败: ' + e.message); }
 
     // ═══ PART 7: 校验 ═══

@@ -41,11 +41,11 @@
     "providerEndpointLiteral": 0,
     "dynamicProviderFetch": 0
   },
-  "backend/src/courses-admin/courses-admin.service.ts": {
+  "backend/src/courses-admin/course-generation-ai.service.ts": {
     "providerCredentialEnv": 0,
-    "encryptedCredentialDecrypt": 5,
-    "providerEndpointLiteral": 5,
-    "dynamicProviderFetch": 5
+    "encryptedCredentialDecrypt": 1,
+    "providerEndpointLiteral": 0,
+    "dynamicProviderFetch": 0
   },
   "backend/src/rag/embedding.service.ts": {
     "providerCredentialEnv": 1,
