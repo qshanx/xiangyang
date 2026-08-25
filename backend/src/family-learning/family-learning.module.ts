@@ -1,12 +1,11 @@
 import { Module } from '@nestjs/common'
 import { ParentLearningController, StudentLearningReminderController } from './family-learning.controller'
-import { FamilyLearningService } from './family-learning.service'
 import { InterventionNestModule } from '../learning-core/intervention/intervention.nest-module'
+import { LearningAccessNestModule } from '../learning-core/access/learning-access.nest-module'
+import { LearningProjectionNestModule } from '../learning-core/projection/learning-projection.nest-module'
 
 @Module({
-  imports: [InterventionNestModule],
+  imports: [InterventionNestModule, LearningAccessNestModule, LearningProjectionNestModule],
   controllers: [ParentLearningController, StudentLearningReminderController],
-  providers: [FamilyLearningService],
-  exports: [FamilyLearningService],
 })
 export class FamilyLearningModule {}

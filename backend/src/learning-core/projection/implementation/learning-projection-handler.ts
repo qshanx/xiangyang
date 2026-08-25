@@ -2,6 +2,8 @@ import type { AuthorizationDecision, LearningAccess } from '../../access/public/
 import type { LearnerInsightReader, LearnerInsightSnapshot } from '../../insight/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
 import type {
+  GuardianLearningOverviewProjection,
+  GuardianLearningOverviewProjectionQuery,
   IndividualProjectionQuery,
   LearningProjection,
   LearningProjectionQuery,
@@ -12,17 +14,118 @@ import type {
 } from '../public/v1'
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import type { GuardianLearningOverviewSource } from './guardian-learning-overview-source'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
     private readonly access: LearningAccess,
     private readonly insights: LearnerInsightReader,
     private readonly freshness: LearningProjectionFreshness,
+    private readonly guardianOverview?: GuardianLearningOverviewSource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
+    if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     return this.readLearnerInsight(query)
+  }
+
+  private async readGuardianLearningOverview(
+    query: GuardianLearningOverviewProjectionQuery,
+  ): Promise<GuardianLearningOverviewProjection> {
+    this.assertValidGuardianOverviewQuery(query)
+    const decision = await this.authorize(query)
+    this.assertValidDecision(query, decision)
+    if (decision.decision === 'deny' || decision.projectionScope !== 'guardian_summary') {
+      throw new LearningCoreError('forbidden', '家长学习概览未获授权')
+    }
+    const source = this.requireGuardianOverview()
+    const occurredAt = new Date(query.context.occurredAt)
+    const taskDateFrom = new Date(Date.UTC(
+      occurredAt.getUTCFullYear(), occurredAt.getUTCMonth(), occurredAt.getUTCDate(),
+    ))
+    const taskDateUntil = new Date(taskDateFrom)
+    taskDateUntil.setUTCDate(taskDateUntil.getUTCDate() + 8)
+    const evidenceSince = new Date(occurredAt)
+    evidenceSince.setUTCDate(evidenceSince.getUTCDate() - 30)
+    try {
+      const data = await source.read({
+        learnerRef: query.learnerRef,
+        taskDateFrom: taskDateFrom.toISOString(),
+        taskDateUntil: taskDateUntil.toISOString(),
+        evidenceSince: evidenceSince.toISOString(),
+      })
+      if (
+        data.learnerRef !== query.learnerRef
+        || !data.child.displayName.trim()
+        || data.tasks.some(task => (
+          !isCanonicalNumericLearningRef(task.taskRef, 'daily-task')
+          || !task.title.trim()
+          || !['pending', 'completed', 'skipped'].includes(task.status)
+          || !this.isCanonicalUtcInstant(task.scheduledFor)
+        ))
+      ) {
+        throw new LearningCoreError('dependency_unavailable', '家长学习概览数据不一致')
+      }
+      const weakCounts = new Map<string, { attempts: number; latestScore: number }>()
+      const initialMastery = new Set<string>()
+      let recentMicroAssessments = 0
+      for (const fact of data.facts) {
+        if (!['practice_submitted', 'teachback_submitted', 'task_completed'].includes(fact.behaviorType)) {
+          throw new LearningCoreError('dependency_unavailable', '家长学习概览数据不一致')
+        }
+        if (fact.behaviorType === 'practice_submitted') recentMicroAssessments += 1
+        for (const ref of fact.knowledgePointRefs) {
+          if (!isCanonicalNumericLearningRef(ref, 'knowledge-point')) {
+            throw new LearningCoreError('dependency_unavailable', '家长学习概览数据不一致')
+          }
+          if (fact.behaviorType === 'teachback_submitted' && fact.result.correct === true) {
+            initialMastery.add(ref)
+          } else if (fact.behaviorType === 'practice_submitted' && fact.result.correct !== true) {
+            const current = weakCounts.get(ref) || { attempts: 0, latestScore: 0 }
+            current.attempts += 1
+            current.latestScore = Number.isFinite(Number(fact.result.score))
+              ? Number(fact.result.score)
+              : 0
+            weakCounts.set(ref, current)
+          }
+        }
+      }
+      const knowledgePointRefs = [...new Set([...weakCounts.keys(), ...initialMastery])]
+      const points = await source.findKnowledgePoints({ knowledgePointRefs })
+      const byRef = new Map(points.map(point => [point.knowledgePointRef, point]))
+      if (points.some(point => !knowledgePointRefs.includes(point.knowledgePointRef))) {
+        throw new LearningCoreError('dependency_unavailable', '家长学习概览知识点不一致')
+      }
+      return {
+        view: 'guardian_learning_overview',
+        scope: 'guardian_summary',
+        learnerRef: query.learnerRef,
+        child: { ...data.child },
+        summary: {
+          pendingTasks: data.tasks.filter(task => task.status === 'pending').length,
+          completedTasks: data.tasks.filter(task => task.status === 'completed').length,
+          recentMicroAssessments,
+          initialMasteryCount: initialMastery.size,
+        },
+        tasks: data.tasks.map(task => ({ ...task })),
+        weakKnowledgePoints: [...weakCounts.entries()].map(([knowledgePointRef, stats]) => {
+          const point = byRef.get(knowledgePointRef)
+          return {
+            knowledgePointRef,
+            displayName: point?.displayName || knowledgePointRef,
+            chapterTitle: point?.chapterTitle || '',
+            ...stats,
+            initialMastery: initialMastery.has(knowledgePointRef),
+          }
+        }),
+        privacyBoundary: 'learning_summary_without_private_content',
+        accessAuditRef: decision.auditRef,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '家长学习概览暂时不可用')
+    }
   }
 
   private async readLearnerInsight(
@@ -161,7 +264,7 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
-  private async authorize(query: IndividualProjectionQuery) {
+  private async authorize(query: IndividualProjectionQuery | GuardianLearningOverviewProjectionQuery) {
     try {
       return await this.access.authorize({
         actor: query.actor,
@@ -190,6 +293,20 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private assertValidGuardianOverviewQuery(query: GuardianLearningOverviewProjectionQuery): void {
+    if (
+      query.view !== 'guardian_learning_overview'
+      || query.actor.role !== 'parent'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')
+      || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) {
+      throw new LearningCoreError('invalid_command', '家长学习概览查询无效')
+    }
+  }
+
   private assertValidTeacherWorklistQuery(query: TeacherWorklistProjectionQuery): void {
     if (
       query.actor.role !== 'teacher'
@@ -204,7 +321,7 @@ export class LearningProjectionHandler implements LearningProjection {
   }
 
   private assertValidDecision(
-    query: IndividualProjectionQuery,
+    query: IndividualProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
   ): void {
     const unsupportedSubjectOnlyProjection = decision.decision === 'allow'
@@ -242,6 +359,13 @@ export class LearningProjectionHandler implements LearningProjection {
         'Learner insight projection source is inconsistent',
       )
     }
+  }
+
+  private requireGuardianOverview(): GuardianLearningOverviewSource {
+    if (!this.guardianOverview) {
+      throw new LearningCoreError('dependency_unavailable', '家长学习概览模块暂时不可用')
+    }
+    return this.guardianOverview
   }
 
   private toTeacherWorklistLearner(

@@ -8,6 +8,7 @@ import {
   type LearnerInsightReader,
 } from '../insight/public/v1'
 import { PrismaLearningProjectionFreshness } from './adapters/prisma/prisma-learning-projection-freshness'
+import { PrismaGuardianLearningOverviewSource } from './adapters/prisma/prisma-guardian-learning-overview-source'
 import { LearningProjectionHandler } from './implementation/learning-projection-handler'
 import { LEARNING_PROJECTION } from './public/v1'
 
@@ -20,13 +21,24 @@ import { LEARNING_PROJECTION } from './public/v1'
       inject: ['PRISMA'],
     },
     {
+      provide: PrismaGuardianLearningOverviewSource,
+      useFactory: (prisma: PrismaClient) => new PrismaGuardianLearningOverviewSource(prisma),
+      inject: ['PRISMA'],
+    },
+    {
       provide: LearningProjectionHandler,
       useFactory: (
         access: LearningAccess,
         insights: LearnerInsightReader,
         freshness: PrismaLearningProjectionFreshness,
-      ) => new LearningProjectionHandler(access, insights, freshness),
-      inject: [LEARNING_ACCESS, LEARNER_INSIGHT_READER, PrismaLearningProjectionFreshness],
+        overview: PrismaGuardianLearningOverviewSource,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview),
+      inject: [
+        LEARNING_ACCESS,
+        LEARNER_INSIGHT_READER,
+        PrismaLearningProjectionFreshness,
+        PrismaGuardianLearningOverviewSource,
+      ],
     },
     {
       provide: LEARNING_PROJECTION,

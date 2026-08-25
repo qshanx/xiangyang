@@ -15,6 +15,13 @@ export type IndividualProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type GuardianLearningOverviewProjectionQuery = {
+  view: 'guardian_learning_overview'
+  actor: ActorContext
+  learnerRef: string
+  context: LearningAccessContext
+}
+
 export type TeacherWorklistProjectionQuery = {
   view: 'teacher_worklist'
   actor: ActorContext
@@ -24,6 +31,7 @@ export type TeacherWorklistProjectionQuery = {
 
 export type LearningProjectionQuery =
   | IndividualProjectionQuery
+  | GuardianLearningOverviewProjectionQuery
   | TeacherWorklistProjectionQuery
 
 export type LearningProjectionActivity = {
@@ -111,10 +119,44 @@ export type TeacherWorklistProjection = {
   learners: TeacherWorklistLearnerProjection[]
 }
 
+export type GuardianLearningOverviewProjection = {
+  view: 'guardian_learning_overview'
+  scope: 'guardian_summary'
+  learnerRef: string
+  child: {
+    displayName: string
+    gradeName: string
+  }
+  summary: {
+    pendingTasks: number
+    completedTasks: number
+    recentMicroAssessments: number
+    initialMasteryCount: number
+  }
+  tasks: Array<{
+    taskRef: string
+    title: string
+    description: string | null
+    status: 'pending' | 'completed' | 'skipped'
+    scheduledFor: string
+  }>
+  weakKnowledgePoints: Array<{
+    knowledgePointRef: string
+    displayName: string
+    chapterTitle: string
+    attempts: number
+    latestScore: number
+    initialMastery: boolean
+  }>
+  privacyBoundary: 'learning_summary_without_private_content'
+  accessAuditRef: string
+}
+
 export type LearningProjectionResult =
   | LearnerFullProjection
   | GuardianSummaryProjection
   | InstructorSummaryProjection
+  | GuardianLearningOverviewProjection
   | TeacherWorklistProjection
 
 export interface LearningProjection {

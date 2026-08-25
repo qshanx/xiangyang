@@ -10,6 +10,7 @@ import { InMemoryLearnerInsightStore } from '../src/learning-core/insight/adapte
 import { LearnerInsightHandler } from '../src/learning-core/insight/implementation/learner-insight-handler'
 import { InMemoryLearningProjectionFreshness } from '../src/learning-core/projection/adapters/in-memory/in-memory-learning-projection-freshness'
 import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
+import type { GuardianLearningOverviewSource } from '../src/learning-core/projection/implementation/guardian-learning-overview-source'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
 test('a learner reads one full, evidence-backed insight through LearningProjection', async () => {
@@ -120,6 +121,88 @@ test('a bound guardian reads only the child learning summary', async () => {
   })
   assert.equal('evidenceRefs' in result, false)
   assert.equal('evidenceCount' in result.knowledgePoints[0], false)
+})
+
+test('a bound guardian reads a privacy-safe task and knowledge-point overview through LearningProjection', async () => {
+  const insight = await observedInsight()
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [
+      { actorRef: 'parent:3', roles: ['parent'], active: true },
+      { actorRef: 'student:8', roles: ['student'], active: true },
+    ],
+    learners: [{ learnerRef: 'student:8', active: true }],
+    guardianBindings: [{ guardianRef: 'parent:3', learnerRef: 'student:8' }],
+  })
+  const source: GuardianLearningOverviewSource = {
+    read: async () => ({
+      learnerRef: 'student:8',
+      child: { displayName: '小明', gradeName: '八年级' },
+      tasks: [{
+        taskRef: 'daily-task:77',
+        title: '复测：代入消元法',
+        description: null,
+        status: 'pending',
+        scheduledFor: '2026-08-25T00:00:00.000Z',
+      }],
+      facts: [{
+        behaviorType: 'practice_submitted',
+        knowledgePointRefs: ['knowledge-point:12'],
+        result: { score: 67, correct: false },
+      }, {
+        behaviorType: 'teachback_submitted',
+        knowledgePointRefs: ['knowledge-point:12'],
+        result: { correct: true },
+      }],
+    }),
+    findKnowledgePoints: async () => [{
+      knowledgePointRef: 'knowledge-point:12',
+      displayName: '代入消元法',
+      chapterTitle: '二元一次方程组',
+    }],
+  }
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+    source,
+  )
+
+  const result = await projection.read({
+    view: 'guardian_learning_overview',
+    actor: { actorId: 'parent:3', role: 'parent' },
+    learnerRef: 'student:8',
+    context: readContext('guardian-overview'),
+  })
+
+  assert.deepEqual(result, {
+    view: 'guardian_learning_overview',
+    scope: 'guardian_summary',
+    learnerRef: 'student:8',
+    child: { displayName: '小明', gradeName: '八年级' },
+    summary: {
+      pendingTasks: 1,
+      completedTasks: 0,
+      recentMicroAssessments: 1,
+      initialMasteryCount: 1,
+    },
+    tasks: [{
+      taskRef: 'daily-task:77',
+      title: '复测：代入消元法',
+      description: null,
+      status: 'pending',
+      scheduledFor: '2026-08-25T00:00:00.000Z',
+    }],
+    weakKnowledgePoints: [{
+      knowledgePointRef: 'knowledge-point:12',
+      displayName: '代入消元法',
+      chapterTitle: '二元一次方程组',
+      attempts: 1,
+      latestScore: 67,
+      initialMastery: true,
+    }],
+    privacyBoundary: 'learning_summary_without_private_content',
+    accessAuditRef: 'learning-access-audit:1',
+  })
 })
 
 test('an assigned teacher reads aggregate insight with explicit teaching scope', async () => {

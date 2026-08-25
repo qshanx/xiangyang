@@ -27,7 +27,27 @@ test('family reminder HTTP adapters route requests only through Intervention', a
       return { view: query.view, reminders: [] }
     },
   }
-  const parent = new ParentLearningController({} as any, intervention as any)
+  const accessQueries: any[] = []
+  const projectionQueries: any[] = []
+  const access = {
+    listBoundLearners: async (query: any) => {
+      accessQueries.push(query)
+      return { learners: [{ learnerRef: 'student:8', displayName: '小明' }], auditRef: 'audit:1' }
+    },
+  }
+  const projection = {
+    read: async (query: any) => {
+      projectionQueries.push(query)
+      return {
+        view: 'guardian_learning_overview',
+        child: { displayName: '小明', gradeName: '八年级' },
+        summary: { pendingTasks: 1, completedTasks: 0, recentMicroAssessments: 1, initialMasteryCount: 0 },
+        tasks: [],
+        weakKnowledgePoints: [],
+      }
+    },
+  }
+  const parent = new ParentLearningController(intervention as any, access as any, projection as any)
   const student = new StudentLearningReminderController(intervention as any)
   const parentReq = {
     user: { id: 3, roles: ['parent'] },
@@ -42,6 +62,14 @@ test('family reminder HTTP adapters route requests only through Intervention', a
     shortcut: 'start_now',
     message: '今晚先完成这次复测。',
   }, parentReq)
+  assert.deepEqual(await parent.getChildren(parentReq), [{
+    id: 8,
+    name: '小明',
+    avatar: null,
+    relation: '',
+    gradeName: '',
+  }])
+  assert.equal((await parent.getOverview(8, parentReq)).child.name, '小明')
   await parent.getReminders(parentReq)
 
   await student.getReminders({
@@ -106,5 +134,15 @@ test('family reminder HTTP adapters route requests only through Intervention', a
     view: 'learner_support_inbox',
     actor: { actorId: 'student:8', role: 'student' },
     requestId: 'request-student-1',
+  }])
+  assert.deepEqual(accessQueries.map(query => query.actor), [{ actorId: 'parent:3', role: 'parent' }])
+  assert.deepEqual(projectionQueries.map(query => ({
+    view: query.view,
+    actor: query.actor,
+    learnerRef: query.learnerRef,
+  })), [{
+    view: 'guardian_learning_overview',
+    actor: { actorId: 'parent:3', role: 'parent' },
+    learnerRef: 'student:8',
   }])
 })

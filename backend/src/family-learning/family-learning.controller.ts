@@ -1,7 +1,11 @@
 import { Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Req } from '@nestjs/common'
 import {
   INTERVENTION,
+  LEARNING_ACCESS,
+  LEARNING_PROJECTION,
   LearningCoreError,
+  type LearningAccess,
+  type LearningProjection,
   type Intervention,
   type ParentSupportReply,
   type ParentSupportShortcut,
@@ -11,21 +15,77 @@ import {
   learningCoreHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
-import { FamilyLearningService } from './family-learning.service'
 
 @Controller('parent')
 export class ParentLearningController {
   constructor(
-    private readonly service: FamilyLearningService,
     @Inject(INTERVENTION) private readonly intervention: Intervention,
+    @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
+    @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
   ) {}
 
   @Get('children')
-  getChildren(@Req() req: any) { return this.service.getChildren(req.user.id) }
+  async getChildren(@Req() req: any) {
+    try {
+      this.assertRole(req, 'parent')
+      const result = await this.access.listBoundLearners({
+        actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
+        capability: 'learner_insight.read',
+        context: learningCoreHttpContext(req),
+      })
+      return result.learners.map(learner => ({
+        id: this.readId(learner.learnerRef, 'student'),
+        name: learner.displayName,
+        avatar: null,
+        relation: '',
+        gradeName: '',
+      }))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
 
   @Get('children/:childId/learning-overview')
-  getOverview(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
-    return this.service.getOverview(req.user.id, childId)
+  async getOverview(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
+    try {
+      this.assertRole(req, 'parent')
+      const result = await this.projection.read({
+        view: 'guardian_learning_overview',
+        actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
+        learnerRef: `student:${childId}`,
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'guardian_learning_overview') {
+        throw new LearningCoreError('dependency_unavailable', '家长学习概览返回无效')
+      }
+      return {
+        child: {
+          id: childId,
+          name: result.child.displayName,
+          avatar: null,
+          gradeName: result.child.gradeName,
+        },
+        summary: result.summary,
+        tasks: result.tasks.map(task => ({
+          id: this.readId(task.taskRef, 'daily-task'),
+          title: task.title,
+          description: task.description,
+          status: task.status,
+          taskDate: task.scheduledFor,
+        })),
+        weakKnowledgePoints: result.weakKnowledgePoints.map(point => ({
+          id: this.readId(point.knowledgePointRef, 'knowledge-point'),
+          name: point.displayName,
+          chapterTitle: point.chapterTitle,
+          attempts: point.attempts,
+          latestScore: point.latestScore,
+          initialMastery: point.initialMastery,
+        })),
+        privacyBoundary: '仅展示任务、测评结果和知识点状态，不展示学生与 AI 的私密问答内容。',
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Post('children/:childId/tasks/:taskId/reminders')
@@ -69,6 +129,15 @@ export class ParentLearningController {
     if (!req.user?.roles?.includes(role)) {
       throw new LearningCoreError('forbidden', '仅家长可操作家庭学习提醒')
     }
+  }
+
+  private readId(ref: string, prefix: string): number {
+    const matched = new RegExp(`^${prefix}:(\\d+)$`).exec(ref)
+    const id = Number(matched?.[1])
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw new LearningCoreError('dependency_unavailable', '家长学习数据返回无效')
+    }
+    return id
   }
 }
 
