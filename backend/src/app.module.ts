@@ -26,6 +26,7 @@ import { StudentV2Module } from './student-v2/student-v2.module'
 import { OcrModule } from './ocr/ocr.module'
 import { AppController } from './app.controller'
 import { LearningRuntimeNestModule } from './learning-runtime/learning-runtime.nest-module'
+import { FamilyLearningModule } from './family-learning/family-learning.module'
 import { ParentLearningProjectionNestModule } from './parent/parent-learning-projection.nest-module'
 import { TeacherLearningProjectionNestModule } from './teacher/teacher-learning-projection.nest-module'
 
@@ -33,7 +34,7 @@ import { TeacherLearningProjectionNestModule } from './teacher/teacher-learning-
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }),
     CommonModule, DatabaseModule,
-    AuthModule, UsersModule, RolesModule, PermissionsModule,
+    AuthModule, UsersModule, RolesModule, PermissionsModule, FamilyLearningModule,
     GradesModule, SubjectsModule, TextbooksModule, ClassesModule, ProjectsModule, CoursesAdminModule, AiModelsModule, StudentModule, KnowledgeAdminModule, PromptAdminModule, KbInstructionsModule, RagModule, CourseGenPromptsModule, AdapterRegistryModule, OutlineModule, BlockifyModule, OcrModule, StudentV2Module, LearningRuntimeNestModule,
     ParentLearningProjectionNestModule,
     TeacherLearningProjectionNestModule,

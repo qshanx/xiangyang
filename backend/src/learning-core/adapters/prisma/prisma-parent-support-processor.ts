@@ -290,6 +290,7 @@ export class PrismaParentSupportProcessor implements ParentSupportProcessor {
       learnerRef: `student:${row.childId}`,
       taskRef: `daily-task:${row.dailyTaskId}`,
       taskTitle: row.dailyTask.title,
+      correlationId: row.correlationId,
       shortcut: row.shortcut as ParentSupportReminder['shortcut'],
       message: row.message,
       status: row.status as ParentSupportReminder['status'],

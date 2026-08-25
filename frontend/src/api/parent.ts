@@ -1,0 +1,47 @@
+import request from './request'
+
+function commandHeaders(correlationId?: string) {
+  const requestId = crypto.randomUUID()
+  return {
+    'x-request-id': requestId,
+    'idempotency-key': requestId,
+    'x-correlation-id': correlationId || requestId,
+  }
+}
+
+export function getParentChildren() {
+  return request.get('/parent/children')
+}
+
+export function getChildLearningOverview(childId: number) {
+  return request.get(`/parent/children/${childId}/learning-overview`)
+}
+
+export function sendTaskReminder(
+  childId: number,
+  taskId: number,
+  data: { shortcut: 'start_now' | 'need_help' | 'talk_tonight'; message?: string },
+) {
+  return request.post(`/parent/children/${childId}/tasks/${taskId}/reminders`, data, {
+    headers: commandHeaders(),
+  })
+}
+
+export function getParentReminders() {
+  return request.get('/parent/reminders')
+}
+
+export function getStudentLearningReminders() {
+  return request.get('/student/learning-reminders')
+}
+
+export function replyToLearningReminder(
+  supportRef: string,
+  reply: '知道了' | '马上开始' | '需要帮助',
+  correlationId: string,
+) {
+  const reminderId = Number(supportRef.replace('learning-reminder:', ''))
+  return request.patch(`/student/learning-reminders/${reminderId}/reply`, { reply }, {
+    headers: commandHeaders(correlationId),
+  })
+}

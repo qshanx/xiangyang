@@ -6,6 +6,7 @@
   </div>
 
   <template v-else-if="data">
+    <StudentLearningReminders />
     <!-- ═══ 顶部问候 + 学习指数 ═══ -->
     <div class="welcome-section">
       <div class="welcome-text">
@@ -153,6 +154,7 @@ import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
 import { ElMessage } from 'element-plus'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
+import StudentLearningReminders from '@/components/StudentLearningReminders.vue'
 
 const router = useRouter()
 const loading = ref(true)

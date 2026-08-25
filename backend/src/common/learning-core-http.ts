@@ -5,6 +5,7 @@ import {
   type LearningAccessContext,
   type LearningCoreErrorCode,
 } from '../learning-core/public/v1'
+import type { CommandContext } from '../learning-core/public/v1/learning-unit.interface'
 
 const statusByCode: Record<LearningCoreErrorCode, number> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
@@ -27,6 +28,14 @@ export function learningCoreHttpContext(req: any): LearningAccessContext {
     requestId,
     correlationId: readHeader(req, 'x-correlation-id') || requestId,
     occurredAt: new Date().toISOString(),
+  }
+}
+
+export function learningCoreCommandHttpContext(req: any): CommandContext {
+  const context = learningCoreHttpContext(req)
+  return {
+    ...context,
+    idempotencyKey: readHeader(req, 'idempotency-key') || context.requestId,
   }
 }
 

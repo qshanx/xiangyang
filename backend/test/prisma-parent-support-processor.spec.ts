@@ -91,6 +91,7 @@ test('Prisma parent support Adapter preserves task ownership, idempotency and re
     learnerRef: 'student:8',
     taskRef: 'daily-task:77',
     taskTitle: '复测：代入消元法',
+    correlationId: 'cycle-support-1',
     shortcut: 'start_now',
     message: '今晚先完成这次复测。',
     status: 'sent',

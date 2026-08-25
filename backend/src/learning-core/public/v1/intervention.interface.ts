@@ -65,6 +65,7 @@ export type ParentSupportReminder = {
   learnerRef: string
   taskRef: string
   taskTitle: string
+  correlationId: string
   shortcut: ParentSupportShortcut
   message: string | null
   status: 'sent' | 'replied'
