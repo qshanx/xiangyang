@@ -4,6 +4,7 @@ import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters
 import { TeachbackHandler } from '../src/learning-core/implementation/teachback-handler'
 import type { ExplainReasoningCommand } from '../src/learning-core/public/v1'
 import type { TeachbackEvaluator } from '../src/learning-core/implementation/ports'
+import { PrismaLearningTaskScheduler } from '../src/learning-core/adapters/prisma/prisma-learning-task-scheduler'
 
 test('a passed Feynman teachback creates initial mastery and schedules spaced retest', async () => {
   const evidence = new InMemoryLearningEvidence()
@@ -16,6 +17,7 @@ test('a passed Feynman teachback creates initial mastery and schedules spaced re
     knowledgePointRefs: ['knowledge-point:12'],
     occurredAt: '2026-08-24T08:00:00.000Z',
     result: { status: 'completed', score: 100, correct: true },
+    evidence: { refs: ['question:1', 'question:2', 'question:3'] },
   }], { requestId: 'request-micro', correlationId: 'cycle-1' })
   const evaluator: TeachbackEvaluator = {
     evaluate: async () => ({
@@ -26,14 +28,26 @@ test('a passed Feynman teachback creates initial mastery and schedules spaced re
       feedback: '概念、依据和步骤都讲清楚了。',
     }),
   }
-  const handler = new TeachbackHandler(evaluator, evidence)
+  const scheduled: any[] = []
+  const scheduler = new PrismaLearningTaskScheduler({
+    chapter: {
+      findUnique: async () => ({ id: 41, title: '代入消元法' }),
+    },
+    studyTasksDaily: {
+      upsert: async args => {
+        scheduled.push(args)
+        return { id: 77, taskDate: (args as any).create.taskDate }
+      },
+    },
+  })
+  const handlerWithScheduler = new TeachbackHandler(evaluator, evidence, scheduler)
   const command: ExplainReasoningCommand = {
     type: 'explain_reasoning',
     actor: { actorId: 'student:8', role: 'student' },
     context: {
       requestId: 'request-teachback',
       idempotencyKey: 'teachback-1',
-      correlationId: 'cycle-1',
+      correlationId: 'untrusted-http-correlation',
       causationId: 'micro-1',
       occurredAt: '2026-08-24T09:00:00.000Z',
     },
@@ -44,7 +58,7 @@ test('a passed Feynman teachback creates initial mastery and schedules spaced re
     explanation: '我先把一个未知数用另一个未知数表示，再代入第二个方程消元。',
   }
 
-  const outcome = await handler.execute(command)
+  const outcome = await handlerWithScheduler.execute(command)
   const facts = await evidence.query({
     learnerRef: 'student:8',
     behaviorTypes: ['teachback_submitted'],
@@ -68,16 +82,103 @@ test('a passed Feynman teachback creates initial mastery and schedules spaced re
     },
     mastery: 'initial_mastery',
     retest: {
-      earliestAt: '2026-08-27T09:00:00.000Z',
-      latestAt: '2026-08-31T09:00:00.000Z',
+      earliestAt: '2026-08-27T00:00:00.000Z',
+      latestAt: '2026-08-31T23:59:59.999Z',
     },
-    evidenceRefs: ['learning-evidence:2'],
+    nextTask: {
+      taskRef: 'daily-task:77',
+      dueAt: '2026-08-27T00:00:00.000Z',
+    },
+    evidenceRefs: ['learning-evidence:2', 'learning-evidence:3'],
     nextAction: 'spaced_retest',
   })
+  assert.equal(scheduled.length, 1)
   assert.equal(facts.records.length, 1)
   assert.equal(facts.records[0].behaviorType, 'teachback_submitted')
   if (facts.records[0].behaviorType !== 'teachback_submitted') assert.fail('expected teachback evidence')
   assert.equal(facts.records[0].result.status, 'completed')
   assert.equal(facts.records[0].result.correct, true)
   assert.equal(facts.records[0].result.score, 100)
+  assert.equal(facts.records[0].correlationId, 'cycle-1')
+  assert.equal(facts.records[0].causationId, 'learning-evidence:1')
+  const schedules = await evidence.query({
+    learnerRef: 'student:8',
+    behaviorTypes: ['retest_scheduled'],
+    sourceRef: 'daily-task:77',
+  })
+  assert.equal(schedules.records.length, 1)
+  assert.deepEqual(schedules.records[0].evidence?.refs, ['learning-evidence:2'])
+  assert.equal(schedules.records[0].correlationId, 'cycle-1')
+})
+
+test('same-key teachback retry resumes scheduling from the accepted original fact', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  await evidence.record([{
+    idempotencyKey: 'micro-retry-1',
+    learnerRef: 'student:8',
+    behaviorType: 'practice_submitted',
+    source: { type: 'practice', ref: 'micro-assessment:41-2' },
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: ['knowledge-point:12'],
+    occurredAt: '2026-08-24T08:00:00.000Z',
+    result: { status: 'completed', score: 100, correct: true },
+    evidence: { refs: ['question:1', 'question:2', 'question:3'] },
+  }], { requestId: 'request-micro-retry', correlationId: 'cycle-retry-1' })
+  let evaluatorCalls = 0
+  let schedulerCalls = 0
+  const handler = new TeachbackHandler(
+    {
+      evaluate: async () => {
+        evaluatorCalls += 1
+        return {
+          conceptCorrect: true,
+          evidenceUsed: true,
+          logicalSteps: true,
+          followUpHandled: true,
+          feedback: '通过',
+        }
+      },
+    },
+    evidence,
+    {
+      schedule: async request => {
+        schedulerCalls += 1
+        assert.equal(request.cycleRef, 'learning-evidence:2')
+        if (schedulerCalls === 1) throw new Error('task store unavailable')
+        return { taskRef: 'daily-task:78', dueAt: request.dueAt }
+      },
+    },
+  )
+  const command: ExplainReasoningCommand = {
+    type: 'explain_reasoning',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-teachback-retry-1',
+      idempotencyKey: 'teachback-retry-1',
+      correlationId: 'untrusted-http-1',
+      occurredAt: '2026-08-24T09:00:00.000Z',
+    },
+    unitRef: 'lesson:41',
+    assessmentRef: 'micro-assessment:41-2',
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: ['knowledge-point:12'],
+    explanation: '我先说明概念，再列出步骤。',
+  }
+
+  await assert.rejects(() => handler.execute(command), /task store unavailable/)
+  const outcome = await handler.execute({
+    ...command,
+    context: {
+      ...command.context,
+      requestId: 'request-teachback-retry-2',
+      correlationId: 'untrusted-http-2',
+      occurredAt: '2026-09-01T09:00:00.000Z',
+    },
+  })
+
+  assert.equal(evaluatorCalls, 1)
+  assert.equal(schedulerCalls, 2)
+  assert.equal(outcome.correlationId, 'cycle-retry-1')
+  assert.equal(outcome.retest?.earliestAt, '2026-08-27T00:00:00.000Z')
+  assert.deepEqual(outcome.evidenceRefs, ['learning-evidence:2', 'learning-evidence:3'])
 })

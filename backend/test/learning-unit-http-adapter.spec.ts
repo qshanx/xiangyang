@@ -536,6 +536,79 @@ test('legacy practice submit adapts the three-question LearningUnit result witho
   })
 })
 
+test('student spaced-retest HTTP Adapter passes only task identity and three answers to LearningUnit', async () => {
+  const commands: any[] = []
+  const learningUnit = {
+    execute: async (command: any) => {
+      commands.push(command)
+      return {
+        unitId: 'lesson:41',
+        correlationId: command.context.correlationId,
+        stateVersion: 3,
+        state: 'completed',
+        retest: {
+          taskRef: 'daily-task:77',
+          total: 3,
+          correct: 3,
+          score: 100,
+          items: [],
+        },
+        mastery: 'stable_mastery',
+        wrongQuestionRefs: [],
+        evidenceRefs: ['learning-evidence:21', 'learning-evidence:22'],
+        nextAction: 'continue',
+      }
+    },
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentController(
+    {} as any,
+    {} as any,
+    {} as any,
+    learningUnit,
+    {} as any,
+  )
+
+  const result = await controller.submitSpacedRetest(
+    41,
+    {
+      taskId: 77,
+      answers: [
+        { questionId: 1, answer: 'A' },
+        { questionId: 2, answer: 'B' },
+        { questionId: 3, answer: 'C' },
+      ],
+    },
+    {
+      user: { id: 8 },
+      headers: {
+        'x-request-id': 'request-retest-1',
+        'idempotency-key': 'retest-1',
+        'x-correlation-id': 'cycle-1',
+      },
+    },
+  )
+
+  assert.deepEqual(commands[0], {
+    type: 'submit_spaced_retest',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-retest-1',
+      idempotencyKey: 'retest-1',
+      correlationId: 'cycle-1',
+      occurredAt: commands[0].context.occurredAt,
+    },
+    unitRef: 'lesson:41',
+    taskRef: 'daily-task:77',
+    responses: [
+      { questionRef: 'question:1', answer: 'A' },
+      { questionRef: 'question:2', answer: 'B' },
+      { questionRef: 'question:3', answer: 'C' },
+    ],
+  })
+  assert.equal(result.mastery, 'stable_mastery')
+})
+
 test('wrong-question review exposes resolved while preserving legacy fields and optional variant practice', async () => {
   const commands: any[] = []
   let correctionResolved = true

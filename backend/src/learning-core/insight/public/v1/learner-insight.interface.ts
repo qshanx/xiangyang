@@ -3,6 +3,7 @@ export type LearnerInsightStage =
   | 'needs_reinforcement'
   | 'awaiting_teachback'
   | 'initial_mastery'
+  | 'stable_mastery'
 
 export type KnowledgePointInsight = {
   knowledgePointRef: string

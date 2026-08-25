@@ -6,6 +6,7 @@ export type LearningProjectionStage =
   | 'needs_reinforcement'
   | 'awaiting_teachback'
   | 'initial_mastery'
+  | 'stable_mastery'
 
 export type LearningProjectionQuery = {
   view: 'learner_insight'

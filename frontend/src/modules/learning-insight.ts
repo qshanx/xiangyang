@@ -5,6 +5,7 @@ export type LearningInsightStage =
   | 'needs_reinforcement'
   | 'awaiting_teachback'
   | 'initial_mastery'
+  | 'stable_mastery'
 
 export type LearningInsightProjection = {
   learnerRef: string
@@ -71,6 +72,7 @@ const visibleStages = [
   { stage: 'needs_reinforcement', label: '需要强化' },
   { stage: 'awaiting_teachback', label: '等待思路阐述' },
   { stage: 'initial_mastery', label: '初步掌握' },
+  { stage: 'stable_mastery', label: '稳定掌握' },
   { stage: 'insufficient_data', label: '证据积累中' },
 ] as const
 const learningInsightStages = new Set<LearningInsightStage>(visibleStages.map(item => item.stage))

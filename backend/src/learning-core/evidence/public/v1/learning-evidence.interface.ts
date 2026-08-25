@@ -5,6 +5,8 @@ export type LearningEvidenceBehaviorType =
   | 'lesson_completed'
   | 'task_completed'
   | 'teachback_submitted'
+  | 'retest_scheduled'
+  | 'retest_submitted'
   | 'legacy_imported'
 
 export type LearningEvidenceSource = {
@@ -49,6 +51,12 @@ export type TaskCompletedEvidenceResult = LearningEvidenceBaseResult & {
   taskType: LearningTaskType
 }
 
+export type RetestScheduledEvidenceResult = LearningEvidenceBaseResult & {
+  status: 'completed' | 'observed'
+  earliestAt: string
+  latestAt: string
+}
+
 export type LessonCompletedEvidenceResult = LearningEvidenceBaseResult & {
   status: 'completed' | 'observed'
   completion: 'created' | 'updated'
@@ -62,6 +70,25 @@ export type LearningEvidenceDetails = {
   refs?: string[]
   summary?: string
   inputHash?: string
+  assessment?: {
+    items: Array<{
+      questionRef: string
+      correct: boolean
+      title?: string
+      type?: string
+      userAnswer?: string
+      correctAnswer?: string
+      analysis?: string | null
+    }>
+  }
+  teachback?: {
+    conceptCorrect: boolean
+    evidenceUsed: boolean
+    logicalSteps: boolean
+    followUpHandled: boolean
+    feedback: string
+    followUpQuestion?: string
+  }
 }
 
 type LearningEvidenceFactBase = {
@@ -103,6 +130,16 @@ export type LearningEvidenceFact = LearningEvidenceFactBase & (
       behaviorType: 'teachback_submitted'
       source: LearningEvidenceSource & { type: 'teachback' }
       result: AssessedEvidenceResult
+    }
+  | {
+      behaviorType: 'retest_submitted'
+      source: LearningEvidenceSource & { type: 'task' }
+      result: AssessedEvidenceResult
+    }
+  | {
+      behaviorType: 'retest_scheduled'
+      source: LearningEvidenceSource & { type: 'task' }
+      result: RetestScheduledEvidenceResult
     }
   | {
       behaviorType: 'legacy_imported'

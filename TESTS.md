@@ -24,6 +24,7 @@
 | TEST-EVIDENCE-001 | 未来受信任 Module 只通过 v1 Interface 写入和查询类型化学习事实 | `learning-evidence-interface.spec.ts` 的 In-memory/Prisma Adapter 场景 | 已覆盖 |
 | TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
 | TEST-EVIDENCE-003 | V2 LearningUnit Ask 在同一消息事务写入 `tutor_answered`，外部 HTTP 兼容形状不新增字段 | `learning-evidence-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
+| TEST-RETEST-001 | 只有系统绑定的第 3—7 天间隔复测，且可追溯同轮、同课时、3 道不重复微测 3/3、满分费曼阐述和完整知识点集时，再次 3/3 才形成 `stable_mastery`；复测状态/证据原子且任务完成仍由 Intervention 单一拥有，同键重试可收口 | `learning-cycle-teachback.spec.ts`、`learning-cycle-spaced-retest.spec.ts`、`learning-evidence-spaced-retest.spec.ts`、`learner-insight-interface.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖 |
 | TEST-CORRECTION-001 | 错题订正只经 LearningUnit；错题状态、复盘记录与证据同事务，重放/冲突稳定；列表/订正 HTTP 暴露 `resolved` 并保留旧字段兼容，旧掌握位不能覆盖订正事实 | `learning-cycle-correction.spec.ts`、`learning-evidence-correction.spec.ts`、`learning-unit-http-adapter.spec.ts`、`wrong-question-list-status.spec.ts`、前端 `wrong-question-correction-status.spec.mjs` | 已覆盖 |
 | TEST-CORRECTION-002 | 未来 Module 通过根 v1 的 WrongQuestionBook 读取稳定引用；仅合法学生本人可读，依赖异常、畸形引用/ISO 时间/计数/状态失败关闭，Prisma 窄 Store 不使用 `any`；旧掌握位只存于学生 HTTP 私有兼容 Reader，路由/字段兼容且不再调用 StudentService | `wrong-question-book-interface.spec.ts`、`wrong-question-list-status.spec.ts`、`wrong-question-book-http-adapter.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
 | TEST-JOURNEY-001 | 未来 Module 只通过根 v1 的 `LearnerCourseJourney.read` 读取本人课程列表/课程/课时；直接与班级项目授权、Prisma 多表拼装、进度和跨章导航隐藏在 Reader；越权详情与畸形依赖结果失败关闭；三条旧 HTTP 路由和数字 ID/`isFree` JSON 保持兼容 | `learner-course-journey-interface.spec.ts`、`learner-course-journey-prisma.spec.ts`、`learner-course-journey-http-adapter.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
@@ -207,3 +208,15 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 | 后端 Projection/Access Seam | Access/Projection Interface、Prisma 与三角色 HTTP 7 个 spec | 36/36 通过；教师清单只返回活跃班主任范围，列表允许/拒绝均经审计，非教师在调用 Access 前被拒绝，关系/审计失败映射为稳定 unavailable |
 | 真实 HTTP | `learning-projection-http.smoke.ts` | 学生/家长/教师 JWT、路由和响应包 1/1 通过（需本机回环端口） |
 | 浏览器渲染 | Playwright 模拟 Student StudyAnalysis + Teacher Analytics 授权投影 | 学生 StudyAnalysis 在桌面/390px 下主分析约 207–209ms 显示，画像延迟 3.5s 后约 4.0s 独立出现；教师 Analytics 在桌面/390px 下先读取受信任清单，再显示学生上下文和 skeleton，画像更新标记、授权摘要、失败重试与无学生引导均可见。伪造 URL 姓名不显示；越权 `studentId`、无选择和清单失败均不发起画像请求。两页 body/画像卡溢出均为 0、无非预期 page error；共享 `AppMainLayout` 手机端默认收起侧栏，抽屉打开与遮罩关闭状态通过。 |
+
+## 2026-08-25 间隔复测与稳定掌握实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 完整学习周期 | `learning-cycle-teachback.spec.ts`、`learning-cycle-spaced-retest.spec.ts` | 从同轮 3/3 微测、满分费曼阐述、独立 cycle 任务到第 3—7 天复测；再次 3/3 才稳定掌握，未满分回到强化 |
+| 可信因果与任务权威 | `learning-evidence-task-completion.spec.ts`、`prisma-learning-task-scheduler.spec.ts` | `spaced_retest` 任务缺 schedule/submission 时失败关闭；task source 指向初步掌握事实，schedule→submission→task_completed 同 cycle；任务状态仍只由 Intervention 写 |
+| 原子、幂等与并发 | `learning-evidence-spaced-retest.spec.ts` | `StudyRecord`、可选错题、`retest_submitted` 与 Outbox 同事务；同键重放完整题目结果；`Promise.allSettled` 不同键同 task 在 advisory lock 后只有一次提交 |
+| 补偿恢复 | 费曼调度失败与 Intervention 完成失败的同键跨时重试 | 使用原评估、原发生时间、原 correlation 和完整公开 item 继续收口，不重评、不受窗口过期阻断 |
+| Insight / 三端展示 | `learner-insight-interface.spec.ts`、前端 `learning-insight-summary.spec.mjs` | `retest_submitted` 3/3 派生 `stable_mastery`，未满分派生 `needs_reinforcement`；共享前端 Module 显示稳定掌握 |
+| 对抗审查 | Standards 轴 + 产品 Spec 轴 | 最终 P0/P1/P2 均为 0，scope creep 0 |
+| 全量与构建 | `cd backend && npm test`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 当前工作区后端 513 项中 511 项沙箱内通过，2 项回环端口沙箱外 2/2 通过；提交后 Git 跟踪 105 个 spec、512 项，另1 项为未跟踪家庭测试；前端 32/32，两端构建和 Prisma 校验通过 |

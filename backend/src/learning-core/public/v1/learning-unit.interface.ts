@@ -58,6 +58,15 @@ export type SubmitMicroAssessmentCommand = {
   responses: MicroAssessmentResponse[]
 }
 
+export type SubmitSpacedRetestCommand = {
+  type: 'submit_spaced_retest'
+  actor: ActorContext
+  context: CommandContext
+  unitRef: string
+  taskRef: string
+  responses: MicroAssessmentResponse[]
+}
+
 export type SubmitCorrectionCommand = {
   type: 'submit_correction'
   actor: ActorContext
@@ -226,6 +235,24 @@ export type TeachbackOutcome = {
   nextAction: 'explain_reasoning' | 'spaced_retest'
 }
 
+export type SpacedRetestOutcome = {
+  unitId: string
+  correlationId: string
+  stateVersion: number
+  state: 'completed' | 'correcting' | 'learning'
+  retest: {
+    taskRef: string
+    total: number
+    correct: number
+    score: number
+    items: MicroAssessmentGrade['items']
+  }
+  mastery: 'stable_mastery' | 'needs_reinforcement'
+  wrongQuestionRefs: string[]
+  evidenceRefs: string[]
+  nextAction: 'continue' | 'correction' | 'reteach'
+}
+
 export type LearningMessage = {
   messageRef: string
   conversationRef: string
@@ -253,5 +280,6 @@ export interface LearningUnit {
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
+  execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }

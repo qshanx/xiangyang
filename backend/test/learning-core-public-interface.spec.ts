@@ -194,9 +194,33 @@ test('the public LearningUnit Interface does not expose implementation ports', (
     'VariantPracticeHandler',
     'TeachbackEvaluator',
     'LearningTaskScheduler',
+    'SpacedRetestRecorder',
   ]) {
     assert.doesNotMatch(source, new RegExp(`interface ${internalPort}`))
   }
+})
+
+test('spaced retest delegates task completion to the single Intervention owner', () => {
+  const recorder = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/adapters/prisma/prisma-spaced-retest-recorder.ts',
+  ), 'utf8')
+  const handler = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/implementation/spaced-retest-handler.ts',
+  ), 'utf8')
+  const taskCompletion = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/adapters/prisma/prisma-task-completion-processor.ts',
+  ), 'utf8')
+
+  assert.doesNotMatch(recorder, /studyTasksDaily|task_completed/)
+  assert.match(recorder, /pg_advisory_xact_lock/)
+  assert.match(handler, /Intervention/)
+  assert.match(handler, /intervention\.dispatch\(\{/)
+  assert.match(taskCompletion, /behaviorTypes: \['retest_scheduled'\]/)
+  assert.match(taskCompletion, /behaviorTypes: \['retest_submitted'\]/)
+  assert.match(taskCompletion, /record\.evidenceRef === request\.context\.causationId/)
 })
 
 test('the canonical numeric reference policy remains an internal learning-core seam', () => {

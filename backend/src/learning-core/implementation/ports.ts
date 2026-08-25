@@ -98,10 +98,46 @@ export interface LearningTaskScheduler {
   schedule(request: {
     learnerRef: string
     unitRef: string
+    cycleRef: string
     type: 'spaced_retest'
     dueAt: string
   }): Promise<{
     taskRef: string
     dueAt: string
   }>
+}
+
+export type SpacedRetestRecordRequest = {
+  learnerRef: string
+  context: CommandContext
+  unitRef: string
+  taskRef: string
+  responses: MicroAssessmentResponse[]
+  grade: MicroAssessmentGrade
+  knowledgePointRefs: string[]
+  score: number
+  allCorrect: boolean
+  summary: string
+  inputHash: string
+}
+
+export type SpacedRetestRecordResult = {
+  stateVersion: number
+  correlationId: string
+  grade: MicroAssessmentGrade
+  knowledgePointRefs: string[]
+  score: number
+  allCorrect: boolean
+  wrongQuestionRefs: string[]
+  evidenceRefs: string[]
+}
+
+export interface SpacedRetestRecorder {
+  findReplay(request: {
+    learnerRef: string
+    taskRef: string
+    idempotencyKey: string
+    inputHash: string
+  }): Promise<SpacedRetestRecordResult | undefined>
+  record(request: SpacedRetestRecordRequest): Promise<SpacedRetestRecordResult>
 }

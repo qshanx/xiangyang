@@ -53,6 +53,7 @@
 | GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
 | POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
+| POST | `/lessons/:id/spaced-retest` | `{ taskId, answers }`，`answers` 固定 3 题；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `LearningUnit.submit_spaced_retest` 核对系统调度任务、第 3—7 天窗口、同轮 3/3 微测与费曼阐述；再次 3/3 才返回 `stable_mastery`，任务完成内部委托给 `Intervention.complete_task` |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
 | GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态 |
@@ -215,6 +216,7 @@ interface LearningUnit {
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
+  execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }
 ```
@@ -230,6 +232,8 @@ interface LearningUnit {
 - `/student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。Adapter 原样公开核心 `correction.resolved`，同时保留数值型 `isMastered` 旧字段；新调用方必须使用 `resolved` 表达“本题订正已解决”，不得把任一字段解释为知识点掌握。
 - 2/3 微测的 `MicroAssessmentOutcome.wrongQuestionRefs` 直接返回已创建/累积的错题引用，调用方不能通过查表推测。
 - 3 题微测的题目、用户答案、判定、错误时正确答案和解析由 LearningUnit 结果直接提供；Controller 不查题库、不重新判题。`/student/practice/submit` 与 `/student/lessons/:id/micro-assessment` 共用同一命令构造和状态机，前者只映射旧响应字段。
+- `SubmitSpacedRetestCommand` 只含学生 actor、追踪上下文、课时引用、每日任务引用和 3 道回答。核心从微测事实恢复可信周期，并通过 `retest_scheduled → teachback_submitted → practice_submitted` 链路验证同课时、同轮次、3 道不重复题与完整知识点集；调用方不提交掌握等级、时间窗或证据引用。
+- 复测的 `StudyRecord`、可选错题与 `retest_submitted` 在 LearningUnit 内同事务；同一任务在事务 advisory lock 内重查，不同幂等键并发也只能提交一次。`StudyTasksDaily` 状态与 `task_completed` 仍只由 Intervention 写入；`spaced_retest` 子类任务缺失 schedule，或缺失同 cycle 的 `retest_submitted` 因果时，通用任务完成入口失败关闭。若费曼调度或任务完成依赖暂时失败，必须携带原 `Idempotency-Key` 重试；核心使用已接受事实的原时间、原周期、原评估和完整公开结果继续收口，不重评或丢失正确答案/解析；换键不会重复提交同一任务。
 - 订正解决后，实现按同课时、共享知识点、排除原题、难度/题号稳定排序选择可选 `variantPractice`；无候选时返回 `repeat_micro_assessment`，不回滚已完成订正。
 - `SubmitVariantPracticeCommand` 仅接受已解决原错题的同课时、共享知识点且非原题的候选。`StudyRecord`、新增/累积变式错题和 `practice_submitted` 证据同事务；正确后回到新一轮 3 题微测。
 
@@ -342,7 +346,7 @@ interface LearningEvidence {
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
 - `query` 提供按学生、行为、来源和数量裁剪的事实读取，并以 `occurredAt + evidenceId` 复合顺序返回不透明游标；调用方不接触 Prisma Model、表名或裸数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
-- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、错题订正、变式题、`LearnerCourseProgress.complete` 和 `Intervention.complete_task` 会写入类型化证据。Ask、微测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
+- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、间隔复测、错题订正、变式题、`LearnerCourseProgress.complete` 和 `Intervention.complete_task` 会写入类型化证据。Ask、微测、复测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测、复测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
 - V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
@@ -380,7 +384,7 @@ interface LearnerInsightReader {
 
 - Nest 组装会订阅 `learning-evidence.recorded.v1`。生产消费者以 eventId 保存处理凭证，并在同一事务更新 Insight 快照；相同事件重复交付返回 duplicate，不重复累计。
 - 同一学生的事件在 PostgreSQL 事务级锁内串行归约。状态先后使用 `occurredAt + 数字 evidenceId`，较旧或同毫秒低序号事实不能覆盖较新阶段。
-- 当前知识点阶段只有 `insufficient_data | needs_reinforcement | awaiting_teachback | initial_mastery`。普通微测满分进入等待阐述，满分阐述进入初步掌握；变式练习或纠错不能单独提升掌握等级。
+- 当前知识点阶段为 `insufficient_data | needs_reinforcement | awaiting_teachback | initial_mastery | stable_mastery`。普通微测 3/3 进入等待阐述，满分阐述进入初步掌握；只有第 3—7 天内同轮、同知识点集的间隔复测再次 3/3 才进入稳定掌握，未满分回到需要巩固。变式练习或纠错不能单独提升掌握等级。
 - 快照返回 `sourceVersion/evidenceCount/asOf/correlationId/recentEvidenceRefs`、活动计数和知识点证据计数。无事实时明确返回数据不足，不生成标签。
 - 内部重建逐页回放 LearningEvidence，并在学生级锁内校验起始 `sourceVersion`后原子替换该学生快照和处理凭证；遇到实时事件竞争则重放，且重建一个学生不能影响其他学生的幂等状态。
 - 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。三端 `learning-insight` 已只经 `LearningProjection` 间接读取。当前不发布 insight updated 事件。

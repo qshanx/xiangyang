@@ -24,6 +24,7 @@ import type {
   SubmitMicroAssessmentCommand,
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
+  SubmitSpacedRetestCommand,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 import { throwLearningCoreHttpException } from '../common/learning-core-http'
@@ -453,6 +454,35 @@ export class StudentController {
       ...(body.followUpQuestion ? { followUpQuestion: body.followUpQuestion } : {}),
       ...(body.followUpAnswer ? { followUpAnswer: body.followUpAnswer } : {}),
       ...(body.modelId ? { modelRef: `model:${body.modelId}` } : {}),
+    }
+    return this.learningUnit.execute(command)
+  }
+
+  @Post('lessons/:id/spaced-retest')
+  submitSpacedRetest(
+    @Param('id', ParseIntPipe) lessonId: number,
+    @Body() body: {
+      taskId: number
+      answers: { questionId: number; answer: string }[]
+    },
+    @Req() req: any,
+  ) {
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const command: SubmitSpacedRetestCommand = {
+      type: 'submit_spaced_retest',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        occurredAt: new Date().toISOString(),
+      },
+      unitRef: `lesson:${lessonId}`,
+      taskRef: `daily-task:${body.taskId}`,
+      responses: (body.answers || []).map(answer => ({
+        questionRef: `question:${answer.questionId}`,
+        answer: answer.answer,
+      })),
     }
     return this.learningUnit.execute(command)
   }

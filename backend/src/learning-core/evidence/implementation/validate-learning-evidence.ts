@@ -50,6 +50,10 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       isCanonicalNumericLearningRef(ref, 'knowledge-point')
     ))
     || !(fact.evidence?.refs || []).every(isCanonicalLearningRef)
+    || !(fact.evidence?.assessment?.items || []).every(item => (
+      isCanonicalNumericLearningRef(item.questionRef, 'question')
+      && typeof item.correct === 'boolean'
+    ))
     || (fact.behaviorType === 'tutor_answered'
       && fact.result.retrieval?.knowledgeBaseRef !== undefined
       && !isCanonicalNumericLearningRef(
@@ -66,7 +70,9 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
   }
   if (fact.source.type === 'legacy_import' || fact.result.status === 'failed') return
 
-  if (fact.behaviorType === 'practice_submitted' || fact.behaviorType === 'teachback_submitted') {
+  if (fact.behaviorType === 'practice_submitted'
+    || fact.behaviorType === 'teachback_submitted'
+    || fact.behaviorType === 'retest_submitted') {
     if (typeof fact.result.score !== 'number' || typeof fact.result.correct !== 'boolean') {
       throw new LearningCoreError(
         'invalid_command',
@@ -76,6 +82,31 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
     if (fact.result.score < 0 || fact.result.score > 100) {
       throw new LearningCoreError('invalid_command', `${fact.behaviorType} score must be between 0 and 100`)
     }
+  }
+  if (fact.evidence?.assessment
+    && (fact.behaviorType !== 'retest_submitted'
+      || fact.evidence.assessment.items.length !== 3
+      || new Set(
+        fact.evidence.assessment.items.map(item => item.questionRef),
+      ).size !== 3)) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'assessment evidence is only valid for a three-question spaced retest',
+    )
+  }
+  if (fact.evidence?.teachback
+    && (fact.behaviorType !== 'teachback_submitted'
+      || !fact.evidence.teachback.feedback.trim()
+      || [
+        fact.evidence.teachback.conceptCorrect,
+        fact.evidence.teachback.evidenceUsed,
+        fact.evidence.teachback.logicalSteps,
+        fact.evidence.teachback.followUpHandled,
+      ].some(value => typeof value !== 'boolean'))) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'teachback details are only valid for a completed teachback',
+    )
   }
   if (fact.behaviorType === 'correction_completed'
     && (typeof fact.result.correct !== 'boolean'
@@ -93,6 +124,15 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       'task_completed evidence requires a supported taskType',
     )
   }
+  if (fact.behaviorType === 'retest_scheduled'
+    && (!isCanonicalUtcInstant(fact.result.earliestAt)
+      || !isCanonicalUtcInstant(fact.result.latestAt)
+      || Date.parse(fact.result.earliestAt) >= Date.parse(fact.result.latestAt))) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'retest_scheduled evidence requires a valid retest window',
+    )
+  }
   if (fact.behaviorType === 'lesson_completed'
     && ((!Number.isInteger(fact.result.durationMinutes) || fact.result.durationMinutes <= 0)
       || !Number.isInteger(fact.result.completedLessons)
@@ -106,6 +146,11 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       'lesson_completed evidence requires valid duration, progress and completion state',
     )
   }
+}
+
+function isCanonicalUtcInstant(value: string): boolean {
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value
 }
 
 function isCanonicalEvidenceSource(source: LearningEvidenceFact['source']): boolean {

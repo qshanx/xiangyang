@@ -50,6 +50,7 @@ defineProps<{
 .insight-needs_reinforcement strong { color: var(--color-danger); }
 .insight-awaiting_teachback strong { color: var(--color-warning); }
 .insight-initial_mastery strong { color: var(--color-success); }
+.insight-stable_mastery strong { color: var(--color-success); }
 .insight-insufficient_data strong { color: var(--color-text-secondary); }
 .insight-fallback, .insight-empty { color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: 1.6; }
 .insight-empty { margin-bottom: 0 !important; }

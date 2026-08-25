@@ -17,6 +17,7 @@ export class PrismaLearningTaskScheduler implements LearningTaskScheduler {
   async schedule(request: Parameters<LearningTaskScheduler['schedule']>[0]) {
     const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
     const lessonId = requireCanonicalNumericLearningRef(request.unitRef, 'lesson')
+    const cycleId = requireCanonicalNumericLearningRef(request.cycleRef, 'learning-evidence')
     const lesson = await this.store.chapter.findUnique({
       where: { id: lessonId },
       select: { id: true, title: true },
@@ -32,16 +33,16 @@ export class PrismaLearningTaskScheduler implements LearningTaskScheduler {
         userId_taskDate_sourceType_sourceId: {
           userId,
           taskDate,
-          sourceType: 'auto_generate',
-          sourceId: lessonId,
+          sourceType: 'spaced_retest',
+          sourceId: cycleId,
         },
       },
       update: { title, description },
       create: {
         userId,
         taskType: 'review',
-        sourceType: 'auto_generate',
-        sourceId: lessonId,
+        sourceType: 'spaced_retest',
+        sourceId: cycleId,
         title,
         description,
         status: 'pending',

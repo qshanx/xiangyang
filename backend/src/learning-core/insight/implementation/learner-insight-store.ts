@@ -14,7 +14,7 @@ export type LearnerInsightState = {
   }
   knowledgePoints: Array<{
     knowledgePointRef: string
-    stage: 'insufficient_data' | 'needs_reinforcement' | 'awaiting_teachback' | 'initial_mastery'
+    stage: 'insufficient_data' | 'needs_reinforcement' | 'awaiting_teachback' | 'initial_mastery' | 'stable_mastery'
     stageEventKey?: string
     evidenceCount: number
     assessmentSubmissions: number

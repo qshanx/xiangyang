@@ -162,6 +162,82 @@ test('reusing a task-completion idempotency key for another task is rejected', a
   assert.equal(harness.state.evidenceRows.length, 1)
 })
 
+test('a scheduled retest task can only be completed by its trusted retest submission', async () => {
+  const harness = createHarness()
+  harness.state.tasks[0].sourceType = 'spaced_retest'
+  harness.state.tasks[0].sourceId = 62
+
+  await assert.rejects(
+    () => harness.intervention.dispatch(taskCommand()),
+    (error: any) => error?.code === 'invalid_state',
+  )
+  assert.equal(harness.state.tasks[0].status, 'pending')
+
+  const schedule = await harness.evidence.record([{
+    idempotencyKey: 'schedule-retest-77',
+    learnerRef: 'student:8',
+    behaviorType: 'retest_scheduled',
+    source: { type: 'task', ref: 'daily-task:77' },
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: [],
+    occurredAt: '2026-08-24T09:00:00.000Z',
+    result: {
+      status: 'completed',
+      earliestAt: '2026-08-27T00:00:00.000Z',
+      latestAt: '2026-08-31T23:59:59.999Z',
+    },
+    evidence: { refs: ['learning-evidence:62'] },
+  }], {
+    requestId: 'request-schedule',
+    correlationId: 'cycle-retest-77',
+    causationId: 'learning-evidence:62',
+  })
+
+  await assert.rejects(
+    () => harness.intervention.dispatch(taskCommand()),
+    (error: any) => error?.code === 'invalid_state',
+  )
+  assert.equal(harness.state.tasks[0].status, 'pending')
+
+  const retest = await harness.evidence.record([{
+    idempotencyKey: 'submit-retest-77',
+    learnerRef: 'student:8',
+    behaviorType: 'retest_submitted',
+    source: { type: 'task', ref: 'daily-task:77' },
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: ['knowledge-point:12'],
+    occurredAt: '2026-08-27T09:00:00.000Z',
+    result: { status: 'completed', score: 100, correct: true },
+    evidence: {
+      refs: ['question:1', 'question:2', 'question:3'],
+      assessment: {
+        items: [
+          { questionRef: 'question:1', correct: true },
+          { questionRef: 'question:2', correct: true },
+          { questionRef: 'question:3', correct: true },
+        ],
+      },
+    },
+  }], {
+    requestId: 'request-retest',
+    correlationId: 'cycle-retest-77',
+    causationId: schedule.results[0].evidenceRef,
+  })
+  const command = taskCommand()
+  const outcome = await harness.intervention.dispatch({
+    ...command,
+    context: {
+      ...command.context,
+      idempotencyKey: 'complete-retest-77',
+      correlationId: 'cycle-retest-77',
+      causationId: retest.results[0].evidenceRef,
+    },
+  })
+
+  assert.equal(outcome.status, 'completed')
+  assert.equal(harness.state.tasks[0].status, 'completed')
+})
+
 test('task state rolls back when task_completed evidence cannot be recorded', async () => {
   const harness = createHarness([77], { evidence: true })
 

@@ -3,6 +3,7 @@ import type {
   CorrectionOutcome,
   ExplainReasoningCommand,
   LearningOutcome,
+  Intervention,
   LearningSourceCitation,
   LearningStreamEvent,
   LearningUnit,
@@ -10,6 +11,8 @@ import type {
   SubmitMicroAssessmentCommand,
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
+  SubmitSpacedRetestCommand,
+  SpacedRetestOutcome,
   TeachbackOutcome,
   VariantPracticeOutcome,
 } from '../../public/v1'
@@ -27,7 +30,9 @@ import type {
   MicroAssessmentGrader,
   MicroAssessmentRecorder,
   TeachbackEvaluator,
+  SpacedRetestRecorder,
 } from '../../implementation/ports'
+import { SpacedRetestHandler } from '../../implementation/spaced-retest-handler'
 
 type InMemoryAnswer = {
   content: string
@@ -41,6 +46,8 @@ type InMemoryLearningUnitOptions = {
   teachbackEvaluator?: TeachbackEvaluator
   correctionAttemptProcessor?: CorrectionAttemptProcessor
   variantPracticeAttemptProcessor?: VariantPracticeAttemptProcessor
+  spacedRetestRecorder?: SpacedRetestRecorder
+  intervention?: Intervention
 }
 
 export class InMemoryLearningUnit implements LearningUnit {
@@ -54,9 +61,10 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
+  execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   async execute(
-    command: AskLearningCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand,
-  ): Promise<LearningOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome> {
+    command: AskLearningCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
+  ): Promise<LearningOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
     if (command.type === 'submit_micro_assessment') {
       return this.submitMicroAssessment(command)
     }
@@ -80,6 +88,20 @@ export class InMemoryLearningUnit implements LearningUnit {
         throw new LearningCoreError('dependency_unavailable', '变式题服务暂不可用')
       }
       return new VariantPracticeHandler(this.options.variantPracticeAttemptProcessor).execute(command)
+    }
+    if (command.type === 'submit_spaced_retest') {
+      if (!this.options.microAssessmentGrader
+        || !this.options.evidence
+        || !this.options.spacedRetestRecorder
+        || !this.options.intervention) {
+        throw new LearningCoreError('dependency_unavailable', '间隔复测服务暂不可用')
+      }
+      return new SpacedRetestHandler(
+        this.options.microAssessmentGrader,
+        this.options.evidence,
+        this.options.spacedRetestRecorder,
+        this.options.intervention,
+      ).execute(command)
     }
     validateAskCommand(command)
     validateLearningSourceCitations(this.answer.sources || [])

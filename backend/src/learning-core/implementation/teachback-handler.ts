@@ -1,4 +1,5 @@
-import type { LearningEvidence } from '../evidence/public/v1'
+import { createHash } from 'node:crypto'
+import type { LearningEvidence, LearningEvidenceRecord } from '../evidence/public/v1'
 import {
   LearningCoreError,
   type ExplainReasoningCommand,
@@ -11,6 +12,13 @@ import {
   isCanonicalNumericLearningRefValue,
 } from './canonical-learning-ref'
 import { validateDependencyRef, validateDependencyRefs } from './validate-learning-ref-result'
+
+type PersistedTeachback = {
+  record: LearningEvidenceRecord & { behaviorType: 'teachback_submitted' }
+  evaluation: TeachbackEvaluation
+  score: number
+  passed: boolean
+}
 
 export class TeachbackHandler {
   constructor(
@@ -35,46 +43,67 @@ export class TeachbackHandler {
     const knowledgePointRefs = microAssessment.knowledgePointRefs.length
       ? microAssessment.knowledgePointRefs
       : command.knowledgePointRefs
-    const evaluation = await this.evaluator.evaluate({
-      learnerRef: command.actor.actorId,
-      unitRef: command.unitRef,
-      assessmentRef: command.assessmentRef,
-      questionRefs: microAssessment.evidence?.refs || [],
-      knowledgePointRefs,
-      explanation: command.explanation,
-      ...(command.followUpQuestion ? { followUpQuestion: command.followUpQuestion } : {}),
-      ...(command.followUpAnswer ? { followUpAnswer: command.followUpAnswer } : {}),
-      ...(command.modelRef ? { modelRef: command.modelRef } : {}),
-    })
-    const score = this.score(evaluation)
-    const passed = score === 100
-    const evidenceRefs = await this.recordEvidence(
+    let persisted = await this.findTeachbackReplay(
       command,
-      evaluation,
-      score,
-      passed,
+      microAssessment,
       knowledgePointRefs,
     )
-    const retest = passed ? this.retestWindow(command.context.occurredAt) : undefined
+    if (!persisted) {
+      const evaluation = await this.evaluator.evaluate({
+        learnerRef: command.actor.actorId,
+        unitRef: command.unitRef,
+        assessmentRef: command.assessmentRef,
+        questionRefs: microAssessment.evidence?.refs || [],
+        knowledgePointRefs,
+        explanation: command.explanation,
+        ...(command.followUpQuestion ? { followUpQuestion: command.followUpQuestion } : {}),
+        ...(command.followUpAnswer ? { followUpAnswer: command.followUpAnswer } : {}),
+        ...(command.modelRef ? { modelRef: command.modelRef } : {}),
+      })
+      persisted = await this.recordEvidence(
+        command,
+        microAssessment,
+        evaluation,
+        this.score(evaluation),
+        knowledgePointRefs,
+      )
+    }
+    const { evaluation, score, passed, record } = persisted
+    const evidenceRefs = [record.evidenceRef]
+    const retest = passed ? this.retestWindow(record.occurredAt) : undefined
     const nextTask = retest && this.taskScheduler
       ? await this.taskScheduler.schedule({
           learnerRef: command.actor.actorId,
           unitRef: command.unitRef,
+          cycleRef: record.evidenceRef,
           type: 'spaced_retest',
           dueAt: retest.earliestAt,
         })
       : undefined
-    if (nextTask) {
+    if (nextTask && retest) {
       validateDependencyRef(
         nextTask.taskRef,
         'daily-task',
         '复测任务模块返回了无效的任务引用',
       )
+      if (new Date(nextTask.dueAt).toISOString() !== retest.earliestAt) {
+        throw new LearningCoreError('dependency_unavailable', '复测任务时间与复测窗口不一致')
+      }
     }
+    const scheduleEvidenceRefs = nextTask && retest
+      ? await this.recordScheduledRetest(
+          command,
+          nextTask.taskRef,
+          retest,
+          record.evidenceRef,
+          record.correlationId,
+          record.occurredAt,
+        )
+      : []
 
     return {
       unitId: command.unitRef,
-      correlationId: command.context.correlationId,
+      correlationId: record.correlationId,
       stateVersion: 2,
       state: passed ? 'completed' : 'checking',
       teachback: {
@@ -92,7 +121,7 @@ export class TeachbackHandler {
       mastery: passed ? 'initial_mastery' : 'awaiting_teachback',
       ...(retest ? { retest } : {}),
       ...(nextTask ? { nextTask } : {}),
-      evidenceRefs,
+      evidenceRefs: [...evidenceRefs, ...scheduleEvidenceRefs],
       nextAction: passed ? 'spaced_retest' : 'explain_reasoning',
     }
   }
@@ -124,9 +153,15 @@ export class TeachbackHandler {
     })
     const eligible = facts.records.find(record => (
       record.behaviorType === 'practice_submitted'
+      && record.contentRefs.includes(command.unitRef)
       && record.result.status === 'completed'
       && record.result.correct === true
       && record.result.score === 100
+      && (record.evidence?.refs || []).length === 3
+      && new Set(record.evidence?.refs || []).size === 3
+      && (record.evidence?.refs || []).every(ref => (
+        isCanonicalNumericLearningRef(ref, 'question')
+      ))
     ))
     if (!eligible) {
       throw new LearningCoreError('invalid_state', '完成本轮 3/3 微测后才能进入费曼阐述')
@@ -145,30 +180,63 @@ export class TeachbackHandler {
 
   private async recordEvidence(
     command: ExplainReasoningCommand,
+    microAssessment: Awaited<ReturnType<TeachbackHandler['assertPerfectMicroAssessment']>>,
     evaluation: TeachbackEvaluation,
     score: number,
-    passed: boolean,
     knowledgePointRefs: string[],
-  ): Promise<string[]> {
-    const receipt = await this.evidence.record([{
+  ): Promise<PersistedTeachback> {
+    const passed = score === 100
+    const fact = {
       idempotencyKey: command.context.idempotencyKey,
       learnerRef: command.actor.actorId,
-      behaviorType: 'teachback_submitted',
-      source: { type: 'teachback', ref: `teachback:${command.assessmentRef}` },
+      behaviorType: 'teachback_submitted' as const,
+      source: { type: 'teachback' as const, ref: `teachback:${command.assessmentRef}` },
       contentRefs: command.contentRefs,
       knowledgePointRefs,
       occurredAt: command.context.occurredAt,
-      result: { status: 'completed', stateVersion: 2, score, correct: passed },
+      result: { status: 'completed' as const, stateVersion: 2, score, correct: passed },
       evidence: {
         refs: [command.assessmentRef],
         summary: passed ? '费曼阐述通过，形成初步掌握' : evaluation.feedback,
+        inputHash: this.inputHash(command),
+        teachback: {
+          conceptCorrect: evaluation.conceptCorrect,
+          evidenceUsed: evaluation.evidenceUsed,
+          logicalSteps: evaluation.logicalSteps,
+          followUpHandled: evaluation.followUpHandled,
+          feedback: evaluation.feedback,
+          ...(evaluation.followUpQuestion
+            ? { followUpQuestion: evaluation.followUpQuestion }
+            : {}),
+        },
       },
-    }], {
-      requestId: command.context.requestId,
-      correlationId: command.context.correlationId,
-      ...(command.context.causationId ? { causationId: command.context.causationId } : {}),
-    })
-    if (receipt.results.some(result => result.status === 'conflict')) {
+    }
+    let receipt
+    try {
+      receipt = await this.evidence.record([fact], {
+        requestId: command.context.requestId,
+        correlationId: microAssessment.correlationId,
+        causationId: microAssessment.evidenceRef,
+      })
+    } catch (error) {
+      if (!(error instanceof LearningCoreError) || error.code !== 'idempotency_conflict') {
+        throw error
+      }
+      const replay = await this.findTeachbackReplay(
+        command,
+        microAssessment,
+        knowledgePointRefs,
+      )
+      if (replay) return replay
+      throw error
+    }
+    if (receipt.results[0].status !== 'recorded') {
+      const replay = await this.findTeachbackReplay(
+        command,
+        microAssessment,
+        knowledgePointRefs,
+      )
+      if (replay) return replay
       throw new LearningCoreError('idempotency_conflict', '学习思路提交幂等键与已有记录冲突')
     }
     const evidenceRefs = receipt.results.map(result => result.evidenceRef)
@@ -177,17 +245,127 @@ export class TeachbackHandler {
       'learning-evidence',
       '学习证据模块返回了无效的证据引用',
     )
-    return evidenceRefs
+    return {
+      record: {
+        ...fact,
+        evidenceRef: evidenceRefs[0],
+        correlationId: microAssessment.correlationId,
+        causationId: microAssessment.evidenceRef,
+      },
+      evaluation,
+      score,
+      passed,
+    }
+  }
+
+  private async findTeachbackReplay(
+    command: ExplainReasoningCommand,
+    microAssessment: Awaited<ReturnType<TeachbackHandler['assertPerfectMicroAssessment']>>,
+    knowledgePointRefs: string[],
+  ): Promise<PersistedTeachback | undefined> {
+    const result = await this.evidence.query({
+      learnerRef: command.actor.actorId,
+      idempotencyKey: command.context.idempotencyKey,
+      limit: 1,
+    })
+    const record = result.records[0]
+    if (!record) return undefined
+    if (record.behaviorType !== 'teachback_submitted'
+      || record.source.ref !== `teachback:${command.assessmentRef}`
+      || record.evidence?.inputHash !== this.inputHash(command)) {
+      throw new LearningCoreError('idempotency_conflict', '学习思路提交幂等键与已有记录冲突')
+    }
+    const evaluation = record.evidence.teachback
+    if (!evaluation
+      || record.result.status !== 'completed'
+      || record.correlationId !== microAssessment.correlationId
+      || record.causationId !== microAssessment.evidenceRef
+      || !record.contentRefs.includes(command.unitRef)
+      || !this.sameRefs(record.knowledgePointRefs, knowledgePointRefs)) {
+      throw new LearningCoreError('invalid_state', '已提交的费曼阐述周期状态不一致')
+    }
+    const score = this.score(evaluation)
+    if (record.result.score !== score || record.result.correct !== (score === 100)) {
+      throw new LearningCoreError('invalid_state', '已提交的费曼阐述结果不一致')
+    }
+    return {
+      record,
+      evaluation,
+      score,
+      passed: score === 100,
+    }
   }
 
   private retestWindow(occurredAt: string) {
     const earliestAt = new Date(occurredAt)
     const latestAt = new Date(occurredAt)
+    earliestAt.setUTCHours(0, 0, 0, 0)
+    latestAt.setUTCHours(23, 59, 59, 999)
     earliestAt.setUTCDate(earliestAt.getUTCDate() + 3)
     latestAt.setUTCDate(latestAt.getUTCDate() + 7)
     return {
       earliestAt: earliestAt.toISOString(),
       latestAt: latestAt.toISOString(),
     }
+  }
+
+  private async recordScheduledRetest(
+    command: ExplainReasoningCommand,
+    taskRef: string,
+    retest: { earliestAt: string; latestAt: string },
+    initialMasteryEvidenceRef: string,
+    correlationId: string,
+    occurredAt: string,
+  ): Promise<string[]> {
+    const receipt = await this.evidence.record([{
+      idempotencyKey: this.scheduleIdempotencyKey(command.context.idempotencyKey),
+      learnerRef: command.actor.actorId,
+      behaviorType: 'retest_scheduled',
+      source: { type: 'task', ref: taskRef },
+      contentRefs: [command.unitRef],
+      knowledgePointRefs: [],
+      occurredAt,
+      result: {
+        status: 'completed',
+        stateVersion: 2,
+        earliestAt: retest.earliestAt,
+        latestAt: retest.latestAt,
+      },
+      evidence: {
+        refs: [initialMasteryEvidenceRef],
+        summary: '初步掌握已绑定间隔复测任务',
+      },
+    }], {
+      requestId: command.context.requestId,
+      correlationId,
+      causationId: initialMasteryEvidenceRef,
+    })
+    if (receipt.results.some(result => result.status === 'conflict')) {
+      throw new LearningCoreError('idempotency_conflict', '复测任务绑定幂等键与已有记录冲突')
+    }
+    return receipt.results.map(result => result.evidenceRef)
+  }
+
+  private scheduleIdempotencyKey(idempotencyKey: string): string {
+    const digest = createHash('sha256').update(idempotencyKey).digest('hex')
+    return `spaced-retest-scheduled:${digest}`
+  }
+
+  private inputHash(command: ExplainReasoningCommand): string {
+    return createHash('sha256').update(JSON.stringify({
+      unitRef: command.unitRef,
+      assessmentRef: command.assessmentRef,
+      explanation: command.explanation.trim(),
+      followUpQuestion: command.followUpQuestion?.trim() || null,
+      followUpAnswer: command.followUpAnswer?.trim() || null,
+      modelRef: command.modelRef || null,
+    })).digest('hex')
+  }
+
+  private sameRefs(left: string[], right: string[]): boolean {
+    return left.length === right.length
+      && new Set(left).size === left.length
+      && new Set(right).size === right.length
+      && left.every(ref => right.includes(ref))
   }
 }

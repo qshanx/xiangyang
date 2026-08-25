@@ -16,6 +16,7 @@ test('学生首页把同一学习投影归纳为可解释的阶段摘要', () =>
     asOf: '2026-08-25T03:00:00.000Z',
     knowledgePoints: [
       { stage: 'initial_mastery' },
+      { stage: 'stable_mastery' },
       { stage: 'needs_reinforcement' },
       { stage: 'awaiting_teachback' },
       { stage: 'needs_reinforcement' },
@@ -32,6 +33,7 @@ test('学生首页把同一学习投影归纳为可解释的阶段摘要', () =>
       { stage: 'needs_reinforcement', label: '需要强化', count: 2 },
       { stage: 'awaiting_teachback', label: '等待思路阐述', count: 1 },
       { stage: 'initial_mastery', label: '初步掌握', count: 1 },
+      { stage: 'stable_mastery', label: '稳定掌握', count: 1 },
       { stage: 'insufficient_data', label: '证据积累中', count: 1 },
     ],
   })

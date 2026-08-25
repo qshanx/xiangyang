@@ -23,6 +23,7 @@ export function reduceLearnerInsight(
 
   if (event.payload.behaviorType === 'tutor_answered') state.activity.tutorAnswers++
   if (event.payload.behaviorType === 'practice_submitted') state.activity.assessmentSubmissions++
+  if (event.payload.behaviorType === 'retest_submitted') state.activity.assessmentSubmissions++
   if (event.payload.behaviorType === 'correction_completed') state.activity.corrections++
   if (event.payload.behaviorType === 'teachback_submitted') state.activity.teachbacks++
   if (event.payload.behaviorType === 'task_completed') state.activity.completedTasks++
@@ -73,6 +74,21 @@ export function reduceLearnerInsight(
         ? passed
           ? 'initial_mastery' as const
           : 'awaiting_teachback' as const
+        : undefined
+      if (stage && (!existing.stageEventKey || eventKey >= existing.stageEventKey)) {
+        existing.stage = stage
+        existing.stageEventKey = eventKey
+      }
+    }
+    if (event.payload.behaviorType === 'retest_submitted') {
+      existing.assessmentSubmissions++
+      const result = event.payload.result
+      const passed = result.status !== 'failed' && result.correct && result.score === 100
+      if (passed) existing.perfectAssessments++
+      const stage = result.status !== 'failed'
+        ? passed
+          ? 'stable_mastery' as const
+          : 'needs_reinforcement' as const
         : undefined
       if (stage && (!existing.stageEventKey || eventKey >= existing.stageEventKey)) {
         existing.stage = stage

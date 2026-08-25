@@ -76,7 +76,13 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
 
     try {
       return await this.store.$transaction(async (transaction, rawTransaction) => {
+        const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
         const task = await this.loadTask(transaction, request)
+        const retestSchedule = await this.assertRetestCompletionAuthority(
+          transactionEvidence,
+          request,
+          task,
+        )
         if (task.status !== 'pending' && task.status !== 'completed') {
           throw new LearningCoreError('invalid_state', '当前任务状态不允许完成')
         }
@@ -101,11 +107,14 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
         }
 
         const taskType = this.readTaskType(currentTask.taskType)
-        const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
         const sourceRecord = await this.findByTaskRef(transactionEvidence, request)
         if (sourceRecord) return this.replay(request, inputHash, sourceRecord)
 
-        const contentRefs = this.contentRefs(currentTask, request.taskRef)
+        const contentRefs = this.contentRefs(
+          currentTask,
+          request.taskRef,
+          retestSchedule,
+        )
         const receipt = await transactionEvidence.record([{
           idempotencyKey: request.context.idempotencyKey,
           learnerRef: request.learnerRef,
@@ -178,6 +187,56 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     return result.records[0]
   }
 
+  private async assertRetestCompletionAuthority(
+    evidence: LearningEvidence,
+    request: TaskCompletionRequest,
+    task: DailyTask,
+  ): Promise<LearningEvidenceRecord | undefined> {
+    const schedules = await evidence.query({
+      learnerRef: request.learnerRef,
+      behaviorTypes: ['retest_scheduled'],
+      sourceRef: request.taskRef,
+      limit: 2,
+    })
+    if (schedules.records.length === 0) {
+      if (task.sourceType === 'spaced_retest') {
+        throw new LearningCoreError('invalid_state', '复测任务尚未完成可信周期绑定')
+      }
+      return undefined
+    }
+    const schedule = schedules.records[0]
+    if (schedules.records.length !== 1
+      || schedule.behaviorType !== 'retest_scheduled') {
+      throw new LearningCoreError('invalid_state', '复测任务绑定状态异常')
+    }
+    const expectedInitialMasteryRef = task.sourceType === 'spaced_retest' && task.sourceId
+      ? `learning-evidence:${task.sourceId}`
+      : undefined
+    if (task.sourceType === 'spaced_retest'
+      && (!expectedInitialMasteryRef
+        || schedule.causationId !== expectedInitialMasteryRef
+        || !(schedule.evidence?.refs || []).includes(expectedInitialMasteryRef))) {
+      throw new LearningCoreError('invalid_state', '复测任务与初步掌握周期不一致')
+    }
+    const submissions = await evidence.query({
+      learnerRef: request.learnerRef,
+      behaviorTypes: ['retest_submitted'],
+      sourceRef: request.taskRef,
+      limit: 2,
+    })
+    const submission = submissions.records.find(record => (
+      record.behaviorType === 'retest_submitted'
+      && record.evidenceRef === request.context.causationId
+      && record.causationId === schedule.evidenceRef
+      && record.correlationId === schedule.correlationId
+      && record.correlationId === request.context.correlationId
+    ))
+    if (!submission) {
+      throw new LearningCoreError('invalid_state', '间隔复测任务必须由已提交的复测结果完成')
+    }
+    return schedule
+  }
+
   private replay(
     request: TaskCompletionRequest,
     inputHash: string,
@@ -198,10 +257,16 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     }
   }
 
-  private contentRefs(task: DailyTask, taskRef: string): string[] {
+  private contentRefs(
+    task: DailyTask,
+    taskRef: string,
+    retestSchedule?: LearningEvidenceRecord,
+  ): string[] {
     return [
       taskRef,
-      ...(task.sourceType === 'auto_generate' && task.sourceId
+      ...(retestSchedule
+        ? retestSchedule.contentRefs
+        : task.sourceType === 'auto_generate' && task.sourceId
         ? [`lesson:${task.sourceId}`]
         : []),
     ]

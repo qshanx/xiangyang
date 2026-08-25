@@ -14,14 +14,16 @@ import { PrismaLearningTaskScheduler } from '../learning-core/adapters/prisma/pr
 import { LlmTeachbackEvaluator } from '../learning-core/adapters/llm/llm-teachback-evaluator'
 import { PrismaCorrectionAttemptProcessor } from '../learning-core/adapters/prisma/prisma-correction-attempt-processor'
 import { PrismaVariantPracticeAttemptProcessor } from '../learning-core/adapters/prisma/prisma-variant-practice-attempt-processor'
+import { PrismaSpacedRetestRecorder } from '../learning-core/adapters/prisma/prisma-spaced-retest-recorder'
 import { MicroAssessmentHandler } from '../learning-core/implementation/micro-assessment-handler'
 import { TeachbackHandler } from '../learning-core/implementation/teachback-handler'
 import { CorrectionHandler } from '../learning-core/implementation/correction-handler'
 import { VariantPracticeHandler } from '../learning-core/implementation/variant-practice-handler'
+import { SpacedRetestHandler } from '../learning-core/implementation/spaced-retest-handler'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
-import { LEARNING_UNIT } from '../learning-core/public/v1'
+import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core/public/v1'
 
 @Global()
 @Module({
@@ -33,6 +35,7 @@ import { LEARNING_UNIT } from '../learning-core/public/v1'
         v1Tutor: StudentService,
         v2Tutor: StudentV2Service,
         evidence: PrismaLearningEvidenceAdapter,
+        intervention: Intervention,
         prisma: PrismaClient,
         llm: LlmService,
       ) => {
@@ -67,9 +70,26 @@ import { LEARNING_UNIT } from '../learning-core/public/v1'
             evidence,
             transaction => evidence.inTransaction(transaction),
           )),
+          new SpacedRetestHandler(
+            new PrismaMicroAssessmentGrader(prisma),
+            evidence,
+            new PrismaSpacedRetestRecorder(
+              prisma as any,
+              evidence,
+              transaction => evidence.inTransaction(transaction),
+            ),
+            intervention,
+          ),
         )
       },
-      inject: [StudentService, StudentV2Service, LEARNING_EVIDENCE, 'PRISMA', LlmService],
+      inject: [
+        StudentService,
+        StudentV2Service,
+        LEARNING_EVIDENCE,
+        INTERVENTION,
+        'PRISMA',
+        LlmService,
+      ],
     },
   ],
   exports: [LEARNING_UNIT, LearningCoreNestModule],

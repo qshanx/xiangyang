@@ -113,6 +113,55 @@ test('a passed teachback forms initial mastery and an older event cannot regress
   })
 })
 
+test('a passed spaced retest promotes initial mastery to stable mastery', async () => {
+  const insight = new LearnerInsightHandler(
+    new InMemoryLearnerInsightStore(),
+    new InMemoryLearningEvidence(),
+  )
+  await insight.consume(teachbackEvent({
+    eventId: 'learning-evidence-recorded:20',
+    evidenceRef: 'learning-evidence:20',
+    occurredAt: '2026-08-24T11:00:00.000Z',
+    passed: true,
+  }))
+  await insight.consume(retestEvent({
+    eventId: 'learning-evidence-recorded:21',
+    evidenceRef: 'learning-evidence:21',
+    occurredAt: '2026-08-27T11:00:00.000Z',
+    passed: true,
+  }))
+
+  const snapshot = await insight.snapshot({ learnerRef: 'student:8' })
+
+  assert.equal(snapshot.activity.assessmentSubmissions, 1)
+  assert.equal(snapshot.knowledgePoints[0].stage, 'stable_mastery')
+  assert.equal(snapshot.knowledgePoints[0].assessmentSubmissions, 1)
+  assert.equal(snapshot.knowledgePoints[0].perfectAssessments, 1)
+})
+
+test('a failed spaced retest returns initial mastery to reinforcement', async () => {
+  const insight = new LearnerInsightHandler(
+    new InMemoryLearnerInsightStore(),
+    new InMemoryLearningEvidence(),
+  )
+  await insight.consume(teachbackEvent({
+    eventId: 'learning-evidence-recorded:22',
+    evidenceRef: 'learning-evidence:22',
+    occurredAt: '2026-08-24T11:00:00.000Z',
+    passed: true,
+  }))
+  await insight.consume(retestEvent({
+    eventId: 'learning-evidence-recorded:23',
+    evidenceRef: 'learning-evidence:23',
+    occurredAt: '2026-08-27T11:00:00.000Z',
+    passed: false,
+  }))
+
+  const snapshot = await insight.snapshot({ learnerRef: 'student:8' })
+
+  assert.equal(snapshot.knowledgePoints[0].stage, 'needs_reinforcement')
+})
+
 test('evidence ids are ordered numerically when two facts share one timestamp', async () => {
   const insight = new LearnerInsightHandler(
     new InMemoryLearnerInsightStore(),
@@ -436,6 +485,37 @@ function teachbackEvent(input: {
         status: 'completed',
         stateVersion: 2,
         score: input.passed ? 100 : 75,
+        correct: input.passed,
+      },
+    },
+  }
+}
+
+function retestEvent(input: {
+  eventId: string
+  evidenceRef: string
+  occurredAt: string
+  passed: boolean
+}): LearningEvidenceRecordedEvent {
+  return {
+    eventId: input.eventId,
+    eventType: 'learning-evidence.recorded.v1',
+    aggregateRef: input.evidenceRef,
+    stateVersion: 3,
+    correlationId: 'cycle-insight-1',
+    causationId: 'teachback-1',
+    occurredAt: input.occurredAt,
+    payload: {
+      evidenceRef: input.evidenceRef,
+      learnerRef: 'student:8',
+      behaviorType: 'retest_submitted',
+      source: { type: 'task', ref: 'daily-task:77' },
+      contentRefs: ['lesson:41'],
+      knowledgePointRefs: ['knowledge-point:12'],
+      result: {
+        status: 'completed',
+        stateVersion: 3,
+        score: input.passed ? 100 : 67,
         correct: input.passed,
       },
     },
