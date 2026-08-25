@@ -14,6 +14,11 @@ import type {
 import type { TeacherTaskProcessor } from '../../implementation/intervention-ports'
 import { isCanonicalNumericLearningRef, readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { ContentScope } from '../../content/public/v1'
+import type {
+  LearningEvidenceFact,
+  LearningEvidenceReceipt,
+  LearningEvidenceRecordContext,
+} from '../../evidence/public/v1'
 
 type PublicationRow = {
   id: number
@@ -86,6 +91,10 @@ export type TeacherTaskTransaction = {
     sourceType: string
     sourceId: number
   }>): Promise<void>
+  recordEvidence(
+    facts: LearningEvidenceFact[],
+    context: LearningEvidenceRecordContext,
+  ): Promise<LearningEvidenceReceipt>
   findFeedbackByIdempotency(key: string): Promise<FeedbackRow | null>
   createFeedback(input: {
     teacherId: number
@@ -155,6 +164,10 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
           sourceType: 'teacher_assignment',
           sourceId: row.id,
         })))
+        this.assertEvidenceRecorded(await transaction.recordEvidence(
+          roster.map(learnerId => this.assignmentEvidence(row, learnerId, command)),
+          command.context,
+        ))
         return { row, replayed: false }
       })
       return this.toPublication(result.row, command.classRef, roster.length, result.replayed)
@@ -202,6 +215,13 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
           commandFingerprint: fingerprint,
           correlationId: publication.correlationId,
         })
+        this.assertEvidenceRecorded(await transaction.recordEvidence([
+          this.feedbackEvidence(row, publication.id, command),
+        ], {
+          requestId: command.context.requestId,
+          correlationId: publication.correlationId,
+          causationId: `teacher-task-publication:${publication.id}`,
+        }))
         return { row, replayed: false }
       })
       return {
@@ -280,6 +300,63 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '教师任务反馈暂时无法读取')
+    }
+  }
+
+  private assignmentEvidence(
+    publication: PublicationRow,
+    learnerId: number,
+    command: AssignTaskCommand,
+  ): LearningEvidenceFact {
+    return {
+      idempotencyKey: `teacher-task-publication:${publication.id}:student:${learnerId}`,
+      learnerRef: `student:${learnerId}`,
+      behaviorType: 'teacher_task_assigned',
+      source: { type: 'teacher_task', ref: `teacher-task-publication:${publication.id}` },
+      contentRefs: this.contentScopeRefs(command.contentScope),
+      knowledgePointRefs: [],
+      occurredAt: command.context.occurredAt,
+      result: {
+        status: 'observed',
+        stateVersion: publication.stateVersion,
+        taskType: command.taskType,
+        ...(publication.dueAt ? { dueAt: publication.dueAt.toISOString() } : {}),
+      },
+    }
+  }
+
+  private feedbackEvidence(
+    feedback: FeedbackRow,
+    publicationId: number,
+    command: SendTeacherTaskFeedbackCommand,
+  ): LearningEvidenceFact {
+    return {
+      idempotencyKey: `teacher-task-feedback:${feedback.id}`,
+      learnerRef: `student:${feedback.learnerId}`,
+      behaviorType: 'teacher_task_feedback_received',
+      source: { type: 'teacher_task', ref: `teacher-task-feedback:${feedback.id}` },
+      contentRefs: [],
+      knowledgePointRefs: [],
+      occurredAt: command.context.occurredAt,
+      result: {
+        status: 'observed',
+        stateVersion: feedback.stateVersion,
+        taskRef: `daily-task:${feedback.dailyTaskId}`,
+      },
+      evidence: { refs: [`teacher-task-publication:${publicationId}`] },
+    }
+  }
+
+  private contentScopeRefs(scope: ContentScope | undefined): string[] {
+    if (!scope) return []
+    return [scope.documentRef, scope.chapterRef, scope.sectionRef].filter(
+      (ref): ref is string => Boolean(ref),
+    )
+  }
+
+  private assertEvidenceRecorded(receipt: LearningEvidenceReceipt): void {
+    if (receipt.results.some(result => result.status === 'conflict')) {
+      throw new LearningCoreError('idempotency_conflict', '教师任务证据与已有事实不一致')
     }
   }
 

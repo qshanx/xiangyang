@@ -124,6 +124,21 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       'task_completed evidence requires a supported taskType',
     )
   }
+  if (fact.behaviorType === 'teacher_task_assigned'
+    && (!['practice', 'review', 'lesson', 'daily'].includes(fact.result.taskType)
+      || (fact.result.dueAt !== undefined && !isCanonicalUtcInstant(fact.result.dueAt)))) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'teacher_task_assigned evidence requires a supported taskType and valid dueAt',
+    )
+  }
+  if (fact.behaviorType === 'teacher_task_feedback_received'
+    && !isCanonicalNumericLearningRef(fact.result.taskRef, 'daily-task')) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'teacher_task_feedback_received evidence requires a daily task reference',
+    )
+  }
   if (fact.behaviorType === 'retest_scheduled'
     && (!isCanonicalUtcInstant(fact.result.earliestAt)
       || !isCanonicalUtcInstant(fact.result.latestAt)
@@ -164,6 +179,10 @@ function isCanonicalEvidenceSource(source: LearningEvidenceFact['source']): bool
   }
   if (source.type === 'lesson') return isCanonicalNumericLearningRef(source.ref, 'lesson')
   if (source.type === 'task') return isCanonicalNumericLearningRef(source.ref, 'daily-task')
+  if (source.type === 'teacher_task') {
+    return isCanonicalNumericLearningRef(source.ref, 'teacher-task-publication')
+      || isCanonicalNumericLearningRef(source.ref, 'teacher-task-feedback')
+  }
   if (source.type === 'practice' || source.type === 'teachback') {
     return isCanonicalLearningRef(source.ref)
   }

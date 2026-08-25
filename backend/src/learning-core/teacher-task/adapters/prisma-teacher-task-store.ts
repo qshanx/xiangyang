@@ -1,5 +1,10 @@
 import type { PrismaClient } from '@prisma/client'
 import type { TeacherTaskStore, TeacherTaskTransaction } from '../implementation/teacher-task-assignment-handler'
+import type {
+  LearningEvidence,
+  LearningEvidenceFact,
+  LearningEvidenceRecordContext,
+} from '../../evidence/public/v1'
 
 type PrismaPublication = {
   id: number
@@ -60,7 +65,10 @@ type PrismaStore = {
 }
 
 export class PrismaTeacherTaskStore implements TeacherTaskStore {
-  constructor(private readonly prisma: PrismaStore) {}
+  constructor(
+    private readonly prisma: PrismaStore,
+    private readonly evidenceInTransaction: (transaction: unknown) => LearningEvidence,
+  ) {}
 
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(transaction => callback(this.transactionStore(transaction)))
@@ -184,6 +192,10 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
         },
       }),
       createDailyTasks: input => transaction.studyTasksDaily.createMany({ data: input, skipDuplicates: true }).then(() => undefined),
+      recordEvidence: (
+        facts: LearningEvidenceFact[],
+        context: LearningEvidenceRecordContext,
+      ) => this.evidenceInTransaction(transaction).record(facts, context),
       findFeedbackByIdempotency: key => transaction.teacherTaskFeedback.findUnique({
         where: { idempotencyKey: key },
         select: {
@@ -216,6 +228,12 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
   }
 }
 
-export function createPrismaTeacherTaskStore(prisma: PrismaClient): PrismaTeacherTaskStore {
-  return new PrismaTeacherTaskStore(prisma as unknown as PrismaStore)
+export function createPrismaTeacherTaskStore(
+  prisma: PrismaClient,
+  evidence: LearningEvidence & { inTransaction(transaction: unknown): LearningEvidence },
+): PrismaTeacherTaskStore {
+  return new PrismaTeacherTaskStore(
+    prisma as unknown as PrismaStore,
+    transaction => evidence.inTransaction(transaction),
+  )
 }

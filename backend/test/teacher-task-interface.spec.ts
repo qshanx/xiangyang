@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { TeacherTaskAssignmentHandler, type TeacherTaskStore, type TeacherTaskTransaction } from '../src/learning-core/teacher-task/implementation/teacher-task-assignment-handler'
 import { LearningCoreError, type AssignTaskCommand } from '../src/learning-core/public/v1'
 import { InterventionHandler } from '../src/learning-core/implementation/intervention-handler'
+import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
 
 const context = {
   requestId: 'request-1',
@@ -23,9 +24,16 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
   tasks: any[] = []
   feedbacks: any[] = []
   createdInputs: any[] = []
+  readonly evidence = new InMemoryLearningEvidence()
+  failEvidence = false
 
   async transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T> {
-    return callback({
+    const publications = [...this.publications]
+    const tasks = [...this.tasks]
+    const feedbacks = [...this.feedbacks]
+    const createdInputs = [...this.createdInputs]
+    try {
+      return await callback({
       findPublicationByIdempotency: async key => this.publications.find(item => item.idempotencyKey === key) || null,
       createPublication: async input => {
         const row = {
@@ -45,6 +53,10 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
           }
         }
       },
+      recordEvidence: (facts, context) => {
+        if (this.failEvidence) throw new Error('evidence_unavailable')
+        return this.evidence.record(facts, context)
+      },
       findFeedbackByIdempotency: async key => this.feedbacks.find(item => item.idempotencyKey === key) || null,
       createFeedback: async input => {
         const row = {
@@ -56,7 +68,14 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
         this.feedbacks.push(row)
         return row
       },
-    })
+      })
+    } catch (error) {
+      this.publications = publications
+      this.tasks = tasks
+      this.feedbacks = feedbacks
+      this.createdInputs = createdInputs
+      throw error
+    }
   }
 
   async listPublications(input: { teacherId: number; classId: number }) {
@@ -141,6 +160,23 @@ test('teacher publishes one idempotent task batch through Intervention into ever
     { userId: 8, sourceType: 'teacher_assignment', sourceId: 1, taskType: 'practice' },
     { userId: 9, sourceType: 'teacher_assignment', sourceId: 1, taskType: 'practice' },
   ])
+  assert.deepEqual((await store.evidence.query({ learnerRef: 'student:8' })).records, [{
+    evidenceRef: 'learning-evidence:1',
+    correlationId: 'cycle-1',
+    idempotencyKey: 'teacher-task-publication:1:student:8',
+    learnerRef: 'student:8',
+    behaviorType: 'teacher_task_assigned',
+    source: { type: 'teacher_task', ref: 'teacher-task-publication:1' },
+    contentRefs: ['document:382', 'document-outline:101'],
+    knowledgePointRefs: [],
+    occurredAt: '2026-08-25T08:00:00.000Z',
+    result: {
+      status: 'observed',
+      stateVersion: 1,
+      taskType: 'practice',
+      dueAt: '2026-08-26T16:00:00.000Z',
+    },
+  }])
 })
 
 test('teacher task requires complete actionable guidance', async () => {
@@ -156,6 +192,23 @@ test('teacher task requires complete actionable guidance', async () => {
     scheduledFor: '2026-08-26T00:00:00.000Z',
   }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command')
   assert.equal(store.publications.length, 0)
+})
+
+test('teacher task publication rolls back when its evidence cannot be appended', async () => {
+  const { handler, store } = createHandler()
+  store.failEvidence = true
+  await assert.rejects(() => handler.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context,
+    classRef: 'class:12',
+    title: '证据不可用时不能半发布',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  }), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
+  assert.equal(store.publications.length, 0)
+  assert.equal(store.tasks.length, 0)
 })
 
 test('teacher gives idempotent feedback only after an assigned learner completes the task', async () => {
@@ -204,6 +257,23 @@ test('teacher gives idempotent feedback only after an assigned learner completes
   })
   assert.equal(replay.replayed, true)
   assert.equal(store.feedbacks.length, 1)
+  const feedbackEvidence = (await store.evidence.query({ learnerRef: 'student:8' })).records
+    .find(record => record.behaviorType === 'teacher_task_feedback_received')
+  assert.deepEqual(feedbackEvidence, {
+    evidenceRef: 'learning-evidence:3',
+    correlationId: 'cycle-1',
+    causationId: 'teacher-task-publication:1',
+    idempotencyKey: 'teacher-task-feedback:1',
+    learnerRef: 'student:8',
+    behaviorType: 'teacher_task_feedback_received',
+    source: { type: 'teacher_task', ref: 'teacher-task-feedback:1' },
+    contentRefs: [],
+    knowledgePointRefs: [],
+    occurredAt: '2026-08-25T08:00:00.000Z',
+    result: { status: 'observed', stateVersion: 1, taskRef: `daily-task:${task.id}` },
+    evidence: { refs: ['teacher-task-publication:1'] },
+  })
+  assert.equal(JSON.stringify(feedbackEvidence).includes(command.message), false)
 })
 
 test('teacher worklist aggregates task completion only for the authorized class roster', async () => {

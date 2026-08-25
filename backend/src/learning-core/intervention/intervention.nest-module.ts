@@ -41,7 +41,7 @@ import { PrismaContentAccessAdapter } from '../content/adapters/prisma-content-a
       new PrismaLearnerTodayTaskReader(createPrismaLearnerTodayTaskStore(prisma)),
       new TeacherTaskAssignmentHandler(
         access,
-        createPrismaTeacherTaskStore(prisma),
+        createPrismaTeacherTaskStore(prisma, evidence),
         new PrismaTeacherTaskContentScopeValidator(
           prisma as any,
           new PrismaContentAccessAdapter(prisma as any),
