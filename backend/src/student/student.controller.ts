@@ -340,7 +340,52 @@ export class StudentController {
 
   @Get('sync-practice')
   getSyncPractice(@Req() req: any) {
-    return this.service.getSyncPractice(req.user.id)
+    return this.getSyncPracticeProjection(req)
+  }
+
+  private async getSyncPracticeProjection(req: any) {
+    try {
+      if (!req.user?.roles?.includes('student')) {
+        throw new HttpException({ code: 'forbidden', message: '仅学生可读取本人同步练习' }, 403)
+      }
+      const result = await this.learningProjection!.read({
+        view: 'learner_sync_practice', actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        learnerRef: `student:${req.user.id}`, context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'learner_sync_practice') throw new Error('learner_sync_practice_projection_mismatch')
+      return result.courses.map(course => ({
+        courseId: this.toLegacyLearningId(course.courseRef, 'course'),
+        courseName: course.courseName,
+        subjectName: course.subjectName,
+        gradeName: course.gradeName,
+        projectId: this.toLegacyLearningId(course.projectRef, 'project'),
+        projectName: course.projectName,
+        units: course.units.map(unit => ({
+          unitId: this.toLegacyLearningId(unit.unitRef, 'chapter'),
+          title: unit.title,
+        })),
+        lessons: course.lessons.map(lesson => ({
+          lessonId: this.toLegacyLearningId(lesson.lessonRef, 'lesson'),
+          title: lesson.title,
+          unitId: this.toLegacyLearningId(lesson.unitRef, 'chapter'),
+          unitTitle: lesson.unitTitle,
+          hasQuestions: lesson.hasQuestions,
+          questionCount: lesson.questionCount,
+          completedCount: lesson.completedCount,
+          totalAnswered: lesson.totalAnswered,
+          accuracy: lesson.accuracy,
+          lastPractice: lesson.lastPractice,
+        })),
+      }))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private toLegacyLearningId(ref: string, prefix: string): number {
+    const id = Number(new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(ref)?.[1])
+    if (!Number.isSafeInteger(id)) throw new Error('learning_projection_ref_mismatch')
+    return id
   }
 
   @Get('report')

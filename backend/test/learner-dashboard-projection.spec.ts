@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 import { PrismaLearnerPracticeSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-practice-source'
+import { PrismaLearnerSyncPracticeSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-sync-practice-source'
 import { StudentController } from '../src/student/student.controller'
 
 const dashboard = {
@@ -39,6 +40,28 @@ const smartPractice = [{
   availableQuestions: 12,
   lastPractice: new Date('2026-08-25T00:00:00.000Z'),
   reason: '薄弱项优先推荐 — 正确率仅 50%',
+}]
+
+const syncPractice = [{
+  courseRef: 'course:3',
+  courseName: '代数基础',
+  subjectName: '数学',
+  gradeName: '七年级',
+  projectRef: 'project:6',
+  projectName: '秋季班',
+  units: [{ unitRef: 'chapter:10', title: '第一单元' }],
+  lessons: [{
+    lessonRef: 'lesson:9',
+    title: '整式加减',
+    unitRef: 'chapter:10',
+    unitTitle: '第一单元',
+    hasQuestions: true,
+    questionCount: 12,
+    completedCount: 13,
+    totalAnswered: 20,
+    accuracy: 65,
+    lastPractice: new Date('2026-08-25T00:00:00.000Z'),
+  }],
 }]
 
 test('a learner reads the dashboard only through the authorized LearningProjection view', async () => {
@@ -195,6 +218,70 @@ test('the practice source preserves each legacy route shape while owning the sha
   assert.equal('reason' in special[0], false)
 })
 
+test('the sync-practice source owns project access, catalogue and practice aggregation', async () => {
+  const source = new PrismaLearnerSyncPracticeSource({
+    projectStudent: { findMany: async () => [{ projectId: 6, assignedAt: new Date('2026-08-01T00:00:00.000Z') }] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: {
+      findMany: async () => [{
+        projectId: 6,
+        courseId: 3,
+        project: { id: 6, name: '秋季班', status: 1 },
+        course: { id: 3, name: '代数基础', status: 1, grade: { name: '七年级' }, subject: { name: '数学' } },
+      }],
+    },
+    chapter: {
+      findMany: async (query: any) => query.where.parentId === null
+        ? [{ id: 10, courseId: 3, title: '第一单元' }]
+        : [{ id: 9, courseId: 3, parentId: 10, title: '整式加减' }],
+    },
+    question: { groupBy: async () => [{ chapterId: 9, _count: 12 }] },
+    studyRecord: {
+      findMany: async () => [
+        { contentId: 9, recordDate: new Date('2026-08-20T00:00:00.000Z'), result: { total: 10, correct: 6 } },
+        { contentId: 9, recordDate: new Date('2026-08-25T00:00:00.000Z'), result: { total: 10, correct: 7 } },
+      ],
+    },
+  })
+
+  assert.deepEqual(await source.read({ learnerRef: 'student:8' }), syncPractice)
+})
+
+test('a learner reads sync practice only through the authorized LearningProjection view', async () => {
+  const calls: any[] = []
+  const projection = new LearningProjectionHandler(
+    {
+      authorize: async () => ({
+        decision: 'allow', reason: 'self', capability: 'learner_insight.read', learnerRef: 'student:8',
+        projectionScope: 'learner_full', auditRef: 'learning-access-audit:12',
+      }),
+    } as any,
+    {} as any,
+    {} as any,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { read: async (query: any) => { calls.push(query); return syncPractice } },
+  )
+
+  const result = await projection.read({
+    view: 'learner_sync_practice',
+    actor: { actorId: 'student:8', role: 'student' },
+    learnerRef: 'student:8',
+    context: {
+      requestId: 'request:sync-practice-1', correlationId: 'correlation:sync-practice-1', occurredAt: '2026-08-25T01:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(calls, [{ learnerRef: 'student:8' }])
+  assert.deepEqual(result, {
+    view: 'learner_sync_practice', scope: 'learner_full', learnerRef: 'student:8',
+    accessAuditRef: 'learning-access-audit:12', courses: syncPractice,
+  })
+})
+
 test('the Student HTTP adapter only returns the dashboard payload from LearningProjection', async () => {
   const queries: any[] = []
   const controller = new StudentController(
@@ -275,6 +362,40 @@ test('the Student HTTP adapter keeps smart-practice JSON as a projection compati
   assert.deepEqual(queries[0].actor, { actorId: 'student:8', role: 'student' })
 })
 
+test('the Student HTTP adapter keeps sync-practice JSON as a projection compatibility payload', async () => {
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, undefined, undefined,
+    {
+      read: async () => ({
+        view: 'learner_sync_practice', scope: 'learner_full', learnerRef: 'student:8',
+        accessAuditRef: 'learning-access-audit:12', courses: syncPractice,
+      }),
+    } as any,
+  )
+
+  assert.deepEqual(await controller.getSyncPractice({ user: { id: 8, roles: ['student'] }, headers: {} }), [{
+    courseId: 3,
+    courseName: '代数基础',
+    subjectName: '数学',
+    gradeName: '七年级',
+    projectId: 6,
+    projectName: '秋季班',
+    units: [{ unitId: 10, title: '第一单元' }],
+    lessons: [{
+      lessonId: 9,
+      title: '整式加减',
+      unitId: 10,
+      unitTitle: '第一单元',
+      hasQuestions: true,
+      questionCount: 12,
+      completedCount: 13,
+      totalAnswered: 20,
+      accuracy: 65,
+      lastPractice: new Date('2026-08-25T00:00:00.000Z'),
+    }],
+  }])
+})
+
 test('the dashboard source uses unresolved correction state, not legacy isMastered', () => {
   const source = readFileSync(resolve(__dirname, '../src/learning-core/projection/adapters/prisma/prisma-learner-dashboard-source.ts'), 'utf8')
   const analysisSource = readFileSync(resolve(__dirname, '../src/learning-core/projection/adapters/prisma/prisma-learner-study-analysis-source.ts'), 'utf8')
@@ -287,5 +408,6 @@ test('the dashboard source uses unresolved correction state, not legacy isMaster
   assert.doesNotMatch(studentService, /async getStudyAnalysis\(/)
   assert.doesNotMatch(studentService, /async getSmartPractice\(/)
   assert.doesNotMatch(studentService, /async getSpecialPractice\(/)
+  assert.doesNotMatch(studentService, /async getSyncPractice\(/)
   assert.match(studentService, /readSpecialPracticeForReport/)
 })

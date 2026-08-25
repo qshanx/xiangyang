@@ -1,5 +1,6 @@
 export * from './learner-dashboard-projection'
 export * from './learner-study-analysis-projection'
 export * from './learner-practice-projection'
+export * from './learner-sync-practice-projection'
 export * from './learning-projection.interface'
 export * from './tokens'

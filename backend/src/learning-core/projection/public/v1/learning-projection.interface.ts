@@ -3,6 +3,7 @@ import type { InstructorTeachingScope, LearningAccessContext } from '../../../ac
 import type { LearnerDashboardData } from './learner-dashboard-projection'
 import type { LearnerStudyAnalysisData } from './learner-study-analysis-projection'
 import type { LearnerPracticeItem, LearnerPracticeKind } from './learner-practice-projection'
+import type { LearnerSyncPracticeCourse } from './learner-sync-practice-projection'
 
 export type LearningProjectionStage =
   | 'insufficient_data'
@@ -40,6 +41,13 @@ export type LearnerPracticeProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type LearnerSyncPracticeProjectionQuery = {
+  view: 'learner_sync_practice'
+  actor: ActorContext
+  learnerRef: string
+  context: LearningAccessContext
+}
+
 export type GuardianLearningOverviewProjectionQuery = {
   view: 'guardian_learning_overview'
   actor: ActorContext
@@ -59,6 +67,7 @@ export type LearningProjectionQuery =
   | LearnerDashboardProjectionQuery
   | LearnerStudyAnalysisProjectionQuery
   | LearnerPracticeProjectionQuery
+  | LearnerSyncPracticeProjectionQuery
   | GuardianLearningOverviewProjectionQuery
   | TeacherWorklistProjectionQuery
 
@@ -124,6 +133,14 @@ export type LearnerPracticeProjection = {
   learnerRef: string
   accessAuditRef: string
   items: LearnerPracticeItem[]
+}
+
+export type LearnerSyncPracticeProjection = {
+  view: 'learner_sync_practice'
+  scope: 'learner_full'
+  learnerRef: string
+  accessAuditRef: string
+  courses: LearnerSyncPracticeCourse[]
 }
 
 export type GuardianKnowledgePointProjection = Pick<
@@ -210,6 +227,7 @@ export type LearningProjectionResult =
   | LearnerDashboardProjection
   | LearnerStudyAnalysisProjection
   | LearnerPracticeProjection
+  | LearnerSyncPracticeProjection
   | GuardianSummaryProjection
   | InstructorSummaryProjection
   | GuardianLearningOverviewProjection

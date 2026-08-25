@@ -12,6 +12,7 @@ import { PrismaGuardianLearningOverviewSource } from './adapters/prisma/prisma-g
 import { PrismaLearnerDashboardSource } from './adapters/prisma/prisma-learner-dashboard-source'
 import { PrismaLearnerStudyAnalysisSource } from './adapters/prisma/prisma-learner-study-analysis-source'
 import { PrismaLearnerPracticeSource } from './adapters/prisma/prisma-learner-practice-source'
+import { PrismaLearnerSyncPracticeSource } from './adapters/prisma/prisma-learner-sync-practice-source'
 import { LearningProjectionHandler } from './implementation/learning-projection-handler'
 import { LEARNING_PROJECTION } from './public/v1'
 
@@ -44,6 +45,11 @@ import { LEARNING_PROJECTION } from './public/v1'
       inject: ['PRISMA'],
     },
     {
+      provide: PrismaLearnerSyncPracticeSource,
+      useFactory: (prisma: PrismaClient) => new PrismaLearnerSyncPracticeSource(prisma),
+      inject: ['PRISMA'],
+    },
+    {
       provide: LearningProjectionHandler,
       useFactory: (
         access: LearningAccess,
@@ -53,7 +59,8 @@ import { LEARNING_PROJECTION } from './public/v1'
         dashboard: PrismaLearnerDashboardSource,
         analysis: PrismaLearnerStudyAnalysisSource,
         practice: PrismaLearnerPracticeSource,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice),
+        syncPractice: PrismaLearnerSyncPracticeSource,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -62,6 +69,7 @@ import { LEARNING_PROJECTION } from './public/v1'
         PrismaLearnerDashboardSource,
         PrismaLearnerStudyAnalysisSource,
         PrismaLearnerPracticeSource,
+        PrismaLearnerSyncPracticeSource,
       ],
     },
     {

@@ -48,6 +48,7 @@
 | TEST-PROJECTION-007 | 学生 Dashboard 只经 `LearningProjection.read({ view: 'learner_dashboard' })` 获取本人活跃度/进度/待订正聚合；伪造 learner 拒绝，待订正只依赖 canonical `wrongCount > 0`，不读旧 `isMastered` | `learner-dashboard-projection.spec.ts`、后端/前端构建 | 已覆盖 |
 | TEST-PROJECTION-008 | 学生学习分析只经 `LearningProjection.read({ view: 'learner_study_analysis' })` 获取本人学习时长、趋势、课程进度与待订正聚合；Controller 只解包兼容 JSON，待订正不读旧 `isMastered` | `learner-dashboard-projection.spec.ts`、后端/前端构建 | 已覆盖 |
 | TEST-PROJECTION-009 | 学生智能练习与专项突破只经 `LearningProjection.read({ view: 'learner_practice', kind })` 获取历史练习聚合；Controller 保持旧数组 JSON，报告推荐复用同一投影；正确率不表达掌握阶段 | `learner-dashboard-projection.spec.ts`、后端构建 | 已覆盖 |
+| TEST-PROJECTION-010 | 学生同步练习只经 `LearningProjection.read({ view: 'learner_sync_practice' })` 获取有效项目授权、课程目录、题量与练习聚合；Controller 保持旧数组 JSON，最近练习取最新记录 | `learner-dashboard-projection.spec.ts`、后端构建 | 已覆盖 |
 
 ## 2026-08-23 P0 实跑基线
 
