@@ -2,6 +2,8 @@
 
 > 每个有意义的事件使用一个标题：`## [日期] 类型 | 一句话`。旧事件不改不删；任务、负责人和排期由 Issue Tracker 管理。
 
+## [2026-08-25] refactor | 将旧 `POST /student/wrong-questions/:id/master` 从过宽的 StudentService 迁入学生角色私有兼容 Adapter；该 Adapter 只校验本人并维护遗留 `isMastered/masteredAt`，不再拥有或修改 canonical `resolved/wrongCount`，错题订正继续由 LearningUnit 的事务状态机独占。旧 HTTP 响应保持不变；错题边界测试 25/25 与后端构建通过
+
 ## [2026-08-23] init | 引入 docs-governance 脊柱、当前架构契约和 ADR 索引
 
 ## [2026-08-23] audit | 记录 151 项未提交状态、学生模块过宽和 AI 网关 ADR 未完全落地三项 P0

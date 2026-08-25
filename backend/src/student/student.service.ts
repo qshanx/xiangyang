@@ -2026,25 +2026,6 @@ if (content && content.length > 0) {
     return []
   }
 
-  async toggleWrongQuestionMaster(wrongQuestionId: number, userId: number, isMastered: boolean) {
-    // 验证记录存在且属于当前用户
-    const wq = await this.prisma.wrongQuestion.findFirst({
-      where: { id: wrongQuestionId, userId },
-    })
-    if (!wq) throw new NotFoundException('错题记录不存在')
-
-    const updated = await this.prisma.wrongQuestion.update({
-      where: { id: wrongQuestionId },
-      data: {
-        isMastered: isMastered ? 1 : 0,
-        masteredAt: isMastered ? new Date() : null,
-      },
-      select: { id: true, isMastered: true, wrongCount: true },
-    })
-
-    return { id: updated.id, isMastered: updated.isMastered === 1, wrongCount: updated.wrongCount }
-  }
-
   
   /** AI 深度分析 — 使用 AI 为学生生成个性化错题解析 */
   async aiAnalysis(wrongQuestionId: number, userId: number, data: any) {

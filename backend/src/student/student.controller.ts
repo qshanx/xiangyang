@@ -541,11 +541,6 @@ export class StudentController {
     }
   }
 
-  @Post('wrong-questions/:id/master')
-  toggleWrongQuestionMaster(@Param('id', ParseIntPipe) id: number, @Body() body: { isMastered: boolean }, @Req() req: any) {
-    return this.service.toggleWrongQuestionMaster(id, req.user.id, body.isMastered)
-  }
-
   @Post('wrong-questions/:id/variant-practice')
   submitVariantPractice(
     @Param('id', ParseIntPipe) id: number,

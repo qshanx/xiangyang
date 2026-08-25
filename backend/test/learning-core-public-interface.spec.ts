@@ -184,6 +184,22 @@ test('the student wrong-question HTTP Adapter depends only on the public learnin
   assert.doesNotMatch(source, /StudentService|Prisma/)
 })
 
+test('the deprecated manual mastery route is isolated from StudentService and cannot replace canonical correction state', () => {
+  const legacyController = readFileSync(join(
+    process.cwd(),
+    'src/student/student-wrong-question-legacy-mastery.controller.ts',
+  ), 'utf8')
+  const legacyAdapter = readFileSync(join(
+    process.cwd(),
+    'src/student/student-wrong-question-legacy-mastery.ts',
+  ), 'utf8')
+  const studentService = readFileSync(join(process.cwd(), 'src/student/student.service.ts'), 'utf8')
+
+  assert.match(legacyController, /@Post\(':id\/master'\)/)
+  assert.match(legacyAdapter, /data:\s*{[\s\S]*isMastered:[\s\S]*masteredAt:/)
+  assert.doesNotMatch(studentService, /toggleWrongQuestionMaster/)
+})
+
 test('the public LearningAccess Interface hides relationships, persistence and audit storage', () => {
   const source = readFileSync(join(
     process.cwd(),

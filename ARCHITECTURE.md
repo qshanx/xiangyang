@@ -28,7 +28,7 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 | Identity & Access | 登录、用户、角色、权限和班级成员维护 | `User`、角色权限和班级成员 | Nest Controller + Guard | Prisma | 不对外决定学习投影范围；亲子关系生命周期由 LearningAccess 拥有 |
 | Learning Access P4-B/P4-C | 集中管理亲子关系生命周期，并对学习资源做角色、关系和投影范围决策 | `GuardianRelationState/Event`；追加访问 `AuditLog`；`ParentChild` 为 active 兼容投影 | `LearningAccess.authorize/listAuthorizedLearners/changeRelation` | Identity 账号/角色、PostgreSQL/Prisma | 已激活 `learner_insight.read`、受信任教师学生清单与亲子关系变更；管理员特授未激活，学科教师/助教继续失败关闭 |
 | Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正、变式题与复测实现修改旧练习/错题表 | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、Intervention、AI Gateway；不直接依赖角色 Module | 微测—阐述—3—7 天复测闭环已进入统一 Interface；任务完成仍委托唯一 Intervention owner |
-| WrongQuestionBook P3 读侧 | 为学生本人读取错题订正清单，隐藏引用校验、题目/学科/章节/知识点批量拼装和依赖失败收敛 | 不修改状态；读取 `WrongQuestion` 与内容目录 | `WrongQuestionBook.list({ actorRef })` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 学生列表已接入；公共结果只含 canonical `resolved`，旧 `isMastered` 由学生 HTTP 私有兼容端口回填；家长/教师不得用该 Interface 读取原始答案 |
+| WrongQuestionBook P3 读侧 | 为学生本人读取错题订正清单，隐藏引用校验、题目/学科/章节/知识点批量拼装和依赖失败收敛 | 不修改状态；读取 `WrongQuestion` 与内容目录 | `WrongQuestionBook.list({ actorRef })` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 学生列表已接入；公共结果只含 canonical `resolved`。旧 `isMastered` 的读取与遗留手工写入均由学生角色私有兼容 Adapter 拥有，且不能改写订正状态；家长/教师不得用该 Interface 读取原始答案 |
 | LearnerCourseJourney 读侧 | 为学生本人读取课程列表、课程目录和课时学习上下文，隐藏直接/班级项目授权、多表拼装、进度和跨章导航 | 不修改状态；只读项目关系、`Course/Chapter` 与 `StudyRecord` | `LearnerCourseJourney.read(...)` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 当前只允许认证学生本人；缺失与越权详情统一 `not_found`；家长/教师后续应经授权投影复用稳定能力 |
 | LearnerCourseProgress 写侧 | 完成本人课时，隐藏课程反查、直接/班级项目授权、并发锁、幂等、进度与下一课时 | `StudyRecord` 课时完成记录；同事务追加 `lesson_completed` 证据与 Outbox | `LearnerCourseProgress.complete(...)` | LearningEvidence、PostgreSQL/Prisma；不依赖 Student 角色 Module | 当前只允许认证学生本人；旧 HTTP 仍接收 `courseId` 但核心不信任它；其他角色与批量完成未激活 |
 | Learning Evidence P2-A/P2-D | 类型化记录、原子批量、业务幂等、冲突识别、按学生查询，并为新事实生成版本化事件 | 追加式 `LearningEvidenceRecord`、幂等键、证据来源和同事务 `LearningEventOutbox` | 公共只读 `LearningEvidenceReader`；内部受限 `LearningEvidenceWriter` | PostgreSQL/Prisma；受信任的 LearningUnit/Intervention | 已接入的事实链都有 Outbox；任务创建/反馈与其他旧进度写入尚未收口 |
@@ -228,7 +228,7 @@ flowchart LR
     VTX --> NEXT["通过：repeat_micro_assessment\n未通过：retry_variant_practice"]
 ```
 
-列表读侧已经从 StudentService 迁入 WrongQuestionBook；公共结果只用稳定引用与 canonical `resolved`，Prisma 字段与多表拼装保持私有。Handler 对引用、ISO 时间、计数和状态一致性失败关闭，并把未知读依赖异常收敛为稳定 `dependency_unavailable`。旧 HTTP `isMastered` 由学生 Adapter 私有兼容 Reader 回填，不穿过根 `public/v1`。订正 Controller 仅把版本化结果转回 HTTP：canonical `resolved` 表示本题订正是否解决，数值型 `isMastered` 只为旧调用方兼容，不代表知识点掌握。相同幂等键与相同输入重放原结果；同键不同答案返回稳定 `idempotency_conflict`，证据写入失败时整个订正事务回滚。
+列表读侧已经从 StudentService 迁入 WrongQuestionBook；公共结果只用稳定引用与 canonical `resolved`，Prisma 字段与多表拼装保持私有。Handler 对引用、ISO 时间、计数和状态一致性失败关闭，并把未知读依赖异常收敛为稳定 `dependency_unavailable`。旧 HTTP `isMastered` 由学生角色私有兼容 Adapter 读取；同一私有 Adapter 接住旧 `POST /student/wrong-questions/:id/master`，只校验本人并修改该旧字段与时间，不能修改 `wrongCount` 或 `resolved`，且不穿过根 `public/v1`。订正 Controller 仅把版本化结果转回 HTTP：canonical `resolved` 表示本题订正是否解决，数值型 `isMastered` 只为旧调用方兼容，不代表知识点掌握。相同幂等键与相同输入重放原结果；同键不同答案返回稳定 `idempotency_conflict`，证据写入失败时整个订正事务回滚。
 
 ### 初步掌握到稳定掌握
 

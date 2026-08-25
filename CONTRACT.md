@@ -257,7 +257,7 @@ interface WrongQuestionBook {
 - 生产由 `PrismaWrongQuestionBookReader` 通过显式窄 Store 批量拼装错题、题目、学科、章节与知识点，测试使用 In-memory Reader；两者都经同一 Handler。Handler 拒绝非安全整数引用和畸形条目，未知读依赖异常统一为 `dependency_unavailable`。`StudentService.getWrongQuestions` 已删除。
 - `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
 
-该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有，旧手工 master 与 AI 分析路由仍在兼容窗。
+该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered/masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。AI 分析路由仍在兼容窗。
 
 ## 已激活的 LearnerCourseJourney Interface（课程旅程读侧）
 

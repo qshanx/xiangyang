@@ -11,9 +11,10 @@ import { StudentLearningProjectionController } from './student-learning-projecti
 import { StudentWrongQuestionBookController } from './student-wrong-question-book.controller'
 import { StudentCourseJourneyController } from './student-course-journey.controller'
 import { StudentCourseProgressController } from './student-course-progress.controller'
+import { StudentWrongQuestionLegacyMasteryController } from './student-wrong-question-legacy-mastery.controller'
 import {
   createPrismaLegacyMasteryStore,
-  PrismaStudentWrongQuestionLegacyMasteryReader,
+  PrismaStudentWrongQuestionLegacyMastery,
   STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
 } from './student-wrong-question-legacy-mastery'
 
@@ -22,6 +23,7 @@ import {
     StudentController,
     StudentLearningProjectionController,
     StudentWrongQuestionBookController,
+    StudentWrongQuestionLegacyMasteryController,
     StudentCourseJourneyController,
     StudentCourseProgressController,
   ],
@@ -30,7 +32,7 @@ import {
     SourceFileTicketService,
     {
       provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
-      useFactory: (prisma: PrismaClient) => new PrismaStudentWrongQuestionLegacyMasteryReader(
+      useFactory: (prisma: PrismaClient) => new PrismaStudentWrongQuestionLegacyMastery(
         createPrismaLegacyMasteryStore(prisma),
       ),
       inject: ['PRISMA'],
