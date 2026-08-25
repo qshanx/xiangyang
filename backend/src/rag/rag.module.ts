@@ -5,12 +5,15 @@ import { LlmService } from './llm.service'
 import { SourceCitationService } from './source-citation.service'
 import { CHAT_COMPLETION_PORT } from '../learning-core/ports/chat-completion.port'
 import { HttpChatCompletionAdapter } from '../learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { AdapterRegistryModule } from '../ai-models/adapters/adapter-registry.module'
+import { OutlineModule } from '../outline/outline.module'
 import {
   ChatGatewayRouting,
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 @Module({
+  imports: [AdapterRegistryModule, OutlineModule],
   providers: [
     EmbeddingService,
     RetrievalService,

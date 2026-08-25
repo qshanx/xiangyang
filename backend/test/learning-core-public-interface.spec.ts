@@ -48,6 +48,22 @@ test('future Modules consume all reusable learning capabilities through one publ
   assert.deepEqual(interfaces, [])
 })
 
+test('LearningCoreNestModule exports ContentSupply without exposing its physical module path to callers', () => {
+  const coreNestModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/learning-core.nest-module.ts',
+  ), 'utf8')
+  const studentV2Module = readFileSync(join(
+    process.cwd(),
+    'src/student-v2/student-v2.module.ts',
+  ), 'utf8')
+
+  assert.match(coreNestModule, /ContentSupplyNestModule/)
+  assert.match(coreNestModule, /exports: \[[\s\S]*ContentSupplyNestModule/)
+  assert.match(studentV2Module, /LearningCoreNestModule/)
+  assert.doesNotMatch(studentV2Module, /content\/content-supply\.nest-module/)
+})
+
 test('the public WrongQuestionBook Interface hides persistence and legacy compatibility fields', () => {
   const source = readFileSync(join(
     process.cwd(),

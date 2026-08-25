@@ -121,6 +121,7 @@ P2-A 首批只迁入 V2 Ask 事实；后续已追加 V1 Ask、微测、费曼阐
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
 | ContentSupply Interface / Adapter | `content-supply-interface.spec.ts` | 未来 Module、In-memory/Prisma Adapter、稳定引用、稳定失败态、空范围拒绝、角色隔离的内容授权与公开类型纯度通过 |
+| ContentSupply 核心组装 | `learning-core-nest-assembly.spec.ts`、`learning-core-public-interface.spec.ts` | 独立未来 Nest Module 只导入 `LearningCoreNestModule` 即能注入 `CONTENT_SUPPLY`；RagModule 不依赖 AppModule 装配顺序 |
 | V2 三种 Ask 接入 | `content-supply-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` + LearningUnit/V2 定向回归 | 调用方不绕过授权、就绪、检索模式或来源组装；ready/not_ready/not_accessible/failed、document 级 outline 来源与旧响应兼容 |
 | 后端全量 / 构建 | `npm test`；沙箱外 `node --test --require ts-node/register test/proxy-fetch.spec.ts`；`npm run build` | 全量 499 项：497 项沙箱内通过，2 项回环端口测试沙箱外 2/2 通过；构建通过 |
 

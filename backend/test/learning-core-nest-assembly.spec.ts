@@ -4,10 +4,12 @@ import { Global, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
 import {
+  CONTENT_SUPPLY,
   INTERVENTION,
   LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
   WRONG_QUESTION_BOOK,
+  type ContentSupply,
   type Intervention,
   type LearnerCourseProgress,
   type LearnerCourseJourney,
@@ -15,6 +17,7 @@ import {
 } from '../src/learning-core/public/v1'
 
 const FUTURE_MODULE_INTERVENTION = Symbol('FUTURE_MODULE_INTERVENTION')
+const FUTURE_MODULE_CONTENT_SUPPLY = Symbol('FUTURE_MODULE_CONTENT_SUPPLY')
 const FUTURE_MODULE_COURSE_PROGRESS = Symbol('FUTURE_MODULE_COURSE_PROGRESS')
 const FUTURE_MODULE_COURSE_JOURNEY = Symbol('FUTURE_MODULE_COURSE_JOURNEY')
 const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
@@ -128,6 +131,11 @@ class TestDatabaseModule {}
       inject: [INTERVENTION],
     },
     {
+      provide: FUTURE_MODULE_CONTENT_SUPPLY,
+      useFactory: (contentSupply: ContentSupply) => contentSupply,
+      inject: [CONTENT_SUPPLY],
+    },
+    {
       provide: FUTURE_MODULE_WRONG_QUESTION_BOOK,
       useFactory: (book: WrongQuestionBook) => book,
       inject: [WRONG_QUESTION_BOOK],
@@ -210,6 +218,16 @@ test('a future Nest Module resolves Intervention from LearningCoreNestModule', a
     assert.equal(outcome.status, 'completed')
     assert.equal(evidenceRows.length, evidenceCount + 1)
     assert.equal(outboxRows.length, outboxCount + 1)
+  } finally {
+    await application.close()
+  }
+})
+
+test('a future Nest Module resolves ContentSupply from LearningCoreNestModule', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const contentSupply = application.get<ContentSupply>(FUTURE_MODULE_CONTENT_SUPPLY)
+    assert.equal(typeof contentSupply.resolve, 'function')
   } finally {
     await application.close()
   }

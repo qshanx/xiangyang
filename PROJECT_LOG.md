@@ -93,3 +93,5 @@
 ## [2026-08-25] feat | 激活教师班级工作清单：`LearningProjection.read({ view: 'teacher_worklist' })` 只接收认证教师、班级稳定引用与追踪上下文，内部以 LearningAccess 经审计的班主任学生清单为唯一候选集，聚合同源学习投影并排序“需要强化 → 等待阐述 → 证据积累 → 无需优先跟进”；未授权班级在读取内部快照前拒绝，公开结果只含学生名、阶段计数、优先级、新鲜度和最后观察时间，不含知识点、原始证据或私密对话。`GET /api/teacher/classes/:classId/learning-worklist` 与教师学情页均只消费该 Interface，页面不重算掌握状态；后端全量 517 项中 515 项沙箱内通过、2 项回环端口沙箱外 2/2 通过，前端 35/35、两端构建和 Prisma validate 通过；不改 Schema 或 migration，故不新增 ADR
 
 ## [2026-08-25] feat | 激活家长学习报告切片：`LearningAccess.listBoundLearners` 从有效亲子绑定返回已启用孩子的稳定引用、姓名与审计引用，家长 HTTP Adapter 不直读关系表；报告页先取该授权清单，再以选中孩子调用既有 `LearningProjection.read` 的 `guardian_summary`。前端深 Module 严格解码、丢弃额外字段与过期列表响应，页面不计算掌握阶段、不展示私密对话或单题答案；无孩子、权限/依赖失败均清晰降级。未改 Schema 或 migration；验证结果见 `TESTS.md`。
+
+## [2026-08-25] refactor | 收口 ContentSupply 的可复用装配：`LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`，Student V2 只依赖核心 Module 而不了解 ContentSupply 的物理路径。模型 Adapter 注册与大纲依赖声明到 `RagModule` 自身，独立未来 Nest Module 可启动并注入公共 Interface；未改 HTTP、Schema 或内容授权语义。

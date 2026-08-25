@@ -8,6 +8,7 @@ import { LearningProjectionNestModule } from './projection/learning-projection.n
 import { WrongQuestionBookNestModule } from './correction/wrong-question-book.nest-module'
 import { LearnerCourseJourneyNestModule } from './journey/learner-course-journey.nest-module'
 import { LearnerCourseProgressNestModule } from './progress/learner-course-progress.nest-module'
+import { ContentSupplyNestModule } from './content/content-supply.nest-module'
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { LearnerCourseProgressNestModule } from './progress/learner-course-progr
     WrongQuestionBookNestModule,
     LearnerCourseJourneyNestModule,
     LearnerCourseProgressNestModule,
+    ContentSupplyNestModule,
   ],
   exports: [
     LearningAccessNestModule,
@@ -30,6 +32,7 @@ import { LearnerCourseProgressNestModule } from './progress/learner-course-progr
     WrongQuestionBookNestModule,
     LearnerCourseJourneyNestModule,
     LearnerCourseProgressNestModule,
+    ContentSupplyNestModule,
   ],
 })
 export class LearningCoreNestModule {}
