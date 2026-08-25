@@ -1,6 +1,7 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 import type { InstructorTeachingScope, LearningAccessContext } from '../../../access/public/v1'
 import type { LearnerDashboardData } from './learner-dashboard-projection'
+import type { LearnerStudyAnalysisData } from './learner-study-analysis-projection'
 
 export type LearningProjectionStage =
   | 'insufficient_data'
@@ -23,6 +24,13 @@ export type LearnerDashboardProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type LearnerStudyAnalysisProjectionQuery = {
+  view: 'learner_study_analysis'
+  actor: ActorContext
+  learnerRef: string
+  context: LearningAccessContext
+}
+
 export type GuardianLearningOverviewProjectionQuery = {
   view: 'guardian_learning_overview'
   actor: ActorContext
@@ -40,6 +48,7 @@ export type TeacherWorklistProjectionQuery = {
 export type LearningProjectionQuery =
   | IndividualProjectionQuery
   | LearnerDashboardProjectionQuery
+  | LearnerStudyAnalysisProjectionQuery
   | GuardianLearningOverviewProjectionQuery
   | TeacherWorklistProjectionQuery
 
@@ -88,6 +97,14 @@ export type LearnerDashboardProjection = {
   learnerRef: string
   accessAuditRef: string
   dashboard: LearnerDashboardData
+}
+
+export type LearnerStudyAnalysisProjection = {
+  view: 'learner_study_analysis'
+  scope: 'learner_full'
+  learnerRef: string
+  accessAuditRef: string
+  analysis: LearnerStudyAnalysisData
 }
 
 export type GuardianKnowledgePointProjection = Pick<
@@ -172,6 +189,7 @@ export type GuardianLearningOverviewProjection = {
 export type LearningProjectionResult =
   | LearnerFullProjection
   | LearnerDashboardProjection
+  | LearnerStudyAnalysisProjection
   | GuardianSummaryProjection
   | InstructorSummaryProjection
   | GuardianLearningOverviewProjection

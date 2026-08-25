@@ -111,3 +111,5 @@
 ## [2026-08-25] refactor | 在原 Student V1 模块内提取 `StudentChatSessionService`，由它独占会话创建/修改/软删除/清空、模型选择、消息列表和知识库切换不变量；Controller 直接调用这个私有深模块，`StudentService` 删除生命周期实现。为保持 LearningRuntime 的 `LegacyV1Tutor` 兼容面，`StudentService.getMessages` 只作单行薄转发；既有 HTTP、V1 软删除、全清空与 `KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION` 语义不变。会话并发、Tutor 兼容、LearningUnit HTTP、错题 AI 影响集 31/31 与后端 build 通过；未改 HTTP/Schema。
 
 ## [2026-08-25] refactor | 激活 LearningProjection 的学生 `learner_dashboard` 视图：`GET /student/dashboard` 只把认证学生与追踪上下文交给核心，私有 Prisma Source 收口活跃度、学习进度、课程与待订正聚合，`StudentService.getDashboard` 已删除。待订正只以 canonical `wrongCount > 0` 统计，不再读取旧 `isMastered`；原 `learningIndex` 前端明确标注为“学习活跃度”，不表达掌握，掌握继续只由 `learner_insight` 表示。后端投影影响集 29/29、前端 40/40 与两端构建通过；未改 Schema 或 HTTP JSON 形状。
+
+## [2026-08-25] refactor | 激活 LearningProjection 的学生 `learner_study_analysis` 视图：`GET /student/study-analysis` 只把认证学生与追踪上下文交给核心，私有 Prisma Source 收口学习时长、正确率趋势、授权课程进度、待订正学科聚合和建议，`StudentService.getStudyAnalysis` 及其课程授权聚合已删除。保留既有 JSON 形状，`weakKnowledge` 改用 canonical `wrongCount > 0`，不表达掌握；学习掌握阶段继续只由 `learner_insight` 表示。投影影响集与后端 build 通过；未改 Schema。

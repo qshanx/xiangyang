@@ -11,6 +11,7 @@ test('daily task list reads the reusable Intervention progress instead of Studen
     {} as any,
     {} as any,
     {} as any,
+    {} as any,
     {
       progress: async (query: any) => {
         progressQueries.push(query)
@@ -81,6 +82,7 @@ test('daily task completion dispatches one reusable Intervention command', async
     {} as any,
     {} as any,
     {} as any,
+    {} as any,
     intervention,
   ) as StudentController
 
@@ -118,6 +120,7 @@ test('daily task completion keeps stable Learning Core errors at the HTTP adapte
     },
   }
   const controller = new (StudentController as any)(
+    {} as any,
     {} as any,
     {} as any,
     {} as any,

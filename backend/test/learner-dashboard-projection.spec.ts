@@ -17,6 +17,14 @@ const dashboard = {
   trends: { last7Days: [] },
 }
 
+const analysis = {
+  stats: { totalMinutes: 90, lessonCount: 2, completionRate: 40, accuracy: 80 },
+  accuracyTrend: [{ date: '08-25', accuracy: 80 }],
+  courseProgress: [{ courseId: 3, courseName: '代数基础', completed: 2, total: 5, percent: 40 }],
+  weakKnowledge: [{ subject: '数学', count: 2 }],
+  suggestions: ['数学 错误较多（2次），建议优先复习该科目。'],
+}
+
 test('a learner reads the dashboard only through the authorized LearningProjection view', async () => {
   const calls: any[] = []
   const projection = new LearningProjectionHandler(
@@ -74,6 +82,38 @@ test('a dashboard query cannot impersonate another learner', async () => {
   )
 })
 
+test('a learner reads study analysis only through the authorized LearningProjection view', async () => {
+  const calls: any[] = []
+  const projection = new LearningProjectionHandler(
+    {
+      authorize: async () => ({
+        decision: 'allow', reason: 'self', capability: 'learner_insight.read', learnerRef: 'student:8',
+        projectionScope: 'learner_full', auditRef: 'learning-access-audit:10',
+      }),
+    } as any,
+    {} as any,
+    {} as any,
+    undefined,
+    undefined,
+    { read: async (query: any) => { calls.push(query); return analysis } },
+  )
+
+  const result = await projection.read({
+    view: 'learner_study_analysis',
+    actor: { actorId: 'student:8', role: 'student' },
+    learnerRef: 'student:8',
+    context: {
+      requestId: 'request:analysis-1', correlationId: 'correlation:analysis-1', occurredAt: '2026-08-25T01:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(calls, [{ learnerRef: 'student:8', occurredAt: '2026-08-25T01:00:00.000Z' }])
+  assert.deepEqual(result, {
+    view: 'learner_study_analysis', scope: 'learner_full', learnerRef: 'student:8',
+    accessAuditRef: 'learning-access-audit:10', analysis,
+  })
+})
+
 test('the Student HTTP adapter only returns the dashboard payload from LearningProjection', async () => {
   const queries: any[] = []
   const controller = new StudentController(
@@ -107,10 +147,37 @@ test('the Student HTTP adapter only returns the dashboard payload from LearningP
   assert.equal(queries[0].view, 'learner_dashboard')
 })
 
+test('the Student HTTP adapter only returns the study analysis payload from LearningProjection', async () => {
+  const queries: any[] = []
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, undefined, undefined,
+    {
+      read: async (query: any) => {
+        queries.push(query)
+        return {
+          view: 'learner_study_analysis', scope: 'learner_full', learnerRef: 'student:8',
+          accessAuditRef: 'learning-access-audit:10', analysis,
+        }
+      },
+    } as any,
+  )
+
+  assert.deepEqual(await controller.getStudyAnalysis({
+    user: { id: 8, roles: ['student'] },
+    headers: { 'x-request-id': 'request:analysis-http', 'x-correlation-id': 'correlation:analysis-http' },
+  }), analysis)
+  assert.deepEqual(queries[0].actor, { actorId: 'student:8', role: 'student' })
+  assert.equal(queries[0].view, 'learner_study_analysis')
+})
+
 test('the dashboard source uses unresolved correction state, not legacy isMastered', () => {
   const source = readFileSync(resolve(__dirname, '../src/learning-core/projection/adapters/prisma/prisma-learner-dashboard-source.ts'), 'utf8')
+  const analysisSource = readFileSync(resolve(__dirname, '../src/learning-core/projection/adapters/prisma/prisma-learner-study-analysis-source.ts'), 'utf8')
   const studentService = readFileSync(resolve(__dirname, '../src/student/student.service.ts'), 'utf8')
   assert.match(source, /wrongCount: \{ gt: 0 \}/)
   assert.doesNotMatch(source, /isMastered/)
+  assert.match(analysisSource, /wrongCount: \{ gt: 0 \}/)
+  assert.doesNotMatch(analysisSource, /isMastered/)
   assert.doesNotMatch(studentService, /async getDashboard\(/)
+  assert.doesNotMatch(studentService, /async getStudyAnalysis\(/)
 })

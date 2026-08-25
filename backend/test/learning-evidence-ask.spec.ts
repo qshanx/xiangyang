@@ -98,6 +98,7 @@ test('V1 LearningUnit Ask atomically writes one traceable evidence and replays t
     {} as any,
     { selectForAnswer: () => [] } as any,
   )
+  ;(service as any).getMessages = async () => messageRows.map(row => ({ sequence: row.sequence }))
   const learningUnit = new LegacyTutorLearningUnit(
     service,
     {} as any,

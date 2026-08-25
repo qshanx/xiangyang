@@ -106,6 +106,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
     {} as any,
     {} as any,
     {} as any,
+    {} as any,
     catalog,
   ) as StudentController
   const v2 = new StudentV2Controller(

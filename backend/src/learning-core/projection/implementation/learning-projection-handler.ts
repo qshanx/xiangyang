@@ -7,6 +7,8 @@ import type {
   IndividualProjectionQuery,
   LearnerDashboardProjection,
   LearnerDashboardProjectionQuery,
+  LearnerStudyAnalysisProjection,
+  LearnerStudyAnalysisProjectionQuery,
   LearningProjection,
   LearningProjectionQuery,
   LearningProjectionResult,
@@ -18,6 +20,7 @@ import type { LearningProjectionFreshness } from './learning-projection-freshnes
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { GuardianLearningOverviewSource } from './guardian-learning-overview-source'
 import type { LearnerDashboardSource } from './learner-dashboard-source'
+import type { LearnerStudyAnalysisSource } from './learner-study-analysis-source'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -26,13 +29,42 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly freshness: LearningProjectionFreshness,
     private readonly guardianOverview?: GuardianLearningOverviewSource,
     private readonly learnerDashboard?: LearnerDashboardSource,
+    private readonly learnerStudyAnalysis?: LearnerStudyAnalysisSource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
+    if (query.view === 'learner_study_analysis') return this.readLearnerStudyAnalysis(query)
     return this.readLearnerInsight(query)
+  }
+
+  private async readLearnerStudyAnalysis(
+    query: LearnerStudyAnalysisProjectionQuery,
+  ): Promise<LearnerStudyAnalysisProjection> {
+    this.assertValidStudyAnalysisQuery(query)
+    const decision = await this.authorize(query)
+    this.assertValidDecision(query, decision)
+    if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') {
+      throw new LearningCoreError('forbidden', '学生学习分析未获授权')
+    }
+    try {
+      const analysis = await this.requireLearnerStudyAnalysis().read({
+        learnerRef: query.learnerRef,
+        occurredAt: query.context.occurredAt,
+      })
+      return {
+        view: 'learner_study_analysis',
+        scope: 'learner_full',
+        learnerRef: query.learnerRef,
+        accessAuditRef: decision.auditRef,
+        analysis,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '学生学习分析暂时不可用')
+    }
   }
 
   private async readLearnerDashboard(
@@ -300,7 +332,7 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
-  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | GuardianLearningOverviewProjectionQuery) {
+  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | GuardianLearningOverviewProjectionQuery) {
     try {
       return await this.access.authorize({
         actor: query.actor,
@@ -344,6 +376,21 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private assertValidStudyAnalysisQuery(query: LearnerStudyAnalysisProjectionQuery): void {
+    if (
+      query.view !== 'learner_study_analysis'
+      || query.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+      || query.actor.actorId !== query.learnerRef
+      || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) {
+      throw new LearningCoreError('invalid_command', '学生学习分析查询无效')
+    }
+  }
+
   private assertValidGuardianOverviewQuery(query: GuardianLearningOverviewProjectionQuery): void {
     if (
       query.view !== 'guardian_learning_overview'
@@ -372,7 +419,7 @@ export class LearningProjectionHandler implements LearningProjection {
   }
 
   private assertValidDecision(
-    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | GuardianLearningOverviewProjectionQuery,
+    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
   ): void {
     const unsupportedSubjectOnlyProjection = decision.decision === 'allow'
@@ -424,6 +471,13 @@ export class LearningProjectionHandler implements LearningProjection {
       throw new LearningCoreError('dependency_unavailable', '学生学习看板模块暂时不可用')
     }
     return this.learnerDashboard
+  }
+
+  private requireLearnerStudyAnalysis(): LearnerStudyAnalysisSource {
+    if (!this.learnerStudyAnalysis) {
+      throw new LearningCoreError('dependency_unavailable', '学生学习分析模块暂时不可用')
+    }
+    return this.learnerStudyAnalysis
   }
 
   private toTeacherWorklistLearner(

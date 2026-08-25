@@ -370,8 +370,24 @@ export class StudentController {
   }
 
   @Get('study-analysis')
-  getStudyAnalysis(@Req() req: any) {
-    return this.service.getStudyAnalysis(req.user.id)
+  async getStudyAnalysis(@Req() req: any) {
+    try {
+      if (!req.user?.roles?.includes('student')) {
+        throw new HttpException({ code: 'forbidden', message: '仅学生可读取本人学习分析' }, 403)
+      }
+      const result = await this.learningProjection!.read({
+        view: 'learner_study_analysis',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        learnerRef: `student:${req.user.id}`,
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'learner_study_analysis') {
+        throw new Error('learner_study_analysis_projection_mismatch')
+      }
+      return result.analysis
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Get('study-calendar')
