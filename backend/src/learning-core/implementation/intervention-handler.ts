@@ -1,4 +1,5 @@
 import type {
+  AssignTaskCommand,
   CompleteTaskCommand,
   Intervention,
   InterventionCommand,
@@ -15,6 +16,9 @@ import type {
   ReplyParentSupportCommand,
   SendParentSupportCommand,
   TaskCompletionOutcome,
+  TeacherTaskPublication,
+  TeacherTaskWorklistProgress,
+  TeacherTaskWorklistQuery,
 } from '../public/v1'
 import { LearningCoreError } from '../public/v1'
 import type { LearningAccess } from '../access/public/v1'
@@ -22,6 +26,7 @@ import type {
   ParentSupportProcessor,
   LearnerTaskReader,
   TaskCompletionProcessor,
+  TeacherTaskProcessor,
 } from './intervention-ports'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 import { validateDependencyRefs } from './validate-learning-ref-result'
@@ -32,13 +37,16 @@ export class InterventionHandler implements Intervention {
     private readonly access?: LearningAccess,
     private readonly parentSupport?: ParentSupportProcessor,
     private readonly taskReader?: LearnerTaskReader,
+    private readonly teacherTasks?: TeacherTaskProcessor,
   ) {}
 
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
   async dispatch(command: SendParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
+    if (command.type === 'assign') return this.assignTask(command)
     if (command.type === 'send_parent_support') return this.sendParentSupport(command)
     if (command.type === 'reply_parent_support') return this.replyParentSupport(command)
     return this.completeTask(command)
@@ -47,9 +55,13 @@ export class InterventionHandler implements Intervention {
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
+  async progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
     this.validateProgressContext(query)
+    if (query.view === 'teacher_task_worklist') {
+      return this.requireTeacherTasks().worklist(query)
+    }
     if (query.view === 'learner_today_tasks') {
       if (query.actor.role !== 'student'
         || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')) {
@@ -96,6 +108,10 @@ export class InterventionHandler implements Intervention {
         bindings.learners.map(learner => learner.learnerRef),
       ),
     }
+  }
+
+  private async assignTask(command: AssignTaskCommand): Promise<TeacherTaskPublication> {
+    return this.requireTeacherTasks().assign(command)
   }
 
   private async completeTask(command: CompleteTaskCommand): Promise<TaskCompletionOutcome> {
@@ -249,6 +265,13 @@ export class InterventionHandler implements Intervention {
       throw new LearningCoreError('dependency_unavailable', '今日学习任务模块暂时不可用')
     }
     return this.taskReader
+  }
+
+  private requireTeacherTasks(): TeacherTaskProcessor {
+    if (!this.teacherTasks) {
+      throw new LearningCoreError('dependency_unavailable', '教师任务模块暂时不可用')
+    }
+    return this.teacherTasks
   }
 
   private utcDayStart(occurredAt: string): string {

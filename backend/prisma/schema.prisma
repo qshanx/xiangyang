@@ -1366,6 +1366,28 @@ model LearningReminder {
   @@map("learning_reminders")
 }
 
+/// 教师向班级发布学习任务的批次真相；每名学生的可完成任务仍落在 StudyTasksDaily。
+model TeacherTaskPublication {
+  id                 Int       @id @default(autoincrement())
+  teacherId          Int       @map("teacher_id")
+  classId            Int       @map("class_id")
+  title              String    @db.VarChar(200)
+  description        String?   @db.Text
+  taskType           String    @map("task_type") @db.VarChar(20)
+  scheduledFor       DateTime  @map("scheduled_for")
+  dueAt              DateTime? @map("due_at")
+  contentScope       Json?     @map("content_scope")
+  idempotencyKey     String    @unique @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String    @map("command_fingerprint") @db.VarChar(64)
+  correlationId      String    @map("correlation_id") @db.VarChar(100)
+  stateVersion       Int       @default(1) @map("state_version")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  @@index([teacherId, classId, scheduledFor])
+  @@index([classId, scheduledFor])
+  @@map("teacher_task_publications")
+}
+
 /// 任务反馈记录（每次学习完成后的反馈数据）
 model TaskFeedback {
   id           Int       @id @default(autoincrement())

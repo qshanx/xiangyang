@@ -1,4 +1,5 @@
 import type { ActorContext, CommandContext } from './learning-unit.interface'
+import type { ContentScope } from '../../content/public/v1'
 
 export type CompleteTaskCommand = {
   type: 'complete_task'
@@ -29,10 +30,26 @@ export type ReplyParentSupportCommand = {
   reply: ParentSupportReply
 }
 
+export type TeacherTaskType = 'practice' | 'review' | 'lesson' | 'daily'
+
+export type AssignTaskCommand = {
+  type: 'assign'
+  actor: ActorContext
+  context: CommandContext
+  classRef: string
+  title: string
+  description?: string
+  taskType: TeacherTaskType
+  scheduledFor: string
+  dueAt?: string
+  contentScope?: ContentScope
+}
+
 export type InterventionCommand =
   | CompleteTaskCommand
   | SendParentSupportCommand
   | ReplyParentSupportCommand
+  | AssignTaskCommand
 
 export type TaskCompletionOutcome = {
   taskRef: string
@@ -57,7 +74,21 @@ export type ParentSupportOutcome = {
   reply?: ParentSupportReply
 }
 
-export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome
+export type TeacherTaskPublication = {
+  publicationRef: string
+  classRef: string
+  title: string
+  taskType: TeacherTaskType
+  scheduledFor: string
+  dueAt: string | null
+  learnerCount: number
+  correlationId: string
+  stateVersion: number
+  createdAt: string
+  replayed: boolean
+}
+
+export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication
 
 export type ParentSupportReminder = {
   supportRef: string
@@ -92,10 +123,18 @@ export type LearnerTodayTasksQuery = {
   context: Omit<CommandContext, 'idempotencyKey'>
 }
 
+export type TeacherTaskWorklistQuery = {
+  view: 'teacher_task_worklist'
+  actor: ActorContext
+  classRef: string
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
 export type InterventionProgressQuery =
   | LearnerSupportInboxQuery
   | ParentSupportOutboxQuery
   | LearnerTodayTasksQuery
+  | TeacherTaskWorklistQuery
 
 export type LearnerSupportInboxProgress = {
   view: 'learner_support_inbox'
@@ -124,18 +163,31 @@ export type LearnerTodayTasksProgress = {
   tasks: LearnerTodayTask[]
 }
 
+export type TeacherTaskWorklistProgress = {
+  view: 'teacher_task_worklist'
+  classRef: string
+  publications: Array<TeacherTaskPublication & {
+    pendingCount: number
+    completedCount: number
+    skippedCount: number
+  }>
+}
+
 export type InterventionProgress =
   | LearnerSupportInboxProgress
   | ParentSupportOutboxProgress
   | LearnerTodayTasksProgress
+  | TeacherTaskWorklistProgress
 
 export interface Intervention {
   dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
   dispatch(command: SendParentSupportCommand): Promise<ParentSupportOutcome>
   dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
+  progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
   progress(query: InterventionProgressQuery): Promise<InterventionProgress>
 }

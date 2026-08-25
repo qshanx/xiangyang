@@ -1,0 +1,261 @@
+import { createHash } from 'node:crypto'
+import type { LearningAccess } from '../../access/public/v1'
+import { LearningCoreError } from '../../public/v1/errors'
+import type {
+  AssignTaskCommand,
+  TeacherTaskPublication,
+  TeacherTaskWorklistProgress,
+  TeacherTaskWorklistQuery,
+} from '../../public/v1'
+import type { TeacherTaskProcessor } from '../../implementation/intervention-ports'
+import { isCanonicalNumericLearningRef, readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+
+type PublicationRow = {
+  id: number
+  teacherId: number
+  classId: number
+  title: string
+  taskType: string
+  scheduledFor: Date
+  dueAt: Date | null
+  correlationId: string
+  stateVersion: number
+  createdAt: Date
+  commandFingerprint: string
+}
+
+export type TeacherTaskStore = {
+  transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T>
+  listPublications(input: { teacherId: number; classId: number }): Promise<PublicationRow[]>
+  listTasks(input: { publicationIds: number[]; learnerIds: number[] }): Promise<Array<{
+    sourceId: number | null
+    status: string
+  }>>
+}
+
+export type TeacherTaskTransaction = {
+  findPublicationByIdempotency(key: string): Promise<PublicationRow | null>
+  createPublication(input: {
+    teacherId: number
+    classId: number
+    title: string
+    description: string | null
+    taskType: string
+    scheduledFor: Date
+    dueAt: Date | null
+    contentScope: unknown
+    idempotencyKey: string
+    commandFingerprint: string
+    correlationId: string
+  }): Promise<PublicationRow>
+  createDailyTasks(input: Array<{
+    userId: number
+    taskType: string
+    title: string
+    description: string | null
+    taskDate: Date
+    sourceType: string
+    sourceId: number
+  }>): Promise<void>
+}
+
+export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
+  constructor(
+    private readonly access: LearningAccess,
+    private readonly store: TeacherTaskStore,
+  ) {}
+
+  async assign(command: AssignTaskCommand): Promise<TeacherTaskPublication> {
+    this.assertPublishCommand(command)
+    const classId = this.readClassId(command.classRef)
+    const teacherId = this.readTeacherId(command.actor.actorId)
+    const roster = await this.readClassRoster(command.actor, command.classRef, command.context)
+    if (roster.length === 0) throw new LearningCoreError('forbidden', '教师无权向该班级发布学习任务')
+    const fingerprint = this.fingerprint(command)
+    try {
+      const result = await this.store.transaction(async transaction => {
+        const existing = await transaction.findPublicationByIdempotency(command.context.idempotencyKey)
+        if (existing) {
+          if (existing.commandFingerprint !== fingerprint) {
+            throw new LearningCoreError('idempotency_conflict', '任务发布幂等键与已有任务不一致')
+          }
+          return { row: existing, replayed: true }
+        }
+        const row = await transaction.createPublication({
+          teacherId,
+          classId,
+          title: command.title.trim(),
+          description: command.description?.trim() || null,
+          taskType: command.taskType,
+          scheduledFor: new Date(command.scheduledFor),
+          dueAt: command.dueAt ? new Date(command.dueAt) : null,
+          contentScope: command.contentScope || null,
+          idempotencyKey: command.context.idempotencyKey,
+          commandFingerprint: fingerprint,
+          correlationId: command.context.correlationId,
+        })
+        await transaction.createDailyTasks(roster.map(learnerId => ({
+          userId: learnerId,
+          taskType: command.taskType,
+          title: command.title.trim(),
+          description: command.description?.trim() || null,
+          taskDate: new Date(command.scheduledFor),
+          sourceType: 'teacher_assignment',
+          sourceId: row.id,
+        })))
+        return { row, replayed: false }
+      })
+      return this.toPublication(result.row, command.classRef, roster.length, result.replayed)
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '教师任务暂时无法发布')
+    }
+  }
+
+  async worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress> {
+    this.assertWorklistQuery(query)
+    const classId = this.readClassId(query.classRef)
+    const teacherId = this.readTeacherId(query.actor.actorId)
+    const roster = await this.readClassRoster(query.actor, query.classRef, query.context)
+    if (roster.length === 0) throw new LearningCoreError('forbidden', '教师无权读取该班级任务清单')
+    try {
+      const publications = await this.store.listPublications({ teacherId, classId })
+      const tasks = await this.store.listTasks({
+        publicationIds: publications.map(item => item.id),
+        learnerIds: roster,
+      })
+      const taskCounts = new Map<number, { pending: number; completed: number; skipped: number }>()
+      for (const task of tasks) {
+        if (!task.sourceId) continue
+        const counts = taskCounts.get(task.sourceId) || { pending: 0, completed: 0, skipped: 0 }
+        if (task.status === 'completed') counts.completed++
+        else if (task.status === 'skipped') counts.skipped++
+        else counts.pending++
+        taskCounts.set(task.sourceId, counts)
+      }
+      return {
+        view: 'teacher_task_worklist',
+        classRef: query.classRef,
+        publications: publications.map(row => {
+          const counts = taskCounts.get(row.id) || { pending: 0, completed: 0, skipped: 0 }
+          return {
+            ...this.toPublication(row, query.classRef, roster.length, false),
+            pendingCount: counts.pending,
+            completedCount: counts.completed,
+            skippedCount: counts.skipped,
+          }
+        }),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '教师任务清单暂时无法读取')
+    }
+  }
+
+  private async readClassRoster(
+    actor: AssignTaskCommand['actor'],
+    classRef: string,
+    context: Omit<AssignTaskCommand['context'], 'idempotencyKey'>,
+  ): Promise<number[]> {
+    const result = await this.access.listAuthorizedLearners({
+      actor,
+      capability: 'learner_insight.read',
+      context,
+    })
+    return result.learners
+      .filter(learner => learner.assignments.some(assignment => assignment.classRef === classRef))
+      .map(learner => readCanonicalNumericLearningRef(learner.learnerRef, 'student'))
+      .filter((id): id is number => id !== null)
+  }
+
+  private toPublication(
+    row: PublicationRow,
+    classRef: string,
+    learnerCount: number,
+    replayed: boolean,
+  ): TeacherTaskPublication {
+    if (!['practice', 'review', 'lesson', 'daily'].includes(row.taskType)) {
+      throw new LearningCoreError('invalid_state', '教师任务类型数据无效')
+    }
+    return {
+      publicationRef: `teacher-task-publication:${row.id}`,
+      classRef,
+      title: row.title,
+      taskType: row.taskType as TeacherTaskPublication['taskType'],
+      scheduledFor: row.scheduledFor.toISOString(),
+      dueAt: row.dueAt?.toISOString() || null,
+      learnerCount,
+      correlationId: row.correlationId,
+      stateVersion: row.stateVersion,
+      createdAt: row.createdAt.toISOString(),
+      replayed,
+    }
+  }
+
+  private assertPublishCommand(command: AssignTaskCommand): void {
+    const validScope = command.contentScope === undefined || (
+      isCanonicalNumericLearningRef(command.contentScope.documentRef, 'document')
+      && (command.contentScope.chapterRef === undefined
+        || isCanonicalNumericLearningRef(command.contentScope.chapterRef, 'document-outline'))
+      && (command.contentScope.sectionRef === undefined
+        || isCanonicalNumericLearningRef(command.contentScope.sectionRef, 'document-section'))
+    )
+    if (
+      command.type !== 'assign'
+      || command.actor.role !== 'teacher'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'teacher')
+      || !isCanonicalNumericLearningRef(command.classRef, 'class')
+      || !command.title.trim() || command.title.trim().length > 200
+      || (command.description !== undefined && command.description.trim().length > 2000)
+      || !['practice', 'review', 'lesson', 'daily'].includes(command.taskType)
+      || !this.isInstant(command.scheduledFor)
+      || (command.dueAt !== undefined && (!this.isInstant(command.dueAt)
+        || Date.parse(command.dueAt) < Date.parse(command.scheduledFor)))
+      || !validScope
+      || !command.context.requestId.trim()
+      || !command.context.idempotencyKey.trim()
+      || !command.context.correlationId.trim()
+      || !this.isInstant(command.context.occurredAt)
+    ) throw new LearningCoreError('invalid_command', '教师任务发布命令无效')
+  }
+
+  private assertWorklistQuery(query: TeacherTaskWorklistQuery): void {
+    if (
+      query.actor.role !== 'teacher'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
+      || !isCanonicalNumericLearningRef(query.classRef, 'class')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isInstant(query.context.occurredAt)
+    ) throw new LearningCoreError('invalid_command', '教师任务清单查询无效')
+  }
+
+  private fingerprint(command: AssignTaskCommand): string {
+    return createHash('sha256').update(JSON.stringify({
+      actor: command.actor.actorId,
+      classRef: command.classRef,
+      title: command.title.trim(),
+      description: command.description?.trim() || null,
+      taskType: command.taskType,
+      scheduledFor: command.scheduledFor,
+      dueAt: command.dueAt || null,
+      contentScope: command.contentScope || null,
+    })).digest('hex')
+  }
+
+  private readTeacherId(ref: string): number {
+    const id = readCanonicalNumericLearningRef(ref, 'teacher')
+    if (id === null) throw new LearningCoreError('invalid_command', '教师引用无效')
+    return id
+  }
+
+  private readClassId(ref: string): number {
+    const id = readCanonicalNumericLearningRef(ref, 'class')
+    if (id === null) throw new LearningCoreError('invalid_command', '班级引用无效')
+    return id
+  }
+
+  private isInstant(value: string): boolean {
+    return Number.isFinite(Date.parse(value))
+  }
+}

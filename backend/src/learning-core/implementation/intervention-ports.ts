@@ -1,9 +1,13 @@
 import type {
+  AssignTaskCommand,
   CommandContext,
   LearnerTodayTask,
   ParentSupportReminder,
   ParentSupportReply,
   ParentSupportShortcut,
+  TeacherTaskPublication,
+  TeacherTaskWorklistProgress,
+  TeacherTaskWorklistQuery,
 } from '../public/v1'
 import type { LearningTaskType } from '../evidence/public/v1'
 
@@ -67,4 +71,9 @@ export interface ParentSupportProcessor {
   reply(request: ParentSupportReplyRequest): Promise<ParentSupportResult>
   listForLearner(learnerRef: string): Promise<ParentSupportReminder[]>
   listForParent(parentRef: string, learnerRefs: string[]): Promise<ParentSupportReminder[]>
+}
+
+export interface TeacherTaskProcessor {
+  assign(command: AssignTaskCommand): Promise<TeacherTaskPublication>
+  worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
 }

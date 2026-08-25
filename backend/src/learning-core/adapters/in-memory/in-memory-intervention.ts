@@ -1,4 +1,5 @@
 import type {
+  AssignTaskCommand,
   Intervention,
   InterventionCommand,
   InterventionOutcome,
@@ -17,6 +18,9 @@ import type {
   ParentSupportShortcut,
   CompleteTaskCommand,
   TaskCompletionOutcome,
+  TeacherTaskPublication,
+  TeacherTaskWorklistProgress,
+  TeacherTaskWorklistQuery,
 } from '../../public/v1'
 import type { LearningTaskType } from '../../evidence/public/v1'
 import type { LearningAccess } from '../../access/public/v1'
@@ -364,6 +368,7 @@ export class InMemoryIntervention implements Intervention {
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
   async dispatch(command: import('../../public/v1').SendParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: import('../../public/v1').ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     return this.handler.dispatch(command)
@@ -372,6 +377,7 @@ export class InMemoryIntervention implements Intervention {
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
+  async progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
     return this.handler.progress(query)

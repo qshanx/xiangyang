@@ -1,21 +1,26 @@
-import { Controller, Get, Inject, Param, ParseIntPipe, Req } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Req } from '@nestjs/common'
 import {
   LEARNING_ACCESS,
   LEARNING_PROJECTION,
   LearningCoreError,
   type LearningAccess,
   type LearningProjection,
+  INTERVENTION,
+  type Intervention,
 } from '../learning-core/public/v1'
 import {
+  learningCoreCommandHttpContext,
   learningCoreHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
+import { PublishTeacherTaskDto } from './dto/teacher-task.dto'
 
 @Controller('teacher')
 export class TeacherLearningProjectionController {
   constructor(
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
+    @Inject(INTERVENTION) private readonly intervention: Intervention,
   ) {}
 
   @Get('learning-students')
@@ -71,6 +76,70 @@ export class TeacherLearningProjectionController {
       })
     } catch (error) {
       throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('classes/:classId/learning-tasks')
+  async publishTeacherTask(
+    @Param('classId', ParseIntPipe) classId: number,
+    @Body() dto: PublishTeacherTaskDto,
+    @Req() req: any,
+  ) {
+    try {
+      this.requireTeacher(req)
+      const contentScope = this.readContentScope(dto)
+      return await this.intervention.dispatch({
+        type: 'assign',
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        context: learningCoreCommandHttpContext(req),
+        classRef: `class:${classId}`,
+        title: dto.title,
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        taskType: dto.taskType,
+        scheduledFor: dto.scheduledFor,
+        ...(dto.dueAt !== undefined ? { dueAt: dto.dueAt } : {}),
+        ...(contentScope ? { contentScope } : {}),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('classes/:classId/learning-tasks/worklist')
+  async getTeacherTaskWorklist(
+    @Param('classId', ParseIntPipe) classId: number,
+    @Req() req: any,
+  ) {
+    try {
+      this.requireTeacher(req)
+      return await this.intervention.progress({
+        view: 'teacher_task_worklist',
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        classRef: `class:${classId}`,
+        context: learningCoreHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private requireTeacher(req: any) {
+    if (!req.user?.roles?.includes('teacher')) {
+      throw new LearningCoreError('forbidden', '仅教师可管理班级学习任务')
+    }
+  }
+
+  private readContentScope(dto: PublishTeacherTaskDto) {
+    if (dto.documentId === undefined) {
+      if (dto.chapterId !== undefined || dto.sectionId !== undefined) {
+        throw new BadRequestException('选择章节或小节时必须同时提供教材文档')
+      }
+      return undefined
+    }
+    return {
+      documentRef: `document:${dto.documentId}`,
+      ...(dto.chapterId !== undefined ? { chapterRef: `document-outline:${dto.chapterId}` } : {}),
+      ...(dto.sectionId !== undefined ? { sectionRef: `document-section:${dto.sectionId}` } : {}),
     }
   }
 }

@@ -6,6 +6,7 @@ import type {
   LearningProjection,
   LearningProjectionQuery,
   LearningProjectionResult,
+  Intervention,
 } from '../src/learning-core/public/v1'
 import { TeacherLearningProjectionController } from '../src/teacher/teacher-learning-projection.controller'
 
@@ -15,6 +16,11 @@ const UNUSED_ACCESS: LearningAccess = {
   listBoundLearners: async () => { throw new Error('not_used') },
   changeRelation: async () => { throw new Error('not_used') },
 }
+
+const UNUSED_INTERVENTION = {
+  dispatch: async () => { throw new Error('not_used') },
+  progress: async () => { throw new Error('not_used') },
+} as Intervention
 
 test('a teacher reads one assigned student through the authorized projection seam', async () => {
   const queries: LearningProjectionQuery[] = []
@@ -59,7 +65,7 @@ test('a teacher reads one assigned student through the authorized projection sea
       return projectionResult
     },
   }
-  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS, UNUSED_INTERVENTION)
 
   const result = await controller.getStudentLearningInsight(8, {
     user: { id: 21, roles: ['teacher'] },
@@ -90,7 +96,7 @@ test('the teacher projection Adapter rejects a non-teacher before reading a stud
       throw new Error('must not be called')
     },
   }
-  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS, UNUSED_INTERVENTION)
 
   await assert.rejects(
     () => controller.getStudentLearningInsight(8, {
@@ -125,7 +131,7 @@ test('a teacher reads one authorized class worklist through the projection seam'
       }
     },
   }
-  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS, UNUSED_INTERVENTION)
 
   const result = await controller.getClassLearningWorklist(5, {
     user: { id: 21, roles: ['teacher'] },
@@ -163,7 +169,7 @@ test('the teacher worklist Adapter rejects a non-teacher before reading a class'
       throw new Error('must_not_read')
     },
   }
-  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS, UNUSED_INTERVENTION)
 
   await assert.rejects(
     () => controller.getClassLearningWorklist(5, { user: { id: 3, roles: ['parent'] }, headers: {} }),
@@ -191,7 +197,7 @@ test('a teacher lists only the learners returned by the authorized access seam',
   const projection: LearningProjection = {
     read: async () => { throw new Error('not_used') },
   }
-  const controller = new TeacherLearningProjectionController(projection, access)
+  const controller = new TeacherLearningProjectionController(projection, access, UNUSED_INTERVENTION)
 
   const result = await controller.listAuthorizedLearners({
     user: { id: 21, roles: ['teacher'] },
@@ -232,11 +238,84 @@ test('the teacher roster Adapter rejects a non-teacher before reading access rel
   const projection: LearningProjection = {
     read: async () => { throw new Error('not_used') },
   }
-  const controller = new TeacherLearningProjectionController(projection, access)
+  const controller = new TeacherLearningProjectionController(projection, access, UNUSED_INTERVENTION)
 
   await assert.rejects(
     () => controller.listAuthorizedLearners({ user: { id: 12, roles: ['parent'] }, headers: {} }),
     (error: unknown) => error instanceof HttpException && error.getStatus() === 403,
   )
   assert.equal(listCount, 0)
+})
+
+test('teacher task routes delegate publication and worklist reads to the Intervention seam', async () => {
+  const dispatched: any[] = []
+  const progressed: any[] = []
+  const intervention = {
+    dispatch: async (command: any) => {
+      dispatched.push(command)
+      return {
+        publicationRef: 'teacher-task-publication:9',
+        classRef: command.classRef,
+        title: command.title,
+        taskType: command.taskType,
+        scheduledFor: command.scheduledFor,
+        dueAt: command.dueAt || null,
+        learnerCount: 2,
+        correlationId: command.context.correlationId,
+        stateVersion: 1,
+        createdAt: command.context.occurredAt,
+        replayed: false,
+      }
+    },
+    progress: async (query: any) => {
+      progressed.push(query)
+      return { view: 'teacher_task_worklist', classRef: query.classRef, publications: [] }
+    },
+  } as unknown as Intervention
+  const projection: LearningProjection = { read: async () => { throw new Error('not_used') } }
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS, intervention)
+  const req = {
+    user: { id: 21, roles: ['teacher'] },
+    headers: {
+      'x-request-id': 'request-teacher-task-1',
+      'x-correlation-id': 'cycle-teacher-task-1',
+      'idempotency-key': 'publish-teacher-task-1',
+    },
+  }
+
+  await controller.publishTeacherTask(5, {
+    title: '完成第一章练习',
+    taskType: 'practice',
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+    documentId: 382,
+    chapterId: 101,
+  }, req)
+  await controller.getTeacherTaskWorklist(5, req)
+
+  assert.deepEqual(dispatched.map(command => ({
+    type: command.type,
+    actor: command.actor,
+    classRef: command.classRef,
+    contentScope: command.contentScope,
+    idempotencyKey: command.context.idempotencyKey,
+    correlationId: command.context.correlationId,
+  })), [{
+    type: 'assign',
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    classRef: 'class:5',
+    contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+    idempotencyKey: 'publish-teacher-task-1',
+    correlationId: 'cycle-teacher-task-1',
+  }])
+  assert.deepEqual(progressed.map(query => ({
+    view: query.view,
+    actor: query.actor,
+    classRef: query.classRef,
+    correlationId: query.context.correlationId,
+  })), [{
+    view: 'teacher_task_worklist',
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    classRef: 'class:5',
+    correlationId: 'cycle-teacher-task-1',
+  }])
 })
