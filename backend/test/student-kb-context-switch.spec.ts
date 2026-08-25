@@ -1,8 +1,11 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { ConflictException } from '@nestjs/common'
 import { StudentService } from '../src/student/student.service'
+import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { StudentController } from '../src/student/student.controller'
 import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 
@@ -15,6 +18,10 @@ function createService(prisma: any) {
     {} as any,
     {} as any,
   )
+}
+
+function createChatSessions(prisma: any) {
+  return new StudentChatSessionService(prisma)
 }
 
 test('a conversation with messages cannot switch knowledge bases in place', async () => {
@@ -42,7 +49,7 @@ test('a conversation with messages cannot switch knowledge bases in place', asyn
   }
 
   await assert.rejects(
-    () => createService(prisma).updateSession(281, 1, { kbIds: [73] }),
+    () => createChatSessions(prisma).update(281, 1, { kbIds: [73] }),
     (error: unknown) => {
       assert.ok(error instanceof ConflictException)
       assert.equal(error.getStatus(), 409)
@@ -119,7 +126,7 @@ test('an empty conversation can adopt a different knowledge base', async () => {
     },
   }
 
-  await createService(prisma).updateSession(300, 1, { kbIds: [73] })
+  await createChatSessions(prisma).update(300, 1, { kbIds: [73] })
 
   assert.deepEqual(savedData, { selectedKbIds: '[73]' })
 })
@@ -145,7 +152,7 @@ test('a concurrent first message wins over an in-place knowledge-base switch', a
   }
 
   await assert.rejects(
-    () => createService(prisma).updateSession(303, 1, { kbIds: [73] }),
+    () => createChatSessions(prisma).update(303, 1, { kbIds: [73] }),
     (error: unknown) => error instanceof ConflictException && error.getStatus() === 409,
   )
 })
@@ -175,7 +182,7 @@ test('the actual message count blocks a switch even when the cached counter is s
   }
 
   await assert.rejects(
-    () => createService(prisma).updateSession(301, 1, { kbIds: [73] }),
+    () => createChatSessions(prisma).update(301, 1, { kbIds: [73] }),
     (error: unknown) => error instanceof ConflictException && error.getStatus() === 409,
   )
   assert.equal(updateCalled, false)
@@ -183,6 +190,7 @@ test('the actual message count blocks a switch even when the cached counter is s
 
 test('subject knowledge bases are listed through ContentCatalog rather than the legacy student service', async () => {
   const controller = new StudentController(
+    {} as any,
     {} as any,
     {} as any,
     {} as any,
@@ -243,7 +251,7 @@ test('the same knowledge-base set in a different order is not treated as a switc
     },
   }
 
-  await createService(prisma).updateSession(302, 1, { kbIds: [62, 73] })
+  await createChatSessions(prisma).update(302, 1, { kbIds: [62, 73] })
 
   assert.deepEqual(savedData, { selectedKbIds: '[62,73]' })
 })
@@ -335,4 +343,16 @@ test('the HTTP exception filter preserves a string business error code', () => {
   assert.equal(status, 409)
   assert.equal(body.code, 409)
   assert.equal(body.errorCode, 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION')
+})
+
+test('Student V1 HTTP routes delegate session lifecycle to the dedicated deep module', () => {
+  const controller = readFileSync(resolve(__dirname, '../src/student/student.controller.ts'), 'utf8')
+  const studentService = readFileSync(resolve(__dirname, '../src/student/student.service.ts'), 'utf8')
+
+  assert.match(controller, /this\.chatSessions!\.create\(/)
+  assert.match(controller, /this\.chatSessions!\.update\(/)
+  assert.match(controller, /this\.chatSessions!\.clearAll\(/)
+  assert.doesNotMatch(studentService, /async createSession\(/)
+  assert.doesNotMatch(studentService, /async updateSession\(/)
+  assert.doesNotMatch(studentService, /async clearAllSessions\(/)
 })

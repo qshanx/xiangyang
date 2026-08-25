@@ -23,6 +23,7 @@
 | TEST-AI-GATEWAY-001 | V2 非流式与 V1 SSE Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |
 | TEST-AI-GATEWAY-002 | Embedding 只经 `EmbeddingPort` 发送 alias、文本、维度和用途；Gateway 替换凭据、固定维度并返回标准向量顺序；默认兼容 Provider 不自动切流 | `embedding-port.spec.ts`、`embedding.service.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 已覆盖（生产切流待部署配置） |
 | TEST-AI-GATEWAY-004 | V1 错题 AI 分析按 alias 走 Gateway 时只传业务参数、不读取模型 Key；错题必须属于认证学生，未映射模型仅能经过一个私有兼容调用器 | `student-wrong-question-ai-analysis.spec.ts`、`ai-boundary.spec.ts` | 已覆盖（试点默认关闭） |
+| TEST-SESSION-001 | Student V1 会话生命周期拥有归属、模型、知识库过滤与并发切库规则；Controller 直接委托深模块，StudentService 不再重持生命周期逻辑 | `student-kb-context-switch.spec.ts`、`tutor-compatibility.spec.ts` | 已覆盖 |
 | TEST-EVIDENCE-001 | 未来受信任 Module 只通过 v1 Interface 写入和查询类型化学习事实 | `learning-evidence-interface.spec.ts` 的 In-memory/Prisma Adapter 场景 | 已覆盖 |
 | TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
 | TEST-EVIDENCE-003 | V2 LearningUnit Ask 在同一消息事务写入 `tutor_answered`，外部 HTTP 兼容形状不新增字段 | `learning-evidence-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |

@@ -2,6 +2,7 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentService } from '../src/student/student.service'
+import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { StudentV2Service } from '../src/student-v2/student-v2.service'
 
 function createV1Service(prisma: any, aiRouter: any = {}) {
@@ -13,6 +14,10 @@ function createV1Service(prisma: any, aiRouter: any = {}) {
     aiRouter,
     { selectForAnswer: () => [] } as any,
   )
+}
+
+function createV1ChatSessions(prisma: any) {
+  return new StudentChatSessionService(prisma)
 }
 
 function createV2Service(prisma: any) {
@@ -65,7 +70,7 @@ test('TEST-TUTOR-002: V1 keeps soft-delete semantics for one conversation', asyn
     },
   }
 
-  const result = await createV1Service(prisma).deleteSession(31, 8)
+  const result = await createV1ChatSessions(prisma).delete(31, 8)
 
   assert.deepEqual(result, { message: '删除成功' })
   assert.deepEqual(update, { where: { id: 31 }, data: { status: 0 } })
@@ -110,7 +115,7 @@ test('TEST-TUTOR-002: V1 and V2 retain their current default session shapes', as
     },
   }
 
-  await createV1Service(v1Prisma).createSession(8, { subject: '数学', grade: '七年级' })
+  await createV1ChatSessions(v1Prisma).create(8, { subject: '数学', grade: '七年级' })
   await createV2Service(v2Prisma).createSession(8, { subject: '数学' })
 
   assert.deepEqual(v1Data, {
@@ -187,7 +192,7 @@ test('TEST-TUTOR-011: V1 attachment metadata remains observable through the conv
   const service = createV1Service(prisma, aiRouter)
 
   await service.sendMessage(41, 8, { content: '请帮我看这道题', attachments: [attachment] }, '小满')
-  const messages = await service.getMessages(41, 8)
+  const messages = await createV1ChatSessions(prisma).listMessages(41, 8)
 
   assert.deepEqual(parsedAttachments, [attachment])
   assert.deepEqual(messages[0].attachments, [attachment])

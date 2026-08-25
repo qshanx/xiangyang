@@ -1,7 +1,7 @@
 import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
-import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto } from './dto/chat-session.dto'
+import { SendMessageDto } from './dto/chat-session.dto'
 import { UpdateProfileDto } from './dto/profile.dto'
 import { ChunkResult, RetrievalService } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
@@ -10,6 +10,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import type { AttachmentInfo } from '../ai/ai-router.service'
 import { SourceCitation, SourceCitationService } from '../rag/source-citation.service'
 import { getStudentAccessibleKbIds } from './student-kb-access'
+import { StudentChatSessionService } from './student-chat-session.service'
 import { buildStudentGreetingReply, isStudentGreeting } from './student-greeting'
 import {
   ChatGatewayRouting,
@@ -100,6 +101,7 @@ export class StudentService {
     @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING)
     private readonly streamGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
     @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
+    private readonly chatSessions?: StudentChatSessionService,
   ) {}
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -263,155 +265,9 @@ export class StudentService {
     return this.getFirstAvailableModel()
   }
 
-  // ─── Chat Sessions ───
-  async getSessions(userId: number, subject?: string) {
-    const where: any = { userId, status: 1 }
-    if (subject) where.subject = subject
-    return this.prisma.chatSession.findMany({
-      where,
-      orderBy: { updatedAt: 'desc' },
-      include: {
-        _count: { select: { messages: true } },
-        selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } },
-      },
-    })
-  }
-
-  async createSession(userId: number, dto: CreateChatSessionDto) {
-    let modelId = dto.modelId ?? null
-    if (modelId) {
-      const available = await this.isModelAvailableForStudent(modelId)
-      if (!available) modelId = null
-    }
-    if (!modelId) {
-      modelId = await this.getFirstAvailableModel()
-    }
-
-    const data: any = {
-      userId,
-      title: dto.title || `关于${dto.subject}的对话`,
-      subject: dto.subject,
-      grade: dto.grade,
-      selectedModelId: modelId,
-    }
-    if (dto.kbIds && dto.kbIds.length > 0) {
-      const validIds = await this.filterAccessibleKbIds(userId, dto.kbIds)
-      if (validIds.length !== dto.kbIds.length) {
-        this.logger.log(`[createSession] 过滤无效KB: 传入=${JSON.stringify(dto.kbIds)} 有效=${JSON.stringify(validIds)}`)
-      }
-      if (validIds.length > 0) {
-        data.selectedKbIds = JSON.stringify(validIds)
-      }
-    }
-    return this.prisma.chatSession.create({
-      data,
-      include: {
-        selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } },
-      },
-    })
-  }
-
-  async updateSession(id: number, userId: number, dto: UpdateChatSessionDto) {
-    const session = await this.prisma.chatSession.findFirst({
-      where: { id, userId },
-      include: { _count: { select: { messages: true } } },
-    })
-    if (!session) throw new NotFoundException('对话不存在')
-
-    const data: any = {}
-    if (dto.title !== undefined) data.title = dto.title
-    if (dto.kbIds !== undefined) {
-      const nextKbIds = this.normalizeKbIds(await this.filterAccessibleKbIds(userId, dto.kbIds))
-      const currentKbIds = this.parseSessionKbIds(session.selectedKbIds)
-      const kbChanged = !this.sameKbIds(currentKbIds, nextKbIds)
-      const messageCount = Math.max(session.totalMessages, session._count.messages)
-      if (messageCount > 0 && kbChanged) {
-        throw new ConflictException({
-          code: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
-          message: '切换知识库需要新建对话，旧对话记录将保留',
-        })
-      }
-      data.selectedKbIds = JSON.stringify(nextKbIds)
-      if (kbChanged) {
-        const updated = await this.prisma.chatSession.updateMany({
-          where: {
-            id,
-            userId,
-            totalMessages: 0,
-            selectedKbIds: session.selectedKbIds,
-          },
-          data,
-        })
-        if (updated.count !== 1) {
-          throw new ConflictException({
-            code: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
-            message: '切换知识库需要新建对话，旧对话记录将保留',
-          })
-        }
-        return this.prisma.chatSession.findUnique({ where: { id } })
-      }
-    }
-
-    return this.prisma.chatSession.update({ where: { id }, data })
-  }
-
-  async deleteSession(id: number, userId: number) {
-    const session = await this.prisma.chatSession.findFirst({ where: { id, userId } })
-    if (!session) throw new NotFoundException('对话不存在')
-    await this.prisma.chatSession.update({ where: { id }, data: { status: 0 } })
-    return { message: '删除成功' }
-  }
-
-  /**
-   * 清空当前用户的所有AI会话记录（包括消息、记忆）
-   */
-  async clearAllSessions(userId: number) {
-    const sessions = await this.prisma.chatSession.findMany({
-      where: { userId },
-      select: { id: true },
-    })
-    const sessionIds = sessions.map(s => s.id)
-    if (sessionIds.length === 0) {
-      return { message: '当前没有对话记录', deletedCount: 0 }
-    }
-
-    // 删除所有消息（ChatMessage onDelete Cascade 可能已生效，但显式删除更安全）
-    await this.prisma.chatMessage.deleteMany({
-      where: { sessionId: { in: sessionIds } },
-    })
-
-    // 删除所有会话
-    await this.prisma.chatSession.deleteMany({
-      where: { id: { in: sessionIds } },
-    })
-
-    this.logger.log(`用户 ${userId} 已清空所有AI会话记录，共 ${sessionIds.length} 条会话`)
-    return { message: `已清空所有AI历史对话，共清除 ${sessionIds.length} 条会话`, deletedCount: sessionIds.length }
-  }
-
-  // ─── 切换会话模型 ───
-  async setSessionModel(sessionId: number, userId: number, modelId: number) {
-    const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
-    if (!session) throw new NotFoundException('对话不存在')
-
-    const available = await this.isModelAvailableForStudent(modelId)
-    if (!available) throw new BadRequestException('该模型不可用')
-
-    return this.prisma.chatSession.update({
-      where: { id: sessionId },
-      data: { selectedModelId: modelId },
-      select: { id: true, selectedModelId: true },
-    })
-  }
-
-  // ─── 消息 ───
+  // LearningRuntime 的 V1 兼容 Adapter 仍以 StudentService 作为入口；会话读取本身由深模块拥有。
   async getMessages(sessionId: number, userId: number) {
-    const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
-    if (!session) throw new NotFoundException('对话不存在')
-    return this.prisma.chatMessage.findMany({
-      where: { sessionId },
-      orderBy: { sequence: 'asc' },
-    })
+    return this.chatSessions!.listMessages(sessionId, userId)
   }
 
   private async filterAccessibleKbIds(userId: number, kbIds: number[]): Promise<number[]> {

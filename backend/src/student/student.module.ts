@@ -13,6 +13,7 @@ import { StudentCourseJourneyController } from './student-course-journey.control
 import { StudentCourseProgressController } from './student-course-progress.controller'
 import { StudentWrongQuestionLegacyMasteryController } from './student-wrong-question-legacy-mastery.controller'
 import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
+import { StudentChatSessionService } from './student-chat-session.service'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMastery,
@@ -30,6 +31,7 @@ import {
   ],
   providers: [
     StudentService,
+    StudentChatSessionService,
     StudentWrongQuestionAiAnalysisService,
     SourceFileTicketService,
     {

@@ -7,6 +7,7 @@ import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { StudentService } from './student.service'
+import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
@@ -62,6 +63,7 @@ export class StudentController {
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
     @Inject(INTERVENTION) private readonly intervention: Intervention,
     @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
+    private readonly chatSessions?: StudentChatSessionService,
   ) {}
 
   @Get('available-ai-models')
@@ -71,37 +73,37 @@ export class StudentController {
 
   @Get('chat-sessions')
   getSessions(@Req() req: any, @Query('subject') subject?: string) {
-    return this.service.getSessions(req.user.id, subject)
+    return this.chatSessions!.list(req.user.id, subject)
   }
 
   @Post('chat-sessions')
   createSession(@Body() dto: CreateChatSessionDto, @Req() req: any) {
-    return this.service.createSession(req.user.id, dto)
+    return this.chatSessions!.create(req.user.id, dto)
   }
 
   @Patch('chat-sessions/:id')
   updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateChatSessionDto, @Req() req: any) {
-    return this.service.updateSession(id, req.user.id, dto)
+    return this.chatSessions!.update(id, req.user.id, dto)
   }
 
   @Delete('chat-sessions/:id')
   deleteSession(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.deleteSession(id, req.user.id)
+    return this.chatSessions!.delete(id, req.user.id)
   }
 
   @Delete('chat-sessions')
   clearAllSessions(@Req() req: any) {
-    return this.service.clearAllSessions(req.user.id)
+    return this.chatSessions!.clearAll(req.user.id)
   }
 
   @Put('chat-sessions/:id/model')
   setSessionModel(@Param('id', ParseIntPipe) id: number, @Body() dto: SetSessionModelDto, @Req() req: any) {
-    return this.service.setSessionModel(id, req.user.id, dto.modelId)
+    return this.chatSessions!.setModel(id, req.user.id, dto.modelId)
   }
 
   @Get('chat-sessions/:id/messages')
   getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.service.getMessages(id, req.user.id)
+    return this.chatSessions!.listMessages(id, req.user.id)
   }
 
   @Post('chat-sessions/:id/messages')

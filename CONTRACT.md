@@ -354,6 +354,12 @@ interface Intervention {
 - 未映射的存量模型暂由该深 Module 内唯一的 `AdapterRegistry` 兼容路径处理，保留既有 `{ analysis }` 响应和“模型未配置 / API 错误”提示；兼容逻辑不得回流到 `StudentService` 或 Controller。
 - 回滚只需关闭开关或移除 alias。Gateway 配置与模型凭据完成迁移、并经灰度验证后，才可另票删除兼容路径。
 
+## P2-G Student V1 Chat-session 生命周期契约
+
+- `GET/POST/PATCH/DELETE /student/chat-sessions`、`PUT /student/chat-sessions/:id/model` 与消息列表均只把认证学生、路由参数和 DTO 交给私有 `StudentChatSessionService`；Controller 不直接读写 Prisma、不重算知识库/模型规则。
+- 生命周期服务拥有会话归属、学生可选模型、可访问且激活的知识库过滤，以及“已有消息不得原地切换知识库”的规则。首次消息与空会话切库的竞争继续通过 `id + userId + totalMessages + selectedKbIds` 的条件更新失败关闭。
+- HTTP 返回、V1 单会话软删除、V1 全部清空语义和 `KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION` 错误码保持不变。LearningRuntime 为兼容现有 `LegacyV1Tutor`，暂只经 `StudentService.getMessages` 薄转发访问读取，不把会话生命周期逻辑带回大 Service。
+
 ## P2-F Document Import 生命周期契约
 
 - `DocumentImportService.run(documentId, standard | automatic | ocr)` 是知识库文档进入解析链的唯一协调入口；普通上传、ZIP、预览确认、单文档重解析、手动 OCR 与替换文件均复用它，Controller/CRUD Service 不再自行决定 Parser 与 OCR 的串联。

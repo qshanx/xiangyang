@@ -1,0 +1,171 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { PrismaClient } from '@prisma/client'
+import { CreateChatSessionDto, UpdateChatSessionDto } from './dto/chat-session.dto'
+import { getStudentAccessibleKbIds } from './student-kb-access'
+
+/**
+ * Student V1 会话生命周期的私有深模块。
+ *
+ * 它拥有会话归属、模型可用性和知识库上下文不变量；Controller 只传入学生和 DTO。
+ * 问答/RAG 编排仍留在 StudentService，后续可在不改变 HTTP 形状的情况下继续迁移。
+ */
+@Injectable()
+export class StudentChatSessionService {
+  private readonly logger = new Logger(StudentChatSessionService.name)
+
+  constructor(private readonly prisma: PrismaClient) {}
+
+  async list(userId: number, subject?: string) {
+    const where: any = { userId, status: 1 }
+    if (subject) where.subject = subject
+    return this.prisma.chatSession.findMany({
+      where,
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        _count: { select: { messages: true } },
+        selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } },
+      },
+    })
+  }
+
+  async create(userId: number, dto: CreateChatSessionDto) {
+    let modelId = dto.modelId ?? null
+    if (modelId && !(await this.isModelAvailableForStudent(modelId))) modelId = null
+    if (!modelId) modelId = await this.getFirstAvailableModel()
+
+    const data: any = {
+      userId,
+      title: dto.title || `关于${dto.subject}的对话`,
+      subject: dto.subject,
+      grade: dto.grade,
+      selectedModelId: modelId,
+    }
+    if (dto.kbIds && dto.kbIds.length > 0) {
+      const validIds = await this.filterAccessibleKbIds(userId, dto.kbIds)
+      if (validIds.length !== dto.kbIds.length) {
+        this.logger.log(`[create] 过滤无效KB: 传入=${JSON.stringify(dto.kbIds)} 有效=${JSON.stringify(validIds)}`)
+      }
+      if (validIds.length > 0) data.selectedKbIds = JSON.stringify(validIds)
+    }
+    return this.prisma.chatSession.create({
+      data,
+      include: { selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } } },
+    })
+  }
+
+  async update(id: number, userId: number, dto: UpdateChatSessionDto) {
+    const session = await this.prisma.chatSession.findFirst({
+      where: { id, userId },
+      include: { _count: { select: { messages: true } } },
+    })
+    if (!session) throw new NotFoundException('对话不存在')
+
+    const data: any = {}
+    if (dto.title !== undefined) data.title = dto.title
+    if (dto.kbIds !== undefined) {
+      const nextKbIds = this.normalizeKbIds(await this.filterAccessibleKbIds(userId, dto.kbIds))
+      const currentKbIds = this.parseKbIds(session.selectedKbIds)
+      const kbChanged = !this.sameKbIds(currentKbIds, nextKbIds)
+      const messageCount = Math.max(session.totalMessages, session._count.messages)
+      if (messageCount > 0 && kbChanged) throw this.kbSwitchRequiresNewSession()
+
+      data.selectedKbIds = JSON.stringify(nextKbIds)
+      if (kbChanged) {
+        const updated = await this.prisma.chatSession.updateMany({
+          where: { id, userId, totalMessages: 0, selectedKbIds: session.selectedKbIds },
+          data,
+        })
+        if (updated.count !== 1) throw this.kbSwitchRequiresNewSession()
+        return this.prisma.chatSession.findUnique({ where: { id } })
+      }
+    }
+
+    return this.prisma.chatSession.update({ where: { id }, data })
+  }
+
+  async delete(id: number, userId: number) {
+    const session = await this.prisma.chatSession.findFirst({ where: { id, userId } })
+    if (!session) throw new NotFoundException('对话不存在')
+    await this.prisma.chatSession.update({ where: { id }, data: { status: 0 } })
+    return { message: '删除成功' }
+  }
+
+  async clearAll(userId: number) {
+    const sessions = await this.prisma.chatSession.findMany({ where: { userId }, select: { id: true } })
+    const sessionIds = sessions.map(session => session.id)
+    if (sessionIds.length === 0) return { message: '当前没有对话记录', deletedCount: 0 }
+
+    await this.prisma.chatMessage.deleteMany({ where: { sessionId: { in: sessionIds } } })
+    await this.prisma.chatSession.deleteMany({ where: { id: { in: sessionIds } } })
+    this.logger.log(`用户 ${userId} 已清空所有AI会话记录，共 ${sessionIds.length} 条会话`)
+    return { message: `已清空所有AI历史对话，共清除 ${sessionIds.length} 条会话`, deletedCount: sessionIds.length }
+  }
+
+  async setModel(sessionId: number, userId: number, modelId: number) {
+    const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
+    if (!session) throw new NotFoundException('对话不存在')
+    if (!(await this.isModelAvailableForStudent(modelId))) throw new BadRequestException('该模型不可用')
+    return this.prisma.chatSession.update({
+      where: { id: sessionId },
+      data: { selectedModelId: modelId },
+      select: { id: true, selectedModelId: true },
+    })
+  }
+
+  async listMessages(sessionId: number, userId: number) {
+    const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
+    if (!session) throw new NotFoundException('对话不存在')
+    return this.prisma.chatMessage.findMany({ where: { sessionId }, orderBy: { sequence: 'asc' } })
+  }
+
+  private async getFirstAvailableModel(): Promise<number | null> {
+    const model = await this.prisma.aiModel.findFirst({
+      where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+      orderBy: { sortOrder: 'asc' },
+      select: { id: true },
+    })
+    return model?.id ?? null
+  }
+
+  private async isModelAvailableForStudent(modelId: number): Promise<boolean> {
+    return !!await this.prisma.aiModel.findFirst({
+      where: { id: modelId, isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+    })
+  }
+
+  private async filterAccessibleKbIds(userId: number, kbIds: number[]): Promise<number[]> {
+    const uniqueIds = [...new Set(kbIds.filter(id => Number.isInteger(id) && id > 0))]
+    if (uniqueIds.length === 0) return []
+    const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
+    const activeKbs = await this.prisma.knowledgeBase.findMany({
+      where: { id: { in: uniqueIds.filter(id => accessibleIds.has(id)) }, isActive: 1 },
+      select: { id: true },
+    })
+    const activeIds = new Set(activeKbs.map(kb => kb.id))
+    return uniqueIds.filter(id => activeIds.has(id))
+  }
+
+  private normalizeKbIds(kbIds: number[]): number[] {
+    return [...new Set(kbIds.filter(id => Number.isInteger(id) && id > 0))].sort((left, right) => left - right)
+  }
+
+  private parseKbIds(value: string | null | undefined): number[] {
+    try {
+      const parsed = value ? JSON.parse(value) : []
+      return Array.isArray(parsed) ? this.normalizeKbIds(parsed) : []
+    } catch {
+      return []
+    }
+  }
+
+  private sameKbIds(left: number[], right: number[]) {
+    return left.length === right.length && left.every((id, index) => id === right[index])
+  }
+
+  private kbSwitchRequiresNewSession() {
+    return new ConflictException({
+      code: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+      message: '切换知识库需要新建对话，旧对话记录将保留',
+    })
+  }
+}
