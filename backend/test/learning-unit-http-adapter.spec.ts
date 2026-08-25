@@ -126,6 +126,64 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
   })
 })
 
+test('TEST-TUTOR-012: V2 HTTP Adapter preserves document-scoped outline sources as chunkId zero', async () => {
+  const learningUnit = {
+    execute: async () => ({
+      unitId: 'student-v2:52',
+      correlationId: 'cycle-outline',
+      stateVersion: 4,
+      state: 'learning',
+      answer: {
+        content: '第七章 南方地区。\n\n教材来源：[S1]',
+        sources: [{
+          citationLabel: 'S1',
+          knowledgeBaseRef: 'knowledge-base:6',
+          documentRef: 'document:9',
+          documentName: '地理七年级下册.pdf',
+          snippet: '第七章 南方地区',
+        }],
+      },
+      messages: {
+        learner: {
+          messageRef: 'student-v2-message:71',
+          conversationRef: 'student-v2:52',
+          role: 'user',
+          content: '请列出完整目录',
+          sequence: 3,
+          occurredAt: '2026-08-24T02:00:00.000Z',
+        },
+        tutor: {
+          messageRef: 'student-v2-message:72',
+          conversationRef: 'student-v2:52',
+          role: 'assistant',
+          content: '第七章 南方地区。\n\n教材来源：[S1]',
+          sequence: 4,
+          occurredAt: '2026-08-24T02:00:01.000Z',
+        },
+      },
+      retrieval: {
+        performed: true,
+        knowledgeBaseRef: 'knowledge-base:6',
+        totalFound: 1,
+        mode: 'outline',
+      },
+      evidenceRefs: [],
+      nextAction: 'continue',
+    }),
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentV2Controller({} as any, learningUnit)
+
+  const result = await controller.sendMessage(
+    52,
+    { content: '请列出完整目录' },
+    { user: { id: 8 }, headers: {} },
+  )
+
+  assert.equal(result.assistantMessage.sources[0].chunkId, 0)
+  assert.equal(result.queryDetail?.retrievalMode, 'outline')
+})
+
 test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attachments or debug fields', async () => {
   const calls: any[] = []
   const legacyResponse = {

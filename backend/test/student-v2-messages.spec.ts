@@ -5,8 +5,34 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { StudentV2Service } from '../src/student-v2/student-v2.service'
 import { encrypt } from '../src/common/crypto.util'
+import { PrismaContentSupplyAdapter } from '../src/learning-core/content/adapters/prisma-content-supply'
 
 process.env.ENCRYPTION_KEY ||= 'student-v2-model-selection-test-key'
+
+function createContentSupply(
+  prisma: any,
+  retrieval: any,
+  citations: any,
+  isReady: (contentIds: number[]) => Promise<boolean> = async () => true,
+) {
+  return new PrismaContentSupplyAdapter({
+    store: {
+      knowledgeBase: {
+        findUnique: async ({ where }: any) => ({
+          id: where.id,
+          isActive: 1,
+          parseStatus: 2,
+          embeddingStatus: 2,
+        }),
+      },
+      knowledgeDocument: prisma.knowledgeDocument,
+    },
+    canRead: async () => true,
+    isReady,
+    retrieval,
+    citations,
+  })
+}
 
 test('student V2 lists every active model but only marks verified models selectable', async () => {
   const prisma: any = {
@@ -168,7 +194,6 @@ test('目录结构问题在语义索引未就绪时仍读取章节树', async ()
     },
   }
   const retrieval: any = {
-    requiresSemanticIndex: () => false,
     isDeterministicOutlineRequest: () => true,
     retrieve: async () => {
       retrievalCalls++
@@ -202,7 +227,15 @@ test('目录结构问题在语义索引未就绪时仍读取章节树', async ()
       return false
     },
   }
-  const service = new StudentV2Service(prisma, retrieval, llm, citations, embedder)
+  const service = new StudentV2Service(
+    prisma,
+    retrieval,
+    llm,
+    citations,
+    embedder,
+    undefined,
+    createContentSupply(prisma, retrieval, citations, ids => embedder.areKnowledgeBasesReady(ids)),
+  )
 
   const result = await service.sendMessage(46, 8, {
     content: '这本书一共有多少章？请完整列出每章和所有小节。',
@@ -240,7 +273,6 @@ test('学生对话中的单页章节定位明确返回闭区间页码范围', as
     knowledgeDocument: { findMany: async () => [{ id: 457 }] },
   }
   const retrieval: any = {
-    requiresSemanticIndex: () => false,
     isDeterministicOutlineRequest: () => false,
     isDeterministicSectionLocationRequest: () => true,
     isDeterministicSectionLocationResult: () => true,
@@ -278,7 +310,15 @@ test('学生对话中的单页章节定位明确返回闭区间页码范围', as
       snippet: '第一节 疆域',
     }],
   }
-  const service = new StudentV2Service(prisma, retrieval, {} as any, citations, {} as any)
+  const service = new StudentV2Service(
+    prisma,
+    retrieval,
+    {} as any,
+    citations,
+    {} as any,
+    undefined,
+    createContentSupply(prisma, retrieval, citations),
+  )
 
   const result = await service.sendMessage(47, 8, {
     content: '“第一节 疆域”属于哪个章节？请回答章节编号和 PDF 物理页范围。',
@@ -455,26 +495,26 @@ test('完整的指代式教材问题不携带无关历史，简短追问仍保�
   assert.match((service as any).getGreetingReply('我准备好了'), /开始|教材|问题/)
 })
 
-test('教材目录追问锁定上一条来源的单一文档，避免同知识库串册', () => {
+test('教材目录追问只向 ContentSupply 传递上一条来源的单一稳定文档引用', () => {
   const service = new StudentV2Service({} as any, {} as any, {} as any, {} as any, {} as any)
 
   assert.deepEqual(
-    (service as any).resolveConversationDocumentIds([
+    (service as any).resolveConversationDocumentRefs([
       { role: 'assistant', sources: [{ documentId: 396 }, { documentId: 396 }] },
-    ], [394, 396]),
-    [396],
+    ]),
+    ['document:396'],
   )
   assert.deepEqual(
-    (service as any).resolveConversationDocumentIds([
+    (service as any).resolveConversationDocumentRefs([
       { role: 'assistant', sources: [{ documentId: 394 }, { documentId: 396 }] },
-    ], [394, 396]),
+    ]),
     [],
   )
   assert.deepEqual(
-    (service as any).resolveConversationDocumentIds([
+    (service as any).resolveConversationDocumentRefs([
       { role: 'assistant', sources: [{ documentId: 999 }] },
-    ], [394, 396]),
-    [],
+    ]),
+    ['document:999'],
   )
 })
 
@@ -660,7 +700,15 @@ test('历史对话回归：《梅岭三章》连续两轮必须锁定 1-2 且追
     },
   }
   const embedder: any = { areKnowledgeBasesReady: async () => true }
-  const service = new StudentV2Service(prisma, retrieval, llm, citations, embedder)
+  const service = new StudentV2Service(
+    prisma,
+    retrieval,
+    llm,
+    citations,
+    embedder,
+    undefined,
+    createContentSupply(prisma, retrieval, citations),
+  )
 
   const location = await service.sendMessage(88, 8, { content: locationQuestion })
   const followup = await service.sendMessage(88, 8, { content: followupQuestion })
@@ -833,7 +881,6 @@ test('新增历史五轮通过 sendMessage 读取真实历史并保持下册、1
     },
   }
   const retrieval: any = {
-    requiresSemanticIndex: (question: string) => ![tocQuestion, countQuestion, listQuestion].includes(question),
     isDeterministicOutlineRequest: (question: string) => (
       question === tocQuestion
       || question === `${tocQuestion}\n追问：${countQuestion}`
@@ -887,6 +934,8 @@ test('新增历史五轮通过 sendMessage 读取真实历史并保持下册、1
     llm,
     citations,
     { areKnowledgeBasesReady: async () => true } as any,
+    undefined,
+    createContentSupply(prisma, retrieval, citations),
   )
 
   const results: any[] = []
@@ -1025,7 +1074,15 @@ test('student V2 atomically persists semantic answers, sources and model failure
     resolve: async () => [source],
     selectForAnswer: (_answer: string, sources: any[]) => sources,
   }
-  const service = new StudentV2Service(prisma, retrieval, llm, citations, embedder)
+  const service = new StudentV2Service(
+    prisma,
+    retrieval,
+    llm,
+    citations,
+    embedder,
+    undefined,
+    createContentSupply(prisma, retrieval, citations),
+  )
 
   const result = await service.sendMessage(1, 8, { content: '二元一次方程组怎么解？', modelId: 7 })
 

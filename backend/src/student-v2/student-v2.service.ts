@@ -28,6 +28,7 @@ export class StudentV2Service {
     private readonly retrieval: RetrievalService,
     private readonly llm: LlmService,
     private readonly sourceCitations: SourceCitationService,
+    // 旧位置参数仅保留构造兼容；内容就绪判断已经由 ContentSupply 独占。
     private readonly embedder: EmbeddingService,
     private readonly chatGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
     @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
@@ -1083,105 +1084,68 @@ export class StudentV2Service {
     } else if (!session.knowledgeBaseId) {
       assistantContent = '请先选择知识库。当前没有可查询的课程资料。'
     } else {
-      const requiresSemanticIndex = this.retrieval.requiresSemanticIndex?.(dto.content) ?? true
-      // Nest 运行时始终注入 ContentSupply；未注入仅保留给旧单元测试和兼容调用。
-      // 目录、章节定位和语义检索必须走同一个内容规则源，不能再按检索模式旁路。
-      const usesContentSupply = Boolean(this.contentSupply)
-      if (!usesContentSupply) {
-        const accessibleIds = await getStudentAccessibleKbIds(this.prisma, userId)
-        if (!accessibleIds.has(session.knowledgeBaseId)) {
-          throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
-        }
-      }
       try {
-        if (!usesContentSupply && requiresSemanticIndex
-          && !(await this.embedder.areKnowledgeBasesReady([session.knowledgeBaseId]))) {
-          assistantContent = '当前教材的语义索引尚未就绪，请稍后再试。'
-        } else {
-          const historyMessages = this.needsConversationHistory(dto.content)
-            ? await this.prisma.chatMessageV2.findMany({
-              where: { sessionId, sequence: { lt: nextSeq } },
-              orderBy: { sequence: 'desc' },
-              take: 10,
-              select: { role: true, content: true, sources: true },
-            })
-            : []
-          historyMessages.reverse()
-          const normalizedHistory = historyMessages.map(message => ({
-            role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
-            content: message.content,
-          }))
-          const retrievalQuestion = this.buildContextualRetrievalQuestion(dto.content, normalizedHistory)
-          let retrievedChunks: ChunkResult[] = []
-          let suppliedSources: SourceCitation[] | undefined
-          let retrievalMode: 'section_location' | 'outline' | 'semantic' = 'semantic'
-          let supplyFailure: string | null = null
+        // Nest 运行时必须注入 ContentSupply；兼容构造器不再获得直连权限、文档或检索旁路。
+        if (!this.contentSupply) throw new Error('content_supply_unavailable')
+        const historyMessages = this.needsConversationHistory(dto.content)
+          ? await this.prisma.chatMessageV2.findMany({
+            where: { sessionId, sequence: { lt: nextSeq } },
+            orderBy: { sequence: 'desc' },
+            take: 10,
+            select: { role: true, content: true, sources: true },
+          })
+          : []
+        historyMessages.reverse()
+        const normalizedHistory = historyMessages.map(message => ({
+          role: message.role === 'assistant' ? 'assistant' as const : 'user' as const,
+          content: message.content,
+        }))
+        const retrievalQuestion = this.buildContextualRetrievalQuestion(dto.content, normalizedHistory)
+        let retrievedChunks: ChunkResult[] = []
+        let suppliedSources: SourceCitation[] = []
+        let retrievalMode: 'section_location' | 'outline' | 'semantic' = 'semantic'
+        let supplyFailure: string | null = null
 
-          if (usesContentSupply) {
-            const resolution = await this.contentSupply!.resolve({
-              requesterRef: `student:${userId}`,
-              contentRef: `knowledge-base:${session.knowledgeBaseId}`,
-              query: retrievalQuestion,
-              sourceRefs: this.resolveConversationDocumentRefs(historyMessages),
-              limit: 8,
-            })
-            if (resolution.status === 'ready') {
-              retrievedChunks = toLegacyContentChunks(resolution)
-              suppliedSources = toLegacyContentSources(resolution)
-              retrievalMode = resolution.retrievalMode
-            } else if (resolution.status === 'not_accessible') {
-              throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
-            } else if (resolution.status === 'not_ready') {
-              supplyFailure = '当前教材的语义索引尚未就绪，请稍后再试。'
-            } else {
-              supplyFailure = '教材检索或 AI 老师暂时不可用，请稍后再试。'
-            }
-          } else {
-            const availableDocuments = await this.prisma.knowledgeDocument.findMany({
-              where: { knowledgeBaseId: session.knowledgeBaseId, qualityStatus: { not: 3 } },
-              select: { id: true },
-            })
-            const availableDocumentIds = availableDocuments.map(document => document.id)
-            const historyDocumentIds = this.resolveConversationDocumentIds(historyMessages, availableDocumentIds)
-            const documentIds = historyDocumentIds.length > 0 ? historyDocumentIds : availableDocumentIds
-            if (historyDocumentIds.length > 0) {
-              this.logger.log(`[V2] 会话追问锁定教材文档: ${historyDocumentIds.join(',')}`)
-            }
-            retrievedChunks = documentIds.length > 0
-              ? await this.retrieval.retrieve(retrievalQuestion, [session.knowledgeBaseId], 8, documentIds)
-              : []
-            retrievalMode = this.retrieval.isDeterministicSectionLocationRequest?.(retrievalQuestion)
-              ? 'section_location'
-              : this.retrieval.isDeterministicOutlineRequest?.(retrievalQuestion)
-                ? 'outline'
-                : 'semantic'
-          }
-          const questionScopedChunks = this.filterChunksToExplicitQuestionScope(retrievedChunks, retrievalQuestion)
-          const chunks = this.filterChunksToConversationScope(questionScopedChunks, historyMessages, dto.content)
-          if (supplyFailure) {
-            assistantContent = supplyFailure
-          } else {
-            queryDetail = {
+        const resolution = await this.contentSupply.resolve({
+          requesterRef: `student:${userId}`,
+          contentRef: `knowledge-base:${session.knowledgeBaseId}`,
+          query: retrievalQuestion,
+          sourceRefs: this.resolveConversationDocumentRefs(historyMessages),
+          limit: 8,
+        })
+        if (resolution.status === 'ready') {
+          retrievedChunks = toLegacyContentChunks(resolution)
+          suppliedSources = toLegacyContentSources(resolution)
+          retrievalMode = resolution.retrievalMode
+        } else if (resolution.status === 'not_accessible') {
+          throw new ForbiddenException('您当前没有权限使用该知识库进行查询。')
+        } else if (resolution.status === 'not_ready') {
+          supplyFailure = '当前教材的语义索引尚未就绪，请稍后再试。'
+        } else {
+          supplyFailure = '教材检索或 AI 老师暂时不可用，请稍后再试。'
+        }
+        const questionScopedChunks = this.filterChunksToExplicitQuestionScope(retrievedChunks, retrievalQuestion)
+        const chunks = this.filterChunksToConversationScope(questionScopedChunks, historyMessages, dto.content)
+        if (supplyFailure) {
+          assistantContent = supplyFailure
+        } else {
+          queryDetail = {
             queryPerformed: true,
             knowledgeBaseId: session.knowledgeBaseId,
             totalFound: chunks.length,
             retrievalMode,
-            }
+          }
           if (chunks.length === 0) {
             assistantContent = '当前教材中没有找到足以支持这个问题的内容。你可以换一种说法再问。'
           } else if (this.retrieval.isMissingChapterResult?.(chunks)) {
             assistantContent = chunks[0].content
             responseSources = []
           } else {
-            const candidateSources = suppliedSources
-              ? filterLegacyContentSources(suppliedSources, chunks)
-              : await this.sourceCitations.resolve(chunks)
+            const candidateSources = filterLegacyContentSources(suppliedSources, chunks)
             responseSources = candidateSources.slice(0, 3)
-            const deterministicOutline = chunks.every(chunk => chunk.chunkId <= 0)
-              && (this.retrieval.isDeterministicOutlineRequest?.(retrievalQuestion) ?? false)
-            if (deterministicOutline) {
+            if (retrievalMode === 'outline') {
               assistantContent = this.buildDeterministicOutlineAnswer(dto.content, chunks, responseSources)
-            } else if (this.retrieval.isDeterministicSectionLocationResult?.(chunks)) {
+            } else if (retrievalMode === 'section_location') {
               assistantContent = this.buildDeterministicSectionLocationAnswer(dto.content, responseSources)
             } else {
               const activeModel = requestedModel || (await this.findAvailableModelRecords())[0] || null
@@ -1232,7 +1196,6 @@ export class StudentV2Service {
                 responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
               }
             }
-          }
           }
         }
       } catch (error: any) {
@@ -1438,27 +1401,6 @@ export class StudentV2Service {
       .join('\n\n')
     const labels = sources.map(source => `[${source.citationLabel}]`).join('')
     return `${outline}${labels ? `\n\n教材来源：${labels}` : ''}`
-  }
-
-  /**
-   * 指代式追问必须沿用上一条已展示来源的单一教材，避免同一知识库内
-   * 不同册本中相同的“第一章/第三章”被混检。若上一条回答引用多册，
-   * 则不擅自猜测，交回常规检索处理。
-   */
-  private resolveConversationDocumentIds(
-    historyMessages: Array<{ role: string; sources?: unknown }>,
-    availableDocumentIds: number[],
-  ): number[] {
-    const available = new Set(availableDocumentIds)
-    for (const message of [...historyMessages].reverse()) {
-      if (message.role !== 'assistant' || !Array.isArray(message.sources)) continue
-      const documentIds = [...new Set(message.sources
-        .map((source: any) => Number(source?.documentId))
-        .filter(documentId => Number.isInteger(documentId) && available.has(documentId)))]
-      if (documentIds.length === 1) return documentIds
-      if (documentIds.length > 1) return []
-    }
-    return []
   }
 
   private resolveConversationDocumentRefs(

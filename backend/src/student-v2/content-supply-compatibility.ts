@@ -1,44 +1,51 @@
 import type { ChunkResult } from '../rag/retrieval.service'
 import type { SourceCitation } from '../rag/source-citation.service'
 import type { ContentSupplyReady } from '../learning-core/public/v1'
+import { readCanonicalNumericLearningRef } from '../learning-core/implementation/canonical-learning-ref'
 
 export function toLegacyContentChunks(content: ContentSupplyReady): ChunkResult[] {
   const knowledgeBaseId = readRef(content.contentRef, 'knowledge-base')
-  return content.excerpts.map(excerpt => ({
-    chunkId: readRef(excerpt.excerptRef, 'chunk'),
-    documentId: readRef(excerpt.documentRef, 'document'),
-    fileName: excerpt.title,
-    content: excerpt.text,
-    score: 1,
-    knowledgeBaseId,
-    ...(excerpt.chapter ? { chapterPath: excerpt.chapter } : {}),
-    ...(excerpt.section ? { sectionPath: excerpt.section } : {}),
-    ...(excerpt.sectionCode ? { sectionCode: excerpt.sectionCode } : {}),
-    ...(excerpt.pageStart !== undefined ? { pageStart: excerpt.pageStart } : {}),
-    ...(excerpt.pageEnd !== undefined ? { pageEnd: excerpt.pageEnd } : {}),
-    ...(content.retrievalMode === 'section_location'
-      ? { retrievalKind: 'section_location' as const }
-      : {}),
-  }))
+  return content.excerpts.map(excerpt => {
+    const documentId = readRef(excerpt.documentRef, 'document')
+    return {
+      chunkId: readRetrievalRef(excerpt.excerptRef, documentId),
+      documentId,
+      fileName: excerpt.title,
+      content: excerpt.text,
+      score: 1,
+      knowledgeBaseId,
+      ...(excerpt.chapter ? { chapterPath: excerpt.chapter } : {}),
+      ...(excerpt.section ? { sectionPath: excerpt.section } : {}),
+      ...(excerpt.sectionCode ? { sectionCode: excerpt.sectionCode } : {}),
+      ...(excerpt.pageStart !== undefined ? { pageStart: excerpt.pageStart } : {}),
+      ...(excerpt.pageEnd !== undefined ? { pageEnd: excerpt.pageEnd } : {}),
+      ...(content.retrievalMode === 'section_location'
+        ? { retrievalKind: 'section_location' as const }
+        : {}),
+    }
+  })
 }
 
 export function toLegacyContentSources(content: ContentSupplyReady): SourceCitation[] {
-  return content.sources.map(source => ({
-    citationLabel: source.citationLabel,
-    knowledgeBaseId: readRef(source.contentRef, 'knowledge-base'),
-    knowledgeBaseName: source.contentTitle,
-    documentId: readRef(source.documentRef, 'document'),
-    chunkId: readRef(source.sourceRef, 'chunk'),
-    documentName: source.title,
-    fileType: source.mediaType,
-    fileHash: source.revisionRef.replace(/^sha256:/, ''),
-    ...(source.chapter ? { chapter: source.chapter } : {}),
-    ...(source.section ? { section: source.section } : {}),
-    ...(source.sectionCode ? { sectionCode: source.sectionCode } : {}),
-    ...(source.pageStart !== undefined ? { pageStart: source.pageStart } : {}),
-    ...(source.pageEnd !== undefined ? { pageEnd: source.pageEnd } : {}),
-    snippet: source.snippet,
-  }))
+  return content.sources.map(source => {
+    const documentId = readRef(source.documentRef, 'document')
+    return {
+      citationLabel: source.citationLabel,
+      knowledgeBaseId: readRef(source.contentRef, 'knowledge-base'),
+      knowledgeBaseName: source.contentTitle,
+      documentId,
+      chunkId: readRetrievalRef(source.sourceRef, documentId),
+      documentName: source.title,
+      fileType: source.mediaType,
+      fileHash: source.revisionRef.replace(/^sha256:/, ''),
+      ...(source.chapter ? { chapter: source.chapter } : {}),
+      ...(source.section ? { section: source.section } : {}),
+      ...(source.sectionCode ? { sectionCode: source.sectionCode } : {}),
+      ...(source.pageStart !== undefined ? { pageStart: source.pageStart } : {}),
+      ...(source.pageEnd !== undefined ? { pageEnd: source.pageEnd } : {}),
+      snippet: source.snippet,
+    }
+  })
 }
 
 export function filterLegacyContentSources(
@@ -50,9 +57,13 @@ export function filterLegacyContentSources(
 }
 
 function readRef(ref: string, prefix: string): number {
-  const value = Number(ref.slice(prefix.length + 1))
-  if (!ref.startsWith(`${prefix}:`) || !Number.isInteger(value) || value <= 0) {
-    throw new Error(`invalid_${prefix}_reference`)
-  }
+  const value = readCanonicalNumericLearningRef(ref, prefix)
+  if (value === null) throw new Error(`invalid_${prefix}_reference`)
   return value
+}
+
+function readRetrievalRef(ref: string, documentId: number): number {
+  if (ref.startsWith('chunk:')) return readRef(ref, 'chunk')
+  if (readRef(ref, 'document') === documentId) return 0
+  throw new Error('invalid_retrieval_reference')
 }

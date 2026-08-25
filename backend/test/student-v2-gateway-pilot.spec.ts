@@ -4,6 +4,7 @@ import * as assert from 'node:assert/strict'
 import { StudentV2Service } from '../src/student-v2/student-v2.service'
 import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { PrismaContentSupplyAdapter } from '../src/learning-core/content/adapters/prisma-content-supply'
 
 function createGatewayPilotFixture() {
   let messageId = 0
@@ -98,7 +99,27 @@ function createGatewayPilotFixture() {
   const routing = new ChatGatewayRouting(true, {
     'deepseek:deepseek-chat': 'teacher-primary',
   })
-  const service = new StudentV2Service(prisma, retrieval, llm, citations, embedder, routing)
+  const contentSupply = new PrismaContentSupplyAdapter({
+    store: {
+      knowledgeBase: {
+        findUnique: async () => ({ id: 1, isActive: 1, parseStatus: 2, embeddingStatus: 2 }),
+      },
+      knowledgeDocument: prisma.knowledgeDocument,
+    },
+    canRead: async () => true,
+    isReady: ids => embedder.areKnowledgeBasesReady(ids),
+    retrieval,
+    citations,
+  })
+  const service = new StudentV2Service(
+    prisma,
+    retrieval,
+    llm,
+    citations,
+    embedder,
+    routing,
+    contentSupply,
+  )
 
   return {
     service,

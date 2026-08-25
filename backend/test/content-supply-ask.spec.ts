@@ -40,7 +40,8 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
     knowledgeDocument: { findMany: async () => assert.fail('ContentSupply must own document scope') },
   }
   const retrieval: any = {
-    requiresSemanticIndex: () => true,
+    isDeterministicOutlineRequest: () => assert.fail('ContentSupply must own retrieval mode'),
+    isDeterministicSectionLocationResult: () => assert.fail('ContentSupply must own retrieval mode'),
     retrieve: async () => assert.fail('LearningUnit caller must not bypass ContentSupply retrieval'),
   }
   const llm: any = {
@@ -146,8 +147,20 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
     mode: 'semantic',
   })
 
-  retrieval.requiresSemanticIndex = () => false
-  supplyResult = { ...supplyResult, retrievalMode: 'outline' }
+  supplyResult = {
+    ...supplyResult,
+    retrievalMode: 'outline',
+    sources: [{
+      ...supplyResult.sources[0],
+      sourceRef: 'document:382',
+      snippet: '第七章 南方地区\n  第一节 自然特征与农业',
+    }],
+    excerpts: [{
+      ...supplyResult.excerpts[0],
+      excerptRef: 'document:382',
+      text: '第七章 南方地区\n  第一节 自然特征与农业',
+    }],
+  }
   const outline = await learningUnit.execute({
     ...command,
     content: '请列出这本书的完整目录',
@@ -158,6 +171,7 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
     },
   })
   assert.equal(outline.retrieval?.mode, 'outline')
+  assert.match(outline.answer.content, /第七章 南方地区/)
   assert.equal(supplyCalls, 2)
 
   supplyResult = {
@@ -208,4 +222,70 @@ test('LearningUnit V2 semantic Ask consumes ContentSupply and preserves source c
     }),
     /您当前没有权限使用该知识库进行查询/,
   )
+
+  let legacyBypassCalls = 0
+  let unavailableMessageId = 100
+  const unavailablePrisma: any = {
+    $transaction: async (work: any) => work(unavailablePrisma),
+    chatSessionV2: {
+      findUnique: async () => ({ id: 2, userId: 8, knowledgeBaseId: 46, subject: '地理' }),
+      update: async () => ({}),
+    },
+    chatMessageV2: {
+      findFirst: async () => null,
+      findMany: async () => [],
+      create: async ({ data }: any) => ({
+        id: ++unavailableMessageId,
+        ...data,
+        createdAt: new Date('2026-08-24T10:00:00.000Z'),
+      }),
+    },
+    aiModel: prisma.aiModel,
+    userRole: {
+      findMany: async () => {
+        legacyBypassCalls++
+        return [{ role: { name: 'admin_super' } }]
+      },
+    },
+    knowledgeBase: {
+      findMany: async () => {
+        legacyBypassCalls++
+        return [{ id: 46 }]
+      },
+    },
+    knowledgeDocument: {
+      findMany: async () => {
+        legacyBypassCalls++
+        return [{ id: 382 }]
+      },
+    },
+  }
+  const unavailableRetrieval = {
+    retrieve: async () => {
+      legacyBypassCalls++
+      return []
+    },
+  }
+  const unavailableService = new StudentV2Service(
+    unavailablePrisma,
+    unavailableRetrieval as any,
+    llm,
+    citations,
+    embedder,
+    new ChatGatewayRouting(true, { 'deepseek:deepseek-chat': 'teacher-primary' }),
+  )
+  const unavailableLearningUnit = new LegacyTutorLearningUnit({} as any, unavailableService)
+  const unavailable = await unavailableLearningUnit.execute({
+    ...command,
+    conversationRef: 'student-v2:2',
+    content: '请列出这本书的完整目录',
+    context: {
+      ...command.context,
+      requestId: 'request-content-supply-unavailable',
+      idempotencyKey: 'ask-content-supply-unavailable',
+    },
+  })
+  assert.equal(unavailable.answer.content, '教材检索或 AI 老师暂时不可用，请稍后再试。')
+  assert.equal(unavailable.retrieval, undefined)
+  assert.equal(legacyBypassCalls, 0)
 })

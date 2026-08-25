@@ -438,7 +438,7 @@ interface ContentSupply {
 - `ready` 结果只返回稳定的 content/source/document/excerpt/revision 引用、检索模式、教材片段和来源身份。当前旧 RAG 数字标识的解析只存在于 ContentSupply 内部兼容层，不泄漏给未来调用 Module。
 - 不可用结果固定为 `not_ready | not_accessible | failed`，并配套稳定 code；无效的显式来源范围按空范围处理，不能回退成全库检索。
 - 生产 `CONTENT_SUPPLY` 必须由 Nest 组装并绑定 `PrismaContentSupplyAdapter`；测试和未来 Module 可使用 `InMemoryContentSupply`。生产调用不得静默绕过该 token。
-- 当前仅 V2 `LearningUnit` 的语义 Ask 接入；外部 V2 `SourceCitation`、回答、`queryDetail` 和错误语义保持兼容。outline/section、原始教材查询和导入命令仍在旧路径，不能据此宣称全部内容链已收口。
+- V2 `LearningUnit` 的 semantic、outline、section-location 三种 Ask 均只经 `CONTENT_SUPPLY` 读取内容；未注入时失败关闭，不得回退到角色服务内的权限、文档或 RAG 直连。外部 V2 `SourceCitation`、回答、`queryDetail` 和错误语义保持兼容；原始教材查询和导入命令仍在旧路径，不能据此宣称全部内容链已收口。
 
 ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、Embedding、存储或 ORM 细节变成公共契约；这些实现可以替换而不要求调用 Module 修改。
 
