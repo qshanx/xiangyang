@@ -1,0 +1,3 @@
+2026-07-27 00:00:00 LOG [NestApplication] Application successfully started
+2026-08-12 12:00:00 LOG [HTTP] POST /api/student/chat-sessions/41/messages → 200 (182ms) compat_ai_route=student_ai_v1
+2026-08-25 23:59:59 LOG [HTTP] GET /api/health → 200 (4ms)
