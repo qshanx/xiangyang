@@ -87,8 +87,10 @@ model User {
   tokenUsages          TokenUsage[]
 
   // 家长-孩子
-  parentChildren ParentChild[] @relation("ParentChildRelation")
-  childParents   ParentChild[] @relation("ChildParentRelation")
+  parentChildren            ParentChild[]      @relation("ParentChildRelation")
+  childParents              ParentChild[]      @relation("ChildParentRelation")
+  sentLearningReminders     LearningReminder[] @relation("LearningReminderParent")
+  receivedLearningReminders LearningReminder[] @relation("LearningReminderChild")
 
   @@index([status])
   @@index([phone])
@@ -1327,11 +1329,41 @@ model StudyTasksDaily {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  user User @relation(fields: [userId], references: [id])
+  user     User              @relation(fields: [userId], references: [id])
+  reminder LearningReminder?
 
   @@unique([userId, taskDate, sourceType, sourceId])
   @@index([userId, taskDate, status])
   @@map("study_tasks_daily")
+}
+
+/// 家长围绕具体学习任务发送的轻提醒。每个每日任务最多一条，避免变成高频聊天或施压工具。
+model LearningReminder {
+  id                      Int       @id @default(autoincrement())
+  parentId                Int       @map("parent_id")
+  childId                 Int       @map("child_id")
+  dailyTaskId             Int       @unique @map("daily_task_id")
+  shortcut                String    @db.VarChar(30)
+  message                 String?   @db.VarChar(100)
+  status                  String    @default("sent") @db.VarChar(20)
+  reply                   String?   @db.VarChar(30)
+  idempotencyKey          String    @unique @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint      String    @map("command_fingerprint") @db.VarChar(64)
+  correlationId           String    @map("correlation_id") @db.VarChar(100)
+  stateVersion            Int       @default(1) @map("state_version")
+  replyIdempotencyKey     String?   @unique @map("reply_idempotency_key") @db.VarChar(100)
+  replyCommandFingerprint String?   @map("reply_command_fingerprint") @db.VarChar(64)
+  sentAt                  DateTime  @default(now()) @map("sent_at")
+  readAt                  DateTime? @map("read_at")
+  repliedAt               DateTime? @map("replied_at")
+
+  parent    User            @relation("LearningReminderParent", fields: [parentId], references: [id], onDelete: Cascade)
+  child     User            @relation("LearningReminderChild", fields: [childId], references: [id], onDelete: Cascade)
+  dailyTask StudyTasksDaily @relation(fields: [dailyTaskId], references: [id], onDelete: Cascade)
+
+  @@index([parentId, sentAt])
+  @@index([childId, sentAt])
+  @@map("learning_reminders")
 }
 
 /// 任务反馈记录（每次学习完成后的反馈数据）
@@ -1789,3 +1821,4 @@ model GuardianRelationEvent {
   @@index([parentId, childId, changedAt])
   @@index([relationStateId, changedAt])
   @@map("guardian_relation_events")
+}

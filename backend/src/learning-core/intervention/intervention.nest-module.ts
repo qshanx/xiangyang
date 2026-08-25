@@ -7,21 +7,31 @@ import {
 import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
 import { PrismaLearningEvidenceAdapter } from '../evidence/adapters/prisma-learning-evidence'
 import { LEARNING_EVIDENCE } from '../evidence/public/v1'
+import { LearningAccessNestModule } from '../access/learning-access.nest-module'
+import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
 import { InterventionHandler } from '../implementation/intervention-handler'
 import { INTERVENTION } from '../public/v1'
+import {
+  createPrismaParentSupportStore,
+  PrismaParentSupportProcessor,
+} from '../adapters/prisma/prisma-parent-support-processor'
 
 @Module({
-  imports: [LearningEvidenceNestModule],
+  imports: [LearningEvidenceNestModule, LearningAccessNestModule],
   providers: [{
     provide: INTERVENTION,
-    useFactory: (prisma: PrismaClient, evidence: PrismaLearningEvidenceAdapter) => (
+    useFactory: (
+      prisma: PrismaClient,
+      evidence: PrismaLearningEvidenceAdapter,
+      access: LearningAccess,
+    ) => (
       new InterventionHandler(new PrismaTaskCompletionProcessor(
         createPrismaTaskCompletionStore(prisma),
         evidence,
         transaction => evidence.inTransaction(transaction),
-      ))
+      ), access, new PrismaParentSupportProcessor(createPrismaParentSupportStore(prisma)))
     ),
-    inject: ['PRISMA', LEARNING_EVIDENCE],
+    inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS],
   }],
   exports: [INTERVENTION],
 })

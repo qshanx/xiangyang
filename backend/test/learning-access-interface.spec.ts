@@ -77,6 +77,45 @@ test('a linked guardian receives only the learner summary projection scope', asy
   })
 })
 
+test('parent support capabilities allow only a bound parent to send and the learner to reply', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [
+        { actorRef: 'parent:12', roles: ['parent'], active: true },
+        { actorRef: 'student:8', roles: ['student'], active: true },
+      ],
+      learners: [{ learnerRef: 'student:8', active: true }],
+      guardianBindings: [{ guardianRef: 'parent:12', learnerRef: 'student:8' }],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+  const context = {
+    requestId: 'request:parent-support',
+    correlationId: 'correlation:parent-support',
+    occurredAt: '2026-08-25T08:00:00.000Z',
+  }
+
+  assert.equal((await access.authorize({
+    actor: { actorId: 'parent:12', role: 'parent' },
+    capability: 'parent_support.send',
+    learnerRef: 'student:8',
+    context,
+  })).decision, 'allow')
+  assert.equal((await access.authorize({
+    actor: { actorId: 'student:8', role: 'student' },
+    capability: 'parent_support.reply',
+    learnerRef: 'student:8',
+    context,
+  })).decision, 'allow')
+  assert.equal((await access.authorize({
+    actor: { actorId: 'parent:12', role: 'parent' },
+    capability: 'parent_support.reply',
+    learnerRef: 'student:8',
+    context,
+  })).decision, 'deny')
+})
+
 test('a parent lists only active children with an active binding through the public seam', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({

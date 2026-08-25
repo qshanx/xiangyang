@@ -6,6 +6,7 @@ import {
   type MicroAssessmentGrade,
   type SpacedRetestOutcome,
   type SubmitSpacedRetestCommand,
+  type TaskCompletionOutcome,
 } from '../public/v1'
 import type { MicroAssessmentGrader, SpacedRetestRecorder } from './ports'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
@@ -313,7 +314,7 @@ export class SpacedRetestHandler {
   private validateTaskCompletion(
     command: SubmitSpacedRetestCommand,
     correlationId: string,
-    outcome: Awaited<ReturnType<Intervention['dispatch']>>,
+    outcome: TaskCompletionOutcome,
   ): void {
     validateDependencyRefs(
       outcome.evidenceRefs,

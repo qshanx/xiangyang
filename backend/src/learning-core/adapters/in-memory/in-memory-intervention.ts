@@ -1,7 +1,29 @@
-import type { Intervention, LearningTaskType } from '../../public/v1'
+import type {
+  Intervention,
+  InterventionCommand,
+  InterventionOutcome,
+  InterventionProgress,
+  InterventionProgressQuery,
+  LearnerSupportInboxProgress,
+  LearnerSupportInboxQuery,
+  ParentSupportOutboxProgress,
+  ParentSupportOutboxQuery,
+  ParentSupportOutcome,
+  ParentSupportReminder,
+  ParentSupportReply,
+  ParentSupportShortcut,
+  CompleteTaskCommand,
+  TaskCompletionOutcome,
+} from '../../public/v1'
+import type { LearningTaskType } from '../../evidence/public/v1'
+import type { LearningAccess } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1'
 import { InterventionHandler } from '../../implementation/intervention-handler'
 import type {
+  ParentSupportProcessor,
+  ParentSupportReplyRequest,
+  ParentSupportRequest,
+  ParentSupportResult,
   TaskCompletionProcessor,
   TaskCompletionRequest,
   TaskCompletionResult,
@@ -11,8 +33,18 @@ export type InMemoryLearningTask = {
   taskRef: string
   learnerRef: string
   taskType: LearningTaskType
+  title?: string
   status?: 'pending' | 'completed' | 'skipped'
   completedAt?: string
+}
+
+export type InMemoryGuardianBinding = {
+  parentRef: string
+  learnerRef: string
+}
+
+export type InMemoryInterventionOptions = {
+  guardianBindings?: InMemoryGuardianBinding[]
 }
 
 type Completion = {
@@ -21,13 +53,13 @@ type Completion = {
 }
 
 class InMemoryTaskCompletionProcessor implements TaskCompletionProcessor {
-  private readonly tasks = new Map<string, InMemoryLearningTask>()
+  private readonly tasks: Map<string, InMemoryLearningTask>
   private readonly byIdempotencyKey = new Map<string, Completion>()
   private readonly byTaskRef = new Map<string, Completion>()
   private nextEvidenceId = 1
 
-  constructor(tasks: InMemoryLearningTask[]) {
-    for (const task of tasks) this.tasks.set(task.taskRef, { status: 'pending', ...task })
+  constructor(tasks: Map<string, InMemoryLearningTask>) {
+    this.tasks = tasks
   }
 
   async complete(request: TaskCompletionRequest): Promise<TaskCompletionResult> {
@@ -70,12 +102,240 @@ class InMemoryTaskCompletionProcessor implements TaskCompletionProcessor {
   }
 }
 
+type InMemorySupport = ParentSupportReminder & {
+  idempotencyKey: string
+  inputKey: string
+  replyIdempotencyKey?: string
+  replyInputKey?: string
+  correlationId: string
+  stateVersion: number
+}
+
+class InMemoryParentSupportProcessor implements ParentSupportProcessor {
+  private readonly supports = new Map<string, InMemorySupport>()
+  private readonly byTaskRef = new Map<string, string>()
+  private readonly bySendIdempotencyKey = new Map<string, string>()
+  private readonly byReplyIdempotencyKey = new Map<string, string>()
+  private nextSupportId = 1
+
+  constructor(private readonly tasks: Map<string, InMemoryLearningTask>) {}
+
+  async send(request: ParentSupportRequest): Promise<ParentSupportResult> {
+    const inputKey = JSON.stringify({
+      parentRef: request.parentRef,
+      learnerRef: request.learnerRef,
+      taskRef: request.taskRef,
+      shortcut: request.shortcut,
+      message: request.message,
+    })
+    const replayRef = this.bySendIdempotencyKey.get(request.context.idempotencyKey)
+    if (replayRef) return this.replaySend(replayRef, inputKey)
+    if (this.byTaskRef.has(request.taskRef)) {
+      throw new LearningCoreError('invalid_state', '该学习任务已经收到过家庭支持提醒')
+    }
+    const task = this.tasks.get(request.taskRef)
+    if (!task || task.learnerRef !== request.learnerRef) {
+      throw new LearningCoreError('not_found', '学习任务不存在')
+    }
+    if (task.status !== 'pending') {
+      throw new LearningCoreError('invalid_state', '当前任务状态不允许发送家庭支持提醒')
+    }
+    const supportRef = `learning-reminder:${this.nextSupportId++}`
+    const support: InMemorySupport = {
+      supportRef,
+      parentRef: request.parentRef,
+      learnerRef: request.learnerRef,
+      taskRef: request.taskRef,
+      taskTitle: task.title || request.taskRef,
+      shortcut: request.shortcut,
+      message: request.message,
+      status: 'sent',
+      sentAt: request.context.occurredAt,
+      repliedAt: null,
+      reply: null,
+      idempotencyKey: request.context.idempotencyKey,
+      inputKey,
+      correlationId: request.context.correlationId,
+      stateVersion: 1,
+    }
+    this.supports.set(supportRef, support)
+    this.byTaskRef.set(request.taskRef, supportRef)
+    this.bySendIdempotencyKey.set(request.context.idempotencyKey, supportRef)
+    return this.toResult(support)
+  }
+
+  async reply(request: ParentSupportReplyRequest): Promise<ParentSupportResult> {
+    const inputKey = JSON.stringify({
+      learnerRef: request.learnerRef,
+      supportRef: request.supportRef,
+      reply: request.reply,
+    })
+    const replayRef = this.byReplyIdempotencyKey.get(request.context.idempotencyKey)
+    if (replayRef) return this.replayReply(replayRef, inputKey)
+    const support = this.supports.get(request.supportRef)
+    if (!support || support.learnerRef !== request.learnerRef) {
+      throw new LearningCoreError('not_found', '家庭支持提醒不存在')
+    }
+    if (support.status !== 'sent') {
+      throw new LearningCoreError('invalid_state', '该家庭支持提醒已经回复')
+    }
+    if (support.correlationId !== request.context.correlationId) {
+      throw new LearningCoreError('invalid_state', '家庭支持回复必须关联原学习周期')
+    }
+    support.status = 'replied'
+    support.reply = request.reply
+    support.repliedAt = request.context.occurredAt
+    support.replyIdempotencyKey = request.context.idempotencyKey
+    support.replyInputKey = inputKey
+    support.stateVersion += 1
+    this.byReplyIdempotencyKey.set(request.context.idempotencyKey, support.supportRef)
+    return this.toResult(support)
+  }
+
+  async listForLearner(learnerRef: string): Promise<ParentSupportReminder[]> {
+    return this.list(item => item.learnerRef === learnerRef)
+  }
+
+  async listForParent(parentRef: string, learnerRefs: string[]): Promise<ParentSupportReminder[]> {
+    const allowedLearners = new Set(learnerRefs)
+    return this.list(item => item.parentRef === parentRef && allowedLearners.has(item.learnerRef))
+  }
+
+  private replaySend(supportRef: string, inputKey: string): ParentSupportResult {
+    const support = this.supports.get(supportRef)
+    if (!support || support.inputKey !== inputKey) {
+      throw new LearningCoreError('idempotency_conflict', '家庭支持提醒幂等键与已有记录冲突')
+    }
+    return this.toResult(support)
+  }
+
+  private replayReply(supportRef: string, inputKey: string): ParentSupportResult {
+    const support = this.supports.get(supportRef)
+    if (!support || support.replyInputKey !== inputKey) {
+      throw new LearningCoreError('idempotency_conflict', '家庭支持回复幂等键与已有记录冲突')
+    }
+    return this.toResult(support)
+  }
+
+  private list(filter: (support: InMemorySupport) => boolean): ParentSupportReminder[] {
+    return [...this.supports.values()]
+      .filter(filter)
+      .sort((left, right) => right.sentAt.localeCompare(left.sentAt) || left.supportRef.localeCompare(right.supportRef))
+      .map(({
+        supportRef,
+        parentRef,
+        learnerRef,
+        taskRef,
+        taskTitle,
+        shortcut,
+        message,
+        status,
+        sentAt,
+        repliedAt,
+        reply,
+      }) => ({
+        supportRef,
+        parentRef,
+        learnerRef,
+        taskRef,
+        taskTitle,
+        shortcut,
+        message,
+        status,
+        sentAt,
+        repliedAt,
+        reply,
+      }))
+  }
+
+  private toResult(support: InMemorySupport): ParentSupportResult {
+    return {
+      supportRef: support.supportRef,
+      learnerRef: support.learnerRef,
+      taskRef: support.taskRef,
+      status: support.status,
+      correlationId: support.correlationId,
+      stateVersion: support.stateVersion,
+      ...(support.status === 'sent'
+        ? { sentAt: support.sentAt }
+        : { repliedAt: support.repliedAt || undefined, reply: support.reply || undefined }),
+    }
+  }
+}
+
+function inMemoryAccess(bindings: InMemoryGuardianBinding[]): LearningAccess {
+  const isBound = (parentRef: string, learnerRef: string) => (
+    bindings.some(binding => binding.parentRef === parentRef && binding.learnerRef === learnerRef)
+  )
+  return {
+    authorize: async query => {
+      const allowed = (
+        query.capability === 'parent_support.send'
+        && query.actor.role === 'parent'
+        && isBound(query.actor.actorId, query.learnerRef)
+      ) || (
+        query.capability === 'parent_support.reply'
+        && query.actor.role === 'student'
+        && query.actor.actorId === query.learnerRef
+      )
+      if (!allowed) {
+        return {
+          decision: 'deny',
+          reason: 'not_authorized',
+          capability: query.capability,
+          learnerRef: query.learnerRef,
+          auditRef: 'learning-access-audit:deny',
+        }
+      }
+      return {
+        decision: 'allow',
+        reason: query.actor.role === 'parent' ? 'guardian_binding' : 'self',
+        capability: query.capability,
+        learnerRef: query.learnerRef,
+        projectionScope: query.actor.role === 'parent' ? 'guardian_summary' : 'learner_full',
+        auditRef: 'learning-access-audit:allow',
+      }
+    },
+    listBoundLearners: async query => ({
+      learners: bindings
+        .filter(binding => binding.parentRef === query.actor.actorId)
+        .map(binding => ({ learnerRef: binding.learnerRef, displayName: binding.learnerRef })),
+      auditRef: 'learning-access-audit:list',
+    }),
+    listAuthorizedLearners: async () => ({ learners: [], auditRef: 'learning-access-audit:list' }),
+    changeRelation: async () => {
+      throw new LearningCoreError('dependency_unavailable', 'In-memory relation changes are not configured')
+    },
+  }
+}
+
 export class InMemoryIntervention implements Intervention {
   private readonly handler: InterventionHandler
 
-  constructor(tasks: InMemoryLearningTask[] = []) {
-    this.handler = new InterventionHandler(new InMemoryTaskCompletionProcessor(tasks))
+  constructor(
+    tasks: InMemoryLearningTask[] = [],
+    options: InMemoryInterventionOptions = {},
+  ) {
+    const taskMap = new Map(tasks.map(task => [task.taskRef, { status: 'pending' as const, ...task }]))
+    this.handler = new InterventionHandler(
+      new InMemoryTaskCompletionProcessor(taskMap),
+      inMemoryAccess(options.guardianBindings || []),
+      new InMemoryParentSupportProcessor(taskMap),
+    )
   }
 
-  dispatch: Intervention['dispatch'] = command => this.handler.dispatch(command)
+  async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
+  async dispatch(command: import('../../public/v1').SendParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: import('../../public/v1').ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
+  async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
+    return this.handler.dispatch(command)
+  }
+
+  async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
+  async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
+  async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
+  async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
+    return this.handler.progress(query)
+  }
 }

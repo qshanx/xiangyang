@@ -1,6 +1,9 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 
-export type LearningAccessCapability = 'learner_insight.read'
+export type LearningAccessCapability =
+  | 'learner_insight.read'
+  | 'parent_support.send'
+  | 'parent_support.reply'
 
 export type LearningAccessContext = {
   requestId: string

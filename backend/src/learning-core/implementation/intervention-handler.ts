@@ -1,17 +1,85 @@
 import type {
   CompleteTaskCommand,
   Intervention,
+  InterventionCommand,
+  InterventionOutcome,
+  InterventionProgress,
+  InterventionProgressQuery,
+  LearnerSupportInboxProgress,
+  LearnerSupportInboxQuery,
+  ParentSupportOutboxProgress,
+  ParentSupportOutboxQuery,
+  ParentSupportOutcome,
+  ReplyParentSupportCommand,
+  SendParentSupportCommand,
   TaskCompletionOutcome,
 } from '../public/v1'
 import { LearningCoreError } from '../public/v1'
-import type { TaskCompletionProcessor } from './intervention-ports'
+import type { LearningAccess } from '../access/public/v1'
+import type {
+  ParentSupportProcessor,
+  TaskCompletionProcessor,
+} from './intervention-ports'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 import { validateDependencyRefs } from './validate-learning-ref-result'
 
 export class InterventionHandler implements Intervention {
-  constructor(private readonly taskCompletion: TaskCompletionProcessor) {}
+  constructor(
+    private readonly taskCompletion: TaskCompletionProcessor,
+    private readonly access?: LearningAccess,
+    private readonly parentSupport?: ParentSupportProcessor,
+  ) {}
 
-  async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome> {
+  async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
+  async dispatch(command: SendParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
+  async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
+    if (command.type === 'send_parent_support') return this.sendParentSupport(command)
+    if (command.type === 'reply_parent_support') return this.replyParentSupport(command)
+    return this.completeTask(command)
+  }
+
+  async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
+  async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
+  async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
+  async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
+    const parentSupport = this.requireParentSupport()
+    if (query.view === 'learner_support_inbox') {
+      this.validateProgressContext(query)
+      if (query.actor.role !== 'student'
+        || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')) {
+        throw new LearningCoreError('forbidden', '只有学生可以读取自己的家庭支持提醒')
+      }
+      await this.authorize(query.actor, query.actor.actorId, 'parent_support.reply', query.context)
+      return {
+        view: query.view,
+        learnerRef: query.actor.actorId,
+        reminders: await parentSupport.listForLearner(query.actor.actorId),
+      }
+    }
+    this.validateProgressContext(query)
+    if (query.actor.role !== 'parent'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')) {
+      throw new LearningCoreError('forbidden', '只有家长可以读取家庭支持记录')
+    }
+    const access = this.requireAccess()
+    const bindings = await access.listBoundLearners({
+      actor: query.actor,
+      capability: 'learner_insight.read',
+      context: query.context,
+    })
+    return {
+      view: query.view,
+      parentRef: query.actor.actorId,
+      reminders: await parentSupport.listForParent(
+        query.actor.actorId,
+        bindings.learners.map(learner => learner.learnerRef),
+      ),
+    }
+  }
+
+  private async completeTask(command: CompleteTaskCommand): Promise<TaskCompletionOutcome> {
     this.validate(command)
     const result = await this.taskCompletion.complete({
       learnerRef: command.actor.actorId,
@@ -34,6 +102,32 @@ export class InterventionHandler implements Intervention {
     }
   }
 
+  private async sendParentSupport(command: SendParentSupportCommand): Promise<ParentSupportOutcome> {
+    this.validateSendParentSupport(command)
+    await this.authorize(command.actor, command.learnerRef, 'parent_support.send', command.context)
+    const result = await this.requireParentSupport().send({
+      parentRef: command.actor.actorId,
+      learnerRef: command.learnerRef,
+      taskRef: command.taskRef,
+      shortcut: command.shortcut,
+      message: command.message?.trim() || null,
+      context: command.context,
+    })
+    return { kind: 'parent_support', ...result }
+  }
+
+  private async replyParentSupport(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome> {
+    this.validateReplyParentSupport(command)
+    await this.authorize(command.actor, command.actor.actorId, 'parent_support.reply', command.context)
+    const result = await this.requireParentSupport().reply({
+      learnerRef: command.actor.actorId,
+      supportRef: command.supportRef,
+      reply: command.reply,
+      context: command.context,
+    })
+    return { kind: 'parent_support', ...result }
+  }
+
   private validate(command: CompleteTaskCommand): void {
     if (command.type !== 'complete_task') {
       throw new LearningCoreError('invalid_command', '不支持的干预命令')
@@ -51,6 +145,84 @@ export class InterventionHandler implements Intervention {
       || !Number.isFinite(Date.parse(command.context.occurredAt))) {
       throw new LearningCoreError('invalid_command', '任务完成追踪上下文无效')
     }
+  }
+
+  private validateSendParentSupport(command: SendParentSupportCommand): void {
+    if (
+      command.actor.role !== 'parent'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'parent')
+      || !isCanonicalNumericLearningRef(command.learnerRef, 'student')
+      || !isCanonicalNumericLearningRef(command.taskRef, 'daily-task')
+      || !['start_now', 'need_help', 'talk_tonight'].includes(command.shortcut)
+      || (command.message !== undefined && command.message.trim().length > 100)
+    ) {
+      throw new LearningCoreError('invalid_command', '家长支持提醒命令无效')
+    }
+    this.validateCommandContext(command.context)
+  }
+
+  private validateReplyParentSupport(command: ReplyParentSupportCommand): void {
+    if (
+      command.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+      || !isCanonicalNumericLearningRef(command.supportRef, 'learning-reminder')
+      || !['知道了', '马上开始', '需要帮助'].includes(command.reply)
+    ) {
+      throw new LearningCoreError('invalid_command', '家庭支持回复命令无效')
+    }
+    this.validateCommandContext(command.context)
+  }
+
+  private validateProgressContext(query: InterventionProgressQuery): void {
+    if (
+      !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !Number.isFinite(Date.parse(query.context.occurredAt))
+    ) {
+      throw new LearningCoreError('invalid_command', '家庭支持查询追踪上下文无效')
+    }
+  }
+
+  private validateCommandContext(context: CompleteTaskCommand['context']): void {
+    if (
+      !context.requestId.trim()
+      || !context.idempotencyKey.trim()
+      || !context.correlationId.trim()
+      || !Number.isFinite(Date.parse(context.occurredAt))
+    ) {
+      throw new LearningCoreError('invalid_command', '任务完成追踪上下文无效')
+    }
+  }
+
+  private async authorize(
+    actor: SendParentSupportCommand['actor'],
+    learnerRef: string,
+    capability: 'parent_support.send' | 'parent_support.reply',
+    context: Omit<CompleteTaskCommand['context'], 'idempotencyKey'>,
+  ): Promise<void> {
+    const decision = await this.requireAccess().authorize({
+      actor,
+      capability,
+      learnerRef,
+      context,
+    })
+    if (decision.decision !== 'allow') {
+      throw new LearningCoreError('forbidden', '当前关系无权执行家庭支持操作')
+    }
+  }
+
+  private requireAccess(): LearningAccess {
+    if (!this.access) {
+      throw new LearningCoreError('dependency_unavailable', '家庭支持授权模块暂时不可用')
+    }
+    return this.access
+  }
+
+  private requireParentSupport(): ParentSupportProcessor {
+    if (!this.parentSupport) {
+      throw new LearningCoreError('dependency_unavailable', '家庭支持模块暂时不可用')
+    }
+    return this.parentSupport
   }
 
 }

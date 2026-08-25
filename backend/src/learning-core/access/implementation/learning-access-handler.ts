@@ -127,7 +127,11 @@ export class LearningAccessHandler implements LearningAccess {
 
   private assertValidQuery(query: AuthorizationQuery): void {
     if (
-      query.capability !== 'learner_insight.read'
+      ![
+        'learner_insight.read',
+        'parent_support.send',
+        'parent_support.reply',
+      ].includes(query.capability)
       || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
       || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
       || !query.context.requestId.trim()
@@ -213,6 +217,10 @@ export class LearningAccessHandler implements LearningAccess {
       && relation.learnerActive
       && query.actor.role === 'student'
       && query.actor.actorId === query.learnerRef
+      && (
+        query.capability === 'learner_insight.read'
+        || query.capability === 'parent_support.reply'
+      )
     ) {
       return {
         decision: 'allow',
@@ -227,6 +235,10 @@ export class LearningAccessHandler implements LearningAccess {
       && relation.learnerActive
       && query.actor.role === 'parent'
       && relation.guardianLinked
+      && (
+        query.capability === 'learner_insight.read'
+        || query.capability === 'parent_support.send'
+      )
     ) {
       return {
         decision: 'allow',

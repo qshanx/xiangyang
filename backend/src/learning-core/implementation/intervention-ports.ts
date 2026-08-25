@@ -1,4 +1,10 @@
-import type { CommandContext, LearningTaskType } from '../public/v1'
+import type {
+  CommandContext,
+  ParentSupportReminder,
+  ParentSupportReply,
+  ParentSupportShortcut,
+} from '../public/v1'
+import type { LearningTaskType } from '../evidence/public/v1'
 
 export type TaskCompletionRequest = {
   learnerRef: string
@@ -16,4 +22,39 @@ export type TaskCompletionResult = {
 
 export interface TaskCompletionProcessor {
   complete(request: TaskCompletionRequest): Promise<TaskCompletionResult>
+}
+
+export type ParentSupportRequest = {
+  parentRef: string
+  learnerRef: string
+  taskRef: string
+  shortcut: ParentSupportShortcut
+  message: string | null
+  context: CommandContext
+}
+
+export type ParentSupportReplyRequest = {
+  learnerRef: string
+  supportRef: string
+  reply: ParentSupportReply
+  context: CommandContext
+}
+
+export type ParentSupportResult = {
+  supportRef: string
+  learnerRef: string
+  taskRef: string
+  status: 'sent' | 'replied'
+  correlationId: string
+  stateVersion: number
+  sentAt?: string
+  repliedAt?: string
+  reply?: ParentSupportReply
+}
+
+export interface ParentSupportProcessor {
+  send(request: ParentSupportRequest): Promise<ParentSupportResult>
+  reply(request: ParentSupportReplyRequest): Promise<ParentSupportResult>
+  listForLearner(learnerRef: string): Promise<ParentSupportReminder[]>
+  listForParent(parentRef: string, learnerRefs: string[]): Promise<ParentSupportReminder[]>
 }
