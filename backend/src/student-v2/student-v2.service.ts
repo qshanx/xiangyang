@@ -10,7 +10,7 @@ import { EmbeddingService } from '../rag/embedding.service'
 import { decrypt } from '../common/crypto.util'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
-import { CONTENT_SUPPLY, type ContentSupply } from '../learning-core/public/v1'
+import { CONTENT_SUPPLY, type ContentScope, type ContentSupply } from '../learning-core/public/v1'
 import {
   filterLegacyContentSources,
   toLegacyContentChunks,
@@ -18,6 +18,8 @@ import {
 } from './content-supply-compatibility'
 
 class LearningEvidenceReplayRequired extends Error {}
+
+type LearningUnitMessageV2Dto = SendMessageV2Dto & { contentScope?: ContentScope }
 
 @Injectable()
 export class StudentV2Service {
@@ -999,7 +1001,7 @@ export class StudentV2Service {
   async sendMessage(
     sessionId: number,
     userId: number,
-    dto: SendMessageV2Dto,
+    dto: LearningUnitMessageV2Dto,
     evidenceContext?: LearningUnitEvidenceContext,
   ) {
     const session = await this.prisma.chatSessionV2.findUnique({ where: { id: sessionId } })
@@ -1059,6 +1061,7 @@ export class StudentV2Service {
           contentRef: `knowledge-base:${session.knowledgeBaseId}`,
           query: retrievalQuestion,
           sourceRefs: this.resolveConversationDocumentRefs(historyMessages),
+          ...(dto.contentScope ? { scope: dto.contentScope } : {}),
           limit: 8,
         })
         if (resolution.status === 'ready') {
@@ -1315,10 +1318,11 @@ export class StudentV2Service {
     }
   }
 
-  private hashAskInput(dto: SendMessageV2Dto): string {
+  private hashAskInput(dto: LearningUnitMessageV2Dto): string {
     return createHash('sha256').update(JSON.stringify({
       content: dto.content,
       modelId: dto.modelId ?? null,
+      contentScope: dto.contentScope ?? null,
     })).digest('hex')
   }
 

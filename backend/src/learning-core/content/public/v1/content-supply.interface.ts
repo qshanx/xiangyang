@@ -30,11 +30,24 @@ export type ContentExcerpt = {
   pageEnd?: number
 }
 
+/**
+ * 学习者主动选择的教材范围。
+ *
+ * 调用方只提供稳定引用；章节与页码、分块范围以及归属校验均由 ContentSupply
+ * 在内部完成，避免各端重复理解教材存储结构。
+ */
+export type ContentScope = {
+  documentRef: string
+  chapterRef?: string
+  sectionRef?: string
+}
+
 export type ContentSupplyRequest = {
   requesterRef: string
   contentRef: string
   query: string
   sourceRefs?: string[]
+  scope?: ContentScope
   limit?: number
 }
 
@@ -52,6 +65,7 @@ export type ContentSupplyUnavailable = {
   code:
     | 'CONTENT_INDEX_NOT_READY'
     | 'CONTENT_ACCESS_DENIED'
+    | 'CONTENT_SCOPE_INVALID'
     | 'CONTENT_PROCESSING_FAILED'
 }
 

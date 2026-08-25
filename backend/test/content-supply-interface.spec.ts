@@ -174,6 +174,91 @@ test('the Prisma Adapter hides authorization, readiness, retrieval and storage i
   assert.equal('knowledgeBaseId' in result, false)
 })
 
+test('a selected chapter is verified inside ContentSupply and becomes one internal retrieval scope', async () => {
+  const retrievalCalls: any[] = []
+  const supply = new PrismaContentSupplyAdapter({
+    store: {
+      knowledgeBase: { findUnique: async () => ({ id: 46, isActive: 1, parseStatus: 2, embeddingStatus: 2 }) },
+      knowledgeDocument: {
+        findMany: async ({ where }: any) => where.id?.in?.includes(382) ? [{ id: 382 }] : [],
+      },
+      documentOutline: {
+        findUnique: async () => ({
+          id: 101,
+          documentId: 382,
+          chunkStartIndex: 12,
+          chunkEndIndex: 27,
+          pageStart: 41,
+          pageEnd: 68,
+          sections: [],
+        }),
+      },
+      documentSection: { findUnique: async () => null },
+    } as any,
+    canRead: async () => true,
+    isReady: async () => true,
+    retrieval: {
+      retrieve: async (...args: any[]) => {
+        retrievalCalls.push(args)
+        return []
+      },
+    } as any,
+    citations: { resolve: async () => [] } as any,
+  })
+
+  assert.equal((await supply.resolve({
+    requesterRef: 'student:8',
+    contentRef: 'knowledge-base:46',
+    query: '这一章主要讲什么？',
+    scope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+  })).status, 'ready')
+  assert.deepEqual(retrievalCalls, [[
+    '这一章主要讲什么？',
+    [46],
+    8,
+    [382],
+    { documentId: 382, chunkStartIndex: 12, chunkEndIndex: 27, pageStart: 41, pageEnd: 68 },
+  ]])
+})
+
+test('a chapter reference from another document is rejected before retrieval', async () => {
+  let retrievalCalls = 0
+  const supply = new PrismaContentSupplyAdapter({
+    store: {
+      knowledgeBase: { findUnique: async () => ({ id: 46, isActive: 1, parseStatus: 2, embeddingStatus: 2 }) },
+      knowledgeDocument: { findMany: async () => [{ id: 382 }] },
+      documentOutline: {
+        findUnique: async () => ({
+          id: 101,
+          documentId: 999,
+          chunkStartIndex: 1,
+          chunkEndIndex: 2,
+          pageStart: 1,
+          pageEnd: 2,
+          sections: [],
+        }),
+      },
+      documentSection: { findUnique: async () => null },
+    } as any,
+    canRead: async () => true,
+    isReady: async () => true,
+    retrieval: { retrieve: async () => { retrievalCalls++ ; return [] } } as any,
+    citations: { resolve: async () => [] } as any,
+  })
+
+  assert.deepEqual(await supply.resolve({
+    requesterRef: 'student:8',
+    contentRef: 'knowledge-base:46',
+    query: '这一章主要讲什么？',
+    scope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+  }), {
+    status: 'failed',
+    contentRef: 'knowledge-base:46',
+    code: 'CONTENT_SCOPE_INVALID',
+  })
+  assert.equal(retrievalCalls, 0)
+})
+
 test('the public v1 Interface does not expose persistence, parser or vector implementation fields', () => {
   const source = readFileSync(join(
     process.cwd(),

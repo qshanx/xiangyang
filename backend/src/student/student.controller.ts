@@ -112,6 +112,7 @@ export class StudentController {
 
   private buildLearningCommand(id: number, dto: SendMessageDto, req: any): AskLearningCommand {
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const contentScope = this.readContentScope(dto)
     return {
       type: 'ask',
       actor: { actorId: `student:${req.user.id}`, role: 'student' },
@@ -133,6 +134,21 @@ export class StudentController {
           }
         : {}),
       ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.map(kbId => `knowledge-base:${kbId}`) } : {}),
+      ...(contentScope ? { contentScope } : {}),
+    }
+  }
+
+  private readContentScope(dto: SendMessageDto): AskLearningCommand['contentScope'] | undefined {
+    if (dto.documentId === undefined) {
+      if (dto.chapterId !== undefined || dto.sectionId !== undefined) {
+        throw new BadRequestException('选择章节或小节时必须同时提供教材文档')
+      }
+      return undefined
+    }
+    return {
+      documentRef: `document:${dto.documentId}`,
+      ...(dto.chapterId !== undefined ? { chapterRef: `document-outline:${dto.chapterId}` } : {}),
+      ...(dto.sectionId !== undefined ? { sectionRef: `document-section:${dto.sectionId}` } : {}),
     }
   }
 

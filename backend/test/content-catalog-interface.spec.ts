@@ -203,3 +203,45 @@ test('a future learning entry reads only the authorized textbook outline with st
     }],
   }])
 })
+
+test('V1 and V2 question adapters carry one selected textbook scope into LearningUnit', async () => {
+  const v1 = new (StudentController as any)({}, {}, {}, {}, {}) as StudentController
+  const command = (v1 as any).buildLearningCommand(9, {
+    content: '这一节怎样理解？',
+    documentId: 382,
+    chapterId: 101,
+    sectionId: 201,
+  }, { user: { id: 8, name: '小明' }, headers: {} })
+  assert.deepEqual(command.contentScope, {
+    documentRef: 'document:382',
+    chapterRef: 'document-outline:101',
+    sectionRef: 'document-section:201',
+  })
+
+  const commands: any[] = []
+  const v2 = new StudentV2Controller({} as any, {
+    execute: async (value: any) => {
+      commands.push(value)
+      return {
+        answer: { content: '答案', sources: [] },
+        messages: {
+          learner: { messageRef: 'student-v2-message:1', conversationRef: 'student-v2:9', role: 'user', content: '问题', sequence: 1, occurredAt: new Date().toISOString() },
+          tutor: { messageRef: 'student-v2-message:2', conversationRef: 'student-v2:9', role: 'assistant', content: '答案', sequence: 2, occurredAt: new Date().toISOString() },
+        },
+        evidenceRefs: [],
+        nextAction: 'continue',
+      }
+    },
+  } as any)
+  await v2.sendMessage(9, {
+    content: '这一节怎样理解？',
+    documentId: 382,
+    chapterId: 101,
+    sectionId: 201,
+  }, { user: { id: 8 }, headers: {} })
+  assert.deepEqual(commands[0]?.contentScope, {
+    documentRef: 'document:382',
+    chapterRef: 'document-outline:101',
+    sectionRef: 'document-section:201',
+  })
+})

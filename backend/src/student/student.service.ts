@@ -16,8 +16,15 @@ import {
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
+import { CONTENT_SUPPLY, type ContentScope, type ContentSupply } from '../learning-core/public/v1'
+import {
+  toLegacyContentChunks,
+  toLegacyContentSources,
+} from '../learning-core/adapters/legacy/content-supply-compatibility'
 
 class LearningEvidenceReplayRequired extends Error {}
+
+type LearningUnitMessageDto = SendMessageDto & { contentScope?: ContentScope }
 
 type StudentV1LearningUnitMessage = {
   id: number
@@ -92,6 +99,7 @@ export class StudentService {
     private readonly sourceCitations: SourceCitationService,
     @Inject(STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING)
     private readonly streamGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
+    @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
   ) {}
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -480,7 +488,7 @@ export class StudentService {
   async sendMessage(
     sessionId: number,
     userId: number,
-    dto: SendMessageDto,
+    dto: LearningUnitMessageDto,
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<StudentV1SendMessageResponse> {
@@ -660,8 +668,15 @@ export class StudentService {
         answer = '当前选择的知识库未能完整读取，暂时无法准确回答。'
       } else {
         this.logger.log(`[sendMessage] 可用文档 ${validIdList.length} 个（排除 qualityStatus=3）`)
-        const chunks = await this.retrieval.retrieve(dto.content, selectedKbIds, 10, validIdList.length > 0 ? validIdList : undefined)
-        candidateSources = await this.sourceCitations.resolve(chunks)
+        const scoped = dto.contentScope
+          ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 10)
+          : null
+        const chunks = dto.contentScope
+          ? scoped?.chunks || []
+          : await this.retrieval.retrieve(dto.content, selectedKbIds, 10, validIdList.length > 0 ? validIdList : undefined)
+        candidateSources = dto.contentScope
+          ? scoped?.sources || []
+          : await this.sourceCitations.resolve(chunks)
         retrievedChunkCount = chunks.length
         this.logger.log(`[sendMessage] retrievedChunkCount=${chunks.length}`)
         for (let _ci = 0; _ci < chunks.length; _ci++) {
@@ -949,11 +964,37 @@ export class StudentService {
     })
   }
 
-  private hashLearningUnitAskInput(dto: SendMessageDto, studentName?: string): string {
+  private async resolveScopedContent(
+    userId: number,
+    knowledgeBaseIds: number[],
+    query: string,
+    scope: ContentScope,
+    limit: number,
+  ): Promise<{ chunks: ChunkResult[]; sources: SourceCitation[] } | null> {
+    if (!this.contentSupply) return null
+    const resolutions = await Promise.all(knowledgeBaseIds.map(contentId => (
+      this.contentSupply!.resolve({
+        requesterRef: `student:${userId}`,
+        contentRef: `knowledge-base:${contentId}`,
+        query,
+        scope,
+        limit,
+      })
+    )))
+    const ready = resolutions.find(result => result.status === 'ready')
+    if (!ready || ready.status !== 'ready') return null
+    return {
+      chunks: toLegacyContentChunks(ready),
+      sources: toLegacyContentSources(ready),
+    }
+  }
+
+  private hashLearningUnitAskInput(dto: LearningUnitMessageDto, studentName?: string): string {
     return createHash('sha256').update(JSON.stringify({
       content: dto.content,
       kbIds: dto.kbIds ? this.normalizeKbIds(dto.kbIds) : null,
       attachments: dto.attachments || [],
+      contentScope: dto.contentScope || null,
       studentName: studentName || null,
     })).digest('hex')
   }
@@ -2303,7 +2344,7 @@ if (content && content.length > 0) {
     sessionId: number,
     userId: number,
     studentName: string | undefined,
-    dto: SendMessageDto,
+    dto: LearningUnitMessageDto,
     evidenceContext?: LearningUnitEvidenceContext,
   ): AsyncIterable<StudentMessageStreamEvent> {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
@@ -2406,8 +2447,15 @@ if (content && content.length > 0) {
           ' validDocs=' + JSON.stringify(validDocIds.map(d => ({ id: d.id, file: d.fileName?.substring(0, 40) }))) +
           ' question=' + (dto.content || '').substring(0, 100))
         const validIdList = validDocIds.map(d => d.id)
-        chunks = await this.retrieval.retrieve(dto.content, selectedKbIds, 5, validIdList.length > 0 ? validIdList : undefined)
-        candidateSources = await this.sourceCitations.resolve(chunks)
+        const scoped = dto.contentScope
+          ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 5)
+          : null
+        chunks = dto.contentScope
+          ? scoped?.chunks || []
+          : await this.retrieval.retrieve(dto.content, selectedKbIds, 5, validIdList.length > 0 ? validIdList : undefined)
+        candidateSources = dto.contentScope
+          ? scoped?.sources || []
+          : await this.sourceCitations.resolve(chunks)
         for (let _ci = 0; _ci < chunks.length; _ci++) {
           this.logger.log('[STUDENT_RAG_TRACE_STREAM] matched_chunk idx=' + _ci +
             ' docId=' + chunks[_ci].documentId +

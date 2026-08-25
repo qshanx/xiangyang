@@ -5,6 +5,7 @@ import type {
   ContentSupplyReady,
   ContentSupplyRequest,
   ContentSupplyRetrievalMode,
+  ContentScope,
 } from '../public/v1'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import {
@@ -24,12 +25,47 @@ type ContentStore = {
   knowledgeDocument: {
     findMany(args: unknown): Promise<Array<{ id: number }>>
   }
+  documentOutline?: {
+    findUnique(args: unknown): Promise<ContentOutline | null>
+  }
+  documentSection?: {
+    findUnique(args: unknown): Promise<ContentSection | null>
+  }
+}
+
+type ContentOutline = {
+  id: number
+  documentId: number
+  chunkStartIndex: number | null
+  chunkEndIndex: number | null
+  pageStart: number | null
+  pageEnd: number | null
+  sections: Array<{ id: number; pageNumber: number | null; sortOrder: number }>
+}
+
+type ContentSection = {
+  id: number
+  outline: ContentOutline
+}
+
+type ContentRetrievalScope = {
+  documentId: number
+  chunkStartIndex?: number
+  chunkEndIndex?: number
+  pageStart?: number
+  pageEnd?: number
 }
 
 type ContentRetrieval = {
   isDeterministicOutlineRequest?(query: string): boolean
   isDeterministicSectionLocationRequest?(query: string): boolean
-  retrieve(query: string, contentIds: number[], limit: number, documentIds: number[]): Promise<ChunkResult[]>
+  retrieve(
+    query: string,
+    contentIds: number[],
+    limit: number,
+    documentIds: number[],
+    scope?: ContentRetrievalScope,
+  ): Promise<ChunkResult[]>
 }
 
 type ContentSupplyDependencies = {
@@ -76,27 +112,39 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
         }
       }
 
+      const scope = await this.resolveScope(request.scope)
+      if (request.scope && !scope) return this.invalidScope(request.contentRef)
       const requestedDocumentIds = (request.sourceRefs || [])
         .map(ref => readCanonicalNumericLearningRef(ref, 'document'))
         .filter((id): id is number => Boolean(id))
-      const hasRequestedScope = Boolean(request.sourceRefs?.length)
+      const documentIdsInScope = scope ? [scope.documentId] : requestedDocumentIds
+      const hasRequestedScope = Boolean(request.sourceRefs?.length) || Boolean(scope)
       const documents = await this.dependencies.store.knowledgeDocument.findMany({
         where: {
           knowledgeBaseId: contentId,
           qualityStatus: { not: 3 },
-          ...(hasRequestedScope ? { id: { in: requestedDocumentIds } } : {}),
+          ...(hasRequestedScope ? { id: { in: documentIdsInScope } } : {}),
         },
         select: { id: true },
       })
       const documentIds = documents.map(document => document.id)
-      const chunks = documentIds.length > 0
-        ? await this.dependencies.retrieval.retrieve(
-            request.query,
-            [contentId],
-            request.limit ?? 8,
-            documentIds,
-          )
-        : []
+      if (scope && documentIds.length === 0) return this.invalidScope(request.contentRef)
+      const chunks = documentIds.length === 0
+        ? []
+        : scope
+          ? await this.dependencies.retrieval.retrieve(
+              request.query,
+              [contentId],
+              request.limit ?? 8,
+              documentIds,
+              scope,
+            )
+          : await this.dependencies.retrieval.retrieve(
+              request.query,
+              [contentId],
+              request.limit ?? 8,
+              documentIds,
+            )
       const citations = await this.dependencies.citations.resolve(chunks)
       return this.toReady(request.contentRef, retrievalMode, chunks, citations)
     } catch {
@@ -171,6 +219,101 @@ export class PrismaContentSupplyAdapter implements ContentSupply {
       status: 'not_accessible' as const,
       contentRef,
       code: 'CONTENT_ACCESS_DENIED' as const,
+    }
+  }
+
+  private invalidScope(contentRef: string) {
+    return {
+      status: 'failed' as const,
+      contentRef,
+      code: 'CONTENT_SCOPE_INVALID' as const,
+    }
+  }
+
+  private async resolveScope(scope: ContentScope | undefined): Promise<ContentRetrievalScope | null> {
+    if (!scope) return null
+    const documentId = readCanonicalNumericLearningRef(scope.documentRef, 'document')
+    if (documentId === null) return null
+    if (!scope.chapterRef && !scope.sectionRef) return { documentId }
+
+    let outline: ContentOutline | null = null
+    if (scope.chapterRef) {
+      if (!this.dependencies.store.documentOutline) return null
+      const chapterId = readCanonicalNumericLearningRef(scope.chapterRef, 'document-outline')
+      if (chapterId === null) return null
+      outline = await this.dependencies.store.documentOutline.findUnique({
+        where: { id: chapterId },
+        select: {
+          id: true,
+          documentId: true,
+          chunkStartIndex: true,
+          chunkEndIndex: true,
+          pageStart: true,
+          pageEnd: true,
+          sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
+        },
+      })
+      if (!outline || outline.documentId !== documentId) return null
+    }
+
+    if (scope.sectionRef) {
+      if (!this.dependencies.store.documentSection) return null
+      const sectionId = readCanonicalNumericLearningRef(scope.sectionRef, 'document-section')
+      if (sectionId === null) return null
+      const section = await this.dependencies.store.documentSection.findUnique({
+        where: { id: sectionId },
+        select: {
+          id: true,
+          outline: {
+            select: {
+              id: true,
+              documentId: true,
+              chunkStartIndex: true,
+              chunkEndIndex: true,
+              pageStart: true,
+              pageEnd: true,
+              sections: { select: { id: true, pageNumber: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } },
+            },
+          },
+        },
+      })
+      if (!section || section.outline.documentId !== documentId
+        || (outline && outline.id !== section.outline.id)) return null
+      outline = section.outline
+      const index = outline.sections.findIndex(item => item.id === section.id)
+      const current = index < 0 ? undefined : outline.sections[index]
+      const next = index < 0 ? undefined : outline.sections[index + 1]
+      if (!current?.pageNumber) return null
+      const pageEnd = next?.pageNumber
+        ? next.pageNumber - 1
+        : outline.pageEnd ?? current.pageNumber
+      if (pageEnd < current.pageNumber) return null
+      return {
+        documentId,
+        ...(this.readChunkRange(outline)),
+        pageStart: current.pageNumber,
+        pageEnd,
+      }
+    }
+
+    if (!outline) return null
+    const range = this.readChunkRange(outline)
+    if (!range && (!outline.pageStart || !outline.pageEnd)) return null
+    return {
+      documentId,
+      ...(range || {}),
+      ...(outline.pageStart ? { pageStart: outline.pageStart } : {}),
+      ...(outline.pageEnd ? { pageEnd: outline.pageEnd } : {}),
+    }
+  }
+
+  private readChunkRange(outline: ContentOutline): Pick<ContentRetrievalScope, 'chunkStartIndex' | 'chunkEndIndex'> | null {
+    if (!Number.isInteger(outline.chunkStartIndex)
+      || !Number.isInteger(outline.chunkEndIndex)
+      || Number(outline.chunkEndIndex) < Number(outline.chunkStartIndex)) return null
+    return {
+      chunkStartIndex: Number(outline.chunkStartIndex),
+      chunkEndIndex: Number(outline.chunkEndIndex),
     }
   }
 

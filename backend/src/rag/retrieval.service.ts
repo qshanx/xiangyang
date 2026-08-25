@@ -19,6 +19,15 @@ export interface ChunkResult {
   retrievalKind?: 'section_location'
 }
 
+/** Internal constraint produced by ContentSupply from a stable learner scope. */
+export type ContentRetrievalScope = {
+  documentId: number
+  chunkStartIndex?: number
+  chunkEndIndex?: number
+  pageStart?: number
+  pageEnd?: number
+}
+
 type IntentType = 'toc' | 'chapter' | 'full_read' | 'section_location' | 'none'
 
 function parseChineseNumeral(value: string): number | null {
@@ -140,6 +149,7 @@ export class RetrievalService {
     knowledgeBaseIds: number[],
     topK: number = 5,
     documentIds?: number[],
+    scope?: ContentRetrievalScope,
   ): Promise<ChunkResult[]> {
     if (!knowledgeBaseIds || knowledgeBaseIds.length === 0) return []
 
@@ -151,7 +161,7 @@ export class RetrievalService {
       this.logger.log(`[RAG_INTENT_DETECT] question="${question.substring(0, 60)}" intents=${JSON.stringify(userIntents)}`)
     }
 
-    const missingDocumentResult = await this.buildMissingExplicitDocumentResult(
+    const missingDocumentResult = !scope && await this.buildMissingExplicitDocumentResult(
       question,
       knowledgeBaseIds,
       documentIds || [],
@@ -163,7 +173,7 @@ export class RetrievalService {
 
     const requestedChapter = question.match(/第\s*[一二三四五六七八九十百零〇\d]+\s*章/u)?.[0]
       .replace(/\s+/g, '')
-    if (requestedChapter) {
+    if (requestedChapter && !scope) {
       const chapterDocumentIds = await this.selectDocumentsForContentReference(
         documentIds || [],
         knowledgeBaseIds,
@@ -178,7 +188,7 @@ export class RetrievalService {
     }
 
     // 明确 sectionCode 的追问要先于上一轮目录意图，否则“1-3 是什么”会又返回整本目录。
-    if (userIntents.includes('section_location')) {
+    if (userIntents.includes('section_location') && !scope) {
       const sectionResult = await this.buildSectionLocationResult(
         question,
         knowledgeBaseIds,
@@ -202,7 +212,7 @@ export class RetrievalService {
     }
 
     // TOC / full_read: early return with outline
-    if (userIntents.includes('toc') || userIntents.includes('full_read')) {
+    if (!scope && (userIntents.includes('toc') || userIntents.includes('full_read'))) {
       this.logger.log(`[RAG_OUTLINE_VERIFY] outline_query_detected=true intent_source=toc`)
       const targetDocIds = documentIds || []
       let docIds = targetDocIds
@@ -299,7 +309,7 @@ export class RetrievalService {
       for (const chunk of chunks) {
         const score = this.keywordMatchScore(chunk.content, keywords)
           + this.structureMatchScore(chunk.metadata, keywords, question)
-        if (score <= 0) continue
+        if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
         scored.push({
           result: {
             chunkId: chunk.id,
@@ -338,6 +348,7 @@ export class RetrievalService {
           const cosScore = this.embedder.cosineSimilarity(queryVec, vec)
           const kwScore = this.keywordMatchScore(emb.chunk.content, keywords)
             + this.structureMatchScore(emb.chunk.metadata, keywords, question)
+          if (!this.isChunkInScope(emb.chunk, scope)) continue
           scored.push({
             result: {
               chunkId: emb.chunk.id,
@@ -420,7 +431,7 @@ export class RetrievalService {
     }
 
     // ★ full_read intent: 直接读取知识库全部chunks，不依赖语义检索排名
-    if (userIntents.includes("full_read")) {
+    if (!scope && userIntents.includes("full_read")) {
       // 多KB全覆盖：从所有选中KB读取
       if (knowledgeBaseIds.length > 1) {
         this.logger.log("[RAG_FULL_READ_MULTI] reading from ALL " + knowledgeBaseIds.length + " KBs")
@@ -447,7 +458,7 @@ export class RetrievalService {
     }
 
     // ★ full_read fallback: 增加检索数量，尽可能获取更多内容供AI整理
-    if (userIntents.includes("full_read")) {
+    if (!scope && userIntents.includes("full_read")) {
       this.logger.log("[RAG_FULL_READ] enhanced retrieval triggered, expanding topK")
       const fullK = Math.min(topK * 3, 30)
       if (fullK > topK) {
@@ -459,7 +470,7 @@ export class RetrievalService {
 
     // Chapter-specific query: metadata missing → direct chunk content match
     const chapterRef = question.match(/第([一二三四五六七八九十]+)章/)
-    if (chapterRef && topResults.length > 0 && !namedSection) {
+    if (!scope && chapterRef && topResults.length > 0 && !namedSection) {
       const chPattern = '第' + chapterRef[1] + '章'
       const docIds = [...new Set(topResults.map(r => r.documentId))]
       const chapterChunks = await this.prisma.knowledgeChunk.findMany({
@@ -515,6 +526,25 @@ export class RetrievalService {
       ...(page('pageStart') ? { pageStart: page('pageStart') } : {}),
       ...(page('pageEnd') ? { pageEnd: page('pageEnd') } : {}),
     }
+  }
+
+  private isChunkInScope(
+    chunk: { documentId: number; chunkIndex: number; metadata: unknown },
+    scope: ContentRetrievalScope | undefined,
+  ): boolean {
+    if (!scope) return true
+    if (chunk.documentId !== scope.documentId) return false
+    if (scope.chunkStartIndex !== undefined && chunk.chunkIndex < scope.chunkStartIndex) return false
+    if (scope.chunkEndIndex !== undefined && chunk.chunkIndex > scope.chunkEndIndex) return false
+    if (scope.pageStart === undefined && scope.pageEnd === undefined) return true
+    const metadata = chunk.metadata && typeof chunk.metadata === 'object' && !Array.isArray(chunk.metadata)
+      ? chunk.metadata as Record<string, unknown>
+      : {}
+    const pageStart = Number(metadata.pageStart)
+    const pageEnd = Number(metadata.pageEnd ?? metadata.pageStart)
+    if (!Number.isInteger(pageStart) || !Number.isInteger(pageEnd)) return false
+    return (scope.pageEnd === undefined || pageStart <= scope.pageEnd)
+      && (scope.pageStart === undefined || pageEnd >= scope.pageStart)
   }
 
   private async buildMissingChapterResult(

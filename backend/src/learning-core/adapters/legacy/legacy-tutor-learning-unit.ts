@@ -5,6 +5,7 @@ import {
   type LearningSourceCitation,
   type LearningStreamEvent,
   type LearningAttachment,
+  type ContentScope,
 } from '../../public/v1'
 import { validateAskCommand } from '../../implementation/validate-ask-command'
 import { attachLegacyV1Response } from '../http/v1-legacy-response'
@@ -40,7 +41,7 @@ type LegacyV1Tutor = {
   sendMessage(
     sessionId: number,
     userId: number,
-    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[] },
+    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope },
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<LegacyV1Response>
@@ -49,7 +50,7 @@ type LegacyV1Tutor = {
     sessionId: number,
     userId: number,
     studentName: string | undefined,
-    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[] },
+    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope },
     evidenceContext?: LearningUnitEvidenceContext,
   ): AsyncIterable<
     | { type: 'text_delta'; text: string }
@@ -70,7 +71,7 @@ type LegacyV2Tutor = {
   sendMessage(
     sessionId: number,
     userId: number,
-    dto: { content: string; modelId?: number },
+    dto: { content: string; modelId?: number; contentScope?: ContentScope },
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<{
     userMessage: LegacyV2Message
@@ -141,6 +142,7 @@ export class LegacyTutorLearningUnit {
                 )),
               }
             : {}),
+          ...(command.contentScope ? { contentScope: command.contentScope } : {}),
         },
         command.studentName,
         this.toEvidenceContext(command),
@@ -177,6 +179,7 @@ export class LegacyTutorLearningUnit {
         ...(command.modelRef
           ? { modelId: requireCanonicalNumericLearningRef(command.modelRef, 'model') }
           : {}),
+        ...(command.contentScope ? { contentScope: command.contentScope } : {}),
       },
       this.toEvidenceContext(command),
     )
@@ -240,6 +243,7 @@ export class LegacyTutorLearningUnit {
                 )),
               }
             : {}),
+          ...(command.contentScope ? { contentScope: command.contentScope } : {}),
         },
         this.toEvidenceContext(command),
       )) {

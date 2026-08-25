@@ -3,6 +3,50 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { RetrievalService } from '../src/rag/retrieval.service'
 
+test('an internal chapter scope filters candidates before semantic ranking', async () => {
+  const prisma: any = {
+    knowledgeChunk: {
+      findMany: async () => [
+        {
+          id: 1,
+          documentId: 382,
+          chunkIndex: 5,
+          content: '目标词在第一章，不能被选中。',
+          metadata: { pageStart: 12, pageEnd: 12 },
+          document: { fileName: '教材.pdf', knowledgeBaseId: 46 },
+        },
+        {
+          id: 2,
+          documentId: 382,
+          chunkIndex: 15,
+          content: '目标词在选中的第四章。',
+          metadata: { pageStart: 42, pageEnd: 42 },
+          document: { fileName: '教材.pdf', knowledgeBaseId: 46 },
+        },
+        {
+          id: 3,
+          documentId: 382,
+          chunkIndex: 17,
+          content: '目标词在第四章但不在选中小节。',
+          metadata: { pageStart: 51, pageEnd: 51 },
+          document: { fileName: '教材.pdf', knowledgeBaseId: 46 },
+        },
+      ],
+    },
+  }
+  const service = new RetrievalService(prisma, { isLexicalMode: () => true } as any, {} as any)
+
+  const results = await service.retrieve('目标词', [46], 8, [382], {
+    documentId: 382,
+    chunkStartIndex: 12,
+    chunkEndIndex: 27,
+    pageStart: 41,
+    pageEnd: 45,
+  })
+
+  assert.deepEqual(results.map(item => item.chunkId), [2])
+})
+
 test('章节范围问题直接返回正式教材目录，不进入普通语义检索', async () => {
   const prisma: any = {
     knowledgeDocument: {

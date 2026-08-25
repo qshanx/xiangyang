@@ -234,6 +234,40 @@ test('the same production compatibility Adapter normalizes a V2 answer', async (
   })
 })
 
+test('the compatibility Adapter forwards a selected content scope to either tutor generation path', async () => {
+  const v1Calls: any[] = []
+  const v2Calls: any[] = []
+  const v1Tutor: any = {
+    sendMessage: async (_sessionId: number, _userId: number, dto: any) => {
+      v1Calls.push(dto)
+      return { content: 'V1', sources: [] }
+    },
+    getMessages: async () => [{ sequence: 2 }],
+  }
+  const v2Tutor: any = {
+    sendMessage: async (_sessionId: number, _userId: number, dto: any) => {
+      v2Calls.push(dto)
+      return {
+        userMessage: { id: 1, sessionId: 52, role: 'user', content: '问题', sequence: 1, createdAt: new Date() },
+        assistantMessage: { id: 2, sessionId: 52, role: 'assistant', content: 'V2', sequence: 2, sources: [], createdAt: new Date() },
+        queryDetail: null,
+      }
+    },
+  }
+  const learningUnit = new LegacyTutorLearningUnit(v1Tutor, v2Tutor)
+  const contentScope = {
+    documentRef: 'document:9',
+    chapterRef: 'document-outline:7',
+    sectionRef: 'document-section:3',
+  }
+
+  await learningUnit.execute({ ...askCommand, contentScope })
+  await learningUnit.execute({ ...askCommand, conversationRef: 'student-v2:52', contentScope })
+
+  assert.deepEqual(v1Calls[0].contentScope, contentScope)
+  assert.deepEqual(v2Calls[0].contentScope, contentScope)
+})
+
 test('LearningUnit rejects a non-student actor with a stable public error', async () => {
   const learningUnit = new InMemoryLearningUnit({ content: '不应生成回答' })
 

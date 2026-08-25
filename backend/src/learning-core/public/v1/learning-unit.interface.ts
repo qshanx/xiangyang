@@ -1,4 +1,5 @@
 import type { LearningCoreErrorCode } from './errors'
+import type { ContentScope } from '../../content/public/v1'
 
 export type ActorContext = {
   actorId: string
@@ -39,6 +40,7 @@ export type AskLearningCommand = {
   modelRef?: string
   studentName?: string
   knowledgeBaseRefs?: string[]
+  contentScope?: ContentScope
   attachments?: LearningAttachment[]
 }
 

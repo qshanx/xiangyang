@@ -19,7 +19,13 @@ export function validateAskCommand(command: AskLearningCommand): void {
     || (command.knowledgeBaseRefs !== undefined
       && !command.knowledgeBaseRefs.every(ref => (
         isCanonicalNumericLearningRef(ref, 'knowledge-base')
-      )))) {
+      )))
+    || (command.contentScope !== undefined
+      && (!isCanonicalNumericLearningRef(command.contentScope.documentRef, 'document')
+        || (command.contentScope.chapterRef !== undefined
+          && !isCanonicalNumericLearningRef(command.contentScope.chapterRef, 'document-outline'))
+        || (command.contentScope.sectionRef !== undefined
+          && !isCanonicalNumericLearningRef(command.contentScope.sectionRef, 'document-section'))))) {
     throw new LearningCoreError('invalid_command', '学习问答引用格式错误')
   }
 }

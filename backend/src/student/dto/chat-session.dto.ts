@@ -56,6 +56,16 @@ export class SendMessageDto {
   @IsArray()
   @IsInt({ each: true })
   kbIds?: number[]
+
+  /** 教材目录接口返回的稳定数字标识；Controller 转换为学习核心引用。 */
+  @IsOptional() @IsInt()
+  documentId?: number
+
+  @IsOptional() @IsInt()
+  chapterId?: number
+
+  @IsOptional() @IsInt()
+  sectionId?: number
 }
 
 export class SetSessionModelDto {

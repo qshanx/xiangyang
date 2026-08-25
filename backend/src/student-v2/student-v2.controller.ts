@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Inject } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Inject, BadRequestException } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { StudentV2Service } from './student-v2.service'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
@@ -54,6 +54,7 @@ export class StudentV2Controller {
   @Post('sessions/:id/messages')
   async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageV2Dto, @Req() req: any) {
     const requestId = this.readHeader(req, 'x-request-id') || randomUUID()
+    const contentScope = this.readContentScope(dto)
     const idempotencyKey = this.readHeader(req, 'idempotency-key') || requestId
     const outcome = await this.learningUnit.execute({
       type: 'ask',
@@ -67,6 +68,7 @@ export class StudentV2Controller {
       conversationRef: `student-v2:${id}`,
       content: dto.content,
       ...(dto.modelId ? { modelRef: `model:${dto.modelId}` } : {}),
+      ...(contentScope ? { contentScope } : {}),
     })
     if (!outcome.messages) throw new Error('LearningUnit did not return V2 message references')
     return {
@@ -89,6 +91,20 @@ export class StudentV2Controller {
   private readHeader(req: any, name: string): string | undefined {
     const value = req?.headers?.[name]
     return Array.isArray(value) ? value[0] : value
+  }
+
+  private readContentScope(dto: SendMessageV2Dto) {
+    if (dto.documentId === undefined) {
+      if (dto.chapterId !== undefined || dto.sectionId !== undefined) {
+        throw new BadRequestException('选择章节或小节时必须同时提供教材文档')
+      }
+      return undefined
+    }
+    return {
+      documentRef: `document:${dto.documentId}`,
+      ...(dto.chapterId !== undefined ? { chapterRef: `document-outline:${dto.chapterId}` } : {}),
+      ...(dto.sectionId !== undefined ? { sectionRef: `document-section:${dto.sectionId}` } : {}),
+    }
   }
 
   private toLegacyMessage(message: LearningMessage) {

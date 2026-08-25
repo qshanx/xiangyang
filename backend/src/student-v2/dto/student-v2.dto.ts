@@ -30,6 +30,19 @@ export class SendMessageV2Dto {
   @IsOptional()
   @IsNumber()
   modelId?: number
+
+  /** 教材目录接口返回的稳定数字标识；Controller 转换为学习核心引用。 */
+  @IsOptional()
+  @IsNumber()
+  documentId?: number
+
+  @IsOptional()
+  @IsNumber()
+  chapterId?: number
+
+  @IsOptional()
+  @IsNumber()
+  sectionId?: number
 }
 
 /** 选择知识库 */
