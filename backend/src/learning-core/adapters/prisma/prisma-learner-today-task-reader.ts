@@ -6,6 +6,7 @@ import type {
   LearnerTodayTasksRequest,
 } from '../../implementation/intervention-ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { readTeacherTaskPublicationContext, type TeacherTaskPublicationContext } from '../../teacher-task/implementation/teacher-task-publication-context'
 
 type DailyTaskRow = {
   id: number
@@ -14,6 +15,14 @@ type DailyTaskRow = {
   description: string | null
   status: string
   taskDate: Date | string
+  sourceType: string | null
+  sourceId: number | null
+}
+
+type TeacherTaskPublicationRow = {
+  id: number
+  correlationId: string
+  contentScope: unknown
 }
 
 type LearnerTodayTaskStore = {
@@ -31,8 +40,16 @@ type LearnerTodayTaskStore = {
         description: true
         status: true
         taskDate: true
+        sourceType: true
+        sourceId: true
       }
     }): Promise<DailyTaskRow[]>
+  }
+  teacherTaskPublication: {
+    findMany(args: {
+      where: { id: { in: number[] } }
+      select: { id: true; correlationId: true; contentScope: true }
+    }): Promise<TeacherTaskPublicationRow[]>
   }
 }
 
@@ -61,16 +78,41 @@ export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
           description: true,
           status: true,
           taskDate: true,
+          sourceType: true,
+          sourceId: true,
         },
       })
-      return tasks.map(task => this.toPublicTask(task))
+      const publications = await this.readTeacherPublications(tasks)
+      return tasks.map(task => this.toPublicTask(task, publications.get(task.sourceId || -1)))
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '今日学习任务暂时无法读取')
     }
   }
 
-  private toPublicTask(task: DailyTaskRow): LearnerTodayTask {
+  private async readTeacherPublications(tasks: DailyTaskRow[]) {
+    const publicationIds = tasks
+      .filter(task => task.sourceType === 'teacher_assignment' && task.sourceId)
+      .map(task => task.sourceId!)
+    if (publicationIds.length === 0) return new Map<number, TeacherTaskPublicationContext>()
+    const rows = await this.store.teacherTaskPublication.findMany({
+      where: { id: { in: publicationIds } },
+      select: { id: true, correlationId: true, contentScope: true },
+    })
+    const publications = new Map(rows.map(row => [row.id, readTeacherTaskPublicationContext(row)]))
+    for (const task of tasks) {
+      if (task.sourceType === 'teacher_assignment'
+        && (!task.sourceId || !publications.has(task.sourceId))) {
+        throw new LearningCoreError('invalid_state', '教师任务发布批次不存在')
+      }
+    }
+    return publications
+  }
+
+  private toPublicTask(
+    task: DailyTaskRow,
+    publication?: TeacherTaskPublicationContext,
+  ): LearnerTodayTask {
     const taskType = this.readTaskType(task.taskType)
     const status = this.readStatus(task.status)
     const title = task.title.trim()
@@ -88,6 +130,12 @@ export class PrismaLearnerTodayTaskReader implements LearnerTaskReader {
       description: task.description,
       status,
       scheduledFor: scheduledFor.toISOString(),
+      ...(publication
+        ? {
+          correlationId: publication.correlationId,
+          ...(publication.contentScope ? { contentScope: publication.contentScope } : {}),
+        }
+        : {}),
     }
   }
 

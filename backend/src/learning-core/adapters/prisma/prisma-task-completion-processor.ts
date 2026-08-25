@@ -9,6 +9,7 @@ import type {
   TaskCompletionResult,
 } from '../../implementation/intervention-ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { readTeacherTaskPublicationContext } from '../../teacher-task/implementation/teacher-task-publication-context'
 
 type DailyTask = {
   id: number
@@ -18,6 +19,12 @@ type DailyTask = {
   sourceId: number | null
   status: string
   completedAt: Date | string | null
+}
+
+type TeacherTaskPublicationRow = {
+  id: number
+  correlationId: string
+  contentScope: unknown
 }
 
 type TaskTransaction = {
@@ -35,6 +42,12 @@ type TaskTransaction = {
       data: { status: string; completedAt: Date }
     }): Promise<{ count: number }>
   }
+  teacherTaskPublication: {
+    findUnique(args: {
+      where: { id: number }
+      select: { id: true; correlationId: true; contentScope: true }
+    }): Promise<TeacherTaskPublicationRow | null>
+  }
 }
 
 type TaskStore = TaskTransaction & {
@@ -47,11 +60,14 @@ type BindEvidenceTransaction = (transaction: unknown) => LearningEvidence
 
 export function createPrismaTaskCompletionStore(prisma: PrismaClient): TaskStore {
   const bindTransaction = (
-    transaction: Pick<PrismaClient, 'studyTasksDaily'>,
+    transaction: Pick<PrismaClient, 'studyTasksDaily' | 'teacherTaskPublication'>,
   ): TaskTransaction => ({
     studyTasksDaily: {
       findFirst: args => transaction.studyTasksDaily.findFirst(args),
       updateMany: args => transaction.studyTasksDaily.updateMany(args),
+    },
+    teacherTaskPublication: {
+      findUnique: args => transaction.teacherTaskPublication.findUnique(args),
     },
   })
   return {
@@ -78,6 +94,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
       return await this.store.$transaction(async (transaction, rawTransaction) => {
         const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
         const task = await this.loadTask(transaction, request)
+        const teacherPublication = await this.readTeacherPublication(transaction, task)
         const retestSchedule = await this.assertRetestCompletionAuthority(
           transactionEvidence,
           request,
@@ -114,6 +131,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
           currentTask,
           request.taskRef,
           retestSchedule,
+          teacherPublication?.contentScope,
         )
         const receipt = await transactionEvidence.record([{
           idempotencyKey: request.context.idempotencyKey,
@@ -134,8 +152,10 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
           },
         }], {
           requestId: request.context.requestId,
-          correlationId: request.context.correlationId,
-          ...(request.context.causationId
+          correlationId: teacherPublication?.correlationId || request.context.correlationId,
+          ...(teacherPublication
+            ? { causationId: teacherPublication.publicationRef }
+            : request.context.causationId
             ? { causationId: request.context.causationId }
             : {}),
         })
@@ -151,7 +171,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
           completedAt: completedAt.toISOString(),
           taskType,
           evidenceRefs: [receipt.results[0].evidenceRef],
-          correlationId: request.context.correlationId,
+          correlationId: teacherPublication?.correlationId || request.context.correlationId,
         }
       })
     } catch (error) {
@@ -175,6 +195,21 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
       limit: 1,
     })
     return result.records[0]
+  }
+
+  private async readTeacherPublication(transaction: TaskTransaction, task: DailyTask) {
+    if (task.sourceType !== 'teacher_assignment') return undefined
+    if (!task.sourceId) {
+      throw new LearningCoreError('invalid_state', '教师任务缺少发布批次关联')
+    }
+    const publication = await transaction.teacherTaskPublication.findUnique({
+      where: { id: task.sourceId },
+      select: { id: true, correlationId: true, contentScope: true },
+    })
+    if (!publication) {
+      throw new LearningCoreError('invalid_state', '教师任务发布批次不存在')
+    }
+    return readTeacherTaskPublicationContext(publication)
   }
 
   private async findByTaskRef(evidence: LearningEvidence, request: TaskCompletionRequest) {
@@ -261,9 +296,14 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     task: DailyTask,
     taskRef: string,
     retestSchedule?: LearningEvidenceRecord,
+    contentScope?: { documentRef: string; chapterRef?: string; sectionRef?: string },
   ): string[] {
     return [
       taskRef,
+      ...(contentScope
+        ? [contentScope.documentRef, contentScope.chapterRef, contentScope.sectionRef]
+          .filter((ref): ref is string => Boolean(ref))
+        : []),
       ...(retestSchedule
         ? retestSchedule.contentRefs
         : task.sourceType === 'auto_generate' && task.sourceId

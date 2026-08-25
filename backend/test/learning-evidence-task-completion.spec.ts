@@ -162,6 +162,43 @@ test('reusing a task-completion idempotency key for another task is rejected', a
   assert.equal(harness.state.evidenceRows.length, 1)
 })
 
+test('a teacher-assigned task preserves its publication cycle and textbook scope in completion evidence', async () => {
+  const harness = createHarness()
+  harness.state.tasks[0].sourceType = 'teacher_assignment'
+  harness.state.tasks[0].sourceId = 11
+  harness.state.publications.push({
+    id: 11,
+    correlationId: 'cycle-teacher-11',
+    contentScope: {
+      documentRef: 'document:382',
+      chapterRef: 'document-outline:101',
+    },
+  })
+
+  const outcome = await harness.intervention.dispatch({
+    ...taskCommand(),
+    context: {
+      ...taskCommand().context,
+      idempotencyKey: 'complete-teacher-task-77',
+      correlationId: 'browser-request-cycle',
+    },
+  })
+  const recorded = await harness.evidence.query({
+    learnerRef: 'student:8',
+    idempotencyKey: 'complete-teacher-task-77',
+    limit: 1,
+  })
+
+  assert.equal(outcome.correlationId, 'cycle-teacher-11')
+  assert.deepEqual(recorded.records[0].contentRefs, [
+    'daily-task:77',
+    'document:382',
+    'document-outline:101',
+  ])
+  assert.equal(recorded.records[0].correlationId, 'cycle-teacher-11')
+  assert.equal(recorded.records[0].causationId, 'teacher-task-publication:11')
+})
+
 test('a scheduled retest task can only be completed by its trusted retest submission', async () => {
   const harness = createHarness()
   harness.state.tasks[0].sourceType = 'spaced_retest'
@@ -295,6 +332,7 @@ function createHarness(
     })),
     evidenceRows: [] as any[],
     outboxRows: [] as any[],
+    publications: [] as any[],
     transactionCount: 0,
   }
   const store: any = {
@@ -328,6 +366,9 @@ function createHarness(
         Object.assign(task, data)
         return { count: 1 }
       },
+    },
+    teacherTaskPublication: {
+      findUnique: async ({ where }: any) => state.publications.find(item => item.id === where.id) || null,
     },
     learningEvidenceRecord: {
       findUnique: async ({ where }: any) => state.evidenceRows.find(row => (

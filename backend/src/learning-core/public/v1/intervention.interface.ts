@@ -155,6 +155,8 @@ export type LearnerTodayTask = {
   description: string | null
   status: 'pending' | 'completed' | 'skipped'
   scheduledFor: string
+  correlationId?: string
+  contentScope?: ContentScope
 }
 
 export type LearnerTodayTasksProgress = {
