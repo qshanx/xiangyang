@@ -25,13 +25,13 @@
 
 | 指标 | 现在 | 目标/阈值 | 状态 |
 |---|---|---|---|
-| Git 文件级状态项 | Learning Core 数字稳定引用策略收口与持续变动的家庭提醒、家长页面、学生练习页、教材脚本和产品架构/UI 原型工作树分离 | 本票只提交 Learning Core parser/边界校验、窄 Adapter 对齐、特征测试和账本；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
+| Git 文件级状态项 | ContentSupply 角色权限收紧与持续变动的家庭提醒、家长页面、学生练习页、教材脚本和产品架构/UI 原型工作树分离 | 本票只提交角色区分的 ContentAccess Adapter、公开 ContentSupply 回归和架构账本；其他工作树由对应任务确认；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 本轮提交后 3363 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 41 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | 本轮提交后 Git 跟踪 103 个 `*.spec.ts`、496 项；当前工作区另含 1 项未跟踪家庭测试，全量 497 项中 495 项沙箱内通过 + 2 项回环端口沙箱外复测通过；后端 build/tsc 通过 | 保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；保持角色 Adapter 只依赖根 `public/v1`；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
+| 后端测试基线 | 本轮提交后 Git 跟踪 103 个 `*.spec.ts`、498 项；当前工作区另含 1 项未跟踪家庭测试，全量 499 项中 497 项沙箱内通过 + 2 项回环端口沙箱外复测通过；后端 build/tsc 通过 | 保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；保持角色 Adapter 只依赖根 `public/v1`；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
 | 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖主学习闭环；Outbox 至少一次交付，LearnerInsight 可重建；LearningAccess 统一三端范围并对教师只读学生清单审计；LearningProjection 已按授权裁剪同一 Insight 并返回新鲜度；三个角色 HTTP Adapter 已激活，学生首页/学习分析/成长档案与教师单生学情页共用前端深 Module 消费投影 | 继续切换学生其他画像字段及家长页面；学科教师/助教在真实班级—学科映射完成前继续失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
-| 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 三种 Ask 模式只消费稳定引用和失败态，缺少供给模块时失败关闭 | 逐条收口 V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
+| 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 三种 Ask 模式只消费稳定引用和失败态，缺少供给模块时失败关闭；内部 ContentAccess 已按角色隔离学生关系授权，家长/教师 ID 碰撞默认拒绝、显式授权仍可用 | 逐条收口 V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 6 个文件；32/32 通过；vue-tsc/build 通过；投影/清单运行时解码、异常收敛、过期响应丢弃、成长档案单一画像口径、唯一路由页面、生产 Mock 独立性、完成反馈纯依赖/非法计数失败关闭与错题订正严格解码已覆盖；学生/教师桌面与 390px 真实渲染通过，教师越权 URL 与清单失败均失败关闭 | 继续为家长投影页面和权限降级路径补回归覆盖 | 黄 |
 | OCR 测试基线 | 3 个文件；8/8 通过 | HTTP Adapter 的成功、超时和降级路径持续覆盖 | 绿 |
 | AI 网关测试基线 | 网关 9 项 Chat 契约通过；业务侧 Chat Port + V1 SSE/V2 非流式默认关闭试点通过 | 先按发布审批配置灰度；`/v1/embeddings` 仍待迁 | 黄 |
@@ -43,7 +43,7 @@
 - Intervention 生产装配已由 `LearningCoreNestModule` 拥有，真实 Nest 上下文已验证未来 Module 只导入该核心 Module 即可注入并执行 `INTERVENTION`，任务、LearningEvidence 与 Outbox 共用原始 Prisma 事务；`LearningRuntimeNestModule` 不再 import Intervention Handler/Prisma Processor，仅保留 Legacy LearningUnit 组合。
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A/P2-C 已建立 LearningEvidence 单一 Interface 并接入 Ask/微测/阐述/订正/变式题/课时完成/每日任务完成；课时完成已由 LearnerCourseProgress 接管，`StudyRecord`、`lesson_completed` 与 Outbox 同事务，共享完成反馈也不再向 `/student/task-feedback` 写估算画像；错题订正 HTTP 已新增 canonical `resolved` 并保留旧 `isMastered`。后端兼容写路由/旧表、任务创建及其他旧写入仍在，不能表述为全部学习事实已收口。
-- P2-B 已建立 ContentSupply 稳定内容引用，V2 semantic、outline、section-location Ask 已统一切入且不再保留角色服务直连旁路；V1 Ask、原始查询和导入编排仍在兼容窗。
+- P2-B 已建立 ContentSupply 稳定内容引用，V2 semantic、outline、section-location Ask 已统一切入且不再保留角色服务直连旁路；内部 ContentAccess 只有学生身份可继承学生项目/班级教材绑定，家长/教师必须显式授权，避免相同数字 ID 越权；V1 Ask、原始查询和导入编排仍在兼容窗。
 - `learning-evidence.recorded.v1` 已通过事务型 Outbox 交付给最小 LearnerInsight；Insight 仍不对角色暴露。LearningProjection 已内部消费 LearningAccess 的 `learner_full | guardian_summary | instructor_summary`、teachingScope 和字段策略，家长不见 evidenceRefs/单证据计数，仅学科教师在缺少可证知识点—学科映射时失败关闭；学生、家长与教师 `learning-insight` 是三个角色 HTTP 生产调用方，只 import 根 `public/v1` 并通过外层 `common/learning-core-http.ts` 转换追踪上下文与 HTTP 错误。学生首页、学习分析页、成长档案和教师单生学情页已共用前端三角色 HTTP Adapter、资源 Module 与画像卡片；成长档案已删除旧 `abilityChanges` 掌握阶段计算、未路由的嵌套旧副本及无调用的报告 Mock Module，其他学生字段和家长页面待切流。
 - `StudentService` 仍同时承担聊天、练习、错题兼容写入、任务、报告和来源文件访问；错题列表、271 行课程旅程读实现与 57 行课时完成/进度写实现已迁出，但 Interface 与剩余实现仍过宽。
 - 共享 `AppMainLayout` 已在 768px 以下使用默认收起的导航抽屉，并在遮罩点击或路由切换时关闭；学生与教师 390px 真实渲染已验证不再被固定侧栏挤压。部分旧页面仍需逐页优化自身的窄屏信息密度。

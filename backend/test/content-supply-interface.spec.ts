@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { InMemoryContentSupply } from '../src/learning-core/content/adapters/in-memory-content-supply'
+import { PrismaContentAccessAdapter } from '../src/learning-core/content/adapters/prisma-content-access'
 import { PrismaContentSupplyAdapter } from '../src/learning-core/content/adapters/prisma-content-supply'
 
 test('a future Module resolves ready textbook material through stable content references', async () => {
@@ -254,4 +255,131 @@ test('the Prisma Adapter returns stable unavailable results before retrieval', a
     excerpts: [],
   })
   assert.equal(retrievalCalls, 0)
+})
+
+test('non-student actors cannot inherit student content access through a numeric ID collision', async () => {
+  let retrievalCalls = 0
+  let directPermissions: Array<{ knowledgeBaseId: number }> = []
+  let projectMemberships: Array<{ projectId: number }> = []
+  let classMemberships: Array<{ classId: number }> = [{ classId: 12 }]
+  const access = new PrismaContentAccessAdapter({
+    userRole: { findMany: async () => [] },
+    knowledgeBase: { findMany: async () => [{ id: 46 }] },
+    knowledgeBasePermission: { findMany: async () => directPermissions },
+    projectStudent: { findMany: async () => projectMemberships },
+    classStudent: { findMany: async () => classMemberships },
+    projectClass: { findMany: async () => [{ projectId: 55 }] },
+    projectKnowledgeBase: { findMany: async () => [{ knowledgeBaseId: 46 }] },
+  })
+  const supply = new PrismaContentSupplyAdapter({
+    store: {
+      knowledgeBase: {
+        findUnique: async () => ({ id: 46, isActive: 1, parseStatus: 2, embeddingStatus: 2 }),
+      },
+      knowledgeDocument: { findMany: async () => [{ id: 382 }] },
+    } as any,
+    canRead: async (actorRef, contentId) => access.canAccess({
+      actorRef,
+      action: 'content.read',
+      targetRef: `knowledge-base:${contentId}`,
+    }),
+    isReady: async () => true,
+    retrieval: {
+      retrieve: async () => {
+        retrievalCalls++
+        return []
+      },
+    } as any,
+    citations: { resolve: async () => [] } as any,
+  })
+
+  for (const requesterRef of ['parent:8', 'teacher:8']) {
+    directPermissions = []
+    const callsBeforeDenial = retrievalCalls
+
+    assert.deepEqual(await supply.resolve({
+      requesterRef,
+      contentRef: 'knowledge-base:46',
+      query: '这一节讲了什么？',
+    }), {
+      status: 'not_accessible',
+      contentRef: 'knowledge-base:46',
+      code: 'CONTENT_ACCESS_DENIED',
+    })
+    assert.equal(retrievalCalls, callsBeforeDenial)
+
+    directPermissions = [{ knowledgeBaseId: 46 }]
+    assert.equal((await supply.resolve({
+      requesterRef,
+      contentRef: 'knowledge-base:46',
+      query: '这一节讲了什么？',
+    })).status, 'ready')
+    assert.equal(retrievalCalls, callsBeforeDenial + 1)
+  }
+
+  directPermissions = []
+  assert.equal((await supply.resolve({
+    requesterRef: 'student:8',
+    contentRef: 'knowledge-base:46',
+    query: '这一节讲了什么？',
+  })).status, 'ready')
+  assert.equal(retrievalCalls, 3)
+
+  classMemberships = []
+  projectMemberships = [{ projectId: 55 }]
+  assert.equal((await supply.resolve({
+    requesterRef: 'student:8',
+    contentRef: 'knowledge-base:46',
+    query: '这一节讲了什么？',
+  })).status, 'ready')
+  assert.equal(retrievalCalls, 4)
+})
+
+test('admin content access requires an admin actor, a persisted admin role and active content', async () => {
+  let userRoles: Array<{ roleId: number, role: { name: string } }> = []
+  let contentActive = true
+  let roleGrant = false
+  let userGrant = false
+  const access = new PrismaContentAccessAdapter({
+    userRole: { findMany: async () => userRoles },
+    knowledgeBase: {
+      findMany: async () => contentActive ? [{ id: 46 }] : [],
+    },
+    knowledgeBasePermission: {
+      findMany: async ({ where }: any) => (userGrant
+        && where.OR.some((grant: any) => grant.grantType === 'user' && grant.grantId === 9))
+        || (roleGrant
+          && where.OR.some((grant: any) => grant.grantType === 'role'
+            && grant.grantId.in.includes(27)))
+        ? [{ knowledgeBaseId: 46 }]
+        : [],
+    },
+    projectStudent: { findMany: async () => [] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectKnowledgeBase: { findMany: async () => [] },
+  })
+  const request = (actorRef: string) => access.canAccess({
+    actorRef,
+    action: 'content.read',
+    targetRef: 'knowledge-base:46',
+  })
+
+  assert.equal(await request('admin:9'), false)
+  userGrant = true
+  assert.equal(await request('admin:9'), false)
+  userGrant = false
+
+  userRoles = [{ roleId: 1, role: { name: 'admin_regular' } }]
+  assert.equal(await request('parent:9'), false)
+  assert.equal(await request('teacher:9'), false)
+  assert.equal(await request('admin:9'), true)
+
+  contentActive = false
+  assert.equal(await request('admin:9'), false)
+
+  contentActive = true
+  roleGrant = true
+  userRoles = [{ roleId: 27, role: { name: 'guardian' } }]
+  assert.equal(await request('parent:9'), true)
 })

@@ -435,6 +435,7 @@ interface ContentSupply {
 ```
 
 - 请求只包含受信任 `requesterRef`、不透明 `contentRef`、问题、可选 `sourceRefs` 和结果上限；调用方不传数据库 ID、文件路径、解析状态或向量配置。
+- `requesterRef` 的角色语义必须由内部 ContentAccess 明确区分：只有 `student:*` 可继承 `ProjectStudent/ClassStudent` 的教材绑定；`parent:*` 与 `teacher:*` 不得因数字 ID 与学生重合而继承学生绑定，只能使用显式用户/角色知识库授权；管理员仍须同时通过持久化管理员角色与启用状态校验。
 - `ready` 结果只返回稳定的 content/source/document/excerpt/revision 引用、检索模式、教材片段和来源身份。当前旧 RAG 数字标识的解析只存在于 ContentSupply 内部兼容层，不泄漏给未来调用 Module。
 - 不可用结果固定为 `not_ready | not_accessible | failed`，并配套稳定 code；无效的显式来源范围按空范围处理，不能回退成全库检索。
 - 生产 `CONTENT_SUPPLY` 必须由 Nest 组装并绑定 `PrismaContentSupplyAdapter`；测试和未来 Module 可使用 `InMemoryContentSupply`。生产调用不得静默绕过该 token。

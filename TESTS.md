@@ -30,7 +30,7 @@
 | TEST-PROGRESS-001 | 未来 Module 只通过根 v1 的 `LearnerCourseProgress.complete` 完成课时；核心反查课程并统一直接/活跃班级项目授权，同学生/课时并发串行，`StudyRecord`、`lesson_completed` 与 Outbox 同事务；同键同输入允许新追踪上下文重放且不二次写，同键不同输入冲突；越权隐藏、内部畸形进度失败关闭；旧 `study-records` JSON 和 0 分钟默认值保持兼容 | `learner-course-progress-interface.spec.ts`、`learner-course-progress-prisma.spec.ts`、`learner-course-progress-http-adapter.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
 | TEST-REFERENCE-001 | Learning Core 所有数字稳定引用只接受 canonical 安全正整数；LearningUnit/Intervention 在依赖调用前拒绝前导零、正号、科学计数法、超安全整数和错前缀；LearningEvidence、ContentSupply 与 LearningUnit 的两类 Adapter 对输入/输出保持一致，畸形依赖或持久化结果不泄漏到公开结果；parser 保持纯且仅在核心内部，不扩张根 `public/v1` | `learning-core-reference-policy.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-unit-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-001 | 未来 Module 只通过 v1 Interface 获取稳定内容、来源和修订引用，不接触 ORM/解析/向量/文件路径字段 | `content-supply-interface.spec.ts` 的 In-memory/Prisma Adapter 与纯度检查 | 已覆盖 |
-| TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果 | `content-supply-interface.spec.ts` | 已覆盖 |
+| TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果；家长/教师不能因数字 ID 与学生重合而继承学生项目/班级教材绑定，显式用户/角色授权仍有效 | `content-supply-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-003 | V2 LearningUnit 的 semantic、outline、section-location Ask 只经 ContentSupply 完成授权、就绪、检索模式和来源解析；缺失供给模块时失败关闭，document 级稳定来源经 HTTP 兼容为旧 `chunkId: 0` | `content-supply-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 | TEST-ACCESS-001 | 学生本人、已绑定家长和有效任课教师经同一 Interface 获得不同投影范围；伪造角色、禁用账号、未绑定和未特授管理员默认拒绝 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖（当前只激活画像读取） |
 | TEST-ACCESS-002 | 授权和拒绝都形成 AuditLog 引用；关系或审计存储故障不返回无审计 allow，且不泄露 Prisma 错误 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts` | 已覆盖 |
@@ -119,9 +119,9 @@ P2-A 首批只迁入 V2 Ask 事实；后续已追加 V1 Ask、微测、费曼阐
 
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
-| ContentSupply Interface / Adapter | `content-supply-interface.spec.ts` | 未来 Module、In-memory/Prisma Adapter、稳定引用、稳定失败态、空范围拒绝与公开类型纯度通过 |
+| ContentSupply Interface / Adapter | `content-supply-interface.spec.ts` | 未来 Module、In-memory/Prisma Adapter、稳定引用、稳定失败态、空范围拒绝、角色隔离的内容授权与公开类型纯度通过 |
 | V2 三种 Ask 接入 | `content-supply-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` + LearningUnit/V2 定向回归 | 调用方不绕过授权、就绪、检索模式或来源组装；ready/not_ready/not_accessible/failed、document 级 outline 来源与旧响应兼容 |
-| 后端全量 / 构建 | `npm test`；沙箱外 `node --test --require ts-node/register test/proxy-fetch.spec.ts`；`npm run build` | 全量 497 项：495 项沙箱内通过，2 项回环端口测试沙箱外 2/2 通过；构建通过 |
+| 后端全量 / 构建 | `npm test`；沙箱外 `node --test --require ts-node/register test/proxy-fetch.spec.ts`；`npm run build` | 全量 499 项：497 项沙箱内通过，2 项回环端口测试沙箱外 2/2 通过；构建通过 |
 
 P2-B 已迁入 V2 semantic、outline、section-location Ask 的读取链。原始教材查询、V1 Ask 和导入编排仍是兼容范围。
 
