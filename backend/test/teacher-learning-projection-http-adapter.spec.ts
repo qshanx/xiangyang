@@ -109,6 +109,68 @@ test('the teacher projection Adapter rejects a non-teacher before reading a stud
   assert.equal(readCount, 0)
 })
 
+test('a teacher reads one authorized class worklist through the projection seam', async () => {
+  const queries: LearningProjectionQuery[] = []
+  const projection: LearningProjection = {
+    read: async query => {
+      queries.push(query)
+      return {
+        view: 'teacher_worklist',
+        scope: 'instructor_summary',
+        classRef: 'class:5',
+        className: '五年级一班',
+        accessAuditRef: 'learning-access-audit:51',
+        learners: [],
+      }
+    },
+  }
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
+
+  const result = await controller.getClassLearningWorklist(5, {
+    user: { id: 21, roles: ['teacher'] },
+    headers: {
+      'x-request-id': 'request-teacher-worklist-1',
+      'x-correlation-id': 'cycle-teacher-worklist-1',
+    },
+  })
+
+  assert.deepEqual(queries, [{
+    view: 'teacher_worklist',
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    classRef: 'class:5',
+    context: {
+      requestId: 'request-teacher-worklist-1',
+      correlationId: 'cycle-teacher-worklist-1',
+      occurredAt: queries[0].context.occurredAt,
+    },
+  }])
+  assert.deepEqual(result, {
+    view: 'teacher_worklist',
+    scope: 'instructor_summary',
+    classRef: 'class:5',
+    className: '五年级一班',
+    accessAuditRef: 'learning-access-audit:51',
+    learners: [],
+  })
+})
+
+test('the teacher worklist Adapter rejects a non-teacher before reading a class', async () => {
+  let readCount = 0
+  const projection: LearningProjection = {
+    read: async () => {
+      readCount += 1
+      throw new Error('must_not_read')
+    },
+  }
+  const controller = new TeacherLearningProjectionController(projection, UNUSED_ACCESS)
+
+  await assert.rejects(
+    () => controller.getClassLearningWorklist(5, { user: { id: 3, roles: ['parent'] }, headers: {} }),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 403,
+  )
+  assert.equal(readCount, 0)
+})
+
 test('a teacher lists only the learners returned by the authorized access seam', async () => {
   const queries: Parameters<LearningAccess['listAuthorizedLearners']>[0][] = []
   const access: LearningAccess = {

@@ -71,6 +71,7 @@
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | GET | `/students/:studentId/learning-insight` | 正整数 `studentId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>` 和 `student:<studentId>` 调用 `LearningProjection.read`，只有 LearningAccess 能证明教学关系时才返回携带 `teachingScope` 与排除私密内容字段策略的 `instructor_summary`；当前仅班主任班级范围可证，学科教师/助教默认拒绝 |
+| GET | `/classes/:classId/learning-worklist` | 正整数 `classId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>`、`class:<classId>` 调用 `LearningProjection.read({ view: 'teacher_worklist' })`。仅已授权班主任班级可读，返回学生姓名、聚合阶段计数、`needs_reinforcement | awaiting_teachback | insufficient_data | none`、新鲜度和最后观察时间；不返回知识点引用、原始证据或私密对话 |
 
 V1 附件的当前形状：
 

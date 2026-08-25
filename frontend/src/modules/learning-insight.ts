@@ -25,6 +25,30 @@ export type AuthorizedLearningLearnerList = {
   auditRef: string
 }
 
+export type TeacherWorklistAttention =
+  | 'needs_reinforcement'
+  | 'awaiting_teachback'
+  | 'insufficient_data'
+  | 'none'
+
+export type TeacherWorklist = {
+  classRef: string
+  className: string
+  learners: Array<{
+    learnerRef: string
+    displayName: string
+    attention: TeacherWorklistAttention
+    freshness: 'current' | 'updating'
+    asOf: string | null
+    stages: {
+      needsReinforcement: number
+      awaitingTeachback: number
+      initialMastery: number
+      stableMastery: number
+    }
+  }>
+}
+
 export type AuthorizedLearningLearnerListViewState =
   | { status: 'loading' }
   | { status: 'loaded'; result: AuthorizedLearningLearnerList }
@@ -32,6 +56,16 @@ export type AuthorizedLearningLearnerListViewState =
 
 export type AuthorizedLearningLearnerListResource = {
   state: DeepReadonly<Ref<AuthorizedLearningLearnerListViewState>>
+  refresh(): void
+}
+
+export type TeacherWorklistViewState =
+  | { status: 'loading' }
+  | { status: 'loaded'; result: TeacherWorklist }
+  | { status: 'failed' }
+
+export type TeacherWorklistResource = {
+  state: DeepReadonly<Ref<TeacherWorklistViewState>>
   refresh(): void
 }
 
@@ -43,6 +77,7 @@ export type LearningInsightAudience =
 export type LearningInsightHttpAdapter = {
   read(audience: LearningInsightAudience): Promise<LearningInsightProjection>
   listAuthorizedLearners(): Promise<AuthorizedLearningLearnerList>
+  readTeacherWorklist(classId: number): Promise<TeacherWorklist>
 }
 
 export type LearningInsightSummary = {
@@ -99,6 +134,15 @@ export function createLearningInsightHttpAdapter(
     async listAuthorizedLearners() {
       return decodeAuthorizedLearningLearnerList(
         (await request('/teacher/learning-students')).data,
+      )
+    },
+    async readTeacherWorklist(classId) {
+      if (!Number.isSafeInteger(classId) || classId <= 0) {
+        throw new Error('learning_insight_invalid_request')
+      }
+      return decodeTeacherWorklist(
+        (await request(`/teacher/classes/${classId}/learning-worklist`)).data,
+        classId,
       )
     },
   }
@@ -165,6 +209,34 @@ export function createLearningInsightPageResource(
       return loadPage()
     },
   }
+}
+
+export function createTeacherWorklistResource(
+  loadWorklist: () => Promise<TeacherWorklist>,
+): TeacherWorklistResource {
+  const state = ref<TeacherWorklistViewState>({ status: 'loading' })
+  let loadRun = 0
+
+  function refresh() {
+    const currentRun = ++loadRun
+    state.value = { status: 'loading' }
+    try {
+      void loadWorklist()
+        .then(result => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'loaded', result }
+        })
+        .catch(() => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'failed' }
+        })
+    } catch {
+      if (currentRun !== loadRun) return
+      state.value = { status: 'failed' }
+    }
+  }
+
+  return { state: readonly(state), refresh }
 }
 
 function decodeLearningInsightProjection(value: unknown): LearningInsightProjection {
@@ -238,12 +310,85 @@ function decodeAuthorizedLearningLearnerList(value: unknown): AuthorizedLearning
   return { learners, auditRef: value.auditRef }
 }
 
+function decodeTeacherWorklist(value: unknown, classId: number): TeacherWorklist {
+  if (
+    !isRecord(value)
+    || value.view !== 'teacher_worklist'
+    || value.scope !== 'instructor_summary'
+    || value.classRef !== `class:${classId}`
+    || typeof value.className !== 'string'
+    || !value.className.trim()
+    || typeof value.accessAuditRef !== 'string'
+    || !value.accessAuditRef.trim()
+    || !Array.isArray(value.learners)
+  ) {
+    throw new Error('learning_insight_invalid_response')
+  }
+  const learners = value.learners.map(learner => {
+    if (
+      !isRecord(learner)
+      || !isCanonicalRef(learner.learnerRef, 'student')
+      || typeof learner.displayName !== 'string'
+      || !learner.displayName.trim()
+      || !isTeacherWorklistAttention(learner.attention)
+      || !isProjectionFreshness(learner.freshness)
+      || (learner.asOf !== null && !isCanonicalUtcInstant(learner.asOf))
+      || !isRecord(learner.stages)
+      || !isCount(learner.stages.needsReinforcement)
+      || !isCount(learner.stages.awaitingTeachback)
+      || !isCount(learner.stages.initialMastery)
+      || !isCount(learner.stages.stableMastery)
+    ) {
+      throw new Error('learning_insight_invalid_response')
+    }
+    return {
+      learnerRef: learner.learnerRef,
+      displayName: learner.displayName.trim(),
+      attention: learner.attention,
+      freshness: learner.freshness,
+      asOf: learner.asOf,
+      stages: {
+        needsReinforcement: learner.stages.needsReinforcement,
+        awaitingTeachback: learner.stages.awaitingTeachback,
+        initialMastery: learner.stages.initialMastery,
+        stableMastery: learner.stages.stableMastery,
+      },
+    }
+  })
+  return {
+    classRef: value.classRef,
+    className: value.className.trim(),
+    learners,
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
 function isCanonicalRef(value: unknown, prefix: 'student' | 'class'): value is string {
   return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)
+}
+
+function isTeacherWorklistAttention(value: unknown): value is TeacherWorklistAttention {
+  return value === 'needs_reinforcement'
+    || value === 'awaiting_teachback'
+    || value === 'insufficient_data'
+    || value === 'none'
+}
+
+function isProjectionFreshness(value: unknown): value is 'current' | 'updating' {
+  return value === 'current' || value === 'updating'
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function isCanonicalUtcInstant(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value
 }
 
 export function summarizeLearningInsight(

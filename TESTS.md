@@ -220,3 +220,13 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 | Insight / 三端展示 | `learner-insight-interface.spec.ts`、前端 `learning-insight-summary.spec.mjs` | `retest_submitted` 3/3 派生 `stable_mastery`，未满分派生 `needs_reinforcement`；共享前端 Module 显示稳定掌握 |
 | 对抗审查 | Standards 轴 + 产品 Spec 轴 | 最终 P0/P1/P2 均为 0，scope creep 0 |
 | 全量与构建 | `cd backend && npm test`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 当前工作区后端 513 项中 511 项沙箱内通过，2 项回环端口沙箱外 2/2 通过；提交后 Git 跟踪 105 个 spec、512 项，另1 项为未跟踪家庭测试；前端 32/32，两端构建和 Prisma 校验通过 |
+
+## 2026-08-25 教师班级工作清单实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| Projection Interface | `learning-projection-interface.spec.ts` | 班主任只以教师、班级稳定引用和追踪上下文读取一个班级；候选学生仅来自经审计班主任清单，未授权班级在读取内部快照前拒绝；按需强化、等待阐述、证据积累、无需优先跟进排序，且结果没有知识点或原始证据引用 |
+| 教师 HTTP Adapter | `teacher-learning-projection-http-adapter.spec.ts` | `GET /teacher/classes/:classId/learning-worklist` 仅接受教师身份、只转换稳定引用和追踪上下文；非教师在调用核心前拒绝 |
+| 公共 Interface 门禁 | `learning-core-public-interface.spec.ts` | `LearningProjection` 保持根 `public/v1` 的单一 `read` seam，不暴露内部 Insight、Prisma、Nest 或学习事实存储名称 |
+| 前端消费 | `frontend/test/learning-insight-summary.spec.mjs` | 严格解码班级、学生、阶段计数和新鲜度，丢弃额外私密字段；班级切换时过期响应不覆盖新结果，教师学情页不在本地重算掌握状态 |
+| 全量与构建 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 后端当前工作区 517 项中 515 项受限沙箱通过，2 项回环端口测试沙箱外 2/2 通过；前端 35/35 通过；两端构建与 Prisma 校验通过。未改 Schema 或 migration。 |

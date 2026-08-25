@@ -5,6 +5,7 @@ import {
   createAuthorizedLearningLearnerListResource,
   createLearningInsightHttpAdapter,
   createLearningInsightPageResource,
+  createTeacherWorklistResource,
   summarizeLearningInsight,
 } from '../src/modules/learning-insight.ts'
 
@@ -241,6 +242,76 @@ test('教师授权清单丢弃较旧响应', async () => {
   assert.deepEqual(resource.state.value, { status: 'failed' })
 })
 
+test('教师工作清单 Adapter 只读取指定班级的聚合投影并丢弃私密字段', async () => {
+  const paths = []
+  const adapter = createLearningInsightHttpAdapter(async path => {
+    paths.push(path)
+    return {
+      data: {
+        view: 'teacher_worklist',
+        scope: 'instructor_summary',
+        classRef: 'class:5',
+        className: '五年级一班',
+        accessAuditRef: 'learning-access-audit:51',
+        learners: [{
+          learnerRef: 'student:8',
+          displayName: '小林',
+          attention: 'needs_reinforcement',
+          freshness: 'current',
+          asOf: '2026-08-25T03:00:00.000Z',
+          stages: {
+            needsReinforcement: 2,
+            awaitingTeachback: 0,
+            initialMastery: 1,
+            stableMastery: 0,
+          },
+          evidenceRefs: ['must_not_reach_the_page'],
+        }],
+      },
+    }
+  })
+
+  const worklist = await adapter.readTeacherWorklist(5)
+
+  assert.deepEqual(paths, ['/teacher/classes/5/learning-worklist'])
+  assert.deepEqual(worklist, {
+    classRef: 'class:5',
+    className: '五年级一班',
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      attention: 'needs_reinforcement',
+      freshness: 'current',
+      asOf: '2026-08-25T03:00:00.000Z',
+      stages: {
+        needsReinforcement: 2,
+        awaitingTeachback: 0,
+        initialMastery: 1,
+        stableMastery: 0,
+      },
+    }],
+  })
+})
+
+test('教师工作清单资源忽略较旧的班级响应', async () => {
+  const runs = []
+  const resource = createTeacherWorklistResource(
+    () => new Promise(resolve => runs.push(resolve)),
+  )
+
+  resource.refresh()
+  resource.refresh()
+  runs[1]({ classRef: 'class:5', className: '新班级', learners: [] })
+  await Promise.resolve()
+  runs[0]({ classRef: 'class:5', className: '旧班级', learners: [] })
+  await Promise.resolve()
+
+  assert.deepEqual(resource.state.value, {
+    status: 'loaded',
+    result: { classRef: 'class:5', className: '新班级', learners: [] },
+  })
+})
+
 test('画像 HTTP Adapter 拒绝畸形投影和授权清单', async () => {
   const malformedProjection = createLearningInsightHttpAdapter(async () => ({
     data: {
@@ -275,6 +346,17 @@ test('学生成长档案只通过共享画像 Module 表达掌握阶段', () => 
   assert.match(source, /loadReportWithInsight\(async \(\) =>/)
   assert.doesNotMatch(source, /\babilityChanges\b/)
   assert.equal(source.match(/learningInsightHttpAdapter\.read/g)?.length, 1)
+})
+
+test('教师学情页通过工作清单 Module 呈现班级优先级，而不在页面推断学习状态', () => {
+  const source = readFileSync(
+    new URL('../src/views/teacher/Analytics.vue', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /createTeacherWorklistResource/)
+  assert.match(source, /learningInsightHttpAdapter\.readTeacherWorklist/)
+  assert.doesNotMatch(source, /knowledgePoints\.filter/)
 })
 
 test('学生成长档案只保留路由对外的单一页面 Module', () => {

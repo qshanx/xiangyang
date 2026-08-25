@@ -53,4 +53,24 @@ export class TeacherLearningProjectionController {
       throwLearningCoreHttpException(error)
     }
   }
+
+  @Get('classes/:classId/learning-worklist')
+  async getClassLearningWorklist(
+    @Param('classId', ParseIntPipe) classId: number,
+    @Req() req: any,
+  ) {
+    try {
+      if (!req.user?.roles?.includes('teacher')) {
+        throw new LearningCoreError('forbidden', '仅教师可读取班级学习工作清单')
+      }
+      return await this.projection.read({
+        view: 'teacher_worklist',
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        classRef: `class:${classId}`,
+        context: learningCoreHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
 }

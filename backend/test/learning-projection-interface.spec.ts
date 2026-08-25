@@ -302,6 +302,8 @@ test('a lagging projection is marked updating against the evidence version', asy
     context: readContext('updating-insight'),
   })
 
+  assert.equal(result.view, 'learner_insight')
+  if (result.view !== 'learner_insight') throw new Error('expected learner insight')
   assert.equal(result.freshness, 'updating')
   assert.equal(result.sourceVersion, 1)
 })
@@ -356,6 +358,132 @@ test('a mismatched authorization result fails closed before projection data is r
     }),
     error => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
   )
+})
+
+test('a head teacher reads one privacy-safe, priority-ordered worklist for an authorized class', async () => {
+  const insight = new LearnerInsightHandler(
+    new InMemoryLearnerInsightStore(),
+    new InMemoryLearningEvidence(),
+  )
+  await insight.consume(assessmentEvent())
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'teacher:5', roles: ['teacher'], active: true }],
+    learners: [
+      { learnerRef: 'student:8', displayName: '小林', active: true },
+      { learnerRef: 'student:9', displayName: '小周', active: true },
+      { learnerRef: 'student:10', displayName: '小陈', active: true },
+    ],
+    teachingAssignments: [
+      {
+        instructorRef: 'teacher:5',
+        learnerRef: 'student:8',
+        classRef: 'class:2',
+        className: '五年级一班',
+        assignmentRole: 'head_teacher',
+      },
+      {
+        instructorRef: 'teacher:5',
+        learnerRef: 'student:9',
+        classRef: 'class:2',
+        className: '五年级一班',
+        assignmentRole: 'head_teacher',
+      },
+      {
+        instructorRef: 'teacher:5',
+        learnerRef: 'student:10',
+        classRef: 'class:3',
+        className: '五年级二班',
+        assignmentRole: 'head_teacher',
+      },
+    ],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+
+  const result = await projection.read({
+    view: 'teacher_worklist',
+    actor: { actorId: 'teacher:5', role: 'teacher' },
+    classRef: 'class:2',
+    context: readContext('teacher-worklist'),
+  })
+
+  assert.deepEqual(result, {
+    view: 'teacher_worklist',
+    scope: 'instructor_summary',
+    classRef: 'class:2',
+    className: '五年级一班',
+    accessAuditRef: 'learning-access-audit:1',
+    learners: [
+      {
+        learnerRef: 'student:8',
+        displayName: '小林',
+        attention: 'needs_reinforcement',
+        freshness: 'current',
+        asOf: '2026-08-24T08:00:00.000Z',
+        stages: {
+          needsReinforcement: 1,
+          awaitingTeachback: 0,
+          initialMastery: 0,
+          stableMastery: 0,
+        },
+      },
+      {
+        learnerRef: 'student:9',
+        displayName: '小周',
+        attention: 'insufficient_data',
+        freshness: 'current',
+        asOf: null,
+        stages: {
+          needsReinforcement: 0,
+          awaitingTeachback: 0,
+          initialMastery: 0,
+          stableMastery: 0,
+        },
+      },
+    ],
+  })
+  assert.equal(JSON.stringify(result).includes('evidenceRefs'), false)
+  assert.equal(JSON.stringify(result).includes('knowledgePointRef'), false)
+})
+
+test('a teacher worklist rejects a class outside the authorized roster before reading insight', async () => {
+  let snapshotCount = 0
+  const access: LearningAccess = {
+    authorize: async () => { throw new Error('not_used') },
+    listAuthorizedLearners: async () => ({
+      learners: [{
+        learnerRef: 'student:8',
+        displayName: '小林',
+        assignments: [{ classRef: 'class:2', className: '五年级一班' }],
+      }],
+      auditRef: 'learning-access-audit:51',
+    }),
+    changeRelation: async () => { throw new Error('not_used') },
+  }
+  const projection = new LearningProjectionHandler(
+    access,
+    {
+      snapshot: async () => {
+        snapshotCount += 1
+        throw new Error('must_not_read')
+      },
+    },
+    new InMemoryLearningProjectionFreshness(),
+  )
+
+  await assert.rejects(
+    projection.read({
+      view: 'teacher_worklist',
+      actor: { actorId: 'teacher:5', role: 'teacher' },
+      classRef: 'class:3',
+      context: readContext('unauthorized-worklist'),
+    }),
+    error => error instanceof LearningCoreError && error.code === 'forbidden',
+  )
+  assert.equal(snapshotCount, 0)
 })
 
 async function observedInsight(): Promise<LearnerInsightHandler> {

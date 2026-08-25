@@ -8,12 +8,23 @@ export type LearningProjectionStage =
   | 'initial_mastery'
   | 'stable_mastery'
 
-export type LearningProjectionQuery = {
+export type IndividualProjectionQuery = {
   view: 'learner_insight'
   actor: ActorContext
   learnerRef: string
   context: LearningAccessContext
 }
+
+export type TeacherWorklistProjectionQuery = {
+  view: 'teacher_worklist'
+  actor: ActorContext
+  classRef: string
+  context: LearningAccessContext
+}
+
+export type LearningProjectionQuery =
+  | IndividualProjectionQuery
+  | TeacherWorklistProjectionQuery
 
 export type LearningProjectionActivity = {
   tutorAnswers: number
@@ -71,10 +82,40 @@ export type InstructorSummaryProjection = LearningProjectionBase & {
   teachingScope: InstructorTeachingScope
 }
 
+export type TeacherWorklistAttention =
+  | 'needs_reinforcement'
+  | 'awaiting_teachback'
+  | 'insufficient_data'
+  | 'none'
+
+export type TeacherWorklistLearnerProjection = {
+  learnerRef: string
+  displayName: string
+  attention: TeacherWorklistAttention
+  freshness: 'current' | 'updating'
+  asOf: string | null
+  stages: {
+    needsReinforcement: number
+    awaitingTeachback: number
+    initialMastery: number
+    stableMastery: number
+  }
+}
+
+export type TeacherWorklistProjection = {
+  view: 'teacher_worklist'
+  scope: 'instructor_summary'
+  classRef: string
+  className: string
+  accessAuditRef: string
+  learners: TeacherWorklistLearnerProjection[]
+}
+
 export type LearningProjectionResult =
   | LearnerFullProjection
   | GuardianSummaryProjection
   | InstructorSummaryProjection
+  | TeacherWorklistProjection
 
 export interface LearningProjection {
   read(query: LearningProjectionQuery): Promise<LearningProjectionResult>
