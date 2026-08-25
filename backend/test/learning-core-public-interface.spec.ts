@@ -8,6 +8,7 @@ import {
   LEARNING_ACCESS,
   LEARNING_EVIDENCE_READER,
   LEARNING_EVENTS,
+  LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
   LEARNING_PROJECTION,
   LEARNING_UNIT,
@@ -17,6 +18,7 @@ import {
   type LearningAccess,
   type LearningEvidenceReader,
   type LearningEvents,
+  type LearnerCourseProgress,
   type LearnerCourseJourney,
   type LearningProjection,
   type LearningUnit,
@@ -31,6 +33,7 @@ test('future Modules consume all reusable learning capabilities through one publ
     CONTENT_SUPPLY,
     LEARNING_EVIDENCE_READER,
     LEARNING_EVENTS,
+    LEARNER_COURSE_PROGRESS,
     LEARNER_COURSE_JOURNEY,
     LEARNING_PROJECTION,
     WRONG_QUESTION_BOOK,
@@ -38,10 +41,10 @@ test('future Modules consume all reusable learning capabilities through one publ
   const interfaces: Array<
     LearningUnit | Intervention | LearningAccess | ContentSupply | LearningEvidenceReader
       | LearningEvents | LearningProjection | WrongQuestionBook
-      | LearnerCourseJourney
+      | LearnerCourseJourney | LearnerCourseProgress
   > = []
 
-  assert.equal(tokens.length, 9)
+  assert.equal(tokens.length, 10)
   assert.deepEqual(interfaces, [])
 })
 
@@ -85,6 +88,45 @@ test('the public LearnerCourseJourney Interface is one stable read seam', () => 
   assert.match(source, /read\(query:/)
   assert.doesNotMatch(source, /Prisma|userId|courseId|projectId|chapterId|lessonId/)
   assert.match(coreNestModule, /exports: \[[^\]]*LearnerCourseJourneyNestModule/)
+})
+
+test('the public LearnerCourseProgress Interface is one stable write seam', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/progress/public/v1/learner-course-progress.interface.ts',
+  ), 'utf8')
+  const coreNestModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/learning-core.nest-module.ts',
+  ), 'utf8')
+
+  assert.match(source, /interface LearnerCourseProgress/)
+  assert.match(source, /complete\(command:/)
+  assert.doesNotMatch(source, /Prisma|userId|courseId|lessonId|StudyRecord/)
+  assert.match(coreNestModule, /exports: \[[^\]]*LearnerCourseProgressNestModule/)
+})
+
+test('the student course-progress HTTP Adapter owns the only lesson-completion compatibility route', () => {
+  const adapter = readFileSync(join(
+    process.cwd(),
+    'src/student/student-course-progress.controller.ts',
+  ), 'utf8')
+  const oldController = readFileSync(join(
+    process.cwd(),
+    'src/student/student.controller.ts',
+  ), 'utf8')
+  const oldService = readFileSync(join(
+    process.cwd(),
+    'src/student/student.service.ts',
+  ), 'utf8')
+  const learningCoreImports = [...adapter.matchAll(
+    /from ['"]([^'"]*learning-core\/[^'"]+)['"]/g,
+  )].map(match => match[1])
+
+  assert.deepEqual(learningCoreImports, ['../learning-core/public/v1'])
+  assert.doesNotMatch(adapter, /StudentService|Prisma/)
+  assert.doesNotMatch(oldController, /@Post\('study-records'\)/)
+  assert.doesNotMatch(oldService, /getCourseProgress\(|createStudyRecord\(/)
 })
 
 test('the student course-journey HTTP Adapter owns the only three compatibility routes', () => {

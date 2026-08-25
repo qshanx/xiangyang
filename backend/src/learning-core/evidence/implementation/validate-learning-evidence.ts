@@ -41,4 +41,17 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       'task_completed evidence requires a supported taskType',
     )
   }
+  if (fact.behaviorType === 'lesson_completed'
+    && ((!Number.isInteger(fact.result.durationMinutes) || fact.result.durationMinutes <= 0)
+      || !Number.isInteger(fact.result.completedLessons)
+      || !Number.isInteger(fact.result.totalLessons)
+      || fact.result.completedLessons <= 0
+      || fact.result.totalLessons <= 0
+      || fact.result.completedLessons > fact.result.totalLessons
+      || !['created', 'updated'].includes(fact.result.completion))) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'lesson_completed evidence requires valid duration, progress and completion state',
+    )
+  }
 }

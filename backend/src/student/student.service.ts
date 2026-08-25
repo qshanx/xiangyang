@@ -2635,63 +2635,6 @@ async getDailyTasks(userId: number) {
     }
   }
 
-  /** 计算课程进度 + 下一课时 */
-  private async getCourseProgress(courseId: number, userId: number, currentLessonId: number) {
-    const allLessons = await this.prisma.chapter.findMany({
-      where: { courseId, type: 'lesson' },
-      orderBy: { sortOrder: 'asc' },
-      select: { id: true },
-    })
-    const lessonIds = allLessons.map(l => l.id)
-    const completedCount = await this.prisma.studyRecord.count({
-      where: { userId, contentId: { in: lessonIds }, activityType: 'lesson_complete' },
-    })
-    const totalLessons = lessonIds.length
-    const currentIdx = allLessons.findIndex(l => l.id === currentLessonId)
-    const nextLesson = currentIdx < allLessons.length - 1 ? allLessons[currentIdx + 1].id : null
-    return {
-      progress: {
-        completedLessons: completedCount,
-        totalLessons,
-        percent: totalLessons > 0 ? Math.round(completedCount / totalLessons * 100) : 0,
-      },
-      nextLessonId: nextLesson,
-    }
-  }
-
-  async createStudyRecord(userId: number, body: { courseId: number; lessonId: number; durationMinutes: number }) {
-    // 检查是否已有记录（去重：同一课时不重复计数）
-    const existing = await this.prisma.studyRecord.findFirst({
-      where: { userId, contentId: body.lessonId, activityType: 'lesson_complete' },
-    })
-    if (existing) {
-      // 已存在则只更新时长和时间
-      await this.prisma.studyRecord.update({
-        where: { id: existing.id },
-        data: { durationMinutes: body.durationMinutes || 15, recordDate: new Date() },
-      })
-      this.logger.log(`🔄 学习记录已更新: userId=${userId} lessonId=${body.lessonId}`)
-      // 仍然返回进度
-      const stats = await this.getCourseProgress(body.courseId, userId, body.lessonId)
-      return { message: '学习记录已更新', existing: true, ...stats }
-    }
-
-    await this.prisma.studyRecord.create({
-      data: {
-        userId,
-        activityType: 'lesson_complete',
-        contentType: 'lesson',
-        contentId: body.lessonId,
-        durationMinutes: body.durationMinutes || 15,
-        recordDate: new Date(),
-      },
-    })
-    this.logger.log(`✅ 学习记录: userId=${userId} courseId=${body.courseId} lessonId=${body.lessonId}`)
-
-    const stats = await this.getCourseProgress(body.courseId, userId, body.lessonId)
-    return { message: '学习记录已保存', ...stats }
-  }
-
   // ═══ Phase C: 学习记录查询 ═══
 
   async getStudyRecords(userId: number, days: number, period?: string) {

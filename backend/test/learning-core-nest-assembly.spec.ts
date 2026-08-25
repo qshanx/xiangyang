@@ -5,14 +5,17 @@ import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
 import {
   INTERVENTION,
+  LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
   WRONG_QUESTION_BOOK,
   type Intervention,
+  type LearnerCourseProgress,
   type LearnerCourseJourney,
   type WrongQuestionBook,
 } from '../src/learning-core/public/v1'
 
 const FUTURE_MODULE_INTERVENTION = Symbol('FUTURE_MODULE_INTERVENTION')
+const FUTURE_MODULE_COURSE_PROGRESS = Symbol('FUTURE_MODULE_COURSE_PROGRESS')
 const FUTURE_MODULE_COURSE_JOURNEY = Symbol('FUTURE_MODULE_COURSE_JOURNEY')
 const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
 
@@ -27,8 +30,10 @@ let task = {
 }
 const evidenceRows: any[] = []
 const outboxRows: any[] = []
+const lessonCompletions: any[] = []
 const prisma: any = {
   $transaction: async (work: (transaction: unknown) => Promise<unknown>) => work(prisma),
+  $executeRawUnsafe: async () => undefined,
   studyTasksDaily: {
     findFirst: async ({ where }: any) => (
       task.id === where.id && task.userId === where.userId ? { ...task } : null
@@ -68,8 +73,33 @@ const prisma: any = {
   wrongQuestion: { findMany: async () => [] },
   question: { findMany: async () => [] },
   subject: { findMany: async () => [] },
-  projectStudent: { findMany: async () => [] },
+  chapter: {
+    findUnique: async () => ({
+      id: 21,
+      courseId: 3,
+      type: 'lesson',
+      course: { status: 1 },
+    }),
+    findMany: async () => [{ id: 21 }],
+  },
+  projectStudent: {
+    findMany: async () => [{ projectId: 5, assignedAt: new Date('2026-08-20T00:00:00.000Z') }],
+  },
   classStudent: { findMany: async () => [] },
+  projectClass: { findMany: async () => [] },
+  projectCourse: {
+    findFirst: async () => ({ courseId: 3 }),
+    findMany: async () => [],
+  },
+  studyRecord: {
+    findFirst: async () => null,
+    findMany: async () => [],
+    create: async ({ data }: any) => {
+      lessonCompletions.push({ id: lessonCompletions.length + 1, ...data })
+      return lessonCompletions[lessonCompletions.length - 1]
+    },
+    update: async () => { throw new Error('must not update') },
+  },
 }
 
 @Global()
@@ -82,6 +112,11 @@ class TestDatabaseModule {}
 @Module({
   imports: [LearningCoreNestModule],
   providers: [
+    {
+      provide: FUTURE_MODULE_COURSE_PROGRESS,
+      useFactory: (progress: LearnerCourseProgress) => progress,
+      inject: [LEARNER_COURSE_PROGRESS],
+    },
     {
       provide: FUTURE_MODULE_COURSE_JOURNEY,
       useFactory: (journey: LearnerCourseJourney) => journey,
@@ -105,6 +140,31 @@ class FutureModule {}
   imports: [TestDatabaseModule, FutureModule],
 })
 class TestApplicationModule {}
+
+test('a future Nest Module completes a lesson through LearnerCourseProgress', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const progress = application.get<LearnerCourseProgress>(FUTURE_MODULE_COURSE_PROGRESS)
+    const outcome = await progress.complete({
+      actor: { actorId: 'student:8', role: 'student' },
+      context: {
+        requestId: 'request-progress-assembly',
+        idempotencyKey: 'complete-progress-assembly',
+        correlationId: 'cycle-progress-assembly',
+        occurredAt: '2026-08-25T07:00:00.000Z',
+      },
+      lessonRef: 'lesson:21',
+      durationMinutes: 12,
+    })
+    assert.equal(outcome.status, 'completed')
+    assert.equal(outcome.courseRef, 'course:3')
+    assert.equal(lessonCompletions.length, 1)
+    assert.equal(evidenceRows.some(row => row.behaviorType === 'lesson_completed'), true)
+    assert.equal(outboxRows.some(row => row.eventType === 'learning-evidence.recorded.v1'), true)
+  } finally {
+    await application.close()
+  }
+})
 
 test('a future Nest Module resolves LearnerCourseJourney from LearningCoreNestModule', async () => {
   const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
@@ -132,6 +192,8 @@ test('a future Nest Module resolves WrongQuestionBook from LearningCoreNestModul
 test('a future Nest Module resolves Intervention from LearningCoreNestModule', async () => {
   const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
   try {
+    const evidenceCount = evidenceRows.length
+    const outboxCount = outboxRows.length
     const intervention = application.get<Intervention>(FUTURE_MODULE_INTERVENTION)
     assert.equal(typeof intervention.dispatch, 'function')
     const outcome = await intervention.dispatch({
@@ -146,8 +208,8 @@ test('a future Nest Module resolves Intervention from LearningCoreNestModule', a
       taskRef: 'daily-task:77',
     })
     assert.equal(outcome.status, 'completed')
-    assert.equal(evidenceRows.length, 1)
-    assert.equal(outboxRows.length, 1)
+    assert.equal(evidenceRows.length, evidenceCount + 1)
+    assert.equal(outboxRows.length, outboxCount + 1)
   } finally {
     await application.close()
   }

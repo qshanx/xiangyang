@@ -2,12 +2,13 @@ export type LearningEvidenceBehaviorType =
   | 'tutor_answered'
   | 'practice_submitted'
   | 'correction_completed'
+  | 'lesson_completed'
   | 'task_completed'
   | 'teachback_submitted'
   | 'legacy_imported'
 
 export type LearningEvidenceSource = {
-  type: 'learning_unit' | 'practice' | 'wrong_question' | 'task' | 'teachback' | 'legacy_import'
+  type: 'learning_unit' | 'practice' | 'wrong_question' | 'lesson' | 'task' | 'teachback' | 'legacy_import'
   ref: string
 }
 
@@ -48,6 +49,15 @@ export type TaskCompletedEvidenceResult = LearningEvidenceBaseResult & {
   taskType: LearningTaskType
 }
 
+export type LessonCompletedEvidenceResult = LearningEvidenceBaseResult & {
+  status: 'completed' | 'observed'
+  completion: 'created' | 'updated'
+  durationMinutes: number
+  completedLessons: number
+  totalLessons: number
+  nextLessonRef?: string
+}
+
 export type LearningEvidenceDetails = {
   refs?: string[]
   summary?: string
@@ -78,6 +88,11 @@ export type LearningEvidenceFact = LearningEvidenceFactBase & (
       behaviorType: 'correction_completed'
       source: LearningEvidenceSource & { type: 'wrong_question' }
       result: CorrectionEvidenceResult
+    }
+  | {
+      behaviorType: 'lesson_completed'
+      source: LearningEvidenceSource & { type: 'lesson' }
+      result: LessonCompletedEvidenceResult
     }
   | {
       behaviorType: 'task_completed'

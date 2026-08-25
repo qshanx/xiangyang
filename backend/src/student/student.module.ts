@@ -10,6 +10,7 @@ import { LearningCoreNestModule } from '../learning-core/learning-core.nest-modu
 import { StudentLearningProjectionController } from './student-learning-projection.controller'
 import { StudentWrongQuestionBookController } from './student-wrong-question-book.controller'
 import { StudentCourseJourneyController } from './student-course-journey.controller'
+import { StudentCourseProgressController } from './student-course-progress.controller'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMasteryReader,
@@ -22,6 +23,7 @@ import {
     StudentLearningProjectionController,
     StudentWrongQuestionBookController,
     StudentCourseJourneyController,
+    StudentCourseProgressController,
   ],
   providers: [
     StudentService,

@@ -317,11 +317,6 @@ export class StudentController {
     return this.service.getGrades()
   }
 
-  @Post('study-records')
-  createStudyRecord(@Body() body: { courseId: number; lessonId: number; durationMinutes: number }, @Req() req: any) {
-    return this.service.createStudyRecord(req.user.id, body)
-  }
-
   @Get('study-records')
   getStudyRecords(@Req() req: any, @Query('days') days?: string, @Query('period') period?: string) {
     return this.service.getStudyRecords(req.user.id, days ? Number(days) : 7, period)

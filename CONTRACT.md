@@ -51,6 +51,7 @@
 | GET | `/courses` | 无 body | 仅认证学生本人；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回旧课程列表 JSON |
 | GET | `/courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |
 | GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
+| POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
@@ -263,6 +264,28 @@ interface LearnerCourseJourney {
 - `GET /student/courses`、`GET /student/courses/:id` 和 `GET /student/lessons/:id` 只是 HTTP 兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`。`StudentService` 中对应三段读实现和内容展示辅助函数已删除。
 - 这一 Interface 目前不向家长或教师开放学生原始课时内容；三端后续复用必须在角色授权与字段裁剪之后进行，不能绕过 LearningAccess/LearningProjection 边界。
 
+## 已激活的 LearnerCourseProgress Interface（课时完成写侧）
+
+当前权威定义由 `backend/src/learning-core/public/v1/` 导出：
+
+```ts
+interface LearnerCourseProgress {
+  complete(command: {
+    actor: ActorContext
+    context: CommandContext
+    lessonRef: string
+    durationMinutes: number
+  }): Promise<LearnerCourseProgressOutcome>
+}
+```
+
+- 对外只有一个 `complete` 行为；只接受受信任的合法 `student:<id>`、规范 `lesson:<id>`、正整数分钟和 canonical 追踪上下文。公共命令不接受 `courseRef/courseId`，防止调用方伪造课时所属课程。
+- 生产 Processor 从课时反查激活课程，内部统一本人直接项目与活跃班级项目授权；缺失、越权或非课时目标统一 `not_found`，不暴露存在性。
+- 同一学生/课时在 Prisma 事务内获取 advisory lock；`StudyRecord` 新建或更新、`lesson_completed` 学习证据和 `learning-evidence.recorded.v1` Outbox 同事务提交。证据失败、幂等冲突或结果不可解释时不保留半成品记录。
+- 幂等指纹只由学生、课时和学习时长组成；同键同输入可使用新 request/correlation/重试时间重放原结果，不二次进事务；同键不同业务输入返回 `idempotency_conflict`。
+- 结果使用 `learnerRef/courseRef/lessonRef`、`created | updated`、进度、可选 `nextLessonRef`、标准时间与 `evidenceRefs`。Handler 对不可能的零课时进度、非安全引用或空证据失败关闭。
+- `POST /student/study-records` 只是旧 HTTP Adapter：将数字 `lessonId` 转为稳定引用，将结果转回原 `message/existing/progress/nextLessonId` 形状，不向旧客户端暴露证据字段。`StudentService.createStudyRecord` 与其进度计算已删除。
+
 ## 已激活的 Intervention Interface（P2-C/P5 首切片）
 
 当前权威定义同样由 `backend/src/learning-core/public/v1/` 导出：
@@ -312,7 +335,7 @@ interface LearningEvidence {
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
 - `query` 提供按学生、行为、来源和数量裁剪的事实读取，并以 `occurredAt + evidenceId` 复合顺序返回不透明游标；调用方不接触 Prisma Model、表名或裸数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
-- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、错题订正、变式题和 `Intervention.complete_task` 会写入类型化证据。Ask、微测、订正、变式题与任务完成的业务状态/事实各自同事务；微测相同输入重放不重复创建 `StudyRecord` 或累积错题，同键不同答案返回 `idempotency_conflict`。
+- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、错题订正、变式题、`LearnerCourseProgress.complete` 和 `Intervention.complete_task` 会写入类型化证据。Ask、微测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
 - V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 

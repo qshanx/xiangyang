@@ -7,6 +7,7 @@ import {
   LearnerCourseJourneyNotFound,
   type LearnerCourseJourneyReader,
 } from '../implementation/learner-course-journey-reader'
+import { readLearnerCourseProjectAccess } from '../../implementation/learner-course-project-access'
 
 type LearnerCourseJourneyStore = Pick<
   PrismaClient,
@@ -30,7 +31,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
 
   private async readCourses(actorRef: string): Promise<LearnerCourseJourneyResult> {
     const userId = this.readRef(actorRef)
-    const projectEntries = await this.readAuthorizedProjects(userId)
+    const projectEntries = await readLearnerCourseProjectAccess(this.store, userId)
     const projectIds = projectEntries.map(entry => entry.projectId)
     if (projectIds.length === 0) return { view: 'courses', courses: [] }
 
@@ -306,7 +307,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
   }
 
   private async readAuthorizedCourseIds(userId: number): Promise<Set<number>> {
-    const projectIds = (await this.readAuthorizedProjects(userId))
+    const projectIds = (await readLearnerCourseProjectAccess(this.store, userId))
       .map(item => item.projectId)
     if (projectIds.length === 0) return new Set()
     const projectCourses = await this.store.projectCourse.findMany({
@@ -314,42 +315,6 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       select: { projectId: true, courseId: true },
     })
     return new Set(projectCourses.map(item => item.courseId))
-  }
-
-  private async readAuthorizedProjects(userId: number): Promise<Array<{
-    projectId: number
-    receivedAt?: Date
-  }>> {
-    const directProjects = await this.store.projectStudent.findMany({
-      where: { studentId: userId, status: 1 },
-      select: { projectId: true, assignedAt: true },
-    })
-    const classes = await this.store.classStudent.findMany({
-      where: { studentId: userId, status: 1 },
-      select: { classId: true },
-    })
-    const classProjects = classes.length === 0
-      ? []
-      : await this.store.projectClass.findMany({
-          where: { classId: { in: classes.map(item => item.classId) }, status: 1 },
-          select: { projectId: true, createdAt: true },
-        })
-    const projects = new Map<number, { projectId: number; receivedAt?: Date }>()
-    for (const project of directProjects) {
-      projects.set(project.projectId, {
-        projectId: project.projectId,
-        receivedAt: project.assignedAt,
-      })
-    }
-    for (const project of classProjects) {
-      if (!projects.has(project.projectId)) {
-        projects.set(project.projectId, {
-          projectId: project.projectId,
-          receivedAt: project.createdAt,
-        })
-      }
-    }
-    return [...projects.values()]
   }
 
   private buildLessonDisplayContent(value: unknown): string {
