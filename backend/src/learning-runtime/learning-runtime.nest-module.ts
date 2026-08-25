@@ -21,6 +21,7 @@ import { CorrectionHandler } from '../learning-core/implementation/correction-ha
 import { VariantPracticeHandler } from '../learning-core/implementation/variant-practice-handler'
 import { SpacedRetestHandler } from '../learning-core/implementation/spaced-retest-handler'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
+import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
 import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core/public/v1'
@@ -80,6 +81,7 @@ import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core
             ),
             intervention,
           ),
+          new PrismaTaskLearningContextResolver(prisma as any),
         )
       },
       inject: [

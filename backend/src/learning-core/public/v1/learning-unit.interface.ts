@@ -41,6 +41,11 @@ export type AskLearningCommand = {
   studentName?: string
   knowledgeBaseRefs?: string[]
   contentScope?: ContentScope
+  /**
+   * 教师任务的稳定引用。提供后，LearningUnit 在内部恢复受信任的学习周期、
+   * 教材范围和知识库，不接受调用方拼装这些上下文。
+   */
+  taskRef?: string
   attachments?: LearningAttachment[]
 }
 

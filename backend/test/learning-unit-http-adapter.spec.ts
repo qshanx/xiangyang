@@ -70,7 +70,7 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
 
   const result = await controller.sendMessage(
     52,
-    { content: '二元一次方程组怎么解？', modelId: 7 },
+    { content: '二元一次方程组怎么解？', modelId: 7, taskId: 77 },
     {
       user: { id: 8 },
       headers: {
@@ -85,6 +85,7 @@ test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its respo
   assert.equal(receivedCommand.conversationRef, 'student-v2:52')
   assert.equal(receivedCommand.actor.actorId, 'student:8')
   assert.equal((receivedCommand as any).modelRef, 'model:7')
+  assert.equal(receivedCommand.taskRef, 'daily-task:77')
   assert.equal(receivedCommand.context.correlationId, 'cycle-1')
   assert.deepEqual(result, {
     userMessage: {
@@ -309,6 +310,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
     {
       content: '请继续讲解',
       kbIds: [6],
+      taskId: 77,
       attachments: [{
         type: 'pdf',
         url: '/uploads/chat/math.pdf',
@@ -332,6 +334,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
   ])
   assert.equal(commands[0].conversationRef, 'student-v1:41')
   assert.equal(commands[0].context.correlationId, 'cycle-sse')
+  assert.equal(commands[0].taskRef, 'daily-task:77')
   assert.equal(commands[0].attachments?.[0].fileName, '数学题.pdf')
   assert.equal(ended, true)
 })
@@ -403,6 +406,59 @@ test('TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a
   ])
   assert.equal(writes.some(chunk => chunk.startsWith('event: done')), false)
   assert.equal(ended, true)
+})
+
+test('student daily task HTTP output includes teacher feedback only from the learner task projection', async () => {
+  const intervention: any = {
+    progress: async () => ({
+      view: 'learner_today_tasks',
+      learnerRef: 'student:8',
+      tasks: [{
+        taskRef: 'daily-task:77',
+        taskType: 'practice',
+        title: '完成第一章练习',
+        description: null,
+        status: 'completed',
+        scheduledFor: '2026-08-25T00:00:00.000Z',
+        correlationId: 'teacher-cycle-11',
+        teacherFeedback: [{
+          feedbackRef: 'teacher-task-feedback:15',
+          teacherRef: 'teacher:4',
+          taskRef: 'daily-task:77',
+          message: '步骤完整，下一步进入微测。',
+          correlationId: 'teacher-cycle-11',
+          stateVersion: 1,
+          createdAt: '2026-08-25T08:10:00.000Z',
+        }],
+      }],
+    }),
+  }
+  const controller = new StudentController(
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    intervention,
+  )
+
+  assert.deepEqual(await controller.getDailyTasks({ user: { id: 8 }, headers: {} }), [{
+    id: 77,
+    taskType: 'practice',
+    title: '完成第一章练习',
+    description: null,
+    status: 'completed',
+    taskDate: '2026-08-25T00:00:00.000Z',
+    correlationId: 'teacher-cycle-11',
+    teacherFeedback: [{
+      feedbackRef: 'teacher-task-feedback:15',
+      teacherRef: 'teacher:4',
+      taskRef: 'daily-task:77',
+      message: '步骤完整，下一步进入微测。',
+      correlationId: 'teacher-cycle-11',
+      stateVersion: 1,
+      createdAt: '2026-08-25T08:10:00.000Z',
+    }],
+  }])
 })
 
 test('legacy practice submit adapts the three-question LearningUnit result without regrading', async () => {

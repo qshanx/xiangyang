@@ -135,6 +135,7 @@ export class StudentController {
         : {}),
       ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.map(kbId => `knowledge-base:${kbId}`) } : {}),
       ...(contentScope ? { contentScope } : {}),
+      ...(dto.taskId !== undefined ? { taskRef: `daily-task:${dto.taskId}` } : {}),
     }
   }
 
@@ -602,6 +603,7 @@ export class StudentController {
         ...(task.contentScope ? { contentScope: task.contentScope } : {}),
         ...(task.taskOrigin ? { taskOrigin: task.taskOrigin } : {}),
         ...(task.guidance ? { guidance: task.guidance } : {}),
+        ...(task.teacherFeedback ? { teacherFeedback: task.teacherFeedback } : {}),
       }))
     } catch (error) {
       throwLearningCoreHttpException(error)

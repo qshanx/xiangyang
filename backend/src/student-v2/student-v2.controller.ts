@@ -69,6 +69,7 @@ export class StudentV2Controller {
       content: dto.content,
       ...(dto.modelId ? { modelRef: `model:${dto.modelId}` } : {}),
       ...(contentScope ? { contentScope } : {}),
+      ...(dto.taskId !== undefined ? { taskRef: `daily-task:${dto.taskId}` } : {}),
     })
     if (!outcome.messages) throw new Error('LearningUnit did not return V2 message references')
     return {

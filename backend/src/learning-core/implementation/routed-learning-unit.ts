@@ -20,6 +20,7 @@ import type { TeachbackHandler } from './teachback-handler'
 import type { CorrectionHandler } from './correction-handler'
 import type { VariantPracticeHandler } from './variant-practice-handler'
 import type { SpacedRetestHandler } from './spaced-retest-handler'
+import type { TaskLearningContextResolver } from './task-learning-context-resolver'
 
 type AskUnit = {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
@@ -34,6 +35,7 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly correction?: CorrectionHandler,
     private readonly variantPractice?: VariantPracticeHandler,
     private readonly spacedRetest?: SpacedRetestHandler,
+    private readonly taskContextResolver?: TaskLearningContextResolver,
   ) {}
 
   execute(command: AskLearningCommand): Promise<LearningOutcome>
@@ -42,10 +44,10 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
-  execute(
+  async execute(
     command: AskLearningCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
   ): Promise<LearningOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
-    if (command.type === 'ask') return this.askUnit.execute(command)
+    if (command.type === 'ask') return this.askUnit.execute(await this.bindTaskContext(command))
     if (command.type === 'submit_micro_assessment') return this.microAssessment.execute(command)
     if (command.type === 'submit_correction') {
       if (!this.correction) {
@@ -71,7 +73,39 @@ export class RoutedLearningUnit implements LearningUnit {
     return this.teachback.execute(command)
   }
 
-  stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
-    return this.askUnit.stream(command)
+  async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
+    for await (const event of this.askUnit.stream(await this.bindTaskContext(command))) {
+      yield event
+    }
+  }
+
+  private async bindTaskContext(command: AskLearningCommand): Promise<AskLearningCommand> {
+    if (!command.taskRef) return command
+    if (!this.taskContextResolver) {
+      throw new LearningCoreError('dependency_unavailable', '任务学习上下文服务暂不可用')
+    }
+    const task = await this.taskContextResolver.resolve({
+      actor: command.actor,
+      taskRef: command.taskRef,
+    })
+    if (command.contentScope && task.contentScope && !this.sameContentScope(command.contentScope, task.contentScope)) {
+      throw new LearningCoreError('invalid_command', '任务学习不允许覆盖教师指定的教材范围')
+    }
+    return {
+      ...command,
+      context: {
+        ...command.context,
+        correlationId: task.correlationId,
+        causationId: task.causationId,
+      },
+      ...(task.contentScope ? { contentScope: task.contentScope } : {}),
+      ...(task.knowledgeBaseRef ? { knowledgeBaseRefs: [task.knowledgeBaseRef] } : {}),
+    }
+  }
+
+  private sameContentScope(left: AskLearningCommand['contentScope'], right: AskLearningCommand['contentScope']): boolean {
+    return left?.documentRef === right?.documentRef
+      && left?.chapterRef === right?.chapterRef
+      && left?.sectionRef === right?.sectionRef
   }
 }

@@ -60,3 +60,98 @@ test('the runtime LearningUnit keeps Ask on RAG and routes micro-assessment to t
   assert.equal(microOutcome.nextAction, 'reteach')
   assert.equal(microOutcome.mastery, 'not_mastered')
 })
+
+test('a teacher task binds the LearningUnit ask to its trusted cycle and textbook context', async () => {
+  const received: AskLearningCommand[] = []
+  const askUnit: any = {
+    execute: async (command: AskLearningCommand) => {
+      received.push(command)
+      return {
+        unitId: command.conversationRef,
+        correlationId: command.context.correlationId,
+        stateVersion: 1,
+        state: 'learning',
+        answer: { content: '任务范围内的回答', sources: [] },
+        evidenceRefs: [],
+        nextAction: 'continue',
+      }
+    },
+    async *stream(command: AskLearningCommand) {
+      received.push(command)
+      yield { type: 'completed', outcome: await this.execute(command) }
+    },
+  }
+  const learningUnit = new RoutedLearningUnit(
+    askUnit,
+    new MicroAssessmentHandler({ grade: async () => ({ items: [] }) }),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      resolve: async () => ({
+        correlationId: 'teacher-cycle-11',
+        causationId: 'teacher-task-publication:11',
+        contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+        knowledgeBaseRef: 'knowledge-base:6',
+      }),
+    },
+  )
+  const command: AskLearningCommand = {
+    type: 'ask',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-task', idempotencyKey: 'ask-task-1', correlationId: 'browser-cycle',
+      occurredAt: '2026-08-25T08:00:00.000Z',
+    },
+    conversationRef: 'student-v1:41',
+    content: '我想继续完成任务',
+    taskRef: 'daily-task:77',
+    knowledgeBaseRefs: ['knowledge-base:99'],
+  }
+
+  const outcome = await learningUnit.execute(command)
+
+  assert.equal(outcome.correlationId, 'teacher-cycle-11')
+  assert.deepEqual(received, [{
+    ...command,
+    context: {
+      ...command.context,
+      correlationId: 'teacher-cycle-11',
+      causationId: 'teacher-task-publication:11',
+    },
+    contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+    knowledgeBaseRefs: ['knowledge-base:6'],
+  }])
+})
+
+test('a task-bound ask rejects a client scope that conflicts with the teacher task', async () => {
+  const askUnit: any = { execute: async () => assert.fail('conflicting scope must not reach RAG'), async *stream() {} }
+  const learningUnit = new RoutedLearningUnit(
+    askUnit,
+    new MicroAssessmentHandler({ grade: async () => ({ items: [] }) }),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      resolve: async () => ({
+        correlationId: 'teacher-cycle-11',
+        causationId: 'teacher-task-publication:11',
+        contentScope: { documentRef: 'document:382' },
+      }),
+    },
+  )
+  await assert.rejects(() => learningUnit.execute({
+    type: 'ask',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'request-task', idempotencyKey: 'ask-task-2', correlationId: 'browser-cycle',
+      occurredAt: '2026-08-25T08:00:00.000Z',
+    },
+    conversationRef: 'student-v1:41',
+    content: '我想继续完成任务',
+    taskRef: 'daily-task:77',
+    contentScope: { documentRef: 'document:999' },
+  }), (error: any) => error?.code === 'invalid_command')
+})

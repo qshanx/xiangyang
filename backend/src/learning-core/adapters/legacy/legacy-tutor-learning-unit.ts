@@ -41,7 +41,7 @@ type LegacyV1Tutor = {
   sendMessage(
     sessionId: number,
     userId: number,
-    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope },
+    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; taskRef?: string },
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<LegacyV1Response>
@@ -143,6 +143,7 @@ export class LegacyTutorLearningUnit {
               }
             : {}),
           ...(command.contentScope ? { contentScope: command.contentScope } : {}),
+          ...(command.taskRef ? { taskRef: command.taskRef } : {}),
         },
         command.studentName,
         this.toEvidenceContext(command),
@@ -244,6 +245,7 @@ export class LegacyTutorLearningUnit {
               }
             : {}),
           ...(command.contentScope ? { contentScope: command.contentScope } : {}),
+          ...(command.taskRef ? { taskRef: command.taskRef } : {}),
         },
         this.toEvidenceContext(command),
       )) {

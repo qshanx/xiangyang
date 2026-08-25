@@ -66,6 +66,10 @@ export class SendMessageDto {
 
   @IsOptional() @IsInt()
   sectionId?: number
+
+  /** 教师任务卡的稳定数字标识；LearningUnit 将其恢复为受信任学习上下文。 */
+  @IsOptional() @IsInt()
+  taskId?: number
 }
 
 export class SetSessionModelDto {

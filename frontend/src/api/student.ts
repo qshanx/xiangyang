@@ -31,6 +31,10 @@ export function sendChatMessage(sessionId: number, content: string) {
   return request.post(`/student/chat-sessions/${sessionId}/messages`, { content })
 }
 
+export function getDailyTasks() {
+  return request.get('/student/daily-tasks')
+}
+
 // ─── Phase26-A: 文件上传 ───
 /**
  * 学生端附件上传

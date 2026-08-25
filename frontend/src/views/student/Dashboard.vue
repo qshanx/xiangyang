@@ -59,6 +59,22 @@
     </div>
 
     <!-- ═══ 今日学习计划 ═══ -->
+    <template v-if="teacherTasks.length > 0">
+      <div class="section-header"><h3 class="section-title">🎯 老师布置的任务</h3></div>
+      <div class="teacher-task-list">
+        <article v-for="task in teacherTasks" :key="task.id" class="teacher-task-card">
+          <div class="teacher-task-main">
+            <div class="teacher-task-title">{{ task.title }}</div>
+            <p v-if="task.guidance?.reason" class="teacher-task-reason">{{ task.guidance.reason }}</p>
+            <p v-if="task.guidance?.completionCriteria" class="teacher-task-criterion">完成标准：{{ task.guidance.completionCriteria }}</p>
+            <p v-if="task.teacherFeedback?.length" class="teacher-task-feedback">教师反馈：{{ task.teacherFeedback[task.teacherFeedback.length - 1]?.message }}</p>
+          </div>
+          <button class="teacher-task-btn" type="button" @click="enterTeacherTask(task)">
+            {{ task.status === 'completed' ? '继续复习' : '进入学习' }}
+          </button>
+        </article>
+      </div>
+    </template>
     <div class="section-header"><h3 class="section-title">📋 今日学习计划</h3><router-link to="/student/courses" class="section-more">查看全部 →</router-link></div>
     <div v-if="data.todayPlan.items.length > 0" class="plan-cards">
       <div class="plan-card" v-for="(item, idx) in data.todayPlan.items" :key="idx" @click="router.push(item.route)">
@@ -149,7 +165,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { subjectColor } from '@/config/subjectColors'
-import { getStudentDashboard } from '@/api/student'
+import { getDailyTasks, getStudentDashboard } from '@/api/student'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
 import { ElMessage } from 'element-plus'
@@ -160,6 +176,7 @@ const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const data = ref<any>(null)
+const teacherTasks = ref<any[]>([])
 const {
   state: insightState,
   load: loadDashboardWithInsight,
@@ -173,12 +190,29 @@ async function loadDashboard() {
       const response = await getStudentDashboard()
       return response.data ?? response
     })
+    await loadTeacherTasks()
   } catch (e: any) {
     if (e?.response?.status === 401) return
     error.value = '加载学习数据失败'
     ElMessage.error('加载学习数据失败')
   }
   loading.value = false
+}
+
+async function loadTeacherTasks() {
+  try {
+    const response: any = await getDailyTasks()
+    const tasks = response?.data ?? response
+    teacherTasks.value = Array.isArray(tasks)
+      ? tasks.filter(task => task?.taskOrigin?.kind === 'teacher' && task.status !== 'skipped')
+      : []
+  } catch {
+    teacherTasks.value = []
+  }
+}
+
+function enterTeacherTask(task: { id: number }) {
+  router.push({ path: '/student/ai-teacher', query: { taskId: String(task.id) } })
 }
 
 /** 格式化学习时长：接收分钟数，< 60 显示 X分钟，>= 60 显示 X.Xh */
@@ -217,6 +251,15 @@ onMounted(() => { loadDashboard() })
 .section-title { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); margin: 0; }
 .section-more { font-size: var(--font-size-xs); color: var(--color-text-secondary); text-decoration: none; }
 .section-more:hover { color: var(--color-primary); }
+
+.teacher-task-list { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-xl); }
+.teacher-task-card { display: flex; align-items: center; gap: var(--space-lg); background: #FFF9EC; border: 1px solid #FFE5AA; border-radius: var(--radius-lg); padding: var(--space-md) var(--space-lg); }
+.teacher-task-main { flex: 1; min-width: 0; }
+.teacher-task-title { color: var(--color-text-primary); font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
+.teacher-task-reason, .teacher-task-criterion, .teacher-task-feedback { margin: 4px 0 0; color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.teacher-task-feedback { color: #7B5B14; }
+.teacher-task-btn { flex-shrink: 0; border: 0; border-radius: var(--radius-md); background: #E6A030; color: #fff; cursor: pointer; font-size: var(--font-size-sm); padding: 8px 14px; }
+.teacher-task-btn:hover { background: #C7831E; }
 
 .plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-md); margin-bottom: var(--space-xl); }
 .plan-card { background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-md); display: flex; gap: var(--space-md); align-items: center; box-shadow: var(--shadow-sm); cursor: pointer; transition: all var(--transition-normal); }
@@ -267,5 +310,5 @@ onMounted(() => { loadDashboard() })
 .error-state { text-align: center; padding: 80px 20px; }
 .error-state p { color: var(--color-danger); margin-bottom: 16px; }
 
-@media (max-width: 768px) { .stats-row { grid-template-columns: repeat(2,1fr); } .quick-grid { grid-template-columns: repeat(3,1fr); } .plan-cards { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } }
+@media (max-width: 768px) { .stats-row { grid-template-columns: repeat(2,1fr); } .quick-grid { grid-template-columns: repeat(3,1fr); } .plan-cards { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } .teacher-task-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } }
 </style>

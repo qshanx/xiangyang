@@ -53,6 +53,8 @@
         <span class="grade-value">{{ currentGrade }}</span>
       </div>
 
+      <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
+
       <div v-if="connectionError" class="connection-error-banner">
         ⚠️ 网络连接异常，正在尝试重新连接...
         <button class="retry-btn" @click="retryConnection">立即重试</button>
@@ -258,6 +260,7 @@
 <script setup lang="ts">
 import PageHeader from '@/components/PageHeader.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentProfile } from '@/api/student'
 import type { Attachment } from '@/types/index'
@@ -267,6 +270,11 @@ import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
 
 // ─── Markdown-it instance ───
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+const route = useRoute()
+const activeTaskId = computed(() => {
+  const value = Number(route.query.taskId)
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+})
 
 // ─── Session state ───
 const subjects = ref<string[]>([])
@@ -984,7 +992,7 @@ async function sendMessage(skipUserPush?: boolean) {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds }),
+      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds, ...(activeTaskId.value ? { taskId: activeTaskId.value } : {}) }),
     });
 
     if (!response.ok || !response.body) {
@@ -1045,7 +1053,12 @@ async function sendMessage(skipUserPush?: boolean) {
     delete sendingMessages[msgIdx].streaming;
 
     try {
-      const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', { content, attachments, kbIds: sendingKbIds });
+      const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', {
+        content,
+        attachments,
+        kbIds: sendingKbIds,
+        ...(activeTaskId.value ? { taskId: activeTaskId.value } : {}),
+      });
       const msg = (res as any).data || {};
       sendingMessages[msgIdx].content = msg.content || '';
       sendingMessages[msgIdx].sources = msg.sources || [];
@@ -1120,6 +1133,7 @@ onUnmounted(() => {
 .badge-on { background: #F0FAF4; color: var(--color-success); }
 .badge-off { background: #FFF0F0; color: #E54545; }
 .subject-selector { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--color-border-light); background: var(--color-bg); }
+.task-learning-banner { padding: 8px var(--space-lg); background: #FFF9EC; border-bottom: 1px solid #FFE5AA; color: #7B5B14; font-size: var(--font-size-sm); }
 .subj-label { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .subj-tag { padding: 4px 14px; border: 1px solid var(--color-border); border-radius: 14px; font-size: var(--font-size-xs); cursor: pointer; color: var(--color-text-regular); }
 .subj-tag:hover { border-color: var(--color-primary); color: var(--color-primary); }

@@ -24,7 +24,7 @@ import {
 
 class LearningEvidenceReplayRequired extends Error {}
 
-type LearningUnitMessageDto = SendMessageDto & { contentScope?: ContentScope }
+type LearningUnitMessageDto = SendMessageDto & { contentScope?: ContentScope; taskRef?: string }
 
 type StudentV1LearningUnitMessage = {
   id: number
@@ -995,6 +995,7 @@ export class StudentService {
       kbIds: dto.kbIds ? this.normalizeKbIds(dto.kbIds) : null,
       attachments: dto.attachments || [],
       contentScope: dto.contentScope || null,
+      taskRef: dto.taskRef || null,
       studentName: studentName || null,
     })).digest('hex')
   }

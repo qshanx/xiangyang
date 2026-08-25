@@ -43,6 +43,11 @@ export class SendMessageV2Dto {
   @IsOptional()
   @IsNumber()
   sectionId?: number
+
+  /** 教师任务卡的稳定数字标识；LearningUnit 将其恢复为受信任学习上下文。 */
+  @IsOptional()
+  @IsNumber()
+  taskId?: number
 }
 
 /** 选择知识库 */

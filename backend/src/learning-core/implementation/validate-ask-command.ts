@@ -20,6 +20,8 @@ export function validateAskCommand(command: AskLearningCommand): void {
       && !command.knowledgeBaseRefs.every(ref => (
         isCanonicalNumericLearningRef(ref, 'knowledge-base')
       )))
+    || (command.taskRef !== undefined
+      && !isCanonicalNumericLearningRef(command.taskRef, 'daily-task'))
     || (command.contentScope !== undefined
       && (!isCanonicalNumericLearningRef(command.contentScope.documentRef, 'document')
         || (command.contentScope.chapterRef !== undefined
