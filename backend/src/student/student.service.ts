@@ -17,7 +17,13 @@ import {
   STUDENT_V1_SSE_CHAT_GATEWAY_ROUTING,
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
-import { CONTENT_SUPPLY, type ContentScope, type ContentSupply } from '../learning-core/public/v1'
+import {
+  CONTENT_SUPPLY,
+  LEARNING_PROJECTION,
+  type ContentScope,
+  type ContentSupply,
+  type LearningProjection,
+} from '../learning-core/public/v1'
 import {
   toLegacyContentChunks,
   toLegacyContentSources,
@@ -102,6 +108,7 @@ export class StudentService {
     private readonly streamGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
     @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
     private readonly chatSessions?: StudentChatSessionService,
+    @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
   ) {}
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -1091,7 +1098,7 @@ if (content && content.length > 0) {
     const avgQuestionsPerSession = allPracticeSessionsCount > 0 ? Math.round(totalQuestions / allPracticeSessionsCount) : 0
 
     // 推荐
-    const weakItems = await this.getSpecialPractice(userId)
+    const weakItems = await this.readSpecialPracticeForReport(userId)
     const recommendation = weakItems.length > 0 ? {
       type: 'weakness',
       lessonId: weakItems[0].lessonId,
@@ -1122,6 +1129,26 @@ if (content && content.length > 0) {
       timeline: await this.buildTimeline(userId, totalQuestions, completedLessonCount, streakDays, overallAccuracy),
       suggestions: await this.buildSuggestions(userId),
     }
+  }
+
+  private async readSpecialPracticeForReport(userId: number) {
+    if (!this.learningProjection) throw new Error('learning_projection_unavailable')
+    const learnerRef = `student:${userId}`
+    const result = await this.learningProjection.read({
+      view: 'learner_practice',
+      kind: 'special',
+      actor: { actorId: learnerRef, role: 'student' },
+      learnerRef,
+      context: {
+        requestId: `student-report:${userId}`,
+        correlationId: `student-report:${userId}`,
+        occurredAt: new Date().toISOString(),
+      },
+    })
+    if (result.view !== 'learner_practice' || result.kind !== 'special') {
+      throw new Error('learner_practice_projection_mismatch')
+    }
+    return result.items
   }
 
   /**
@@ -2531,141 +2558,6 @@ if (content && content.length > 0) {
       result.push({ ...info, units, lessons: lessonList })
     }
 
-    return result
-  }
-
-  // ─── 智能练习 ───
-
-  async getSmartPractice(userId: number) {
-    // 与专项突破相同的聚合逻辑
-    const records = await this.prisma.studyRecord.findMany({
-      where: { userId, activityType: 'practice' },
-      select: { contentId: true, recordDate: true, result: true },
-    })
-
-    const lessonMap = new Map<number, { total: number; correct: number; lastDate: Date | null }>()
-    for (const r of records) {
-      if (!r.contentId) continue
-      const res = r.result as any
-      if (!res || !res.total) continue
-      const entry = lessonMap.get(r.contentId) || { total: 0, correct: 0, lastDate: null }
-      entry.total += res.total || 0
-      entry.correct += res.correct || 0
-      if (!entry.lastDate || (r.recordDate && r.recordDate > entry.lastDate)) entry.lastDate = r.recordDate
-      lessonMap.set(r.contentId, entry)
-    }
-
-    if (lessonMap.size === 0) return []
-
-    const lessonIds = [...lessonMap.keys()]
-    const chapters = await this.prisma.chapter.findMany({
-      where: { id: { in: lessonIds }, type: 'lesson' },
-      include: { parent: { select: { title: true } }, course: { select: { id: true, name: true, subjectId: true, grade: { select: { name: true } }, subject: { select: { name: true } } } } },
-    })
-
-    const qCounts = await this.prisma.question.groupBy({ by: ['chapterId'], where: { chapterId: { in: lessonIds }, status: 1 }, _count: true })
-    const qCountMap = new Map(qCounts.map(q => [q.chapterId, q._count]))
-    const hasQuestions = new Set(qCounts.filter(q => q._count > 0).map(q => q.chapterId))
-
-    const items: any[] = []
-    for (const ch of chapters) {
-      const stats = lessonMap.get(ch.id)
-      if (!stats || stats.total === 0 || !hasQuestions.has(ch.id)) continue
-      items.push({
-        lessonId: ch.id,
-        lessonTitle: ch.title,
-        unitTitle: ch.parent?.title || '',
-        courseName: ch.course?.name || '',
-        subjectName: ch.course?.subject?.name || '',
-        totalQuestions: stats.total,
-        wrongCount: stats.total - stats.correct,
-        correctCount: stats.correct,
-        accuracy: Math.round(stats.correct / stats.total * 100),
-        availableQuestions: qCountMap.get(ch.id) || 0,
-        lastPractice: stats.lastDate,
-      })
-    }
-
-    if (items.length === 0) return []
-
-    // 分两组：薄弱项 + 巩固项
-    const weak = items.filter(i => i.accuracy < 60).sort((a, b) => a.accuracy - b.accuracy || b.wrongCount - a.wrongCount)
-    const review = items.filter(i => i.accuracy >= 60).sort((a, b) => (b.lastPractice?.getTime() || 0) - (a.lastPractice?.getTime() || 0))
-
-    // 推荐理由
-    const result: any[] = []
-    for (const i of weak.slice(0, 10)) {
-      result.push({ ...i, reason: '薄弱项优先推荐 — 正确率仅 ' + i.accuracy + '%' })
-    }
-    for (const i of review.slice(0, 5)) {
-      result.push({ ...i, reason: '巩固练习 — 正确率 ' + i.accuracy + '%' })
-    }
-
-    return result
-  }
-
-  // ─── 专项突破 ───
-
-  async getSpecialPractice(userId: number) {
-    // 获取所有练习记录，按课时聚合统计正确率
-    const records = await this.prisma.studyRecord.findMany({
-      where: { userId, activityType: 'practice' },
-      select: { contentId: true, recordDate: true, result: true },
-    })
-
-    // 按 contentId (lessonId) 聚合
-    const lessonMap = new Map<number, { total: number; correct: number; lastDate: Date | null }>()
-    for (const r of records) {
-      if (!r.contentId) continue
-      const res = r.result as any
-      if (!res || !res.total) continue
-      const entry = lessonMap.get(r.contentId) || { total: 0, correct: 0, lastDate: null }
-      entry.total += res.total || 0
-      entry.correct += res.correct || 0
-      if (!entry.lastDate || (r.recordDate && r.recordDate > entry.lastDate)) entry.lastDate = r.recordDate
-      lessonMap.set(r.contentId, entry)
-    }
-
-    if (lessonMap.size === 0) return []
-
-    // 获取课时相关课程信息
-    const lessonIds = [...lessonMap.keys()]
-    const chapters = await this.prisma.chapter.findMany({
-      where: { id: { in: lessonIds }, type: 'lesson' },
-      include: { parent: { select: { title: true } }, course: { select: { id: true, name: true, subjectId: true, grade: { select: { name: true } }, subject: { select: { name: true } } } } },
-    })
-
-    // 获取每课时的题目数
-    const qCounts = await this.prisma.question.groupBy({ by: ['chapterId'], where: { chapterId: { in: lessonIds }, status: 1 }, _count: true })
-    const qCountMap = new Map(qCounts.map(q => [q.chapterId, q._count]))
-    const hasQuestions = new Set(qCounts.filter(q => q._count > 0).map(q => q.chapterId))
-
-    const result: any[] = []
-    for (const ch of chapters) {
-      const stats = lessonMap.get(ch.id)
-      if (!stats || stats.total === 0) continue
-      const accuracy = Math.round(stats.correct / stats.total * 100)
-      if (!hasQuestions.has(ch.id)) continue
-
-      result.push({
-        lessonId: ch.id,
-        lessonTitle: ch.title,
-        unitTitle: ch.parent?.title || '',
-        courseId: ch.course?.id,
-        courseName: ch.course?.name || '',
-        subjectName: ch.course?.subject?.name || '',
-        gradeName: ch.course?.grade?.name || '',
-        totalQuestions: stats.total,
-        wrongCount: stats.total - stats.correct,
-        correctCount: stats.correct,
-        accuracy,
-        availableQuestions: qCountMap.get(ch.id) || 0,
-        lastPractice: stats.lastDate,
-      })
-    }
-
-    // 按正确率升序（最薄弱在最前面）
-    result.sort((a, b) => a.accuracy - b.accuracy)
     return result
   }
 

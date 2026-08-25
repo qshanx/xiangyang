@@ -314,12 +314,28 @@ export class StudentController {
 
   @Get('smart-practice')
   getSmartPractice(@Req() req: any) {
-    return this.service.getSmartPractice(req.user.id)
+    return this.getPracticeProjection(req, 'smart')
   }
 
   @Get('special-practice')
   getSpecialPractice(@Req() req: any) {
-    return this.service.getSpecialPractice(req.user.id)
+    return this.getPracticeProjection(req, 'special')
+  }
+
+  private async getPracticeProjection(req: any, kind: 'smart' | 'special') {
+    try {
+      if (!req.user?.roles?.includes('student')) {
+        throw new HttpException({ code: 'forbidden', message: '仅学生可读取本人练习推荐' }, 403)
+      }
+      const result = await this.learningProjection!.read({
+        view: 'learner_practice', kind, actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        learnerRef: `student:${req.user.id}`, context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'learner_practice' || result.kind !== kind) throw new Error('learner_practice_projection_mismatch')
+      return result.items
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Get('sync-practice')

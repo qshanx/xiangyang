@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
 import { LearningCoreError } from '../src/learning-core/public/v1'
+import { PrismaLearnerPracticeSource } from '../src/learning-core/projection/adapters/prisma/prisma-learner-practice-source'
 import { StudentController } from '../src/student/student.controller'
 
 const dashboard = {
@@ -24,6 +25,21 @@ const analysis = {
   weakKnowledge: [{ subject: '数学', count: 2 }],
   suggestions: ['数学 错误较多（2次），建议优先复习该科目。'],
 }
+
+const smartPractice = [{
+  lessonId: 9,
+  lessonTitle: '整式加减',
+  unitTitle: '第一单元',
+  courseName: '代数基础',
+  subjectName: '数学',
+  totalQuestions: 10,
+  wrongCount: 5,
+  correctCount: 5,
+  accuracy: 50,
+  availableQuestions: 12,
+  lastPractice: new Date('2026-08-25T00:00:00.000Z'),
+  reason: '薄弱项优先推荐 — 正确率仅 50%',
+}]
 
 test('a learner reads the dashboard only through the authorized LearningProjection view', async () => {
   const calls: any[] = []
@@ -114,6 +130,71 @@ test('a learner reads study analysis only through the authorized LearningProject
   })
 })
 
+test('a learner reads practice recommendations only through the authorized LearningProjection view', async () => {
+  const calls: any[] = []
+  const projection = new LearningProjectionHandler(
+    {
+      authorize: async () => ({
+        decision: 'allow', reason: 'self', capability: 'learner_insight.read', learnerRef: 'student:8',
+        projectionScope: 'learner_full', auditRef: 'learning-access-audit:11',
+      }),
+    } as any,
+    {} as any,
+    {} as any,
+    undefined,
+    undefined,
+    undefined,
+    { read: async (query: any) => { calls.push(query); return smartPractice } },
+  )
+
+  const result = await projection.read({
+    view: 'learner_practice',
+    kind: 'smart',
+    actor: { actorId: 'student:8', role: 'student' },
+    learnerRef: 'student:8',
+    context: {
+      requestId: 'request:practice-1', correlationId: 'correlation:practice-1', occurredAt: '2026-08-25T01:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(calls, [{ learnerRef: 'student:8', kind: 'smart' }])
+  assert.deepEqual(result, {
+    view: 'learner_practice', kind: 'smart', scope: 'learner_full', learnerRef: 'student:8',
+    accessAuditRef: 'learning-access-audit:11', items: smartPractice,
+  })
+})
+
+test('the practice source preserves each legacy route shape while owning the shared aggregation', async () => {
+  const source = new PrismaLearnerPracticeSource({
+    studyRecord: {
+      findMany: async () => [{
+        contentId: 9,
+        recordDate: new Date('2026-08-25T00:00:00.000Z'),
+        result: { total: 10, correct: 5 },
+      }],
+    },
+    chapter: {
+      findMany: async () => [{
+        id: 9,
+        title: '整式加减',
+        parent: { title: '第一单元' },
+        course: { id: 3, name: '代数基础', grade: { name: '七年级' }, subject: { name: '数学' } },
+      }],
+    },
+    question: { groupBy: async () => [{ chapterId: 9, _count: 12 }] },
+  })
+
+  const smart = await source.read({ learnerRef: 'student:8', kind: 'smart' })
+  assert.deepEqual(smart, smartPractice)
+  assert.equal('courseId' in smart[0], false)
+  assert.equal('gradeName' in smart[0], false)
+
+  const special = await source.read({ learnerRef: 'student:8', kind: 'special' })
+  assert.equal(special[0].courseId, 3)
+  assert.equal(special[0].gradeName, '七年级')
+  assert.equal('reason' in special[0], false)
+})
+
 test('the Student HTTP adapter only returns the dashboard payload from LearningProjection', async () => {
   const queries: any[] = []
   const controller = new StudentController(
@@ -170,6 +251,30 @@ test('the Student HTTP adapter only returns the study analysis payload from Lear
   assert.equal(queries[0].view, 'learner_study_analysis')
 })
 
+test('the Student HTTP adapter keeps smart-practice JSON as a projection compatibility payload', async () => {
+  const queries: any[] = []
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, undefined, undefined,
+    {
+      read: async (query: any) => {
+        queries.push(query)
+        return {
+          view: 'learner_practice', kind: 'smart', scope: 'learner_full', learnerRef: 'student:8',
+          accessAuditRef: 'learning-access-audit:11', items: smartPractice,
+        }
+      },
+    } as any,
+  )
+
+  assert.deepEqual(await controller.getSmartPractice({
+    user: { id: 8, roles: ['student'] },
+    headers: { 'x-request-id': 'request:practice-http', 'x-correlation-id': 'correlation:practice-http' },
+  }), smartPractice)
+  assert.equal(queries[0].view, 'learner_practice')
+  assert.equal(queries[0].kind, 'smart')
+  assert.deepEqual(queries[0].actor, { actorId: 'student:8', role: 'student' })
+})
+
 test('the dashboard source uses unresolved correction state, not legacy isMastered', () => {
   const source = readFileSync(resolve(__dirname, '../src/learning-core/projection/adapters/prisma/prisma-learner-dashboard-source.ts'), 'utf8')
   const analysisSource = readFileSync(resolve(__dirname, '../src/learning-core/projection/adapters/prisma/prisma-learner-study-analysis-source.ts'), 'utf8')
@@ -180,4 +285,7 @@ test('the dashboard source uses unresolved correction state, not legacy isMaster
   assert.doesNotMatch(analysisSource, /isMastered/)
   assert.doesNotMatch(studentService, /async getDashboard\(/)
   assert.doesNotMatch(studentService, /async getStudyAnalysis\(/)
+  assert.doesNotMatch(studentService, /async getSmartPractice\(/)
+  assert.doesNotMatch(studentService, /async getSpecialPractice\(/)
+  assert.match(studentService, /readSpecialPracticeForReport/)
 })

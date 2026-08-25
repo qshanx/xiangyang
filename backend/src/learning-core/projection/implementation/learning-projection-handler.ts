@@ -9,6 +9,8 @@ import type {
   LearnerDashboardProjectionQuery,
   LearnerStudyAnalysisProjection,
   LearnerStudyAnalysisProjectionQuery,
+  LearnerPracticeProjection,
+  LearnerPracticeProjectionQuery,
   LearningProjection,
   LearningProjectionQuery,
   LearningProjectionResult,
@@ -21,6 +23,7 @@ import { isCanonicalNumericLearningRef } from '../../implementation/canonical-le
 import type { GuardianLearningOverviewSource } from './guardian-learning-overview-source'
 import type { LearnerDashboardSource } from './learner-dashboard-source'
 import type { LearnerStudyAnalysisSource } from './learner-study-analysis-source'
+import type { LearnerPracticeSource } from './learner-practice-source'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -30,6 +33,7 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly guardianOverview?: GuardianLearningOverviewSource,
     private readonly learnerDashboard?: LearnerDashboardSource,
     private readonly learnerStudyAnalysis?: LearnerStudyAnalysisSource,
+    private readonly learnerPractice?: LearnerPracticeSource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
@@ -37,7 +41,27 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
     if (query.view === 'learner_study_analysis') return this.readLearnerStudyAnalysis(query)
+    if (query.view === 'learner_practice') return this.readLearnerPractice(query)
     return this.readLearnerInsight(query)
+  }
+
+  private async readLearnerPractice(query: LearnerPracticeProjectionQuery): Promise<LearnerPracticeProjection> {
+    this.assertValidPracticeQuery(query)
+    const decision = await this.authorize(query)
+    this.assertValidDecision(query, decision)
+    if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') {
+      throw new LearningCoreError('forbidden', '学生练习推荐未获授权')
+    }
+    try {
+      return {
+        view: 'learner_practice', kind: query.kind, scope: 'learner_full', learnerRef: query.learnerRef,
+        accessAuditRef: decision.auditRef,
+        items: await this.requireLearnerPractice().read({ learnerRef: query.learnerRef, kind: query.kind }),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '学生练习推荐暂时不可用')
+    }
   }
 
   private async readLearnerStudyAnalysis(
@@ -332,7 +356,7 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
-  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | GuardianLearningOverviewProjectionQuery) {
+  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | GuardianLearningOverviewProjectionQuery) {
     try {
       return await this.access.authorize({
         actor: query.actor,
@@ -391,6 +415,15 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private assertValidPracticeQuery(query: LearnerPracticeProjectionQuery): void {
+    if (
+      query.view !== 'learner_practice' || !['smart', 'special'].includes(query.kind)
+      || query.actor.role !== 'student' || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+      || query.actor.actorId !== query.learnerRef || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
+      || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) throw new LearningCoreError('invalid_command', '学生练习查询无效')
+  }
+
   private assertValidGuardianOverviewQuery(query: GuardianLearningOverviewProjectionQuery): void {
     if (
       query.view !== 'guardian_learning_overview'
@@ -419,7 +452,7 @@ export class LearningProjectionHandler implements LearningProjection {
   }
 
   private assertValidDecision(
-    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | GuardianLearningOverviewProjectionQuery,
+    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
   ): void {
     const unsupportedSubjectOnlyProjection = decision.decision === 'allow'
@@ -478,6 +511,11 @@ export class LearningProjectionHandler implements LearningProjection {
       throw new LearningCoreError('dependency_unavailable', '学生学习分析模块暂时不可用')
     }
     return this.learnerStudyAnalysis
+  }
+
+  private requireLearnerPractice(): LearnerPracticeSource {
+    if (!this.learnerPractice) throw new LearningCoreError('dependency_unavailable', '学生练习模块暂时不可用')
+    return this.learnerPractice
   }
 
   private toTeacherWorklistLearner(

@@ -113,3 +113,5 @@
 ## [2026-08-25] refactor | 激活 LearningProjection 的学生 `learner_dashboard` 视图：`GET /student/dashboard` 只把认证学生与追踪上下文交给核心，私有 Prisma Source 收口活跃度、学习进度、课程与待订正聚合，`StudentService.getDashboard` 已删除。待订正只以 canonical `wrongCount > 0` 统计，不再读取旧 `isMastered`；原 `learningIndex` 前端明确标注为“学习活跃度”，不表达掌握，掌握继续只由 `learner_insight` 表示。后端投影影响集 29/29、前端 40/40 与两端构建通过；未改 Schema 或 HTTP JSON 形状。
 
 ## [2026-08-25] refactor | 激活 LearningProjection 的学生 `learner_study_analysis` 视图：`GET /student/study-analysis` 只把认证学生与追踪上下文交给核心，私有 Prisma Source 收口学习时长、正确率趋势、授权课程进度、待订正学科聚合和建议，`StudentService.getStudyAnalysis` 及其课程授权聚合已删除。保留既有 JSON 形状，`weakKnowledge` 改用 canonical `wrongCount > 0`，不表达掌握；学习掌握阶段继续只由 `learner_insight` 表示。投影影响集与后端 build 通过；未改 Schema。
+
+## [2026-08-25] refactor | 激活 LearningProjection 的学生 `learner_practice` 视图：`GET /student/smart-practice` 与 `GET /student/special-practice` 只把认证学生、稳定引用和追踪上下文交给核心，私有 Prisma Source 统一历史练习聚合、可用题量过滤、排序与推荐理由；`StudentService` 中两份重复聚合已删除，`/student/report` 的薄弱项推荐也读取同一投影。保留两条旧路由和原数组 JSON，智能练习不额外暴露专项字段；练习正确率不表达掌握，掌握阶段仍只来自 `learner_insight`。未改 Schema。
