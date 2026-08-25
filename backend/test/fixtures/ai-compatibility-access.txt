@@ -1,0 +1,3 @@
+2026-08-25 09:00:00 LOG [HTTP] POST /api/student/chat-sessions/41/messages → 200 (182ms) compat_ai_route=student_ai_v1
+2026-08-25 09:01:00 LOG [HTTP] POST /api/student-v2/sessions/52/messages → 200 (176ms) compat_ai_route=student_ai_v2
+2026-08-25 09:02:00 LOG [HTTP] GET /api/student/chat-sessions → 200 (4ms) compat_ai_route=student_ai_v1
