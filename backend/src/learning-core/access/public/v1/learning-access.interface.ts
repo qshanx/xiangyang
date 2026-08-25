@@ -33,6 +33,20 @@ export type AuthorizedLearnerListResult = {
   auditRef: string
 }
 
+export type BoundLearnerListQuery = {
+  actor: ActorContext
+  capability: LearningAccessCapability
+  context: LearningAccessContext
+}
+
+export type BoundLearnerListResult = {
+  learners: Array<{
+    learnerRef: string
+    displayName: string
+  }>
+  auditRef: string
+}
+
 export type LearningProjectionScope =
   | 'learner_full'
   | 'guardian_summary'
@@ -110,5 +124,6 @@ export type GuardianRelationChange = {
 export interface LearningAccess {
   authorize(query: AuthorizationQuery): Promise<AuthorizationDecision>
   listAuthorizedLearners(query: AuthorizedLearnerListQuery): Promise<AuthorizedLearnerListResult>
+  listBoundLearners(query: BoundLearnerListQuery): Promise<BoundLearnerListResult>
   changeRelation(command: GuardianRelationChangeCommand): Promise<GuardianRelationChange>
 }

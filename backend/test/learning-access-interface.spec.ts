@@ -77,6 +77,40 @@ test('a linked guardian receives only the learner summary projection scope', asy
   })
 })
 
+test('a parent lists only active children with an active binding through the public seam', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'parent:12', roles: ['parent'], active: true }],
+      learners: [
+        { learnerRef: 'student:8', displayName: '小林', active: true },
+        { learnerRef: 'student:9', displayName: '小周', active: false },
+        { learnerRef: 'student:10', displayName: '小陈', active: true },
+      ],
+      guardianBindings: [
+        { guardianRef: 'parent:12', learnerRef: 'student:8' },
+        { guardianRef: 'parent:12', learnerRef: 'student:9' },
+      ],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const result = await access.listBoundLearners({
+    actor: { actorId: 'parent:12', role: 'parent' },
+    capability: 'learner_insight.read',
+    context: {
+      requestId: 'request:parent-children',
+      correlationId: 'correlation:parent-children',
+      occurredAt: '2026-08-25T09:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    auditRef: 'learning-access-audit:1',
+  })
+})
+
 test('a guardian without a binding is denied with no relationship details', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({
@@ -221,6 +255,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
         actorRoles: ['teacher'],
         learners: [],
       }),
+      listBoundLearners: async () => { throw new Error('not_used') },
     },
     {
       record: async entry => {
@@ -255,6 +290,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
       {
         inspect: async () => { throw new Error('not_used') },
         listAuthorizedLearners: async () => { throw new Error('relation details') },
+        listBoundLearners: async () => { throw new Error('not_used') },
       },
       new InMemoryLearningAccessAudit(),
       UNUSED_RELATION_CHANGES,
@@ -267,6 +303,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
           actorRoles: ['teacher'],
           learners: [],
         }),
+        listBoundLearners: async () => { throw new Error('not_used') },
       },
       { record: async () => { throw new Error('audit details') } },
       UNUSED_RELATION_CHANGES,
@@ -319,6 +356,9 @@ test('invalid requests fail before authorization dependencies are used', async (
           throw new Error('must not inspect invalid requests')
         },
         listAuthorizedLearners: async () => {
+          throw new Error('must not list invalid requests')
+        },
+        listBoundLearners: async () => {
           throw new Error('must not list invalid requests')
         },
       },
@@ -416,6 +456,9 @@ test('authorization hides relationship-store failures behind the same stable una
         throw new Error('relation query details')
       },
       listAuthorizedLearners: async () => {
+        throw new Error('relation query details')
+      },
+      listBoundLearners: async () => {
         throw new Error('relation query details')
       },
     },

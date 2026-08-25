@@ -25,6 +25,14 @@ export type AuthorizedLearningLearnerList = {
   auditRef: string
 }
 
+export type BoundLearningLearnerList = {
+  learners: Array<{
+    learnerRef: string
+    displayName: string
+  }>
+  auditRef: string
+}
+
 export type TeacherWorklistAttention =
   | 'needs_reinforcement'
   | 'awaiting_teachback'
@@ -59,6 +67,16 @@ export type AuthorizedLearningLearnerListResource = {
   refresh(): void
 }
 
+export type BoundLearningLearnerListViewState =
+  | { status: 'loading' }
+  | { status: 'loaded'; result: BoundLearningLearnerList }
+  | { status: 'failed' }
+
+export type BoundLearningLearnerListResource = {
+  state: DeepReadonly<Ref<BoundLearningLearnerListViewState>>
+  refresh(): void
+}
+
 export type TeacherWorklistViewState =
   | { status: 'loading' }
   | { status: 'loaded'; result: TeacherWorklist }
@@ -77,6 +95,7 @@ export type LearningInsightAudience =
 export type LearningInsightHttpAdapter = {
   read(audience: LearningInsightAudience): Promise<LearningInsightProjection>
   listAuthorizedLearners(): Promise<AuthorizedLearningLearnerList>
+  listBoundLearners(): Promise<BoundLearningLearnerList>
   readTeacherWorklist(classId: number): Promise<TeacherWorklist>
 }
 
@@ -136,6 +155,11 @@ export function createLearningInsightHttpAdapter(
         (await request('/teacher/learning-students')).data,
       )
     },
+    async listBoundLearners() {
+      return decodeBoundLearningLearnerList(
+        (await request('/parent/learning-children')).data,
+      )
+    },
     async readTeacherWorklist(classId) {
       if (!Number.isSafeInteger(classId) || classId <= 0) {
         throw new Error('learning_insight_invalid_request')
@@ -152,6 +176,34 @@ export function createAuthorizedLearningLearnerListResource(
   loadLearners: () => Promise<AuthorizedLearningLearnerList>,
 ): AuthorizedLearningLearnerListResource {
   const state = ref<AuthorizedLearningLearnerListViewState>({ status: 'loading' })
+  let loadRun = 0
+
+  function refresh() {
+    const currentRun = ++loadRun
+    state.value = { status: 'loading' }
+    try {
+      void loadLearners()
+        .then(result => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'loaded', result }
+        })
+        .catch(() => {
+          if (currentRun !== loadRun) return
+          state.value = { status: 'failed' }
+        })
+    } catch {
+      if (currentRun !== loadRun) return
+      state.value = { status: 'failed' }
+    }
+  }
+
+  return { state: readonly(state), refresh }
+}
+
+export function createBoundLearningLearnerListResource(
+  loadLearners: () => Promise<BoundLearningLearnerList>,
+): BoundLearningLearnerListResource {
+  const state = ref<BoundLearningLearnerListViewState>({ status: 'loading' })
   let loadRun = 0
 
   function refresh() {
@@ -305,6 +357,32 @@ function decodeAuthorizedLearningLearnerList(value: unknown): AuthorizedLearning
       learnerRef: learner.learnerRef,
       displayName: learner.displayName.trim(),
       assignments,
+    }
+  })
+  return { learners, auditRef: value.auditRef }
+}
+
+function decodeBoundLearningLearnerList(value: unknown): BoundLearningLearnerList {
+  if (
+    !isRecord(value)
+    || !Array.isArray(value.learners)
+    || typeof value.auditRef !== 'string'
+    || !value.auditRef.trim()
+  ) {
+    throw new Error('learning_insight_invalid_response')
+  }
+  const learners = value.learners.map(learner => {
+    if (
+      !isRecord(learner)
+      || !isCanonicalRef(learner.learnerRef, 'student')
+      || typeof learner.displayName !== 'string'
+      || !learner.displayName.trim()
+    ) {
+      throw new Error('learning_insight_invalid_response')
+    }
+    return {
+      learnerRef: learner.learnerRef,
+      displayName: learner.displayName.trim(),
     }
   })
   return { learners, auditRef: value.auditRef }

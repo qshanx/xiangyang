@@ -12,6 +12,7 @@ import { TeacherLearningProjectionController } from '../src/teacher/teacher-lear
 const UNUSED_ACCESS: LearningAccess = {
   authorize: async () => { throw new Error('not_used') },
   listAuthorizedLearners: async () => { throw new Error('not_used') },
+  listBoundLearners: async () => { throw new Error('not_used') },
   changeRelation: async () => { throw new Error('not_used') },
 }
 

@@ -64,6 +64,7 @@
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
+| GET | `/learning-children` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证家长可请求；内部经 `LearningAccess.listBoundLearners` 返回已绑定且启用的孩子稳定引用、姓名和审计引用。关系、账号有效性与审计均由核心处理；空列表合法，非家长或依赖异常失败关闭 |
 | GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证家长可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`，只有已确认绑定才返回 `guardian_summary`；未绑定与越权统一拒绝，不暴露关系细节 |
 
 ## 当前教师授权投影契约：`/api/teacher`

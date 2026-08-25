@@ -1,6 +1,7 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 import type {
+  LearningAccessBoundLearnerListState,
   LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
@@ -29,6 +30,10 @@ type LearningAccessStore = {
   }
   parentChild: {
     findUnique(args: unknown): Promise<{ id: number } | null>
+    findMany(args: unknown): Promise<Array<{
+      childId: number
+      child: { id: number; name: string | null; username: string }
+    }>>
   }
   classTeacher: {
     findMany(args: unknown): Promise<InstructorAssignmentRow[]>
@@ -164,6 +169,50 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       actorActive: actorUser?.status === 1,
       actorRoles: roles,
       learners: [...learners.values()],
+    }
+  }
+
+  async listBoundLearners(actorRef: string): Promise<LearningAccessBoundLearnerListState> {
+    const actor = this.readRef(actorRef, 'parent')
+    if (!actor) return { actorActive: false, actorRoles: [], learners: [] }
+    const users = await this.store.user.findMany({
+      where: { id: { in: [actor.id] } },
+      select: {
+        id: true,
+        status: true,
+        roles: { select: { role: { select: { name: true } } } },
+      },
+    })
+    const actorUser = users[0]
+    const roles = (actorUser?.roles ?? [])
+      .map(item => item.role.name)
+      .filter((role): role is ActorContext['role'] => actorRoles.has(role as ActorContext['role']))
+    const bindings = await this.store.parentChild.findMany({
+      where: {
+        parentId: actor.id,
+        child: {
+          status: 1,
+          roles: { some: { role: { name: 'student' } } },
+        },
+      },
+      select: {
+        childId: true,
+        child: { select: { id: true, name: true, username: true } },
+      },
+      orderBy: { childId: 'asc' },
+    })
+    const learners: LearningAccessBoundLearnerListState['learners'] = []
+    for (const binding of bindings) {
+      if (binding.child.id !== binding.childId) {
+        throw new Error('learning_access_inconsistent_bound_child')
+      }
+      const displayName = binding.child.name?.trim() || binding.child.username
+      if (displayName) learners.push({ learnerRef: `student:${binding.childId}`, displayName })
+    }
+    return {
+      actorActive: actorUser?.status === 1,
+      actorRoles: roles,
+      learners,
     }
   }
 

@@ -230,3 +230,13 @@ P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、�
 | 公共 Interface 门禁 | `learning-core-public-interface.spec.ts` | `LearningProjection` 保持根 `public/v1` 的单一 `read` seam，不暴露内部 Insight、Prisma、Nest 或学习事实存储名称 |
 | 前端消费 | `frontend/test/learning-insight-summary.spec.mjs` | 严格解码班级、学生、阶段计数和新鲜度，丢弃额外私密字段；班级切换时过期响应不覆盖新结果，教师学情页不在本地重算掌握状态 |
 | 全量与构建 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 后端当前工作区 517 项中 515 项受限沙箱通过，2 项回环端口测试沙箱外 2/2 通过；前端 35/35 通过；两端构建与 Prisma 校验通过。未改 Schema 或 migration。 |
+
+## 2026-08-25 家长学习报告切流实跑证据
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 家长绑定清单 Interface | `learning-access-interface.spec.ts` | 只返回活动家长的活动绑定孩子；未绑定、停用孩子不进入结果，结果带审计引用 |
+| Prisma 关系与审计 | `learning-access-prisma.spec.ts` | 只从 `ParentChild` 的启用学生关系读取孩子；父账号状态和角色二次核对，清单审计写为 `learner_insight_children/list_bound_learners` |
+| 家长 HTTP Adapter | `parent-learning-projection-http-adapter.spec.ts` | `GET /parent/learning-children` 只接受家长，将受信任身份与追踪上下文交给 `LearningAccess`；非家长在调用核心前拒绝 |
+| 前端报告消费 | `frontend/test/learning-insight-summary.spec.mjs` | 绑定孩子清单严格解码并丢弃额外字段；列表过期响应不覆盖新结果；报告只经授权清单和共享画像 Module 读取，不本地重算阶段 |
+| 全量与构建 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 后端当前工作区 521 项中 519 项受限沙箱通过，2 项回环端口测试沙箱外 2/2 通过；前端 38/38 通过；两端构建与 Prisma 校验通过。未改 Schema 或 migration。 |

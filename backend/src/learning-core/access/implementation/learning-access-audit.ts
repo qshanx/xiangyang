@@ -1,5 +1,6 @@
 import type {
   AuthorizedLearnerListQuery,
+  BoundLearnerListQuery,
   AuthorizationDecision,
   AuthorizationQuery,
 } from '../public/v1'
@@ -16,7 +17,7 @@ export type LearningAccessAuditRecord =
       decision: UnauditedAuthorizationDecision
     }
   | {
-      query: AuthorizedLearnerListQuery
+      query: AuthorizedLearnerListQuery | BoundLearnerListQuery
       decision: 'allow' | 'deny'
       learnerRefs: string[]
     }

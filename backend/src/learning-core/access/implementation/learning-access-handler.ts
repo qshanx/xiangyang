@@ -1,6 +1,8 @@
 import type {
   AuthorizedLearnerListQuery,
   AuthorizedLearnerListResult,
+  BoundLearnerListQuery,
+  BoundLearnerListResult,
   AuthorizationDecision,
   AuthorizationQuery,
   GuardianRelationChange,
@@ -96,6 +98,33 @@ export class LearningAccessHandler implements LearningAccess {
     }
   }
 
+  async listBoundLearners(query: BoundLearnerListQuery): Promise<BoundLearnerListResult> {
+    this.assertValidBoundLearnerListQuery(query)
+    try {
+      const relation = await this.relations.listBoundLearners(query.actor.actorId)
+      const validActor = relation.actorActive
+        && relation.actorRoles.includes('parent')
+      if (!validActor) {
+        await this.audit.record({ query, decision: 'deny', learnerRefs: [] })
+        throw new LearningCoreError('forbidden', 'Parent learning children are not authorized')
+      }
+      const learners = relation.learners.flatMap(learner => {
+        if (!isCanonicalNumericLearningRef(learner.learnerRef, 'student')) return []
+        const displayName = learner.displayName.trim()
+        return displayName ? [{ learnerRef: learner.learnerRef, displayName }] : []
+      }).sort((left, right) => left.learnerRef.localeCompare(right.learnerRef))
+      const auditRef = await this.audit.record({
+        query,
+        decision: 'allow',
+        learnerRefs: learners.map(learner => learner.learnerRef),
+      })
+      return { learners, auditRef }
+    } catch (error) {
+      if (error instanceof LearningCoreError && error.code === 'forbidden') throw error
+      throw new LearningAccessUnavailableError()
+    }
+  }
+
   private assertValidQuery(query: AuthorizationQuery): void {
     if (
       query.capability !== 'learner_insight.read'
@@ -114,6 +143,19 @@ export class LearningAccessHandler implements LearningAccess {
       query.capability !== 'learner_insight.read'
       || query.actor.role !== 'teacher'
       || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) {
+      throw new LearningAccessInvalidRequestError()
+    }
+  }
+
+  private assertValidBoundLearnerListQuery(query: BoundLearnerListQuery): void {
+    if (
+      query.capability !== 'learner_insight.read'
+      || query.actor.role !== 'parent'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')
       || !query.context.requestId.trim()
       || !query.context.correlationId.trim()
       || !this.isCanonicalUtcInstant(query.context.occurredAt)

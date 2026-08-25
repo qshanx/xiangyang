@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   createAuthorizedLearningLearnerListResource,
+  createBoundLearningLearnerListResource,
   createLearningInsightHttpAdapter,
   createLearningInsightPageResource,
   createTeacherWorklistResource,
@@ -204,6 +205,57 @@ test('教师和家长画像 Adapter 校验后端返回的学生身份', async ()
   )
 })
 
+test('家长绑定孩子 Adapter 只接受授权名单并忽略额外个人字段', async () => {
+  const paths = []
+  const adapter = createLearningInsightHttpAdapter(async path => {
+    paths.push(path)
+    return {
+      data: {
+        learners: [{
+          learnerRef: 'student:8',
+          displayName: '小林',
+          privateConversation: 'must_not_reach_the_page',
+        }],
+        auditRef: 'learning-access-audit:81',
+      },
+    }
+  })
+
+  assert.deepEqual(await adapter.listBoundLearners(), {
+    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    auditRef: 'learning-access-audit:81',
+  })
+  assert.deepEqual(paths, ['/parent/learning-children'])
+})
+
+test('家长绑定孩子资源忽略较旧的名单响应', async () => {
+  const runs = []
+  const resource = createBoundLearningLearnerListResource(
+    () => new Promise(resolve => runs.push(resolve)),
+  )
+
+  resource.refresh()
+  resource.refresh()
+  runs[1]({
+    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    auditRef: 'learning-access-audit:82',
+  })
+  await Promise.resolve()
+  runs[0]({
+    learners: [{ learnerRef: 'student:9', displayName: '已解绑孩子' }],
+    auditRef: 'learning-access-audit:83',
+  })
+  await Promise.resolve()
+
+  assert.deepEqual(resource.state.value, {
+    status: 'loaded',
+    result: {
+      learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+      auditRef: 'learning-access-audit:82',
+    },
+  })
+})
+
 test('画像摘要转换异常也收敛为局部失败', async () => {
   const resource = createLearningInsightPageResource(async () => ({
     learnerRef: 'student:8',
@@ -356,6 +408,19 @@ test('教师学情页通过工作清单 Module 呈现班级优先级，而不在
 
   assert.match(source, /createTeacherWorklistResource/)
   assert.match(source, /learningInsightHttpAdapter\.readTeacherWorklist/)
+  assert.doesNotMatch(source, /knowledgePoints\.filter/)
+})
+
+test('家长学习报告只通过授权孩子清单和共享画像 Module 展示学习状态', () => {
+  const source = readFileSync(
+    new URL('../src/views/parent/Report.vue', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /createBoundLearningLearnerListResource/)
+  assert.match(source, /learningInsightHttpAdapter\.listBoundLearners/)
+  assert.match(source, /learningInsightHttpAdapter\.read\(\{ role: 'parent', learnerId:/)
+  assert.match(source, /<LearningInsightCard[^>]+:state="insightState"/)
   assert.doesNotMatch(source, /knowledgePoints\.filter/)
 })
 

@@ -1,5 +1,6 @@
 import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 import type {
+  LearningAccessBoundLearnerListState,
   LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
@@ -181,6 +182,24 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
         assignments,
       }]
     })
+    return {
+      actorActive: actor?.active === true,
+      actorRoles: actor?.roles ?? [],
+      learners,
+    }
+  }
+
+  async listBoundLearners(actorRef: string): Promise<LearningAccessBoundLearnerListState> {
+    const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
+    const learners = this.guardianRelations
+      .filter(relation => relation.guardianRef === actorRef && relation.status === 'active')
+      .flatMap(relation => {
+        const learner = this.seed.learners?.find(item => item.learnerRef === relation.learnerRef)
+        const displayName = learner?.displayName?.trim()
+        if (!learner?.active || !displayName) return []
+        return [{ learnerRef: learner.learnerRef, displayName }]
+      })
+      .sort((left, right) => left.learnerRef.localeCompare(right.learnerRef))
     return {
       actorActive: actor?.active === true,
       actorRoles: actor?.roles ?? [],

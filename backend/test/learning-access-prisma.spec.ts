@@ -22,6 +22,7 @@ test('the Prisma-backed public seam authorizes an active parent-child binding an
       },
       parentChild: {
         findUnique: async () => ({ id: 91 }),
+        findMany: async () => [],
       },
       classTeacher: {
         findMany: async () => [],
@@ -71,6 +72,81 @@ test('the Prisma-backed public seam authorizes an active parent-child binding an
   })
 })
 
+test('the Prisma-backed public seam lists only active children of the parent and audits the refs', async () => {
+  const bindingQueries: any[] = []
+  const auditWrites: any[] = []
+  const access = new LearningAccessHandler(
+    new PrismaLearningAccessRelations({
+      user: {
+        findMany: async () => [{ id: 12, status: 1, roles: [{ role: { name: 'parent' } }] }],
+      },
+      parentChild: {
+        findUnique: async () => null,
+        findMany: async (args: any) => {
+          bindingQueries.push(args)
+          return [{ childId: 8, child: { id: 8, name: '小林', username: 'student8' } }]
+        },
+      },
+      classTeacher: { findMany: async () => [] },
+    }),
+    new PrismaLearningAccessAudit({
+      auditLog: {
+        create: async (args: any) => {
+          auditWrites.push(args)
+          return { id: 52 }
+        },
+      },
+    }),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const result = await access.listBoundLearners({
+    actor: { actorId: 'parent:12', role: 'parent' },
+    capability: 'learner_insight.read',
+    context: {
+      requestId: 'request:prisma-parent-children',
+      correlationId: 'correlation:prisma-parent-children',
+      occurredAt: '2026-08-25T09:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    auditRef: 'learning-access-audit:52',
+  })
+  assert.deepEqual(bindingQueries[0], {
+    where: {
+      parentId: 12,
+      child: {
+        status: 1,
+        roles: { some: { role: { name: 'student' } } },
+      },
+    },
+    select: {
+      childId: true,
+      child: { select: { id: true, name: true, username: true } },
+    },
+    orderBy: { childId: 'asc' },
+  })
+  assert.deepEqual(auditWrites[0].data, {
+    userId: 12,
+    auditType: 'learning_access',
+    targetType: 'learner_insight_children',
+    targetId: 12,
+    action: 'list_bound_learners',
+    afterValue: {
+      decision: 'allow',
+      capability: 'learner_insight.read',
+      actorRole: 'parent',
+      learnerRefs: ['student:8'],
+      requestId: 'request:prisma-parent-children',
+      correlationId: 'correlation:prisma-parent-children',
+      occurredAt: '2026-08-25T09:00:00.000Z',
+    },
+    isSuspicious: 0,
+  })
+})
+
 test('the Prisma-backed public seam returns a restricted, verifiable head-teacher class scope', async () => {
   const assignmentQueries: any[] = []
   const auditWrites: any[] = []
@@ -82,7 +158,7 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
           { id: 8, status: 1, roles: [{ role: { name: 'student' } }] },
         ],
       },
-      parentChild: { findUnique: async () => null },
+      parentChild: { findUnique: async () => null, findMany: async () => [] },
       classTeacher: {
         findMany: async (args: any) => {
           assignmentQueries.push(args)
@@ -149,7 +225,7 @@ test('the Prisma-backed roster lists active students from head-teacher classes a
           return [{ id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] }]
         },
       },
-      parentChild: { findUnique: async () => null },
+      parentChild: { findUnique: async () => null, findMany: async () => [] },
       classTeacher: {
         findMany: async (args: any) => {
           rosterQueries.push(args)
@@ -265,7 +341,7 @@ test('subject instructors and assistants are denied until a class-subject assign
             { id: 8, status: 1, roles: [{ role: { name: 'student' } }] },
           ],
         },
-        parentChild: { findUnique: async () => null },
+        parentChild: { findUnique: async () => null, findMany: async () => [] },
         classTeacher: { findMany: async () => [assignment] },
       }),
       new PrismaLearningAccessAudit({
@@ -305,7 +381,7 @@ test('a claimed role not held by the actor is denied and marked suspicious in th
           { id: 8, status: 1, roles: [{ role: { name: 'student' } }] },
         ],
       },
-      parentChild: { findUnique: async () => ({ id: 91 }) },
+      parentChild: { findUnique: async () => ({ id: 91 }), findMany: async () => [] },
       classTeacher: { findMany: async () => [] },
     }),
     new PrismaLearningAccessAudit({

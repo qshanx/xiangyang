@@ -341,6 +341,7 @@ test('a mismatched authorization result fails closed before projection data is r
       auditRef: 'learning-access-audit:1',
     }),
     listAuthorizedLearners: async () => { throw new Error('not_used') },
+    listBoundLearners: async () => { throw new Error('not_used') },
     changeRelation: async () => { throw new Error('not_used') },
   }
   const projection = new LearningProjectionHandler(
@@ -461,6 +462,7 @@ test('a teacher worklist rejects a class outside the authorized roster before re
       }],
       auditRef: 'learning-access-audit:51',
     }),
+    listBoundLearners: async () => { throw new Error('not_used') },
     changeRelation: async () => { throw new Error('not_used') },
   }
   const projection = new LearningProjectionHandler(
