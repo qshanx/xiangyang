@@ -129,7 +129,6 @@
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getStudentLessonDetail, createStudyRecord } from '@/api/student'
-import request from '@/api/request'
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
 import GrowthFeedback from '@/components/GrowthFeedback.vue'
@@ -227,12 +226,6 @@ async function markComplete() {
     justCompleted.value = true
     showFeedback.value = true
     try { sessionStorage.setItem('gf_done_lesson_' + lesson.id, String(Date.now())) } catch {}
-    try {
-      const tasksRes = await request.get('/student/daily-tasks')
-      const tasks = tasksRes.data || tasksRes || []
-      const match = (Array.isArray(tasks) ? tasks : []).find((t: any) => t.taskType === 'lesson' || t.taskType === 'practice')
-      if (match) await request.patch('/student/daily-tasks/' + match.id + '/complete', {})
-    } catch {}
     if (data.progress) lesson.progress = data.progress
     if (data.nextLessonId && !lesson.nextLesson) {
       // Fetch next lesson title if not already loaded
