@@ -79,6 +79,16 @@ pm2 save
 pm2 startup
 ```
 
+### 5.1 保留兼容入口审计日志
+
+在首次启动后执行一次（可重复执行）：
+
+```bash
+bash deploy/enable-pm2-log-retention.sh
+```
+
+这会安装并配置 `pm2-logrotate`：每天轮转、压缩、保留 180 个归档。请预留约 2 GB 磁盘空间；日志文件 `logs/out.log` 与轮转归档必须连续保留至少 30 天，才能审计 AI V1/V2 兼容入口并决定是否下线。
+
 ### 6. 配置 Nginx
 
 ```bash
