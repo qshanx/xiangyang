@@ -333,6 +333,13 @@ interface Intervention {
 - `completed` 事件只在助手消息与会话计数已持久化后发出；来源字段、附件命令映射、路由和 SSE 帧形状保持 V1 兼容。
 - 本轮未改数据库 Schema、前端路由或生产开关；回滚方式是关闭 V1 SSE 试点开关，LearningUnit 公开契约不回滚。
 
+## P1-E Embedding Gateway 契约
+
+- 业务侧只通过内部 `EmbeddingPort.embed({ modelAlias, texts, dimension, textType })` 请求向量；该 Interface 不接受 provider、endpoint、API Key 或 SDK 参数。
+- Gateway `POST /v1/embeddings` 只接受业务 alias、文本数组、期望维度和 `query | document` 用途；它以配置的真实模型、endpoint、凭据和固定维度请求上游，并返回标准 `{ data: [{ index, embedding }] }`。客户端传来的 `apiKey/providerKey` 不会向上游透传。
+- 默认 `EMBEDDING_PROVIDER=dashscope` 不变。只有显式配置 `EMBEDDING_PROVIDER=gateway`、`AI_GATEWAY_EMBEDDING_ALIAS` 且 Gateway 已部署对应 alias 时，教材向量化才走 Gateway；本地 Ollama 与 lexical 仍是各自明确的本地模式。
+- Gateway alias 不可用、固定维度不匹配、上游超时/拒绝/不可用均返回稳定错误；切流失败以 `EMBEDDING_PROVIDER` 回到已验证的前一模式，不在业务 Module 增加提供商分支。
+
 ## P2-A LearningEvidence v1 内部契约
 
 权威定义位于 `backend/src/learning-core/evidence/public/v1/`：

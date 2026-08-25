@@ -1,9 +1,14 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { proxyFetch, ProxyFetchOptions } from '../common/proxy-fetch'
+import {
+  EMBEDDING_PORT,
+  type EmbeddingPort,
+  type EmbeddingTextType as GatewayEmbeddingTextType,
+} from '../learning-core/ports/embedding.port'
 
 export type EmbeddingTextType = 'query' | 'document'
-export type EmbeddingProvider = 'dashscope' | 'ollama' | 'lexical'
+export type EmbeddingProvider = 'dashscope' | 'ollama' | 'lexical' | 'gateway'
 export type EmbeddingFetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
 export interface EmbeddingConfig {
@@ -26,21 +31,26 @@ export class EmbeddingService {
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     @Optional() @Inject('EMBEDDING_FETCH') fetcher?: EmbeddingFetcher,
     @Optional() @Inject('EMBEDDING_CONFIG') config?: Partial<EmbeddingConfig>,
+    @Optional() @Inject(EMBEDDING_PORT) private readonly embeddingPort?: EmbeddingPort,
   ) {
     this.fetcher = fetcher || proxyFetch
     const envProvider = process.env.EMBEDDING_PROVIDER
-    const provider = config?.provider ?? (envProvider === 'ollama' || envProvider === 'lexical' ? envProvider : 'dashscope')
+    const provider = config?.provider ?? (envProvider === 'ollama' || envProvider === 'lexical' || envProvider === 'gateway'
+      ? envProvider
+      : 'dashscope')
     this.config = {
       provider,
       apiKey: config?.apiKey ?? process.env.DASHSCOPE_API_KEY ?? '',
       model: config?.model ?? process.env.EMBEDDING_MODEL ?? (provider === 'ollama'
-        ? 'bge-m3'
+        ? 'bge-m3' : provider === 'gateway'
+        ? process.env.AI_GATEWAY_EMBEDDING_ALIAS || 'textbook-embedding'
         : provider === 'lexical' ? 'lexical-bigram-v1' : 'text-embedding-v4'),
       dimension: config?.dimension ?? this.parsePositiveInt(process.env.EMBEDDING_DIMENSION, 1024),
       batchSize: Math.max(1, Math.min(10, config?.batchSize ?? this.parsePositiveInt(process.env.EMBEDDING_BATCH_SIZE, 10))),
       maxRetries: config?.maxRetries ?? 2,
       endpoint: config?.endpoint ?? process.env.EMBEDDING_ENDPOINT ?? (provider === 'ollama'
         ? 'http://127.0.0.1:11434/api/embed'
+        : provider === 'gateway' ? ''
         : 'https://dashscope.aliyuncs.com/api/v1/services/embeddings/text-embedding/text-embedding'),
     }
   }
@@ -218,6 +228,15 @@ export class EmbeddingService {
     if (this.isLexicalMode()) {
       throw new Error('文本检索模式不生成语义向量')
     }
+    if (this.config.provider === 'gateway') {
+      if (!this.embeddingPort) throw new Error('AI Gateway 向量接口未配置，无法生成语义向量')
+      return this.embeddingPort.embed({
+        modelAlias: this.config.model,
+        texts,
+        dimension: this.config.dimension,
+        textType: textType as GatewayEmbeddingTextType,
+      })
+    }
     let lastError: Error | null = null
     for (let attempt = 0; attempt <= this.config.maxRetries; attempt++) {
       try {
@@ -321,6 +340,7 @@ export class EmbeddingService {
   private hasProviderConfig(): boolean {
     if (this.config.provider === 'lexical') return true
     if (this.config.provider === 'ollama') return Boolean(this.config.endpoint && this.config.model)
+    if (this.config.provider === 'gateway') return Boolean(this.embeddingPort && this.config.model)
     return Boolean(this.config.apiKey && this.config.apiKey.length >= 8)
   }
 
@@ -329,11 +349,13 @@ export class EmbeddingService {
       ? '文本检索模式不生成语义向量'
       : this.config.provider === 'ollama'
       ? 'Ollama 向量服务未配置，无法生成语义向量'
+      : this.config.provider === 'gateway'
+      ? 'AI Gateway 向量接口未配置，无法生成语义向量'
       : 'DASHSCOPE_API_KEY 未配置，无法生成语义向量'
   }
 
   private providerLabel(): string {
-    return this.config.provider === 'ollama' ? 'Ollama' : this.config.provider === 'lexical' ? 'Lexical' : 'DashScope'
+    return this.config.provider === 'ollama' ? 'Ollama' : this.config.provider === 'lexical' ? 'Lexical' : this.config.provider === 'gateway' ? 'AI Gateway' : 'DashScope'
   }
 
   private parsePositiveInt(raw: string | undefined, fallback: number): number {

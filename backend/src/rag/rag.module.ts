@@ -4,7 +4,9 @@ import { RetrievalService } from './retrieval.service'
 import { LlmService } from './llm.service'
 import { SourceCitationService } from './source-citation.service'
 import { CHAT_COMPLETION_PORT } from '../learning-core/ports/chat-completion.port'
+import { EMBEDDING_PORT } from '../learning-core/ports/embedding.port'
 import { HttpChatCompletionAdapter } from '../learning-core/adapters/ai-gateway/http-chat-completion.adapter'
+import { HttpEmbeddingAdapter } from '../learning-core/adapters/ai-gateway/http-embedding.adapter'
 import { AdapterRegistryModule } from '../ai-models/adapters/adapter-registry.module'
 import { OutlineModule } from '../outline/outline.module'
 import {
@@ -22,6 +24,14 @@ import {
     {
       provide: CHAT_COMPLETION_PORT,
       useFactory: () => new HttpChatCompletionAdapter({
+        baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
+        accessSecret: process.env.AI_GATEWAY_SECRET,
+        timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,
+      }),
+    },
+    {
+      provide: EMBEDDING_PORT,
+      useFactory: () => new HttpEmbeddingAdapter({
         baseUrl: process.env.FOREIGN_AI_GATEWAY_URL,
         accessSecret: process.env.AI_GATEWAY_SECRET,
         timeoutMs: Number(process.env.AI_GATEWAY_REQUEST_TIMEOUT_MS) || 45000,

@@ -7,6 +7,7 @@ const gatewaySecret = process.env.GATEWAY_SECRET || ''
 const maxBodyBytes = 2 * 1024 * 1024
 const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS)
 const modelRoutes = loadModelRoutes()
+const embeddingRoutes = loadEmbeddingRoutes()
 
 if (!gatewaySecret) {
   throw new Error('GATEWAY_SECRET is required')
@@ -148,6 +149,78 @@ function loadModelRoutes() {
   return { isLegacySingleRoute: false, defaultAlias, routes }
 }
 
+function loadEmbeddingRoutes() {
+  const configured = process.env.AI_GATEWAY_EMBEDDING_ROUTES
+  if (!configured) {
+    return { defaultAlias: null, routes: new Map() }
+  }
+
+  let definitions
+  try {
+    definitions = JSON.parse(configured)
+  } catch {
+    throw new Error('AI_GATEWAY_EMBEDDING_ROUTES must be valid JSON')
+  }
+  if (!definitions || Array.isArray(definitions) || typeof definitions !== 'object') {
+    throw new Error('AI_GATEWAY_EMBEDDING_ROUTES must be an object keyed by model alias')
+  }
+
+  const routes = new Map()
+  for (const [alias, definition] of Object.entries(definitions)) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(alias)) {
+      throw new Error(`Invalid embedding model alias: ${alias}`)
+    }
+    if (!definition || Array.isArray(definition) || typeof definition !== 'object') {
+      throw new Error(`Embedding route ${alias} must be an object`)
+    }
+    if (typeof definition.model !== 'string' || definition.model.length === 0) {
+      throw new Error(`Embedding route ${alias} requires a model`)
+    }
+    const endpointEnv = readEnvironmentName(definition.endpointEnv, 'endpointEnv', alias)
+    const apiKeyEnv = readEnvironmentName(definition.apiKeyEnv, 'apiKeyEnv', alias)
+    const endpoint = process.env[endpointEnv]
+    const providerKey = process.env[apiKeyEnv]
+    const dimension = Number(definition.dimension)
+    if (!Number.isInteger(dimension) || dimension < 1 || dimension > 16_384) {
+      throw new Error(`Embedding route ${alias} requires a valid dimension`)
+    }
+    if (!endpoint || !providerKey) {
+      throw new Error(`Embedding route ${alias} is missing its endpoint or provider credential`)
+    }
+    try {
+      const url = new URL(endpoint)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('unsupported protocol')
+    } catch {
+      throw new Error(`Embedding route ${alias} has an invalid endpoint`)
+    }
+    if (definition.fallbackAlias !== undefined && typeof definition.fallbackAlias !== 'string') {
+      throw new Error(`Embedding route ${alias} has an invalid fallbackAlias`)
+    }
+    routes.set(alias, {
+      alias,
+      model: definition.model,
+      endpoint,
+      providerKey,
+      dimension,
+      fallbackAlias: definition.fallbackAlias,
+    })
+  }
+
+  for (const route of routes.values()) {
+    if (route.fallbackAlias && !routes.has(route.fallbackAlias)) {
+      throw new Error(`Embedding route ${route.alias} references an unknown fallback alias`)
+    }
+    if (route.fallbackAlias && routes.get(route.fallbackAlias).dimension !== route.dimension) {
+      throw new Error(`Embedding route ${route.alias} fallback must use the same dimension`)
+    }
+  }
+  const defaultAlias = process.env.AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS || routes.keys().next().value
+  if (!routes.has(defaultAlias)) {
+    throw new Error('AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS must reference a configured alias')
+  }
+  return { defaultAlias, routes }
+}
+
 function resolveRoute(body) {
   if (modelRoutes.isLegacySingleRoute) {
     return modelRoutes.routes.get(modelRoutes.defaultAlias)
@@ -159,9 +232,38 @@ function resolveRoute(body) {
   return modelRoutes.routes.get(alias)
 }
 
+function resolveEmbeddingRoute(body) {
+  const alias = body.model === undefined ? embeddingRoutes.defaultAlias : body.model
+  if (typeof alias !== 'string' || !embeddingRoutes.routes.has(alias)) {
+    throw new GatewayError('model_not_available', 400, 'The requested embedding model alias is not available')
+  }
+  return embeddingRoutes.routes.get(alias)
+}
+
 function sanitizeRequestBody(body, route) {
   const { apiKey, api_key, providerKey, provider_key, authorization, ...sanitized } = body
   return { ...sanitized, model: route.model }
+}
+
+function embeddingRequestBody(body, route) {
+  if (!Array.isArray(body.input) || body.input.length === 0 || body.input.some(item => typeof item !== 'string' || item.length === 0)) {
+    throw new GatewayError('invalid_request', 400, 'Embedding input must be a non-empty array of strings')
+  }
+  if (body.dimension !== undefined && body.dimension !== route.dimension) {
+    throw new GatewayError('invalid_request', 400, 'Embedding dimension does not match the configured model alias')
+  }
+  if (body.text_type !== undefined && body.text_type !== 'query' && body.text_type !== 'document') {
+    throw new GatewayError('invalid_request', 400, 'Embedding text_type must be query or document')
+  }
+  return {
+    model: route.model,
+    input: { texts: body.input },
+    parameters: {
+      dimension: route.dimension,
+      output_type: 'dense',
+      text_type: body.text_type || 'document',
+    },
+  }
 }
 
 function isRetryableUpstreamStatus(status) {
@@ -221,6 +323,74 @@ async function requestUpstream(route, body, signal) {
   throw new GatewayError('upstream_unavailable', 502, 'No usable model route is available')
 }
 
+async function requestEmbeddingUpstream(route, body, signal) {
+  const visitedAliases = new Set()
+  let activeRoute = route
+
+  while (activeRoute && !visitedAliases.has(activeRoute.alias)) {
+    visitedAliases.add(activeRoute.alias)
+    let upstream
+    try {
+      upstream = await fetch(activeRoute.endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${activeRoute.providerKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(embeddingRequestBody(body, activeRoute)),
+        signal,
+      })
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new GatewayError('upstream_timeout', 504, 'Upstream request timed out')
+      }
+      if (activeRoute.fallbackAlias) {
+        activeRoute = embeddingRoutes.routes.get(activeRoute.fallbackAlias)
+        continue
+      }
+      throw new GatewayError('upstream_unavailable', 502, 'Upstream embedding model is unavailable')
+    }
+
+    if (upstream.ok) return { upstream, route: activeRoute }
+    if (isRetryableUpstreamStatus(upstream.status) && activeRoute.fallbackAlias) {
+      await discardResponseBody(upstream)
+      activeRoute = embeddingRoutes.routes.get(activeRoute.fallbackAlias)
+      continue
+    }
+
+    await discardResponseBody(upstream)
+    if (isRetryableUpstreamStatus(upstream.status)) {
+      throw new GatewayError('upstream_unavailable', 502, 'Upstream embedding model is unavailable')
+    }
+    throw new GatewayError('upstream_rejected', 502, 'Upstream embedding model rejected the request')
+  }
+
+  throw new GatewayError('upstream_unavailable', 502, 'No usable embedding route is available')
+}
+
+async function normalizeEmbeddingResponse(upstream, route) {
+  let payload
+  try {
+    payload = await upstream.json()
+  } catch {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream embedding model returned invalid JSON')
+  }
+  const embeddings = payload?.output?.embeddings
+  if (!Array.isArray(embeddings)) {
+    throw new GatewayError('invalid_gateway_response', 502, 'Upstream embedding model returned no embeddings')
+  }
+  const data = embeddings.map((item, fallbackIndex) => {
+    const index = item?.text_index ?? fallbackIndex
+    const embedding = item?.embedding
+    if (!Number.isInteger(index) || !Array.isArray(embedding) || embedding.length !== route.dimension
+      || embedding.some(value => typeof value !== 'number')) {
+      throw new GatewayError('invalid_gateway_response', 502, 'Upstream embedding model returned an invalid vector')
+    }
+    return { index, embedding }
+  }).sort((left, right) => left.index - right.index)
+  return { object: 'list', model: route.alias, data }
+}
+
 function writeStreamFailure(response) {
   response.write(`event: error\ndata: ${JSON.stringify({
     error: { code: 'upstream_stream_failed', message: 'Upstream stream ended unexpectedly' },
@@ -248,11 +418,14 @@ const server = createServer(async (request, response) => {
       status: 'ok',
       service: 'ai-gateway-prototype',
       models: [...modelRoutes.routes.keys()],
+      embeddingModels: [...embeddingRoutes.routes.keys()],
     })
     return
   }
 
-  if (request.method !== 'POST' || request.url !== '/v1/chat/completions') {
+  const isChatCompletion = request.url === '/v1/chat/completions'
+  const isEmbedding = request.url === '/v1/embeddings'
+  if (request.method !== 'POST' || (!isChatCompletion && !isEmbedding)) {
     status = 404
     sendError(response, status, 'not_found', 'Not found')
     return
@@ -277,6 +450,17 @@ const server = createServer(async (request, response) => {
 
   try {
     const body = await readJson(request)
+    if (isEmbedding) {
+      if (body.stream === true) {
+        throw new GatewayError('invalid_request', 400, 'Embedding requests cannot stream')
+      }
+      const route = resolveEmbeddingRoute(body)
+      const { upstream, route: resolvedRoute } = await requestEmbeddingUpstream(route, body, controller.signal)
+      status = upstream.status
+      sendJson(response, status, await normalizeEmbeddingResponse(upstream, resolvedRoute))
+      return
+    }
+
     streamRequested = body.stream === true
     const route = resolveRoute(body)
     const upstream = await requestUpstream(route, body, controller.signal)

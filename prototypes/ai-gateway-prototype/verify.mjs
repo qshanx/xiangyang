@@ -4,10 +4,12 @@ import { createServer } from 'node:http'
 
 const primaryPort = 32107
 const fallbackPort = 32109
+const embeddingPort = 32110
 const gatewayPort = 32108
 const gatewaySecret = 'prototype-gateway-secret'
 const primaryKey = 'prototype-primary-provider-key'
 const fallbackKey = 'prototype-fallback-provider-key'
+const embeddingKey = 'prototype-embedding-provider-key'
 const received = []
 
 function createUpstream(name, port) {
@@ -17,6 +19,7 @@ function createUpstream(name, port) {
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     received.push({
       name,
+      kind: 'chat',
       authorization: request.headers.authorization,
       model: body.model,
       stream: body.stream,
@@ -64,8 +67,38 @@ function createUpstream(name, port) {
   return server
 }
 
+function createEmbeddingUpstream(port) {
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    received.push({
+      name: 'embedding',
+      kind: 'embedding',
+      authorization: request.headers.authorization,
+      model: body.model,
+      input: body.input,
+      parameters: body.parameters,
+      apiKey: body.apiKey,
+      providerKey: body.providerKey,
+    })
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({
+      output: {
+        embeddings: body.input.texts.map((_, index) => ({
+          text_index: index,
+          embedding: index === 0 ? [1, 0] : [0, 1],
+        })),
+      },
+    }))
+  })
+  server.listen(port, '127.0.0.1')
+  return server
+}
+
 let primary
 let fallback
+let embedding
 let gateway
 
 async function gatewayRequest(body, authorization = `Bearer ${gatewaySecret}`) {
@@ -79,10 +112,22 @@ async function gatewayRequest(body, authorization = `Bearer ${gatewaySecret}`) {
   })
 }
 
+async function gatewayEmbeddingRequest(body, authorization = `Bearer ${gatewaySecret}`) {
+  return fetch(`http://127.0.0.1:${gatewayPort}/v1/embeddings`, {
+    method: 'POST',
+    headers: {
+      Authorization: authorization,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  })
+}
+
 try {
   primary = createUpstream('primary', primaryPort)
   fallback = createUpstream('fallback', fallbackPort)
-  await Promise.all([once(primary, 'listening'), once(fallback, 'listening')])
+  embedding = createEmbeddingUpstream(embeddingPort)
+  await Promise.all([once(primary, 'listening'), once(fallback, 'listening'), once(embedding, 'listening')])
 
   gateway = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('.', import.meta.url),
@@ -93,9 +138,12 @@ try {
       GATEWAY_SECRET: gatewaySecret,
       PRIMARY_PROVIDER_KEY: primaryKey,
       FALLBACK_PROVIDER_KEY: fallbackKey,
+      EMBEDDING_PROVIDER_KEY: embeddingKey,
       PRIMARY_URL: `http://127.0.0.1:${primaryPort}/v1/chat/completions`,
       FALLBACK_URL: `http://127.0.0.1:${fallbackPort}/v1/chat/completions`,
+      EMBEDDING_URL: `http://127.0.0.1:${embeddingPort}/v1/embeddings`,
       AI_GATEWAY_DEFAULT_MODEL_ALIAS: 'teacher-primary',
+      AI_GATEWAY_DEFAULT_EMBEDDING_ALIAS: 'textbook-embedding',
       AI_GATEWAY_TIMEOUT_MS: '50',
       AI_GATEWAY_MODEL_ROUTES: JSON.stringify({
         'teacher-primary': {
@@ -115,6 +163,14 @@ try {
           apiKeyEnv: 'PRIMARY_PROVIDER_KEY',
         },
       }),
+      AI_GATEWAY_EMBEDDING_ROUTES: JSON.stringify({
+        'textbook-embedding': {
+          model: 'text-embedding-v4',
+          endpointEnv: 'EMBEDDING_URL',
+          apiKeyEnv: 'EMBEDDING_PROVIDER_KEY',
+          dimension: 2,
+        },
+      }),
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
@@ -127,7 +183,8 @@ try {
 
   const health = await fetch(`http://127.0.0.1:${gatewayPort}/health`)
   const healthBody = await health.json()
-  if (health.status !== 200 || !healthBody.models.includes('teacher-primary')) {
+  if (health.status !== 200 || !healthBody.models.includes('teacher-primary')
+    || !healthBody.embeddingModels.includes('textbook-embedding')) {
     throw new Error('Health capability response failed')
   }
 
@@ -155,6 +212,35 @@ try {
   const standardBody = await standard.json()
   if (standardBody.choices?.[0]?.message?.content !== 'primary 连接成功') {
     throw new Error('Standard forwarding failed')
+  }
+
+  const embeddingResponse = await gatewayEmbeddingRequest({
+    model: 'textbook-embedding',
+    input: ['第一段', '第二段'],
+    dimension: 2,
+    text_type: 'document',
+    apiKey: 'client-key-must-not-pass-through',
+    providerKey: 'client-provider-key-must-not-pass-through',
+  })
+  const embeddingBody = await embeddingResponse.json()
+  if (
+    embeddingResponse.status !== 200
+    || JSON.stringify(embeddingBody.data) !== JSON.stringify([
+      { index: 0, embedding: [1, 0] },
+      { index: 1, embedding: [0, 1] },
+    ])
+  ) {
+    throw new Error('Embedding forwarding failed')
+  }
+
+  const unknownEmbedding = await gatewayEmbeddingRequest({
+    model: 'unknown-embedding',
+    input: ['第一段'],
+    dimension: 2,
+  })
+  const unknownEmbeddingBody = await unknownEmbedding.json()
+  if (unknownEmbedding.status !== 400 || unknownEmbeddingBody.error?.code !== 'model_not_available') {
+    throw new Error('Embedding alias allowlist failed')
   }
 
   const defaultAlias = await gatewayRequest({
@@ -222,6 +308,7 @@ try {
       item =>
         (item.name === 'primary' && item.authorization !== `Bearer ${primaryKey}`) ||
         (item.name === 'fallback' && item.authorization !== `Bearer ${fallbackKey}`) ||
+        (item.name === 'embedding' && item.authorization !== `Bearer ${embeddingKey}`) ||
         item.apiKey !== undefined ||
         item.providerKey !== undefined,
     )
@@ -238,10 +325,12 @@ try {
     providerErrorContract: 'passed',
     timeoutContract: 'passed',
     streaming: 'passed',
+    embedding: 'passed',
     providerCredentialReplacement: 'passed',
   }))
 } finally {
   gateway?.kill('SIGTERM')
   primary?.close()
   fallback?.close()
+  embedding?.close()
 }

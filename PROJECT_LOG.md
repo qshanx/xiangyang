@@ -2,6 +2,8 @@
 
 > 每个有意义的事件使用一个标题：`## [日期] 类型 | 一句话`。旧事件不改不删；任务、负责人和排期由 Issue Tracker 管理。
 
+## [2026-08-25] refactor | 增加 Embedding Gateway 纵向切片：业务 `EmbeddingPort` 只接收模型 alias、文本、维度和用途；Gateway `/v1/embeddings` 保管 endpoint/凭据、固定维度、fallback 与响应标准化。默认仍为兼容 Provider，只有显式 `EMBEDDING_PROVIDER=gateway` 才切流；业务端口、边界扫描、后端构建和本地假上游 Gateway 契约通过
+
 ## [2026-08-25] test | 增加共享学习状态写入者门禁：`StudyRecord`、错题、任务、事实/事件、洞察、亲子关系和教师任务只能由 Learning Core 写入；学生端仅保留字段受限的旧 `isMastered` 兼容 Adapter，新增角色 Module 直写会失败
 
 ## [2026-08-25] refactor | 将旧 `POST /student/wrong-questions/:id/master` 从过宽的 StudentService 迁入学生角色私有兼容 Adapter；该 Adapter 只校验本人并维护遗留 `isMastered/masteredAt`，不再拥有或修改 canonical `resolved/wrongCount`，错题订正继续由 LearningUnit 的事务状态机独占。旧 HTTP 响应保持不变；错题边界测试 25/25 与后端构建通过

@@ -41,10 +41,10 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply，模块缺失时失败关闭且无直连旁路；原始查询和其他路由仍在兼容窗 |
 | Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD | 教材、课程、章节、知识点、班级、项目 | 各管理 Controller | Prisma、AI 模型配置 | 面向资源 CRUD，尚未形成“教师发现—干预—回收”的深 Module |
 | Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排 | 知识库、文档、内容块、章节树、Embedding | `/knowledge-admin/*` | Prisma、Parser、Blockify、Outline、RAG、OCR | 编排集中但依赖链深，异步与失败状态需要用真实流程验证 |
-| RAG & Model Calling | Embedding、检索、引用组装和 LLM 请求 | Embedding 与检索派生数据；`TokenUsage` 尚未由当前 RAG 调用链记账 | Nest provider methods、内部 `ChatCompletionPort` | Prisma、Outline、AdapterRegistry、AI Gateway | V2 非流式与 V1 SSE 可走 Gateway；Embedding、管理端及默认关闭路径仍可在业务服务内持有凭据并直连提供商 |
+| RAG & Model Calling | Embedding、检索、引用组装和 LLM 请求 | Embedding 与检索派生数据；`TokenUsage` 尚未由当前 RAG 调用链记账 | Nest provider methods、内部 `ChatCompletionPort` / `EmbeddingPort` | Prisma、Outline、AdapterRegistry、AI Gateway | V2 非流式与 V1 SSE 可走 Gateway；Embedding 已有独立 Gateway Port 与 alias/维度契约，但仅显式 `EMBEDDING_PROVIDER=gateway` 时切入，管理端及默认兼容路径仍可在业务服务内持有凭据并直连提供商 |
 | OCR | 调用独立 OCR 进程并把结果写回文档处理链 | OCR 结果及后续章节/向量派生状态 | `OcrService` | Prisma、Outline、RAG、Blockify、OCR HTTP | 远程进程是实际 Seam，但 Interface 仍与持久化编排耦合 |
 | Persistence | 提供 PostgreSQL 连接和 Prisma Client | 全部业务权威数据 | 全局 `PRISMA` token | PostgreSQL | 几乎所有 Module 可直接写库，领域状态缺少单一拥有者 |
-| AI Gateway | 境外鉴权并转发模型请求 | 仅运行配置；不得持久化业务数据 | `/v1/chat/completions`：model alias、fallback、超时、稳定错误 | 模型提供商 | Chat 契约和业务侧 Port 已验证；V1 SSE/V2 非流式试点默认关闭且未发布生产配置，Embedding 尚未实现 |
+| AI Gateway | 境外鉴权并转发模型请求 | 仅运行配置；不得持久化业务数据 | `/v1/chat/completions`、`/v1/embeddings`：model alias、fallback、超时、稳定错误；Embedding 固定维度并标准化结果 | 模型提供商 | Chat 与 Embedding 契约和业务侧 Port 已验证；V1 SSE/V2 非流式和 Embedding 均未发布生产配置，业务侧保留显式兼容路径 |
 
 ## 3. 当前代码依赖图
 
