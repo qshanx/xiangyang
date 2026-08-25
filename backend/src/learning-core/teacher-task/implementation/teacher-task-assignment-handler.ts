@@ -9,6 +9,7 @@ import type {
 } from '../../public/v1'
 import type { TeacherTaskProcessor } from '../../implementation/intervention-ports'
 import { isCanonicalNumericLearningRef, readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import type { ContentScope } from '../../content/public/v1'
 
 type PublicationRow = {
   id: number
@@ -59,14 +60,25 @@ export type TeacherTaskTransaction = {
   }>): Promise<void>
 }
 
+export interface TeacherTaskContentScopeValidator {
+  validate(input: { teacherRef: string; contentScope: ContentScope }): Promise<void>
+}
+
 export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
   constructor(
     private readonly access: LearningAccess,
     private readonly store: TeacherTaskStore,
+    private readonly contentScopeValidator?: TeacherTaskContentScopeValidator,
   ) {}
 
   async assign(command: AssignTaskCommand): Promise<TeacherTaskPublication> {
     this.assertPublishCommand(command)
+    if (command.contentScope) {
+      await this.requireContentScopeValidator().validate({
+        teacherRef: command.actor.actorId,
+        contentScope: command.contentScope,
+      })
+    }
     const classId = this.readClassId(command.classRef)
     const teacherId = this.readTeacherId(command.actor.actorId)
     const roster = await this.readClassRoster(command.actor, command.classRef, command.context)
@@ -257,5 +269,12 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
 
   private isInstant(value: string): boolean {
     return Number.isFinite(Date.parse(value))
+  }
+
+  private requireContentScopeValidator(): TeacherTaskContentScopeValidator {
+    if (!this.contentScopeValidator) {
+      throw new LearningCoreError('dependency_unavailable', '教师任务教材范围校验模块暂时不可用')
+    }
+    return this.contentScopeValidator
   }
 }

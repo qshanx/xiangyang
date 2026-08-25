@@ -69,7 +69,7 @@ function createHandler(store = new InMemoryTeacherTaskStore(), classes = ['class
       access as any,
       undefined,
       undefined,
-      new TeacherTaskAssignmentHandler(access as any, store),
+      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }),
     ),
     store,
   }
