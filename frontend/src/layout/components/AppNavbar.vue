@@ -162,4 +162,16 @@ onUnmounted(() => {
   transform: translateY(-1px);
   box-shadow: 0 6px 18px rgba(255, 149, 0, 0.4);
 }
+
+/* ════ 响应式 ════ */
+@media (max-width: 900px) {
+  .navbar-menu { display: none; }
+  .navbar-inner { padding: 0 var(--space-md); }
+  .brand-slogan { display: none; }
+}
+
+@media (max-width: 480px) {
+  .nav-btn-login { padding: 7px 14px; }
+  .nav-btn-register { padding: 7px 16px; }
+}
 </style>

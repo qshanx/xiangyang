@@ -200,8 +200,10 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   display: flex;
   flex-direction: column;
   justify-content: center;
+  gap: 56px;
   overflow: hidden;
   padding-top: var(--navbar-height);
+  padding-bottom: var(--space-2xl);
 }
 
 .hero-bg {
@@ -224,7 +226,6 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   z-index: 1;
   width: 100%;
   padding-top: var(--space-3xl);
-  padding-bottom: var(--space-2xl);
 }
 
 .hero-badge {
@@ -319,8 +320,9 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   position: relative;
   z-index: 1;
   width: 100%;
-  margin-top: var(--space-xl);
-  margin-bottom: var(--space-2xl);
+  max-width: 1080px;
+  margin-top: 0;
+  margin-bottom: var(--space-xl);
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
   border-radius: var(--radius-lg);

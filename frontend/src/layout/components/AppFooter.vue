@@ -2,7 +2,10 @@
   <footer class="footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        <span class="footer-logo">☀️ 向阳学力</span>
+        <span class="footer-logo">
+          <img class="footer-logo-img" :src="logoMark" alt="向阳学力" />
+          向阳学力
+        </span>
         <p class="footer-slogan">让成绩向上，让少年向阳</p>
       </div>
       <div class="footer-links">
@@ -31,6 +34,10 @@
   </footer>
 </template>
 
+<script setup lang="ts">
+import logoMark from '@/assets/brand/logo-mark.png'
+</script>
+
 <style scoped>
 .footer {
   background: var(--color-bg-secondary);
@@ -49,9 +56,19 @@
 }
 
 .footer-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
+  color: var(--color-brand-navy);
+}
+
+.footer-logo-img {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  object-fit: cover;
 }
 
 .footer-slogan {
@@ -85,5 +102,10 @@
   text-align: center;
   font-size: var(--font-size-xs);
   color: var(--color-text-placeholder);
+}
+
+@media (max-width: 768px) {
+  .footer-inner { flex-direction: column; gap: var(--space-xl); }
+  .footer-links { flex-wrap: wrap; gap: var(--space-xl); }
 }
 </style>
