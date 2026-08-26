@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>向阳学力 - 学生首页视觉方向对比</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #edf0ed;
+      --ink: #17211c;
+      --muted: #64716a;
+      --line: #d9dfda;
+      --surface: #ffffff;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+    button { font: inherit; }
+    .compare-header { max-width: 1480px; margin: 0 auto; padding: 42px 28px 28px; }
+    .compare-header h1 { max-width: 760px; margin: 0; font-size: clamp(32px, 4vw, 54px); line-height: 1.08; letter-spacing: -.06em; }
+    .compare-header p { max-width: 680px; margin: 15px 0 0; color: var(--muted); font-size: 15px; line-height: 1.75; }
+    .legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 28px; }
+    .legend-item { min-height: 102px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: rgb(255 255 255 / .68); }
+    .legend-item strong, .legend-item span { display: block; }
+    .legend-item strong { font-size: 16px; }
+    .legend-item span { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+    .legend-item:nth-child(1) { border-top: 4px solid #ef9b2d; }
+    .legend-item:nth-child(2) { border-top: 4px solid #2059b1; }
+    .legend-item:nth-child(3) { border-top: 4px solid #316957; }
+    .comparison { max-width: 1480px; margin: 0 auto; padding: 0 28px 64px; display: grid; gap: 28px; }
+    .concept { overflow: hidden; border: 1px solid rgba(24, 34, 28, .15); border-radius: 20px; background: var(--surface); box-shadow: 0 18px 50px rgb(23 33 28 / .10); }
+    .concept-meta { display: flex; align-items: start; justify-content: space-between; gap: 22px; padding: 22px 26px; border-bottom: 1px solid var(--line); background: #fff; }
+    .concept-meta h2 { margin: 0; font-size: 21px; letter-spacing: -.03em; }
+    .concept-meta p { max-width: 590px; margin: 5px 0 0; color: #637067; font-size: 13px; line-height: 1.6; }
+    .fit { flex: 0 0 auto; padding: 7px 10px; border-radius: 999px; background: #f0f4f1; color: #46564b; font-size: 12px; font-weight: 700; }
+
+    /* Shared demo structure. Each direction changes only its tokens and composition. */
+    .app { min-height: 650px; display: grid; grid-template-columns: 172px minmax(0, 1fr); }
+    .side { padding: 18px 12px; }
+    .brand { display: flex; align-items: center; gap: 9px; padding: 0 8px 22px; font-size: 15px; font-weight: 800; }
+    .brand-mark { display: grid; width: 30px; height: 30px; place-items: center; font-size: 13px; font-weight: 900; }
+    .nav-group { margin-top: 17px; }
+    .nav-label { display: block; padding: 0 10px 8px; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+    .nav-item { display: flex; align-items: center; min-height: 38px; padding: 0 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .nav-item:active, .action:active, .continue:active { transform: scale(.98); }
+    .nav-count { margin-left: auto; min-width: 18px; text-align: center; font-size: 10px; }
+    .workspace { min-width: 0; padding: 20px; }
+    .topline { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
+    .profile { display: flex; align-items: center; gap: 7px; }
+    .avatar { display: grid; width: 26px; height: 26px; place-items: center; font-size: 11px; font-weight: 800; }
+    .hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 16px; margin-top: 18px; padding: 21px; overflow: hidden; }
+    .eyebrow { margin: 0; font-size: 11px; font-weight: 700; }
+    .hero h3 { max-width: 410px; margin: 6px 0 0; font-size: clamp(25px, 3vw, 35px); line-height: 1.18; letter-spacing: -.055em; }
+    .hero-copy { max-width: 430px; margin: 9px 0 0; font-size: 12px; line-height: 1.65; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .action, .continue { border: 0; white-space: nowrap; font-size: 12px; font-weight: 800; cursor: pointer; transition: transform .16s ease, background .16s ease; }
+    .action { min-height: 32px; padding: 0 13px; }
+    .hero-score { align-self: end; padding: 12px; }
+    .hero-score strong, .hero-score span { display: block; }
+    .hero-score strong { font-size: 54px; line-height: .86; letter-spacing: -.07em; }
+    .hero-score span { margin-top: 7px; font-size: 11px; font-weight: 700; }
+    .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 15px; }
+    .metric { min-width: 0; padding: 12px; }
+    .metric strong, .metric span { display: block; }
+    .metric strong { font-size: 20px; letter-spacing: -.04em; }
+    .metric span { margin-top: 4px; font-size: 10px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; margin-top: 23px; }
+    .section-head h4 { margin: 0; font-size: 16px; letter-spacing: -.025em; }
+    .section-head a { font-size: 11px; text-decoration: none; cursor: pointer; }
+    .plan { display: grid; grid-template-columns: 1.1fr .9fr; gap: 10px; margin-top: 10px; }
+    .task { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 13px; }
+    .task-mark { display: grid; width: 35px; height: 35px; flex: 0 0 auto; place-items: center; font-size: 12px; font-weight: 900; }
+    .task-info { min-width: 0; }
+    .task-info strong, .task-info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .task-info strong { font-size: 12px; }
+    .task-info span { margin-top: 3px; font-size: 10px; }
+    .continue { margin-left: auto; min-height: 29px; padding: 0 9px; }
+    .next { padding: 14px; }
+    .next b, .next span { display: block; }
+    .next b { font-size: 12px; }
+    .next span { margin-top: 5px; font-size: 10px; line-height: 1.45; }
+    .course-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-top: 10px; }
+    .course { padding: 12px; min-height: 92px; }
+    .course b, .course span { display: block; }
+    .course b { font-size: 12px; }
+    .course span { margin-top: 6px; font-size: 10px; }
+    .course i { display: block; height: 4px; margin-top: 10px; }
+
+    /* A - 晨光引导: soft, task-first, encouraging. */
+    .sunrise .app { background: #fffaf4; color: #32291f; }
+    .sunrise .side { background: #fff2e1; border-right: 1px solid #f0ddc4; }
+    .sunrise .brand-mark { border-radius: 50%; background: #f59c29; color: #fff; box-shadow: 0 5px 12px rgb(245 156 41 / .25); }
+    .sunrise .nav-label, .sunrise .task-info span, .sunrise .next span, .sunrise .metric span, .sunrise .course span { color: #998571; }
+    .sunrise .nav-item { color: #725c45; border-radius: 10px; }
+    .sunrise .nav-item:hover { background: #ffdfb3; }
+    .sunrise .nav-item.active { background: #f59c29; color: #fff; box-shadow: 0 5px 13px rgb(245 156 41 / .28); }
+    .sunrise .nav-count { color: #c65935; }
+    .sunrise .topline { color: #8a735b; }
+    .sunrise .avatar { border-radius: 50%; background: #ffdeae; color: #a7561d; }
+    .sunrise .hero { border-radius: 17px; background: linear-gradient(125deg, #fff0d7, #ffe0ac); }
+    .sunrise .hero::after { content: ""; position: absolute; width: 170px; height: 170px; right: -50px; top: -65px; border-radius: 50%; background: #f59c29; opacity: .17; }
+    .sunrise .eyebrow { color: #bd6c23; }
+    .sunrise .hero-copy { color: #715e4d; }
+    .sunrise .action { border-radius: 9px; background: #e66f2b; color: #fff; box-shadow: 0 5px 12px rgb(230 111 43 / .22); }
+    .sunrise .action.alt { background: #fffaf4; color: #855c37; box-shadow: none; }
+    .sunrise .hero-score { position: relative; z-index: 1; border-radius: 14px; background: rgb(255 255 255 / .6); color: #d66b29; }
+    .sunrise .metric, .sunrise .task, .sunrise .next, .sunrise .course { border: 1px solid #f1e2d1; border-radius: 12px; background: #fff; }
+    .sunrise .metric strong { color: #523b29; }
+    .sunrise .section-head a { color: #c46223; }
+    .sunrise .task-mark { border-radius: 10px; background: #ffe0b6; color: #cf6b24; }
+    .sunrise .continue { border-radius: 8px; background: #f59c29; color: #fff; }
+    .sunrise .next { background: #eef9ee; border-color: #d4ead6; }
+    .sunrise .next b { color: #337147; }
+    .sunrise .course i { background: #f7d4a4; }
+    .sunrise .course:nth-child(1) i { width: 67%; background: #ed8b31; }
+    .sunrise .course:nth-child(2) i { width: 43%; background: #57af75; }
+    .sunrise .course:nth-child(3) i { width: 72%; background: #d36c61; }
+
+    /* B - 秩序网格: high signal, low decoration, suitable for data-heavy roles. */
+    .grid .app { color: #1e2532; background: #f6f7f9; }
+    .grid .side { background: #202b3d; color: #dce4ef; }
+    .grid .brand { border-bottom: 1px solid rgb(255 255 255 / .16); }
+    .grid .brand-mark { background: #ff5d45; color: #202b3d; border-radius: 2px; }
+    .grid .nav-label { color: #8492a8; }
+    .grid .nav-item { border-left: 3px solid transparent; color: #c0cada; }
+    .grid .nav-item:hover { background: rgb(255 255 255 / .07); }
+    .grid .nav-item.active { border-left-color: #ff5d45; background: rgb(255 255 255 / .11); color: #fff; }
+    .grid .nav-count { color: #ffb2a5; }
+    .grid .workspace { padding: 0 20px 24px; }
+    .grid .topline { min-height: 57px; border-bottom: 1px solid #cfd5de; color: #566273; }
+    .grid .avatar { border-radius: 2px; background: #dbe4ef; color: #25405f; }
+    .grid .hero { margin-top: 19px; padding: 19px 0 22px; border-bottom: 3px solid #1e2532; border-radius: 0; }
+    .grid .eyebrow { color: #ff5d45; letter-spacing: .09em; }
+    .grid .hero h3 { font-size: clamp(26px, 3vw, 39px); }
+    .grid .hero-copy { color: #5d6978; }
+    .grid .action { border-radius: 2px; background: #2059b1; color: #fff; }
+    .grid .action.alt { border: 1px solid #aeb8c6; background: transparent; color: #334155; }
+    .grid .hero-score { border-left: 1px solid #cfd5de; color: #2059b1; }
+    .grid .metric-grid { gap: 0; border: 1px solid #cfd5de; }
+    .grid .metric { border-right: 1px solid #cfd5de; background: #fff; }
+    .grid .metric:last-child { border: 0; }
+    .grid .metric strong { color: #172034; }
+    .grid .metric span, .grid .task-info span, .grid .next span, .grid .course span { color: #6e7b8b; }
+    .grid .section-head { border-bottom: 1px solid #cfd5de; padding-bottom: 9px; }
+    .grid .section-head a { color: #2059b1; }
+    .grid .plan, .grid .course-list { gap: 0; border: 1px solid #cfd5de; }
+    .grid .task, .grid .next, .grid .course { border: 0; border-right: 1px solid #cfd5de; border-radius: 0; background: #fff; }
+    .grid .next, .grid .course:last-child { border-right: 0; }
+    .grid .task-mark { border-radius: 0; background: #dbe8ff; color: #2059b1; }
+    .grid .continue { border-radius: 2px; background: #2059b1; color: #fff; }
+    .grid .next b { color: #255b48; }
+    .grid .course i { background: #dfe5ed; }
+    .grid .course:nth-child(1) i { width: 67%; background: #2059b1; }
+    .grid .course:nth-child(2) i { width: 43%; background: #427e69; }
+    .grid .course:nth-child(3) i { width: 72%; background: #ff5d45; }
+
+    /* C - 成长画卷: calm Chinese contemporary, distinct without retro decoration. */
+    .ink .app { color: #293b35; background: #f2f5ee; }
+    .ink .side { background: #e6eee5; border-right: 1px solid #cbd8cb; }
+    .ink .brand-mark { border-radius: 7px; background: #316957; color: #f5f7f1; }
+    .ink .nav-label, .ink .task-info span, .ink .metric span, .ink .next span, .ink .course span { color: #718278; }
+    .ink .nav-item { color: #52695d; border-radius: 7px; }
+    .ink .nav-item:hover { background: #d8e5d8; }
+    .ink .nav-item.active { background: #316957; color: #fff; }
+    .ink .nav-count { color: #ae442f; }
+    .ink .topline { color: #6b7b72; }
+    .ink .avatar { border-radius: 7px; background: #cfe0cf; color: #316957; }
+    .ink .hero { border: 1px solid #c9d8ca; border-radius: 13px; background: #fbfdf9; }
+    .ink .hero::after { content: ""; position: absolute; width: 180px; height: 92px; right: -20px; bottom: -34px; border-radius: 100% 0 0; background: #b4cfb7; opacity: .55; }
+    .ink .eyebrow { color: #316957; }
+    .ink .hero h3 { font-size: clamp(25px, 3vw, 36px); }
+    .ink .hero-copy { color: #5d7066; }
+    .ink .action { border-radius: 7px; background: #316957; color: #fff; }
+    .ink .action.alt { border: 1px solid #9eb6a1; background: #f9fcf7; color: #416452; }
+    .ink .hero-score { position: relative; z-index: 1; border: 1px solid #b9ccb9; border-radius: 10px; background: #f2f7ed; color: #316957; }
+    .ink .metric, .ink .task, .ink .next, .ink .course { border: 1px solid #d2dfd2; border-radius: 10px; background: #fbfdf9; }
+    .ink .metric strong { color: #344a3f; }
+    .ink .section-head a { color: #316957; }
+    .ink .task-mark { border-radius: 8px; background: #dcebd9; color: #316957; }
+    .ink .continue { border-radius: 7px; background: #316957; color: #fff; }
+    .ink .next { background: #f6efe7; border-color: #e3d4c3; }
+    .ink .next b { color: #9d4a37; }
+    .ink .course i { background: #dce6dd; }
+    .ink .course:nth-child(1) i { width: 67%; background: #316957; }
+    .ink .course:nth-child(2) i { width: 43%; background: #7b9b83; }
+    .ink .course:nth-child(3) i { width: 72%; background: #b15946; }
+
+    @media (max-width: 720px) {
+      .compare-header, .comparison { padding-left: 16px; padding-right: 16px; }
+      .compare-header { padding-top: 28px; }
+      .legend { grid-template-columns: 1fr; }
+      .concept-meta { display: block; padding: 18px; }
+      .fit { display: inline-block; margin-top: 12px; }
+      .app { grid-template-columns: 1fr; }
+      .side { display: none; }
+      .workspace { padding: 15px; }
+      .hero { grid-template-columns: 1fr; }
+      .hero-score { width: 136px; }
+      .metric-grid { grid-template-columns: repeat(2, 1fr); }
+      .grid .metric:nth-child(2) { border-right: 0; }
+      .grid .metric:nth-child(-n+2) { border-bottom: 1px solid #cfd5de; }
+      .plan, .course-list { grid-template-columns: 1fr; }
+      .grid .task, .grid .next, .grid .course { border-right: 0; border-bottom: 1px solid #cfd5de; }
+      .grid .next, .grid .course:last-child { border-bottom: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
+  </style>
+</head>
+<body>
+  <header class="compare-header">
+    <h1>向阳学力学生首页<br>三种可落地的视觉语言</h1>
+    <p>三套方案保留同一套学习数据和任务优先级，只调整品牌感、信息层级和互动气质。下面的“继续学习”按钮与侧栏项目可用于感受点击反馈。</p>
+    <div class="legend">
+      <div class="legend-item"><strong>A. 晨光引导</strong><span>温暖、任务优先。让学生第一眼知道今天该做什么，适合做默认学生端。</span></div>
+      <div class="legend-item"><strong>B. 秩序网格</strong><span>高信息效率、边界明确。更容易统一到家长和教师端，适合长期运营。</span></div>
+      <div class="legend-item"><strong>C. 成长画卷</strong><span>现代中式的克制品牌感。保留“向阳”气质，不走传统装饰路线。</span></div>
+    </div>
+  </header>
+
+  <main class="comparison">
+    <section class="concept sunrise">
+      <div class="concept-meta"><div><h2>A. 晨光引导</h2><p>将“今天完成一个学习闭环”设为首页唯一强动作。圆角、浅暖底和轻量投影降低学生对任务的压力。</p></div><span class="fit">建议作为学生端主方案</span></div>
+      <div class="app">
+        <aside class="side"><div class="brand"><i class="brand-mark">阳</i>向阳学力</div><div class="nav-group"><span class="nav-label">学习</span><div class="nav-item active">学习中心</div><div class="nav-item">我的课程</div><div class="nav-item">AI 老师 <b class="nav-count">2</b></div><div class="nav-item">练习中心</div><div class="nav-item">错题本 <b class="nav-count">5</b></div></div><div class="nav-group"><span class="nav-label">成长</span><div class="nav-item">成长档案</div><div class="nav-item">学习日历</div></div></aside>
+        <div class="workspace"><div class="topline"><span>学习中心</span><div class="profile"><span>连续学习 12 天</span><i class="avatar">晨</i></div></div><div class="hero"><div><p class="eyebrow">周一下午好</p><h3>晓晨，今天先完成一个学习闭环。</h3><p class="hero-copy">先复习分数除法，再完成 10 分钟练习。做完后，系统会更新你的掌握情况。</p><div class="actions"><button class="action">继续学习</button><button class="action alt">查看课程</button></div></div><div class="hero-score"><strong>80</strong><span>学习指数，稳步上升</span></div></div><div class="metric-grid"><div class="metric"><strong>4.2h</strong><span>本周学习</span></div><div class="metric"><strong>486</strong><span>累计练习</span></div><div class="metric"><strong>83%</strong><span>本周正确率</span></div><div class="metric"><strong>12天</strong><span>连续学习</span></div></div><div class="section-head"><h4>今天的学习计划</h4><a>全部计划</a></div><div class="plan"><div class="task"><i class="task-mark">题</i><div class="task-info"><strong>数学 - 分数除法的意义</strong><span>预计 25 分钟，昨天错题需要巩固</span></div><button class="continue">开始</button></div><div class="next"><b>下一步：微测与讲解</b><span>完成本节后，系统会推荐对应练习。</span></div></div><div class="section-head"><h4>最近课程</h4><a>查看全部</a></div><div class="course-list"><div class="course"><b>数学 · 分数除法</b><span>已学 7 / 10 课</span><i></i></div><div class="course"><b>语文 · 阅读理解</b><span>已学 3 / 7 课</span><i></i></div><div class="course"><b>英语 · 时态复习</b><span>已学 8 / 11 课</span><i></i></div></div></div>
+      </div>
+    </section>
+
+    <section class="concept grid">
+      <div class="concept-meta"><div><h2>B. 秩序网格</h2><p>以清晰的边界、统一网格和高对比数字组织信息。更适合家长、教师查看时保持稳定而专业的体验。</p></div><span class="fit">建议作为全角色基础系统</span></div>
+      <div class="app">
+        <aside class="side"><div class="brand"><i class="brand-mark">阳</i>向阳学力</div><div class="nav-group"><span class="nav-label">学习导航</span><div class="nav-item active">学习中心</div><div class="nav-item">我的课程</div><div class="nav-item">AI 老师 <b class="nav-count">2</b></div><div class="nav-item">练习中心</div><div class="nav-item">错题本 <b class="nav-count">5</b></div></div><div class="nav-group"><span class="nav-label">成长记录</span><div class="nav-item">成长档案</div><div class="nav-item">学习日历</div></div></aside>
+        <div class="workspace"><div class="topline"><span>学习中心 / 今日概览</span><div class="profile"><span>连续学习 12 天</span><i class="avatar">晨</i></div></div><div class="hero"><div><p class="eyebrow">今日优先事项</p><h3>完成分数除法，补齐昨天的错因。</h3><p class="hero-copy">建议先看 15 分钟课程，再做 10 分钟巩固练习。</p><div class="actions"><button class="action">继续学习</button><button class="action alt">课程目录</button></div></div><div class="hero-score"><strong>80</strong><span>学习指数</span></div></div><div class="metric-grid"><div class="metric"><strong>4.2h</strong><span>本周学习</span></div><div class="metric"><strong>486</strong><span>累计练习</span></div><div class="metric"><strong>83%</strong><span>本周正确率</span></div><div class="metric"><strong>12天</strong><span>连续学习</span></div></div><div class="section-head"><h4>今日任务</h4><a>全部任务</a></div><div class="plan"><div class="task"><i class="task-mark">题</i><div class="task-info"><strong>数学 - 分数除法的意义</strong><span>25 分钟，需巩固 2 个错因</span></div><button class="continue">开始</button></div><div class="next"><b>完成后自动进入微测</b><span>通过微测后，学习指数将更新。</span></div></div><div class="section-head"><h4>课程进度</h4><a>全部课程</a></div><div class="course-list"><div class="course"><b>数学 · 分数除法</b><span>已学 7 / 10 课</span><i></i></div><div class="course"><b>语文 · 阅读理解</b><span>已学 3 / 7 课</span><i></i></div><div class="course"><b>英语 · 时态复习</b><span>已学 8 / 11 课</span><i></i></div></div></div>
+      </div>
+    </section>
+
+    <section class="concept ink">
+      <div class="concept-meta"><div><h2>C. 成长画卷</h2><p>用青绿和留白建立“长期成长”的感觉。它更有记忆点，同时保留业务系统需要的清晰层级。</p></div><span class="fit">适合重视品牌差异化时采用</span></div>
+      <div class="app">
+        <aside class="side"><div class="brand"><i class="brand-mark">阳</i>向阳学力</div><div class="nav-group"><span class="nav-label">学习</span><div class="nav-item active">学习中心</div><div class="nav-item">我的课程</div><div class="nav-item">AI 老师 <b class="nav-count">2</b></div><div class="nav-item">练习中心</div><div class="nav-item">错题本 <b class="nav-count">5</b></div></div><div class="nav-group"><span class="nav-label">成长</span><div class="nav-item">成长档案</div><div class="nav-item">学习日历</div></div></aside>
+        <div class="workspace"><div class="topline"><span>学习中心</span><div class="profile"><span>连续学习 12 天</span><i class="avatar">晨</i></div></div><div class="hero"><div><p class="eyebrow">今日学习节奏</p><h3>晓晨，把昨天没想明白的，变成今天的掌握。</h3><p class="hero-copy">分数除法还有 2 个易错点。按计划完成一节课和一次微测即可。</p><div class="actions"><button class="action">继续学习</button><button class="action alt">学习计划</button></div></div><div class="hero-score"><strong>80</strong><span>学习指数，向上生长</span></div></div><div class="metric-grid"><div class="metric"><strong>4.2h</strong><span>本周学习</span></div><div class="metric"><strong>486</strong><span>累计练习</span></div><div class="metric"><strong>83%</strong><span>本周正确率</span></div><div class="metric"><strong>12天</strong><span>连续学习</span></div></div><div class="section-head"><h4>今日学习计划</h4><a>全部计划</a></div><div class="plan"><div class="task"><i class="task-mark">题</i><div class="task-info"><strong>数学 - 分数除法的意义</strong><span>预计 25 分钟，错题已自动归类</span></div><button class="continue">开始</button></div><div class="next"><b>巩固一处，前进一步</b><span>完成练习后可查看错因解析。</span></div></div><div class="section-head"><h4>正在学习</h4><a>查看全部</a></div><div class="course-list"><div class="course"><b>数学 · 分数除法</b><span>已学 7 / 10 课</span><i></i></div><div class="course"><b>语文 · 阅读理解</b><span>已学 3 / 7 课</span><i></i></div><div class="course"><b>英语 · 时态复习</b><span>已学 8 / 11 课</span><i></i></div></div></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

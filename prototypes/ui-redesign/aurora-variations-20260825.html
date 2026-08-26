@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>向阳学力 - 极光风格衍生方案</title>
+  <style>
+    :root {
+      --canvas: #0f1825;
+      --canvas-deep: #0a111c;
+      --surface: rgb(22 35 51 / .66);
+      --surface-strong: rgb(30 46 66 / .86);
+      --line: rgb(201 225 239 / .17);
+      --text: #edf7fa;
+      --muted: #a8bbc6;
+      --accent: #58d7cb;
+      --accent-soft: rgb(88 215 203 / .18);
+      --glow-one: rgb(69 176 244 / .32);
+      --glow-two: rgb(88 215 203 / .24);
+      --shadow: 0 20px 52px rgb(1 8 15 / .34);
+      --radius: 18px;
+      --sidebar-width: 218px;
+    }
+    * { box-sizing: border-box; }
+    body { min-width: 320px; margin: 0; background: #dce3e6; color: #18242c; font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+    button { font: inherit; }
+    .gallery { max-width: 1480px; margin: 0 auto; padding: 30px 28px 58px; }
+    .gallery-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, .92fr); gap: 32px; align-items: end; margin-bottom: 24px; }
+    .gallery h1 { max-width: 720px; margin: 0; color: #16212a; font-size: clamp(31px, 4vw, 51px); line-height: 1.08; letter-spacing: -.065em; }
+    .gallery-intro { margin: 13px 0 0; max-width: 650px; color: #53636d; font-size: 14px; line-height: 1.75; }
+    .variation-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+    .variation { min-height: 82px; padding: 12px; border: 1px solid #bec9cf; border-radius: 13px; background: #f5f7f7; color: #31414a; text-align: left; cursor: pointer; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
+    .variation:hover { transform: translateY(-2px); }
+    .variation[aria-pressed="true"] { border-color: #314b5b; box-shadow: 0 8px 20px rgb(39 56 67 / .13); }
+    .variation b, .variation span { display: block; }
+    .variation b { font-size: 13px; }
+    .variation span { margin-top: 5px; color: #6c7a83; font-size: 11px; line-height: 1.4; }
+    .variation i { display: block; width: 23px; height: 4px; margin-bottom: 10px; border-radius: 999px; }
+    .variation[data-style="nebula"] i { background: #58d7cb; }
+    .variation[data-style="sunstone"] i { background: #e8794f; }
+    .variation[data-style="moss"] i { background: #2b936f; }
+
+    .demo { position: relative; overflow: hidden; min-height: 760px; border: 1px solid rgb(13 28 39 / .15); border-radius: 24px; background: var(--canvas); box-shadow: 0 24px 64px rgb(31 48 59 / .18); }
+    .demo::before, .demo::after { position: absolute; z-index: 0; width: 540px; height: 540px; border-radius: 50%; content: ""; filter: blur(10px); pointer-events: none; }
+    .demo::before { left: 8%; top: -320px; background: var(--glow-one); }
+    .demo::after { right: -260px; bottom: -300px; background: var(--glow-two); }
+    .app { position: relative; z-index: 1; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 760px; }
+    .side { display: flex; flex-direction: column; padding: 22px 14px; background: rgb(9 17 28 / .18); border-right: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 1px 7px 24px; color: var(--text); font-size: 16px; font-weight: 800; letter-spacing: -.02em; }
+    .brand-mark { display: grid; width: 31px; height: 31px; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--accent); color: var(--canvas-deep); font-size: 13px; font-weight: 900; }
+    .nav-section { margin-top: 15px; }
+    .nav-section:first-of-type { margin-top: 0; }
+    .nav-label { display: block; padding: 0 9px 7px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .13em; }
+    .nav-item { display: flex; align-items: center; min-height: 39px; padding: 0 10px; border: 0; border-left: 3px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 650; text-align: left; cursor: pointer; transition: background .18s ease, color .18s ease, transform .18s ease; }
+    .nav-item:hover { background: rgb(255 255 255 / .08); color: var(--text); }
+    .nav-item.active { border-left-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+    .nav-count { margin-left: auto; color: var(--accent); font-size: 11px; font-weight: 800; }
+    .user { display: flex; align-items: center; gap: 9px; margin-top: auto; padding: 14px 7px 0; border-top: 1px solid var(--line); color: var(--text); }
+    .avatar { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 800; }
+    .user strong, .user span { display: block; }
+    .user strong { font-size: 12px; }
+    .user span { margin-top: 2px; color: var(--muted); font-size: 10px; }
+    .main { min-width: 0; padding: 0 26px 38px; }
+    .topbar { display: flex; min-height: 63px; align-items: center; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .crumb { color: var(--text); font-size: 14px; font-weight: 700; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+    .streak { padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; background: rgb(255 255 255 / .05); color: var(--text); font-size: 11px; }
+    .tiny-avatar { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 50%; background: var(--accent); color: var(--canvas-deep); font-size: 11px; font-weight: 800; }
+    .content { max-width: 1180px; margin: 0 auto; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1fr) 178px; gap: 24px; margin-top: 25px; padding: 28px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(135deg, var(--surface-strong), var(--surface)); box-shadow: var(--shadow); backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%); }
+    .kicker { margin: 0; color: var(--accent); font-size: 11px; font-weight: 800; letter-spacing: .08em; }
+    .hero h2 { max-width: 620px; margin: 7px 0 0; color: var(--text); font-size: clamp(29px, 3.1vw, 43px); line-height: 1.12; letter-spacing: -.06em; }
+    .hero p:not(.kicker) { max-width: 540px; margin: 11px 0 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+    .actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+    .primary, .secondary, .continue { min-height: 34px; border: 0; border-radius: 10px; padding: 0 13px; font-size: 12px; font-weight: 800; cursor: pointer; transition: transform .18s ease, background .18s ease; }
+    .primary { background: var(--accent); color: var(--canvas-deep); box-shadow: 0 7px 20px var(--accent-soft); }
+    .secondary { border: 1px solid var(--line); background: rgb(255 255 255 / .06); color: var(--text); }
+    .primary:hover, .secondary:hover, .continue:hover { transform: translateY(-2px); }
+    .primary:active, .secondary:active, .continue:active { transform: scale(.98); }
+    .score { align-self: stretch; display: flex; flex-direction: column; justify-content: flex-end; padding: 17px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 255 255 / .06); }
+    .score b, .score span { display: block; }
+    .score b { color: var(--accent); font-size: 67px; line-height: .83; letter-spacing: -.08em; }
+    .score span { margin-top: 10px; color: var(--text); font-size: 11px; font-weight: 700; }
+    .score small { margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+    .metric { min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+    .metric b, .metric span { display: block; }
+    .metric b { color: var(--text); font-size: 23px; letter-spacing: -.045em; }
+    .metric span { margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 27px; }
+    .section-head h3 { margin: 0; color: var(--text); font-size: 17px; letter-spacing: -.025em; }
+    .section-head button { border: 0; background: transparent; color: var(--accent); font-size: 11px; font-weight: 800; cursor: pointer; }
+    .plan { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(220px, .65fr); gap: 11px; margin-top: 10px; }
+    .task, .insight, .course { border: 1px solid var(--line); background: var(--surface); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+    .task { display: flex; align-items: center; gap: 13px; min-width: 0; padding: 15px; border-radius: 14px; }
+    .task-mark { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 900; }
+    .task-info { min-width: 0; }
+    .task-info b, .task-info span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .task-info b { color: var(--text); font-size: 13px; }
+    .task-info span { margin-top: 5px; color: var(--muted); font-size: 10px; }
+    .continue { margin-left: auto; flex: 0 0 auto; background: var(--accent); color: var(--canvas-deep); }
+    .insight { padding: 15px; border-radius: 14px; }
+    .insight b, .insight span { display: block; }
+    .insight b { color: var(--text); font-size: 12px; }
+    .insight span { margin-top: 6px; color: var(--muted); font-size: 10px; line-height: 1.55; }
+    .courses { display: grid; grid-template-columns: 1.2fr .9fr .9fr; gap: 10px; margin-top: 10px; }
+    .course { min-height: 100px; padding: 14px; border-radius: 14px; }
+    .course b, .course span { display: block; }
+    .course b { color: var(--text); font-size: 12px; }
+    .course span { margin-top: 5px; color: var(--muted); font-size: 10px; }
+    .course i { display: block; width: 100%; height: 4px; margin-top: 16px; overflow: hidden; border-radius: 999px; background: rgb(255 255 255 / .12); }
+    .course i::after { display: block; width: var(--progress); height: 100%; border-radius: inherit; background: var(--accent); content: ""; }
+    .toast { position: fixed; z-index: 5; left: 50%; bottom: 24px; max-width: calc(100vw - 32px); padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-strong); color: var(--text); font-size: 12px; opacity: 0; pointer-events: none; transform: translate(-50%, 12px); transition: opacity .2s ease, transform .2s ease; backdrop-filter: blur(16px); }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* B. 日珀云层: luminous, rounded, task encouragement. */
+    [data-style="sunstone"] { --canvas: #fff4e8; --canvas-deep: #5e3028; --surface: rgb(255 255 255 / .63); --surface-strong: rgb(255 250 246 / .84); --line: rgb(139 77 54 / .17); --text: #422b2a; --muted: #8b6f68; --accent: #e8794f; --accent-soft: rgb(232 121 79 / .15); --glow-one: rgb(255 194 122 / .58); --glow-two: rgb(240 132 169 / .22); --shadow: 0 20px 50px rgb(154 80 48 / .13); --radius: 23px; }
+    [data-style="sunstone"] .demo::before { left: -130px; top: -350px; }
+    [data-style="sunstone"] .side { background: rgb(255 245 235 / .4); }
+    [data-style="sunstone"] .brand-mark { border-radius: 50%; }
+    [data-style="sunstone"] .nav-item { border-left: 0; border-radius: 999px; }
+    [data-style="sunstone"] .nav-item.active { color: #fffaf7; }
+    [data-style="sunstone"] .hero { grid-template-columns: minmax(0, 1fr) 155px; padding: 31px; }
+    [data-style="sunstone"] .score { align-items: center; justify-content: center; border-radius: 50%; aspect-ratio: 1; text-align: center; }
+    [data-style="sunstone"] .score b { font-size: 58px; }
+    [data-style="sunstone"] .metrics { gap: 12px; }
+    [data-style="sunstone"] .metric, [data-style="sunstone"] .task, [data-style="sunstone"] .insight, [data-style="sunstone"] .course { box-shadow: 0 8px 25px rgb(150 80 52 / .06); }
+    [data-style="sunstone"] .task-mark { border-radius: 50%; }
+    [data-style="sunstone"] .course:first-child { background: linear-gradient(135deg, rgb(255 232 209 / .8), rgb(255 255 255 / .52)); }
+
+    /* C. 苔岚实验室: crisp, calm, larger data rhythm. */
+    [data-style="moss"] { --canvas: #edf4ef; --canvas-deep: #173d36; --surface: rgb(250 254 250 / .68); --surface-strong: rgb(248 253 248 / .91); --line: rgb(33 88 73 / .17); --text: #203f37; --muted: #668077; --accent: #2b936f; --accent-soft: rgb(43 147 111 / .14); --glow-one: rgb(132 205 163 / .38); --glow-two: rgb(94 177 173 / .22); --shadow: 0 16px 40px rgb(25 78 61 / .10); --radius: 11px; }
+    [data-style="moss"] .demo::before { filter: blur(24px); }
+    [data-style="moss"] .side { background: rgb(227 239 229 / .65); }
+    [data-style="moss"] .brand-mark, [data-style="moss"] .nav-item, [data-style="moss"] .metric, [data-style="moss"] .task, [data-style="moss"] .insight, [data-style="moss"] .course { border-radius: 7px; }
+    [data-style="moss"] .nav-item { border-left: 3px solid transparent; }
+    [data-style="moss"] .nav-item.active { border-left-color: var(--accent); background: transparent; color: var(--accent); }
+    [data-style="moss"] .hero { grid-template-columns: minmax(0, 1fr) 190px; border-left: 5px solid var(--accent); border-radius: 10px; }
+    [data-style="moss"] .score { border-radius: 8px; }
+    [data-style="moss"] .metrics { gap: 0; border: 1px solid var(--line); background: var(--surface); }
+    [data-style="moss"] .metric { border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; backdrop-filter: none; }
+    [data-style="moss"] .metric:last-child { border-right: 0; }
+    [data-style="moss"] .plan { grid-template-columns: minmax(0, 1.48fr) minmax(220px, .52fr); }
+    [data-style="moss"] .course { border-radius: 7px; }
+
+    @supports not (backdrop-filter: blur(1px)) { .hero, .metric, .task, .insight, .course, .toast { background: var(--surface-strong); } }
+    @media (prefers-reduced-transparency: reduce) { .hero, .metric, .task, .insight, .course, .toast { background: var(--surface-strong); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+    @media (max-width: 850px) { .gallery-head { grid-template-columns: 1fr; gap: 20px; } .app { grid-template-columns: 1fr; } .side { display: none; } .main { padding: 0 16px 28px; } }
+    @media (max-width: 620px) { .gallery { padding: 22px 14px 40px; } .variation-picker { grid-template-columns: 1fr; } .variation { min-height: 64px; } .variation i { float: left; margin: 4px 9px 0 0; } .topbar { min-height: 55px; } .topbar-right .streak { display: none; } .hero { grid-template-columns: 1fr !important; gap: 16px; padding: 20px; } .hero h2 { font-size: 29px; } .score { width: 145px; min-height: 130px; } .metrics { grid-template-columns: repeat(2, 1fr); } [data-style="moss"] .metric:nth-child(2) { border-right: 0; } [data-style="moss"] .metric:nth-child(-n+2) { border-bottom: 1px solid var(--line); } .plan, .courses { grid-template-columns: 1fr !important; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <main class="gallery">
+    <header class="gallery-head">
+      <div>
+        <h1>从极光玻璃出发，做三种不同的学习首页</h1>
+        <p class="gallery-intro">参考稿保留了半透明材质、渐变光感和轻盈空间。以下三种方案改写了色彩、圆角、信息节奏和首页的注意力焦点，数据与学习流程保持一致。</p>
+      </div>
+      <div class="variation-picker" aria-label="选择视觉方向">
+        <button class="variation" data-style="nebula" aria-pressed="true"><i></i><b>星云深航</b><span>深色专注，适合高年级学生</span></button>
+        <button class="variation" data-style="sunstone" aria-pressed="false"><i></i><b>日珀云层</b><span>明亮鼓励，适合学生端默认</span></button>
+        <button class="variation" data-style="moss" aria-pressed="false"><i></i><b>苔岚实验室</b><span>克制清晰，易扩展到家长教师端</span></button>
+      </div>
+    </header>
+
+    <section class="demo" data-style="nebula" aria-label="向阳学力学生首页原型">
+      <div class="app">
+        <aside class="side">
+          <div class="brand"><span class="brand-mark">阳</span>向阳学力</div>
+          <nav class="nav-section" aria-label="学习导航">
+            <span class="nav-label">学习</span>
+            <button class="nav-item active">学习中心</button>
+            <button class="nav-item">我的课程</button>
+            <button class="nav-item">AI 老师 <span class="nav-count">2</span></button>
+            <button class="nav-item">练习中心</button>
+            <button class="nav-item">错题本 <span class="nav-count">5</span></button>
+          </nav>
+          <nav class="nav-section" aria-label="成长导航">
+            <span class="nav-label">成长</span>
+            <button class="nav-item">成长档案</button>
+            <button class="nav-item">学习日历</button>
+          </nav>
+          <div class="user"><span class="avatar">晨</span><div><strong>陈晓晨</strong><span>五年级</span></div></div>
+        </aside>
+
+        <div class="main">
+          <header class="topbar"><span class="crumb">学习中心</span><div class="topbar-right"><span class="streak">连续学习 12 天</span><span class="tiny-avatar">晨</span></div></header>
+          <div class="content">
+            <section class="hero">
+              <div><p class="kicker">今日学习重点</p><h2>把昨天没想明白的，变成今天的掌握。</h2><p>分数除法还有 2 个易错点。先学一节，再完成微测，系统会更新下一步建议。</p><div class="actions"><button class="primary" data-toast="已打开分数除法学习任务">继续学习</button><button class="secondary" data-toast="已进入我的课程">查看课程</button></div></div>
+              <div class="score"><b>80</b><span>学习指数</span><small>本周上升 6 分</small></div>
+            </section>
+            <section class="metrics" aria-label="学习统计"><div class="metric"><b>4.2h</b><span>本周学习</span></div><div class="metric"><b>486</b><span>累计练习</span></div><div class="metric"><b>83%</b><span>本周正确率</span></div><div class="metric"><b>12 天</b><span>连续学习</span></div></section>
+            <section><div class="section-head"><h3>今天的学习计划</h3><button data-toast="已打开全部学习计划">全部计划</button></div><div class="plan"><div class="task"><span class="task-mark">数</span><div class="task-info"><b>数学 - 分数除法的意义</b><span>预计 25 分钟，已定位昨天的错因</span></div><button class="continue" data-toast="已开始今日学习任务">开始</button></div><div class="insight"><b>完成后进入微测</b><span>回答 3 题后可查看错因讲解与下一步建议。</span></div></div></section>
+            <section><div class="section-head"><h3>最近课程</h3><button data-toast="已打开全部课程">全部课程</button></div><div class="courses"><article class="course"><b>数学 - 分数除法</b><span>已学 7 / 10 课</span><i style="--progress:67%"></i></article><article class="course"><b>语文 - 阅读理解</b><span>已学 3 / 7 课</span><i style="--progress:43%"></i></article><article class="course"><b>英语 - 时态复习</b><span>已学 8 / 11 课</span><i style="--progress:72%"></i></article></div></section>
+          </div>
+        </div>
+      </div>
+      <div class="toast" role="status" aria-live="polite"></div>
+    </section>
+  </main>
+  <script>
+    const demo = document.querySelector('.demo');
+    const variants = document.querySelectorAll('.variation');
+    const toast = document.querySelector('.toast');
+    let timer;
+    variants.forEach((button) => button.addEventListener('click', () => {
+      demo.dataset.style = button.dataset.style;
+      variants.forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+    }));
+    document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => {
+      document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active'));
+      button.classList.add('active');
+    }));
+    document.querySelectorAll('[data-toast]').forEach((button) => button.addEventListener('click', () => {
+      toast.textContent = button.dataset.toast;
+      toast.classList.add('show');
+      clearTimeout(timer);
+      timer = setTimeout(() => toast.classList.remove('show'), 1800);
+    }));
+  </script>
+</body>
+</html>

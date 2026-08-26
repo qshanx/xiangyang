@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>向阳学力 · UI 重构 Demo v2</title>
+<style>
+/* ═══════════════════════════════════════════════
+   向阳学力 ·「日出」设计系统 Demo v2
+   骨架沿用原布局：左侧栏 + 顶栏 + 内容区
+   品牌色沿用：#FFB84D 日出黄 / #6FCF97 青绿
+   ═══════════════════════════════════════════════ */
+:root {
+  --amber: #FFB84D;
+  --amber-deep: #F59300;
+  --amber-soft: #FFF0DA;
+  --coral: #FF7A45;
+  --coral-deep: #F04E23;
+  --green: #4CC38A;
+  --green-deep: #2FA36B;
+  --green-soft: #E8F9F0;
+  --red: #F2564B;
+  --red-soft: #FDECEA;
+  --blue: #5B8DEF;
+  --blue-soft: #EDF3FE;
+  --violet: #9178E8;
+  --violet-soft: #F2EEFD;
+
+  --ink: #33261A;
+  --ink-2: #7A6A58;
+  --ink-3: #B4A48F;
+  --cream: #FFF8EE;
+  --paper: #FFFDF8;
+  --card: #FFFFFF;
+  --line: #F3E7D3;
+
+  --grad-sun: linear-gradient(120deg, #FFD89A 0%, #FFB84D 40%, #FF8A3D 100%);
+  --grad-coral: linear-gradient(120deg, #FFB84D, #FF7A45 70%, #F04E23);
+  --grad-green: linear-gradient(120deg, #8FE3B8, #4CC38A);
+
+  --r-xl: 24px; --r-lg: 18px; --r-md: 14px;
+
+  --sh-1: 0 2px 10px rgba(178, 120, 40, .07);
+  --sh-2: 0 8px 30px rgba(178, 105, 20, .13);
+  --sh-sun: 0 10px 30px rgba(255, 138, 61, .35);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 14px; line-height: 1.65;
+}
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+.num { font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+
+/* ── Demo 切换条 ── */
+.demo-topbar {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; gap: 14px;
+  padding: 9px 22px; background: rgba(51,38,26,.97); color: #F5EBDD;
+}
+.demo-topbar .logo-dot {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #FFD89A, #FF8A3D 70%);
+  box-shadow: 0 0 14px rgba(255,150,60,.6);
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 800; font-size: 13px;
+}
+.demo-title { font-size: 13px; font-weight: 700; }
+.demo-sub { font-size: 11.5px; color: #B7A78F; }
+.demo-tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+.demo-tab { padding: 6px 15px; border-radius: 999px; font-size: 13px; color: #CBBBA2; transition: all .18s; }
+.demo-tab:hover { color: #fff; background: rgba(255,255,255,.1); }
+.demo-tab.active { background: var(--grad-sun); color: #fff; font-weight: 700; box-shadow: 0 4px 14px rgba(255,138,61,.4); }
+.demo-tab .role-mark { opacity: .65; font-size: 11px; margin-right: 4px; }
+
+.screen { display: none; }
+.screen.active { display: block; }
+
+/* ═══════════ 应用骨架（沿用原布局） ═══════════ */
+.app { display: flex; min-height: calc(100vh - 48px); }
+
+/* 左侧栏 220px → 224px，奶油底 + 日出品牌区 */
+.sidebar {
+  width: 224px; flex-shrink: 0;
+  background: linear-gradient(180deg, #FFF3E0 0%, var(--paper) 220px);
+  border-right: 1px solid var(--line);
+  display: flex; flex-direction: column;
+  position: relative;
+}
+.side-brand {
+  padding: 22px 20px 18px;
+  display: flex; align-items: center; gap: 12px;
+  position: relative;
+}
+.b-sun {
+  width: 42px; height: 42px; border-radius: 50%; flex-shrink: 0;
+  background: radial-gradient(circle at 35% 32%, #FFE3B3, #FFB84D 55%, #FF8A3D);
+  box-shadow: 0 6px 18px rgba(255,150,60,.45), inset 0 -3px 6px rgba(240,78,35,.25);
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 800; font-size: 16px;
+}
+.b-name { font-size: 17px; font-weight: 800; letter-spacing: .02em; }
+.b-role { font-size: 11px; color: var(--ink-3); margin-top: 1px; }
+.side-ornament {
+  height: 3px; margin: 0 20px 6px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--amber), var(--green));
+}
+.side-menu { flex: 1; padding: 8px 14px; overflow-y: auto; }
+.nav-sec { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: .12em; padding: 16px 12px 8px; }
+.nav-item {
+  display: flex; align-items: center; gap: 11px;
+  padding: 10px 13px; border-radius: 14px;
+  font-size: 14px; font-weight: 500; color: var(--ink-2);
+  transition: all .18s; cursor: pointer; margin-bottom: 3px;
+}
+.nav-item svg { width: 18px; height: 18px; flex-shrink: 0; }
+.nav-item:hover { background: rgba(255,184,77,.12); color: var(--ink); transform: translateX(2px); }
+.nav-item.active {
+  background: var(--grad-sun); color: #fff; font-weight: 700;
+  box-shadow: var(--sh-sun);
+}
+.nav-item .badge {
+  margin-left: auto; min-width: 20px; text-align: center;
+  font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 999px;
+  background: var(--red); color: #fff;
+}
+.nav-item.active .badge { background: rgba(255,255,255,.28); }
+.side-user {
+  margin: 10px 14px 14px; padding: 12px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg);
+  display: flex; align-items: center; gap: 10px; box-shadow: var(--sh-1);
+}
+.avatar {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: radial-gradient(circle at 35% 30%, #FFD89A, #F59300);
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 800; font-size: 14px;
+  border: 2px solid #fff; box-shadow: 0 3px 8px rgba(245,147,0,.3);
+}
+.who { font-size: 13.5px; font-weight: 700; }
+.who-sub { font-size: 11px; color: var(--ink-3); }
+
+/* 右侧：顶栏 + 内容 */
+.main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  height: 60px; flex-shrink: 0;
+  background: rgba(255, 253, 248, .85); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 14px; padding: 0 28px;
+  position: sticky; top: 48px; z-index: 40;
+}
+.collapse-btn {
+  width: 34px; height: 34px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card);
+  color: var(--ink-2); font-size: 14px; transition: all .15s;
+}
+.collapse-btn:hover { border-color: var(--amber); color: var(--amber-deep); box-shadow: var(--sh-1); }
+.crumb { font-size: 14px; font-weight: 700; }
+.crumb small { display: block; font-size: 11px; color: var(--ink-3); font-weight: 500; }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.streak-pill {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--amber-soft); border: 1px solid #FFDFB0;
+  padding: 5px 13px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 700; color: var(--coral-deep);
+}
+.logout-btn { font-size: 12.5px; color: var(--ink-3); padding: 6px 12px; border-radius: 10px; }
+.logout-btn:hover { color: var(--red); background: var(--red-soft); }
+
+.content { flex: 1; padding: 28px 32px 70px; overflow-x: hidden; }
+.content-inner { max-width: 1160px; margin: 0 auto; }
+@media (max-width: 960px) { .sidebar { display: none; } .content { padding: 18px 16px 50px; } }
+
+/* ── 通用组件 ── */
+.card {
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--r-xl); box-shadow: var(--sh-1);
+  transition: transform .2s, box-shadow .2s;
+}
+.card-hover:hover { transform: translateY(-3px); box-shadow: var(--sh-2); }
+.card-pad { padding: 22px 24px; }
+
+.sec-head { display: flex; align-items: baseline; gap: 10px; margin: 34px 0 16px; }
+.sec-title { font-size: 19px; font-weight: 800; letter-spacing: .01em; }
+.sec-sub { font-size: 12px; color: var(--ink-3); font-weight: 500; }
+.sec-more { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--amber-deep); cursor: pointer; }
+.sec-more:hover { text-decoration: underline; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 22px; border-radius: 14px;
+  font-size: 13.5px; font-weight: 700; transition: all .18s;
+}
+.btn-sun { background: var(--grad-coral); color: #fff; box-shadow: var(--sh-sun); }
+.btn-sun:hover { transform: translateY(-2px); box-shadow: 0 14px 34px rgba(255,110,50,.42); }
+.btn-ghost { border: 1.5px solid var(--line); color: var(--ink-2); background: var(--card); }
+.btn-ghost:hover { border-color: var(--amber); color: var(--amber-deep); }
+.btn-sm { padding: 7px 16px; font-size: 12.5px; border-radius: 11px; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 700; padding: 3px 11px; border-radius: 999px;
+}
+.chip-sun { background: var(--amber-soft); color: var(--coral-deep); }
+.chip-green { background: var(--green-soft); color: var(--green-deep); }
+.chip-red { background: var(--red-soft); color: var(--red); }
+.chip-blue { background: var(--blue-soft); color: var(--blue); }
+.chip-violet { background: var(--violet-soft); color: var(--violet); }
+.chip-gray { background: #F6F0E6; color: var(--ink-2); }
+
+.pbar { height: 8px; border-radius: 4px; background: #F6EEDD; overflow: hidden; }
+.pbar > i { display: block; height: 100%; border-radius: 4px; background: var(--grad-sun); }
+</style>
+</head>
+<body>
+
+<header class="demo-topbar">
+  <div class="logo-dot">阳</div>
+  <div>
+    <span class="demo-title">向阳学力 · UI 重构 Demo v2</span>
+    <span class="demo-sub" style="margin-left:10px;">「日出」风格 · 沿用原布局骨架与品牌色</span>
+  </div>
+  <div style="display:flex; gap:6px; margin-left:18px; font-size:11.5px;">
+    <a href="index.html" style="color:#FFB84D; border:1px solid rgba(255,184,77,.5); padding:3px 10px; border-radius:999px; text-decoration:none;">v2 日出</a>
+    <a href="v3-night.html" style="color:#8D8577; border:1px solid rgba(255,255,255,.12); padding:3px 10px; border-radius:999px; text-decoration:none;">v3 暗夜追光</a>
+    <a href="v4-editorial.html" style="color:#8D8577; border:1px solid rgba(255,255,255,.12); padding:3px 10px; border-radius:999px; text-decoration:none;">v4 素白 Editorial</a>
+  </div>
+  <nav class="demo-tabs">
+    <button class="demo-tab active" data-screen="s-home"><span class="role-mark">学生</span>学习中心</button>
+    <button class="demo-tab" data-screen="s-lesson"><span class="role-mark">学生</span>课程学习</button>
+    <button class="demo-tab" data-screen="s-ai"><span class="role-mark">学生</span>AI 老师</button>
+    <button class="demo-tab" data-screen="t-home"><span class="role-mark">教师</span>工作台</button>
+    <button class="demo-tab" data-screen="p-home"><span class="role-mark">家长</span>首页</button>
+  </nav>
+</header>
+
+<!-- ════════════════════════════════════════
+     屏 1 · 学生端 — 学习中心
+     ════════════════════════════════════════ -->
+<section class="screen active" id="s-home">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-sun">☀</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">学生端 · 家庭自主模式</div></div>
+    </div>
+    <div class="side-ornament"></div>
+    <div class="side-menu">
+      <div class="nav-sec">学习</div>
+      <div class="nav-item active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10.5L12 3l9 7.5V21H3z"/></svg>学习中心</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20V2H6.5A2.5 2.5 0 004 4.5z"/></svg>我的课程</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3a5 5 0 015 5c0 2.5-1.5 4-1.5 4h-7S7 10.5 7 8a5 5 0 015-5z"/><path d="M8 17h8M9.5 21h5"/></svg>AI 老师<span class="badge">2</span></div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>练习中心</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 12l2 2 4-4"/></svg>错题本<span class="badge">5</span></div>
+      <div class="nav-sec">成长</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 21V10M10 21V5M17 21v-8M21 21H3"/></svg>成长档案</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>学习日历</div>
+    </div>
+    <div class="side-user">
+      <div class="avatar">晨</div>
+      <div><div class="who">陈晓晨</div><div class="who-sub">五年级 · 小升初冲刺</div></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">学习中心<small>HOME / DASHBOARD</small></div>
+      <div class="topbar-right">
+        <div class="streak-pill">🔥 连续学习 <b class="num">12</b> 天</div>
+        <div class="avatar" style="width:34px;height:34px;font-size:12.5px;">晨</div>
+        <button class="logout-btn">退出</button>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner">
+
+      <!-- 日出 HERO -->
+      <div style="position:relative; border-radius:28px; overflow:hidden; background:var(--grad-coral); box-shadow:var(--sh-sun);">
+        <!-- 太阳光晕装饰 -->
+        <svg style="position:absolute; right:-60px; top:-70px; opacity:.9;" width="360" height="360" viewBox="0 0 360 360">
+          <circle cx="180" cy="180" r="170" fill="rgba(255,255,255,.07)"/>
+          <circle cx="180" cy="180" r="130" fill="rgba(255,255,255,.09)"/>
+          <circle cx="180" cy="180" r="90" fill="rgba(255,255,255,.13)"/>
+          <circle cx="180" cy="180" r="55" fill="rgba(255,236,200,.95)"/>
+        </svg>
+        <svg style="position:absolute; left:38%; bottom:-30px; opacity:.25;" width="200" height="80" viewBox="0 0 200 80">
+          <ellipse cx="60" cy="70" rx="55" ry="18" fill="#fff"/><ellipse cx="130" cy="74" rx="42" ry="14" fill="#fff"/>
+        </svg>
+        <div style="position:relative; padding:38px 42px 34px; display:flex; align-items:center; gap:40px; flex-wrap:wrap;">
+          <div style="flex:1; min-width:300px; color:#fff;">
+            <div style="font-size:13px; font-weight:600; opacity:.85; letter-spacing:.1em;">8月24日 · 星期一 · 下午好</div>
+            <h1 style="font-size:36px; font-weight:900; letter-spacing:.01em; margin:8px 0 10px; text-shadow:0 2px 12px rgba(240,78,35,.3);">
+              晓晨，向阳而生 🌤
+            </h1>
+            <p style="font-size:14.5px; opacity:.92; max-width:430px;">昨天微测「分数除法」错了 2 题，今天建议先完成 <b>1 个学习闭环</b>，把它变成你的新掌握点。</p>
+            <div style="display:flex; gap:10px; margin-top:20px; flex-wrap:wrap;">
+              <button class="btn" style="background:#fff; color:var(--coral-deep); box-shadow:0 8px 22px rgba(150,60,0,.25);">▶ 继续今日闭环</button>
+              <button class="btn" style="border:1.5px solid rgba(255,255,255,.55); color:#fff;">浏览课程</button>
+            </div>
+          </div>
+          <!-- 学习指数 · 实色卡，避免被光晕穿透 -->
+          <div style="background:rgba(255,251,243,.96); border-radius:24px; padding:20px 26px; display:flex; align-items:center; gap:20px; color:var(--ink); box-shadow:0 12px 30px rgba(150,60,0,.22);">
+            <svg viewBox="0 0 120 120" width="104" height="104">
+              <circle cx="60" cy="60" r="50" fill="none" stroke="#FBE9CF" stroke-width="12"/>
+              <circle cx="60" cy="60" r="50" fill="none" stroke="url(#ringGrad)" stroke-width="12"
+                stroke-dasharray="314" stroke-dashoffset="63" stroke-linecap="round" transform="rotate(-90 60 60)"/>
+              <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB84D"/><stop offset="1" stop-color="#F04E23"/></linearGradient></defs>
+              <text x="60" y="58" text-anchor="middle" fill="#33261A" font-size="34" font-weight="900">80</text>
+              <text x="60" y="78" text-anchor="middle" fill="#B4A48F" font-size="11">学习指数</text>
+            </svg>
+            <div>
+              <div style="font-weight:800; font-size:16px;">稳步上升</div>
+              <div style="font-size:12.5px; color:var(--ink-2); margin-top:4px; line-height:1.7;">
+                本周 <b class="num" style="color:var(--green-deep);">+6</b> 分 · 练习 48 题<br/>正确率 <b class="num">83%</b>
+              </div>
+              <div class="chip chip-sun" style="margin-top:8px;">再完成 2 个闭环可提升</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 数据条：大数字 + 迷你趋势 -->
+      <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:22px;">
+        <div class="card card-pad card-hover" style="display:flex; justify-content:space-between; align-items:center;">
+          <div><div style="font-size:12px; color:var(--ink-3); font-weight:600;">本周学习</div><div class="num" style="font-size:30px; font-weight:900; margin-top:2px;">4.2<span style="font-size:14px; color:var(--ink-3); font-weight:700;">h</span></div></div>
+          <svg width="52" height="34" viewBox="0 0 52 34"><polyline points="2,28 12,22 22,25 32,14 42,16 50,6" fill="none" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/></svg>
+        </div>
+        <div class="card card-pad card-hover" style="display:flex; justify-content:space-between; align-items:center;">
+          <div><div style="font-size:12px; color:var(--ink-3); font-weight:600;">累计练习</div><div class="num" style="font-size:30px; font-weight:900; margin-top:2px;">486<span style="font-size:14px; color:var(--ink-3); font-weight:700;">题</span></div></div>
+          <svg width="52" height="34" viewBox="0 0 52 34"><polyline points="2,26 12,24 22,18 32,19 42,10 50,8" fill="none" stroke="#4CC38A" stroke-width="3" stroke-linecap="round"/></svg>
+        </div>
+        <div class="card card-pad card-hover" style="display:flex; justify-content:space-between; align-items:center;">
+          <div><div style="font-size:12px; color:var(--ink-3); font-weight:600;">正确率</div><div class="num" style="font-size:30px; font-weight:900; margin-top:2px;">83<span style="font-size:14px; color:var(--ink-3); font-weight:700;">%</span></div></div>
+          <svg width="52" height="34" viewBox="0 0 52 34"><polyline points="2,22 12,24 22,16 32,18 42,12 50,10" fill="none" stroke="#5B8DEF" stroke-width="3" stroke-linecap="round"/></svg>
+        </div>
+        <div class="card card-pad card-hover" style="display:flex; justify-content:space-between; align-items:center;">
+          <div><div style="font-size:12px; color:var(--ink-3); font-weight:600;">稳定掌握</div><div class="num" style="font-size:30px; font-weight:900; margin-top:2px;">21<span style="font-size:14px; color:var(--ink-3); font-weight:700;">点</span></div></div>
+          <svg width="52" height="34" viewBox="0 0 52 34"><polyline points="2,30 12,20 22,22 32,12 42,13 50,4" fill="none" stroke="#FF7A45" stroke-width="3" stroke-linecap="round"/></svg>
+        </div>
+      </div>
+
+      <!-- 今日学习闭环 · 大步进器 -->
+      <div class="sec-head"><div class="sec-title">今日学习闭环</div><span class="sec-sub">学一学 → 测一测 → 讲一讲 → 下一步</span><span class="sec-more">什么是学习闭环？</span></div>
+      <div class="card" style="overflow:hidden;">
+        <div style="padding:24px 28px; display:flex; align-items:center; gap:24px; flex-wrap:wrap; border-bottom:2px dashed var(--line); background:linear-gradient(100deg,#FFF6E8, #FFFFFF 60%);">
+          <div style="width:56px; height:56px; border-radius:18px; background:var(--grad-sun); box-shadow:var(--sh-sun); display:flex; align-items:center; justify-content:center; color:#fff; font-size:24px; flex-shrink:0;">📐</div>
+          <div style="flex:1; min-width:240px;">
+            <div style="display:flex; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+              <span class="chip chip-sun">推荐任务 · 约 25 分钟</span>
+              <span class="chip chip-red">分数除法 · 待巩固</span>
+            </div>
+            <div style="font-size:20px; font-weight:900;">数学 · 第 4 单元《分数除法的意义》</div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:2px;">昨天的错因已定位：把「÷2」误当作「÷1/2」</div>
+          </div>
+          <button class="btn btn-sun" style="font-size:14px;">继续学习 →</button>
+        </div>
+        <div style="display:flex; padding:22px 28px; gap:0;">
+          <div style="flex:1; display:flex; gap:12px; align-items:flex-start;">
+            <div style="width:34px;height:34px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;box-shadow:0 4px 10px rgba(76,195,138,.4);">✓</div>
+            <div><div style="font-weight:800;">学一学</div><div style="font-size:12px; color:var(--ink-3);">知识点讲解 8 分钟</div></div>
+          </div>
+          <div style="width:40px; border-top:3px dashed #F0DCC0; margin-top:16px; flex-shrink:0;"></div>
+          <div style="flex:1; display:flex; gap:12px; align-items:flex-start;">
+            <div style="width:34px;height:34px;border-radius:50%;background:var(--grad-coral);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;box-shadow:var(--sh-sun);">2</div>
+            <div><div style="font-weight:800; color:var(--coral-deep);">测一测<span class="chip chip-sun" style="margin-left:6px;">当前</span></div><div style="font-size:12px; color:var(--ink-2);">3 题微测 · 独立作答</div></div>
+          </div>
+          <div style="width:40px; border-top:3px dashed #F0DCC0; margin-top:16px; flex-shrink:0;"></div>
+          <div style="flex:1; display:flex; gap:12px; align-items:flex-start; opacity:.55;">
+            <div style="width:34px;height:34px;border-radius:50%;border:2.5px solid var(--line);color:var(--ink-3);display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;">3</div>
+            <div><div style="font-weight:800;">讲一讲</div><div style="font-size:12px; color:var(--ink-3);">费曼式思路阐述</div></div>
+          </div>
+          <div style="width:40px; border-top:3px dashed #F0DCC0; margin-top:16px; flex-shrink:0;"></div>
+          <div style="flex:1; display:flex; gap:12px; align-items:flex-start; opacity:.55;">
+            <div style="width:34px;height:34px;border-radius:50%;border:2.5px solid var(--line);color:var(--ink-3);display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;">4</div>
+            <div><div style="font-weight:800;">下一步</div><div style="font-size:12px; color:var(--ink-3);">获得明确下一步</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 双栏：任务 / 课程 -->
+      <div style="display:grid; grid-template-columns:1.15fr 1fr; gap:22px;">
+        <div>
+          <div class="sec-head"><div class="sec-title">教师任务</div><span class="sec-more">全部 →</span></div>
+          <div class="card card-pad card-hover" style="border-left:6px solid var(--red); margin-bottom:14px; display:flex; align-items:center; gap:16px;">
+            <div style="flex:1;">
+              <div style="font-weight:800; font-size:15.5px;">语文 · 背诵《少年中国说》节选</div>
+              <div style="font-size:12.5px; color:var(--ink-2); margin-top:4px;">王老师发布 · 截止 <b style="color:var(--red);">今晚 21:00</b> · 还剩 5 小时</div>
+            </div>
+            <button class="btn btn-sun btn-sm">去完成</button>
+          </div>
+          <div class="card card-pad" style="border-left:6px solid var(--blue); opacity:.72; display:flex; align-items:center; gap:16px;">
+            <div style="flex:1;">
+              <div style="font-weight:800; font-size:15.5px;">英语 · Unit 5 单词听写 <span class="chip chip-green" style="margin-left:6px;">已完成</span></div>
+              <div style="font-size:12.5px; color:var(--ink-3); margin-top:4px;">王老师发布 · 昨天已提交</div>
+            </div>
+            <span class="num" style="font-size:22px; font-weight:900; color:var(--green-deep);">92</span>
+          </div>
+
+          <div class="sec-head"><div class="sec-title">推荐任务</div><span class="sec-sub">非强制 · 自己安排</span></div>
+          <div class="card card-pad card-hover" style="display:flex; align-items:center; gap:16px;">
+            <div style="width:46px;height:46px;border-radius:15px;background:var(--violet-soft);color:var(--violet);display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">🎯</div>
+            <div style="flex:1;">
+              <div style="font-weight:800;">分数乘法 · 错题重练（5 题）</div>
+              <div style="font-size:12px; color:var(--ink-2);">基于上周错题生成 · 约 10 分钟</div>
+            </div>
+            <button class="btn btn-ghost btn-sm">安排</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-head"><div class="sec-title">最近课程</div><span class="sec-more">全部 →</span></div>
+          <div class="card card-pad card-hover" style="margin-bottom:14px; display:flex; gap:16px; align-items:center;">
+            <svg viewBox="0 0 60 60" width="56" height="56" style="flex-shrink:0;">
+              <circle cx="30" cy="30" r="25" fill="none" stroke="#FBEEDD" stroke-width="7"/>
+              <circle cx="30" cy="30" r="25" fill="none" stroke="#F59300" stroke-width="7" stroke-dasharray="157" stroke-dashoffset="66" stroke-linecap="round" transform="rotate(-90 30 30)"/>
+              <text x="30" y="35" text-anchor="middle" font-size="14" font-weight="800" fill="#33261A">58%</text>
+            </svg>
+            <div style="flex:1;">
+              <div style="font-weight:800; font-size:15px;">数学 · 五年级上</div>
+              <div style="font-size:12px; color:var(--ink-2); margin-top:2px;">学到 4.2 分数除法的意义 · 14/24 课</div>
+            </div>
+            <a style="color:var(--coral-deep); font-weight:800; font-size:13px; cursor:pointer;">继续 →</a>
+          </div>
+          <div class="card card-pad card-hover" style="display:flex; gap:16px; align-items:center;">
+            <svg viewBox="0 0 60 60" width="56" height="56" style="flex-shrink:0;">
+              <circle cx="30" cy="30" r="25" fill="none" stroke="#EDF3FE" stroke-width="7"/>
+              <circle cx="30" cy="30" r="25" fill="none" stroke="#5B8DEF" stroke-width="7" stroke-dasharray="157" stroke-dashoffset="86" stroke-linecap="round" transform="rotate(-90 30 30)"/>
+              <text x="30" y="35" text-anchor="middle" font-size="14" font-weight="800" fill="#33261A">45%</text>
+            </svg>
+            <div style="flex:1;">
+              <div style="font-weight:800; font-size:15px;">英语 · PEP 五上</div>
+              <div style="font-size:12px; color:var(--ink-2); margin-top:2px;">学到 Unit 5 阅读 · 9/20 课</div>
+            </div>
+            <a style="color:var(--blue); font-weight:800; font-size:13px; cursor:pointer;">继续 →</a>
+          </div>
+
+          <div class="sec-head"><div class="sec-title">薄弱知识点</div><span class="sec-more">错题本 →</span></div>
+          <div class="card card-pad" style="display:flex; flex-direction:column; gap:14px;">
+            <div>
+              <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+                <span class="chip chip-red">数学</span><span style="flex:1; font-weight:700; font-size:13.5px;">分数除法的意义</span>
+                <span class="num" style="font-size:12px; color:var(--red); font-weight:800;">错 3/8 题</span>
+              </div>
+              <div class="pbar"><i style="width:62%; background:linear-gradient(90deg,#FF9D8F,#F2564B);"></i></div>
+            </div>
+            <div>
+              <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+                <span class="chip chip-blue">英语</span><span style="flex:1; font-weight:700; font-size:13.5px;">一般过去时</span>
+                <span class="num" style="font-size:12px; color:var(--ink-3); font-weight:800;">错 2/6 题</span>
+              </div>
+              <div class="pbar"><i style="width:67%; background:linear-gradient(90deg,#9DBCf5,#5B8DEF);"></i></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════════════════════════════════════
+     屏 2 · 学生端 — 课程学习
+     ════════════════════════════════════════ -->
+<section class="screen" id="s-lesson">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-sun">☀</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">数学 · 五年级上</div></div>
+    </div>
+    <div class="side-ornament"></div>
+    <div class="side-menu">
+      <div class="nav-sec">单元</div>
+      <div class="nav-item"><span style="width:18px;text-align:center;color:var(--green-deep);font-weight:800;">✓</span>1 · 小数乘法</div>
+      <div class="nav-item"><span style="width:18px;text-align:center;color:var(--green-deep);font-weight:800;">✓</span>2 · 位置</div>
+      <div class="nav-item"><span style="width:18px;text-align:center;color:var(--green-deep);font-weight:800;">✓</span>3 · 分数乘法</div>
+      <div class="nav-item active"><span style="width:18px;text-align:center;font-weight:800;">4</span>分数除法</div>
+      <div class="nav-item" style="opacity:.45;"><span style="width:18px;text-align:center;">5</span>圆</div>
+      <div class="nav-sec">本单元课时</div>
+      <div class="nav-item" style="font-size:13px;"><span style="width:18px;text-align:center;color:var(--green-deep);font-size:12px;">✓</span>4.1 倒数的认识</div>
+      <div class="nav-item active" style="font-size:13px;"><span style="width:18px;text-align:center;font-size:12px;font-weight:800;">▶</span>4.2 分数除法的意义</div>
+      <div class="nav-item" style="font-size:13px; opacity:.45;"><span style="width:18px;text-align:center;font-size:12px;">○</span>4.3 分数除法计算</div>
+    </div>
+    <div class="side-user" style="display:block;">
+      <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--ink-3); margin-bottom:7px;">
+        <span>本单元进度</span><b class="num" style="color:var(--ink); font-size:13px;">58%</b>
+      </div>
+      <div class="pbar"><i style="width:58%;"></i></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">4.2 分数除法的意义<small>我的课程 › 数学 · 五年级上 › 第 4 单元</small></div>
+      <div class="topbar-right" style="gap:8px;">
+        <span class="chip chip-green">学一学 ✓</span>
+        <span class="chip chip-sun">测一测 · 进行中</span>
+        <span class="chip chip-gray">讲一讲</span>
+        <span class="chip chip-gray">下一步</span>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner">
+      <div style="display:grid; grid-template-columns:1.55fr 1fr; gap:22px; align-items:start;">
+        <div>
+          <!-- 课时头图 -->
+          <div style="border-radius:24px; background:var(--grad-sun); padding:28px 32px; color:#fff; position:relative; overflow:hidden; box-shadow:var(--sh-sun); margin-bottom:20px;">
+            <svg style="position:absolute; right:-40px; top:-50px;" width="220" height="220" viewBox="0 0 220 220">
+              <circle cx="110" cy="110" r="100" fill="rgba(255,255,255,.08)"/><circle cx="110" cy="110" r="68" fill="rgba(255,255,255,.12)"/><circle cx="110" cy="110" r="38" fill="rgba(255,240,215,.9)"/>
+            </svg>
+            <div style="position:relative;">
+              <span class="chip" style="background:rgba(255,255,255,.25); color:#fff;">第 4 单元 · 第 2 课</span>
+              <h1 style="font-size:30px; font-weight:900; margin:10px 0 6px;">分数除法的意义</h1>
+              <p style="font-size:13.5px; opacity:.92;">学习目标：理解意义 · 掌握「除变乘倒数」· 能独立讲清依据</p>
+            </div>
+          </div>
+
+          <!-- 知识点内容 -->
+          <div class="card card-pad" style="font-size:15px;">
+            <p style="margin-bottom:14px;">把 <b style="color:var(--coral-deep); font-size:17px;" class="num">4/5</b> 平均分成 <b class="num">2</b> 份，每份是多少？</p>
+            <p style="color:var(--ink-2); margin-bottom:16px;">分数除法的意义与整数除法相同：已知两个因数的积与其中一个因数，求另一个因数的运算。</p>
+            <div style="background:var(--amber-soft); border:1.5px solid #FFDFB0; border-radius:18px; padding:20px 24px; margin-bottom:16px; position:relative;">
+              <div style="position:absolute; top:-13px; left:20px; background:var(--grad-coral); color:#fff; font-size:12px; font-weight:800; padding:3px 14px; border-radius:999px; box-shadow:var(--sh-sun);">💡 关键转化</div>
+              <div class="num" style="font-size:24px; font-weight:900; margin-top:6px;">4/5 ÷ 2 = 4/5 × 1/2 = <span style="color:var(--coral-deep);">2/5</span></div>
+              <div style="font-size:13px; color:var(--ink-2); margin-top:8px;">除以一个数（0 除外），等于乘这个数的倒数。</div>
+            </div>
+            <p style="color:var(--ink-2);">想一想：为什么可以「除以变乘倒数」？—— 这是微测的高频考点。</p>
+            <div style="display:flex; gap:12px; margin-top:22px; padding-top:20px; border-top:1px solid var(--line);">
+              <button class="btn btn-sun">我学完了，去测一测 →</button>
+              <button class="btn btn-ghost">没看懂，问 AI 老师</button>
+            </div>
+          </div>
+
+          <!-- 微测 -->
+          <div class="card card-pad" style="margin-top:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+              <div style="font-size:18px; font-weight:900;">3 题微测</div>
+              <span class="chip chip-sun">独立作答 · 不看答案</span>
+            </div>
+            <div style="background:var(--cream); border-radius:18px; padding:20px 22px;">
+              <div style="font-weight:800; font-size:16px; margin-bottom:14px;" class="num">第 1 题 · 3/4 ÷ 2 = ？</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <div style="border:2px solid var(--amber-deep); background:#fff; box-shadow:var(--sh-sun); border-radius:14px; padding:12px 18px; font-weight:800; font-size:15px; cursor:pointer;" class="num">A. 3/8</div>
+                <div style="border:2px solid transparent; background:#fff; border:1.5px solid var(--line); border-radius:14px; padding:12px 18px; font-weight:600; color:var(--ink-2); cursor:pointer;" class="num">B. 3/2</div>
+                <div style="border:1.5px solid var(--line); background:#fff; border-radius:14px; padding:12px 18px; font-weight:600; color:var(--ink-2); cursor:pointer;" class="num">C. 1/4</div>
+                <div style="border:1.5px solid var(--line); background:#fff; border-radius:14px; padding:12px 18px; font-weight:600; color:var(--ink-2); cursor:pointer;" class="num">D. 6/4</div>
+              </div>
+              <div style="display:flex; gap:12px; align-items:center; margin-top:16px;">
+                <span class="num" style="font-size:12px; color:var(--ink-3); font-weight:700;">已答 1 / 3</span>
+                <div class="pbar" style="flex:1;"><i style="width:33%;"></i></div>
+                <button class="btn btn-sun btn-sm">提交本题</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右栏 -->
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card card-pad">
+            <div style="font-weight:900; font-size:16px; margin-bottom:14px;">我的掌握状态</div>
+            <div style="display:flex; flex-direction:column; gap:14px;">
+              <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:10px;height:36px;border-radius:5px;background:var(--grad-green);"></div>
+                <div style="flex:1;"><div style="font-weight:700;">分数乘法</div><div style="font-size:11.5px; color:var(--ink-3);">8月21日复测通过</div></div>
+                <span class="chip chip-green">稳定掌握</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:10px;height:36px;border-radius:5px;background:linear-gradient(180deg,#9DBCF5,#5B8DEF);"></div>
+                <div style="flex:1;"><div style="font-weight:700;">倒数的认识</div><div style="font-size:11.5px; color:var(--ink-3);">8月27日安排复测</div></div>
+                <span class="chip chip-blue">初步掌握</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:10px;height:36px;border-radius:5px;background:var(--grad-sun);"></div>
+                <div style="flex:1;"><div style="font-weight:700;">分数除法</div><div style="font-size:11.5px; color:var(--ink-3);">当前课时</div></div>
+                <span class="chip chip-sun">学习中</span>
+              </div>
+            </div>
+            <div style="font-size:11.5px; color:var(--ink-3); margin-top:14px; padding-top:12px; border-top:2px dashed var(--line);">
+              初步掌握需在 3—7 天后复测通过，才记为稳定掌握。
+            </div>
+          </div>
+          <div class="card card-pad" style="background:linear-gradient(130deg,#FFF3E0,#fff); border:1.5px solid #FFDFB0;">
+            <div style="font-weight:900; margin-bottom:6px;">⏰ 复测提醒</div>
+            <div style="font-size:13px; color:var(--ink-2);">「倒数的认识」将在 <b class="num">8 月 27 日</b> 安排复测，通过即为稳定掌握。</div>
+          </div>
+          <div class="card card-pad">
+            <div style="font-weight:900; margin-bottom:10px;">本课学习目标</div>
+            <div style="display:flex; flex-direction:column; gap:9px; font-size:13.5px; color:var(--ink-2);">
+              <div style="display:flex; gap:9px;"><span style="color:var(--green-deep); font-weight:800;">✓</span>理解分数除法的意义</div>
+              <div style="display:flex; gap:9px;"><span style="color:var(--coral-deep); font-weight:800;">●</span>掌握「除变乘倒数」的转化</div>
+              <div style="display:flex; gap:9px;"><span style="color:var(--ink-3); font-weight:800;">○</span>能独立讲清每一步的依据</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════════════════════════════════════
+     屏 3 · 学生端 — AI 老师
+     ════════════════════════════════════════ -->
+<section class="screen" id="s-ai">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-sun">☀</div>
+      <div><div class="b-name">AI 老师</div><div class="b-role">费曼式思路阐述 · 进行中</div></div>
+    </div>
+    <div class="side-ornament"></div>
+    <div class="side-menu">
+      <div class="nav-sec">当前对话</div>
+      <div class="nav-item active"><span style="width:18px;text-align:center;">🗣</span>阐述：分数除法的意义</div>
+      <div class="nav-sec">历史对话</div>
+      <div class="nav-item" style="font-size:13px;"><span style="width:18px;text-align:center;">💬</span>为什么除变乘倒数？</div>
+      <div class="nav-item" style="font-size:13px;"><span style="width:18px;text-align:center;">💬</span>英语过去时练习答疑</div>
+      <div class="nav-item" style="font-size:13px; opacity:.5;"><span style="width:18px;text-align:center;">📷</span>上传试卷 · 8月20日</div>
+    </div>
+    <div class="side-user" style="display:block; font-size:11.5px; color:var(--ink-3); line-height:1.6;">
+      AI 负责追问与预判；正式教师任务仍需老师最终确认。
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">费曼式思路阐述<small>第 2 轮追问 · 不计分</small></div>
+      <div class="topbar-right" style="gap:8px;">
+        <span class="chip chip-green">概念 ✓</span>
+        <span class="chip chip-sun">依据 · 追问中</span>
+        <span class="chip chip-gray">步骤</span>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner" style="max-width:880px;">
+      <div style="display:flex; flex-direction:column; gap:22px;">
+
+        <!-- AI 消息 -->
+        <div style="display:flex; gap:14px;">
+          <div style="width:44px;height:44px;border-radius:16px;background:var(--grad-coral);box-shadow:var(--sh-sun);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;">☀</div>
+          <div class="card" style="padding:16px 20px; max-width:600px; border-radius:6px 22px 22px 22px; font-size:14.5px;">
+            微测 3 题你全对了 👍 按约定，现在请你<b>用自己的话</b>讲讲：<br/><span class="num" style="font-size:16px; font-weight:800;">4/5 ÷ 2</span> 为什么等于 <span class="num" style="font-size:16px; font-weight:800;">4/5 × 1/2</span>？
+          </div>
+        </div>
+
+        <!-- 学生消息 -->
+        <div style="display:flex; gap:14px; justify-content:flex-end;">
+          <div style="padding:16px 20px; max-width:600px; border-radius:22px 6px 22px 22px; background:var(--grad-coral); color:#fff; font-size:14.5px; box-shadow:var(--sh-sun);">
+            因为除以 2 就是平均分成 2 份，取其中 1 份，所以等于乘 1/2。
+          </div>
+          <div class="avatar" style="width:44px;height:44px;border-radius:16px;">晨</div>
+        </div>
+
+        <!-- AI 追问 -->
+        <div style="display:flex; gap:14px;">
+          <div style="width:44px;height:44px;border-radius:16px;background:var(--grad-coral);box-shadow:var(--sh-sun);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;">☀</div>
+          <div>
+            <div class="card" style="padding:16px 20px; max-width:600px; border-radius:6px 22px 22px 22px; font-size:14.5px;">
+              <div style="margin-bottom:10px;">概念说得对！追问一个：<b class="num">3/4 ÷ 1/2</b> 呢？除以一个小于 1 的数，还能说「平均分成 1/2 份」吗？</div>
+              <div style="font-size:13px; color:var(--ink-2); background:var(--cream); border-radius:12px; padding:10px 14px; border:1px dashed #F0DCC0;">
+                💡 提示：可以从「1 里面有几个 1/2」来想，再回到 3/4。
+              </div>
+            </div>
+            <div style="font-size:11.5px; color:var(--ink-3); margin-top:6px; padding-left:6px;">追问目的：检查是否依赖整数除法的直觉 · 不计分</div>
+          </div>
+        </div>
+
+        <!-- 输入区 -->
+        <div class="card" style="padding:14px 16px; border-radius:22px; box-shadow:var(--sh-2);">
+          <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+            <span class="chip chip-gray" style="cursor:pointer; padding:5px 13px;">🎙 语音阐述</span>
+            <span class="chip chip-gray" style="cursor:pointer; padding:5px 13px;">📷 拍题上传</span>
+            <span class="chip chip-gray" style="cursor:pointer; padding:5px 13px;">✏️ 画图说明</span>
+          </div>
+          <div style="display:flex; gap:12px; align-items:center;">
+            <input placeholder="用自己的话回答追问…" style="flex:1; border:none; outline:none; font-size:15px; padding:8px 6px; background:transparent; font-family:inherit; color:var(--ink);" />
+            <button class="btn btn-sun" style="padding:10px 26px;">发送</button>
+          </div>
+        </div>
+
+        <!-- 阐述预判结果 -->
+        <div style="border-radius:24px; padding:2px; background:var(--grad-green); box-shadow:0 10px 30px rgba(76,195,138,.3);">
+          <div style="background:#fff; border-radius:22px; padding:22px 26px;">
+            <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
+              <span style="font-size:22px;">🎉</span>
+              <div style="font-weight:900; font-size:17px;">阐述预判 · 通过后示例</div>
+              <span class="chip chip-green" style="font-size:12.5px;">初步掌握</span>
+              <span style="margin-left:auto; font-size:11.5px; color:var(--ink-3);">预判结果 · 非最终成绩</span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:12px; font-size:13px;">
+              <div style="background:var(--green-soft); border-radius:14px; padding:14px 16px;">概念正确性<br/><b style="color:var(--green-deep); font-size:15px;">✓ 清晰</b></div>
+              <div style="background:var(--green-soft); border-radius:14px; padding:14px 16px;">依据充分性<br/><b style="color:var(--green-deep); font-size:15px;">✓ 充分</b></div>
+              <div style="background:var(--amber-soft); border-radius:14px; padding:14px 16px;">步骤连贯性<br/><b style="color:var(--coral-deep); font-size:15px;">△ 基本连贯</b></div>
+              <div style="background:var(--green-soft); border-radius:14px; padding:14px 16px;">追问应对<br/><b style="color:var(--green-deep); font-size:15px;">✓ 通过 2 轮</b></div>
+            </div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:14px;">下一步：3—7 天后安排复测，通过后记为<b>稳定掌握</b>。已为你生成明日推荐任务。</div>
+          </div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════════════════════════════════════
+     屏 4 · 教师端 — 工作台
+     ════════════════════════════════════════ -->
+<section class="screen" id="t-home">
+<div class="app">
+  <aside class="sidebar" style="background:linear-gradient(180deg,#EAF1FE 0%, var(--paper) 220px);">
+    <div class="side-brand">
+      <div class="b-sun" style="background:radial-gradient(circle at 35% 32%, #B9CFFA, #5B8DEF 60%, #3B6FD4); box-shadow:0 6px 18px rgba(91,141,239,.45);">师</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">教师端 · 班级教学模式</div></div>
+    </div>
+    <div class="side-ornament" style="background:linear-gradient(90deg,#5B8DEF,#4CC38A);"></div>
+    <div class="side-menu">
+      <div class="nav-sec">教学</div>
+      <div class="nav-item active" style="background:linear-gradient(120deg,#7FA6E4,#4A7FD4); box-shadow:0 8px 22px rgba(74,127,212,.35);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>工作台<span class="badge">4</span></div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M21 21v-2a4 4 0 00-3-3.87"/></svg>我的班级</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>发布任务</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20V2H6.5A2.5 2.5 0 004 4.5z"/></svg>教材与知识库</div>
+      <div class="nav-sec">分析</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 21V10M10 21V5M17 21v-8M21 21H3"/></svg>学情分析</div>
+    </div>
+    <div class="side-user">
+      <div class="avatar" style="background:radial-gradient(circle at 35% 30%, #B9CFFA, #3B6FD4); box-shadow:0 3px 8px rgba(74,127,212,.35);">王</div>
+      <div><div class="who">王丽老师</div><div class="who-sub">五年级 3 班 · 语文 / 数学</div></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">工作台<small>五年级 3 班 · 42 名学生</small></div>
+      <div class="topbar-right">
+        <button class="btn btn-sun btn-sm" style="font-size:13px;">＋ 发布教师任务</button>
+        <div class="avatar" style="width:34px;height:34px;font-size:12.5px;background:radial-gradient(circle at 35% 30%, #B9CFFA, #3B6FD4);">王</div>
+        <button class="logout-btn">退出</button>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner">
+      <div style="display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h1 style="font-size:32px; font-weight:900;">下午好，王老师 👋</h1>
+          <p style="color:var(--ink-2); font-size:13.5px; margin-top:4px;">今天有 <b style="color:var(--coral-deep);">4 条教学建议</b>待确认，「分数除法」出现班级性薄弱。</p>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:22px;">
+        <div class="card card-pad card-hover"><div class="num" style="font-size:34px; font-weight:900;">86<span style="font-size:15px; color:var(--ink-3);">%</span></div><div style="font-size:12.5px; color:var(--ink-2); font-weight:600;">昨日任务完成率</div><div class="pbar" style="margin-top:10px;"><i style="width:86%;"></i></div></div>
+        <div class="card card-pad card-hover"><div class="num" style="font-size:34px; font-weight:900; color:var(--red);">6</div><div style="font-size:12.5px; color:var(--ink-2); font-weight:600;">连续未完成推荐任务<span class="chip chip-gray" style="margin-left:4px;">仅线索</span></div></div>
+        <div class="card card-pad card-hover"><div class="num" style="font-size:34px; font-weight:900; color:var(--coral-deep);">3</div><div style="font-size:12.5px; color:var(--ink-2); font-weight:600;">本周班级级薄弱知识点</div></div>
+        <div class="card card-pad card-hover"><div class="num" style="font-size:34px; font-weight:900; color:var(--green-deep);">21</div><div style="font-size:12.5px; color:var(--ink-2); font-weight:600;">本周达成「稳定掌握」人次</div></div>
+      </div>
+
+      <div class="sec-head"><div class="sec-title">教学建议</div><span class="sec-sub">确认发布后才转为正式教师任务</span><span class="sec-more">历史记录 →</span></div>
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        <div class="card card-pad card-hover" style="display:flex; gap:18px; align-items:flex-start;">
+          <div style="width:52px;height:52px;border-radius:17px;background:var(--red-soft);color:var(--red);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">📌</div>
+          <div style="flex:1;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span style="font-weight:900; font-size:16px;">知识点建议 · 分数除法全班性薄弱</span>
+              <span class="chip chip-red">影响面大</span>
+            </div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:5px;">依据：上周微测中 <b class="num">28/42</b> 名学生「分数除法的意义」未达初步掌握；建议安排 1 次 10 分钟课堂回顾 + 一组 5 题订正练习。</div>
+            <div style="display:flex; gap:10px; margin-top:12px;">
+              <button class="btn btn-sun btn-sm">接受并发布</button>
+              <button class="btn btn-ghost btn-sm">修改</button>
+              <button class="btn btn-ghost btn-sm" style="color:var(--ink-3);">忽略</button>
+            </div>
+          </div>
+        </div>
+        <div class="card card-pad card-hover" style="display:flex; gap:18px; align-items:flex-start;">
+          <div style="width:52px;height:52px;border-radius:17px;background:var(--violet-soft);color:var(--violet);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">👥</div>
+          <div style="flex:1;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span style="font-weight:900; font-size:16px;">分组建议 · 复测小组（8 人）</span>
+              <span class="chip chip-violet">复测时机</span>
+            </div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:5px;">陈晓晨、李子墨等 8 人「倒数的认识」已达初步掌握满 3 天，建议明日安排复测（3 题 · 约 8 分钟）。</div>
+            <div style="display:flex; gap:10px; margin-top:12px;">
+              <button class="btn btn-sun btn-sm">接受并发布</button>
+              <button class="btn btn-ghost btn-sm">修改名单</button>
+              <button class="btn btn-ghost btn-sm" style="color:var(--ink-3);">忽略</button>
+            </div>
+          </div>
+        </div>
+        <div class="card card-pad" style="display:flex; gap:18px; align-items:flex-start; opacity:.72;">
+          <div style="width:52px;height:52px;border-radius:17px;background:#F6F0E6;color:var(--ink-2);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">ℹ️</div>
+          <div style="flex:1;">
+            <div style="display:flex; align-items:center; gap:10px;"><span style="font-weight:900; font-size:16px;">事实线索 · 刘一诺连续 3 次未完成推荐任务</span><span class="chip chip-gray">仅线索</span></div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:5px;">推荐任务非强制，系统仅提供事实线索，不生成任务。可选择关注或与学生沟通。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-head"><div class="sec-title">班级掌握热力图 · 数学</div><span class="sec-more">完整学情 →</span></div>
+      <div class="card card-pad">
+        <div style="display:grid; grid-template-columns:120px repeat(6,1fr); gap:8px; font-size:12px; align-items:center;">
+          <div></div>
+          <div style="text-align:center; color:var(--ink-3); font-weight:600;">小数乘法</div><div style="text-align:center; color:var(--ink-3); font-weight:600;">位置</div><div style="text-align:center; color:var(--ink-3); font-weight:600;">分数乘法</div><div style="text-align:center; color:var(--ink-3); font-weight:600;">倒数</div><div style="text-align:center; color:var(--ink-3); font-weight:600;">分数除法</div><div style="text-align:center; color:var(--ink-3); font-weight:600;">圆</div>
+          <div style="color:var(--ink); font-weight:800;">稳定掌握</div>
+          <div class="hm" style="background:#2FA36B; color:#fff;">38</div><div class="hm" style="background:#2FA36B; color:#fff;">40</div><div class="hm" style="background:#5CC493;">31</div><div class="hm" style="background:#93D9B4;">24</div><div class="hm" style="background:#F3C48C;">9</div><div class="hm" style="background:#F6F0E6; color:var(--ink-3);">—</div>
+          <div style="color:var(--ink); font-weight:800;">初步掌握</div>
+          <div class="hm" style="background:#C9EDDA;">3</div><div class="hm" style="background:#C9EDDA;">2</div><div class="hm" style="background:#93D9B4;">8</div><div class="hm" style="background:#93D9B4;">12</div><div class="hm" style="background:#F3C48C;">15</div><div class="hm" style="background:#F6F0E6; color:var(--ink-3);">—</div>
+          <div style="color:var(--ink); font-weight:800;">学习中 / 未达</div>
+          <div class="hm" style="background:#F6F0E6;">1</div><div class="hm" style="background:#F6F0E6;">0</div><div class="hm" style="background:#F3C48C;">3</div><div class="hm" style="background:#F09A5B; color:#fff;">6</div><div class="hm" style="background:#F2564B; color:#fff;">18</div><div class="hm" style="background:#F6F0E6; color:var(--ink-3);">—</div>
+        </div>
+        <style>.hm { text-align:center; padding:13px 0; border-radius:12px; font-weight:800; font-size:14px; font-variant-numeric:tabular-nums; cursor:pointer; transition:transform .15s; } .hm:hover { transform:scale(1.06); }</style>
+        <div style="font-size:11.5px; color:var(--ink-3); margin-top:12px;">单位：人数 · 点击单元格可下钻学生名单（Demo 未实现）</div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════════════════════════════════════
+     屏 5 · 家长端 — 首页
+     ════════════════════════════════════════ -->
+<section class="screen" id="p-home">
+<div class="app">
+  <aside class="sidebar" style="background:linear-gradient(180deg,#E4F6EC 0%, var(--paper) 220px);">
+    <div class="side-brand">
+      <div class="b-sun" style="background:radial-gradient(circle at 35% 32%, #A9E9C6, #4CC38A 60%, #2FA36B); box-shadow:0 6px 18px rgba(76,195,138,.45);">家</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">家长端 · 有限支持</div></div>
+    </div>
+    <div class="side-ornament" style="background:linear-gradient(90deg,#4CC38A,#FFB84D);"></div>
+    <div class="side-menu">
+      <div class="nav-sec">了解孩子</div>
+      <div class="nav-item active" style="background:var(--grad-green); box-shadow:0 8px 22px rgba(76,195,138,.35);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 10.5L12 3l9 7.5V21H3z"/></svg>首页</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 21V10M10 21V5M17 21v-8M21 21H3"/></svg>每周报告</div>
+      <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>支持消息<span class="badge">1</span></div>
+    </div>
+    <div class="side-user">
+      <div class="avatar" style="background:radial-gradient(circle at 35% 30%, #A9E9C6, #2FA36B); box-shadow:0 3px 8px rgba(76,195,138,.35);">陈</div>
+      <div><div class="who">陈先生</div><div class="who-sub">陈晓晨的家长</div></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">首页<small>8月18日 — 8月24日 · 数据来自孩子的学习事实</small></div>
+      <div class="topbar-right">
+        <div class="avatar" style="width:34px;height:34px;font-size:12.5px;background:radial-gradient(circle at 35% 30%, #A9E9C6, #2FA36B);">陈</div>
+        <button class="logout-btn">退出</button>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner" style="max-width:800px;">
+      <h1 style="font-size:32px; font-weight:900;">晓晨这周学得怎么样？</h1>
+      <p style="color:var(--ink-2); margin:4px 0 24px;">整体稳步上升，有 2 个知识点正在巩固，无需额外干预。</p>
+
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:16px;">
+        <div class="card card-pad card-hover" style="text-align:center; padding-top:26px; padding-bottom:26px;">
+          <div class="num" style="font-size:38px; font-weight:900;">4.2<span style="font-size:16px; color:var(--ink-3);">h</span></div>
+          <div style="font-size:12.5px; color:var(--ink-2); font-weight:600; margin:2px 0 10px;">本周学习时长</div>
+          <span class="chip chip-green">↑ 比上周多 40 分钟</span>
+        </div>
+        <div class="card card-pad card-hover" style="text-align:center; padding-top:26px; padding-bottom:26px;">
+          <div class="num" style="font-size:38px; font-weight:900;">7</div>
+          <div style="font-size:12.5px; color:var(--ink-2); font-weight:600; margin:2px 0 10px;">完成学习闭环</div>
+          <span class="chip chip-green">4 个达初步掌握</span>
+        </div>
+        <div class="card card-pad card-hover" style="text-align:center; padding-top:26px; padding-bottom:26px;">
+          <div class="num" style="font-size:38px; font-weight:900; color:var(--coral-deep);">2</div>
+          <div style="font-size:12.5px; color:var(--ink-2); font-weight:600; margin:2px 0 10px;">待巩固知识点</div>
+          <span class="chip chip-sun">已有复习安排</span>
+        </div>
+      </div>
+
+      <div class="sec-head"><div class="sec-title">本周亮点</div></div>
+      <div style="border-radius:24px; padding:2px; background:var(--grad-green); box-shadow:0 10px 30px rgba(76,195,138,.25);">
+        <div style="background:#fff; border-radius:22px; padding:20px 24px; display:flex; gap:16px; align-items:flex-start;">
+          <span style="font-size:26px;">🌟</span>
+          <div style="font-size:14.5px; line-height:1.8;">
+            晓晨在「分数乘法」复测中全部独立答对，达到<b style="color:var(--green-deep);">稳定掌握</b>；英语听写连续 3 次 90 分以上。数学「分数除法」正在巩固中，系统已安排复习。
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-head"><div class="sec-title">任务关联提醒</div><span class="sec-sub">围绕已有任务的有限支持</span></div>
+      <div class="card card-pad">
+        <div style="font-size:15px; margin-bottom:4px;"><b>晓晨今天有一项教师任务：</b>语文背诵《少年中国说》节选，截止 <b style="color:var(--red);">今晚 21:00</b>。</div>
+        <div style="font-size:12.5px; color:var(--ink-3); margin-bottom:14px;">提醒围绕这项已有任务发送，不会创建新任务。</div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-sun btn-sm">发送温馨提醒</button>
+          <button class="btn btn-ghost btn-sm">约定完成后时间</button>
+          <button class="btn btn-ghost btn-sm" style="color:var(--ink-3);">今天不提醒</button>
+        </div>
+        <div style="font-size:12px; color:var(--ink-3); margin-top:14px; padding-top:12px; border-top:2px dashed var(--line);">
+          晓晨可确认、稍后完成或重新安排时间 · 今日还可发送 <b class="num">1</b> 条
+        </div>
+      </div>
+
+      <div class="sec-head"><div class="sec-title">您可以这样支持</div></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+        <div class="card card-pad card-hover" style="border-top:5px solid var(--green);">
+          <div style="font-weight:900; margin-bottom:6px;">✅ 推荐</div>
+          <div style="font-size:13px; color:var(--ink-2);">肯定努力过程、提供安静的学习时间、查看每周报告</div>
+        </div>
+        <div class="card card-pad" style="border-top:5px solid #E3D7C3; opacity:.85;">
+          <div style="font-weight:900; margin-bottom:6px;">🚫 不需要</div>
+          <div style="font-size:13px; color:var(--ink-2);">代替讲题、额外布置任务、实时催促——交给系统和老师</div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<footer style="text-align:center; padding:26px 16px 38px; color:var(--ink-3); font-size:12px; border-top:1px solid var(--line); background:var(--paper);">
+  向阳学力 UI 重构 Demo v2 ·「日出」风格 · 沿用原布局骨架（侧边栏 + 顶栏 + 内容区）与品牌色 · 静态原型
+</footer>
+
+<script>
+const tabs = document.querySelectorAll('.demo-tab');
+const screens = document.querySelectorAll('.screen');
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => x.classList.remove('active'));
+  screens.forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  document.getElementById(t.dataset.screen).classList.add('active');
+  window.scrollTo(0, 0);
+}));
+</script>
+</body>
+</html>

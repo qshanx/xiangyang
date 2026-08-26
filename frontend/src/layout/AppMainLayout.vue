@@ -7,7 +7,7 @@
       :inert="isMobile && isCollapsed"
     >
       <div class="sidebar-header">
-        <span class="sidebar-logo">☀️</span>
+        <img class="sidebar-logo" :src="logoMark" alt="向阳学力" />
         <span v-show="!isCollapsed" class="sidebar-title">向阳学力</span>
       </div>
 
@@ -62,6 +62,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import logoMark from '@/assets/brand/logo-mark.png'
 
 defineProps<{
   userName?: string
@@ -128,8 +129,13 @@ function handleLogout() {
 }
 
 .sidebar-logo {
-  font-size: 24px;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  object-fit: cover;
   flex-shrink: 0;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(255, 149, 0, 0.25);
 }
 
 .sidebar-title {
@@ -142,7 +148,7 @@ function handleLogout() {
 .sidebar-ornament {
   height: 2px;
   margin: 0 16px;
-  background: linear-gradient(90deg, var(--color-primary), var(--color-secondary));
+  background: linear-gradient(90deg, var(--color-secondary), var(--color-primary));
   border-radius: 1px;
   flex-shrink: 0;
 }
@@ -228,7 +234,15 @@ function handleLogout() {
 }
 
 .user-avatar {
-  font-size: 20px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark));
+  color: #fff;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .user-name {

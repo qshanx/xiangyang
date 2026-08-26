@@ -1,11 +1,7 @@
 <template>
   <div class="login-page">
     <div class="auth-brand">
-      <div class="auth-brand-icon">
-        <svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFB84D" opacity="0.15"/><circle cx="24" cy="24" r="16" fill="#FFD93D" opacity="0.3"/><circle cx="24" cy="24" r="11" fill="#FFB84D"/><circle cx="20" cy="20" r="3" fill="#FFEDB3" opacity="0.6"/><circle cx="28" cy="22" r="2" fill="#FFEDB3" opacity="0.5"/></svg>
-      </div>
-      <h1 class="auth-brand-title">向阳学力</h1>
-      <p class="auth-brand-slogan">让成绩向上，让少年向阳</p>
+      <img class="auth-brand-logo" :src="logoFull" alt="向阳学力 · 让成绩向上，让少年向阳" />
     </div>
 
     <RoleSelector v-model="selectedRole" />
@@ -50,6 +46,7 @@
 import { ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import logoFull from '@/assets/brand/logo.png'
 import type { UserRole } from '@/types'
 import RoleSelector from './components/RoleSelector.vue'
 import PasswordLoginForm from './components/PasswordLoginForm.vue'
@@ -127,6 +124,12 @@ async function handleSmsLogin(params: {
 .auth-brand {
   text-align: center;
   margin-bottom: var(--space-xl);
+}
+
+.auth-brand-logo {
+  width: 210px;
+  height: auto;
+  display: inline-block;
 }
 
 .auth-brand-icon {

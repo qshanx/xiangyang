@@ -1,179 +1,75 @@
 <template>
   <div class="landing-page">
 
-    <!-- ════ HERO SECTION — SVG ILLUSTRATION STYLE ════ -->
+    <!-- ════ HERO SECTION — 官网主视觉风格 ════ -->
     <section class="hero-section">
-      <!-- Sky gradient background -->
-      <div class="hero-sky-bg"></div>
-
-      <!-- Sun (SVG) -->
-      <div class="hero-sun-container">
-        <svg viewBox="0 0 160 160" class="hero-sun-svg">
-          <defs>
-            <radialGradient id="sunGrad" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stop-color="#FFF2C9" />
-              <stop offset="60%" stop-color="#FFD93D" />
-              <stop offset="100%" stop-color="#FFB84D" stop-opacity="0" />
-            </radialGradient>
-          </defs>
-          <!-- Rays -->
-          <g opacity="0.2" class="sun-rays">
-            <line x1="80" y1="5" x2="80" y2="25" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-            <line x1="80" y1="135" x2="80" y2="155" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-            <line x1="5" y1="80" x2="25" y2="80" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-            <line x1="135" y1="80" x2="155" y2="80" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-            <line x1="22" y1="22" x2="36" y2="36" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-            <line x1="124" y1="124" x2="138" y2="138" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-            <line x1="124" y1="22" x2="138" y2="36" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-            <line x1="22" y1="124" x2="36" y2="138" stroke="#FFB84D" stroke-width="3" stroke-linecap="round"/>
-          </g>
-          <!-- Sun body -->
-          <circle cx="80" cy="80" r="40" fill="url(#sunGrad)" />
-          <circle cx="80" cy="80" r="28" fill="#FFD93D" />
-          <circle cx="70" cy="72" r="5" fill="#FFEDB3" opacity="0.6"/>
-          <circle cx="88" cy="68" r="3" fill="#FFEDB3" opacity="0.5"/>
-          <circle cx="82" cy="88" r="4" fill="#FFEDB3" opacity="0.4"/>
-        </svg>
-      </div>
-
-      <!-- Clouds (SVG) -->
-      <div class="hero-cloud cloud-1">
-        <svg viewBox="0 0 120 60" width="120" height="60">
-          <ellipse cx="40" cy="40" rx="35" ry="20" fill="white" opacity="0.8"/>
-          <ellipse cx="65" cy="30" rx="30" ry="22" fill="white" opacity="0.85"/>
-          <ellipse cx="85" cy="38" rx="28" ry="18" fill="white" opacity="0.8"/>
-          <ellipse cx="55" cy="42" rx="40" ry="15" fill="#F0F8FF" opacity="0.5"/>
-        </svg>
-      </div>
-      <div class="hero-cloud cloud-2">
-        <svg viewBox="0 0 100 50" width="90" height="45">
-          <ellipse cx="35" cy="33" rx="28" ry="16" fill="white" opacity="0.75"/>
-          <ellipse cx="55" cy="25" rx="25" ry="18" fill="white" opacity="0.8"/>
-          <ellipse cx="70" cy="32" rx="22" ry="14" fill="white" opacity="0.75"/>
-        </svg>
-      </div>
+      <!-- 蓝天绿野背景 -->
+      <div class="hero-bg" :style="{ backgroundImage: `url(${heroMeadow})` }"></div>
+      <div class="hero-bg-mask"></div>
 
       <!-- Content -->
-      <div class="hero-content">
-        <!-- Children illustrations (SVG) -->
-        <div class="hero-children">
-          <!-- Child 1: Reading -->
-          <div class="child-figure">
-            <svg viewBox="0 0 50 60" width="40" height="48">
-              <circle cx="25" cy="12" r="8" fill="#F5A623"/>
-              <path d="M25 20c-8 0-15 6-15 14h30c0-8-7-14-15-14z" fill="#F5A623"/>
-              <rect x="18" y="28" width="14" height="6" rx="1" fill="#6FCF97"/>
-              <rect x="22" y="22" width="6" height="12" rx="1" fill="#FFB84D"/>
-            </svg>
-            <span class="child-label">阅读</span>
-          </div>
-          <!-- Child 2: Writing -->
-          <div class="child-figure">
-            <svg viewBox="0 0 50 60" width="40" height="48">
-              <circle cx="25" cy="12" r="8" fill="#6FCF97"/>
-              <path d="M25 20c-8 0-15 6-15 14h30c0-8-7-14-15-14z" fill="#6FCF97"/>
-              <rect x="16" y="28" width="18" height="4" rx="1" fill="#fff"/>
-              <rect x="18" y="27" width="3" height="6" rx="0.5" fill="#FFB84D"/>
-            </svg>
-            <span class="child-label">书写</span>
-          </div>
-          <!-- Child 3: Running -->
-          <div class="child-figure">
-            <svg viewBox="0 0 50 60" width="40" height="48">
-              <circle cx="25" cy="12" r="8" fill="#409EFF"/>
-              <path d="M25 22c-6 0-12 5-12 12h24c0-7-6-12-12-12z" fill="#409EFF"/>
-              <path d="M20 32l-3 12h5l1-8 3 8h5l-3-12" fill="#409EFF" opacity="0.8"/>
-            </svg>
-            <span class="child-label">运动</span>
-          </div>
-          <!-- Child 4: Talking -->
-          <div class="child-figure">
-            <svg viewBox="0 0 50 60" width="40" height="48">
-              <circle cx="25" cy="12" r="8" fill="#E6A23C"/>
-              <path d="M25 20c-8 0-15 6-15 14h30c0-8-7-14-15-14z" fill="#E6A23C"/>
-              <ellipse cx="25" cy="32" rx="10" ry="5" fill="#fff" opacity="0.6"/>
-              <path d="M20 30l3 4 6-6" stroke="#E6A23C" stroke-width="1.5" fill="none"/>
-            </svg>
-            <span class="child-label">交流</span>
-          </div>
-        </div>
-
-        <!-- Parents (SVG) -->
-        <div class="hero-parents">
-          <svg viewBox="0 0 120 40" width="120" height="40">
-            <!-- Parent 1 -->
-            <circle cx="35" cy="10" r="7" fill="#FFB84D"/>
-            <path d="M35 18c-7 0-13 5-13 12h26c0-7-6-12-13-12z" fill="#FFB84D"/>
-            <!-- Parent 2 -->
-            <circle cx="85" cy="10" r="7" fill="#6FCF97"/>
-            <path d="M85 18c-7 0-13 5-13 12h26c0-7-6-12-13-12z" fill="#6FCF97"/>
-            <!-- Child in middle (small) -->
-            <circle cx="60" cy="22" r="5" fill="#F5A623"/>
-            <path d="M60 28c-4 0-7 3-7 7h14c0-4-3-7-7-7z" fill="#F5A623"/>
-            <!-- Arms connecting (parental care) -->
-            <path d="M35 24c5 3 15 3 20 0" stroke="#FFB84D" stroke-width="1.2" fill="none" opacity="0.5"/>
-            <path d="M85 24c-5 3-15 3-20 0" stroke="#6FCF97" stroke-width="1.2" fill="none" opacity="0.5"/>
-          </svg>
-        </div>
-
-        <h1 class="hero-title">让成绩向上，让少年向阳</h1>
+      <div class="hero-content page-container">
+        <span class="hero-badge">智慧学习 · 相伴成长</span>
+        <h1 class="hero-title">
+          <span class="hero-title-navy">让成绩向上，</span><span class="hero-title-gradient">让少年向阳</span>
+        </h1>
         <p class="hero-desc">陪伴每一个孩子发现潜力，提升学力，快乐成长</p>
-        <p class="hero-sub">小学三年级 — 九年级 · 智能学习成长平台</p>
+        <p class="hero-sub">小初高 · 智能学习成长平台</p>
+
+        <!-- 四个特性小卡 -->
+        <div class="hero-features">
+          <div class="hero-feature">
+            <span class="hf-icon hf-icon-blue"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+            <span class="hf-title">高效学习</span>
+            <span class="hf-desc">效果看得见</span>
+          </div>
+          <div class="hero-feature">
+            <span class="hf-icon hf-icon-orange"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
+            <span class="hf-title">省时省力</span>
+            <span class="hf-desc">提升更轻松</span>
+          </div>
+          <div class="hero-feature">
+            <span class="hf-icon hf-icon-green"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg></span>
+            <span class="hf-title">个性化学习</span>
+            <span class="hf-desc">定制专属方案</span>
+          </div>
+          <div class="hero-feature">
+            <span class="hf-icon hf-icon-navy"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span>
+            <span class="hf-title">精准定位问题</span>
+            <span class="hf-desc">科学分析诊断</span>
+          </div>
+        </div>
+
         <div class="hero-actions">
           <router-link to="/register" class="btn-primary">
             <svg viewBox="0 0 20 20" width="18" height="18" style="vertical-align:middle;margin-right:6px"><path d="M10 2a1 1 0 011 1v6h6a1 1 0 110 2h-6v6a1 1 0 11-2 0v-6H3a1 1 0 010-2h6V3a1 1 0 011-1z" fill="currentColor"/></svg>
             开始使用
           </router-link>
           <a href="#features" class="btn-outline">
-            <svg viewBox="0 0 20 20" width="18" height="18" style="vertical-align:middle;margin-right:6px"><path d="M10 18a8 8 0 100-16 8 8 0 000 16zM9 7a1 1 0 012 0v4a1 1 0 01-2 0V7zm1 8a1 1 0 100-2 1 1 0 000 2z" fill="currentColor"/></svg>
+            <svg viewBox="0 0 20 20" width="16" height="16" style="vertical-align:middle;margin-right:6px"><circle cx="10" cy="10" r="9" fill="currentColor" opacity="0.15"/><path d="M8 6l5 4-5 4V6z" fill="currentColor"/></svg>
             了解更多
           </a>
         </div>
       </div>
 
-      <!-- Grass -->
-      <div class="hero-grass">
-        <svg viewBox="0 0 1440 120" preserveAspectRatio="none" class="grass-svg">
-          <path d="M0,80 Q240,20 480,60 T960,40 T1440,70 L1440,120 L0,120 Z" fill="#7ECBA1"/>
-          <path d="M0,95 Q300,50 600,75 T1200,65 T1440,90 L1440,120 L0,120 Z" fill="#6FCF97" opacity="0.6"/>
-        </svg>
-      </div>
-
-      <!-- Flowers (SVG) -->
-      <div class="hero-flowers">
-        <svg viewBox="0 0 30 30" width="28" height="28" class="flower">
-          <circle cx="15" cy="20" r="3" fill="#6FCF97"/>
-          <circle cx="12" cy="15" r="4" fill="#FFB84D"/>
-          <circle cx="18" cy="15" r="4" fill="#FFB84D"/>
-          <circle cx="15" cy="12" r="4" fill="#FFD89A"/>
-          <circle cx="15" cy="15" r="2.5" fill="#E6A030"/>
-        </svg>
-        <svg viewBox="0 0 30 30" width="24" height="24" class="flower flower-offset">
-          <circle cx="15" cy="20" r="2.5" fill="#6FCF97"/>
-          <circle cx="12.5" cy="15.5" r="3.5" fill="#FF8A80"/>
-          <circle cx="17.5" cy="15.5" r="3.5" fill="#FF8A80"/>
-          <circle cx="15" cy="12.5" r="3.5" fill="#FFAB91"/>
-          <circle cx="15" cy="15" r="2" fill="#E6A030"/>
-        </svg>
-        <svg viewBox="0 0 30 30" width="28" height="28" class="flower">
-          <circle cx="15" cy="20" r="3" fill="#6FCF97"/>
-          <circle cx="12" cy="15" r="4" fill="#FFB84D"/>
-          <circle cx="18" cy="15" r="4" fill="#FFB84D"/>
-          <circle cx="15" cy="12" r="4" fill="#FFD89A"/>
-          <circle cx="15" cy="15" r="2.5" fill="#E6A030"/>
-        </svg>
-        <svg viewBox="0 0 30 30" width="22" height="22" class="flower flower-sm">
-          <circle cx="15" cy="19" r="2" fill="#6FCF97"/>
-          <circle cx="15" cy="15" r="6" fill="#FFB84D" opacity="0.8"/>
-          <circle cx="15" cy="15" r="2.5" fill="#E6A030"/>
-        </svg>
-        <svg viewBox="0 0 30 30" width="28" height="28" class="flower">
-          <circle cx="15" cy="20" r="3" fill="#6FCF97"/>
-          <circle cx="12" cy="15" r="4" fill="#FFB84D"/>
-          <circle cx="18" cy="15" r="4" fill="#FFB84D"/>
-          <circle cx="15" cy="12" r="4" fill="#FFD89A"/>
-          <circle cx="15" cy="15" r="2.5" fill="#E6A030"/>
-        </svg>
+      <!-- 底部数据条 -->
+      <div class="hero-stats page-container">
+        <div class="stat-item">
+          <span class="stat-ico stat-ico-blue"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg></span>
+          <div class="stat-txt"><strong>50万+</strong><span>学生在使用</span></div>
+        </div>
+        <div class="stat-item">
+          <span class="stat-ico stat-ico-green"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg></span>
+          <div class="stat-txt"><strong>5000+</strong><span>学校的信赖选择</span></div>
+        </div>
+        <div class="stat-item">
+          <span class="stat-ico stat-ico-orange"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10"/><path d="M18 20V5"/><path d="M6 20v-4"/></svg></span>
+          <div class="stat-txt"><strong>98%</strong><span>家长满意度</span></div>
+        </div>
+        <div class="stat-item">
+          <span class="stat-ico stat-ico-navy"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M8.5 13.5L7 22l5-3 5 3-1.5-8.5"/></svg></span>
+          <div class="stat-txt"><strong>持续提升</strong><span>学力与成长</span></div>
+        </div>
       </div>
     </section>
 
@@ -268,6 +164,8 @@
 </template>
 
 <script setup lang="ts">
+import heroMeadow from '@/assets/brand/hero-meadow.png'
+
 const steps = [
   { icon: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>', label: '学', desc: '预习新课，掌握知识' },
   { icon: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>', label: '练', desc: '同步练习，巩固所学' },
@@ -279,9 +177,9 @@ const steps = [
 ]
 
 const advantages = [
-  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF5E6"/><path d="M16 20l8-6 8 6v10a2 2 0 01-2 2H18a2 2 0 01-2-2V20z" fill="#FFB84D"/><path d="M20 22h8M20 26h6M20 30h4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>', title: '知识花园', desc: '汇集优质教学资源，贴合教材版本同步更新' },
-  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#F0FAF4"/><circle cx="24" cy="20" r="8" fill="#6FCF97"/><path d="M24 30l-8 12h16l-8-12z" fill="#6FCF97"/><path d="M24 10v4M24 26v2M18 16l3 3M27 16l-3 3" stroke="#6FCF97" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/></svg>', title: '专属向导', desc: '为每个孩子定制学习路径与方法，因材施教' },
-  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF5E6"/><circle cx="24" cy="18" r="6" fill="#E6A030"/><ellipse cx="24" cy="32" rx="10" ry="6" fill="#FFB84D"/><rect x="19" y="28" width="10" height="2" rx="1" fill="#fff"/><line x1="24" y1="24" x2="24" y2="28" stroke="#E6A030" stroke-width="1.5"/></svg>', title: '成长大脑', desc: '智能分析学习数据，给出成长建议报告' },
+  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF3E0"/><path d="M16 20l8-6 8 6v10a2 2 0 01-2 2H18a2 2 0 01-2-2V20z" fill="#FF9500"/><path d="M20 22h8M20 26h6M20 30h4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>', title: '知识花园', desc: '汇集优质教学资源，贴合教材版本同步更新' },
+  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#F0F7E4"/><circle cx="24" cy="20" r="8" fill="#7CB518"/><path d="M24 30l-8 12h16l-8-12z" fill="#7CB518"/><path d="M24 10v4M24 26v2M18 16l3 3M27 16l-3 3" stroke="#7CB518" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/></svg>', title: '专属向导', desc: '为每个孩子定制学习路径与方法，因材施教' },
+  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF3E0"/><circle cx="24" cy="18" r="6" fill="#FF7A00"/><ellipse cx="24" cy="32" rx="10" ry="6" fill="#FF9500"/><rect x="19" y="28" width="10" height="2" rx="1" fill="#fff"/><line x1="24" y1="24" x2="24" y2="28" stroke="#FF7A00" stroke-width="1.5"/></svg>', title: '成长大脑', desc: '智能分析学习数据，给出成长建议报告' },
 ]
 
 const grades = [
@@ -289,95 +187,72 @@ const grades = [
   { id: 4, name: '六年级' }, { id: 5, name: '七年级' }, { id: 6, name: '八年级' }, { id: 7, name: '九年级' },
 ]
 
-const stars = Array(5).fill('').map(() => '<svg viewBox="0 0 20 20" width="16" height="16" style="display:inline;color:#FFB84D"><path d="M10 1l2.39 4.84L18 6.68l-4 3.88.94 5.5L10 13.43l-4.94 2.63.94-5.5-4-3.88 5.61-.84L10 1z" fill="currentColor"/></svg>').join('')
+const stars = Array(5).fill('').map(() => '<svg viewBox="0 0 20 20" width="16" height="16" style="display:inline;color:#FF9500"><path d="M10 1l2.39 4.84L18 6.68l-4 3.88.94 5.5L10 13.43l-4.94 2.63.94-5.5-4-3.88 5.61-.84L10 1z" fill="currentColor"/></svg>').join('')
 
-const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 12h14M13 5l7 7-7 7" stroke="#FFB84D" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 12h14M13 5l7 7-7 7" stroke="#FF9500" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 </script>
 
 <style scoped>
 /* ════ HERO ════ */
 .hero-section {
   position: relative;
-  min-height: 85vh;
+  min-height: 100vh;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: center;
   overflow: hidden;
+  padding-top: var(--navbar-height);
 }
 
-.hero-sky-bg {
+.hero-bg {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, #E8F4FD 0%, #FEF9E7 50%, #FFFDF8 100%);
+  background-size: cover;
+  background-position: center 30%;
   pointer-events: none;
 }
 
-.hero-sun-container {
+.hero-bg-mask {
   position: absolute;
-  top: 5%;
-  right: 12%;
-  width: 140px;
-  height: 140px;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(255,255,255,.88) 0%, rgba(255,255,255,.55) 45%, rgba(255,255,255,.05) 75%);
   pointer-events: none;
-  animation: sun-pulse 4s ease-in-out infinite;
 }
-
-.hero-sun-svg { width: 100%; height: 100%; }
-
-.sun-rays { animation: sun-rotate 8s linear infinite; transform-origin: 80px 80px; }
-
-.hero-cloud { position: absolute; pointer-events: none; opacity: 0.85; }
-
-.cloud-1 { top: 10%; left: 8%; animation: cloud-drift 7s ease-in-out infinite; }
-
-.cloud-2 { top: 22%; left: 35%; animation: cloud-drift 9s ease-in-out infinite 2s; }
 
 .hero-content {
   position: relative;
   z-index: 1;
-  text-align: center;
-  padding: var(--space-xl);
-  max-width: 700px;
+  width: 100%;
+  padding-top: var(--space-3xl);
+  padding-bottom: var(--space-2xl);
 }
 
-.hero-children {
-  display: flex;
-  justify-content: center;
-  gap: 28px;
+.hero-badge {
+  display: inline-block;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--color-brand-blue-bg);
+  color: var(--color-brand-blue-dark);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 1px;
   margin-bottom: var(--space-lg);
-}
-
-.child-figure {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  animation: child-bob 3s ease-in-out infinite;
-}
-
-.child-figure:nth-child(2) { animation-delay: 0.4s; }
-.child-figure:nth-child(3) { animation-delay: 0.8s; }
-.child-figure:nth-child(4) { animation-delay: 1.2s; }
-
-.child-label {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-medium);
-}
-
-.hero-parents {
-  margin-bottom: var(--space-lg);
-  opacity: 0.7;
-  display: flex;
-  justify-content: center;
 }
 
 .hero-title {
-  font-size: var(--font-size-3xl);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
+  font-size: 52px;
+  font-weight: 900;
   margin-bottom: var(--space-md);
-  line-height: 1.3;
+  line-height: 1.25;
+}
+
+.hero-title-navy { color: var(--color-brand-navy); }
+
+.hero-title-gradient {
+  background: linear-gradient(100deg, var(--color-secondary) 10%, var(--color-brand-blue) 90%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .hero-desc {
@@ -389,75 +264,125 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .hero-sub {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
+  letter-spacing: 2px;
   margin-bottom: var(--space-xl);
 }
+
+/* 四个特性小卡 */
+.hero-features {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 200px));
+  gap: var(--space-md);
+  margin-bottom: var(--space-xl);
+}
+
+.hero-feature {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(6px);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  box-shadow: var(--shadow-sm);
+  transition: all var(--transition-normal);
+}
+
+.hero-feature:hover { transform: translateY(-4px); box-shadow: var(--shadow-card-hover); }
+
+.hf-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.hf-icon-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
+.hf-icon-orange { background: var(--color-primary-bg); color: var(--color-primary-dark); }
+.hf-icon-green { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
+.hf-icon-navy { background: #E8EEF9; color: var(--color-brand-navy); }
+
+.hf-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); color: var(--color-text-primary); }
+.hf-desc { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 
 .hero-actions {
   display: flex;
   gap: var(--space-md);
-  justify-content: center;
 }
 
-/* Grass */
-.hero-grass {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 120px;
-  pointer-events: none;
+/* 底部数据条 */
+.hero-stats {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  margin-top: var(--space-xl);
+  margin-bottom: var(--space-2xl);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(8px);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  padding: var(--space-lg) var(--space-xl);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-lg);
 }
 
-.grass-svg { width: 100%; height: 100%; }
+.stat-item { display: flex; align-items: center; gap: var(--space-md); }
 
-/* Flowers */
-.hero-flowers {
-  position: absolute;
-  bottom: 30px;
-  left: 50%;
-  transform: translateX(-50%);
+.stat-ico {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-md);
   display: flex;
-  gap: 18px;
-  pointer-events: none;
-  z-index: 2;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.flower { animation: sway 3s ease-in-out infinite; }
-.flower-offset { animation-delay: 0.5s; }
-.flower-sm { animation-delay: 1s; }
+.stat-ico-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
+.stat-ico-green { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
+.stat-ico-orange { background: var(--color-primary-bg); color: var(--color-primary-dark); }
+.stat-ico-navy { background: #E8EEF9; color: var(--color-brand-navy); }
+
+.stat-txt { display: flex; flex-direction: column; }
+.stat-txt strong { font-size: var(--font-size-xl); font-weight: 900; color: var(--color-brand-navy); line-height: 1.2; }
+.stat-txt span { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 
 /* ════ Buttons ════ */
 .btn-primary, .btn-outline {
   display: inline-flex;
   align-items: center;
-  padding: 12px 32px;
-  border-radius: var(--radius-button);
+  padding: 14px 34px;
+  border-radius: 999px;
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
   text-decoration: none;
   transition: all var(--transition-fast);
 }
 
 .btn-primary {
-  background: var(--color-primary);
+  background: linear-gradient(120deg, var(--color-primary), var(--color-primary-dark));
   color: var(--color-text-inverse);
+  box-shadow: 0 6px 18px rgba(255, 149, 0, 0.35);
 }
 
 .btn-primary:hover {
-  background: var(--color-primary-dark);
   transform: translateY(-3px);
-  box-shadow: var(--shadow-primary);
+  box-shadow: 0 10px 26px rgba(255, 149, 0, 0.45);
 }
 
 .btn-outline {
-  background: transparent;
-  color: var(--color-text-regular);
-  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--color-brand-blue-dark);
+  border: 1.5px solid var(--color-brand-blue);
 }
 
 .btn-outline:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background: var(--color-primary-bg);
+  background: var(--color-brand-blue-bg);
   transform: translateY(-2px);
 }
 
@@ -590,19 +515,16 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .ornament-line { width: 60px; height: 3px; background: linear-gradient(90deg, var(--color-primary), var(--color-secondary)); border-radius: 2px; margin: var(--space-md) auto var(--space-2xl); }
 
 /* ════ 动画 ════ */
-@keyframes sun-pulse { 0%, 100% { transform: scale(1) translateY(0); } 50% { transform: scale(1.03) translateY(-4px); } }
-@keyframes sun-rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-@keyframes cloud-drift { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(18px); } }
-@keyframes child-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes sway { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(6deg); } }
 
 /* ════ 响应式 ════ */
 @media (max-width: 768px) {
   .advantage-cards { grid-template-columns: 1fr; }
   .testimonial-cards { grid-template-columns: 1fr; }
-  .hero-title { font-size: var(--font-size-2xl); }
-  .hero-children { gap: 16px; }
+  .hero-title { font-size: 34px; }
+  .hero-features { grid-template-columns: repeat(2, 1fr); }
+  .hero-stats { grid-template-columns: repeat(2, 1fr); }
+  .hero-bg-mask { background: linear-gradient(180deg, rgba(255,255,255,.85) 0%, rgba(255,255,255,.6) 60%, rgba(255,255,255,.2) 100%); }
   .step-arrow { display: none; }
-  .hero-sun-container { width: 100px; height: 100px; top: 3%; right: 5%; }
 }
 </style>

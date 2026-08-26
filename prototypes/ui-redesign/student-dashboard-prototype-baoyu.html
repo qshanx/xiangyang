@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>向阳学力 - 学生首页结构原型</title>
+  <style>
+    :root { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; color: #17242c; background: #e5eaeb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 0 0 100px; }
+    button { font: inherit; }
+    #prototype { min-height: 100dvh; }
+    .proto-note { position: fixed; z-index: 3; top: 18px; left: 18px; padding: 7px 10px; border: 1px solid rgb(255 255 255 / .35); border-radius: 999px; background: rgb(13 25 31 / .72); color: #f0f6f4; font-size: 11px; backdrop-filter: blur(12px); }
+    .shell { width: min(1440px, calc(100% - 48px)); min-height: calc(100dvh - 48px); margin: 24px auto; overflow: hidden; border: 1px solid rgb(18 35 43 / .16); border-radius: 24px; box-shadow: 0 24px 64px rgb(37 55 62 / .18); }
+    .eyebrow { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .1em; }
+    .action { min-height: 38px; padding: 0 15px; border: 0; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer; transition: transform .18s ease; }
+    .action:hover { transform: translateY(-2px); }
+    .action:active { transform: scale(.98); }
+    .meta { font-size: 11px; }
+    .subtle { color: inherit; opacity: .68; }
+
+    /* Variant A: the page acts as a single guided learning route. */
+    .route { display: grid; grid-template-columns: 236px minmax(0, 1fr); color: #eef9f6; background: #10201f; }
+    .route-side { display: flex; min-height: calc(100dvh - 48px); flex-direction: column; padding: 28px 17px; background: rgb(6 14 15 / .42); border-right: 1px solid rgb(218 246 231 / .13); }
+    .route-brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 850; }
+    .route-mark { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 50%; background: #73d5aa; color: #113126; font-size: 13px; }
+    .route-nav { margin-top: 35px; }
+    .route-nav button { display: block; width: 100%; min-height: 39px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: #a6c5ba; text-align: left; font-size: 13px; font-weight: 650; cursor: pointer; }
+    .route-nav button.active { background: rgb(115 213 170 / .16); color: #effdf7; }
+    .route-user { display: flex; align-items: center; gap: 9px; margin-top: auto; padding-top: 15px; border-top: 1px solid rgb(218 246 231 / .13); font-size: 12px; }
+    .route-avatar { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: #25483b; color: #82dfb6; font-size: 11px; font-weight: 800; }
+    .route-main { position: relative; overflow: hidden; padding: 34px clamp(22px, 5vw, 72px) 56px; }
+    .route-main::before { position: absolute; top: -330px; right: -160px; width: 640px; height: 640px; border-radius: 50%; background: rgb(72 171 148 / .23); content: ""; filter: blur(12px); }
+    .route-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; color: #a8c7bb; }
+    .route-top strong { color: #effdf7; font-size: 14px; }
+    .route-hero { position: relative; max-width: 780px; margin-top: clamp(60px, 11vw, 128px); }
+    .route-hero h1 { max-width: 720px; margin: 9px 0 0; font-size: clamp(36px, 5vw, 68px); line-height: 1.06; letter-spacing: -.07em; }
+    .route-hero > p:not(.eyebrow) { max-width: 505px; margin: 18px 0 0; color: #b6d0c6; font-size: 15px; line-height: 1.8; }
+    .route .eyebrow { color: #82dfb6; }
+    .route .action { margin-top: 21px; background: #73d5aa; color: #133427; }
+    .route-progress { display: grid; grid-template-columns: 35px minmax(0, 1fr); gap: 16px; max-width: 900px; margin-top: 58px; }
+    .route-line { position: relative; margin-left: 16px; border-left: 1px solid rgb(151 232 197 / .35); }
+    .route-line::after { position: absolute; top: 0; left: -2px; width: 3px; height: 36%; background: #73d5aa; content: ""; }
+    .route-steps { display: grid; gap: 14px; }
+    .route-step { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 69px; padding: 13px 16px; border: 1px solid rgb(218 246 231 / .14); border-radius: 13px; background: rgb(255 255 255 / .045); }
+    .route-step .number { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 50%; border: 1px solid rgb(218 246 231 / .25); color: #a6c5ba; font-size: 12px; font-weight: 800; }
+    .route-step.done .number, .route-step.current .number { border: 0; background: #73d5aa; color: #133427; }
+    .route-step b, .route-step span { display: block; }
+    .route-step b { font-size: 13px; }
+    .route-step span { margin-top: 4px; color: #a6c5ba; font-size: 11px; }
+    .route-step small { color: #82dfb6; font-size: 11px; font-weight: 800; }
+
+    /* Variant B: an information-dense command board, not a task journey. */
+    .board { min-height: calc(100dvh - 48px); padding: 28px; color: #18233a; background: #f4f6fb; }
+    .board-top { display: flex; align-items: center; justify-content: space-between; gap: 18px; max-width: 1280px; margin: 0 auto; padding-bottom: 21px; border-bottom: 1px solid #d2dae8; }
+    .board-brand { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 850; }
+    .board-mark { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 5px; background: #2557d6; color: #eef4ff; font-size: 12px; }
+    .board-status { color: #64718a; font-size: 12px; }
+    .board-grid { display: grid; grid-template-columns: 1.55fr .8fr; gap: 18px; max-width: 1280px; margin: 20px auto 0; }
+    .board-main, .board-right { min-width: 0; }
+    .board-greeting { padding: 6px 0 24px; }
+    .board-greeting h1 { max-width: 660px; margin: 8px 0 0; font-size: clamp(32px, 4vw, 54px); line-height: 1.08; letter-spacing: -.065em; }
+    .board .eyebrow { color: #2557d6; }
+    .board-greeting p:not(.eyebrow) { max-width: 570px; margin: 13px 0 0; color: #617089; font-size: 14px; line-height: 1.75; }
+    .board-panel { border: 1px solid #d5dce8; border-radius: 14px; background: #fff; }
+    .board-plan { overflow: hidden; }
+    .board-plan-head { display: flex; align-items: center; justify-content: space-between; padding: 17px 18px; border-bottom: 1px solid #dbe1eb; }
+    .board-plan-head h2, .board-right h2 { margin: 0; font-size: 16px; letter-spacing: -.025em; }
+    .board-plan-head span { color: #6d7990; font-size: 11px; }
+    .board-task { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 20px 18px; }
+    .board-time { color: #2557d6; font-size: 23px; font-weight: 850; letter-spacing: -.06em; }
+    .board-task b, .board-task span { display: block; }
+    .board-task b { font-size: 15px; }
+    .board-task span { margin-top: 5px; color: #68748a; font-size: 11px; }
+    .board .action { background: #2557d6; color: #f7f9ff; }
+    .board-facts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 14px; border: 1px solid #d5dce8; background: #fff; }
+    .board-fact { padding: 14px; border-right: 1px solid #d5dce8; }
+    .board-fact:last-child { border-right: 0; }
+    .board-fact b, .board-fact span { display: block; }
+    .board-fact b { font-size: 22px; letter-spacing: -.055em; }
+    .board-fact span { margin-top: 4px; color: #68748a; font-size: 10px; }
+    .board-courses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 22px; }
+    .board-course { padding: 14px; border: 1px solid #d5dce8; border-radius: 12px; background: #fff; }
+    .board-course b, .board-course span { display: block; }
+    .board-course b { font-size: 12px; }
+    .board-course span { margin-top: 5px; color: #68748a; font-size: 10px; }
+    .board-course i { display: block; height: 4px; margin-top: 13px; background: #e3e7f0; }
+    .board-course i::after { display: block; width: var(--progress); height: 100%; background: #2557d6; content: ""; }
+    .board-right { display: grid; align-content: start; gap: 14px; }
+    .index-card { padding: 22px; border: 1px solid #d5dce8; border-radius: 14px; background: #18233a; color: #edf3ff; }
+    .index-card span, .index-card b { display: block; }
+    .index-card span { color: #bdc9e2; font-size: 11px; }
+    .index-card b { margin-top: 11px; color: #86aaff; font-size: 70px; line-height: .8; letter-spacing: -.09em; }
+    .index-card small { display: block; margin-top: 16px; color: #bdc9e2; font-size: 11px; }
+    .board-notice { padding: 18px; }
+    .board-notice p { margin: 7px 0 0; color: #68748a; font-size: 12px; line-height: 1.65; }
+
+    /* Variant C: a calm chronological feed with no permanent side navigation. */
+    .journal { min-height: calc(100dvh - 48px); color: #2b3936; background: #f3f6f0; }
+    .journal-top { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: 1050px; margin: 0 auto; padding: 24px 28px; border-bottom: 1px solid #d4ddd4; }
+    .journal-brand { font-size: 16px; font-weight: 850; }
+    .journal-brand span { margin-left: 9px; color: #789087; font-size: 11px; font-weight: 650; }
+    .journal-top button { border: 0; background: transparent; color: #466d5d; font-size: 12px; font-weight: 800; cursor: pointer; }
+    .journal-content { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 52px; max-width: 1050px; margin: 0 auto; padding: 58px 28px 70px; }
+    .journal-main h1 { max-width: 590px; margin: 9px 0 0; font-size: clamp(36px, 4.3vw, 57px); line-height: 1.08; letter-spacing: -.075em; }
+    .journal .eyebrow { color: #2b936f; }
+    .journal-intro { max-width: 540px; margin: 15px 0 0; color: #647a70; font-size: 14px; line-height: 1.8; }
+    .journal-feed { margin-top: 42px; border-left: 1px solid #cbd7cf; }
+    .feed-item { position: relative; padding: 0 0 28px 30px; }
+    .feed-item::before { position: absolute; top: 5px; left: -5px; width: 9px; height: 9px; border-radius: 50%; background: #2b936f; content: ""; }
+    .feed-item:last-child { padding-bottom: 0; }
+    .feed-item time { display: block; color: #6a8378; font-size: 11px; font-weight: 800; }
+    .feed-item b { display: block; margin-top: 7px; font-size: 16px; }
+    .feed-item p { max-width: 540px; margin: 7px 0 0; color: #647a70; font-size: 12px; line-height: 1.7; }
+    .journal .action { margin-top: 12px; background: #2b936f; color: #f6fcf7; }
+    .journal-side { align-self: start; display: grid; gap: 17px; padding-top: 4px; }
+    .habit, .teacher-note { padding: 18px; border: 1px solid #d2ddd4; border-radius: 13px; background: #fbfdf9; }
+    .habit span, .habit b { display: block; }
+    .habit span { color: #6a8378; font-size: 11px; }
+    .habit b { margin-top: 8px; color: #2b936f; font-size: 44px; line-height: .9; letter-spacing: -.075em; }
+    .habit small { display: block; margin-top: 9px; color: #647a70; font-size: 11px; }
+    .teacher-note h2 { margin: 0; font-size: 14px; }
+    .teacher-note p { margin: 8px 0 0; color: #647a70; font-size: 12px; line-height: 1.75; }
+    .journal-courses { display: grid; gap: 9px; }
+    .journal-course { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #d7e0d9; }
+    .journal-course b, .journal-course span { display: block; }
+    .journal-course b { font-size: 12px; }
+    .journal-course span { margin-top: 4px; color: #6a8378; font-size: 10px; }
+    .journal-course i { flex: 0 0 42px; height: 4px; background: #d8e5da; }
+    .journal-course i::after { display: block; width: var(--progress); height: 100%; background: #2b936f; content: ""; }
+
+    .prototype-bar { position: fixed; z-index: 6; left: 50%; bottom: 19px; display: grid; grid-template-columns: 42px minmax(205px, auto) 42px; align-items: center; min-height: 50px; overflow: hidden; border: 1px solid rgb(255 255 255 / .28); border-radius: 999px; background: rgb(13 25 31 / .92); color: #eef7f4; box-shadow: 0 12px 32px rgb(5 13 16 / .28); transform: translateX(-50%); backdrop-filter: blur(18px); }
+    .prototype-bar button { height: 100%; border: 0; background: transparent; color: #eef7f4; font-size: 21px; cursor: pointer; }
+    .prototype-bar button:hover { background: rgb(255 255 255 / .1); }
+    .prototype-label { padding: 0 7px; text-align: center; }
+    .prototype-label b, .prototype-label span { display: block; }
+    .prototype-label b { font-size: 12px; }
+    .prototype-label span { margin-top: 2px; color: #a7bdb6; font-size: 10px; }
+    .state { position: fixed; z-index: 5; top: 18px; right: 18px; max-width: calc(100vw - 36px); padding: 8px 10px; border-radius: 9px; background: rgb(13 25 31 / .72); color: #f2faf6; font-size: 11px; opacity: 0; transform: translateY(-7px); transition: opacity .18s ease, transform .18s ease; }
+    .state.show { opacity: 1; transform: translateY(0); }
+    @media (max-width: 780px) { .shell { width: min(100% - 24px, 680px); margin: 12px auto; border-radius: 18px; } .route { grid-template-columns: 1fr; } .route-side { display: none; } .route-main { padding: 26px 20px 48px; } .route-hero { margin-top: 48px; } .board { padding: 18px; } .board-grid { grid-template-columns: 1fr; } .board-right { grid-template-columns: 1fr 1fr; } .journal-content { grid-template-columns: 1fr; gap: 35px; padding: 43px 24px 62px; } .journal-side { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 540px) { .proto-note { display: none; } .route-progress { grid-template-columns: 1fr; } .route-line { display: none; } .route-step { grid-template-columns: 32px minmax(0, 1fr); } .route-step small { display: none; } .board-top { align-items: start; } .board-status { display: none; } .board-task { grid-template-columns: 1fr; } .board-task .action { width: 100%; } .board-facts { grid-template-columns: repeat(2, 1fr); } .board-fact:nth-child(2) { border-right: 0; } .board-fact:nth-child(-n+2) { border-bottom: 1px solid #d5dce8; } .board-courses, .board-right, .journal-side { grid-template-columns: 1fr; } .prototype-bar { grid-template-columns: 38px minmax(180px, auto) 38px; bottom: 13px; min-height: 48px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <!-- Throwaway UI prototype: three student-dashboard structures, switchable with ?variant=A|B|C. -->
+  <div id="prototype"></div>
+  <div class="proto-note">THROWAWAY PROTOTYPE · 不接真实写入</div>
+  <div class="state" role="status" aria-live="polite"></div>
+  <nav class="prototype-bar" aria-label="原型方案切换"><button id="prev" aria-label="上一个方案">‹</button><div class="prototype-label"><b id="variant-name"></b><span id="variant-question"></span></div><button id="next" aria-label="下一个方案">›</button></nav>
+  <script>
+    const variants = {
+      A: { name: 'A · 学习路径', question: '首页是否应只推动一个学习闭环？' },
+      B: { name: 'B · 学习总览', question: '首页是否应同时呈现任务与成长数据？' },
+      C: { name: 'C · 成长日志', question: '首页是否应以连续学习记录建立动力？' },
+    };
+    const root = document.querySelector('#prototype');
+    const state = document.querySelector('.state');
+    let stateTimer;
+    function notify(message) { state.textContent = message; state.classList.add('show'); clearTimeout(stateTimer); stateTimer = setTimeout(() => state.classList.remove('show'), 1600); }
+    function route() { return `<section class="shell route"><aside class="route-side"><div class="route-brand"><span class="route-mark">阳</span>向阳学力</div><nav class="route-nav"><button class="active">学习中心</button><button>我的课程</button><button>AI 老师</button><button>练习中心</button><button>错题本</button></nav><div class="route-user"><span class="route-avatar">晨</span><div>陈晓晨<br><span class="subtle meta">五年级</span></div></div></aside><main class="route-main"><header class="route-top"><strong>学习中心</strong><span>连续学习 12 天</span></header><section class="route-hero"><p class="eyebrow">今天只做一件重要的事</p><h1>把分数除法，变成你的新掌握点。</h1><p>昨天的错因已经定位。按顺序完成课程、微测和讲解，你会得到明确的下一步。</p><button class="action" data-message="已开始分数除法课程">开始今日闭环</button></section><section class="route-progress"><div class="route-line"></div><div class="route-steps"><article class="route-step done"><span class="number">1</span><div><b>看讲解</b><span>分数除法的意义，约 8 分钟</span></div><small>已完成</small></article><article class="route-step current"><span class="number">2</span><div><b>做微测</b><span>3 题独立作答，定位是否真正理解</span></div><small>现在开始</small></article><article class="route-step"><span class="number">3</span><div><b>讲思路</b><span>用自己的话说清楚计算过程</span></div></article><article class="route-step"><span class="number">4</span><div><b>获得下一步</b><span>系统根据结果安排巩固或进阶</span></div></article></div></section></main></section>`; }
+    function board() { return `<section class="shell board"><header class="board-top"><div class="board-brand"><span class="board-mark">阳</span>向阳学力</div><span class="board-status">陈晓晨 · 五年级 · 连续学习 12 天</span></header><main class="board-grid"><div class="board-main"><section class="board-greeting"><p class="eyebrow">今日概览</p><h1>晓晨，先完成分数除法，再看今天的成长结果。</h1><p>学习计划、当前进度和薄弱点集中在同一处，适合快速判断今天该做什么。</p></section><section class="board-panel board-plan"><div class="board-plan-head"><h2>优先任务</h2><span>预计 25 分钟</span></div><div class="board-task"><b class="board-time">25′</b><div><b>数学 - 分数除法的意义</b><span>昨天错 2 题，建议先理解除法与乘法的关系</span></div><button class="action" data-message="已打开数学学习任务">继续学习</button></div></section><section class="board-facts"><div class="board-fact"><b>4.2h</b><span>本周学习</span></div><div class="board-fact"><b>486</b><span>累计练习</span></div><div class="board-fact"><b>83%</b><span>本周正确率</span></div><div class="board-fact"><b>21</b><span>稳定掌握点</span></div></section><section class="board-courses"><article class="board-course"><b>数学 - 分数除法</b><span>已学 7 / 10 课</span><i style="--progress:67%"></i></article><article class="board-course"><b>语文 - 阅读理解</b><span>已学 3 / 7 课</span><i style="--progress:43%"></i></article><article class="board-course"><b>英语 - 时态复习</b><span>已学 8 / 11 课</span><i style="--progress:72%"></i></article></section></div><aside class="board-right"><section class="index-card"><span>学习指数</span><b>80</b><small>本周上升 6 分，状态稳定</small></section><section class="board-panel board-notice"><h2>今天的提醒</h2><p>微测完成后，系统会根据正确率决定是否推送错因讲解。</p></section><section class="board-panel board-notice"><h2>需要巩固</h2><p>分数除法的意义。错因是把除以分数理解成了普通除法。</p></section></aside></main></section>`; }
+    function journal() { return `<section class="shell journal"><header class="journal-top"><div class="journal-brand">向阳学力<span>陈晓晨的成长记录</span></div><button data-message="已打开本周学习报告">本周报告</button></header><main class="journal-content"><div class="journal-main"><p class="eyebrow">8 月 25 日，星期一</p><h1>今天的进步，从把一个问题想明白开始。</h1><p class="journal-intro">不需要一次完成很多任务。先把昨天没掌握的分数除法讲清楚，学习就会继续往前走。</p><section class="journal-feed"><article class="feed-item"><time>现在</time><b>数学 - 分数除法的意义</b><p>昨天微测发现 2 个易错点。课程和练习已为你排好顺序。</p><button class="action" data-message="已开始数学学习任务">开始学习</button></article><article class="feed-item"><time>完成后</time><b>用 3 题微测确认理解</b><p>独立作答后，你可以查看错因讲解，而不是只看对错。</p></article><article class="feed-item"><time>本周</time><b>你已经学习 4.2 小时</b><p>连续学习 12 天。保持现在的节奏，比临时突击更有帮助。</p></article></section></div><aside class="journal-side"><section class="habit"><span>学习指数</span><b>80</b><small>本周上升 6 分</small></section><section class="teacher-note"><h2>老师提示</h2><p>先区分“除以一个数”和“乘这个数的倒数”，再进入微测会更轻松。</p></section><section class="teacher-note"><h2>正在学习</h2><div class="journal-courses"><div class="journal-course"><div><b>数学 - 分数除法</b><span>已学 7 / 10 课</span></div><i style="--progress:67%"></i></div><div class="journal-course"><div><b>语文 - 阅读理解</b><span>已学 3 / 7 课</span></div><i style="--progress:43%"></i></div><div class="journal-course"><div><b>英语 - 时态复习</b><span>已学 8 / 11 课</span></div><i style="--progress:72%"></i></div></div></section></aside></main></section>`; }
+    const renderers = { A: route, B: board, C: journal };
+    function getVariant() { const value = new URLSearchParams(location.search).get('variant'); return variants[value] ? value : 'A'; }
+    function render(key, replace = false) { root.innerHTML = renderers[key](); document.querySelector('#variant-name').textContent = variants[key].name; document.querySelector('#variant-question').textContent = variants[key].question; if (replace) { const url = new URL(location.href); url.searchParams.set('variant', key); history.replaceState({}, '', url); } document.querySelectorAll('[data-message]').forEach((button) => button.addEventListener('click', () => notify(button.dataset.message))); }
+    function cycle(step) { const keys = Object.keys(variants); const current = keys.indexOf(getVariant()); render(keys[(current + step + keys.length) % keys.length], true); }
+    document.querySelector('#prev').addEventListener('click', () => cycle(-1));
+    document.querySelector('#next').addEventListener('click', () => cycle(1));
+    document.addEventListener('keydown', (event) => { const tag = document.activeElement?.tagName; if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return; if (event.key === 'ArrowLeft') cycle(-1); if (event.key === 'ArrowRight') cycle(1); });
+    window.addEventListener('popstate', () => render(getVariant()));
+    render(getVariant());
+  </script>
+</body>
+</html>

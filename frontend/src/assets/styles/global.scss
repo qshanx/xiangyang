@@ -67,3 +67,70 @@ body {
     box-shadow: 0 0 0 2px var(--color-primary-bg);
   }
 }
+
+// ─── Element Plus 主题映射（青苗绿野 Meadow）────────────
+:root {
+  --el-color-primary: #FF9500;
+  --el-color-primary-light-3: #FFB400;
+  --el-color-primary-light-5: #FFCF6B;
+  --el-color-primary-light-7: #FFE3AC;
+  --el-color-primary-light-8: #FFEDC8;
+  --el-color-primary-light-9: #FFF6E4;
+  --el-color-primary-dark-2: #FF7A00;
+
+  --el-color-success: #7CB518;
+  --el-color-success-light-3: #A8D55C;
+  --el-color-success-light-5: #C6E39A;
+  --el-color-success-light-7: #DEEEc0;
+  --el-color-success-light-8: #E9F4D4;
+  --el-color-success-light-9: #F0F7E4;
+  --el-color-success-dark-2: #5E9A0E;
+
+  --el-color-warning: #FFB400;
+  --el-color-danger: #F56C6C;
+  --el-color-info: #93A98A;
+
+  --el-text-color-primary: #2C4420;
+  --el-text-color-regular: #6B8460;
+  --el-text-color-secondary: #93A98A;
+  --el-text-color-placeholder: #B9CCAF;
+
+  --el-border-color: #DFEECB;
+  --el-border-color-light: #E9F3D9;
+  --el-border-color-lighter: #EFF6E2;
+  --el-fill-color-light: #F0F7E4;
+
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 6px;
+  --el-border-radius-round: 999px;
+}
+
+// 主按钮：朝阳橙渐变 + 柔光阴影
+.el-button--primary {
+  background: linear-gradient(135deg, #FFB400, #FF7A00);
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(255, 149, 0, 0.26);
+
+  &:hover, &:focus {
+    background: linear-gradient(135deg, #FFC233, #FF8A1A);
+    border-color: transparent;
+    box-shadow: 0 8px 20px rgba(255, 149, 0, 0.34);
+  }
+
+  &:active {
+    background: linear-gradient(135deg, #F5A800, #F57300);
+    border-color: transparent;
+  }
+}
+
+// 成功按钮：新叶绿渐变
+.el-button--success {
+  background: linear-gradient(135deg, #8CC63F, #5E9A0E);
+  border-color: transparent;
+  box-shadow: 0 6px 16px rgba(124, 181, 24, 0.26);
+
+  &:hover, &:focus {
+    background: linear-gradient(135deg, #9BD652, #6BAA10);
+    border-color: transparent;
+  }
+}

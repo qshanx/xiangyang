@@ -40,8 +40,8 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
 .nav-section { padding: 4px 12px; }
 .nav-section-title { font-size: 11px; color: var(--color-text-placeholder); margin-bottom: 4px; padding: 8px 8px 4px; letter-spacing: 0.5px; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-md); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
-.nav-item:hover { background: var(--color-primary-bg); color: var(--color-primary-dark); }
+.nav-item:hover { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
 .nav-label { white-space: nowrap; }
-.nav-item.router-link-active { background: var(--color-primary); color: #fff; }
+.nav-item.router-link-active { background: linear-gradient(120deg, rgba(124,181,24,.14), rgba(140,198,63,.07)); color: var(--color-secondary-dark); font-weight: var(--font-weight-semibold); box-shadow: inset 3px 0 0 var(--color-secondary); }
 </style>

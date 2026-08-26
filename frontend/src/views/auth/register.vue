@@ -2,7 +2,7 @@
   <div class="register-page">
     <div class="auth-brand">
       <div class="auth-brand-icon">
-        <svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFB84D" opacity="0.15"/><circle cx="24" cy="24" r="16" fill="#FFD93D" opacity="0.3"/><circle cx="24" cy="24" r="11" fill="#FFB84D"/><circle cx="20" cy="20" r="3" fill="#FFEDB3" opacity="0.6"/><circle cx="28" cy="22" r="2" fill="#FFEDB3" opacity="0.5"/></svg>
+        <img class="auth-brand-icon-img" :src="logoMark" alt="向阳学力" />
       </div>
       <h1 class="auth-brand-title">加入向阳学力</h1>
       <p class="auth-brand-slogan">开启孩子的学习成长之旅</p>
@@ -37,6 +37,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { UserRole } from '@/types'
+import logoMark from '@/assets/brand/logo-mark.png'
 import RegisterRoleSelector from './components/RegisterRoleSelector.vue'
 import StudentRegisterForm from './components/StudentRegisterForm.vue'
 import ParentRegisterForm from './components/ParentRegisterForm.vue'
@@ -74,10 +75,18 @@ function handleSubmit(data: any) {
   margin-bottom: var(--space-sm);
 }
 
+.auth-brand-icon-img {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  object-fit: cover;
+  box-shadow: 0 6px 16px rgba(255, 149, 0, 0.25);
+}
+
 .auth-brand-title {
   font-size: var(--font-size-2xl);
   font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
+  color: var(--color-brand-navy);
   margin-bottom: var(--space-xs);
 }
 

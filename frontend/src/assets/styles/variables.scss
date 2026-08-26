@@ -1,55 +1,70 @@
 // ═════════════════════════════════════════════════════════
 // 向阳学力 — 主题变量
-// 主色: #FFB84D  |  辅助色: #6FCF97  |  背景色: #FFFDF8
+// 风格：青苗绿野 Meadow（源自品牌 Logo 三色体系）
+// 朝阳橙: #FF9500  |  新叶绿: #7CB518  |  书本蓝: #1E9BE0
 // ═════════════════════════════════════════════════════════
 
 :root {
   // ─── 品牌色 ────────────────────────────────────
-  --color-primary: #FFB84D;
-  --color-primary-light: #FFD89A;
-  --color-primary-dark: #E6A030;
-  --color-primary-bg: #FFF5E6;
+  // 主色 = 朝阳橙（主行动、CTA、激活强调）
+  --color-primary: #FF9500;
+  --color-primary-light: #FFB400;
+  --color-primary-dark: #FF7A00;
+  --color-primary-bg: #FFF3E0;
 
-  --color-secondary: #6FCF97;
-  --color-secondary-light: #A8E6C1;
-  --color-secondary-dark: #52B87A;
-  --color-secondary-bg: #F0FAF4;
+  // 辅助色 = 新叶绿（成长、掌握、正向反馈）
+  --color-secondary: #7CB518;
+  --color-secondary-light: #A8D55C;
+  --color-secondary-dark: #5E9A0E;
+  --color-secondary-bg: #F0F7E4;
+
+  // 书本蓝（信息、链接、次级行动）
+  --color-brand-blue: #1E9BE0;
+  --color-brand-blue-dark: #1778C7;
+  --color-brand-blue-bg: #E8F5FD;
+
+  // 主页面深蓝（大标题、营销文案，取自官网首页标题）
+  --color-brand-navy: #1E4E9C;
+
+  // 绿墨标题色
+  --color-brand-ink: #3F6212;
 
   // ─── 中性色 ────────────────────────────────────
-  --color-bg: #FFFDF8;
-  --color-bg-secondary: #F5F2ED;
+  --color-bg: #F3FAE9;
+  --color-bg-secondary: #EAF4DA;
   --color-bg-card: #FFFFFF;
 
-  --color-text-primary: #2D2D2D;
-  --color-text-regular: #5A5A5A;
-  --color-text-secondary: #909399;
-  --color-text-placeholder: #C0C4CC;
+  --color-text-primary: #2C4420;
+  --color-text-regular: #6B8460;
+  --color-text-secondary: #93A98A;
+  --color-text-placeholder: #B9CCAF;
   --color-text-inverse: #FFFFFF;
 
-  --color-border: #E4E7ED;
-  --color-border-light: #EBEEF5;
-  --color-divider: #DCDFE6;
+  --color-border: #DFEECB;
+  --color-border-light: #E9F3D9;
+  --color-divider: #D5E6BD;
 
   // ─── 语义色 ────────────────────────────────────
-  --color-success: #6FCF97;
-  --color-warning: #FFB84D;
+  --color-success: #7CB518;
+  --color-warning: #FFB400;
   --color-danger: #F56C6C;
-  --color-info: #909399;
+  --color-info: #93A98A;
 
   // ─── 阴影 ──────────────────────────────────────
-  --shadow-sm: 0 2px 8px rgba(45, 45, 45, 0.06);
-  --shadow-md: 0 4px 16px rgba(45, 45, 45, 0.08);
-  --shadow-lg: 0 8px 32px rgba(45, 45, 45, 0.10);
-  --shadow-primary: 0 4px 16px rgba(255, 184, 77, 0.30);
-  --shadow-card-hover: 0 8px 24px rgba(45, 45, 45, 0.10);
+  --shadow-sm: 0 2px 8px rgba(63, 98, 18, 0.05);
+  --shadow-md: 0 4px 16px rgba(63, 98, 18, 0.07);
+  --shadow-lg: 0 8px 32px rgba(63, 98, 18, 0.10);
+  --shadow-primary: 0 6px 18px rgba(255, 149, 0, 0.28);
+  --shadow-secondary: 0 6px 18px rgba(124, 181, 24, 0.26);
+  --shadow-card-hover: 0 8px 24px rgba(63, 98, 18, 0.12);
 
   // ─── 圆角 ──────────────────────────────────────
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 20px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
   --radius-round: 50%;
-  --radius-button: 10px;
+  --radius-button: 12px;
 
   // ─── 间距 ──────────────────────────────────────
   --space-xs: 4px;

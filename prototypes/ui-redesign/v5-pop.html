@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>向阳学力 · UI 重构 Demo v5 · 童趣贴纸</title>
+<style>
+/* ═══════════════════════════════════════════════
+   v5 ·「童趣贴纸」Neo-Pop 方向
+   粗描边 + 硬投影 + 高饱和糖果色，亲和小学生
+   ═══════════════════════════════════════════════ */
+:root {
+  --bg: #FFF4DC;
+  --card: #FFFFFF;
+  --ink: #2E2418;
+  --ink-2: #7A6A58;
+  --ink-3: #B09F86;
+
+  --amber: #FFB84D;
+  --amber-deep: #F59300;
+  --sky: #6EC6FF;
+  --grass: #7ED491;
+  --pink: #FF9FB2;
+  --red: #FF6B5E;
+  --violet: #B39DFF;
+
+  --bd: 2.5px solid var(--ink);
+  --pop: 5px 5px 0 rgba(46, 36, 24, .9);
+  --pop-sm: 3px 3px 0 rgba(46, 36, 24, .9);
+  --r: 18px;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  background-image: radial-gradient(rgba(46,36,24,.06) 1.5px, transparent 1.5px);
+  background-size: 26px 26px;
+  color: var(--ink); font-size: 14px; line-height: 1.65;
+}
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ── Demo 切换条 ── */
+.demo-topbar {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; gap: 14px;
+  padding: 9px 22px; background: var(--ink); color: #F5EBDD;
+  border-bottom: 3px solid rgba(0,0,0,.25);
+}
+.logo-dot {
+  width: 30px; height: 30px; border-radius: 50%;
+  background: var(--amber); border: 2.5px solid #fff;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--ink); font-weight: 900; font-size: 13px;
+}
+.demo-title { font-size: 13px; font-weight: 800; }
+.demo-sub { font-size: 11.5px; color: #B7A78F; }
+.ver-links { display: flex; gap: 6px; margin-left: 18px; font-size: 11.5px; flex-wrap: wrap; }
+.ver-links a { color: #B7A78F; text-decoration: none; padding: 3px 10px; border-radius: 999px; border: 1.5px solid rgba(255,255,255,.18); }
+.ver-links a.cur { color: var(--ink); background: var(--amber); border-color: var(--amber); font-weight: 800; }
+.ver-links a:hover { color: #fff; }
+.ver-links a.cur:hover { color: var(--ink); }
+.demo-tabs { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.demo-tab {
+  padding: 6px 15px; border-radius: 999px; font-size: 13px; color: #CBBBA2;
+  border: 2px solid transparent; transition: all .15s;
+}
+.demo-tab:hover { color: #fff; border-color: rgba(255,255,255,.3); }
+.demo-tab.active { background: var(--amber); border-color: #fff; color: var(--ink); font-weight: 800; }
+.demo-tab .role-mark { opacity: .6; font-size: 11px; margin-right: 4px; }
+
+.screen { display: none; }
+.screen.active { display: block; }
+
+/* ═══ 骨架 ═══ */
+.app { display: flex; min-height: calc(100vh - 52px); }
+
+.sidebar {
+  width: 232px; flex-shrink: 0;
+  background: #FFFDF4;
+  border-right: var(--bd);
+  display: flex; flex-direction: column;
+}
+.side-brand { padding: 20px 18px 14px; display: flex; align-items: center; gap: 12px; }
+.b-sun {
+  width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0;
+  background: var(--amber); border: var(--bd); box-shadow: var(--pop-sm);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+}
+.b-name { font-size: 17px; font-weight: 900; }
+.b-role { font-size: 10.5px; color: var(--ink-3); font-weight: 600; }
+.side-menu { flex: 1; padding: 10px 14px; }
+.nav-sec { font-size: 11px; font-weight: 900; color: var(--ink-3); letter-spacing: .1em; padding: 14px 12px 7px; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border-radius: 14px;
+  font-size: 14px; font-weight: 700; color: var(--ink-2);
+  border: 2.5px solid transparent;
+  transition: all .12s; cursor: pointer; margin-bottom: 5px;
+}
+.nav-item .ico { width: 26px; height: 26px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; border: 2px solid var(--ink); background: #fff; }
+.nav-item:hover { background: #FFF0D3; transform: translateX(2px); }
+.nav-item.active {
+  background: var(--amber); color: var(--ink); border-color: var(--ink);
+  box-shadow: var(--pop-sm);
+}
+.nav-item.active .ico { background: #fff; }
+.nav-item .badge {
+  margin-left: auto; min-width: 22px; text-align: center;
+  font-size: 11px; font-weight: 900; padding: 1px 6px; border-radius: 999px;
+  background: var(--red); color: #fff; border: 2px solid var(--ink);
+}
+.side-user {
+  margin: 10px 14px 14px; padding: 12px;
+  background: #fff; border: var(--bd); border-radius: 16px; box-shadow: var(--pop-sm);
+  display: flex; align-items: center; gap: 10px;
+}
+.avatar {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: var(--sky); border: 2.5px solid var(--ink);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--ink); font-weight: 900; font-size: 14px;
+}
+.who { font-size: 13.5px; font-weight: 900; }
+.who-sub { font-size: 10.5px; color: var(--ink-3); font-weight: 600; }
+
+.main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  height: 62px; flex-shrink: 0;
+  background: #FFFDF4; border-bottom: var(--bd);
+  display: flex; align-items: center; gap: 14px; padding: 0 26px;
+  position: sticky; top: 52px; z-index: 40;
+}
+.collapse-btn {
+  width: 36px; height: 36px; border-radius: 12px;
+  border: var(--bd); background: #fff; box-shadow: var(--pop-sm);
+  color: var(--ink); font-size: 14px; font-weight: 900; transition: all .1s;
+}
+.collapse-btn:hover { transform: translate(2px,2px); box-shadow: 1px 1px 0 rgba(46,36,24,.9); }
+.crumb { font-size: 15px; font-weight: 900; }
+.crumb small { display: block; font-size: 10.5px; color: var(--ink-3); font-weight: 700; }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.streak-pill {
+  display: flex; align-items: center; gap: 6px;
+  background: #fff; border: var(--bd); box-shadow: var(--pop-sm);
+  padding: 5px 13px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 900; color: var(--red);
+}
+.logout-btn { font-size: 12.5px; font-weight: 700; color: var(--ink-3); padding: 6px 10px; }
+.logout-btn:hover { color: var(--red); }
+
+.content { flex: 1; padding: 28px 30px 70px; }
+.content-inner { max-width: 1140px; margin: 0 auto; }
+@media (max-width: 960px) { .sidebar { display: none; } .content { padding: 18px 14px 50px; } }
+
+/* ── 组件 ── */
+.card {
+  background: var(--card); border: var(--bd); border-radius: var(--r);
+  box-shadow: var(--pop); transition: all .12s;
+}
+.card-hover:hover { transform: translate(-2px,-2px); box-shadow: 7px 7px 0 rgba(46,36,24,.9); }
+.card-pad { padding: 20px 22px; }
+
+.sec-head { display: flex; align-items: center; gap: 10px; margin: 32px 0 16px; }
+.sec-title { font-size: 20px; font-weight: 900; }
+.sec-badge { background: var(--pink); border: 2.5px solid var(--ink); border-radius: 10px; padding: 2px 12px; font-size: 20px; font-weight: 900; transform: rotate(-3deg); box-shadow: var(--pop-sm); }
+.sec-sub { font-size: 12px; color: var(--ink-3); font-weight: 700; }
+.sec-more { margin-left: auto; font-size: 12.5px; font-weight: 900; color: var(--amber-deep); cursor: pointer; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 22px; border-radius: 14px;
+  border: var(--bd); box-shadow: var(--pop-sm);
+  font-size: 13.5px; font-weight: 900; transition: all .1s;
+}
+.btn:active { transform: translate(3px,3px); box-shadow: 0 0 0 rgba(46,36,24,.9); }
+.btn-sun { background: var(--amber); color: var(--ink); }
+.btn-sun:hover { background: #FFC96B; }
+.btn-white { background: #fff; color: var(--ink); }
+.btn-white:hover { background: #FFF0D3; }
+.btn-sm { padding: 7px 15px; font-size: 12.5px; border-radius: 11px; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11.5px; font-weight: 900; padding: 3px 11px; border-radius: 999px;
+  border: 2px solid var(--ink);
+}
+.chip-sun { background: #FFE3B0; color: var(--ink); }
+.chip-green { background: #D9F5E1; color: var(--ink); }
+.chip-red { background: #FFD9D4; color: var(--ink); }
+.chip-blue { background: #D3EAFF; color: var(--ink); }
+.chip-violet { background: #E5DCFF; color: var(--ink); }
+.chip-white { background: #fff; color: var(--ink-2); }
+
+.pbar { height: 12px; border-radius: 7px; background: #fff; border: 2.5px solid var(--ink); overflow: hidden; }
+.pbar > i { display: block; height: 100%; background: repeating-linear-gradient(-45deg, var(--amber), var(--amber) 8px, #FFCB7A 8px, #FFCB7A 16px); }
+</style>
+</head>
+<body>
+
+<header class="demo-topbar">
+  <div class="logo-dot">阳</div>
+  <div>
+    <span class="demo-title">向阳学力 · UI 重构 Demo v5</span>
+    <span class="demo-sub" style="margin-left:10px;">「童趣贴纸」Neo-Pop 方向</span>
+  </div>
+  <div class="ver-links">
+    <a href="index.html">v2 日出</a>
+    <a href="v3-night.html">v3 暗夜追光</a>
+    <a href="v4-editorial.html">v4 素白</a>
+    <a class="cur" href="v5-pop.html">v5 童趣贴纸</a>
+    <a href="v6-aurora.html">v6 极光玻璃</a>
+  </div>
+  <nav class="demo-tabs">
+    <button class="demo-tab active" data-screen="s-home"><span class="role-mark">学生</span>学习中心</button>
+    <button class="demo-tab" data-screen="s-lesson"><span class="role-mark">学生</span>课程学习</button>
+    <button class="demo-tab" data-screen="s-ai"><span class="role-mark">学生</span>AI 老师</button>
+    <button class="demo-tab" data-screen="t-home"><span class="role-mark">教师</span>工作台</button>
+    <button class="demo-tab" data-screen="p-home"><span class="role-mark">家长</span>首页</button>
+  </nav>
+</header>

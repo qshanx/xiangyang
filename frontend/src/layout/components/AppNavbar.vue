@@ -2,8 +2,11 @@
   <header class="navbar" :class="{ 'navbar-scrolled': isScrolled }">
     <div class="navbar-inner">
       <router-link to="/" class="navbar-brand">
-        <span class="brand-logo">☀️</span>
-        <span class="brand-name">向阳学力</span>
+        <img class="brand-logo" :src="logoMark" alt="向阳学力" />
+        <span class="brand-text">
+          <span class="brand-name">向阳学力</span>
+          <span class="brand-slogan">让成绩向上，让少年向阳</span>
+        </span>
       </router-link>
 
       <nav class="navbar-menu">
@@ -23,6 +26,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+import logoMark from '@/assets/brand/logo-mark.png'
 
 const isScrolled = ref(false)
 
@@ -73,12 +77,30 @@ onUnmounted(() => {
   text-decoration: none;
 }
 
-.brand-logo { font-size: 28px; }
+.brand-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  object-fit: cover;
+  box-shadow: 0 3px 10px rgba(255, 149, 0, 0.25);
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
 
 .brand-name {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
+  color: var(--color-brand-navy);
+}
+
+.brand-slogan {
+  font-size: 10px;
+  color: var(--color-text-secondary);
+  letter-spacing: 0.5px;
 }
 
 .navbar-menu { display: flex; gap: var(--space-xl); }
@@ -126,17 +148,18 @@ onUnmounted(() => {
 }
 
 .nav-btn-register {
-  padding: 8px 20px;
+  padding: 8px 22px;
   font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
   color: var(--color-text-inverse);
-  background: var(--color-primary);
-  border-radius: var(--radius-button);
+  background: linear-gradient(120deg, var(--color-primary), var(--color-primary-dark));
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(255, 149, 0, 0.3);
   transition: all var(--transition-fast);
 }
 
 .nav-btn-register:hover {
-  background: var(--color-primary-dark);
   transform: translateY(-1px);
-  box-shadow: var(--shadow-primary);
+  box-shadow: 0 6px 18px rgba(255, 149, 0, 0.4);
 }
 </style>

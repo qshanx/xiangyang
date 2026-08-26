@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>向阳学力 · UI 重构 Demo v4 · 素白 Editorial</title>
+<style>
+/* ═══════════════════════════════════════════════
+   v4 ·「素白 Editorial」极简杂志方向
+   骨架沿用原布局：左侧栏 + 顶栏 + 内容区
+   衬线大标题 + 细线分隔 + 编号栏目 + 琥珀色点缀
+   ═══════════════════════════════════════════════ */
+:root {
+  --bg: #FCFBF8;
+  --card: #FFFFFF;
+  --ink: #1C1A17;
+  --ink-2: #6E675E;
+  --ink-3: #ABA395;
+  --line: #E9E4DA;
+  --amber: #E8870F;
+  --amber-bg: #FCF1DF;
+  --hl: rgba(255, 196, 90, .42);   /* 荧光笔 */
+  --green: #2E8B62;
+  --red: #D2402E;
+  --blue: #3D6FC4;
+  --violet: #7A5FCF;
+  --serif: "Songti SC", "STSong", "Noto Serif SC", "SimSun", serif;
+  --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { -webkit-font-smoothing: antialiased; }
+body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-size: 14px; line-height: 1.7; }
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+.num { font-variant-numeric: tabular-nums; }
+h1, h2, .serif { font-family: var(--serif); }
+
+/* ── Demo 切换条 ── */
+.demo-topbar {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; gap: 14px;
+  padding: 9px 22px; background: rgba(28,26,23,.97); color: #C9C2B4;
+}
+.logo-dot {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 1.5px solid var(--amber); color: var(--amber);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 13px; font-family: var(--serif);
+}
+.demo-title { font-size: 13px; font-weight: 700; color: #F0EAE0; }
+.demo-sub { font-size: 11.5px; color: #7E7668; }
+.ver-links { display: flex; gap: 6px; margin-left: 18px; font-size: 11.5px; }
+.ver-links a { color: #7E7668; text-decoration: none; padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); }
+.ver-links a.cur { color: var(--amber); border-color: rgba(232,135,15,.5); }
+.ver-links a:hover { color: #F0EAE0; }
+.demo-tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+.demo-tab { padding: 6px 15px; border-radius: 999px; font-size: 13px; color: #8D8577; transition: all .15s; }
+.demo-tab:hover { color: #fff; }
+.demo-tab.active { background: var(--amber); color: #fff; font-weight: 700; }
+.demo-tab .role-mark { opacity: .6; font-size: 11px; margin-right: 4px; }
+
+.screen { display: none; }
+.screen.active { display: block; }
+
+/* ═══ 骨架 ═══ */
+.app { display: flex; min-height: calc(100vh - 47px); }
+
+.sidebar {
+  width: 224px; flex-shrink: 0;
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+  display: flex; flex-direction: column;
+}
+.side-brand { padding: 26px 22px 18px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.b-mark {
+  width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+  border: 2px solid var(--ink); color: var(--ink);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--serif); font-weight: 900; font-size: 17px;
+}
+.b-name { font-family: var(--serif); font-size: 18px; font-weight: 900; letter-spacing: .05em; }
+.b-role { font-size: 10.5px; color: var(--ink-3); letter-spacing: .08em; }
+.side-menu { flex: 1; padding: 10px 14px; }
+.nav-sec { font-size: 10.5px; font-weight: 700; color: var(--ink-3); letter-spacing: .18em; padding: 18px 12px 7px; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border-radius: 6px;
+  font-size: 13.5px; color: var(--ink-2);
+  transition: all .15s; cursor: pointer; margin-bottom: 2px;
+}
+.nav-item .idx { font-family: var(--serif); font-size: 11px; color: var(--ink-3); width: 20px; }
+.nav-item:hover { background: #F4F1EA; color: var(--ink); }
+.nav-item.active { background: var(--ink); color: #FCFBF8; font-weight: 600; }
+.nav-item.active .idx { color: var(--amber); }
+.nav-item .badge { margin-left: auto; font-size: 10.5px; font-weight: 700; color: var(--red); }
+.nav-item.active .badge { color: #FF9D8F; }
+.side-user { margin: 12px 14px 16px; padding: 14px 12px 4px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.avatar {
+  width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+  border: 1.5px solid var(--ink); color: var(--ink); background: var(--card);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--serif); font-weight: 900; font-size: 14px;
+}
+.who { font-size: 13px; font-weight: 700; }
+.who-sub { font-size: 10.5px; color: var(--ink-3); }
+
+.main-area { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  height: 60px; flex-shrink: 0;
+  background: var(--bg); border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 14px; padding: 0 30px;
+  position: sticky; top: 47px; z-index: 40;
+}
+.collapse-btn { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink-2); }
+.collapse-btn:hover { border-color: var(--ink); color: var(--ink); }
+.crumb { font-size: 14px; font-weight: 700; }
+.crumb small { display: block; font-size: 10px; color: var(--ink-3); font-weight: 500; letter-spacing: .15em; }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.streak-pill { font-size: 12px; font-weight: 700; color: var(--amber); border-bottom: 2px solid var(--hl); padding: 1px 2px; }
+.logout-btn { font-size: 12px; color: var(--ink-3); text-decoration: underline; text-underline-offset: 3px; }
+.logout-btn:hover { color: var(--red); }
+
+.content { flex: 1; padding: 34px 36px 80px; }
+.content-inner { max-width: 1120px; margin: 0 auto; }
+@media (max-width: 960px) { .sidebar { display: none; } .content { padding: 20px 18px 50px; } }
+
+/* ── 组件：细线 + 编号 + 荧光笔 ── */
+.rule { border: none; border-top: 1px solid var(--line); }
+.sec-head { display: flex; align-items: baseline; gap: 14px; margin: 40px 0 18px; padding-bottom: 10px; border-bottom: 2px solid var(--ink); }
+.sec-no { font-family: var(--serif); font-size: 13px; font-weight: 900; color: var(--amber); }
+.sec-title { font-family: var(--serif); font-size: 22px; font-weight: 900; letter-spacing: .02em; }
+.sec-sub { font-size: 11.5px; color: var(--ink-3); }
+.sec-more { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--ink); border-bottom: 1.5px solid var(--hl); cursor: pointer; }
+.sec-more:hover { color: var(--amber); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 10px 24px; border-radius: 999px;
+  font-size: 13.5px; font-weight: 700; transition: all .15s;
+}
+.btn-ink { background: var(--ink); color: #FCFBF8; }
+.btn-ink:hover { background: var(--amber); }
+.btn-line { border: 1.5px solid var(--ink); color: var(--ink); background: transparent; }
+.btn-line:hover { background: var(--ink); color: #FCFBF8; }
+.btn-sm { padding: 6px 16px; font-size: 12px; }
+
+.hl { background: linear-gradient(transparent 62%, var(--hl) 62%); padding: 0 2px; }
+
+.tag { font-size: 11px; font-weight: 700; letter-spacing: .08em; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); }
+.tag-amber { border-color: var(--amber); color: var(--amber); }
+.tag-green { border-color: var(--green); color: var(--green); }
+.tag-red { border-color: var(--red); color: var(--red); }
+.tag-blue { border-color: var(--blue); color: var(--blue); }
+
+.rowline { display: flex; align-items: center; gap: 16px; padding: 16px 4px; border-bottom: 1px solid var(--line); transition: background .15s; }
+.rowline:hover { background: #F7F4EE; }
+
+.pbar { height: 4px; background: #EFEAE0; }
+.pbar > i { display: block; height: 100%; background: var(--ink); }
+</style>
+</head>
+<body>
+
+<header class="demo-topbar">
+  <div class="logo-dot">阳</div>
+  <div>
+    <span class="demo-title">向阳学力 · UI 重构 Demo v4</span>
+    <span class="demo-sub" style="margin-left:10px;">「素白 Editorial」极简杂志方向</span>
+  </div>
+  <div class="ver-links">
+    <a href="index.html">v2 日出</a>
+    <a href="v3-night.html">v3 暗夜追光</a>
+    <a class="cur" href="v4-editorial.html">v4 素白 Editorial</a>
+  </div>
+  <nav class="demo-tabs">
+    <button class="demo-tab active" data-screen="s-home"><span class="role-mark">学生</span>学习中心</button>
+    <button class="demo-tab" data-screen="s-lesson"><span class="role-mark">学生</span>课程学习</button>
+    <button class="demo-tab" data-screen="s-ai"><span class="role-mark">学生</span>AI 老师</button>
+    <button class="demo-tab" data-screen="t-home"><span class="role-mark">教师</span>工作台</button>
+    <button class="demo-tab" data-screen="p-home"><span class="role-mark">家长</span>首页</button>
+  </nav>
+</header>
+
+<!-- ════════ 屏 1 · 学生·学习中心 ════════ -->
+<section class="screen active" id="s-home">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-mark">阳</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">学生端 · 家庭自主</div></div>
+    </div>
+    <div class="side-menu">
+      <div class="nav-sec">学习 / STUDY</div>
+      <div class="nav-item active"><span class="idx">01</span>学习中心</div>
+      <div class="nav-item"><span class="idx">02</span>我的课程</div>
+      <div class="nav-item"><span class="idx">03</span>AI 老师<span class="badge">2</span></div>
+      <div class="nav-item"><span class="idx">04</span>练习中心</div>
+      <div class="nav-item"><span class="idx">05</span>错题本<span class="badge">5</span></div>
+      <div class="nav-sec">成长 / GROWTH</div>
+      <div class="nav-item"><span class="idx">06</span>成长档案</div>
+      <div class="nav-item"><span class="idx">07</span>学习日历</div>
+    </div>
+    <div class="side-user">
+      <div class="avatar">晨</div>
+      <div><div class="who">陈晓晨</div><div class="who-sub">五年级 · 小升初冲刺</div></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">学习中心<small>HOME / DASHBOARD</small></div>
+      <div class="topbar-right">
+        <span class="streak-pill num">连续学习 12 天</span>
+        <div class="avatar" style="width:32px;height:32px;font-size:12px;">晨</div>
+        <button class="logout-btn">退出</button>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner">
+      <!-- 杂志式大标题 -->
+      <div style="padding:18px 0 8px;">
+        <div style="font-size:11.5px; letter-spacing:.2em; color:var(--ink-3); font-weight:700;">VOL.08 · 8月24日 星期一 · 下午好</div>
+        <h1 style="font-size:52px; font-weight:900; line-height:1.2; margin:10px 0 14px;">
+          晓晨，<span class="hl">向阳而生</span>。
+        </h1>
+        <p style="font-size:15px; color:var(--ink-2); max-width:560px;">昨天微测「分数除法」错了 2 题。今天建议先完成 <b style="color:var(--amber);">1 个学习闭环</b>，把它变成你的新掌握点。</p>
+        <div style="display:flex; gap:12px; margin-top:24px;">
+          <button class="btn btn-ink">▶ 继续今日闭环</button>
+          <button class="btn btn-line">浏览课程</button>
+        </div>
+      </div>
+
+      <!-- 数据行：编辑栏式 -->
+      <div style="display:grid; grid-template-columns:repeat(4,1fr); margin-top:36px; border-top:2px solid var(--ink); border-bottom:1px solid var(--line);">
+        <div style="padding:20px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">本周学习</div>
+          <div class="num serif" style="font-size:42px; font-weight:900; line-height:1.1;">4.2<span style="font-size:15px; color:var(--ink-3);">h</span></div>
+        </div>
+        <div style="padding:20px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">累计练习</div>
+          <div class="num serif" style="font-size:42px; font-weight:900; line-height:1.1;">486<span style="font-size:15px; color:var(--ink-3);">题</span></div>
+        </div>
+        <div style="padding:20px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">正确率</div>
+          <div class="num serif" style="font-size:42px; font-weight:900; line-height:1.1;">83<span style="font-size:15px; color:var(--ink-3);">%</span></div>
+        </div>
+        <div style="padding:20px 22px;">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">学习指数</div>
+          <div class="num serif" style="font-size:42px; font-weight:900; line-height:1.1; color:var(--amber);">80<span style="font-size:15px; color:var(--green);"> ↑6</span></div>
+        </div>
+      </div>
+
+      <!-- 01 今日学习闭环 -->
+      <div class="sec-head"><span class="sec-no">01</span><span class="sec-title">今日学习闭环</span><span class="sec-sub">学一学 → 测一测 → 讲一讲 → 下一步</span><span class="sec-more">什么是学习闭环？</span></div>
+      <div style="border:1.5px solid var(--ink); border-radius:4px; background:var(--card);">
+        <div style="padding:22px 26px; display:flex; align-items:center; gap:22px; flex-wrap:wrap; border-bottom:1px solid var(--line);">
+          <div class="serif" style="font-size:30px; font-weight:900; color:var(--amber); line-height:1;">题</div>
+          <div style="flex:1; min-width:240px;">
+            <div style="display:flex; gap:8px; margin-bottom:5px;">
+              <span class="tag tag-amber">推荐任务 · 约 25 分钟</span>
+              <span class="tag tag-red">分数除法 · 待巩固</span>
+            </div>
+            <div class="serif" style="font-size:20px; font-weight:900;">数学 · 第 4 单元《分数除法的意义》</div>
+            <div style="font-size:12.5px; color:var(--ink-2); margin-top:2px;">昨天的错因已定位：把「÷2」误当作「÷1/2」</div>
+          </div>
+          <button class="btn btn-ink btn-sm" style="padding:9px 22px; font-size:13px;">继续学习 →</button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(4,1fr);">
+          <div style="padding:18px 22px; border-right:1px solid var(--line);">
+            <div class="serif" style="font-weight:900; font-size:15px;"><span style="color:var(--green);">✓</span> 学一学</div>
+            <div style="font-size:11.5px; color:var(--ink-3); margin-top:3px;">知识点讲解 8 分钟</div>
+          </div>
+          <div style="padding:18px 22px; border-right:1px solid var(--line); background:var(--amber-bg);">
+            <div class="serif" style="font-weight:900; font-size:15px; color:var(--amber);">② 测一测<span class="tag tag-amber" style="margin-left:6px;">当前</span></div>
+            <div style="font-size:11.5px; color:var(--ink-2); margin-top:3px;">3 题微测 · 独立作答</div>
+          </div>
+          <div style="padding:18px 22px; border-right:1px solid var(--line); opacity:.55;">
+            <div class="serif" style="font-weight:900; font-size:15px;">③ 讲一讲</div>
+            <div style="font-size:11.5px; color:var(--ink-3); margin-top:3px;">费曼式思路阐述</div>
+          </div>
+          <div style="padding:18px 22px; opacity:.55;">
+            <div class="serif" style="font-weight:900; font-size:15px;">④ 下一步</div>
+            <div style="font-size:11.5px; color:var(--ink-3); margin-top:3px;">获得明确下一步</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 双栏 -->
+      <div style="display:grid; grid-template-columns:1.15fr 1fr; gap:40px;">
+        <div>
+          <div class="sec-head"><span class="sec-no">02</span><span class="sec-title">教师任务</span><span class="sec-more">全部 →</span></div>
+          <div class="rowline">
+            <span class="tag tag-red">语文</span>
+            <div style="flex:1;">
+              <div style="font-weight:700; font-size:15px;">背诵《少年中国说》节选</div>
+              <div style="font-size:12px; color:var(--ink-3);">王老师发布 · 截止 <b style="color:var(--red);">今晚 21:00</b> · 还剩 5 小时</div>
+            </div>
+            <button class="btn btn-ink btn-sm">去完成</button>
+          </div>
+          <div class="rowline" style="opacity:.6;">
+            <span class="tag tag-blue">英语</span>
+            <div style="flex:1;">
+              <div style="font-weight:700; font-size:15px;">Unit 5 单词听写 <span class="tag tag-green" style="margin-left:6px;">已完成</span></div>
+              <div style="font-size:12px; color:var(--ink-3);">王老师发布 · 昨天已提交</div>
+            </div>
+            <span class="num serif" style="font-size:24px; font-weight:900; color:var(--green);">92</span>
+          </div>
+
+          <div class="sec-head"><span class="sec-no">03</span><span class="sec-title">推荐任务</span><span class="sec-sub">非强制 · 自己安排</span></div>
+          <div class="rowline">
+            <span class="tag">🎯</span>
+            <div style="flex:1;">
+              <div style="font-weight:700;">分数乘法 · 错题重练（5 题）</div>
+              <div style="font-size:12px; color:var(--ink-3);">基于上周错题生成 · 约 10 分钟</div>
+            </div>
+            <button class="btn btn-line btn-sm">安排</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-head"><span class="sec-no">04</span><span class="sec-title">最近课程</span><span class="sec-more">全部 →</span></div>
+          <div style="margin-bottom:22px;">
+            <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px;">
+              <span class="serif" style="font-weight:900; font-size:16px;">数学 · 五年级上</span>
+              <span class="num" style="font-size:12px; color:var(--ink-3);">14/24 课 · 58%</span>
+            </div>
+            <div class="pbar"><i style="width:58%;"></i></div>
+            <div style="display:flex; justify-content:space-between; margin-top:6px; font-size:12px; color:var(--ink-2);">
+              <span>学到：4.2 分数除法的意义</span><a style="font-weight:700; border-bottom:1.5px solid var(--hl); cursor:pointer;">继续 →</a>
+            </div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px;">
+              <span class="serif" style="font-weight:900; font-size:16px;">英语 · PEP 五上</span>
+              <span class="num" style="font-size:12px; color:var(--ink-3);">9/20 课 · 45%</span>
+            </div>
+            <div class="pbar"><i style="width:45%;"></i></div>
+            <div style="display:flex; justify-content:space-between; margin-top:6px; font-size:12px; color:var(--ink-2);">
+              <span>学到：Unit 5 阅读</span><a style="font-weight:700; border-bottom:1.5px solid var(--hl); cursor:pointer;">继续 →</a>
+            </div>
+          </div>
+
+          <div class="sec-head"><span class="sec-no">05</span><span class="sec-title">薄弱知识点</span><span class="sec-more">错题本 →</span></div>
+          <div class="rowline">
+            <span class="tag tag-red">数学</span>
+            <span style="flex:1; font-weight:700; font-size:13.5px;">分数除法的意义</span>
+            <span class="num" style="font-size:12px; color:var(--red); font-weight:700;">错 3/8 题</span>
+          </div>
+          <div class="rowline">
+            <span class="tag tag-blue">英语</span>
+            <span style="flex:1; font-weight:700; font-size:13.5px;">一般过去时</span>
+            <span class="num" style="font-size:12px; color:var(--ink-3); font-weight:700;">错 2/6 题</span>
+          </div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════ 屏 2 · 学生·课程学习 ════════ -->
+<section class="screen" id="s-lesson">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-mark">阳</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">数学 · 五年级上</div></div>
+    </div>
+    <div class="side-menu">
+      <div class="nav-sec">单元 / UNITS</div>
+      <div class="nav-item"><span class="idx" style="color:var(--green);">✓</span>1 · 小数乘法</div>
+      <div class="nav-item"><span class="idx" style="color:var(--green);">✓</span>2 · 位置</div>
+      <div class="nav-item"><span class="idx" style="color:var(--green);">✓</span>3 · 分数乘法</div>
+      <div class="nav-item active"><span class="idx">04</span>分数除法</div>
+      <div class="nav-item" style="opacity:.45;"><span class="idx">05</span>圆</div>
+      <div class="nav-sec">本单元课时 / LESSONS</div>
+      <div class="nav-item" style="font-size:13px;"><span class="idx" style="color:var(--green);">✓</span>4.1 倒数的认识</div>
+      <div class="nav-item active" style="font-size:13px;"><span class="idx">▸</span>4.2 分数除法的意义</div>
+      <div class="nav-item" style="font-size:13px; opacity:.45;"><span class="idx">○</span>4.3 分数除法计算</div>
+    </div>
+    <div class="side-user" style="display:block;">
+      <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--ink-3); margin-bottom:6px;">
+        <span>本单元进度</span><b class="num" style="color:var(--ink);">58%</b>
+      </div>
+      <div class="pbar"><i style="width:58%;"></i></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">4.2 分数除法的意义<small>我的课程 › 数学 · 五年级上 › 第 4 单元</small></div>
+      <div class="topbar-right" style="gap:8px;">
+        <span class="tag tag-green">学一学 ✓</span>
+        <span class="tag tag-amber">测一测 · 进行中</span>
+        <span class="tag">讲一讲</span>
+        <span class="tag">下一步</span>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner">
+      <div style="display:grid; grid-template-columns:1.55fr 1fr; gap:40px; align-items:start;">
+        <div>
+          <div style="border-bottom:2px solid var(--ink); padding-bottom:20px; margin-bottom:24px;">
+            <span class="tag tag-amber">第 4 单元 · 第 2 课</span>
+            <h1 class="serif" style="font-size:40px; font-weight:900; margin:12px 0 8px;">分数除法的意义</h1>
+            <p style="font-size:13.5px; color:var(--ink-2);">学习目标：理解意义 · 掌握「除变乘倒数」· 能独立讲清依据</p>
+          </div>
+
+          <article style="font-size:15.5px; line-height:1.9;">
+            <p style="margin-bottom:16px;">把 <b class="num hl" style="font-size:18px;">4/5</b> 平均分成 <b class="num">2</b> 份，每份是多少？</p>
+            <p style="color:var(--ink-2); margin-bottom:20px;">分数除法的意义与整数除法相同：已知两个因数的积与其中一个因数，求另一个因数的运算。</p>
+            <div style="border-left:3px solid var(--amber); background:var(--amber-bg); padding:20px 26px; margin-bottom:20px;">
+              <div style="font-size:11px; font-weight:800; letter-spacing:.15em; color:var(--amber); margin-bottom:8px;">💡 关键转化</div>
+              <div class="num serif" style="font-size:26px; font-weight:900;">4/5 ÷ 2 = 4/5 × 1/2 = <span class="hl">2/5</span></div>
+              <div style="font-size:13px; color:var(--ink-2); margin-top:8px;">除以一个数（0 除外），等于乘这个数的倒数。</div>
+            </div>
+            <p style="color:var(--ink-2);">想一想：为什么可以「除以变乘倒数」？—— 这是微测的高频考点。</p>
+          </article>
+          <div style="display:flex; gap:12px; margin-top:26px; padding-top:22px; border-top:1px solid var(--line);">
+            <button class="btn btn-ink">我学完了，去测一测 →</button>
+            <button class="btn btn-line">没看懂，问 AI 老师</button>
+          </div>
+
+          <div class="sec-head"><span class="sec-no">测</span><span class="sec-title">3 题微测</span><span class="sec-sub">独立作答 · 不看答案</span></div>
+          <div style="border:1.5px solid var(--ink); border-radius:4px; background:var(--card); padding:22px 26px;">
+            <div class="serif" style="font-weight:900; font-size:18px; margin-bottom:16px;" >第 1 题 · <span class="num">3/4 ÷ 2 =</span> ？</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr;">
+              <div class="num" style="padding:13px 18px; border:1.5px solid var(--ink); background:var(--amber-bg); font-weight:800; font-size:15px;">A. 3/8</div>
+              <div class="num" style="padding:13px 18px; border:1.5px solid var(--line); border-left:none; color:var(--ink-2);">B. 3/2</div>
+              <div class="num" style="padding:13px 18px; border:1.5px solid var(--line); border-top:none; color:var(--ink-2);">C. 1/4</div>
+              <div class="num" style="padding:13px 18px; border:1.5px solid var(--line); border-top:none; border-left:none; color:var(--ink-2);">D. 6/4</div>
+            </div>
+            <div style="display:flex; gap:12px; align-items:center; margin-top:18px;">
+              <span class="num" style="font-size:12px; color:var(--ink-3); font-weight:700;">已答 1 / 3</span>
+              <div class="pbar" style="flex:1;"><i style="width:33%;"></i></div>
+              <button class="btn btn-ink btn-sm">提交本题</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:0;">
+          <div class="sec-head" style="margin-top:0;"><span class="sec-no">态</span><span class="sec-title" style="font-size:18px;">我的掌握状态</span></div>
+          <div class="rowline"><span style="width:8px;height:8px;border-radius:50%;background:var(--green);"></span><div style="flex:1;"><div style="font-weight:700;">分数乘法</div><div style="font-size:11px; color:var(--ink-3);">8月21日复测通过</div></div><span class="tag tag-green">稳定掌握</span></div>
+          <div class="rowline"><span style="width:8px;height:8px;border-radius:50%;background:var(--blue);"></span><div style="flex:1;"><div style="font-weight:700;">倒数的认识</div><div style="font-size:11px; color:var(--ink-3);">8月27日安排复测</div></div><span class="tag tag-blue">初步掌握</span></div>
+          <div class="rowline"><span style="width:8px;height:8px;border-radius:50%;background:var(--amber);"></span><div style="flex:1;"><div style="font-weight:700;">分数除法</div><div style="font-size:11px; color:var(--ink-3);">当前课时</div></div><span class="tag tag-amber">学习中</span></div>
+          <div style="font-size:11.5px; color:var(--ink-3); padding:14px 4px;">初步掌握需在 3—7 天后复测通过，才记为稳定掌握。</div>
+
+          <div class="sec-head"><span class="sec-no">⏰</span><span class="sec-title" style="font-size:18px;">复测提醒</span></div>
+          <div style="font-size:13.5px; color:var(--ink-2); background:var(--amber-bg); border-left:3px solid var(--amber); padding:14px 18px;">
+            「倒数的认识」将在 <b class="num">8 月 27 日</b> 安排复测，通过即为稳定掌握。
+          </div>
+
+          <div class="sec-head"><span class="sec-no">◎</span><span class="sec-title" style="font-size:18px;">本课学习目标</span></div>
+          <div style="display:flex; flex-direction:column; gap:8px; font-size:13.5px; color:var(--ink-2); padding:0 4px;">
+            <div>✓ 理解分数除法的意义</div>
+            <div>● 掌握「除变乘倒数」的转化</div>
+            <div>○ 能独立讲清每一步的依据</div>
+          </div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════ 屏 3 · 学生·AI 老师 ════════ -->
+<section class="screen" id="s-ai">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-mark">阳</div>
+      <div><div class="b-name">AI 老师</div><div class="b-role">费曼式阐述 · 进行中</div></div>
+    </div>
+    <div class="side-menu">
+      <div class="nav-sec">当前对话 / NOW</div>
+      <div class="nav-item active"><span class="idx">▸</span>阐述：分数除法的意义</div>
+      <div class="nav-sec">历史对话 / HISTORY</div>
+      <div class="nav-item" style="font-size:13px;"><span class="idx">·</span>为什么除变乘倒数？</div>
+      <div class="nav-item" style="font-size:13px;"><span class="idx">·</span>英语过去时练习答疑</div>
+      <div class="nav-item" style="font-size:13px; opacity:.5;"><span class="idx">·</span>上传试卷 · 8月20日</div>
+    </div>
+    <div class="side-user" style="display:block; font-size:11px; color:var(--ink-3); line-height:1.7;">AI 负责追问与预判；正式教师任务仍需老师最终确认。</div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">费曼式思路阐述<small>第 2 轮追问 · 不计分</small></div>
+      <div class="topbar-right" style="gap:8px;">
+        <span class="tag tag-green">概念 ✓</span>
+        <span class="tag tag-amber">依据 · 追问中</span>
+        <span class="tag">步骤</span>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner" style="max-width:840px;">
+      <div style="display:flex; flex-direction:column; gap:26px;">
+        <div>
+          <div style="font-size:11px; font-weight:800; letter-spacing:.15em; color:var(--amber); margin-bottom:8px;">☀ AI 老师</div>
+          <div style="font-size:16px; line-height:1.9; max-width:640px; padding-left:18px; border-left:3px solid var(--ink);">
+            微测 3 题你全对了 👍 按约定，现在请你<b>用自己的话</b>讲讲：<span class="num hl" style="font-weight:800;">4/5 ÷ 2</span> 为什么等于 <span class="num hl" style="font-weight:800;">4/5 × 1/2</span>？
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <div style="display:inline-block; text-align:left; font-size:16px; line-height:1.9; max-width:640px; padding:14px 20px; background:var(--ink); color:#FCFBF8; border-radius:4px;">
+            因为除以 2 就是平均分成 2 份，取其中 1 份，所以等于乘 1/2。
+          </div>
+          <div style="font-size:11px; color:var(--ink-3); margin-top:6px;">晓晨 · 刚刚</div>
+        </div>
+        <div>
+          <div style="font-size:11px; font-weight:800; letter-spacing:.15em; color:var(--amber); margin-bottom:8px;">☀ AI 老师 · 追问</div>
+          <div style="font-size:16px; line-height:1.9; max-width:640px; padding-left:18px; border-left:3px solid var(--ink);">
+            概念说得对！追问一个：<b class="num">3/4 ÷ 1/2</b> 呢？除以一个小于 1 的数，还能说「平均分成 1/2 份」吗？
+            <div style="font-size:13px; color:var(--ink-2); background:var(--amber-bg); border-left:3px solid var(--amber); padding:10px 16px; margin-top:12px;">
+              💡 提示：可以从「1 里面有几个 1/2」来想，再回到 3/4。
+            </div>
+          </div>
+          <div style="font-size:11px; color:var(--ink-3); margin-top:8px; padding-left:18px;">追问目的：检查是否依赖整数除法的直觉 · 不计分</div>
+        </div>
+
+        <div style="border:1.5px solid var(--ink); border-radius:4px; background:var(--card); padding:14px 18px;">
+          <div style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+            <span class="tag" style="cursor:pointer;">🎙 语音阐述</span>
+            <span class="tag" style="cursor:pointer;">📷 拍题上传</span>
+            <span class="tag" style="cursor:pointer;">✏️ 画图说明</span>
+          </div>
+          <div style="display:flex; gap:12px; align-items:center;">
+            <input placeholder="用自己的话回答追问…" style="flex:1; border:none; outline:none; font-size:15px; padding:8px 2px; background:transparent; font-family:inherit; color:var(--ink);" />
+            <button class="btn btn-ink" style="padding:9px 24px;">发送</button>
+          </div>
+        </div>
+
+        <div style="border:1.5px solid var(--green); border-radius:4px; background:#F4FAF7; padding:22px 26px;">
+          <div style="display:flex; align-items:baseline; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
+            <span class="serif" style="font-weight:900; font-size:20px;">🎉 阐述预判 · 通过后示例</span>
+            <span class="tag tag-green">初步掌握</span>
+            <span style="margin-left:auto; font-size:11px; color:var(--ink-3);">预判结果 · 非最终成绩</span>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(4,1fr); font-size:13px; border-top:1px solid rgba(46,139,98,.25);">
+            <div style="padding:12px 14px 4px 0;">概念正确性<br/><b style="color:var(--green); font-size:15px;">✓ 清晰</b></div>
+            <div style="padding:12px 14px 4px;">依据充分性<br/><b style="color:var(--green); font-size:15px;">✓ 充分</b></div>
+            <div style="padding:12px 14px 4px;">步骤连贯性<br/><b style="color:var(--amber); font-size:15px;">△ 基本连贯</b></div>
+            <div style="padding:12px 0 4px;">追问应对<br/><b style="color:var(--green); font-size:15px;">✓ 通过 2 轮</b></div>
+          </div>
+          <div style="font-size:13px; color:var(--ink-2); margin-top:14px; padding-top:12px; border-top:1px solid rgba(46,139,98,.25);">下一步：3—7 天后安排复测，通过后记为<b>稳定掌握</b>。已为你生成明日推荐任务。</div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════ 屏 4 · 教师·工作台 ════════ -->
+<section class="screen" id="t-home">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-mark">师</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">教师端 · 班级教学</div></div>
+    </div>
+    <div class="side-menu">
+      <div class="nav-sec">教学 / TEACHING</div>
+      <div class="nav-item active"><span class="idx">01</span>工作台<span class="badge">4</span></div>
+      <div class="nav-item"><span class="idx">02</span>我的班级</div>
+      <div class="nav-item"><span class="idx">03</span>发布任务</div>
+      <div class="nav-item"><span class="idx">04</span>教材与知识库</div>
+      <div class="nav-sec">分析 / ANALYTICS</div>
+      <div class="nav-item"><span class="idx">05</span>学情分析</div>
+    </div>
+    <div class="side-user">
+      <div class="avatar">王</div>
+      <div><div class="who">王丽老师</div><div class="who-sub">五年级 3 班 · 语文 / 数学</div></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">工作台<small>五年级 3 班 · 42 名学生</small></div>
+      <div class="topbar-right">
+        <button class="btn btn-ink btn-sm">＋ 发布教师任务</button>
+        <div class="avatar" style="width:32px;height:32px;font-size:12px;">王</div>
+        <button class="logout-btn">退出</button>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner">
+      <h1 class="serif" style="font-size:44px; font-weight:900;">下午好，<span class="hl">王老师</span>。</h1>
+      <p style="color:var(--ink-2); font-size:14px; margin-top:6px;">今天有 <b style="color:var(--amber);">4 条教学建议</b>待确认，「分数除法」出现班级性薄弱。</p>
+
+      <div style="display:grid; grid-template-columns:repeat(4,1fr); margin-top:30px; border-top:2px solid var(--ink); border-bottom:1px solid var(--line);">
+        <div style="padding:18px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">昨日任务完成率</div>
+          <div class="num serif" style="font-size:38px; font-weight:900;">86<span style="font-size:15px; color:var(--ink-3);">%</span></div>
+        </div>
+        <div style="padding:18px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">连续未完成推荐任务 <span class="tag">仅线索</span></div>
+          <div class="num serif" style="font-size:38px; font-weight:900; color:var(--red);">6</div>
+        </div>
+        <div style="padding:18px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">班级级薄弱知识点</div>
+          <div class="num serif" style="font-size:38px; font-weight:900; color:var(--amber);">3</div>
+        </div>
+        <div style="padding:18px 22px;">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">本周「稳定掌握」人次</div>
+          <div class="num serif" style="font-size:38px; font-weight:900; color:var(--green);">21</div>
+        </div>
+      </div>
+
+      <div class="sec-head"><span class="sec-no">01</span><span class="sec-title">教学建议</span><span class="sec-sub">确认发布后才转为正式教师任务</span><span class="sec-more">历史记录 →</span></div>
+      <div style="border-top:1px solid var(--line);">
+        <div class="rowline" style="align-items:flex-start; padding:20px 4px;">
+          <span class="tag tag-red" style="margin-top:3px;">影响面大</span>
+          <div style="flex:1;">
+            <div class="serif" style="font-weight:900; font-size:17px;">知识点建议 · 分数除法全班性薄弱</div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:4px;">依据：上周微测中 <b class="num">28/42</b> 名学生「分数除法的意义」未达初步掌握；建议安排 1 次 10 分钟课堂回顾 + 一组 5 题订正练习。</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-shrink:0;">
+            <button class="btn btn-ink btn-sm">接受并发布</button>
+            <button class="btn btn-line btn-sm">修改</button>
+            <button class="btn btn-sm" style="color:var(--ink-3); text-decoration:underline; text-underline-offset:3px;">忽略</button>
+          </div>
+        </div>
+        <div class="rowline" style="align-items:flex-start; padding:20px 4px;">
+          <span class="tag tag-blue" style="margin-top:3px;">复测时机</span>
+          <div style="flex:1;">
+            <div class="serif" style="font-weight:900; font-size:17px;">分组建议 · 复测小组（8 人）</div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:4px;">陈晓晨、李子墨等 8 人「倒数的认识」已达初步掌握满 3 天，建议明日安排复测（3 题 · 约 8 分钟）。</div>
+          </div>
+          <div style="display:flex; gap:8px; flex-shrink:0;">
+            <button class="btn btn-ink btn-sm">接受并发布</button>
+            <button class="btn btn-line btn-sm">修改名单</button>
+            <button class="btn btn-sm" style="color:var(--ink-3); text-decoration:underline; text-underline-offset:3px;">忽略</button>
+          </div>
+        </div>
+        <div class="rowline" style="align-items:flex-start; padding:20px 4px; opacity:.65;">
+          <span class="tag" style="margin-top:3px;">仅线索</span>
+          <div style="flex:1;">
+            <div class="serif" style="font-weight:900; font-size:17px;">事实线索 · 刘一诺连续 3 次未完成推荐任务</div>
+            <div style="font-size:13px; color:var(--ink-2); margin-top:4px;">推荐任务非强制，系统仅提供事实线索，不生成任务。可选择关注或与学生沟通。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-title">班级掌握热力图 · 数学</span><span class="sec-more">完整学情 →</span></div>
+      <div style="border:1.5px solid var(--ink); background:var(--card); padding:22px 26px;">
+        <div style="display:grid; grid-template-columns:120px repeat(6,1fr); gap:2px; font-size:12px; align-items:stretch;">
+          <div></div>
+          <div style="text-align:center; color:var(--ink-3); font-weight:700; padding-bottom:8px;">小数乘法</div><div style="text-align:center; color:var(--ink-3); font-weight:700; padding-bottom:8px;">位置</div><div style="text-align:center; color:var(--ink-3); font-weight:700; padding-bottom:8px;">分数乘法</div><div style="text-align:center; color:var(--ink-3); font-weight:700; padding-bottom:8px;">倒数</div><div style="text-align:center; color:var(--ink-3); font-weight:700; padding-bottom:8px;">分数除法</div><div style="text-align:center; color:var(--ink-3); font-weight:700; padding-bottom:8px;">圆</div>
+          <div style="font-weight:700; display:flex; align-items:center;">稳定掌握</div>
+          <div class="hm" style="background:#2E8B62; color:#fff;">38</div><div class="hm" style="background:#2E8B62; color:#fff;">40</div><div class="hm" style="background:#63AF8D;">31</div><div class="hm" style="background:#A3D2BC;">24</div><div class="hm" style="background:#F2CD97;">9</div><div class="hm" style="background:#F4F1EA; color:var(--ink-3);">—</div>
+          <div style="font-weight:700; display:flex; align-items:center;">初步掌握</div>
+          <div class="hm" style="background:#D6EBE0;">3</div><div class="hm" style="background:#D6EBE0;">2</div><div class="hm" style="background:#A3D2BC;">8</div><div class="hm" style="background:#A3D2BC;">12</div><div class="hm" style="background:#F2CD97;">15</div><div class="hm" style="background:#F4F1EA; color:var(--ink-3);">—</div>
+          <div style="font-weight:700; display:flex; align-items:center;">学习中 / 未达</div>
+          <div class="hm" style="background:#F4F1EA;">1</div><div class="hm" style="background:#F4F1EA;">0</div><div class="hm" style="background:#F2CD97;">3</div><div class="hm" style="background:#EDA45C; color:#fff;">6</div><div class="hm" style="background:#D2402E; color:#fff;">18</div><div class="hm" style="background:#F4F1EA; color:var(--ink-3);">—</div>
+        </div>
+        <style>.hm { text-align:center; padding:13px 0; font-weight:700; font-size:14px; font-variant-numeric:tabular-nums; cursor:pointer; transition:outline .1s; } .hm:hover { outline:2px solid #1C1A17; outline-offset:-2px; }</style>
+        <div style="font-size:11px; color:var(--ink-3); margin-top:12px;">单位：人数 · 点击单元格可下钻学生名单（Demo 未实现）</div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<!-- ════════ 屏 5 · 家长·首页 ════════ -->
+<section class="screen" id="p-home">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div class="b-mark">家</div>
+      <div><div class="b-name">向阳学力</div><div class="b-role">家长端 · 有限支持</div></div>
+    </div>
+    <div class="side-menu">
+      <div class="nav-sec">了解孩子 / FAMILY</div>
+      <div class="nav-item active"><span class="idx">01</span>首页</div>
+      <div class="nav-item"><span class="idx">02</span>每周报告</div>
+      <div class="nav-item"><span class="idx">03</span>支持消息<span class="badge">1</span></div>
+    </div>
+    <div class="side-user">
+      <div class="avatar">陈</div>
+      <div><div class="who">陈先生</div><div class="who-sub">陈晓晨的家长</div></div>
+    </div>
+  </aside>
+
+  <div class="main-area">
+    <header class="topbar">
+      <button class="collapse-btn">☰</button>
+      <div class="crumb">首页<small>8月18日 — 8月24日 · 数据来自孩子的学习事实</small></div>
+      <div class="topbar-right">
+        <div class="avatar" style="width:32px;height:32px;font-size:12px;">陈</div>
+        <button class="logout-btn">退出</button>
+      </div>
+    </header>
+
+    <main class="content"><div class="content-inner" style="max-width:780px;">
+      <h1 class="serif" style="font-size:44px; font-weight:900; line-height:1.25;">晓晨这周<br/>学得<span class="hl">怎么样</span>？</h1>
+      <p style="color:var(--ink-2); margin:8px 0 26px;">整体稳步上升，有 2 个知识点正在巩固，无需额外干预。</p>
+
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); border-top:2px solid var(--ink); border-bottom:1px solid var(--line);">
+        <div style="padding:20px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">本周学习时长</div>
+          <div class="num serif" style="font-size:40px; font-weight:900;">4.2<span style="font-size:15px; color:var(--ink-3);">h</span></div>
+          <div style="font-size:12px; color:var(--green); font-weight:700;">↑ 比上周多 40 分钟</div>
+        </div>
+        <div style="padding:20px 22px; border-right:1px solid var(--line);">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">完成学习闭环</div>
+          <div class="num serif" style="font-size:40px; font-weight:900;">7</div>
+          <div style="font-size:12px; color:var(--green); font-weight:700;">4 个达初步掌握</div>
+        </div>
+        <div style="padding:20px 22px;">
+          <div style="font-size:11px; letter-spacing:.15em; color:var(--ink-3); font-weight:700;">待巩固知识点</div>
+          <div class="num serif" style="font-size:40px; font-weight:900; color:var(--amber);">2</div>
+          <div style="font-size:12px; color:var(--ink-2); font-weight:700;">已有复习安排</div>
+        </div>
+      </div>
+
+      <div class="sec-head"><span class="sec-no">01</span><span class="sec-title">本周亮点</span></div>
+      <div style="border-left:3px solid var(--green); background:#F4FAF7; padding:18px 24px; font-size:15px; line-height:1.9;">
+        🌟 晓晨在「分数乘法」复测中全部独立答对，达到<b style="color:var(--green);">稳定掌握</b>；英语听写连续 3 次 90 分以上。数学「分数除法」正在巩固中，系统已安排复习。
+      </div>
+
+      <div class="sec-head"><span class="sec-no">02</span><span class="sec-title">任务关联提醒</span><span class="sec-sub">围绕已有任务的有限支持</span></div>
+      <div style="border:1.5px solid var(--ink); border-radius:4px; background:var(--card); padding:20px 26px;">
+        <div style="font-size:15px; margin-bottom:4px;"><b>晓晨今天有一项教师任务：</b>语文背诵《少年中国说》节选，截止 <b style="color:var(--red);">今晚 21:00</b>。</div>
+        <div style="font-size:12.5px; color:var(--ink-3); margin-bottom:14px;">提醒围绕这项已有任务发送，不会创建新任务。</div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-ink btn-sm">发送温馨提醒</button>
+          <button class="btn btn-line btn-sm">约定完成后时间</button>
+          <button class="btn btn-sm" style="color:var(--ink-3); text-decoration:underline; text-underline-offset:3px;">今天不提醒</button>
+        </div>
+        <div style="font-size:12px; color:var(--ink-3); margin-top:14px; padding-top:12px; border-top:1px solid var(--line);">晓晨可确认、稍后完成或重新安排时间 · 今日还可发送 <b class="num">1</b> 条</div>
+      </div>
+
+      <div class="sec-head"><span class="sec-no">03</span><span class="sec-title">您可以这样支持</span></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:24px;">
+        <div>
+          <div class="serif" style="font-weight:900; font-size:16px; margin-bottom:6px;">✅ 推荐</div>
+          <div style="font-size:13.5px; color:var(--ink-2); border-top:1px solid var(--line); padding-top:10px;">肯定努力过程、提供安静的学习时间、查看每周报告</div>
+        </div>
+        <div style="opacity:.7;">
+          <div class="serif" style="font-weight:900; font-size:16px; margin-bottom:6px;">🚫 不需要</div>
+          <div style="font-size:13.5px; color:var(--ink-2); border-top:1px solid var(--line); padding-top:10px;">代替讲题、额外布置任务、实时催促——交给系统和老师</div>
+        </div>
+      </div>
+    </div></main>
+  </div>
+</div>
+</section>
+
+<footer style="text-align:center; padding:26px 16px 38px; color:var(--ink-3); font-size:12px; border-top:1px solid var(--line);">
+  向阳学力 UI 重构 Demo v4 ·「素白 Editorial」极简杂志方向 · 沿用原布局骨架 · 静态原型
+</footer>
+
+<script>
+const tabs = document.querySelectorAll('.demo-tab');
+const screens = document.querySelectorAll('.screen');
+tabs.forEach(t => t.addEventListener('click', () => {
+  tabs.forEach(x => x.classList.remove('active'));
+  screens.forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  document.getElementById(t.dataset.screen).classList.add('active');
+  window.scrollTo(0, 0);
+}));
+</script>
+</body>
+</html>

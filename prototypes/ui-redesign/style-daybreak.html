@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>向阳学力 · 破晓渐变 Daybreak 方向</title>
+<style>
+:root{
+  --sun:#FF9500; --sun-deep:#FF7A00; --sun-soft:#FFB400;
+  --blue:#1E9BE0; --blue-deep:#1778C7; --navy:#16344E;
+  --green:#7CB518; --green-deep:#5E9A0E;
+  --bg:#FBF4E8; --panel:#FFFFFF; --line:#F0E4D2;
+  --ink:#2B3A4A; --ink2:#68798C; --ink3:#9AAABB;
+  --radius:18px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+.demo-bar{position:sticky;top:0;z-index:99;display:flex;align-items:center;gap:14px;
+  background:#241A10;color:#F7EEDC;padding:9px 18px;font-size:13px}
+.demo-bar .brand{display:flex;align-items:center;gap:8px;font-weight:600}
+.demo-bar .brand i{width:24px;height:24px;border-radius:8px;background:linear-gradient(135deg,var(--sun-soft),var(--sun-deep));
+  color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700}
+.demo-bar .dir{color:#B89F7E;font-size:12px}
+.ver-links{display:flex;gap:6px;margin-left:8px;flex-wrap:wrap}
+.ver-links a{color:#C4AE90;text-decoration:none;padding:3px 10px;border-radius:999px;border:1px solid #4A3A26;font-size:12px}
+.ver-links a.on{color:#241A10;border-color:var(--sun-soft);background:var(--sun-soft);font-weight:600}
+.role-switch{margin-left:auto;display:flex;background:#33271A;border-radius:999px;padding:3px;gap:2px}
+.role-btn{border:0;background:transparent;color:#C4AE90;padding:6px 16px;border-radius:999px;font-size:13px;cursor:pointer;font-family:inherit}
+.role-btn.active{background:linear-gradient(135deg,var(--sun-soft),var(--sun-deep));color:#fff;font-weight:600}
+/* ===== frame ===== */
+.app{display:flex;min-height:calc(100vh - 46px)}
+.sidebar{width:220px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:22px 14px}
+.side-brand{display:flex;align-items:center;gap:10px;padding:0 6px 18px;border-bottom:1px solid var(--line)}
+.side-brand h1{font-size:17px;color:var(--navy);font-weight:800}
+.side-brand p{font-size:11px;color:var(--ink3);margin-top:2px}
+.nav-group{font-size:11px;letter-spacing:.14em;color:var(--ink3);margin:20px 8px 8px;text-transform:uppercase}
+.nav-item{display:flex;align-items:center;gap:9px;padding:10px 12px;border-radius:999px;font-size:14px;
+  color:var(--ink2);cursor:pointer;margin-bottom:3px}
+.nav-item .badge{margin-left:auto;font-size:11px;background:rgba(255,149,0,.14);color:var(--sun-deep);
+  font-weight:700;padding:1px 8px;border-radius:999px}
+.nav-item.on{background:linear-gradient(120deg,var(--sun-soft),var(--sun-deep));color:#fff;font-weight:700;
+  box-shadow:0 6px 16px rgba(255,138,0,.3)}
+.nav-item.on .badge{background:rgba(255,255,255,.25);color:#fff}
+.main{flex:1;min-width:0}
+.topbar{height:60px;background:rgba(255,255,255,.8);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:14px;padding:0 26px}
+.collapse{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;background:#fff;
+  color:var(--ink2);font-size:15px;cursor:pointer}
+.topbar h2{font-size:15px;color:var(--navy)}
+.topbar .crumb{font-size:11px;color:var(--ink3);letter-spacing:.1em;margin-top:2px;text-transform:uppercase}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.streak{font-size:12px;color:#fff;background:linear-gradient(135deg,var(--sun-soft),var(--sun-deep));
+  padding:5px 14px;border-radius:999px;font-weight:600;box-shadow:0 4px 12px rgba(255,138,0,.3)}
+.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:13px;font-weight:700}
+.exit{font-size:12px;color:var(--ink2)}
+.content{padding:30px 34px 60px}
+.screen{display:none}
+.screen.active{display:block}
+/* ===== shared ===== */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
+.btn{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:12px 24px;
+  font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+.btn-sun{background:linear-gradient(135deg,var(--sun-soft),var(--sun-deep));color:#fff;box-shadow:0 8px 22px rgba(255,138,0,.35)}
+.btn-blue{background:linear-gradient(135deg,var(--blue),var(--blue-deep));color:#fff;box-shadow:0 8px 22px rgba(30,155,224,.3)}
+.btn-green{background:linear-gradient(135deg,#8CC63F,var(--green-deep));color:#fff;box-shadow:0 8px 22px rgba(124,181,24,.3)}
+.btn-ghost{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
+.btn-plain{background:transparent;color:var(--ink2)}
+.tag{display:inline-block;font-size:11px;padding:3px 10px;border-radius:999px;font-weight:700}
+.kicker{font-size:12px;letter-spacing:.18em;color:var(--sun-deep);text-transform:uppercase;font-weight:700}
+.sec-title{display:flex;align-items:baseline;gap:12px;margin:34px 0 16px}
+.sec-title h3{font-size:19px;color:var(--navy)}
+.sec-title h3::before{content:"";display:inline-block;width:16px;height:16px;border-radius:50%;margin-right:9px;
+  background:conic-gradient(var(--sun-soft),var(--sun-deep),var(--sun-soft));vertical-align:-2px}
+.sec-title .note{font-size:12px;color:var(--ink3)}
+.sec-title .more{margin-left:auto;font-size:13px;color:var(--blue-deep);cursor:pointer;font-weight:600}
+.stat-row{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.stat{padding:20px 22px;border-radius:var(--radius)}
+.stat .k{font-size:12px;color:var(--ink2);display:flex;gap:8px;align-items:center}
+.stat .v{font-size:32px;font-weight:800;margin-top:8px;font-variant-numeric:tabular-nums;color:var(--navy)}
+.stat .v small{font-size:13px;font-weight:500;color:var(--ink3)}
+.stat .sub{font-size:12px;margin-top:6px}
+.pill{font-size:10px;border:1px solid var(--ink3);color:var(--ink2);border-radius:99px;padding:1px 7px}
+/* hero：破晓天空 */
+.hero{position:relative;overflow:hidden;padding:44px 46px;border-radius:26px;
+  background:linear-gradient(180deg,#BFE3FA 0%,#E8F3FB 30%,#FDEFD2 62%,#FFDCA3 85%,#FFC47E 100%);
+  box-shadow:0 18px 44px rgba(255,150,60,.2)}
+.hero .sun{position:absolute;left:50%;transform:translateX(-50%);bottom:-120px;width:300px;height:300px;
+  border-radius:50%;background:radial-gradient(circle at 42% 38%,#FFE9B8,#FFC400 45%,#FF8A00 75%);
+  box-shadow:0 0 90px rgba(255,170,40,.55)}
+.hero .horizon{position:absolute;left:0;right:0;bottom:0;height:90px;
+  background:radial-gradient(70% 140% at 25% 140%,rgba(30,155,224,.35),transparent 70%),
+             radial-gradient(70% 140% at 78% 140%,rgba(23,120,199,.4),transparent 70%)}
+.hero .date{font-size:12px;letter-spacing:.24em;color:var(--blue-deep);font-weight:700;position:relative}
+.hero h1{font-size:42px;margin:12px 0 14px;font-weight:900;color:var(--navy);position:relative}
+.hero h1 em{font-style:normal;color:var(--sun-deep)}
+.hero .lead{font-size:14px;color:#4A5A6C;line-height:1.9;max-width:430px;position:relative;font-weight:500}
+.hero .lead b{color:var(--sun-deep)}
+.hero .cta{display:flex;gap:12px;margin-top:26px;position:relative}
+.score-card{position:relative;z-index:1;margin-left:auto;background:rgba(255,255,255,.78);backdrop-filter:blur(10px);
+  border:1px solid rgba(255,255,255,.9);border-radius:20px;padding:18px 26px;display:flex;gap:18px;align-items:center;
+  box-shadow:0 14px 34px rgba(180,120,40,.18)}
+.ring{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;
+  background:conic-gradient(var(--sun) 0 80%,#F3E4CC 80% 100%)}
+.ring i{width:64px;height:64px;border-radius:50%;background:#fff;display:grid;place-items:center;
+  font-style:normal;font-size:23px;font-weight:800;color:var(--sun-deep)}
+.ring-label{font-size:10px;color:var(--ink3)}
+.score-card h4{font-size:15px;margin-bottom:6px;color:var(--navy)}
+.score-card p{font-size:12px;color:var(--ink2);line-height:1.7}
+.score-card p b{color:var(--green-deep)}
+/* loop */
+.loop{padding:26px 30px}
+.loop-head{display:flex;align-items:center;gap:14px}
+.loop-icon{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--blue-deep));
+  color:#fff;display:grid;place-items:center;font-size:16px;font-weight:700;box-shadow:0 8px 20px rgba(30,155,224,.3)}
+.loop-head h4{font-size:17px;color:var(--navy)}
+.loop-head .why{font-size:12px;color:var(--ink2);margin-top:4px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);margin-top:24px;border-top:1px solid var(--line)}
+.step{padding:16px 18px 4px;border-left:1px solid var(--line)}
+.step:first-child{border-left:0}
+.step .n{font-size:11px;letter-spacing:.12em;color:var(--ink3);font-weight:700}
+.step h5{font-size:14px;margin:6px 0 4px}
+.step p{font-size:12px;color:var(--ink3)}
+.step.done h5{color:var(--green-deep)}
+.step.now{background:linear-gradient(180deg,rgba(255,180,0,.12),transparent);box-shadow:inset 0 3px 0 var(--sun)}
+.step.now h5{color:var(--sun-deep)}
+.step.next{opacity:.5}
+/* parent */
+.p-hero{padding:38px 42px;background:linear-gradient(150deg,#FFF6E4,#FFFFFF 55%)}
+.p-hero .kicker{margin-bottom:14px;display:block}
+.p-hero h1{font-size:32px;line-height:1.4;color:var(--navy)}
+.p-hero h1 em{font-style:normal;color:var(--sun-deep)}
+.p-hero .lead{font-size:14px;color:var(--ink2);margin-top:10px}
+.p-stats{display:grid;grid-template-columns:repeat(3,1fr);margin-top:26px;border-top:1px solid var(--line)}
+.p-stats>div{padding:20px 18px 4px;border-left:1px solid var(--line)}
+.p-stats>div:first-child{border-left:0;padding-left:0}
+.hl{padding:20px 26px;border-left:4px solid var(--green);font-size:14px;line-height:1.9}
+.hl b{color:var(--green-deep)}
+.remind{padding:24px 28px;border:1px solid rgba(255,149,0,.35)}
+.remind .title{font-size:15px;font-weight:700}
+.remind .title b{color:var(--sun-deep)}
+.remind .desc{font-size:12px;color:var(--ink2);margin-top:6px}
+.remind .actions{display:flex;gap:12px;margin-top:18px}
+.remind .foot{font-size:11px;color:var(--ink3);margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
+/* teacher */
+.t-hi h1{font-size:30px;color:var(--navy)}
+.t-hi h1 em{font-style:normal;color:var(--blue-deep)}
+.t-hi p{font-size:13px;color:var(--ink2);margin-top:8px}
+.t-hi p b{color:var(--sun-deep)}
+.advice{padding:0}
+.advice-item{display:flex;gap:16px;padding:20px 26px;border-bottom:1px solid var(--line);align-items:flex-start}
+.advice-item:last-child{border-bottom:0}
+.advice-item .dot{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:15px;flex:none}
+.advice-item h4{font-size:15px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--navy)}
+.advice-item .ev{font-size:12.5px;color:var(--ink2);margin-top:6px;line-height:1.7}
+.advice-item .ops{margin-left:auto;display:flex;gap:10px;flex:none;padding-top:4px}
+.advice-item .ops .btn{padding:8px 16px;font-size:13px}
+.advice-item.muted{opacity:.6}
+.heat{width:100%;border-collapse:separate;border-spacing:6px;font-size:12px}
+.heat th{font-weight:500;color:var(--ink2);padding:6px;font-size:12px}
+.heat td{padding:14px 8px;text-align:center;border-radius:12px;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700}
+.heat .row-label{text-align:right;color:var(--ink2);font-weight:500;font-size:12px;background:none!important}
+.c-hi{background:#7CB518;color:#fff}.c-md{background:#C6E39A;color:#3F6212}
+.c-lo{background:#FFE1A8;color:#9A6200}.c-bad{background:#FF9500;color:#fff}.c-none{background:#FBF4E8;color:var(--ink3)}
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <div class="brand"><i>阳</i> 向阳学力 · UI 重构 Demo</div>
+  <span class="dir">「破晓渐变」Daybreak · Logo 衍生方向</span>
+  <nav class="ver-links">
+    <a href="style-sunrise.html">旭日书香</a>
+    <a href="style-ocean.html">碧海橙阳</a>
+    <a href="style-meadow.html">青苗绿野</a>
+    <a href="style-daybreak.html" class="on">破晓渐变</a>
+  </nav>
+  <div class="role-switch">
+    <button class="role-btn active" data-screen="student">👦 学生端</button>
+    <button class="role-btn" data-screen="parent">👨‍👩‍👧 家长端</button>
+    <button class="role-btn" data-screen="teacher">👩‍🏫 教师端</button>
+  </div>
+</div>
+
+<!-- ================= 学生端 ================= -->
+<section class="screen active" id="student">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div style="width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--sun-soft),var(--sun-deep));display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;box-shadow:0 4px 12px rgba(255,138,0,.35)">阳</div>
+      <div><h1>向阳学力</h1><p>学生端 · 家庭自主</p></div>
+    </div>
+    <div class="nav-group">学习 · Study</div>
+    <div class="nav-item on">学习中心</div>
+    <div class="nav-item">我的课程</div>
+    <div class="nav-item">AI 老师 <span class="badge">2</span></div>
+    <div class="nav-item">练习中心</div>
+    <div class="nav-item">错题本 <span class="badge">5</span></div>
+    <div class="nav-group">成长 · Growth</div>
+    <div class="nav-item">成长档案</div>
+    <div class="nav-item">学习日历</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="collapse">☰</button>
+      <div><h2>学习中心</h2><div class="crumb">Home / Dashboard</div></div>
+      <div class="top-right">
+        <span class="streak">☀️ 连续学习 12 天</span>
+        <span class="avatar" style="background:linear-gradient(135deg,var(--blue),var(--blue-deep))">晨</span>
+        <span class="exit">退出</span>
+      </div>
+    </header>
+    <div class="content">
+      <div class="hero">
+        <div class="sun"></div>
+        <div class="horizon"></div>
+        <div style="position:relative;display:flex;align-items:center;gap:38px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:300px;">
+            <div class="date">8月24日 · 星期一 · 下午好</div>
+            <h1>晓晨，<em>向阳而生</em>。</h1>
+            <p class="lead">昨日微测「分数除法」错了 2 题。今天先完成 <b>1 个学习闭环</b>，把它变成你的新掌握点。</p>
+            <div class="cta">
+              <button class="btn btn-sun">▶ 继续今日闭环</button>
+              <button class="btn" style="background:rgba(255,255,255,.85);color:var(--navy)">浏览课程</button>
+            </div>
+          </div>
+          <div class="score-card">
+            <div class="ring"><i>80</i></div>
+            <div>
+              <div class="ring-label">学习指数</div>
+              <h4>稳步上升</h4>
+              <p>本周 <b>+6</b> 分 · 练习 48 题<br>正确率 83%</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stat-row" style="margin-top:20px">
+        <div class="card stat"><div class="k">本周学习</div><div class="v">4.2<small>h</small></div></div>
+        <div class="card stat"><div class="k">累计练习</div><div class="v">486<small>题</small></div></div>
+        <div class="card stat"><div class="k">正确率</div><div class="v">83<small>%</small></div></div>
+        <div class="card stat"><div class="k">稳定掌握</div><div class="v" style="color:var(--green-deep)">21<small>点</small></div></div>
+      </div>
+
+      <div class="sec-title">
+        <h3>今日学习闭环</h3>
+        <span class="note">学一学 → 测一测 → 讲一讲 → 下一步</span>
+      </div>
+      <div class="card loop">
+        <div class="loop-head">
+          <div class="loop-icon">题</div>
+          <div>
+            <div style="margin-bottom:6px">
+              <span class="tag" style="background:rgba(30,155,224,.12);color:var(--blue-deep)">推荐任务 · 约 25 分钟</span>
+              <span class="tag" style="background:rgba(255,149,0,.12);color:var(--sun-deep)">分数除法 · 待巩固</span>
+            </div>
+            <h4>数学 · 第 4 单元《分数除法的意义》</h4>
+            <div class="why">昨天的错因已定位：把「÷2」误当作「÷1/2」</div>
+          </div>
+          <button class="btn btn-sun" style="margin-left:auto">继续学习 →</button>
+        </div>
+        <div class="steps">
+          <div class="step done"><div class="n">STEP 01</div><h5>✓ 学一学</h5><p>知识点讲解 8 分钟</p></div>
+          <div class="step now"><div class="n">STEP 02 · 当前</div><h5>测一测</h5><p>3 题微测 · 独立作答</p></div>
+          <div class="step next"><div class="n">STEP 03</div><h5>讲一讲</h5><p>费曼式思路阐述</p></div>
+          <div class="step next"><div class="n">STEP 04</div><h5>下一步</h5><p>获得明确下一步</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ================= 家长端 ================= -->
+<section class="screen" id="parent">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div style="width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#8CC63F,var(--green-deep));display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;">家</div>
+      <div><h1>向阳学力</h1><p>家长端 · 有限支持</p></div>
+    </div>
+    <div class="nav-group">了解孩子 · Family</div>
+    <div class="nav-item on">首页</div>
+    <div class="nav-item">每周报告</div>
+    <div class="nav-item">支持消息 <span class="badge">1</span></div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="collapse">☰</button>
+      <div><h2>首页</h2><div class="crumb">8月18日 — 8月24日 · 数据来自孩子的学习事实</div></div>
+      <div class="top-right">
+        <span class="avatar" style="background:linear-gradient(135deg,#8CC63F,var(--green-deep))">陈</span>
+        <span class="exit">退出</span>
+      </div>
+    </header>
+    <div class="content" style="max-width:880px">
+      <div class="card p-hero">
+        <span class="kicker">每周家书 · 8月18日 — 8月24日</span>
+        <h1>晓晨这周<br><em>学得怎么样？</em></h1>
+        <p class="lead">整体稳步上升，有 2 个知识点正在巩固，无需额外干预。</p>
+        <div class="p-stats">
+          <div>
+            <div style="font-size:12px;color:var(--ink2)">本周学习时长</div>
+            <div style="font-size:32px;font-weight:800;margin-top:8px;color:var(--navy)">4.2<small style="font-size:13px;color:var(--ink3)">h</small></div>
+            <div style="font-size:12px;color:var(--green-deep);margin-top:6px;font-weight:600">↑ 比上周多 40 分钟</div>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--ink2)">完成学习闭环</div>
+            <div style="font-size:32px;font-weight:800;margin-top:8px;color:var(--navy)">7</div>
+            <div style="font-size:12px;color:var(--green-deep);margin-top:6px;font-weight:600">4 个达初步掌握</div>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--ink2)">待巩固知识点</div>
+            <div style="font-size:32px;font-weight:800;margin-top:8px;color:var(--sun-deep)">2</div>
+            <div style="font-size:12px;color:var(--ink2);margin-top:6px">系统已安排复习</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-title"><h3>本周亮点</h3></div>
+      <div class="card hl">🌟 晓晨在「分数乘法」复测中全部独立答对，达到<b>稳定掌握</b>；英语听写连续 3 次 90 分以上。数学「分数除法」正在巩固中，系统已安排复习。</div>
+
+      <div class="sec-title"><h3>任务关联提醒</h3><span class="note">围绕已有任务的有限支持</span></div>
+      <div class="card remind">
+        <div class="title">晓晨今天有一项教师任务：语文背诵《少年中国说》节选，截止 <b>今晚 21:00</b>。</div>
+        <div class="desc">提醒围绕这项已有任务发送，不会创建新任务。</div>
+        <div class="actions">
+          <button class="btn btn-green">发送温馨提醒</button>
+          <button class="btn btn-ghost">约定完成后时间</button>
+          <button class="btn btn-plain">今天不提醒</button>
+        </div>
+        <div class="foot">晓晨可确认、稍后完成或重新安排时间 · 今日还可发送 1 条</div>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ================= 教师端 ================= -->
+<section class="screen" id="teacher">
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-brand">
+      <div style="width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--blue-deep));display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;">师</div>
+      <div><h1>向阳学力</h1><p>教师端 · 班级教学</p></div>
+    </div>
+    <div class="nav-group">教学 · Teaching</div>
+    <div class="nav-item on">工作台 <span class="badge">4</span></div>
+    <div class="nav-item">我的班级</div>
+    <div class="nav-item">发布任务</div>
+    <div class="nav-item">教材与知识库</div>
+    <div class="nav-group">分析 · Analytics</div>
+    <div class="nav-item">学情分析</div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="collapse">☰</button>
+      <div><h2>工作台</h2><div class="crumb">五年级 3 班 · 42 名学生</div></div>
+      <div class="top-right">
+        <button class="btn btn-blue" style="padding:9px 18px">＋ 发布教师任务</button>
+        <span class="avatar" style="background:linear-gradient(135deg,var(--blue),var(--blue-deep))">王</span>
+        <span class="exit">退出</span>
+      </div>
+    </header>
+    <div class="content">
+      <div class="t-hi">
+        <h1>下午好，<em>王老师。</em></h1>
+        <p>今天有 <b>4 条教学建议</b>待确认，「分数除法」出现班级性薄弱。</p>
+      </div>
+      <div class="stat-row" style="margin-top:22px">
+        <div class="card stat"><div class="k">昨日任务完成率</div><div class="v">86<small>%</small></div></div>
+        <div class="card stat"><div class="k">连续未完成推荐任务 <span class="pill">仅线索</span></div>
+          <div class="v" style="color:var(--sun-deep)">6<small>人</small></div></div>
+        <div class="card stat"><div class="k">班级级薄弱知识点</div><div class="v" style="color:var(--blue-deep)">3<small>个</small></div></div>
+        <div class="card stat"><div class="k">本周「稳定掌握」人次</div><div class="v" style="color:var(--green-deep)">21</div></div>
+      </div>
+
+      <div class="sec-title">
+        <h3>教学建议</h3>
+        <span class="note">确认发布后才转为正式教师任务</span>
+        <span class="more">历史记录 →</span>
+      </div>
+      <div class="card advice">
+        <div class="advice-item">
+          <div class="dot" style="background:rgba(255,149,0,.12)">📌</div>
+          <div>
+            <h4><span class="tag" style="background:rgba(255,149,0,.12);color:var(--sun-deep)">影响面大</span> 知识点建议 · 分数除法全班性薄弱</h4>
+            <div class="ev">上周微测 28/42 名学生未达初步掌握；建议 1 次 10 分钟课堂回顾 + 5 题订正练习。</div>
+          </div>
+          <div class="ops">
+            <button class="btn btn-blue">接受并发布</button>
+            <button class="btn btn-ghost">修改</button>
+            <button class="btn btn-plain">忽略</button>
+          </div>
+        </div>
+        <div class="advice-item">
+          <div class="dot" style="background:rgba(124,181,24,.12)">👥</div>
+          <div>
+            <h4><span class="tag" style="background:rgba(124,181,24,.14);color:var(--green-deep)">复测时机</span> 分组建议 · 复测小组（8 人）</h4>
+            <div class="ev">陈晓晨、李子墨等 8 人初步掌握满 3 天，建议明日安排复测（3 题 · 约 8 分钟）。</div>
+          </div>
+          <div class="ops">
+            <button class="btn btn-blue">接受并发布</button>
+            <button class="btn btn-ghost">修改名单</button>
+            <button class="btn btn-plain">忽略</button>
+          </div>
+        </div>
+        <div class="advice-item muted">
+          <div class="dot" style="background:var(--bg)">ℹ️</div>
+          <div>
+            <h4><span class="tag" style="background:var(--bg);color:var(--ink2)">仅线索</span> 事实线索 · 刘一诺连续 3 次未完成推荐任务</h4>
+            <div class="ev">推荐任务非强制，系统仅提供事实线索，不生成任务。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec-title">
+        <h3>班级掌握热力图 · 数学</h3>
+        <span class="more">完整学情 →</span>
+      </div>
+      <div class="card" style="padding:18px 22px">
+        <table class="heat">
+          <tr><th></th><th>小数乘法</th><th>位置</th><th>分数乘法</th><th>倒数</th><th>分数除法</th><th>圆</th></tr>
+          <tr><td class="row-label">稳定掌握</td><td class="c-hi">38</td><td class="c-hi">40</td><td class="c-md">31</td><td class="c-md">24</td><td class="c-bad">9</td><td class="c-none">—</td></tr>
+          <tr><td class="row-label">初步掌握</td><td class="c-md">3</td><td class="c-none">2</td><td class="c-md">8</td><td class="c-lo">12</td><td class="c-lo">15</td><td class="c-none">—</td></tr>
+          <tr><td class="row-label">待巩固</td><td class="c-none">1</td><td class="c-none">0</td><td class="c-lo">3</td><td class="c-lo">6</td><td class="c-bad">18</td><td class="c-none">—</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<script>
+const btns = document.querySelectorAll('.role-btn');
+const screens = document.querySelectorAll('.screen');
+btns.forEach(b => b.addEventListener('click', () => {
+  btns.forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  screens.forEach(x => x.classList.remove('active'));
+  document.getElementById(b.dataset.screen).classList.add('active');
+  window.scrollTo(0, 0);
+}));
+</script>
+</body>
+</html>
