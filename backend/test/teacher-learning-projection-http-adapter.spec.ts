@@ -293,6 +293,7 @@ test('teacher task routes delegate publication and worklist reads to the Interve
     scheduledFor: '2026-08-26T00:00:00.000Z',
     documentId: 382,
     chapterId: 101,
+    learnerIds: [8, 9],
   }, req)
   await controller.getTeacherTaskWorklist(5, req)
 
@@ -300,6 +301,7 @@ test('teacher task routes delegate publication and worklist reads to the Interve
     type: command.type,
     actor: command.actor,
     classRef: command.classRef,
+    learnerRefs: command.learnerRefs,
     contentScope: command.contentScope,
     guidance: command.guidance,
     idempotencyKey: command.context.idempotencyKey,
@@ -308,6 +310,7 @@ test('teacher task routes delegate publication and worklist reads to the Interve
     type: 'assign',
     actor: { actorId: 'teacher:21', role: 'teacher' },
     classRef: 'class:5',
+    learnerRefs: ['student:8', 'student:9'],
     contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
     guidance: {
       reason: '巩固第一章基础',

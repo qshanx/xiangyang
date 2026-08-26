@@ -44,6 +44,7 @@ export type AssignTaskCommand = {
   actor: ActorContext
   context: CommandContext
   classRef: string
+  learnerRefs?: string[]
   title: string
   description?: string
   taskType: TeacherTaskType
@@ -209,6 +210,9 @@ export type TeacherTaskWorklistProgress = {
     pendingCount: number
     completedCount: number
     skippedCount: number
+    completionRate: number
+    incompleteLearnerRefs: string[]
+    effectEvidenceRefs: string[]
   }>
 }
 
