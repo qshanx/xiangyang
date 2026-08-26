@@ -7,67 +7,61 @@
 
   <template v-else-if="data">
     <StudentLearningReminders />
-    <!-- ═══ 日出 HERO：问候 + 学习指数 ═══ -->
+    <!-- ═══ 晨光田野 HERO：问候 + 学习指数（对齐 style-meadow 原型） ═══ -->
     <div class="hero">
       <div class="hero-sun"></div>
       <div class="hero-field"></div>
       <div class="hero-text">
         <p class="hero-date">{{ todayText }}</p>
-        <h2 class="greeting">{{ data.profile.greeting }}，<em>{{ data.profile.name }}</em> 同学。</h2>
+        <h2 class="greeting">{{ data.profile.name }}，<em>向阳而生</em>。</h2>
         <p class="greeting-sub">
-          {{ data.profile.gradeName || '未设置年级' }}
-          <template v-if="data.profile.gradeName && data.profile.learningGoal"> · </template>
-          {{ data.profile.learningGoal || '开始你的学习计划' }}
+          {{ data.profile.greeting }} · {{ data.profile.gradeName || '未设置年级' }} · {{ data.profile.learningGoal || '今天先完成一个学习闭环，把它变成你的新掌握点。' }}
         </p>
         <div class="hero-cta">
-          <router-link to="/student/courses" class="hero-btn-primary">▶ 继续今日学习</router-link>
+          <router-link to="/student/courses" class="hero-btn-primary">▶ 继续今日闭环</router-link>
           <router-link to="/student/practice" class="hero-btn-ghost">去练习</router-link>
         </div>
       </div>
-      <div class="sunshine-card">
-        <div class="sunshine-ring">
-          <svg viewBox="0 0 120 120" width="100" height="100">
-            <circle cx="60" cy="60" r="50" fill="none" stroke="#EAF4DA" stroke-width="10" />
-            <circle cx="60" cy="60" r="50" fill="none" stroke="#FF9500" stroke-width="10"
-              :stroke-dashoffset="314 - 314 * Math.min(data.summary.learningIndex, 100) / 100"
-              stroke-linecap="round" transform="rotate(-90 60 60)" />
-            <text x="60" y="54" text-anchor="middle" fill="#FF7A00" font-size="28" font-weight="700">{{ data.summary.learningIndex }}</text>
-            <text x="60" y="72" text-anchor="middle" fill="#93A98A" font-size="10">学习活跃度</text>
-          </svg>
+      <div class="score-card">
+        <div class="score-ring" :style="{ background: `conic-gradient(var(--color-secondary) 0 ${ringPct}%, #EAF4DA ${ringPct}% 100%)` }">
+          <i>{{ data.summary.learningIndex }}</i>
         </div>
-        <div class="sunshine-info">
-          <p class="sunshine-status">{{ data.summary.learningIndexText }}</p>
-          <p v-if="data.summary.learningIndex > 0" class="sunshine-tip">
-            {{ data.summary.totalPracticeQuestions > 0 ? '已完成 ' + data.summary.totalPracticeQuestions + ' 题练习' : '开始练习，发现你的学习潜力！' }}
-          </p>
-          <p v-else class="sunshine-tip">完成学习后将生成你的专属学习指数</p>
+        <div class="score-info">
+          <span class="score-label">学习指数</span>
+          <h4>{{ data.summary.learningIndexText }}</h4>
+          <p v-if="data.summary.totalPracticeQuestions > 0">累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题<br>正确率 {{ data.summary.accuracy }}%</p>
+          <p v-else>完成学习后将生成<br>你的专属学习指数</p>
         </div>
       </div>
     </div>
 
-    <!-- ═══ 四个统计卡片 ═══ -->
+    <!-- ═══ 四个统计卡片：标签 + 大数字 + 渐变进度条 ═══ -->
     <div class="stats-row">
-      <div class="stat-card stat-card-click" @click="router.push('/student/study-records')">
-        <div class="stat-icon stat-icon-time"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
-        <div class="stat-info"><span class="stat-value">{{ formatStudyDuration(data.summary.weekStudyMinutes) }}</span><span class="stat-label">本周学习</span></div>
+      <div class="stat-card" @click="router.push('/student/study-records')">
+        <div class="stat-k">本周学习</div>
+        <div class="stat-v">{{ weekStudyHours }}<small>h</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.week + '%', background: 'linear-gradient(90deg,#FFB400,#FF7A00)' }"></i></div>
       </div>
-      <div class="stat-card stat-card-click" @click="router.push('/student/practice-history')">
-        <div class="stat-icon stat-icon-practice"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></div>
-        <div class="stat-info"><span class="stat-value">{{ data.summary.totalPracticeQuestions }} 题</span><span class="stat-label">累计练习</span></div>
+      <div class="stat-card" @click="router.push('/student/practice-history')">
+        <div class="stat-k">累计练习</div>
+        <div class="stat-v">{{ data.summary.totalPracticeQuestions }}<small>题</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.practice + '%', background: 'linear-gradient(90deg,#1E9BE0,#1778C7)' }"></i></div>
       </div>
-      <div class="stat-card stat-card-click" @click="router.push('/student/study-analysis')">
-        <div class="stat-icon stat-icon-accuracy"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
-        <div class="stat-info"><span class="stat-value">{{ data.summary.accuracy }}%</span><span class="stat-label">正确率</span></div>
+      <div class="stat-card" @click="router.push('/student/study-analysis')">
+        <div class="stat-k">正确率</div>
+        <div class="stat-v">{{ data.summary.accuracy }}<small>%</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.accuracy + '%', background: 'linear-gradient(90deg,#8CC63F,#5E9A0E)' }"></i></div>
       </div>
-      <div class="stat-card stat-card-click" @click="router.push('/student/study-calendar')">
-        <div class="stat-icon stat-icon-streak"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
-        <div class="stat-info"><span class="stat-value">{{ data.summary.streakDays }} 天</span><span class="stat-label">连续学习</span></div>
+      <div class="stat-card" @click="router.push('/student/study-calendar')">
+        <div class="stat-k">连续学习</div>
+        <div class="stat-v">{{ data.summary.streakDays }}<small>天</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.streak + '%', background: 'linear-gradient(90deg,#8CC63F,#7CB518)' }"></i></div>
       </div>
     </div>
 
-    <!-- ═══ 今日学习计划 ═══ -->
+    <!-- ═══ 老师布置的任务（提醒卡：橙描边） ═══ -->
     <template v-if="teacherTasks.length > 0">
-      <div class="section-header"><h3 class="section-title">🎯 老师布置的任务</h3></div>
+      <div class="section-header"><h3 class="section-title">老师布置的任务</h3><span class="section-note">围绕已有任务的有限支持</span></div>
       <div class="teacher-task-list">
         <article v-for="task in teacherTasks" :key="task.id" class="teacher-task-card">
           <div class="teacher-task-main">
@@ -91,7 +85,13 @@
         </article>
       </div>
     </template>
-    <div class="section-header"><h3 class="section-title">📋 今日学习计划</h3><router-link to="/student/courses" class="section-more">查看全部 →</router-link></div>
+
+    <!-- ═══ 今日学习闭环 ═══ -->
+    <div class="section-header">
+      <h3 class="section-title">今日学习闭环</h3>
+      <span class="section-note">学一学 → 测一测 → 讲一讲 → 下一步</span>
+      <router-link to="/student/courses" class="section-more">查看全部 →</router-link>
+    </div>
     <div v-if="data.todayPlan.items.length > 0" class="plan-cards">
       <div class="plan-card" v-for="(item, idx) in data.todayPlan.items" :key="idx" @click="router.push(item.route)">
         <div class="plan-icon" :class="'plan-icon-' + item.type">
@@ -112,7 +112,7 @@
     </div>
 
     <!-- ═══ 快捷入口 ═══ -->
-    <div class="section-header"><h3 class="section-title">⚡ 快捷入口</h3></div>
+    <div class="section-header"><h3 class="section-title">快捷入口</h3></div>
     <div class="quick-grid">
       <router-link to="/student/courses" class="quick-card">
         <span class="quick-icon quick-icon-course"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg></span>
@@ -124,7 +124,7 @@
         <span class="quick-label">练习中心</span>
         <span class="quick-badge">{{ data.quickEntries.practice.badge }}</span>
       </router-link>
-      <router-link to="/student/ai-teacher" class="quick-card quick-card-accent">
+      <router-link to="/student/ai-teacher" class="quick-card">
         <span class="quick-icon quick-icon-ai"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a4 4 0 014 4c0 2-2 3-2 3H8s-2-1-2-3a4 4 0 016-4z"/><ellipse cx="12" cy="14" rx="6" ry="3"/><circle cx="12" cy="17" r="4"/></svg></span>
         <span class="quick-label">老师对话</span>
         <span class="quick-badge">{{ data.quickEntries.teacherChat.count > 0 ? data.quickEntries.teacherChat.badge : '随时提问' }}</span>
@@ -134,7 +134,7 @@
         <span class="quick-label">错题本</span>
         <span class="quick-badge quick-badge-warn">{{ data.quickEntries.wrongBook.count > 0 ? data.quickEntries.wrongBook.badge : '暂无错题' }}</span>
       </router-link>
-      <router-link to="/student/report" class="quick-card quick-card-growth">
+      <router-link to="/student/report" class="quick-card">
         <span class="quick-icon quick-icon-report"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20V10"/><path d="M18 20V5"/><path d="M6 20v-4"/></svg></span>
         <span class="quick-label">成长档案</span>
         <span class="quick-badge quick-badge-green">查看数据</span>
@@ -149,7 +149,7 @@
     <!-- ═══ 底部两栏：最近课程 + 授权学习画像 ═══ -->
     <div class="bottom-row">
       <div class="bottom-col">
-        <div class="section-header"><h3 class="section-title">📚 最近课程</h3><router-link to="/student/courses" class="section-more">更多 →</router-link></div>
+        <div class="section-header"><h3 class="section-title">最近课程</h3><router-link to="/student/courses" class="section-more">更多 →</router-link></div>
         <div v-if="data.recentCourses.length > 0" class="recent-courses">
           <div class="recent-course" v-for="c in data.recentCourses" :key="c.courseId" @click="$router.push('/student/courses/'+c.courseId)">
             <div class="course-color-bar" :style="{ background: subjectColor(c.subject) }"></div>
@@ -254,112 +254,135 @@ const todayText = computed(() => {
   return `${now.getMonth() + 1}月${now.getDate()}日 · 星期${week} · ${period}`
 })
 
-/** 格式化学习时长：接收分钟数，< 60 显示 X分钟，>= 60 显示 X.Xh */function formatStudyDuration(minutes: number | null | undefined): string {
-  const m = minutes ?? 0
-  if (m < 60) {
-    return m + '分钟'
+/** 学习指数圆环百分比（0-100） */
+const ringPct = computed(() => Math.min(Math.max(data.value?.summary?.learningIndex ?? 0, 0), 100))
+
+/** 本周学习小时数 */
+const weekStudyHours = computed(() => ((data.value?.summary?.weekStudyMinutes ?? 0) / 60).toFixed(1))
+
+/** 四条渐变进度条的宽度（装饰性进度，按合理上限截断） */
+const barPcts = computed(() => {
+  const s = data.value?.summary ?? {}
+  return {
+    week: Math.min(((s.weekStudyMinutes ?? 0) / 600) * 100, 100),
+    practice: Math.min(((s.totalPracticeQuestions ?? 0) / 650) * 100, 100),
+    accuracy: Math.min(s.accuracy ?? 0, 100),
+    streak: Math.min(((s.streakDays ?? 0) / 30) * 100, 100),
   }
-  return (m / 60).toFixed(1) + 'h'
-}
+})
 
 onMounted(() => { loadDashboard() })
 </script>
 
 <style scoped>
 .student-dashboard { max-width: 1200px; }
-.hero { position: relative; display: flex; justify-content: space-between; align-items: center; gap: var(--space-xl); margin-bottom: var(--space-xl); padding: var(--space-xl) var(--space-xxl); border-radius: 22px; border: 1px solid var(--color-border); background: linear-gradient(165deg, #E8F5FD 0%, #F0F9DF 45%, #DDF0C2 100%); overflow: hidden; }
-.hero-sun { position: absolute; top: -70px; right: 180px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(255,149,0,.35), rgba(255,180,0,.12) 60%, transparent 75%); pointer-events: none; }
-.hero-field { position: absolute; left: 0; right: 0; bottom: -40px; height: 110px; background: radial-gradient(ellipse at 50% 100%, rgba(124,181,24,.22), transparent 70%); pointer-events: none; }
-.hero-text { position: relative; z-index: 1; min-width: 0; }
-.hero-date { font-size: var(--font-size-xs); color: var(--color-text-regular); margin: 0 0 var(--space-xs); letter-spacing: .5px; }
-.greeting { font-size: 34px; font-weight: 900; color: var(--color-brand-navy); margin: 0; line-height: 1.25; }
+
+/* ═══ 晨光田野 HERO（对齐 style-meadow 原型 .hero） ═══ */
+.hero { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 38px; margin-bottom: 20px; padding: 38px 42px; border-radius: 22px; border: 1px solid var(--color-border); background: linear-gradient(160deg, #FFF6E0 0%, #F0F9DF 45%, #DDF0C2 100%); overflow: hidden; flex-wrap: wrap; }
+.hero-sun { position: absolute; top: -60px; right: 230px; width: 190px; height: 190px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #FFD76E, #FFB400 55%, #FF8A00); opacity: .32; pointer-events: none; }
+.hero-field { position: absolute; left: 0; right: 0; bottom: 0; height: 74px; background: radial-gradient(60% 130% at 30% 130%, rgba(124,181,24,.35), transparent 70%), radial-gradient(55% 120% at 75% 130%, rgba(140,198,63,.4), transparent 70%); pointer-events: none; }
+.hero-text { position: relative; z-index: 1; flex: 1; min-width: 300px; }
+.hero-date { font-size: 12px; letter-spacing: .22em; color: var(--color-primary-dark); font-weight: 700; margin: 0; }
+.greeting { font-size: 38px; font-weight: 900; color: var(--color-brand-ink); margin: 12px 0 14px; line-height: 1.25; }
 .greeting em { font-style: normal; color: var(--color-secondary-dark); }
-.greeting-sub { font-size: var(--font-size-sm); color: var(--color-text-regular); margin-top: var(--space-sm); }
-.hero-cta { display: flex; gap: var(--space-md); margin-top: var(--space-lg); }
-.hero-btn-primary { display: inline-flex; align-items: center; padding: 10px 22px; border-radius: var(--radius-button); background: linear-gradient(120deg, var(--color-primary), var(--color-primary-dark)); color: #fff; font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); text-decoration: none; box-shadow: var(--shadow-primary); transition: all var(--transition-normal); }
-.hero-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(255,149,0,.36); }
-.hero-btn-ghost { display: inline-flex; align-items: center; padding: 10px 22px; border-radius: var(--radius-button); border: 1.5px solid var(--color-secondary); color: var(--color-secondary-dark); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); text-decoration: none; background: rgba(255,255,255,.6); transition: all var(--transition-normal); }
-.hero-btn-ghost:hover { background: var(--color-secondary-bg); }
-.sunshine-card { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-md); background: rgba(255,255,255,.92); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,.7); border-radius: var(--radius-lg); padding: var(--space-md) var(--space-lg); flex-shrink: 0; box-shadow: var(--shadow-md); }
-.sunshine-status { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-primary-dark); margin-bottom: 2px; }
-.sunshine-tip { font-size: var(--font-size-xs); color: var(--color-text-regular); }
+.greeting-sub { font-size: 14px; color: var(--color-text-regular); line-height: 1.9; max-width: 460px; margin: 0; }
+.hero-cta { display: flex; gap: 12px; margin-top: 24px; }
+.hero-btn-primary { display: inline-flex; align-items: center; padding: 11px 22px; border-radius: 12px; background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 8px 20px rgba(255,138,0,.3); transition: all var(--transition-normal); }
+.hero-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(255,138,0,.4); }
+.hero-btn-ghost { display: inline-flex; align-items: center; padding: 11px 22px; border-radius: 12px; border: 1.5px solid var(--color-border); color: var(--color-text-primary); font-size: 14px; font-weight: 700; text-decoration: none; background: #fff; transition: all var(--transition-normal); }
+.hero-btn-ghost:hover { border-color: var(--color-secondary); color: var(--color-secondary-dark); }
 
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-md); margin-bottom: var(--space-xl); }
-.stat-card { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-md) var(--space-lg); box-shadow: var(--shadow-sm); transition: all var(--transition-normal); }
-.stat-card-click { cursor: pointer; }
-.stat-card-click:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
-.stat-icon { width: 44px; height: 44px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.stat-icon-time { background: var(--color-primary-bg); color: var(--color-primary-dark); } .stat-icon-practice { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-.stat-icon-accuracy { background: var(--color-primary-bg); color: var(--color-primary-dark); } .stat-icon-streak { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
-.stat-info { display: flex; flex-direction: column; gap: 2px; }
-.stat-value { font-size: var(--font-size-lg); font-weight: var(--font-weight-bold); color: var(--color-text-primary); line-height: 1.2; }
-.stat-label { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+/* 学习指数卡：锥形渐变圆环（对齐原型 .score-card / .ring） */
+.score-card { position: relative; z-index: 1; display: flex; align-items: center; gap: 18px; background: rgba(255,255,255,.92); border: 1px solid var(--color-border); border-radius: 18px; padding: 18px 26px; flex-shrink: 0; box-shadow: 0 14px 34px rgba(124,181,24,.18); }
+.score-ring { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; }
+.score-ring i { width: 64px; height: 64px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-style: normal; font-size: 23px; font-weight: 800; color: var(--color-secondary-dark); }
+.score-label { font-size: 10px; color: var(--color-text-placeholder); }
+.score-info h4 { font-size: 15px; margin: 4px 0 6px; color: var(--color-brand-ink); }
+.score-info p { font-size: 12px; color: var(--color-text-regular); line-height: 1.7; margin: 0; }
+.score-info p b { color: var(--color-secondary-dark); }
 
-.section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-md); }
-.section-title { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); margin: 0; }
-.section-more { font-size: var(--font-size-xs); color: var(--color-text-secondary); text-decoration: none; }
-.section-more:hover { color: var(--color-primary); }
+/* ═══ 统计卡：标签 + 大数字 + 渐变进度条（对齐原型 .stat） ═══ */
+.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 8px; }
+.stat-card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 20px 22px; cursor: pointer; transition: all var(--transition-normal); }
+.stat-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
+.stat-k { font-size: 12px; color: var(--color-text-regular); }
+.stat-v { font-size: 32px; font-weight: 800; margin-top: 8px; font-variant-numeric: tabular-nums; color: var(--color-brand-ink); line-height: 1.15; }
+.stat-v small { font-size: 13px; font-weight: 500; color: var(--color-text-placeholder); margin-left: 2px; }
+.stat-bar { height: 6px; border-radius: 99px; background: var(--color-bg-secondary); margin-top: 12px; overflow: hidden; }
+.stat-bar i { display: block; height: 100%; border-radius: 99px; transition: width var(--transition-normal); }
 
-.teacher-task-list { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-xl); }
-.teacher-task-card { display: flex; align-items: center; gap: var(--space-lg); background: var(--color-primary-bg); border: 1px solid #FFDFA8; border-radius: var(--radius-lg); padding: var(--space-md) var(--space-lg); }
+/* ═══ 小节标题（对齐原型 .sec-title：🌱 前缀 + 深绿标题） ═══ */
+.section-header { display: flex; align-items: baseline; gap: 12px; margin: 26px 0 16px; }
+.section-title { font-size: 19px; font-weight: 700; color: var(--color-brand-ink); margin: 0; display: flex; align-items: center; }
+.section-title::before { content: "🌱"; margin-right: 8px; font-size: 15px; }
+.section-note { font-size: 12px; color: var(--color-text-placeholder); }
+.section-more { margin-left: auto; font-size: 13px; color: var(--color-secondary-dark); text-decoration: none; font-weight: 600; }
+.section-more:hover { color: var(--color-secondary); }
+
+/* 教师任务卡：白底 + 橙描边提醒卡（对齐原型 .remind） */
+.teacher-task-list { display: flex; flex-direction: column; gap: 12px; }
+.teacher-task-card { display: flex; align-items: center; gap: var(--space-lg); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 20px 26px; }
 .teacher-task-main { flex: 1; min-width: 0; }
-.teacher-task-title { color: var(--color-text-primary); font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); }
-.teacher-task-reason, .teacher-task-criterion, .teacher-task-feedback { margin: 4px 0 0; color: var(--color-text-regular); font-size: var(--font-size-xs); }
-.teacher-task-feedback { color: var(--color-primary-dark); }
-.teacher-task-actions { display: flex; flex-direction: column; gap: var(--space-xs); flex-shrink: 0; }
-.teacher-task-btn { flex-shrink: 0; border: 0; border-radius: var(--radius-md); background: linear-gradient(120deg, var(--color-primary), var(--color-primary-dark)); color: #fff; cursor: pointer; font-size: var(--font-size-sm); padding: 8px 14px; box-shadow: var(--shadow-primary); }
+.teacher-task-title { color: var(--color-text-primary); font-size: 15px; font-weight: 700; }
+.teacher-task-title b, .teacher-task-feedback { color: var(--color-primary-dark); }
+.teacher-task-reason, .teacher-task-criterion, .teacher-task-feedback { margin: 4px 0 0; color: var(--color-text-regular); font-size: 12px; }
+.teacher-task-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.teacher-task-btn { flex-shrink: 0; border: 0; border-radius: 12px; background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); color: #fff; cursor: pointer; font-size: 13px; font-weight: 700; padding: 8px 16px; box-shadow: 0 8px 20px rgba(124,181,24,.3); }
 .teacher-task-btn:hover { opacity: .92; }
-.teacher-task-complete-btn { border: 1px solid var(--color-secondary); border-radius: var(--radius-md); background: #fff; color: var(--color-secondary-dark); cursor: pointer; font-size: var(--font-size-xs); padding: 6px 12px; }
+.teacher-task-complete-btn { border: 1.5px solid var(--color-border); border-radius: 12px; background: #fff; color: var(--color-text-primary); cursor: pointer; font-size: 13px; font-weight: 700; padding: 8px 16px; }
 .teacher-task-complete-btn:disabled { cursor: wait; opacity: .65; }
 
-.plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-md); margin-bottom: var(--space-xl); }
-.plan-card { background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-md); display: flex; gap: var(--space-md); align-items: center; box-shadow: var(--shadow-sm); cursor: pointer; transition: all var(--transition-normal); }
-.plan-card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); }
-.plan-icon { width: 42px; height: 42px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.plan-icon-course { background: var(--color-primary); }
-.plan-icon-review { background: var(--color-brand-blue); }
-.plan-icon-practice { background: var(--color-secondary); }
+/* 闭环计划卡：白卡 + 1px 绿描边（原型 .card 语言） */
+.plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.plan-card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 18px 20px; display: flex; gap: var(--space-md); align-items: center; cursor: pointer; transition: all var(--transition-normal); }
+.plan-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
+.plan-icon { width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 8px 20px rgba(124,181,24,.25); }
+.plan-icon-course { background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); box-shadow: 0 8px 20px rgba(255,138,0,.3); }
+.plan-icon-review { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); box-shadow: 0 8px 20px rgba(30,155,224,.3); }
+.plan-icon-practice { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); }
 .plan-body { flex: 1; min-width: 0; }
-.plan-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plan-meta { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-.plan-btn { padding: 6px 16px; border: none; border-radius: var(--radius-md); color: #fff; font-size: var(--font-size-xs); cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
-.plan-btn:hover { opacity: 0.85; transform: scale(1.05); }
-.plan-btn-primary { background: var(--color-primary); }
+.plan-title { font-size: 14px; font-weight: 700; color: var(--color-brand-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-meta { font-size: 12px; color: var(--color-text-placeholder); margin-top: 2px; }
+.plan-btn { padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
+.plan-btn:hover { opacity: 0.9; }
+.plan-btn-primary { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); box-shadow: 0 8px 20px rgba(124,181,24,.3); }
 
-.quick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--space-md); margin-bottom: var(--space-xl); }
-.quick-card { background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-lg) var(--space-md); text-align: center; text-decoration: none; box-shadow: var(--shadow-sm); transition: all var(--transition-normal); display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); }
-.quick-card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-3px); }
-.quick-icon { width: 48px; height: 48px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; }
+/* 快捷入口：白卡描边语言 */
+.quick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }
+.quick-card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: var(--space-lg) var(--space-md); text-align: center; text-decoration: none; transition: all var(--transition-normal); display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); }
+.quick-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-3px); }
+.quick-icon { width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center; }
 .quick-icon-course { background: var(--color-primary-bg); color: var(--color-primary-dark); } .quick-icon-practice { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .quick-icon-ai { background: linear-gradient(135deg, var(--color-primary-bg), var(--color-secondary-bg)); color: var(--color-primary); } .quick-icon-wrong { background: #FFF0F0; color: #F56C6C; }
 .quick-icon-report { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); } .quick-icon-profile { background: var(--color-bg-secondary); color: var(--color-text-regular); }
-.quick-label { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--color-text-primary); }
-.quick-badge { font-size: var(--font-size-xs); color: var(--color-text-regular); background: var(--color-bg-secondary); padding: 2px 8px; border-radius: 10px; }
+.quick-label { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+.quick-badge { font-size: 11px; color: var(--color-primary-dark); background: rgba(255,149,0,.12); padding: 1px 8px; border-radius: 999px; font-weight: 700; }
 .quick-badge-warn { color: #F56C6C !important; background: #FFF0F0 !important; }
 .quick-badge-green { color: var(--color-secondary-dark) !important; background: var(--color-secondary-bg) !important; }
 
-.bottom-row { display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--space-xl); }
+/* 底部两栏 */
+.bottom-row { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; margin-top: 8px; }
 .bottom-col { min-width: 0; }
-.recent-courses { display: flex; flex-direction: column; gap: var(--space-sm); }
-.recent-course { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-md); box-shadow: var(--shadow-sm); cursor: pointer; transition: all var(--transition-normal); }
-.recent-course:hover { box-shadow: var(--shadow-md); transform: translateX(3px); }
+.recent-courses { display: flex; flex-direction: column; gap: 12px; }
+.recent-course { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 16px 18px; cursor: pointer; transition: all var(--transition-normal); }
+.recent-course:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateX(3px); }
 .course-color-bar { width: 4px; height: 44px; border-radius: 2px; flex-shrink: 0; }
 .course-body { flex: 1; min-width: 0; }
-.course-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
-.course-chapter { font-size: var(--font-size-xs); color: var(--color-text-secondary); margin-bottom: var(--space-xs); }
+.course-name { font-size: 14px; font-weight: 700; color: var(--color-brand-ink); }
+.course-chapter { font-size: 12px; color: var(--color-text-placeholder); margin-bottom: var(--space-xs); }
 .course-bar { display: flex; align-items: center; gap: var(--space-sm); }
-.course-btn { padding: 4px 14px; border: 1px solid; border-radius: var(--radius-md); background: transparent; font-size: var(--font-size-xs); cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
+.course-btn { padding: 4px 14px; border: 1px solid; border-radius: 12px; background: transparent; font-size: 12px; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 
-.progress-bar { flex: 1; height: 6px; background: var(--color-border-light); border-radius: 3px; overflow: hidden; }
-.progress-fill { height: 100%; border-radius: 3px; transition: width var(--transition-normal); }
-.progress-text { font-size: var(--font-size-xs); color: var(--color-text-secondary); min-width: 30px; text-align: right; }
+.progress-bar { flex: 1; height: 6px; background: var(--color-bg-secondary); border-radius: 99px; overflow: hidden; }
+.progress-fill { height: 100%; border-radius: 99px; transition: width var(--transition-normal); }
+.progress-text { font-size: 12px; color: var(--color-text-placeholder); min-width: 30px; text-align: right; }
 
-.empty-section { background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-xl); text-align: center; box-shadow: var(--shadow-sm); }
-.empty-text { color: var(--color-text-secondary); font-size: var(--font-size-sm); margin-bottom: var(--space-md); }
-.empty-btn { display: inline-block; padding: 8px 24px; background: var(--color-primary); color: #fff; border-radius: var(--radius-button); text-decoration: none; font-size: var(--font-size-sm); }
+.empty-section { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: var(--space-xl); text-align: center; }
+.empty-text { color: var(--color-text-regular); font-size: 14px; margin-bottom: var(--space-md); }
+.empty-btn { display: inline-block; padding: 10px 24px; background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); color: #fff; border-radius: 12px; text-decoration: none; font-size: 14px; font-weight: 700; box-shadow: 0 8px 20px rgba(255,138,0,.3); }
 
 .error-state { text-align: center; padding: 80px 20px; }
 .error-state p { color: var(--color-danger); margin-bottom: 16px; }
 
-@media (max-width: 768px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .greeting { font-size: 26px; } .sunshine-card { width: 100%; } .stats-row { grid-template-columns: repeat(2,1fr); } .quick-grid { grid-template-columns: repeat(3,1fr); } .plan-cards { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } .teacher-task-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } .teacher-task-actions { flex-direction: row; } }
+@media (max-width: 768px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .greeting { font-size: 26px; } .score-card { width: 100%; } .stats-row { grid-template-columns: repeat(2,1fr); } .quick-grid { grid-template-columns: repeat(3,1fr); } .plan-cards { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } .teacher-task-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } }
 </style>

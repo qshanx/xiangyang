@@ -1,8 +1,8 @@
 <template>
-  <AppMainLayout user-name="同学">
+  <AppMainLayout user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun">
     <template #sidebar>
       <div class="nav-section">
-        <p class="nav-section-title">📖 学习</p>
+        <p class="nav-section-title">学习 · STUDY</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/dashboard') }" @click="goTo('/student/dashboard')">
           <span class="nav-icon">🏠</span>
           <span class="nav-label">学习中心</span>
@@ -29,7 +29,7 @@
         </a>
       </div>
       <div class="nav-section">
-        <p class="nav-section-title">🌱 成长</p>
+        <p class="nav-section-title">成长 · GROWTH</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/report') }" @click="goTo('/student/report')">
           <span class="nav-icon">📊</span>
           <span class="nav-label">成长档案</span>
@@ -63,7 +63,7 @@ function isActive(basePath: string): boolean {
 
 <style scoped>
 .nav-section { padding: 4px 12px; }
-.nav-section-title { font-size: 11px; color: var(--color-text-placeholder); margin-bottom: 4px; padding: 8px 8px 4px; letter-spacing: 0.5px; }
+.nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-placeholder); margin: 16px 8px 8px; padding: 0; }
 .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-md); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
 .nav-item:hover { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
