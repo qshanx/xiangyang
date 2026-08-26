@@ -111,7 +111,7 @@
           <div class="model-code-wrap">
             <el-select v-model="form.modelCode" :placeholder="providerModelPlaceholder" filterable allow-create clearable style="width:100%" :loading="modelsLoading">
               <!-- 错误提示 -->
-              <el-option v-if="modelsLoadError" value="__error__" label="⚠️ 无法获取官方列表，已使用内置推荐" disabled style="color:#909399;font-size:12px" />
+              <el-option v-if="modelsLoadError" value="__error__" label="⚠️ 无法获取官方列表，已使用内置推荐" disabled style="color:var(--color-text-secondary);font-size:12px" />
               <!-- 分组的官方模型 -->
               <template v-if="providerModelsWithGroup.length > 0 && modelsSource === 'official'">
                 <el-option-group v-for="grp in providerModelsWithGroup" :key="grp.group" :label="grp.label">
@@ -127,8 +127,8 @@
               <template v-else>
                 <el-option v-for="m in providerModels" :key="m.value" :value="m.value" :label="m.label" />
               </template>
-              <el-option v-if="providerModels.length > 0 && modelsSource === 'official'" value="__official_tag__" label="━━ 来自官方模型列表 ━━" disabled style="color:#909399;font-size:12px" />
-              <el-option v-if="providerModels.length > 0 && modelsSource === 'registry'" value="__registry_tag__" label="━━ 来自内置推荐列表 ━━" disabled style="color:#909399;font-size:12px" />
+              <el-option v-if="providerModels.length > 0 && modelsSource === 'official'" value="__official_tag__" label="━━ 来自官方模型列表 ━━" disabled style="color:var(--color-text-secondary);font-size:12px" />
+              <el-option v-if="providerModels.length > 0 && modelsSource === 'registry'" value="__registry_tag__" label="━━ 来自内置推荐列表 ━━" disabled style="color:var(--color-text-secondary);font-size:12px" />
             </el-select>
             <el-button v-if="form.provider && form.provider !== 'custom'" size="small" :loading="refreshingModels" @click="refreshProviderModels" style="flex-shrink:0;margin-left:6px">🔄 刷新模型列表</el-button>
           </div>
@@ -722,7 +722,7 @@ function formatShortTime(isoStr: string): string {
 .form-section-title {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: var(--color-text-primary);
   padding: 8px 0 4px;
   margin-bottom: 8px;
   border-bottom: 1px solid #ebeef5;
@@ -734,7 +734,7 @@ function formatShortTime(isoStr: string): string {
   align-items: center;
   user-select: none;
 }
-.collapse-icon { font-size: 12px; color: #909399; }
+.collapse-icon { font-size: 12px; color: var(--color-text-secondary); }
 
 /* Key 状态 */
 .key-status-row {

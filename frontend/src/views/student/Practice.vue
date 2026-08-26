@@ -28,7 +28,7 @@
               stroke-dasharray="150.8" :stroke-dashoffset="todayStats.goal > 0 ? 150.8 * (1 - Math.min(todayStats.completed/todayStats.goal, 1)) : 150.8"
               stroke-linecap="round" transform="rotate(-90 28 28)" />
             <text x="28" y="30" text-anchor="middle" fill="#FF9500" font-size="14" font-weight="700">{{ todayStats.goal > 0 ? todayStats.completed : '-' }}</text>
-            <text x="28" y="40" text-anchor="middle" fill="#909399" font-size="7">题</text>
+            <text x="28" y="40" text-anchor="middle" fill="var(--color-text-secondary)" font-size="7">题</text>
           </svg>
         </div>
       </div>
@@ -158,7 +158,7 @@ const todayStats = ref({
 const records = ref<any[]>([])
 const subjectColors: Record<string, string> = {
   '数学':'#FF9500', '英语':'#7CB518', '语文':'#1E9BE0',
-  '物理':'#E6A23C', '化学':'#F56C6C', '生物':'#67C23A', '地理':'#909399',
+  '物理':'#E6A23C', '化学':'#F56C6C', '生物':'#67C23A', '地理':'var(--color-text-secondary)',
 }
 
 const smartInfo = ref({
@@ -197,7 +197,7 @@ async function loadData() {
         subject: subj,
         totalQuestions: s.totalQuestions || 0,
         rate: s.accuracy || 0,
-        color: subjectColors[subj] || '#909399',
+        color: subjectColors[subj] || 'var(--color-text-secondary)',
       }
     }).filter(r => r.totalQuestions > 0)
 

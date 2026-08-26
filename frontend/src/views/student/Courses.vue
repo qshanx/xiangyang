@@ -258,7 +258,7 @@ onMounted(() => { loadCourses() })
 .ci-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; flex-wrap: wrap; }
 .course-name { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); margin: 0; }
 .course-status-tag { font-size: 11px; padding: 2px 10px; border-radius: 10px; white-space: nowrap; flex-shrink: 0; }
-.status-not-started { background: #EAF4DA; color: #909399; }
+.status-not-started { background: #EAF4DA; color: var(--color-text-secondary); }
 .status-in-progress { background: #FFF3E0; color: #FF7A00; }
 .status-done { background: #F0F7E4; color: #5E9A0E; }
 

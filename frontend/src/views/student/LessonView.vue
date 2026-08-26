@@ -136,7 +136,7 @@ import GrowthFeedback from '@/components/GrowthFeedback.vue'
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
 
 function renderMarkdown(text: string): string {
-  if (!text || !text.trim()) return '<span style="color:#909399">暂无课时内容</span>'
+  if (!text || !text.trim()) return '<span style="color:var(--color-text-secondary)">暂无课时内容</span>'
   return md.render(text)
 }
 
@@ -337,15 +337,15 @@ onUnmounted(() => { stopTimer() })
 .sidebar-card { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); border: 1px solid #F0F0F0; }
 .sc-header { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 .sc-icon { font-size: 15px; }
-.sc-title { font-size: 13px; font-weight: 600; color: #303133; }
+.sc-title { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
 .sc-body { font-size: 13px; }
 .sc-row { display: flex; padding: 3px 0; }
-.sc-l { color: #909399; width: 52px; flex-shrink: 0; }
-.sc-v { color: #303133; flex: 1; word-break: break-all; }
+.sc-l { color: var(--color-text-secondary); width: 52px; flex-shrink: 0; }
+.sc-v { color: var(--color-text-primary); flex: 1; word-break: break-all; }
 
 /* ─── 目录导航 ─── */
 .sc-toc { display: flex; flex-direction: column; gap: 2px; }
-.toc-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; color: #606266; text-decoration: none; transition: all 0.15s; }
+.toc-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--color-text-regular); text-decoration: none; transition: all 0.15s; }
 .toc-item:hover { background: #F5F7FA; color: #1E9BE0; }
 .toc-icon { font-size: 12px; width: 18px; text-align: center; }
 .toc-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -355,32 +355,32 @@ onUnmounted(() => { stopTimer() })
 .sc-progress-bar { flex: 1; height: 6px; background: #F0F0F0; border-radius: 3px; overflow: hidden; }
 .sc-progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #FF9500, #FF9A3C); transition: width 0.5s; }
 .sc-progress-text { font-size: 13px; font-weight: 600; color: #FF9500; }
-.sc-progress-detail { font-size: 11px; color: #909399; margin: 0; }
+.sc-progress-detail { font-size: 11px; color: var(--color-text-secondary); margin: 0; }
 
 /* ─── 快速跳转 ─── */
 .sc-links { display: flex; flex-direction: column; gap: 4px; }
-.sc-link { width: 100%; text-align: left; padding: 6px 10px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; color: #606266; background: #F9FAFB; transition: all 0.15s; }
+.sc-link { width: 100%; text-align: left; padding: 6px 10px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--color-text-regular); background: #F9FAFB; transition: all 0.15s; }
 .sc-link:hover { background: #E8F5FD; color: #1E9BE0; }
 
 /* ─── 主内容卡片 ─── */
 .lesson-card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
-.lesson-card h3 { font-size: 15px; margin-bottom: 12px; color: #303133; }
-.lesson-content-text { line-height: 1.8; color: #606266; font-size: 14px; }
+.lesson-card h3 { font-size: 15px; margin-bottom: 12px; color: var(--color-text-primary); }
+.lesson-content-text { line-height: 1.8; color: var(--color-text-regular); font-size: 14px; }
 .lesson-section-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .lesson-section-card { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
 .ls-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #F0F0F0; }
 .ls-icon { font-size: 18px; line-height: 1; }
-.ls-title { font-size: 15px; font-weight: 600; color: #303133; }
+.ls-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
 
 /* ─── 练习 ─── */
 .lesson-practice-card { border: 1px dashed #FF9500; background: #FFFBF5; }
-.lesson-practice-card p { font-size: 13px; color: #909399; margin-bottom: 12px; }
+.lesson-practice-card p { font-size: 13px; color: var(--color-text-secondary); margin-bottom: 12px; }
 .practice-btn { padding: 8px 24px; background: #FF9500; color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; transition: all 0.15s; }
 .practice-btn:hover { background: #FF7A00; transform: translateY(-1px); }
 
 /* ─── 导航 ─── */
 .lesson-nav { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.nav-btn { flex: 1; padding: 10px 16px; border: 1px solid #E4E7ED; border-radius: 8px; background: #fff; cursor: pointer; font-size: 13px; color: #606266; text-align: left; transition: all 0.15s; }
+.nav-btn { flex: 1; padding: 10px 16px; border: 1px solid #E4E7ED; border-radius: 8px; background: #fff; cursor: pointer; font-size: 13px; color: var(--color-text-regular); text-align: left; transition: all 0.15s; }
 .nav-btn:hover { border-color: #FF9500; color: #FF9500; }
 .next-btn { text-align: right; }
 
@@ -405,15 +405,15 @@ onUnmounted(() => { stopTimer() })
 
 <!-- markdown render styles (non-scoped, for v-html content) -->
 <style>
-.lesson-content-text h1, .lesson-content-text h2, .lesson-content-text h3, .lesson-content-text h4 { font-size: 15px; font-weight: 600; margin: 16px 0 8px; color: #303133; }
+.lesson-content-text h1, .lesson-content-text h2, .lesson-content-text h3, .lesson-content-text h4 { font-size: 15px; font-weight: 600; margin: 16px 0 8px; color: var(--color-text-primary); }
 .lesson-content-text h1 { font-size: 17px; }
 .lesson-content-text h2 { font-size: 16px; }
-.lesson-content-text p { margin: 6px 0; line-height: 1.8; color: #606266; }
-.lesson-content-text strong { font-weight: 600; color: #303133; }
+.lesson-content-text p { margin: 6px 0; line-height: 1.8; color: var(--color-text-regular); }
+.lesson-content-text strong { font-weight: 600; color: var(--color-text-primary); }
 .lesson-content-text ul, .lesson-content-text ol { padding-left: 20px; margin: 6px 0; }
 .lesson-content-text li { margin: 3px 0; line-height: 1.7; }
 .lesson-content-text hr { border: none; border-top: 1px solid #E8ECF0; margin: 12px 0; }
-.lesson-content-text blockquote { border-left: 3px solid #FF9500; padding: 4px 12px; margin: 8px 0; color: #909399; background: #F9FAFB; border-radius: 0 4px 4px 0; }
+.lesson-content-text blockquote { border-left: 3px solid #FF9500; padding: 4px 12px; margin: 8px 0; color: var(--color-text-secondary); background: #F9FAFB; border-radius: 0 4px 4px 0; }
 .lesson-content-text code { background: #F5F5F5; padding: 1px 5px; border-radius: 3px; font-size: 13px; color: #E96900; }
 .lesson-content-text pre { background: #F5F5F5; padding: 10px 14px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
 .lesson-content-text pre code { background: none; padding: 0; }

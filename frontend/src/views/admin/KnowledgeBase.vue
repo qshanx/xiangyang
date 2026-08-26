@@ -405,7 +405,7 @@
 
           <div style="margin-bottom:16px">
             <strong style="font-size:16px">{{ deletePreview.name }}</strong>
-            <span v-if="deletePreview.description" style="color:#909399;margin-left:8px">— {{ deletePreview.description }}</span>
+            <span v-if="deletePreview.description" style="color:var(--color-text-secondary);margin-left:8px">— {{ deletePreview.description }}</span>
           </div>
 
           <el-descriptions :column="2" border size="small">
@@ -1101,8 +1101,8 @@ async function copyPreviewText() {
 
 /* KB meta grid */
 .kb-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.meta-item label { display: block; font-size: 12px; color: #909399; margin-bottom: 4px; }
-.meta-item span { font-size: 14px; color: #303133; }
+.meta-item label { display: block; font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; }
+.meta-item span { font-size: 14px; color: var(--color-text-primary); }
 
 /* Textbook outline */
 .outline-card { min-height: 360px; }
@@ -1163,23 +1163,23 @@ async function copyPreviewText() {
 }
 
 /* Instruction */
-.inst-section-title { font-size: 15px; font-weight: 600; color: #303133; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #ebeef5; }
+.inst-section-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #ebeef5; }
 .inst-readonly-card { background: #fafafa; border: 1px solid #e8e8e8; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
 .inst-readonly-header { display: flex; align-items: center; margin-bottom: 8px; }
-.inst-readonly-name { font-size: 15px; font-weight: 600; color: #303133; }
-.inst-readonly-meta { font-size: 12px; color: #909399; margin-bottom: 12px; }
-.inst-readonly-label { font-size: 12px; color: #909399; margin-bottom: 4px; }
-.inst-readonly-content { font-size: 13px; color: #606266; line-height: 1.7; white-space: pre-wrap; background: #fff; border: 1px solid #ebeef5; border-radius: 4px; padding: 12px; max-height: 300px; overflow-y: auto; }
+.inst-readonly-name { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
+.inst-readonly-meta { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 12px; }
+.inst-readonly-label { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; }
+.inst-readonly-content { font-size: 13px; color: var(--color-text-regular); line-height: 1.7; white-space: pre-wrap; background: #fff; border: 1px solid #ebeef5; border-radius: 4px; padding: 12px; max-height: 300px; overflow-y: auto; }
 .bind-prompt-row { display: flex; align-items: center; gap: 8px; }
 .empty-state { text-align: center; padding: 40px 20px; }
-.empty-text { color: #909399; font-size: 14px; margin-bottom: 12px; }
+.empty-text { color: var(--color-text-secondary); font-size: 14px; margin-bottom: 12px; }
 
 /* Doc stats */
 .doc-stats { margin-bottom: 16px; }
 .stats-row { display: flex; gap: 40px; padding: 4px 0; }
 .stat-item { display: flex; flex-direction: column; gap: 4px; }
 .stat-num { font-size: 20px; font-weight: 700; color: var(--color-primary); }
-.stat-label { font-size: 12px; color: #909399; }
+.stat-label { font-size: 12px; color: var(--color-text-secondary); }
 
 
 
@@ -1198,7 +1198,7 @@ async function copyPreviewText() {
 .pv-title-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .pv-title-icon { font-size: 18px; line-height: 1; }
 .pv-title-text { font-size: 16px; font-weight: 600; color: #1a1a1a; line-height: 1.3; }
-.pv-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: #909399; margin-bottom: 4px; }
+.pv-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-secondary); margin-bottom: 4px; }
 .pv-meta-badge {
   display: inline-block; padding: 1px 8px; border-radius: 3px;
   font-size: 11px; font-weight: 500; line-height: 1.6;
@@ -1217,7 +1217,7 @@ async function copyPreviewText() {
   flex-wrap: wrap; gap: 6px;
 }
 .pv-toolbar-left, .pv-toolbar-right { display: flex; align-items: center; gap: 6px; }
-.pv-search-count { font-size: 12px; color: #909399; white-space: nowrap; }
+.pv-search-count { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
 
 /* 内容容器：仿纸张 */
 .pv-body-wrap {
@@ -1395,8 +1395,8 @@ async function copyPreviewText() {
 .pv-highlight { background: #ffd54f; padding: 0 2px; border-radius: 2px; }
 
 /* 空状态 */
-.pv-empty { text-align: center; padding: 60px 20px; color: #909399; }
-.pv-loading-text { text-align: center; padding: 40px; color: #909399; }
+.pv-empty { text-align: center; padding: 60px 20px; color: var(--color-text-secondary); }
+.pv-loading-text { text-align: center; padding: 40px; color: var(--color-text-secondary); }
 
 /* ─── 编辑模式 ─── */
 .pv-edit-textarea { font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
@@ -1413,7 +1413,7 @@ async function copyPreviewText() {
 .upload-zone-content { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .upload-icon { width: 48px; height: 48px; border: 2px solid #409eff; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #409eff; font-weight: bold; background: #ecf5ff; }
 .upload-text { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.upload-hint { color: #909399; font-size: 13px; }
+.upload-hint { color: var(--color-text-secondary); font-size: 13px; }
 .upload-formats { color: #c0c4cc; font-size: 12px; }
 .upload-selected { margin-top: 12px; padding: 8px 12px; background: #f0f9eb; border-radius: 6px; font-size: 13px; color: #67c23a; display: flex; align-items: center; }
 </style>
