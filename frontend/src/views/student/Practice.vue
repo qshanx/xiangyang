@@ -23,7 +23,7 @@
         </div>
         <div class="to-ring">
           <svg viewBox="0 0 56 56" width="56" height="56">
-            <circle cx="28" cy="28" r="24" fill="none" stroke="#F0F0F0" stroke-width="4" />
+            <circle cx="28" cy="28" r="24" fill="none" stroke="#EAF4DA" stroke-width="4" />
             <circle cx="28" cy="28" r="24" fill="none" stroke="#FF9500" stroke-width="4"
               stroke-dasharray="150.8" :stroke-dashoffset="todayStats.goal > 0 ? 150.8 * (1 - Math.min(todayStats.completed/todayStats.goal, 1)) : 150.8"
               stroke-linecap="round" transform="rotate(-90 28 28)" />
@@ -158,7 +158,7 @@ const todayStats = ref({
 const records = ref<any[]>([])
 const subjectColors: Record<string, string> = {
   '数学':'#FF9500', '英语':'#7CB518', '语文':'#1E9BE0',
-  '物理':'#E6A23C', '化学':'#F56C6C', '生物':'#67C23A', '地理':'var(--color-text-secondary)',
+  '物理':'#FFB400', '化学':'#F56C6C', '生物':'#7CB518', '地理':'var(--color-text-secondary)',
 }
 
 const smartInfo = ref({
@@ -278,7 +278,7 @@ onMounted(() => { loadData() })
 .to-ring { flex-shrink: 0; position: relative; }
 
 /* ═══ 主入口卡片（智能练习） ═══ */
-.mode-primary { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, #E8F5FD, #E8F4FD); border: 2px solid #B3D9F2; border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
+.mode-primary { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, #E8F5FD, #E8F5FD); border: 2px solid #B3D9F2; border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
 .mode-primary:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); border-color: #1E9BE0; }
 .mp-icon { width: 64px; height: 64px; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 32px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(64,158,255,0.3); }
 .mp-body { flex: 1; }
@@ -292,7 +292,7 @@ onMounted(() => { loadData() })
 .mode-card { display: flex; align-items: center; gap: 14px; background: var(--color-bg-card); border-radius: var(--radius-lg); padding: 16px; cursor: pointer; box-shadow: var(--shadow-sm); transition: all var(--transition-normal); }
 .mode-card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); }
 .mc-icon { width: 44px; height: 44px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
-.mc-icon-sync { background: #FFF3E0; }
+.mc-icon-sync { background: #FFF6E0; }
 .mc-icon-special { background: #F0F7E4; }
 .mc-body { flex: 1; }
 .mc-body h4 { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); margin: 0 0 2px; }
@@ -309,7 +309,7 @@ onMounted(() => { loadData() })
 .rec-count { width: 40px; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .rec-rate { width: 36px; font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); }
 .rec-rate.good { color: var(--color-success); } .rec-rate.mid { color: var(--color-warning); } .rec-rate.low { color: var(--color-danger); }
-.rec-bar { flex: 1; height: 6px; background: #F0F0F0; border-radius: 3px; overflow: hidden; }
+.rec-bar { flex: 1; height: 6px; background: #EAF4DA; border-radius: 3px; overflow: hidden; }
 .rec-fill { height: 100%; border-radius: 3px; }
 
 /* ═══ 侧边栏卡片 ═══ */

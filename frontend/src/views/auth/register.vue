@@ -86,7 +86,7 @@ function handleSubmit(data: any) {
 .auth-brand-title {
   font-size: var(--font-size-2xl);
   font-weight: var(--font-weight-bold);
-  color: var(--color-brand-navy);
+  color: var(--color-brand-ink);
   margin-bottom: var(--space-xs);
 }
 

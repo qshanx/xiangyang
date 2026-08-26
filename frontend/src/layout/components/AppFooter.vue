@@ -61,7 +61,7 @@ import logoMark from '@/assets/brand/logo-mark.png'
   gap: 8px;
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
-  color: var(--color-brand-navy);
+  color: var(--color-brand-ink);
 }
 
 .footer-logo-img {

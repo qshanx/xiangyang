@@ -10,11 +10,12 @@
   --color-primary: #FF9500;
   --color-primary-light: #FFB400;
   --color-primary-dark: #FF7A00;
-  --color-primary-bg: #FFF3E0;
+  --color-primary-bg: #FFF6E0;
 
   // 辅助色 = 新叶绿（成长、掌握、正向反馈）
+  // secondary-light 取原型绿色渐变起点 #8CC63F（勿改）
   --color-secondary: #7CB518;
-  --color-secondary-light: #A8D55C;
+  --color-secondary-light: #8CC63F;
   --color-secondary-dark: #5E9A0E;
   --color-secondary-bg: #F0F7E4;
 
@@ -23,10 +24,7 @@
   --color-brand-blue-dark: #1778C7;
   --color-brand-blue-bg: #E8F5FD;
 
-  // 主页面深蓝（大标题、营销文案，取自官网首页标题）
-  --color-brand-navy: #1E4E9C;
-
-  // 绿墨标题色
+  // 绿墨标题色（原型 --green-ink，全站标题唯一色）
   --color-brand-ink: #3F6212;
 
   // ─── 中性色 ────────────────────────────────────
@@ -36,19 +34,26 @@
 
   --color-text-primary: #2C4420;
   --color-text-regular: #6B8460;
-  --color-text-secondary: #93A98A;
-  --color-text-placeholder: #B9CCAF;
+  --color-text-secondary: #A3B894;
+  --color-text-placeholder: #C6E39A;
   --color-text-inverse: #FFFFFF;
 
   --color-border: #DFEECB;
-  --color-border-light: #E9F3D9;
-  --color-divider: #D5E6BD;
+  --color-border-light: #EAF4DA;
+  --color-divider: #DFEECB;
+
+  // ─── 品牌渐变（原型 style-meadow 精确定义，勿改）─────
+  --gradient-green: linear-gradient(135deg, #8CC63F, #5E9A0E);
+  --gradient-sun: linear-gradient(135deg, #FFB400, #FF7A00);
+  --gradient-hero: linear-gradient(160deg, #FFF6E0 0%, #F0F9DF 45%, #DDF0C2 100%);
+  --gradient-panel-hero: linear-gradient(160deg, #F4FAE4, #FFFFFF 60%);
+  --gradient-sun-deco: radial-gradient(circle at 40% 35%, #FFD76E, #FFB400 55%, #FF8A00);
 
   // ─── 语义色 ────────────────────────────────────
   --color-success: #7CB518;
   --color-warning: #FFB400;
   --color-danger: #F56C6C;
-  --color-info: #93A98A;
+  --color-info: #A3B894;
 
   // ─── 阴影 ──────────────────────────────────────
   --shadow-sm: 0 2px 8px rgba(63, 98, 18, 0.05);

@@ -179,9 +179,9 @@ const steps = [
 ]
 
 const advantages = [
-  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF3E0"/><path d="M16 20l8-6 8 6v10a2 2 0 01-2 2H18a2 2 0 01-2-2V20z" fill="#FF9500"/><path d="M20 22h8M20 26h6M20 30h4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>', title: '知识花园', desc: '汇集优质教学资源，贴合教材版本同步更新' },
+  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF6E0"/><path d="M16 20l8-6 8 6v10a2 2 0 01-2 2H18a2 2 0 01-2-2V20z" fill="#FF9500"/><path d="M20 22h8M20 26h6M20 30h4" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>', title: '知识花园', desc: '汇集优质教学资源，贴合教材版本同步更新' },
   { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#F0F7E4"/><circle cx="24" cy="20" r="8" fill="#7CB518"/><path d="M24 30l-8 12h16l-8-12z" fill="#7CB518"/><path d="M24 10v4M24 26v2M18 16l3 3M27 16l-3 3" stroke="#7CB518" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/></svg>', title: '专属向导', desc: '为每个孩子定制学习路径与方法，因材施教' },
-  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF3E0"/><circle cx="24" cy="18" r="6" fill="#FF7A00"/><ellipse cx="24" cy="32" rx="10" ry="6" fill="#FF9500"/><rect x="19" y="28" width="10" height="2" rx="1" fill="#fff"/><line x1="24" y1="24" x2="24" y2="28" stroke="#FF7A00" stroke-width="1.5"/></svg>', title: '成长大脑', desc: '智能分析学习数据，给出成长建议报告' },
+  { icon: '<svg viewBox="0 0 48 48" width="44" height="44"><circle cx="24" cy="24" r="20" fill="#FFF6E0"/><circle cx="24" cy="18" r="6" fill="#FF7A00"/><ellipse cx="24" cy="32" rx="10" ry="6" fill="#FF9500"/><rect x="19" y="28" width="10" height="2" rx="1" fill="#fff"/><line x1="24" y1="24" x2="24" y2="28" stroke="#FF7A00" stroke-width="1.5"/></svg>', title: '成长大脑', desc: '智能分析学习数据，给出成长建议报告' },
 ]
 
 const grades = [
@@ -309,7 +309,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .hf-icon-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
 .hf-icon-orange { background: var(--color-primary-bg); color: var(--color-primary-dark); }
 .hf-icon-green { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-.hf-icon-navy { background: #E8EEF9; color: var(--color-brand-navy); }
+.hf-icon-navy { background: #E8F5FD; color: var(--color-brand-blue-dark); }
 
 .hf-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); color: var(--color-text-primary); }
 .hf-desc { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
@@ -357,7 +357,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .stat-ico-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
 .stat-ico-green { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .stat-ico-orange { background: var(--color-primary-bg); color: var(--color-primary-dark); }
-.stat-ico-navy { background: #E8EEF9; color: var(--color-brand-navy); }
+.stat-ico-navy { background: #E8F5FD; color: var(--color-brand-blue-dark); }
 
 .stat-txt { display: flex; flex-direction: column; }
 .stat-txt strong { font-size: var(--font-size-xl); font-weight: 900; color: var(--color-brand-ink); line-height: 1.2; }

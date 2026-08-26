@@ -153,10 +153,10 @@ const dailyQuote = computed(() => {
 // ─── 快捷入口 ───
 const quickLinks = [
   { path: '/teacher/knowledge-base', label: '知识库管理', icon: '📖', bg: '#E8F5FD' },
-  { path: '/teacher/course-library', label: '课程模板', icon: '📚', bg: '#FFF3E0' },
+  { path: '/teacher/course-library', label: '课程模板', icon: '📚', bg: '#FFF6E0' },
   { path: '/teacher/projects', label: '教学项目', icon: '📋', bg: '#F0F7E4' },
   { path: '/teacher/models', label: 'AI 模型管理', icon: '🤖', bg: '#EAF4DA' },
-  { path: '/teacher/prompts', label: '指令库管理', icon: '🔧', bg: '#E8EEF9' },
+  { path: '/teacher/prompts', label: '指令库管理', icon: '🔧', bg: '#E8F5FD' },
 ]
 
 // ─── 待处理事项 ───
@@ -282,7 +282,7 @@ onMounted(() => {
 .stat-icon-students { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
 .stat-icon-classes { background: var(--color-primary-bg); color: var(--color-primary-dark); }
 .stat-icon-courses { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-.stat-icon-kb { background: #E8EEF9; color: var(--color-brand-navy); }
+.stat-icon-kb { background: #E8F5FD; color: var(--color-brand-blue-dark); }
 
 .stat-info {
   display: flex;

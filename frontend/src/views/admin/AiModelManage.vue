@@ -80,7 +80,7 @@
             <div class="action-cell">
               <el-button type="primary" link size="small" @click="openDialog(row)">编辑</el-button>
               <el-tooltip :content="!row.hasKey ? '请先配置 API Key' : ''" :disabled="row.hasKey" placement="top">
-                <span><el-button link size="small" :disabled="!row.hasKey" :style="!row.hasKey ? 'pointer-events:none;color:#d0d0d0' : 'color:#67c23a'" @click="handleTestConnection(row)">测试</el-button></span>
+                <span><el-button link size="small" :disabled="!row.hasKey" :style="!row.hasKey ? 'pointer-events:none;color:#DFEECB' : 'color:#7CB518'" @click="handleTestConnection(row)">测试</el-button></span>
               </el-tooltip>
               <el-button :type="row.isActive ? 'warning' : 'success'" link size="small" @click="handleToggle(row)">{{ row.isActive ? '禁用' : '启用' }}</el-button>
               <el-popconfirm title="确认永久删除此模型？" confirm-button-text="确认" cancel-button-text="取消" @confirm="handleHardDelete(row)">
@@ -695,10 +695,10 @@ function formatShortTime(isoStr: string): string {
 /* SortableJS 拖拽动画 */
 .drag-ghost {
   opacity: 0.4;
-  background: #e6f7ff !important;
+  background: #E8F5FD !important;
 }
 .drag-chosen {
-  background: #f0f9eb !important;
+  background: #F0F7E4 !important;
 }
 .drag-dragging {
   box-shadow: 0 2px 12px rgba(0,0,0,0.12) !important;
@@ -725,7 +725,7 @@ function formatShortTime(isoStr: string): string {
   color: var(--color-text-primary);
   padding: 8px 0 4px;
   margin-bottom: 8px;
-  border-bottom: 1px solid #ebeef5;
+  border-bottom: 1px solid #EAF4DA;
 }
 .form-section-title.collapsible {
   cursor: pointer;
@@ -743,7 +743,7 @@ function formatShortTime(isoStr: string): string {
   gap: 10px;
   margin-bottom: 8px;
 }
-.key-status-label { font-size: 13px; color: #67c23a; font-weight: 500; }
+.key-status-label { font-size: 13px; color: #7CB518; font-weight: 500; }
 .key-status-label.key-status-unset { color: var(--color-text-secondary); }
 .key-fingerprint {
   font-size: 12px;
@@ -761,13 +761,13 @@ function formatShortTime(isoStr: string): string {
   padding: 16px 20px; border-radius: 8px; margin-bottom: 20px;
   font-size: 16px; font-weight: 600;
 }
-.test-status-banner.test-success { background: #f0f9eb; color: #67c23a; }
+.test-status-banner.test-success { background: #F0F7E4; color: #7CB518; }
 .test-status-banner.test-fail { background: #fef0f0; color: #f56c6c; }
 .test-icon { font-size: 22px; }
 .test-status-text { font-size: 16px; }
 .response-body-text {
   max-height: 160px; overflow-y: auto;
-  background: #f5f7fa; padding: 8px 12px; border-radius: 4px;
+  background: #EAF4DA; padding: 8px 12px; border-radius: 4px;
   font-size: 12px; line-height: 1.6; white-space: pre-wrap;
   word-break: break-all; margin: 0;
 }

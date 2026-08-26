@@ -99,7 +99,7 @@ function nextAction() {
 .gf-changes { margin-bottom: 14px; }
 .gf-change-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
 .gfc-label { font-size: 13px; color: var(--color-text-secondary); width: 100px; flex-shrink: 0; }
-.gfc-arrow { font-size: 12px; color: #C0C4CC; }
+.gfc-arrow { font-size: 12px; color: #A3B894; }
 .gfc-val { font-size: 14px; font-weight: 600; }
 .gf-up { color: #5E9A0E; }
 .gf-down { color: #F56C6C; }
@@ -110,8 +110,8 @@ function nextAction() {
 .gf-btn { flex: 1; padding: 10px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; text-align: center; white-space: nowrap; }
 .gf-btn-primary { background: #FF9500; color: #fff; }
 .gf-btn-primary:hover { background: #FF7A00; }
-.gf-btn-secondary { background: #F5F5F5; color: var(--color-text-regular); }
-.gf-btn-secondary:hover { background: #EBEBEB; }
-.gf-btn-tertiary { background: transparent; color: var(--color-text-secondary); border: 1px solid #E4E7ED; }
-.gf-btn-tertiary:hover { background: #F5F5F5; }
+.gf-btn-secondary { background: #F3FAE9; color: var(--color-text-regular); }
+.gf-btn-secondary:hover { background: #EAF4DA; }
+.gf-btn-tertiary { background: transparent; color: var(--color-text-secondary); border: 1px solid #DFEECB; }
+.gf-btn-tertiary:hover { background: #F3FAE9; }
 </style>
