@@ -2,12 +2,18 @@ import {
   LearningCoreError,
   type TeachbackEvaluation,
 } from '../../public/v1'
+import type { ChatCompletionPort } from '../../ports/chat-completion.port'
+import { ChatGatewayRouting } from '../ai-gateway/chat-gateway-routing'
 import type { TeachbackEvaluator } from '../../implementation/ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
 type EvaluationStore = {
   aiModel: {
-    findFirst(args: unknown): Promise<{ id: number } | null>
+    findFirst(args: unknown): Promise<{
+      id: number
+      provider: string
+      modelCode: string
+    } | null>
   }
   question: {
     findMany(args: unknown): Promise<Array<{
@@ -43,6 +49,8 @@ export class LlmTeachbackEvaluator implements TeachbackEvaluator {
   constructor(
     private readonly store: EvaluationStore,
     private readonly llm: EvaluationLlm,
+    private readonly chatCompletion: ChatCompletionPort,
+    private readonly gatewayRouting: ChatGatewayRouting,
   ) {}
 
   async evaluate(request: Parameters<TeachbackEvaluator['evaluate']>[0]): Promise<TeachbackEvaluation> {
@@ -68,17 +76,45 @@ export class LlmTeachbackEvaluator implements TeachbackEvaluator {
       throw new LearningCoreError('dependency_unavailable', '当前没有可用于费曼评估的 AI 模型')
     }
 
-    const completion = await this.llm.answerWithModel(
-      this.buildPrompt(request, questions, knowledgePoints),
-      [],
-      model.id,
-      {
-        instructionNames: ['费曼学习评估'],
-        instructionPrompts: [EVALUATOR_INSTRUCTION],
-        responseMode: 'teaching',
-      },
-    )
-    return this.parseEvaluation(completion.content)
+    try {
+      const prompt = this.buildPrompt(request, questions, knowledgePoints)
+      const completion = this.gatewayRouting.enabled
+        ? await this.completeThroughGateway(model, prompt)
+        : await this.llm.answerWithModel(
+            prompt,
+            [],
+            model.id,
+            {
+              instructionNames: ['费曼学习评估'],
+              instructionPrompts: [EVALUATOR_INSTRUCTION],
+              responseMode: 'teaching',
+            },
+          )
+      return this.parseEvaluation(completion.content)
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '费曼评估服务暂不可用')
+    }
+  }
+
+  private async completeThroughGateway(
+    model: { provider: string; modelCode: string },
+    prompt: string,
+  ): Promise<{ content: string }> {
+    const alias = this.gatewayRouting.resolve(model)
+    if (!alias) {
+      throw new LearningCoreError('dependency_unavailable', '当前没有可用于费曼评估的 AI 网关模型')
+    }
+    return this.chatCompletion.complete({
+      modelAlias: alias,
+      messages: [
+        { role: 'system', content: EVALUATOR_INSTRUCTION },
+        { role: 'user', content: prompt },
+      ],
+      maxTokens: 1024,
+      temperature: 0,
+      topP: 1,
+    })
   }
 
   private findModel(modelRef?: string) {
@@ -92,7 +128,7 @@ export class LlmTeachbackEvaluator implements TeachbackEvaluator {
         allowStudentSelect: 1,
       },
       orderBy: { sortOrder: 'asc' },
-      select: { id: true },
+      select: { id: true, provider: true, modelCode: true },
     })
   }
 
@@ -146,7 +182,9 @@ ${request.followUpAnswer || '无'}
       throw new LearningCoreError('dependency_unavailable', 'AI 未返回有效的费曼评估结果')
     }
     const booleanFields = ['conceptCorrect', 'evidenceUsed', 'logicalSteps', 'followUpHandled'] as const
-    if (booleanFields.some(field => typeof parsed[field] !== 'boolean') || typeof parsed.feedback !== 'string') {
+    if (booleanFields.some(field => typeof parsed[field] !== 'boolean')
+      || typeof parsed.feedback !== 'string'
+      || !parsed.feedback.trim()) {
       throw new LearningCoreError('dependency_unavailable', 'AI 费曼评估结果字段不完整')
     }
     return {
@@ -154,7 +192,7 @@ ${request.followUpAnswer || '无'}
       evidenceUsed: parsed.evidenceUsed,
       logicalSteps: parsed.logicalSteps,
       followUpHandled: parsed.followUpHandled,
-      feedback: parsed.feedback,
+      feedback: parsed.feedback.trim(),
       ...(typeof parsed.followUpQuestion === 'string' && parsed.followUpQuestion.trim()
         ? { followUpQuestion: parsed.followUpQuestion.trim() }
         : {}),

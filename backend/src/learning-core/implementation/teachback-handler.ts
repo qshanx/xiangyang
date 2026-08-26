@@ -49,17 +49,24 @@ export class TeachbackHandler {
       knowledgePointRefs,
     )
     if (!persisted) {
-      const evaluation = await this.evaluator.evaluate({
-        learnerRef: command.actor.actorId,
-        unitRef: command.unitRef,
-        assessmentRef: command.assessmentRef,
-        questionRefs: microAssessment.evidence?.refs || [],
-        knowledgePointRefs,
-        explanation: command.explanation,
-        ...(command.followUpQuestion ? { followUpQuestion: command.followUpQuestion } : {}),
-        ...(command.followUpAnswer ? { followUpAnswer: command.followUpAnswer } : {}),
-        ...(command.modelRef ? { modelRef: command.modelRef } : {}),
-      })
+      let evaluation: TeachbackEvaluation
+      try {
+        evaluation = await this.evaluator.evaluate({
+          learnerRef: command.actor.actorId,
+          unitRef: command.unitRef,
+          assessmentRef: command.assessmentRef,
+          questionRefs: microAssessment.evidence?.refs || [],
+          knowledgePointRefs,
+          explanation: command.explanation,
+          ...(command.followUpQuestion ? { followUpQuestion: command.followUpQuestion } : {}),
+          ...(command.followUpAnswer ? { followUpAnswer: command.followUpAnswer } : {}),
+          ...(command.modelRef ? { modelRef: command.modelRef } : {}),
+        })
+        this.assertValidEvaluation(evaluation)
+      } catch (error) {
+        if (error instanceof LearningCoreError) throw error
+        throw new LearningCoreError('dependency_unavailable', '费曼评估服务暂不可用')
+      }
       persisted = await this.recordEvidence(
         command,
         microAssessment,
@@ -178,6 +185,22 @@ export class TeachbackHandler {
     ].filter(Boolean).length * 25
   }
 
+  private assertValidEvaluation(evaluation: TeachbackEvaluation): void {
+    if ([
+      evaluation.conceptCorrect,
+      evaluation.evidenceUsed,
+      evaluation.logicalSteps,
+      evaluation.followUpHandled,
+    ].some(value => typeof value !== 'boolean')
+      || typeof evaluation.feedback !== 'string'
+      || !evaluation.feedback.trim()
+      || (evaluation.followUpQuestion !== undefined
+        && (typeof evaluation.followUpQuestion !== 'string'
+          || !evaluation.followUpQuestion.trim()))) {
+      throw new LearningCoreError('dependency_unavailable', 'AI 未返回有效的费曼评估结果')
+    }
+  }
+
   private async recordEvidence(
     command: ExplainReasoningCommand,
     microAssessment: Awaited<ReturnType<TeachbackHandler['assertPerfectMicroAssessment']>>,
@@ -205,8 +228,15 @@ export class TeachbackHandler {
           logicalSteps: evaluation.logicalSteps,
           followUpHandled: evaluation.followUpHandled,
           feedback: evaluation.feedback,
+          explanation: command.explanation.trim(),
+          ...(command.followUpQuestion?.trim()
+            ? { followUpPrompt: command.followUpQuestion.trim() }
+            : {}),
           ...(evaluation.followUpQuestion
             ? { followUpQuestion: evaluation.followUpQuestion }
+            : {}),
+          ...(command.followUpAnswer?.trim()
+            ? { followUpAnswer: command.followUpAnswer.trim() }
             : {}),
         },
       },

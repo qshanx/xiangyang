@@ -237,6 +237,7 @@ interface LearningUnit {
 - `/student/wrong-questions/:id/review` 只是 HTTP 兼容 Adapter；不再调用 `StudentService.reviewWrongQuestion`，也不在 Controller 重复判题或计算状态。Adapter 原样公开核心 `correction.resolved`，同时保留数值型 `isMastered` 旧字段；新调用方必须使用 `resolved` 表达“本题订正已解决”，不得把任一字段解释为知识点掌握。
 - 2/3 微测的 `MicroAssessmentOutcome.wrongQuestionRefs` 直接返回已创建/累积的错题引用，调用方不能通过查表推测。
 - 3 题微测的题目、用户答案、判定、错误时正确答案和解析由 LearningUnit 结果直接提供；Controller 不查题库、不重新判题。`/student/practice/submit` 与 `/student/lessons/:id/micro-assessment` 共用同一命令构造和状态机，前者只映射旧响应字段。
+- `ExplainReasoningCommand` 只包含学生阐述、可选追问及其回答、稳定内容/知识点引用和幂等追踪上下文；`TeachbackEvaluator` 评估概念、依据、逻辑和追问目的。默认 `TEACHBACK_AI_GATEWAY_ENABLED=false` 保持现有 `LlmService`/模型提供商处理路径；明确开启时，必须以配置的业务 alias 通过 `ChatCompletionPort`，不读取模型密钥、不拼供应商 endpoint，也不向调用方暴露供应商类型。开启后 alias 缺失、网关失败或无效模型输出均返回稳定可恢复的 `dependency_unavailable`，绝不回退 legacy，且不写入 `teachback_submitted` 伪完成证据。
 - `SubmitSpacedRetestCommand` 只含学生 actor、追踪上下文、课时引用、每日任务引用和 3 道回答。核心从微测事实恢复可信周期，并通过 `retest_scheduled → teachback_submitted → practice_submitted` 链路验证同课时、同轮次、3 道不重复题与完整知识点集；调用方不提交掌握等级、时间窗或证据引用。
 - 复测的 `StudyRecord`、可选错题与 `retest_submitted` 在 LearningUnit 内同事务；同一任务在事务 advisory lock 内重查，不同幂等键并发也只能提交一次。`StudyTasksDaily` 状态与 `task_completed` 仍只由 Intervention 写入；`spaced_retest` 子类任务缺失 schedule，或缺失同 cycle 的 `retest_submitted` 因果时，通用任务完成入口失败关闭。若费曼调度或任务完成依赖暂时失败，必须携带原 `Idempotency-Key` 重试；核心使用已接受事实的原时间、原周期、原评估和完整公开结果继续收口，不重评或丢失正确答案/解析；换键不会重复提交同一任务。
 - 订正解决后，实现按同课时、共享知识点、排除原题、难度/题号稳定排序选择可选 `variantPractice`；无候选时返回 `repeat_micro_assessment`，不回滚已完成订正。
