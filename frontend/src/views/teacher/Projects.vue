@@ -928,7 +928,7 @@ onMounted(async () => {
 .dh-body h2 { margin: 0 0 2px; font-size: 17px; }
 .dh-meta { margin: 0; font-size: 12px; color: var(--color-text-secondary); }
 .dh-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
-.dh-tag { font-size: 11px; background: #F0F9FF; color: #409EFF; padding: 2px 10px; border-radius: 10px; display: inline-flex; align-items: center; gap: 3px; }
+.dh-tag { font-size: 11px; background: #E8F5FD; color: #1E9BE0; padding: 2px 10px; border-radius: 10px; display: inline-flex; align-items: center; gap: 3px; }
 .dh-date { margin-top: 2px !important; font-size: 12px !important; color: var(--color-text-placeholder) !important; }
 
 .detail-section { margin-bottom: var(--space-sm); }
@@ -955,7 +955,7 @@ onMounted(async () => {
 .info-label { font-size: 12px; color: var(--color-text-secondary); }
 .info-value { font-size: 14px; color: var(--color-text-primary); }
 .teacher-search-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border: 1px solid var(--color-border-light); border-radius: 4px; margin-bottom: 4px; cursor: pointer; font-size: 13px; transition: all 0.15s; }
-.teacher-search-item:hover { border-color: var(--color-primary); background: #F0F9FF; }
+.teacher-search-item:hover { border-color: var(--color-primary); background: #E8F5FD; }
 .teacher-search-item.selected { border-color: var(--color-primary); background: #ECF5FF; }
 
 /* ─── 发布年级 ─── */
@@ -965,7 +965,7 @@ onMounted(async () => {
 .grade-info-meta { font-size: 13px; color: var(--color-text-secondary); margin: 0; }
 .grade-info-meta strong { font-weight: 600; }
 .grade-status-badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 8px; font-size: 11px; }
-.grade-active { background: #F0FAF4; color: #52B87A; }
+.grade-active { background: #F0F7E4; color: #5E9A0E; }
 .grade-revoked { background: #FEF0F0; color: #F56C6C; }
 .grade-actions { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--color-border-light); }
 
@@ -978,7 +978,7 @@ onMounted(async () => {
 .grade-body h4 { margin: 0 0 2px; font-size: 15px; }
 .grade-body p { margin: 0; font-size: 12px; color: var(--color-text-secondary); }
 .grade-status-tag { font-size: 11px; padding: 2px 10px; border-radius: 8px; }
-.grade-status-tag.active { background: #F0FAF4; color: #52B87A; }
+.grade-status-tag.active { background: #F0F7E4; color: #5E9A0E; }
 .grade-status-tag.revoked { background: #FEF0F0; color: #F56C6C; }
 .grade-card-actions { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-border-light); }
 

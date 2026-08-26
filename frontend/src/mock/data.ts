@@ -25,7 +25,7 @@ const now = new Date()
 
 export const mockCourses: Course[] = [
   {
-    id: 1, name: '数学 · 分数乘除法', subject: '数学', grade: '五年级', cover: '#FFB84D',
+    id: 1, name: '数学 · 分数乘除法', subject: '数学', grade: '五年级', cover: '#FF9500',
     progress: 65, lastStudy: '2026-06-21', totalChapters: 8, completedChapters: 5,
     chapters: [
       { id: 101, title: '第1章 分数乘法', type: 'unit', duration: '60min', isFree: 1, children: [
@@ -44,7 +44,7 @@ export const mockCourses: Course[] = [
     ],
   },
   {
-    id: 2, name: '英语 · 语法强化', subject: '英语', grade: '五年级', cover: '#6FCF97',
+    id: 2, name: '英语 · 语法强化', subject: '英语', grade: '五年级', cover: '#7CB518',
     progress: 40, lastStudy: '2026-06-20', totalChapters: 6, completedChapters: 2,
     chapters: [
       { id: 201, title: 'Unit 1 一般现在时', type: 'unit', duration: '40min', isFree: 1, children: [
@@ -62,7 +62,7 @@ export const mockCourses: Course[] = [
     ],
   },
   {
-    id: 3, name: '语文 · 阅读理解', subject: '语文', grade: '五年级', cover: '#409EFF',
+    id: 3, name: '语文 · 阅读理解', subject: '语文', grade: '五年级', cover: '#1E9BE0',
     progress: 25, lastStudy: '2026-06-18', totalChapters: 8, completedChapters: 2,
     chapters: [
       { id: 301, title: '第1单元 记叙文阅读', type: 'unit', duration: '50min', isFree: 1, children: [

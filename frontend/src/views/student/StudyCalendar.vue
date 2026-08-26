@@ -236,9 +236,9 @@ onMounted(() => { loadCalendar() })
 .legend-today { color: var(--color-primary); font-weight: 500; }
 .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
 .dot-none { background: #F0F0F0; }
-.dot-lesson { background: #409EFF; }
+.dot-lesson { background: #1E9BE0; }
 .dot-practice { background: #E6A23C; }
-.dot-both { background: #52B87A; }
+.dot-both { background: #5E9A0E; }
 
 /* Month nav */
 .month-nav { display: flex; align-items: center; justify-content: center; gap: var(--space-lg); margin-bottom: var(--space-sm); padding: 8px 0; }
@@ -253,9 +253,9 @@ onMounted(() => { loadCalendar() })
 
 .day-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 6px 4px; border-radius: var(--radius-md); cursor: pointer; transition: all 0.2s ease; min-height: 52px; border: 2px solid transparent; position: relative; }
 .day-cell:hover { background: var(--color-bg); transform: scale(1.04); box-shadow: var(--shadow-sm); }
-.day-cell.cell-both { background: #F0FAF4; border-color: #52B87A; }
-.day-cell.cell-lesson { background: #F0F9FF; border-color: #409EFF; }
-.day-cell.cell-practice { background: #FFF8ED; border-color: #E6A23C; }
+.day-cell.cell-both { background: #F0F7E4; border-color: #5E9A0E; }
+.day-cell.cell-lesson { background: #E8F5FD; border-color: #1E9BE0; }
+.day-cell.cell-practice { background: #FFF6E0; border-color: #E6A23C; }
 .day-cell.cell-today { /* 保留背景色，取消额外边框 — 仅靠角标标识今天 */ }
 .day-cell.cell-selected { box-shadow: 0 0 0 2px var(--color-primary); }
 .day-num { font-size: 13px; color: var(--color-text-primary); font-weight: 500; }

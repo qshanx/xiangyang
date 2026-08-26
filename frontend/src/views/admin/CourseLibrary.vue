@@ -262,7 +262,7 @@
           <el-col :span="12"><el-form-item label="结束时间" prop="endDate"><el-date-picker v-model="projectForm.endDate" type="date" placeholder="选择结束日期" style="width:100%" value-format="YYYY-MM-DD" /></el-form-item></el-col>
         </el-row>
         <el-form-item label="项目说明"><el-input v-model="projectForm.description" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item><div style="font-size:13px;color:var(--color-text-secondary);padding:8px 12px;background:#F0F9FF;border-radius:6px;line-height:1.6">💡 发布后，所选年级下全部学生将在学生端【我的课程】看到该课程。</div></el-form-item>
+        <el-form-item><div style="font-size:13px;color:var(--color-text-secondary);padding:8px 12px;background:#E8F5FD;border-radius:6px;line-height:1.6">💡 发布后，所选年级下全部学生将在学生端【我的课程】看到该课程。</div></el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="projectDialogVisible=false">取消</el-button>
@@ -1041,7 +1041,7 @@ onMounted(async () => {
 .su-li { font-size: 14px; }
 .su-ln { flex: 1; font-size: 13px; }
 .su-lm { font-size: 12px; color: var(--color-text-secondary); width: 40px; }
-.su-lk { font-size: 11px; color: var(--color-primary); background: #F0F9FF; padding: 1px 8px; border-radius: 8px; }
+.su-lk { font-size: 11px; color: var(--color-primary); background: #E8F5FD; padding: 1px 8px; border-radius: 8px; }
 .ap-text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; margin: 0; }
 .ap-stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 12px 0; }
 .ap-stat { background: var(--color-bg-card); border-radius: 8px; padding: 12px; text-align: center; box-shadow: var(--shadow-sm); }
@@ -1072,17 +1072,17 @@ onMounted(async () => {
 .lc-question p { font-size:13px;line-height:1.6;margin:4px 0; }
 .lc-options { display:flex;flex-wrap:wrap;gap:6px;margin:4px 0; }
 .lc-opt { font-size:12px;padding:2px 8px;background:#fff;border:1px solid #DCDFE6;border-radius:4px; }
-.lc-opt-correct { border-color:#52B87A;color:#52B87A;background:#F0FAF4; }
-.lc-answer { color:#52B87A;font-size:12px;font-weight:500; }
+.lc-opt-correct { border-color:#5E9A0E;color:#5E9A0E;background:#F0F7E4; }
+.lc-answer { color:#5E9A0E;font-size:12px;font-weight:500; }
 .lc-section ul li { font-size:12px;line-height:1.6; }
 .lc-kp { background:#fff;border:1px solid #EBEEF5;border-radius:4px;padding:8px;margin-bottom:4px; }
-.lc-kp strong { font-size:12px;color:#409EFF;display:block;margin-bottom:2px; }
+.lc-kp strong { font-size:12px;color:#1E9BE0;display:block;margin-bottom:2px; }
 .lc-kp p { margin:0;font-size:12px;line-height:1.5;color:#606266; }
 .lc-example { background:#FFF7E6;border:1px solid #FFE7BA;border-radius:4px;padding:8px;margin-bottom:4px; }
 .lc-example strong { font-size:12px;display:block; }
 .lc-example p { margin:4px 0 0;font-size:12px; }
 .lc-analysis { color:#E6A23C;font-size:12px; }
-.lc-pq { background:#F0F9FF;border:1px solid #D1E8FF;border-radius:4px;padding:8px;margin-bottom:4px; }
+.lc-pq { background:#E8F5FD;border:1px solid #D1E8FF;border-radius:4px;padding:8px;margin-bottom:4px; }
 .lc-pq strong { font-size:12px;display:block; }
 .lc-pq p { margin:4px 0 0;font-size:12px; }
 .lc-answer { color:#67C23A;font-size:12px; }
@@ -1106,7 +1106,7 @@ onMounted(async () => {
 .batch-lessons { padding: 4px 12px 4px 28px; }
 .batch-lesson-item { padding: 4px 0; font-size: 13px; }
 .batch-tag-exists { font-size: 11px; color: #909399; margin-left: 6px; }
-.batch-tag-new { font-size: 11px; color: #52B87A; margin-left: 6px; }
+.batch-tag-new { font-size: 11px; color: #5E9A0E; margin-left: 6px; }
 
 /* ─── 批量进度 ─── */
 .batch-progress-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--color-border-light); border-radius: 6px; }
@@ -1115,9 +1115,9 @@ onMounted(async () => {
 .bp-icon { width: 20px; text-align: center; }
 .bp-title { flex: 1; }
 .bp-status { font-size: 12px; color: var(--color-text-secondary); }
-.bp-completed .bp-status { color: #52B87A; }
+.bp-completed .bp-status { color: #5E9A0E; }
 .bp-failed .bp-status { color: #F56C6C; }
-.bp-generating .bp-status { color: #409EFF; }
+.bp-generating .bp-status { color: #1E9BE0; }
 
 /* ─── 批量弹窗头部 ─── */
 .batch-dialog-header { display: flex; align-items: center; width: 100%; }
