@@ -217,7 +217,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .hero-bg-mask {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(255,255,255,.88) 0%, rgba(255,255,255,.55) 45%, rgba(255,255,255,.05) 75%);
+  background: linear-gradient(90deg, rgba(255,255,255,.78) 0%, rgba(255,255,255,.38) 45%, rgba(255,255,255,.02) 75%);
   pointer-events: none;
 }
 
@@ -232,8 +232,9 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   display: inline-block;
   padding: 6px 16px;
   border-radius: 999px;
-  background: var(--color-brand-blue-bg);
-  color: var(--color-brand-blue-dark);
+  background: var(--color-secondary-bg);
+  border: 1px solid var(--color-border);
+  color: var(--color-secondary-dark);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
   letter-spacing: 1px;
@@ -247,9 +248,10 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   line-height: 1.25;
 }
 
-.hero-title-navy { color: var(--color-brand-navy); }
+.hero-title-navy { color: var(--color-brand-ink); display: inline-block; }
 
 .hero-title-gradient {
+  display: inline-block;
   background: linear-gradient(100deg, var(--color-secondary) 10%, var(--color-brand-blue) 90%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -315,7 +317,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   gap: var(--space-md);
 }
 
-/* 底部数据条 */
+/* 底部数据条（原型 .card 语言：白卡 + 绿描边 + 分隔线） */
 .hero-stats {
   position: relative;
   z-index: 1;
@@ -325,8 +327,9 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   margin-bottom: var(--space-xl);
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  box-shadow: 0 14px 34px rgba(124, 181, 24, .16);
   padding: var(--space-lg) var(--space-xl);
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -334,6 +337,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 }
 
 .stat-item { display: flex; align-items: center; gap: var(--space-md); }
+.stat-item + .stat-item { border-left: 1px solid var(--color-border-light); padding-left: var(--space-lg); }
 
 .stat-ico {
   width: 46px;
@@ -351,8 +355,8 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .stat-ico-navy { background: #E8EEF9; color: var(--color-brand-navy); }
 
 .stat-txt { display: flex; flex-direction: column; }
-.stat-txt strong { font-size: var(--font-size-xl); font-weight: 900; color: var(--color-brand-navy); line-height: 1.2; }
-.stat-txt span { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.stat-txt strong { font-size: var(--font-size-xl); font-weight: 900; color: var(--color-brand-ink); line-height: 1.2; }
+.stat-txt span { font-size: var(--font-size-xs); color: var(--color-text-regular); }
 
 /* ════ Buttons ════ */
 .btn-primary, .btn-outline {
@@ -507,7 +511,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .section-title {
   text-align: center;
   font-size: var(--font-size-2xl);
-  color: var(--color-text-primary);
+  color: var(--color-brand-ink);
   margin-bottom: var(--space-2xl);
   display: flex;
   align-items: center;
@@ -526,6 +530,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   .hero-title { font-size: 34px; }
   .hero-features { grid-template-columns: repeat(2, 1fr); }
   .hero-stats { grid-template-columns: repeat(2, 1fr); }
+  .stat-item + .stat-item { border-left: 0; padding-left: 0; }
   .hero-bg-mask { background: linear-gradient(180deg, rgba(255,255,255,.85) 0%, rgba(255,255,255,.6) 60%, rgba(255,255,255,.2) 100%); }
   .step-arrow { display: none; }
 }

@@ -8,11 +8,11 @@
     >
       <div class="sidebar-header">
         <img class="sidebar-logo" :src="logoMark" alt="向阳学力" />
-        <span v-show="!isCollapsed" class="sidebar-title">向阳学力</span>
+        <div v-show="!isCollapsed" class="sidebar-brand-text">
+          <span class="sidebar-title">向阳学力</span>
+          <span class="sidebar-subtitle">{{ brandSubtitle }}</span>
+        </div>
       </div>
-
-      <!-- 侧边栏装饰线 -->
-      <div class="sidebar-ornament"></div>
 
       <div class="sidebar-menu">
         <slot name="sidebar" />
@@ -41,8 +41,12 @@
         >
           <span class="collapse-icon">{{ isCollapsed ? '☰' : '✕' }}</span>
         </button>
+        <div class="topbar-title">
+          <h2 class="topbar-page">{{ pageTitle }}</h2>
+          <span class="topbar-crumb">HOME / {{ pageCrumb }}</span>
+        </div>
         <div class="topbar-right">
-          <span class="user-avatar">☀️</span>
+          <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
           <span class="user-divider"></span>
           <button class="logout-btn" @click="handleLogout">退出</button>
@@ -59,18 +63,44 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import logoMark from '@/assets/brand/logo-mark.png'
 
-defineProps<{
+withDefaults(defineProps<{
   userName?: string
-}>()
+  brandSubtitle?: string
+  avatarVariant?: 'sun' | 'green' | 'blue'
+}>(), {
+  userName: '',
+  brandSubtitle: '',
+  avatarVariant: 'green',
+})
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+
+/** 顶栏页标题：来自路由 meta.title */
+const pageTitle = computed(() => (route.meta?.title as string) || '')
+/** 顶栏面包屑：英文大写化 */
+const pageCrumb = computed(() => {
+  const title = (route.meta?.title as string) || ''
+  const crumbMap: Record<string, string> = {
+    '学习中心': 'DASHBOARD', '我的课程': 'COURSES', '课程详情': 'COURSE DETAIL', '章节学习': 'LESSON',
+    '课时练习': 'PRACTICE', '老师对话': 'AI TEACHER', 'AI对话新版': 'AI CHAT', '练习中心': 'PRACTICE',
+    '同步练习': 'SYNC PRACTICE', '专项突破': 'SPECIAL PRACTICE', '智能练习': 'SMART PRACTICE',
+    '错题本': 'WRONG BOOK', '成长档案': 'GROWTH REPORT', '个人中心': 'PROFILE',
+    '成长看板': 'DASHBOARD', '学习报告': 'REPORT', '错题概览': 'WRONG BOOK', '通知中心': 'NOTIFICATIONS',
+    '教师工作台': 'WORKBENCH', '知识库管理': 'KNOWLEDGE', '课程模板': 'COURSE LIBRARY', '教学项目': 'PROJECTS',
+    '学情分析': 'ANALYTICS', '年级管理': 'GRADES', '学科管理': 'SUBJECTS', '教材版本': 'TEXTBOOKS',
+    'AI 模型管理': 'AI MODELS', '指令库管理': 'PROMPTS', 'Token 统计': 'TOKENS', '登录日志': 'LOGIN LOGS',
+    '审计日志': 'AUDIT LOGS', '用户管理': 'USERS', '角色权限': 'ROLES',
+  }
+  return crumbMap[title] || 'PAGE'
+})
+
 const viewportQuery = window.matchMedia('(max-width: 768px)')
 const isMobile = ref(viewportQuery.matches)
 const isCollapsed = ref(viewportQuery.matches)
@@ -120,12 +150,13 @@ function handleLogout() {
 .sidebar-overlay { display: none; }
 
 .sidebar-header {
-  height: 60px;
+  min-height: 78px;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 20px;
   flex-shrink: 0;
+  border-bottom: 1px solid var(--color-border-light);
 }
 
 .sidebar-logo {
@@ -138,19 +169,25 @@ function handleLogout() {
   box-shadow: 0 4px 12px rgba(255, 149, 0, 0.25);
 }
 
-.sidebar-title {
-  font-size: 16px;
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  white-space: nowrap;
+.sidebar-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.sidebar-ornament {
-  height: 2px;
-  margin: 0 16px;
-  background: linear-gradient(90deg, var(--color-secondary), var(--color-primary));
-  border-radius: 1px;
-  flex-shrink: 0;
+.sidebar-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--color-brand-ink);
+  white-space: nowrap;
+  line-height: 1.3;
+}
+
+.sidebar-subtitle {
+  font-size: 11px;
+  color: var(--color-text-placeholder);
+  white-space: nowrap;
+  margin-top: 2px;
 }
 
 .sidebar-menu {
@@ -226,6 +263,30 @@ function handleLogout() {
   background: var(--color-primary-bg);
 }
 
+.topbar-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar-page {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-brand-ink);
+  margin: 0;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.topbar-crumb {
+  font-size: 11px;
+  color: var(--color-text-placeholder);
+  letter-spacing: .1em;
+  margin-top: 2px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 .topbar-right {
   margin-left: auto;
   display: flex;
@@ -237,13 +298,16 @@ function handleLogout() {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark));
   color: #fff;
   font-size: 15px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
+
+.avatar-sun { background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); }
+.avatar-green { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); }
+.avatar-blue { background: linear-gradient(135deg, var(--color-brand-blue), var(--color-brand-blue-dark)); }
 
 .user-name {
   font-size: 14px;
@@ -319,6 +383,7 @@ function handleLogout() {
 
   .main-area { width: 100%; }
   .topbar { padding: 0 12px; gap: 8px; }
+  .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }
   .user-divider { display: none; }
   .logout-btn { padding: 6px 10px; }
