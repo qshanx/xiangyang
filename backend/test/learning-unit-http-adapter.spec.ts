@@ -262,6 +262,84 @@ test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attach
   assert.equal(result, legacyResponse)
 })
 
+test('TEST-TUTOR-012: student teachback HTTP Adapter forwards the public reasoning command unchanged', async () => {
+  const commands: any[] = []
+  const learningUnit = {
+    execute: async (command: any) => {
+      commands.push(command)
+      return {
+        unitId: 'lesson:41',
+        correlationId: 'cycle-1',
+        stateVersion: 2,
+        state: 'checking',
+        teachback: {
+          passed: false,
+          score: 75,
+          dimensions: {
+            conceptCorrect: true,
+            evidenceUsed: true,
+            logicalSteps: true,
+            followUpHandled: false,
+          },
+          feedback: '请补充关键依据。',
+          followUpQuestion: '代入后为什么能消元？',
+        },
+        mastery: 'awaiting_teachback',
+        evidenceRefs: ['learning-evidence:2'],
+        nextAction: 'explain_reasoning',
+      }
+    },
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentController(
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    learningUnit,
+    {} as any,
+  )
+
+  const result = await controller.submitTeachback(41, {
+    assessmentRef: 'micro-assessment:41-cycle-1',
+    explanation: '先把一个未知数表示出来，再代入另一个方程。',
+    followUpQuestion: '代入后为什么能消元？',
+    followUpAnswer: '同类项合并后只剩另一个未知数。',
+    knowledgePointIds: [12],
+    modelId: 9,
+  }, {
+    user: { id: 8 },
+    headers: {
+      'x-request-id': 'teachback-request-1',
+      'idempotency-key': 'teachback-key-1',
+      'x-correlation-id': 'cycle-1',
+    },
+  })
+
+  assert.equal(commands.length, 1)
+  assert.deepEqual(commands[0], {
+    type: 'explain_reasoning',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: {
+      requestId: 'teachback-request-1',
+      idempotencyKey: 'teachback-key-1',
+      correlationId: 'cycle-1',
+      causationId: 'micro-assessment:41-cycle-1',
+      occurredAt: commands[0].context.occurredAt,
+    },
+    unitRef: 'lesson:41',
+    assessmentRef: 'micro-assessment:41-cycle-1',
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: ['knowledge-point:12'],
+    explanation: '先把一个未知数表示出来，再代入另一个方程。',
+    followUpQuestion: '代入后为什么能消元？',
+    followUpAnswer: '同类项合并后只剩另一个未知数。',
+    modelRef: 'model:9',
+  })
+  assert.equal(result.nextAction, 'explain_reasoning')
+  assert.equal(result.teachback.followUpQuestion, '代入后为什么能消元？')
+})
+
 test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and preserves frames and sources', async () => {
   const service: any = {
     sendMessageStream: async () => assert.fail('V1 SSE Controller must not bypass LearningUnit'),

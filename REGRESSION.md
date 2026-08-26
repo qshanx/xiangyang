@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `backend/src/student/` V1 对话 | `frontend/src/api/student.ts`、`AiTeacher.vue`、V1 来源文件访问 | V1 学生相关 spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-003、TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-010、TEST-TUTOR-011 |
 | `backend/src/student-v2/` | `AiTeacherV2.vue`、V2 反馈与原始教材查询 | V2 messages/feedback/query/section spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-004、TEST-TUTOR-005、TEST-TUTOR-007、TEST-TUTOR-008、TEST-TUTOR-009 |
-| `backend/src/learning-core/` Interface / Adapter | V1/V2 Ask、V1 SSE、新旧微测入口、费曼阐述、错题订正、变式题与旧 HTTP 兼容 | LearningUnit 纯度/内存完整闭环 + HTTP/SSE/练习兼容转换 + 微测/订正/变式题事务与幂等 + 后端全量/build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-CORRECTION-001、TEST-CONTRACT-001 |
+| `backend/src/learning-core/` Interface / Adapter | V1/V2 Ask、V1 SSE、新旧微测入口、费曼阐述、错题订正、变式题与旧 HTTP 兼容 | LearningUnit 纯度/内存完整闭环 + HTTP/SSE/练习兼容转换 + 微测/订正/变式题事务与幂等 + 后端全量/build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-AI-GATEWAY-005、TEST-CORRECTION-001、TEST-CONTRACT-001 |
 | `backend/src/learning-core/` Intervention | 学生每日任务完成、未来教师任务/家长支持/业务 Module | Intervention public/v1 纯度 + In-memory 复用 + HTTP 转换 + Prisma 任务/证据事务、幂等与回滚 + 后端全量/build | TEST-INTERVENTION-001、TEST-EVIDENCE-003、TEST-CONTRACT-001 |
 | `backend/src/learning-core/evidence/`、`LearningEvidenceRecord` | V1/V2 Ask、微测、费曼阐述、错题订正、变式题、每日任务完成、未来画像/投影 | Evidence Interface/In-memory/Prisma Adapter + Ask/练习/任务事务 + 幂等冲突/重放 + 后端全量/build | TEST-EVIDENCE-001、TEST-EVIDENCE-002、TEST-EVIDENCE-003、TEST-CORRECTION-001、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/events/`、`LearningEventOutbox` | 全部新学习事实、未来 LearnerInsight/LearningProjection/Intervention 订阅者 | 公共 Interface 纯度 + 事实/Outbox 原子性 + 提交后分发 + 重试/隐私裁剪 + Prisma Schema/migration + 后端全量/build | TEST-EVENT-001、TEST-EVIDENCE-003、TEST-INTERVENTION-001 |
@@ -30,6 +30,13 @@
 ```bash
 # 后端常规 CI 集（排除需外部数据的验收集）
 cd backend && npm run test:ci
+
+# TEST-AI-GATEWAY-005：费曼证据、隐私裁剪与 Gateway/legacy 兼容
+cd backend && node --test --require ts-node/register \
+  test/llm-teachback-evaluator.spec.ts \
+  test/learning-cycle-teachback.spec.ts \
+  test/learning-events-outbox.spec.ts \
+  test/learning-unit-http-adapter.spec.ts
 
 # 对话、来源和检索的定向回归
 cd backend && node --test --require ts-node/register \

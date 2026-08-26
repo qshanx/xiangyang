@@ -97,6 +97,12 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
   if (fact.evidence?.teachback
     && (fact.behaviorType !== 'teachback_submitted'
       || !fact.evidence.teachback.feedback.trim()
+      || (fact.evidence.teachback.explanation !== undefined
+        && !fact.evidence.teachback.explanation.trim())
+      || (fact.evidence.teachback.followUpPrompt !== undefined
+        && !fact.evidence.teachback.followUpPrompt.trim())
+      || (fact.evidence.teachback.followUpAnswer !== undefined
+        && !fact.evidence.teachback.followUpAnswer.trim())
       || [
         fact.evidence.teachback.conceptCorrect,
         fact.evidence.teachback.evidenceUsed,

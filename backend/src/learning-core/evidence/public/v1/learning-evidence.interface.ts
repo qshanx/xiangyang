@@ -100,7 +100,10 @@ export type LearningEvidenceDetails = {
     logicalSteps: boolean
     followUpHandled: boolean
     feedback: string
+    explanation?: string
+    followUpPrompt?: string
     followUpQuestion?: string
+    followUpAnswer?: string
   }
 }
 

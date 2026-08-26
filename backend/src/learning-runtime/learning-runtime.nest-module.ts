@@ -12,6 +12,14 @@ import { PrismaMicroAssessmentGrader } from '../learning-core/adapters/prisma/pr
 import { PrismaMicroAssessmentRecorder } from '../learning-core/adapters/prisma/prisma-micro-assessment-recorder'
 import { PrismaLearningTaskScheduler } from '../learning-core/adapters/prisma/prisma-learning-task-scheduler'
 import { LlmTeachbackEvaluator } from '../learning-core/adapters/llm/llm-teachback-evaluator'
+import {
+  TEACHBACK_CHAT_GATEWAY_ROUTING,
+  type ChatGatewayRouting,
+} from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
+import {
+  CHAT_COMPLETION_PORT,
+  type ChatCompletionPort,
+} from '../learning-core/ports/chat-completion.port'
 import { PrismaCorrectionAttemptProcessor } from '../learning-core/adapters/prisma/prisma-correction-attempt-processor'
 import { PrismaVariantPracticeAttemptProcessor } from '../learning-core/adapters/prisma/prisma-variant-practice-attempt-processor'
 import { PrismaSpacedRetestRecorder } from '../learning-core/adapters/prisma/prisma-spaced-retest-recorder'
@@ -39,6 +47,8 @@ import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core
         intervention: Intervention,
         prisma: PrismaClient,
         llm: LlmService,
+        chatCompletion: ChatCompletionPort,
+        teachbackGatewayRouting: ChatGatewayRouting,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -57,7 +67,7 @@ import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core
             ),
           ),
           new TeachbackHandler(
-            new LlmTeachbackEvaluator(prisma, llm),
+            new LlmTeachbackEvaluator(prisma, llm, chatCompletion, teachbackGatewayRouting),
             evidence,
             new PrismaLearningTaskScheduler(prisma),
           ),
@@ -91,6 +101,8 @@ import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core
         INTERVENTION,
         'PRISMA',
         LlmService,
+        CHAT_COMPLETION_PORT,
+        TEACHBACK_CHAT_GATEWAY_ROUTING,
       ],
     },
   ],
