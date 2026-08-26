@@ -242,8 +242,8 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 }
 
 .hero-title {
-  font-size: 52px;
-  font-weight: 900;
+  font-size: var(--font-size-hero);
+  font-weight: var(--font-weight-black);
   margin-bottom: var(--space-md);
   line-height: 1.25;
 }
@@ -494,8 +494,9 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 .cta-section { text-align: center; background: linear-gradient(135deg, var(--color-primary-bg), var(--color-secondary-bg)); }
 
 .cta-title {
-  font-size: var(--font-size-2xl);
-  color: var(--color-text-primary);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-brand-ink);
   margin-bottom: var(--space-xl);
   display: flex;
   align-items: center;
@@ -510,7 +511,8 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 
 .section-title {
   text-align: center;
-  font-size: var(--font-size-2xl);
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-bold);
   color: var(--color-brand-ink);
   margin-bottom: var(--space-2xl);
   display: flex;
@@ -527,7 +529,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 @media (max-width: 768px) {
   .advantage-cards { grid-template-columns: 1fr; }
   .testimonial-cards { grid-template-columns: 1fr; }
-  .hero-title { font-size: 34px; }
+  .hero-title { font-size: var(--font-size-3xl); }
   .hero-features { grid-template-columns: repeat(2, 1fr); }
   .hero-stats { grid-template-columns: repeat(2, 1fr); }
   .stat-item + .stat-item { border-left: 0; padding-left: 0; }

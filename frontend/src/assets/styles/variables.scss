@@ -76,20 +76,26 @@
   --space-3xl: 64px;
 
   // ─── 字体 ──────────────────────────────────────
-  --font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
-  --font-size-xs: 12px;
-  --font-size-sm: 14px;
-  --font-size-md: 16px;
-  --font-size-lg: 18px;
-  --font-size-xl: 22px;
-  --font-size-2xl: 28px;
-  --font-size-3xl: 36px;
-  --font-size-hero: 48px;
+  // 系统字栈：macOS/iOS 用苹方，Windows 用雅黑，兜底 Noto Sans SC
+  --font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Helvetica Neue', Arial, sans-serif;
+
+  // 字阶（对齐 style-meadow 原型：正文 14 / 卡片题 15-17 / 小节题 19 / 页题 30-38）
+  --font-size-xs: 12px;   // 辅助说明、标签
+  --font-size-sm: 13px;   // 次要正文、徽章
+  --font-size-md: 14px;   // 正文基准
+  --font-size-lg: 16px;   // 卡片标题、强调正文
+  --font-size-xl: 19px;   // 小节标题（🌱 sec-title）
+  --font-size-2xl: 24px;  // 页面副标题
+  --font-size-3xl: 30px;  // 页面主标题（教师端问候等）
+  --font-size-4xl: 38px;  // 端内 HERO 大标题
+  --font-size-hero: 52px; // 官网落地页主标题
 
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
+  --font-weight-extrabold: 800;  // 大数字、指数
+  --font-weight-black: 900;      // HERO 大标题
 
   // ─── 布局 ──────────────────────────────────────
   --navbar-height: 72px;

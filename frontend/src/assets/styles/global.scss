@@ -1,8 +1,20 @@
 // 全局公共样式
 
 body {
+  font-family: var(--font-family);
+  font-size: var(--font-size-md);
+  line-height: 1.6;
   background-color: var(--color-bg);
   color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, h5 {
+  font-family: var(--font-family);
+  color: var(--color-brand-ink);
+  line-height: 1.35;
 }
 
 // 页面容器
@@ -103,6 +115,11 @@ body {
   --el-border-radius-base: 10px;
   --el-border-radius-small: 6px;
   --el-border-radius-round: 999px;
+
+  --el-font-family: var(--font-family);
+  --el-font-size-base: var(--font-size-md);
+  --el-font-size-small: var(--font-size-sm);
+  --el-font-size-extra-small: var(--font-size-xs);
 }
 
 // 主按钮：朝阳橙渐变 + 柔光阴影
