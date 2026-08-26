@@ -200,7 +200,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 56px;
+  gap: 40px;
   overflow: hidden;
   padding-top: var(--navbar-height);
   padding-bottom: var(--space-2xl);
@@ -317,12 +317,12 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   gap: var(--space-md);
 }
 
-/* 底部数据条（原型 .card 语言：白卡 + 绿描边 + 分隔线） */
+/* 底部数据条（原型 .card 语言：白卡 + 绿描边 + 分隔线；宽度与上方特性卡行对齐，避免宽屏拉空） */
 .hero-stats {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1080px;
+  max-width: 880px;
   margin-top: 0;
   margin-bottom: var(--space-xl);
   background: rgba(255, 255, 255, 0.94);
@@ -330,18 +330,18 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   border: 1px solid var(--color-border);
   border-radius: 18px;
   box-shadow: 0 14px 34px rgba(124, 181, 24, .16);
-  padding: var(--space-lg) var(--space-xl);
+  padding: 18px 28px;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-lg);
+  gap: var(--space-md);
 }
 
-.stat-item { display: flex; align-items: center; gap: var(--space-md); }
-.stat-item + .stat-item { border-left: 1px solid var(--color-border-light); padding-left: var(--space-lg); }
+.stat-item { display: flex; align-items: center; gap: 12px; }
+.stat-item + .stat-item { border-left: 1px solid var(--color-border-light); padding-left: var(--space-md); }
 
 .stat-ico {
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
