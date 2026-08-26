@@ -29,6 +29,7 @@
 | TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
 | TEST-EVIDENCE-003 | V2 LearningUnit Ask 在同一消息事务写入 `tutor_answered`，外部 HTTP 兼容形状不新增字段 | `learning-evidence-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 | TEST-STATE-OWNERSHIP-001 | `StudyRecord`、错题、任务、学习事实/事件、洞察、亲子关系与教师任务等共享学习状态只能由 Learning Core 及一个字段受限的学生旧掌握兼容 Adapter 写入；角色 Module 不得新增第二写入者 | `learning-state-writer-boundary.spec.ts` | 已覆盖 |
+| TEST-INTERVENTION-002 | 教师经授权班级工作清单发现问题后，只通过 `Intervention.dispatch/progress` 向全班、投影筛选组或个人发布任务；目标学生必须属于当前授权 roster，批次重放不重复建任务，每人有独立任务和 LearningEvidence。回收结果由后端直接给出完成率、稳定未完成学生引用和完成效果证据；tracer 覆盖发现→发布→学生 `complete_task`→回收 | `teacher-task-interface.spec.ts`、`teacher-learning-projection-http-adapter.spec.ts`、`learning-evidence-task-completion.spec.ts` | 已覆盖 |
 | TEST-RETEST-001 | 只有系统绑定的第 3—7 天间隔复测，且可追溯同轮、同课时、3 道不重复微测 3/3、满分费曼阐述和完整知识点集时，再次 3/3 才形成 `stable_mastery`；复测状态/证据原子且任务完成仍由 Intervention 单一拥有，同键重试可收口 | `learning-cycle-teachback.spec.ts`、`learning-cycle-spaced-retest.spec.ts`、`learning-evidence-spaced-retest.spec.ts`、`learner-insight-interface.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖 |
 | TEST-CORRECTION-001 | 错题订正只经 LearningUnit；错题状态、复盘记录与证据同事务，重放/冲突稳定；列表/订正 HTTP 暴露 `resolved` 并保留旧字段兼容，旧掌握位不能覆盖订正事实 | `learning-cycle-correction.spec.ts`、`learning-evidence-correction.spec.ts`、`learning-unit-http-adapter.spec.ts`、`wrong-question-list-status.spec.ts`、前端 `wrong-question-correction-status.spec.mjs` | 已覆盖 |
 | TEST-CORRECTION-002 | 未来 Module 通过根 v1 的 WrongQuestionBook 读取稳定引用；仅合法学生本人可读，依赖异常、畸形引用/ISO 时间/计数/状态失败关闭，Prisma 窄 Store 不使用 `any`；旧掌握位只存在学生角色私有兼容 Adapter，旧手工写入只能校验本人并修改 `isMastered/masteredAt`，不能覆盖 `resolved`，路由/字段兼容且不再调用 StudentService | `wrong-question-book-interface.spec.ts`、`wrong-question-list-status.spec.ts`、`wrong-question-book-http-adapter.spec.ts`、`student-wrong-question-legacy-mastery.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
@@ -162,7 +163,7 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 本轮提交后的 Git 跟踪范围共有 79 个 `*.spec.ts`、372 项测试；当前工作区另有 1 项未归属本票的未跟踪家庭提醒测试，所以全量 glob 实际运行 373 项。干净 worktree 的教材验收测试仍依赖未纳入 Git 的 `backend/reports/**` 夹具，不能把其 `ENOENT` 当成本票代码失败，也不能据此声称仓库已具备完全自包含的全量测试环境。
 
-P2-C 只激活学生每日任务完成。任务创建/反馈、教师发布、家长支持和 `progress` 仍未迁入完整 Intervention；学习事实的可靠订阅点由下方 P2-D 继续收口。
+教师任务发布、回收 `progress` 与完成后反馈现已复用同一 Intervention 状态机；家长支持仍为独立兼容范围。学习事实的可靠订阅点由下方 P2-D 继续收口。
 
 ## 2026-08-24 P2-D LearningEvents Outbox 实跑证据
 

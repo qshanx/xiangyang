@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
 
 export class PublishTeacherTaskDto {
   @IsString() @MinLength(1) @MaxLength(200)
@@ -36,6 +36,9 @@ export class PublishTeacherTaskDto {
 
   @IsOptional() @IsInt()
   sectionId?: number
+
+  @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsInt({ each: true }) @Min(1, { each: true })
+  learnerIds?: number[]
 }
 
 export class SendTeacherTaskFeedbackDto {

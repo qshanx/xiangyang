@@ -184,7 +184,7 @@
           <el-checkbox-group v-model="adjustGradeIds" style="display:flex;flex-direction:column;gap:8px">
             <el-checkbox v-for="g in allGradeOptions" :key="g.id" :label="g.id" :value="g.id">
               {{ g.name }}
-              <span style="font-size:12px;color:#909399;margin-left:4px">（{{ g.studentCount || 0 }} 名学生）</span>
+              <span style="font-size:12px;color:var(--color-text-secondary);margin-left:4px">（{{ g.studentCount || 0 }} 名学生）</span>
             </el-checkbox>
           </el-checkbox-group>
           <template #footer>
@@ -222,14 +222,14 @@
                     <el-button text size="small" type="primary" @click="showPromptDetail = true">查看内容</el-button>
                   </template>
                   <template v-else>
-                    <span style="color:#909399">该课程模板未关联课程生成 Prompt</span>
+                    <span style="color:var(--color-text-secondary)">该课程模板未关联课程生成 Prompt</span>
                   </template>
                 </span>
               </div>
             </div>
           </el-card>
           <!-- 提示：如果老师想查看绑定的指令，请到课程模板详情页 -->
-          <div v-if="boundResources.filter(r=>r.icon==='🔧').length > 0" style="margin-top:8px;padding:8px 12px;background:#F9FAFB;border-radius:6px;font-size:12px;color:#909399">
+          <div v-if="boundResources.filter(r=>r.icon==='🔧').length > 0" style="margin-top:8px;padding:8px 12px;background:#F9FAFB;border-radius:6px;font-size:12px;color:var(--color-text-secondary)">
             绑定的 AI 对话指令：{{ boundResources.filter(r=>r.icon==='🔧').map(r=>r.value).join(', ') }}
           </div>
         </div>

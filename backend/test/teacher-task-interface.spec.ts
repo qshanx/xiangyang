@@ -1,9 +1,21 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { TeacherTaskAssignmentHandler, type TeacherTaskStore, type TeacherTaskTransaction } from '../src/learning-core/teacher-task/implementation/teacher-task-assignment-handler'
-import { LearningCoreError, type AssignTaskCommand } from '../src/learning-core/public/v1'
+import {
+  LearningCoreError,
+  type AssignTaskCommand,
+  type Intervention,
+  type LearningProjection,
+} from '../src/learning-core/public/v1'
 import { InterventionHandler } from '../src/learning-core/implementation/intervention-handler'
 import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
+import { InMemoryLearningAccessAudit } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-audit'
+import { InMemoryLearningAccessRelations } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-relations'
+import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
+import { InMemoryLearnerInsightStore } from '../src/learning-core/insight/adapters/in-memory/in-memory-learner-insight-store'
+import { LearnerInsightHandler } from '../src/learning-core/insight/implementation/learner-insight-handler'
+import { InMemoryLearningProjectionFreshness } from '../src/learning-core/projection/adapters/in-memory/in-memory-learning-projection-freshness'
+import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
 
 const context = {
   requestId: 'request-1',
@@ -24,6 +36,7 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
   tasks: any[] = []
   feedbacks: any[] = []
   createdInputs: any[] = []
+  completionEvidence: Array<{ taskRef: string; evidenceRef: string }> = []
   readonly evidence = new InMemoryLearningEvidence()
   failEvidence = false
 
@@ -100,29 +113,74 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
   async listTasks(input: { publicationIds: number[]; learnerIds: number[] }) {
     return this.tasks
       .filter(item => input.publicationIds.includes(item.sourceId) && input.learnerIds.includes(item.userId))
-      .map(item => ({ sourceId: item.sourceId, status: item.status }))
+      .map(item => ({
+        taskRef: `daily-task:${item.id}`,
+        learnerRef: `student:${item.userId}`,
+        publicationId: item.sourceId,
+        status: item.status,
+      }))
+  }
+
+  async listTaskCompletionEvidence(input: { taskRefs: string[] }) {
+    return this.completionEvidence.filter(item => input.taskRefs.includes(item.taskRef))
   }
 }
 
-function createHandler(store = new InMemoryTeacherTaskStore(), classes = ['class:12']) {
-  const access = {
+function createHandler(
+  store = new InMemoryTeacherTaskStore(),
+  classes = ['class:12'],
+  learnerIds = [8, 9],
+  accessOverride?: any,
+) {
+  const defaultAccess = {
     listAuthorizedLearners: async () => ({
-      learners: [
-        { learnerRef: 'student:8', displayName: '小明', assignments: classes.map(classRef => ({ classRef, className: '一班' })) },
-        { learnerRef: 'student:9', displayName: '小红', assignments: classes.map(classRef => ({ classRef, className: '一班' })) },
-      ],
+      learners: learnerIds.map(id => ({
+        learnerRef: `student:${id}`,
+        displayName: `学生${id}`,
+        assignments: classes.map(classRef => ({ classRef, className: '一班' })),
+      })),
       auditRef: 'access-audit:1',
     }),
   }
+  const access = accessOverride || defaultAccess
+  const taskCompletion = {
+    complete: async (request: any) => {
+      const task = store.tasks.find(item => `daily-task:${item.id}` === request.taskRef)
+      if (!task || `student:${task.userId}` !== request.learnerRef) {
+        throw new LearningCoreError('not_found', '学习任务不存在')
+      }
+      task.status = 'completed'
+      const receipt = await store.evidence.record([{
+        idempotencyKey: `complete:${request.context.idempotencyKey}`,
+        learnerRef: request.learnerRef,
+        behaviorType: 'task_completed',
+        source: { type: 'task', ref: request.taskRef },
+        contentRefs: [request.taskRef],
+        knowledgePointRefs: [],
+        occurredAt: request.context.occurredAt,
+        result: { status: 'completed', stateVersion: 1, taskType: task.taskType },
+      }], request.context)
+      const evidenceRefs = receipt.results.map(result => result.evidenceRef)
+      store.completionEvidence.push(...evidenceRefs.map(evidenceRef => ({ taskRef: request.taskRef, evidenceRef })))
+      return {
+        stateVersion: 1,
+        completedAt: request.context.occurredAt,
+        taskType: task.taskType,
+        evidenceRefs,
+        correlationId: request.context.correlationId,
+      }
+    },
+  }
   return {
     handler: new InterventionHandler(
-      {} as any,
+      taskCompletion,
       access as any,
       undefined,
       undefined,
       new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }),
     ),
     store,
+    access,
   }
 }
 
@@ -177,6 +235,78 @@ test('teacher publishes one idempotent task batch through Intervention into ever
       dueAt: '2026-08-26T16:00:00.000Z',
     },
   }])
+})
+
+test('teacher publishes an authorized filtered group or one learner without creating tasks for the rest of the class', async () => {
+  const { handler, store } = createHandler()
+  const command: AssignTaskCommand = {
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'publish-selected-learner' },
+    classRef: 'class:12',
+    learnerRefs: ['student:9'],
+    title: '补做错题订正',
+    taskType: 'review',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  }
+
+  const first = await handler.dispatch(command)
+  const replay = await handler.dispatch(command)
+
+  assert.equal(first.learnerCount, 1)
+  assert.equal(replay.replayed, true)
+  assert.deepEqual(store.tasks.map(item => item.userId), [9])
+  assert.deepEqual((await store.evidence.query({ learnerRef: 'student:8' })).records, [])
+  assert.equal((await store.evidence.query({ learnerRef: 'student:9' })).records[0].behaviorType, 'teacher_task_assigned')
+  const worklist = await handler.progress({
+    view: 'teacher_task_worklist',
+    actor: command.actor,
+    classRef: command.classRef,
+    context: { requestId: 'read-selected-learner', correlationId: 'cycle-selected-learner', occurredAt: context.occurredAt },
+  })
+  assert.equal(worklist.publications[0].learnerCount, 1)
+})
+
+test('teacher cannot publish a selected learner outside the authorized class roster', async () => {
+  const { handler, store } = createHandler()
+  await assert.rejects(() => handler.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'publish-outside-roster' },
+    classRef: 'class:12',
+    learnerRefs: ['student:99'],
+    title: '越权筛选任务',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  }), (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden')
+  assert.equal(store.publications.length, 0)
+  assert.equal(store.tasks.length, 0)
+})
+
+test('teacher task idempotency treats a selected learner set as unordered but rejects a different set', async () => {
+  const { handler, store } = createHandler()
+  const command: AssignTaskCommand = {
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'publish-unordered-group' },
+    classRef: 'class:12',
+    learnerRefs: ['student:9', 'student:8'],
+    title: '筛选组巩固练习',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  }
+  await handler.dispatch(command)
+  const replay = await handler.dispatch({ ...command, learnerRefs: ['student:8', 'student:9'] })
+
+  assert.equal(replay.replayed, true)
+  assert.equal(store.publications.length, 1)
+  assert.deepEqual(store.tasks.map(task => task.userId), [8, 9])
+  await assert.rejects(() => handler.dispatch({ ...command, learnerRefs: ['student:8'] }), (error: unknown) => (
+    error instanceof LearningCoreError && error.code === 'idempotency_conflict'
+  ))
 })
 
 test('teacher task requires complete actionable guidance', async () => {
@@ -303,6 +433,154 @@ test('teacher worklist aggregates task completion only for the authorized class 
     completed: item.completedCount,
     skipped: item.skippedCount,
   })), [{ title: '复习错题', pending: 0, completed: 1, skipped: 1 }])
+})
+
+test('teacher worklist returns authoritative completion, incomplete learners and effect evidence for a filtered group', async () => {
+  const { handler, store } = createHandler(undefined, ['class:12'], [8, 9, 10])
+  await handler.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'publish-effect-worklist' },
+    classRef: 'class:12',
+    learnerRefs: ['student:10', 'student:8'],
+    title: '筛选组巩固',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  })
+  store.tasks.find(task => task.userId === 8).status = 'completed'
+  store.completionEvidence = [{ taskRef: 'daily-task:100', evidenceRef: 'learning-evidence:72' }]
+
+  const worklist = await handler.progress({
+    view: 'teacher_task_worklist',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    classRef: 'class:12',
+    context: { requestId: 'read-effect-worklist', correlationId: 'cycle-effect-worklist', occurredAt: context.occurredAt },
+  })
+
+  assert.equal(worklist.publications[0].learnerCount, 2)
+  assert.equal(worklist.publications[0].completionRate, 0.5)
+  assert.deepEqual(worklist.publications[0].incompleteLearnerRefs, ['student:10'])
+  assert.deepEqual(worklist.publications[0].effectEvidenceRefs, ['learning-evidence:72'])
+
+  store.completionEvidence = []
+  const withoutEvidence = await handler.progress({
+    view: 'teacher_task_worklist',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    classRef: 'class:12',
+    context: { requestId: 'read-empty-effect-worklist', correlationId: 'cycle-effect-worklist', occurredAt: context.occurredAt },
+  })
+  assert.deepEqual(withoutEvidence.publications[0].effectEvidenceRefs, [])
+})
+
+test('teacher worklist fails closed before counting malformed persisted task or evidence identities', async () => {
+  const { handler, store } = createHandler()
+  await handler.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'publish-malformed-worklist' },
+    classRef: 'class:12',
+    title: '任务数据校验',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+  })
+  store.tasks[0].status = 'unknown'
+  await assert.rejects(() => handler.progress({
+    view: 'teacher_task_worklist', actor: { actorId: 'teacher:4', role: 'teacher' }, classRef: 'class:12',
+    context: { requestId: 'read-malformed-task', correlationId: 'cycle-malformed-task', occurredAt: context.occurredAt },
+  }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state')
+
+  store.tasks[0].status = 'completed'
+  store.completionEvidence = [{ taskRef: 'daily-task:100', evidenceRef: 'evidence:bad' }]
+  await assert.rejects(() => handler.progress({
+    view: 'teacher_task_worklist', actor: { actorId: 'teacher:4', role: 'teacher' }, classRef: 'class:12',
+    context: { requestId: 'read-malformed-evidence', correlationId: 'cycle-malformed-evidence', occurredAt: context.occurredAt },
+  }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state')
+})
+
+test('tracer: public teacher worklist discovery drives filtered publication, completion and recovery', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const insight = new LearnerInsightHandler(new InMemoryLearnerInsightStore(), evidence)
+  await insight.consume({
+    eventId: 'learning-evidence-recorded:tracer-1',
+    eventType: 'learning-evidence.recorded.v1',
+    aggregateRef: 'learning-evidence:1',
+    stateVersion: 1,
+    correlationId: 'tracer-discovery-cycle',
+    occurredAt: context.occurredAt,
+    payload: {
+      evidenceRef: 'learning-evidence:1',
+      learnerRef: 'student:8',
+      behaviorType: 'practice_submitted',
+      source: { type: 'practice', ref: 'micro-assessment:41-1' },
+      contentRefs: ['lesson:41'],
+      knowledgePointRefs: ['knowledge-point:12'],
+      result: { status: 'completed', stateVersion: 1, score: 67, correct: false },
+    },
+  })
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'teacher:4', roles: ['teacher'], active: true }],
+    learners: [
+      { learnerRef: 'student:8', displayName: '小林', active: true },
+      { learnerRef: 'student:9', displayName: '小周', active: true },
+      { learnerRef: 'student:10', displayName: '小陈', active: true },
+    ],
+    teachingAssignments: [8, 9, 10].map(id => ({
+      instructorRef: 'teacher:4', learnerRef: `student:${id}`, classRef: 'class:12',
+      className: '一班', assignmentRole: 'head_teacher' as const,
+    })),
+  })
+  const access = new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations)
+  const projection = new LearningProjectionHandler(
+    access,
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+  const { handler } = createHandler(undefined, ['class:12'], [8, 9, 10], access)
+  const learningProjection: LearningProjection = projection
+  const intervention: Intervention = handler
+  const discovery = await learningProjection.read({
+    view: 'teacher_worklist',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    classRef: 'class:12',
+    context: { requestId: 'tracer-discovery', correlationId: 'tracer-discovery-cycle', occurredAt: context.occurredAt },
+  })
+  assert.equal(discovery.view, 'teacher_worklist')
+  const targetLearnerRefs = discovery.learners
+    .filter(learner => learner.attention !== 'none')
+    .slice(0, 2)
+    .map(learner => learner.learnerRef)
+  assert.deepEqual(targetLearnerRefs, ['student:8', 'student:10'])
+  const publication = await intervention.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'tracer-publish' },
+    classRef: 'class:12',
+    learnerRefs: targetLearnerRefs,
+    title: '依据班级工作清单巩固',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-26T00:00:00.000Z',
+    contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+  })
+  const completion = await intervention.dispatch({
+    type: 'complete_task',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: { ...context, idempotencyKey: 'tracer-complete', correlationId: publication.correlationId },
+    taskRef: 'daily-task:100',
+  })
+  const recovered = await intervention.progress({
+    view: 'teacher_task_worklist',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    classRef: 'class:12',
+    context: { requestId: 'tracer-recover', correlationId: publication.correlationId, occurredAt: context.occurredAt },
+  })
+
+  assert.deepEqual(completion.evidenceRefs, ['learning-evidence:3'])
+  assert.deepEqual(recovered.publications[0].incompleteLearnerRefs, ['student:10'])
+  assert.deepEqual(recovered.publications[0].effectEvidenceRefs, completion.evidenceRefs)
+  assert.equal(recovered.publications[0].completionRate, 0.5)
 })
 
 test('teacher cannot publish across a class missing from the authorized roster', async () => {

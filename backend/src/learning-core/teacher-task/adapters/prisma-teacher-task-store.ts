@@ -59,8 +59,16 @@ type PrismaStore = {
   }
   studyTasksDaily: {
     createMany(args: unknown): Promise<unknown>
-    findMany(args: unknown): Promise<Array<{ sourceId: number | null; status: string }>>
+    findMany(args: unknown): Promise<Array<{
+      id: number
+      userId: number
+      sourceId: number | null
+      status: string
+    }>>
     findUnique(args: unknown): Promise<PrismaDailyTaskForFeedback | null>
+  }
+  learningEvidenceRecord: {
+    findMany(args: unknown): Promise<Array<{ id: number; sourceRef: string }>>
   }
 }
 
@@ -151,8 +159,29 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
         sourceType: 'teacher_assignment',
         sourceId: { in: input.publicationIds },
       },
-      select: { sourceId: true, status: true },
-    })
+      select: { id: true, userId: true, sourceId: true, status: true },
+    }).then(tasks => tasks.flatMap(task => task.sourceId === null ? [] : [{
+      taskRef: `daily-task:${task.id}`,
+      learnerRef: `student:${task.userId}`,
+      publicationId: task.sourceId,
+      status: task.status,
+    }]))
+  }
+
+  async listTaskCompletionEvidence(input: { taskRefs: string[] }) {
+    if (input.taskRefs.length === 0) return []
+    return this.prisma.learningEvidenceRecord.findMany({
+      where: {
+        behaviorType: 'task_completed',
+        sourceType: 'task',
+        sourceRef: { in: input.taskRefs },
+      },
+      select: { id: true, sourceRef: true },
+      orderBy: { id: 'asc' },
+    }).then(records => records.map(record => ({
+      taskRef: record.sourceRef,
+      evidenceRef: `learning-evidence:${record.id}`,
+    })))
   }
 
   private transactionStore(transaction: PrismaStore): TeacherTaskTransaction {

@@ -61,8 +61,14 @@ export type TeacherTaskStore = {
   listPublications(input: { teacherId: number; classId: number }): Promise<PublicationRow[]>
   findFeedbackTask(input: { dailyTaskId: number }): Promise<FeedbackTaskRow | null>
   listTasks(input: { publicationIds: number[]; learnerIds: number[] }): Promise<Array<{
-    sourceId: number | null
+    taskRef: string
+    learnerRef: string
+    publicationId: number
     status: string
+  }>>
+  listTaskCompletionEvidence(input: { taskRefs: string[] }): Promise<Array<{
+    taskRef: string
+    evidenceRef: string
   }>>
 }
 
@@ -129,9 +135,11 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     }
     const classId = this.readClassId(command.classRef)
     const teacherId = this.readTeacherId(command.actor.actorId)
-    const roster = await this.readClassRoster(command.actor, command.classRef, command.context)
-    if (roster.length === 0) throw new LearningCoreError('forbidden', '教师无权向该班级发布学习任务')
-    const fingerprint = this.fingerprint(command)
+    const classRoster = await this.readClassRoster(command.actor, command.classRef, command.context)
+    if (classRoster.length === 0) throw new LearningCoreError('forbidden', '教师无权向该班级发布学习任务')
+    const learnerRefs = this.normalizeLearnerRefs(command.learnerRefs)
+    const roster = this.selectLearners(learnerRefs, classRoster)
+    const fingerprint = this.fingerprint({ ...command, learnerRefs })
     try {
       const result = await this.store.transaction(async transaction => {
         const existing = await transaction.findPublicationByIdempotency(command.context.idempotencyKey)
@@ -244,29 +252,52 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     if (roster.length === 0) throw new LearningCoreError('forbidden', '教师无权读取该班级任务清单')
     try {
       const publications = await this.store.listPublications({ teacherId, classId })
-      const tasks = await this.store.listTasks({
+      const tasks = (await this.store.listTasks({
         publicationIds: publications.map(item => item.id),
         learnerIds: roster,
-      })
+      })).map(task => this.validateWorklistTask(task))
       const taskCounts = new Map<number, { pending: number; completed: number; skipped: number }>()
+      const tasksByPublication = new Map<number, typeof tasks>()
       for (const task of tasks) {
-        if (!task.sourceId) continue
-        const counts = taskCounts.get(task.sourceId) || { pending: 0, completed: 0, skipped: 0 }
+        const counts = taskCounts.get(task.publicationId) || { pending: 0, completed: 0, skipped: 0 }
         if (task.status === 'completed') counts.completed++
         else if (task.status === 'skipped') counts.skipped++
         else counts.pending++
-        taskCounts.set(task.sourceId, counts)
+        taskCounts.set(task.publicationId, counts)
+        const publicationTasks = tasksByPublication.get(task.publicationId) || []
+        publicationTasks.push(task)
+        tasksByPublication.set(task.publicationId, publicationTasks)
+      }
+      const completionEvidence = (await this.store.listTaskCompletionEvidence({
+        taskRefs: tasks.filter(task => task.status === 'completed').map(task => task.taskRef),
+      })).map(evidence => this.validateCompletionEvidence(evidence))
+      const evidenceByTaskRef = new Map<string, string[]>()
+      for (const evidence of completionEvidence) {
+        const refs = evidenceByTaskRef.get(evidence.taskRef) || []
+        refs.push(evidence.evidenceRef)
+        evidenceByTaskRef.set(evidence.taskRef, refs)
       }
       return {
         view: 'teacher_task_worklist',
         classRef: query.classRef,
         publications: publications.map(row => {
           const counts = taskCounts.get(row.id) || { pending: 0, completed: 0, skipped: 0 }
+          const publicationTasks = tasksByPublication.get(row.id) || []
+          const learnerCount = counts.pending + counts.completed + counts.skipped
           return {
-            ...this.toPublication(row, query.classRef, roster.length, false),
+            ...this.toPublication(row, query.classRef, learnerCount, false),
             pendingCount: counts.pending,
             completedCount: counts.completed,
             skippedCount: counts.skipped,
+            completionRate: learnerCount === 0 ? 0 : counts.completed / learnerCount,
+            incompleteLearnerRefs: publicationTasks
+              .filter(task => task.status === 'pending' || task.status === 'skipped')
+              .map(task => task.learnerRef)
+              .sort(this.compareNumericRefs),
+            effectEvidenceRefs: publicationTasks
+              .filter(task => task.status === 'completed')
+              .flatMap(task => evidenceByTaskRef.get(task.taskRef) || [])
+              .sort(this.compareNumericRefs),
           }
         }),
       }
@@ -419,6 +450,9 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       || command.actor.role !== 'teacher'
       || !isCanonicalNumericLearningRef(command.actor.actorId, 'teacher')
       || !isCanonicalNumericLearningRef(command.classRef, 'class')
+      || (command.learnerRefs !== undefined && (!Array.isArray(command.learnerRefs)
+        || command.learnerRefs.length === 0
+        || command.learnerRefs.some(ref => !isCanonicalNumericLearningRef(ref, 'student'))))
       || !command.title.trim() || command.title.trim().length > 200
       || (command.description !== undefined && command.description.trim().length > 2000)
       || !['practice', 'review', 'lesson', 'daily'].includes(command.taskType)
@@ -449,6 +483,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     return createHash('sha256').update(JSON.stringify({
       actor: command.actor.actorId,
       classRef: command.classRef,
+      learnerRefs: command.learnerRefs || null,
       title: command.title.trim(),
       description: command.description?.trim() || null,
       taskType: command.taskType,
@@ -475,6 +510,55 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     const id = readCanonicalNumericLearningRef(ref, 'daily-task')
     if (id === null) throw new LearningCoreError('invalid_command', '每日任务引用无效')
     return id
+  }
+
+  private selectLearners(learnerRefs: string[] | undefined, classRoster: number[]): number[] {
+    if (learnerRefs === undefined) return classRoster
+    const learnerIds = [...new Set(learnerRefs.map(ref => readCanonicalNumericLearningRef(ref, 'student')))]
+    if (learnerIds.some(id => id === null)) {
+      throw new LearningCoreError('invalid_command', '筛选学生引用无效')
+    }
+    const selected = learnerIds as number[]
+    if (selected.some(id => !classRoster.includes(id))) {
+      throw new LearningCoreError('forbidden', '教师无权向班级外学生发布学习任务')
+    }
+    return selected
+  }
+
+  private normalizeLearnerRefs(learnerRefs: string[] | undefined): string[] | undefined {
+    if (learnerRefs === undefined) return undefined
+    return [...new Set(learnerRefs.map(ref => readCanonicalNumericLearningRef(ref, 'student')))]
+      .sort((left, right) => (left as number) - (right as number))
+      .map(id => `student:${id}`)
+  }
+
+  private compareNumericRefs(left: string, right: string): number {
+    const leftId = Number(left.slice(left.indexOf(':') + 1))
+    const rightId = Number(right.slice(right.indexOf(':') + 1))
+    return leftId - rightId || left.localeCompare(right)
+  }
+
+  private validateWorklistTask(task: {
+    taskRef: string
+    learnerRef: string
+    publicationId: number
+    status: string
+  }) {
+    if (
+      !isCanonicalNumericLearningRef(task.taskRef, 'daily-task')
+      || !isCanonicalNumericLearningRef(task.learnerRef, 'student')
+      || !Number.isSafeInteger(task.publicationId) || task.publicationId <= 0
+      || !['pending', 'completed', 'skipped'].includes(task.status)
+    ) throw new LearningCoreError('invalid_state', '教师任务清单数据无效')
+    return task
+  }
+
+  private validateCompletionEvidence(evidence: { taskRef: string; evidenceRef: string }) {
+    if (
+      !isCanonicalNumericLearningRef(evidence.taskRef, 'daily-task')
+      || !isCanonicalNumericLearningRef(evidence.evidenceRef, 'learning-evidence')
+    ) throw new LearningCoreError('invalid_state', '教师任务效果证据数据无效')
+    return evidence
   }
 
   private isInstant(value: string): boolean {

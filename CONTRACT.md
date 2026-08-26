@@ -76,6 +76,9 @@
 |---|---|---|---|
 | GET | `/students/:studentId/learning-insight` | 正整数 `studentId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>` 和 `student:<studentId>` 调用 `LearningProjection.read`，只有 LearningAccess 能证明教学关系时才返回携带 `teachingScope` 与排除私密内容字段策略的 `instructor_summary`；当前仅班主任班级范围可证，学科教师/助教默认拒绝 |
 | GET | `/classes/:classId/learning-worklist` | 正整数 `classId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可请求；内部以 `teacher:<id>`、`class:<classId>` 调用 `LearningProjection.read({ view: 'teacher_worklist' })`。仅已授权班主任班级可读，返回学生姓名、聚合阶段计数、`needs_reinforcement | awaiting_teachback | insufficient_data | none`、新鲜度和最后观察时间；不返回知识点引用、原始证据或私密对话 |
+| POST | `/classes/:classId/learning-tasks` | 任务标题、类型、指引、排期和可选教材范围；可选 `learnerIds: number[]`；必须传 `Idempotency-Key` | 仅认证教师可发布。省略 `learnerIds` 即向授权班级全员发布；传入时仅向该班级授权 roster 中的筛选组或个人发布，重复 ID 去重，班外学生失败关闭。每名目标学生获得独立任务，发布、证据与回放由 `Intervention.dispatch({ type: 'assign' })` 原子处理 |
+| GET | `/classes/:classId/learning-tasks/worklist` | 正整数 `classId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可读；经 `Intervention.progress({ view: 'teacher_task_worklist' })` 返回每个发布批次的待完成、已完成和跳过数，以及后端权威计算的 `completionRate`、稳定排序的 `incompleteLearnerRefs` 与已完成任务的 `effectEvidenceRefs`；Controller/前端不得重算 |
+| POST | `/learning-tasks/:taskId/feedback` | `{ message }`；必须传 `Idempotency-Key` | 仅原发布教师可对已完成任务反馈；学生今日任务投影读取该反馈，反馈事实写入 LearningEvidence |
 
 V1 附件的当前形状：
 
@@ -303,22 +306,24 @@ interface LearnerCourseProgress {
 - 结果使用 `learnerRef/courseRef/lessonRef`、`created | updated`、进度、可选 `nextLessonRef`、标准时间与 `evidenceRefs`。Handler 对不可能的零课时进度、非安全引用或空证据失败关闭。
 - `POST /student/study-records` 只是旧 HTTP Adapter：将数字 `lessonId` 转为稳定引用，将结果转回原 `message/existing/progress/nextLessonId` 形状，不向旧客户端暴露证据字段。`StudentService.createStudyRecord` 与其进度计算已删除。
 
-## 已激活的 Intervention Interface（P2-C/P5 首切片）
+## 已激活的 Intervention Interface（P2-C/P5）
 
 当前权威定义同样由 `backend/src/learning-core/public/v1/` 导出：
 
 ```ts
 interface Intervention {
   dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
+  dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
+  progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
 }
 ```
 
-- 当前只激活 `complete_task`。调用方提供受信任学生 actor、追踪上下文和不透明 `daily-task:<id>`；不接触 Prisma Model 或学习事实写入 Interface。
-- Intervention 内部校验任务归属和可完成状态，把 `StudyTasksDaily.status/completedAt` 与 `task_completed` 事实放在同一 Prisma 事务。
+- `complete_task` 由受信任学生 actor、追踪上下文和不透明 `daily-task:<id>` 调用；教师 `assign` 只接受授权班级与其受信任学生稳定引用。调用方不接触 Prisma Model 或学习事实写入 Interface。
+- Intervention 内部校验任务归属和可完成状态，把 `StudyTasksDaily.status/completedAt` 与 `task_completed` 事实放在同一 Prisma 事务；教师批次为每名目标学生创建同一状态机下的独立任务与 `teacher_task_assigned` 事实。
 - 相同幂等键和相同任务返回原结果；同一幂等键改投另一任务返回 `idempotency_conflict`；同一任务用新请求重试也只保留一条完成事实。
 - 证据写入失败时任务状态回滚。`not_found/forbidden/invalid_command/invalid_state/idempotency_conflict/dependency_unavailable` 在 HTTP Adapter 映射为稳定状态码和 `errorCode`。
 - 学生旧路由仍返回 `{ message: '任务已完成', taskId, completedAt }`，不向客户端暴露 `evidenceRefs`。未来 Module 可直接注入 `INTERVENTION`，不调用学生 Controller。
-- `assign`、`progress`、教师回收、任务反馈和 `parent_support` 尚未激活；不得把这个切片表述为完整 Intervention。
+- `progress({ view: 'teacher_task_worklist' })` 对授权班级后端权威聚合每批次的完成率、未完成学生稳定引用和已完成任务的效果证据引用；教师任务反馈只在任务完成后可写入。`parent_support` 不属于本票的教师干预闭环。
 
 ## P1-C V2 Chat Gateway 试点契约
 
@@ -386,11 +391,11 @@ interface LearningEvidence {
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
 - `query` 提供按学生、行为、来源和数量裁剪的事实读取，并以 `occurredAt + evidenceId` 复合顺序返回不透明游标；调用方不接触 Prisma Model、表名或裸数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
-- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、间隔复测、错题订正、变式题、`LearnerCourseProgress.complete` 和 `Intervention.complete_task` 会写入类型化证据。Ask、微测、复测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测、复测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
+- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、间隔复测、错题订正、变式题、`LearnerCourseProgress.complete`、`Intervention.complete_task` 与教师任务发布/反馈会写入类型化证据。Ask、微测、复测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测、复测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
 - V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
-P2-A 不表示全部学习事实已迁移。旧练习提交旁路和学生每日任务完成已收口；任务创建/反馈、教师任务、家长支持和其他旧进度写入仍处于兼容窗。
+P2-A 不表示全部学习事实已迁移。旧练习提交旁路、学生每日任务完成和教师任务发布/反馈已收口；家长支持和其他旧进度写入仍处于兼容窗。
 
 ## P2-D LearningEvents v1 与事务型 Outbox 契约
 

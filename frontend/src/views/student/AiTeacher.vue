@@ -1232,7 +1232,7 @@ onUnmounted(() => {
 .msg-debug summary { color: #bbb; cursor: pointer; font-size: 11px; user-select: none; }
 .msg-debug .debug-body { color: #aaa; font-size: 10px; line-height: 1.6; margin-top: 4px; }
 .msg-row-actions { display: flex; gap: 4px; margin-top: 4px; }
-.msg-action-btn { background: none; border: none; font-size: 12px; cursor: pointer; padding: 2px 6px; border-radius: 4px; color: #909399; transition: all 0.15s; }
+.msg-action-btn { background: none; border: none; font-size: 12px; cursor: pointer; padding: 2px 6px; border-radius: 4px; color: var(--color-text-secondary); transition: all 0.15s; }
 .msg-action-btn:hover { background: #F5F5F5; color: #1E9BE0; }
 .editing-area { margin: 4px 0; }
 .edit-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
