@@ -95,7 +95,7 @@ cp -a "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"
 pm2 restart "$BACKEND_PM2_NAME" --update-env
 pm2 save
 curl --fail --silent --show-error \
-  --retry 5 --retry-all-errors --retry-delay 2 \
+  --retry 5 --retry-delay 2 \
   --header "Host: $HEALTH_HOST" \
   "$HEALTH_URL" >/dev/null
 
