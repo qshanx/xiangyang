@@ -404,7 +404,7 @@ const gcGrowthToNext = computed(() => gv.value?.growthToNext ?? 0)
 const gcNextLevel = computed(() => gv.value?.nextLevel || null)
 const gcNextLevelBrand = computed(() => (gv.value?.nextLevel ? ((gcLevelBrands as any)[gv.value.nextLevel] || gv.value.nextLevel) : ''))
 const gcAiComment = computed(() => gv.value?.aiComment || '')
-const gcLevelColor = computed((): any => ({ S:'#FFB84D',A:'#52B87A',B:'#409EFF',C:'#E6A23C',D:'#F56C6C' } as any)[gcLevel.value] || '#C0C4CC')
+const gcLevelColor = computed((): any => ({ S:'#FF9500',A:'#5E9A0E',B:'#1E9BE0',C:'#E6A23C',D:'#F56C6C' } as any)[gcLevel.value] || '#C0C4CC')
 
 // 成长值动画
 const gcDisplayValue = ref(0)
@@ -418,7 +418,7 @@ watch(gcGrowthValue, (nv: number) => {
 
 // V6 computed
 const v6Lv = computed(() => { const o = ['D','C','B','A','S']; const i = o.indexOf(gcLevel.value); return i>=0?i+1:1 })
-const v6Grad = computed(() => ({ S:'linear-gradient(135deg,#FFD89A,#FFB84D)',A:'linear-gradient(135deg,#A5D6A7,#66BB6A)',B:'linear-gradient(135deg,#90CAF9,#42A5F5)',C:'linear-gradient(135deg,#FFCC80,#FFA726)',D:'linear-gradient(135deg,#FFCCBC,#FF8A65)' } as any)[gcLevel.value] || 'linear-gradient(135deg,#B0BEC5,#78909C)')
+const v6Grad = computed(() => ({ S:'linear-gradient(135deg,#FFC766,#FF9500)',A:'linear-gradient(135deg,#A5D6A7,#66BB6A)',B:'linear-gradient(135deg,#90CAF9,#42A5F5)',C:'linear-gradient(135deg,#FFCC80,#FFA726)',D:'linear-gradient(135deg,#FFCCBC,#FF8A65)' } as any)[gcLevel.value] || 'linear-gradient(135deg,#B0BEC5,#78909C)')
 
 const v6ChatLines = computed(() => {
   const c = gcAiComment.value; if (!c || c.length < 5) return ['同学你好！我是你的 AI 成长老师。完成首次学习后，我会为你生成个性化成长点评。']
@@ -749,7 +749,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  background: #FFF5E6;
+  background: #FFF3E0;
   border-left: 3px solid #E6A23C;
   border-radius: 6px;
   font-size: 13px;
@@ -796,7 +796,7 @@ onUnmounted(() => {
 /* ═══════════════════════════════════════════════
    成长档案 V6 — 最终版
    ═══════════════════════════════════════════════ */
-:root { --v6-o: #FFB84D; --v6-g: #52B87A; --v6-og: #E6A23C; }
+:root { --v6-o: #FF9500; --v6-g: #5E9A0E; --v6-og: #E6A23C; }
 .v6 {
   background:#fff; border-radius:16px; padding:24px 28px;
   box-shadow:0 2px 12px rgba(0,0,0,0.04);
@@ -866,7 +866,7 @@ onUnmounted(() => {
   display:flex; gap:12px; align-items:flex-start;
   transition:all 0.2s; animation:v6in 0.35s ease both;
 }
-.v6-quest-done { border-color:#C8E6D0; background:#F0FAF4; }
+.v6-quest-done { border-color:#C8E6D0; background:#F0F7E4; }
 .v6-quest-icon { font-size:18px; margin-top:1px; }
 .v6-quest-body { flex:1; display:flex; flex-direction:column; gap:6px; }
 .v6-quest-name { font-size:13px; font-weight:600; color:#303133; }
@@ -884,7 +884,7 @@ onUnmounted(() => {
 .v6-chat-today { font-size:12px; color:var(--v6-og); font-weight:500; padding:8px 12px; background:#FFFBF5; border-radius:8px; }
 .v6-unlock {
   display:flex; align-items:center; gap:10px;
-  padding:10px 16px; background:#FFFBF5; border:1px solid #FFE8C2; border-radius:10px;
+  padding:10px 16px; background:#FFFBF5; border:1px solid #FFDFA8; border-radius:10px;
 }
 .v6-unlock-icon { font-size:20px; }
 .v6-unlock-body { display:flex; flex-direction:column; gap:1px; }
@@ -946,12 +946,12 @@ onUnmounted(() => {
 /* 等级路径 */
 
 
-.lp-dot.passed { background: #52B87A; color: #fff; }
-.lp-dot.active { background: #FFB84D; color: #fff; box-shadow: 0 2px 8px rgba(255,184,77,0.4); }
+.lp-dot.passed { background: #5E9A0E; color: #fff; }
+.lp-dot.active { background: #FF9500; color: #fff; box-shadow: 0 2px 8px rgba(255,184,77,0.4); }
 .lp-dot.future { background: #F0F0F0; color: #C0C4CC; }
 
 
-.lp-conn.conn-passed { background: #52B87A; }
+.lp-conn.conn-passed { background: #5E9A0E; }
 
 /* 成长足迹 V2.0 — 成长中心 */
 .badge-center {
@@ -1015,9 +1015,9 @@ onUnmounted(() => {
 }
 .bc-badge-status {
   font-size: 10px;
-  color: #52B87A;
+  color: #5E9A0E;
   font-weight: 500;
-  background: #F0FAF4;
+  background: #F0F7E4;
   padding: 1px 8px;
   border-radius: 6px;
 }
@@ -1044,11 +1044,11 @@ onUnmounted(() => {
   gap: 14px;
   padding: 14px 16px;
   background: #FFFBF5;
-  border: 1px solid #FFE8C2;
+  border: 1px solid #FFDFA8;
   border-radius: 12px;
 }
 .bc-next-done {
-  background: #F0FAF4;
+  background: #F0F7E4;
   border-color: #C8E6D0;
 }
 .bc-next-icon {
@@ -1072,14 +1072,14 @@ onUnmounted(() => {
 }
 .bc-next-bar-wrap {
   height: 6px;
-  background: #FFF5E6;
+  background: #FFF3E0;
   border-radius: 3px;
   overflow: hidden;
   margin-top: 2px;
 }
 .bc-next-bar {
   height: 100%;
-  background: linear-gradient(90deg, #FFB84D, #FF9A3C);
+  background: linear-gradient(90deg, #FF9500, #FF9A3C);
   border-radius: 3px;
   transition: width 0.4s ease;
 }
@@ -1104,14 +1104,14 @@ onUnmounted(() => {
 }
 .bc-progress-bar {
   height: 100%;
-  background: linear-gradient(90deg, #FFB84D, #FF9A3C);
+  background: linear-gradient(90deg, #FF9500, #FF9A3C);
   border-radius: 4px;
   transition: width 0.6s ease;
 }
 .bc-progress-text {
   font-size: 13px;
   font-weight: 600;
-  color: #FFB84D;
+  color: #FF9500;
   min-width: 40px;
   text-align: right;
 }
@@ -1133,7 +1133,7 @@ onUnmounted(() => {
 .wp-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
 
 .wp-header {
-  border-left: 3px solid #FFB84D;
+  border-left: 3px solid #FF9500;
   padding-left: 10px;
   margin-bottom: 8px;
 }
@@ -1155,7 +1155,7 @@ onUnmounted(() => {
   border-radius: 6px;
   font-size: 10px;
   font-weight: 500;
-  background: #FFF5E6;
+  background: #FFF3E0;
   color: #E6A23C;
   vertical-align: middle;
 }
@@ -1190,14 +1190,14 @@ onUnmounted(() => {
 
 .wp-link,
 .sg-link {
-  color: #FFB84D;
+  color: #FF9500;
   text-decoration: none;
   font-weight: 500;
   transition: color 0.15s;
   white-space: nowrap;
 }
 .wp-link:hover,
-.sg-link:hover { color: #E6A030; text-decoration: underline; }
+.sg-link:hover { color: #FF7A00; text-decoration: underline; }
 
 .diag-footnote {
   font-size: 11px;
@@ -1223,9 +1223,9 @@ onUnmounted(() => {
 }
 .sg-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
 
-.sg-positive { border-left-color: #52B87A; }
+.sg-positive { border-left-color: #5E9A0E; }
 .sg-reminder { border-left-color: #E6A23C; }
-.sg-info { border-left-color: #409EFF; }
+.sg-info { border-left-color: #1E9BE0; }
 
 .sg-header {
   display: flex;
@@ -1274,7 +1274,7 @@ onUnmounted(() => {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #FFB84D;
+  background: #FF9500;
   color: #fff;
   font-size: 10px;
   font-weight: 700;
@@ -1285,11 +1285,11 @@ onUnmounted(() => {
 }
 .sg-expected {
   font-size: 12px;
-  color: #52B87A;
+  color: #5E9A0E;
   line-height: 1.5;
   margin: 0;
   padding: 4px 8px;
-  background: #F0FAF4;
+  background: #F0F7E4;
   border-radius: 6px;
 }
 .sg-link-row {
@@ -1332,7 +1332,7 @@ onUnmounted(() => {
 }
 .retry-btn {
   padding: 10px 32px;
-  background: #FFB84D;
+  background: #FF9500;
   color: #fff;
   border: none;
   border-radius: 10px;
@@ -1341,7 +1341,7 @@ onUnmounted(() => {
   cursor: pointer;
   transition: background 0.15s;
 }
-.retry-btn:hover { background: #E6A030; }
+.retry-btn:hover { background: #FF7A00; }
 
 /* ═══════════════════════════════════════════════
    骨架屏

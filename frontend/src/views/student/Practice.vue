@@ -24,10 +24,10 @@
         <div class="to-ring">
           <svg viewBox="0 0 56 56" width="56" height="56">
             <circle cx="28" cy="28" r="24" fill="none" stroke="#F0F0F0" stroke-width="4" />
-            <circle cx="28" cy="28" r="24" fill="none" stroke="#FFB84D" stroke-width="4"
+            <circle cx="28" cy="28" r="24" fill="none" stroke="#FF9500" stroke-width="4"
               stroke-dasharray="150.8" :stroke-dashoffset="todayStats.goal > 0 ? 150.8 * (1 - Math.min(todayStats.completed/todayStats.goal, 1)) : 150.8"
               stroke-linecap="round" transform="rotate(-90 28 28)" />
-            <text x="28" y="30" text-anchor="middle" fill="#FFB84D" font-size="14" font-weight="700">{{ todayStats.goal > 0 ? todayStats.completed : '-' }}</text>
+            <text x="28" y="30" text-anchor="middle" fill="#FF9500" font-size="14" font-weight="700">{{ todayStats.goal > 0 ? todayStats.completed : '-' }}</text>
             <text x="28" y="40" text-anchor="middle" fill="#909399" font-size="7">题</text>
           </svg>
         </div>
@@ -157,7 +157,7 @@ const todayStats = ref({
 
 const records = ref<any[]>([])
 const subjectColors: Record<string, string> = {
-  '数学':'#FFB84D', '英语':'#6FCF97', '语文':'#409EFF',
+  '数学':'#FF9500', '英语':'#7CB518', '语文':'#1E9BE0',
   '物理':'#E6A23C', '化学':'#F56C6C', '生物':'#67C23A', '地理':'#909399',
 }
 
@@ -278,13 +278,13 @@ onMounted(() => { loadData() })
 .to-ring { flex-shrink: 0; position: relative; }
 
 /* ═══ 主入口卡片（智能练习） ═══ */
-.mode-primary { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, #F0F9FF, #E8F4FD); border: 2px solid #B3D9F2; border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
-.mode-primary:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); border-color: #409EFF; }
+.mode-primary { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, #E8F5FD, #E8F4FD); border: 2px solid #B3D9F2; border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
+.mode-primary:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); border-color: #1E9BE0; }
 .mp-icon { width: 64px; height: 64px; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 32px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(64,158,255,0.3); }
 .mp-body { flex: 1; }
 .mp-body h3 { font-size: 18px; font-weight: 700; color: var(--color-text-primary); margin: 0 0 6px; }
 .mp-body p { font-size: 13px; color: var(--color-text-secondary); margin: 0 0 6px; }
-.mp-reason { font-size: 12px; color: #409EFF; display: block; }
+.mp-reason { font-size: 12px; color: #1E9BE0; display: block; }
 .mp-arrow { font-size: 15px; font-weight: 600; color: var(--color-primary); white-space: nowrap; }
 
 /* ═══ 次要入口 ═══ */
@@ -292,8 +292,8 @@ onMounted(() => { loadData() })
 .mode-card { display: flex; align-items: center; gap: 14px; background: var(--color-bg-card); border-radius: var(--radius-lg); padding: 16px; cursor: pointer; box-shadow: var(--shadow-sm); transition: all var(--transition-normal); }
 .mode-card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); }
 .mc-icon { width: 44px; height: 44px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
-.mc-icon-sync { background: #FFF5E6; }
-.mc-icon-special { background: #F0FAF4; }
+.mc-icon-sync { background: #FFF3E0; }
+.mc-icon-special { background: #F0F7E4; }
 .mc-body { flex: 1; }
 .mc-body h4 { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); margin: 0 0 2px; }
 .mc-body p { font-size: var(--font-size-xs); color: var(--color-text-secondary); margin: 0; }

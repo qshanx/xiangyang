@@ -101,15 +101,15 @@ function nextAction() {
 .gfc-label { font-size: 13px; color: #909399; width: 100px; flex-shrink: 0; }
 .gfc-arrow { font-size: 12px; color: #C0C4CC; }
 .gfc-val { font-size: 14px; font-weight: 600; }
-.gf-up { color: #52B87A; }
+.gf-up { color: #5E9A0E; }
 .gf-down { color: #F56C6C; }
 
-.gf-next { background: #F0F9FF; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; font-size: 13px; color: #606266; line-height: 1.5; display: block; }
+.gf-next { background: #E8F5FD; border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; font-size: 13px; color: #606266; line-height: 1.5; display: block; }
 
 .gf-actions { display: flex; gap: 8px; }
 .gf-btn { flex: 1; padding: 10px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; text-align: center; white-space: nowrap; }
-.gf-btn-primary { background: #FFB84D; color: #fff; }
-.gf-btn-primary:hover { background: #E6A030; }
+.gf-btn-primary { background: #FF9500; color: #fff; }
+.gf-btn-primary:hover { background: #FF7A00; }
 .gf-btn-secondary { background: #F5F5F5; color: #606266; }
 .gf-btn-secondary:hover { background: #EBEBEB; }
 .gf-btn-tertiary { background: transparent; color: #909399; border: 1px solid #E4E7ED; }

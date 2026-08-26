@@ -126,7 +126,7 @@ onMounted(() => { loadHistory() })
 .record-count { font-size: 13px; color: var(--color-text-regular); }
 .record-correct { font-size: 12px; color: var(--color-text-secondary); }
 .record-accuracy { font-size: 14px; font-weight: 600; padding: 2px 8px; border-radius: 8px; }
-.record-accuracy.good { color: #52B87A; background: #F0FAF4; }
+.record-accuracy.good { color: #5E9A0E; background: #F0F7E4; }
 .record-accuracy.low { color: #F56C6C; background: #FEF0F0; }
 .record-arrow { font-size: 10px; color: var(--color-text-placeholder); margin-left: 4px; }
 
@@ -136,7 +136,7 @@ onMounted(() => { loadHistory() })
 .result-q { font-size: 14px; color: var(--color-text-primary); margin-bottom: 6px; }
 .result-tags { margin-bottom: 6px; }
 .tag-result { font-size: 12px; font-weight: 500; }
-.tag-correct { color: #52B87A; }
+.tag-correct { color: #5E9A0E; }
 .tag-wrong { color: #F56C6C; }
 .result-answers { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 6px; }
 .result-analysis { font-size: 12px; color: var(--color-text-secondary); background: var(--color-bg); padding: 8px 12px; border-radius: 6px; line-height: 1.6; }

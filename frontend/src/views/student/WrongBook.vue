@@ -259,7 +259,7 @@ function formatTime(iso: string): string {
 }
 
 function subjectColor(s: string) {
-  const map: Record<string, string> = { '数学': '#FFB84D', '英语': '#6FCF97', '语文': '#409EFF', '物理': '#E6A23C', '化学': '#F56C6C', '生物': '#67C23A', '地理': '#909399' }
+  const map: Record<string, string> = { '数学': '#FF9500', '英语': '#7CB518', '语文': '#1E9BE0', '物理': '#E6A23C', '化学': '#F56C6C', '生物': '#67C23A', '地理': '#909399' }
   return map[s] || '#909399'
 }
 
@@ -370,7 +370,7 @@ async function askAiAnalysis(w: any) {
 .group-count { font-size: 13px; color: var(--color-text-secondary); }
 
 .wrong-card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); cursor: pointer; transition: all 0.15s; border: 1px solid transparent; }
-.wrong-card:hover { border-color: #FFB84D; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+.wrong-card:hover { border-color: #FF9500; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
 .card-resolved { border-color: #E8F5E9; background: #F5FBF5; }
 .card-resolved .wc-answer-row .wc-avalue.wrong { opacity: 0.6; }
 .card-resolved:hover { border-color: #A5D6A7; }
@@ -378,7 +378,7 @@ async function askAiAnalysis(w: any) {
 .wc-subject { font-size: 11px; padding: 1px 10px; border-radius: 8px; color: #fff; }
 .wc-type { font-size: 11px; color: #909399; }
 .wc-header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.wc-status { font-size: 11px; color: #52B87A; }
+.wc-status { font-size: 11px; color: #5E9A0E; }
 .wc-status.pending { color: #E6A23C; }
 .wc-date { font-size: 11px; color: #909399; margin-left: auto; }
 .wc-title { font-size: 14px; font-weight: 500; color: #303133; margin-bottom: 10px; line-height: 1.5; }
@@ -400,12 +400,12 @@ async function askAiAnalysis(w: any) {
 .review-input-area { margin: 16px 0; }
 .wc-alabel { color: #909399; width: 52px; flex-shrink: 0; }
 .wc-avalue.wrong { color: #F56C6C; }
-.wc-avalue.correct { color: #52B87A; }
+.wc-avalue.correct { color: #5E9A0E; }
 .wc-actions { display: flex; gap: 8px; }
 .wc-btn { padding: 6px 16px; border: 1px solid #E4E7ED; border-radius: 8px; font-size: 12px; cursor: pointer; background: #fff; color: #606266; transition: all 0.15s; }
-.wc-btn:hover { border-color: #FFB84D; color: #FFB84D; }
-.wc-btn.primary { background: #FFB84D; color: #fff; border-color: #FFB84D; }
-.wc-btn.primary:hover { background: #E6A030; }
+.wc-btn:hover { border-color: #FF9500; color: #FF9500; }
+.wc-btn.primary { background: #FF9500; color: #fff; border-color: #FF9500; }
+.wc-btn.primary:hover { background: #FF7A00; }
 .empty { text-align: center; padding: var(--space-3xl); color: var(--color-text-secondary); }
 
 /* Review dialog */
@@ -428,9 +428,9 @@ async function askAiAnalysis(w: any) {
 .btn-outline { padding: 8px 24px; border: 1px solid #e4e4e4; border-radius: var(--radius-button); background: transparent; cursor: pointer; font-size: 14px; }
 .result-body { text-align: center; }
 .result-badge { font-size: 18px; font-weight: 600; padding: 16px; border-radius: 12px; margin-bottom: 16px; }
-.result-badge.correct { background: #F0FAF4; color: #52B87A; }
+.result-badge.correct { background: #F0F7E4; color: #5E9A0E; }
 .result-badge.wrong { background: #FEF0F0; color: #F56C6C; }
 .result-detail { text-align: left; font-size: 14px; color: #606266; line-height: 1.8; margin-bottom: 16px; }
-.resolved-note { color: #52B87A; font-weight: 600; }
+.resolved-note { color: #5E9A0E; font-weight: 600; }
 .result-analysis { background: #fafafa; border-radius: 8px; padding: 12px 16px; margin-top: 8px; }
 </style>

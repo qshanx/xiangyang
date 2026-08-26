@@ -346,21 +346,21 @@ onUnmounted(() => { stopTimer() })
 /* ─── 目录导航 ─── */
 .sc-toc { display: flex; flex-direction: column; gap: 2px; }
 .toc-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; color: #606266; text-decoration: none; transition: all 0.15s; }
-.toc-item:hover { background: #F5F7FA; color: #409EFF; }
+.toc-item:hover { background: #F5F7FA; color: #1E9BE0; }
 .toc-icon { font-size: 12px; width: 18px; text-align: center; }
 .toc-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ─── 课程进度 ─── */
 .sc-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .sc-progress-bar { flex: 1; height: 6px; background: #F0F0F0; border-radius: 3px; overflow: hidden; }
-.sc-progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #FFB84D, #FF9A3C); transition: width 0.5s; }
-.sc-progress-text { font-size: 13px; font-weight: 600; color: #FFB84D; }
+.sc-progress-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, #FF9500, #FF9A3C); transition: width 0.5s; }
+.sc-progress-text { font-size: 13px; font-weight: 600; color: #FF9500; }
 .sc-progress-detail { font-size: 11px; color: #909399; margin: 0; }
 
 /* ─── 快速跳转 ─── */
 .sc-links { display: flex; flex-direction: column; gap: 4px; }
 .sc-link { width: 100%; text-align: left; padding: 6px 10px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; color: #606266; background: #F9FAFB; transition: all 0.15s; }
-.sc-link:hover { background: #F0F9FF; color: #409EFF; }
+.sc-link:hover { background: #E8F5FD; color: #1E9BE0; }
 
 /* ─── 主内容卡片 ─── */
 .lesson-card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
@@ -373,24 +373,24 @@ onUnmounted(() => { stopTimer() })
 .ls-title { font-size: 15px; font-weight: 600; color: #303133; }
 
 /* ─── 练习 ─── */
-.lesson-practice-card { border: 1px dashed #FFB84D; background: #FFFBF5; }
+.lesson-practice-card { border: 1px dashed #FF9500; background: #FFFBF5; }
 .lesson-practice-card p { font-size: 13px; color: #909399; margin-bottom: 12px; }
-.practice-btn { padding: 8px 24px; background: #FFB84D; color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; transition: all 0.15s; }
-.practice-btn:hover { background: #E6A030; transform: translateY(-1px); }
+.practice-btn { padding: 8px 24px; background: #FF9500; color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; transition: all 0.15s; }
+.practice-btn:hover { background: #FF7A00; transform: translateY(-1px); }
 
 /* ─── 导航 ─── */
 .lesson-nav { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .nav-btn { flex: 1; padding: 10px 16px; border: 1px solid #E4E7ED; border-radius: 8px; background: #fff; cursor: pointer; font-size: 13px; color: #606266; text-align: left; transition: all 0.15s; }
-.nav-btn:hover { border-color: #FFB84D; color: #FFB84D; }
+.nav-btn:hover { border-color: #FF9500; color: #FF9500; }
 .next-btn { text-align: right; }
 
 /* ─── 完成学习 ─── */
 .lesson-actions { margin-bottom: 24px; }
 .action-btn { padding: 10px 28px; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; transition: all 0.15s; }
-.action-btn.primary { background: linear-gradient(135deg, #FFB84D, #FF9A3C); color: #fff; }
+.action-btn.primary { background: linear-gradient(135deg, #FF9500, #FF9A3C); color: #fff; }
 .action-btn.primary:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,184,77,0.4); }
 .action-btn.primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
-.action-btn.outline { border: 1px solid #FFB84D; color: #FFB84D; background: transparent; margin-left: 12px; }
+.action-btn.outline { border: 1px solid #FF9500; color: #FF9500; background: transparent; margin-left: 12px; }
 .result-bar { display: flex; align-items: center; gap: 12px; padding: 14px; background: #FFFBF5; border-radius: 8px; font-size: 13px; font-weight: 500; flex-wrap: wrap; border: 1px solid #FFF0D6; }
 
 /* ─── 响应式 ─── */
@@ -413,7 +413,7 @@ onUnmounted(() => { stopTimer() })
 .lesson-content-text ul, .lesson-content-text ol { padding-left: 20px; margin: 6px 0; }
 .lesson-content-text li { margin: 3px 0; line-height: 1.7; }
 .lesson-content-text hr { border: none; border-top: 1px solid #E8ECF0; margin: 12px 0; }
-.lesson-content-text blockquote { border-left: 3px solid #FFB84D; padding: 4px 12px; margin: 8px 0; color: #909399; background: #F9FAFB; border-radius: 0 4px 4px 0; }
+.lesson-content-text blockquote { border-left: 3px solid #FF9500; padding: 4px 12px; margin: 8px 0; color: #909399; background: #F9FAFB; border-radius: 0 4px 4px 0; }
 .lesson-content-text code { background: #F5F5F5; padding: 1px 5px; border-radius: 3px; font-size: 13px; color: #E96900; }
 .lesson-content-text pre { background: #F5F5F5; padding: 10px 14px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
 .lesson-content-text pre code { background: none; padding: 0; }

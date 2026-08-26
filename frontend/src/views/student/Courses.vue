@@ -29,7 +29,7 @@
 
     <template v-else>
       <div v-if="displayCourses.length === 0 && !searchKeyword && !filterSubject" class="empty-state">
-        <svg viewBox="0 0 80 80" width="60" height="60"><rect x="10" y="20" width="60" height="45" rx="4" fill="#F5F2ED"/><rect x="10" y="20" width="60" height="8" rx="2" fill="#E6E0D8"/><rect x="16" y="34" width="30" height="3" rx="1.5" fill="#C0C4CC"/><rect x="16" y="40" width="22" height="3" rx="1.5" fill="#C0C4CC"/><rect x="16" y="46" width="26" height="3" rx="1.5" fill="#C0C4CC"/></svg>
+        <svg viewBox="0 0 80 80" width="60" height="60"><rect x="10" y="20" width="60" height="45" rx="4" fill="#EAF4DA"/><rect x="10" y="20" width="60" height="8" rx="2" fill="#E6E0D8"/><rect x="16" y="34" width="30" height="3" rx="1.5" fill="#C0C4CC"/><rect x="16" y="40" width="22" height="3" rx="1.5" fill="#C0C4CC"/><rect x="16" y="46" width="26" height="3" rx="1.5" fill="#C0C4CC"/></svg>
         <p class="empty-text">暂无课程，请等待老师发布课程</p>
       </div>
       <div v-else-if="displayCourses.length === 0 && (searchKeyword || filterSubject)" class="empty-state">
@@ -258,9 +258,9 @@ onMounted(() => { loadCourses() })
 .ci-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; flex-wrap: wrap; }
 .course-name { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); margin: 0; }
 .course-status-tag { font-size: 11px; padding: 2px 10px; border-radius: 10px; white-space: nowrap; flex-shrink: 0; }
-.status-not-started { background: #F5F2ED; color: #909399; }
-.status-in-progress { background: #FFF5E6; color: #E6A030; }
-.status-done { background: #F0FAF4; color: #52B87A; }
+.status-not-started { background: #EAF4DA; color: #909399; }
+.status-in-progress { background: #FFF3E0; color: #FF7A00; }
+.status-done { background: #F0F7E4; color: #5E9A0E; }
 
 .course-meta { font-size: var(--font-size-xs); color: var(--color-text-secondary); margin: 4px 0 2px; }
 .course-received { font-size: 11px; color: var(--color-text-placeholder); margin: 0 0 var(--space-sm); }
@@ -275,7 +275,7 @@ onMounted(() => { loadCourses() })
 
 .course-next { font-size: 12px; color: var(--color-text-regular); margin-bottom: 0; }
 .next-label { color: var(--color-text-regular); }
-.done-label { color: #52B87A; font-weight: 500; }
+.done-label { color: #5E9A0E; font-weight: 500; }
 .next-remaining { margin-left: 12px; font-size: 11px; color: var(--color-text-placeholder); }
 
 .course-action { flex-shrink: 0; display: flex; align-items: center; padding-top: 4px; }

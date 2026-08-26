@@ -60,7 +60,7 @@
       <div class="dialog-card">
         <h3>🔒 修改密码</h3>
         <div v-if="pwdError" class="form-error">⚠️ {{ pwdError }}</div>
-        <div v-if="pwdSuccess" class="form-success" style="background:#F0FAF4;color:#52B87A;padding:10px;border-radius:8px;margin-bottom:12px">✅ 密码修改成功！请重新登录</div>
+        <div v-if="pwdSuccess" class="form-success" style="background:#F0F7E4;color:#5E9A0E;padding:10px;border-radius:8px;margin-bottom:12px">✅ 密码修改成功！请重新登录</div>
         <div class="form-group"><label>当前密码</label><input type="password" v-model="pwdForm.oldPassword" class="form-input" placeholder="输入当前密码" /></div>
         <div class="form-group"><label>新密码</label><input type="password" v-model="pwdForm.newPassword" class="form-input" placeholder="至少8位，包含字母和数字" /></div>
         <div class="form-group"><label>确认新密码</label><input type="password" v-model="pwdForm.confirmPassword" class="form-input" placeholder="再次输入新密码" /></div>

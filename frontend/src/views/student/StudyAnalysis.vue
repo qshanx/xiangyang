@@ -34,7 +34,7 @@
             </template>
             <template v-for="(item, ti) in accuracyTrend" :key="'v'+ti">
               <text v-if="hasValidAcc(item)" :x="chartX(ti)" :y="chartY(item.accuracy) - 8" text-anchor="middle" font-size="10"
-                :fill="item.accuracy >= 60 ? '#52B87A' : '#F56C6C'" font-weight="600">{{ item.accuracy }}%</text>
+                :fill="item.accuracy >= 60 ? '#5E9A0E' : '#F56C6C'" font-weight="600">{{ item.accuracy }}%</text>
             </template>
           </svg>
         </div>
@@ -124,7 +124,7 @@ const trendArea = computed(() => {
 })
 const trendColor = computed(() => {
   const avg = chartData.value.reduce((s: number, d: any) => s + d.accuracy, 0) / Math.max(chartData.value.length, 1)
-  return avg >= 60 ? '#52B87A' : '#F56C6C'
+  return avg >= 60 ? '#5E9A0E' : '#F56C6C'
 })
 
 // ---- Weak knowledge sorted ----

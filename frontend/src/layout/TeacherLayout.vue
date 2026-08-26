@@ -199,7 +199,7 @@ onMounted(async () => {
 <style>
 .batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid #E4E7ED; }
 .batch-mini-card:hover { box-shadow: 0 6px 28px rgba(0,0,0,0.2); transform: translateY(-1px); }
-.batch-mini-done { border-left: 4px solid #52B87A; }
+.batch-mini-done { border-left: 4px solid #5E9A0E; }
 .bmc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .bmc-title { font-size: 13px; font-weight: 600; color: #303133; }
 .bmc-icon { font-size: 16px; }
