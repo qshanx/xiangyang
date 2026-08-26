@@ -54,21 +54,23 @@
 
       <!-- 底部数据条 -->
       <div class="hero-stats page-container">
-        <div class="stat-item">
-          <span class="stat-ico stat-ico-blue"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg></span>
-          <div class="stat-txt"><strong>50万+</strong><span>学生在使用</span></div>
-        </div>
-        <div class="stat-item">
-          <span class="stat-ico stat-ico-green"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg></span>
-          <div class="stat-txt"><strong>5000+</strong><span>学校的信赖选择</span></div>
-        </div>
-        <div class="stat-item">
-          <span class="stat-ico stat-ico-orange"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10"/><path d="M18 20V5"/><path d="M6 20v-4"/></svg></span>
-          <div class="stat-txt"><strong>98%</strong><span>家长满意度</span></div>
-        </div>
-        <div class="stat-item">
-          <span class="stat-ico stat-ico-navy"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M8.5 13.5L7 22l5-3 5 3-1.5-8.5"/></svg></span>
-          <div class="stat-txt"><strong>持续提升</strong><span>学力与成长</span></div>
+        <div class="hero-stats-inner">
+          <div class="stat-item">
+            <span class="stat-ico stat-ico-blue"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg></span>
+            <div class="stat-txt"><strong>50万+</strong><span>学生在使用</span></div>
+          </div>
+          <div class="stat-item">
+            <span class="stat-ico stat-ico-green"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg></span>
+            <div class="stat-txt"><strong>5000+</strong><span>学校的信赖选择</span></div>
+          </div>
+          <div class="stat-item">
+            <span class="stat-ico stat-ico-orange"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20V10"/><path d="M18 20V5"/><path d="M6 20v-4"/></svg></span>
+            <div class="stat-txt"><strong>98%</strong><span>家长满意度</span></div>
+          </div>
+          <div class="stat-item">
+            <span class="stat-ico stat-ico-navy"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M8.5 13.5L7 22l5-3 5 3-1.5-8.5"/></svg></span>
+            <div class="stat-txt"><strong>持续提升</strong><span>学力与成长</span></div>
+          </div>
         </div>
       </div>
     </section>
@@ -317,14 +319,17 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   gap: var(--space-md);
 }
 
-/* 底部数据条（原型 .card 语言：白卡 + 绿描边 + 分隔线；宽度与上方特性卡行对齐，避免宽屏拉空） */
+/* 底部数据条：外层只做版心定位，内层才是可见卡片（880px，左缘与特性卡行对齐） */
 .hero-stats {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 880px;
   margin-top: 0;
   margin-bottom: var(--space-xl);
+}
+
+.hero-stats-inner {
+  max-width: 880px;
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(8px);
   border: 1px solid var(--color-border);
@@ -507,7 +512,6 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
 
 /* ════ 公共样式 ════ */
 .section { padding: var(--space-3xl) 0; }
-.page-container { max-width: var(--max-content-width); margin: 0 auto; padding: 0 var(--space-lg); }
 
 .section-title {
   text-align: center;
@@ -531,7 +535,7 @@ const stepArrow = '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 1
   .testimonial-cards { grid-template-columns: 1fr; }
   .hero-title { font-size: var(--font-size-3xl); }
   .hero-features { grid-template-columns: repeat(2, 1fr); }
-  .hero-stats { grid-template-columns: repeat(2, 1fr); }
+  .hero-stats-inner { grid-template-columns: repeat(2, 1fr); row-gap: var(--space-lg); }
   .stat-item + .stat-item { border-left: 0; padding-left: 0; }
   .hero-bg-mask { background: linear-gradient(180deg, rgba(255,255,255,.85) 0%, rgba(255,255,255,.6) 60%, rgba(255,255,255,.2) 100%); }
   .step-arrow { display: none; }
