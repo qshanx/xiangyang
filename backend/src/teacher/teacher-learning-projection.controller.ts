@@ -93,6 +93,7 @@ export class TeacherLearningProjectionController {
         actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
         context: learningCoreCommandHttpContext(req),
         classRef: `class:${classId}`,
+        ...(dto.learnerIds !== undefined ? { learnerRefs: dto.learnerIds.map(id => `student:${id}`) } : {}),
         title: dto.title,
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         taskType: dto.taskType,
