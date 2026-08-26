@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { CreateChatSessionDto, UpdateChatSessionDto } from './dto/chat-session.dto'
 import { getStudentAccessibleKbIds } from './student-kb-access'
@@ -13,7 +13,7 @@ import { getStudentAccessibleKbIds } from './student-kb-access'
 export class StudentChatSessionService {
   private readonly logger = new Logger(StudentChatSessionService.name)
 
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
 
   async list(userId: number, subject?: string) {
     const where: any = { userId, status: 1 }
