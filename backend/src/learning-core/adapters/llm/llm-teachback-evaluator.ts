@@ -182,9 +182,13 @@ ${request.followUpAnswer || '无'}
       throw new LearningCoreError('dependency_unavailable', 'AI 未返回有效的费曼评估结果')
     }
     const booleanFields = ['conceptCorrect', 'evidenceUsed', 'logicalSteps', 'followUpHandled'] as const
+    const hasValidFollowUpQuestion = typeof parsed.followUpQuestion === 'string'
+      && Boolean(parsed.followUpQuestion.trim())
     if (booleanFields.some(field => typeof parsed[field] !== 'boolean')
       || typeof parsed.feedback !== 'string'
-      || !parsed.feedback.trim()) {
+      || !parsed.feedback.trim()
+      || (parsed.followUpQuestion !== undefined && !hasValidFollowUpQuestion)
+      || (!parsed.followUpHandled && !hasValidFollowUpQuestion)) {
       throw new LearningCoreError('dependency_unavailable', 'AI 费曼评估结果字段不完整')
     }
     return {
@@ -193,7 +197,7 @@ ${request.followUpAnswer || '无'}
       logicalSteps: parsed.logicalSteps,
       followUpHandled: parsed.followUpHandled,
       feedback: parsed.feedback.trim(),
-      ...(typeof parsed.followUpQuestion === 'string' && parsed.followUpQuestion.trim()
+      ...(hasValidFollowUpQuestion
         ? { followUpQuestion: parsed.followUpQuestion.trim() }
         : {}),
     }

@@ -186,6 +186,8 @@ export class TeachbackHandler {
   }
 
   private assertValidEvaluation(evaluation: TeachbackEvaluation): void {
+    const hasValidFollowUpQuestion = typeof evaluation.followUpQuestion === 'string'
+      && Boolean(evaluation.followUpQuestion.trim())
     if ([
       evaluation.conceptCorrect,
       evaluation.evidenceUsed,
@@ -195,8 +197,8 @@ export class TeachbackHandler {
       || typeof evaluation.feedback !== 'string'
       || !evaluation.feedback.trim()
       || (evaluation.followUpQuestion !== undefined
-        && (typeof evaluation.followUpQuestion !== 'string'
-          || !evaluation.followUpQuestion.trim()))) {
+        && !hasValidFollowUpQuestion)
+      || (!evaluation.followUpHandled && !hasValidFollowUpQuestion)) {
       throw new LearningCoreError('dependency_unavailable', 'AI 未返回有效的费曼评估结果')
     }
   }

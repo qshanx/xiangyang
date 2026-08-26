@@ -293,3 +293,61 @@ test('blank evaluator feedback is recoverable and records no teachback evidence'
   })
   assert.equal(facts.records.length, 0)
 })
+
+test('unhandled malformed follow-up evaluator results record no teachback evidence', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  for (const [index, suffix, followUpQuestion] of [
+    [5, 'missing', undefined],
+    [6, 'non-string', 7],
+  ] as const) {
+    await evidence.record([{
+      idempotencyKey: `micro-follow-up-${suffix}`,
+      learnerRef: 'student:8',
+      behaviorType: 'practice_submitted',
+      source: { type: 'practice', ref: `micro-assessment:41-${index}` },
+      contentRefs: ['lesson:41'],
+      knowledgePointRefs: ['knowledge-point:12'],
+      occurredAt: '2026-08-24T08:00:00.000Z',
+      result: { status: 'completed', score: 100, correct: true },
+      evidence: { refs: ['question:1', 'question:2', 'question:3'] },
+    }], { requestId: `request-micro-follow-up-${suffix}`, correlationId: `cycle-follow-up-${suffix}` })
+    const handler = new TeachbackHandler({
+      evaluate: async () => ({
+        conceptCorrect: true,
+        evidenceUsed: true,
+        logicalSteps: true,
+        followUpHandled: false,
+        feedback: '请补充说明消元的依据。',
+        ...(followUpQuestion === undefined ? {} : { followUpQuestion }),
+      } as any),
+    }, evidence)
+
+    await assert.rejects(
+      () => handler.execute({
+        type: 'explain_reasoning',
+        actor: { actorId: 'student:8', role: 'student' },
+        context: {
+          requestId: `request-teachback-follow-up-${suffix}`,
+          idempotencyKey: `teachback-follow-up-${suffix}`,
+          correlationId: 'untrusted-http-correlation',
+          occurredAt: '2026-08-24T09:00:00.000Z',
+        },
+        unitRef: 'lesson:41',
+        assessmentRef: `micro-assessment:41-${index}`,
+        contentRefs: ['lesson:41'],
+        knowledgePointRefs: ['knowledge-point:12'],
+        explanation: '先说明概念，再按步骤推导。',
+      }),
+      (error: unknown) => {
+        assert.ok(error instanceof LearningCoreError)
+        assert.equal(error.code, 'dependency_unavailable')
+        return true
+      },
+    )
+  }
+  const facts = await evidence.query({
+    learnerRef: 'student:8',
+    behaviorTypes: ['teachback_submitted'],
+  })
+  assert.equal(facts.records.length, 0)
+})

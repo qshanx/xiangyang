@@ -137,6 +137,35 @@ test('blank model feedback is a recoverable dependency failure', async () => {
   await assert.rejects(() => evaluator.evaluate(request()), isDependencyUnavailable)
 })
 
+test('unhandled or malformed follow-up questions are recoverable dependency failures', async () => {
+  for (const evaluation of [
+    { followUpHandled: false },
+    { followUpHandled: false, followUpQuestion: '   ' },
+    { followUpHandled: false, followUpQuestion: 7 },
+    { followUpHandled: true, followUpQuestion: '   ' },
+    { followUpHandled: true, followUpQuestion: 7 },
+  ]) {
+    const evaluator = new LlmTeachbackEvaluator(
+      createStore(),
+      {
+        answerWithModel: async () => ({
+          content: JSON.stringify({
+            conceptCorrect: true,
+            evidenceUsed: true,
+            logicalSteps: true,
+            feedback: '请补充说明消元的依据。',
+            ...evaluation,
+          }),
+        }),
+      },
+      new InMemoryChatCompletionAdapter({}),
+      ChatGatewayRouting.disabled(),
+    )
+
+    await assert.rejects(() => evaluator.evaluate(request()), isDependencyUnavailable)
+  }
+})
+
 function assertFourDimensions(result: {
   conceptCorrect: boolean
   evidenceUsed: boolean
