@@ -106,7 +106,7 @@ for attempt in {1..15}; do
 done
 if [[ "$health_ok" -ne 1 ]]; then
   echo "健康检查未在 30 秒内通过" >&2
-  exit 1
+  false
 fi
 
 trap - ERR
