@@ -195,7 +195,7 @@ onMounted(() => { loadGrades(); loadProfile() })
 .form-group label { display: block; font-size: var(--font-size-xs); color: var(--color-text-secondary); margin-bottom: var(--space-xs); }
 .form-input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--font-size-sm); outline: none; box-sizing: border-box; }
 .form-input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary-bg); }
-.form-readonly { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--font-size-sm); background: #F9FAFB; color: var(--color-text-regular); box-sizing: border-box; }
+.form-readonly { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--font-size-sm); background: #F3FAE9; color: var(--color-text-regular); box-sizing: border-box; }
 .form-hint { display: block; font-size: 11px; color: var(--color-text-secondary); margin-top: 4px; }
 .password-row { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-sm) 0; }
 .change-pwd-btn { padding: 8px 20px; border: 1px solid var(--color-primary); border-radius: var(--radius-md); background: transparent; color: var(--color-primary); font-size: var(--font-size-sm); cursor: pointer; }

@@ -94,7 +94,7 @@ onUnmounted(() => {
 .brand-name {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
-  color: var(--color-brand-navy);
+  color: var(--color-brand-ink);
 }
 
 .brand-slogan {

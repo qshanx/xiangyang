@@ -29,7 +29,7 @@
 
     <template v-else>
       <div v-if="displayCourses.length === 0 && !searchKeyword && !filterSubject" class="empty-state">
-        <svg viewBox="0 0 80 80" width="60" height="60"><rect x="10" y="20" width="60" height="45" rx="4" fill="#EAF4DA"/><rect x="10" y="20" width="60" height="8" rx="2" fill="#E6E0D8"/><rect x="16" y="34" width="30" height="3" rx="1.5" fill="#C0C4CC"/><rect x="16" y="40" width="22" height="3" rx="1.5" fill="#C0C4CC"/><rect x="16" y="46" width="26" height="3" rx="1.5" fill="#C0C4CC"/></svg>
+        <svg viewBox="0 0 80 80" width="60" height="60"><rect x="10" y="20" width="60" height="45" rx="4" fill="#EAF4DA"/><rect x="10" y="20" width="60" height="8" rx="2" fill="#E6E0D8"/><rect x="16" y="34" width="30" height="3" rx="1.5" fill="#A3B894"/><rect x="16" y="40" width="22" height="3" rx="1.5" fill="#A3B894"/><rect x="16" y="46" width="26" height="3" rx="1.5" fill="#A3B894"/></svg>
         <p class="empty-text">暂无课程，请等待老师发布课程</p>
       </div>
       <div v-else-if="displayCourses.length === 0 && (searchKeyword || filterSubject)" class="empty-state">
@@ -259,19 +259,19 @@ onMounted(() => { loadCourses() })
 .course-name { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); margin: 0; }
 .course-status-tag { font-size: 11px; padding: 2px 10px; border-radius: 10px; white-space: nowrap; flex-shrink: 0; }
 .status-not-started { background: #EAF4DA; color: var(--color-text-secondary); }
-.status-in-progress { background: #FFF3E0; color: #FF7A00; }
+.status-in-progress { background: #FFF6E0; color: #FF7A00; }
 .status-done { background: #F0F7E4; color: #5E9A0E; }
 
 .course-meta { font-size: var(--font-size-xs); color: var(--color-text-secondary); margin: 4px 0 2px; }
 .course-received { font-size: 11px; color: var(--color-text-placeholder); margin: 0 0 var(--space-sm); }
 
 .course-progress { display: flex; align-items: center; gap: var(--space-sm); margin-bottom: 6px; }
-.progress-bar { flex: 1; height: 5px; background: #F0F0F0; border-radius: 3px; overflow: hidden; }
+.progress-bar { flex: 1; height: 5px; background: #EAF4DA; border-radius: 3px; overflow: hidden; }
 .progress-fill { height: 100%; border-radius: 3px; transition: width 0.5s; }
 .progress-text { font-size: var(--font-size-xs); color: var(--color-text-secondary); min-width: 30px; }
 
 .course-stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 4px; }
-.cs-item { font-size: 11px; color: var(--color-text-secondary); background: #F9FAFB; padding: 1px 8px; border-radius: 4px; }
+.cs-item { font-size: 11px; color: var(--color-text-secondary); background: #F3FAE9; padding: 1px 8px; border-radius: 4px; }
 
 .course-next { font-size: 12px; color: var(--color-text-regular); margin-bottom: 0; }
 .next-label { color: var(--color-text-regular); }

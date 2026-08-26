@@ -46,9 +46,9 @@ onMounted(load)
 
 <style scoped>
 .student-reminders { display: grid; gap: 10px; margin-bottom: 18px; }
-.student-reminders article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 15px 18px; border: 1px solid #f2d29a; border-radius: 12px; background: #fffaf0; }
-.reminder-copy strong { color: #5f4721; font-size: 14px; }.reminder-copy p { margin: 5px 0 0; color: #80653a; font-size: 13px; }
-.reply-actions { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }.reply-actions button { border: 1px solid #d6a751; border-radius: 8px; background: #fff; color: #735522; padding: 7px 10px; cursor: pointer; white-space: nowrap; }.reply-actions button:active { transform: translateY(1px); }.reply-actions button:disabled { cursor: wait; opacity: .55; }
-.answered { color: #6d7c70; font-size: 13px; white-space: nowrap; }
+.student-reminders article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 15px 18px; border: 1px solid #FFE1A8; border-radius: 12px; background: #FFF6E0; }
+.reminder-copy strong { color: #9A6200; font-size: 14px; }.reminder-copy p { margin: 5px 0 0; color: #9A6200; font-size: 13px; }
+.reply-actions { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }.reply-actions button { border: 1px solid #FFB400; border-radius: 8px; background: #fff; color: #9A6200; padding: 7px 10px; cursor: pointer; white-space: nowrap; }.reply-actions button:active { transform: translateY(1px); }.reply-actions button:disabled { cursor: wait; opacity: .55; }
+.answered { color: #6B8460; font-size: 13px; white-space: nowrap; }
 @media (max-width: 680px) { .student-reminders article { grid-template-columns: 1fr; }.reply-actions { justify-content: flex-start; }.answered { white-space: normal; } }
 </style>

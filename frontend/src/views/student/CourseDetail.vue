@@ -28,7 +28,7 @@
             <span class="ls-icon">{{ lesson?.completed ? '✅' : (lesson?.isFree ? '📖' : '🔒') }}</span>
             <span class="ls-name" :class="{ 'ls-done': lesson?.completed }">{{ lesson?.title }}</span>
             <span class="ls-duration">{{ lesson?.duration }}</span>
-            <button v-if="lesson?.hasContent" class="ls-btn" style="background:#67c23a">{{ lesson?.completed ? '复习' : '开始学习' }}</button>
+            <button v-if="lesson?.hasContent" class="ls-btn" style="background:#7CB518">{{ lesson?.completed ? '复习' : '开始学习' }}</button>
             <button v-else class="ls-btn ls-btn-disabled" disabled>暂无内容</button>
           </div>
         </div>
@@ -115,7 +115,7 @@ onMounted(() => { loadCourse() })
 .ls-done { color: var(--color-text-secondary); text-decoration: line-through; }
 .ls-duration { font-size: var(--font-size-xs); color: var(--color-text-placeholder); }
 .ls-btn { padding: 4px 12px; border: none; border-radius: var(--radius-sm); color: #fff; font-size: var(--font-size-xs); cursor: pointer; }
-.ls-btn-disabled { background: #dcdfe6; color: #c0c4cc; cursor: not-allowed; }
+.ls-btn-disabled { background: #DFEECB; color: #A3B894; cursor: not-allowed; }
 .ls-disabled { opacity: 0.6; cursor: default; }
 .ls-disabled:hover { background: transparent !important; }
 

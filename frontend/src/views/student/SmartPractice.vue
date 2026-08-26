@@ -83,7 +83,7 @@ onMounted(async () => {
 .sc-rate-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .sc-rate { width: 36px; height: 24px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; flex-shrink: 0; }
 .rate-danger { background: #F56C6C; }
-.rate-warn { background: #E6A23C; }
+.rate-warn { background: #FFB400; }
 .rate-ok { background: #5E9A0E; }
 .sc-reason { font-size: 12px; color: var(--color-text-secondary); flex: 1; }
 .sc-title { font-size: 14px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 2px; }
@@ -92,6 +92,6 @@ onMounted(async () => {
 .sc-stats .wrong { color: #F56C6C; }
 .sc-avail { color: var(--color-text-secondary); margin-left: auto; }
 .sc-action { text-align: right; }
-.sc-btn { padding: 7px 20px; background: linear-gradient(135deg, #FF9500, #FF9A3C); color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.sc-btn { padding: 7px 20px; background: linear-gradient(135deg, #FF9500, #FFB400); color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; }
 .sc-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,184,77,0.4); }
 </style>
