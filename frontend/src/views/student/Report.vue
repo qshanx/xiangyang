@@ -58,7 +58,7 @@
     <div class="v6-hero">
       <div class="v6-hero-card" :style="{ background: v6Grad }">
         <span class="v6-hero-emoji">{{ gcLevelIcon }}</span>
-        <span class="v6-hero-letter" style="color:#303133;text-shadow:none">{{ gv.level }}</span>
+        <span class="v6-hero-letter" style="color:var(--color-text-primary);text-shadow:none">{{ gv.level }}</span>
         <span class="v6-hero-name" style="color:rgba(48,49,51,0.85)">{{ gcLevelBrand }}</span>
         <span class="v6-hero-lv">Lv.{{ v6Lv }}</span>
         <div class="v6-hero-exp-bar"><div class="v6-hero-exp-fill" :style="{ width: gcGrowthPercent + '%' }"></div></div>
@@ -753,7 +753,7 @@ onUnmounted(() => {
   border-left: 3px solid #E6A23C;
   border-radius: 6px;
   font-size: 13px;
-  color: #606266;
+  color: var(--color-text-regular);
 }
 .offline-icon { font-size: 16px; }
 
@@ -761,7 +761,7 @@ onUnmounted(() => {
 .module-title {
   font-size: 16px;
   font-weight: 600;
-  color: #303133;
+  color: var(--color-text-primary);
   margin: 0 0 16px;
 }
 
@@ -805,7 +805,7 @@ onUnmounted(() => {
 }
 @keyframes v6in { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
 .v6-empty { text-align:center; padding:40px; color:#C0C4CC; font-size:14px; }
-.v6-section-title { font-size:16px; font-weight:600; color:#303133; margin-bottom:2px; }
+.v6-section-title { font-size:16px; font-weight:600; color:var(--color-text-primary); margin-bottom:2px; }
 
 /* 行1 布局 */
 .v6-row1 { display:grid; grid-template-columns:220px 1fr; gap:24px; align-items:stretch; }
@@ -838,7 +838,7 @@ onUnmounted(() => {
 .v6-chat-header { display:flex; align-items:center; gap:8px; }
 .v6-chat-avatar { font-size:20px; }
 .v6-chat-info { display:flex; flex-direction:column; gap:0; }
-.v6-chat-name { font-size:15px; font-weight:600; color:#303133; }
+.v6-chat-name { font-size:15px; font-weight:600; color:var(--color-text-primary); }
 .v6-chat-status { font-size:10px; color:#C0C4CC; }
 .v6-chat-bubble {
   background:#fff; border:1px solid #E8E8E8; border-radius:12px;
@@ -847,7 +847,7 @@ onUnmounted(() => {
   animation:v6bub 0.35s ease both;
 }
 @keyframes v6bub { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
-.v6-chat-msg { font-size:13px; color:#606266; line-height:1.7; margin:0; }
+.v6-chat-msg { font-size:13px; color:var(--color-text-regular); line-height:1.7; margin:0; }
 .v6-chat-actions { display:flex; gap:10px; }
 .v6-btn {
   flex:1; padding:10px; border:none; border-radius:10px;
@@ -855,7 +855,7 @@ onUnmounted(() => {
 }
 .v6-btn-primary { background:var(--v6-o); color:#fff; }
 .v6-btn-primary:hover { filter:brightness(1.05); }
-.v6-btn-secondary { background:#fff; color:#303133; border:1px solid #E0E0E0; }
+.v6-btn-secondary { background:#fff; color:var(--color-text-primary); border:1px solid #E0E0E0; }
 .v6-btn-secondary:hover { background:#F5F5F5; }
 
 /* ═══ Quest 晋级任务 ═══ */
@@ -869,12 +869,12 @@ onUnmounted(() => {
 .v6-quest-done { border-color:#C8E6D0; background:#F0F7E4; }
 .v6-quest-icon { font-size:18px; margin-top:1px; }
 .v6-quest-body { flex:1; display:flex; flex-direction:column; gap:6px; }
-.v6-quest-name { font-size:13px; font-weight:600; color:#303133; }
+.v6-quest-name { font-size:13px; font-weight:600; color:var(--color-text-primary); }
 .v6-quest-bar-w { height:5px; background:#F0F0F0; border-radius:3px; overflow:hidden; }
 .v6-quest-bar { height:100%; border-radius:3px; background:var(--v6-o); transition:width 0.6s; }
 .v6-quest-done .v6-quest-bar { background:var(--v6-g); }
 .v6-quest-bottom { display:flex; justify-content:space-between; align-items:center; }
-.v6-quest-stat { font-size:11px; color:#909399; }
+.v6-quest-stat { font-size:11px; color:var(--color-text-secondary); }
 .v6-quest-reward { font-size:11px; color:var(--v6-og); font-weight:600; }
 .v6-quest-done .v6-quest-reward { color:var(--v6-g); }
 
@@ -888,8 +888,8 @@ onUnmounted(() => {
 }
 .v6-unlock-icon { font-size:20px; }
 .v6-unlock-body { display:flex; flex-direction:column; gap:1px; }
-.v6-unlock-title { font-size:13px; color:#303133; }
-.v6-unlock-items { font-size:11px; color:#909399; }
+.v6-unlock-title { font-size:13px; color:var(--color-text-primary); }
+.v6-unlock-items { font-size:11px; color:var(--color-text-secondary); }
 
 @media(max-width:1023px){.v6-row1{grid-template-columns:1fr}.v6-hero-card{flex-direction:row;flex-wrap:wrap;padding:20px}.v6-quest-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:767px){.v6{padding:16px}.v6-quest-grid{grid-template-columns:1fr}.v6-chat-actions{flex-direction:column}}
@@ -934,12 +934,12 @@ onUnmounted(() => {
 .as-val {
   font-size: 18px;
   font-weight: 700;
-  color: #303133;
+  color: var(--color-text-primary);
   line-height: 1.2;
 }
 .as-label {
   font-size: 11px;
-  color: #909399;
+  color: var(--color-text-secondary);
   margin-top: 2px;
 }
 
@@ -972,7 +972,7 @@ onUnmounted(() => {
 .bc-section-title {
   font-size: 13px;
   font-weight: 600;
-  color: #909399;
+  color: var(--color-text-secondary);
 }
 .bc-section-count {
   font-size: 11px;
@@ -1000,7 +1000,7 @@ onUnmounted(() => {
 }
 .bc-badge-name {
   font-size: 11px;
-  color: #303133;
+  color: var(--color-text-primary);
   font-weight: 500;
   line-height: 1.3;
 }
@@ -1064,7 +1064,7 @@ onUnmounted(() => {
 .bc-next-name {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: var(--color-text-primary);
 }
 .bc-next-progress-text {
   font-size: 12px;
@@ -1085,7 +1085,7 @@ onUnmounted(() => {
 }
 .bc-next-percent {
   font-size: 11px;
-  color: #909399;
+  color: var(--color-text-secondary);
   text-align: right;
 }
 
@@ -1139,14 +1139,14 @@ onUnmounted(() => {
 }
 .wp-subject {
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   display: block;
   margin-bottom: 2px;
 }
 .wp-name {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: var(--color-text-primary);
 }
 .wp-level-tag {
   display: inline-block;
@@ -1167,26 +1167,26 @@ onUnmounted(() => {
 }
 .wp-metric {
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
 }
 
 .wp-analysis {
   font-size: 13px;
-  color: #606266;
+  color: var(--color-text-regular);
   line-height: 1.6;
   margin: 0 0 8px;
 }
 
 .wp-path {
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
-.wp-path-label { color: #909399; }
-.wp-path-text { color: #606266; }
+.wp-path-label { color: var(--color-text-secondary); }
+.wp-path-text { color: var(--color-text-regular); }
 
 .wp-link,
 .sg-link {
@@ -1234,11 +1234,11 @@ onUnmounted(() => {
   margin-bottom: 6px;
 }
 .sg-icon { font-size: 18px; }
-.sg-title { font-size: 14px; font-weight: 600; color: #303133; }
+.sg-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
 
 .sg-content {
   font-size: 13px;
-  color: #606266;
+  color: var(--color-text-regular);
   line-height: 1.6;
   margin: 0 0 8px;
 }
@@ -1251,13 +1251,13 @@ onUnmounted(() => {
   display: block;
   font-size: 11px;
   font-weight: 600;
-  color: #909399;
+  color: var(--color-text-secondary);
   margin-bottom: 4px;
   letter-spacing: 0.3px;
 }
 .sg-reason {
   font-size: 13px;
-  color: #606266;
+  color: var(--color-text-regular);
   line-height: 1.6;
   margin: 0;
 }
@@ -1266,7 +1266,7 @@ onUnmounted(() => {
   align-items: baseline;
   gap: 8px;
   font-size: 13px;
-  color: #606266;
+  color: var(--color-text-regular);
   line-height: 1.6;
   padding: 2px 0;
 }
@@ -1297,15 +1297,15 @@ onUnmounted(() => {
 }
 .sg-path {
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   margin-bottom: 6px;
 }
-.sg-path-label { color: #909399; }
-.sg-path-text { color: #606266; }
+.sg-path-label { color: var(--color-text-secondary); }
+.sg-path-text { color: var(--color-text-regular); }
 
 .sg-source {
   font-size: 11px;
@@ -1327,7 +1327,7 @@ onUnmounted(() => {
 .error-icon { font-size: 48px; }
 .error-text {
   font-size: 15px;
-  color: #606266;
+  color: var(--color-text-regular);
   margin: 0;
 }
 .retry-btn {

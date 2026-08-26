@@ -49,7 +49,7 @@
           <el-select v-model="form.classId" clearable placeholder="请选择班级" style="width:100%">
             <el-option v-for="c in classList" :key="c.id" :label="c.name + ' (' + c.gradeName + ')'" :value="c.id" />
           </el-select>
-          <span style="font-size:11px;color:#909399;margin-top:2px;display:block">班级用于课程推送和教师管理，如需调整请分配新班级</span>
+          <span style="font-size:11px;color:var(--color-text-secondary);margin-top:2px;display:block">班级用于课程推送和教师管理，如需调整请分配新班级</span>
         </el-form-item>
 
         <!-- 密码重置 -->
@@ -59,14 +59,14 @@
             <el-input v-model="form.newPassword" type="password" placeholder="新密码（至少6位）" style="margin-bottom:8px" />
             <el-input v-model="form.confirmPassword" type="password" placeholder="确认新密码" />
           </template>
-          <span v-else style="font-size:12px;color:#909399">点击左侧「重置密码」展开密码设置</span>
+          <span v-else style="font-size:12px;color:var(--color-text-secondary)">点击左侧「重置密码」展开密码设置</span>
         </el-form-item>
       </el-form>
       <template #footer><el-button @click="dialogVisible=false">取消</el-button><el-button type="primary" @click="handleSubmit" :loading="saving">确认</el-button></template>
     </el-dialog>
 
     <el-dialog v-model="rolesDialogVisible" title="分配角色" width="400px">
-      <p style="margin-bottom:12px;font-size:13px;color:#606266">为「{{ rolesUserName }}」分配角色</p>
+      <p style="margin-bottom:12px;font-size:13px;color:var(--color-text-regular)">为「{{ rolesUserName }}」分配角色</p>
       <el-checkbox-group v-model="selectedRoleIds">
         <el-checkbox v-for="r in allRoles" :key="r.id" :label="r.id" style="display:flex;margin-bottom:8px">{{ r.displayName }}</el-checkbox>
       </el-checkbox-group>

@@ -20,17 +20,17 @@
             <line x1="40" y1="10" x2="40" y2="130" stroke="#E0E0E0" stroke-width="1"/>
             <line x1="40" y1="130" x2="330" y2="130" stroke="#E0E0E0" stroke-width="1"/>
             <line v-for="gy in [100,70,40]" :key="'gy'+gy" x1="40" :y1="chartY(gy)" x2="330" :y2="chartY(gy)" stroke="#F0F0F0" stroke-width="1" stroke-dasharray="4,4"/>
-            <text x="34" :y="chartY(100)+4" font-size="9" fill="#909399" text-anchor="end">100%</text>
-            <text x="34" :y="chartY(70)+4" font-size="9" fill="#909399" text-anchor="end">70%</text>
-            <text x="34" :y="chartY(40)+4" font-size="9" fill="#909399" text-anchor="end">40%</text>
-            <text x="34" :y="chartY(0)+4" font-size="9" fill="#909399" text-anchor="end">0%</text>
+            <text x="34" :y="chartY(100)+4" font-size="9" fill="var(--color-text-secondary)" text-anchor="end">100%</text>
+            <text x="34" :y="chartY(70)+4" font-size="9" fill="var(--color-text-secondary)" text-anchor="end">70%</text>
+            <text x="34" :y="chartY(40)+4" font-size="9" fill="var(--color-text-secondary)" text-anchor="end">40%</text>
+            <text x="34" :y="chartY(0)+4" font-size="9" fill="var(--color-text-secondary)" text-anchor="end">0%</text>
             <polyline v-if="trendPoints.length >= 2" :points="trendPoints" :stroke="trendColor" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
             <polygon v-if="trendArea.length >= 2" :points="trendArea" :fill="trendColor" fill-opacity="0.08"/>
             <template v-for="(item, ti) in accuracyTrend" :key="'d'+ti">
               <circle v-if="hasValidAcc(item)" :cx="chartX(ti)" :cy="chartY(item.accuracy)" r="4" :fill="trendColor" stroke="#fff" stroke-width="1.5"/>
             </template>
             <template v-for="(item, ti) in accuracyTrend" :key="'l'+ti">
-              <text v-if="item && item.date" :x="chartX(ti)" y="146" text-anchor="middle" font-size="10" fill="#909399">{{ item.date.slice(5) }}</text>
+              <text v-if="item && item.date" :x="chartX(ti)" y="146" text-anchor="middle" font-size="10" fill="var(--color-text-secondary)">{{ item.date.slice(5) }}</text>
             </template>
             <template v-for="(item, ti) in accuracyTrend" :key="'v'+ti">
               <text v-if="hasValidAcc(item)" :x="chartX(ti)" :y="chartY(item.accuracy) - 8" text-anchor="middle" font-size="10"

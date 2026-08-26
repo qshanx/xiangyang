@@ -18,6 +18,6 @@ import PageHeader from '@/components/PageHeader.vue'
 .page-container {  }
 .empty-state { text-align: center; padding: 80px 20px; }
 .empty-icon { font-size: 48px; margin-bottom: 16px; }
-.empty-state h3 { font-size: 18px; font-weight: 600; color: #303133; margin: 0 0 8px; }
-.empty-state p { font-size: 14px; color: #909399; margin: 0; }
+.empty-state h3 { font-size: 18px; font-weight: 600; color: var(--color-text-primary); margin: 0 0 8px; }
+.empty-state p { font-size: 14px; color: var(--color-text-secondary); margin: 0; }
 </style>

@@ -290,13 +290,13 @@
         <p style="font-size:13px;color:var(--color-text-secondary);margin-bottom:12px">
           <el-checkbox :indeterminate="batchIndeterminate" v-model="batchSelectAll" @change="onBatchSelectAllChange">全选</el-checkbox>
           <span style="margin-left:16px">已选 <strong>{{ batchSelectedLessons.size }}</strong> 个课时</span>
-          <span style="margin-left:8px;color:#909399">（未生成 {{ batchUngeneratedCount }} 个，将重新生成 {{ batchRegenCount }} 个）</span>
+          <span style="margin-left:8px;color:var(--color-text-secondary)">（未生成 {{ batchUngeneratedCount }} 个，将重新生成 {{ batchRegenCount }} 个）</span>
         </p>
         <div v-for="unit in detailCourse.chapters" :key="unit.id" class="batch-unit">
           <div class="batch-unit-header">
             <el-checkbox :indeterminate="batchUnitIndeterminate(unit)" :model-value="batchUnitAllSelected(unit)" @change="(val: boolean) => onBatchUnitChange(unit, val)">
               <strong>{{ unit.title }}</strong>
-              <span style="font-size:12px;color:#909399;margin-left:8px">（{{ (unit.children||[]).length }} 课时）</span>
+              <span style="font-size:12px;color:var(--color-text-secondary);margin-left:8px">（{{ (unit.children||[]).length }} 课时）</span>
             </el-checkbox>
           </div>
           <div class="batch-lessons">
@@ -1054,19 +1054,19 @@ onMounted(async () => {
 .lc-body { padding:8px 0 0 16px; }
 .lc-section { margin-bottom:12px;padding:6px 0;border-bottom:1px solid #F0F0F0; }
 .lc-section:last-child { border-bottom:none; }
-.lc-section h5 { font-size:13px;margin:0 0 4px;color:#303133; }
+.lc-section h5 { font-size:13px;margin:0 0 4px;color:var(--color-text-primary); }
 .lc-section ul { margin:0;padding-left:16px; }
 .lc-section-h { display:flex;align-items:center;gap:8px;margin-bottom:4px; }
 .lc-section-h h5 { margin:0; }
-.lc-text-content { font-size:13px;line-height:1.7;color:#606266;white-space:pre-wrap; }
+.lc-text-content { font-size:13px;line-height:1.7;color:var(--color-text-regular);white-space:pre-wrap; }
 .lc-kp { margin:4px 0 8px;padding:6px 10px;background:#F8FAFB;border-radius:6px;border:1px solid #EDF0F3; }
-.lc-kp strong { font-size:13px;color:#303133; }
-.lc-kp p { font-size:13px;line-height:1.7;color:#606266;margin:4px 0 0;white-space:pre-wrap; }
+.lc-kp strong { font-size:13px;color:var(--color-text-primary); }
+.lc-kp p { font-size:13px;line-height:1.7;color:var(--color-text-regular);margin:4px 0 0;white-space:pre-wrap; }
 .lc-example { margin:4px 0;padding:6px 10px;background:#FFFBF0;border-radius:6px;border:1px solid #F5E6D0; }
 .lc-example strong { font-size:13px; }
 .lc-example p { font-size:13px;line-height:1.6;margin:2px 0; }
-.lc-analysis { color:#909399;font-size:12px;margin:2px 0 0 !important; }
-.lc-hint { color:#909399;font-size:12px;margin:2px 0 0 !important; }
+.lc-analysis { color:var(--color-text-secondary);font-size:12px;margin:2px 0 0 !important; }
+.lc-hint { color:var(--color-text-secondary);font-size:12px;margin:2px 0 0 !important; }
 .lc-question { margin:6px 0;padding:8px 12px;background:#F5F7FA;border-radius:6px;border:1px solid #E4E7ED; }
 .lc-question strong { font-size:13px; }
 .lc-question p { font-size:13px;line-height:1.6;margin:4px 0; }
@@ -1077,7 +1077,7 @@ onMounted(async () => {
 .lc-section ul li { font-size:12px;line-height:1.6; }
 .lc-kp { background:#fff;border:1px solid #EBEEF5;border-radius:4px;padding:8px;margin-bottom:4px; }
 .lc-kp strong { font-size:12px;color:#1E9BE0;display:block;margin-bottom:2px; }
-.lc-kp p { margin:0;font-size:12px;line-height:1.5;color:#606266; }
+.lc-kp p { margin:0;font-size:12px;line-height:1.5;color:var(--color-text-regular); }
 .lc-example { background:#FFF7E6;border:1px solid #FFE7BA;border-radius:4px;padding:8px;margin-bottom:4px; }
 .lc-example strong { font-size:12px;display:block; }
 .lc-example p { margin:4px 0 0;font-size:12px; }
@@ -1105,7 +1105,7 @@ onMounted(async () => {
 .batch-unit-header { padding: 8px 12px; background: #F9FAFB; border-bottom: 1px solid var(--color-border-light); }
 .batch-lessons { padding: 4px 12px 4px 28px; }
 .batch-lesson-item { padding: 4px 0; font-size: 13px; }
-.batch-tag-exists { font-size: 11px; color: #909399; margin-left: 6px; }
+.batch-tag-exists { font-size: 11px; color: var(--color-text-secondary); margin-left: 6px; }
 .batch-tag-new { font-size: 11px; color: #5E9A0E; margin-left: 6px; }
 
 /* ─── 批量进度 ─── */

@@ -95,11 +95,11 @@ onMounted(async () => {
 .rate-warn { background: #E6A23C; }
 .rate-ok { background: #5E9A0E; }
 .wc-body { flex: 1; min-width: 0; }
-.wc-title { font-size: 14px; font-weight: 500; color: #303133; }
-.wc-meta { font-size: 12px; color: #909399; margin: 2px 0 4px; }
-.wc-stats { display: flex; gap: 10px; font-size: 12px; color: #606266; }
+.wc-title { font-size: 14px; font-weight: 500; color: var(--color-text-primary); }
+.wc-meta { font-size: 12px; color: var(--color-text-secondary); margin: 2px 0 4px; }
+.wc-stats { display: flex; gap: 10px; font-size: 12px; color: var(--color-text-regular); }
 .wc-stats .wrong { color: #F56C6C; }
-.wc-time { color: #909399; margin-left: auto; }
+.wc-time { color: var(--color-text-secondary); margin-left: auto; }
 .wc-btn { padding: 7px 18px; background: #FF9500; color: #fff; border: none; border-radius: 6px; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .wc-btn:hover { background: #FF7A00; }
 </style>

@@ -74,7 +74,7 @@ onMounted(async () => {
 .smart-page { max-width: 900px; }
 .back-btn { background: none; border: 1px solid var(--color-border); padding: 6px 16px; border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; color: var(--color-text-secondary); margin-bottom: var(--space-lg); }
 .back-btn:hover { border-color: var(--color-primary); color: var(--color-primary); }
-.recommend-summary { font-size: 13px; color: #909399; margin-bottom: var(--space-md); }
+.recommend-summary { font-size: 13px; color: var(--color-text-secondary); margin-bottom: var(--space-md); }
 .loading { text-align: center; padding: 60px; color: var(--color-text-secondary); }
 .empty { text-align: center; padding: 60px; color: var(--color-text-secondary); font-size: 14px; }
 
@@ -85,12 +85,12 @@ onMounted(async () => {
 .rate-danger { background: #F56C6C; }
 .rate-warn { background: #E6A23C; }
 .rate-ok { background: #5E9A0E; }
-.sc-reason { font-size: 12px; color: #909399; flex: 1; }
-.sc-title { font-size: 14px; font-weight: 500; color: #303133; margin-bottom: 2px; }
-.sc-meta { font-size: 12px; color: #909399; margin-bottom: 6px; }
-.sc-stats { display: flex; gap: 12px; font-size: 12px; color: #606266; margin-bottom: 10px; }
+.sc-reason { font-size: 12px; color: var(--color-text-secondary); flex: 1; }
+.sc-title { font-size: 14px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 2px; }
+.sc-meta { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 6px; }
+.sc-stats { display: flex; gap: 12px; font-size: 12px; color: var(--color-text-regular); margin-bottom: 10px; }
 .sc-stats .wrong { color: #F56C6C; }
-.sc-avail { color: #909399; margin-left: auto; }
+.sc-avail { color: var(--color-text-secondary); margin-left: auto; }
 .sc-action { text-align: right; }
 .sc-btn { padding: 7px 20px; background: linear-gradient(135deg, #FF9500, #FF9A3C); color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; }
 .sc-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,184,77,0.4); }
