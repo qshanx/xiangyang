@@ -85,7 +85,7 @@ if ss -ltn "sport = :$smoke_port" | grep -q LISTEN; then
 fi
 (
   cd "$release_dir/backend"
-  PORT="$smoke_port" node dist/main.js >"$smoke_log" 2>&1 &
+  APP_PORT="$smoke_port" PORT="$smoke_port" node dist/main.js >"$smoke_log" 2>&1 &
   smoke_pid=$!
   trap 'kill "$smoke_pid" 2>/dev/null || true; wait "$smoke_pid" 2>/dev/null || true' EXIT
   for attempt in {1..15}; do
