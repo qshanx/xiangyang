@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
 import { decrypt } from '../common/crypto.util'
@@ -13,6 +13,8 @@ import {
 } from '../learning-core/ports/chat-completion.port'
 
 type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
+
+const STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER = Symbol('STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER')
 
 class WrongQuestionAnalysisUnavailableError extends Error {}
 
@@ -38,7 +40,7 @@ export class StudentWrongQuestionAiAnalysisService {
     @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletion: ChatCompletionPort,
     @Inject(STUDENT_WRONG_QUESTION_AI_GATEWAY_ROUTING)
     private readonly gatewayRouting: ChatGatewayRouting,
-    private readonly fetcher: Fetcher = proxyFetch,
+    @Optional() @Inject(STUDENT_WRONG_QUESTION_ANALYSIS_FETCHER) private readonly fetcher: Fetcher = proxyFetch,
   ) {}
 
   async analyze(wrongQuestionId: number, userId: number, input: WrongQuestionAnalysisInput) {
