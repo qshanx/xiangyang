@@ -46,7 +46,7 @@ trap rollback ERR
 
 mkdir -p "$release_dir" "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
-ln -s "$backend_dir/.env" "$release_dir/backend/.env"
+ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 
 (
   cd "$release_dir/backend"
