@@ -82,6 +82,24 @@ Logo 三色即设计系统的三根支柱：
 | `--shadow-primary` | `0 6px 18px rgba(255,149,0,.28)` | 橙色按钮投影 |
 | `--shadow-card-hover` | 加强绿调阴影 | 卡片悬停 |
 
+### 3.4 字体与字阶
+
+字栈：`--font-family` = `-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', ...`（macOS 苹方 / Windows 雅黑 / 兜底 Noto Sans SC；全局抗锯齿渲染）。
+
+| 令牌 | 字号 | 用途 |
+|---|---|---|
+| `--font-size-xs` | 12px | 辅助说明、标签、kicker |
+| `--font-size-sm` | 13px | 次要正文、徽章 |
+| `--font-size-md` | 14px | **正文基准**（body / Element `--el-font-size-base`） |
+| `--font-size-lg` | 16px | 卡片标题、强调正文 |
+| `--font-size-xl` | 19px | 小节标题（🌱 sec-title） |
+| `--font-size-2xl` | 24px | 页面副标题 |
+| `--font-size-3xl` | 30px | 页面主标题、落地页 section 题 |
+| `--font-size-4xl` | 38px | 端内 HERO 大标题 |
+| `--font-size-hero` | 52px | 官网落地页主标题（移动端降为 3xl） |
+
+字重：regular 400 / medium 500 / semibold 600 / bold 700 / **extrabold 800（大数字）** / **black 900（HERO 标题）**。大数字一律配 `font-variant-numeric: tabular-nums`。
+
 ## 4. 组件规范
 
 ### 4.1 按钮
@@ -161,3 +179,4 @@ Logo 三色即设计系统的三根支柱：
 - **2026-08-26 阶段 6｜家长/教师端 Dashboard**：家长端改为「家书式 HERO 卡」（kicker + 大标题 + 分隔线数据带，内容区收窄 980px）；教师端改为 meadow demo 的简洁问候（30px/900 绿墨标题 + 橙色待办高亮）+ advice 式建议列表，统计图标统一蓝/橙/绿/深蓝四色。
 - 后续：三端二级页面按本规范逐步 meadow 化。
 - **2026-08-26 阶段 7｜原型保真对齐**：学生 Dashboard 按 `style-meadow.html` 逐像素对齐——HERO 渐变改回暖黄→青绿（#FFF6E0→#F0F9DF→#DDF0C2）+ 太阳/田野装饰，大标题改绿墨 `#3F6212`，日期行改橙色 0.22em 字距 kicker；指数卡改原型锥形渐变绿环；统计卡改「标签 + 32px 大数字 + 渐变进度条」三段式；小节标题统一 🌱 前缀 + 绿墨；全部卡片改 1px `#DFEECB` 描边语言。`AppMainLayout` 顶栏新增页标题 + HOME/XXX 面包屑、品牌块加分组副标题、头像按角色分色（学生橙/家长绿/教师蓝），侧栏分组标签改「中文 · ENGLISH」大写格式。落地页 HERO 遮罩减淡露出田野、徽标改绿、数据带加描边与分隔线、大标题改绿墨、移动端标题按语义断行。
+- **2026-08-26 阶段 8｜字体字阶固化**：`variables.scss` 字栈升级为系统栈（苹方/雅黑/Noto Sans SC），字阶按原型重排（基准正文 16→14，新增 13/19/24/30/38 梯度，hero 48→52），新增 extrabold 800 / black 900 字重令牌；`global.scss` body 全局字体+抗锯齿、标题统一绿墨、Element Plus 字号映射（`--el-font-family` / `--el-font-size-base`）；落地页与学习中心字号全部接入令牌，design.md 新增 3.4 字体与字阶表。
