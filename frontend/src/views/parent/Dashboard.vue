@@ -14,25 +14,42 @@
     </div>
 
     <template v-else-if="overview">
-      <header class="page-heading">
-        <div>
-          <h2>{{ overview.child.name }}的学习概览</h2>
-          <p>{{ overview.child.gradeName || '未设置年级' }}，查看近 30 天测评和未来 7 天任务。</p>
+      <!-- ═══ 家书式 HERO ═══ -->
+      <header class="p-hero">
+        <div class="p-hero-head">
+          <span class="kicker">学习家书 · 近 30 天测评 + 未来 7 天任务</span>
+          <label class="child-switcher">
+            <span>当前孩子</span>
+            <el-select v-model="selectedChildId" @change="loadOverview">
+              <el-option v-for="child in children" :key="child.id" :label="child.name" :value="child.id" />
+            </el-select>
+          </label>
         </div>
-        <label class="child-switcher">
-          <span>当前孩子</span>
-          <el-select v-model="selectedChildId" @change="loadOverview">
-            <el-option v-for="child in children" :key="child.id" :label="child.name" :value="child.id" />
-          </el-select>
-        </label>
+        <h1>{{ overview.child.name }}最近<br><em>学得怎么样？</em></h1>
+        <p class="lead">{{ overview.child.gradeName || '未设置年级' }} · 数据来自孩子的学习事实，不依据学习时长或在线时间。</p>
+        <div class="p-stats">
+          <div>
+            <div class="p-stat-k">待完成任务</div>
+            <div class="p-stat-v p-stat-sun">{{ overview.summary.pendingTasks }}</div>
+            <div class="p-stat-n">未来 7 天</div>
+          </div>
+          <div>
+            <div class="p-stat-k">已完成任务</div>
+            <div class="p-stat-v">{{ overview.summary.completedTasks }}</div>
+            <div class="p-stat-n p-stat-up">稳步推进中</div>
+          </div>
+          <div>
+            <div class="p-stat-k">近 30 天微测</div>
+            <div class="p-stat-v">{{ overview.summary.recentMicroAssessments }}</div>
+            <div class="p-stat-n">次测评记录</div>
+          </div>
+          <div>
+            <div class="p-stat-k">初步掌握知识点</div>
+            <div class="p-stat-v p-stat-green">{{ overview.summary.initialMasteryCount }}</div>
+            <div class="p-stat-n">个知识点</div>
+          </div>
+        </div>
       </header>
-
-      <section class="summary-grid" aria-label="学习摘要">
-        <article><strong>{{ overview.summary.pendingTasks }}</strong><span>待完成任务</span></article>
-        <article><strong>{{ overview.summary.completedTasks }}</strong><span>已完成任务</span></article>
-        <article><strong>{{ overview.summary.recentMicroAssessments }}</strong><span>近 30 天微测</span></article>
-        <article><strong>{{ overview.summary.initialMasteryCount }}</strong><span>初步掌握知识点</span></article>
-      </section>
 
       <div class="content-grid">
         <section class="surface task-section">
@@ -168,31 +185,44 @@ onMounted(load)
 </script>
 
 <style scoped>
-.parent-dashboard { max-width: 1180px; color: var(--color-text-primary); }
-.page-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
-.page-heading h2 { margin: 0; font-size: 26px; line-height: 1.25; }
-.page-heading p, .section-heading p { margin: 7px 0 0; color: var(--color-text-secondary); font-size: 14px; }
-.child-switcher { display: grid; gap: 7px; width: 220px; font-size: 13px; color: var(--color-text-regular); }
-.summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
-.summary-grid article { padding: 18px 20px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; }
-.summary-grid strong { display: block; color: var(--color-primary); font-size: 28px; line-height: 1; }
-.summary-grid span { display: block; margin-top: 9px; color: var(--color-text-secondary); font-size: 13px; }
+.parent-dashboard { max-width: 980px; color: var(--color-text-primary); }
+
+/* ─── 家书式 HERO ─── */
+.p-hero { background: linear-gradient(160deg, #F4FAE4, #FFFFFF 60%); border: 1px solid var(--color-border); border-radius: 22px; padding: 34px 38px; margin-bottom: 22px; }
+.p-hero-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
+.kicker { font-size: 12px; letter-spacing: .14em; color: var(--color-secondary-dark); font-weight: var(--font-weight-bold); }
+.p-hero h1 { margin: 0; font-size: 30px; line-height: 1.4; font-weight: 900; color: var(--color-brand-ink); }
+.p-hero h1 em { font-style: normal; color: var(--color-secondary-dark); }
+.p-hero .lead { font-size: 14px; color: var(--color-text-regular); margin-top: 10px; }
+.child-switcher { display: grid; gap: 7px; width: 200px; font-size: 13px; color: var(--color-text-regular); flex-shrink: 0; }
+.p-stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 26px; border-top: 1px solid var(--color-border); }
+.p-stats > div { padding: 18px 16px 2px; border-left: 1px solid var(--color-border); }
+.p-stats > div:first-child { border-left: 0; padding-left: 0; }
+.p-stat-k { font-size: 12px; color: var(--color-text-regular); }
+.p-stat-v { font-size: 30px; font-weight: 800; margin-top: 8px; color: var(--color-brand-ink); font-variant-numeric: tabular-nums; line-height: 1; }
+.p-stat-v.p-stat-sun { color: var(--color-primary-dark); }
+.p-stat-v.p-stat-green { color: var(--color-secondary-dark); }
+.p-stat-n { font-size: 12px; color: var(--color-text-secondary); margin-top: 6px; }
+.p-stat-n.p-stat-up { color: var(--color-secondary-dark); font-weight: 600; }
 .content-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .9fr); gap: 18px; align-items: start; }
-.surface { background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; padding: 22px; }
-.section-heading h3 { margin: 0; font-size: 18px; }
+.surface { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 22px; }
+.section-heading h3 { margin: 0; font-size: 18px; color: var(--color-brand-ink); }
+.section-heading h3::before { content: "🌱"; margin-right: 8px; font-size: 15px; }
+.section-heading p { margin: 7px 0 0; color: var(--color-text-secondary); font-size: 14px; }
 .task-list { margin-top: 18px; }
 .task-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 15px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--color-border-light); }
 .task-row:last-child { border-bottom: 0; padding-bottom: 0; }
-.task-date { display: grid; place-items: center; min-height: 52px; background: var(--color-primary-bg); border-radius: 10px; color: var(--color-primary-dark); }
+.task-date { display: grid; place-items: center; min-height: 52px; background: var(--color-primary-bg); border-radius: 12px; color: var(--color-primary-dark); }
 .task-date strong { font-size: 20px; line-height: 1; }.task-date span { font-size: 11px; margin-top: 3px; }
 .task-copy h4, .weak-list h4 { margin: 0; font-size: 15px; }.task-copy p, .weak-list p { margin: 5px 0 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.5; }
 .task-action { display: flex; align-items: center; gap: 9px; }
+.weak-section { border-left: 4px solid var(--color-secondary); }
 .weak-list { margin-top: 15px; }.weak-list article { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--color-border-light); }.weak-list article:last-child { border-bottom: 0; }
-.weak-score { text-align: right; white-space: nowrap; }.weak-score strong { display: block; color: var(--color-warning); font-size: 20px; }.weak-score span { color: var(--color-text-placeholder); font-size: 11px; }
+.weak-score { text-align: right; white-space: nowrap; }.weak-score strong { display: block; color: var(--color-primary-dark); font-size: 20px; }.weak-score span { color: var(--color-text-placeholder); font-size: 11px; }
 .privacy-note, .helper { margin: 18px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--color-bg-page); color: var(--color-text-secondary); font-size: 12px; line-height: 1.6; }
 .inline-empty { margin-top: 18px; padding: 28px 16px; text-align: center; color: var(--color-text-secondary); background: var(--color-bg-page); border-radius: 10px; }
 .state-panel { max-width: 680px; padding: 40px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; }.state-panel h2 { margin-top: 0; }.state-panel p { color: var(--color-text-secondary); }.state-error { border-color: var(--color-danger-light); }
 .reminder-form { display: grid; gap: 20px; }.reminder-form label { display: grid; gap: 9px; font-size: 14px; color: var(--color-text-regular); }.reminder-task { margin: 0; padding: 12px 14px; background: var(--color-primary-bg); border-radius: 10px; }
-@media (max-width: 900px) { .summary-grid { grid-template-columns: repeat(2, 1fr); }.content-grid { grid-template-columns: 1fr; }.page-heading { align-items: stretch; flex-direction: column; }.child-switcher { width: 100%; } }
-@media (max-width: 600px) { .summary-grid { grid-template-columns: 1fr 1fr; }.task-row { grid-template-columns: 46px minmax(0, 1fr); }.task-action { grid-column: 2; justify-content: flex-start; }.surface { padding: 17px; } }
+@media (max-width: 900px) { .p-stats { grid-template-columns: repeat(2, 1fr); row-gap: 18px; }.p-stats > div:nth-child(3) { border-left: 0; padding-left: 0; }.content-grid { grid-template-columns: 1fr; }.p-hero-head { align-items: stretch; flex-direction: column; }.child-switcher { width: 100%; } }
+@media (max-width: 600px) { .task-row { grid-template-columns: 46px minmax(0, 1fr); }.task-action { grid-column: 2; justify-content: flex-start; }.surface { padding: 17px; }.p-hero { padding: 24px 22px; }.p-hero h1 { font-size: 24px; } }
 </style>

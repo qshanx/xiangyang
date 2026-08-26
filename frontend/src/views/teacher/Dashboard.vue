@@ -2,15 +2,10 @@
 <div class="teacher-page">
   <PageHeader title="教师工作台" description="查看教学概况和待办事项" />
 
-    <!-- ═══ 顶部欢迎区 ═══ -->
-    <div class="welcome-section">
-      <div class="welcome-text">
-        <h2 class="greeting">{{ greeting }}，{{ userName }}！</h2>
-        <p class="greeting-sub">{{ todayStr }} · {{ roleLabel }}</p>
-      </div>
-      <div class="welcome-quote">
-        <span class="quote-text">{{ dailyQuote }}</span>
-      </div>
+    <!-- ═══ 顶部问候区（meadow 简洁式） ═══ -->
+    <div class="t-hi">
+      <h1>{{ greeting }}，<em>{{ userName }}。</em></h1>
+      <p>{{ todayStr }} · {{ roleLabel }} · 今天有 <b>{{ pendingTotal }} 项待处理</b>。{{ dailyQuote }}</p>
     </div>
 
     <!-- ═══ 数据概览卡片 ═══ -->
@@ -138,10 +133,12 @@ const stats = ref({
 // ─── 问候语 ───
 const greeting = computed(() => {
   const h = new Date().getHours()
-  if (h < 12) return '☀️ 早上好'
-  if (h < 18) return '🌤️ 下午好'
-  return '🌙 晚上好'
+  if (h < 12) return '早上好'
+  if (h < 18) return '下午好'
+  return '晚上好'
 })
+
+const pendingTotal = computed(() => pendingItems.value.reduce((sum, item) => sum + (item.count > 0 ? 1 : 0), 0))
 
 const dailyQuote = computed(() => {
   const quotes = [
@@ -155,11 +152,11 @@ const dailyQuote = computed(() => {
 
 // ─── 快捷入口 ───
 const quickLinks = [
-  { path: '/teacher/knowledge-base', label: '知识库管理', icon: '📖', bg: '#F0F9FF' },
-  { path: '/teacher/course-library', label: '课程模板', icon: '📚', bg: '#FFF5E6' },
-  { path: '/teacher/projects', label: '教学项目', icon: '📋', bg: '#F0FAF4' },
-  { path: '/teacher/models', label: 'AI 模型管理', icon: '🤖', bg: '#F5F2ED' },
-  { path: '/teacher/prompts', label: '指令库管理', icon: '🔧', bg: '#F0F9FF' },
+  { path: '/teacher/knowledge-base', label: '知识库管理', icon: '📖', bg: '#E8F5FD' },
+  { path: '/teacher/course-library', label: '课程模板', icon: '📚', bg: '#FFF3E0' },
+  { path: '/teacher/projects', label: '教学项目', icon: '📋', bg: '#F0F7E4' },
+  { path: '/teacher/models', label: 'AI 模型管理', icon: '🤖', bg: '#EAF4DA' },
+  { path: '/teacher/prompts', label: '指令库管理', icon: '🔧', bg: '#E8EEF9' },
 ]
 
 // ─── 待处理事项 ───
@@ -244,42 +241,12 @@ onMounted(() => {
   max-width: 1200px;
 }
 
-/* ─── 欢迎区 ─── */
-.welcome-section {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-xl);
-  margin-bottom: var(--space-xl);
-}
-.welcome-text {
-  flex: 1;
-}
-.greeting {
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  margin: 0;
-}
-.greeting-sub {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  margin-top: var(--space-xs);
-}
-.welcome-quote {
-  background: linear-gradient(135deg, #FFF8ED, #FFFDF8);
-  border: 1px solid #FFE8C2;
-  border-radius: var(--radius-lg);
-  padding: var(--space-md) var(--space-lg);
-  max-width: 300px;
-  flex-shrink: 0;
-}
-.quote-text {
-  font-size: var(--font-size-xs);
-  color: var(--color-primary-dark);
-  line-height: 1.6;
-  font-style: italic;
-}
+/* ─── 问候区（meadow 简洁式） ─── */
+.t-hi { margin-bottom: var(--space-xl); }
+.t-hi h1 { font-size: 30px; font-weight: 900; color: var(--color-brand-ink); margin: 0; }
+.t-hi h1 em { font-style: normal; color: var(--color-secondary-dark); }
+.t-hi p { font-size: var(--font-size-sm); color: var(--color-text-regular); margin: var(--space-sm) 0 0; }
+.t-hi p b { color: var(--color-primary-dark); }
 
 /* ─── 数据概览 ─── */
 .stats-row {
@@ -312,10 +279,10 @@ onMounted(() => {
   justify-content: center;
   flex-shrink: 0;
 }
-.stat-icon-students { background: #F0F9FF; color: #409EFF; }
-.stat-icon-classes { background: #FFF5E6; color: #E6A030; }
-.stat-icon-courses { background: #F0FAF4; color: #52B87A; }
-.stat-icon-kb { background: #FFF0F0; color: #F56C6C; }
+.stat-icon-students { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
+.stat-icon-classes { background: var(--color-primary-bg); color: var(--color-primary-dark); }
+.stat-icon-courses { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
+.stat-icon-kb { background: #E8EEF9; color: var(--color-brand-navy); }
 
 .stat-info {
   display: flex;
@@ -361,13 +328,13 @@ onMounted(() => {
 .section-title {
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
+  color: var(--color-brand-ink);
   margin: 0;
 }
 .section-count {
   font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-  background: #F5F2ED;
+  color: var(--color-text-regular);
+  background: var(--color-bg-secondary);
   padding: 2px 10px;
   border-radius: 10px;
 }
@@ -413,7 +380,7 @@ onMounted(() => {
 .pending-count {
   font-size: var(--font-size-xs);
   color: #fff;
-  background: #F56C6C;
+  background: linear-gradient(120deg, var(--color-primary-light), var(--color-primary-dark));
   padding: 1px 8px;
   border-radius: 10px;
   font-weight: 600;
@@ -433,39 +400,47 @@ onMounted(() => {
   font-size: var(--font-size-sm);
 }
 
-/* ─── AI 建议 ─── */
+/* ─── AI 建议（advice 风格） ─── */
 .suggestion-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
 }
 .suggestion-item {
   display: flex;
   gap: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
+  padding: var(--space-md) var(--space-sm);
+  border-bottom: 1px solid var(--color-border-light);
+  align-items: flex-start;
   transition: all var(--transition-fast);
 }
+.suggestion-item:last-child { border-bottom: 0; }
 .suggestion-item:hover {
   background: var(--color-bg);
+  border-radius: var(--radius-md);
 }
 .sugg-icon {
-  font-size: 20px;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--color-secondary-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
   flex-shrink: 0;
-  margin-top: 2px;
 }
 .sugg-body {
   flex: 1;
 }
 .sugg-title {
   font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-brand-ink);
   margin-bottom: 2px;
 }
 .sugg-reason {
   font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
+  color: var(--color-text-regular);
   line-height: 1.6;
 }
 
@@ -521,12 +496,8 @@ onMounted(() => {
   .quick-grid {
     grid-template-columns: repeat(2, 1fr);
   }
-  .welcome-section {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .welcome-quote {
-    max-width: 100%;
+  .t-hi h1 {
+    font-size: 24px;
   }
 }
 </style>
