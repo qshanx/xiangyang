@@ -77,6 +77,28 @@ cp -a "$frontend_dir/dist" "$backup_dir/frontend-dist"
   npm prune --omit=dev
 )
 
+smoke_port="${RELEASE_SMOKE_PORT:-3002}"
+smoke_log="$release_dir/backend-startup-smoke.log"
+if ss -ltn "sport = :$smoke_port" | grep -q LISTEN; then
+  echo "发布启动验收端口已被占用: $smoke_port" >&2
+  exit 1
+fi
+(
+  cd "$release_dir/backend"
+  PORT="$smoke_port" node dist/main.js >"$smoke_log" 2>&1 &
+  smoke_pid=$!
+  trap 'kill "$smoke_pid" 2>/dev/null || true; wait "$smoke_pid" 2>/dev/null || true' EXIT
+  for attempt in {1..15}; do
+    if curl --fail --silent --show-error "http://127.0.0.1:$smoke_port/api/health" >/dev/null; then
+      exit 0
+    fi
+    sleep 1
+  done
+  cat "$smoke_log" >&2
+  echo "新版本后端未能通过切换前启动验收" >&2
+  exit 1
+)
+
 rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next" "$frontend_dir/dist.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
 cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"

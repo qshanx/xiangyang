@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common'
+import { Inject, Injectable, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { decrypt } from '../common/crypto.util'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
@@ -29,6 +29,8 @@ export type CourseGenerationAiResult = {
 
 type Fetcher = (url: string, options?: ProxyFetchOptions) => Promise<Response>
 
+const COURSE_GENERATION_FETCHER = Symbol('COURSE_GENERATION_FETCHER')
+
 /**
  * Course generation's private AI boundary.
  *
@@ -43,7 +45,7 @@ export class CourseGenerationAiService {
     private readonly adapterRegistry: AdapterRegistry,
     @Inject(CHAT_COMPLETION_PORT) private readonly chatCompletion: ChatCompletionPort,
     @Inject(COURSES_ADMIN_CHAT_GATEWAY_ROUTING) private readonly gatewayRouting: ChatGatewayRouting,
-    private readonly fetcher: Fetcher = proxyFetch,
+    @Optional() @Inject(COURSE_GENERATION_FETCHER) private readonly fetcher: Fetcher = proxyFetch,
   ) {}
 
   async completeJson(request: CourseGenerationAiRequest): Promise<CourseGenerationAiResult> {

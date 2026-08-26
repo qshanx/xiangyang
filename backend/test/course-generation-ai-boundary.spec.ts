@@ -2,8 +2,12 @@ import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { NestFactory } from '@nestjs/core'
 import { CourseGenerationAiService } from '../src/courses-admin/course-generation-ai.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+import { CHAT_COMPLETION_PORT } from '../src/learning-core/ports/chat-completion.port'
+import { AdapterRegistry } from '../src/ai-models/adapters/adapter-registry'
+import { COURSES_ADMIN_CHAT_GATEWAY_ROUTING } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
 
 test('Course generation uses a configured Gateway alias without exposing provider credentials', async () => {
   const requests: any[] = []
@@ -67,4 +71,23 @@ test('Course workflows retain a shallow AI interface with no provider fetch or k
   assert.doesNotMatch(source, /\bfetch\(/)
   assert.doesNotMatch(source, /decrypt\(/)
   assert.doesNotMatch(source, /encryptedApiKey|apiEndpoint/)
+})
+
+test('Course generation provider starts without a custom fetcher provider', async () => {
+  const app = await NestFactory.createApplicationContext({
+    module: class CourseGenerationSmokeModule {},
+    providers: [
+      CourseGenerationAiService,
+      { provide: 'PRISMA', useValue: {} },
+      { provide: AdapterRegistry, useValue: {} },
+      { provide: CHAT_COMPLETION_PORT, useValue: {} },
+      { provide: COURSES_ADMIN_CHAT_GATEWAY_ROUTING, useValue: ChatGatewayRouting.fromEnv({}) },
+    ],
+  }, { logger: false })
+
+  try {
+    assert.ok(app.get(CourseGenerationAiService))
+  } finally {
+    await app.close()
+  }
 })
