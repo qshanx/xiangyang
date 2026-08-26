@@ -94,10 +94,20 @@ cp -a "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"
 
 pm2 restart "$BACKEND_PM2_NAME" --update-env
 pm2 save
-curl --fail --silent --show-error \
-  --retry 5 --retry-delay 2 \
-  --header "Host: $HEALTH_HOST" \
-  "$HEALTH_URL" >/dev/null
+health_ok=0
+for attempt in {1..15}; do
+  if curl --fail --silent --show-error \
+    --header "Host: $HEALTH_HOST" \
+    "$HEALTH_URL" >/dev/null; then
+    health_ok=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$health_ok" -ne 1 ]]; then
+  echo "健康检查未在 30 秒内通过" >&2
+  exit 1
+fi
 
 trap - ERR
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
