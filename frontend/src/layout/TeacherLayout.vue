@@ -113,7 +113,7 @@
         <el-progress :percentage="100" :stroke-width="6" :status="batchStore.progress.failed > 0 ? 'exception' : 'success'" />
       </div>
       <div class="bmc-footer">
-        <span style="font-size:11px;color:#909399">点击查看详情</span>
+        <span style="font-size:11px;color:var(--color-text-secondary)">点击查看详情</span>
         <el-button text size="small" @click.stop="batchStore.reset()" style="font-size:11px;padding:0">关闭</el-button>
       </div>
     </div>
@@ -187,12 +187,12 @@ onMounted(async () => {
 /* ─── 教师端内容容器 ─── */
 .teacher-content { width: 100%; min-height: 100%; }
 .teacher-content :deep(.teacher-page) { width: 100%; margin: 0; padding: 0; box-sizing: border-box; }
-.teacher-content :deep(.ph-title) { font-size: 24px; font-weight: 700; color: #303133; margin: 0; line-height: 1.3; }
-.teacher-content :deep(.ph-desc) { font-size: 13px; color: #909399; margin: 6px 0 0; line-height: 1.5; }
+.teacher-content :deep(.ph-title) { font-size: 24px; font-weight: 700; color: var(--color-text-primary); margin: 0; line-height: 1.3; }
+.teacher-content :deep(.ph-desc) { font-size: 13px; color: var(--color-text-secondary); margin: 6px 0 0; line-height: 1.5; }
 .teacher-content :deep(.empty-state) { text-align: center; padding: 80px 20px; }
 .teacher-content :deep(.empty-state .empty-icon) { font-size: 48px; margin-bottom: 16px; }
-.teacher-content :deep(.empty-state h3) { font-size: 18px; font-weight: 600; color: #303133; margin: 0 0 8px; }
-.teacher-content :deep(.empty-state p) { font-size: 14px; color: #909399; margin: 0; }
+.teacher-content :deep(.empty-state h3) { font-size: 18px; font-weight: 600; color: var(--color-text-primary); margin: 0 0 8px; }
+.teacher-content :deep(.empty-state p) { font-size: 14px; color: var(--color-text-secondary); margin: 0; }
 </style>
 
 <!-- 全局悬浮卡片样式（非 scoped，用于 body Teleport） -->
@@ -201,10 +201,10 @@ onMounted(async () => {
 .batch-mini-card:hover { box-shadow: 0 6px 28px rgba(0,0,0,0.2); transform: translateY(-1px); }
 .batch-mini-done { border-left: 4px solid #5E9A0E; }
 .bmc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.bmc-title { font-size: 13px; font-weight: 600; color: #303133; }
+.bmc-title { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
 .bmc-icon { font-size: 16px; }
 .bmc-body { margin-bottom: 4px; }
-.bmc-progress-text { font-size: 12px; color: #909399; display: block; margin-bottom: 4px; }
+.bmc-progress-text { font-size: 12px; color: var(--color-text-secondary); display: block; margin-bottom: 4px; }
 .bmc-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
-.bmc-current { font-size: 11px; color: #909399; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.bmc-current { font-size: 11px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
 </style>

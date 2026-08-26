@@ -268,17 +268,17 @@ onMounted(async () => {
 .course-name {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--color-text-primary);
   flex: 1;
 }
 .course-grade {
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   white-space: nowrap;
 }
 .toggle-icon {
   font-size: 10px;
-  color: #909399;
+  color: var(--color-text-secondary);
   margin-left: 4px;
 }
 
@@ -291,7 +291,7 @@ onMounted(async () => {
 }
 .progress-label {
   font-size: 12px;
-  color: #606266;
+  color: var(--color-text-regular);
   white-space: nowrap;
   min-width: 56px;
 }
@@ -310,7 +310,7 @@ onMounted(async () => {
 }
 .progress-text {
   font-size: 12px;
-  color: #606266;
+  color: var(--color-text-regular);
   white-space: nowrap;
   min-width: 80px;
   text-align: right;
@@ -337,17 +337,17 @@ onMounted(async () => {
 }
 .stat-label {
   font-size: 11px;
-  color: #909399;
+  color: var(--color-text-secondary);
 }
 .stat-value {
   font-size: 14px;
   font-weight: 600;
-  color: #303133;
+  color: var(--color-text-primary);
 }
 .date-value {
   font-size: 12px;
   font-weight: 400;
-  color: #606266;
+  color: var(--color-text-regular);
 }
 
 /* ─── 章节/课时列表 ─── */
@@ -358,7 +358,7 @@ onMounted(async () => {
   padding: 10px 20px 6px 28px;
   font-size: 12px;
   font-weight: 600;
-  color: #606266;
+  color: var(--color-text-regular);
   background: #fafbfc;
   border-bottom: 1px solid #f0f0f0;
 }
@@ -397,7 +397,7 @@ onMounted(async () => {
 .lesson-title {
   display: block;
   font-size: 13px;
-  color: #303133;
+  color: var(--color-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -407,7 +407,7 @@ onMounted(async () => {
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   flex-shrink: 0;
 }
 .lesson-stat {
@@ -418,7 +418,7 @@ onMounted(async () => {
 }
 .lesson-date {
   font-size: 11px;
-  color: #909399;
+  color: var(--color-text-secondary);
   white-space: nowrap;
   min-width: 36px;
   text-align: center;

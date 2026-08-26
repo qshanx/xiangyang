@@ -63,7 +63,7 @@
               <span v-if="kb.selectable && kb.occupied" class="kb-occupied-hint">—— 当前指令已绑定</span>
             </el-option>
           </el-select>
-          <p style="font-size:11px;color:#909399;margin-top:4px">可多选。已被其他指令占用的知识库不可选。</p>
+          <p style="font-size:11px;color:var(--color-text-secondary);margin-top:4px">可多选。已被其他指令占用的知识库不可选。</p>
         </el-form-item>
         <el-form-item label="System Prompt" prop="systemPrompt">
           <el-input v-model="form.systemPrompt" type="textarea" :rows="8" placeholder="输入系统指令，定义 AI 助教的行为和回答风格" />
