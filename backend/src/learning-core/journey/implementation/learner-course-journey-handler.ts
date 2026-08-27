@@ -12,11 +12,13 @@ import type {
 import {
   LearnerCourseJourneyNotFound,
   type LearnerCourseJourneyReader,
+  type LearnerCourseGoalSourceSnapshot,
 } from './learner-course-journey-reader'
 import { LearningCoreError } from '../../public/v1/errors'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import type { LearnerCourseGoalSource } from './learner-course-goal-source'
 
-export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
+export class LearnerCourseJourneyHandler implements LearnerCourseJourney, LearnerCourseGoalSource {
   constructor(private readonly reader: LearnerCourseJourneyReader) {}
 
   read(query: LearnerCoursesQuery): Promise<LearnerCoursesResult>
@@ -45,6 +47,43 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
           error.resource === 'course' ? '课程不存在' : '课时不存在',
         )
       }
+      throw new LearningCoreError('dependency_unavailable', '课程旅程暂时不可用')
+    }
+  }
+
+  async readGoalSource(request: { actorRef: string; lessonRef: string }): Promise<LearnerCourseGoalSourceSnapshot> {
+    if (!isCanonicalNumericLearningRef(request.actorRef, 'student')) {
+      throw new LearningCoreError('forbidden', '仅学生可读取本人课程旅程')
+    }
+    if (!isCanonicalNumericLearningRef(request.lessonRef, 'lesson')) {
+      throw new LearningCoreError('invalid_command', '无效的课时引用')
+    }
+    try {
+      if (!this.reader.readGoalSource) throw new Error('missing_goal_source_reader')
+      const source = await this.reader.readGoalSource(request)
+      if (!this.isValidGoalSource(request.lessonRef, source)) throw new Error('invalid_goal_source')
+      return { ...source, contentRefs: [...source.contentRefs] }
+    } catch (error) {
+      if (error instanceof LearnerCourseJourneyNotFound) {
+        throw new LearningCoreError('not_found', '课时不存在')
+      }
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '课程旅程暂时不可用')
+    }
+  }
+
+  async checkBoundSource(request: { actorRef: string; binding: { lessonRef: string; courseRef: string } }) {
+    if (!isCanonicalNumericLearningRef(request.actorRef, 'student')
+      || !isCanonicalNumericLearningRef(request.binding.lessonRef, 'lesson')
+      || !isCanonicalNumericLearningRef(request.binding.courseRef, 'course')) return 'missing' as const
+    try {
+      const reader = this.reader as typeof this.reader & {
+        checkBoundSource?: LearnerCourseGoalSource['checkBoundSource']
+      }
+      if (!reader.checkBoundSource) throw new Error('missing_bound_source_reader')
+      return await reader.checkBoundSource(request)
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '课程旅程暂时不可用')
     }
   }
@@ -101,7 +140,7 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
           ))
         ))
     }
-    if (query.view !== 'lesson') return false
+    if (query.view !== 'lesson' || result.view !== 'lesson') return false
     const lesson = result.lesson
     return isCanonicalNumericLearningRef(lesson.lessonRef, 'lesson')
       && lesson.lessonRef === query.lessonRef
@@ -121,6 +160,16 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney {
       )
       && (lesson.previousLesson === undefined || this.isNavigation(lesson.previousLesson))
       && (lesson.nextLesson === undefined || this.isNavigation(lesson.nextLesson))
+  }
+
+  private isValidGoalSource(expectedLessonRef: string, source: LearnerCourseGoalSourceSnapshot): boolean {
+    return source.lessonRef === expectedLessonRef
+      && isCanonicalNumericLearningRef(source.courseRef, 'course')
+      && this.isText(source.lessonTitle)
+      && Array.isArray(source.contentRefs)
+      && source.contentRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))
+      && new Set(source.contentRefs).size === source.contentRefs.length
+      && this.isText(source.lessonEligibilityRevision)
   }
 
   private isNavigation(value: {

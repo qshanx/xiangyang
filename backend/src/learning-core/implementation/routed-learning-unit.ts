@@ -21,6 +21,14 @@ import type {
   ReinforcementPracticeQuestionsProjection,
   ReinforcementPracticeQuestionsQuery,
   SubmitReinforcementPracticeCommand,
+  LearningRoundPreview,
+  LearningRoundPreviewQuery,
+  LearningRoundQuery,
+  LearningRoundCommandResult,
+  LearningRoundResult,
+  StartLearningRoundCommand,
+  PauseLearningRoundCommand,
+  ResumeLearningRoundCommand,
   TeachbackOutcome,
   VariantPracticeOutcome,
 } from '../public/v1'
@@ -52,11 +60,28 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly paperAssessment?: PaperAssessmentHandler,
     private readonly spacedRetestQuestions?: SpacedRetestQuestionReader,
     private readonly reinforcementPractice?: ReinforcementPracticeHandler,
+    private readonly learningRound?: {
+      read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
+      read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+      execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
+      execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
+      execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
+    },
   ) {}
 
   async read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
   async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
-  async read(query: SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery): Promise<SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection> {
+  async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
+  async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+  async read(query: SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery): Promise<SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+    if (query.view === 'learning_round_preview') {
+      if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      return this.learningRound.read(query)
+    }
+    if (query.view === 'learning_round') {
+      if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      return this.learningRound.read(query)
+    }
     if (query.view === 'spaced_retest_questions') {
       if (!this.spacedRetestQuestions) throw new LearningCoreError('dependency_unavailable', '间隔复测题目服务暂不可用')
       return this.spacedRetestQuestions.read(query)
@@ -74,9 +99,24 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
+  execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
+  execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
+  execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand,
-  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome> {
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
+    if (command.type === 'start_learning_round') {
+      if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      return this.learningRound.execute(command)
+    }
+    if (command.type === 'pause_learning_round') {
+      if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      return this.learningRound.execute(command)
+    }
+    if (command.type === 'resume_learning_round') {
+      if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      return this.learningRound.execute(command)
+    }
     if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment') {
       if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
       return command.type === 'prepare_paper_assessment'

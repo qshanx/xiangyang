@@ -52,6 +52,7 @@ test('every student and parent HTTP controller declares its required active role
     ['src/family-learning/family-learning.controller.ts', 'parent'],
     ['src/student-v2/student-v2.controller.ts', 'student'],
     ['src/student/student-paper-assessment.controller.ts', 'student'],
+    ['src/student/student-learning-round.controller.ts', 'student'],
     ['src/student/student-learning-projection.controller.ts', 'student'],
     ['src/student/student-course-progress.controller.ts', 'student'],
     ['src/student/student-wrong-question-book.controller.ts', 'student'],

@@ -8,6 +8,10 @@ import { PrismaContentAccessAdapter } from './adapters/prisma-content-access'
 import { PrismaContentCatalog } from './adapters/prisma-content-catalog'
 import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
 import { CONTENT_ACCESS, type ContentAccess } from './implementation/content-access'
+import {
+  LEARNING_ROUND_CONTENT,
+  PrismaLearningRoundContentSupply,
+} from './implementation/learning-round-content'
 import { CONTENT_CATALOG, CONTENT_SUPPLY } from './public/v1'
 
 @Module({
@@ -47,7 +51,12 @@ import { CONTENT_CATALOG, CONTENT_SUPPLY } from './public/v1'
       ),
       inject: ['PRISMA', CONTENT_ACCESS],
     },
+    {
+      provide: LEARNING_ROUND_CONTENT,
+      useFactory: (prisma: PrismaClient, access: ContentAccess) => new PrismaLearningRoundContentSupply(prisma as any, access),
+      inject: ['PRISMA', CONTENT_ACCESS],
+    },
   ],
-  exports: [CONTENT_CATALOG, CONTENT_SUPPLY],
+  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, LEARNING_ROUND_CONTENT],
 })
 export class ContentSupplyNestModule {}

@@ -197,6 +197,45 @@ test('the learner course journey hides missing or inaccessible detail behind not
   )
 })
 
+test('the private learning-goal source fails closed for an unavailable, revoked, or broken bound lesson', async () => {
+  const journey = new LearnerCourseJourneyHandler(new InMemoryLearnerCourseJourneyReader({
+    'student:8': {
+      courses: [],
+      goalSourcesByRef: {
+        'lesson:21': {
+          lessonRef: 'lesson:21',
+          courseRef: 'course:3',
+          lessonTitle: '有理数',
+          contentRefs: ['knowledge-base:4'],
+          lessonEligibilityRevision: 'revision-21',
+        },
+      },
+      boundSourceStatesByRef: { 'lesson:21': 'revoked' },
+    },
+  }))
+
+  await assert.rejects(
+    () => journey.readGoalSource({ actorRef: 'student:8', lessonRef: 'lesson:404' }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+  assert.equal(await journey.checkBoundSource({
+    actorRef: 'student:8', binding: { lessonRef: 'lesson:21', courseRef: 'course:3' },
+  }), 'revoked')
+
+  const broken = new LearnerCourseJourneyHandler({
+    read: async () => ({ view: 'courses', courses: [] }),
+    checkBoundSource: async () => { throw new Error('database secret') },
+  })
+  await assert.rejects(
+    () => broken.checkBoundSource({
+      actorRef: 'student:8', binding: { lessonRef: 'lesson:21', courseRef: 'course:3' },
+    }),
+    (error: unknown) => error instanceof LearningCoreError
+      && error.code === 'dependency_unavailable'
+      && !error.message.includes('secret'),
+  )
+})
+
 test('the learner course journey rejects malformed dependency output', async () => {
   const baseCourse = {
     courseRef: 'course:3',

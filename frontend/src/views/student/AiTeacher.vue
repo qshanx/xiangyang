@@ -1,5 +1,5 @@
 <template>
-<div class="ai-teacher-page">
+<div class="ai-teacher-page" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
   <PageHeader title="老师对话" description="与AI老师进行学习交流" />
   <div class="ai-teacher-layout">
     <div class="conversation-sidebar">
@@ -54,6 +54,34 @@
       </div>
 
       <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
+
+      <section ref="learningRoundPanel" v-if="isLearningRoundReleased && hasLearningRoundContext && roundState.status !== 'disabled'" class="learning-round-panel" aria-live="polite" aria-label="AI 教练学习轮次" tabindex="-1">
+        <div class="learning-round-copy">
+          <strong>AI 教练学习轮次</strong>
+          <p v-if="roundState.status === 'loading'">正在同步本课学习目标…</p>
+          <p v-else-if="roundState.status === 'failed'">
+            学习目标暂时不可用。
+            <button v-if="!roundState.recoveryAction" type="button" class="round-link-button" @click="initializeLearningRound">重试</button>
+            <button v-else type="button" class="round-link-button" @click="returnToLesson">返回课时</button>
+          </p>
+          <template v-else-if="roundState.round">
+            <p>{{ roundState.round.target.lessonTitle }} · {{ roundState.round.target.knowledgePointTitle }} · {{ roundState.round.phase === 'explanation' ? '讲解中' : roundState.round.phase }}</p>
+            <p>学习路线：{{ completionPathText(roundState.round.target.completionPath) }}</p>
+            <div class="round-actions">
+              <button v-if="roundState.round.state === 'active'" type="button" class="round-button secondary" @click="pauseLearningRound">暂停本轮</button>
+              <button v-else-if="roundState.round.state === 'paused'" type="button" class="round-button primary" @click="resumeLearningRound($event)">继续本轮</button>
+            </div>
+          </template>
+          <p v-else-if="roundState.preview">学习路线：{{ completionPathText(roundState.preview.target.completionPath) }}</p>
+          <template v-if="showRoundPreview">
+            <label class="round-target-label" for="round-knowledge-point">本轮目标</label>
+            <select id="round-knowledge-point" v-model="selectedRoundKnowledgePoint" class="round-target-select" @change="refreshLearningRoundPreview">
+              <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="readRoundRefId(candidate.knowledgePointRef)">{{ candidate.title }}</option>
+            </select>
+            <button v-if="canStartLearningRound" type="button" class="round-button primary" @click="startLearningRound($event)">开始学习</button>
+          </template>
+        </div>
+      </section>
 
       <div v-if="connectionError" class="connection-error-banner">
         ⚠️ 网络连接异常，正在尝试重新连接...
@@ -255,25 +283,197 @@
     </div>
   </div>
 </div>
+<Teleport to="body">
+  <div v-if="roundState.confirmation" class="round-confirm-backdrop" @click.self="cancelLearningRoundSwitch">
+    <section ref="switchDialog" class="round-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="round-switch-title" aria-describedby="round-switch-description" tabindex="-1" @keydown="onLearningRoundDialogKeydown">
+      <h2 id="round-switch-title">确认切换学习目标</h2>
+      <p id="round-switch-description" aria-live="assertive">当前学习轮次会暂停，然后开始新的目标。</p>
+      <div class="round-confirm-actions">
+        <button type="button" class="round-button secondary" @click="cancelLearningRoundSwitch">取消</button>
+        <button ref="confirmSwitchButton" type="button" class="round-button primary" @click="confirmLearningRoundSwitch">确认切换</button>
+      </div>
+    </section>
+  </div>
+</Teleport>
 </template>
 
 <script setup lang="ts">
 import PageHeader from '@/components/PageHeader.vue'
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentProfile } from '@/api/student'
+import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentProfile, learningRoundApi } from '@/api/student'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import MarkdownIt from 'markdown-it'
 import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
+import { createLearningRoundResource } from '@/modules/learning-round'
+import { isLearningRoundReleased } from '@/config/learning-round-release'
 
 // ─── Markdown-it instance ───
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 const route = useRoute()
+const router = useRouter()
 const activeTaskId = computed(() => {
   const value = Number(route.query.taskId)
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
+})
+
+// 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
+const roundLessonId = computed(() => {
+  const value = Number(route.query.lessonId)
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+})
+const learningRound = createLearningRoundResource(learningRoundApi)
+const roundState = learningRound.state
+const selectedRoundKnowledgePoint = ref<number | undefined>()
+const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonId.value || roundState.value.round))
+const learningRoundPanel = ref<HTMLElement | null>(null)
+const switchDialog = ref<HTMLElement | null>(null)
+const confirmSwitchButton = ref<HTMLButtonElement | null>(null)
+const switchTrigger = ref<HTMLElement | null>(null)
+const pendingResume = ref<{ roundId: number; expectedRoundVersion: number } | null>(null)
+let switchExitFocus: 'trigger' | 'panel' = 'trigger'
+const showRoundPreview = computed(() => {
+  return Boolean(roundState.value.preview)
+})
+const canStartLearningRound = computed(() => {
+  const preview = roundState.value.preview
+  if (!preview) return false
+  const current = roundState.value.round
+  return !current || current.target.lessonRef !== preview.target.lessonRef
+    || current.target.knowledgePointRef !== preview.target.knowledgePointRef
+})
+
+function readRoundRefId(value: string) {
+  const match = /:[1-9]\d*$/.exec(value)
+  return match ? Number(match[0].slice(1)) : 0
+}
+
+function completionPathText(path: readonly string[]) {
+  const labels: Record<string, string> = {
+    explanation: '讲解',
+    micro_assessment: '微测',
+    teachback: '费曼讲解',
+    spaced_retest: '间隔复测',
+  }
+  return path.map(step => labels[step] || step).join(' → ')
+}
+
+async function initializeLearningRound() {
+  await learningRound.loadCurrent()
+  if (roundState.value.status === 'ready' && roundLessonId.value) await refreshLearningRoundPreview()
+}
+
+async function refreshLearningRoundPreview() {
+  if (!roundLessonId.value) return
+  const selected = selectedRoundKnowledgePoint.value
+  await learningRound.loadPreview(roundLessonId.value, selected)
+  if (roundState.value.preview && selectedRoundKnowledgePoint.value === undefined) {
+    selectedRoundKnowledgePoint.value = readRoundRefId(roundState.value.preview.recommendedKnowledgePointRef)
+  }
+}
+
+function captureSwitchTrigger(event?: Event) {
+  const target = event?.currentTarget
+  if (target instanceof HTMLElement) switchTrigger.value = target
+}
+
+async function startLearningRound(event?: Event) {
+  captureSwitchTrigger(event)
+  const preview = roundState.value.preview
+  if (!preview || !roundLessonId.value) return
+  pendingResume.value = null
+  await learningRound.start({
+    lessonId: roundLessonId.value,
+    ...(selectedRoundKnowledgePoint.value ? { knowledgePointId: selectedRoundKnowledgePoint.value } : {}),
+    expectedGoalVersion: preview.goalVersion,
+  })
+}
+
+async function pauseLearningRound() {
+  const current = roundState.value.round
+  if (!current) return
+  await learningRound.pause(readRoundRefId(current.roundRef), current.roundVersion)
+}
+
+async function resumeLearningRound(event?: Event) {
+  captureSwitchTrigger(event)
+  const current = roundState.value.round
+  if (!current) return
+  pendingResume.value = { roundId: readRoundRefId(current.roundRef), expectedRoundVersion: current.roundVersion }
+  await learningRound.resume(readRoundRefId(current.roundRef), current.roundVersion)
+}
+
+async function confirmLearningRoundSwitch() {
+  const confirmation = roundState.value.confirmation
+  if (!confirmation) return
+  switchExitFocus = 'panel'
+  if (pendingResume.value) {
+    const pending = pendingResume.value
+    await learningRound.resume(pending.roundId, pending.expectedRoundVersion, confirmation.action)
+    return
+  }
+  const preview = roundState.value.preview
+  if (!preview || !roundLessonId.value) return
+  await learningRound.start({
+    lessonId: roundLessonId.value,
+    ...(selectedRoundKnowledgePoint.value ? { knowledgePointId: selectedRoundKnowledgePoint.value } : {}),
+    expectedGoalVersion: preview.goalVersion,
+    confirmSwitch: confirmation.action,
+  })
+}
+
+function cancelLearningRoundSwitch() {
+  switchExitFocus = 'trigger'
+  pendingResume.value = null
+  learningRound.dismissConfirmation()
+}
+
+function returnToLesson() {
+  const action = roundState.value.recoveryAction
+  if (!action || action.code !== 'return_to_lesson') return
+  const lessonId = readRoundRefId(action.lessonRef)
+  if (lessonId > 0) void router.push(`/student/lesson/${lessonId}`)
+}
+
+function onLearningRoundDialogKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelLearningRoundSwitch()
+    return
+  }
+  if (event.key !== 'Tab') return
+  const focusable = Array.from(switchDialog.value?.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  ) || []).filter(element => !element.hasAttribute('aria-hidden'))
+  if (focusable.length === 0) return
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+watch(() => roundState.value.confirmation, async (confirmation, previous) => {
+  if (confirmation) {
+    await nextTick()
+    confirmSwitchButton.value?.focus()
+    return
+  }
+  if (previous) {
+    pendingResume.value = null
+    await nextTick()
+    const trigger = switchTrigger.value
+    if (switchExitFocus === 'trigger' && trigger?.isConnected) trigger.focus()
+    else learningRoundPanel.value?.focus()
+    switchTrigger.value = null
+    switchExitFocus = 'trigger'
+  }
 })
 
 // ─── Session state ───
@@ -1078,6 +1278,7 @@ async function sendMessage(skipUserPush?: boolean) {
 }
 
 onMounted(async () => {
+  if (isLearningRoundReleased) void initializeLearningRound()
   await loadStudentGrade()
   await loadAvailableModels()
   await loadSubjects()
@@ -1094,6 +1295,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   stopHealthCheck()
+  learningRound.dispose()
 })
 </script>
 
@@ -1134,6 +1336,23 @@ onUnmounted(() => {
 .badge-off { background: #FFF0F0; color: #E54545; }
 .subject-selector { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-lg); border-bottom: 1px solid var(--color-border-light); background: var(--color-bg); }
 .task-learning-banner { padding: 8px var(--space-lg); background: #FFF6E0; border-bottom: 1px solid #FFE1A8; color: #9A6200; font-size: var(--font-size-sm); }
+.learning-round-panel { padding: 10px var(--space-lg); border-bottom: 1px solid #BFDFA8; background: #F3FAE9; color: var(--color-text-primary); }
+.learning-round-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.learning-round-copy strong { font-size: var(--font-size-sm); }
+.learning-round-copy p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+.round-actions { display: inline-flex; gap: 8px; }
+.round-button, .round-link-button { border: 1px solid var(--color-primary); border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600; }
+.round-button { padding: 6px 10px; }
+.round-button.primary { background: var(--color-primary); color: #fff; }
+.round-button.secondary, .round-link-button { background: #fff; color: var(--color-primary); }
+.round-link-button { padding: 1px 5px; }
+.round-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 45%); }
+.round-confirm-dialog { width: min(100%, 420px); border-radius: 10px; padding: 20px; background: #fff; box-shadow: 0 16px 40px rgb(0 0 0 / 22%); outline: none; }
+.round-confirm-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.round-confirm-dialog p { margin: 0; line-height: 1.6; }
+.round-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.round-target-label { font-size: 12px; color: var(--color-text-secondary); }
+.round-target-select { max-width: 240px; min-height: 30px; border: 1px solid var(--color-border); border-radius: 6px; background: #fff; padding: 0 8px; }
 .subj-label { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .subj-tag { padding: 4px 14px; border: 1px solid var(--color-border); border-radius: 14px; font-size: var(--font-size-xs); cursor: pointer; color: var(--color-text-regular); }
 .subj-tag:hover { border-color: var(--color-primary); color: var(--color-primary); }
@@ -1267,6 +1486,10 @@ onUnmounted(() => {
 .msg-text { overflow-x: auto; }
 
 @media (max-width: 768px) {
+  .ai-teacher-layout { flex-direction: column; overflow: visible; }
+  .conversation-sidebar { width: 100%; max-height: 160px; }
+  .learning-round-copy { align-items: flex-start; }
+  .round-target-select { width: 100%; max-width: none; }
   .msg-text :deep(table) { min-width: 480px; font-size: 13px; }
   .msg-text :deep(th),
   .msg-text :deep(td) { padding: 8px 10px; }

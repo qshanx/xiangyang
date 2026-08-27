@@ -1,0 +1,464 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { LearningCoreError, type LearningRoundCommandResult, type LearningRoundResult } from '../src/learning-core/public/v1'
+import {
+  InMemoryLearningRoundStore,
+  LearningRoundHandler,
+  type LearningRoundGoalCatalog,
+  type LearningRoundGoalContent,
+  type LearningRoundLessonSource,
+} from '../src/learning-core/round/implementation/learning-round-handler'
+
+const context = (key: string) => ({
+  requestId: `request-${key}`,
+  correlationId: `correlation-${key}`,
+  idempotencyKey: key,
+  occurredAt: '2026-08-28T00:00:00.000Z',
+})
+
+function asRound(result: LearningRoundCommandResult): LearningRoundResult {
+  if ('view' in result) assert.fail('this command is not expected to require a switch confirmation')
+  return result
+}
+
+function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' | 'revoked' | 'missing' } = {}) {
+  let sourceCalls = 0
+  let sourceReads = 0
+  let catalogReads = 0
+  let sourceState = options.sourceState || 'authorized'
+  let lessonEligibilityRevision = 'lesson-eligible-v1'
+  let contentRevision = 'content-v1'
+  let contentState: 'authorized' | 'revoked' | 'missing' = 'authorized'
+  let membershipRevision = 'membership-v1'
+  let catalogCandidates = [
+    { knowledgePointRef: 'knowledge-point:7', title: '分数表示的意义', revision: 'point-7-v1' },
+    { knowledgePointRef: 'knowledge-point:8', title: '分子与分母', revision: 'point-8-v1' },
+  ]
+  const source: LearningRoundLessonSource = {
+    async readGoalSource() {
+      sourceCalls += 1
+      sourceReads += 1
+      if (sourceState !== 'authorized') throw new LearningCoreError('not_found', 'source unavailable')
+      return {
+        lessonRef: 'lesson:10',
+        courseRef: 'course:2',
+        lessonTitle: '分数的意义',
+        contentRefs: ['knowledge-base:4'],
+        lessonEligibilityRevision,
+      }
+    },
+    async checkBoundSource() {
+      sourceCalls += 1
+      return sourceState
+    },
+  }
+  const content: LearningRoundGoalContent = {
+    async resolveGoalContent() {
+      if (contentState === 'revoked') throw new LearningCoreError('forbidden', 'textbook access revoked')
+      if (contentState === 'missing') throw new LearningCoreError('not_found', 'textbook removed')
+      return [{ contentRef: 'knowledge-base:4', revisionRef: contentRevision }]
+    },
+  }
+  const catalog: LearningRoundGoalCatalog = {
+    async listLessonKnowledgePoints() {
+      catalogReads += 1
+      return {
+        membershipRevision,
+        candidates: catalogCandidates,
+      }
+    },
+  }
+  const store = new InMemoryLearningRoundStore()
+  return {
+    store,
+    sourceCalls: () => sourceCalls,
+    sourceReads: () => sourceReads,
+    catalogReads: () => catalogReads,
+    setSourceState: (state: 'authorized' | 'revoked' | 'missing') => { sourceState = state },
+    setLessonEligibilityRevision: (revision: string) => { lessonEligibilityRevision = revision },
+    setContentRevision: (revision: string) => { contentRevision = revision },
+    setContentState: (state: 'authorized' | 'revoked' | 'missing') => { contentState = state },
+    setMembershipRevision: (revision: string) => { membershipRevision = revision },
+    setCatalogCandidates: (candidates: typeof catalogCandidates) => { catalogCandidates = candidates },
+    handler: new LearningRoundHandler({
+      store,
+      lessonSource: source,
+      content,
+      catalog,
+      isEnabled: () => options.enabled !== false,
+    }),
+  }
+}
+
+test('round feature is closed by default before every owner or store call', async () => {
+  const fixture = createHandler({ enabled: false })
+  await assert.rejects(
+    fixture.handler.read({
+      view: 'learning_round_preview',
+      actor: { actorId: 'student:1', role: 'student' },
+      context: context('disabled-read'),
+      lessonRef: 'lesson:10',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'feature_disabled',
+  )
+  assert.equal(fixture.sourceCalls(), 0)
+  assert.equal(fixture.store.writeCount, 0)
+})
+
+test('a self-lesson round previews without writing, starts explicitly, pauses, resumes, and replays exactly', async () => {
+  const { handler, store } = createHandler()
+  const preview = await handler.read({
+    view: 'learning_round_preview',
+    actor: { actorId: 'student:1', role: 'student' },
+    context: context('preview'),
+    lessonRef: 'lesson:10',
+  })
+  assert.equal(preview.view, 'learning_round_preview')
+  assert.equal(preview.recommendedKnowledgePointRef, 'knowledge-point:7')
+  assert.equal(store.writeCount, 0)
+
+  const started = asRound(await handler.execute({
+    type: 'start_learning_round',
+    actor: { actorId: 'student:1', role: 'student' },
+    context: context('start'),
+    lessonRef: 'lesson:10',
+    knowledgePointRef: 'knowledge-point:7',
+    expectedGoalVersion: preview.goalVersion,
+  }))
+  assert.equal(started.state, 'active')
+  assert.equal(started.phase, 'explanation')
+  assert.equal(started.primaryAction.code, 'pause_learning')
+  const writesAfterStart = store.writeCount
+  assert.equal(writesAfterStart, 2, 'start persists its round and command receipt')
+
+  const replay = await handler.execute({
+    type: 'start_learning_round',
+    actor: { actorId: 'student:1', role: 'student' },
+    context: context('start'),
+    lessonRef: 'lesson:10',
+    knowledgePointRef: 'knowledge-point:7',
+    expectedGoalVersion: preview.goalVersion,
+  })
+  assert.deepEqual(replay, started)
+  assert.equal(store.writeCount, writesAfterStart, 'same idempotency key is a pure replay')
+
+  const paused = await handler.execute({
+    type: 'pause_learning_round',
+    actor: { actorId: 'student:1', role: 'student' },
+    context: context('pause'),
+    roundRef: started.roundRef,
+    expectedRoundVersion: started.roundVersion,
+  })
+  assert.equal(paused.state, 'paused')
+  const resumed = asRound(await handler.execute({
+    type: 'resume_learning_round',
+    actor: { actorId: 'student:1', role: 'student' },
+    context: context('resume'),
+    roundRef: started.roundRef,
+    expectedRoundVersion: paused.roundVersion,
+  }))
+  assert.equal(resumed.state, 'active')
+  const pausedReplay = await handler.execute({
+    type: 'pause_learning_round',
+    actor: { actorId: 'student:1', role: 'student' },
+    context: context('pause'),
+    roundRef: started.roundRef,
+    expectedRoundVersion: started.roundVersion,
+  })
+  assert.deepEqual(pausedReplay, paused, 'a later transition cannot invalidate an exact same-key replay')
+  await assert.rejects(
+    handler.execute({
+      type: 'resume_learning_round',
+      actor: { actorId: 'student:1', role: 'student' },
+      context: context('pause'),
+      roundRef: started.roundRef,
+      expectedRoundVersion: paused.roundVersion,
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+  const current = await handler.read({
+    view: 'learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('current'),
+  })
+  assert.equal(current.view, 'learning_round')
+  assert.equal(current.round?.roundRef, resumed.roundRef)
+  assert.equal(current.round?.roundVersion, resumed.roundVersion)
+  assert.equal(current.round?.state, 'active')
+  assert.equal(current.round?.correlationId, 'correlation-current')
+})
+
+test('starting another target returns a server-confirmation contract and a stale confirmation cannot pause a newer active round', async () => {
+  const fixture = createHandler()
+  const preview = await fixture.handler.read({
+    view: 'learning_round_preview', actor: { actorId: 'student:1', role: 'student' }, context: context('first-preview'), lessonRef: 'lesson:10',
+  })
+  const first = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('first-start'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion,
+  }))
+  const secondPreview = await fixture.handler.read({ view: 'learning_round_preview', actor: { actorId: 'student:1', role: 'student' }, context: context('second-preview'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8' })
+  const confirmation = await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('switch-needs-confirmation'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: secondPreview.goalVersion,
+  }) as any
+  assert.equal(confirmation.view, 'learning_round_switch_confirmation')
+  assert.equal(confirmation.activeRound.roundRef, first.roundRef)
+  assert.equal(confirmation.action.code, 'confirm_switch')
+
+  const paused = await fixture.handler.execute({
+    type: 'pause_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('advance-pause'), roundRef: first.roundRef, expectedRoundVersion: first.roundVersion,
+  })
+  const resumed = asRound(await fixture.handler.execute({
+    type: 'resume_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('advance-resume'), roundRef: first.roundRef, expectedRoundVersion: paused.roundVersion,
+  }))
+  const staleConfirmation = await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('switch-confirm-stale'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: secondPreview.goalVersion,
+    confirmSwitch: confirmation.action,
+  }) as any
+  assert.equal(staleConfirmation.view, 'learning_round_switch_confirmation')
+  assert.equal(staleConfirmation.activeRound.roundVersion, resumed.roundVersion)
+  assert.equal(fixture.store.rounds.find(round => round.roundRef === first.roundRef)?.state, 'active')
+
+  const switched = await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('switch-confirm-current'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: secondPreview.goalVersion,
+    confirmSwitch: staleConfirmation.action,
+  }) as any
+  assert.equal(switched.state, 'active')
+  assert.equal(fixture.store.rounds.find(round => round.roundRef === first.roundRef)?.state, 'paused')
+})
+
+test('preview reads its goal owners once and durable start receipt rechecks persisted binding before replay', async () => {
+  const fixture = createHandler()
+  const preview = await fixture.handler.read({
+    view: 'learning_round_preview', actor: { actorId: 'student:1', role: 'student' }, context: context('single-snapshot'), lessonRef: 'lesson:10',
+  })
+  assert.equal(fixture.sourceReads(), 1)
+  assert.equal(fixture.catalogReads(), 1)
+  await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('durable-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+  })
+  fixture.setSourceState('revoked')
+  await assert.rejects(
+    fixture.handler.execute({
+      type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('durable-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden',
+  )
+})
+
+test('a start receipt rejects a current target revision instead of returning an old snapshot', async () => {
+  const fixture = createHandler()
+  const preview = await fixture.handler.read({
+    view: 'learning_round_preview', actor: { actorId: 'student:1', role: 'student' }, context: context('revision-preview'), lessonRef: 'lesson:10',
+  })
+  await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('revision-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+  })
+  fixture.setContentRevision('content-v2')
+  await assert.rejects(
+    fixture.handler.execute({
+      type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('revision-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
+})
+
+test('persisted round reads and receipt replay preserve a bound-source missing as not_found recovery', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({
+    view: 'learning_round_preview', actor, context: context('safe-preview'), lessonRef: 'lesson:10',
+  })
+  const start = {
+    type: 'start_learning_round' as const, actor, context: context('safe-start'),
+    lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion,
+  }
+  const round = asRound(await fixture.handler.execute(start))
+  fixture.setSourceState('missing')
+
+  for (const operation of [
+    () => fixture.handler.read({ view: 'learning_round' as const, actor, context: context('safe-current') }),
+    () => fixture.handler.read({ view: 'learning_round' as const, actor, context: context('safe-specific'), roundRef: round.roundRef }),
+    () => fixture.handler.execute(start),
+  ]) {
+    await assert.rejects(operation, (error: unknown) => error instanceof LearningCoreError
+      && error.code === 'not_found'
+      && (error.details as any)?.recoveryAction?.code === 'return_to_lesson'
+      && (error.details as any)?.recoveryAction?.lessonRef === 'lesson:10')
+  }
+})
+
+test('all round command structure is rejected before a receipt can replay it', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('structure-preview'), lessonRef: 'lesson:10' })
+  const command = {
+    type: 'start_learning_round' as const,
+    actor,
+    context: context('structure-replay'),
+    lessonRef: 'lesson:10',
+    expectedGoalVersion: preview.goalVersion,
+  }
+  await fixture.handler.execute(command)
+  for (const malformed of [
+    { ...command, lessonRef: 'lesson:01' },
+    { ...command, knowledgePointRef: '' },
+    { ...command, expectedGoalVersion: 'not-a-hash' },
+    { ...command, confirmSwitch: { code: 'confirm_switch', activeRoundRef: 'learning-round:01', expectedRoundVersion: 1 } },
+  ]) {
+    await assert.rejects(
+      () => fixture.handler.execute(malformed as any),
+      (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+    )
+  }
+})
+
+test('persisted round owner contracts fail closed for textbook/catalog mutations but preserve a display-only rename', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('owner-preview'), lessonRef: 'lesson:10' })
+  const started = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('owner-start'), lessonRef: 'lesson:10',
+    knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion,
+  }))
+  fixture.setCatalogCandidates([
+    { knowledgePointRef: 'knowledge-point:7', title: '分数概念（新文案）', revision: 'point-7-v1' },
+    { knowledgePointRef: 'knowledge-point:8', title: '分子与分母', revision: 'point-8-v1' },
+  ])
+  const renamed = await fixture.handler.read({ view: 'learning_round', actor, context: context('owner-rename'), roundRef: started.roundRef })
+  assert.equal(renamed.round?.target.knowledgePointTitle, '分数概念（新文案）')
+
+  fixture.setCatalogCandidates([{ knowledgePointRef: 'knowledge-point:8', title: '分子与分母', revision: 'point-8-v1' }])
+  await assert.rejects(
+    () => fixture.handler.read({ view: 'learning_round', actor, context: context('owner-kp-deleted'), roundRef: started.roundRef }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state'
+      && (error.details as any)?.recoveryAction?.lessonRef === 'lesson:10',
+  )
+  fixture.setCatalogCandidates([
+    { knowledgePointRef: 'knowledge-point:7', title: '分数概念（新文案）', revision: 'point-7-v1' },
+    { knowledgePointRef: 'knowledge-point:8', title: '分子与分母', revision: 'point-8-v1' },
+  ])
+  fixture.setContentState('missing')
+  await assert.rejects(
+    () => fixture.handler.read({ view: 'learning_round', actor, context: context('owner-textbook-missing'), roundRef: started.roundRef }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state'
+      && (error.details as any)?.recoveryAction?.lessonRef === 'lesson:10',
+  )
+  fixture.setContentState('revoked')
+  await assert.rejects(
+    () => fixture.handler.read({ view: 'learning_round', actor, context: context('owner-textbook-revoked'), roundRef: started.roundRef }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden'
+      && (error.details as any)?.recoveryAction?.lessonRef === 'lesson:10',
+  )
+})
+
+test('persisted target invalidates every version fact but not a display-only title', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('version-facts-preview'), lessonRef: 'lesson:10' })
+  const started = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('version-facts-start'), lessonRef: 'lesson:10',
+    knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion,
+  }))
+  const expectInvalid = async (suffix: string) => assert.rejects(
+    () => fixture.handler.read({ view: 'learning_round', actor, context: context(`version-${suffix}`), roundRef: started.roundRef }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state'
+      && (error.details as any)?.recoveryAction?.lessonRef === 'lesson:10',
+  )
+  fixture.setLessonEligibilityRevision('lesson-eligible-v2')
+  await expectInvalid('eligibility')
+  fixture.setLessonEligibilityRevision('lesson-eligible-v1')
+  fixture.setCatalogCandidates([
+    { knowledgePointRef: 'knowledge-point:7', title: '分数表示的意义', revision: 'point-7-v2' },
+    { knowledgePointRef: 'knowledge-point:8', title: '分子与分母', revision: 'point-8-v1' },
+  ])
+  await expectInvalid('selected-revision')
+  fixture.setCatalogCandidates([
+    { knowledgePointRef: 'knowledge-point:7', title: '分数概念（新文案）', revision: 'point-7-v1' },
+    { knowledgePointRef: 'knowledge-point:8', title: '分子与分母', revision: 'point-8-v1' },
+  ])
+  const renamed = await fixture.handler.read({ view: 'learning_round', actor, context: context('version-rename'), roundRef: started.roundRef })
+  assert.equal(renamed.round?.target.knowledgePointTitle, '分数概念（新文案）')
+})
+
+test('round commands require canonical context fields and normalize confirmation fingerprints independent of property order', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('context-preview'), lessonRef: 'lesson:10' })
+  for (const brokenContext of [
+    { ...context('bad-request'), requestId: ' ' },
+    { ...context('bad-correlation'), correlationId: ' ' },
+    { ...context('bad-key'), idempotencyKey: ' ' },
+    { ...context('bad-time'), occurredAt: '2026-08-28T00:00:00Z' },
+  ]) {
+    await assert.rejects(
+      () => fixture.handler.execute({ type: 'start_learning_round', actor, context: brokenContext, lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion }),
+      (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+    )
+  }
+  const first = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('fingerprint-first'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion,
+  }))
+  const nextPreview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('fingerprint-preview'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8' })
+  const confirmation = await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('fingerprint-confirm'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: nextPreview.goalVersion,
+  }) as any
+  const switched = await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('fingerprint-confirm'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: nextPreview.goalVersion,
+    confirmSwitch: { code: confirmation.action.code, activeRoundRef: first.roundRef, expectedRoundVersion: confirmation.action.expectedRoundVersion },
+  })
+  const replay = await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('fingerprint-confirm'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: nextPreview.goalVersion,
+    confirmSwitch: { expectedRoundVersion: confirmation.action.expectedRoundVersion, activeRoundRef: first.roundRef, code: confirmation.action.code },
+  })
+  assert.deepEqual(replay, switched)
+})
+
+test('in-memory rollback for one learner cannot erase a committed round for another learner', async () => {
+  const store = new InMemoryLearningRoundStore()
+  let entered: () => void = () => undefined
+  const enteredFirst = new Promise<void>(resolve => { entered = resolve })
+  let release: () => void = () => undefined
+  const releaseFirst = new Promise<void>(resolve => { release = resolve })
+  const makeRound = (learnerRef: string) => ({
+    learnerRef, source: 'self_lesson' as const, lessonRef: 'lesson:10', courseRef: 'course:2', knowledgePointRef: 'knowledge-point:7',
+    goalVersion: 'a'.repeat(64), state: 'active' as const, phase: 'explanation' as const, roundVersion: 1,
+    createdAt: '2026-08-28T00:00:00.000Z', updatedAt: '2026-08-28T00:00:00.000Z',
+  })
+  const first = store.transaction('student:1', async transaction => {
+    await transaction.createRound(makeRound('student:1'))
+    entered()
+    await releaseFirst
+    throw new Error('rollback-first')
+  })
+  await enteredFirst
+  const second = store.transaction('student:2', transaction => transaction.createRound(makeRound('student:2')))
+  release()
+  await assert.rejects(first, /rollback-first/)
+  await second
+  assert.equal(store.rounds.length, 1)
+  assert.equal(store.rounds[0].learnerRef, 'student:2')
+})
+
+test('in-memory transaction rolls back an old pause when creating the switched active round fails', async () => {
+  const fixture = createHandler()
+  const firstPreview = await fixture.handler.read({
+    view: 'learning_round_preview', actor: { actorId: 'student:1', role: 'student' }, context: context('rollback-first-preview'), lessonRef: 'lesson:10',
+  })
+  const first = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('rollback-first-start'), lessonRef: 'lesson:10', expectedGoalVersion: firstPreview.goalVersion,
+  }))
+  const secondPreview = await fixture.handler.read({
+    view: 'learning_round_preview', actor: { actorId: 'student:1', role: 'student' }, context: context('rollback-second-preview'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8',
+  })
+  const confirmation = await fixture.handler.execute({
+    type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('rollback-ask-confirm'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: secondPreview.goalVersion,
+  }) as any
+  ;(fixture.store as any).failNextCreateRound = true
+  await assert.rejects(
+    fixture.handler.execute({
+      type: 'start_learning_round', actor: { actorId: 'student:1', role: 'student' }, context: context('rollback-confirm'), lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: secondPreview.goalVersion, confirmSwitch: confirmation.action,
+    }),
+    /injected_create_failure/,
+  )
+  assert.equal(fixture.store.rounds.length, 1)
+  assert.equal(fixture.store.rounds[0].roundRef, first.roundRef)
+  assert.equal(fixture.store.rounds[0].state, 'active')
+})

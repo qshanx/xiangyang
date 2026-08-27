@@ -106,6 +106,7 @@
             </div>
             <div class="sc-body sc-links">
               <button class="sc-link" @click="scrollToPractice">✏️ 课后练习</button>
+              <button v-if="isLearningRoundReleased" class="sc-link" @click="enterAiTeacherRound">🤖 AI 教练学习</button>
               <button class="sc-link" @click="scrollToSummary">📌 本课总结</button>
               <button v-if="lesson.nextLesson" class="sc-link" @click="goToLesson(lesson.nextLesson.id)">➡️ 下一课</button>
             </div>
@@ -132,6 +133,7 @@ import { getStudentLessonDetail, createStudyRecord, completeDailyTask } from '@/
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
 import GrowthFeedback from '@/components/GrowthFeedback.vue'
+import { isLearningRoundReleased } from '@/config/learning-round-release'
 
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
 
@@ -216,6 +218,10 @@ function getElapsedMinutes(): number {
   if (minutes < 1) return 1
   if (minutes > 120) return 120
   return minutes
+}
+
+function enterAiTeacherRound() {
+  router.push({ name: 'StudentAiTeacher', query: { lessonId: String(lesson.id) } })
 }
 
 async function markComplete() {

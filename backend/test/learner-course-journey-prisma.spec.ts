@@ -4,6 +4,34 @@ import { PrismaLearnerCourseJourneyReader } from '../src/learning-core/journey/a
 import { LearnerCourseJourneyHandler } from '../src/learning-core/journey/implementation/learner-course-journey-handler'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
+test('the real Journey goal-source calculation changes lessonEligibilityRevision for one eligibility fact but not a display rename', async () => {
+  let assignedAt = new Date('2026-08-20T00:00:00.000Z')
+  let lessonTitle = '有理数'
+  const prisma: any = {
+    projectStudent: { findMany: async () => [{ projectId: 5, assignedAt }] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: { findMany: async () => [{ projectId: 5, courseId: 3 }] },
+    projectKnowledgeBase: { findMany: async () => [{ projectId: 5, knowledgeBaseId: 4, isPrimary: 1, createdAt: new Date('2026-08-19T00:00:00.000Z') }] },
+    chapter: {
+      findUnique: async () => ({
+        id: 21, courseId: 3, title: lessonTitle, type: 'lesson', course: { id: 3, status: 1 },
+      }),
+    },
+  }
+  const reader = new PrismaLearnerCourseJourneyReader(prisma)
+  const original = await reader.readGoalSource({ actorRef: 'student:8', lessonRef: 'lesson:21' })
+
+  assignedAt = new Date('2026-08-21T00:00:00.000Z')
+  const eligibilityChanged = await reader.readGoalSource({ actorRef: 'student:8', lessonRef: 'lesson:21' })
+  assert.notEqual(eligibilityChanged.lessonEligibilityRevision, original.lessonEligibilityRevision)
+
+  assignedAt = new Date('2026-08-20T00:00:00.000Z')
+  lessonTitle = '有理数（展示改名）'
+  const displayRenamed = await reader.readGoalSource({ actorRef: 'student:8', lessonRef: 'lesson:21' })
+  assert.equal(displayRenamed.lessonEligibilityRevision, original.lessonEligibilityRevision)
+})
+
 test('the Prisma journey Adapter hides assignments, catalog joins and learner progress', async () => {
   const queries: Array<{ model: string; query: unknown }> = []
   const prisma: any = {

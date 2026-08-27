@@ -198,6 +198,103 @@ export type ReinforcementPracticeOutcome = {
   nextAction: 'continue'
 }
 
+/**
+ * AI 教练首版的结构化轮次。它是 LearningUnit 的公开用例，而不是聊天会话
+ * 或客户端状态机；本票只允许自主课时来源和 explanation 阶段。
+ */
+export type LearningRoundState = 'active' | 'paused' | 'completed'
+export type LearningRoundPhase = 'explanation'
+export type LearningRoundRecoveryAction = {
+  code: 'return_to_lesson'
+  lessonRef: string
+}
+export type LearningRoundPrimaryAction = {
+  code: 'start_learning' | 'pause_learning' | 'resume_learning'
+}
+export type LearningRoundTarget = {
+  contract: 'goal-contract.v1'
+  source: 'self_lesson'
+  lessonRef: string
+  courseRef: string
+  lessonTitle: string
+  knowledgePointRef: string
+  knowledgePointTitle: string
+  contentRefs: string[]
+  completionPath: Array<'explanation' | 'micro_assessment' | 'teachback' | 'spaced_retest'>
+}
+export type LearningRoundResult = {
+  roundRef: string
+  target: LearningRoundTarget
+  goalVersion: string
+  roundVersion: number
+  state: LearningRoundState
+  phase: LearningRoundPhase
+  primaryAction: LearningRoundPrimaryAction
+  recoveryAction: LearningRoundRecoveryAction
+  correlationId: string
+}
+/** A server-issued confirmation binds the switch to the exact active round version. */
+export type LearningRoundConfirmSwitchAction = {
+  code: 'confirm_switch'
+  activeRoundRef: string
+  expectedRoundVersion: number
+}
+export type LearningRoundSwitchConfirmation = {
+  view: 'learning_round_switch_confirmation'
+  activeRound: LearningRoundResult
+  action: LearningRoundConfirmSwitchAction
+}
+export type LearningRoundCommandResult = LearningRoundResult | LearningRoundSwitchConfirmation
+export type LearningRoundPreviewQuery = {
+  view: 'learning_round_preview'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  lessonRef: string
+  knowledgePointRef?: string
+}
+export type LearningRoundPreview = {
+  view: 'learning_round_preview'
+  target: LearningRoundTarget
+  goalVersion: string
+  recommendedKnowledgePointRef: string
+  knowledgePointCandidates: Array<{
+    knowledgePointRef: string
+    title: string
+  }>
+  primaryAction: LearningRoundPrimaryAction
+  recoveryAction: LearningRoundRecoveryAction
+}
+export type LearningRoundQuery = {
+  view: 'learning_round'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  roundRef?: string
+}
+export type StartLearningRoundCommand = {
+  type: 'start_learning_round'
+  actor: ActorContext
+  context: CommandContext
+  lessonRef: string
+  knowledgePointRef?: string
+  expectedGoalVersion: string
+  confirmSwitch?: LearningRoundConfirmSwitchAction
+}
+export type PauseLearningRoundCommand = {
+  type: 'pause_learning_round'
+  actor: ActorContext
+  context: CommandContext
+  roundRef: string
+  expectedRoundVersion: number
+}
+export type ResumeLearningRoundCommand = {
+  type: 'resume_learning_round'
+  actor: ActorContext
+  context: CommandContext
+  roundRef: string
+  expectedRoundVersion: number
+  confirmSwitch?: LearningRoundConfirmSwitchAction
+}
+
 export type SubmitCorrectionCommand = {
   type: 'submit_correction'
   actor: ActorContext
@@ -408,6 +505,8 @@ export type LearningStreamEvent =
 export interface LearningUnit {
   read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
   read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
+  read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
+  read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
@@ -417,5 +516,8 @@ export interface LearningUnit {
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
+  execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
+  execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
+  execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }

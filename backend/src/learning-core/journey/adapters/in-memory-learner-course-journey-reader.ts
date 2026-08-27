@@ -5,6 +5,7 @@ import type {
 import {
   LearnerCourseJourneyNotFound,
   type LearnerCourseJourneyReader,
+  type LearnerCourseGoalSourceSnapshot,
 } from '../implementation/learner-course-journey-reader'
 
 type LearnerCourseJourneyFixtures = Record<
@@ -19,6 +20,8 @@ type LearnerCourseJourneyFixtures = Record<
       string,
       Extract<LearnerCourseJourneyResult, { view: 'lesson' }>['lesson']
     >
+    goalSourcesByRef?: Record<string, LearnerCourseGoalSourceSnapshot>
+    boundSourceStatesByRef?: Record<string, 'authorized' | 'revoked' | 'missing'>
   }
 >
 
@@ -58,5 +61,17 @@ export class InMemoryLearnerCourseJourneyReader implements LearnerCourseJourneyR
         ...(lesson.nextLesson ? { nextLesson: { ...lesson.nextLesson } } : {}),
       },
     }
+  }
+
+  async readGoalSource(request: { actorRef: string; lessonRef: string }): Promise<LearnerCourseGoalSourceSnapshot> {
+    const source = this.fixtures[request.actorRef]?.goalSourcesByRef?.[request.lessonRef]
+    if (!source) throw new LearnerCourseJourneyNotFound('lesson')
+    return { ...source, contentRefs: [...source.contentRefs] }
+  }
+
+  async checkBoundSource(request: { actorRef: string; binding: { lessonRef: string; courseRef: string } }) {
+    const fixture = this.fixtures[request.actorRef]
+    return fixture?.boundSourceStatesByRef?.[request.binding.lessonRef]
+      || (fixture?.goalSourcesByRef?.[request.binding.lessonRef] ? 'authorized' : 'missing')
   }
 }
