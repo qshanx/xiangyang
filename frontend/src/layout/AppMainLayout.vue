@@ -348,7 +348,7 @@ function handleLogout() {
 
 .content-body {
   flex: 1;
-  padding: 24px;
+  padding: 30px 34px 60px;
   overflow-y: auto;
   width: 100%;
   box-sizing: border-box;
