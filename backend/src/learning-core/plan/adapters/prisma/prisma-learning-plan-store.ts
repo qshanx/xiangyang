@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { LearningCoreError } from '../../../public/v1'
 import { requireCanonicalNumericLearningRef } from '../../../implementation/require-command-learning-ref'
 import { isCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
@@ -8,6 +9,7 @@ import type {
 import { isPlanItemAction } from '../../public/v1/plan-item-action'
 import type {
   CreateFamilyAgreementRequest,
+  CreateGuardianFamilyAgreementSnapshotRequest,
   CreateStudentChoiceRequest,
   FamilyAgreementSnapshot,
   LearningPlanStore,
@@ -17,8 +19,11 @@ import type {
   StoredPlanItem,
   StoredPlanVersion,
   StoredStudentChoice,
+  StoredGuardianFamilyAgreementSnapshot,
 } from '../../implementation/learning-plan-ports'
+import type { GuardianFamilyAgreementItem } from '../../public/v1'
 import { samePlanItems } from '../../implementation/plan-priority'
+import { validateGuardianFamilyAgreementItem } from '../../implementation/guardian-family-agreement-item'
 
 /**
  * LearningPlan 的 Prisma 持久化适配。
@@ -79,9 +84,35 @@ type StoredAgreementIdempotencyRow = {
 
 type StoredChoiceRow = { id: number; learnerId: number; localDate: string; timezone: string; candidateKey: string; candidateSnapshot: unknown; commandFingerprint: string; materializedTaskId: number | null; consumedAt: Date | null }
 
+type StoredGuardianSnapshotRow = {
+  snapshotRef: string
+  parentId: number
+  learnerId: number
+  asOf: Date
+  timezone: string
+  schemaVersion: number
+  expiresAt: Date
+  itemCount: number
+}
+
+type StoredGuardianSnapshotItemRow = {
+  agreementRef: string
+  safeTitle: string
+  candidateType: string
+  status: string
+  proposedAt: Date
+  proposedFor: Date
+  confirmedAt: Date | null
+  confirmedFor: Date | null
+  statusChangedAt: Date | null
+  effectiveStatusAt: Date
+  isRescheduled: boolean
+}
+
 type PlanStore = {
-  $transaction?<T>(work: (transaction: PlanStore) => Promise<T>): Promise<T>
+  $transaction?<T>(work: (transaction: PlanStore) => Promise<T>, options?: { isolationLevel: 'RepeatableRead' }): Promise<T>
   $executeRawUnsafe?(query: string, ...values: unknown[]): Promise<unknown>
+  $queryRawUnsafe?<T>(query: string, ...values: unknown[]): Promise<T>
   learningPlanVersion: {
     findFirst(args: unknown): Promise<StoredVersionRow | null>
     create(args: unknown): Promise<StoredVersionRow>
@@ -107,6 +138,14 @@ type PlanStore = {
     findMany(args: unknown): Promise<StoredChoiceRow[]>
     create(args: unknown): Promise<StoredChoiceRow>
     update(args: unknown): Promise<StoredChoiceRow>
+  }
+  guardianFamilyAgreementPageSnapshot?: {
+    create(args: unknown): Promise<StoredGuardianSnapshotRow>
+    findUnique(args: unknown): Promise<StoredGuardianSnapshotRow | null>
+    deleteMany(args: unknown): Promise<{ count: number }>
+  }
+  guardianFamilyAgreementPageSnapshotItem?: {
+    findMany(args: unknown): Promise<StoredGuardianSnapshotItemRow[]>
   }
 }
 
@@ -157,6 +196,31 @@ const AGREEMENT_SELECT = {
   statusChangedAt: true,
   confirmedAt: true,
   materializedTaskId: true,
+} as const
+
+const GUARDIAN_SNAPSHOT_SELECT = {
+  snapshotRef: true,
+  parentId: true,
+  learnerId: true,
+  asOf: true,
+  timezone: true,
+  schemaVersion: true,
+  expiresAt: true,
+  itemCount: true,
+} as const
+
+const GUARDIAN_SNAPSHOT_ITEM_SELECT = {
+  agreementRef: true,
+  safeTitle: true,
+  candidateType: true,
+  status: true,
+  proposedAt: true,
+  proposedFor: true,
+  confirmedAt: true,
+  confirmedFor: true,
+  statusChangedAt: true,
+  effectiveStatusAt: true,
+  isRescheduled: true,
 } as const
 
 export class PrismaLearningPlanStore implements LearningPlanStore {
@@ -452,6 +516,97 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
     } })
   }
 
+  async createGuardianFamilyAgreementSnapshot(
+    request: CreateGuardianFamilyAgreementSnapshotRequest,
+  ): Promise<StoredGuardianFamilyAgreementSnapshot> {
+    if (!this.store.$transaction || !this.store.guardianFamilyAgreementPageSnapshot) {
+      throw new Error('guardian_family_agreement_snapshot_store_unavailable')
+    }
+    return this.store.$transaction(async transaction => {
+      const snapshots = transaction.guardianFamilyAgreementPageSnapshot
+      if (!snapshots) throw new Error('guardian_family_agreement_snapshot_store_unavailable')
+      const asOf = await this.guardianTransactionTimestamp(transaction)
+      const expiresAt = new Date(Date.parse(asOf) + request.ttlMs).toISOString()
+      // 必须在同一 Repeatable Read 事务中取得 DB 时间、读取权威约定、固定顺序并写入全部脱敏 item。
+      const rows = await transaction.familyAgreement.findMany({
+        where: {
+          parentId: requireCanonicalNumericLearningRef(request.parentRef, 'parent'),
+          learnerId: this.learnerId(request.learnerRef),
+        },
+        select: AGREEMENT_SELECT,
+      })
+      const items = request.project(rows.map(row => this.toStoredAgreement(row)), asOf)
+      const snapshot = await snapshots.create({
+        data: {
+          snapshotRef: randomUUID(),
+          parentId: requireCanonicalNumericLearningRef(request.parentRef, 'parent'),
+          learnerId: this.learnerId(request.learnerRef),
+          asOf: new Date(asOf),
+          timezone: request.timezone,
+          schemaVersion: request.schemaVersion,
+          expiresAt: new Date(expiresAt),
+          itemCount: items.length,
+          items: { create: items.map((item, ordinal) => ({
+            ordinal,
+            agreementRef: item.agreementRef,
+            safeTitle: item.candidate.safeTitle,
+            candidateType: item.candidate.type,
+            status: item.status,
+            proposedAt: new Date(item.proposedAt),
+            proposedFor: new Date(item.proposedFor),
+            confirmedAt: item.confirmedAt ? new Date(item.confirmedAt) : null,
+            confirmedFor: item.confirmedFor ? new Date(item.confirmedFor) : null,
+            statusChangedAt: item.statusChangedAt ? new Date(item.statusChangedAt) : null,
+            effectiveStatusAt: new Date(item.effectiveStatusAt),
+            isRescheduled: item.isRescheduled,
+          })) },
+        },
+        select: GUARDIAN_SNAPSHOT_SELECT,
+      })
+      return this.toStoredGuardianSnapshot(snapshot)
+    }, { isolationLevel: 'RepeatableRead' })
+  }
+
+  async readGuardianFamilyAgreementSnapshotPage(request: {
+    snapshotRef: string
+    position: number
+    take: number
+  }) {
+    if (!this.store.$transaction || !this.store.guardianFamilyAgreementPageSnapshot || !this.store.guardianFamilyAgreementPageSnapshotItem) {
+      throw new Error('guardian_family_agreement_snapshot_store_unavailable')
+    }
+    return this.store.$transaction(async transaction => {
+      const snapshots = transaction.guardianFamilyAgreementPageSnapshot
+      const snapshotItems = transaction.guardianFamilyAgreementPageSnapshotItem
+      if (!snapshots || !snapshotItems) throw new Error('guardian_family_agreement_snapshot_store_unavailable')
+      const now = await this.guardianTransactionTimestamp(transaction)
+      const row = await snapshots.findUnique({ where: { snapshotRef: request.snapshotRef }, select: GUARDIAN_SNAPSHOT_SELECT })
+      if (!row || row.expiresAt.getTime() <= Date.parse(now)) return null
+      const snapshot = this.toStoredGuardianSnapshot(row)
+      if (request.position > snapshot.itemCount) return { snapshot, items: [] }
+      const expected = Math.min(request.take, snapshot.itemCount - request.position)
+      if (!Number.isSafeInteger(expected) || expected < 0) throw new Error('guardian_family_agreement_snapshot_page_invalid')
+      const rows = await snapshotItems.findMany({
+        where: { snapshotRef: request.snapshotRef }, orderBy: { ordinal: 'asc' },
+        skip: request.position, take: request.take, select: GUARDIAN_SNAPSHOT_ITEM_SELECT,
+      })
+      if (rows.length !== expected) throw new Error('guardian_family_agreement_snapshot_page_incomplete')
+      return { snapshot, items: rows.map(item => this.toGuardianSnapshotItem(item)) }
+    }, { isolationLevel: 'RepeatableRead' })
+  }
+
+  async deleteExpiredGuardianFamilyAgreementSnapshots(): Promise<number> {
+    if (!this.store.$executeRawUnsafe || !this.store.guardianFamilyAgreementPageSnapshot) {
+      throw new Error('guardian_family_agreement_snapshot_store_unavailable')
+    }
+    const deleted = await this.store.$executeRawUnsafe(
+      // Prisma DateTime 将本表的 timestamp(3) 作为 UTC-naive 写入；用同口径 DB 时钟比较。
+      'DELETE FROM "guardian_family_agreement_page_snapshots" WHERE "expires_at" <= transaction_timestamp() AT TIME ZONE \'UTC\'',
+    )
+    if (typeof deleted !== 'number') throw new Error('guardian_family_agreement_snapshot_delete_invalid')
+    return deleted
+  }
+
   private toStoredVersion(row: StoredVersionRow): StoredPlanVersion {
     const items = (row.items || []).map(item => this.toStoredItem(item))
     return {
@@ -516,6 +671,46 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       candidateKey: row.candidateKey, snapshot: row.candidateSnapshot as FamilyAgreementSnapshot,
       commandFingerprint: row.commandFingerprint, ...(row.materializedTaskId ? { materializedTaskRef: `daily-task:${row.materializedTaskId}` } : {}),
       consumedAt: row.consumedAt ? row.consumedAt.toISOString() : null }
+  }
+
+  private toStoredGuardianSnapshot(row: StoredGuardianSnapshotRow): StoredGuardianFamilyAgreementSnapshot {
+    return {
+      snapshotRef: row.snapshotRef,
+      parentRef: `parent:${row.parentId}`,
+      learnerRef: `student:${row.learnerId}`,
+      asOf: row.asOf.toISOString(),
+      timezone: row.timezone,
+      schemaVersion: row.schemaVersion,
+      expiresAt: row.expiresAt.toISOString(),
+      itemCount: row.itemCount,
+    }
+  }
+
+  private toGuardianSnapshotItem(row: StoredGuardianSnapshotItemRow): GuardianFamilyAgreementItem {
+    return validateGuardianFamilyAgreementItem({
+      agreementRef: row.agreementRef,
+      candidate: { safeTitle: row.safeTitle, type: row.candidateType as GuardianFamilyAgreementItem['candidate']['type'] },
+      status: row.status as GuardianFamilyAgreementItem['status'],
+      proposedAt: row.proposedAt.toISOString(),
+      proposedFor: row.proposedFor.toISOString(),
+      ...(row.confirmedAt ? { confirmedAt: row.confirmedAt.toISOString() } : {}),
+      ...(row.confirmedFor ? { confirmedFor: row.confirmedFor.toISOString() } : {}),
+      statusChangedAt: row.statusChangedAt ? row.statusChangedAt.toISOString() : null,
+      effectiveStatusAt: row.effectiveStatusAt.toISOString(),
+      isRescheduled: row.isRescheduled,
+    })
+  }
+
+  private async guardianTransactionTimestamp(transaction: PlanStore): Promise<string> {
+    if (!transaction.$queryRawUnsafe) throw new Error('guardian_family_agreement_snapshot_clock_unavailable')
+    const rows = await transaction.$queryRawUnsafe<Array<{ now: Date }>>(
+      'SELECT transaction_timestamp() AS now',
+    )
+    if (!Array.isArray(rows) || rows.length !== 1 || !(rows[0]?.now instanceof Date)
+      || !Number.isFinite(rows[0].now.getTime())) {
+      throw new Error('guardian_family_agreement_snapshot_clock_invalid')
+    }
+    return rows[0].now.toISOString()
   }
 
   private learnerId(learnerRef: string): number {

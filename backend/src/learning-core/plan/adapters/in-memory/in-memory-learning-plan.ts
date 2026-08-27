@@ -26,6 +26,7 @@ import type {
 import { LearningCoreError } from '../../../public/v1'
 import type { LearningAccess } from '../../../access/public/v1'
 import type {
+  CreateGuardianFamilyAgreementSnapshotRequest,
   CreateFamilyAgreementRequest,
   CreateStudentChoiceRequest,
   LearningPlanStore,
@@ -38,6 +39,7 @@ import type {
   StoredPlanVersion,
   StoredStudentChoice,
 } from '../../implementation/learning-plan-ports'
+import type { GuardianFamilyAgreementItem } from '../../public/v1'
 import { LearningPlanHandler } from '../../implementation/learning-plan-handler'
 import { samePlanItems, type PlanCandidate } from '../../implementation/plan-priority'
 
@@ -53,12 +55,17 @@ export class InMemoryLearningPlanStore implements LearningPlanStore {
   }>()
   private readonly choices = new Map<string, StoredStudentChoice & { idempotencyKey: string }>()
   private readonly choiceIdempotencies = new Map<string, string>()
+  private readonly guardianSnapshots = new Map<string, {
+    snapshot: import('../../implementation/learning-plan-ports').StoredGuardianFamilyAgreementSnapshot
+    items: GuardianFamilyAgreementItem[]
+  }>()
   private readonly queues = new Map<string, Promise<unknown>>()
   private materializedCandidateSink?: (candidateKey: string, taskRef: string) => void
   private nextVersionId = 1
   private nextItemId = 1
   private nextAgreementId = 1
   private nextChoiceId = 1
+  private nextGuardianSnapshotId = 1
 
   async readCurrentVersion(request: {
     learnerRef: string
@@ -263,6 +270,55 @@ export class InMemoryLearningPlanStore implements LearningPlanStore {
     choice.consumedAt = request.consumedAt
   }
 
+  async createGuardianFamilyAgreementSnapshot(
+    request: CreateGuardianFamilyAgreementSnapshotRequest,
+  ) {
+    const asOf = new Date().toISOString()
+    const items = request.project((await this.listAgreements(request.learnerRef))
+      .filter(agreement => agreement.parentRef === request.parentRef), asOf)
+    const snapshot = {
+      snapshotRef: this.snapshotRef(),
+      parentRef: request.parentRef,
+      learnerRef: request.learnerRef,
+      asOf,
+      timezone: request.timezone,
+      schemaVersion: request.schemaVersion,
+      expiresAt: new Date(Date.parse(asOf) + request.ttlMs).toISOString(),
+      itemCount: items.length,
+    }
+    this.guardianSnapshots.set(snapshot.snapshotRef, { snapshot, items: items.map(item => ({ ...item, candidate: { ...item.candidate } })) })
+    return snapshot
+  }
+
+  async readGuardianFamilyAgreementSnapshotPage(request: { snapshotRef: string; position: number; take: number }) {
+    const entry = this.guardianSnapshots.get(request.snapshotRef)
+    if (!entry || Date.parse(entry.snapshot.expiresAt) <= Date.now()) return null
+    if (request.position > entry.snapshot.itemCount) return { snapshot: entry.snapshot, items: [] }
+    const expected = Math.min(request.take, entry.snapshot.itemCount - request.position)
+    const items = entry.items.slice(request.position, request.position + request.take)
+    if (!Number.isSafeInteger(expected) || expected < 0 || items.length !== expected) {
+      throw new Error('guardian_family_agreement_snapshot_page_incomplete')
+    }
+    return { snapshot: entry.snapshot, items: items.map(item => ({ ...item, candidate: { ...item.candidate } })) }
+  }
+
+  async deleteExpiredGuardianFamilyAgreementSnapshots(): Promise<number> {
+    const now = Date.now()
+    let deleted = 0
+    for (const [ref, entry] of this.guardianSnapshots) {
+      if (Date.parse(entry.snapshot.expiresAt) <= now) {
+        this.guardianSnapshots.delete(ref)
+        deleted += 1
+      }
+    }
+    return deleted
+  }
+
+  private snapshotRef(): string {
+    const id = (this.nextGuardianSnapshotId++).toString(16).padStart(12, '0')
+    return `00000000-0000-4000-8000-${id}`
+  }
+
   private toStoredItem(item: NewPlanItem): StoredPlanItem {
     return { ...item, itemRef: `plan-item:${this.nextItemId++}` }
   }
@@ -359,6 +415,7 @@ function inMemoryPlanAccess(bindings: Array<{ parentRef: string; learnerRef: str
             reason: 'guardian_binding' as const,
             accessMode: 'guardian_binding' as const,
           capability: query.capability,
+          parentRef: query.actor.actorId,
           learnerRef: query.learnerRef,
           projectionScope: 'guardian_summary' as const,
           auditRef: 'learning-access-audit:allow',
@@ -420,6 +477,7 @@ export class InMemoryLearningPlan implements LearningPlan {
   async read(query: GuardianActionCandidatesQuery): Promise<GuardianActionCandidatesProjection>
   async read(query: LearnerFamilyAgreementsQuery): Promise<LearnerFamilyAgreementsProjection>
   async read(query: LearnerChoiceCandidatesQuery): Promise<LearnerChoiceCandidatesProjection>
+  async read(query: import('../../public/v1').GuardianFamilyAgreementsQuery): Promise<import('../../public/v1').GuardianFamilyAgreementsProjection>
   async read(query: LearningPlanQuery): Promise<LearningPlanProjection>
   async read(query: LearningPlanQuery): Promise<LearningPlanProjection> {
     return this.handler.read(query as LearnerTodayPlanQuery)

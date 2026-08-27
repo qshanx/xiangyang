@@ -53,6 +53,7 @@ test('shared_self 家长可对同 ID 学习者读取候选并提议约定，不�
             reason: 'shared_self',
             accessMode: 'shared_self',
             capability: query.capability,
+            parentRef: query.actor.actorId,
             learnerRef: query.learnerRef,
             projectionScope: 'guardian_summary',
             auditRef: 'learning-access-audit:shared-self',

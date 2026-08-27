@@ -87,6 +87,35 @@ export type GuardianActionCandidate = {
   scheduledFor: string | null
 }
 
+export type GuardianFamilyAgreementItem = {
+  agreementRef: string
+  candidate: { safeTitle: string; type: PlanItemSourceType }
+  status: FamilyAgreementStatus
+  proposedAt: string
+  proposedFor: string
+  confirmedAt?: string
+  confirmedFor?: string
+  statusChangedAt: string | null
+  effectiveStatusAt: string
+  isRescheduled: boolean
+}
+
+export type GuardianFamilyAgreementsPage = {
+  asOf: string
+  items: GuardianFamilyAgreementItem[]
+  nextCursor: string | null
+}
+
+/** 续页失败也必须撤销已展示内容，避免撤权后旧数据继续留在屏幕上。 */
+export function guardianFamilyAgreementLoadFailedState(): {
+  status: 'failed'
+  items: GuardianFamilyAgreementItem[]
+  nextCursor: null
+  loadingMore: false
+} {
+  return { status: 'failed', items: [], nextCursor: null, loadingMore: false }
+}
+
 export type CommitPlanItemResult = {
   taskRef: string
   replayed: boolean
@@ -106,6 +135,7 @@ export type LearningPlanHttpAdapter = {
     scheduledFor?: string,
   ): Promise<FamilyAgreementView>
   listActionCandidates(childId: number): Promise<GuardianActionCandidate[]>
+  listGuardianFamilyAgreements(childId: number, cursor?: string): Promise<GuardianFamilyAgreementsPage>
   proposeFamilyAgreement(
     childId: number,
     input: { itemRef: string; proposedFor: string },
@@ -174,6 +204,15 @@ export function createLearningPlanHttpAdapter(http: Http): LearningPlanHttpAdapt
         throw new Error('learning_plan_invalid_response')
       }
       return body.candidates.map(decodeGuardianActionCandidate)
+    },
+    async listGuardianFamilyAgreements(childId, cursor) {
+      if (!Number.isSafeInteger(childId) || childId <= 0 || (cursor !== undefined && !cursor.trim())) {
+        throw new Error('learning_plan_invalid_request')
+      }
+      const suffix = cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`
+      return decodeGuardianFamilyAgreementsPage(unwrap(await http.get(
+        `/parent/children/${childId}/family-agreements${suffix}`,
+      )))
     },
     async proposeFamilyAgreement(childId, input, idempotencyKey) {
       if (!Number.isSafeInteger(childId) || childId <= 0
@@ -416,12 +455,59 @@ function decodeGuardianActionCandidate(value: unknown): GuardianActionCandidate 
   }
 }
 
+function decodeGuardianFamilyAgreementsPage(value: unknown): GuardianFamilyAgreementsPage {
+  if (!isRecord(value) || !isIsoInstant(value.asOf) || !Array.isArray(value.items)
+    || !(value.nextCursor === null || (typeof value.nextCursor === 'string' && value.nextCursor.trim()))) {
+    throw new Error('learning_plan_invalid_response')
+  }
+  return { asOf: value.asOf, items: value.items.map(decodeGuardianFamilyAgreement), nextCursor: value.nextCursor }
+}
+
+function decodeGuardianFamilyAgreement(value: unknown): GuardianFamilyAgreementItem {
+  const allowed = ['agreementRef', 'candidate', 'status', 'proposedAt', 'proposedFor', 'confirmedAt', 'confirmedFor', 'statusChangedAt', 'effectiveStatusAt', 'isRescheduled']
+  if (!isRecord(value) || Object.keys(value).some(key => !allowed.includes(key))
+    || !isCanonicalRef(value.agreementRef, 'family-agreement') || !isRecord(value.candidate)
+    || Object.keys(value.candidate).some(key => key !== 'safeTitle' && key !== 'type')
+    || typeof value.candidate.safeTitle !== 'string' || !value.candidate.safeTitle.trim()
+    || !isSourceType(value.candidate.type) || !isAgreementStatus(value.status)
+    || !isIsoInstant(value.proposedAt) || !isIsoInstant(value.proposedFor)
+    || !(value.confirmedAt === undefined || isIsoInstant(value.confirmedAt))
+    || !(value.confirmedFor === undefined || isIsoInstant(value.confirmedFor))
+    || !(value.statusChangedAt === null || isIsoInstant(value.statusChangedAt))
+    || !isIsoInstant(value.effectiveStatusAt) || typeof value.isRescheduled !== 'boolean'
+    || (value.status === 'confirmed' && (!isIsoInstant(value.confirmedAt) || !isIsoInstant(value.confirmedFor)
+      || !isIsoInstant(value.statusChangedAt)
+      || value.isRescheduled !== (value.confirmedFor !== value.proposedFor)))
+    || (value.status === 'proposed' && (value.confirmedAt !== undefined || value.confirmedFor !== undefined
+      || value.statusChangedAt !== null || value.isRescheduled || value.effectiveStatusAt !== value.proposedAt))
+    || ((value.status === 'rejected' || value.status === 'invalidated')
+      && (value.confirmedAt !== undefined || value.confirmedFor !== undefined
+        || !isIsoInstant(value.statusChangedAt) || value.isRescheduled
+        || value.effectiveStatusAt !== value.statusChangedAt))) {
+    throw new Error('learning_plan_invalid_response')
+  }
+  return {
+    agreementRef: value.agreementRef,
+    candidate: { safeTitle: value.candidate.safeTitle, type: value.candidate.type },
+    status: value.status,
+    proposedAt: value.proposedAt,
+    proposedFor: value.proposedFor,
+    ...(value.confirmedAt === undefined ? {} : { confirmedAt: value.confirmedAt }),
+    ...(value.confirmedFor === undefined ? {} : { confirmedFor: value.confirmedFor }),
+    statusChangedAt: value.statusChangedAt,
+    effectiveStatusAt: value.effectiveStatusAt,
+    isRescheduled: value.isRescheduled,
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
 function isCanonicalRef(value: unknown, prefix: string): value is string {
-  return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)
+  if (typeof value !== 'string' || !new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)) return false
+  const numeric = Number(value.slice(prefix.length + 1))
+  return Number.isSafeInteger(numeric) && numeric > 0
 }
 
 function isPositiveInt(value: unknown): value is number {

@@ -83,11 +83,21 @@ export type LearnerChoiceCandidatesQuery = {
   context: LearningAccessContext
 }
 
+/** 家长只读约定状态；分页快照、cursor 和候选脱敏均留在 LearningPlan 内部。 */
+export type GuardianFamilyAgreementsQuery = {
+  view: 'guardian_family_agreements'
+  actor: ActorContext
+  learnerRef: string
+  cursor?: string
+  context: LearningAccessContext
+}
+
 export type LearningPlanQuery =
   | LearnerTodayPlanQuery
   | GuardianActionCandidatesQuery
   | LearnerFamilyAgreementsQuery
   | LearnerChoiceCandidatesQuery
+  | GuardianFamilyAgreementsQuery
 
 export type LearnerTodayPlanProjection = {
   view: 'learner_today_plan'
@@ -149,11 +159,32 @@ export type LearnerChoiceCandidatesProjection = {
   candidates: GuardianActionCandidate[]
 }
 
+export type GuardianFamilyAgreementItem = {
+  agreementRef: string
+  candidate: { safeTitle: string; type: PlanItemSourceType }
+  status: FamilyAgreementStatus
+  proposedAt: string
+  proposedFor: string
+  confirmedAt?: string
+  confirmedFor?: string
+  statusChangedAt: string | null
+  effectiveStatusAt: string
+  isRescheduled: boolean
+}
+
+export type GuardianFamilyAgreementsProjection = {
+  view: 'guardian_family_agreements'
+  asOf: string
+  items: GuardianFamilyAgreementItem[]
+  nextCursor: string | null
+}
+
 export type LearningPlanProjection =
   | LearnerTodayPlanProjection
   | GuardianActionCandidatesProjection
   | LearnerFamilyAgreementsProjection
   | LearnerChoiceCandidatesProjection
+  | GuardianFamilyAgreementsProjection
 
 export type CommitPlanItemCommand = {
   type: 'commit_plan_item'
@@ -241,6 +272,7 @@ export interface LearningPlan {
   read(query: GuardianActionCandidatesQuery): Promise<GuardianActionCandidatesProjection>
   read(query: LearnerFamilyAgreementsQuery): Promise<LearnerFamilyAgreementsProjection>
   read(query: LearnerChoiceCandidatesQuery): Promise<LearnerChoiceCandidatesProjection>
+  read(query: GuardianFamilyAgreementsQuery): Promise<GuardianFamilyAgreementsProjection>
   read(query: LearningPlanQuery): Promise<LearningPlanProjection>
   dispatch(command: CommitPlanItemCommand): Promise<CommitPlanItemOutcome>
   dispatch(command: ProposeFamilyAgreementCommand): Promise<FamilyAgreementOutcome>

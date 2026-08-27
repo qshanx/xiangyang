@@ -138,6 +138,7 @@ export class LearningAccessHandler implements LearningAccess {
         'parent_support.reply',
         'guardian_wrong_question_summary.read',
         'parent_task_summary.read',
+        'family_agreement.read',
       ].includes(query.capability)
       || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
       || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
@@ -249,6 +250,7 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'parent_support.send'
         || query.capability === 'guardian_wrong_question_summary.read'
         || query.capability === 'parent_task_summary.read'
+        || query.capability === 'family_agreement.read'
       )
     ) {
       return {
@@ -256,6 +258,7 @@ export class LearningAccessHandler implements LearningAccess {
         reason: relation.guardianAccessMode,
         accessMode: relation.guardianAccessMode,
         capability: query.capability,
+        parentRef: query.actor.actorId,
         learnerRef: query.learnerRef,
         projectionScope: 'guardian_summary',
       }

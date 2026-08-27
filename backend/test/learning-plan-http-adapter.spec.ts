@@ -40,6 +40,15 @@ function createPlanSpy(overrides: Record<string, unknown> = {}) {
           ...overrides,
         }
       }
+      if (query.view === 'guardian_family_agreements') {
+        return {
+          view: 'guardian_family_agreements',
+          asOf: '2026-08-28T08:00:00.000Z',
+          items: [],
+          nextCursor: null,
+          ...overrides,
+        }
+      }
       return {
         view: 'learner_family_agreements',
         learnerRef: 'student:8',
@@ -168,6 +177,37 @@ test('家长端两条路由映射为 guardian_action_candidates 查询与 propos
   assert.equal(command.itemRef, 'unmastered:knowledge-point:5')
   assert.equal(command.proposedFor, '2026-08-26T11:00:00.000Z')
   assert.equal(command.context.idempotencyKey, 'idem-propose-1')
+})
+
+test('GET /parent/children/:childId/family-agreements 只传路径孩子与不透明 cursor', async () => {
+  const plan = createPlanSpy()
+  const controller = new ParentLearningController({} as any, {} as any, {} as any, plan as any)
+  const response = await controller.getGuardianFamilyAgreements(8, 'signed.cursor', reqFor('parent', 3))
+  const query = plan.calls[0].argument as any
+  assert.equal(query.view, 'guardian_family_agreements')
+  assert.equal(query.learnerRef, 'student:8')
+  assert.equal(query.cursor, 'signed.cursor')
+  assert.deepEqual(query.actor, { actorId: 'parent:3', role: 'parent' })
+  assert.deepEqual(response, { asOf: '2026-08-28T08:00:00.000Z', items: [], nextCursor: null })
+})
+
+test('关闭 #65 家长读取开关时失败关闭且不触达 LearningPlan', async () => {
+  const plan = createPlanSpy()
+  const prior = process.env.GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED
+  process.env.GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED = 'false'
+  try {
+    const controller = new ParentLearningController({} as any, {} as any, {} as any, plan as any)
+    await assert.rejects(
+      controller.getGuardianFamilyAgreements(8, undefined, reqFor('parent', 3)),
+      (error: unknown) => error instanceof HttpException
+        && error.getStatus() === 503
+        && (error.getResponse() as any).code === 'dependency_unavailable',
+    )
+    assert.equal(plan.calls.length, 0)
+  } finally {
+    if (prior === undefined) delete process.env.GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED
+    else process.env.GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED = prior
+  }
 })
 
 test('未授权角色在触达 LearningPlan 前被拒绝，错误形状稳定', async () => {

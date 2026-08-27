@@ -5,6 +5,7 @@ import type {
   PlanItemSourceType,
 } from '../public/v1'
 import type { PlanCandidate } from './plan-priority'
+import type { GuardianFamilyAgreementItem } from '../public/v1'
 
 /**
  * LearningPlan 内部端口。排序与家庭约定规则都在 Handler/纯函数内；
@@ -97,6 +98,35 @@ export type StoredStudentChoice = {
   consumedAt: string | null
 }
 
+/**
+ * 仅为家长约定分页一致性存在的短期脱敏快照。它不是约定事实、历史或通用缓存。
+ * owner/learner 只存在服务端行，永不进入 DTO 或 cursor。
+ */
+export type StoredGuardianFamilyAgreementSnapshot = {
+  snapshotRef: string
+  parentRef: string
+  learnerRef: string
+  asOf: string
+  timezone: string
+  schemaVersion: number
+  expiresAt: string
+  itemCount: number
+}
+
+export type CreateGuardianFamilyAgreementSnapshotRequest = Omit<
+  StoredGuardianFamilyAgreementSnapshot,
+  'snapshotRef' | 'itemCount' | 'asOf' | 'expiresAt'
+> & {
+  /** 只能在 Store 的 REPEATABLE READ 事务取得 transaction_timestamp 后调用。 */
+  ttlMs: number
+  project(agreements: StoredFamilyAgreement[], asOf: string): GuardianFamilyAgreementItem[]
+}
+
+export type GuardianFamilyAgreementSnapshotPage = {
+  snapshot: StoredGuardianFamilyAgreementSnapshot
+  items: GuardianFamilyAgreementItem[]
+}
+
 export type CreateStudentChoiceRequest = {
   learnerRef: string
   localDate: string
@@ -186,4 +216,17 @@ export interface LearningPlanStore {
     taskRef: string
     consumedAt: string
   }): Promise<void>
+
+  /** 以 REPEATABLE READ 原子固定权威约定的脱敏展示页。 */
+  createGuardianFamilyAgreementSnapshot(
+    request: CreateGuardianFamilyAgreementSnapshotRequest,
+  ): Promise<StoredGuardianFamilyAgreementSnapshot>
+  /** 同一 REPEATABLE READ 事务读取行和 item，防止 janitor 造成半页。 */
+  readGuardianFamilyAgreementSnapshotPage(request: {
+    snapshotRef: string
+    position: number
+    take: number
+  }): Promise<GuardianFamilyAgreementSnapshotPage | null>
+  /** 清理时间必须由持久化边界的数据库时钟决定。 */
+  deleteExpiredGuardianFamilyAgreementSnapshots(): Promise<number>
 }

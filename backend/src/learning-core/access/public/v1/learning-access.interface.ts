@@ -7,6 +7,7 @@ export type LearningAccessCapability =
   | 'parent_support.reply'
   | 'guardian_wrong_question_summary.read'
   | 'parent_task_summary.read'
+  | 'family_agreement.read'
 
 export type LearningAccessContext = {
   requestId: string
@@ -90,6 +91,8 @@ export type AuthorizationDecision =
       reason: LearningAccessMode
       accessMode: LearningAccessMode
       capability: LearningAccessCapability
+      /** 授权关系中确认的稳定身份；受信任调用方不得回用请求里的身份。 */
+      parentRef: string
       learnerRef: string
       projectionScope: 'guardian_summary'
       auditRef: string

@@ -7,6 +7,9 @@ import type {
   FamilyAgreementOutcome,
   GuardianActionCandidatesProjection,
   GuardianActionCandidatesQuery,
+  GuardianFamilyAgreementItem,
+  GuardianFamilyAgreementsProjection,
+  GuardianFamilyAgreementsQuery,
   Intervention,
   LearnerFamilyAgreementsProjection,
   LearnerFamilyAgreementsQuery,
@@ -47,6 +50,16 @@ import type {
   StoredPlanVersion,
 } from './learning-plan-ports'
 import type { LearningPlanChangeReason } from '../public/v1'
+import { GuardianFamilyAgreementCursorCodec } from './guardian-family-agreement-cursor'
+import { validateGuardianFamilyAgreementItem } from './guardian-family-agreement-item'
+import {
+  LearningAccessInvalidRequestError,
+  LearningAccessUnavailableError,
+} from '../../access/public/v1'
+
+const GUARDIAN_SNAPSHOT_PAGE_SIZE = 20
+const GUARDIAN_SNAPSHOT_SCHEMA_VERSION = 1
+const GUARDIAN_SNAPSHOT_TTL_MS = 15 * 60 * 1000
 
 type DayContext = {
   timezone: string
@@ -62,11 +75,15 @@ export class LearningPlanHandler implements LearningPlan {
     private readonly candidateSources: PlanCandidateSource[],
     private readonly intervention?: Intervention,
     private readonly access?: LearningAccess,
+    private readonly guardianCursor = new GuardianFamilyAgreementCursorCodec(
+      process.env.GUARDIAN_FAMILY_AGREEMENT_CURSOR_SECRET,
+    ),
   ) {}
 
   async read(query: LearnerTodayPlanQuery): Promise<LearnerTodayPlanProjection>
   async read(query: GuardianActionCandidatesQuery): Promise<GuardianActionCandidatesProjection>
   async read(query: LearnerFamilyAgreementsQuery): Promise<LearnerFamilyAgreementsProjection>
+  async read(query: GuardianFamilyAgreementsQuery): Promise<GuardianFamilyAgreementsProjection>
   async read(query: import('../../public/v1').LearnerChoiceCandidatesQuery): Promise<import('../../public/v1').LearnerChoiceCandidatesProjection>
   async read(query: LearningPlanQuery): Promise<LearningPlanProjection>
   async read(query: LearningPlanQuery): Promise<LearningPlanProjection> {
@@ -74,6 +91,7 @@ export class LearningPlanHandler implements LearningPlan {
     if (query.view === 'learner_today_plan') return this.readTodayPlan(query)
     if (query.view === 'guardian_action_candidates') return this.readGuardianCandidates(query)
     if (query.view === 'learner_choice_candidates') return this.readChoiceCandidates(query)
+    if (query.view === 'guardian_family_agreements') return this.readGuardianFamilyAgreements(query)
     return this.readFamilyAgreements(query)
   }
 
@@ -171,6 +189,178 @@ export class LearningPlanHandler implements LearningPlan {
       view: 'learner_family_agreements',
       learnerRef,
       agreements: agreements.map(agreement => this.toAgreementView(agreement)),
+    }
+  }
+
+  private async readGuardianFamilyAgreements(
+    query: GuardianFamilyAgreementsQuery,
+  ): Promise<GuardianFamilyAgreementsProjection> {
+    this.assertGuardianAgreementQuery(query)
+    const authorization = await this.authorizeGuardianRead(query)
+    this.guardianCursor.assertReady()
+    const cursor = query.cursor === undefined ? undefined : this.guardianCursor.open(query.cursor)
+    const position = cursor?.position || 0
+    const snapshotRef = cursor
+      ? cursor.snapshotRef
+      : (await this.createGuardianAgreementSnapshot(authorization.parentRef, authorization.learnerRef)).snapshotRef
+    const page = await this.guardianSnapshotStore(() => this.store.readGuardianFamilyAgreementSnapshotPage({
+      snapshotRef, position, take: GUARDIAN_SNAPSHOT_PAGE_SIZE,
+    }))
+    const snapshot = page?.snapshot
+    if (!snapshot
+      || snapshot.parentRef !== authorization.parentRef
+      || snapshot.learnerRef !== authorization.learnerRef
+      || snapshot.schemaVersion !== GUARDIAN_SNAPSHOT_SCHEMA_VERSION) {
+      throw new LearningCoreError('not_found', '家庭约定不可用')
+    }
+    if (position >= snapshot.itemCount && !(position === 0 && snapshot.itemCount === 0)) {
+      throw new LearningCoreError('invalid_command', '家庭约定分页游标无效')
+    }
+    const items = page.items
+    const expected = Math.min(GUARDIAN_SNAPSHOT_PAGE_SIZE, snapshot.itemCount - position)
+    if (items.length !== expected || (snapshot.itemCount > position && items.length === 0)) {
+      throw new LearningCoreError('dependency_unavailable', '家庭约定分页暂时不可用')
+    }
+    const nextPosition = position + items.length
+    return {
+      view: 'guardian_family_agreements',
+      asOf: snapshot.asOf,
+      items,
+      nextCursor: nextPosition < snapshot.itemCount
+        ? this.guardianCursor.seal(snapshot.snapshotRef, nextPosition)
+        : null,
+    }
+  }
+
+  private async createGuardianAgreementSnapshot(parentRef: string, learnerRef: string) {
+    const timezone = resolveLearningTimezone()
+    const request = {
+      parentRef,
+      learnerRef,
+      timezone,
+      schemaVersion: GUARDIAN_SNAPSHOT_SCHEMA_VERSION,
+      ttlMs: this.guardianSnapshotTtlMs(),
+      project: (agreements: StoredFamilyAgreement[], asOf: string) => this.guardianAgreementItems(agreements, asOf, timezone),
+    }
+    return this.guardianSnapshotStore(() => this.store.createGuardianFamilyAgreementSnapshot(request))
+  }
+
+  private guardianAgreementItems(
+    agreements: StoredFamilyAgreement[], asOf: string, timezone: string,
+  ): GuardianFamilyAgreementItem[] {
+    const asOfDate = localDateInTimezone(new Date(asOf), timezone)
+    const earliest = this.daysBefore(asOfDate, 89)
+    return agreements.map(agreement => {
+      if (!['proposed', 'confirmed', 'rejected', 'invalidated'].includes(agreement.status)
+        || !this.isValidIso(agreement.proposedAt) || !this.isValidIso(agreement.proposedFor)
+        || !agreement.snapshot.title.trim()
+        || !['teacher_assignment', 'spaced_retest', 'unmastered_reinforcement', 'course_next_lesson', 'family_agreement', 'student_choice'].includes(agreement.snapshot.sourceType)) {
+        throw new LearningCoreError('dependency_unavailable', '家庭约定数据不完整')
+      }
+      const terminal = agreement.status !== 'proposed'
+      if (terminal && !agreement.statusChangedAt) {
+        throw new LearningCoreError('dependency_unavailable', '家庭约定缺少权威状态时间')
+      }
+      if (agreement.statusChangedAt !== null && !this.isValidIso(agreement.statusChangedAt)) {
+        throw new LearningCoreError('dependency_unavailable', '家庭约定状态时间无效')
+      }
+      if (agreement.status === 'confirmed' && (!agreement.confirmedFor || !agreement.confirmedAt
+        || !this.isValidIso(agreement.confirmedFor) || !this.isValidIso(agreement.confirmedAt))) {
+        throw new LearningCoreError('dependency_unavailable', '家庭约定确认时间无效')
+      }
+      const effectiveStatusAt = agreement.status === 'proposed'
+        ? agreement.proposedAt
+        : agreement.statusChangedAt!
+      const effectiveDate = localDateInTimezone(new Date(effectiveStatusAt), timezone)
+      const retained = agreement.status === 'proposed' || agreement.status === 'confirmed'
+        || (effectiveDate >= earliest && effectiveDate <= asOfDate)
+      return retained ? validateGuardianFamilyAgreementItem({
+        agreementRef: agreement.agreementRef,
+        candidate: { safeTitle: agreement.snapshot.title, type: agreement.snapshot.sourceType },
+        status: agreement.status,
+        proposedAt: agreement.proposedAt,
+        proposedFor: agreement.proposedFor,
+        ...(agreement.confirmedAt ? { confirmedAt: agreement.confirmedAt } : {}),
+        ...(agreement.confirmedFor ? { confirmedFor: agreement.confirmedFor } : {}),
+        statusChangedAt: agreement.statusChangedAt,
+        effectiveStatusAt,
+        isRescheduled: agreement.status === 'confirmed' && agreement.confirmedFor !== agreement.proposedFor,
+      }) : null
+    }).filter((item): item is GuardianFamilyAgreementItem => item !== null)
+      .sort((left, right) => Date.parse(right.effectiveStatusAt) - Date.parse(left.effectiveStatusAt)
+        || this.agreementRefId(right.agreementRef) - this.agreementRefId(left.agreementRef))
+  }
+
+  private assertGuardianAgreementQuery(query: GuardianFamilyAgreementsQuery): void {
+    if (query.actor.role !== 'parent'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')
+      || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
+      || !query.context.requestId.trim() || !query.context.correlationId.trim()
+      || !this.isValidIso(query.context.occurredAt)
+      || (query.cursor !== undefined && (typeof query.cursor !== 'string' || !query.cursor.trim()))) {
+      throw new LearningCoreError('invalid_command', '家庭约定请求无效')
+    }
+  }
+
+  private async authorizeGuardianRead(query: GuardianFamilyAgreementsQuery): Promise<{ parentRef: string; learnerRef: string }> {
+    if (!this.access) throw new LearningCoreError('dependency_unavailable', '家庭约定授权模块暂时不可用')
+    try {
+      const result = await this.access.authorize({
+        actor: query.actor, learnerRef: query.learnerRef, context: query.context,
+        capability: 'family_agreement.read',
+      })
+      if (result.decision !== 'allow'
+        || result.projectionScope !== 'guardian_summary'
+        || !('parentRef' in result)
+        || !isCanonicalNumericLearningRef(result.parentRef, 'parent')
+        || !isCanonicalNumericLearningRef(result.learnerRef, 'student')
+        || result.parentRef !== query.actor.actorId
+        || result.learnerRef !== query.learnerRef) {
+        throw new LearningCoreError('not_found', '家庭约定不可用')
+      }
+      return { parentRef: result.parentRef, learnerRef: result.learnerRef }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof LearningAccessInvalidRequestError) {
+        throw new LearningCoreError('invalid_command', '家庭约定请求无效')
+      }
+      if (error instanceof LearningAccessUnavailableError) {
+        throw new LearningCoreError('dependency_unavailable', '家庭约定授权暂时不可用')
+      }
+      throw new LearningCoreError('dependency_unavailable', '家庭约定授权暂时不可用')
+    }
+  }
+
+  private daysBefore(localDate: string, days: number): string {
+    const date = new Date(`${localDate}T00:00:00.000Z`)
+    date.setUTCDate(date.getUTCDate() - days)
+    return date.toISOString().slice(0, 10)
+  }
+
+  private guardianSnapshotTtlMs(): number {
+    const configured = process.env.GUARDIAN_FAMILY_AGREEMENT_SNAPSHOT_TTL_SECONDS
+    if (configured === undefined || configured === '') return GUARDIAN_SNAPSHOT_TTL_MS
+    const seconds = Number(configured)
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > GUARDIAN_SNAPSHOT_TTL_MS / 1000) {
+      throw new LearningCoreError('dependency_unavailable', '家庭约定分页配置无效')
+    }
+    return seconds * 1000
+  }
+
+  private agreementRefId(ref: string): number {
+    const value = Number(ref.slice('family-agreement:'.length))
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new LearningCoreError('dependency_unavailable', '家庭约定引用无效')
+    }
+    return value
+  }
+
+  private async guardianSnapshotStore<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work()
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '家庭约定分页暂时不可用')
     }
   }
 

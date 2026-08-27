@@ -106,6 +106,7 @@
 | GET | `/children/:childId/wrong-question-summary` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；先经 `guardian_wrong_question_summary.read` 授权。成功只含孩子姓名、学科/知识点、待订正/已订正去重数和 UTC 时间；授权后数据异常固定为 `{ freshness: 'unavailable', subjects: [] }`，不泄露 ID、题目或依赖细节 |
 | GET | `/children/:childId/action-candidates` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.read({ view: 'guardian_action_candidates' })` 返回当前可约定的稳定候选。`shared_self` 只允许相同 ID 且不查亲子关系，`guardian_binding` 要求有效绑定 |
 | POST | `/children/:childId/family-agreements` | `{ itemRef, proposedFor }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.dispatch({ type: 'propose_family_agreement' })` 对经授权孩子发起时间约定。`shared_self` 和 `guardian_binding` 均沿用同一 `parent:<id> → student:<id>` 授权；同一 `itemRef` 幂等复用进行中的约定 |
+| GET | `/children/:childId/family-agreements?cursor?` | 正整数 `childId`，仅可选不透明 cursor；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；每页先经 `LearningAccess.family_agreement.read` 授权，再经 `LearningPlan.read({ view:'guardian_family_agreements' })` 返回 `{ asOf, items, nextCursor }`。item 只含 `agreementRef`、`candidate:{ safeTitle,type }`、状态、提议/确认/状态时间、`effectiveStatusAt`、`isRescheduled`；不含说明、action、候选键、关系/身份引用、版本或自由文本。cursor 仅签名 `snapshotRef+position`，实际 owner/孩子/到期/版本由私有 PostgreSQL snapshot 行复核 |
 
 ## 当前教师授权投影契约：`/api/teacher`
 
@@ -393,11 +394,16 @@ interface LearningPlan {
   read(query: LearnerTodayPlanQuery): Promise<LearnerTodayPlanProjection>
   read(query: GuardianActionCandidatesQuery): Promise<GuardianActionCandidatesProjection>
   read(query: LearnerFamilyAgreementsQuery): Promise<LearnerFamilyAgreementsProjection>
+  read(query: GuardianFamilyAgreementsQuery): Promise<GuardianFamilyAgreementsProjection>
   dispatch(command: CommitPlanItemCommand): Promise<CommitPlanItemOutcome>
   dispatch(command: ProposeFamilyAgreementCommand): Promise<FamilyAgreementOutcome>
   dispatch(command: RespondFamilyAgreementCommand): Promise<FamilyAgreementOutcome>
 }
 ```
+
+- `guardian_family_agreements` 是只读家长契约：`proposed`/`confirmed` 始终可查；`rejected`/`invalidated` 按 `asOf` 的 `Asia/Shanghai` 本地日保留含当天最近 90 日。`effectiveStatusAt` 对 proposed 为 `proposedAt`，其余终态为权威 `statusChangedAt`；终态缺该时间、快照/签名密钥/迁移不可用均失败关闭。授权 allow 必须返回并由用例采用 canonical `parentRef + learnerRef`；首页在同一个 REPEATABLE READ 中取得 PostgreSQL transaction timestamp、投影并写入 module-private TTL snapshot，续页在一个 REPEATABLE READ 原子读取 snapshot+items 并核对期望页长。快照列是 Prisma UTC-naive `timestamp(3)`，janitor 以 PostgreSQL `transaction_timestamp() AT TIME ZONE 'UTC'` 比较，绝不使用应用机或上海墙钟；cursor 仅签名 `{ snapshotRef, position }`；TTL 默认 15 分钟、配置只能缩短，过期、越界、篡改、跨家长/孩子复用或撤权均不回退动态分页。
+
+- migration `20260828020000_add_guardian_family_agreement_page_snapshots` 只新增私有 snapshot 与 item 表、索引和约束。发布必须先执行 migration，再部署读取代码并配置至少 32 字节的 `GUARDIAN_FAMILY_AGREEMENT_CURSOR_SECRET`；`GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED=false` 是只关闭 #65 家长读取 surface 的窄回滚开关，关闭时 HTTP 失败关闭且不触达 LearningPlan，不影响既有 #19 家庭约定写路径；janitor 继续以 PostgreSQL `transaction_timestamp()` 清理。回滚顺序是先关读取、至少保留 janitor 至最大 TTL 加观察期、另票以纯新增 migration 删表，不能手工 drop snapshot 表，因为旧 cursor 应按到期失败关闭而非回退动态分页。
 
 - LearningPlan 拥有「今天先做什么」的完整决策：候选归一化（教师任务/复测到期/薄弱巩固/课程下一课）、固定六层优先级、学生本地日期（首期固定 `Asia/Shanghai`，无个人时区）、当日计划版本（`LearningPlanVersion` + `LearningPlanItem`，`changeReason` 记录重排原因）与家庭约定生命周期（`FamilyAgreement`，乐观并发由 `stateVersion` 守卫）。
 - `learner_today_plan` 至多 1 条 `mainItem`，其余为 `optionalItems`；每条计划项携带稳定 `itemRef`、来源类型、优先级层级/原因和领域 `action`（`enter_task` 已物化任务 / `commit_plan_item` 待学生承诺）。`action.target` 必须为 `teacher_task(taskRef)`、`spaced_retest(taskRef, cycleRef, lessonRef)`、`course_lesson(lessonRef)` 或 `reinforcement_practice`；`action`、计划项和家庭约定快照均不包含 Vue 路由或 HTTP 细节。前端只能在边缘映射这些领域引用；无权威 target 必须失败关闭。课程课时完成仅在 CTA 显式携带的 `taskRef` 上经 Intervention 完成；复测走既有 spaced-retest 命令，其任务完成仍由 LearningUnit 委托 Intervention。
