@@ -14,43 +14,62 @@
     </div>
 
     <template v-else-if="overview">
-      <!-- ═══ 家书式 HERO ═══ -->
-      <header class="p-hero">
+      <!-- ═══ 每周家书 HERO ═══ -->
+      <header class="card p-hero">
         <div class="p-hero-head">
-          <span class="kicker">学习家书 · 近 30 天测评 + 未来 7 天任务</span>
-          <label class="child-switcher">
+          <span class="kicker">每周家书 · {{ weekRange }}</span>
+          <label v-if="children.length > 1" class="child-switcher">
             <span>当前孩子</span>
             <el-select v-model="selectedChildId" @change="loadOverview">
               <el-option v-for="child in children" :key="child.id" :label="child.name" :value="child.id" />
             </el-select>
           </label>
         </div>
-        <h1>{{ overview.child.name }}最近<br><em>学得怎么样？</em></h1>
-        <p class="lead">{{ overview.child.gradeName || '未设置年级' }} · 数据来自孩子的学习事实，不依据学习时长或在线时间。</p>
+        <h1>{{ shortName }}这周<br><em>学得怎么样？</em></h1>
+        <p class="lead">{{ heroLead }}</p>
         <div class="p-stats">
           <div>
             <div class="p-stat-k">待完成任务</div>
             <div class="p-stat-v p-stat-sun">{{ overview.summary.pendingTasks }}</div>
-            <div class="p-stat-n">未来 7 天</div>
+            <div class="p-stat-n">由学习结果自动生成</div>
           </div>
           <div>
             <div class="p-stat-k">已完成任务</div>
             <div class="p-stat-v">{{ overview.summary.completedTasks }}</div>
-            <div class="p-stat-n p-stat-up">稳步推进中</div>
-          </div>
-          <div>
-            <div class="p-stat-k">近 30 天微测</div>
-            <div class="p-stat-v">{{ overview.summary.recentMicroAssessments }}</div>
-            <div class="p-stat-n">次测评记录</div>
+            <div class="p-stat-n p-stat-up">{{ overview.summary.completedTasks > 0 ? '稳步推进中' : '等待第一次完成' }}</div>
           </div>
           <div>
             <div class="p-stat-k">初步掌握知识点</div>
             <div class="p-stat-v p-stat-green">{{ overview.summary.initialMasteryCount }}</div>
-            <div class="p-stat-n">个知识点</div>
+            <div class="p-stat-n">{{ masteryNote }}</div>
           </div>
         </div>
       </header>
 
+      <!-- ═══ 本周亮点 ═══ -->
+      <template v-if="highlightText">
+        <div class="sec-title"><h3>本周亮点</h3></div>
+        <div class="card hl" v-html="highlightText"></div>
+      </template>
+
+      <!-- ═══ 任务关联提醒 ═══ -->
+      <template v-if="remindTask">
+        <div class="sec-title"><h3>任务关联提醒</h3><span class="note">围绕已有任务的有限支持</span></div>
+        <div class="card remind">
+          <div class="title">{{ shortName }}今天有一项学习任务：{{ remindTask.title }}</div>
+          <div class="desc">提醒围绕这项已有任务发送，不会创建新任务，也不会进入孩子的 AI 私密问答。</div>
+          <div class="actions">
+            <button class="btn btn-green" :disabled="remindSent || reminding" @click="sendShortcut('start_now')">
+              {{ remindSent ? '提醒已发送' : '温馨提醒：现在开始' }}
+            </button>
+            <button class="btn btn-ghost" :disabled="remindSent || reminding" @click="sendShortcut('need_help')">问问需要帮助吗</button>
+            <button class="btn btn-plain" :disabled="remindSent || reminding" @click="sendShortcut('talk_tonight')">今晚聊聊</button>
+          </div>
+          <div class="foot">孩子可确认、稍后完成或告诉你需要帮助 · 同一任务当天只提醒一次</div>
+        </div>
+      </template>
+
+      <!-- ═══ 任务 + 知识点明细 ═══ -->
       <div class="content-grid">
         <section class="surface task-section">
           <div class="section-heading">
@@ -120,7 +139,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getChildLearningOverview, getParentChildren, sendTaskReminder } from '@/api/parent'
 
@@ -132,12 +151,63 @@ const overview = ref<any>(null)
 const reminderVisible = ref(false)
 const activeTask = ref<any>(null)
 const sending = ref(false)
+const reminding = ref(false)
+const remindedTaskIds = ref<Set<number>>(new Set())
 const reminder = reactive({ shortcut: 'start_now' as 'start_now' | 'need_help' | 'talk_tonight', message: '' })
 
 function payload<T>(response: any): T { return (response?.data || response) as T }
 function date(value: string) { return new Date(value) }
 function dayNumber(value: string) { return String(date(value).getDate()).padStart(2, '0') }
 function monthLabel(value: string) { return `${date(value).getMonth() + 1}月` }
+
+const shortName = computed(() => {
+  const name: string = overview.value?.child?.name || '孩子'
+  return name.length > 2 ? name.slice(-2) : name.replace(/^[小老]/, '')
+})
+
+const weekRange = computed(() => {
+  const now = new Date()
+  const day = (now.getDay() + 6) % 7 // 周一为一周起点
+  const monday = new Date(now)
+  monday.setDate(now.getDate() - day)
+  const sunday = new Date(monday)
+  sunday.setDate(monday.getDate() + 6)
+  const fmt = (d: Date) => `${d.getMonth() + 1}月${d.getDate()}日`
+  return `${fmt(monday)} — ${fmt(sunday)}`
+})
+
+const heroLead = computed(() => {
+  if (!overview.value) return ''
+  const weak = overview.value.weakKnowledgePoints.length
+  const grade = overview.value.child.gradeName ? `${overview.value.child.gradeName} · ` : ''
+  const focus = weak > 0 ? `有 ${weak} 个知识点正在巩固，系统已安排复习，无需额外干预。` : '目前没有需要额外干预的知识点。'
+  return `${grade}${focus} 数据来自孩子的学习事实。`
+})
+
+const masteryNote = computed(() => {
+  const micro = overview.value?.summary?.recentMicroAssessments ?? 0
+  return micro > 0 ? `近 30 天完成 ${micro} 次微测` : '来自微测结果统计'
+})
+
+const highlightText = computed(() => {
+  if (!overview.value) return ''
+  const parts: string[] = []
+  const mastery = overview.value.summary.initialMasteryCount
+  const weak: any[] = overview.value.weakKnowledgePoints
+  if (mastery > 0) parts.push(`本周有 <b>${mastery}</b> 个知识点达到初步掌握`)
+  if (weak.length > 0) {
+    const names = weak.slice(0, 2).map(p => `「${p.name}」`).join('')
+    parts.push(weak.length > 2 ? `${names}等 ${weak.length} 个知识点正在巩固，系统已安排复习` : `${names}正在巩固，系统已安排复习`)
+  }
+  return parts.length ? `🌟 ${parts.join('；')}。` : ''
+})
+
+const remindTask = computed(() => {
+  if (!overview.value) return null
+  return overview.value.tasks.find((task: any) => task.status !== 'completed') || null
+})
+
+const remindSent = computed(() => remindTask.value ? remindedTaskIds.value.has(remindTask.value.id) : false)
 
 async function load() {
   loading.value = true
@@ -160,6 +230,20 @@ async function loadOverview() {
   overview.value = payload(await getChildLearningOverview(selectedChildId.value))
 }
 
+async function sendShortcut(shortcut: 'start_now' | 'need_help' | 'talk_tonight') {
+  if (!selectedChildId.value || !remindTask.value || reminding.value) return
+  reminding.value = true
+  try {
+    await sendTaskReminder(selectedChildId.value, remindTask.value.id, { shortcut })
+    remindedTaskIds.value = new Set(remindedTaskIds.value).add(remindTask.value.id)
+    ElMessage.success('提醒已发送，孩子可以快捷回复')
+  } catch (cause: any) {
+    ElMessage.error(cause?.response?.data?.message || '提醒发送失败')
+  } finally {
+    reminding.value = false
+  }
+}
+
 function openReminder(task: any) {
   activeTask.value = task
   reminder.shortcut = 'start_now'
@@ -172,6 +256,7 @@ async function submitReminder() {
   sending.value = true
   try {
     await sendTaskReminder(selectedChildId.value, activeTask.value.id, reminder)
+    remindedTaskIds.value = new Set(remindedTaskIds.value).add(activeTask.value.id)
     ElMessage.success('提醒已发送，孩子可以快捷回复')
     reminderVisible.value = false
   } catch (cause: any) {
@@ -185,26 +270,55 @@ onMounted(load)
 </script>
 
 <style scoped>
-.parent-dashboard { max-width: 980px; color: var(--color-text-primary); }
+.parent-dashboard { max-width: 880px; color: var(--color-text-primary); }
 
-/* ─── 家书式 HERO ─── */
-.p-hero { background: linear-gradient(160deg, #F4FAE4, #FFFFFF 60%); border: 1px solid var(--color-border); border-radius: 22px; padding: 34px 38px; margin-bottom: 22px; }
-.p-hero-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 18px; }
-.kicker { font-size: 12px; letter-spacing: .14em; color: var(--color-secondary-dark); font-weight: var(--font-weight-bold); }
-.p-hero h1 { margin: 0; font-size: 30px; line-height: 1.4; font-weight: 900; color: var(--color-brand-ink); }
+/* ─── 卡片基底（对齐原型 .card） ─── */
+.card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-sm); }
+
+/* ─── 每周家书 HERO（对齐原型 .p-hero） ─── */
+.p-hero { padding: 38px 42px; background: linear-gradient(160deg, #F4FAE4, #FFFFFF 60%); margin-bottom: 0; }
+.p-hero-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 14px; }
+.kicker { font-size: 12px; letter-spacing: .14em; color: var(--color-secondary-dark); font-weight: var(--font-weight-bold); display: block; }
+.p-hero h1 { margin: 0; font-size: 32px; line-height: 1.4; font-weight: 900; color: var(--color-brand-ink); }
 .p-hero h1 em { font-style: normal; color: var(--color-secondary-dark); }
 .p-hero .lead { font-size: 14px; color: var(--color-text-regular); margin-top: 10px; }
 .child-switcher { display: grid; gap: 7px; width: 200px; font-size: 13px; color: var(--color-text-regular); flex-shrink: 0; }
-.p-stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 26px; border-top: 1px solid var(--color-border); }
-.p-stats > div { padding: 18px 16px 2px; border-left: 1px solid var(--color-border); }
+.p-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 26px; border-top: 1px solid var(--color-border); }
+.p-stats > div { padding: 20px 18px 4px; border-left: 1px solid var(--color-border); }
 .p-stats > div:first-child { border-left: 0; padding-left: 0; }
 .p-stat-k { font-size: 12px; color: var(--color-text-regular); }
-.p-stat-v { font-size: 30px; font-weight: 800; margin-top: 8px; color: var(--color-brand-ink); font-variant-numeric: tabular-nums; line-height: 1; }
+.p-stat-v { font-size: 32px; font-weight: 800; margin-top: 8px; color: var(--color-brand-ink); font-variant-numeric: tabular-nums; line-height: 1; }
 .p-stat-v.p-stat-sun { color: var(--color-primary-dark); }
 .p-stat-v.p-stat-green { color: var(--color-secondary-dark); }
-.p-stat-n { font-size: 12px; color: var(--color-text-secondary); margin-top: 6px; }
+.p-stat-n { font-size: 12px; color: var(--color-text-regular); margin-top: 6px; }
 .p-stat-n.p-stat-up { color: var(--color-secondary-dark); font-weight: 600; }
-.content-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .9fr); gap: 18px; align-items: start; }
+
+/* ─── 小节标题（对齐原型 .sec-title） ─── */
+.sec-title { display: flex; align-items: baseline; gap: 12px; margin: 34px 0 16px; }
+.sec-title h3 { margin: 0; font-size: 19px; color: var(--color-brand-ink); }
+.sec-title h3::before { content: "🌱"; margin-right: 8px; font-size: 15px; }
+.sec-title .note { font-size: 12px; color: var(--color-text-secondary); }
+
+/* ─── 本周亮点（对齐原型 .hl） ─── */
+.hl { padding: 20px 26px; border-left: 4px solid var(--color-secondary); font-size: 14px; line-height: 1.9; }
+.hl :deep(b) { color: var(--color-secondary-dark); }
+
+/* ─── 任务关联提醒（对齐原型 .remind） ─── */
+.remind { padding: 24px 28px; border: 1px solid rgba(255, 149, 0, .35); }
+.remind .title { font-size: 15px; font-weight: 700; color: var(--color-text-primary); }
+.remind .desc { font-size: 12px; color: var(--color-text-regular); margin-top: 6px; }
+.remind .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.remind .foot { font-size: 11px; color: var(--color-text-secondary); margin-top: 14px; border-top: 1px dashed var(--color-border); padding-top: 12px; }
+
+/* ─── 原型按钮三态 ─── */
+.btn { border: 0; border-radius: var(--radius-button); padding: 10px 20px; font-size: 14px; font-weight: 600; cursor: pointer; transition: opacity .2s ease; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn-green { background: linear-gradient(135deg, var(--color-secondary-light), var(--color-secondary-dark)); color: var(--color-text-inverse); box-shadow: var(--shadow-secondary); }
+.btn-ghost { background: var(--color-bg-card); border: 1.5px solid var(--color-border); color: var(--color-text-primary); }
+.btn-plain { background: transparent; color: var(--color-text-regular); }
+
+/* ─── 任务 + 知识点明细 ─── */
+.content-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, .9fr); gap: 18px; align-items: start; margin-top: 34px; }
 .surface { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 22px; }
 .section-heading h3 { margin: 0; font-size: 18px; color: var(--color-brand-ink); }
 .section-heading h3::before { content: "🌱"; margin-right: 8px; font-size: 15px; }
@@ -223,6 +337,20 @@ onMounted(load)
 .inline-empty { margin-top: 18px; padding: 28px 16px; text-align: center; color: var(--color-text-secondary); background: var(--color-bg-page); border-radius: 10px; }
 .state-panel { max-width: 680px; padding: 40px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; }.state-panel h2 { margin-top: 0; }.state-panel p { color: var(--color-text-secondary); }.state-error { border-color: var(--color-danger-light); }
 .reminder-form { display: grid; gap: 20px; }.reminder-form label { display: grid; gap: 9px; font-size: 14px; color: var(--color-text-regular); }.reminder-task { margin: 0; padding: 12px 14px; background: var(--color-primary-bg); border-radius: 10px; }
-@media (max-width: 900px) { .p-stats { grid-template-columns: repeat(2, 1fr); row-gap: 18px; }.p-stats > div:nth-child(3) { border-left: 0; padding-left: 0; }.content-grid { grid-template-columns: 1fr; }.p-hero-head { align-items: stretch; flex-direction: column; }.child-switcher { width: 100%; } }
-@media (max-width: 600px) { .task-row { grid-template-columns: 46px minmax(0, 1fr); }.task-action { grid-column: 2; justify-content: flex-start; }.surface { padding: 17px; }.p-hero { padding: 24px 22px; }.p-hero h1 { font-size: 24px; } }
+
+@media (max-width: 900px) {
+  .content-grid { grid-template-columns: 1fr; }
+  .p-hero-head { align-items: stretch; flex-direction: column; }
+  .child-switcher { width: 100%; }
+}
+@media (max-width: 600px) {
+  .p-hero { padding: 24px 22px; }
+  .p-hero h1 { font-size: 24px; }
+  .p-stats { grid-template-columns: 1fr; }
+  .p-stats > div { border-left: 0; padding-left: 0; border-top: 1px solid var(--color-border-light); }
+  .p-stats > div:first-child { border-top: 0; }
+  .task-row { grid-template-columns: 46px minmax(0, 1fr); }
+  .task-action { grid-column: 2; justify-content: flex-start; }
+  .surface { padding: 17px; }
+}
 </style>
