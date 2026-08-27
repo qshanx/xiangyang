@@ -252,6 +252,54 @@ test('evidence rejects behavior payloads that cannot be interpreted by future pr
   )
 })
 
+test('assessment evidence permits ordinary micro-assessments but keeps spaced retests at three unique questions', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const assessment = {
+    items: [
+      { questionRef: 'question:1', correct: true },
+      { questionRef: 'question:2', correct: true },
+      { questionRef: 'question:3', correct: true },
+    ],
+  }
+  const microAssessment: LearningEvidenceFact = {
+    idempotencyKey: 'micro-assessment-evidence:41',
+    learnerRef: 'student:8',
+    behaviorType: 'practice_submitted',
+    source: { type: 'practice', ref: 'micro-assessment:41-1' },
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: ['knowledge-point:12'],
+    occurredAt: '2026-08-27T08:00:00.000Z',
+    result: { status: 'completed', stateVersion: 1, score: 100, correct: true },
+    evidence: { assessment },
+  }
+
+  await evidence.record([microAssessment], context)
+  await evidence.record([{
+    ...microAssessment,
+    idempotencyKey: 'spaced-retest-evidence:74',
+    behaviorType: 'retest_submitted',
+    source: { type: 'task', ref: 'daily-task:74' },
+  }], context)
+  await assert.rejects(
+    () => evidence.record([{
+      ...microAssessment,
+      idempotencyKey: 'invalid-spaced-retest-evidence:74',
+      behaviorType: 'retest_submitted',
+      source: { type: 'task', ref: 'daily-task:74' },
+      evidence: {
+        assessment: {
+          items: [
+            { questionRef: 'question:1', correct: true },
+            { questionRef: 'question:1', correct: true },
+            { questionRef: 'question:3', correct: true },
+          ],
+        },
+      },
+    }], context),
+    /assessment evidence.*three unique questions/,
+  )
+})
+
 test('a committed plan item is recorded as its own typed learning fact', async () => {
   const evidence = new InMemoryLearningEvidence()
   const committedPlanItem: LearningEvidenceFact = {

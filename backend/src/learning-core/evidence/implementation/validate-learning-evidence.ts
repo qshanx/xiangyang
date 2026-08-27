@@ -84,14 +84,14 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
     }
   }
   if (fact.evidence?.assessment
-    && (fact.behaviorType !== 'retest_submitted'
+    && (!['practice_submitted', 'retest_submitted'].includes(fact.behaviorType)
       || fact.evidence.assessment.items.length !== 3
       || new Set(
         fact.evidence.assessment.items.map(item => item.questionRef),
       ).size !== 3)) {
     throw new LearningCoreError(
       'invalid_command',
-      'assessment evidence is only valid for a three-question spaced retest',
+      'assessment evidence requires exactly three unique questions for a micro-assessment or spaced retest',
     )
   }
   if (fact.evidence?.teachback
