@@ -22,6 +22,17 @@ LearningProjection 已增加班主任班级工作清单：公开查询只含教�
 
 Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` Module 解析：只接受 `prefix:[1-9]\d*` 且 ID 不超过 JavaScript 安全整数上限。`require-command-learning-ref` 只负责将命令边界的解析失败映射为 `invalid_command`；持久化状态和依赖返回值的畸形引用映射为 `invalid_state`。LearningUnit、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidence、LearnerInsight、WrongQuestionBook、LearnerCourseJourney 与 LearnerCourseProgress 的 Handler/Adapter 不再各自解码，且在输入、Adapter 结果和公开输出三个边界失败关闭。该策略只是核心内部 seam，不从根 `public/v1` 导出；角色 HTTP Adapter 仍只负责数字 ID 与稳定引用之间的兼容转换。
 
+### 已接受但尚未实现：AI 教练结构化学习轮次
+
+ADR-0010 于 2026-08-27 接受以下目标边界。当前 `LearningUnit` 尚无目标预览、开始、暂停、恢复命令或持久化轮次状态，现有 Ask 仍返回 `nextAction: continue`；下列内容是已接受、待 Spec 固定契约后实现的架构事实，不得从此推断生产功能已存在。
+
+- 普通问答不自动创建轮次；只读目标预览经学生明确确认后，`LearningUnit` 才创建或恢复结构化学习轮次。
+- 同一学生最多一个活跃轮次，持久轮次状态只有 `active | paused | completed`。对话不拥有轮次、目标或阶段；开始、切换和恢复由服务端按学生串行并依靠版本与幂等保证唯一。
+- 目标只引用教师任务/到期复测、自主课时或错题的稳定来源，并可选引用一个正式知识点。`Intervention`、`LearnerCourseJourney`、`WrongQuestionBook`、`ContentSupply`/教材目录与 Teaching Administration 继续拥有各自的任务、课时、错题、教材和正式知识点事实；LearningUnit 只组合窄 Interface，不复制来源状态。
+- AI 只能将候选学习主题提议映射到已授权章节的既有正式知识点，不能创建、合并、改名或持久化正式知识点。无法映射时可普通讲解，不产生掌握、复测或任务完成结论。
+- 每个轮次内命令在模型调用、出题或写事实前重新校验授权、来源和版本；失效是失败结果，不是前端可写状态。
+- 生成式教练只生成教学表达和受限动作提议；确定性 LearningUnit 校验动作并写入学习事实。`CoachingPolicy` 是内部可替换 Seam，Pi 只是默认关闭的候选 Adapter；ADR 的接受不批准安装、部署或生产启用 Pi。
+
 ## 2. Module 权责与状态归属
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |
