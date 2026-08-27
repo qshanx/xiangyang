@@ -1,0 +1,778 @@
+import { createHash } from 'node:crypto'
+import {
+  LearningCoreError,
+  type LearningRoundPreview,
+  type LearningRoundPreviewQuery,
+  type LearningRoundCommandResult,
+  type LearningRoundConfirmSwitchAction,
+  type LearningRoundQuery,
+  type LearningRoundResult,
+  type LearningRoundSwitchConfirmation,
+  type LearningRoundTarget,
+  type PauseLearningRoundCommand,
+  type ResumeLearningRoundCommand,
+  type StartLearningRoundCommand,
+} from '../../public/v1'
+import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+
+type GoalSource = {
+  lessonRef: string
+  courseRef: string
+  lessonTitle: string
+  contentRefs: string[]
+  lessonEligibilityRevision: string
+}
+
+export interface LearningRoundLessonSource {
+  readGoalSource(request: { actorRef: string; lessonRef: string }): Promise<GoalSource>
+  /** Only a persisted round binding may call this path; it is not a role/public reader. */
+  checkBoundSource(request: {
+    actorRef: string
+    binding: { lessonRef: string; courseRef: string }
+  }): Promise<'authorized' | 'revoked' | 'missing'>
+}
+
+export interface LearningRoundGoalContent {
+  resolveGoalContent(request: {
+    requesterRef: string
+    contentRefs: string[]
+  }): Promise<Array<{ contentRef: string; revisionRef: string }>>
+}
+
+export interface LearningRoundGoalCatalog {
+  listLessonKnowledgePoints(request: {
+    lessonRef: string
+    contentRefs: string[]
+  }): Promise<{
+    membershipRevision: string
+    candidates: Array<{
+      knowledgePointRef: string
+      title: string
+      revision: string
+    }>
+  }>
+}
+
+export type StoredLearningRound = {
+  roundRef: string
+  learnerRef: string
+  source: 'self_lesson'
+  lessonRef: string
+  courseRef: string
+  knowledgePointRef: string
+  goalVersion: string
+  state: 'active' | 'paused' | 'completed'
+  phase: 'explanation'
+  roundVersion: number
+  createdAt: string
+  updatedAt: string
+}
+
+type StoredReceipt = {
+  learnerRef: string
+  idempotencyKey: string
+  fingerprint: string
+  roundRef: string
+  binding: {
+    lessonRef: string
+    courseRef: string
+    knowledgePointRef: string
+    goalVersion: string
+  }
+  result: LearningRoundResult
+}
+
+export interface LearningRoundTransaction {
+  readRound(roundRef: string): Promise<StoredLearningRound | null>
+  readActive(learnerRef: string): Promise<StoredLearningRound | null>
+  readByTarget(request: {
+    learnerRef: string
+    lessonRef: string
+    knowledgePointRef: string
+  }): Promise<StoredLearningRound | null>
+  readReceipt(request: { learnerRef: string; idempotencyKey: string }): Promise<StoredReceipt | null>
+  createRound(round: Omit<StoredLearningRound, 'roundRef'>): Promise<StoredLearningRound>
+  updateRound(round: StoredLearningRound): Promise<StoredLearningRound>
+  writeReceipt(receipt: StoredReceipt): Promise<void>
+}
+
+export interface LearningRoundStore {
+  transaction<T>(learnerRef: string, work: (transaction: LearningRoundTransaction) => Promise<T>): Promise<T>
+  readRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound | null>
+  readActive(learnerRef: string): Promise<StoredLearningRound | null>
+}
+
+type RoundGoal = {
+  target: LearningRoundTarget
+  goalVersion: string
+  candidates: Array<{ knowledgePointRef: string; title: string }>
+}
+
+type RoundCommand = StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand
+
+/**
+ * LearningUnit 内部的深 Module：组合三个来源 owner 的窄 read capability，
+ * 并独占 round、版本、单 active、切换和命令收据。不会写消息、证据或任务。
+ */
+export class LearningRoundHandler {
+  constructor(private readonly dependencies: {
+    store: LearningRoundStore
+    lessonSource: LearningRoundLessonSource
+    content: LearningRoundGoalContent
+    catalog: LearningRoundGoalCatalog
+    isEnabled: () => boolean
+  }) {}
+
+  async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
+  async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+  async read(query: LearningRoundPreviewQuery | LearningRoundQuery): Promise<LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+    this.assertEnabled()
+    const learnerRef = this.assertStudent(query.actor)
+    this.assertReadContext(query.context)
+    if (query.view === 'learning_round_preview') {
+      const goal = await this.buildGoal(learnerRef, query.lessonRef, query.knowledgePointRef)
+      const selected = goal.target.knowledgePointRef
+      return {
+        view: 'learning_round_preview',
+        target: goal.target,
+        goalVersion: goal.goalVersion,
+        recommendedKnowledgePointRef: selected,
+        knowledgePointCandidates: goal.candidates,
+        primaryAction: { code: 'start_learning' },
+        recoveryAction: { code: 'return_to_lesson', lessonRef: query.lessonRef },
+      }
+    }
+    if (query.roundRef !== undefined && !isCanonicalNumericLearningRef(query.roundRef, 'learning-round')) {
+      throw new LearningCoreError('invalid_command', '无效的学习轮次引用')
+    }
+    const round = query.roundRef
+      ? await this.dependencies.store.readRound(learnerRef, query.roundRef)
+      : await this.dependencies.store.readActive(learnerRef)
+    if (!round) {
+      if (query.roundRef) throw new LearningCoreError('not_found', '学习轮次不存在')
+      return { view: 'learning_round', round: null }
+    }
+    const goal = await this.validateStoredRound(learnerRef, round)
+    return { view: 'learning_round', round: this.toResult(round, goal, query.context.correlationId) }
+  }
+
+  async execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
+  async execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
+  async execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
+  async execute(command: RoundCommand): Promise<LearningRoundCommandResult> {
+    this.assertEnabled()
+    const learnerRef = this.assertStudent(command.actor)
+    this.assertCommandContext(command.context)
+    this.assertRoundCommand(command)
+    if (command.type === 'start_learning_round') return this.start(learnerRef, command)
+    if (command.type === 'pause_learning_round') return this.pause(learnerRef, command)
+    return this.resume(learnerRef, command)
+  }
+
+  private async start(learnerRef: string, command: StartLearningRoundCommand): Promise<LearningRoundCommandResult> {
+    const fingerprint = this.fingerprint(command)
+    return this.dependencies.store.transaction(learnerRef, async transaction => {
+      const replay = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (replay) return this.replayReceipt(transaction, learnerRef, replay, fingerprint)
+
+      const goal = await this.buildGoal(learnerRef, command.lessonRef, command.knowledgePointRef)
+      if (command.expectedGoalVersion !== goal.goalVersion) throw this.invalidGoal(command.lessonRef)
+      const active = await transaction.readActive(learnerRef)
+      const existing = await transaction.readByTarget({
+        learnerRef,
+        lessonRef: goal.target.lessonRef,
+        knowledgePointRef: goal.target.knowledgePointRef,
+      })
+      if (active && active.roundRef !== existing?.roundRef) {
+        const activeGoal = await this.validateStoredRound(learnerRef, active)
+        if (!this.confirmsSwitch(command.confirmSwitch, active)) {
+          return this.switchConfirmation(active, activeGoal, command.context.correlationId)
+        }
+        await transaction.updateRound({
+          ...active,
+          state: 'paused',
+          roundVersion: active.roundVersion + 1,
+          updatedAt: command.context.occurredAt,
+        })
+      }
+      let next: StoredLearningRound
+      if (existing) {
+        next = existing.state === 'active' && existing.goalVersion === goal.goalVersion
+          ? existing
+          : await transaction.updateRound({
+              ...existing,
+              state: 'active',
+              goalVersion: goal.goalVersion,
+              roundVersion: existing.roundVersion + 1,
+              updatedAt: command.context.occurredAt,
+            })
+      } else {
+        next = await transaction.createRound({
+          learnerRef,
+          source: 'self_lesson',
+          lessonRef: goal.target.lessonRef,
+          courseRef: goal.target.courseRef,
+          knowledgePointRef: goal.target.knowledgePointRef,
+          goalVersion: goal.goalVersion,
+          state: 'active',
+          phase: 'explanation',
+          roundVersion: 1,
+          createdAt: command.context.occurredAt,
+          updatedAt: command.context.occurredAt,
+        })
+      }
+      const result = this.toResult(next, goal, command.context.correlationId)
+      await transaction.writeReceipt(this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, result))
+      return result
+    })
+  }
+
+  private async pause(learnerRef: string, command: PauseLearningRoundCommand): Promise<LearningRoundResult> {
+    // Authorization and target revision are checked before an old receipt can be replayed.
+    await this.validateStoredRound(learnerRef, await this.requireRound(learnerRef, command.roundRef))
+    const fingerprint = this.fingerprint(command)
+    return this.dependencies.store.transaction(learnerRef, async transaction => {
+      const replay = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (replay) return this.replayReceipt(transaction, learnerRef, replay, fingerprint)
+      const current = await this.requireTransactionRound(transaction, command.roundRef)
+      const goal = await this.validateStoredRound(learnerRef, current)
+      if (current.roundVersion !== command.expectedRoundVersion || current.state !== 'active') {
+        throw this.invalidRound(current.lessonRef)
+      }
+      const next = await transaction.updateRound({
+        ...current,
+        state: 'paused',
+        roundVersion: current.roundVersion + 1,
+        updatedAt: command.context.occurredAt,
+      })
+      const result = this.toResult(next, goal, command.context.correlationId)
+      await transaction.writeReceipt(this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, result))
+      return result
+    })
+  }
+
+  private async resume(learnerRef: string, command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult> {
+    // Unlike the optimistic round version, authorization may never be bypassed by a receipt.
+    await this.validateStoredRound(learnerRef, await this.requireRound(learnerRef, command.roundRef))
+    const fingerprint = this.fingerprint(command)
+    return this.dependencies.store.transaction(learnerRef, async transaction => {
+      const replay = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (replay) return this.replayReceipt(transaction, learnerRef, replay, fingerprint)
+      const current = await this.requireTransactionRound(transaction, command.roundRef)
+      const goal = await this.validateStoredRound(learnerRef, current)
+      if (current.roundVersion !== command.expectedRoundVersion || current.state !== 'paused') {
+        throw this.invalidRound(current.lessonRef)
+      }
+      const active = await transaction.readActive(learnerRef)
+      if (active && active.roundRef !== current.roundRef) {
+        const activeGoal = await this.validateStoredRound(learnerRef, active)
+        if (!this.confirmsSwitch(command.confirmSwitch, active)) {
+          return this.switchConfirmation(active, activeGoal, command.context.correlationId)
+        }
+        await transaction.updateRound({
+          ...active,
+          state: 'paused',
+          roundVersion: active.roundVersion + 1,
+          updatedAt: command.context.occurredAt,
+        })
+      }
+      const next = await transaction.updateRound({
+        ...current,
+        state: 'active',
+        roundVersion: current.roundVersion + 1,
+        updatedAt: command.context.occurredAt,
+      })
+      const result = this.toResult(next, goal, command.context.correlationId)
+      await transaction.writeReceipt(this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, result))
+      return result
+    })
+  }
+
+  private async requireRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound> {
+    if (!isCanonicalNumericLearningRef(roundRef, 'learning-round')) {
+      throw new LearningCoreError('invalid_command', '无效的学习轮次引用')
+    }
+    const round = await this.dependencies.store.readRound(learnerRef, roundRef)
+    if (!round) throw new LearningCoreError('not_found', '学习轮次不存在')
+    return round
+  }
+
+  private async requireTransactionRound(transaction: LearningRoundTransaction, roundRef: string) {
+    const round = await transaction.readRound(roundRef)
+    if (!round) throw new LearningCoreError('not_found', '学习轮次不存在')
+    return round
+  }
+
+  private async validateStoredRound(learnerRef: string, round: StoredLearningRound): Promise<RoundGoal> {
+    let bound: 'authorized' | 'revoked' | 'missing'
+    try {
+      bound = await this.dependencies.lessonSource.checkBoundSource({
+        actorRef: learnerRef,
+        binding: { lessonRef: round.lessonRef, courseRef: round.courseRef },
+      })
+    } catch (error) {
+      throw this.storedSourceFailure(error, round.lessonRef)
+    }
+    if (bound === 'revoked') {
+      throw this.revokedBoundSource(round.lessonRef)
+    }
+    if (bound === 'missing') {
+      throw this.missingBoundSource(round.lessonRef)
+    }
+    let source: GoalSource
+    try {
+      source = await this.dependencies.lessonSource.readGoalSource({ actorRef: learnerRef, lessonRef: round.lessonRef })
+      this.assertGoalSource(source, round.lessonRef)
+    } catch (error) {
+      throw this.storedSourceFailure(error, round.lessonRef)
+    }
+    let goal: RoundGoal
+    try {
+      goal = await this.buildGoalFromSource(learnerRef, source, round.knowledgePointRef)
+    } catch (error) {
+      throw this.storedGoalFactFailure(error, round.lessonRef)
+    }
+    if (goal.target.courseRef !== round.courseRef || goal.goalVersion !== round.goalVersion) {
+      throw this.invalidGoal(round.lessonRef)
+    }
+    return goal
+  }
+
+  private async buildGoal(learnerRef: string, lessonRef: string, requestedKnowledgePointRef?: string): Promise<RoundGoal> {
+    if (!isCanonicalNumericLearningRef(lessonRef, 'lesson')) {
+      throw new LearningCoreError('invalid_command', '无效的课时引用')
+    }
+    if (requestedKnowledgePointRef !== undefined
+      && !isCanonicalNumericLearningRef(requestedKnowledgePointRef, 'knowledge-point')) {
+      throw new LearningCoreError('invalid_command', '无效的知识点引用')
+    }
+    const source = await this.dependencies.lessonSource.readGoalSource({ actorRef: learnerRef, lessonRef })
+    this.assertGoalSource(source, lessonRef)
+    return this.buildGoalFromSource(learnerRef, source, requestedKnowledgePointRef)
+  }
+
+  private async buildGoalFromSource(
+    learnerRef: string,
+    source: GoalSource,
+    requestedKnowledgePointRef?: string,
+  ): Promise<RoundGoal> {
+    const [contents, catalog] = await Promise.all([
+      this.dependencies.content.resolveGoalContent({ requesterRef: learnerRef, contentRefs: source.contentRefs }),
+      this.dependencies.catalog.listLessonKnowledgePoints({ lessonRef: source.lessonRef, contentRefs: source.contentRefs }),
+    ])
+    const candidates = this.assertCatalog(catalog)
+    const selected = requestedKnowledgePointRef !== undefined
+      ? candidates.find(candidate => candidate.knowledgePointRef === requestedKnowledgePointRef)
+      : candidates[0]
+    if (!selected) {
+      throw new LearningCoreError('not_found', '课时没有可学习的正式知识点')
+    }
+    const contentRefs = contents.map(item => item.contentRef)
+    if (contentRefs.length !== source.contentRefs.length
+      || contentRefs.some((ref, index) => ref !== source.contentRefs[index])) {
+      throw new LearningCoreError('dependency_unavailable', '教材范围返回无效')
+    }
+    const target: LearningRoundTarget = {
+      contract: 'goal-contract.v1',
+      source: 'self_lesson',
+      lessonRef: source.lessonRef,
+      courseRef: source.courseRef,
+      lessonTitle: source.lessonTitle,
+      knowledgePointRef: selected.knowledgePointRef,
+      knowledgePointTitle: selected.title,
+      contentRefs,
+      completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
+    }
+    return {
+      target,
+      candidates: candidates.map(candidate => ({
+        knowledgePointRef: candidate.knowledgePointRef,
+        title: candidate.title,
+      })),
+      goalVersion: this.hash({
+        contract: target.contract,
+        source: target.source,
+        lessonEligibilityRevision: source.lessonEligibilityRevision,
+        content: contents.map(item => [item.contentRef, item.revisionRef]),
+        membershipRevision: catalog.membershipRevision,
+        knowledgePoint: [selected.knowledgePointRef, selected.revision],
+        completionPath: target.completionPath,
+      }),
+    }
+  }
+
+  private toResult(round: StoredLearningRound, goal: RoundGoal, correlationId: string): LearningRoundResult {
+    return {
+      roundRef: round.roundRef,
+      target: goal.target,
+      goalVersion: goal.goalVersion,
+      roundVersion: round.roundVersion,
+      state: round.state,
+      phase: round.phase,
+      primaryAction: { code: round.state === 'active' ? 'pause_learning' : 'resume_learning' },
+      recoveryAction: { code: 'return_to_lesson', lessonRef: round.lessonRef },
+      correlationId,
+    }
+  }
+
+  private async replayReceipt(
+    transaction: LearningRoundTransaction,
+    learnerRef: string,
+    receipt: StoredReceipt,
+    fingerprint: string,
+  ): Promise<LearningRoundResult> {
+    if (receipt.fingerprint !== fingerprint) {
+      throw new LearningCoreError('idempotency_conflict', '学习轮次幂等键与已有命令冲突')
+    }
+    const round = await transaction.readRound(receipt.roundRef)
+    if (!round || !this.matchesBinding(round, receipt.binding) || !this.matchesBindingResult(receipt.result, receipt.binding)) {
+      throw new LearningCoreError('dependency_unavailable', '学习轮次收据绑定无效')
+    }
+    // This validates the persisted binding first, preserving revoked/missing as
+    // their distinct safe errors before the source is read for a version check.
+    const goal = await this.validateStoredRound(learnerRef, round)
+    if (goal.goalVersion !== receipt.binding.goalVersion) throw this.invalidGoal(round.lessonRef)
+    return receipt.result
+  }
+
+  private receipt(
+    learnerRef: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    result: LearningRoundResult,
+  ): StoredReceipt {
+    return {
+      learnerRef,
+      idempotencyKey,
+      fingerprint,
+      roundRef: result.roundRef,
+      binding: {
+        lessonRef: result.target.lessonRef,
+        courseRef: result.target.courseRef,
+        knowledgePointRef: result.target.knowledgePointRef,
+        goalVersion: result.goalVersion,
+      },
+      result,
+    }
+  }
+
+  private switchConfirmation(
+    active: StoredLearningRound,
+    goal: RoundGoal,
+    correlationId: string,
+  ): LearningRoundSwitchConfirmation {
+    return {
+      view: 'learning_round_switch_confirmation',
+      activeRound: this.toResult(active, goal, correlationId),
+      action: {
+        code: 'confirm_switch',
+        activeRoundRef: active.roundRef,
+        expectedRoundVersion: active.roundVersion,
+      },
+    }
+  }
+
+  private confirmsSwitch(action: LearningRoundConfirmSwitchAction | undefined, active: StoredLearningRound): boolean {
+    return action?.code === 'confirm_switch'
+      && action.activeRoundRef === active.roundRef
+      && action.expectedRoundVersion === active.roundVersion
+  }
+
+  private matchesBinding(
+    round: StoredLearningRound,
+    binding: StoredReceipt['binding'],
+  ): boolean {
+    return round.lessonRef === binding.lessonRef
+      && round.courseRef === binding.courseRef
+      && round.knowledgePointRef === binding.knowledgePointRef
+  }
+
+  private matchesBindingResult(result: LearningRoundResult, binding: StoredReceipt['binding']): boolean {
+    return Boolean(result.roundRef) && result.target.lessonRef === binding.lessonRef
+      && result.target.courseRef === binding.courseRef
+      && result.target.knowledgePointRef === binding.knowledgePointRef
+      && result.goalVersion === binding.goalVersion
+  }
+
+  private assertEnabled() {
+    if (!this.dependencies.isEnabled()) {
+      throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+    }
+  }
+
+  private assertStudent(actor: { actorId: string; role: string }): string {
+    if (actor.role !== 'student' || !isCanonicalNumericLearningRef(actor.actorId, 'student')) {
+      throw new LearningCoreError('forbidden', '仅学生可操作学习轮次')
+    }
+    return actor.actorId
+  }
+
+  private assertGoalSource(source: GoalSource, expectedLessonRef: string) {
+    if (source.lessonRef !== expectedLessonRef
+      || !isCanonicalNumericLearningRef(source.courseRef, 'course')
+      || typeof source.lessonTitle !== 'string' || source.lessonTitle.length === 0
+      || !Array.isArray(source.contentRefs) || source.contentRefs.length === 0
+      || source.contentRefs.some(ref => !isCanonicalNumericLearningRef(ref, 'knowledge-base'))
+      || new Set(source.contentRefs).size !== source.contentRefs.length
+      || typeof source.lessonEligibilityRevision !== 'string' || source.lessonEligibilityRevision.length === 0) {
+      throw new LearningCoreError('dependency_unavailable', '课时资格返回无效')
+    }
+  }
+
+  private assertCatalog(result: Awaited<ReturnType<LearningRoundGoalCatalog['listLessonKnowledgePoints']>>) {
+    if (typeof result.membershipRevision !== 'string' || result.membershipRevision.length === 0
+      || !Array.isArray(result.candidates) || result.candidates.length === 0
+      || result.candidates.some(candidate => (
+        !isCanonicalNumericLearningRef(candidate.knowledgePointRef, 'knowledge-point')
+        || typeof candidate.title !== 'string' || candidate.title.length === 0
+        || typeof candidate.revision !== 'string' || candidate.revision.length === 0
+      ))) {
+      throw new LearningCoreError('not_found', '课时没有可学习的正式知识点')
+    }
+    return result.candidates
+  }
+
+  private fingerprint(command: RoundCommand) {
+    const confirmSwitch = command.type === 'pause_learning_round' || !command.confirmSwitch
+      ? null
+      : {
+          code: command.confirmSwitch.code,
+          activeRoundRef: command.confirmSwitch.activeRoundRef,
+          expectedRoundVersion: command.confirmSwitch.expectedRoundVersion,
+        }
+    if (command.type === 'start_learning_round') {
+      return this.hash({
+        type: command.type,
+        lessonRef: command.lessonRef,
+        knowledgePointRef: command.knowledgePointRef ?? null,
+        expectedGoalVersion: command.expectedGoalVersion,
+        confirmSwitch,
+      })
+    }
+    return this.hash({
+      type: command.type,
+      roundRef: command.roundRef,
+      expectedRoundVersion: command.expectedRoundVersion,
+      ...(command.type === 'resume_learning_round' ? { confirmSwitch } : {}),
+    })
+  }
+
+  private hash(value: unknown) {
+    return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  }
+
+  private invalidGoal(lessonRef: string) {
+    return new LearningCoreError('invalid_state', '学习目标已变化，请重新预览', {
+      recoveryAction: { code: 'return_to_lesson', lessonRef },
+    })
+  }
+
+  private invalidRound(lessonRef: string) {
+    return new LearningCoreError('invalid_state', '学习轮次已变化，请重新读取', {
+      recoveryAction: { code: 'return_to_lesson', lessonRef },
+    })
+  }
+
+  private missingBoundSource(lessonRef: string) {
+    return new LearningCoreError('not_found', '当前学习轮次的课时来源不存在', {
+      recoveryAction: { code: 'return_to_lesson', lessonRef },
+    })
+  }
+
+  private revokedBoundSource(lessonRef: string) {
+    return new LearningCoreError('forbidden', '当前学习轮次的访问已撤回', {
+      recoveryAction: { code: 'return_to_lesson', lessonRef },
+    })
+  }
+
+  /** Lesson owner absence is distinct from content/catalog revision failure. */
+  private storedSourceFailure(error: unknown, lessonRef: string): LearningCoreError {
+    if (error instanceof LearningCoreError && error.code === 'not_found') return this.missingBoundSource(lessonRef)
+    if (error instanceof LearningCoreError && error.code === 'forbidden') return this.revokedBoundSource(lessonRef)
+    return error instanceof LearningCoreError
+      ? error
+      : new LearningCoreError('dependency_unavailable', '课程来源暂时不可用')
+  }
+
+  /** Content or catalog changes invalidate a persisted target without masquerading as a missing lesson. */
+  private storedGoalFactFailure(error: unknown, lessonRef: string): LearningCoreError {
+    if (error instanceof LearningCoreError && error.code === 'forbidden') return this.revokedBoundSource(lessonRef)
+    if (error instanceof LearningCoreError && ['not_found', 'invalid_state'].includes(error.code)) return this.invalidGoal(lessonRef)
+    return error instanceof LearningCoreError
+      ? error
+      : new LearningCoreError('dependency_unavailable', '学习目标暂时不可用')
+  }
+
+  private assertReadContext(context: { requestId: string; correlationId: string; occurredAt: string }) {
+    if (!this.isOpaqueIdentifier(context.requestId)
+      || !this.isOpaqueIdentifier(context.correlationId)
+      || !this.isCanonicalUtcInstant(context.occurredAt)) {
+      throw new LearningCoreError('invalid_command', '学习轮次请求上下文无效')
+    }
+  }
+
+  private assertCommandContext(context: { requestId: string; correlationId: string; idempotencyKey: string; occurredAt: string }) {
+    this.assertReadContext(context)
+    if (!this.isOpaqueIdentifier(context.idempotencyKey)) {
+      throw new LearningCoreError('invalid_command', '学习轮次幂等键无效')
+    }
+  }
+
+  /** Validate every public command field before calculating a fingerprint or reading a receipt. */
+  private assertRoundCommand(command: RoundCommand) {
+    if (command.type === 'start_learning_round') {
+      if (!isCanonicalNumericLearningRef(command.lessonRef, 'lesson')
+        || (command.knowledgePointRef !== undefined && !isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point'))
+        || !this.isHash(command.expectedGoalVersion)) {
+        throw new LearningCoreError('invalid_command', '学习轮次开始命令无效')
+      }
+      this.assertConfirmSwitch(command.confirmSwitch)
+      return
+    }
+    if (!isCanonicalNumericLearningRef(command.roundRef, 'learning-round')
+      || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1) {
+      throw new LearningCoreError('invalid_command', '学习轮次状态命令无效')
+    }
+    if (command.type === 'pause_learning_round') {
+      if ('confirmSwitch' in command && (command as { confirmSwitch?: unknown }).confirmSwitch !== undefined) {
+        throw new LearningCoreError('invalid_command', '暂停轮次不接受切换确认')
+      }
+      return
+    }
+    this.assertConfirmSwitch(command.confirmSwitch)
+  }
+
+  private assertConfirmSwitch(value: unknown) {
+    if (value === undefined) return
+    if (!value || typeof value !== 'object'
+      || (value as LearningRoundConfirmSwitchAction).code !== 'confirm_switch'
+      || !isCanonicalNumericLearningRef((value as LearningRoundConfirmSwitchAction).activeRoundRef, 'learning-round')
+      || !Number.isSafeInteger((value as LearningRoundConfirmSwitchAction).expectedRoundVersion)
+      || (value as LearningRoundConfirmSwitchAction).expectedRoundVersion < 1) {
+      throw new LearningCoreError('invalid_command', '学习轮次切换确认无效')
+    }
+  }
+
+  private isOpaqueIdentifier(value: unknown): value is string {
+    return typeof value === 'string'
+      && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(value)
+  }
+
+  private isCanonicalUtcInstant(value: unknown): value is string {
+    if (typeof value !== 'string') return false
+    const timestamp = Date.parse(value)
+    return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value
+  }
+
+  private isHash(value: unknown): value is string {
+    return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+  }
+}
+
+/** Deterministic test adapter. A global lock makes its whole-array rollback atomic across learners. */
+export class InMemoryLearningRoundStore implements LearningRoundStore, LearningRoundTransaction {
+  rounds: StoredLearningRound[] = []
+  receipts: StoredReceipt[] = []
+  writeCount = 0
+  /** Test-only fault seam; production atomicity is supplied by Prisma.$transaction. */
+  failNextCreateRound = false
+  failNextUpdateRound = false
+  failNextWriteReceipt = false
+  private tail: Promise<void> = Promise.resolve()
+
+  async transaction<T>(learnerRef: string, work: (transaction: LearningRoundTransaction) => Promise<T>): Promise<T> {
+    const previous = this.tail
+    let release: () => void = () => undefined
+    const current = new Promise<void>(resolve => { release = resolve })
+    const queued = previous.then(() => current)
+    this.tail = queued
+    await previous
+    const snapshot = {
+      rounds: this.clone(this.rounds),
+      receipts: this.clone(this.receipts),
+      writeCount: this.writeCount,
+    }
+    try {
+      return await work(this)
+    } catch (error) {
+      this.rounds = snapshot.rounds
+      this.receipts = snapshot.receipts
+      this.writeCount = snapshot.writeCount
+      throw error
+    } finally {
+      release()
+    }
+  }
+
+  async readRound(roundRef: string): Promise<StoredLearningRound | null>
+  async readRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound | null>
+  async readRound(first: string, second?: string) {
+    const round = second === undefined
+      ? this.rounds.find(item => item.roundRef === first)
+      : this.rounds.find(item => item.learnerRef === first && item.roundRef === second)
+    return this.clone(round || null)
+  }
+
+  async readActive(learnerRef: string) {
+    return this.clone(this.rounds.find(round => round.learnerRef === learnerRef && round.state === 'active') || null)
+  }
+
+  async readByTarget(request: { learnerRef: string; lessonRef: string; knowledgePointRef: string }) {
+    return this.clone(this.rounds.find(round => (
+      round.learnerRef === request.learnerRef
+      && round.lessonRef === request.lessonRef
+      && round.knowledgePointRef === request.knowledgePointRef
+    )) || null)
+  }
+
+  async readReceipt(request: { learnerRef: string; idempotencyKey: string }) {
+    return this.clone(this.receipts.find(receipt => (
+      receipt.learnerRef === request.learnerRef && receipt.idempotencyKey === request.idempotencyKey
+    )) || null)
+  }
+
+  async createRound(round: Omit<StoredLearningRound, 'roundRef'>) {
+    if (this.failNextCreateRound) {
+      this.failNextCreateRound = false
+      throw new Error('injected_create_failure')
+    }
+    if (round.state === 'active' && this.rounds.some(item => item.learnerRef === round.learnerRef && item.state === 'active')) {
+      throw new Error('learning_round_active_constraint')
+    }
+    const next = { ...round, roundRef: `learning-round:${this.rounds.length + 1}` }
+    this.rounds.push(next)
+    this.writeCount += 1
+    return this.clone(next)!
+  }
+
+  async updateRound(round: StoredLearningRound) {
+    if (this.failNextUpdateRound) {
+      this.failNextUpdateRound = false
+      throw new Error('injected_update_failure')
+    }
+    const index = this.rounds.findIndex(item => item.roundRef === round.roundRef)
+    if (index < 0) throw new Error('learning_round_not_found')
+    if (round.state === 'active' && this.rounds.some((item, otherIndex) => otherIndex !== index && item.learnerRef === round.learnerRef && item.state === 'active')) {
+      throw new Error('learning_round_active_constraint')
+    }
+    this.rounds[index] = this.clone(round)!
+    this.writeCount += 1
+    return this.clone(this.rounds[index])!
+  }
+
+  async writeReceipt(receipt: StoredReceipt) {
+    if (this.failNextWriteReceipt) {
+      this.failNextWriteReceipt = false
+      throw new Error('injected_receipt_failure')
+    }
+    if (this.receipts.some(item => item.learnerRef === receipt.learnerRef && item.idempotencyKey === receipt.idempotencyKey)) {
+      throw new Error('learning_round_receipt_constraint')
+    }
+    this.receipts.push(this.clone(receipt)!)
+    this.writeCount += 1
+  }
+
+  private clone<T>(value: T): T {
+    return value === null ? value : JSON.parse(JSON.stringify(value)) as T
+  }
+}

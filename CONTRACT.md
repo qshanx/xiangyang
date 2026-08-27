@@ -33,6 +33,7 @@
 ```
 
 - DTO 校验使用 whitelist + forbid unknown fields + transform；不能靠忽略未声明字段维持兼容。
+- `feature_disabled` 是稳定 HTTP 404（与资源不存在共用状态码但 code 不同）；#70 的轮次开关关闭时必须在任何来源 owner 或数据库调用前返回它。
 
 ## 当前认证与角色会话契约：`/api/auth`
 
@@ -64,6 +65,16 @@
 | GET | `/courses` | 无 body | 仅认证学生本人；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回旧课程列表 JSON |
 | GET | `/courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |
 | GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
+| GET | `/lessons/:lessonId/learning-round-preview?knowledgePointId?` | 正整数课时/可选正式知识点；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningUnit.read({ view: 'learning_round_preview' })` 返回服务端权威 `target`、`goalVersion`、候选正式知识点及 `start_learning` action；零写入，不创建聊天/证据/任务 |
+| GET | `/learning-rounds/current` | 可传 `X-Request-Id`、`X-Correlation-Id`（边界生成 canonical 追踪上下文） | 仅认证学生本人；返回 `{ view:'learning_round', round }`，无 active 为 `round:null`；每次读取都复核课时授权、教材和目标版本。已持久化绑定课时来源缺失为 `not_found`，撤权为通用 `forbidden`，教材/目录/知识点或目标版本变更为 `invalid_state`，均只带 `return_to_lesson` |
+| GET | `/learning-rounds/:roundId` | 正整数轮次 ID；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；不存在或非本人统一 `not_found`；已持久化绑定课时来源缺失为 `not_found`，撤权为通用 `forbidden`，教材/目录/知识点或目标变更为 `invalid_state`，均只带 `return_to_lesson`，不泄露 owner 细节 |
+| POST | `/learning-rounds` | `{ lessonId, knowledgePointId?, expectedGoalVersion, confirmSwitch?: { confirmed:true, activeRoundId, expectedRoundVersion } }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 仅认证学生本人；明确开始/恢复本课时轮次。一个学生最多一个 active；若需切换，先返回 `{ view:'learning_round_switch_confirmation', activeRound, action:{ code:'confirm_switch', activeRoundRef, expectedRoundVersion } }`，客户端必须原样回传当前 action；陈旧确认不会暂停更新后的 active。成功才返回服务端权威 `roundRef/roundVersion/target/phase/action` |
+| PATCH | `/learning-rounds/:roundId/pause` | `{ expectedRoundVersion }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 仅暂停本人当前 active 轮次；版本陈旧、状态不匹配或来源变更失败关闭，成功返回新版本；receipt replay 同样先复核绑定，不能绕过撤权或失效 |
+| PATCH | `/learning-rounds/:roundId/resume` | `{ expectedRoundVersion, confirmSwitch?: { confirmed:true, activeRoundId, expectedRoundVersion } }`；body 严格 DTO whitelist，必须传非空 `Idempotency-Key` | 仅恢复本人 paused 轮次；若已有另一 active，先返回同一 `confirm_switch` 契约，确认时在 learner lock 内比对 active ref/version 后才暂停；同键同输入重放原公开结果，同键异输入冲突，且 replay 仍先复核持久化绑定 |
+
+### AI 教练轮次前端 release surface
+
+学生入口与面板默认隐藏。只有前端 **构建/启动环境**的 `VITE_AI_LEARNING_ROUND_SURFACE` 恰为字符串 `true` 才显示；缺失、`false`、大小写变体或其他值都关闭。该变量只控制可见性，不能代替后端 feature gate、学生角色校验、owner 授权或轮次状态校验；后端仍是唯一权威。
 | POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
 | POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；返回候选、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
@@ -247,6 +258,8 @@ type SourceCitation = {
 
 ```ts
 interface LearningUnit {
+  read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
+  read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
@@ -255,6 +268,9 @@ interface LearningUnit {
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
+  execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
+  execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
+  execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }
 ```
@@ -265,7 +281,9 @@ interface LearningUnit {
 
 - `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`。
 - `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。
-- 生产 `LEARNING_UNIT` 当前绑定 `LegacyTutorLearningUnit`，它把命令适配到现有 Student V1/V2 服务；不改表，不合并删除或事务语义。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `public/v1`。
+- 生产 `LEARNING_UNIT` 仍由 `RoutedLearningUnit` 组合 Legacy Tutor 与既有学习闭环；#70 仅将真实 `LearningRoundHandler` 注入该组合。轮次持久化是 `LearningRound/LearningRoundCommandReceipt` 的纯新增 migration，默认 `AI_LEARNING_ROUND_ENABLED` 关闭。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `public/v1`。
+- 轮次 `target` 固定为 `goal-contract.v1/self_lesson`、课时/课程/正式知识点和教材稳定引用；`goalVersion` 包含课程资格、教材修订、目录成员与知识点修订，不包含展示文案。当前只返回 `explanation` phase 和完整后续 completion path，绝不把轮次当作消息、LearningEvidence 或任务状态。
+- 轮次 command 在 receipt 查询前校验 canonical 课时/知识点/round 引用、SHA-256 `expectedGoalVersion`、正整数版本和完整 `confirm_switch`；空字符串不是缺失值，指纹以固定字段规范化。失败 HTTP envelope 只可投影 canonical `{ code:'return_to_lesson', lessonRef }`；前端严格解码后有 action 时只显示“返回课时”，无 action 时才显示“重试”。
 - `/student/.../messages`、`/student-v2/.../messages` 的非流式 POST 和 V1 `/messages/stream` 已经调用该 Interface，Controller 只转换 HTTP DTO、SSE 帧与旧响应形状。V1 调试字段和 SSE 来源通过 Legacy Adapter 内部兼容通道返回，不进入公开 Interface。
 - `LearningUnit.stream` 仅输出 `text_delta | completed | failed`；不暴露 Nest、Express、Prisma 或供应商类型。`StudentService.streamMessage` 保持“先持久化用户消息、再流式产生、最后持久化助手消息”的当前顺序；Express 只停留在 HTTP Controller 的 SSE 协议转换层。
 - AI Gateway 的 `ChatCompletionPort` 同时支持非流式与流式输出；V2 非流式和 V1 SSE 各自通过默认关闭的试点开关接入。Embedding 和其他模型调用仍保持兼容路径。

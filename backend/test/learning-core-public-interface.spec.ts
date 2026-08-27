@@ -108,6 +108,7 @@ test('the public LearnerCourseJourney Interface is one stable read seam', () => 
 
   assert.match(source, /interface LearnerCourseJourney/)
   assert.match(source, /read\(query:/)
+  assert.doesNotMatch(source, /learning_goal_source|GoalSource/)
   assert.doesNotMatch(source, /Prisma|userId|courseId|projectId|chapterId|lessonId/)
   assert.match(coreNestModule, /exports: \[[^\]]*LearnerCourseJourneyNestModule/)
 })
@@ -236,6 +237,48 @@ test('the public LearningUnit Interface does not expose implementation ports', (
   ]) {
     assert.doesNotMatch(source, new RegExp(`interface ${internalPort}`))
   }
+})
+
+test('learning rounds consume owner facts through narrow internal ports only', () => {
+  const publicEntry = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/public/v1/index.ts',
+  ), 'utf8')
+  const roundHandler = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/round/implementation/learning-round-handler.ts',
+  ), 'utf8')
+  const roundModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/round/learning-round.nest-module.ts',
+  ), 'utf8')
+
+  assert.doesNotMatch(publicEntry, /LEARNER_COURSE_GOAL_SOURCE|LEARNING_ROUND_CONTENT|TEACHING_LEARNING_ROUND_GOAL_CATALOG/)
+  assert.doesNotMatch(roundHandler, /journey\/implementation|prisma-learner-course|prisma-learning-round-store|courses-admin/)
+  assert.match(roundModule, /LEARNER_COURSE_GOAL_SOURCE/)
+  assert.match(roundModule, /LEARNING_ROUND_CONTENT/)
+  assert.match(roundModule, /TEACHING_LEARNING_ROUND_GOAL_CATALOG/)
+})
+
+test('learning-round Nest composition imports only the CoursesAdmin private owner capability', () => {
+  const roundModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/round/learning-round.nest-module.ts',
+  ), 'utf8')
+  const ownerModule = readFileSync(join(
+    process.cwd(),
+    'src/courses-admin/courses-admin-learning-round-owner.nest-module.ts',
+  ), 'utf8')
+  const catalog = readFileSync(join(
+    process.cwd(),
+    'src/courses-admin/learning-round-goal-catalog.ts',
+  ), 'utf8')
+
+  assert.match(roundModule, /CoursesAdminLearningRoundOwnerNestModule/)
+  assert.doesNotMatch(roundModule, /CoursesAdminModule/)
+  assert.doesNotMatch(ownerModule, /from '\.\/(courses-admin\.controller|course-generation-ai\.service)'|from '\.\.\/rag\//)
+  assert.doesNotMatch(catalog, /canonical-learning-ref|learning-core\/implementation/)
+  assert.match(catalog, /from '\.\.\/learning-core\/public\/v1'/)
 })
 
 test('spaced retest delegates task completion to the single Intervention owner', () => {

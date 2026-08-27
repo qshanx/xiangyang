@@ -73,6 +73,59 @@ export function getStudentLessonDetail(id: number) {
   return request.get(`/student/lessons/${id}`)
 }
 
+// ─── AI 学习教练轮次（服务端拥有状态、版本与切换确认） ───
+export const learningRoundApi = {
+  current(signal: AbortSignal) {
+    return request.get('/student/learning-rounds/current', { signal })
+  },
+  read(roundId: number, signal: AbortSignal) {
+    return request.get(`/student/learning-rounds/${roundId}`, { signal })
+  },
+  preview(lessonId: number, knowledgePointId: number | undefined, signal: AbortSignal) {
+    return request.get(`/student/lessons/${lessonId}/learning-round-preview`, {
+      signal,
+      params: knowledgePointId === undefined ? {} : { knowledgePointId },
+    })
+  },
+  start(input: { lessonId: number; knowledgePointId?: number; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
+    const { confirmSwitch, ...start } = input
+    return request.post('/student/learning-rounds', {
+      ...start,
+      ...(confirmSwitch ? {
+        confirmSwitch: {
+          confirmed: true,
+          activeRoundId: Number(confirmSwitch.activeRoundRef.split(':')[1]),
+          expectedRoundVersion: confirmSwitch.expectedRoundVersion,
+        },
+      } : {}),
+    }, {
+      signal,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    })
+  },
+  pause(roundId: number, expectedRoundVersion: number, idempotencyKey: string, signal: AbortSignal) {
+    return request.patch(`/student/learning-rounds/${roundId}/pause`, { expectedRoundVersion }, {
+      signal,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    })
+  },
+  resume(roundId: number, expectedRoundVersion: number, confirmSwitch: { activeRoundRef: string; expectedRoundVersion: number } | undefined, idempotencyKey: string, signal: AbortSignal) {
+    return request.patch(`/student/learning-rounds/${roundId}/resume`, {
+      expectedRoundVersion,
+      ...(confirmSwitch ? {
+        confirmSwitch: {
+          confirmed: true,
+          activeRoundId: Number(confirmSwitch.activeRoundRef.split(':')[1]),
+          expectedRoundVersion: confirmSwitch.expectedRoundVersion,
+        },
+      } : {}),
+    }, {
+      signal,
+      headers: { 'Idempotency-Key': idempotencyKey },
+    })
+  },
+}
+
 export function createStudyRecord(data: { courseId: number; lessonId: number; durationMinutes: number }) {
   return request.post('/student/study-records', data)
 }

@@ -42,6 +42,7 @@ import {
 } from '../learning-core/adapters/ocr/local-paper-assessment-ocr'
 import { PrivatePaperAssessmentUpload } from '../learning-core/adapters/upload/private-paper-assessment-upload'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
+import { LearningRoundHandler } from '../learning-core/round/implementation/learning-round-handler'
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
@@ -62,6 +63,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, type Intervention } fro
         llm: LlmService,
         chatCompletion: ChatCompletionPort,
         teachbackGatewayRouting: ChatGatewayRouting,
+        learningRound: LearningRoundHandler,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -160,6 +162,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, type Intervention } fro
               },
             },
           ),
+          learningRound,
         )
       },
       inject: [
@@ -171,6 +174,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, type Intervention } fro
         LlmService,
         CHAT_COMPLETION_PORT,
         TEACHBACK_CHAT_GATEWAY_ROUTING,
+        LearningRoundHandler,
       ],
     },
   ],

@@ -343,6 +343,7 @@ test('the HTTP exception filter preserves a string business error code', () => {
   assert.equal(status, 409)
   assert.equal(body.code, 409)
   assert.equal(body.errorCode, 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION')
+  assert.equal(body.details, undefined, 'non-round business envelopes retain their existing public shape')
 })
 
 test('Student V1 HTTP routes delegate session lifecycle to the dedicated deep module', () => {

@@ -30,16 +30,15 @@ LearningProjection 的 `guardian_wrong_question_summary` 在 LearningAccess 授�
 
 Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` Module 解析：只接受 `prefix:[1-9]\d*` 且 ID 不超过 JavaScript 安全整数上限。`require-command-learning-ref` 只负责将命令边界的解析失败映射为 `invalid_command`；持久化状态和依赖返回值的畸形引用映射为 `invalid_state`。LearningUnit、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidence、LearnerInsight、WrongQuestionBook、LearnerCourseJourney 与 LearnerCourseProgress 的 Handler/Adapter 不再各自解码，且在输入、Adapter 结果和公开输出三个边界失败关闭。该策略只是核心内部 seam，不从根 `public/v1` 导出；角色 HTTP Adapter 仍只负责数字 ID 与稳定引用之间的兼容转换。
 
-### 已接受但尚未实现：AI 教练结构化学习轮次
+### 已实现：AI 教练结构化学习轮次（#70）
 
-ADR-0010 于 2026-08-27 接受以下目标边界。当前 `LearningUnit` 尚无目标预览、开始、暂停、恢复命令或持久化轮次状态，现有 Ask 仍返回 `nextAction: continue`；下列内容是已接受、待 Spec 固定契约后实现的架构事实，不得从此推断生产功能已存在。
+`LearningUnit` 内部的 `LearningRoundHandler` 已拥有自主课时轮次、目标版本和命令收据；它只组合三个私有窄 capability：`LearnerCourseJourney` 的本人课时资格/撤权复核、`ContentSupply` 的教材修订引用，以及 Teaching Administration 的正式知识点目录。轮次不读取角色 HTTP、不复制课程/教材/任务状态，也不写聊天消息、`LearningEvidence`、Outbox 或 `StudyTasksDaily`。
 
-- 普通问答不自动创建轮次；只读目标预览经学生明确确认后，`LearningUnit` 才创建或恢复结构化学习轮次。
-- 同一学生最多一个活跃轮次，持久轮次状态只有 `active | paused | completed`。对话不拥有轮次、目标或阶段；开始、切换和恢复由服务端按学生串行并依靠版本与幂等保证唯一。
-- 目标只引用教师任务/到期复测、自主课时或错题的稳定来源，并可选引用一个正式知识点。`Intervention`、`LearnerCourseJourney`、`WrongQuestionBook`、`ContentSupply`/教材目录与 Teaching Administration 继续拥有各自的任务、课时、错题、教材和正式知识点事实；LearningUnit 只组合窄 Interface，不复制来源状态。
-- AI 只能将候选学习主题提议映射到已授权章节的既有正式知识点，不能创建、合并、改名或持久化正式知识点。无法映射时可普通讲解，不产生掌握、复测或任务完成结论。
-- 每个轮次内命令在模型调用、出题或写事实前重新校验授权、来源和版本；失效是失败结果，不是前端可写状态。
-- 生成式教练只生成教学表达和受限动作提议；确定性 LearningUnit 校验动作并写入学习事实。`CoachingPolicy` 是内部可替换 Seam，Pi 只是默认关闭的候选 Adapter；ADR 的接受不批准安装、部署或生产启用 Pi。
+- 只读 preview 不写库；学生带 preview 的 `goalVersion` 明确 `start` 后才创建/恢复 `active` 轮次。状态仅为 `active | paused | completed`，当前实现阶段固定 `explanation`，完整后续路径仅作为不可变目标契约 `explanation → micro_assessment → teachback → spaced_retest` 返回。
+- `learning_rounds` 与 `learning_round_command_receipts` 为追加 migration；按 learner 的 PostgreSQL advisory lock、部分唯一 active index、目标唯一键和 `(learner,idempotencyKey)` 收据共同保证同一学生至多一个 active、同键重放或稳定冲突。开始/暂停/恢复均先复核授权和目标/round version；切换或恢复另一轮必须显式 `confirmSwitch`，旧 active 只会被暂停。
+- 轮次目标只允许当前学生的已授权课时和一个既有正式知识点。已持久化轮次（包括 receipt replay）每次都先复核绑定：绑定课时来源已缺失为 `not_found`，撤权为不泄露 owner 细节的 `forbidden`；已绑定课时的教材、目录成员、正式知识点或任一目标版本事实消失/修订为 `invalid_state`；三者都只附白名单 `return_to_lesson` recovery action。首次查找不存在或不属于本人的 round 同样是 `not_found`，但不能据此推断 owner 内部细节。
+- 默认 `AI_LEARNING_ROUND_ENABLED !== 'true'` 时 handler 在任何 owner 或数据库调用前返回 `feature_disabled`，外层 HTTP 固定为 404。生产 `LearningRuntimeNestModule` 仅把该深 handler 装入既有 `RoutedLearningUnit`；根 `public/v1` 只增加轮次 read/execute 类型，不导出 Journey/Content/Teaching 的私有 Port。
+- 学生 HTTP 只转换本人稳定引用、追踪与幂等上下文；前端从既有课时页面进入 V1 AI 教练，资源层以 session epoch、AbortController 和 run key 丢弃旧响应，并把 active 或 preview-only 的服务端 `completionPath` 显示为可读学习路线。切换由服务端返回带 active round ref/version 的 `confirm_switch` action；前端 dialog 以 `Teleport` 隔离背景、打开时聚焦确认按钮、Tab/Shift+Tab 限于 dialog、Esc 取消并恢复触发按钮焦点；成功后若触发按钮已卸载则聚焦稳定的轮次面板。失败响应只严格解码白名单 recovery action：有 action 时唯一操作是“返回课时”，没有 action 才显示“重试”；不向 V1 聊天写入任何轮次状态。
 
 ## 2. Module 权责与状态归属
 
@@ -48,7 +47,7 @@ ADR-0010 于 2026-08-27 接受以下目标边界。当前 `LearningUnit` 尚无�
 | Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 中服务端会话镜像 | `frontend/src/api/learning-insight.ts`、`frontend/src/modules/learning-insight.ts`、`frontend/src/modules/auth-session.ts`、`frontend/src/components/LearningInsightCard.vue`、`frontend/src/modules/learning-completion-feedback.ts`、`frontend/src/components/GrowthFeedback.vue`、`frontend/src/layout/AppMainLayout.vue` | 业务服务 HTTP | 启动经 `/auth/me` 恢复 `activeRole`，切换经服务端重新签发 Token；本地角色不再拥有授权决定；401/登出/切换以 epoch 失效旧请求，防止旧凭据或角色投影回填。其他学生画像字段仍待切流 |
 | Identity & Access | 登录、用户、角色、权限、当前角色凭据和班级成员维护 | `User`、角色权限和班级成员；JWT 携带单一 `activeRole` | `/auth/login`、`/auth/refresh`、`/auth/me`、`/auth/active-role` + Jwt/ActiveRole Guard | Prisma | 每请求复核账号、tokenVersion 与当前角色；不决定学习投影范围，亲子关系生命周期由 LearningAccess 拥有 |
 | Learning Access P4-B/P4-C | 集中管理亲子关系生命周期，并对学习资源做角色、关系和投影范围决策 | `GuardianRelationState/Event`；追加访问 `AuditLog`；`ParentChild` 为 active 兼容投影；`shared_self` 不持久化关系 | `LearningAccess.authorize/listBoundLearners/listAuthorizedLearners/changeRelation` | Identity 账号/角色、PostgreSQL/Prisma | 同 ID 双角色返回 `shared_self` 且只限本人；独立家长返回 `guardian_binding` 并保留多孩。管理员特授未激活，学科教师/助教继续失败关闭 |
-| Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正、变式题与复测实现修改旧练习/错题表；`PaperAssessmentAttempt` 只保存未确认 OCR intake | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、Intervention、AI Gateway；不直接依赖角色 Module | 微测—阐述—3—7 天复测闭环与学生/教师试卷确认复用同一证据链；OCR 候选不是学习事实，任务完成仍委托唯一 Intervention owner |
+| Learning Core P1/P3/#70 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环、轮次 owner 与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正、变式题与复测实现修改旧练习/错题表；`PaperAssessmentAttempt` 只保存未确认 OCR intake；`LearningRound`/receipt 只由 LearningUnit 写 | `LearningUnit.read/execute/stream`；内部轮次 owner Port | ContentSupply、Journey 私有 source、Teaching 私有目录、LearningEvidence、Intervention、AI Gateway；不直接依赖角色 Module | 轮次 preview/start/pause/resume 已接入，默认关闭；它不写消息、证据或任务。微测—阐述—3—7 天复测闭环与学生/教师试卷确认复用同一证据链；OCR 候选不是学习事实，任务完成仍委托唯一 Intervention owner |
 | WrongQuestionBook P3 读侧 | 为学生本人读取错题订正清单，隐藏引用校验、题目/学科/章节/知识点批量拼装和依赖失败收敛 | 不修改状态；读取 `WrongQuestion` 与内容目录 | `WrongQuestionBook.list({ actorRef })` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 学生列表已接入；公共结果只含 canonical `resolved`。旧 `isMastered` 的读取与遗留手工写入均由学生角色私有兼容 Adapter 拥有，且不能改写订正状态；家长/教师不得用该 Interface 读取原始答案 |
 | LearnerCourseJourney 读侧 | 为学生本人读取课程列表、课程目录和课时学习上下文，隐藏直接/班级项目授权、多表拼装、进度和跨章导航 | 不修改状态；只读项目关系、`Course/Chapter` 与 `StudyRecord` | `LearnerCourseJourney.read(...)` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 当前只允许认证学生本人；缺失与越权详情统一 `not_found`；家长/教师后续应经授权投影复用稳定能力 |
 | LearnerCourseProgress 写侧 | 完成本人课时，隐藏课程反查、直接/班级项目授权、并发锁、幂等、进度与下一课时 | `StudyRecord` 课时完成记录；同事务追加 `lesson_completed` 证据与 Outbox | `LearnerCourseProgress.complete(...)` | LearningEvidence、PostgreSQL/Prisma；不依赖 Student 角色 Module | 当前只允许认证学生本人；旧 HTTP 仍接收 `courseId` 但核心不信任它；其他角色与批量完成未激活 |

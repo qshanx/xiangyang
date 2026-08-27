@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { createLearningRoundResource } from '../src/modules/learning-round.ts'
+import { isExplicitLearningRoundSurface } from '../src/config/learning-round-release.ts'
+
+const target = {
+  contract: 'goal-contract.v1', source: 'self_lesson', lessonRef: 'lesson:21', courseRef: 'course:3',
+  lessonTitle: '分数的意义', knowledgePointRef: 'knowledge-point:7', knowledgePointTitle: '分数表示的意义',
+  contentRefs: ['knowledge-base:4'], completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
+}
+const round = {
+  roundRef: 'learning-round:6', target, goalVersion: 'a'.repeat(64), roundVersion: 2,
+  state: 'active', phase: 'explanation', primaryAction: { code: 'pause_learning' },
+  recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' }, correlationId: 'cycle-1',
+}
+const preview = {
+  view: 'learning_round_preview', target, goalVersion: 'a'.repeat(64),
+  recommendedKnowledgePointRef: 'knowledge-point:7',
+  knowledgePointCandidates: [{ knowledgePointRef: 'knowledge-point:7', title: '分数表示的意义', revision: 'rev-7' }],
+  primaryAction: { code: 'start_learning' }, recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' },
+}
+
+test('学习轮次 resource 只接收服务端权威预览和轮次字段', async () => {
+  const calls = []
+  const resource = createLearningRoundResource({
+    current: async signal => { calls.push(['current', signal]); return { data: { view: 'learning_round', round: null } } },
+    preview: async (lessonId, knowledgePointId, signal) => { calls.push(['preview', lessonId, knowledgePointId, signal]); return { data: preview } },
+    start: async (input, idempotencyKey, signal) => { calls.push(['start', input, idempotencyKey, signal]); return { data: round } },
+    pause: async () => ({ data: round }),
+    resume: async () => ({ data: round }),
+  })
+
+  await resource.loadCurrent()
+  await resource.loadPreview(21, 7)
+  assert.equal(resource.state.value.status, 'ready')
+  assert.equal(resource.state.value.preview?.target.knowledgePointRef, 'knowledge-point:7')
+  await resource.start({ lessonId: 21, knowledgePointId: 7, expectedGoalVersion: preview.goalVersion })
+  assert.equal(resource.state.value.round?.roundRef, 'learning-round:6')
+  assert.equal(JSON.stringify(resource.state.value).includes('userId'), false)
+  assert.equal(calls[2][1].confirmSwitch, undefined)
+  assert.equal(typeof calls[2][2], 'string')
+})
+
+test('轮次命令失败或解码失败时清空旧预览和轮次，并以同一持久 key 重试未知结果', async () => {
+  const keys = []
+  let attempts = 0
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round } }),
+    preview: async () => ({ data: preview }),
+    start: async (_input, idempotencyKey) => {
+      keys.push(idempotencyKey)
+      attempts += 1
+      if (attempts === 1) throw { response: { status: 503, data: { errorCode: 'dependency_unavailable' } } }
+      return { data: round }
+    },
+    pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  await resource.loadCurrent()
+  await resource.loadPreview(21, 7)
+  await resource.start({ lessonId: 21, knowledgePointId: 7, expectedGoalVersion: preview.goalVersion })
+  assert.deepEqual(resource.state.value, { status: 'failed', round: null, preview: null, confirmation: null, recoveryAction: null })
+  await resource.start({ lessonId: 21, knowledgePointId: 7, expectedGoalVersion: preview.goalVersion })
+  assert.equal(resource.state.value.round?.roundRef, 'learning-round:6')
+  assert.equal(keys.length, 2)
+  assert.equal(keys[0], keys[1])
+})
+
+test('服务端切换确认而非本地 confirm 决定下一步，并携带 active round 的版本绑定', async () => {
+  const calls = []
+  const confirmation = {
+    view: 'learning_round_switch_confirmation',
+    activeRound: round,
+    action: { code: 'confirm_switch', activeRoundRef: 'learning-round:6', expectedRoundVersion: 2 },
+  }
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round } }), preview: async () => ({ data: preview }),
+    start: async (input, key) => { calls.push([input, key]); return { data: calls.length === 1 ? confirmation : round } },
+    pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  await resource.start({ lessonId: 21, expectedGoalVersion: preview.goalVersion })
+  assert.equal(resource.state.value.confirmation?.action.expectedRoundVersion, 2)
+  await resource.start({
+    lessonId: 21, expectedGoalVersion: preview.goalVersion,
+    confirmSwitch: { activeRoundRef: 'learning-round:6', expectedRoundVersion: 2 },
+  })
+  assert.equal(calls[1][0].confirmSwitch.activeRoundRef, 'learning-round:6')
+  assert.equal(resource.state.value.confirmation, null)
+})
+
+test('轮次资源实际执行知识点切换、暂停、恢复和服务端 recovery，而非推导本地状态', async () => {
+  const calls = []
+  const paused = { ...round, state: 'paused', roundVersion: 3, primaryAction: { code: 'resume_learning' } }
+  const resumed = { ...round, state: 'active', roundVersion: 4, primaryAction: { code: 'pause_learning' } }
+  const recovery = { code: 'invalid_state', details: { recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' } } }
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round } }),
+    preview: async (lessonId, knowledgePointId) => {
+      calls.push(['preview', lessonId, knowledgePointId])
+      return { data: { ...preview, recommendedKnowledgePointRef: 'knowledge-point:8', target: { ...target, knowledgePointRef: 'knowledge-point:8', knowledgePointTitle: '分子与分母' }, knowledgePointCandidates: [
+        preview.knowledgePointCandidates[0], { knowledgePointRef: 'knowledge-point:8', title: '分子与分母' },
+      ] } }
+    },
+    start: async (input) => { calls.push(['start', input]); return { data: round } },
+    pause: async (roundId, version) => { calls.push(['pause', roundId, version]); return { data: paused } },
+    resume: async (roundId, version) => { calls.push(['resume', roundId, version]); return { data: resumed } },
+  })
+  await resource.loadPreview(21, 8)
+  await resource.start({ lessonId: 21, knowledgePointId: 8, expectedGoalVersion: preview.goalVersion })
+  await resource.pause(6, 2)
+  await resource.resume(6, 3)
+  assert.deepEqual(calls.map(call => call[0]), ['preview', 'start', 'pause', 'resume'])
+  await resource.loadCurrent()
+  await resource.loadPreview(21, 8)
+  const failing = createLearningRoundResource({
+    current: async () => { throw { response: { status: 409, data: recovery } } },
+    preview: async () => ({ data: preview }), start: async () => ({ data: round }), pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  await failing.loadCurrent()
+  assert.equal(failing.state.value.status, 'failed')
+  assert.deepEqual(failing.state.value.recoveryAction, { code: 'return_to_lesson', lessonRef: 'lesson:21' })
+})
+
+test('AllExceptionsFilter feature_disabled envelope also fails closed and clears stale state', async () => {
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round } }),
+    preview: async () => { throw { response: { status: 404, data: { errorCode: 'feature_disabled' } } } },
+    start: async () => ({ data: round }), pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  await resource.loadCurrent()
+  await resource.loadPreview(21)
+  assert.deepEqual(resource.state.value, { status: 'disabled', round: null, preview: null, confirmation: null, recoveryAction: null })
+})
+
+test('AI 教练轮次 release surface 默认关闭，只有显式构建 true 才启用', () => {
+  assert.equal(isExplicitLearningRoundSurface(undefined), false)
+  assert.equal(isExplicitLearningRoundSurface(''), false)
+  assert.equal(isExplicitLearningRoundSurface('false'), false)
+  assert.equal(isExplicitLearningRoundSurface('TRUE'), false)
+  assert.equal(isExplicitLearningRoundSurface('true'), true)
+})
+
+test('轮次客户端严格拒绝状态动作不一致、重复教材、非安全引用和脱离候选的目标', async () => {
+  const malformedCurrentRounds = [
+    { ...round, state: 'active', primaryAction: { code: 'resume_learning' } },
+    { ...round, target: { ...target, contentRefs: ['knowledge-base:4', 'knowledge-base:4'] } },
+    { ...round, roundRef: 'learning-round:9007199254740992' },
+  ]
+  for (const malformedRound of malformedCurrentRounds) {
+    const resource = createLearningRoundResource({
+      current: async () => ({ data: { view: 'learning_round', round: malformedRound } }),
+      preview: async () => ({ data: preview }), start: async () => ({ data: round }),
+      pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+    })
+    await resource.loadCurrent()
+    assert.deepEqual(resource.state.value, { status: 'failed', round: null, preview: null, confirmation: null, recoveryAction: null })
+  }
+  for (const malformedPreview of [
+    { ...preview, recommendedKnowledgePointRef: 'knowledge-point:99' },
+    { ...preview, target: { ...target, knowledgePointRef: 'knowledge-point:99' } },
+    { ...preview, knowledgePointCandidates: [preview.knowledgePointCandidates[0], preview.knowledgePointCandidates[0]] },
+  ]) {
+    const resource = createLearningRoundResource({
+      current: async () => ({ data: { view: 'learning_round', round: null } }),
+      preview: async () => ({ data: malformedPreview }), start: async () => ({ data: round }),
+      pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+    })
+    await resource.loadPreview(21, 7)
+    assert.deepEqual(resource.state.value, { status: 'failed', round: null, preview: null, confirmation: null, recoveryAction: null })
+  }
+})
+
+test('新请求会 abort 旧请求，并且旧响应不能覆盖当前状态', async () => {
+  const pending = []
+  const resource = createLearningRoundResource({
+    current: signal => new Promise(resolve => {
+      signal.addEventListener('abort', () => pending.push({ aborted: true }))
+      pending.push({ resolve })
+    }),
+    preview: async () => ({ data: preview }), start: async () => ({ data: round }),
+    pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  const first = resource.loadCurrent()
+  const second = resource.loadCurrent()
+  assert.equal(pending.some(item => item.aborted), true)
+  pending.find(item => item.resolve)?.resolve({ data: { view: 'learning_round', round } })
+  await tick()
+  assert.equal(resource.state.value.status, 'loading')
+  pending.filter(item => item.resolve)[1].resolve({ data: { view: 'learning_round', round: null } })
+  await second
+  await first
+  assert.equal(resource.state.value.round, null)
+  assert.equal(resource.state.value.status, 'ready')
+  resource.dispose()
+})
+
+test('AI 教练页从课时投影进入，并提供可访问的轮次控制而不写入聊天消息', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  const lesson = readFileSync(new URL('../src/views/student/LessonView.vue', import.meta.url), 'utf8')
+  const release = readFileSync(new URL('../src/config/learning-round-release.ts', import.meta.url), 'utf8')
+  assert.match(teacher, /createLearningRoundResource/)
+  assert.match(teacher, /aria-live="polite"/)
+  assert.match(teacher, /startLearningRound|startRound/)
+  assert.match(teacher, /pauseLearningRound|pauseRound/)
+  assert.match(teacher, /resumeLearningRound|resumeRound/)
+  assert.doesNotMatch(teacher, /window\.confirm/)
+  assert.match(teacher, /role="dialog"/)
+  assert.match(teacher, /@keydown="onLearningRoundDialogKeydown"/)
+  assert.match(teacher, /<Teleport to="body">/)
+  assert.match(teacher, /:inert="Boolean\(roundState\.confirmation\)"/)
+  assert.match(teacher, /trigger\?\.isConnected/)
+  assert.match(teacher, /learningRoundPanel\.value\?\.focus\(\)/)
+  assert.match(teacher, /学习路线：/)
+  assert.match(teacher, /返回课时/)
+  assert.match(teacher, /开始学习/)
+  assert.match(teacher, /@media \(max-width: 768px\)[\s\S]*\.ai-teacher-layout \{ flex-direction: column; overflow: visible; \}/)
+  assert.match(teacher, /@media \(max-width: 768px\)[\s\S]*\.conversation-sidebar \{ width: 100%; max-height: 160px; \}/)
+  assert.match(release, /isExplicitLearningRoundSurface\(/)
+  assert.match(release, /VITE_AI_LEARNING_ROUND_SURFACE/)
+  assert.match(lesson, /isLearningRoundReleased/)
+  assert.match(lesson, /StudentAiTeacher/)
+  assert.match(lesson, /lessonId/)
+})
+
+test('轮次失败时 recovery 操作与重试互斥，preview-only 仍显示服务端学习路线', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /v-if="!roundState\.recoveryAction"[^>]*@click="initializeLearningRound"/)
+  assert.match(teacher, /v-else-if="roundState\.preview"[\s\S]*roundState\.preview\.target\.completionPath/)
+})
+
+function tick() { return new Promise(resolve => setImmediate(resolve)) }

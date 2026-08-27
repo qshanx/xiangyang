@@ -4,6 +4,7 @@ process.env.JWT_SECRET ??= 'learning-core-nest-assembly-secret'
 import { Global, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
+import { LearningRoundHandler } from '../src/learning-core/round/implementation/learning-round-handler'
 import {
   CONTENT_CATALOG,
   CONTENT_SUPPLY,
@@ -318,6 +319,17 @@ test('a future Nest Module resolves ContentCatalog from LearningCoreNestModule',
   try {
     const contentCatalog = application.get<ContentCatalog>(FUTURE_MODULE_CONTENT_CATALOG)
     assert.equal(typeof contentCatalog.listAvailable, 'function')
+  } finally {
+    await application.close()
+  }
+})
+
+test('LearningCoreNestModule assembles the real learning-round owner capability', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const rounds = application.get(LearningRoundHandler)
+    assert.equal(typeof rounds.read, 'function')
+    assert.equal(typeof rounds.execute, 'function')
   } finally {
     await application.close()
   }

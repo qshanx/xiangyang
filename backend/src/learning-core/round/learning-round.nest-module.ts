@@ -1,0 +1,44 @@
+import { Module } from '@nestjs/common'
+import type { PrismaClient } from '@prisma/client'
+import { CoursesAdminLearningRoundOwnerNestModule } from '../../courses-admin/courses-admin-learning-round-owner.nest-module'
+import { TEACHING_LEARNING_ROUND_GOAL_CATALOG, type TeachingLearningRoundGoalCatalog } from '../../courses-admin/learning-round-goal-catalog'
+import { ContentSupplyNestModule } from '../content/content-supply.nest-module'
+import { LEARNING_ROUND_CONTENT, type LearningRoundContentSupply } from '../content/implementation/learning-round-content'
+import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journey.nest-module'
+import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../journey/implementation/learner-course-goal-source'
+import { PrismaLearningRoundStore } from './adapters/prisma-learning-round-store'
+import { LearningRoundHandler } from './implementation/learning-round-handler'
+
+@Module({
+  imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule],
+  providers: [
+    {
+      provide: PrismaLearningRoundStore,
+      useFactory: (prisma: PrismaClient) => new PrismaLearningRoundStore(prisma as any),
+      inject: ['PRISMA'],
+    },
+    {
+      provide: LearningRoundHandler,
+      useFactory: (
+        store: PrismaLearningRoundStore,
+        lessonSource: LearnerCourseGoalSource,
+        content: LearningRoundContentSupply,
+        catalog: TeachingLearningRoundGoalCatalog,
+      ) => new LearningRoundHandler({
+        store,
+        lessonSource,
+        content,
+        catalog,
+        isEnabled: () => process.env.AI_LEARNING_ROUND_ENABLED === 'true',
+      }),
+      inject: [
+        PrismaLearningRoundStore,
+        LEARNER_COURSE_GOAL_SOURCE,
+        LEARNING_ROUND_CONTENT,
+        TEACHING_LEARNING_ROUND_GOAL_CATALOG,
+      ],
+    },
+  ],
+  exports: [LearningRoundHandler],
+})
+export class LearningRoundNestModule {}

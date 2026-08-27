@@ -1522,6 +1522,43 @@ model StudentPlanChoice {
   @@map("student_plan_choices")
 }
 
+/// AI 学习教练轮次：LearningUnit 独占状态与版本；不复用聊天会话或任务状态。
+model LearningRound {
+  id                  Int      @id @default(autoincrement())
+  learnerId           Int      @map("learner_id")
+  source              String   @db.VarChar(30) // self_lesson; 后续来源由独立票接入
+  lessonId            Int      @map("lesson_id")
+  courseId            Int      @map("course_id")
+  knowledgePointId    Int      @map("knowledge_point_id")
+  goalVersion         String   @map("goal_version") @db.VarChar(64)
+  state               String   @db.VarChar(20) // active / paused / completed
+  phase               String   @db.VarChar(30) // 首版仅 explanation
+  roundVersion        Int      @default(1) @map("round_version")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+  commandReceipts     LearningRoundCommandReceipt[]
+
+  @@unique([learnerId, source, lessonId, knowledgePointId])
+  @@index([learnerId, state])
+  @@map("learning_rounds")
+}
+
+/// 已提交 round 命令的不可变公开结果收据；重放仍须先走来源授权与版本复核。
+model LearningRoundCommandReceipt {
+  id                 Int      @id @default(autoincrement())
+  learnerId          Int      @map("learner_id")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String   @map("command_fingerprint") @db.VarChar(64)
+  roundId            Int      @map("round_id")
+  resultSnapshot     Json     @map("result_snapshot")
+  createdAt          DateTime @default(now()) @map("created_at")
+  round              LearningRound @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([learnerId, idempotencyKey])
+  @@index([roundId])
+  @@map("learning_round_command_receipts")
+}
+
 /// 任务反馈记录（每次学习完成后的反馈数据）
 model TaskFeedback {
   id           Int       @id @default(autoincrement())

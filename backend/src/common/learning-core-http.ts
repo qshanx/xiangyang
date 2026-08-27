@@ -9,6 +9,7 @@ import type { CommandContext } from '../learning-core/public/v1/learning-unit.in
 
 const statusByCode: Record<LearningCoreErrorCode, number> = {
   unauthenticated: HttpStatus.UNAUTHORIZED,
+  feature_disabled: HttpStatus.NOT_FOUND,
   invalid_command: HttpStatus.BAD_REQUEST,
   forbidden: HttpStatus.FORBIDDEN,
   not_found: HttpStatus.NOT_FOUND,
@@ -19,7 +20,11 @@ const statusByCode: Record<LearningCoreErrorCode, number> = {
 
 export function throwLearningCoreHttpException(error: unknown): never {
   if (!(error instanceof LearningCoreError)) throw error
-  throw new HttpException({ code: error.code, message: error.message }, statusByCode[error.code])
+  throw new HttpException({
+    code: error.code,
+    message: error.message,
+    ...(error.details ? { details: error.details } : {}),
+  }, statusByCode[error.code])
 }
 
 export function learningCoreHttpContext(req: any): LearningAccessContext {
@@ -37,6 +42,16 @@ export function learningCoreCommandHttpContext(req: any): CommandContext {
     ...context,
     idempotencyKey: readHeader(req, 'idempotency-key') || context.requestId,
   }
+}
+
+/** New commands that persist independent state must never silently mint a retry key. */
+export function requiredLearningCoreCommandHttpContext(req: any): CommandContext {
+  const context = learningCoreHttpContext(req)
+  const idempotencyKey = readHeader(req, 'idempotency-key')
+  if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0 || idempotencyKey.length > 100) {
+    throw new HttpException({ code: 'invalid_command', message: '必须提供有效的 Idempotency-Key' }, HttpStatus.BAD_REQUEST)
+  }
+  return { ...context, idempotencyKey }
 }
 
 function readHeader(req: any, name: string): string | undefined {

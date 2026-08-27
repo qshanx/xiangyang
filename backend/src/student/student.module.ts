@@ -17,6 +17,7 @@ import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentPaperAssessmentController } from './student-paper-assessment.controller'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
+import { StudentLearningRoundController } from './student-learning-round.controller'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMastery,
@@ -33,6 +34,7 @@ import {
     StudentCourseProgressController,
     StudentTodayLearningController,
     StudentPaperAssessmentController,
+    StudentLearningRoundController,
   ],
   providers: [
     StudentService,

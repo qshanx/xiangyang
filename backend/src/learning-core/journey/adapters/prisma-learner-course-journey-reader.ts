@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
+import { createHash } from 'node:crypto'
 import type {
   LearnerCourseJourneyQuery,
   LearnerCourseJourneyResult,
@@ -6,6 +7,7 @@ import type {
 import {
   LearnerCourseJourneyNotFound,
   type LearnerCourseJourneyReader,
+  type LearnerCourseGoalSourceSnapshot,
 } from '../implementation/learner-course-journey-reader'
 import { readLearnerCourseProjectAccess } from '../../implementation/learner-course-project-access'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
@@ -19,6 +21,7 @@ type LearnerCourseJourneyStore = Pick<
   | 'chapter'
   | 'classStudent'
   | 'projectClass'
+  | 'projectKnowledgeBase'
 >
 
 export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyReader {
@@ -28,6 +31,79 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
     if (query.view === 'course') return this.readCourse(query.actorRef, query.courseRef)
     if (query.view === 'lesson') return this.readLesson(query.actorRef, query.lessonRef)
     return this.readCourses(query.actorRef)
+  }
+
+  /** Internal owner capability for LearningUnit; revoked-vs-missing stays private below. */
+  async readGoalSource(request: { actorRef: string; lessonRef: string }): Promise<LearnerCourseGoalSourceSnapshot> {
+    const userId = requireCanonicalNumericLearningRef(request.actorRef, 'student')
+    const lessonId = requireCanonicalNumericLearningRef(request.lessonRef, 'lesson')
+    const lesson = await this.store.chapter.findUnique({
+      where: { id: lessonId },
+      select: {
+        id: true,
+        courseId: true,
+        title: true,
+        type: true,
+        course: { select: { id: true, status: true } },
+      },
+    })
+    if (!lesson || lesson.type !== 'lesson' || lesson.course?.status !== 1) {
+      throw new LearnerCourseJourneyNotFound('lesson')
+    }
+    const access = await readLearnerCourseProjectAccess(this.store, userId)
+    const projectIds = access.map(item => item.projectId)
+    if (projectIds.length === 0) throw new LearnerCourseJourneyNotFound('lesson')
+    const courseAssignments = await this.store.projectCourse.findMany({
+      where: { projectId: { in: projectIds }, courseId: lesson.courseId },
+      select: { projectId: true, courseId: true },
+    })
+    if (courseAssignments.length === 0) throw new LearnerCourseJourneyNotFound('lesson')
+    const assignedProjectIds = [...new Set(courseAssignments.map(item => item.projectId))].sort((a, b) => a - b)
+    const bindings = await this.store.projectKnowledgeBase.findMany({
+      where: { projectId: { in: assignedProjectIds } },
+      select: { projectId: true, knowledgeBaseId: true, isPrimary: true, createdAt: true },
+    })
+    const contentRefs = [...new Set(bindings.map(item => item.knowledgeBaseId))]
+      .sort((a, b) => a - b)
+      .map(id => `knowledge-base:${id}`)
+    const assignmentByProject = new Map(access.map(item => [item.projectId, item.receivedAt?.toISOString() || null]))
+    const lessonEligibilityRevision = createHash('sha256').update(JSON.stringify({
+      lessonId,
+      courseId: lesson.courseId,
+      courseStatus: lesson.course.status,
+      projects: assignedProjectIds.map(projectId => [projectId, assignmentByProject.get(projectId) || null]),
+      contentBindings: bindings
+        .map(item => [item.projectId, item.knowledgeBaseId, item.isPrimary, item.createdAt.toISOString()])
+        .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+    })).digest('hex')
+    return {
+      lessonRef: request.lessonRef,
+      courseRef: `course:${lesson.courseId}`,
+      lessonTitle: lesson.title,
+      contentRefs,
+      lessonEligibilityRevision,
+    }
+  }
+
+  /** Not exposed from public/v1: caller already supplies a persisted round binding. */
+  async checkBoundSource(request: { actorRef: string; binding: { lessonRef: string; courseRef: string } }) {
+    const userId = requireCanonicalNumericLearningRef(request.actorRef, 'student')
+    const lessonId = requireCanonicalNumericLearningRef(request.binding.lessonRef, 'lesson')
+    const courseId = requireCanonicalNumericLearningRef(request.binding.courseRef, 'course')
+    const lesson = await this.store.chapter.findUnique({
+      where: { id: lessonId },
+      select: { id: true, courseId: true, type: true, course: { select: { status: true } } },
+    })
+    if (!lesson || lesson.courseId !== courseId || lesson.type !== 'lesson' || lesson.course?.status !== 1) {
+      return 'missing' as const
+    }
+    const projectIds = (await readLearnerCourseProjectAccess(this.store, userId)).map(item => item.projectId)
+    if (projectIds.length === 0) return 'revoked' as const
+    const assignment = await this.store.projectCourse.findFirst({
+      where: { projectId: { in: projectIds }, courseId },
+      select: { courseId: true },
+    })
+    return assignment ? 'authorized' as const : 'revoked' as const
   }
 
   private async readCourses(actorRef: string): Promise<LearnerCourseJourneyResult> {
