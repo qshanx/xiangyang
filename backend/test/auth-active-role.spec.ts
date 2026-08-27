@@ -1,0 +1,213 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { UnauthorizedException } from '@nestjs/common'
+import * as bcrypt from 'bcryptjs'
+import { AuthService } from '../src/auth/auth.service'
+import { JwtStrategy } from '../src/auth/strategies/jwt.strategy'
+
+const user = {
+  id: 7,
+  username: 'shared-user',
+  password: bcrypt.hashSync('Test1234', 4),
+  name: '小向',
+  phone: '13800138000',
+  avatar: null,
+  status: 1,
+  tokenVersion: 3,
+}
+
+const roleRows = [
+  {
+    role: {
+      name: 'student',
+      permissions: [{ permission: { code: 'student.read' } }],
+    },
+  },
+  {
+    role: {
+      name: 'parent',
+      permissions: [{ permission: { code: 'parent.read' } }],
+    },
+  },
+]
+
+function createJwtService() {
+  return {
+    sign(payload: Record<string, unknown>) {
+      return JSON.stringify(payload)
+    },
+    verify(token: string) {
+      return JSON.parse(token)
+    },
+  }
+}
+
+function createPrisma(roles = roleRows) {
+  return {
+    user: {
+      findUnique: async (args: any) => {
+        if (args.where.username) return user
+        if (args.select) return { tokenVersion: user.tokenVersion }
+        return user
+      },
+    },
+    userRole: {
+      findMany: async () => roles,
+    },
+    loginLog: {
+      create: async () => ({ id: 1 }),
+    },
+  }
+}
+
+test('multi-role login binds both credentials to the server-confirmed requested role', async () => {
+  const service = new AuthService(createPrisma() as any, createJwtService() as any)
+
+  const result = await service.login({
+    username: user.username,
+    password: 'Test1234',
+    role: 'parent',
+  } as any)
+
+  assert.equal(result.activeRole, 'parent')
+  assert.deepEqual(result.availableRoles, ['student', 'parent'])
+  assert.deepEqual(result.roles, ['parent'])
+  assert.deepEqual(result.permissions, ['parent.read'])
+  assert.equal(JSON.parse(result.accessToken).activeRole, 'parent')
+  assert.equal(JSON.parse(result.refreshToken).activeRole, 'parent')
+})
+
+test('multi-role login fails closed when the requested role is absent or not owned', async () => {
+  const service = new AuthService(createPrisma() as any, createJwtService() as any)
+
+  await assert.rejects(
+    service.login({ username: user.username, password: 'Test1234' } as any),
+    UnauthorizedException,
+  )
+  await assert.rejects(
+    service.login({ username: user.username, password: 'Test1234', role: 'teacher' } as any),
+    UnauthorizedException,
+  )
+})
+
+test('switching active role revalidates membership and replaces both credentials', async () => {
+  const service = new AuthService(createPrisma() as any, createJwtService() as any)
+
+  const result = await service.switchActiveRole(user.id, 'student')
+
+  assert.equal(result.activeRole, 'student')
+  assert.deepEqual(result.availableRoles, ['student', 'parent'])
+  assert.equal(JSON.parse(result.accessToken).activeRole, 'student')
+  assert.equal(JSON.parse(result.refreshToken).activeRole, 'student')
+
+  await assert.rejects(service.switchActiveRole(user.id, 'teacher'), UnauthorizedException)
+})
+
+test('refresh rejects credentials whose bound role is no longer assigned', async () => {
+  const service = new AuthService(createPrisma(roleRows.slice(0, 1)) as any, createJwtService() as any)
+  const refreshToken = JSON.stringify({
+    sub: user.id,
+    username: user.username,
+    tver: user.tokenVersion,
+    type: 'refresh',
+    activeRole: 'parent',
+  })
+
+  await assert.rejects(service.refresh({ refreshToken }), UnauthorizedException)
+})
+
+test('JWT validation exposes only the bound role permissions and rejects a revoked role', async () => {
+  const strategy = new JwtStrategy({
+    user: {
+      findUnique: async () => ({ ...user, roles: roleRows }),
+    },
+  } as any)
+
+  const requestUser = await strategy.validate({
+    sub: user.id,
+    username: user.username,
+    tver: user.tokenVersion,
+    activeRole: 'parent',
+  })
+
+  assert.equal(requestUser.activeRole, 'parent')
+  assert.deepEqual(requestUser.availableRoles, ['student', 'parent'])
+  assert.deepEqual(requestUser.permissions, ['parent.read'])
+
+  await assert.rejects(strategy.validate({
+    sub: user.id,
+    username: user.username,
+    tver: user.tokenVersion,
+    activeRole: 'teacher',
+  }), UnauthorizedException)
+})
+
+test('student registration creates one shared account with student and parent roles but no guardian binding', async () => {
+  const writes: Array<{ model: string; data: any }> = []
+  const registeredUser = { ...user, id: 18, username: 'new-student', tokenVersion: 1 }
+  const prisma: any = {
+    user: {
+      findUnique: async (args: any) => args.where.username === registeredUser.username ? registeredUser : null,
+    },
+    role: {
+      findMany: async () => [{ id: 1, name: 'student' }, { id: 2, name: 'parent' }],
+    },
+    $transaction: async (callback: (tx: any) => unknown) => callback({
+      user: {
+        create: async (args: any) => {
+          writes.push({ model: 'user', data: args.data })
+          return registeredUser
+        },
+      },
+      studentProfile: {
+        create: async (args: any) => writes.push({ model: 'studentProfile', data: args.data }),
+      },
+      teacherProfile: {
+        create: async (args: any) => writes.push({ model: 'teacherProfile', data: args.data }),
+      },
+      userRole: {
+        createMany: async (args: any) => writes.push({ model: 'userRole', data: args.data }),
+      },
+    }),
+  }
+  let lookupCount = 0
+  prisma.user.findUnique = async (args: any) => {
+    if (args.select) return { tokenVersion: 1 }
+    lookupCount += 1
+    return lookupCount === 1 ? null : registeredUser
+  }
+  const service = new AuthService(prisma as any, createJwtService() as any)
+
+  const result: any = await service.register({
+    username: registeredUser.username,
+    password: 'Test1234',
+    name: registeredUser.name,
+    phone: registeredUser.phone,
+    role: 'student',
+  })
+
+  assert.equal(result.activeRole, 'student')
+  assert.deepEqual(result.availableRoles, ['student', 'parent'])
+  assert.equal(JSON.parse(result.accessToken!).activeRole, 'student')
+  assert.equal(JSON.parse(result.refreshToken!).activeRole, 'student')
+  assert.deepEqual(writes.filter((write) => write.model === 'userRole')[0].data, [
+    { userId: registeredUser.id, roleId: 1 },
+    { userId: registeredUser.id, roleId: 2 },
+  ])
+  assert.equal(writes.some((write) => write.model === 'studentProfile'), true)
+  assert.equal(writes.some((write) => write.model === 'parentChild'), false)
+})
+
+test('public registration does not create a new independent parent account', async () => {
+  const service = new AuthService({
+    user: { findUnique: async () => null },
+  } as any, createJwtService() as any)
+
+  await assert.rejects(service.register({
+    username: 'new-parent',
+    password: 'Test1234',
+    name: '家长',
+    phone: '13900139000',
+    role: 'parent',
+  }), /已有独立家长账号请直接登录/)
+})

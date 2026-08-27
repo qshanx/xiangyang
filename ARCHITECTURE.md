@@ -12,6 +12,8 @@ LearningProjection 已增加班主任班级工作清单：公开查询只含教�
 
 家长学习报告的多孩选择同样不复用角色 CRUD：`LearningAccess.listBoundLearners` 只从有效亲子绑定返回启用孩子的稳定引用、姓名和审计引用；家长 HTTP Adapter 不直读 `ParentChild` 或 Prisma。报告页先消费该清单，再以选中的孩子调用既有 `LearningProjection.read`；前端深 Module 负责响应解码与过期响应丢弃，页面不推断学习阶段，也不接触私密学习内容。
 
+认证会话现在绑定一个服务端确认的 `activeRole`。access/refresh Token、每请求 `JwtStrategy`、角色端全局 Guard 与前端启动恢复共同保证当前请求只有一个角色及其权限；`availableRoles` 只用于发起切换，不能替代当前授权。普通学生注册在一个用户上写入 `student + parent` 两条角色，默认以学生角色登录；切换角色必须调用 `/auth/active-role` 重新签发双 Token。共享账号的家长视角由 LearningAccess 识别同一用户的 `parent:<id> → student:<id>`，返回 `accessMode=shared_self` 且只给 `guardian_summary`，完全不创建或读取亲子关系记录；既有独立家长仍以 `accessMode=guardian_binding` 使用有效关系和多孩清单。详见 ADR-0012。
+
 根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程列表、课程详情和课时详情的授权、目录、进度、内容与跨章导航；Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。两者公共结果只使用稳定引用和 canonical 值；旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 只停留在学生 HTTP Adapter。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
 
 `ContentSupply` 现也由 `LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`；它的 RAG 依赖由 `RagModule` 内部显式组装，不依赖 AppModule 的装配顺序。学生 V2 和未来 Module 只依赖根公共入口与核心 Nest Module，不知道内容模块的物理路径。
@@ -37,9 +39,9 @@ ADR-0010 于 2026-08-27 接受以下目标边界。当前 `LearningUnit` 尚无�
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |
 |---|---|---|---|---|---|
-| Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 状态 | `frontend/src/api/learning-insight.ts`、`frontend/src/modules/learning-insight.ts`、`frontend/src/components/LearningInsightCard.vue`、`frontend/src/modules/learning-completion-feedback.ts`、`frontend/src/components/GrowthFeedback.vue`、`frontend/src/layout/AppMainLayout.vue` | 业务服务 HTTP | 学生首页/学习分析/成长档案与教师学情页共用三端画像 Adapter、资源和卡片；学习完成反馈只展示已发生事实并对非法计数失败关闭；共享布局已提供手机导航抽屉；其他学生画像字段、家长页面与教师工作清单待切流 |
-| Identity & Access | 登录、用户、角色、权限和班级成员维护 | `User`、角色权限和班级成员 | Nest Controller + Guard | Prisma | 不对外决定学习投影范围；亲子关系生命周期由 LearningAccess 拥有 |
-| Learning Access P4-B/P4-C | 集中管理亲子关系生命周期，并对学习资源做角色、关系和投影范围决策 | `GuardianRelationState/Event`；追加访问 `AuditLog`；`ParentChild` 为 active 兼容投影 | `LearningAccess.authorize/listAuthorizedLearners/changeRelation` | Identity 账号/角色、PostgreSQL/Prisma | 已激活 `learner_insight.read`、受信任教师学生清单与亲子关系变更；管理员特授未激活，学科教师/助教继续失败关闭 |
+| Frontend | 学生、家长、教师和管理端页面壳、交互与 HTTP 调用 | 页面临时状态、Pinia 中服务端会话镜像 | `frontend/src/api/learning-insight.ts`、`frontend/src/modules/learning-insight.ts`、`frontend/src/components/LearningInsightCard.vue`、`frontend/src/modules/learning-completion-feedback.ts`、`frontend/src/components/GrowthFeedback.vue`、`frontend/src/layout/AppMainLayout.vue` | 业务服务 HTTP | 启动经 `/auth/me` 恢复 `activeRole`，切换经服务端重新签发 Token；本地角色不再拥有授权决定，401 清空敏感状态。其他学生画像字段仍待切流 |
+| Identity & Access | 登录、用户、角色、权限、当前角色凭据和班级成员维护 | `User`、角色权限和班级成员；JWT 携带单一 `activeRole` | `/auth/login`、`/auth/refresh`、`/auth/me`、`/auth/active-role` + Jwt/ActiveRole Guard | Prisma | 每请求复核账号、tokenVersion 与当前角色；不决定学习投影范围，亲子关系生命周期由 LearningAccess 拥有 |
+| Learning Access P4-B/P4-C | 集中管理亲子关系生命周期，并对学习资源做角色、关系和投影范围决策 | `GuardianRelationState/Event`；追加访问 `AuditLog`；`ParentChild` 为 active 兼容投影；`shared_self` 不持久化关系 | `LearningAccess.authorize/listBoundLearners/listAuthorizedLearners/changeRelation` | Identity 账号/角色、PostgreSQL/Prisma | 同 ID 双角色返回 `shared_self` 且只限本人；独立家长返回 `guardian_binding` 并保留多孩。管理员特授未激活，学科教师/助教继续失败关闭 |
 | Learning Core P1/P3 | 对外提供版本化学习命令、流式事件和统一结果；内部提供学习闭环与 Chat 网络 Seam | Ask 仍通过 Legacy Adapter 修改旧聊天表；微测、订正、变式题与复测实现修改旧练习/错题表；`PaperAssessmentAttempt` 只保存未确认 OCR intake | `LearningUnit.execute/stream`；内部实现端口 | ContentSupply、LearningEvidence、Intervention、AI Gateway；不直接依赖角色 Module | 微测—阐述—3—7 天复测闭环与学生/教师试卷确认复用同一证据链；OCR 候选不是学习事实，任务完成仍委托唯一 Intervention owner |
 | WrongQuestionBook P3 读侧 | 为学生本人读取错题订正清单，隐藏引用校验、题目/学科/章节/知识点批量拼装和依赖失败收敛 | 不修改状态；读取 `WrongQuestion` 与内容目录 | `WrongQuestionBook.list({ actorRef })` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 学生列表已接入；公共结果只含 canonical `resolved`。旧 `isMastered` 的读取与遗留手工写入均由学生角色私有兼容 Adapter 拥有，且不能改写订正状态；家长/教师不得用该 Interface 读取原始答案 |
 | LearnerCourseJourney 读侧 | 为学生本人读取课程列表、课程目录和课时学习上下文，隐藏直接/班级项目授权、多表拼装、进度和跨章导航 | 不修改状态；只读项目关系、`Course/Chapter` 与 `StudyRecord` | `LearnerCourseJourney.read(...)` | PostgreSQL/Prisma；不依赖 Student 角色 Module | 当前只允许认证学生本人；缺失与越权详情统一 `not_found`；家长/教师后续应经授权投影复用稳定能力 |

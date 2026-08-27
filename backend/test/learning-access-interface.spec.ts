@@ -99,11 +99,59 @@ test('a linked guardian receives only the learner summary projection scope', asy
   assert.deepEqual(decision, {
     decision: 'allow',
     reason: 'guardian_binding',
+    accessMode: 'guardian_binding',
     capability: 'learner_insight.read',
     learnerRef: 'student:8',
     projectionScope: 'guardian_summary',
     auditRef: 'learning-access-audit:1',
   })
+})
+
+test('a shared account parent role reads only its own guardian summary as shared_self', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'parent:18', roles: ['student', 'parent'], active: true }],
+      learners: [{ learnerRef: 'student:18', displayName: '小向', active: true }],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const decision = await access.authorize({
+    actor: { actorId: 'parent:18', role: 'parent' },
+    capability: 'learner_insight.read',
+    learnerRef: 'student:18',
+    context: {
+      requestId: 'request:shared-self-read',
+      correlationId: 'correlation:shared-self-read',
+      occurredAt: '2026-08-27T07:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(decision, {
+    decision: 'allow',
+    reason: 'shared_self',
+    accessMode: 'shared_self',
+    capability: 'learner_insight.read',
+    learnerRef: 'student:18',
+    projectionScope: 'guardian_summary',
+    auditRef: 'learning-access-audit:1',
+  })
+
+  const learners = await access.listBoundLearners({
+    actor: { actorId: 'parent:18', role: 'parent' },
+    capability: 'learner_insight.read',
+    context: {
+      requestId: 'request:shared-self-list',
+      correlationId: 'correlation:shared-self-list',
+      occurredAt: '2026-08-27T07:01:00.000Z',
+    },
+  })
+  assert.deepEqual(learners.learners, [{
+    learnerRef: 'student:18',
+    displayName: '小向',
+    accessMode: 'shared_self',
+  }])
 })
 
 test('parent support capabilities allow only a bound parent to send and the learner to reply', async () => {
@@ -174,7 +222,11 @@ test('a parent lists only active children with an active binding through the pub
   })
 
   assert.deepEqual(result, {
-    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      accessMode: 'guardian_binding',
+    }],
     auditRef: 'learning-access-audit:1',
   })
 })

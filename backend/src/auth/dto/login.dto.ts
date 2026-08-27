@@ -13,4 +13,9 @@ export class LoginDto {
   @IsOptional()
   @IsBoolean({ message: 'rememberMe 必须是布尔值' })
   rememberMe?: boolean
+
+  @IsOptional()
+  @IsString({ message: '角色标识必须是字符串' })
+  @MaxLength(50, { message: '角色标识最多50位' })
+  role?: string
 }

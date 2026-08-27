@@ -5,9 +5,11 @@ import { learningCoreCommandHttpContext, throwLearningCoreHttpException } from '
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { PaperAssessmentConfirmDto } from '../learning-core/adapters/http/paper-assessment-confirm.dto'
 import { paperAssessmentContentHash, paperAssessmentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 // This directory is deliberately outside Nest's public /uploads static root.
 
+@ActiveRole('student')
 @Controller('student')
 export class StudentPaperAssessmentController {
   constructor(@Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit) {}

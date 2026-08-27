@@ -14,6 +14,7 @@ import type {
   GuardianRelationshipLabel,
 } from '../../public/v1'
 import { LearningRelationChangeError } from '../../public/v1'
+import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 
 type InMemoryLearningAccessSeed = {
   actors?: Array<{
@@ -138,15 +139,20 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
   async inspect(actorRef: string, learnerRef: string): Promise<LearningAccessRelationState> {
     const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
     const learner = this.seed.learners?.find(item => item.learnerRef === learnerRef)
+    const sharedSelf = actor?.roles.includes('student') === true
+      && actor.roles.includes('parent')
+      && readCanonicalNumericLearningRef(actorRef, 'parent') === readCanonicalNumericLearningRef(learnerRef, 'student')
+    const guardianBinding = this.guardianRelations.some(
+      item => item.guardianRef === actorRef
+        && item.learnerRef === learnerRef
+        && item.status === 'active',
+    )
     return {
       actorActive: actor?.active === true,
       actorRoles: actor?.roles ?? [],
       learnerActive: learner?.active === true,
-      guardianLinked: this.guardianRelations.some(
-        item => item.guardianRef === actorRef
-          && item.learnerRef === learnerRef
-          && item.status === 'active',
-      ) ?? false,
+      guardianLinked: sharedSelf || guardianBinding,
+      guardianAccessMode: sharedSelf ? 'shared_self' : guardianBinding ? 'guardian_binding' : null,
       instructorAssignments: (this.seed.teachingAssignments ?? [])
         .filter(item => item.instructorRef === actorRef && item.learnerRef === learnerRef)
         .map(item => item.assignmentRole === 'head_teacher'
@@ -191,13 +197,29 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
 
   async listBoundLearners(actorRef: string): Promise<LearningAccessBoundLearnerListState> {
     const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
+    const actorId = readCanonicalNumericLearningRef(actorRef, 'parent')
+    const sharedLearner = actor?.roles.includes('student') === true && actorId !== null
+      ? this.seed.learners?.find(item => readCanonicalNumericLearningRef(item.learnerRef, 'student') === actorId)
+      : undefined
+    if (actor?.active === true && actor.roles.includes('parent') && sharedLearner?.active) {
+      const displayName = sharedLearner.displayName?.trim()
+      return {
+        actorActive: true,
+        actorRoles: actor.roles,
+        learners: displayName ? [{
+          learnerRef: sharedLearner.learnerRef,
+          displayName,
+          accessMode: 'shared_self',
+        }] : [],
+      }
+    }
     const learners = this.guardianRelations
       .filter(relation => relation.guardianRef === actorRef && relation.status === 'active')
       .flatMap(relation => {
         const learner = this.seed.learners?.find(item => item.learnerRef === relation.learnerRef)
         const displayName = learner?.displayName?.trim()
         if (!learner?.active || !displayName) return []
-        return [{ learnerRef: learner.learnerRef, displayName }]
+        return [{ learnerRef: learner.learnerRef, displayName, accessMode: 'guardian_binding' as const }]
       })
       .sort((left, right) => left.learnerRef.localeCompare(right.learnerRef))
     return {

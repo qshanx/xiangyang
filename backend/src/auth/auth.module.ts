@@ -7,6 +7,7 @@ import { AuthService } from './auth.service'
 import { JwtStrategy } from './strategies/jwt.strategy'
 import { JwtAuthGuard } from './guards/jwt-auth.guard'
 import { PermissionGuard } from './guards/permission.guard'
+import { ActiveRoleGuard } from './guards/active-role.guard'
 
 const JWT_SECRET = process.env.JWT_SECRET
 if (!JWT_SECRET) {
@@ -29,6 +30,10 @@ if (!JWT_SECRET) {
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ActiveRoleGuard,
     },
     {
       provide: APP_GUARD,

@@ -1,10 +1,16 @@
 import axios from 'axios'
 
 let redirectingToLogin = false
+let sessionInvalidationHandler: (() => void) | undefined
+
+export function setSessionInvalidationHandler(handler: () => void) {
+  sessionInvalidationHandler = handler
+}
 
 function clearLocalSession() {
   localStorage.removeItem('xy-token')
   localStorage.removeItem('token')
+  localStorage.removeItem('xy-refresh-token')
   localStorage.removeItem('xy-role')
 }
 
@@ -42,6 +48,7 @@ request.interceptors.response.use(
   (error) => {
     if (error?.response?.status === 401) {
       clearLocalSession()
+      sessionInvalidationHandler?.()
       redirectToLogin()
     }
     return Promise.reject(error)

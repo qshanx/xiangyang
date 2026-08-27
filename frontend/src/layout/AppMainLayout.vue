@@ -46,6 +46,19 @@
           <span class="topbar-crumb">HOME / {{ pageCrumb }}</span>
         </div>
         <div class="topbar-right">
+          <label v-if="authStore.availableRoles.length > 1" class="role-switcher">
+            <span>当前身份</span>
+            <select
+              :value="authStore.activeRole"
+              :disabled="switchingRole"
+              aria-label="切换当前身份"
+              @change="handleRoleSwitch"
+            >
+              <option v-for="role in authStore.availableRoles" :key="role" :value="role">
+                {{ roleLabel(role) }}
+              </option>
+            </select>
+          </label>
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
           <span class="user-divider"></span>
@@ -81,6 +94,7 @@ withDefaults(defineProps<{
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
+const switchingRole = ref(false)
 
 /** 顶栏页标题：来自路由 meta.title */
 const pageTitle = computed(() => (route.meta?.title as string) || '')
@@ -120,6 +134,34 @@ onBeforeUnmount(() => viewportQuery.removeEventListener('change', handleViewport
 function handleLogout() {
   authStore.logout()
   router.push('/login')
+}
+
+function getRoleHome(role: string): string {
+  if (role === 'student') return '/student/dashboard'
+  if (role === 'parent') return '/parent/dashboard'
+  return '/teacher/dashboard'
+}
+
+function roleLabel(role: string): string {
+  if (role === 'student') return '学生'
+  if (role === 'parent') return '家长'
+  if (role === 'teacher') return '教师'
+  return '管理员'
+}
+
+async function handleRoleSwitch(event: Event) {
+  const nextRole = (event.target as HTMLSelectElement).value
+  if (!nextRole || nextRole === authStore.activeRole) return
+  switchingRole.value = true
+  try {
+    await authStore.switchActiveRole(nextRole)
+    window.location.assign(getRoleHome(authStore.activeRole))
+  } catch {
+    authStore.logout()
+    router.replace('/login')
+  } finally {
+    switchingRole.value = false
+  }
 }
 </script>
 
@@ -294,6 +336,23 @@ function handleLogout() {
   gap: 12px;
 }
 
+.role-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.role-switcher select {
+  height: 32px;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: var(--color-text-primary);
+}
+
 .user-avatar {
   width: 34px;
   height: 34px;
@@ -385,6 +444,7 @@ function handleLogout() {
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }
+  .role-switcher span { display: none; }
   .user-divider { display: none; }
   .logout-btn { padding: 6px 10px; }
   .content-body { padding: 16px; }

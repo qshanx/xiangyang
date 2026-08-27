@@ -159,6 +159,7 @@ async function handleChangePassword() {
     // 2秒后自动登出，跳转到登录页
     setTimeout(() => {
       localStorage.removeItem('xy-token')
+      localStorage.removeItem('xy-refresh-token')
       localStorage.removeItem('xy-role')
       router.push('/login')
     }, 2000)

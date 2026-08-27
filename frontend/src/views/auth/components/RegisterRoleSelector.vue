@@ -12,7 +12,7 @@
         <span class="role-label">{{ role.label }}</span>
       </div>
     </div>
-    <p class="role-hint">管理员账号不开放注册，请联系系统管理员</p>
+    <p class="role-hint">家长请使用学生账号登录后切换角色；管理员账号不开放注册</p>
   </div>
 </template>
 
@@ -24,7 +24,6 @@ const emit = defineEmits<{ 'update:modelValue': [value: UserRole] }>()
 
 const roles = [
   { key: 'student' as UserRole, label: '我是学生', icon: '🧑‍🎓' },
-  { key: 'parent' as UserRole, label: '我是家长', icon: '👨‍👩‍👧‍👦' },
   { key: 'teacher' as UserRole, label: '我是教师', icon: '👩‍🏫' },
 ]
 </script>

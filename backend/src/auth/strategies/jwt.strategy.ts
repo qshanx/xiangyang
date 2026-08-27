@@ -7,6 +7,7 @@ import { PrismaClient } from '@prisma/client'
 export interface JwtPayload {
   sub: number
   username: string
+  activeRole: string
   tver?: number
   iat?: number
   exp?: number
@@ -58,20 +59,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('密码已修改，请重新登录')
     }
 
-    const permissions: string[] = []
-    const roles: string[] = []
-    for (const ur of user.roles) {
-      roles.push(ur.role.name)
-      for (const rp of ur.role.permissions) {
-        permissions.push(rp.permission.code)
-      }
+    if (!payload.activeRole) {
+      throw new UnauthorizedException('登录角色无效，请重新登录')
     }
+
+    const activeUserRole = user.roles.find((ur) => ur.role.name === payload.activeRole)
+    if (!activeUserRole) {
+      throw new UnauthorizedException('登录角色已失效，请重新登录')
+    }
+
+    const availableRoles = user.roles.map((ur) => ur.role.name)
+    const permissions = activeUserRole.role.permissions.map((rp) => rp.permission.code)
 
     return {
       id: user.id,
       username: user.username,
       name: user.name,
-      roles,
+      activeRole: payload.activeRole,
+      availableRoles,
+      roles: [payload.activeRole],
       permissions,
     }
   }
