@@ -1417,6 +1417,111 @@ model TeacherTaskFeedback {
   @@map("teacher_task_feedbacks")
 }
 
+/// 每日学习计划版本：每个学生、每个学习时区本地日期形成一条只追加的版本链。
+/// 读取已有版本不得重算；只有明确事件才生成带 changeReason 的下一版本。
+model LearningPlanVersion {
+  id           Int      @id @default(autoincrement())
+  learnerId    Int      @map("learner_id")
+  localDate    String   @map("local_date") @db.VarChar(10) // 学生学习时区的本地日期 YYYY-MM-DD
+  timezone     String   @db.VarChar(64) // 实际解析出的 IANA 时区，不用 UTC 零点代替业务日界
+  version      Int
+  changeReason String   @map("change_reason") @db.VarChar(60)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  items LearningPlanItem[]
+
+  @@unique([learnerId, localDate, version])
+  @@index([learnerId, localDate])
+  @@map("learning_plan_versions")
+}
+
+/// 单个计划版本内的行动项快照；已存版本不就地改写排序，仅允许回写物化关联。
+model LearningPlanItem {
+  id                 Int       @id @default(autoincrement())
+  planVersionId      Int       @map("plan_version_id")
+  candidateKey       String    @map("candidate_key") @db.VarChar(160) // 同版本内唯一的稳定候选键
+  sourceType         String    @map("source_type") @db.VarChar(40) // teacher_assignment / spaced_retest / unmastered_reinforcement / course_next_lesson / family_agreement / student_choice
+  sourceSnapshot     Json?     @map("source_snapshot")
+  title              String    @db.VarChar(200)
+  description        String?   @db.Text
+  action             Json
+  priorityTier       Int       @map("priority_tier")
+  rank               Int
+  role               String    @db.VarChar(10) // main / optional
+  priorityReason     String    @map("priority_reason") @db.VarChar(200)
+  existingTaskId     Int?      @map("existing_task_id")
+  materializedTaskId Int?      @map("materialized_task_id")
+  scheduledFor       DateTime? @map("scheduled_for")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  planVersion LearningPlanVersion @relation(fields: [planVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([planVersionId, candidateKey])
+  @@map("learning_plan_items")
+}
+
+/// 家庭约定：家长从已有行动候选中提议时间，学生确认/改期/拒绝；候选失效时进入 invalidated，不自动替换。
+model FamilyAgreement {
+  id                 Int       @id @default(autoincrement())
+  parentId           Int       @map("parent_id")
+  learnerId          Int       @map("learner_id")
+  candidateKey       String    @map("candidate_key") @db.VarChar(160)
+  candidateSnapshot  Json      @map("candidate_snapshot")
+  proposedFor        DateTime  @map("proposed_for")
+  confirmedFor       DateTime? @map("confirmed_for")
+  status             String    @default("proposed") @db.VarChar(20) // proposed / confirmed / rejected / invalidated
+  stateVersion       Int       @default(1) @map("state_version")
+  idempotencyKey     String    @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String    @map("command_fingerprint") @db.VarChar(64)
+  materializedTaskId Int?      @map("materialized_task_id")
+  proposedAt         DateTime  @map("proposed_at")
+  statusChangedAt    DateTime? @map("status_changed_at")
+  confirmedAt        DateTime? @map("confirmed_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  idempotencyRecords FamilyAgreementIdempotency[]
+
+  @@unique([learnerId, idempotencyKey])
+  @@index([learnerId, status])
+  @@map("family_agreements")
+}
+
+/// 一个进行中约定可因丢响应被多个客户端幂等键安全重放；键与载荷指纹独立存储。
+model FamilyAgreementIdempotency {
+  id                 Int       @id @default(autoincrement())
+  learnerId          Int       @map("learner_id")
+  idempotencyKey     String    @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String    @map("command_fingerprint") @db.VarChar(64)
+  agreementId        Int       @map("agreement_id")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  agreement FamilyAgreement @relation(fields: [agreementId], references: [id], onDelete: Cascade)
+
+  @@unique([learnerId, idempotencyKey])
+  @@map("family_agreement_idempotencies")
+}
+
+/// 学生只能从当日已验证行动候选中选择；快照保留原领域 target，禁止自由文本目标。
+model StudentPlanChoice {
+  id                 Int      @id @default(autoincrement())
+  learnerId          Int      @map("learner_id")
+  localDate          String   @map("local_date") @db.VarChar(10)
+  timezone           String   @db.VarChar(64)
+  candidateKey       String   @map("candidate_key") @db.VarChar(160)
+  candidateSnapshot  Json     @map("candidate_snapshot")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String   @map("command_fingerprint") @db.VarChar(64)
+  materializedTaskId Int?     @map("materialized_task_id")
+  consumedAt         DateTime? @map("consumed_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@unique([learnerId, idempotencyKey])
+  @@unique([learnerId, localDate, candidateKey])
+  @@index([learnerId, localDate, consumedAt])
+  @@map("student_plan_choices")
+}
+
 /// 任务反馈记录（每次学习完成后的反馈数据）
 model TaskFeedback {
   id           Int       @id @default(autoincrement())

@@ -2,9 +2,11 @@ import { Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Req } 
 import {
   INTERVENTION,
   LEARNING_ACCESS,
+  LEARNING_PLAN,
   LEARNING_PROJECTION,
   LearningCoreError,
   type LearningAccess,
+  type LearningPlan,
   type LearningProjection,
   type Intervention,
   type ParentSupportReply,
@@ -24,6 +26,7 @@ export class ParentLearningController {
     @Inject(INTERVENTION) private readonly intervention: Intervention,
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
+    @Inject(LEARNING_PLAN) private readonly plan: LearningPlan,
   ) {}
 
   @Get('children')
@@ -107,6 +110,46 @@ export class ParentLearningController {
         taskRef: `daily-task:${taskId}`,
         shortcut: body.shortcut as ParentSupportShortcut,
         ...(body.message === undefined ? {} : { message: body.message }),
+        context: learningCoreCommandHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('children/:childId/action-candidates')
+  async getActionCandidates(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
+    try {
+      this.assertRole(req, 'parent')
+      const result = await this.plan.read({
+        view: 'guardian_action_candidates',
+        actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
+        learnerRef: `student:${childId}`,
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'guardian_action_candidates') {
+        throw new LearningCoreError('dependency_unavailable', '行动候选返回无效')
+      }
+      return { candidates: result.candidates }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('children/:childId/family-agreements')
+  async proposeFamilyAgreement(
+    @Param('childId', ParseIntPipe) childId: number,
+    @Body() body: { itemRef: string; proposedFor: string },
+    @Req() req: any,
+  ) {
+    try {
+      this.assertRole(req, 'parent')
+      return await this.plan.dispatch({
+        type: 'propose_family_agreement',
+        actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
+        learnerRef: `student:${childId}`,
+        itemRef: body?.itemRef,
+        proposedFor: body?.proposedFor,
         context: learningCoreCommandHttpContext(req),
       })
     } catch (error) {

@@ -16,7 +16,13 @@ import type {
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
   SubmitSpacedRetestCommand,
+  SubmitReinforcementPracticeCommand,
+  ReinforcementPracticeOutcome,
+  ReinforcementPracticeQuestionsProjection,
+  ReinforcementPracticeQuestionsQuery,
   SpacedRetestOutcome,
+  SpacedRetestQuestionsProjection,
+  SpacedRetestQuestionsQuery,
   TeachbackOutcome,
   VariantPracticeOutcome,
 } from '../../public/v1'
@@ -39,6 +45,8 @@ import type {
   PaperAssessmentAttemptStore,
   PaperAssessmentUploadPort,
   PaperAssessmentOcrPort,
+  SpacedRetestQuestionReader,
+  ReinforcementPracticeReader,
 } from '../../implementation/ports'
 import { SpacedRetestHandler } from '../../implementation/spaced-retest-handler'
 import { PaperAssessmentHandler } from '../../implementation/paper-assessment-handler'
@@ -63,6 +71,8 @@ type InMemoryLearningUnitOptions = {
   paperAssessmentAccess?: PaperAssessmentAccess
   paperAssessmentAttempts?: PaperAssessmentAttemptStore
   paperAssessmentUploads?: PaperAssessmentUploadPort
+  spacedRetestQuestions?: SpacedRetestQuestionReader
+  reinforcementPractice?: ReinforcementPracticeReader & { execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome> }
 }
 
 export class InMemoryLearningUnit implements LearningUnit {
@@ -75,6 +85,19 @@ export class InMemoryLearningUnit implements LearningUnit {
     this.paperAssessmentAttempts = options.paperAssessmentAttempts || new InMemoryPaperAssessmentAttemptStore()
   }
 
+  async read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
+  async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
+  async read(query: SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery): Promise<SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection> {
+    if (query.view === 'reinforcement_practice_questions') {
+      if (!this.options.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
+      return this.options.reinforcementPractice.read(query)
+    }
+    if (!this.options.spacedRetestQuestions) {
+      throw new LearningCoreError('dependency_unavailable', '间隔复测题目服务暂不可用')
+    }
+    return this.options.spacedRetestQuestions.read(query)
+  }
+
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
@@ -83,9 +106,10 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
+  execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
-  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand,
+  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome> {
     if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment') {
       if (!this.options.paperAssessmentOcr) {
         throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
@@ -142,6 +166,10 @@ export class InMemoryLearningUnit implements LearningUnit {
         this.options.spacedRetestRecorder,
         this.options.intervention,
       ).execute(command)
+    }
+    if (command.type === 'submit_reinforcement_practice') {
+      if (!this.options.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
+      return this.options.reinforcementPractice.execute(command)
     }
     validateAskCommand(command)
     validateLearningSourceCitations(this.answer.sources || [])

@@ -1,0 +1,80 @@
+import { Module } from '@nestjs/common'
+import type { PrismaClient } from '@prisma/client'
+import { LearningAccessNestModule } from '../access/learning-access.nest-module'
+import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
+import { LearningEventsNestModule } from '../events/learning-events.nest-module'
+import { LEARNING_EVENTS, type LearningEvents } from '../events/public/v1'
+import { LearnerInsightNestModule } from '../insight/learner-insight.nest-module'
+import { LEARNER_INSIGHT_READER, type LearnerInsightReader } from '../insight/public/v1'
+import { InterventionNestModule } from '../intervention/intervention.nest-module'
+import { INTERVENTION, type Intervention } from '../public/v1'
+import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journey.nest-module'
+import { LEARNER_COURSE_JOURNEY, type LearnerCourseJourney } from '../journey/public/v1'
+import { LearningPlanEvidenceSubscriber } from './adapters/nest/learning-plan-evidence-subscriber'
+import { createPrismaLearningPlanStore } from './adapters/prisma/prisma-learning-plan-store'
+import { createPrismaTaskPlanCandidateSource } from './adapters/prisma/prisma-task-plan-candidate'
+import { createPrismaStudentChoiceCandidateSource } from './adapters/prisma/prisma-student-choice-plan-candidate'
+import {
+  createPrismaKnowledgePointNameReader,
+  createPrismaReinforcementScopeReader,
+  InsightPlanCandidateSource,
+} from './adapters/prisma/prisma-insight-plan-candidate'
+import { JourneyPlanCandidateSource } from './adapters/journey-plan-candidate'
+import { LearningPlanHandler } from './implementation/learning-plan-handler'
+import { LEARNING_PLAN } from './public/v1'
+
+@Module({
+  imports: [
+    LearningAccessNestModule,
+    LearningEventsNestModule,
+    LearnerInsightNestModule,
+    InterventionNestModule,
+    LearnerCourseJourneyNestModule,
+  ],
+  providers: [
+    {
+      provide: LearningPlanHandler,
+      useFactory: (
+        prisma: PrismaClient,
+        access: LearningAccess,
+        intervention: Intervention,
+        insight: LearnerInsightReader,
+        journey: LearnerCourseJourney,
+      ) => new LearningPlanHandler(
+        createPrismaLearningPlanStore(prisma),
+        [
+          createPrismaTaskPlanCandidateSource(prisma),
+          createPrismaStudentChoiceCandidateSource(prisma),
+          new InsightPlanCandidateSource(
+            insight,
+            createPrismaKnowledgePointNameReader(prisma),
+            createPrismaReinforcementScopeReader(prisma),
+          ),
+          new JourneyPlanCandidateSource(journey),
+        ],
+        intervention,
+        access,
+      ),
+      inject: [
+        'PRISMA',
+        LEARNING_ACCESS,
+        INTERVENTION,
+        LEARNER_INSIGHT_READER,
+        LEARNER_COURSE_JOURNEY,
+      ],
+    },
+    {
+      provide: LEARNING_PLAN,
+      useExisting: LearningPlanHandler,
+    },
+    {
+      provide: LearningPlanEvidenceSubscriber,
+      useFactory: (events: LearningEvents, plan: LearningPlanHandler) => (
+        new LearningPlanEvidenceSubscriber(events, plan)
+      ),
+      inject: [LEARNING_EVENTS, LearningPlanHandler],
+    },
+  ],
+  exports: [LEARNING_PLAN],
+})
+export class LearningPlanNestModule {}

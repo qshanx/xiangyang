@@ -5,6 +5,11 @@ import type {
   TeachbackEvaluation,
   VariantPracticeQuestion,
 } from '../public/v1'
+import type { SpacedRetestQuestionsProjection, SpacedRetestQuestionsQuery } from '../public/v1'
+import type {
+  ReinforcementPracticeQuestionsProjection,
+  ReinforcementPracticeQuestionsQuery,
+} from '../public/v1'
 
 export interface PaperAssessmentOcrPort {
   recognize(request: {
@@ -126,6 +131,53 @@ export interface MicroAssessmentGrader {
     assessmentRef: string
     responses: MicroAssessmentResponse[]
   }): Promise<MicroAssessmentGrade>
+}
+
+export interface SpacedRetestQuestionSource {
+  assertPendingTask(input: { learnerRef: string; taskRef: string; cycleRef: string }): Promise<void>
+  loadQuestions(input: {
+    lessonRef: string
+    questionRefs: string[]
+    knowledgePointRefs: string[]
+  }): Promise<SpacedRetestQuestionsProjection['questions']>
+}
+
+export interface SpacedRetestQuestionReader {
+  read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
+}
+
+export type ReinforcementPracticeScope = {
+  lessonRef: string
+  knowledgePointRef: string
+  questionRefs: [string, string, string]
+}
+
+export interface ReinforcementPracticeSource {
+  loadTaskScope(input: {
+    learnerRef: string
+    taskRef: string
+    lessonRef: string
+    knowledgePointRef: string
+  }, options: { allowCompleted: boolean }): Promise<ReinforcementPracticeScope>
+  loadQuestions(input: ReinforcementPracticeScope): Promise<ReinforcementPracticeQuestionsProjection['questions']>
+}
+
+export type ReinforcementPracticePersistence = {
+  stateVersion: number
+  correlationId: string
+  grade: MicroAssessmentGrade
+  score: number
+  allCorrect: boolean
+  wrongQuestionRefs: string[]
+  evidenceRefs: string[]
+}
+
+export interface ReinforcementPracticeReplayFinder {
+  findReplay(input: { learnerRef: string; taskRef: string; idempotencyKey: string; inputHash: string }): Promise<ReinforcementPracticePersistence | undefined>
+}
+
+export interface ReinforcementPracticeReader {
+  read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
 }
 
 export interface MicroAssessmentRecorder {

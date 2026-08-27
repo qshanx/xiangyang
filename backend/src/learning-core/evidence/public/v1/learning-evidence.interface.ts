@@ -4,6 +4,7 @@ export type LearningEvidenceBehaviorType =
   | 'correction_completed'
   | 'lesson_completed'
   | 'task_completed'
+  | 'plan_item_committed'
   | 'teacher_task_assigned'
   | 'teacher_task_feedback_received'
   | 'teachback_submitted'
@@ -12,7 +13,7 @@ export type LearningEvidenceBehaviorType =
   | 'legacy_imported'
 
 export type LearningEvidenceSource = {
-  type: 'learning_unit' | 'practice' | 'wrong_question' | 'lesson' | 'task' | 'teacher_task' | 'teachback' | 'legacy_import'
+  type: 'learning_unit' | 'practice' | 'wrong_question' | 'lesson' | 'task' | 'plan_item' | 'teacher_task' | 'teachback' | 'legacy_import'
   ref: string
 }
 
@@ -51,6 +52,12 @@ export type LearningTaskType = 'practice' | 'review' | 'lesson' | 'daily'
 export type TaskCompletedEvidenceResult = LearningEvidenceBaseResult & {
   status: 'completed' | 'observed'
   taskType: LearningTaskType
+}
+
+export type PlanItemCommittedEvidenceResult = LearningEvidenceBaseResult & {
+  status: 'observed'
+  taskType: LearningTaskType
+  taskRef: string
 }
 
 export type TeacherTaskAssignedEvidenceResult = LearningEvidenceBaseResult & {
@@ -141,6 +148,11 @@ export type LearningEvidenceFact = LearningEvidenceFactBase & (
       behaviorType: 'task_completed'
       source: LearningEvidenceSource & { type: 'task' }
       result: TaskCompletedEvidenceResult
+    }
+  | {
+      behaviorType: 'plan_item_committed'
+      source: LearningEvidenceSource & { type: 'plan_item' }
+      result: PlanItemCommittedEvidenceResult
     }
   | {
       behaviorType: 'teacher_task_assigned'

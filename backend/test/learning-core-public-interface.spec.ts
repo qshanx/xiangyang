@@ -9,6 +9,7 @@ import {
   LEARNING_ACCESS,
   LEARNING_EVIDENCE_READER,
   LEARNING_EVENTS,
+  LEARNING_PLAN,
   LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
   LEARNING_PROJECTION,
@@ -20,6 +21,7 @@ import {
   type LearningAccess,
   type LearningEvidenceReader,
   type LearningEvents,
+  type LearningPlan,
   type LearnerCourseProgress,
   type LearnerCourseJourney,
   type LearningProjection,
@@ -38,16 +40,17 @@ test('future Modules consume all reusable learning capabilities through one publ
     LEARNING_EVENTS,
     LEARNER_COURSE_PROGRESS,
     LEARNER_COURSE_JOURNEY,
+    LEARNING_PLAN,
     LEARNING_PROJECTION,
     WRONG_QUESTION_BOOK,
   ]
   const interfaces: Array<
     LearningUnit | Intervention | LearningAccess | ContentCatalog | ContentSupply | LearningEvidenceReader
       | LearningEvents | LearningProjection | WrongQuestionBook
-      | LearnerCourseJourney | LearnerCourseProgress
+      | LearnerCourseJourney | LearnerCourseProgress | LearningPlan
   > = []
 
-  assert.equal(tokens.length, 11)
+  assert.equal(tokens.length, 12)
   assert.deepEqual(interfaces, [])
 })
 
@@ -343,6 +346,38 @@ test('role projection Adapters depend only on the public learning seam', () => {
 
     assert.deepEqual(learningCoreImports, ['../learning-core/public/v1'])
     assert.match(source, /common\/learning-core-http/)
+  }
+})
+
+test('the public LearningPlan Interface owns daily decisions without exposing persistence or task state', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/plan/public/v1/learning-plan.interface.ts',
+  ), 'utf8')
+  const coreNestModule = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/learning-core.nest-module.ts',
+  ), 'utf8')
+
+  assert.match(source, /interface LearningPlan/)
+  assert.match(source, /read\(query: LearnerTodayPlanQuery\)/)
+  assert.match(source, /dispatch\(command: CommitPlanItemCommand\)/)
+  assert.doesNotMatch(source, /Prisma|Nest|Store|pg_advisory|StudyTasksDaily|taskStatus/)
+  assert.match(coreNestModule, /exports: \[[^\]]*LearningPlanNestModule/)
+})
+
+test('role HTTP Adapters for today-learning depend only on the public learning seam', () => {
+  for (const relativePath of [
+    'src/student/student-today-learning.controller.ts',
+    'src/family-learning/family-learning.controller.ts',
+  ]) {
+    const source = readFileSync(join(process.cwd(), relativePath), 'utf8')
+    const learningCoreImports = [...source.matchAll(
+      /from ['"]([^'"]*learning-core\/[^'"]+)['"]/g,
+    )].map(match => match[1])
+
+    assert.deepEqual(learningCoreImports, ['../learning-core/public/v1'])
+    assert.doesNotMatch(source, /StudentService|Prisma/)
   }
 })
 

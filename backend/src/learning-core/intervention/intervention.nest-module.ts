@@ -4,6 +4,10 @@ import {
   createPrismaTaskCompletionStore,
   PrismaTaskCompletionProcessor,
 } from '../adapters/prisma/prisma-task-completion-processor'
+import {
+  createPrismaPlanItemMaterializationStore,
+  PrismaPlanItemMaterializationProcessor,
+} from '../adapters/prisma/prisma-plan-item-materialization-processor'
 import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
 import { PrismaLearningEvidenceAdapter } from '../evidence/adapters/prisma-learning-evidence'
 import { LEARNING_EVIDENCE } from '../evidence/public/v1'
@@ -46,6 +50,11 @@ import { PrismaContentAccessAdapter } from '../content/adapters/prisma-content-a
           prisma as any,
           new PrismaContentAccessAdapter(prisma as any),
         ),
+      ),
+      new PrismaPlanItemMaterializationProcessor(
+        createPrismaPlanItemMaterializationStore(prisma),
+        evidence,
+        transaction => evidence.inTransaction(transaction),
       ))
     ),
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS],

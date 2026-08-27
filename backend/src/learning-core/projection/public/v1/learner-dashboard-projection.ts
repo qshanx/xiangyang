@@ -24,10 +24,6 @@ export type LearnerDashboardData = {
     aiChats: number
   }
   quickEntries: Record<string, { label: string; badge: string; count?: number; completionRate?: number }>
-  todayPlan: {
-    items: Array<{ type: 'review' | 'course'; title: string; desc: string; route: string }>
-    emptyText: string
-  }
   recentCourses: Array<{
     id: number
     name: string

@@ -130,6 +130,74 @@ export type SubmitSpacedRetestCommand = {
   responses: MicroAssessmentResponse[]
 }
 
+/** 复测读侧只提供本轮三题的作答投影，绝不返回答案或解析。 */
+export type SpacedRetestQuestionsQuery = {
+  view: 'spaced_retest_questions'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  lessonRef: string
+  taskRef: string
+  cycleRef: string
+}
+
+export type SpacedRetestQuestionsProjection = {
+  view: 'spaced_retest_questions'
+  lessonRef: string
+  taskRef: string
+  cycleRef: string
+  questions: Array<{
+    questionRef: string
+    type: string
+    stem: string
+    options: Array<{ label: string; content: string }>
+  }>
+}
+
+/** 计划中的薄弱巩固只读取物化任务已绑定的三题安全投影。 */
+export type ReinforcementPracticeQuestionsQuery = {
+  view: 'reinforcement_practice_questions'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  lessonRef: string
+  taskRef: string
+  knowledgePointRef: string
+}
+
+export type ReinforcementPracticeQuestionsProjection = {
+  view: 'reinforcement_practice_questions'
+  lessonRef: string
+  taskRef: string
+  knowledgePointRef: string
+  questions: SpacedRetestQuestionsProjection['questions']
+}
+
+export type SubmitReinforcementPracticeCommand = {
+  type: 'submit_reinforcement_practice'
+  actor: ActorContext
+  context: CommandContext
+  unitRef: string
+  taskRef: string
+  knowledgePointRef: string
+  responses: MicroAssessmentResponse[]
+}
+
+export type ReinforcementPracticeOutcome = {
+  unitId: string
+  correlationId: string
+  stateVersion: number
+  state: 'completed'
+  reinforcement: {
+    taskRef: string
+    total: number
+    correct: number
+    score: number
+    items: MicroAssessmentGrade['items']
+  }
+  wrongQuestionRefs: string[]
+  evidenceRefs: string[]
+  nextAction: 'continue'
+}
+
 export type SubmitCorrectionCommand = {
   type: 'submit_correction'
   actor: ActorContext
@@ -338,6 +406,8 @@ export type LearningStreamEvent =
   | { type: 'failed'; code: LearningCoreErrorCode; message: string }
 
 export interface LearningUnit {
+  read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
+  read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
@@ -346,5 +416,6 @@ export interface LearningUnit {
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
+  execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }
