@@ -77,6 +77,16 @@ export function createStudyRecord(data: { courseId: number; lessonId: number; du
   return request.post('/student/study-records', data)
 }
 
+// ─── Study Analysis ───
+export function getStudyAnalysis() {
+  return request.get('/student/study-analysis')
+}
+
+// ─── Wrong Questions ───
+export function getWrongQuestions() {
+  return request.get('/student/wrong-questions')
+}
+
 // ─── Profile ───
 export function getStudentProfile() {
   return request.get('/student/profile')

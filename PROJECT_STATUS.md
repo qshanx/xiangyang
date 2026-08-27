@@ -6,6 +6,7 @@
 
 ### 删除区（故意删掉，别再重建）
 
+- `frontend/src/stores/student.ts` 与 `frontend/src/mock/data.ts`：已于 2026-08-27 删除。该 Pinia store 唯一引用方是学生个人中心 `Profile.vue`，`@/mock/data` 的课程/题目/课时内容 Mock 唯一引用方是该 store；个人中心"学习天数/完成课时/待复习"已分别改读后端投影 `/student/dashboard` 的 `summary.streakDays`、`/student/study-analysis` 的 `stats.lessonCount` 与 `/student/wrong-questions` 的 canonical `resolved` 未订正计数，任一来源失败或响应形状不合法时显示 `—` 失败关闭，不用假数据兜底。生产页面不得重新引入 `@/mock` 数据或本地伪造学习统计；如需对照，可从删除前提交只读恢复，不得恢复 Mock 口径。
 - `frontend/src/views/student/student/Report.vue`：已于 2026-08-25 删除。引用扫描确认无路由、无导入；替代物为 `/student/report` 唯一指向的 `frontend/src/views/student/Report.vue`，路由/文件唯一性门禁与生产构建通过。无 HTTP 或数据兼容窗；如需对照，可从 Git 固定点 `4823188:frontend/src/views/student/student/Report.vue` 只读恢复，不得重新挂载路由或恢复其正确率掌握口径。
 - `frontend/src/mock/reportMock.ts`：已于 2026-08-25 删除。该文件只被正式成长档案导入类型和等级顺序，数据生成器、雷达图、能力变化与建议 Mock 均无调用方；替代物为页面私有数据形状、真实 `/student/report` 请求和共享 `learning-insight` Module。生产页面不得重新导入报告 Mock；如需对照，可从 Git 固定点 `b77c21c:frontend/src/mock/reportMock.ts` 只读恢复。
 

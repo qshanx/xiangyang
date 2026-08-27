@@ -79,10 +79,8 @@
 import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getStudentProfile, updateStudentProfile, changePassword, getGrades } from '@/api/student'
-import { useStudentStore } from '@/stores/student'
-
-const store = useStudentStore()
+import { getStudentProfile, updateStudentProfile, changePassword, getGrades, getStudentDashboard, getStudyAnalysis, getWrongQuestions } from '@/api/student'
+import { toWrongQuestionView } from '@/modules/wrong-question-correction'
 const router = useRouter()
 
 const grades = ref<{ id: number; name: string }[]>([])
@@ -108,9 +106,41 @@ const toastVisible = ref(false)
 const toastType = ref<'success' | 'error'>('success')
 const toastMessage = ref('')
 
-const streakDays = computed(() => store.streakDays)
-const completedLessons = computed(() => store.studyRecords.filter(r => r.completed).length)
-const wrongCount = computed(() => store.waitingReviewCount)
+// 三项学习统计分别来自后端权威投影：学习天数=Dashboard summary、完成课时=学习分析 stats、待复习=错题本未订正数。
+// 任一来源失败或响应形状不合法时保持 '—'，不用假数据兜底（失败关闭）。
+const stats = reactive<{ streakDays: number | null; completedLessons: number | null; wrongCount: number | null }>({
+  streakDays: null,
+  completedLessons: null,
+  wrongCount: null,
+})
+const streakDays = computed(() => stats.streakDays ?? '—')
+const completedLessons = computed(() => stats.completedLessons ?? '—')
+const wrongCount = computed(() => stats.wrongCount ?? '—')
+
+async function loadStats() {
+  const [dashboard, analysis, wrongQuestions] = await Promise.allSettled([
+    getStudentDashboard(),
+    getStudyAnalysis(),
+    getWrongQuestions(),
+  ])
+  if (dashboard.status === 'fulfilled') {
+    const v = dashboard.value?.data?.summary?.streakDays
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) stats.streakDays = v
+  }
+  if (analysis.status === 'fulfilled') {
+    const v = analysis.value?.data?.stats?.lessonCount
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) stats.completedLessons = v
+  }
+  if (wrongQuestions.status === 'fulfilled') {
+    const items = wrongQuestions.value?.data
+    if (Array.isArray(items)) {
+      try {
+        stats.wrongCount = items.map(toWrongQuestionView).filter(w => !w.isResolved).length
+      } catch { /* 响应形状不合法，保持 '—' */ }
+    }
+  }
+}
+
 const maskedPhone = computed(() => {
   const p = profile.phone
   return p ? p.slice(0, 3) + '****' + p.slice(-4) : ''
@@ -168,7 +198,7 @@ async function handleChangePassword() {
   }
 }
 
-onMounted(() => { loadGrades(); loadProfile() })
+onMounted(() => { loadGrades(); loadProfile(); loadStats() })
 </script>
 
 <style scoped>

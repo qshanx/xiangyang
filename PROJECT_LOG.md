@@ -117,3 +117,5 @@
 ## [2026-08-25] refactor | 激活 LearningProjection 的学生 `learner_practice` 视图：`GET /student/smart-practice` 与 `GET /student/special-practice` 只把认证学生、稳定引用和追踪上下文交给核心，私有 Prisma Source 统一历史练习聚合、可用题量过滤、排序与推荐理由；`StudentService` 中两份重复聚合已删除，`/student/report` 的薄弱项推荐也读取同一投影。保留两条旧路由和原数组 JSON，智能练习不额外暴露专项字段；练习正确率不表达掌握，掌握阶段仍只来自 `learner_insight`。未改 Schema。
 
 ## [2026-08-25] refactor | 激活 LearningProjection 的学生 `learner_sync_practice` 视图：`GET /student/sync-practice` 只把认证学生、稳定引用和追踪上下文交给核心，私有 Prisma Source 复用核心学生项目访问策略，统一直接分配与有效班级项目的课程授权、课程去重、目录、题量、练习统计与最近练习时间；`StudentService.getSyncPractice` 已删除。Controller 仅把稳定引用映射回原课程/单元/课时数组 JSON；同课时多次练习时最近时间改为最新记录。练习数据不表达掌握阶段，未改 Schema。
+
+## [2026-08-27] refactor | 学生个人中心 `Profile.vue` 的三项学习统计（学习天数/完成课时/待复习）从本地 Pinia + `@/mock/data` 假数据切到后端权威投影：`/student/dashboard` 的 `summary.streakDays`、`/student/study-analysis` 的 `stats.lessonCount`、`/student/wrong-questions` 的 canonical `resolved` 未订正计数；任一来源失败或响应形状不合法时显示 `—` 失败关闭。随之删除唯一被该页引用的 `frontend/src/stores/student.ts` 与唯一被该 store 引用的 `frontend/src/mock/data.ts`，学生端生产页面不再存在 Mock 数据源。`api/student.ts` 仅新增 `getStudyAnalysis`/`getWrongQuestions` 两个读取函数，未改任何既有 HTTP 形状；前端 42/42 测试与 vue-tsc/build 通过。
