@@ -8,28 +8,28 @@
       </div>
 
       <div class="nav-section">
-        <p class="nav-section-title">📖 知识中心</p>
+        <p class="nav-section-title">知识 · KNOWLEDGE</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/knowledge-base') }" @click="goTo('/teacher/knowledge-base')">
           <span class="nav-icon">📖</span><span class="nav-label">知识库管理</span>
         </a>
       </div>
 
       <div class="nav-section">
-        <p class="nav-section-title">📚 课程中心</p>
+        <p class="nav-section-title">课程 · COURSES</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/course-library') }" @click="goTo('/teacher/course-library')">
           <span class="nav-icon">📚</span><span class="nav-label">课程模板</span>
         </a>
       </div>
 
       <div class="nav-section">
-        <p class="nav-section-title">📋 教学中心</p>
+        <p class="nav-section-title">教学 · TEACHING</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/projects') }" @click="goTo('/teacher/projects')">
           <span class="nav-icon">📋</span><span class="nav-label">教学项目</span>
         </a>
       </div>
 
       <div v-if="isAdmin" class="nav-section">
-        <p class="nav-section-title">📚 基础资料</p>
+        <p class="nav-section-title">基础资料 · BASE DATA</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/grades') }" @click="goTo('/teacher/grades')">
           <span class="nav-icon">📚</span><span class="nav-label">年级管理</span>
         </a>
@@ -42,14 +42,14 @@
       </div>
 
       <div v-if="canViewLearningInsight" class="nav-section">
-        <p class="nav-section-title">👥 学生中心</p>
+        <p class="nav-section-title">学生 · STUDENTS</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/analytics') }" @click="goTo('/teacher/analytics')">
           <span class="nav-icon">📊</span><span class="nav-label">学情分析</span>
         </a>
       </div>
 
       <div v-if="isAdmin" class="nav-section">
-        <p class="nav-section-title">🤖 AI 中心</p>
+        <p class="nav-section-title">AI · MODELS</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/models') }" @click="goTo('/teacher/models')">
           <span class="nav-icon">🤖</span><span class="nav-label">AI 模型管理</span>
         </a>
@@ -59,7 +59,7 @@
       </div>
 
       <div v-if="isAdmin" class="nav-section">
-        <p class="nav-section-title">📊 数据中心</p>
+        <p class="nav-section-title">数据 · DATA</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/tokens') }" @click="goTo('/teacher/tokens')">
           <span class="nav-icon">💰</span><span class="nav-label">Token 统计</span>
         </a>
@@ -72,7 +72,7 @@
       </div>
 
       <div class="nav-section">
-        <p class="nav-section-title">⚙️ 系统设置</p>
+        <p class="nav-section-title">设置 · SETTINGS</p>
         <a v-if="isAdmin" class="nav-item" :class="{ 'router-link-active': isActive('/teacher/users') }" @click="goTo('/teacher/users')">
           <span class="nav-icon">👥</span><span class="nav-label">用户管理</span>
         </a>
@@ -177,12 +177,12 @@ onMounted(async () => {
 
 <style scoped>
 .nav-section { padding: 4px 12px; }
-.nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-placeholder); margin: 16px 8px 8px; padding: 0; }
-.nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-md); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
+.nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-secondary); margin: 20px 8px 8px; padding: 0; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 11px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-button); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
 .nav-item:hover { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
 .nav-label { white-space: nowrap; }
-.nav-item.router-link-active { background: linear-gradient(120deg, rgba(124,181,24,.14), rgba(140,198,63,.07)); color: var(--color-secondary-dark); font-weight: var(--font-weight-semibold); box-shadow: inset 3px 0 0 var(--color-secondary); }
+.nav-item.router-link-active { background: linear-gradient(120deg, rgba(124,181,24,.14), rgba(140,198,63,.07)); color: var(--color-secondary-dark); font-weight: var(--font-weight-bold); box-shadow: inset 3px 0 0 var(--color-secondary); }
 
 /* ─── 教师端内容容器 ─── */
 .teacher-content { width: 100%; min-height: 100%; }
@@ -197,7 +197,7 @@ onMounted(async () => {
 
 <!-- 全局悬浮卡片样式（非 scoped，用于 body Teleport） -->
 <style>
-.batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid #E4E7ED; }
+.batch-mini-card { position: fixed; bottom: 24px; right: 24px; width: 300px; background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,0.15); padding: 12px 16px; z-index: 9999; cursor: pointer; transition: all 0.2s; border: 1px solid #DFEECB; }
 .batch-mini-card:hover { box-shadow: 0 6px 28px rgba(0,0,0,0.2); transform: translateY(-1px); }
 .batch-mini-done { border-left: 4px solid #5E9A0E; }
 .bmc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }

@@ -6,6 +6,14 @@ import { PrismaLearningEventOutbox } from '../src/learning-core/events/adapters/
 import { LearningEventOutboxDispatcher } from '../src/learning-core/events/implementation/learning-event-outbox-dispatcher'
 import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
 import type { LearningEvidenceFact } from '../src/learning-core/evidence/public/v1'
+import { InMemoryLearningAccessAudit } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-audit'
+import { InMemoryLearningAccessRelations } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-relations'
+import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
+import { InMemoryLearnerInsightStore } from '../src/learning-core/insight/adapters/in-memory/in-memory-learner-insight-store'
+import { LearnerInsightHandler } from '../src/learning-core/insight/implementation/learner-insight-handler'
+import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
+import { InMemoryLearningProjectionFreshness } from '../src/learning-core/projection/adapters/in-memory/in-memory-learning-projection-freshness'
+import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
 
 const fact: LearningEvidenceFact = {
   idempotencyKey: 'task-evidence-outbox-1',
@@ -150,6 +158,84 @@ test('an event stays pending until its first in-process subscriber is ready', as
     limit: 10,
   }), { selected: 1, published: 1, failed: 0 })
   assert.deepEqual(delivered, ['learning-evidence-recorded:10'])
+})
+
+test('teachback prose remains internal evidence, never Outbox or guardian/instructor projections', async () => {
+  const explanation = '学生私密阐述：先设未知数，再按题意列式。'
+  const followUpPrompt = '为什么这一步可以消元？'
+  const followUpAnswer = '学生私密回答：因为替换后只剩一个未知数。'
+  const harness = createPrismaHarness()
+  const evidence = new PrismaLearningEvidenceAdapter(harness.store)
+  const events = new InProcessLearningEvents()
+  const insight = new LearnerInsightHandler(
+    new InMemoryLearnerInsightStore(),
+    new InMemoryLearningEvidence(),
+  )
+  events.subscribe('learning-evidence.recorded.v1', async event => {
+    await insight.consume(event)
+  })
+
+  await evidence.record([{
+    idempotencyKey: 'teachback-private-evidence-1',
+    learnerRef: 'student:8',
+    behaviorType: 'teachback_submitted',
+    source: { type: 'teachback', ref: 'teachback:micro-assessment:41-1' },
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: ['knowledge-point:12'],
+    occurredAt: '2026-08-24T09:00:00.000Z',
+    result: { status: 'completed', stateVersion: 2, score: 100, correct: true },
+    evidence: {
+      teachback: {
+        conceptCorrect: true,
+        evidenceUsed: true,
+        logicalSteps: true,
+        followUpHandled: true,
+        feedback: '思路清楚。',
+        explanation,
+        followUpPrompt,
+        followUpAnswer,
+      },
+    },
+  }], { requestId: 'request-private-teachback', correlationId: 'cycle-private-teachback' })
+
+  assert.match(JSON.stringify(harness.state.evidenceRows), /学生私密阐述/)
+  const outboxJson = JSON.stringify(harness.state.outboxRows)
+  assert.doesNotMatch(outboxJson, /学生私密阐述|为什么这一步可以消元|学生私密回答/)
+
+  const dispatcher = new LearningEventOutboxDispatcher(
+    new PrismaLearningEventOutbox(harness.store),
+    events,
+  )
+  await dispatcher.dispatchPending({ now: new Date('2100-01-01T00:00:00.000Z'), limit: 10 })
+
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [
+      { actorRef: 'parent:3', roles: ['parent'], active: true },
+      { actorRef: 'teacher:5', roles: ['teacher'], active: true },
+      { actorRef: 'student:8', roles: ['student'], active: true },
+    ],
+    learners: [{ learnerRef: 'student:8', active: true }],
+    guardianBindings: [{ guardianRef: 'parent:3', learnerRef: 'student:8' }],
+    teachingAssignments: [{
+      instructorRef: 'teacher:5', learnerRef: 'student:8', classRef: 'class:2', assignmentRole: 'head_teacher',
+    }],
+  })
+  const projection = new LearningProjectionHandler(
+    new LearningAccessHandler(relations, new InMemoryLearningAccessAudit(), relations),
+    insight,
+    new InMemoryLearningProjectionFreshness({ 'student:8': 1 }),
+  )
+  const context = {
+    requestId: 'request-private-projection',
+    correlationId: 'correlation-private-projection',
+    occurredAt: '2026-08-25T01:00:00.000Z',
+  }
+  const [guardian, instructor] = await Promise.all([
+    projection.read({ view: 'learner_insight', actor: { actorId: 'parent:3', role: 'parent' }, learnerRef: 'student:8', context }),
+    projection.read({ view: 'learner_insight', actor: { actorId: 'teacher:5', role: 'teacher' }, learnerRef: 'student:8', context }),
+  ])
+  assert.doesNotMatch(JSON.stringify(guardian), /学生私密阐述|为什么这一步可以消元|学生私密回答/)
+  assert.doesNotMatch(JSON.stringify(instructor), /学生私密阐述|为什么这一步可以消元|学生私密回答/)
 })
 
 function recordedEvent(eventId: string) {

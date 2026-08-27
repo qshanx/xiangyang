@@ -23,6 +23,7 @@
 | TEST-AI-GATEWAY-001 | V2 非流式与 V1 SSE Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |
 | TEST-AI-GATEWAY-002 | Embedding 只经 `EmbeddingPort` 发送 alias、文本、维度和用途；Gateway 替换凭据、固定维度并返回标准向量顺序；默认兼容 Provider 不自动切流 | `embedding-port.spec.ts`、`embedding.service.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 已覆盖（生产切流待部署配置） |
 | TEST-AI-GATEWAY-004 | V1 错题 AI 分析按 alias 走 Gateway 时只传业务参数、不读取模型 Key；错题必须属于认证学生，未映射模型仅能经过一个私有兼容调用器 | `student-wrong-question-ai-analysis.spec.ts`、`ai-boundary.spec.ts` | 已覆盖（试点默认关闭） |
+| TEST-AI-GATEWAY-005 | `TEACHBACK_AI_GATEWAY_ENABLED=false` 时费曼评估保持既有 LLM 路径；明确开启后只通过 `TeachbackEvaluator → ChatCompletionPort` 发送业务 alias 与评估消息，alias 缺失或网关失败不回退 legacy；模型不可用或无效输出不写伪完成证据。原始阐述/追问只留内部 Evidence，不进入 Outbox 或家长/教师投影；学生 HTTP Adapter 与 `LearningUnit.execute(explain_reasoning)` 使用同一命令 | `llm-teachback-evaluator.spec.ts`、`learning-cycle-teachback.spec.ts`、`learning-events-outbox.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖（默认保持 legacy；启用需配置 `TEACHBACK_AI_GATEWAY_ENABLED` 与 alias） |
 | TEST-SESSION-001 | Student V1 会话生命周期拥有归属、模型、知识库过滤与并发切库规则；Controller 直接委托深模块，StudentService 不再重持生命周期逻辑 | `student-kb-context-switch.spec.ts`、`tutor-compatibility.spec.ts` | 已覆盖 |
 | TEST-EVIDENCE-001 | 未来受信任 Module 只通过 v1 Interface 写入和查询类型化学习事实 | `learning-evidence-interface.spec.ts` 的 In-memory/Prisma Adapter 场景 | 已覆盖 |
 | TEST-EVIDENCE-002 | 同一幂等键的相同事实不重复，不同事实返回稳定冲突；并发由数据库唯一约束兜底 | `learning-evidence-interface.spec.ts` + `learning_evidence_records_idempotency_key_key` migration | 已覆盖 |
@@ -32,6 +33,7 @@
 | TEST-RETEST-001 | 只有系统绑定的第 3—7 天间隔复测，且可追溯同轮、同课时、3 道不重复微测 3/3、满分费曼阐述和完整知识点集时，再次 3/3 才形成 `stable_mastery`；复测状态/证据原子且任务完成仍由 Intervention 单一拥有，同键重试可收口 | `learning-cycle-teachback.spec.ts`、`learning-cycle-spaced-retest.spec.ts`、`learning-evidence-spaced-retest.spec.ts`、`learner-insight-interface.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖 |
 | TEST-CORRECTION-001 | 错题订正只经 LearningUnit；错题状态、复盘记录与证据同事务，重放/冲突稳定；列表/订正 HTTP 暴露 `resolved` 并保留旧字段兼容，旧掌握位不能覆盖订正事实 | `learning-cycle-correction.spec.ts`、`learning-evidence-correction.spec.ts`、`learning-unit-http-adapter.spec.ts`、`wrong-question-list-status.spec.ts`、前端 `wrong-question-correction-status.spec.mjs` | 已覆盖 |
 | TEST-CORRECTION-002 | 未来 Module 通过根 v1 的 WrongQuestionBook 读取稳定引用；仅合法学生本人可读，依赖异常、畸形引用/ISO 时间/计数/状态失败关闭，Prisma 窄 Store 不使用 `any`；旧掌握位只存在学生角色私有兼容 Adapter，旧手工写入只能校验本人并修改 `isMastered/masteredAt`，不能覆盖 `resolved`，路由/字段兼容且不再调用 StudentService | `wrong-question-book-interface.spec.ts`、`wrong-question-list-status.spec.ts`、`wrong-question-book-http-adapter.spec.ts`、`student-wrong-question-legacy-mastery.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
+| TEST-PAPER-001 | 学生本人和授权教师共用同一试卷 intake/确认状态；未确认 OCR 候选不是学习事实，确认并发只形成一组微测/错题/证据。原始 PDF/JPEG/PNG/WebP 只发送到精确的本机 `http://localhost:3090/ocr`，禁止重定向、目录逃逸和符号链接，Paper 流在 OCR 进程再次执行 MIME/魔数与 10MB 门禁，完成或失败后清理 | `paper-assessment-interface.spec.ts`、`paper-assessment-http-adapter.spec.ts`、`paper-assessment-ocr-adapter.spec.ts`、`paper-assessment-prisma-store.spec.ts`、`ocr-service/test/image-upload.test.js`、`ocr-service/test/health.test.js`、`learning-evidence-micro-assessment.spec.ts` | 已覆盖 |
 | TEST-JOURNEY-001 | 未来 Module 只通过根 v1 的 `LearnerCourseJourney.read` 读取本人课程列表/课程/课时；直接与班级项目授权、Prisma 多表拼装、进度和跨章导航隐藏在 Reader；越权详情与畸形依赖结果失败关闭；三条旧 HTTP 路由和数字 ID/`isFree` JSON 保持兼容 | `learner-course-journey-interface.spec.ts`、`learner-course-journey-prisma.spec.ts`、`learner-course-journey-http-adapter.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
 | TEST-PROGRESS-001 | 未来 Module 只通过根 v1 的 `LearnerCourseProgress.complete` 完成课时；核心反查课程并统一直接/活跃班级项目授权，同学生/课时并发串行，`StudyRecord`、`lesson_completed` 与 Outbox 同事务；同键同输入允许新追踪上下文重放且不二次写，同键不同输入冲突；越权隐藏、内部畸形进度失败关闭；旧 `study-records` JSON 和 0 分钟默认值保持兼容 | `learner-course-progress-interface.spec.ts`、`learner-course-progress-prisma.spec.ts`、`learner-course-progress-http-adapter.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 已覆盖 |
 | TEST-REFERENCE-001 | Learning Core 所有数字稳定引用只接受 canonical 安全正整数；LearningUnit/Intervention 在依赖调用前拒绝前导零、正号、科学计数法、超安全整数和错前缀；LearningEvidence、ContentSupply 与 LearningUnit 的两类 Adapter 对输入/输出保持一致，畸形依赖或持久化结果不泄漏到公开结果；parser 保持纯且仅在核心内部，不扩张根 `public/v1` | `learning-core-reference-policy.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-unit-interface.spec.ts` | 已覆盖 |
@@ -142,6 +144,7 @@ P2-B 已迁入 V2 semantic、outline、section-location Ask 的读取链。原�
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
 | Interface 级完整闭环 | `learning-cycle-micro-assessment.spec.ts`、`learning-cycle-correction.spec.ts` | 2/3 微测返回错题引用，经订正选出确定性变式题，变式题通过后回到新一轮微测；错误分支返回稳定重试动作 |
+| 试卷评测公共闭环 | `paper-assessment-interface.spec.ts`、`paper-assessment-http-adapter.spec.ts` | 学生 OCR 只创建 confirmation-required intake、教师需授权、确认后复用微测 Evidence 且同键重放不重复；双 HTTP 入口只构造同一公共命令 |
 | 微测事务/幂等 | `learning-evidence-micro-assessment.spec.ts` | `StudyRecord`、可选错题和 `practice_submitted` 同进同退；相同输入重放不重复累计，同键不同答案冲突，证据失败回滚 |
 | Prisma 事务/幂等 | `learning-evidence-correction.spec.ts` | `WrongQuestion`、`WrongQuestionReview`、`correction_completed` 同进同退；相同输入重放，不同输入冲突，证据失败回滚 |
 | 变式题事务/幂等 | `learning-evidence-variant-practice.spec.ts` | `StudyRecord`、可选新错题和 `practice_submitted` 同进同退；相同输入重放，不同输入冲突，证据失败回滚 |
@@ -267,9 +270,8 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 公共边界与 Nest 装配 | `learning-core-public-interface.spec.ts`（22 项）、`learning-core-nest-assembly.spec.ts`（7 项） | 全过：`LEARNING_PLAN` 由根 `public/v1` 导出；真实 Nest 上下文可注入执行；角色 Adapter 不 import 核心内部 |
 | Dashboard 单一来源 | `learner-dashboard-projection.spec.ts` | Dashboard 投影不再携带 `todayPlan`；fixture 与类型同步删除 |
 | 前端 | `cd frontend && npm test` | 8 个文件、48/48 通过：`learning-plan.spec.mjs` 覆盖严格运行时解码、三态资源与 `resolvePlanItemStart`；`task-completion-entry.spec.mjs` 锁定学生首页只消费 today-learning 单一来源、不再出现 `teacherTasks`/`todayPlan.items` |
-| Schema / 构建 | `npx prisma validate`；`cd backend && npm run build`；`cd frontend && npm run build`（含 vue-tsc） | 均通过；migration `20260826190000_add_learning_plan` 纯新增三表，未改既有表、未操作生产数据库 |
+| 当前集成 worktree 后端 | #19 聚焦后端测试 | 109/109 通过 |
+| Schema / 构建 | `npx prisma validate && npx prisma generate`；`cd backend && npm run build`；`cd frontend && npx vite build` | 均通过；migration `20260826190000_add_learning_plan` 纯新增三表，未改既有表、未操作生产数据库。`npx vue-tsc --noEmit` 与 `cd frontend && npm run build` 被 `frontend/src/views/teacher/Dashboard.vue:173,204` 已有 readonly→mutable 类型错误阻断 |
 | 仓库安全 | `bash scripts/repository-safety-check.sh` | 通过 |
-| 视觉验收 | Playwright 真实渲染学生 Dashboard（mock `/api`） | `frontend/screenshots/acceptance/issue-19/`：1440px 全页、390px 顶部与 390px 今日学习滚动区三张截图；两视口横向溢出均为 0，无 console/page error；单一「今日学习」区 main 主卡 + optional 次卡 + 家庭约定卡层级清晰 |
-| 当前工作区后端全量 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 131 个 spec、636 项中 591 项通过；45 项失败全部为干净 worktree 缺失 gitignored `backend/reports/evidence/**` 教材金标准夹具（42 项 `ENOENT` + 3 项同因文件级失败，失败集合与本票改动前逐一相同），学习核心相关 spec 全绿 |
-
+| 视觉验收 | Playwright 真实渲染学生 Dashboard（mock `/api`） | 1440px 与 390px 横向溢出均为 0，单一「今日学习」标题恰一处，main 主项、optional 次项、间隔复测标识与 `awaiting_teachback` 阐述入口均可见 |
 发布注意：migration 尚未应用生产，必须先执行 `20260826190000_add_learning_plan` 再发布读/写代码；回滚等价于 drop 三张新表并回退代码，旧 `/student/daily-tasks` 兼容入口不受影响。

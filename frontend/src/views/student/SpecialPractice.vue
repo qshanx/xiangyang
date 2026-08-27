@@ -92,7 +92,7 @@ onMounted(async () => {
 .wc-left { width: 48px; text-align: center; }
 .wc-rate { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #fff; }
 .rate-danger { background: #F56C6C; }
-.rate-warn { background: #E6A23C; }
+.rate-warn { background: #FFB400; }
 .rate-ok { background: #5E9A0E; }
 .wc-body { flex: 1; min-width: 0; }
 .wc-title { font-size: 14px; font-weight: 500; color: var(--color-text-primary); }

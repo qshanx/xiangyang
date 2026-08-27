@@ -420,7 +420,7 @@
           <el-divider />
 
           <div v-if="deletePreview.stats?.courseBindings > 0 || deletePreview.stats?.projectBindings > 0 || deletePreview.stats?.chatSessionBindings > 0" style="margin-bottom:12px">
-            <div style="font-weight:bold;margin-bottom:8px;color:#e6a23c">🔗 以下关联将被自动解除：</div>
+            <div style="font-weight:bold;margin-bottom:8px;color:#FFB400">🔗 以下关联将被自动解除：</div>
             <el-tag v-if="deletePreview.stats?.courseBindings > 0" type="warning" style="margin:2px">课程绑定 {{ deletePreview.stats.courseBindings }} 个</el-tag>
             <el-tag v-if="deletePreview.stats?.projectBindings > 0" type="warning" style="margin:2px">项目引用 {{ deletePreview.stats.projectBindings }} 个</el-tag>
             <el-tag v-if="deletePreview.stats?.chatSessionBindings > 0" type="warning" style="margin:2px">会话引用 {{ deletePreview.stats.chatSessionBindings }} 个</el-tag>
@@ -428,7 +428,7 @@
             <el-tag v-if="deletePreview.stats?.linkedCoursePromptRefs > 0" type="warning" style="margin:2px">课程Prompt引用 {{ deletePreview.stats.linkedCoursePromptRefs }} 个</el-tag>
           </div>
 
-          <div v-if="deletePreview.hasLinkedPrompt" style="margin-bottom:12px;color:#e6a23c">
+          <div v-if="deletePreview.hasLinkedPrompt" style="margin-bottom:12px;color:#FFB400">
             📎 关联教学指令「{{ deletePreview.linkedPromptName }}」也将被一并删除
           </div>
 
@@ -1136,7 +1136,7 @@ async function copyPreviewText() {
 .outline-empty { min-height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--color-text-secondary); text-align: center; padding: 28px; }
 .outline-empty strong { color: var(--color-text-primary); font-size: 15px; }
 .outline-empty span { font-size: 13px; line-height: 1.6; }
-.reader-panel { min-height: 720px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #f4f4f2; }
+.reader-panel { min-height: 720px; overflow: hidden; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #EAF4DA; }
 .reader-toolbar { min-height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border-bottom: 1px solid var(--color-border-light); background: var(--color-bg-card); }
 .reader-toolbar > div { min-width: 0; display: grid; gap: 3px; }
 .reader-toolbar strong { color: var(--color-text-primary); font-size: 14px; }
@@ -1163,13 +1163,13 @@ async function copyPreviewText() {
 }
 
 /* Instruction */
-.inst-section-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #ebeef5; }
-.inst-readonly-card { background: #fafafa; border: 1px solid #e8e8e8; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+.inst-section-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #EAF4DA; }
+.inst-readonly-card { background: #F3FAE9; border: 1px solid #DFEECB; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
 .inst-readonly-header { display: flex; align-items: center; margin-bottom: 8px; }
 .inst-readonly-name { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
 .inst-readonly-meta { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 12px; }
 .inst-readonly-label { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; }
-.inst-readonly-content { font-size: 13px; color: var(--color-text-regular); line-height: 1.7; white-space: pre-wrap; background: #fff; border: 1px solid #ebeef5; border-radius: 4px; padding: 12px; max-height: 300px; overflow-y: auto; }
+.inst-readonly-content { font-size: 13px; color: var(--color-text-regular); line-height: 1.7; white-space: pre-wrap; background: #fff; border: 1px solid #EAF4DA; border-radius: 4px; padding: 12px; max-height: 300px; overflow-y: auto; }
 .bind-prompt-row { display: flex; align-items: center; gap: 8px; }
 .empty-state { text-align: center; padding: 40px 20px; }
 .empty-text { color: var(--color-text-secondary); font-size: 14px; margin-bottom: 12px; }
@@ -1186,8 +1186,8 @@ async function copyPreviewText() {
 
 
 /* Misc */
-.no-val { color: #c0c4cc; }
-.fail-reason { font-size: 12px; color: #e6a23c; }
+.no-val { color: #A3B894; }
+.fail-reason { font-size: 12px; color: #FFB400; }
 
 /* ─── 预览弹窗：教材阅读器样式 V2 ─── */
 .pv-dialog-custom .el-dialog__body { padding: 0; }
@@ -1197,23 +1197,23 @@ async function copyPreviewText() {
 .pv-header-wrap { padding: 16px 24px 6px; }
 .pv-title-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .pv-title-icon { font-size: 18px; line-height: 1; }
-.pv-title-text { font-size: 16px; font-weight: 600; color: #1a1a1a; line-height: 1.3; }
+.pv-title-text { font-size: 16px; font-weight: 600; color: #2C4420; line-height: 1.3; }
 .pv-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-secondary); margin-bottom: 4px; }
 .pv-meta-badge {
   display: inline-block; padding: 1px 8px; border-radius: 3px;
   font-size: 11px; font-weight: 500; line-height: 1.6;
 }
-.pv-meta-badge.file-type { background: #ecf5ff; color: #409eff; }
-.pv-meta-badge.status-ok { background: #f0f9eb; color: #67c23a; }
+.pv-meta-badge.file-type { background: #E8F5FD; color: #1E9BE0; }
+.pv-meta-badge.status-ok { background: #F0F7E4; color: #7CB518; }
 .pv-meta-badge.status-err { background: #fef0f0; color: #f56c6c; }
-.pv-meta-dot { color: #dcdfe6; }
+.pv-meta-dot { color: #DFEECB; }
 .pv-meta-text { font-size: 12px; }
 .pv-warning-bar { margin-top: 4px; margin-bottom: 4px; }
 
 /* 工具条 */
 .pv-toolbar {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 6px 24px; border-bottom: 1px solid #ebeef5;
+  padding: 6px 24px; border-bottom: 1px solid #EAF4DA;
   flex-wrap: wrap; gap: 6px;
 }
 .pv-toolbar-left, .pv-toolbar-right { display: flex; align-items: center; gap: 6px; }
@@ -1222,7 +1222,7 @@ async function copyPreviewText() {
 /* 内容容器：仿纸张 */
 .pv-body-wrap {
   min-height: 300px; max-height: 72vh; overflow: auto;
-  background: #f2efe9;
+  background: #EAF4DA;
   padding: 40px 0;
 }
 
@@ -1232,11 +1232,11 @@ async function copyPreviewText() {
 }
 .pv-reader-inner {
   width: 100%; max-width: 920px;
-  background: #fffdfa;
+  background: #FFF6E0;
   padding: 48px 60px;
   box-shadow: 0 1px 4px rgba(0,0,0,0.06), 0 2px 16px rgba(0,0,0,0.05);
   border-radius: 2px;
-  font-size: 15px; line-height: 1.95; color: #2c2c2c;
+  font-size: 15px; line-height: 1.95; color: #2C4420;
   text-align: justify;
   word-break: break-word;
 }
@@ -1246,10 +1246,10 @@ async function copyPreviewText() {
 
 /* ── 章标题（24px，左侧深蓝粗线，大气） ── */
 .pv-block-chapter {
-  font-size: 22px; font-weight: 700; color: #1a1a1a;
+  font-size: 22px; font-weight: 700; color: #2C4420;
   margin: 32px 0 16px 0;
   padding: 10px 0 10px 18px;
-  border-left: 5px solid #2b6cb0;
+  border-left: 5px solid #1778C7;
   text-indent: 0;
   letter-spacing: 1px;
   line-height: 1.4;
@@ -1257,10 +1257,10 @@ async function copyPreviewText() {
 
 /* ── 节标题（18px，底部分隔线） ── */
 .pv-block-section {
-  font-size: 18px; font-weight: 600; color: #2c3e50;
+  font-size: 18px; font-weight: 600; color: #2C4420;
   margin: 24px 0 12px 0;
   padding-bottom: 6px;
-  border-bottom: 2px solid #e2e8f0;
+  border-bottom: 2px solid #DFEECB;
   text-indent: 0;
 }
 
@@ -1291,7 +1291,7 @@ async function copyPreviewText() {
   text-indent: 0;
   padding-left: 3em;
   font-size: 14.5px;
-  color: #3d3d3d;
+  color: #2C4420;
 }
 
 /* ── 活动/思考题（浅黄底，左侧金线） ── */
@@ -1299,7 +1299,7 @@ async function copyPreviewText() {
   background: #fffdf0;
   padding: 10px 16px;
   margin: 12px 0;
-  border-left: 4px solid #e8c87a;
+  border-left: 4px solid #FFD76E;
   border-radius: 3px;
   font-size: 14.5px;
   text-indent: 0;
@@ -1308,10 +1308,10 @@ async function copyPreviewText() {
 
 /* ── 图注（灰色，小字，左侧细线） ── */
 .pv-block-body.pv-st-figure {
-  color: #6b7a8a; font-size: 13.5px;
+  color: #6B8460; font-size: 13.5px;
   margin-bottom: 8px; margin-top: 2px;
   padding: 3px 0 3px 14px;
-  border-left: 2px solid #cbd5e0;
+  border-left: 2px solid #DFEECB;
   text-indent: 0;
   line-height: 1.65;
 }
@@ -1326,24 +1326,24 @@ async function copyPreviewText() {
 
 /* ── 三级标题（16px，深青色） ── */
 .pv-block-body.pv-st-thirdHeading {
-  font-size: 16px; font-weight: 600; color: #2c5282;
+  font-size: 16px; font-weight: 600; color: #1778C7;
   margin: 14px 0 6px 0; text-indent: 0;
 }
 
 /* ── 问题提示（蓝色左侧竖线） ── */
 .pv-block-body.pv-st-problem {
-  background: #f0f5ff;
+  background: #E8F5FD;
   padding: 8px 14px; margin: 10px 0;
-  border-left: 3px solid #4299e1;
+  border-left: 3px solid #1E9BE0;
   border-radius: 2px;
   font-size: 14.5px; font-weight: 500; text-indent: 0;
 }
 
 /* ── 例题（浅绿色底，左侧绿线） ── */
 .pv-block-body.pv-st-example {
-  background: #f0fff4;
+  background: #F0F7E4;
   padding: 8px 14px; margin: 10px 0;
-  border-left: 3px solid #68d391;
+  border-left: 3px solid #8CC63F;
   border-radius: 2px;
   font-size: 14.5px; text-indent: 0;
 }
@@ -1352,31 +1352,31 @@ async function copyPreviewText() {
 .pv-block-body.pv-st-answer {
   background: #f7fafc;
   padding: 8px 14px; margin: 10px 0;
-  border-left: 3px solid #a0aec0;
+  border-left: 3px solid #A3B894;
   border-radius: 2px;
   font-size: 14.5px; text-indent: 0;
 }
 
 /* ── 练习/习题（左侧金线，深棕色） ── */
 .pv-block-exercise {
-  color: #7a5a3a; font-size: 14.5px;
+  color: #9A6200; font-size: 14.5px;
   margin-bottom: 10px; margin-top: 14px; text-indent: 0;
-  border-left: 4px solid #d4a844; padding-left: 14px;
-  background: #fefcf5;
+  border-left: 4px solid #FFB400; padding-left: 14px;
+  background: #FFF6E0;
   padding: 8px 14px;
   border-radius: 2px;
 }
 
 /* ── 附录 ── */
 .pv-block-appendix {
-  color: #5a6a7a; font-size: 14.5px;
+  color: #6B8460; font-size: 14.5px;
   margin-bottom: 10px; margin-top: 14px; text-indent: 0;
-  border-left: 3px solid #b0b8c0; padding-left: 14px;
+  border-left: 3px solid #A3B894; padding-left: 14px;
 }
 
 /* ── 参考文献 ── */
 .pv-block-reference {
-  color: #5a6a7a; font-size: 13.5px;
+  color: #6B8460; font-size: 13.5px;
   margin-bottom: 6px; text-indent: 0;
 }
 
@@ -1385,14 +1385,14 @@ async function copyPreviewText() {
   width: 100%; max-width: 920px; margin: 0 auto;
   white-space: pre-wrap; font-size: 13px; line-height: 1.7;
   color: #333; font-family: 'Courier New', monospace;
-  background: #fffdfa;
+  background: #FFF6E0;
   padding: 24px 32px;
   box-shadow: 0 1px 4px rgba(0,0,0,0.06);
   border-radius: 2px;
 }
 
 /* 搜索高亮 */
-.pv-highlight { background: #ffd54f; padding: 0 2px; border-radius: 2px; }
+.pv-highlight { background: #FFD76E; padding: 0 2px; border-radius: 2px; }
 
 /* 空状态 */
 .pv-empty { text-align: center; padding: 60px 20px; color: var(--color-text-secondary); }
@@ -1401,19 +1401,19 @@ async function copyPreviewText() {
 /* ─── 编辑模式 ─── */
 .pv-edit-textarea { font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
 .pv-edit-textarea textarea { min-height: 60vh; padding: 16px; }
-.pv-edit-hint { font-size: 12px; color: #e6a23c; background: #fff8e1; padding: 2px 8px; border-radius: 4px; }/* ─── 编辑模式 ─── */
+.pv-edit-hint { font-size: 12px; color: #FFB400; background: #FFF6E0; padding: 2px 8px; border-radius: 4px; }/* ─── 编辑模式 ─── */
 .pv-edit-textarea { font-family: 'Courier New', monospace; font-size: 13px; line-height: 1.6; }
 .pv-edit-textarea textarea { min-height: 60vh; padding: 16px; }
-.pv-edit-hint { font-size: 12px; color: #e6a23c; background: #fff8e1; padding: 2px 8px; border-radius: 4px; }
+.pv-edit-hint { font-size: 12px; color: #FFB400; background: #FFF6E0; padding: 2px 8px; border-radius: 4px; }
 
 /* ─── 拖拽上传区域 ─── */
-.upload-zone { border: 2px dashed #dcdfe6; border-radius: 8px; padding: 32px 16px; text-align: center; cursor: pointer; transition: all .2s; background: #fafafa; }
-.upload-zone:hover { border-color: #409eff; background: #f0f7ff; }
-.upload-zone-dragover { border-color: #409eff; background: #ecf5ff; transform: scale(1.01); }
+.upload-zone { border: 2px dashed #DFEECB; border-radius: 8px; padding: 32px 16px; text-align: center; cursor: pointer; transition: all .2s; background: #F3FAE9; }
+.upload-zone:hover { border-color: #1E9BE0; background: #E8F5FD; }
+.upload-zone-dragover { border-color: #1E9BE0; background: #E8F5FD; transform: scale(1.01); }
 .upload-zone-content { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.upload-icon { width: 48px; height: 48px; border: 2px solid #409eff; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #409eff; font-weight: bold; background: #ecf5ff; }
+.upload-icon { width: 48px; height: 48px; border: 2px solid #1E9BE0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #1E9BE0; font-weight: bold; background: #E8F5FD; }
 .upload-text { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .upload-hint { color: var(--color-text-secondary); font-size: 13px; }
-.upload-formats { color: #c0c4cc; font-size: 12px; }
-.upload-selected { margin-top: 12px; padding: 8px 12px; background: #f0f9eb; border-radius: 6px; font-size: 13px; color: #67c23a; display: flex; align-items: center; }
+.upload-formats { color: #A3B894; font-size: 12px; }
+.upload-selected { margin-top: 12px; padding: 8px 12px; background: #F0F7E4; border-radius: 6px; font-size: 13px; color: #7CB518; display: flex; align-items: center; }
 </style>

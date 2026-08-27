@@ -243,6 +243,93 @@ test('后续版本递增且不就地改写已存版本的排序与项目', async
   assert.equal(teacherItem?.priorityTier, 1)
 })
 
+test('同一重排并发且计划等价时，在咨询锁临界区只创建一个新版本', async () => {
+  const { state, store } = createMockStore()
+  const planStore = new PrismaLearningPlanStore(store as any)
+  await planStore.createNextVersion({
+    learnerRef: 'student:8',
+    localDate: '2026-08-26',
+    timezone: 'Asia/Shanghai',
+    changeReason: 'initial',
+    items: [newItem({ candidateKey: 'choice:1' })],
+  })
+
+  const request = {
+    learnerRef: 'student:8',
+    localDate: '2026-08-26',
+    timezone: 'Asia/Shanghai',
+    changeReason: 'urgent_teacher_task' as const,
+    items: [
+      newItem({
+        candidateKey: 'teacher-task:publication:1',
+        sourceType: 'teacher_assignment',
+        priorityTier: 1,
+        rank: 1,
+      }),
+      newItem({ candidateKey: 'choice:1', rank: 2, role: 'optional' }),
+    ],
+  }
+  const [first, second] = await Promise.all([
+    planStore.createNextVersion(request),
+    planStore.createNextVersion(request),
+  ])
+
+  assert.equal(state.versions.length, 2)
+  assert.equal(first.planRef, second.planRef)
+  assert.equal(first.version, 2)
+})
+
+test('家庭约定幂等锁只绑定一条 SQL 和两个整数参数', async () => {
+  const lockCalls: unknown[][] = []
+  const store = {
+    $transaction: async (work: (transaction: unknown) => Promise<unknown>) => work({
+      $executeRawUnsafe: async (...args: unknown[]) => { lockCalls.push(args) },
+      familyAgreement: {
+        findFirst: async () => null,
+        create: async () => ({
+          id: 1,
+          parentId: 3,
+          learnerId: 8,
+          candidateKey: 'choice:1',
+          candidateSnapshot: {},
+          proposedFor: new Date('2026-08-26T11:00:00.000Z'),
+          confirmedFor: null,
+          status: 'proposed',
+          stateVersion: 1,
+          commandFingerprint: 'fingerprint',
+          proposedAt: new Date('2026-08-26T02:00:00.000Z'),
+          statusChangedAt: null,
+          confirmedAt: null,
+          materializedTaskId: null,
+        }),
+      },
+    }),
+  }
+  const planStore = new PrismaLearningPlanStore(store as any)
+
+  await planStore.createOrReplayAgreement({
+    parentRef: 'parent:3',
+    learnerRef: 'student:8',
+    candidateKey: 'choice:1',
+    snapshot: {
+      sourceType: 'student_choice',
+      title: '自选练习',
+      description: null,
+      action: { kind: 'commit_and_start', route: '/student/ai-teacher' },
+    },
+    proposedFor: '2026-08-26T11:00:00.000Z',
+    proposedAt: '2026-08-26T02:00:00.000Z',
+    idempotencyKey: 'family-lock',
+    commandFingerprint: 'fingerprint',
+  })
+
+  assert.deepEqual(lockCalls, [[
+    'SELECT pg_advisory_xact_lock($1, $2)',
+    20260827,
+    8,
+  ]])
+})
+
 test('物化回写只更新关联任务，不改变排序与版本', async () => {
   const { state, store } = createMockStore()
   const planStore = new PrismaLearningPlanStore(store as any)

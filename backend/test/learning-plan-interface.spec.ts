@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { LearningCoreError } from '../src/learning-core/public/v1'
+import { InMemoryIntervention } from '../src/learning-core/adapters/in-memory/in-memory-intervention'
 import { InMemoryLearningPlan } from '../src/learning-core/plan/adapters/in-memory/in-memory-learning-plan'
 import {
   prioritizeCandidates,
@@ -183,6 +184,73 @@ test('事件触发重排：新教师任务到来生成 urgent_teacher_task 新�
   assert.equal(next.changeReason, 'urgent_teacher_task')
   assert.equal(next.mainItem?.candidateKey, 'teacher-task:publication:1')
   assert.equal(next.mainItem?.taskRef, 'daily-task:51')
+})
+
+test('复测到期在首次读取当日计划时生成 retest_due 版本，重读和并发读取不重复版本', async () => {
+  const plan = new InMemoryLearningPlan([
+    candidate({ candidateKey: 'choice:1', sourceType: 'student_choice' }),
+  ])
+  const first = await readToday(plan)
+  assert.equal(first.version, 1)
+
+  plan.candidateSource.setCandidates([
+    candidate({ candidateKey: 'choice:1', sourceType: 'student_choice' }),
+    candidate({
+      candidateKey: 'spaced-retest:cycle:7',
+      sourceType: 'spaced_retest',
+      scheduledFor: '2026-08-26T00:00:00.000Z',
+      existingTaskRef: 'daily-task:52',
+      action: { kind: 'enter_task', route: '/student/ai-teacher?taskId=52' },
+    }),
+  ])
+
+  const [left, right] = await Promise.all([readToday(plan), readToday(plan)])
+  assert.equal(left.version, 2)
+  assert.equal(right.version, 2)
+  assert.equal(left.planRef, right.planRef)
+  assert.equal(left.changeReason, 'retest_due')
+  assert.equal(left.mainItem?.candidateKey, 'spaced-retest:cycle:7')
+
+  const again = await readToday(plan)
+  assert.equal(again.version, 2)
+})
+
+test('学生承诺已物化而重排失败时，重放补齐唯一 student_commit 版本', async () => {
+  const plan = new InMemoryLearningPlan([
+    candidate({ candidateKey: 'choice:1', sourceType: 'student_choice' }),
+  ], { intervention: new InMemoryIntervention() })
+  const first = await readToday(plan)
+  const originalCollect = plan.candidateSource.collect.bind(plan.candidateSource)
+  let failNextCollect = true
+  plan.candidateSource.collect = async request => {
+    if (failNextCollect) {
+      failNextCollect = false
+      throw new LearningCoreError('dependency_unavailable', '模拟重排候选读取失败')
+    }
+    return originalCollect(request)
+  }
+  const command = {
+    type: 'commit_plan_item',
+    actor: student,
+    context: {
+      requestId: 'req-student-commit',
+      idempotencyKey: 'student-commit',
+      correlationId: 'cor-student-commit',
+      occurredAt: NOW,
+    },
+    itemRef: first.mainItem!.itemRef,
+  } as const
+  await assert.rejects(
+    plan.dispatch(command),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+  const outcome = await plan.dispatch({
+    ...command,
+    context: { ...command.context, requestId: 'req-student-commit-retry', idempotencyKey: 'student-commit-retry' },
+  })
+  assert.equal(outcome.version, 2)
+  const replanned = await readToday(plan)
+  assert.equal(replanned.changeReason, 'student_commit')
 })
 
 test('主项完成事件触发 main_item_completed 重排，次主项不触发', async () => {

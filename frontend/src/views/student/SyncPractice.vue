@@ -249,7 +249,7 @@ onMounted(async () => {
   cursor: pointer;
 }
 .course-header:hover {
-  background: #fafbfc;
+  background: #F3FAE9;
 }
 
 .course-header-top {
@@ -298,13 +298,13 @@ onMounted(async () => {
 .progress-bar-bg {
   flex: 1;
   height: 6px;
-  background: #ebeef5;
+  background: #EAF4DA;
   border-radius: 3px;
   overflow: hidden;
 }
 .progress-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #52b87a, #67c23a);
+  background: linear-gradient(90deg, #7CB518, #7CB518);
   border-radius: 3px;
   transition: width 0.3s ease;
 }
@@ -320,7 +320,7 @@ onMounted(async () => {
 .stats-row {
   display: flex;
   gap: 0;
-  background: #f9fafb;
+  background: #F3FAE9;
   border-radius: 6px;
   padding: 8px 0;
 }
@@ -330,7 +330,7 @@ onMounted(async () => {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  border-right: 1px solid #ebeef5;
+  border-right: 1px solid #EAF4DA;
 }
 .stat-item:last-child {
   border-right: none;
@@ -352,27 +352,27 @@ onMounted(async () => {
 
 /* ─── 章节/课时列表 ─── */
 .lesson-list {
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid #EAF4DA;
 }
 .unit-header {
   padding: 10px 20px 6px 28px;
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-regular);
-  background: #fafbfc;
-  border-bottom: 1px solid #f0f0f0;
+  background: #F3FAE9;
+  border-bottom: 1px solid #EAF4DA;
 }
 .lesson-item {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 20px 10px 32px;
-  border-bottom: 1px solid #f5f5f5;
+  border-bottom: 1px solid #F3FAE9;
   cursor: pointer;
   transition: background 0.12s;
 }
 .lesson-item:hover {
-  background: #f5f7fa;
+  background: #EAF4DA;
 }
 .lesson-item:last-child {
   border-bottom: none;
@@ -380,7 +380,7 @@ onMounted(async () => {
 .no-lessons {
   padding: 20px;
   text-align: center;
-  color: #c0c4cc;
+  color: #A3B894;
   font-size: 13px;
 }
 
@@ -414,7 +414,7 @@ onMounted(async () => {
   white-space: nowrap;
 }
 .lesson-stat-divider {
-  color: #dcdfe6;
+  color: #DFEECB;
 }
 .lesson-date {
   font-size: 11px;
@@ -436,24 +436,24 @@ onMounted(async () => {
   flex-shrink: 0;
 }
 .btn-active {
-  background: #ffb84d;
+  background: #FF9500;
   color: #fff;
 }
 .btn-active:hover {
-  background: #e6a030;
+  background: #FF7A00;
 }
 .btn-disabled {
-  background: #f0f0f0;
-  color: #c0c4cc;
+  background: #EAF4DA;
+  color: #A3B894;
   cursor: not-allowed;
 }
 
 /* 正确率颜色 */
 .rate-good {
-  color: #52b87a !important;
+  color: #7CB518 !important;
 }
 .rate-mid {
-  color: #e6a23c !important;
+  color: #FFB400 !important;
 }
 .rate-low {
   color: #f56c6c !important;

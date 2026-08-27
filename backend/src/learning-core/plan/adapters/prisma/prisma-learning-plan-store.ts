@@ -14,6 +14,7 @@ import type {
   StoredPlanItem,
   StoredPlanVersion,
 } from '../../implementation/learning-plan-ports'
+import { samePlanItems } from '../../implementation/plan-priority'
 
 /**
  * LearningPlan 的 Prisma 持久化适配。
@@ -60,6 +61,7 @@ type StoredAgreementRow = {
   confirmedFor: Date | null
   status: string
   stateVersion: number
+  commandFingerprint: string
   proposedAt: Date
   statusChangedAt: Date | null
   confirmedAt: Date | null
@@ -105,6 +107,11 @@ const ITEM_SELECT = {
   scheduledFor: true,
 } as const
 
+const ITEMS_BY_RANK_SELECT = {
+  orderBy: { rank: 'asc' },
+  select: ITEM_SELECT,
+} as const
+
 const VERSION_SELECT = {
   id: true,
   learnerId: true,
@@ -124,6 +131,7 @@ const AGREEMENT_SELECT = {
   confirmedFor: true,
   status: true,
   stateVersion: true,
+  commandFingerprint: true,
   proposedAt: true,
   statusChangedAt: true,
   confirmedAt: true,
@@ -143,7 +151,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
         localDate: request.localDate,
       },
       orderBy: { version: 'desc' },
-      select: { ...VERSION_SELECT, items: { select: ITEM_SELECT } },
+      select: { ...VERSION_SELECT, items: ITEMS_BY_RANK_SELECT },
     })
     return row ? this.toStoredVersion(row) : null
   }
@@ -171,10 +179,10 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       const current = await transaction.learningPlanVersion.findFirst({
         where: { learnerId, localDate: request.localDate },
         orderBy: { version: 'desc' },
-        select: { ...VERSION_SELECT, items: { select: ITEM_SELECT } },
+        select: { ...VERSION_SELECT, items: ITEMS_BY_RANK_SELECT },
       })
-      if (current && request.changeReason === 'initial') {
-        // 并发首版创建：后到者直接返回既有版本，不产生重复 initial。
+      if (current && samePlanItems(this.toStoredVersion(current).items, request.items)) {
+        // 在同一咨询锁临界区判定等价：首版和后续重排的并发重放都只返回既有版本。
         return this.toStoredVersion(current)
       }
       const created = await transaction.learningPlanVersion.create({
@@ -205,7 +213,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
             })),
           },
         },
-        select: { ...VERSION_SELECT, items: { select: ITEM_SELECT } },
+        select: { ...VERSION_SELECT, items: ITEMS_BY_RANK_SELECT },
       })
       return this.toStoredVersion(created)
     })
@@ -222,7 +230,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
     if (!row) return null
     const version = await this.store.learningPlanVersion.findFirst({
       where: { id: row.planVersionId },
-      select: { ...VERSION_SELECT, items: { select: ITEM_SELECT } },
+      select: { ...VERSION_SELECT, items: ITEMS_BY_RANK_SELECT },
     })
     if (!version) throw new LearningCoreError('invalid_state', '计划项缺少所属版本')
     return { version: this.toStoredVersion(version), item: this.toStoredItem(row) }
@@ -238,35 +246,48 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
     })
   }
 
-  async createAgreement(
-    request: CreateFamilyAgreementRequest,
-  ): Promise<StoredFamilyAgreement> {
-    const row = await this.store.familyAgreement.create({
-      data: {
-        parentId: requireCanonicalNumericLearningRef(request.parentRef, 'parent'),
-        learnerId: this.learnerId(request.learnerRef),
-        candidateKey: request.candidateKey,
-        candidateSnapshot: request.snapshot as object,
-        proposedFor: new Date(request.proposedFor),
-        proposedAt: new Date(request.proposedAt),
-        status: 'proposed',
-        idempotencyKey: request.idempotencyKey,
-        commandFingerprint: request.commandFingerprint,
-      },
-      select: AGREEMENT_SELECT,
+  async createOrReplayAgreement(request: CreateFamilyAgreementRequest): Promise<{
+    agreement: StoredFamilyAgreement
+    replayed: boolean
+  }> {
+    if (!this.store.$transaction) throw new Error('family_agreement_requires_transaction')
+    return this.store.$transaction(async transaction => {
+      const learnerId = this.learnerId(request.learnerRef)
+      if (!transaction.$executeRawUnsafe) {
+        throw new Error('family_agreement_requires_learner_lock')
+      }
+      await transaction.$executeRawUnsafe(
+        'SELECT pg_advisory_xact_lock($1, $2)',
+        20260827,
+        learnerId,
+      )
+      const existing = await transaction.familyAgreement.findFirst({
+        where: { learnerId, idempotencyKey: request.idempotencyKey },
+        select: AGREEMENT_SELECT,
+      })
+      if (existing) {
+        const agreement = this.toStoredAgreement(existing)
+        if (agreement.commandFingerprint !== request.commandFingerprint) {
+          throw new LearningCoreError('idempotency_conflict', '家庭约定幂等键与已有记录冲突')
+        }
+        return { agreement, replayed: true }
+      }
+      const row = await transaction.familyAgreement.create({
+        data: {
+          parentId: requireCanonicalNumericLearningRef(request.parentRef, 'parent'),
+          learnerId,
+          candidateKey: request.candidateKey,
+          candidateSnapshot: request.snapshot as object,
+          proposedFor: new Date(request.proposedFor),
+          proposedAt: new Date(request.proposedAt),
+          status: 'proposed',
+          idempotencyKey: request.idempotencyKey,
+          commandFingerprint: request.commandFingerprint,
+        },
+        select: AGREEMENT_SELECT,
+      })
+      return { agreement: this.toStoredAgreement(row), replayed: false }
     })
-    return this.toStoredAgreement(row)
-  }
-
-  async findAgreementByIdempotencyKey(
-    learnerRef: string,
-    idempotencyKey: string,
-  ): Promise<StoredFamilyAgreement | null> {
-    const row = await this.store.familyAgreement.findFirst({
-      where: { learnerId: this.learnerId(learnerRef), idempotencyKey },
-      select: AGREEMENT_SELECT,
-    })
-    return row ? this.toStoredAgreement(row) : null
   }
 
   async readAgreement(agreementRef: string): Promise<StoredFamilyAgreement | null> {
@@ -352,6 +373,9 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       priorityReason: row.priorityReason,
       scheduledFor: row.scheduledFor ? row.scheduledFor.toISOString() : null,
       ...(taskId ? { taskRef: `daily-task:${taskId}` } : {}),
+      ...(row.materializedTaskId
+        ? { materializedTaskRef: `daily-task:${row.materializedTaskId}` }
+        : {}),
     }
   }
 
@@ -369,6 +393,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
       status: row.status as StoredFamilyAgreement['status'],
       stateVersion: row.stateVersion,
+      commandFingerprint: row.commandFingerprint,
       ...(row.materializedTaskId
         ? { materializedTaskRef: `daily-task:${row.materializedTaskId}` }
         : {}),

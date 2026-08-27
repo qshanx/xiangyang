@@ -404,7 +404,7 @@ const gcGrowthToNext = computed(() => gv.value?.growthToNext ?? 0)
 const gcNextLevel = computed(() => gv.value?.nextLevel || null)
 const gcNextLevelBrand = computed(() => (gv.value?.nextLevel ? ((gcLevelBrands as any)[gv.value.nextLevel] || gv.value.nextLevel) : ''))
 const gcAiComment = computed(() => gv.value?.aiComment || '')
-const gcLevelColor = computed((): any => ({ S:'#FF9500',A:'#5E9A0E',B:'#1E9BE0',C:'#E6A23C',D:'#F56C6C' } as any)[gcLevel.value] || '#C0C4CC')
+const gcLevelColor = computed((): any => ({ S:'#FF9500',A:'#5E9A0E',B:'#1E9BE0',C:'#FFB400',D:'#F56C6C' } as any)[gcLevel.value] || '#A3B894')
 
 // 成长值动画
 const gcDisplayValue = ref(0)
@@ -418,7 +418,7 @@ watch(gcGrowthValue, (nv: number) => {
 
 // V6 computed
 const v6Lv = computed(() => { const o = ['D','C','B','A','S']; const i = o.indexOf(gcLevel.value); return i>=0?i+1:1 })
-const v6Grad = computed(() => ({ S:'linear-gradient(135deg,#FFC766,#FF9500)',A:'linear-gradient(135deg,#A5D6A7,#66BB6A)',B:'linear-gradient(135deg,#90CAF9,#42A5F5)',C:'linear-gradient(135deg,#FFCC80,#FFA726)',D:'linear-gradient(135deg,#FFCCBC,#FF8A65)' } as any)[gcLevel.value] || 'linear-gradient(135deg,#B0BEC5,#78909C)')
+const v6Grad = computed(() => ({ S:'linear-gradient(135deg,#FFD76E,#FF9500)',A:'linear-gradient(135deg,#8CC63F,#5E9A0E)',B:'linear-gradient(135deg,#B3D9F2,#1E9BE0)',C:'linear-gradient(135deg,#FFB400,#FF7A00)',D:'linear-gradient(135deg,#A3B894,#6B8460)' } as any)[gcLevel.value] || 'linear-gradient(135deg,#A3B894,#A3B894)')
 
 const v6ChatLines = computed(() => {
   const c = gcAiComment.value; if (!c || c.length < 5) return ['同学你好！我是你的 AI 成长老师。完成首次学习后，我会为你生成个性化成长点评。']
@@ -749,8 +749,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  background: #FFF3E0;
-  border-left: 3px solid #E6A23C;
+  background: #FFF6E0;
+  border-left: 3px solid #FFB400;
   border-radius: 6px;
   font-size: 13px;
   color: var(--color-text-regular);
@@ -778,7 +778,7 @@ onUnmounted(() => {
 .module-empty {
   text-align: center;
   padding: 24px 0;
-  color: #C0C4CC;
+  color: #A3B894;
   font-size: 13px;
   line-height: 1.6;
 }
@@ -796,7 +796,7 @@ onUnmounted(() => {
 /* ═══════════════════════════════════════════════
    成长档案 V6 — 最终版
    ═══════════════════════════════════════════════ */
-:root { --v6-o: #FF9500; --v6-g: #5E9A0E; --v6-og: #E6A23C; }
+.report-page { --v6-o: #FF9500; --v6-g: #5E9A0E; --v6-og: #FFB400; }
 .v6 {
   background:#fff; border-radius:16px; padding:24px 28px;
   box-shadow:0 2px 12px rgba(0,0,0,0.04);
@@ -804,7 +804,7 @@ onUnmounted(() => {
   animation:v6in 0.4s ease;
 }
 @keyframes v6in { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
-.v6-empty { text-align:center; padding:40px; color:#C0C4CC; font-size:14px; }
+.v6-empty { text-align:center; padding:40px; color:#A3B894; font-size:14px; }
 .v6-section-title { font-size:16px; font-weight:600; color:var(--color-text-primary); margin-bottom:2px; }
 
 /* 行1 布局 */
@@ -832,16 +832,16 @@ onUnmounted(() => {
 /* ═══ AI 聊天 ═══ */
 .v6-chat {
   display:flex; flex-direction:column; gap:12px;
-  padding:16px 20px; background:#F9FAFB; border:1px solid #F0F0F0;
+  padding:16px 20px; background:#F3FAE9; border:1px solid #EAF4DA;
   border-radius:14px;
 }
 .v6-chat-header { display:flex; align-items:center; gap:8px; }
 .v6-chat-avatar { font-size:20px; }
 .v6-chat-info { display:flex; flex-direction:column; gap:0; }
 .v6-chat-name { font-size:15px; font-weight:600; color:var(--color-text-primary); }
-.v6-chat-status { font-size:10px; color:#C0C4CC; }
+.v6-chat-status { font-size:10px; color:#A3B894; }
 .v6-chat-bubble {
-  background:#fff; border:1px solid #E8E8E8; border-radius:12px;
+  background:#fff; border:1px solid #DFEECB; border-radius:12px;
   border-bottom-left-radius:4px; padding:12px 16px;
   display:flex; flex-direction:column; gap:4px;
   animation:v6bub 0.35s ease both;
@@ -855,22 +855,22 @@ onUnmounted(() => {
 }
 .v6-btn-primary { background:var(--v6-o); color:#fff; }
 .v6-btn-primary:hover { filter:brightness(1.05); }
-.v6-btn-secondary { background:#fff; color:var(--color-text-primary); border:1px solid #E0E0E0; }
-.v6-btn-secondary:hover { background:#F5F5F5; }
+.v6-btn-secondary { background:#fff; color:var(--color-text-primary); border:1px solid #DFEECB; }
+.v6-btn-secondary:hover { background:#F3FAE9; }
 
 /* ═══ Quest 晋级任务 ═══ */
 .v6-quests { display:flex; flex-direction:column; gap:14px; }
 .v6-quest-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
 .v6-quest {
-  border:1px solid #F0F0F0; border-radius:12px; padding:14px 16px;
+  border:1px solid #EAF4DA; border-radius:12px; padding:14px 16px;
   display:flex; gap:12px; align-items:flex-start;
   transition:all 0.2s; animation:v6in 0.35s ease both;
 }
-.v6-quest-done { border-color:#C8E6D0; background:#F0F7E4; }
+.v6-quest-done { border-color:#C6E39A; background:#F0F7E4; }
 .v6-quest-icon { font-size:18px; margin-top:1px; }
 .v6-quest-body { flex:1; display:flex; flex-direction:column; gap:6px; }
 .v6-quest-name { font-size:13px; font-weight:600; color:var(--color-text-primary); }
-.v6-quest-bar-w { height:5px; background:#F0F0F0; border-radius:3px; overflow:hidden; }
+.v6-quest-bar-w { height:5px; background:#EAF4DA; border-radius:3px; overflow:hidden; }
 .v6-quest-bar { height:100%; border-radius:3px; background:var(--v6-o); transition:width 0.6s; }
 .v6-quest-done .v6-quest-bar { background:var(--v6-g); }
 .v6-quest-bottom { display:flex; justify-content:space-between; align-items:center; }
@@ -879,12 +879,12 @@ onUnmounted(() => {
 .v6-quest-done .v6-quest-reward { color:var(--v6-g); }
 
 /* 升级解锁 */
-.v6-unlock-progress { height:4px; background:#F5F5F5; border-radius:2px; overflow:hidden; margin-bottom:4px; }
+.v6-unlock-progress { height:4px; background:#F3FAE9; border-radius:2px; overflow:hidden; margin-bottom:4px; }
 .v6-unlock-bar { height:100%; border-radius:2px; background:var(--v6-o); transition:width 0.6s; }
-.v6-chat-today { font-size:12px; color:var(--v6-og); font-weight:500; padding:8px 12px; background:#FFFBF5; border-radius:8px; }
+.v6-chat-today { font-size:12px; color:var(--v6-og); font-weight:500; padding:8px 12px; background:#FFF6E0; border-radius:8px; }
 .v6-unlock {
   display:flex; align-items:center; gap:10px;
-  padding:10px 16px; background:#FFFBF5; border:1px solid #FFDFA8; border-radius:10px;
+  padding:10px 16px; background:#FFF6E0; border:1px solid #FFE1A8; border-radius:10px;
 }
 .v6-unlock-icon { font-size:20px; }
 .v6-unlock-body { display:flex; flex-direction:column; gap:1px; }
@@ -928,7 +928,7 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   padding: 10px 4px;
-  background: #F9FAFB;
+  background: #F3FAE9;
   border-radius: 8px;
 }
 .as-val {
@@ -948,7 +948,7 @@ onUnmounted(() => {
 
 .lp-dot.passed { background: #5E9A0E; color: #fff; }
 .lp-dot.active { background: #FF9500; color: #fff; box-shadow: 0 2px 8px rgba(255,184,77,0.4); }
-.lp-dot.future { background: #F0F0F0; color: #C0C4CC; }
+.lp-dot.future { background: #EAF4DA; color: #A3B894; }
 
 
 .lp-conn.conn-passed { background: #5E9A0E; }
@@ -976,7 +976,7 @@ onUnmounted(() => {
 }
 .bc-section-count {
   font-size: 11px;
-  color: #C0C4CC;
+  color: #A3B894;
 }
 .bc-badge-grid {
   display: grid;
@@ -989,8 +989,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   padding: 10px 6px;
-  background: #F9FAFB;
-  border: 1px solid #F0F0F0;
+  background: #F3FAE9;
+  border: 1px solid #EAF4DA;
   border-radius: 10px;
   text-align: center;
 }
@@ -1006,11 +1006,11 @@ onUnmounted(() => {
 }
 .bc-badge-date {
   font-size: 10px;
-  color: #C0C4CC;
+  color: #A3B894;
   line-height: 1.2;
 }
 .bc-date-pending {
-  color: #E0E0E0;
+  color: #DFEECB;
   font-style: italic;
 }
 .bc-badge-status {
@@ -1032,7 +1032,7 @@ onUnmounted(() => {
 }
 .bc-empty-text {
   font-size: 12px;
-  color: #C0C4CC;
+  color: #A3B894;
   margin: 0;
 }
 
@@ -1043,13 +1043,13 @@ onUnmounted(() => {
   align-items: center;
   gap: 14px;
   padding: 14px 16px;
-  background: #FFFBF5;
-  border: 1px solid #FFDFA8;
+  background: #FFF6E0;
+  border: 1px solid #FFE1A8;
   border-radius: 12px;
 }
 .bc-next-done {
   background: #F0F7E4;
-  border-color: #C8E6D0;
+  border-color: #C6E39A;
 }
 .bc-next-icon {
   font-size: 32px;
@@ -1068,18 +1068,18 @@ onUnmounted(() => {
 }
 .bc-next-progress-text {
   font-size: 12px;
-  color: #E6A23C;
+  color: #FFB400;
 }
 .bc-next-bar-wrap {
   height: 6px;
-  background: #FFF3E0;
+  background: #FFF6E0;
   border-radius: 3px;
   overflow: hidden;
   margin-top: 2px;
 }
 .bc-next-bar {
   height: 100%;
-  background: linear-gradient(90deg, #FF9500, #FF9A3C);
+  background: linear-gradient(90deg, #FF9500, #FFB400);
   border-radius: 3px;
   transition: width 0.4s ease;
 }
@@ -1098,13 +1098,13 @@ onUnmounted(() => {
 .bc-progress-bar-wrap {
   flex: 1;
   height: 8px;
-  background: #F0F0F0;
+  background: #EAF4DA;
   border-radius: 4px;
   overflow: hidden;
 }
 .bc-progress-bar {
   height: 100%;
-  background: linear-gradient(90deg, #FF9500, #FF9A3C);
+  background: linear-gradient(90deg, #FF9500, #FFB400);
   border-radius: 4px;
   transition: width 0.6s ease;
 }
@@ -1125,7 +1125,7 @@ onUnmounted(() => {
 
 .wp-card {
   background: #fff;
-  border: 1px solid #F0F0F0;
+  border: 1px solid #EAF4DA;
   border-radius: 10px;
   padding: 14px 16px;
   transition: box-shadow 0.2s;
@@ -1155,8 +1155,8 @@ onUnmounted(() => {
   border-radius: 6px;
   font-size: 10px;
   font-weight: 500;
-  background: #FFF3E0;
-  color: #E6A23C;
+  background: #FFF6E0;
+  color: #FFB400;
   vertical-align: middle;
 }
 
@@ -1201,7 +1201,7 @@ onUnmounted(() => {
 
 .diag-footnote {
   font-size: 11px;
-  color: #C0C4CC;
+  color: #A3B894;
   margin-top: 8px;
   text-align: right;
 }
@@ -1215,16 +1215,16 @@ onUnmounted(() => {
 
 .sg-card {
   background: #fff;
-  border: 1px solid #F0F0F0;
+  border: 1px solid #EAF4DA;
   border-radius: 10px;
   padding: 14px 16px;
-  border-left: 3px solid #C0C4CC;
+  border-left: 3px solid #A3B894;
   transition: box-shadow 0.2s;
 }
 .sg-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
 
 .sg-positive { border-left-color: #5E9A0E; }
-.sg-reminder { border-left-color: #E6A23C; }
+.sg-reminder { border-left-color: #FFB400; }
 .sg-info { border-left-color: #1E9BE0; }
 
 .sg-header {
@@ -1309,7 +1309,7 @@ onUnmounted(() => {
 
 .sg-source {
   font-size: 11px;
-  color: #C0C4CC;
+  color: #A3B894;
   font-style: italic;
 }
 
@@ -1363,21 +1363,21 @@ onUnmounted(() => {
   width: 96px;
   height: 96px;
   border-radius: 50%;
-  background: #F0F0F0;
+  background: #EAF4DA;
   flex-shrink: 0;
 }
 .sk-col { flex: 1; display: flex; flex-direction: column; gap: 10px; }
 .sk-line {
   height: 14px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #F0F0F0 25%, #F8F8F8 50%, #F0F0F0 75%);
+  background: linear-gradient(90deg, #EAF4DA 25%, #F3FAE9 50%, #EAF4DA 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
 }
 .sk-block {
   height: 60px;
   border-radius: 8px;
-  background: linear-gradient(90deg, #F0F0F0 25%, #F8F8F8 50%, #F0F0F0 75%);
+  background: linear-gradient(90deg, #EAF4DA 25%, #F3FAE9 50%, #EAF4DA 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
 }

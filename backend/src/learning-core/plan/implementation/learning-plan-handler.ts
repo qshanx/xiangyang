@@ -107,13 +107,23 @@ export class LearningPlanHandler implements LearningPlan {
     const learnerRef = this.requireStudentActor(query.actor)
     const day = this.dayContext(query.context.occurredAt)
     const current = await this.store.readCurrentVersion({ learnerRef, localDate: day.localDate })
-    const version = current || await this.store.createNextVersion({
-      learnerRef,
-      localDate: day.localDate,
-      timezone: day.timezone,
-      changeReason: 'initial',
-      items: await this.collectPrioritized(learnerRef, day),
-    })
+    if (!current) {
+      const version = await this.store.createNextVersion({
+        learnerRef,
+        localDate: day.localDate,
+        timezone: day.timezone,
+        changeReason: 'initial',
+        items: await this.collectPrioritized(learnerRef, day),
+      })
+      return this.toTodayPlanProjection(version)
+    }
+
+    // 已有版本默认是纯读取。唯一窄例外是复测任务在今天到期后首次读取：
+    // 此时必须把已经存在的正式任务写入版本链，且等价判定由 Store 的事务锁完成。
+    const candidates = await this.collectCandidates(learnerRef, day)
+    const version = this.hasMissingDueRetest(current, candidates, day)
+      ? (await this.replan(learnerRef, day, 'retest_due') || current)
+      : current
     return this.toTodayPlanProjection(version)
   }
 
@@ -149,7 +159,6 @@ export class LearningPlanHandler implements LearningPlan {
     query: LearnerFamilyAgreementsQuery,
   ): Promise<LearnerFamilyAgreementsProjection> {
     const learnerRef = this.requireStudentActor(query.actor)
-    await this.invalidateStaleProposals(learnerRef, query.context.occurredAt)
     const agreements = await this.store.listAgreements(learnerRef)
     return {
       view: 'learner_family_agreements',
@@ -180,12 +189,15 @@ export class LearningPlanHandler implements LearningPlan {
     }
     const { item } = found
     if (item.taskRef) {
+      const next = item.materializedTaskRef
+        ? await this.replan(learnerRef, day, 'student_commit')
+        : null
       return {
         kind: 'commit_plan_item',
         itemRef: command.itemRef,
         taskRef: item.taskRef,
-        planRef: current.planRef,
-        version: current.version,
+        planRef: (next || current).planRef,
+        version: (next || current).version,
         correlationId: command.context.correlationId,
         replayed: true,
       }
@@ -236,15 +248,7 @@ export class LearningPlanHandler implements LearningPlan {
     if (!candidate) {
       throw new LearningCoreError('invalid_command', '家庭约定只能引用当前有效的行动候选')
     }
-    const fingerprint = this.agreementFingerprint(command)
-    const existing = await this.store.findAgreementByIdempotencyKey(
-      command.learnerRef,
-      command.context.idempotencyKey,
-    )
-    if (existing) {
-      return this.replayAgreement(existing, fingerprint, command.context.correlationId)
-    }
-    const agreement = await this.store.createAgreement({
+    const created = await this.store.createOrReplayAgreement({
       parentRef: command.actor.actorId,
       learnerRef: command.learnerRef,
       candidateKey: candidate.candidateKey,
@@ -258,9 +262,13 @@ export class LearningPlanHandler implements LearningPlan {
       proposedFor: command.proposedFor,
       proposedAt: command.context.occurredAt,
       idempotencyKey: command.context.idempotencyKey,
-      commandFingerprint: fingerprint,
+      commandFingerprint: this.agreementFingerprint(command),
     })
-    return this.toAgreementOutcome(agreement, command.context.correlationId, false)
+    return this.toAgreementOutcome(
+      created.agreement,
+      command.context.correlationId,
+      created.replayed,
+    )
   }
 
   private async respondFamilyAgreement(
@@ -374,6 +382,11 @@ export class LearningPlanHandler implements LearningPlan {
       if ((command.decision === 'confirm' || command.decision === 'reschedule')
         && agreement.confirmedFor === expectedFor) {
         const taskRef = await this.ensureAgreementTask(agreement, agreement.confirmedFor!, command)
+        await this.replan(
+          agreement.learnerRef,
+          this.dayContext(command.context.occurredAt),
+          'family_agreement_confirmed',
+        )
         return this.toAgreementOutcome(agreement, command.context.correlationId, true, taskRef)
       }
     }
@@ -393,27 +406,6 @@ export class LearningPlanHandler implements LearningPlan {
     const current = await this.store.readAgreement(agreement.agreementRef)
     if (!current) throw new LearningCoreError('not_found', '家庭约定不存在')
     return this.replayResponse(current, command)
-  }
-
-  /** 读取约定列表前，把候选已失效的 proposed 约定惰性迁移为 invalidated。 */
-  private async invalidateStaleProposals(learnerRef: string, occurredAt: string): Promise<void> {
-    const agreements = await this.store.listAgreements(learnerRef)
-    const proposed = agreements.filter(agreement => agreement.status === 'proposed')
-    if (proposed.length === 0) return
-    const day = this.dayContext(occurredAt)
-    const candidates = await this.collectCandidates(learnerRef, day)
-    const liveKeys = new Set(candidates.map(candidate => candidate.candidateKey))
-    for (const agreement of proposed) {
-      if (!liveKeys.has(agreement.candidateKey)) {
-        await this.store.transitionAgreement({
-          agreementRef: agreement.agreementRef,
-          toStatus: 'invalidated',
-          confirmedFor: null,
-          statusChangedAt: occurredAt,
-          confirmedAt: null,
-        })
-      }
-    }
   }
 
   private async replan(
@@ -440,6 +432,23 @@ export class LearningPlanHandler implements LearningPlan {
       dayEndAt: day.dayEndAt,
       now: day.now,
     })
+  }
+
+  private hasMissingDueRetest(
+    current: StoredPlanVersion,
+    candidates: PlanCandidate[],
+    day: DayContext,
+  ): boolean {
+    return candidates.some(candidate => (
+      candidate.sourceType === 'spaced_retest'
+      && candidate.existingTaskRef !== undefined
+      && candidate.scheduledFor !== null
+      && candidate.scheduledFor < day.dayEndAt
+      && !current.items.some(item => (
+        item.candidateKey === candidate.candidateKey
+        && item.taskRef === candidate.existingTaskRef
+      ))
+    ))
   }
 
   /** 汇总全部候选来源并按 candidateKey 去重；已物化/既有任务的候选优先。 */
@@ -552,32 +561,12 @@ export class LearningPlanHandler implements LearningPlan {
     }
   }
 
-  private replayAgreement(
-    agreement: StoredFamilyAgreement,
-    fingerprint: string,
-    correlationId: string,
-  ): FamilyAgreementOutcome {
-    if (this.agreementFingerprintOf(agreement) !== fingerprint) {
-      throw new LearningCoreError('idempotency_conflict', '家庭约定幂等键与已有记录冲突')
-    }
-    return this.toAgreementOutcome(agreement, correlationId, true)
-  }
-
   private agreementFingerprint(command: ProposeFamilyAgreementCommand): string {
     return createHash('sha256').update(JSON.stringify({
       parentRef: command.actor.actorId,
       learnerRef: command.learnerRef,
       itemRef: command.itemRef,
       proposedFor: command.proposedFor,
-    })).digest('hex')
-  }
-
-  private agreementFingerprintOf(agreement: StoredFamilyAgreement): string {
-    return createHash('sha256').update(JSON.stringify({
-      parentRef: agreement.parentRef,
-      learnerRef: agreement.learnerRef,
-      itemRef: agreement.candidateKey,
-      proposedFor: agreement.proposedFor,
     })).digest('hex')
   }
 

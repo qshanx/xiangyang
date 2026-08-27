@@ -72,14 +72,22 @@
       <button type="button" class="empty-btn" @click="refreshTodayPlan">重试</button>
     </div>
     <template v-else-if="todayPlan && todayPlan.mainItem">
-      <div class="plan-main-card" @click="startPlanItem(todayPlan.mainItem)">
-        <div class="plan-icon plan-icon-course">
+      <div
+        class="plan-main-card"
+        :class="{ 'plan-retest-card': todayPlan.mainItem.sourceType === 'spaced_retest' }"
+        @click="startPlanItem(todayPlan.mainItem)"
+      >
+        <div class="plan-icon" :class="planItemIconClass(todayPlan.mainItem)">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2">
             <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
           </svg>
         </div>
         <div class="plan-body">
-          <div class="plan-title">{{ todayPlan.mainItem.title }}</div>
+          <div class="plan-title">
+            <span v-if="todayPlan.mainItem.sourceType === 'spaced_retest'" class="tag tag-blue">间隔复测</span>
+            <span v-else-if="todayPlan.mainItem.sourceType === 'teacher_assignment'" class="tag tag-sun">老师任务</span>
+            {{ todayPlan.mainItem.title }}
+          </div>
           <div class="plan-meta">
             {{ todayPlan.mainItem.priorityReason }}
             <template v-if="todayPlan.mainItem.description"> · {{ todayPlan.mainItem.description }}</template>
@@ -91,18 +99,22 @@
       </div>
       <div v-if="todayPlan.optionalItems.length > 0" class="plan-cards">
         <div
-          class="plan-card"
+          :class="['plan-card', { 'plan-retest-card': item.sourceType === 'spaced_retest' }]"
           v-for="item in todayPlan.optionalItems"
           :key="item.itemRef"
           @click="startPlanItem(item)"
         >
-          <div class="plan-icon" :class="item.sourceType === 'course_next_lesson' ? 'plan-icon-course' : item.sourceType === 'teacher_assignment' ? 'plan-icon-practice' : 'plan-icon-review'">
+          <div class="plan-icon" :class="planItemIconClass(item)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2">
               <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
             </svg>
           </div>
           <div class="plan-body">
-            <div class="plan-title">{{ item.title }}</div>
+            <div class="plan-title">
+              <span v-if="item.sourceType === 'spaced_retest'" class="tag tag-blue">间隔复测</span>
+              <span v-else-if="item.sourceType === 'teacher_assignment'" class="tag tag-sun">老师任务</span>
+              {{ item.title }}
+            </div>
             <div class="plan-meta">{{ item.priorityReason }}</div>
           </div>
           <button class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null">
@@ -115,6 +127,21 @@
       <p class="empty-text">今天还没有学习安排，去课程里看看吧</p>
       <router-link to="/student/courses" class="empty-btn">浏览课程</router-link>
     </div>
+
+    <template v-if="teachbackCount > 0">
+      <div class="section-header">
+        <h3 class="section-title">巩固与复测</h3>
+        <span class="section-note">间隔复测已在今日学习中标识 · 讲出来才算真的学会</span>
+      </div>
+      <article class="teachback-card">
+        <div class="task-dot teachback-dot">🗣️</div>
+        <div class="teachback-body">
+          <div class="plan-title"><span class="tag tag-sun">讲一讲</span>有 {{ teachbackCount }} 个知识点等你阐述思路</div>
+          <p>用费曼技巧把解题思路讲给 AI 老师听。</p>
+        </div>
+        <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher')">去阐述 →</button>
+      </article>
+    </template>
 
     <StudentFamilyAgreements />
 
@@ -219,6 +246,19 @@ const {
 const todayPlan = computed(() => (
   todayPlanState.value.status === 'loaded' ? todayPlanState.value.plan : null
 ))
+
+/** 费曼阐述入口只读统一 LearningInsight，不写任务状态。 */
+const teachbackCount = computed(() => {
+  const state = insightState.value
+  if (state.status !== 'loaded') return 0
+  return state.summary.groups.find(group => group.stage === 'awaiting_teachback')?.count ?? 0
+})
+
+function planItemIconClass(item: TodayPlanItem) {
+  if (item.sourceType === 'course_next_lesson') return 'plan-icon-course'
+  if (item.sourceType === 'teacher_assignment') return 'plan-icon-practice'
+  return 'plan-icon-review'
+}
 
 async function loadDashboard() {
   loading.value = true
@@ -327,10 +367,16 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .section-more { margin-left: auto; font-size: 13px; color: var(--color-secondary-dark); text-decoration: none; font-weight: 600; }
 .section-more:hover { color: var(--color-secondary); }
 
+.task-dot { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 15px; flex-shrink: 0; }
+.teachback-dot { background: rgba(255,149,0,.12); }
+.tag { display: inline-block; font-size: 11px; padding: 2px 10px; border-radius: 999px; font-weight: 700; margin-right: 4px; }
+.tag-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue-dark); }
+.tag-sun { background: rgba(255,149,0,.12); color: var(--color-primary-dark); }
 /* 闭环计划卡：白卡 + 1px 绿描边（原型 .card 语言） */
 .plan-main-card { background: var(--color-bg-card); border: 1px solid var(--color-secondary); border-radius: 16px; padding: 22px 26px; display: flex; gap: var(--space-md); align-items: center; cursor: pointer; transition: all var(--transition-normal); margin-bottom: 16px; box-shadow: 0 10px 26px rgba(124,181,24,.16); }
 .plan-main-card:hover { box-shadow: 0 16px 38px rgba(124,181,24,.2); transform: translateY(-2px); }
 .plan-main-card .plan-title { font-size: 16px; }
+.plan-retest-card { border-color: rgba(30,155,224,.48); }
 .plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .plan-card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 18px 20px; display: flex; gap: var(--space-md); align-items: center; cursor: pointer; transition: all var(--transition-normal); }
 .plan-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
@@ -344,6 +390,9 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .plan-btn { padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 .plan-btn:hover { opacity: 0.9; }
 .plan-btn-primary { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); box-shadow: 0 8px 20px rgba(124,181,24,.3); }
+.teachback-card { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 18px 20px; }
+.teachback-body { flex: 1; min-width: 0; }
+.teachback-body p { margin: 4px 0 0; color: var(--color-text-regular); font-size: 12px; }
 
 /* 快捷入口：白卡描边语言 */
 .quick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }

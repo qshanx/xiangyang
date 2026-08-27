@@ -33,7 +33,7 @@ import type {
   StoredPlanVersion,
 } from '../../implementation/learning-plan-ports'
 import { LearningPlanHandler } from '../../implementation/learning-plan-handler'
-import type { PlanCandidate } from '../../implementation/plan-priority'
+import { samePlanItems, type PlanCandidate } from '../../implementation/plan-priority'
 
 export class InMemoryLearningPlanStore implements LearningPlanStore {
   private readonly versionsByDay = new Map<string, StoredPlanVersion[]>()
@@ -65,8 +65,9 @@ export class InMemoryLearningPlanStore implements LearningPlanStore {
     const key = this.dayKey(request.learnerRef, request.localDate)
     const run = (this.queues.get(key) || Promise.resolve()).then(() => {
       const versions = this.versionsByDay.get(key) || []
-      if (versions.length > 0 && request.changeReason === 'initial') {
-        return versions[versions.length - 1]
+      const current = versions[versions.length - 1]
+      if (current && samePlanItems(current.items, request.items)) {
+        return current
       }
       const version: StoredPlanVersion = {
         planRef: `learning-plan:${this.nextVersionId++}`,
@@ -99,45 +100,50 @@ export class InMemoryLearningPlanStore implements LearningPlanStore {
 
   async markItemMaterialized(itemRef: string, taskRef: string): Promise<void> {
     const found = await this.readItem(itemRef)
-    if (found) found.item.taskRef = taskRef
+    if (found) {
+      found.item.taskRef = taskRef
+      found.item.materializedTaskRef = taskRef
+    }
   }
 
-  async createAgreement(request: CreateFamilyAgreementRequest): Promise<StoredFamilyAgreement> {
-    const duplicated = [...this.agreements.values()].find(agreement => (
-      agreement.learnerRef === request.learnerRef
-      && agreement.idempotencyKey === request.idempotencyKey
-    ))
-    if (duplicated) {
-      throw new LearningCoreError('idempotency_conflict', '家庭约定幂等键与已有记录冲突')
-    }
-    const agreementRef = `family-agreement:${this.nextAgreementId++}`
-    const agreement = {
-      agreementRef,
-      parentRef: request.parentRef,
-      learnerRef: request.learnerRef,
-      candidateKey: request.candidateKey,
-      snapshot: request.snapshot,
-      proposedFor: request.proposedFor,
-      confirmedFor: null,
-      status: 'proposed' as const,
-      stateVersion: 1,
-      proposedAt: request.proposedAt,
-      statusChangedAt: null,
-      confirmedAt: null,
-      idempotencyKey: request.idempotencyKey,
-      commandFingerprint: request.commandFingerprint,
-    }
-    this.agreements.set(agreementRef, agreement)
-    return agreement
-  }
-
-  async findAgreementByIdempotencyKey(
-    learnerRef: string,
-    idempotencyKey: string,
-  ): Promise<StoredFamilyAgreement | null> {
-    return [...this.agreements.values()].find(agreement => (
-      agreement.learnerRef === learnerRef && agreement.idempotencyKey === idempotencyKey
-    )) || null
+  async createOrReplayAgreement(request: CreateFamilyAgreementRequest): Promise<{
+    agreement: StoredFamilyAgreement
+    replayed: boolean
+  }> {
+    const key = `agreement:${request.learnerRef}|${request.idempotencyKey}`
+    const run = (this.queues.get(key) || Promise.resolve()).then(() => {
+      const existing = [...this.agreements.values()].find(agreement => (
+        agreement.learnerRef === request.learnerRef
+        && agreement.idempotencyKey === request.idempotencyKey
+      ))
+      if (existing) {
+        if (existing.commandFingerprint !== request.commandFingerprint) {
+          throw new LearningCoreError('idempotency_conflict', '家庭约定幂等键与已有记录冲突')
+        }
+        return { agreement: existing, replayed: true }
+      }
+      const agreementRef = `family-agreement:${this.nextAgreementId++}`
+      const agreement = {
+        agreementRef,
+        parentRef: request.parentRef,
+        learnerRef: request.learnerRef,
+        candidateKey: request.candidateKey,
+        snapshot: request.snapshot,
+        proposedFor: request.proposedFor,
+        confirmedFor: null,
+        status: 'proposed' as const,
+        stateVersion: 1,
+        proposedAt: request.proposedAt,
+        statusChangedAt: null,
+        confirmedAt: null,
+        idempotencyKey: request.idempotencyKey,
+        commandFingerprint: request.commandFingerprint,
+      }
+      this.agreements.set(agreementRef, agreement)
+      return { agreement, replayed: false }
+    })
+    this.queues.set(key, run.catch(() => undefined))
+    return run
   }
 
   async readAgreement(agreementRef: string): Promise<StoredFamilyAgreement | null> {

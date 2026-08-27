@@ -252,6 +252,33 @@ test('evidence rejects behavior payloads that cannot be interpreted by future pr
   )
 })
 
+test('a committed plan item is recorded as its own typed learning fact', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const committedPlanItem: LearningEvidenceFact = {
+    idempotencyKey: 'plan-item-commit:41',
+    learnerRef: 'student:8',
+    behaviorType: 'plan_item_committed',
+    source: { type: 'plan_item', ref: 'plan-item:41' },
+    contentRefs: ['daily-task:77'],
+    knowledgePointRefs: [],
+    occurredAt: '2026-08-27T08:30:00.000Z',
+    result: { status: 'observed', taskType: 'practice', taskRef: 'daily-task:77' },
+  }
+
+  await evidence.record([committedPlanItem], context)
+
+  assert.deepEqual(await evidence.query({
+    learnerRef: 'student:8',
+    behaviorTypes: ['plan_item_committed'],
+  }), {
+    records: [{
+      evidenceRef: 'learning-evidence:1',
+      correlationId: 'cycle-evidence-1',
+      ...committedPlanItem,
+    }],
+  })
+})
+
 test('evidence pagination follows occurredAt and id without skipping a late-recorded fact', async () => {
   const evidence = new InMemoryLearningEvidence()
   await evidence.record([

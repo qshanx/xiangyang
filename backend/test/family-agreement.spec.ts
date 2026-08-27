@@ -215,7 +215,7 @@ test('reject：拒绝后不可再确认，重放拒绝返回同一结果', async
   )
 })
 
-test('候选失效：确认前候选消失时约定进入 invalidated 且不自动替换；重读列表时惰性失效', async () => {
+test('候选失效：确认命令迁移为 invalidated；重读列表绝不改变约定状态', async () => {
   const { plan } = setup()
   const proposed = await propose(plan, 'fa-stale')
 
@@ -242,7 +242,7 @@ test('候选失效：确认前候选消失时约定进入 invalidated 且不自�
     (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
   )
 
-  // 惰性失效：新约定在候选消失后读取列表时自动迁移为 invalidated
+  // 读取没有状态迁移副作用：候选消失后仍返回原始 proposed 状态。
   plan.candidateSource.setCandidates([candidate({ candidateKey: 'unmastered:knowledge-point:6' })])
   const second = await propose(plan, 'fa-lazy', 'unmastered:knowledge-point:6')
   assert.equal(second.status, 'proposed')
@@ -253,8 +253,17 @@ test('候选失效：确认前候选消失时约定进入 invalidated 且不自�
     context: queryContext(),
   })
   assert.equal(list.view, 'learner_family_agreements')
-  const lazy = list.agreements.find(agreement => agreement.agreementRef === second.agreementRef)
-  assert.equal(lazy?.status, 'invalidated')
+  const unread = list.agreements.find(agreement => agreement.agreementRef === second.agreementRef)
+  assert.equal(unread?.status, 'proposed')
+
+  const invalidated = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-lazy-confirm'),
+    agreementRef: second.agreementRef,
+    decision: 'confirm',
+  })
+  assert.equal(invalidated.status, 'invalidated')
 
   // 失效不会自动替换为其他候选：今日计划中没有约定项
   const today = await plan.read({
@@ -321,6 +330,76 @@ test('提议幂等：同键同载荷返回原约定，同键不同载荷报幂�
   )
 })
 
+test('并发提议在同一幂等键上原子重放；不同指纹稳定报冲突', async () => {
+  const { plan } = setup([
+    candidate({ candidateKey: 'unmastered:knowledge-point:5' }),
+    candidate({ candidateKey: 'unmastered:knowledge-point:6' }),
+  ])
+  const [left, right] = await Promise.all([
+    propose(plan, 'fa-concurrent'),
+    propose(plan, 'fa-concurrent'),
+  ])
+  assert.equal(left.agreementRef, right.agreementRef)
+  assert.deepEqual([left.replayed, right.replayed].sort(), [false, true])
+
+  const outcomes = await Promise.allSettled([
+    propose(plan, 'fa-concurrent-conflict', 'unmastered:knowledge-point:5'),
+    propose(plan, 'fa-concurrent-conflict', 'unmastered:knowledge-point:6'),
+  ])
+  assert.equal(outcomes.filter(outcome => outcome.status === 'fulfilled').length, 1)
+  const rejected = outcomes.find(outcome => outcome.status === 'rejected')
+  assert.ok(rejected?.status === 'rejected'
+    && rejected.reason instanceof LearningCoreError
+    && rejected.reason.code === 'idempotency_conflict')
+})
+
+test('确认已物化而重排失败时，confirmed 重放补齐唯一 family_agreement_confirmed 版本', async () => {
+  const { plan } = setup()
+  await plan.read({ view: 'learner_today_plan', actor: student, context: queryContext() })
+  const proposed = await propose(plan, 'fa-recover')
+  const originalCollect = plan.candidateSource.collect.bind(plan.candidateSource)
+  let armedCalls = 0
+  plan.candidateSource.collect = async request => {
+    armedCalls++
+    if (armedCalls === 2) {
+      throw new LearningCoreError('dependency_unavailable', '模拟重排候选读取失败')
+    }
+    return originalCollect(request)
+  }
+
+  await assert.rejects(
+    plan.dispatch({
+      type: 'respond_family_agreement',
+      actor: student,
+      context: commandContext('fa-recover-first'),
+      agreementRef: proposed.agreementRef,
+      decision: 'confirm',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+
+  const recovered = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-recover-retry'),
+    agreementRef: proposed.agreementRef,
+    decision: 'confirm',
+  })
+  assert.equal(recovered.replayed, true)
+  const today = await plan.read({ view: 'learner_today_plan', actor: student, context: queryContext() })
+  assert.equal(today.version, 2)
+  assert.equal(today.changeReason, 'family_agreement_confirmed')
+  const replayedAgain = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-recover-retry-again'),
+    agreementRef: proposed.agreementRef,
+    decision: 'confirm',
+  })
+  assert.equal(replayedAgain.taskRef, recovered.taskRef)
+  assert.equal((await plan.read({ view: 'learner_today_plan', actor: student, context: queryContext() })).version, 2)
+})
+
 test('权威状态时间：proposedAt 为提议服务端时间，statusChangedAt 只在实际迁移时写入，纯读取不改变', async () => {
   const { plan } = setup()
   const proposed = await propose(plan, 'fa-ts', 'unmastered:knowledge-point:5', '2026-08-26T11:00:00.000Z')
@@ -354,7 +433,7 @@ test('权威状态时间：proposedAt 为提议服务端时间，statusChangedAt
   assert.equal(rejected.confirmedAt, null)
   assert.equal(rejected.confirmedFor, null)
 
-  // 惰性 invalidated：读取触发真实状态迁移时才写入 statusChangedAt
+  // 候选消失后纯读取保留 proposed 状态与全部权威时间。
   plan.candidateSource.setCandidates([candidate({ candidateKey: 'unmastered:knowledge-point:6' })])
   const second = await propose(plan, 'fa-ts-lazy', 'unmastered:knowledge-point:6')
   plan.candidateSource.setCandidates([])
@@ -364,8 +443,8 @@ test('权威状态时间：proposedAt 为提议服务端时间，statusChangedAt
     context: queryContext('2026-08-26T07:00:00.000Z'),
   })
   const lazy = after.agreements.find(entry => entry.agreementRef === second.agreementRef)
-  assert.equal(lazy?.status, 'invalidated')
-  assert.equal(lazy?.statusChangedAt, '2026-08-26T07:00:00.000Z')
+  assert.equal(lazy?.status, 'proposed')
+  assert.equal(lazy?.statusChangedAt, null)
   assert.equal(lazy?.confirmedAt, null)
   // 已 rejected 的约定不被惰性迁移触碰
   const stillRejected = after.agreements.find(entry => entry.agreementRef === proposed.agreementRef)

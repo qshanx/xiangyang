@@ -3,6 +3,9 @@ import * as assert from 'node:assert/strict'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 import { InMemoryLearningPlan } from '../src/learning-core/plan/adapters/in-memory/in-memory-learning-plan'
 import { InMemoryIntervention } from '../src/learning-core/adapters/in-memory/in-memory-intervention'
+import { PrismaPlanItemMaterializationProcessor } from '../src/learning-core/adapters/prisma/prisma-plan-item-materialization-processor'
+import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
+import { InterventionHandler } from '../src/learning-core/implementation/intervention-handler'
 import type { PlanCandidate } from '../src/learning-core/plan/implementation/plan-priority'
 
 const NOW = '2026-08-26T02:00:00.000Z'
@@ -197,3 +200,178 @@ test('物化后重排：同一 candidateKey 携带既有 taskRef 进入新版本
   assert.equal(replanned.mainItem?.taskRef, outcome.taskRef)
   assert.equal(replanned.optionalItems.length, 0)
 })
+
+test('已确认计划项在同一原始 Prisma 事务内创建任务、plan_item_committed 事实和 Outbox，重放不重复追加', async () => {
+  const harness = createPrismaMaterializationHarness()
+  const first = await harness.intervention.dispatch(materializationCommand('plan-commit-41'))
+  const replay = await harness.intervention.dispatch(materializationCommand('plan-commit-41-retry', {
+    occurredAt: '2026-08-27T09:45:00.000Z',
+  }))
+
+  assert.equal(first.kind, 'plan_item_materialization')
+  assert.equal(first.created, true)
+  assert.equal(replay.taskRef, first.taskRef)
+  assert.equal(replay.created, false)
+  assert.equal(harness.state.transactionCount, 2)
+  assert.deepEqual(harness.state.tasks, [{
+    id: 77,
+    userId: 8,
+    taskType: 'practice',
+    sourceType: 'learning_plan_item',
+    sourceId: 41,
+    title: '巩固练习：分数乘法',
+    description: null,
+    status: 'pending',
+    taskDate: new Date('2026-08-27T08:30:00.000Z'),
+    createdAt: new Date('2026-08-27T08:30:00.000Z'),
+  }])
+  assert.deepEqual(harness.state.evidenceRows.map(row => ({
+    behaviorType: row.behaviorType,
+    sourceType: row.sourceType,
+    sourceRef: row.sourceRef,
+    contentRefs: row.contentRefs,
+    result: row.result,
+  })), [{
+    behaviorType: 'plan_item_committed',
+    sourceType: 'plan_item',
+    sourceRef: 'plan-item:41',
+    contentRefs: ['daily-task:77'],
+    result: { status: 'observed', stateVersion: 1, taskType: 'practice', taskRef: 'daily-task:77' },
+  }])
+  assert.equal(harness.state.outboxRows.length, 1)
+  assert.equal(harness.state.outboxRows[0].eventType, 'learning-evidence.recorded.v1')
+  assert.equal(harness.state.evidenceRows[0].occurredAt.toISOString(), '2026-08-27T08:30:00.000Z')
+})
+
+test('同一计划来源改排期或任务快照时冲突，不保留第二个任务、事实或 Outbox', async () => {
+  const harness = createPrismaMaterializationHarness()
+  await harness.intervention.dispatch(materializationCommand('plan-commit-source-41'))
+
+  await assert.rejects(
+    harness.intervention.dispatch(materializationCommand('plan-commit-source-41-reschedule', {
+      scheduledFor: '2026-08-28T08:30:00.000Z',
+    })),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+  await assert.rejects(
+    harness.intervention.dispatch(materializationCommand('plan-commit-source-41-title', {
+      title: '另一份巩固练习',
+    })),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+
+  assert.equal(harness.state.tasks.length, 1)
+  assert.equal(harness.state.evidenceRows.length, 1)
+  assert.equal(harness.state.outboxRows.length, 1)
+})
+
+test('Outbox 写入失败时，计划项物化不保留任务或事实', async () => {
+  const harness = createPrismaMaterializationHarness({ outbox: true })
+
+  await assert.rejects(
+    harness.intervention.dispatch(materializationCommand('plan-commit-outbox-failure')),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+
+  assert.equal(harness.state.tasks.length, 0)
+  assert.equal(harness.state.evidenceRows.length, 0)
+  assert.equal(harness.state.outboxRows.length, 0)
+})
+
+function materializationCommand(
+  idempotencyKey: string,
+  overrides: Partial<{ occurredAt: string; scheduledFor: string; title: string }> = {},
+) {
+  const occurredAt = overrides.occurredAt || '2026-08-27T08:30:00.000Z'
+  return {
+    type: 'materialize_plan_item' as const,
+    actor: student,
+    learnerRef: 'student:8',
+    planSourceRef: 'plan-item:41',
+    taskType: 'practice' as const,
+    title: overrides.title || '巩固练习：分数乘法',
+    scheduledFor: overrides.scheduledFor || '2026-08-27T08:30:00.000Z',
+    context: commandContext(idempotencyKey, occurredAt),
+  }
+}
+
+function createPrismaMaterializationHarness(failures: { outbox?: boolean } = {}) {
+  const state = {
+    tasks: [] as any[],
+    evidenceRows: [] as any[],
+    outboxRows: [] as any[],
+    transactionCount: 0,
+  }
+  const transaction: any = {
+    studyTasksDaily: {
+      findFirst: async ({ where }: any) => state.tasks.find(task => (
+        task.userId === where.userId
+        && task.taskDate.getTime() === where.taskDate.getTime()
+        && task.sourceType === where.sourceType
+        && task.sourceId === where.sourceId
+      )) || null,
+      create: async ({ data }: any) => {
+        const task = {
+          id: state.tasks.length + 77,
+          ...data,
+          createdAt: new Date('2026-08-27T08:30:00.000Z'),
+        }
+        state.tasks.push(task)
+        return task
+      },
+    },
+    learningEvidenceRecord: {
+      findUnique: async ({ where }: any) => state.evidenceRows.find(row => (
+        row.idempotencyKey === where.idempotencyKey
+      )) || null,
+      createMany: async ({ data }: any) => {
+        if (state.evidenceRows.some(row => row.idempotencyKey === data[0].idempotencyKey)) {
+          return { count: 0 }
+        }
+        state.evidenceRows.push({ id: state.evidenceRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
+      findMany: async () => state.evidenceRows,
+    },
+    learningEventOutbox: {
+      createMany: async ({ data }: any) => {
+        if (failures.outbox) throw new Error('outbox_write_failed')
+        state.outboxRows.push({ id: state.outboxRows.length + 1, ...data[0] })
+        return { count: 1 }
+      },
+    },
+  }
+  const store: any = {
+    $transaction: async (work: (current: any, raw: any) => Promise<unknown>) => {
+      state.transactionCount++
+      const tasks = [...state.tasks]
+      const evidenceRows = [...state.evidenceRows]
+      const outboxRows = [...state.outboxRows]
+      try {
+        return await work(transaction, transaction)
+      } catch (error) {
+        state.tasks = tasks
+        state.evidenceRows = evidenceRows
+        state.outboxRows = outboxRows
+        throw error
+      }
+    },
+  }
+  const evidence = new PrismaLearningEvidenceAdapter(store)
+  const materialization = new PrismaPlanItemMaterializationProcessor(
+    store,
+    evidence,
+    rawTransaction => evidence.inTransaction(rawTransaction),
+  )
+  return {
+    state,
+    intervention: new InterventionHandler(
+      { complete: async () => { throw new Error('not_used') } },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      materialization,
+    ),
+  }
+}

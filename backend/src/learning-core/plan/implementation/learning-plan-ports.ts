@@ -41,6 +41,8 @@ export type NewPlanItem = {
 
 export type StoredPlanItem = NewPlanItem & {
   itemRef: string
+  /** 只由计划项 commit 写入；已有教师/复测任务不会携带这个标记。 */
+  materializedTaskRef?: string
 }
 
 export type StoredPlanVersion = {
@@ -71,6 +73,8 @@ export type StoredFamilyAgreement = {
   confirmedFor: string | null
   status: FamilyAgreementStatus
   stateVersion: number
+  /** 内部幂等比对值；不得透出公共投影。 */
+  commandFingerprint: string
   /** 服务端权威时间：提议写入时刻；重放/纯读取不得改变。 */
   proposedAt: string
   /** 状态实际离开 proposed 的服务端业务时间；初始 proposed 为 null。 */
@@ -126,12 +130,14 @@ export interface LearningPlanStore {
   /** 回写计划项的物化任务关联；不改变排序与版本。 */
   markItemMaterialized(itemRef: string, taskRef: string): Promise<void>
 
-  createAgreement(request: CreateFamilyAgreementRequest): Promise<StoredFamilyAgreement>
-
-  findAgreementByIdempotencyKey(
-    learnerRef: string,
-    idempotencyKey: string,
-  ): Promise<StoredFamilyAgreement | null>
+  /**
+   * 同一 learner + idempotencyKey 的原子创建/重放。
+   * 相同 fingerprint 返回原约定；不同 fingerprint 必须失败，不能交给调用方先查后写。
+   */
+  createOrReplayAgreement(request: CreateFamilyAgreementRequest): Promise<{
+    agreement: StoredFamilyAgreement
+    replayed: boolean
+  }>
 
   readAgreement(agreementRef: string): Promise<StoredFamilyAgreement | null>
 

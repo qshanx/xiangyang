@@ -53,6 +53,8 @@ import { PrismaContentAccessAdapter } from '../content/adapters/prisma-content-a
       ),
       new PrismaPlanItemMaterializationProcessor(
         createPrismaPlanItemMaterializationStore(prisma),
+        evidence,
+        transaction => evidence.inTransaction(transaction),
       ))
     ),
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS],

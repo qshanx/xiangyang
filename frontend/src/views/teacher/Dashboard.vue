@@ -1,119 +1,139 @@
 <template>
 <div class="teacher-page">
-  <PageHeader title="教师工作台" description="查看教学概况和待办事项" />
-
-    <!-- ═══ 顶部问候区（meadow 简洁式） ═══ -->
-    <div class="t-hi">
-      <h1>{{ greeting }}，<em>{{ userName }}。</em></h1>
-      <p>{{ todayStr }} · {{ roleLabel }} · 今天有 <b>{{ pendingTotal }} 项待处理</b>。{{ dailyQuote }}</p>
-    </div>
-
-    <!-- ═══ 数据概览卡片 ═══ -->
-    <div class="stats-row">
-      <div class="stat-card" @click="goTo('/teacher/users')">
-        <div class="stat-icon stat-icon-students">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-        </div>
-        <div class="stat-info">
-          <span class="stat-value">{{ stats.students }}</span>
-          <span class="stat-label">学生</span>
-        </div>
-      </div>
-      <div class="stat-card" @click="goTo('/teacher/grades')">
-        <div class="stat-icon stat-icon-classes">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-        </div>
-        <div class="stat-info">
-          <span class="stat-value">{{ stats.classes }}</span>
-          <span class="stat-label">年级</span>
-        </div>
-      </div>
-      <div class="stat-card" @click="goTo('/teacher/course-library')">
-        <div class="stat-icon stat-icon-courses">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 016.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15A2.5 2.5 0 016.5 2z"/></svg>
-        </div>
-        <div class="stat-info">
-          <span class="stat-value">{{ stats.courses }}</span>
-          <span class="stat-label">课程</span>
-        </div>
-      </div>
-      <div class="stat-card" @click="goTo('/teacher/knowledge-base')">
-        <div class="stat-icon stat-icon-kb">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-        </div>
-        <div class="stat-info">
-          <span class="stat-value">{{ stats.knowledgeBases }}</span>
-          <span class="stat-label">知识库</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- ═══ 主体区域：两列布局 ═══ -->
-    <div class="main-grid">
-      <!-- 左列：待处理事项 + AI建议 -->
-      <div class="main-col">
-        <!-- 待处理事项 -->
-        <div class="section-card">
-          <div class="section-header">
-            <h3 class="section-title">📋 待处理事项</h3>
-            <span class="section-count">{{ pendingItems.filter(i => i.count > 0).length }} 项</span>
-          </div>
-          <div class="pending-list">
-            <div class="pending-item" v-for="item in pendingItems" :key="item.key" @click="handlePendingClick(item)">
-              <div class="pending-icon">{{ item.icon }}</div>
-              <div class="pending-body">
-                <span class="pending-title">{{ item.title }}</span>
-                <span v-if="item.count > 0" class="pending-count">{{ item.count }}</span>
-                <span v-else class="pending-none">暂无</span>
-              </div>
-              <span class="pending-arrow">→</span>
-            </div>
-            <div v-if="pendingItems.every(i => i.count === 0)" class="pending-empty">
-              <p>🎉 暂无待处理事项</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- AI教学建议 -->
-        <div class="section-card">
-          <div class="section-header">
-            <h3 class="section-title">🤖 AI 教学建议</h3>
-          </div>
-          <div class="suggestion-list">
-            <div class="suggestion-item" v-for="(s, i) in suggestions" :key="i">
-              <div class="sugg-icon">{{ s.icon }}</div>
-              <div class="sugg-body">
-                <div class="sugg-title">{{ s.title }}</div>
-                <div class="sugg-reason">{{ s.reason }}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 右列：快捷入口 -->
-      <div class="main-col">
-        <div class="section-card">
-          <div class="section-header">
-            <h3 class="section-title">⚡ 快捷入口</h3>
-          </div>
-          <div class="quick-grid">
-            <div class="quick-card" v-for="item in quickLinks" :key="item.path" @click="goTo(item.path)">
-              <div class="quick-icon" :style="{ background: item.bg }">{{ item.icon }}</div>
-              <span class="quick-label">{{ item.label }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+  <!-- ═══ 问候区（原型 .t-hi） ═══ -->
+  <div class="t-hi">
+    <h1>{{ greeting }}，<em>{{ userName }}。</em></h1>
+    <p v-if="worklistLoaded">
+      今天有 <b>{{ attentionCounts.reinforcement }} 名学生待巩固</b>、<b>{{ attentionCounts.teachback }} 名待思路阐述</b>。
+      {{ attentionCounts.reinforcement + attentionCounts.teachback > 0 ? '建议优先处理下方的教学建议。' : '班级整体状态良好。' }}
+    </p>
+    <p v-else>{{ todayStr }} · {{ roleLabel }}</p>
   </div>
+
+  <!-- ═══ 数据概览（原型 .stat-row / .stat） ═══ -->
+  <div class="stat-row">
+    <template v-if="worklistLoaded">
+      <div class="card stat">
+        <div class="k">班级学生</div>
+        <div class="v">{{ learners.length }}<small>人</small></div>
+        <div class="bar"><i :style="{ width: '100%', background: 'var(--gradient-green)' }"></i></div>
+      </div>
+      <div class="card stat">
+        <div class="k">待巩固 <span class="pill">需强化</span></div>
+        <div class="v" style="color:var(--color-primary-dark)">{{ attentionCounts.reinforcement }}<small>人</small></div>
+        <div class="bar"><i :style="{ width: barWidth(attentionCounts.reinforcement), background: 'var(--gradient-sun)' }"></i></div>
+      </div>
+      <div class="card stat">
+        <div class="k">待思路阐述</div>
+        <div class="v" style="color:var(--color-brand-blue-dark)">{{ attentionCounts.teachback }}<small>人</small></div>
+        <div class="bar"><i :style="{ width: barWidth(attentionCounts.teachback), background: 'linear-gradient(90deg,var(--color-brand-blue),var(--color-brand-blue-dark))' }"></i></div>
+      </div>
+      <div class="card stat">
+        <div class="k">稳定掌握</div>
+        <div class="v" style="color:var(--color-secondary-dark)">{{ stageTotals.stableMastery }}<small>点次</small></div>
+        <div class="bar"><i :style="{ width: barWidth(stageTotals.stableMastery), background: 'var(--gradient-green)' }"></i></div>
+      </div>
+    </template>
+    <template v-else>
+      <div class="card stat" @click="goTo('/teacher/users')">
+        <div class="k">学生</div>
+        <div class="v">{{ stats.students }}<small>人</small></div>
+      </div>
+      <div class="card stat" @click="goTo('/teacher/grades')">
+        <div class="k">年级</div>
+        <div class="v">{{ stats.classes }}<small>个</small></div>
+      </div>
+      <div class="card stat" @click="goTo('/teacher/course-library')">
+        <div class="k">课程模板</div>
+        <div class="v">{{ stats.courses }}<small>门</small></div>
+      </div>
+      <div class="card stat" @click="goTo('/teacher/knowledge-base')">
+        <div class="k">知识库</div>
+        <div class="v" style="color:var(--color-brand-blue-dark)">{{ stats.knowledgeBases }}<small>个</small></div>
+      </div>
+    </template>
+  </div>
+
+  <!-- ═══ 教学建议（原型 .advice，真实 worklist 数据推导） ═══ -->
+  <template v-if="worklistLoaded">
+    <div class="sec-title">
+      <h3>教学建议</h3>
+      <span class="note">由班级学习工作清单推导，来自已授权学习画像</span>
+      <span class="more" @click="goAnalytics()">完整学情 →</span>
+    </div>
+    <div class="card advice">
+      <div v-if="visibleAdvice.length === 0" class="advice-item muted">
+        <div class="dot" style="background:var(--color-secondary-bg)">🌿</div>
+        <div>
+          <h4><span class="tag" style="background:var(--color-secondary-bg);color:var(--color-secondary-dark)">状态良好</span> 当前没有需要优先跟进的教学建议</h4>
+          <div class="ev">班级内没有处于「待巩固」或「待阐述」集中的学生，系统会持续观察。</div>
+        </div>
+      </div>
+      <div v-for="item in visibleAdvice" :key="item.key" class="advice-item" :class="{ muted: item.muted }">
+        <div class="dot" :style="{ background: item.dotBg }">{{ item.icon }}</div>
+        <div>
+          <h4><span class="tag" :style="{ background: item.tagBg, color: item.tagColor }">{{ item.tag }}</span> {{ item.title }}</h4>
+          <div class="ev">{{ item.evidence }}</div>
+        </div>
+        <div v-if="!item.muted" class="ops">
+          <button class="btn btn-green" @click="goAnalytics()">查看学情</button>
+          <button class="btn btn-plain" @click="dismiss(item.key)">忽略</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ 班级掌握分布（原型热力图视觉，数据 = worklist 四阶段） ═══ -->
+    <div class="sec-title">
+      <h3>班级掌握分布 · {{ worklist?.className || '' }}</h3>
+      <span class="note">每列为一名学生的知识点阶段计数</span>
+      <el-select
+        v-if="classOptions.length > 1"
+        :model-value="selectedClass?.id"
+        size="small"
+        style="margin-left:auto;width:180px"
+        @change="selectClass"
+      >
+        <el-option v-for="c in classOptions" :key="c.id" :label="c.name" :value="c.id" />
+      </el-select>
+    </div>
+    <div class="card heat-card">
+      <div class="heat-scroll">
+        <table class="heat">
+          <tr>
+            <th></th>
+            <th v-for="l in heatLearners" :key="l.learnerRef">{{ l.displayName }}</th>
+          </tr>
+          <tr v-for="row in heatRows" :key="row.key">
+            <td class="row-label">{{ row.label }}</td>
+            <td v-for="l in heatLearners" :key="l.learnerRef" :class="heatCellClass(row.key, l.stages[row.key])">
+              {{ l.stages[row.key] || '—' }}
+            </td>
+          </tr>
+        </table>
+      </div>
+      <p class="heat-note">仅展示任课范围内的阶段计数摘要，不包含学生私密对话或原始学习证据。</p>
+    </div>
+  </template>
+
+  <!-- ═══ worklist 不可用时的兜底 ═══ -->
+  <div v-else-if="worklistFailed" class="card fallback-card">
+    <div class="fallback-icon">👥</div>
+    <h3>暂无授权班级数据</h3>
+    <p>只有在职教师担任班主任的活跃班级会生成学习工作清单。可先到「学情分析」查看授权范围。</p>
+    <button class="btn btn-sun" @click="goAnalytics()">前往学情分析 →</button>
+  </div>
+</div>
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
-import { ref, computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import request from '@/api/request'
 import { useNavigationReset } from '@/composables/useNavigationReset'
+import { learningInsightHttpAdapter } from '@/api/learning-insight'
+import {
+  createAuthorizedLearningLearnerListResource,
+  createTeacherWorklistResource,
+} from '@/modules/learning-insight'
 
 const { navigateTo } = useNavigationReset()
 
@@ -122,13 +142,8 @@ const userName = ref('老师')
 const roleLabel = ref('教师')
 const todayStr = ref('')
 
-// ─── 统计概览（安全调用，失败保持 0） ───
-const stats = ref({
-  students: 0,
-  classes: 0,
-  courses: 0,
-  knowledgeBases: 0,
-})
+// ─── 兜底统计（非教师授权场景） ───
+const stats = ref({ students: 0, classes: 0, courses: 0, knowledgeBases: 0 })
 
 // ─── 问候语 ───
 const greeting = computed(() => {
@@ -138,58 +153,151 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
-const pendingTotal = computed(() => pendingItems.value.reduce((sum, item) => sum + (item.count > 0 ? 1 : 0), 0))
-
-const dailyQuote = computed(() => {
-  const quotes = [
-    '教育不是注满一桶水，而是点燃一把火。',
-    '每朵花都有自己的花期，每个孩子都有自己的节奏。',
-    '今天的努力是明天的底气，坚持就是最好的教学。',
-  ]
-  const d = new Date()
-  return quotes[d.getDate() % quotes.length]
-})
-
-// ─── 快捷入口 ───
-const quickLinks = [
-  { path: '/teacher/knowledge-base', label: '知识库管理', icon: '📖', bg: '#E8F5FD' },
-  { path: '/teacher/course-library', label: '课程模板', icon: '📚', bg: '#FFF3E0' },
-  { path: '/teacher/projects', label: '教学项目', icon: '📋', bg: '#F0F7E4' },
-  { path: '/teacher/models', label: 'AI 模型管理', icon: '🤖', bg: '#EAF4DA' },
-  { path: '/teacher/prompts', label: '指令库管理', icon: '🔧', bg: '#E8EEF9' },
-]
-
-// ─── 待处理事项 ───
-const pendingItems = ref([
-  { key: 'project', icon: '📋', title: '待发布教学项目', count: 2, path: '/teacher/projects' },
-  { key: 'practice', icon: '✏️', title: '待批改练习', count: 0, path: '/teacher/projects' },
-])
-
-// ─── AI 教学建议 ───
-const suggestions = ref([
-  {
-    icon: '📖',
-    title: '创建专项练习',
-    reason: '五年级数学"分数除法"错误率较高，建议创建专项练习帮助学生巩固。',
-  },
-  {
-    icon: '👥',
-    title: '查看班级学情',
-    reason: '五年级1班本周学习时长下降 20%，建议查看班级详情了解具体情况。',
-  },
-  {
-    icon: '📚',
-    title: '补充知识库资料',
-    reason: '"方程与不等式"知识库文档较少，建议上传补充资料提升 AI 回答质量。',
-  },
-])
-
-function goTo(path: string) {
-  navigateTo(path)
+// ─── 授权学生清单 + 班级工作清单（复用 learning-insight 模块） ───
+type LearnerOption = {
+  readonly learnerRef: string
+  readonly displayName: string
+  readonly assignments: readonly { readonly classRef: string; readonly className: string }[]
+}
+type StageKey = 'needsReinforcement' | 'awaitingTeachback' | 'initialMastery' | 'stableMastery'
+type WorklistLearner = {
+  learnerRef: string
+  displayName: string
+  attention: 'needs_reinforcement' | 'awaiting_teachback' | 'insufficient_data' | 'none'
+  stages: Record<StageKey, number>
 }
 
-function handlePendingClick(item: any) {
-  if (item.path) goTo(item.path)
+const { state: rosterState, refresh: loadRoster } = createAuthorizedLearningLearnerListResource(
+  () => learningInsightHttpAdapter.listAuthorizedLearners(),
+)
+const learners = computed<LearnerOption[]>(() => rosterState.value.status === 'loaded'
+  ? rosterState.value.result.learners
+  : [])
+
+const classOptions = computed(() => {
+  const classes = new Map<number, { id: number; name: string }>()
+  for (const learner of learners.value) {
+    for (const assignment of learner.assignments) {
+      const id = classIdOf(assignment.classRef)
+      if (id !== null) classes.set(id, { id, name: assignment.className })
+    }
+  }
+  return [...classes.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+})
+
+const selectedClassId = ref<number | null>(null)
+const selectedClass = computed(() =>
+  classOptions.value.find(c => c.id === selectedClassId.value) ?? classOptions.value[0] ?? null)
+
+const { state: worklistState, refresh: refreshWorklist } = createTeacherWorklistResource(() => {
+  const current = selectedClass.value
+  if (current === null) return Promise.reject(new Error('missing authorized class'))
+  return learningInsightHttpAdapter.readTeacherWorklist(current.id)
+})
+const worklist = computed(() => worklistState.value.status === 'loaded' ? worklistState.value.result : null)
+const worklistLoaded = computed(() => worklist.value !== null)
+const worklistFailed = computed(() =>
+  rosterState.value.status === 'failed'
+  || (rosterState.value.status === 'loaded' && learners.value.length === 0)
+  || worklistState.value.status === 'failed')
+
+const worklistLearners = computed<WorklistLearner[]>(() => (worklist.value?.learners ?? []) as WorklistLearner[])
+
+watch(selectedClass, current => { if (current !== null) refreshWorklist() }, { immediate: true })
+
+// ─── 统计推导 ───
+const attentionCounts = computed(() => ({
+  reinforcement: worklistLearners.value.filter(l => l.attention === 'needs_reinforcement').length,
+  teachback: worklistLearners.value.filter(l => l.attention === 'awaiting_teachback').length,
+  insufficient: worklistLearners.value.filter(l => l.attention === 'insufficient_data').length,
+}))
+const stageTotals = computed(() => ({
+  needsReinforcement: sumStage('needsReinforcement'),
+  awaitingTeachback: sumStage('awaitingTeachback'),
+  initialMastery: sumStage('initialMastery'),
+  stableMastery: sumStage('stableMastery'),
+}))
+function sumStage(key: StageKey): number {
+  return worklistLearners.value.reduce((sum, l) => sum + (l.stages?.[key] ?? 0), 0)
+}
+function barWidth(n: number): string {
+  return Math.min(100, Math.max(n > 0 ? 8 : 0, n * 10)) + '%'
+}
+
+// ─── 教学建议（真实数据推导，可本地忽略） ───
+const dismissed = ref<Set<string>>(new Set())
+type AdviceItem = {
+  key: string; icon: string; dotBg: string; tag: string; tagBg: string; tagColor: string
+  title: string; evidence: string; muted: boolean
+}
+const adviceItems = computed<AdviceItem[]>(() => {
+  const items: AdviceItem[] = []
+  const reinf = worklistLearners.value.filter(l => l.attention === 'needs_reinforcement')
+  const teach = worklistLearners.value.filter(l => l.attention === 'awaiting_teachback')
+  const insuf = worklistLearners.value.filter(l => l.attention === 'insufficient_data')
+  if (reinf.length > 0) {
+    items.push({
+      key: 'reinforcement', icon: '📌', dotBg: 'rgba(255,149,0,.12)',
+      tag: reinf.length >= 3 ? '影响面大' : '巩固建议', tagBg: 'rgba(255,149,0,.12)', tagColor: 'var(--color-primary-dark)',
+      title: `巩固建议 · ${reinf.length} 名学生有知识点待巩固`,
+      evidence: `${namesPreview(reinf)}有知识点处于「待巩固」阶段，建议安排订正练习或课堂回顾。`,
+      muted: false,
+    })
+  }
+  if (teach.length > 0) {
+    items.push({
+      key: 'teachback', icon: '👥', dotBg: 'rgba(124,181,24,.12)',
+      tag: '复测时机', tagBg: 'rgba(124,181,24,.14)', tagColor: 'var(--color-secondary-dark)',
+      title: `复测建议 · ${teach.length} 名学生等待思路阐述`,
+      evidence: `${namesPreview(teach)}已完成初步掌握，建议安排费曼式思路阐述或复测（约 8 分钟）。`,
+      muted: false,
+    })
+  }
+  if (insuf.length > 0) {
+    items.push({
+      key: 'insufficient', icon: 'ℹ️', dotBg: 'var(--color-bg)',
+      tag: '仅线索', tagBg: 'var(--color-bg)', tagColor: 'var(--color-text-regular)',
+      title: `事实线索 · ${insuf.length} 名学生证据积累中`,
+      evidence: '这些学生的学习证据尚不充分，系统暂不给出掌握结论，无需干预。',
+      muted: true,
+    })
+  }
+  return items
+})
+const visibleAdvice = computed(() => adviceItems.value.filter(i => !dismissed.value.has(i.key)))
+function dismiss(key: string) {
+  dismissed.value = new Set([...dismissed.value, key])
+}
+function namesPreview(list: WorklistLearner[]): string {
+  const names = list.slice(0, 3).map(l => l.displayName).join('、')
+  return list.length > 3 ? `${names} 等 ${list.length} 人` : names
+}
+
+// ─── 掌握分布热力表 ───
+const heatLearners = computed(() => worklistLearners.value.slice(0, 10))
+const heatRows: { key: StageKey; label: string }[] = [
+  { key: 'stableMastery', label: '稳定掌握' },
+  { key: 'initialMastery', label: '初步掌握' },
+  { key: 'awaitingTeachback', label: '待阐述' },
+  { key: 'needsReinforcement', label: '待巩固' },
+]
+function heatCellClass(stage: StageKey, value: number): string {
+  if (!value) return 'c-none'
+  const good = stage === 'stableMastery' || stage === 'initialMastery'
+  if (good) return value >= 3 ? 'c-hi' : 'c-md'
+  return value >= 3 ? 'c-bad' : 'c-lo'
+}
+
+// ─── 导航与加载 ───
+function goTo(path: string) { navigateTo(path) }
+function goAnalytics() {
+  const c = selectedClass.value
+  navigateTo(c ? `/teacher/analytics?classId=${c.id}` : '/teacher/analytics')
+}
+function selectClass(id: number) { selectedClassId.value = id }
+function classIdOf(classRef: string): number | null {
+  const value = Number(classRef.slice('class:'.length))
+  return classRef === `class:${value}` && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
 async function loadUserInfo() {
@@ -214,290 +322,106 @@ async function loadStats() {
     if (d.students !== undefined) {
       stats.value = { students: d.students, classes: d.classes, courses: d.courses, knowledgeBases: d.knowledgeBases }
     }
-  } catch {
-    // 保持默认值 0
-  }
+  } catch {}
 }
 
 function formatDate(): string {
   const d = new Date()
   const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-  const y = d.getFullYear()
-  const m = d.getMonth() + 1
-  const day = d.getDate()
-  const w = weekdays[d.getDay()]
-  return y + '年' + m + '月' + day + '日 周' + w
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 周${weekdays[d.getDay()]}`
 }
 
 onMounted(() => {
   todayStr.value = formatDate()
   loadUserInfo()
   loadStats()
+  loadRoster()
 })
 </script>
 
 <style scoped>
-.teacher-dashboard {
-  max-width: 1200px;
-}
-
-/* ─── 问候区（meadow 简洁式） ─── */
-.t-hi { margin-bottom: var(--space-xl); }
-.t-hi h1 { font-size: 30px; font-weight: 900; color: var(--color-brand-ink); margin: 0; }
+/* ─── 问候区（原型 .t-hi） ─── */
+.t-hi { margin-bottom: 22px; }
+.t-hi h1 { font-size: var(--font-size-3xl); font-weight: var(--font-weight-black); color: var(--color-brand-ink); margin: 0; }
 .t-hi h1 em { font-style: normal; color: var(--color-secondary-dark); }
 .t-hi p { font-size: var(--font-size-sm); color: var(--color-text-regular); margin: var(--space-sm) 0 0; }
 .t-hi p b { color: var(--color-primary-dark); }
 
-/* ─── 数据概览 ─── */
-.stats-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-md);
-  margin-bottom: var(--space-xl);
-}
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
+/* ─── 统计卡（原型 .stat-row / .stat） ─── */
+.stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.stat {
   background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-md) var(--space-lg);
   box-shadow: var(--shadow-sm);
-  transition: all var(--transition-normal);
-  cursor: pointer;
+  padding: 20px 22px;
+  cursor: default;
+  transition: box-shadow var(--transition-normal), transform var(--transition-normal);
 }
-.stat-card:hover {
-  box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
-}
-.stat-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.stat-icon-students { background: var(--color-brand-blue-bg); color: var(--color-brand-blue); }
-.stat-icon-classes { background: var(--color-primary-bg); color: var(--color-primary-dark); }
-.stat-icon-courses { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
-.stat-icon-kb { background: #E8EEF9; color: var(--color-brand-navy); }
+.stat:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.stat .k { font-size: var(--font-size-xs); color: var(--color-text-regular); display: flex; gap: 8px; align-items: center; }
+.stat .v { font-size: 32px; font-weight: var(--font-weight-extrabold); margin-top: 8px; font-variant-numeric: tabular-nums; color: var(--color-brand-ink); line-height: 1.2; }
+.stat .v small { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--color-text-secondary); margin-left: 2px; }
+.stat .bar { height: 6px; border-radius: 99px; background: var(--color-bg-secondary); margin-top: 12px; overflow: hidden; }
+.stat .bar i { display: block; height: 100%; border-radius: 99px; transition: width var(--transition-slow); }
+.pill { font-size: 10px; border: 1px solid var(--color-text-secondary); color: var(--color-text-regular); border-radius: 99px; padding: 1px 7px; }
 
-.stat-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.stat-value {
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  line-height: 1.2;
-}
-.stat-label {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-}
+/* ─── 小节标题（原型 .sec-title） ─── */
+.sec-title { display: flex; align-items: baseline; gap: 12px; margin: 34px 0 16px; }
+.sec-title h3 { font-size: var(--font-size-xl); color: var(--color-brand-ink); margin: 0; }
+.sec-title h3::before { content: "🌱"; margin-right: 8px; font-size: 15px; }
+.sec-title .note { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.sec-title .more { margin-left: auto; font-size: var(--font-size-sm); color: var(--color-secondary-dark); cursor: pointer; font-weight: var(--font-weight-semibold); }
+.sec-title .more:hover { text-decoration: underline; }
 
-/* ─── 主网格 ─── */
-.main-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-xl);
-}
-.main-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-}
+/* ─── 卡片与按钮（原型 .card / .btn） ─── */
+.card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-button); padding: 9px 18px; font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); cursor: pointer; font-family: inherit; transition: all var(--transition-fast); }
+.btn-green { background: var(--gradient-green); color: #fff; box-shadow: 0 8px 20px rgba(124,181,24,.3); }
+.btn-green:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(124,181,24,.36); }
+.btn-sun { background: var(--gradient-sun); color: #fff; box-shadow: 0 8px 20px rgba(255,138,0,.3); }
+.btn-sun:hover { transform: translateY(-1px); }
+.btn-plain { background: transparent; color: var(--color-text-regular); }
+.btn-plain:hover { color: var(--color-brand-ink); background: var(--color-bg); }
+.tag { display: inline-block; font-size: 11px; padding: 3px 10px; border-radius: 999px; font-weight: var(--font-weight-bold); }
 
-/* ─── 区块卡片 ─── */
-.section-card {
-  background: var(--color-bg-card);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
-  box-shadow: var(--shadow-sm);
-}
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-md);
-}
-.section-title {
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-brand-ink);
-  margin: 0;
-}
-.section-count {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-regular);
-  background: var(--color-bg-secondary);
-  padding: 2px 10px;
-  border-radius: 10px;
-}
+/* ─── 教学建议（原型 .advice） ─── */
+.advice { padding: 0; }
+.advice-item { display: flex; gap: 16px; padding: 20px 26px; border-bottom: 1px solid var(--color-border-light); align-items: flex-start; }
+.advice-item:last-child { border-bottom: 0; }
+.advice-item .dot { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 15px; flex: none; }
+.advice-item h4 { font-size: 15px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--color-brand-ink); margin: 0; }
+.advice-item .ev { font-size: 12.5px; color: var(--color-text-regular); margin-top: 6px; line-height: 1.7; }
+.advice-item .ops { margin-left: auto; display: flex; gap: 10px; flex: none; padding-top: 4px; }
+.advice-item.muted { opacity: .6; }
 
-/* ─── 待处理事项 ─── */
-.pending-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-.pending-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-.pending-item:hover {
-  background: var(--color-bg);
-}
-.pending-icon {
-  font-size: 20px;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  flex-shrink: 0;
-}
-.pending-body {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-.pending-title {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
-}
-.pending-count {
-  font-size: var(--font-size-xs);
-  color: #fff;
-  background: linear-gradient(120deg, var(--color-primary-light), var(--color-primary-dark));
-  padding: 1px 8px;
-  border-radius: 10px;
-  font-weight: 600;
-}
-.pending-none {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-}
-.pending-arrow {
-  font-size: 12px;
-  color: var(--color-text-placeholder);
-}
-.pending-empty {
-  text-align: center;
-  padding: var(--space-lg);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
+/* ─── 掌握分布热力表（原型 .heat） ─── */
+.heat-card { padding: 18px 22px; }
+.heat-scroll { overflow-x: auto; }
+.heat { width: 100%; border-collapse: separate; border-spacing: 6px; font-size: var(--font-size-xs); }
+.heat th { font-weight: var(--font-weight-medium); color: var(--color-text-regular); padding: 6px; font-size: var(--font-size-xs); white-space: nowrap; }
+.heat td { padding: 14px 8px; text-align: center; border-radius: 10px; font-variant-numeric: tabular-nums; font-size: var(--font-size-md); font-weight: var(--font-weight-bold); min-width: 56px; }
+.heat .row-label { text-align: right; color: var(--color-text-regular); font-weight: var(--font-weight-medium); font-size: var(--font-size-xs); background: none !important; white-space: nowrap; }
+.c-hi { background: var(--color-secondary); color: #fff; }
+.c-md { background: #C6E39A; color: var(--color-brand-ink); }
+.c-lo { background: #FFE1A8; color: #9A6200; }
+.c-bad { background: var(--color-primary); color: #fff; }
+.c-none { background: var(--color-secondary-bg); color: var(--color-text-secondary); }
+.heat-note { margin: 12px 0 0; font-size: 11px; color: var(--color-text-secondary); }
 
-/* ─── AI 建议（advice 风格） ─── */
-.suggestion-list {
-  display: flex;
-  flex-direction: column;
-}
-.suggestion-item {
-  display: flex;
-  gap: var(--space-md);
-  padding: var(--space-md) var(--space-sm);
-  border-bottom: 1px solid var(--color-border-light);
-  align-items: flex-start;
-  transition: all var(--transition-fast);
-}
-.suggestion-item:last-child { border-bottom: 0; }
-.suggestion-item:hover {
-  background: var(--color-bg);
-  border-radius: var(--radius-md);
-}
-.sugg-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
-  background: var(--color-secondary-bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  flex-shrink: 0;
-}
-.sugg-body {
-  flex: 1;
-}
-.sugg-title {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-brand-ink);
-  margin-bottom: 2px;
-}
-.sugg-reason {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-regular);
-  line-height: 1.6;
-}
-
-/* ─── 快捷入口 ─── */
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-md);
-}
-.quick-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-lg) var(--space-md);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: all var(--transition-normal);
-  text-decoration: none;
-  text-align: center;
-}
-.quick-card:hover {
-  box-shadow: var(--shadow-card-hover);
-  transform: translateY(-3px);
-  background: var(--color-bg);
-}
-.quick-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-}
-.quick-label {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-primary);
-  white-space: nowrap;
-}
+/* ─── 兜底卡片 ─── */
+.fallback-card { margin-top: var(--space-xl); padding: 48px 24px; text-align: center; }
+.fallback-icon { font-size: 40px; }
+.fallback-card h3 { margin: var(--space-md) 0 var(--space-xs); color: var(--color-brand-ink); font-size: var(--font-size-lg); }
+.fallback-card p { margin: 0 auto var(--space-lg); color: var(--color-text-regular); font-size: var(--font-size-sm); max-width: 420px; line-height: 1.7; }
 
 /* ─── 响应式 ─── */
 @media (max-width: 1024px) {
-  .main-grid {
-    grid-template-columns: 1fr;
-  }
+  .stat-row { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 768px) {
-  .stats-row {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .quick-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .t-hi h1 {
-    font-size: 24px;
-  }
+  .t-hi h1 { font-size: var(--font-size-2xl); }
+  .advice-item { flex-direction: column; }
+  .advice-item .ops { margin-left: 0; padding-top: 0; }
 }
 </style>

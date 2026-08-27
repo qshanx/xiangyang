@@ -47,7 +47,7 @@
 
         <div class="student-list" v-loading="studentLoading">
           <div v-if="filteredGradeStudents.length === 0" class="empty-minor">该年级暂无学生，点击「+ 添加学生」添加</div>
-          <div v-for="s in filteredGradeStudents" :key="s.id" class="student-item" :style="{background: selectedStudentIds.includes(s.id) ? '#ECF5FF' : 'transparent'}">
+          <div v-for="s in filteredGradeStudents" :key="s.id" class="student-item" :style="{background: selectedStudentIds.includes(s.id) ? '#E8F5FD' : 'transparent'}">
             <el-checkbox v-model="s._checked" @change="onStudentCheck(s)" />
             <div class="si-info">
               <span class="si-name">{{ s.name }}</span>
@@ -72,7 +72,7 @@
       </div>
       <div v-if="filteredAvailableStudents.length === 0" class="empty-minor">全部学生已在本年级</div>
       <div v-else style="max-height:400px;overflow-y:auto;border:1px solid var(--color-border-light);border-radius:6px">
-        <div v-for="s in filteredAvailableStudents" :key="'add-'+s.id" class="student-item" :style="{background: addSelectedIds.includes(s.id) ? '#ECF5FF' : 'transparent'}">
+        <div v-for="s in filteredAvailableStudents" :key="'add-'+s.id" class="student-item" :style="{background: addSelectedIds.includes(s.id) ? '#E8F5FD' : 'transparent'}">
           <el-checkbox :checked="addSelectedIds.includes(s.id)" @change="toggleAddStudent(s.id)" />
           <div class="si-info">
             <span class="si-name">{{ s.name }}</span>
@@ -344,7 +344,7 @@ async function handleDelete(row: any) {
   transition: all 0.15s;
 }
 .grade-item:hover { border-color: var(--color-primary); }
-.grade-item.active { border-color: var(--color-primary); background: #ECF5FF; }
+.grade-item.active { border-color: var(--color-primary); background: #E8F5FD; }
 .gi-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .gi-name { font-weight: 600; font-size: 14px; }
 .gi-count { font-size: 12px; color: var(--color-text-secondary); }
@@ -371,7 +371,7 @@ async function handleDelete(row: any) {
   cursor: pointer;
   transition: all 0.15s;
 }
-.student-item:hover { background: #F5F7FA; }
+.student-item:hover { background: #EAF4DA; }
 .si-info { display: flex; gap: 8px; flex: 1; align-items: center; }
 .si-name { font-weight: 500; font-size: 14px; }
 .si-username { font-size: 12px; color: var(--color-text-secondary); }

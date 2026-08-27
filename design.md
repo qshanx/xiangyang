@@ -12,7 +12,7 @@
 | `homepage-ref.png` | 官网主页面设计稿 | 风格对齐基准 |
 
 官网主页面要点（应用内已对齐）：
-- 大标题用**品牌深蓝**（`--color-brand-navy #1E4E9C`），关键词用橙/绿渐变强调
+- 大标题用**绿墨**（`--color-brand-ink #3F6212`），关键词用橙/绿渐变强调
 - 主 CTA 为橙渐变胶囊按钮（「开始使用」「注册」）
 - 整体氛围 = 天空蓝（上）→ 青苗绿（下）的清晨田野
 
@@ -44,16 +44,25 @@ Logo 三色即设计系统的三根支柱：
 | `--color-primary` | `#FF9500` | 主品牌色 / 主按钮 |
 | `--color-primary-light` | `#FFB400` | 渐变亮色端 |
 | `--color-primary-dark` | `#FF7A00` | 渐变暗色端 / 深强调文字 |
-| `--color-primary-bg` | `#FFF3E0` | 橙色浅底（图标底、任务卡底） |
+| `--color-primary-bg` | `#FFF6E0` | 橙色浅底（图标底、任务卡底） |
 | `--color-secondary` | `#7CB518` | 辅助品牌色 / 成长信号 |
-| `--color-secondary-light` | `#A8D55C` | 绿色渐变亮端 |
+| `--color-secondary-light` | `#8CC63F` | 绿色渐变亮端（原型渐变起点） |
 | `--color-secondary-dark` | `#5E9A0E` | 绿色深文字 / 激活态文字 |
 | `--color-secondary-bg` | `#F0F7E4` | 绿色浅底 |
 | `--color-brand-blue` | `#1E9BE0` | 书本蓝 / 信息 |
-| `--color-brand-blue-dark` | `#1778C7` | 蓝色深端 |
+| `--color-brand-blue-dark` | `#1778C7` | 蓝色深端 / 图标徽章 |
 | `--color-brand-blue-bg` | `#E8F5FD` | 蓝色浅底 |
-| `--color-brand-navy` | `#1E4E9C` | 品牌深蓝 / 大标题（对齐官网首页标题） |
-| `--color-brand-ink` | `#3F6212` | 品牌墨色（大标题可用） |
+| `--color-brand-ink` | `#3F6212` | 绿墨标题色（全站标题唯一色，原型 `--green-ink`） |
+
+### 3.1b 品牌渐变（原型精确值，白名单之外不得自创）
+
+| 令牌 | 值 | 用途 |
+|---|---|---|
+| `--gradient-green` | `linear-gradient(135deg, #8CC63F, #5E9A0E)` | 绿色按钮 / 图标 / 头像 / 进度条 |
+| `--gradient-sun` | `linear-gradient(135deg, #FFB400, #FF7A00)` | 橙色 CTA |
+| `--gradient-hero` | `linear-gradient(160deg, #FFF6E0 0%, #F0F9DF 45%, #DDF0C2 100%)` | 端内 HERO 日出底 |
+| `--gradient-panel-hero` | `linear-gradient(160deg, #F4FAE4, #FFFFFF 60%)` | 面板式 HERO |
+| `--gradient-sun-deco` | `radial-gradient(circle at 40% 35%, #FFD76E, #FFB400 55%, #FF8A00)` | HERO 太阳装饰 |
 
 ### 3.2 背景 / 文字 / 边框
 
@@ -64,10 +73,10 @@ Logo 三色即设计系统的三根支柱：
 | `--color-bg-card` | `#FFFFFF` | 卡片 |
 | `--color-text-primary` | `#2C4420` | 主文字（深绿墨） |
 | `--color-text-regular` | `#6B8460` | 正文辅助 |
-| `--color-text-secondary` | `#93A98A` | 次级说明 |
-| `--color-text-placeholder` | `#B9CCAF` | 占位 |
+| `--color-text-secondary` | `#A3B894` | 次级说明（原型 `--ink3`） |
+| `--color-text-placeholder` | `#C6E39A` | 占位 |
 | `--color-border` | `#DFEECB` | 常规边框 |
-| `--color-border-light` | `#E9F3D9` | 浅边框 / 进度条轨道 |
+| `--color-border-light` | `#EAF4DA` | 浅边框 / 进度条轨道 |
 
 ### 3.3 圆角 / 阴影
 
@@ -118,7 +127,7 @@ Logo 三色即设计系统的三根支柱：
 ### 4.2.1 登录 / 注册页
 
 - 登录页：使用完整 `logo.png`（约 210px 宽），不再自绘太阳 SVG。
-- 注册页：使用 `logo-mark.png`（64px 圆角图标），标题用 `--color-brand-navy`。
+- 注册页：使用 `logo-mark.png`（64px 圆角图标），标题用 `--color-brand-ink`。
 
 ### 4.2.2 官网首页（落地页）
 
@@ -129,7 +138,7 @@ Logo 三色即设计系统的三根支柱：
 
 - 容器：radius 22px，`linear-gradient(165deg, #E8F5FD 0%, #F0F9DF 45%, #DDF0C2 100%)`（天空蓝→青苗绿，对齐官网氛围），1px `--color-border`。
 - 装饰：右上方橙色径向"太阳"光斑（opacity ~.3），底部绿色"田野"椭圆辉光。
-- 文案层级：日期行（xs）→ 大标题（34px/900/`--color-brand-navy`，姓名用 `--color-secondary-dark` 强调）→ 年级目标行 → 双 CTA。
+- 文案层级：日期行（xs）→ 大标题（34px/900/`--color-brand-ink`，姓名用 `--color-secondary-dark` 强调）→ 年级目标行 → 双 CTA。
 - 右侧数据卡：白色毛玻璃（`rgba(255,255,255,.92)` + blur 6px），圆环用 `#FF9500` 进度 / `#EAF4DA` 轨道。
 
 ### 4.4 卡片与图标块
@@ -174,10 +183,11 @@ Logo 三色即设计系统的三根支柱：
 - **2026-08-26 阶段 2｜导航**：学生/家长/教师三端 Layout 导航激活态统一为绿色指示条方案。
 - **2026-08-26 阶段 2.5｜Element Plus 映射**：`global.scss` 追加令牌映射与按钮渐变。
 - **2026-08-26 阶段 3｜试点页**：学生端 `Dashboard.vue` 重排为「日出 HERO + 内容区」结构，全页硬编码色替换为令牌。
-- **2026-08-26 阶段 4｜品牌落地**：接入官方 Logo（侧边栏 / 登录页 / 注册页），新增 `--color-brand-navy`，HERO 渐变与标题对齐官网主页面（天空蓝→青苗绿 + 深蓝大标题）。
+- **2026-08-26 阶段 4｜品牌落地**：接入官方 Logo（侧边栏 / 登录页 / 注册页），新增 `--color-brand-navy`（阶段 10 已废弃，并入 `--color-brand-ink`），HERO 渐变与标题对齐官网主页面（天空蓝→青苗绿 + 深蓝大标题）。
 - **2026-08-26 阶段 5｜官网首页重构**：落地页 HERO 按主页面设计稿重做（田野背景图 + 左对齐排版 + 特性小卡 + 数据条），导航栏接入真实 Logo，全页旧色值替换完毕。
 - **2026-08-26 阶段 6｜家长/教师端 Dashboard**：家长端改为「家书式 HERO 卡」（kicker + 大标题 + 分隔线数据带，内容区收窄 980px）；教师端改为 meadow demo 的简洁问候（30px/900 绿墨标题 + 橙色待办高亮）+ advice 式建议列表，统计图标统一蓝/橙/绿/深蓝四色。
 - 后续：三端二级页面按本规范逐步 meadow 化。
 - **2026-08-26 阶段 7｜原型保真对齐**：学生 Dashboard 按 `style-meadow.html` 逐像素对齐——HERO 渐变改回暖黄→青绿（#FFF6E0→#F0F9DF→#DDF0C2）+ 太阳/田野装饰，大标题改绿墨 `#3F6212`，日期行改橙色 0.22em 字距 kicker；指数卡改原型锥形渐变绿环；统计卡改「标签 + 32px 大数字 + 渐变进度条」三段式；小节标题统一 🌱 前缀 + 绿墨；全部卡片改 1px `#DFEECB` 描边语言。`AppMainLayout` 顶栏新增页标题 + HOME/XXX 面包屑、品牌块加分组副标题、头像按角色分色（学生橙/家长绿/教师蓝），侧栏分组标签改「中文 · ENGLISH」大写格式。落地页 HERO 遮罩减淡露出田野、徽标改绿、数据带加描边与分隔线、大标题改绿墨、移动端标题按语义断行。
 - **2026-08-26 阶段 8｜字体字阶固化**：`variables.scss` 字栈升级为系统栈（苹方/雅黑/Noto Sans SC），字阶按原型重排（基准正文 16→14，新增 13/19/24/30/38 梯度，hero 48→52），新增 extrabold 800 / black 900 字重令牌；`global.scss` body 全局字体+抗锯齿、标题统一绿墨、Element Plus 字号映射（`--el-font-family` / `--el-font-size-base`）；落地页与学习中心字号全部接入令牌，design.md 新增 3.4 字体与字阶表。
 - **2026-08-26 阶段 9｜字体精修**：共享页头 `PageHeader.vue` 标题改 24px/800 绿墨 + 字距 .01em，描述改 13px 青灰正文色；全站 22 个页面残留的 Element 默认灰文字（`#303133`/`#606266`/`#909399`）批量替换为 meadow 文字令牌（`LessonPractice.vue` 因本地 WIP 除外，待后续单独处理）。
+- **2026-08-26 阶段 10｜色系校准与冻结（以 `style-meadow.html` 为唯一标准）**：令牌全面校正为原型精确值——`--color-primary-bg` #FFF3E0→`#FFF6E0`、`--color-secondary-light` #A8D55C→`#8CC63F`、`--color-text-secondary` #93A98A→`#A3B894`、`--color-text-placeholder` #B9CCAF→`#C6E39A`、`--color-border-light` #E9F3D9→`#EAF4DA`、`--color-divider`→`#DFEECB`；废弃 `--color-brand-navy`（深蓝非原型色），标题/图标分别并入 `--color-brand-ink` / `--color-brand-blue-dark`；新增 5 个原型渐变令牌（见 3.1b）；`global.scss` Element 映射同步校正；26 个 `.vue` 文件 333 处旧色值（Element 灰、旧暖橙、旧绿蓝）按映射表批量替换为原型色（脚本 `prototypes/tools/meadow-color-fix.py`，`LessonPractice.vue` 因用户 WIP 除外）；修复 `Report.vue` scoped 样式中 `:root` 变量失效导致的主按钮隐形问题，等级卡 C/D 级渐变从非原型色（#FFCC80/#FF8A65 珊瑚系）改为原型色。**色系自此冻结：颜色只允许引用本规范令牌，禁止再引入原型之外的新色值。**

@@ -17,9 +17,9 @@
         <h3 class="section-title">📊 正确率趋势（最近7天）</h3>
         <div class="trend-card">
           <svg viewBox="0 0 340 160" class="trend-svg">
-            <line x1="40" y1="10" x2="40" y2="130" stroke="#E0E0E0" stroke-width="1"/>
-            <line x1="40" y1="130" x2="330" y2="130" stroke="#E0E0E0" stroke-width="1"/>
-            <line v-for="gy in [100,70,40]" :key="'gy'+gy" x1="40" :y1="chartY(gy)" x2="330" :y2="chartY(gy)" stroke="#F0F0F0" stroke-width="1" stroke-dasharray="4,4"/>
+            <line x1="40" y1="10" x2="40" y2="130" stroke="#DFEECB" stroke-width="1"/>
+            <line x1="40" y1="130" x2="330" y2="130" stroke="#DFEECB" stroke-width="1"/>
+            <line v-for="gy in [100,70,40]" :key="'gy'+gy" x1="40" :y1="chartY(gy)" x2="330" :y2="chartY(gy)" stroke="#EAF4DA" stroke-width="1" stroke-dasharray="4,4"/>
             <text x="34" :y="chartY(100)+4" font-size="9" fill="var(--color-text-secondary)" text-anchor="end">100%</text>
             <text x="34" :y="chartY(70)+4" font-size="9" fill="var(--color-text-secondary)" text-anchor="end">70%</text>
             <text x="34" :y="chartY(40)+4" font-size="9" fill="var(--color-text-secondary)" text-anchor="end">40%</text>
@@ -217,7 +217,7 @@ onMounted(() => { loadAnalysis() })
 .course-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .course-name { font-size: 14px; font-weight: 500; color: var(--color-text-primary); }
 .course-pct { font-size: 14px; font-weight: 600; color: var(--color-primary); }
-.progress-bar { height: 5px; background: #F0F0F0; border-radius: 3px; overflow: hidden; margin-bottom: 4px; }
+.progress-bar { height: 5px; background: #EAF4DA; border-radius: 3px; overflow: hidden; margin-bottom: 4px; }
 .progress-fill { height: 100%; border-radius: 3px; background: var(--color-primary); transition: width 0.5s; }
 .course-meta { font-size: 12px; color: var(--color-text-secondary); }
 .course-btn { padding: 7px 16px; border: none; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; font-size: 13px; cursor: pointer; white-space: nowrap; transition: all var(--transition-fast); }
