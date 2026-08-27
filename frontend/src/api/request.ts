@@ -1,10 +1,17 @@
 import axios from 'axios'
+import { invalidateSessionEpoch, isSessionRequestAllowed } from '@/modules/auth-session'
 
 let redirectingToLogin = false
+let sessionInvalidationHandler: (() => void) | undefined
+
+export function setSessionInvalidationHandler(handler: () => void) {
+  sessionInvalidationHandler = handler
+}
 
 function clearLocalSession() {
   localStorage.removeItem('xy-token')
   localStorage.removeItem('token')
+  localStorage.removeItem('xy-refresh-token')
   localStorage.removeItem('xy-role')
 }
 
@@ -27,6 +34,10 @@ const request = axios.create({
 // 请求拦截器
 request.interceptors.request.use(
   (config) => {
+    if (!isSessionRequestAllowed(config.url)) {
+      return Promise.reject(new Error('身份切换中，请稍候'))
+    }
+
     const token = localStorage.getItem('xy-token') || localStorage.getItem('token')
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
@@ -41,7 +52,9 @@ request.interceptors.response.use(
   (response) => response.data,
   (error) => {
     if (error?.response?.status === 401) {
+      invalidateSessionEpoch()
       clearLocalSession()
+      sessionInvalidationHandler?.()
       redirectToLogin()
     }
     return Promise.reject(error)

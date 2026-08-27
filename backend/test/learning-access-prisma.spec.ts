@@ -63,6 +63,7 @@ test('the Prisma-backed public seam authorizes an active parent-child binding an
       reason: 'guardian_binding',
       capability: 'learner_insight.read',
       projectionScope: 'guardian_summary',
+      accessMode: 'guardian_binding',
       actorRole: 'parent',
       requestId: 'request:prisma-parent',
       correlationId: 'correlation:prisma-parent',
@@ -70,6 +71,69 @@ test('the Prisma-backed public seam authorizes an active parent-child binding an
     },
     isSuspicious: 0,
   })
+})
+
+test('shared_self authorization never queries ParentChild and exposes only the same learner id', async () => {
+  let parentChildQueries = 0
+  const access = new LearningAccessHandler(
+    new PrismaLearningAccessRelations({
+      user: {
+        findMany: async () => [{
+          id: 18,
+          name: '小向',
+          username: 'shared18',
+          status: 1,
+          roles: [{ role: { name: 'student' } }, { role: { name: 'parent' } }],
+        }],
+      },
+      parentChild: {
+        findUnique: async () => {
+          parentChildQueries += 1
+          throw new Error('shared_self must not inspect ParentChild')
+        },
+        findMany: async () => {
+          parentChildQueries += 1
+          throw new Error('shared_self must not list ParentChild')
+        },
+      },
+      classTeacher: { findMany: async () => [] },
+    } as any),
+    new PrismaLearningAccessAudit({
+      auditLog: { create: async () => ({ id: 60 }) },
+    }),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const decision = await access.authorize({
+    actor: { actorId: 'parent:18', role: 'parent' },
+    capability: 'learner_insight.read',
+    learnerRef: 'student:18',
+    context: {
+      requestId: 'request:prisma-shared-self',
+      correlationId: 'correlation:prisma-shared-self',
+      occurredAt: '2026-08-27T07:05:00.000Z',
+    },
+  })
+  const learners = await access.listBoundLearners({
+    actor: { actorId: 'parent:18', role: 'parent' },
+    capability: 'learner_insight.read',
+    context: {
+      requestId: 'request:prisma-shared-self-list',
+      correlationId: 'correlation:prisma-shared-self-list',
+      occurredAt: '2026-08-27T07:06:00.000Z',
+    },
+  })
+
+  assert.equal(decision.decision, 'allow')
+  if (decision.decision !== 'allow' || decision.reason === 'teaching_assignment') return
+  assert.equal(decision.reason, 'shared_self')
+  assert.equal(decision.accessMode, 'shared_self')
+  assert.deepEqual(learners.learners, [{
+    learnerRef: 'student:18',
+    displayName: '小向',
+    accessMode: 'shared_self',
+  }])
+  assert.equal(parentChildQueries, 0)
 })
 
 test('the Prisma-backed public seam lists only active children of the parent and audits the refs', async () => {
@@ -111,7 +175,11 @@ test('the Prisma-backed public seam lists only active children of the parent and
   })
 
   assert.deepEqual(result, {
-    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      accessMode: 'guardian_binding',
+    }],
     auditRef: 'learning-access-audit:52',
   })
   assert.deepEqual(bindingQueries[0], {

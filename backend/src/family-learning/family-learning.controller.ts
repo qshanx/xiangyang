@@ -15,7 +15,9 @@ import {
   learningCoreHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
+@ActiveRole('parent')
 @Controller('parent')
 export class ParentLearningController {
   constructor(
@@ -39,6 +41,7 @@ export class ParentLearningController {
         avatar: null,
         relation: '',
         gradeName: '',
+        accessMode: learner.accessMode,
       }))
     } catch (error) {
       throwLearningCoreHttpException(error)
@@ -141,6 +144,7 @@ export class ParentLearningController {
   }
 }
 
+@ActiveRole('student')
 @Controller('student')
 export class StudentLearningReminderController {
   constructor(@Inject(INTERVENTION) private readonly intervention: Intervention) {}

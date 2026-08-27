@@ -151,3 +151,149 @@ h1, h2, h3, h4, h5 {
     border-color: transparent;
   }
 }
+
+// ═════════════════════════════════════════════════════════
+// Meadow 组件皮肤（对齐 style-meadow 原型，色值仅引用 design.md 令牌）
+// ═════════════════════════════════════════════════════════
+
+// ─── 按钮：饱满圆角 + 字重 ─────────────────────────────
+.el-button {
+  border-radius: var(--radius-button);
+  font-weight: var(--font-weight-semibold);
+  transition: all var(--transition-fast);
+}
+
+.el-button--default {
+  border-color: var(--color-border);
+  color: var(--color-text-regular);
+  background: #fff;
+
+  &:hover, &:focus {
+    border-color: var(--color-primary);
+    color: var(--color-primary-dark);
+    background: var(--color-primary-bg);
+  }
+}
+
+// ─── 卡片：白底 + 嫩芽描边 + 大圆角（原型 .card）─────────
+.el-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-primary);
+
+  &.is-always-shadow,
+  &.is-hover-shadow:hover,
+  &.is-hover-shadow:focus {
+    box-shadow: var(--shadow-md);
+  }
+}
+
+.el-card__header {
+  border-bottom: 1px solid var(--color-border-light);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-brand-ink);
+}
+
+// 筛选栏卡片：压扁内边距，表单项紧凑排列
+.search-bar .el-card__body { padding-bottom: 6px; }
+.search-bar .el-form-item { margin-bottom: 14px; margin-right: 18px; }
+
+// ─── 表格：浅绿表头 + 去竖线 + 嫩芽斑马纹 ───────────────
+.el-table {
+  --el-table-border-color: var(--color-border-light);
+  --el-table-header-bg-color: var(--color-secondary-bg);
+  --el-table-header-text-color: var(--color-text-regular);
+  --el-table-text-color: var(--color-text-primary);
+  --el-table-row-hover-bg-color: #F7FBEE;
+
+  th.el-table__cell {
+    font-weight: var(--font-weight-semibold);
+    font-size: var(--font-size-sm);
+  }
+
+  .el-table__cell { padding: 12px 0; }
+
+  // 竖线全部隐藏，只留横向浅分隔（原型无竖线网格）
+  &.el-table--border .el-table__cell,
+  &.el-table--border .el-table__inner-wrapper::after,
+  &.el-table--border::after,
+  &.el-table--border::before,
+  .el-table__border-left-patch {
+    border-right: none;
+    background-color: var(--color-border-light);
+  }
+
+  // 斑马纹：嫩芽白，而非默认灰
+  &.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+    background: #FAFDF4;
+  }
+}
+
+// ─── 标签：胶囊形（原型 .tag）─────────────────────────
+.el-tag {
+  border-radius: var(--el-border-radius-round);
+  font-weight: var(--font-weight-semibold);
+  border: none;
+}
+
+// ─── 输入框 / 下拉：柔边圆角 ───────────────────────────
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+
+  &:hover { box-shadow: 0 0 0 1px var(--color-primary-light) inset; }
+  &.is-focus, &:focus-within { box-shadow: 0 0 0 1px var(--color-primary) inset; }
+}
+
+// ─── 表单标签 ─────────────────────────────────────────
+.el-form-item__label {
+  color: var(--color-text-regular);
+  font-weight: var(--font-weight-medium);
+}
+
+// ─── 分页器：圆角页码 + 激活橙渐变 ─────────────────────
+.el-pagination {
+  .el-pager li {
+    border-radius: var(--radius-sm);
+
+    &.is-active {
+      background: var(--gradient-sun);
+      color: #fff;
+    }
+  }
+
+  .btn-prev, .btn-next { border-radius: var(--radius-sm); }
+}
+
+// ─── 弹窗 / 消息框：大圆角 + 绿墨标题 ───────────────────
+.el-dialog {
+  border-radius: var(--radius-lg);
+
+  .el-dialog__title {
+    color: var(--color-brand-ink);
+    font-weight: var(--font-weight-bold);
+  }
+
+  .el-dialog__header { border-bottom: 1px solid var(--color-border-light); padding-bottom: 14px; }
+}
+
+.el-message-box {
+  border-radius: var(--radius-lg);
+  border-color: var(--color-border);
+}
+
+// ─── 页签：激活项绿墨加粗 ──────────────────────────────
+.el-tabs {
+  .el-tabs__item { font-weight: var(--font-weight-medium); }
+  .el-tabs__item.is-active { color: var(--color-secondary-dark); font-weight: var(--font-weight-bold); }
+  .el-tabs__active-bar { background: var(--gradient-green); height: 3px; border-radius: 2px; }
+}
+
+// ─── 头像下拉 / 弹出层圆角统一 ─────────────────────────
+.el-popper.is-light {
+  border-color: var(--color-border);
+  border-radius: var(--radius-md);
+}

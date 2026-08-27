@@ -2,14 +2,14 @@
   <AppMainLayout page-title="后台管理" user-name="管理员">
     <template #sidebar>
       <div class="nav-section">
-        <p class="nav-section-title">📊 概览</p>
+        <p class="nav-section-title">概览 · OVERVIEW</p>
         <router-link to="/admin/dashboard" class="nav-item">
           <span class="nav-icon">📊</span>
           <span class="nav-label">后台首页</span>
         </router-link>
       </div>
       <div class="nav-section">
-        <p class="nav-section-title">🔐 系统管理</p>
+        <p class="nav-section-title">系统 · SYSTEM</p>
         <router-link to="/admin/users" class="nav-item">
           <span class="nav-icon">👥</span>
           <span class="nav-label">用户管理</span>
@@ -20,7 +20,7 @@
         </router-link>
       </div>
       <div class="nav-section">
-        <p class="nav-section-title">📚 基础数据</p>
+        <p class="nav-section-title">基础数据 · BASE DATA</p>
         <router-link to="/admin/grades" class="nav-item">
           <span class="nav-icon">📚</span>
           <span class="nav-label">年级管理</span>
@@ -35,7 +35,7 @@
         </router-link>
       </div>
       <div class="nav-section">
-        <p class="nav-section-title">🔧 核心配置</p>
+        <p class="nav-section-title">配置 · CONFIG</p>
         <router-link to="/admin/knowledge-base" class="nav-item">
           <span class="nav-icon">📖</span>
           <span class="nav-label">知识库管理</span>
@@ -58,7 +58,7 @@
         </router-link>
       </div>
       <div class="nav-section">
-        <p class="nav-section-title">📈 监控</p>
+        <p class="nav-section-title">监控 · MONITOR</p>
         <router-link to="/admin/tokens" class="nav-item">
           <span class="nav-icon">💰</span>
           <span class="nav-label">Token统计</span>
@@ -94,28 +94,29 @@ import AppMainLayout from './AppMainLayout.vue'
 
 .nav-section-title {
   font-size: 11px;
-  color: var(--color-text-placeholder);
-  margin-bottom: 4px;
-  padding: 8px 8px 4px;
-  letter-spacing: 0.5px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  margin: 20px 8px 8px;
+  padding: 0;
 }
 
 .nav-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   font-size: 14px;
   color: var(--color-text-regular);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-button);
   margin-bottom: 2px;
   transition: all var(--transition-fast);
   text-decoration: none;
 }
 
 .nav-item:hover {
-  background: var(--color-primary-bg);
-  color: var(--color-primary-dark);
+  background: var(--color-secondary-bg);
+  color: var(--color-secondary-dark);
 }
 
 .nav-icon {
@@ -130,7 +131,9 @@ import AppMainLayout from './AppMainLayout.vue'
 }
 
 .nav-item.router-link-active {
-  background: var(--color-primary);
-  color: #fff;
+  background: linear-gradient(120deg, rgba(124,181,24,.14), rgba(140,198,63,.07));
+  color: var(--color-secondary-dark);
+  font-weight: var(--font-weight-bold);
+  box-shadow: inset 3px 0 0 var(--color-secondary);
 }
 </style>

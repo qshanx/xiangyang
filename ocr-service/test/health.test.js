@@ -48,4 +48,34 @@ test('GET /health returns OCR service status', async (t) => {
     service: 'xiangyang-ocr',
     version: '1.0.0',
   })
+
+  const invalid = new FormData()
+  invalid.set('file', new Blob([Buffer.from('not-a-png')], { type: 'image/png' }), 'paper.png')
+  const invalidResponse = await fetch(`http://127.0.0.1:${port}/ocr`, {
+    method: 'POST',
+    headers: { 'x-xiangyang-paper-assessment': '1' },
+    body: invalid,
+  })
+  assert.equal(invalidResponse.status, 400)
+  assert.deepEqual(await invalidResponse.json(), {
+    success: false,
+    error: '试卷文件类型与内容不一致',
+    pages: 0,
+    text: '',
+  })
+
+  const oversized = new FormData()
+  oversized.set('file', new Blob([Buffer.alloc(10 * 1024 * 1024 + 1)], { type: 'image/png' }), 'paper.png')
+  const oversizedResponse = await fetch(`http://127.0.0.1:${port}/ocr`, {
+    method: 'POST',
+    headers: { 'x-xiangyang-paper-assessment': '1' },
+    body: oversized,
+  })
+  assert.equal(oversizedResponse.status, 400)
+  assert.deepEqual(await oversizedResponse.json(), {
+    success: false,
+    error: '上传文件无效或超过大小限制',
+    pages: 0,
+    text: '',
+  })
 })

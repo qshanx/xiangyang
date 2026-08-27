@@ -43,10 +43,13 @@ export type BoundLearnerListQuery = {
   context: LearningAccessContext
 }
 
+export type LearningAccessMode = 'shared_self' | 'guardian_binding'
+
 export type BoundLearnerListResult = {
   learners: Array<{
     learnerRef: string
     displayName: string
+    accessMode: LearningAccessMode
   }>
   auditRef: string
 }
@@ -74,10 +77,19 @@ export type InstructorTeachingScope = {
 export type AuthorizationDecision =
   | {
       decision: 'allow'
-      reason: 'self' | 'guardian_binding'
+      reason: 'self'
       capability: LearningAccessCapability
       learnerRef: string
-      projectionScope: 'learner_full' | 'guardian_summary'
+      projectionScope: 'learner_full'
+      auditRef: string
+    }
+  | {
+      decision: 'allow'
+      reason: LearningAccessMode
+      accessMode: LearningAccessMode
+      capability: LearningAccessCapability
+      learnerRef: string
+      projectionScope: 'guardian_summary'
       auditRef: string
     }
   | {

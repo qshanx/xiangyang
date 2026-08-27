@@ -7,6 +7,10 @@ import type {
   LearningSourceCitation,
   LearningStreamEvent,
   LearningUnit,
+  ConfirmPaperAssessmentCommand,
+  PaperAssessmentOutcome,
+  PaperAssessmentPreparation,
+  PreparePaperAssessmentCommand,
   MicroAssessmentOutcome,
   SubmitMicroAssessmentCommand,
   SubmitCorrectionCommand,
@@ -31,8 +35,15 @@ import type {
   MicroAssessmentRecorder,
   TeachbackEvaluator,
   SpacedRetestRecorder,
+  PaperAssessmentAccess,
+  PaperAssessmentAttemptStore,
+  PaperAssessmentUploadPort,
+  PaperAssessmentOcrPort,
 } from '../../implementation/ports'
 import { SpacedRetestHandler } from '../../implementation/spaced-retest-handler'
+import { PaperAssessmentHandler } from '../../implementation/paper-assessment-handler'
+import { InMemoryPaperAssessmentAttemptStore } from './in-memory-paper-assessment-attempt-store'
+import { InMemoryPaperAssessmentUpload } from './in-memory-paper-assessment-upload'
 
 type InMemoryAnswer = {
   content: string
@@ -48,23 +59,52 @@ type InMemoryLearningUnitOptions = {
   variantPracticeAttemptProcessor?: VariantPracticeAttemptProcessor
   spacedRetestRecorder?: SpacedRetestRecorder
   intervention?: Intervention
+  paperAssessmentOcr?: PaperAssessmentOcrPort
+  paperAssessmentAccess?: PaperAssessmentAccess
+  paperAssessmentAttempts?: PaperAssessmentAttemptStore
+  paperAssessmentUploads?: PaperAssessmentUploadPort
 }
 
 export class InMemoryLearningUnit implements LearningUnit {
+  private readonly paperAssessmentAttempts: PaperAssessmentAttemptStore
+
   constructor(
     private readonly answer: InMemoryAnswer,
     private readonly options: InMemoryLearningUnitOptions = {},
-  ) {}
+  ) {
+    this.paperAssessmentAttempts = options.paperAssessmentAttempts || new InMemoryPaperAssessmentAttemptStore()
+  }
 
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
+  execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   async execute(
-    command: AskLearningCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
-  ): Promise<LearningOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
+  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
+    if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment') {
+      if (!this.options.paperAssessmentOcr) {
+        throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
+      }
+      const paperAssessment = new PaperAssessmentHandler(
+        this.paperAssessmentAttempts,
+        this.options.paperAssessmentOcr,
+        new MicroAssessmentHandler(
+          this.options.microAssessmentGrader || { grade: async () => ({ items: [] }) },
+          this.options.evidence,
+          this.options.microAssessmentRecorder,
+        ),
+        this.options.paperAssessmentAccess || { authorize: async () => undefined, authorizeStudent: async () => 'self' },
+        this.options.paperAssessmentUploads || new InMemoryPaperAssessmentUpload(),
+      )
+      return command.type === 'prepare_paper_assessment'
+        ? paperAssessment.prepare(command)
+        : paperAssessment.confirm(command)
+    }
     if (command.type === 'submit_micro_assessment') {
       return this.submitMicroAssessment(command)
     }

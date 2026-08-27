@@ -3,6 +3,7 @@ import { AuthService } from './auth.service'
 import { RegisterDto } from './dto/register.dto'
 import { LoginDto } from './dto/login.dto'
 import { RefreshDto } from './dto/refresh.dto'
+import { ActiveRoleDto } from './dto/active-role.dto'
 import { Public } from './decorators/public.decorator'
 import { Request } from 'express'
 
@@ -40,7 +41,12 @@ export class AuthController {
 
   @Get('me')
   async getMe(@Req() req: any) {
-    return this.authService.getMe(req.user.id)
+    return this.authService.getMe(req.user.id, req.user.activeRole)
+  }
+
+  @Post('active-role')
+  async switchActiveRole(@Req() req: any, @Body() dto: ActiveRoleDto) {
+    return this.authService.switchActiveRole(req.user.id, dto.role)
   }
 
   @Post('logout')

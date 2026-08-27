@@ -72,6 +72,8 @@ model User {
   // 学习体系
   studyRecords         StudyRecord[]
   learningEvidenceRecords LearningEvidenceRecord[]
+  paperAssessmentAttemptsOperated PaperAssessmentAttempt[] @relation("PaperAssessmentOperator")
+  paperAssessmentAttemptsForLearner PaperAssessmentAttempt[] @relation("PaperAssessmentLearner")
   studyReports         StudyReport[]
   wrongQuestions       WrongQuestion[]
   wrongQuestionReviews WrongQuestionReview[]
@@ -1501,6 +1503,42 @@ model LearningEvidenceRecord {
   @@index([sourceRef])
   @@index([correlationId])
   @@map("learning_evidence_records")
+}
+
+/// OCR intake only. It is intentionally separate from append-only LearningEvidence;
+/// candidate text becomes a learning fact only after an explicit confirmation command.
+model PaperAssessmentAttempt {
+  id                         Int       @id @default(autoincrement())
+  operatorId                 Int       @map("operator_id")
+  operatorRole               String    @map("operator_role") @db.VarChar(20)
+  learnerId                  Int       @map("learner_id")
+  lessonId                   Int       @map("lesson_id")
+  source                     String    @db.VarChar(40)
+  authorizationScope         String    @map("authorization_scope") @db.VarChar(40)
+  uploadKey                  String    @unique @map("upload_key") @db.VarChar(200)
+  uploadFileName             String    @map("upload_file_name") @db.VarChar(500)
+  uploadMimeType             String    @map("upload_mime_type") @db.VarChar(120)
+  contentHash                String    @map("content_hash") @db.Char(64)
+  state                      String    @db.VarChar(30)
+  ocrCandidates              Json      @default("[]") @map("ocr_candidates")
+  idempotencyKey             String    @map("idempotency_key") @db.VarChar(200)
+  payloadHash                String    @map("payload_hash") @db.Char(64)
+  confirmationIdempotencyKey String?   @map("confirmation_idempotency_key") @db.VarChar(200)
+  confirmationState          String?   @map("confirmation_state") @db.VarChar(20)
+  confirmedByRef             String?   @map("confirmed_by_ref") @db.VarChar(50)
+  confirmationPayloadHash    String?   @map("confirmation_payload_hash") @db.Char(64)
+  confirmationOutcome        Json?     @map("confirmation_outcome")
+  confirmedAt                DateTime? @map("confirmed_at")
+  createdAt                  DateTime  @default(now()) @map("created_at")
+  updatedAt                  DateTime  @updatedAt @map("updated_at")
+
+  operator User @relation("PaperAssessmentOperator", fields: [operatorId], references: [id], onDelete: Restrict)
+  learner  User @relation("PaperAssessmentLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@unique([operatorId, idempotencyKey])
+  @@index([learnerId, createdAt])
+  @@index([state, createdAt])
+  @@map("paper_assessment_attempts")
 }
 
 /// 事务型学习事件出口。与业务事实同事务追加，提交后由分发器至少一次交付。

@@ -6,6 +6,74 @@ import type {
   VariantPracticeQuestion,
 } from '../public/v1'
 
+export interface PaperAssessmentOcrPort {
+  recognize(request: {
+    storageKey: string
+    fileName: string
+    mimeType: string
+  }): Promise<{
+    status: 'completed' | 'failed'
+    candidates?: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>
+  }>
+}
+
+export interface PaperAssessmentAccess {
+  authorize(request: {
+    actorRef: string
+    learnerRef: string
+  }): Promise<'teacher_class' | undefined>
+  authorizeStudent(request: { actorRef: string; learnerRef: string; unitRef: string }): Promise<'self' | undefined>
+}
+
+export interface PaperAssessmentUploadPort {
+  verify(request: { storageKey: string; contentHash: string }): Promise<boolean>
+  cleanup(request: { storageKey: string }): Promise<void>
+}
+
+export type PaperAssessmentAttempt = {
+  attemptRef: string
+  operatorRef: string
+  learnerRef: string
+  unitRef: string
+  source: 'student_self_upload' | 'teacher_collected_upload'
+  authorizationScope: 'self' | 'teacher_class'
+  upload: {
+    storageKey: string
+    fileName: string; mimeType: string; contentHash: string
+  }
+  ocr: {
+    status: 'pending' | 'completed' | 'failed'
+    candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>
+  }
+  confirmation?: {
+    state: 'claimed' | 'confirmed'
+    idempotencyKey: string
+    payloadHash: string
+    confirmedByRef: string
+    outcome?: import('../public/v1').MicroAssessmentOutcome
+  }
+}
+
+export interface PaperAssessmentAttemptStore {
+  begin(request: Omit<PaperAssessmentAttempt, 'attemptRef' | 'ocr' | 'confirmation'> & {
+    idempotencyKey: string
+    payloadHash: string
+  }): Promise<{ attempt: PaperAssessmentAttempt; replayed: boolean }>
+  completeOcr(request: {
+    attemptRef: string
+    candidates: PaperAssessmentAttempt['ocr']['candidates']
+  }): Promise<PaperAssessmentAttempt>
+  failOcr(request: { attemptRef: string }): Promise<PaperAssessmentAttempt>
+  find(attemptRef: string): Promise<PaperAssessmentAttempt | undefined>
+  claimConfirmation(request: {
+    attemptRef: string
+    idempotencyKey: string
+    payloadHash: string
+    confirmedByRef: string
+  }): Promise<PaperAssessmentAttempt>
+  finalizeConfirmation(request: { attemptRef: string; idempotencyKey: string; payloadHash: string; outcome: import('../public/v1').MicroAssessmentOutcome }): Promise<PaperAssessmentAttempt>
+}
+
 export type CorrectionAttemptRequest = {
   learnerRef: string
   context: CommandContext

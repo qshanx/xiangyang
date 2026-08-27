@@ -1,8 +1,8 @@
 <template>
   <main class="notification-page">
     <header><h2>学习提醒记录</h2><p>这里只保留与具体任务相关的提醒和孩子回复。</p></header>
-    <el-skeleton v-if="loading" :rows="6" animated />
-    <div v-else-if="error" class="state">{{ error }} <el-button link type="primary" @click="load">重试</el-button></div>
+    <el-skeleton v-if="reminderState.status === 'loading'" :rows="6" animated />
+    <div v-else-if="reminderState.status === 'failed'" class="state">提醒记录加载失败。 <el-button link type="primary" @click="refreshReminders">重试</el-button></div>
     <div v-else-if="items.length === 0" class="state">还没有发送过任务提醒。</div>
     <section v-else class="reminder-list">
       <article v-for="item in items" :key="item.supportRef">
@@ -21,25 +21,21 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { getParentReminders } from '@/api/parent'
+import { createParentReminderListResource } from '@/modules/parent-reminders'
 
-const loading = ref(true)
-const error = ref('')
-const items = ref<any[]>([])
 const shortcutText: Record<string, string> = {
   start_now: '现在开始', need_help: '需要帮助吗', talk_tonight: '今晚聊聊',
 }
 function payload<T>(response: any): T { return (response?.data || response) as T }
 function formatTime(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
-async function load() {
-  loading.value = true
-  error.value = ''
-  try { items.value = payload<any>(await getParentReminders()).reminders || [] }
-  catch { error.value = '提醒记录加载失败。' }
-  finally { loading.value = false }
-}
-onMounted(load)
+const { state: reminderState, refresh: refreshReminders } = createParentReminderListResource(async () => {
+  const reminders = payload<{ reminders?: unknown[] }>(await getParentReminders()).reminders
+  return Array.isArray(reminders) ? reminders : []
+})
+const items = computed<any[]>(() => reminderState.value.status === 'loaded' ? reminderState.value.items as any[] : [])
+onMounted(refreshReminders)
 </script>
 
 <style scoped>
