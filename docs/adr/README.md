@@ -9,3 +9,4 @@
 | [0005](./0005-learning-access-centralizes-relationship-authorization.md) | accepted | LearningAccess 集中关系授权与访问审计 |
 | [0006](./0006-learning-access-owns-guardian-relation-lifecycle.md) | accepted | LearningAccess 拥有亲子关系生命周期 |
 | [0007](./0007-learning-projection-is-the-authorized-role-view.md) | accepted | LearningProjection 是三端授权视图的唯一公共边界 |
+| [0008](./0008-paper-assessment-intake-precedes-learning-evidence.md) | accepted | 试卷 OCR intake 在确认前不成为 LearningEvidence |
