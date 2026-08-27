@@ -121,6 +121,9 @@ export class InMemoryLearningPlanStore implements LearningPlanStore {
       confirmedFor: null,
       status: 'proposed' as const,
       stateVersion: 1,
+      proposedAt: request.proposedAt,
+      statusChangedAt: null,
+      confirmedAt: null,
       idempotencyKey: request.idempotencyKey,
       commandFingerprint: request.commandFingerprint,
     }
@@ -154,6 +157,8 @@ export class InMemoryLearningPlanStore implements LearningPlanStore {
     if (!agreement || agreement.status !== 'proposed') return null
     agreement.status = request.toStatus
     agreement.confirmedFor = request.confirmedFor
+    agreement.statusChangedAt = request.statusChangedAt
+    agreement.confirmedAt = request.confirmedAt
     agreement.stateVersion += 1
     return agreement
   }

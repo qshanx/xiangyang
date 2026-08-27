@@ -56,7 +56,9 @@ CREATE TABLE "family_agreements" (
   "idempotency_key" VARCHAR(100) NOT NULL,
   "command_fingerprint" VARCHAR(64) NOT NULL,
   "materialized_task_id" INTEGER,
-  "responded_at" TIMESTAMP(3),
+  "proposed_at" TIMESTAMP(3) NOT NULL,
+  "status_changed_at" TIMESTAMP(3),
+  "confirmed_at" TIMESTAMP(3),
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

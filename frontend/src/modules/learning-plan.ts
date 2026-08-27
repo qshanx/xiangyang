@@ -60,6 +60,12 @@ export type FamilyAgreementView = {
   description: string | null
   proposedFor: string
   confirmedFor: string | null
+  /** 服务端权威时间：提议写入时刻。 */
+  proposedAt: string
+  /** 状态实际离开 proposed 的服务端时间；proposed 状态为 null。 */
+  statusChangedAt: string | null
+  /** 仅 confirmed 有值。 */
+  confirmedAt: string | null
   status: FamilyAgreementStatus
   stateVersion: number
 }
@@ -351,6 +357,9 @@ function decodeFamilyAgreement(value: unknown): FamilyAgreementView {
     || !(value.description === null || typeof value.description === 'string')
     || !isIsoInstant(value.proposedFor)
     || !(value.confirmedFor === null || isIsoInstant(value.confirmedFor))
+    || !isIsoInstant(value.proposedAt)
+    || !(value.statusChangedAt === null || isIsoInstant(value.statusChangedAt))
+    || !(value.confirmedAt === null || isIsoInstant(value.confirmedAt))
     || !isAgreementStatus(value.status)
     || !isPositiveInt(value.stateVersion)
   ) {
@@ -365,6 +374,9 @@ function decodeFamilyAgreement(value: unknown): FamilyAgreementView {
     description: value.description,
     proposedFor: value.proposedFor,
     confirmedFor: value.confirmedFor,
+    proposedAt: value.proposedAt,
+    statusChangedAt: value.statusChangedAt,
+    confirmedAt: value.confirmedAt,
     status: value.status,
     stateVersion: value.stateVersion,
   }

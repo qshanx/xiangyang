@@ -71,6 +71,12 @@ export type StoredFamilyAgreement = {
   confirmedFor: string | null
   status: FamilyAgreementStatus
   stateVersion: number
+  /** 服务端权威时间：提议写入时刻；重放/纯读取不得改变。 */
+  proposedAt: string
+  /** 状态实际离开 proposed 的服务端业务时间；初始 proposed 为 null。 */
+  statusChangedAt: string | null
+  /** 仅 confirmed 有值：确认（含改期确认）发生的服务端业务时间。 */
+  confirmedAt: string | null
   materializedTaskRef?: string
 }
 
@@ -80,6 +86,7 @@ export type CreateFamilyAgreementRequest = {
   candidateKey: string
   snapshot: FamilyAgreementSnapshot
   proposedFor: string
+  proposedAt: string
   idempotencyKey: string
   commandFingerprint: string
 }
@@ -88,7 +95,10 @@ export type RespondFamilyAgreementTransition = {
   agreementRef: string
   toStatus: FamilyAgreementStatus
   confirmedFor: string | null
-  respondedAt: string
+  /** 本次实际状态迁移的服务端业务时间（写入 statusChangedAt）。 */
+  statusChangedAt: string
+  /** 仅 confirmed 迁移携带；其他终态为 null。 */
+  confirmedAt: string | null
 }
 
 export interface LearningPlanStore {

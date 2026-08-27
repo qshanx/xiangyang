@@ -256,6 +256,7 @@ export class LearningPlanHandler implements LearningPlan {
         ...(candidate.existingTaskRef ? { existingTaskRef: candidate.existingTaskRef } : {}),
       },
       proposedFor: command.proposedFor,
+      proposedAt: command.context.occurredAt,
       idempotencyKey: command.context.idempotencyKey,
       commandFingerprint: fingerprint,
     })
@@ -289,7 +290,8 @@ export class LearningPlanHandler implements LearningPlan {
         agreementRef: agreement.agreementRef,
         toStatus: 'invalidated',
         confirmedFor: null,
-        respondedAt: command.context.occurredAt,
+        statusChangedAt: command.context.occurredAt,
+        confirmedAt: null,
       })
       return this.toAgreementOutcome(
         invalidated || { ...agreement, status: 'invalidated' as const },
@@ -303,7 +305,8 @@ export class LearningPlanHandler implements LearningPlan {
         agreementRef: agreement.agreementRef,
         toStatus: 'rejected',
         confirmedFor: null,
-        respondedAt: command.context.occurredAt,
+        statusChangedAt: command.context.occurredAt,
+        confirmedAt: null,
       })
       if (!rejected) return this.resolveRespondRace(agreement, command)
       return this.toAgreementOutcome(rejected, command.context.correlationId, false)
@@ -316,7 +319,8 @@ export class LearningPlanHandler implements LearningPlan {
       agreementRef: agreement.agreementRef,
       toStatus: 'confirmed',
       confirmedFor,
-      respondedAt: command.context.occurredAt,
+      statusChangedAt: command.context.occurredAt,
+      confirmedAt: command.context.occurredAt,
     })
     if (!confirmed) return this.resolveRespondRace(agreement, command)
     const taskRef = await this.ensureAgreementTask(confirmed, confirmedFor, command)
@@ -405,7 +409,8 @@ export class LearningPlanHandler implements LearningPlan {
           agreementRef: agreement.agreementRef,
           toStatus: 'invalidated',
           confirmedFor: null,
-          respondedAt: occurredAt,
+          statusChangedAt: occurredAt,
+          confirmedAt: null,
         })
       }
     }
@@ -514,6 +519,9 @@ export class LearningPlanHandler implements LearningPlan {
       description: agreement.snapshot.description,
       proposedFor: agreement.proposedFor,
       confirmedFor: agreement.confirmedFor,
+      proposedAt: agreement.proposedAt,
+      statusChangedAt: agreement.statusChangedAt,
+      confirmedAt: agreement.confirmedAt,
       status: agreement.status,
       stateVersion: agreement.stateVersion,
     }
@@ -534,6 +542,9 @@ export class LearningPlanHandler implements LearningPlan {
       status: agreement.status,
       proposedFor: agreement.proposedFor,
       confirmedFor: agreement.confirmedFor,
+      proposedAt: agreement.proposedAt,
+      statusChangedAt: agreement.statusChangedAt,
+      confirmedAt: agreement.confirmedAt,
       ...(taskRef ? { taskRef } : {}),
       stateVersion: agreement.stateVersion,
       correlationId,

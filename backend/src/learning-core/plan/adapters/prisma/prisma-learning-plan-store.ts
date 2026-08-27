@@ -60,6 +60,9 @@ type StoredAgreementRow = {
   confirmedFor: Date | null
   status: string
   stateVersion: number
+  proposedAt: Date
+  statusChangedAt: Date | null
+  confirmedAt: Date | null
   materializedTaskId: number | null
 }
 
@@ -121,6 +124,9 @@ const AGREEMENT_SELECT = {
   confirmedFor: true,
   status: true,
   stateVersion: true,
+  proposedAt: true,
+  statusChangedAt: true,
+  confirmedAt: true,
   materializedTaskId: true,
 } as const
 
@@ -242,6 +248,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
         candidateKey: request.candidateKey,
         candidateSnapshot: request.snapshot as object,
         proposedFor: new Date(request.proposedFor),
+        proposedAt: new Date(request.proposedAt),
         status: 'proposed',
         idempotencyKey: request.idempotencyKey,
         commandFingerprint: request.commandFingerprint,
@@ -292,7 +299,8 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       data: {
         status: request.toStatus,
         confirmedFor: request.confirmedFor ? new Date(request.confirmedFor) : null,
-        respondedAt: new Date(request.respondedAt),
+        statusChangedAt: new Date(request.statusChangedAt),
+        confirmedAt: request.confirmedAt ? new Date(request.confirmedAt) : null,
         stateVersion: { increment: 1 },
       },
     })
@@ -356,6 +364,9 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       snapshot: row.candidateSnapshot as FamilyAgreementSnapshot,
       proposedFor: row.proposedFor.toISOString(),
       confirmedFor: row.confirmedFor ? row.confirmedFor.toISOString() : null,
+      proposedAt: row.proposedAt.toISOString(),
+      statusChangedAt: row.statusChangedAt ? row.statusChangedAt.toISOString() : null,
+      confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
       status: row.status as StoredFamilyAgreement['status'],
       stateVersion: row.stateVersion,
       ...(row.materializedTaskId

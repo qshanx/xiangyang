@@ -81,6 +81,25 @@ test('畸形响应一律拒绝，不进入视图', async () => {
     get: { ...todayPlanPayload, version: 0 },
   }))
   await assert.rejects(badVersion.readTodayPlan(), /learning_plan_invalid_response/)
+
+  // 约定缺少服务端权威时间字段同样拒绝
+  const badAgreement = createLearningPlanHttpAdapter(httpStub({
+    get: { agreements: [{
+      agreementRef: 'family-agreement:7',
+      itemRef: 'unmastered:knowledge-point:5',
+      parentRef: 'parent:3',
+      learnerRef: 'student:8',
+      title: '巩固练习：分数乘法',
+      description: null,
+      proposedFor: '2026-08-26T11:00:00.000Z',
+      confirmedFor: null,
+      statusChangedAt: null,
+      confirmedAt: null,
+      status: 'proposed',
+      stateVersion: 1,
+    }] },
+  }))
+  await assert.rejects(badAgreement.listFamilyAgreements(), /learning_plan_invalid_response/)
 })
 
 test('普通候选先 commit 再进入学习路由；已有任务的候选不重复 commit', async () => {
@@ -123,13 +142,16 @@ test('家庭约定三种回应的解码与动作约束', async () => {
     description: null,
     proposedFor: '2026-08-26T11:00:00.000Z',
     confirmedFor: null,
+    proposedAt: '2026-08-26T02:00:00.000Z',
+    statusChangedAt: null,
+    confirmedAt: null,
     status: 'proposed',
     stateVersion: 1,
   }
   const http = httpStub({ get: { agreements: [
     base,
-    { ...base, agreementRef: 'family-agreement:8', status: 'confirmed', confirmedFor: '2026-08-26T11:00:00.000Z', stateVersion: 2 },
-    { ...base, agreementRef: 'family-agreement:9', status: 'invalidated', stateVersion: 2 },
+    { ...base, agreementRef: 'family-agreement:8', status: 'confirmed', confirmedFor: '2026-08-26T11:00:00.000Z', statusChangedAt: '2026-08-26T03:00:00.000Z', confirmedAt: '2026-08-26T03:00:00.000Z', stateVersion: 2 },
+    { ...base, agreementRef: 'family-agreement:9', status: 'invalidated', statusChangedAt: '2026-08-26T04:00:00.000Z', stateVersion: 2 },
   ] } })
   const adapter = createLearningPlanHttpAdapter(http)
   const agreements = await adapter.listFamilyAgreements()
@@ -150,6 +172,9 @@ test('reschedule 必须携带合法时间；confirm/reject 不带 scheduledFor',
     description: null,
     proposedFor: '2026-08-26T11:00:00.000Z',
     confirmedFor: '2026-08-27T11:30:00.000Z',
+    proposedAt: '2026-08-26T02:00:00.000Z',
+    statusChangedAt: '2026-08-26T04:00:00.000Z',
+    confirmedAt: '2026-08-26T04:00:00.000Z',
     status: 'confirmed',
     stateVersion: 2,
   } })
@@ -194,6 +219,9 @@ test('家长候选列表与提议约定的路径和幂等键', async () => {
       description: null,
       proposedFor: '2026-08-26T11:00:00.000Z',
       confirmedFor: null,
+      proposedAt: '2026-08-26T02:00:00.000Z',
+      statusChangedAt: null,
+      confirmedAt: null,
       status: 'proposed',
       stateVersion: 1,
     },

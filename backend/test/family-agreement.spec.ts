@@ -95,12 +95,15 @@ test('confirm：确认后物化任务、生成 family_agreement_confirmed 新版
   const confirmed = await plan.dispatch({
     type: 'respond_family_agreement',
     actor: student,
-    context: commandContext('fa-confirm-resp'),
+    context: commandContext('fa-confirm-resp', '2026-08-26T03:00:00.000Z'),
     agreementRef: proposed.agreementRef,
     decision: 'confirm',
   })
   assert.equal(confirmed.status, 'confirmed')
   assert.equal(confirmed.confirmedFor, '2026-08-26T11:00:00.000Z')
+  assert.equal(confirmed.proposedAt, NOW)
+  assert.equal(confirmed.statusChangedAt, '2026-08-26T03:00:00.000Z')
+  assert.equal(confirmed.confirmedAt, '2026-08-26T03:00:00.000Z')
   assert.match(confirmed.taskRef || '', /^daily-task:9\d{5}$/)
   assert.equal(confirmed.replayed, false)
 
@@ -129,6 +132,10 @@ test('confirm：确认后物化任务、生成 family_agreement_confirmed 新版
   assert.equal(replayed.status, 'confirmed')
   assert.equal(replayed.taskRef, confirmed.taskRef)
   assert.equal(replayed.replayed, true)
+  // 重放不改变权威状态时间
+  assert.equal(replayed.proposedAt, NOW)
+  assert.equal(replayed.statusChangedAt, '2026-08-26T03:00:00.000Z')
+  assert.equal(replayed.confirmedAt, '2026-08-26T03:00:00.000Z')
 })
 
 test('引用既有任务的候选确认后不新建任务，直接复用既有 taskRef', async () => {
@@ -157,13 +164,18 @@ test('reschedule：确认时间改为学生给出的新时间', async () => {
   const rescheduled = await plan.dispatch({
     type: 'respond_family_agreement',
     actor: student,
-    context: commandContext('fa-reschedule-resp'),
+    context: commandContext('fa-reschedule-resp', '2026-08-26T04:00:00.000Z'),
     agreementRef: proposed.agreementRef,
     decision: 'reschedule',
     scheduledFor: '2026-08-27T11:30:00.000Z',
   })
   assert.equal(rescheduled.status, 'confirmed')
+  // 改期保留最初 proposedFor 与最终 confirmedFor；确认时刻为改期发生的服务端时间
+  assert.equal(rescheduled.proposedFor, '2026-08-26T11:00:00.000Z')
   assert.equal(rescheduled.confirmedFor, '2026-08-27T11:30:00.000Z')
+  assert.equal(rescheduled.proposedAt, NOW)
+  assert.equal(rescheduled.statusChangedAt, '2026-08-26T04:00:00.000Z')
+  assert.equal(rescheduled.confirmedAt, '2026-08-26T04:00:00.000Z')
   assert.ok(rescheduled.taskRef)
 })
 
@@ -299,9 +311,63 @@ test('提议幂等：同键同载荷返回原约定，同键不同载荷报幂�
   const replayed = await propose(plan, 'fa-idem')
   assert.equal(replayed.agreementRef, first.agreementRef)
   assert.equal(replayed.replayed, true)
+  // 同键重放不改变 proposedAt 等既有状态事实
+  assert.equal(replayed.proposedAt, first.proposedAt)
+  assert.equal(replayed.statusChangedAt, null)
 
   await assert.rejects(
     propose(plan, 'fa-idem', 'unmastered:knowledge-point:5', '2026-08-26T12:00:00.000Z'),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
   )
+})
+
+test('权威状态时间：proposedAt 为提议服务端时间，statusChangedAt 只在实际迁移时写入，纯读取不改变', async () => {
+  const { plan } = setup()
+  const proposed = await propose(plan, 'fa-ts', 'unmastered:knowledge-point:5', '2026-08-26T11:00:00.000Z')
+  // 初始 proposed：proposedAt 为命令服务端时间，statusChangedAt/confirmedAt 为空
+  assert.equal(proposed.proposedAt, NOW)
+  assert.equal(proposed.statusChangedAt, null)
+  assert.equal(proposed.confirmedAt, null)
+
+  // 纯读取不产生任何状态时间变化
+  const before = await plan.read({
+    view: 'learner_family_agreements',
+    actor: student,
+    context: queryContext('2026-08-26T05:00:00.000Z'),
+  })
+  const read = before.agreements.find(entry => entry.agreementRef === proposed.agreementRef)
+  assert.equal(read?.proposedAt, NOW)
+  assert.equal(read?.statusChangedAt, null)
+  assert.equal(read?.confirmedAt, null)
+
+  // rejected：statusChangedAt 为实际迁移的服务端时间，confirmedAt 保持空
+  const rejected = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-ts-resp', '2026-08-26T06:00:00.000Z'),
+    agreementRef: proposed.agreementRef,
+    decision: 'reject',
+  })
+  assert.equal(rejected.status, 'rejected')
+  assert.equal(rejected.proposedAt, NOW)
+  assert.equal(rejected.statusChangedAt, '2026-08-26T06:00:00.000Z')
+  assert.equal(rejected.confirmedAt, null)
+  assert.equal(rejected.confirmedFor, null)
+
+  // 惰性 invalidated：读取触发真实状态迁移时才写入 statusChangedAt
+  plan.candidateSource.setCandidates([candidate({ candidateKey: 'unmastered:knowledge-point:6' })])
+  const second = await propose(plan, 'fa-ts-lazy', 'unmastered:knowledge-point:6')
+  plan.candidateSource.setCandidates([])
+  const after = await plan.read({
+    view: 'learner_family_agreements',
+    actor: student,
+    context: queryContext('2026-08-26T07:00:00.000Z'),
+  })
+  const lazy = after.agreements.find(entry => entry.agreementRef === second.agreementRef)
+  assert.equal(lazy?.status, 'invalidated')
+  assert.equal(lazy?.statusChangedAt, '2026-08-26T07:00:00.000Z')
+  assert.equal(lazy?.confirmedAt, null)
+  // 已 rejected 的约定不被惰性迁移触碰
+  const stillRejected = after.agreements.find(entry => entry.agreementRef === proposed.agreementRef)
+  assert.equal(stillRejected?.statusChangedAt, '2026-08-26T06:00:00.000Z')
 })

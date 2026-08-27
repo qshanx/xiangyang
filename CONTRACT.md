@@ -61,7 +61,7 @@
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
 | GET | `/today-learning` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_today_plan' })` 返回今日学习单 `{ planRef, localDate, timezone, version, changeReason, mainItem, optionalItems }`；main 至多 1 条，optional 可为空数组 |
 | POST | `/today-learning/items/:itemId/commit` | `{ scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'commit_plan_item' })` 把计划项物化为正式任务并返回 `{ kind, itemRef, taskRef, planRef, version, correlationId, replayed }` |
-| GET | `/family-agreements` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_family_agreements' })` 返回 `{ agreements }`，含 `proposed/confirmed/rejected/invalidated` 状态 |
+| GET | `/family-agreements` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_family_agreements' })` 返回 `{ agreements }`，含 `proposed/confirmed/rejected/invalidated` 状态与服务端权威时间 `proposedAt`/`statusChangedAt`/`confirmedAt` |
 | PATCH | `/family-agreements/:agreementId` | `{ decision: 'confirm' \| 'reschedule' \| 'reject', scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'respond_family_agreement' })` 响应家庭约定；确认/改期会物化正式任务并触发当日 replan |
 | GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态 |
 | POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正；返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；有候选时追加 `variantPractice` |
@@ -351,6 +351,7 @@ interface LearningPlan {
 - 计划项不是任务。`commit_plan_item` 与家庭约定 `confirm/reschedule` 通过 Intervention `materialize_plan_item` 窄命令物化正式任务；任务完成仍只由 `Intervention.complete_task` 写状态。`task_completed` 事件经 `LearningEvents` 提交后订阅触发当日 replan（主项完成或更高优先级候选出现时版本递增）。
 - 并发安全：同一学生的 replan 在 Prisma 事务内以 `pg_advisory_xact_lock(20260826, learnerId)` 串行；所有 dispatch 幂等（相同幂等键/相同 `itemRef` 返回原结果并标记 `replayed`）。
 - 授权边界：学生只能读/写本人计划与约定；家长 `guardian_action_candidates`/`propose_family_agreement` 必须先经 LearningAccess 证明已确认绑定，越权统一 `forbidden`，不暴露关系细节。教师端本票不暴露计划路由。
+- 家庭约定时间语义（支撑 #65 家长只读状态追踪）：`proposedAt` 为提议成功写入的服务端时间，初始状态 `proposed`；`statusChangedAt` 只在状态实际离开 `proposed`（进入 confirmed/rejected/invalidated）时写入服务端业务时间，初始为 null；`confirmedAt` 与 `confirmedFor` 仅 confirmed 有值，改期保留最初 `proposedFor` 与最终 `confirmedFor`。同键重放、并发状态收敛和纯读取不得改变 `proposedAt`/`statusChangedAt` 或其他既有状态事实；客户端不得自行推断这些时间。
 - 持久化为纯新增三张表（migration `20260826190000_add_learning_plan`），不改既有表；回滚等价于 drop 三表并回退代码，旧 `/student/daily-tasks` 兼容入口不受影响。
 
 ## P1-C V2 Chat Gateway 试点契约

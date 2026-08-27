@@ -1472,7 +1472,9 @@ model FamilyAgreement {
   idempotencyKey     String    @map("idempotency_key") @db.VarChar(100)
   commandFingerprint String    @map("command_fingerprint") @db.VarChar(64)
   materializedTaskId Int?      @map("materialized_task_id")
-  respondedAt        DateTime? @map("responded_at")
+  proposedAt         DateTime  @map("proposed_at")
+  statusChangedAt    DateTime? @map("status_changed_at")
+  confirmedAt        DateTime? @map("confirmed_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 

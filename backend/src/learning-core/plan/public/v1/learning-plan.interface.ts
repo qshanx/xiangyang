@@ -105,6 +105,12 @@ export type FamilyAgreementView = {
   description: string | null
   proposedFor: string
   confirmedFor: string | null
+  /** 服务端权威时间：提议成功写入时刻；重放与纯读取不改变。 */
+  proposedAt: string
+  /** 状态实际离开 proposed 的服务端业务时间；proposed 状态为 null。 */
+  statusChangedAt: string | null
+  /** 仅 confirmed 有值；改期保留最初 proposedFor 与最终 confirmedFor。 */
+  confirmedAt: string | null
   status: FamilyAgreementStatus
   stateVersion: number
 }
@@ -172,6 +178,9 @@ export type FamilyAgreementOutcome = {
   status: FamilyAgreementStatus
   proposedFor: string
   confirmedFor: string | null
+  proposedAt: string
+  statusChangedAt: string | null
+  confirmedAt: string | null
   taskRef?: string
   stateVersion: number
   correlationId: string
