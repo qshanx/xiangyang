@@ -9,6 +9,7 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 const PAGES = {
   'teacher-projects': { user: 'admin', role: 'teacher', path: '/teacher/projects' },
+  'teacher-dashboard-admin': { user: 'admin', role: 'teacher', path: '/teacher/dashboard' },
   'teacher-dashboard': { user: 'tea2', role: 'teacher', path: '/teacher/dashboard' },
   'student-dashboard': { user: 'teststudent', role: 'student', path: '/student/dashboard' },
   'student-practice': { user: 'teststudent', role: 'student', path: '/student/practice' },
