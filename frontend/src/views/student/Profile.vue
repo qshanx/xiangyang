@@ -130,15 +130,17 @@ async function loadStats() {
     getWrongQuestions(),
   ])
   if (dashboard.status === 'fulfilled') {
-    const v = dashboard.value?.data?.summary?.streakDays
+    const body = dashboard.value as unknown as { summary?: { streakDays?: unknown } }
+    const v = body.summary?.streakDays
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) stats.streakDays = v
   }
   if (analysis.status === 'fulfilled') {
-    const v = analysis.value?.data?.stats?.lessonCount
+    const body = analysis.value as unknown as { stats?: { lessonCount?: unknown } }
+    const v = body.stats?.lessonCount
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) stats.completedLessons = v
   }
   if (wrongQuestions.status === 'fulfilled') {
-    const items = wrongQuestions.value?.data
+    const items = wrongQuestions.value
     if (Array.isArray(items)) {
       try {
         stats.wrongCount = items.map(toWrongQuestionView).filter(w => !w.isResolved).length
