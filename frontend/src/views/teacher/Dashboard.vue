@@ -161,16 +161,16 @@ type LearnerOption = {
 }
 type StageKey = 'needsReinforcement' | 'awaitingTeachback' | 'initialMastery' | 'stableMastery'
 type WorklistLearner = {
-  learnerRef: string
-  displayName: string
-  attention: 'needs_reinforcement' | 'awaiting_teachback' | 'insufficient_data' | 'none'
-  stages: Record<StageKey, number>
+  readonly learnerRef: string
+  readonly displayName: string
+  readonly attention: 'needs_reinforcement' | 'awaiting_teachback' | 'insufficient_data' | 'none'
+  readonly stages: Readonly<Record<StageKey, number>>
 }
 
 const { state: rosterState, refresh: loadRoster } = createAuthorizedLearningLearnerListResource(
   () => learningInsightHttpAdapter.listAuthorizedLearners(),
 )
-const learners = computed<LearnerOption[]>(() => rosterState.value.status === 'loaded'
+const learners = computed<readonly LearnerOption[]>(() => rosterState.value.status === 'loaded'
   ? rosterState.value.result.learners
   : [])
 
@@ -201,7 +201,7 @@ const worklistFailed = computed(() =>
   || (rosterState.value.status === 'loaded' && learners.value.length === 0)
   || worklistState.value.status === 'failed')
 
-const worklistLearners = computed<WorklistLearner[]>(() => (worklist.value?.learners ?? []) as WorklistLearner[])
+const worklistLearners = computed<readonly WorklistLearner[]>(() => worklist.value?.learners ?? [])
 
 watch(selectedClass, current => { if (current !== null) refreshWorklist() }, { immediate: true })
 
@@ -268,7 +268,7 @@ const visibleAdvice = computed(() => adviceItems.value.filter(i => !dismissed.va
 function dismiss(key: string) {
   dismissed.value = new Set([...dismissed.value, key])
 }
-function namesPreview(list: WorklistLearner[]): string {
+function namesPreview(list: readonly WorklistLearner[]): string {
   const names = list.slice(0, 3).map(l => l.displayName).join('、')
   return list.length > 3 ? `${names} 等 ${list.length} 人` : names
 }
