@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+process.env.JWT_SECRET ??= 'learning-core-nest-assembly-secret'
 import { Global, Module } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import { LearningCoreNestModule } from '../src/learning-core/learning-core.nest-module'
@@ -7,6 +8,7 @@ import {
   CONTENT_CATALOG,
   CONTENT_SUPPLY,
   INTERVENTION,
+  PARENT_TASK_SUMMARY,
   LEARNING_PLAN,
   LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
@@ -14,6 +16,7 @@ import {
   type ContentCatalog,
   type ContentSupply,
   type Intervention,
+  type ParentTaskSummary,
   type LearningPlan,
   type LearnerCourseProgress,
   type LearnerCourseJourney,
@@ -27,6 +30,7 @@ const FUTURE_MODULE_COURSE_PROGRESS = Symbol('FUTURE_MODULE_COURSE_PROGRESS')
 const FUTURE_MODULE_COURSE_JOURNEY = Symbol('FUTURE_MODULE_COURSE_JOURNEY')
 const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
 const FUTURE_MODULE_LEARNING_PLAN = Symbol('FUTURE_MODULE_LEARNING_PLAN')
+const FUTURE_MODULE_PARENT_TASK_SUMMARY = Symbol('FUTURE_MODULE_PARENT_TASK_SUMMARY')
 
 let task = {
   id: 77,
@@ -200,6 +204,11 @@ class TestDatabaseModule {}
       useFactory: (plan: LearningPlan) => plan,
       inject: [LEARNING_PLAN],
     },
+    {
+      provide: FUTURE_MODULE_PARENT_TASK_SUMMARY,
+      useFactory: (summary: ParentTaskSummary) => summary,
+      inject: [PARENT_TASK_SUMMARY],
+    },
   ],
 })
 class FutureModule {}
@@ -208,6 +217,17 @@ class FutureModule {}
   imports: [TestDatabaseModule, FutureModule],
 })
 class TestApplicationModule {}
+
+test('a future Nest Module resolves ParentTaskSummary from LearningCoreNestModule', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const summary = application.get<ParentTaskSummary>(FUTURE_MODULE_PARENT_TASK_SUMMARY)
+    assert.equal(typeof summary.list, 'function')
+    assert.equal(typeof summary.read, 'function')
+  } finally {
+    await application.close()
+  }
+})
 
 test('a future Nest Module completes a lesson through LearnerCourseProgress', async () => {
   const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })

@@ -27,6 +27,14 @@ import { createPrismaTeacherTaskStore } from '../teacher-task/adapters/prisma-te
 import { TeacherTaskAssignmentHandler } from '../teacher-task/implementation/teacher-task-assignment-handler'
 import { PrismaTeacherTaskContentScopeValidator } from '../teacher-task/adapters/prisma-teacher-task-content-scope-validator'
 import { PrismaContentAccessAdapter } from '../content/adapters/prisma-content-access'
+import {
+  PARENT_TASK_SUMMARY_REMINDER_READER,
+  PARENT_TASK_SUMMARY_TASK_READER,
+} from './public/v1'
+import {
+  PrismaParentTaskSummaryReminderReader,
+  PrismaParentTaskSummaryTaskReader,
+} from './adapters/prisma/prisma-parent-task-summary-readers'
 
 @Module({
   imports: [LearningEvidenceNestModule, LearningAccessNestModule],
@@ -58,7 +66,15 @@ import { PrismaContentAccessAdapter } from '../content/adapters/prisma-content-a
       ))
     ),
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS],
+  }, {
+    provide: PARENT_TASK_SUMMARY_REMINDER_READER,
+    useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryReminderReader(prisma),
+    inject: ['PRISMA'],
+  }, {
+    provide: PARENT_TASK_SUMMARY_TASK_READER,
+    useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryTaskReader(prisma),
+    inject: ['PRISMA'],
   }],
-  exports: [INTERVENTION],
+  exports: [INTERVENTION, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER],
 })
 export class InterventionNestModule {}
