@@ -301,7 +301,13 @@ export class AuthService {
     rememberMe: boolean,
   ): Promise<string> {
     const dbUser = await this.prisma.user.findUnique({ where: { id: user.id }, select: { tokenVersion: true } })
-    const payload = { sub: user.id, username: user.username, tver: dbUser?.tokenVersion || 1, activeRole }
+    const payload = {
+      sub: user.id,
+      username: user.username,
+      tver: dbUser?.tokenVersion || 1,
+      type: 'access' as const,
+      activeRole,
+    }
     return this.jwtService.sign(payload, {
       expiresIn: rememberMe ? '30d' : '7d',
     })

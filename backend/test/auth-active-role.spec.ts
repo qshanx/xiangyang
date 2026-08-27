@@ -76,6 +76,8 @@ test('multi-role login binds both credentials to the server-confirmed requested 
   assert.deepEqual(result.availableRoles, ['student', 'parent'])
   assert.deepEqual(result.roles, ['parent'])
   assert.deepEqual(result.permissions, ['parent.read'])
+  assert.equal(JSON.parse(result.accessToken).type, 'access')
+  assert.equal(JSON.parse(result.refreshToken).type, 'refresh')
   assert.equal(JSON.parse(result.accessToken).activeRole, 'parent')
   assert.equal(JSON.parse(result.refreshToken).activeRole, 'parent')
 })
@@ -119,7 +121,21 @@ test('refresh rejects credentials whose bound role is no longer assigned', async
   await assert.rejects(service.refresh({ refreshToken }), UnauthorizedException)
 })
 
-test('JWT validation exposes only the bound role permissions and rejects a revoked role', async () => {
+test('refresh accepts only role-bound refresh credentials', async () => {
+  const service = new AuthService(createPrisma() as any, createJwtService() as any)
+
+  await assert.rejects(service.refresh({
+    refreshToken: JSON.stringify({
+      sub: user.id,
+      username: user.username,
+      tver: user.tokenVersion,
+      type: 'access',
+      activeRole: 'parent',
+    }),
+  }), UnauthorizedException)
+})
+
+test('JWT validation accepts only role-bound access credentials', async () => {
   const strategy = new JwtStrategy({
     user: {
       findUnique: async () => ({ ...user, roles: roleRows }),
@@ -130,6 +146,7 @@ test('JWT validation exposes only the bound role permissions and rejects a revok
     sub: user.id,
     username: user.username,
     tver: user.tokenVersion,
+    type: 'access',
     activeRole: 'parent',
   })
 
@@ -141,6 +158,22 @@ test('JWT validation exposes only the bound role permissions and rejects a revok
     sub: user.id,
     username: user.username,
     tver: user.tokenVersion,
+    type: 'refresh',
+    activeRole: 'parent',
+  } as any), UnauthorizedException)
+
+  await assert.rejects(strategy.validate({
+    sub: user.id,
+    username: user.username,
+    tver: user.tokenVersion,
+    activeRole: 'parent',
+  } as any), UnauthorizedException)
+
+  await assert.rejects(strategy.validate({
+    sub: user.id,
+    username: user.username,
+    tver: user.tokenVersion,
+    type: 'access',
     activeRole: 'teacher',
   }), UnauthorizedException)
 })

@@ -2,6 +2,15 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { UserRole } from '@/types'
 import request, { setSessionInvalidationHandler } from '@/api/request'
+import {
+  beginSessionTransition,
+  captureSessionEpoch,
+  commitSessionEpoch,
+  completeSessionTransition,
+  invalidateSessionEpoch,
+  isSessionEpochCurrent,
+  type SessionTransition,
+} from '@/modules/auth-session'
 
 type ServerSession = {
   accessToken?: string
@@ -39,6 +48,7 @@ export const useAuthStore = defineStore('auth', () => {
   const selectedRole = computed<UserRole>(() => toUserRole(activeRole.value))
 
   function clearSession() {
+    invalidateSessionEpoch()
     token.value = ''
     refreshToken.value = ''
     activeRole.value = ''
@@ -50,8 +60,25 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem('xy-role')
   }
 
-  function applySession(response: any) {
+  function applySession(response: any, epoch = captureSessionEpoch()) {
     const session = unwrapSession(response)
+    const applied = commitSessionEpoch(epoch, () => writeSession(session))
+    if (!applied) {
+      throw new Error('会话已失效')
+    }
+    return session
+  }
+
+  function applyTransitionSession(response: any, transition: SessionTransition) {
+    const session = unwrapSession(response)
+    const applied = completeSessionTransition(transition, () => writeSession(session))
+    if (!applied) {
+      throw new Error('会话已失效')
+    }
+    return session
+  }
+
+  function writeSession(session: ServerSession) {
     if (session.accessToken) {
       token.value = session.accessToken
       localStorage.setItem('xy-token', session.accessToken)
@@ -64,7 +91,6 @@ export const useAuthStore = defineStore('auth', () => {
     availableRoles.value = session.availableRoles
     localStorage.setItem('xy-role', toUserRole(session.activeRole))
     sessionChecked.value = true
-    return session
   }
 
   setSessionInvalidationHandler(clearSession)
@@ -72,16 +98,18 @@ export const useAuthStore = defineStore('auth', () => {
   function setRememberMe(value: boolean) { rememberMe.value = value }
 
   async function login(params: { account: string; password: string; role: UserRole; remember?: boolean }) {
+    const epoch = captureSessionEpoch()
     const response = await request.post('/auth/login', {
       username: params.account,
       password: params.password,
       rememberMe: params.remember ?? rememberMe.value,
       role: params.role,
     })
-    return applySession(response)
+    return applySession(response, epoch)
   }
 
   async function register(params: any) {
+    const epoch = captureSessionEpoch()
     const response = await request.post('/auth/register', {
       username: params.phone,
       password: params.password,
@@ -98,7 +126,7 @@ export const useAuthStore = defineStore('auth', () => {
       } : {}),
     })
     const result = response?.data || response
-    return result?.accessToken ? applySession(result) : result
+    return result?.accessToken ? applySession(result, epoch) : result
   }
 
   async function restoreSession() {
@@ -107,17 +135,24 @@ export const useAuthStore = defineStore('auth', () => {
       clearSession()
       return false
     }
+    const epoch = captureSessionEpoch()
     try {
-      applySession(await request.get('/auth/me'))
+      applySession(await request.get('/auth/me'), epoch)
       return true
     } catch (error) {
-      clearSession()
+      if (isSessionEpochCurrent(epoch)) clearSession()
       throw error
     }
   }
 
   async function switchActiveRole(role: string) {
-    return applySession(await request.post('/auth/active-role', { role }))
+    const transition = beginSessionTransition()
+    try {
+      return applyTransitionSession(await request.post('/auth/active-role', { role }), transition)
+    } catch (error) {
+      clearSession()
+      throw error
+    }
   }
 
   function logout() { clearSession() }

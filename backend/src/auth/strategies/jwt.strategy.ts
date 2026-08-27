@@ -7,6 +7,7 @@ import { PrismaClient } from '@prisma/client'
 export interface JwtPayload {
   sub: number
   username: string
+  type: 'access'
   activeRole: string
   tver?: number
   iat?: number
@@ -29,6 +30,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload) {
+    if (payload.type !== 'access') {
+      throw new UnauthorizedException('登录凭据类型无效，请重新登录')
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
       include: {

@@ -39,13 +39,13 @@
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | POST | `/register` | 学生 `{ username, password, name, phone, role: 'student', gradeId? }`；教师保持既有审核入口 | 学生原子创建一个用户、学生档案和 `student + parent` 两条角色，不创建亲子关系；返回绑定 `student` 的双 Token、`activeRole`、`availableRoles`。公开 `parent` 注册拒绝，既有家长账号可登录 |
-| POST | `/login` | `{ username, password, role?, rememberMe? }` | `role` 只是请求，服务端按数据库角色确认；多角色账号缺少角色或请求未拥有角色时拒绝。返回 access/refresh Token、单一 `activeRole`、全部 `availableRoles`、仅当前角色的 `roles` 与 `permissions` |
+| POST | `/login` | `{ username, password, role?, rememberMe? }` | `role` 只是请求，服务端按数据库角色确认；多角色账号缺少角色或请求未拥有角色时拒绝。返回 `type=access` 的 access Token、`type=refresh` 的 refresh Token、单一 `activeRole`、全部 `availableRoles`、仅当前角色的 `roles` 与 `permissions` |
 | POST | `/refresh` | `{ refreshToken }` | refresh Token 必须为 `type=refresh` 且绑定仍有效的 `activeRole/tokenVersion`；重新签发双 Token并返回同一角色会话，角色已撤销时拒绝 |
 | GET | `/me` | Bearer Token | 每请求复核账号、`tokenVersion` 和 `activeRole` 后返回当前用户、`activeRole`、`availableRoles` 与当前角色权限 |
-| POST | `/active-role` | Bearer Token + `{ role }` | 重新校验目标数据库角色，签发替换用 access/refresh Token；失败不改变前端会话 |
+| POST | `/active-role` | Bearer Token + `{ role }` | 切换期间前端在 Axios 本地拒绝任何普通资源 HTTP 请求，旧 Token 只随本请求发送；服务端重新校验目标数据库角色，成功时原子替换 access/refresh Token 并释放新会话；失败、401 或登出清空会话 |
 
-- access/refresh Token 都绑定一个实际 `activeRole`。旧 Token、缺失角色、角色已撤销或角色端不匹配均失败关闭；`/student*` 只接受 `activeRole=student`，`/parent*` 只接受 `activeRole=parent`。
-- `availableRoles` 是可发起切换的集合，不是当前权限；兼容字段 `roles` 只含 `activeRole`。前端 `xy-role` 只是显示镜像，启动必须先用 `/auth/me` 恢复；401 清除 access/refresh Token、角色镜像和 Pinia 会话。
+- access/refresh Token 都绑定一个实际 `activeRole`，且类型严格分离：Bearer/JwtStrategy 只接受 `type=access`，`/refresh` 只接受 `type=refresh`。旧 Token、缺失类型或角色、角色已撤销或角色端不匹配均失败关闭；`/student*` 只接受 `activeRole=student`，`/parent*` 只接受 `activeRole=parent`。
+- `availableRoles` 是可发起切换的集合，不是当前权限；兼容字段 `roles` 只含 `activeRole`。前端 `xy-role` 只是显示镜像，启动必须先用 `/auth/me` 恢复；切换开始进入 session transition，Axios 在本地拒绝所有普通资源 HTTP 请求，旧 Token 只在该原子切换完成前随 `/auth/active-role` 请求发送；成功时仅对应响应原子替换双 Token、解除 transition 并创建新 epoch，失败、401 或登出才清除 access/refresh Token、角色镜像和 Pinia 会话。任何旧异步响应不得回填。
 
 ## 当前 V1 契约：`/api/student`
 
@@ -82,6 +82,7 @@
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
+| GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |
 | GET | `/learning-children` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部经 `LearningAccess.listBoundLearners` 返回稳定引用、姓名、`shared_self \| guardian_binding` 和审计引用。共享账号只返回同 ID 本人且不查亲子关系；独立家长返回有效绑定多孩 |
 | GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`。`shared_self` 只允许相同 ID，`guardian_binding` 要求有效绑定；两者都只返回 `guardian_summary`，越权统一拒绝 |
 

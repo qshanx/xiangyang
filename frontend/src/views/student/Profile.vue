@@ -81,8 +81,10 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getStudentProfile, updateStudentProfile, changePassword, getGrades } from '@/api/student'
 import { useStudentStore } from '@/stores/student'
+import { useAuthStore } from '@/stores/auth'
 
 const store = useStudentStore()
+const authStore = useAuthStore()
 const router = useRouter()
 
 const grades = ref<{ id: number; name: string }[]>([])
@@ -158,9 +160,7 @@ async function handleChangePassword() {
     pwdForm.oldPassword = ''; pwdForm.newPassword = ''; pwdForm.confirmPassword = ''
     // 2秒后自动登出，跳转到登录页
     setTimeout(() => {
-      localStorage.removeItem('xy-token')
-      localStorage.removeItem('xy-refresh-token')
-      localStorage.removeItem('xy-role')
+      authStore.logout()
       router.push('/login')
     }, 2000)
   } catch (e: any) {

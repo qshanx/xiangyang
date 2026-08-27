@@ -46,18 +46,20 @@
           <span class="topbar-crumb">HOME / {{ pageCrumb }}</span>
         </div>
         <div class="topbar-right">
-          <label v-if="authStore.availableRoles.length > 1" class="role-switcher">
+          <label v-if="authStore.availableRoles.length > 1" class="role-switcher" :aria-busy="switchingRole">
             <span>当前身份</span>
             <select
               :value="authStore.activeRole"
               :disabled="switchingRole"
               aria-label="切换当前身份"
+              :aria-describedby="switchingRole ? 'role-switch-status' : undefined"
               @change="handleRoleSwitch"
             >
               <option v-for="role in authStore.availableRoles" :key="role" :value="role">
                 {{ roleLabel(role) }}
               </option>
             </select>
+            <span v-if="switchingRole" id="role-switch-status" class="role-switch-status" role="status" aria-live="polite">正在切换身份，请稍候…</span>
           </label>
           <span class="user-avatar" :class="'avatar-' + avatarVariant">☀️</span>
           <span class="user-name">{{ userName }}</span>
@@ -353,6 +355,18 @@ async function handleRoleSwitch(event: Event) {
   color: var(--color-text-primary);
 }
 
+.role-switch-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .user-avatar {
   width: 34px;
   height: 34px;
@@ -444,7 +458,7 @@ async function handleRoleSwitch(event: Event) {
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-crumb { display: none; }
   .topbar-right { gap: 8px; }
-  .role-switcher span { display: none; }
+  .role-switcher > span:first-child { display: none; }
   .user-divider { display: none; }
   .logout-btn { padding: 6px 10px; }
   .content-body { padding: 16px; }
