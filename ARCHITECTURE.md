@@ -10,6 +10,8 @@ LearningUnit 现已接管间隔复测命令和受限读题：`spaced_retest_ques
 
 LearningProjection 已增加班主任班级工作清单：公开查询只含教师 actor、班级稳定引用与追踪上下文。它内部使用经审计的 `LearningAccess.listAuthorizedLearners` 限定班级学生，再聚合各人的同源 LearnerInsight 为需强化、等待阐述、证据积累或无需优先跟进的有序清单。实现不暴露知识点、单题、原始证据或私密对话；未在授权清单中的班级在读取 Insight 前失败关闭。教师 HTTP Adapter 与学情分析页都只消费这条公开投影。教师任务发布在同一授权 roster 内可省略目标（全班），或给出经投影筛选后的学生稳定引用（筛选组/个人）；每名目标学生仍获得独立的 `StudyTasksDaily` 与 LearningEvidence，状态只由 Intervention 管理。
 
+LearningProjection 的 `guardian_wrong_question_summary` 在 LearningAccess 授权后才调用私有窄 Source，聚合家长可读的错题摘要。公开结果仅含目标 `User.name`、学科/知识点名称、去重订正计数与规范 UTC 时间；不含内部 ID、题目、答案、作答、错因、证据或审计内部键。授权拒绝时 Source 零调用；授权后 Source、完整性或时钟异常统一为 unavailable 空集。学生错题本仍是唯一单题复习和订正入口。
+
 家长学习报告的多孩选择同样不复用角色 CRUD：`LearningAccess.listBoundLearners` 只从有效亲子绑定返回启用孩子的稳定引用、姓名和审计引用；家长 HTTP Adapter 不直读 `ParentChild` 或 Prisma。报告页先消费该清单，再以选中的孩子调用既有 `LearningProjection.read`；前端深 Module 负责响应解码与过期响应丢弃，页面不推断学习阶段，也不接触私密学习内容。
 
 认证会话现在绑定一个服务端确认的 `activeRole`。access/refresh Token 分别固定为 `type=access`/`type=refresh`，每请求 `JwtStrategy` 只接受 access；角色端全局 Guard 与前端启动恢复共同保证当前请求只有一个角色及其权限。切换开始进入前端 session transition：Axios 请求拦截器在本地拒绝所有普通 HTTP 请求，不附带旧 Token；当前 Token 只允许完成 `/auth/active-role` 切换请求。仅对应切换响应能原子写入新双 Token、解除 transition 并推进新 epoch。401、登出或切换失败才清空会话，旧请求不得回填凭据或角色页面数据；`availableRoles` 只用于发起切换，不能替代当前授权。普通学生注册在一个用户上写入 `student + parent` 两条角色，默认以学生角色登录；切换角色必须调用 `/auth/active-role` 重新签发双 Token。共享账号的家长视角由 LearningAccess 识别同一用户的 `parent:<id> → student:<id>`，返回 `accessMode=shared_self` 且只给 `guardian_summary`，完全不创建或读取亲子关系记录；前端只显示本人摘要，不显示选择或绑定孩子控件。既有独立家长仍以 `accessMode=guardian_binding` 使用有效关系和多孩清单。详见 ADR-0012。

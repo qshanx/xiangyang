@@ -136,6 +136,7 @@ export class LearningAccessHandler implements LearningAccess {
         'learner_tasks.read',
         'parent_support.send',
         'parent_support.reply',
+        'guardian_wrong_question_summary.read',
       ].includes(query.capability)
       || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
       || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
@@ -245,6 +246,7 @@ export class LearningAccessHandler implements LearningAccess {
       && (
         query.capability === 'learner_insight.read'
         || query.capability === 'parent_support.send'
+        || query.capability === 'guardian_wrong_question_summary.read'
       )
     ) {
       return {

@@ -5,6 +5,7 @@ export type LearningAccessCapability =
   | 'learner_tasks.read'
   | 'parent_support.send'
   | 'parent_support.reply'
+  | 'guardian_wrong_question_summary.read'
 
 export type LearningAccessContext = {
   requestId: string

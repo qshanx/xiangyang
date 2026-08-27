@@ -4,6 +4,8 @@ import { LearningCoreError } from '../../public/v1/errors'
 import type {
   GuardianLearningOverviewProjection,
   GuardianLearningOverviewProjectionQuery,
+  GuardianWrongQuestionSummaryProjection,
+  GuardianWrongQuestionSummaryProjectionQuery,
   IndividualProjectionQuery,
   LearnerDashboardProjection,
   LearnerDashboardProjectionQuery,
@@ -23,6 +25,7 @@ import type {
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { GuardianLearningOverviewSource } from './guardian-learning-overview-source'
+import type { GuardianWrongQuestionSummarySource } from './guardian-wrong-question-summary-source'
 import type { LearnerDashboardSource } from './learner-dashboard-source'
 import type { LearnerStudyAnalysisSource } from './learner-study-analysis-source'
 import type { LearnerPracticeSource } from './learner-practice-source'
@@ -38,16 +41,44 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly learnerStudyAnalysis?: LearnerStudyAnalysisSource,
     private readonly learnerPractice?: LearnerPracticeSource,
     private readonly learnerSyncPractice?: LearnerSyncPracticeSource,
+    private readonly guardianWrongQuestionSummary?: GuardianWrongQuestionSummarySource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
+    if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
     if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
     if (query.view === 'learner_study_analysis') return this.readLearnerStudyAnalysis(query)
     if (query.view === 'learner_practice') return this.readLearnerPractice(query)
     if (query.view === 'learner_sync_practice') return this.readLearnerSyncPractice(query)
     return this.readLearnerInsight(query)
+  }
+
+  private async readGuardianWrongQuestionSummary(
+    query: GuardianWrongQuestionSummaryProjectionQuery,
+  ): Promise<GuardianWrongQuestionSummaryProjection> {
+    this.assertValidGuardianWrongQuestionSummaryQuery(query)
+    let decision: AuthorizationDecision
+    try {
+      decision = await this.access.authorize({ ...query, capability: 'guardian_wrong_question_summary.read' })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '家长错题概览授权暂时不可用')
+    }
+    if (
+      decision.decision === 'deny'
+      || decision.projectionScope !== 'guardian_summary'
+      || decision.capability !== 'guardian_wrong_question_summary.read'
+      || decision.learnerRef !== query.learnerRef
+      || !decision.auditRef.trim()
+    ) throw new LearningCoreError('forbidden', '家长错题概览未获授权')
+    try {
+      const summary = await this.requireGuardianWrongQuestionSummary().read({ learnerRef: query.learnerRef })
+      if (summary.learnerRef !== query.learnerRef) throw new Error('summary learner mismatch')
+      const { learnerRef: _learnerRef, ...sourceOutput } = summary
+      const safe = this.readGuardianWrongQuestionSummaryOutput(sourceOutput)
+      return { ...safe, view: 'guardian_wrong_question_summary', scope: 'guardian_summary', learnerRef: query.learnerRef, accessAuditRef: decision.auditRef }
+    } catch { return { freshness: 'unavailable', subjects: [], view: 'guardian_wrong_question_summary', scope: 'guardian_summary', learnerRef: query.learnerRef, accessAuditRef: decision.auditRef } }
   }
 
   private async readLearnerPractice(query: LearnerPracticeProjectionQuery): Promise<LearnerPracticeProjection> {
@@ -471,6 +502,16 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private assertValidGuardianWrongQuestionSummaryQuery(query: GuardianWrongQuestionSummaryProjectionQuery): void {
+    if (
+      query.view !== 'guardian_wrong_question_summary' || query.actor.role !== 'parent'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')
+      || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
+      || !query.context.requestId.trim() || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) throw new LearningCoreError('invalid_command', '家长错题概览查询无效')
+  }
+
   private assertValidTeacherWorklistQuery(query: TeacherWorklistProjectionQuery): void {
     if (
       query.actor.role !== 'teacher'
@@ -531,6 +572,30 @@ export class LearningProjectionHandler implements LearningProjection {
     }
     return this.guardianOverview
   }
+
+  private requireGuardianWrongQuestionSummary(): GuardianWrongQuestionSummarySource {
+    if (!this.guardianWrongQuestionSummary) throw new LearningCoreError('dependency_unavailable', '家长错题概览模块暂时不可用')
+    return this.guardianWrongQuestionSummary
+  }
+
+  private readGuardianWrongQuestionSummaryOutput(value: unknown): { freshness: 'unavailable'; subjects: [] } | {
+    child: { displayName: string }; generatedAt: string; freshness: 'current'; subjects: Array<{ subject: string; totalWrong: number; pendingCorrection: number; corrected: number; unclassifiedWrong: number; updatedAt: string; knowledgePoints: Array<{ name: string; totalWrong: number; pendingCorrection: number; corrected: number; updatedAt: string }> }>
+  } {
+    if (this.isExactRecord(value, ['freshness', 'subjects']) && value.freshness === 'unavailable' && Array.isArray(value.subjects) && value.subjects.length === 0) return { freshness: 'unavailable', subjects: [] }
+    if (!this.isExactRecord(value, ['child', 'generatedAt', 'freshness', 'subjects']) || value.freshness !== 'current' || !this.isExactRecord(value.child, ['displayName']) || !this.nonBlank(value.child.displayName) || !this.isCanonicalUtcInstant(value.generatedAt as string) || !Array.isArray(value.subjects)) throw new Error('invalid summary')
+    const generatedAt = value.generatedAt as string
+    const displayName = value.child.displayName as string
+    const subjects = value.subjects.map(subject => {
+      if (!this.isExactRecord(subject, ['subject', 'totalWrong', 'pendingCorrection', 'corrected', 'unclassifiedWrong', 'updatedAt', 'knowledgePoints']) || !this.nonBlank(subject.subject) || !this.count(subject.totalWrong) || !this.count(subject.pendingCorrection) || !this.count(subject.corrected) || !this.count(subject.unclassifiedWrong) || subject.totalWrong !== subject.pendingCorrection + subject.corrected || subject.unclassifiedWrong > subject.totalWrong || !this.isCanonicalUtcInstant(subject.updatedAt as string) || !Array.isArray(subject.knowledgePoints)) throw new Error('invalid subject')
+      const knowledgePoints = subject.knowledgePoints.map(point => { if (!this.isExactRecord(point, ['name', 'totalWrong', 'pendingCorrection', 'corrected', 'updatedAt']) || !this.nonBlank(point.name) || !this.count(point.totalWrong) || !this.count(point.pendingCorrection) || !this.count(point.corrected) || point.totalWrong !== point.pendingCorrection + point.corrected || !this.isCanonicalUtcInstant(point.updatedAt as string)) throw new Error('invalid point'); return { name: point.name.trim(), totalWrong: point.totalWrong, pendingCorrection: point.pendingCorrection, corrected: point.corrected, updatedAt: point.updatedAt as string } })
+      return { subject: subject.subject.trim(), totalWrong: subject.totalWrong, pendingCorrection: subject.pendingCorrection, corrected: subject.corrected, unclassifiedWrong: subject.unclassifiedWrong, updatedAt: subject.updatedAt as string, knowledgePoints }
+    })
+    return { child: { displayName: displayName.trim() }, generatedAt, freshness: 'current', subjects }
+  }
+
+  private isExactRecord(value: unknown, keys: string[]): value is Record<string, unknown> { return typeof value === 'object' && value !== null && Object.keys(value).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key)) }
+  private nonBlank(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
+  private count(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 
   private requireLearnerDashboard(): LearnerDashboardSource {
     if (!this.learnerDashboard) {

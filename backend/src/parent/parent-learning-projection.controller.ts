@@ -56,4 +56,46 @@ export class ParentLearningProjectionController {
     }
   }
 
+  @Get('children/:childId/wrong-question-summary')
+  async getChildWrongQuestionSummary(
+    @Param('childId', ParseIntPipe) childId: number,
+    @Req() req: any,
+  ) {
+    try {
+      if (req.user?.activeRole !== 'parent') {
+        throw new LearningCoreError('forbidden', '仅家长可读取孩子错题概览')
+      }
+      const result = await this.projection.read({
+        view: 'guardian_wrong_question_summary',
+        actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
+        learnerRef: `student:${childId}`,
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'guardian_wrong_question_summary') throw new Error('wrong_question_summary_projection_mismatch')
+      if (result.freshness === 'unavailable') return { freshness: 'unavailable' as const, subjects: [] as [] }
+      return {
+        child: { displayName: result.child.displayName },
+        generatedAt: result.generatedAt,
+        freshness: 'current' as const,
+        subjects: result.subjects.map(subject => ({
+          subject: subject.subject,
+          totalWrong: subject.totalWrong,
+          pendingCorrection: subject.pendingCorrection,
+          corrected: subject.corrected,
+          unclassifiedWrong: subject.unclassifiedWrong,
+          updatedAt: subject.updatedAt,
+          knowledgePoints: subject.knowledgePoints.map(point => ({
+            name: point.name,
+            totalWrong: point.totalWrong,
+            pendingCorrection: point.pendingCorrection,
+            corrected: point.corrected,
+            updatedAt: point.updatedAt,
+          })),
+        })),
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
 }

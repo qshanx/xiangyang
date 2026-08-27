@@ -1,5 +1,5 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
-import { captureSessionEpoch, isSessionEpochCurrent } from './auth-session.ts'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
 
 export type LearningInsightStage =
   | 'insufficient_data'
@@ -75,6 +75,10 @@ export type TeacherWorklist = {
   }>
 }
 
+export type GuardianWrongQuestionSummary =
+  | { child: { displayName: string }; generatedAt: string; freshness: 'current'; subjects: Array<{ subject: string; totalWrong: number; pendingCorrection: number; corrected: number; unclassifiedWrong: number; updatedAt: string; knowledgePoints: Array<{ name: string; totalWrong: number; pendingCorrection: number; corrected: number; updatedAt: string }> }> }
+  | { freshness: 'unavailable'; subjects: [] }
+
 export type AuthorizedLearningLearnerListViewState =
   | { status: 'loading' }
   | { status: 'loaded'; result: AuthorizedLearningLearnerList }
@@ -115,6 +119,7 @@ export type LearningInsightHttpAdapter = {
   listAuthorizedLearners(): Promise<AuthorizedLearningLearnerList>
   listBoundLearners(): Promise<BoundLearningLearnerList>
   readTeacherWorklist(classId: number): Promise<TeacherWorklist>
+  readGuardianWrongQuestionSummary(childId: number, expectedDisplayName: string): Promise<GuardianWrongQuestionSummary>
 }
 
 export type LearningInsightSummary = {
@@ -204,7 +209,35 @@ export function createLearningInsightHttpAdapter(
         classId,
       )
     },
+    async readGuardianWrongQuestionSummary(childId, expectedDisplayName) {
+      if (!Number.isSafeInteger(childId) || childId <= 0 || !expectedDisplayName.trim()) throw new Error('wrong_summary_invalid_request')
+      const result = decodeGuardianWrongQuestionSummary((await request(`/parent/children/${childId}/wrong-question-summary`)).data)
+      if (result.freshness === 'current' && result.child.displayName !== expectedDisplayName.trim()) throw new Error('wrong_summary_child_mismatch')
+      return result
+    },
   }
+}
+
+export function createGuardianWrongQuestionSummaryResource(load: () => Promise<GuardianWrongQuestionSummary>) {
+  const state = ref<
+    | { status: 'loading' }
+    | { status: 'failed' }
+    | { status: 'loaded'; result: GuardianWrongQuestionSummary }
+  >({ status: 'loading' })
+  let run = 0
+  function refresh() {
+    const current = ++run
+    const epoch = captureSessionEpoch()
+    state.value = { status: 'loading' }
+    void load().then(result => {
+      if (current === run && isSessionEpochCurrent(epoch)) state.value = { status: 'loaded', result }
+    }).catch(() => {
+      if (current === run && isSessionEpochCurrent(epoch)) state.value = { status: 'failed' }
+    })
+  }
+  function invalidate() { run += 1; state.value = { status: 'failed' } }
+  const dispose = subscribeSessionEpoch(invalidate)
+  return { state: readonly(state), refresh, invalidate, dispose }
 }
 
 export function createAuthorizedLearningLearnerListResource(
@@ -484,8 +517,26 @@ function decodeTeacherWorklist(value: unknown, classId: number): TeacherWorklist
   }
 }
 
+function decodeGuardianWrongQuestionSummary(value: unknown): GuardianWrongQuestionSummary {
+  if (isExactRecord(value, ['freshness', 'subjects']) && value.freshness === 'unavailable' && Array.isArray(value.subjects) && value.subjects.length === 0) return { freshness: 'unavailable', subjects: [] }
+  if (!isExactRecord(value, ['child', 'generatedAt', 'freshness', 'subjects']) || value.freshness !== 'current' || !isExactRecord(value.child, ['displayName']) || typeof value.child.displayName !== 'string' || !value.child.displayName.trim() || !isCanonicalUtcInstant(value.generatedAt) || !Array.isArray(value.subjects)) throw new Error('wrong_summary_invalid_response')
+  const subjects = value.subjects.map(subject => {
+    if (!isExactRecord(subject, ['subject', 'totalWrong', 'pendingCorrection', 'corrected', 'unclassifiedWrong', 'updatedAt', 'knowledgePoints']) || typeof subject.subject !== 'string' || !subject.subject.trim() || !isCount(subject.totalWrong) || !isCount(subject.pendingCorrection) || !isCount(subject.corrected) || !isCount(subject.unclassifiedWrong) || subject.totalWrong !== subject.pendingCorrection + subject.corrected || subject.unclassifiedWrong > subject.totalWrong || !isCanonicalUtcInstant(subject.updatedAt) || !Array.isArray(subject.knowledgePoints)) throw new Error('wrong_summary_invalid_response')
+    const knowledgePoints = subject.knowledgePoints.map(point => {
+      if (!isExactRecord(point, ['name', 'totalWrong', 'pendingCorrection', 'corrected', 'updatedAt']) || typeof point.name !== 'string' || !point.name.trim() || !isCount(point.totalWrong) || !isCount(point.pendingCorrection) || !isCount(point.corrected) || point.totalWrong !== point.pendingCorrection + point.corrected || !isCanonicalUtcInstant(point.updatedAt)) throw new Error('wrong_summary_invalid_response')
+      return { name: point.name.trim(), totalWrong: point.totalWrong, pendingCorrection: point.pendingCorrection, corrected: point.corrected, updatedAt: point.updatedAt }
+    })
+    return { subject: subject.subject.trim(), totalWrong: subject.totalWrong, pendingCorrection: subject.pendingCorrection, corrected: subject.corrected, unclassifiedWrong: subject.unclassifiedWrong, updatedAt: subject.updatedAt, knowledgePoints }
+  })
+  return { child: { displayName: value.child.displayName.trim() }, generatedAt: value.generatedAt, freshness: 'current', subjects }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function isExactRecord(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return isRecord(value) && Object.keys(value).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key))
 }
 
 function isCanonicalRef(value: unknown, prefix: 'student' | 'class'): value is string {

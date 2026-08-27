@@ -189,7 +189,6 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       select: {
         id: true,
         name: true,
-        username: true,
         status: true,
         roles: { select: { role: { select: { name: true } } } },
       },
@@ -203,7 +202,7 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       && roles.includes('parent')
       && roles.includes('student')
     ) {
-      const displayName = actorUser.name?.trim() || actorUser.username || ''
+      const displayName = actorUser.name?.trim() || ''
       return {
         actorActive: true,
         actorRoles: roles,
@@ -224,7 +223,7 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       },
       select: {
         childId: true,
-        child: { select: { id: true, name: true, username: true } },
+        child: { select: { id: true, name: true } },
       },
       orderBy: { childId: 'asc' },
     })
@@ -233,7 +232,7 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       if (binding.child.id !== binding.childId) {
         throw new Error('learning_access_inconsistent_bound_child')
       }
-      const displayName = binding.child.name?.trim() || binding.child.username
+      const displayName = binding.child.name?.trim() || ''
       if (displayName) learners.push({
         learnerRef: `student:${binding.childId}`,
         displayName,

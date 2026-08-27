@@ -116,6 +116,34 @@ test('角色切换 transition 阻断切换前和切换中资源，只有成功�
   assert.deepEqual(session, { token: 'new-session-resource', activeRole: 'student' })
 })
 
+test('epoch gate 在 transition 和失效的同一调用栈同步通知订阅者', () => {
+  const gate = createSessionEpochGate()
+  const events = []
+  const unsubscribe = gate.subscribe(() => {
+    events.push({ epoch: gate.capture(), transitioning: gate.isTransitioning() })
+  })
+
+  const transition = gate.beginTransition()
+  assert.deepEqual(events, [{ epoch: transition.epoch, transitioning: true }])
+
+  gate.invalidate()
+  assert.deepEqual(events, [
+    { epoch: transition.epoch, transitioning: true },
+    { epoch: transition.epoch + 1, transitioning: false },
+  ])
+
+  const successfulTransition = gate.beginTransition()
+  assert.equal(gate.completeTransition(successfulTransition, () => {}), true)
+  assert.deepEqual(events.slice(-2), [
+    { epoch: successfulTransition.epoch, transitioning: true },
+    { epoch: successfulTransition.epoch + 1, transitioning: false },
+  ])
+
+  unsubscribe()
+  gate.invalidate()
+  assert.equal(events.length, 4)
+})
+
 test('角色切换 transition 只允许 active-role 请求，完成或失效后普通请求恢复', () => {
   const gate = createSessionEpochGate()
 
