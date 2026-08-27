@@ -53,6 +53,8 @@
 | GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
 | POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
+| POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；返回候选、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
+| POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 确认后复用微测判分、错题和证据闭环 |
 | POST | `/lessons/:id/spaced-retest` | `{ taskId, answers }`，`answers` 固定 3 题；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `LearningUnit.submit_spaced_retest` 核对系统调度任务、第 3—7 天窗口、同轮 3/3 微测与费曼阐述；再次 3/3 才返回 `stable_mastery`，任务完成内部委托给 `Intervention.complete_task` |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | GET | `/smart-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_practice', kind: 'smart' })` 返回原有数组 JSON。按历史练习正确率推荐薄弱或巩固课时，不表达掌握阶段 |
@@ -79,6 +81,8 @@
 | POST | `/classes/:classId/learning-tasks` | 任务标题、类型、指引、排期和可选教材范围；可选 `learnerIds: number[]`；必须传 `Idempotency-Key` | 仅认证教师可发布。省略 `learnerIds` 即向授权班级全员发布；传入时仅向该班级授权 roster 中的筛选组或个人发布，重复 ID 去重，班外学生失败关闭。每名目标学生获得独立任务，发布、证据与回放由 `Intervention.dispatch({ type: 'assign' })` 原子处理 |
 | GET | `/classes/:classId/learning-tasks/worklist` | 正整数 `classId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证教师可读；经 `Intervention.progress({ view: 'teacher_task_worklist' })` 返回每个发布批次的待完成、已完成和跳过数，以及后端权威计算的 `completionRate`、稳定排序的 `incompleteLearnerRefs` 与已完成任务的 `effectEvidenceRefs`；Controller/前端不得重算 |
 | POST | `/learning-tasks/:taskId/feedback` | `{ message }`；必须传 `Idempotency-Key` | 仅原发布教师可对已完成任务反馈；学生今日任务投影读取该反馈，反馈事实写入 LearningEvidence |
+| POST | `/students/:studentId/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 仅已验证班主任在文件写入前通过班级授权；与学生入口共用同一 intake Interface |
+| POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 重新验证教师范围后确认；不会创建独立教师学习事实 |
 
 V1 附件的当前形状：
 
@@ -221,6 +225,8 @@ type SourceCitation = {
 interface LearningUnit {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
+  execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
@@ -228,6 +234,10 @@ interface LearningUnit {
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }
 ```
+
+- `prepare_paper_assessment` 只接受学生本人或经班级范围验证的教师，以及单个不超过 10MB 的 PDF/JPEG/PNG/WebP 私有上传引用和 SHA-256 内容哈希。原始字节不进入公开 Interface、LearningEvidence、画像、投影或 AI 网关。
+- 生产 OCR 目标固定为 `http://localhost:3090/ocr`，仅当 `OCR_SERVICE_URL` 精确匹配时启用；不跟随重定向，不发送原文件名，不记录正文，识别完成或失败后删除临时原文件。任何其他目标、目录逃逸、符号链接或超限内容均失败关闭。
+- OCR 结果只是 `candidateRef + text` 待确认候选；只有 `confirm_paper_assessment` 明确提交三道题库 `questionRef + answer` 后，才复用既有微测、错题和追加式证据链。
 
 - `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`。
 - `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。

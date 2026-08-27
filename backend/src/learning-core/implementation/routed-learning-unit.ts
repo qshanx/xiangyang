@@ -1,11 +1,15 @@
 import type {
   AskLearningCommand,
   CorrectionOutcome,
+  ConfirmPaperAssessmentCommand,
   ExplainReasoningCommand,
   LearningOutcome,
   LearningStreamEvent,
   LearningUnit,
   MicroAssessmentOutcome,
+  PaperAssessmentOutcome,
+  PaperAssessmentPreparation,
+  PreparePaperAssessmentCommand,
   SubmitMicroAssessmentCommand,
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
@@ -15,6 +19,7 @@ import type {
   VariantPracticeOutcome,
 } from '../public/v1'
 import type { MicroAssessmentHandler } from './micro-assessment-handler'
+import type { PaperAssessmentHandler } from './paper-assessment-handler'
 import { LearningCoreError } from '../public/v1'
 import type { TeachbackHandler } from './teachback-handler'
 import type { CorrectionHandler } from './correction-handler'
@@ -36,17 +41,26 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly variantPractice?: VariantPracticeHandler,
     private readonly spacedRetest?: SpacedRetestHandler,
     private readonly taskContextResolver?: TaskLearningContextResolver,
+    private readonly paperAssessment?: PaperAssessmentHandler,
   ) {}
 
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
+  execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   async execute(
-    command: AskLearningCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
-  ): Promise<LearningOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
+  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
+    if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment') {
+      if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
+      return command.type === 'prepare_paper_assessment'
+        ? this.paperAssessment.prepare(command)
+        : this.paperAssessment.confirm(command)
+    }
     if (command.type === 'ask') return this.askUnit.execute(await this.bindTaskContext(command))
     if (command.type === 'submit_micro_assessment') return this.microAssessment.execute(command)
     if (command.type === 'submit_correction') {

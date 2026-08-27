@@ -39,6 +39,7 @@
 
 ## P1 关注项
 
+- 试卷评测已建立学生本人和经班级授权教师的同一 `LearningUnit` intake/确认命令；`PaperAssessmentAttempt` 只保存未确认 OCR 候选和操作审计范围，确认后才走既有微测、错题和 LearningEvidence/Outbox 链。生产只在 `OCR_SERVICE_URL=http://localhost:3090/ocr` 时把单个不超过 10MB 的 PDF/JPEG/PNG/WebP 私有临时文件发送给本机 OCR，禁止重定向并在完成或失败后清理；其他目标、目录逃逸、符号链接和超限内容失败关闭。
 - `learning-core/public/v1` 已激活 LearningUnit、LearnerCourseJourney、LearnerCourseProgress、WrongQuestionBook、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader 和 LearningEvents；未来 Module 可直接完成本人课时、读取课程旅程/错题订正清单、授权投影、读取事实或订阅版本化事件，不经过角色 HTTP。
 - Intervention 生产装配已由 `LearningCoreNestModule` 拥有，真实 Nest 上下文已验证未来 Module 只导入该核心 Module 即可注入并执行 `INTERVENTION`，任务、LearningEvidence 与 Outbox 共用原始 Prisma 事务；`LearningRuntimeNestModule` 不再 import Intervention Handler/Prisma Processor，仅保留 Legacy LearningUnit 组合。
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
