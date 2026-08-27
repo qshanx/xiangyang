@@ -31,6 +31,21 @@ export function getParentReminders() {
   return request.get('/parent/reminders')
 }
 
+export function getParentTaskSummaries(childId: number, cursor?: string, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/task-summaries`, {
+    params: cursor ? { cursor } : undefined,
+    signal,
+  })
+}
+
+export function getParentTaskSummaryChildren(signal?: AbortSignal) {
+  return request.get('/parent/task-summary-children', { signal })
+}
+
+export function getParentTaskSummary(childId: number, destinationRef: string, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/task-summaries/destinations/${encodeURIComponent(destinationRef)}`, { signal })
+}
+
 export function getStudentLearningReminders() {
   return request.get('/student/learning-reminders')
 }

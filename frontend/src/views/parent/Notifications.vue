@@ -1,46 +1,49 @@
 <template>
   <main class="notification-page">
-    <header><h2>学习提醒记录</h2><p>这里只保留与具体任务相关的提醒和孩子回复。</p></header>
-    <el-skeleton v-if="reminderState.status === 'loading'" :rows="6" animated />
-    <div v-else-if="reminderState.status === 'failed'" class="state">提醒记录加载失败。 <el-button link type="primary" @click="refreshReminders">重试</el-button></div>
-    <div v-else-if="items.length === 0" class="state">还没有发送过任务提醒。</div>
-    <section v-else class="reminder-list">
-      <article v-for="item in items" :key="item.supportRef">
-        <div class="reminder-main">
-          <div class="reminder-title"><strong>孩子</strong><span>{{ item.taskTitle }}</span></div>
-          <p>{{ shortcutText[item.shortcut] }}<template v-if="item.message">：{{ item.message }}</template></p>
-          <time>{{ formatTime(item.sentAt) }}</time>
-        </div>
-        <div class="reply" :class="{ replied: item.reply }">
-          <span>{{ item.reply ? '孩子回复' : '等待回复' }}</span>
-          <strong>{{ item.reply || '尚未回复' }}</strong>
-        </div>
-      </article>
-    </section>
+    <header><h2>任务摘要</h2><p>仅展示当前已授权孩子的任务提醒摘要。</p></header>
+    <el-skeleton v-if="loadingChildren" :rows="4" animated />
+    <div v-else-if="children.length === 0" class="state">暂无可查看的孩子。</div>
+    <template v-else>
+      <el-select v-if="requiresChildSelection" :model-value="selectedChildId" aria-label="选择孩子" @change="onChildChange">
+        <el-option v-for="child in children" :key="child.id" :label="child.name" :value="child.id" />
+      </el-select>
+      <el-skeleton v-if="summaryState.status === 'loading'" :rows="5" animated />
+      <div v-else-if="summaryState.status === 'failed'" class="state">该任务摘要不可用。<el-button link type="primary" @click="refresh">重试</el-button></div>
+      <div v-else-if="summaryState.items.length === 0" class="state">还没有任务提醒。</div>
+      <section v-else class="summary-list">
+        <article v-for="item in summaryState.items" :key="item.destination.ref">
+          <strong>{{ item.safeTitle }}</strong><time>{{ formatTime(item.lastReminderAt) }}</time>
+        </article>
+      </section>
+    </template>
   </main>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import { getParentReminders } from '@/api/parent'
-import { createParentReminderListResource } from '@/modules/parent-reminders'
+import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { getParentTaskSummaryChildren, getParentTaskSummaries } from '@/api/parent'
+import { createParentTaskSummaryResource } from '@/modules/parent-task-summaries'
+import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
+import { subscribeSessionEpoch } from '@/modules/auth-session'
 
-const shortcutText: Record<string, string> = {
-  start_now: '现在开始', need_help: '需要帮助吗', talk_tonight: '今晚聊聊',
-}
-function payload<T>(response: any): T { return (response?.data || response) as T }
-function formatTime(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
-const { state: reminderState, refresh: refreshReminders } = createParentReminderListResource(async () => {
-  const reminders = payload<{ reminders?: unknown[] }>(await getParentReminders()).reminders
-  return Array.isArray(reminders) ? reminders : []
-})
-const items = computed<any[]>(() => reminderState.value.status === 'loaded' ? reminderState.value.items as any[] : [])
-onMounted(refreshReminders)
+const childResource = createParentTaskSummaryChildrenResource(signal => getParentTaskSummaryChildren(signal))
+const children = computed(() => childResource.children.value)
+const selectedChildId = computed(() => childResource.selectedChildId.value)
+const loadingChildren = computed(() => childResource.state.value === 'loading')
+const requiresChildSelection = computed(() => children.value.length > 1 || children.value[0]?.accessMode === 'guardian_binding')
+const resource = createParentTaskSummaryResource(signal => getParentTaskSummaries(selectedChildId.value!, undefined, signal))
+const summaryState = computed(() => resource.state.value)
+const refresh = () => { if (selectedChildId.value !== null) resource.refresh() }
+const onChildChange = (id: number) => { resource.abort(); childResource.select(id) }
+const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
+const unsubscribe = subscribeSessionEpoch(() => resource.abort())
+
+watch(selectedChildId, () => { resource.abort(); refresh() })
+
+onMounted(() => { childResource.refresh() })
+onUnmounted(() => { unsubscribe(); childResource.dispose(); resource.dispose() })
 </script>
 
 <style scoped>
-.notification-page { max-width: 920px; }.notification-page header { margin-bottom: 22px; }.notification-page h2 { margin: 0; font-size: 25px; }.notification-page header p { color: var(--color-text-secondary); margin: 7px 0 0; }
-.reminder-list { background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; padding: 0 22px; }.reminder-list article { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 20px; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--color-border-light); }.reminder-list article:last-child { border-bottom: 0; }
-.reminder-title { display: flex; gap: 9px; align-items: baseline; }.reminder-title span, .reminder-main p, time { color: var(--color-text-secondary); }.reminder-main p { margin: 8px 0; line-height: 1.6; }.reminder-main time { font-size: 12px; }.reply { padding: 12px; border-radius: 10px; background: var(--color-bg-page); text-align: center; }.reply span { display: block; color: var(--color-text-placeholder); font-size: 11px; }.reply strong { display: block; margin-top: 5px; font-size: 14px; }.reply.replied { background: var(--color-primary-bg); color: var(--color-primary-dark); }.state { padding: 34px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; color: var(--color-text-secondary); text-align: center; }
-@media (max-width: 620px) { .reminder-list article { grid-template-columns: 1fr; }.reply { text-align: left; }.reminder-title { align-items: flex-start; flex-direction: column; } }
+.notification-page { max-width: 920px; }.notification-page header { margin-bottom: 22px; }.notification-page h2 { margin: 0; font-size: 25px; }.notification-page header p, time { color: var(--color-text-secondary); }.summary-list { margin-top: 16px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; padding: 0 22px; }.summary-list article { display: flex; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--color-border-light); }.summary-list article:last-child { border-bottom: 0; }.state { padding: 34px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; color: var(--color-text-secondary); text-align: center; }
 </style>

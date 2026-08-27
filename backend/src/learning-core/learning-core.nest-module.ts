@@ -10,6 +10,7 @@ import { LearnerCourseJourneyNestModule } from './journey/learner-course-journey
 import { LearnerCourseProgressNestModule } from './progress/learner-course-progress.nest-module'
 import { ContentSupplyNestModule } from './content/content-supply.nest-module'
 import { LearningPlanNestModule } from './plan/learning-plan.nest-module'
+import { ParentTaskSummaryNestModule } from './parent-task-summary/parent-task-summary.nest-module'
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { LearningPlanNestModule } from './plan/learning-plan.nest-module'
     LearnerCourseJourneyNestModule,
     LearnerCourseProgressNestModule,
     ContentSupplyNestModule,
+    ParentTaskSummaryNestModule,
   ],
   exports: [
     LearningAccessNestModule,
@@ -36,6 +38,7 @@ import { LearningPlanNestModule } from './plan/learning-plan.nest-module'
     LearnerCourseJourneyNestModule,
     LearnerCourseProgressNestModule,
     ContentSupplyNestModule,
+    ParentTaskSummaryNestModule,
   ],
 })
 export class LearningCoreNestModule {}

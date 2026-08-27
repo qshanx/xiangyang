@@ -342,6 +342,12 @@ interface LearnerCourseProgress {
 
 ## 已激活的 Intervention Interface（P2-C/P5）
 
+### ParentTaskSummary v1
+
+- 根 `learning-core/public/v1` 导出 `PARENT_TASK_SUMMARY`、`ParentTaskSummary` 与 Intervention 的两个只读 Port。公开列表只返回 `safeTitle`、`lastReminderAt` 与 `{ kind: 'parent_task_summary', ref }`；详情额外只返回 canonical taskType/status/plannedAt/dueAt。任何 raw taskRef、reminder parentId、message/reply、标题和描述均不属于 DTO、URL 或 cursor。
+- `GET /parent/task-summary-children` 以同一 capability 返回可选择的授权孩子；`GET /parent/children/:childId/task-summaries?cursor=` 与 `GET /parent/children/:childId/task-summaries/destinations/:destinationRef` 都要求可信 `activeRole=parent`。handler 的 deny 为 `not_found:404`，失效/篡改 token 为 `invalid_command:400`，授权或 source/task 完整性故障为 `dependency_unavailable:503`；guard 前 401/403 仍沿既有非 LearningCore envelope。
+- destination/cursor 是 actor/role/learner/view 绑定的 AES-GCM token。列表固定 20 条，以首次 `asOf` 和 `sentAt DESC,dailyTaskId DESC` tuple keyset 翻页；详情先验证 reminder source，再读取 task。`StudyTasksDaily.taskDate` 是 plannedAt，teacher_assignment 仅在 publication scheduledFor 一致时给 dueAt，其他任务 dueAt 为 null。
+
 当前权威定义同样由 `backend/src/learning-core/public/v1/` 导出：
 
 ```ts

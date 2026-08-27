@@ -107,6 +107,27 @@ test('a linked guardian receives only the learner summary projection scope', asy
   })
 })
 
+test('parent task summary capability authorizes active guardian bindings and audits both allow and deny', async () => {
+  const audit = new InMemoryLearningAccessAudit()
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [
+        { actorRef: 'parent:12', roles: ['parent'], active: true },
+        { actorRef: 'parent:13', roles: ['parent'], active: true },
+      ],
+      learners: [{ learnerRef: 'student:8', active: true }],
+      guardianBindings: [{ guardianRef: 'parent:12', learnerRef: 'student:8' }],
+    }),
+    audit,
+    UNUSED_RELATION_CHANGES,
+  )
+  const context = { requestId: 'request:parent-task-summary', correlationId: 'correlation:parent-task-summary', occurredAt: '2026-08-28T08:00:00.000Z' }
+  assert.equal((await access.authorize({ actor: { actorId: 'parent:12', role: 'parent' }, capability: 'parent_task_summary.read', learnerRef: 'student:8', context })).decision, 'allow')
+  assert.equal((await access.authorize({ actor: { actorId: 'parent:13', role: 'parent' }, capability: 'parent_task_summary.read', learnerRef: 'student:8', context })).decision, 'deny')
+  assert.deepEqual(audit.entries().map(record => (record as any).decision.decision), ['allow', 'deny'])
+  assert.deepEqual(audit.entries().map(record => record.query.capability), ['parent_task_summary.read', 'parent_task_summary.read'])
+})
+
 test('a shared account parent role reads only its own guardian summary as shared_self', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({

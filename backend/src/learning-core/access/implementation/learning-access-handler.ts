@@ -137,6 +137,7 @@ export class LearningAccessHandler implements LearningAccess {
         'parent_support.send',
         'parent_support.reply',
         'guardian_wrong_question_summary.read',
+        'parent_task_summary.read',
       ].includes(query.capability)
       || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
       || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
@@ -163,7 +164,7 @@ export class LearningAccessHandler implements LearningAccess {
 
   private assertValidBoundLearnerListQuery(query: BoundLearnerListQuery): void {
     if (
-      query.capability !== 'learner_insight.read'
+      !['learner_insight.read', 'parent_task_summary.read'].includes(query.capability)
       || query.actor.role !== 'parent'
       || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')
       || !query.context.requestId.trim()
@@ -247,6 +248,7 @@ export class LearningAccessHandler implements LearningAccess {
         query.capability === 'learner_insight.read'
         || query.capability === 'parent_support.send'
         || query.capability === 'guardian_wrong_question_summary.read'
+        || query.capability === 'parent_task_summary.read'
       )
     ) {
       return {
