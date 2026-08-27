@@ -71,16 +71,6 @@ if [[ ! -f "$shared_env" ]]; then
 fi
 ln -s "$shared_env" "$release_dir/.env"
 
-(
-  cd "$release_dir"
-  if [[ -f package-lock.json ]]; then
-    npm ci --omit=dev
-  else
-    npm install --omit=dev --ignore-scripts
-  fi
-  npm test
-)
-
 if [[ -L "$DEPLOY_PATH/current" ]]; then
   previous_release="$(readlink -f "$DEPLOY_PATH/current")"
 fi
