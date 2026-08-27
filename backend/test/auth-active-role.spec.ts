@@ -3,7 +3,10 @@ import * as assert from 'node:assert/strict'
 import { UnauthorizedException } from '@nestjs/common'
 import * as bcrypt from 'bcryptjs'
 import { AuthService } from '../src/auth/auth.service'
-import { JwtStrategy } from '../src/auth/strategies/jwt.strategy'
+
+process.env.JWT_SECRET ??= 'test-secret'
+
+const { JwtStrategy } = require('../src/auth/strategies/jwt.strategy') as typeof import('../src/auth/strategies/jwt.strategy')
 
 const user = {
   id: 7,
