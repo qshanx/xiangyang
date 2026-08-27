@@ -1502,6 +1502,48 @@ model FamilyAgreementIdempotency {
   @@map("family_agreement_idempotencies")
 }
 
+/// LearningPlan 私有短期分页快照：只保存家长约定的脱敏展示项，以保证跨页一致；不是业务事实或历史。
+model GuardianFamilyAgreementPageSnapshot {
+  snapshotRef   String   @id @map("snapshot_ref") @db.Uuid
+  parentId      Int      @map("parent_id")
+  learnerId     Int      @map("learner_id")
+  asOf          DateTime @map("as_of")
+  timezone      String   @db.VarChar(64)
+  schemaVersion Int      @map("schema_version")
+  itemCount     Int      @map("item_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+  expiresAt     DateTime @map("expires_at")
+
+  items GuardianFamilyAgreementPageSnapshotItem[]
+
+  @@index([expiresAt])
+  @@map("guardian_family_agreement_page_snapshots")
+}
+
+/// 快照 item 严格只保存家长 DTO 白名单；没有候选键、关系引用、描述、action 或自由文本。
+model GuardianFamilyAgreementPageSnapshotItem {
+  id            Int      @id @default(autoincrement())
+  snapshotRef   String   @map("snapshot_ref") @db.Uuid
+  ordinal       Int
+  agreementRef  String   @map("agreement_ref") @db.VarChar(60)
+  safeTitle     String   @map("safe_title") @db.VarChar(200)
+  candidateType String   @map("candidate_type") @db.VarChar(40)
+  status        String   @db.VarChar(20)
+  proposedAt    DateTime @map("proposed_at")
+  proposedFor   DateTime @map("proposed_for")
+  confirmedAt   DateTime? @map("confirmed_at")
+  confirmedFor  DateTime? @map("confirmed_for")
+  statusChangedAt DateTime? @map("status_changed_at")
+  effectiveStatusAt DateTime @map("effective_status_at")
+  isRescheduled Boolean  @map("is_rescheduled")
+
+  snapshot GuardianFamilyAgreementPageSnapshot @relation(fields: [snapshotRef], references: [snapshotRef], onDelete: Cascade)
+
+  @@unique([snapshotRef, ordinal], map: "guardian_family_agreement_snapshot_item_ordinal_key")
+  @@unique([snapshotRef, agreementRef], map: "guardian_family_agreement_snapshot_item_agreement_key")
+  @@map("guardian_family_agreement_page_snapshot_items")
+}
+
 /// 学生只能从当日已验证行动候选中选择；快照保留原领域 target，禁止自由文本目标。
 model StudentPlanChoice {
   id                 Int      @id @default(autoincrement())

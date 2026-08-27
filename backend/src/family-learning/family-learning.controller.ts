@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Req } from '@nestjs/common'
+import { Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common'
 import {
   INTERVENTION,
   LEARNING_ACCESS,
@@ -157,6 +157,33 @@ export class ParentLearningController {
     }
   }
 
+  @Get('children/:childId/family-agreements')
+  async getGuardianFamilyAgreements(
+    @Param('childId', ParseIntPipe) childId: number,
+    @Query('cursor') cursor: string | undefined,
+    @Req() req: any,
+  ) {
+    try {
+      this.assertRole(req, 'parent')
+      if (!this.guardianFamilyAgreementReadEnabled()) {
+        throw new LearningCoreError('dependency_unavailable', '家庭约定状态读取暂未启用')
+      }
+      const result = await this.plan.read({
+        view: 'guardian_family_agreements',
+        actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
+        learnerRef: `student:${childId}`,
+        ...(cursor === undefined ? {} : { cursor }),
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'guardian_family_agreements') {
+        throw new LearningCoreError('dependency_unavailable', '家庭约定状态返回无效')
+      }
+      return { asOf: result.asOf, items: result.items, nextCursor: result.nextCursor }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   @Get('reminders')
   async getReminders(@Req() req: any) {
     try {
@@ -175,6 +202,11 @@ export class ParentLearningController {
     if (!req.user?.roles?.includes(role)) {
       throw new LearningCoreError('forbidden', '仅家长可操作家庭学习提醒')
     }
+  }
+
+  /** 仅为 #65 只读 surface 的紧急回滚；不影响 FamilyAgreement 写路径或 janitor。 */
+  private guardianFamilyAgreementReadEnabled(): boolean {
+    return process.env.GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED !== 'false'
   }
 
   private readId(ref: string, prefix: string): number {

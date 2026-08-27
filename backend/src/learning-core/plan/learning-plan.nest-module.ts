@@ -11,6 +11,7 @@ import { INTERVENTION, type Intervention } from '../public/v1'
 import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journey.nest-module'
 import { LEARNER_COURSE_JOURNEY, type LearnerCourseJourney } from '../journey/public/v1'
 import { LearningPlanEvidenceSubscriber } from './adapters/nest/learning-plan-evidence-subscriber'
+import { GuardianFamilyAgreementSnapshotJanitor } from './adapters/nest/guardian-family-agreement-snapshot-janitor'
 import { createPrismaLearningPlanStore } from './adapters/prisma/prisma-learning-plan-store'
 import { createPrismaTaskPlanCandidateSource } from './adapters/prisma/prisma-task-plan-candidate'
 import { createPrismaStudentChoiceCandidateSource } from './adapters/prisma/prisma-student-choice-plan-candidate'
@@ -73,6 +74,11 @@ import { LEARNING_PLAN } from './public/v1'
         new LearningPlanEvidenceSubscriber(events, plan)
       ),
       inject: [LEARNING_EVENTS, LearningPlanHandler],
+    },
+    {
+      provide: GuardianFamilyAgreementSnapshotJanitor,
+      useFactory: (prisma: PrismaClient) => new GuardianFamilyAgreementSnapshotJanitor(prisma),
+      inject: ['PRISMA'],
     },
   ],
   exports: [LEARNING_PLAN],

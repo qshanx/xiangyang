@@ -5,6 +5,7 @@ import {
   agreementActions,
   createLearningPlanHttpAdapter,
   createTodayPlanResource,
+  guardianFamilyAgreementLoadFailedState,
 } from '../src/modules/learning-plan.ts'
 import { invalidateSessionEpoch } from '../src/modules/auth-session.ts'
 
@@ -118,6 +119,72 @@ test('畸形响应一律拒绝，不进入视图', async () => {
     }] },
   }))
   await assert.rejects(badAgreement.listFamilyAgreements(), /learning_plan_invalid_response/)
+})
+
+test('家长家庭约定只解码严格白名单，不接收候选键、说明或关系字段', async () => {
+  const item = {
+    agreementRef: 'family-agreement:7',
+    candidate: { safeTitle: '分数乘法巩固练习', type: 'unmastered_reinforcement' },
+    status: 'confirmed',
+    proposedAt: '2026-08-26T02:00:00.000Z',
+    proposedFor: '2026-08-26T11:00:00.000Z',
+    confirmedAt: '2026-08-26T03:00:00.000Z',
+    confirmedFor: '2026-08-27T11:00:00.000Z',
+    statusChangedAt: '2026-08-26T03:00:00.000Z',
+    effectiveStatusAt: '2026-08-26T03:00:00.000Z',
+    isRescheduled: true,
+  }
+  const http = httpStub({ get: { asOf: '2026-08-28T08:00:00.000Z', items: [item], nextCursor: null } })
+  const page = await createLearningPlanHttpAdapter(http).listGuardianFamilyAgreements(8)
+  assert.equal(http.calls[0].path, '/parent/children/8/family-agreements')
+  assert.deepEqual(page.items[0], item)
+  await assert.rejects(
+    createLearningPlanHttpAdapter(httpStub({ get: { asOf: '2026-08-28T08:00:00.000Z', items: [{ ...item, candidateKey: 'secret' }], nextCursor: null } })).listGuardianFamilyAgreements(8),
+    /learning_plan_invalid_response/,
+  )
+})
+
+test('家长约定续页失败立即清空旧 item 和 cursor', () => {
+  assert.deepEqual(guardianFamilyAgreementLoadFailedState(), {
+    status: 'failed', items: [], nextCursor: null, loadingMore: false,
+  })
+})
+
+test('家长约定严格拒绝不一致 confirmed 字段、改期位和超安全 agreementRef', async () => {
+  const valid = {
+    agreementRef: 'family-agreement:7', candidate: { safeTitle: '分数', type: 'unmastered_reinforcement' }, status: 'confirmed',
+    proposedAt: '2026-08-28T08:00:00.000Z', proposedFor: '2026-08-29T08:00:00.000Z',
+    confirmedAt: '2026-08-28T09:00:00.000Z', confirmedFor: '2026-08-30T08:00:00.000Z',
+    statusChangedAt: '2026-08-28T09:00:00.000Z', effectiveStatusAt: '2026-08-28T09:00:00.000Z', isRescheduled: true,
+  }
+  for (const item of [
+    { ...valid, isRescheduled: false },
+    { ...valid, confirmedAt: undefined },
+    { ...valid, status: 'invalidated', confirmedAt: undefined, confirmedFor: undefined, isRescheduled: true },
+    { ...valid, agreementRef: 'family-agreement:9007199254740992' },
+  ]) {
+    const adapter = createLearningPlanHttpAdapter(httpStub({ get: { asOf: valid.proposedAt, items: [item], nextCursor: null } }))
+    await assert.rejects(adapter.listGuardianFamilyAgreements(8), /learning_plan_invalid_response/)
+  }
+})
+
+test('家长概览只读消费既有 selectedChildId 的家庭约定读取，不新增约定 mutation', () => {
+  const source = readFileSync(new URL('../src/views/parent/Dashboard.vue', import.meta.url), 'utf8')
+  assert.match(source, /listGuardianFamilyAgreements\(childId, cursor\)/)
+  assert.match(source, /家庭约定状态/)
+  assert.match(source, /原提议/)
+  assert.match(source, /提议学习时间/)
+  assert.match(source, /确认发生时间/)
+  assert.match(source, /最终学习时间/)
+  assert.match(source, /最近状态变更/)
+  assert.match(source, /void loadGuardianFamilyAgreements\(expectedDashboardRun, expectedSessionEpoch\)/)
+  assert.match(source, /items: \[\], nextCursor: null, loadingMore: false/)
+  assert.match(source, /加载更多约定/)
+  assert.match(source, /subscribeSessionEpoch/)
+  assert.match(source, /guardianFamilyAgreementLoadFailedState\(\)/)
+  assert.match(source, /需从可用候选另行发起新约定/)
+  const section = source.slice(source.indexOf('async function loadGuardianFamilyAgreements'), source.indexOf('function isCurrentDashboardRun'))
+  assert.doesNotMatch(section, /proposeFamilyAgreement|respondFamilyAgreement|fetch\(|request\.(post|patch)/)
 })
 
 test('今日学习结果只携带领域动作，不携带 Vue 路由', async () => {

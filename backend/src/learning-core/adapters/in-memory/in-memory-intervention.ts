@@ -385,6 +385,7 @@ function inMemoryAccess(bindings: InMemoryGuardianBinding[]): LearningAccess {
           reason: 'guardian_binding',
           accessMode: 'guardian_binding',
           capability: query.capability,
+          parentRef: query.actor.actorId,
           learnerRef: query.learnerRef,
           projectionScope: 'guardian_summary',
           auditRef: 'learning-access-audit:allow',

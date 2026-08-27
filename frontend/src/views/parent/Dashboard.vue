@@ -69,6 +69,30 @@
         </div>
       </template>
 
+      <section class="surface family-agreements" aria-label="家庭约定状态">
+        <div class="section-heading">
+          <div><h3>家庭约定状态</h3><p>仅展示当前孩子、当前家长发起的约定；这里不能催办或修改约定。</p></div>
+        </div>
+        <div v-if="familyAgreements.status === 'loading'" class="inline-empty">正在读取家庭约定状态…</div>
+        <div v-else-if="familyAgreements.status === 'failed'" class="inline-empty">家庭约定状态暂不可用，请稍后重试。</div>
+        <div v-else-if="familyAgreements.items.length === 0" class="inline-empty">当前没有可查看的家庭约定。</div>
+        <div v-else class="family-agreement-list">
+          <article v-for="agreement in familyAgreements.items" :key="agreement.agreementRef" class="family-agreement-row">
+            <div><h4>{{ agreement.candidate.safeTitle }}</h4><p>{{ agreementTypeLabel(agreement.candidate.type) }} · {{ agreementStatusLabel(agreement.status) }}</p></div>
+            <div class="agreement-times">
+              <span>发起：{{ formatAgreementTime(agreement.proposedAt) }}</span>
+              <span>提议学习时间{{ agreement.status === 'confirmed' && agreement.isRescheduled ? '（原提议）' : '' }}：{{ formatAgreementTime(agreement.proposedFor) }}</span>
+              <span v-if="agreement.status === 'confirmed'">确认发生时间：{{ formatAgreementTime(agreement.confirmedAt!) }}</span>
+              <span v-if="agreement.status === 'confirmed'">最终学习时间：{{ formatAgreementTime(agreement.confirmedFor!) }}</span>
+              <span v-if="agreement.status === 'confirmed'">最近状态变更：{{ formatAgreementTime(agreement.statusChangedAt!) }}</span>
+              <span v-else-if="agreement.status === 'rejected'">最近状态变更（已拒绝）：{{ formatAgreementTime(agreement.statusChangedAt!) }}</span>
+              <span v-else-if="agreement.status === 'invalidated'">最近状态变更（候选已完成或不可用）：{{ formatAgreementTime(agreement.statusChangedAt!) }}；需从可用候选另行发起新约定。</span>
+            </div>
+          </article>
+        </div>
+        <el-button v-if="familyAgreements.status === 'loaded' && familyAgreements.nextCursor" plain size="small" class="agreement-more" :loading="familyAgreements.loadingMore" @click="loadMoreGuardianFamilyAgreements">加载更多约定</el-button>
+      </section>
+
       <!-- ═══ 任务 + 知识点明细 ═══ -->
       <div class="content-grid">
         <section class="surface task-section">
@@ -172,12 +196,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getChildLearningOverview, getParentChildren, sendTaskReminder } from '@/api/parent'
 import { learningPlanHttpAdapter, newIdempotencyKey } from '@/api/learning-plan'
-import type { GuardianActionCandidate } from '@/modules/learning-plan'
-import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
+import { guardianFamilyAgreementLoadFailedState, type GuardianActionCandidate, type GuardianFamilyAgreementItem } from '@/modules/learning-plan'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import {
   describeBoundLearnerPresentation,
   type LearningAccessMode,
@@ -206,8 +230,15 @@ const candidatesLoading = ref(false)
 const agreementItemRef = ref('')
 const agreementAt = ref<Date | null>(null)
 const proposing = ref(false)
+const familyAgreements = ref<{
+  status: 'loading' | 'loaded' | 'failed'
+  items: GuardianFamilyAgreementItem[]
+  nextCursor: string | null
+  loadingMore: boolean
+}>({ status: 'loading', items: [], nextCursor: null, loadingMore: false })
 let dashboardRun = 0
 let overviewRun = 0
+let familyAgreementRun = 0
 
 function payload<T>(response: any): T { return (response?.data || response) as T }
 function date(value: string) { return new Date(value) }
@@ -296,13 +327,51 @@ async function loadOverview(expectedDashboardRun = dashboardRun, expectedSession
   if (!selectedChildId.value) return
   const run = ++overviewRun
   const childId = selectedChildId.value
+  // 与 overview 同一上下文切换起点：先撤销旧卡片，再独立开始本票安全读取。
+  void loadGuardianFamilyAgreements(expectedDashboardRun, expectedSessionEpoch)
   const nextOverview = payload(await getChildLearningOverview(childId))
   if (!isCurrentDashboardRun(expectedDashboardRun, expectedSessionEpoch) || run !== overviewRun || childId !== selectedChildId.value) return
   overview.value = nextOverview
 }
 
+async function loadGuardianFamilyAgreements(expectedDashboardRun = dashboardRun, expectedSessionEpoch = captureSessionEpoch(), cursor?: string) {
+  if (!selectedChildId.value) return
+  const run = ++familyAgreementRun
+  const childId = selectedChildId.value
+  const previous = familyAgreements.value
+  familyAgreements.value = cursor === undefined
+    ? { status: 'loading', items: [], nextCursor: null, loadingMore: false }
+    : { ...previous, loadingMore: true }
+  try {
+    const page = await learningPlanHttpAdapter.listGuardianFamilyAgreements(childId, cursor)
+    if (!isCurrentDashboardRun(expectedDashboardRun, expectedSessionEpoch) || run !== familyAgreementRun || childId !== selectedChildId.value) return
+    familyAgreements.value = {
+      status: 'loaded',
+      items: cursor === undefined ? page.items : [...previous.items, ...page.items],
+      nextCursor: page.nextCursor,
+      loadingMore: false,
+    }
+  } catch {
+    if (!isCurrentDashboardRun(expectedDashboardRun, expectedSessionEpoch) || run !== familyAgreementRun || childId !== selectedChildId.value) return
+    familyAgreements.value = guardianFamilyAgreementLoadFailedState()
+  }
+}
+
+function loadMoreGuardianFamilyAgreements() {
+  if (familyAgreements.value.status !== 'loaded' || !familyAgreements.value.nextCursor || familyAgreements.value.loadingMore) return
+  void loadGuardianFamilyAgreements(dashboardRun, captureSessionEpoch(), familyAgreements.value.nextCursor)
+}
+
 function isCurrentDashboardRun(run: number, sessionEpoch: number) {
   return run === dashboardRun && isSessionEpochCurrent(sessionEpoch)
+}
+
+function formatAgreementTime(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
+function agreementStatusLabel(status: GuardianFamilyAgreementItem['status']) {
+  return ({ proposed: '等待孩子响应', confirmed: '已确认', rejected: '已拒绝', invalidated: '候选已失效' } as const)[status]
+}
+function agreementTypeLabel(type: GuardianFamilyAgreementItem['candidate']['type']) {
+  return ({ teacher_assignment: '学习任务', spaced_retest: '复测安排', unmastered_reinforcement: '巩固练习', course_next_lesson: '课程学习', family_agreement: '学习约定', student_choice: '自主学习' } as const)[type]
 }
 
 function decodeParentDashboardLearners(value: unknown): ParentDashboardLearner[] {
@@ -403,7 +472,13 @@ async function submitAgreement() {
   }
 }
 
+const unsubscribeSessionEpoch = subscribeSessionEpoch(() => {
+  ++familyAgreementRun
+  familyAgreements.value = guardianFamilyAgreementLoadFailedState()
+})
+
 onMounted(load)
+onBeforeUnmount(unsubscribeSessionEpoch)
 </script>
 
 <style scoped>
@@ -480,6 +555,13 @@ onMounted(load)
 .candidate-row :deep(.el-radio__label) { display: grid; gap: 3px; }
 .candidate-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
 .candidate-desc { font-size: 12px; color: var(--color-text-secondary); }
+.family-agreements { margin-top: 34px; }
+.family-agreement-list { margin-top: 16px; display: grid; gap: 12px; }
+.family-agreement-row { display: flex; justify-content: space-between; gap: 18px; padding: 14px 0; border-bottom: 1px solid var(--color-border-light); }
+.family-agreement-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.family-agreement-row h4 { margin: 0; font-size: 15px; }.family-agreement-row p { margin: 5px 0 0; color: var(--color-text-secondary); font-size: 13px; }
+.agreement-times { display: grid; gap: 4px; text-align: right; color: var(--color-text-regular); font-size: 12px; white-space: nowrap; }
+.agreement-more { margin-top: 14px; }
 
 @media (max-width: 900px) {
   .content-grid { grid-template-columns: 1fr; }
@@ -495,5 +577,6 @@ onMounted(load)
   .task-row { grid-template-columns: 46px minmax(0, 1fr); }
   .task-action { grid-column: 2; justify-content: flex-start; }
   .surface { padding: 17px; }
+  .family-agreement-row { display: grid; gap: 8px; }.agreement-times { text-align: left; white-space: normal; }
 }
 </style>

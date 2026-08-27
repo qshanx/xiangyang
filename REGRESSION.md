@@ -12,6 +12,7 @@
 | `backend/src/learning-core/round/`、Journey/Content/Teaching 私有轮次 Port、`LearningRound*` migration、学生轮次 HTTP、`frontend/src/modules/learning-round.ts` | 自主课时目标 preview、显式 start、active/specific read、pause/resume 和确认切换；V1 AI 教练课时入口 | 默认关闭的 owner/DB 零调用；只允许本人课时及一个正式知识点；已持久化 round/receipt replay 的绑定来源缺失/撤权/目标版本按 `not_found`/`forbidden`/`invalid_state` 失败关闭；per-learner advisory lock、active partial unique、receipt 重放；生产 Nest 实装；HTTP activeRole；前端严格解码、epoch/abort/旧响应丢弃，并验证 1440/390 响应式、dialog focus trap/背景 inert/取消和成功回退焦点、恢复导航后再构建 | TEST-ROUND-001、TEST-JOURNEY-001、TEST-CONTENT-001、TEST-AUTH-ROLE-001、TEST-CONTRACT-001 |
 | `backend/src/learning-core/` Intervention | 学生每日任务完成、LearningPlan 窄物化、未来教师任务/家长支持/业务 Module | Intervention public/v1 纯度 + In-memory 复用 + HTTP 转换 + Prisma 任务/证据事务、幂等与回滚 + 后端全量/build | TEST-INTERVENTION-001、TEST-EVIDENCE-003、TEST-PLAN-001、TEST-CONTRACT-001 |
 | `backend/src/learning-core/plan/`、`LearningPlanVersion/LearningPlanItem/FamilyAgreement/StudentPlanChoice` | 学生今日学习单与家庭约定/自主选择入口、Intervention 物化、LearningEvents 订阅 | LearningPlan Interface/In-memory/Prisma（learner+本地日 advisory lock、幂等/候选唯一收敛、消费 task 生命周期、严格 choice 快照 source）+ 窄物化 + 家庭约定状态机 + 学生/家长 HTTP Adapter + Dashboard 投影 todayPlan 移除 + 前端 learning-plan/约定卡/双端 Dashboard + 后端全量/build | TEST-PLAN-001、TEST-PROJECTION-007、TEST-CONTRACT-001 |
+| 家长家庭约定状态 `guardian_family_agreements` 与私有 snapshot migration | LearningPlan、LearningAccess、Parent HTTP、家长 Dashboard | 家长授权优先/白名单/90 日本地日/改期/稳定排序 + PostgreSQL REPEATABLE READ snapshot、TTL cleanup、cursor 绑定与过期失败关闭 + HTTP + 前端严格解码/epoch + Prisma validate/generate、后端/前端 build | TEST-GUARDIAN-FAMILY-AGREEMENT-001、TEST-PLAN-001、TEST-ACCESS-001 |
 | `backend/src/learning-core/evidence/`、`LearningEvidenceRecord` | V1/V2 Ask、微测、费曼阐述、错题订正、变式题、每日任务完成、未来画像/投影 | Evidence Interface/In-memory/Prisma Adapter + Ask/练习/任务事务 + 幂等冲突/重放 + 后端全量/build | TEST-EVIDENCE-001、TEST-EVIDENCE-002、TEST-EVIDENCE-003、TEST-CORRECTION-001、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/events/`、`LearningEventOutbox` | 全部新学习事实、未来 LearnerInsight/LearningProjection/Intervention 订阅者 | 公共 Interface 纯度 + 事实/Outbox 原子性 + 提交后分发 + 重试/隐私裁剪 + Prisma Schema/migration + 后端全量/build | TEST-EVENT-001、TEST-EVIDENCE-003、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/insight/`、`LearnerInsightSnapshot` | LearningEvidence 事件消费、未来 LearningProjection 与三端授权视图 | Insight 归约/乱序/幂等/重建 + Prisma 事务/回滚/学生隔离 + 事件订阅 + 根公共入口隔离 + Schema/migration + 后端全量/build | TEST-INSIGHT-001、TEST-EVENT-001、TEST-CONTRACT-001 |
@@ -36,6 +37,15 @@
 ```bash
 # 后端常规 CI 集（排除需外部数据的验收集）
 cd backend && npm run test:ci
+
+# TEST-GUARDIAN-FAMILY-AGREEMENT-001：只对临时、专用本机 issue65 数据库执行。
+# migration 必须先于测试；测试完成后可销毁该隔离数据库，不触及任何生产库。
+# 紧急回滚先设置 GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED=false；该开关只停止 #65 读取，
+# janitor 须继续运行至最大 TTL 加观察期，删表必须另票通过新增 migration。
+cd backend && TEST_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/issue65 \
+  DATABASE_URL="$TEST_DATABASE_URL" npx prisma migrate deploy
+cd backend && TEST_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/issue65 \
+  node --test --require ts-node/register test/guardian-family-agreement-postgres.integration.spec.ts
 
 # TEST-AI-GATEWAY-005：费曼证据、隐私裁剪与 Gateway/legacy 兼容
 cd backend && node --test --require ts-node/register \
