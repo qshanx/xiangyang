@@ -138,6 +138,7 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
         ],
         summary: request.summary,
         inputHash: request.inputHash,
+        assessment: { items: request.grade.items.map(item => ({ ...item })) },
       },
     }], {
       requestId: request.context.requestId,

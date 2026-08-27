@@ -15,6 +15,12 @@ import type {
   SubmitVariantPracticeCommand,
   SubmitSpacedRetestCommand,
   SpacedRetestOutcome,
+  SpacedRetestQuestionsProjection,
+  SpacedRetestQuestionsQuery,
+  ReinforcementPracticeOutcome,
+  ReinforcementPracticeQuestionsProjection,
+  ReinforcementPracticeQuestionsQuery,
+  SubmitReinforcementPracticeCommand,
   TeachbackOutcome,
   VariantPracticeOutcome,
 } from '../public/v1'
@@ -25,6 +31,8 @@ import type { TeachbackHandler } from './teachback-handler'
 import type { CorrectionHandler } from './correction-handler'
 import type { VariantPracticeHandler } from './variant-practice-handler'
 import type { SpacedRetestHandler } from './spaced-retest-handler'
+import type { SpacedRetestQuestionReader } from './ports'
+import type { ReinforcementPracticeHandler } from './reinforcement-practice-handler'
 import type { TaskLearningContextResolver } from './task-learning-context-resolver'
 
 type AskUnit = {
@@ -42,7 +50,20 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly spacedRetest?: SpacedRetestHandler,
     private readonly taskContextResolver?: TaskLearningContextResolver,
     private readonly paperAssessment?: PaperAssessmentHandler,
+    private readonly spacedRetestQuestions?: SpacedRetestQuestionReader,
+    private readonly reinforcementPractice?: ReinforcementPracticeHandler,
   ) {}
+
+  async read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
+  async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
+  async read(query: SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery): Promise<SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection> {
+    if (query.view === 'spaced_retest_questions') {
+      if (!this.spacedRetestQuestions) throw new LearningCoreError('dependency_unavailable', '间隔复测题目服务暂不可用')
+      return this.spacedRetestQuestions.read(query)
+    }
+    if (!this.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
+    return this.reinforcementPractice.read(query)
+  }
 
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
@@ -52,9 +73,10 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
+  execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand,
-  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome> {
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand,
+  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome> {
     if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment') {
       if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
       return command.type === 'prepare_paper_assessment'
@@ -80,6 +102,10 @@ export class RoutedLearningUnit implements LearningUnit {
         throw new LearningCoreError('dependency_unavailable', '间隔复测服务暂不可用')
       }
       return this.spacedRetest.execute(command)
+    }
+    if (command.type === 'submit_reinforcement_practice') {
+      if (!this.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
+      return this.reinforcementPractice.execute(command)
     }
     if (!this.teachback) {
       throw new LearningCoreError('dependency_unavailable', '费曼阐述评估服务暂不可用')

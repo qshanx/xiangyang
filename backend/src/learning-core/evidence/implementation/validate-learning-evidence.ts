@@ -130,6 +130,15 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
       'task_completed evidence requires a supported taskType',
     )
   }
+  if (fact.behaviorType === 'plan_item_committed'
+    && (fact.result.status !== 'observed'
+      || !['practice', 'review', 'lesson', 'daily'].includes(fact.result.taskType)
+      || !isCanonicalNumericLearningRef(fact.result.taskRef, 'daily-task'))) {
+    throw new LearningCoreError(
+      'invalid_command',
+      'plan_item_committed evidence requires an observed supported task',
+    )
+  }
   if (fact.behaviorType === 'teacher_task_assigned'
     && (!['practice', 'review', 'lesson', 'daily'].includes(fact.result.taskType)
       || (fact.result.dueAt !== undefined && !isCanonicalUtcInstant(fact.result.dueAt)))) {
@@ -185,6 +194,10 @@ function isCanonicalEvidenceSource(source: LearningEvidenceFact['source']): bool
   }
   if (source.type === 'lesson') return isCanonicalNumericLearningRef(source.ref, 'lesson')
   if (source.type === 'task') return isCanonicalNumericLearningRef(source.ref, 'daily-task')
+  if (source.type === 'plan_item') {
+    return isCanonicalNumericLearningRef(source.ref, 'plan-item')
+      || isCanonicalNumericLearningRef(source.ref, 'family-agreement')
+  }
   if (source.type === 'teacher_task') {
     return isCanonicalNumericLearningRef(source.ref, 'teacher-task-publication')
       || isCanonicalNumericLearningRef(source.ref, 'teacher-task-feedback')

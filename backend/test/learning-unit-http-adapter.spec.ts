@@ -746,6 +746,61 @@ test('student spaced-retest HTTP Adapter passes only task identity and three ans
   assert.equal(result.mastery, 'stable_mastery')
 })
 
+test('student spaced-retest question HTTP Adapter passes only canonical cycle identity before core read', async () => {
+  const queries: any[] = []
+  const learningUnit = {
+    read: async (query: any) => {
+      queries.push(query)
+      return { view: 'spaced_retest_questions', lessonRef: 'lesson:41', taskRef: 'daily-task:77', cycleRef: 'learning-evidence:21', questions: [] }
+    },
+    execute: async () => assert.fail('GET must not execute a command'),
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+  const projection = await controller.readSpacedRetestQuestions('41', '77', '21', {
+    user: { id: 8 }, headers: { 'x-request-id': 'read-retest', 'x-correlation-id': 'cycle-browser' },
+  })
+  assert.equal(projection.view, 'spaced_retest_questions')
+  assert.deepEqual(queries[0], {
+    view: 'spaced_retest_questions', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'read-retest', correlationId: 'cycle-browser', occurredAt: queries[0].context.occurredAt },
+    lessonRef: 'lesson:41', taskRef: 'daily-task:77', cycleRef: 'learning-evidence:21',
+  })
+  await assert.rejects(
+    controller.readSpacedRetestQuestions('041', '77', '21', { user: { id: 8 }, headers: {} }),
+    /规范正整数/,
+  )
+  assert.equal(queries.length, 1)
+})
+
+test('student reinforcement HTTP Adapter forwards only canonical task and knowledge-point identity to LearningUnit', async () => {
+  const calls: any[] = []
+  const learningUnit = {
+    read: async (query: any) => { calls.push(['read', query]); return {
+      view: 'reinforcement_practice_questions', lessonRef: 'lesson:41', taskRef: 'daily-task:77', knowledgePointRef: 'knowledge-point:5', questions: [],
+    } },
+    execute: async (command: any) => { calls.push(['execute', command]); return {
+      unitId: 'lesson:41', correlationId: command.context.correlationId, stateVersion: 1, state: 'completed',
+      reinforcement: { taskRef: 'daily-task:77', total: 3, correct: 2, score: 67, items: [] },
+      wrongQuestionRefs: [], evidenceRefs: ['learning-evidence:9'], nextAction: 'continue',
+    } },
+    async *stream() {},
+  } as unknown as LearningUnit
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+  const req = { user: { id: 8 }, headers: { 'x-request-id': 'reinforce-read', 'idempotency-key': 'reinforce-write', 'x-correlation-id': 'reinforce-cycle' } }
+  await controller.readReinforcementPracticeQuestions('41', '77', '5', req)
+  await controller.submitReinforcementPractice('41', {
+    taskId: 77, knowledgePointId: 5,
+    answers: [{ questionId: 31, answer: 'A' }, { questionId: 32, answer: 'B' }, { questionId: 33, answer: 'C' }],
+  }, req)
+  assert.deepEqual(calls[0][1].lessonRef, 'lesson:41')
+  assert.deepEqual(calls[0][1].taskRef, 'daily-task:77')
+  assert.deepEqual(calls[0][1].knowledgePointRef, 'knowledge-point:5')
+  assert.deepEqual(calls[1][1].responses.map((item: any) => item.questionRef), ['question:31', 'question:32', 'question:33'])
+  await assert.rejects(controller.readReinforcementPracticeQuestions('041', '77', '5', req), /规范正整数/)
+  assert.equal(calls.length, 2)
+})
+
 test('wrong-question review exposes resolved while preserving legacy fields and optional variant practice', async () => {
   const commands: any[] = []
   let correctionResolved = true

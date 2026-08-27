@@ -128,7 +128,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getStudentLessonDetail, createStudyRecord } from '@/api/student'
+import { getStudentLessonDetail, createStudyRecord, completeDailyTask } from '@/api/student'
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
 import GrowthFeedback from '@/components/GrowthFeedback.vue'
@@ -182,6 +182,10 @@ const contentSections = computed(() => parseSections(lesson.content))
 const route = useRoute()
 const router = useRouter()
 const lessonId = computed(() => Number(route.params.id))
+const planTaskRef = typeof route.query.planTaskRef === 'string'
+  && /^daily-task:[1-9]\d*$/.test(route.query.planTaskRef)
+  ? route.query.planTaskRef
+  : null
 
 const lesson = reactive({
   id: 0, title: '', content: '', courseId: 0, courseName: '', chapterTitle: '',
@@ -221,6 +225,9 @@ async function markComplete() {
   try {
     const res = await createStudyRecord({ courseId: lesson.courseId, lessonId: lesson.id, durationMinutes: realMinutes })
     const data = res.data || res
+    if (planTaskRef) {
+      await completeDailyTask(Number(planTaskRef.replace(/^daily-task:/, '')))
+    }
     lesson.completed = true
     lesson.durationMinutes = realMinutes
     justCompleted.value = true

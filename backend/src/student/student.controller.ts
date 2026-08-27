@@ -29,6 +29,9 @@ import type {
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
   SubmitSpacedRetestCommand,
+  SpacedRetestQuestionsQuery,
+  SubmitReinforcementPracticeCommand,
+  ReinforcementPracticeQuestionsQuery,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
@@ -607,9 +610,98 @@ export class StudentController {
     return this.learningUnit.execute(command)
   }
 
+  @Get('lessons/:id/spaced-retest')
+  async readSpacedRetestQuestions(
+    @Param('id') lessonId: string,
+    @Query('taskId') taskId: string,
+    @Query('cycleId') cycleId: string,
+    @Req() req: any,
+  ) {
+    const lesson = this.requireCanonicalId(lessonId)
+    const task = this.requireCanonicalId(taskId)
+    const cycle = this.requireCanonicalId(cycleId)
+    const query: SpacedRetestQuestionsQuery = {
+      view: 'spaced_retest_questions',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: learningCoreHttpContext(req),
+      lessonRef: `lesson:${lesson}`,
+      taskRef: `daily-task:${task}`,
+      cycleRef: `learning-evidence:${cycle}`,
+    }
+    try {
+      return await this.learningUnit.read(query)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('lessons/:id/reinforcement-practice')
+  async submitReinforcementPractice(
+    @Param('id') lessonId: string,
+    @Body() body: { taskId: string | number; knowledgePointId: string | number; answers: { questionId: string | number; answer: string }[] },
+    @Req() req: any,
+  ) {
+    const lesson = this.requireCanonicalId(lessonId)
+    const task = this.requireCanonicalId(String(body.taskId))
+    const knowledgePoint = this.requireCanonicalId(String(body.knowledgePointId))
+    const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
+    const command: SubmitReinforcementPracticeCommand = {
+      type: 'submit_reinforcement_practice',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: {
+        requestId,
+        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
+        occurredAt: new Date().toISOString(),
+      },
+      unitRef: `lesson:${lesson}`,
+      taskRef: `daily-task:${task}`,
+      knowledgePointRef: `knowledge-point:${knowledgePoint}`,
+      responses: (body.answers || []).map(answer => ({
+        questionRef: `question:${this.requireCanonicalId(String(answer.questionId))}`,
+        answer: answer.answer,
+      })),
+    }
+    try {
+      return await this.learningUnit.execute(command)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('lessons/:id/reinforcement-practice')
+  async readReinforcementPracticeQuestions(
+    @Param('id') lessonId: string,
+    @Query('taskId') taskId: string,
+    @Query('knowledgePointId') knowledgePointId: string,
+    @Req() req: any,
+  ) {
+    const lesson = this.requireCanonicalId(lessonId)
+    const task = this.requireCanonicalId(taskId)
+    const knowledgePoint = this.requireCanonicalId(knowledgePointId)
+    const query: ReinforcementPracticeQuestionsQuery = {
+      view: 'reinforcement_practice_questions',
+      actor: { actorId: `student:${req.user.id}`, role: 'student' },
+      context: learningCoreHttpContext(req),
+      lessonRef: `lesson:${lesson}`,
+      taskRef: `daily-task:${task}`,
+      knowledgePointRef: `knowledge-point:${knowledgePoint}`,
+    }
+    try {
+      return await this.learningUnit.read(query)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   @Get('questions/:id')
   getQuestion(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
     return this.service.getQuestion(id)
+  }
+
+  private requireCanonicalId(value: string): number {
+    if (!/^[1-9]\d*$/.test(value)) throw new BadRequestException('引用必须是规范正整数')
+    return Number(value)
   }
 
   @Post('wrong-questions/:id/review')

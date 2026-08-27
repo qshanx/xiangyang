@@ -69,11 +69,18 @@
 | POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；返回候选、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
 | POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 确认后复用微测判分、错题和证据闭环 |
 | POST | `/lessons/:id/spaced-retest` | `{ taskId, answers }`，`answers` 固定 3 题；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `LearningUnit.submit_spaced_retest` 核对系统调度任务、第 3—7 天窗口、同轮 3/3 微测与费曼阐述；再次 3/3 才返回 `stable_mastery`，任务完成内部委托给 `Intervention.complete_task` |
+| GET | `/lessons/:id/spaced-retest?taskId=&cycleId=` | 三个规范正整数引用；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningUnit.read({ view: 'spaced_retest_questions' })` 核对 learner/pending task/cycle/课时与有效窗口，返回恰好 3 题 `{ questionRef,type,stem,options }`；不返回 `correctAnswer`、`analysis` 或选项正确位。 |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
 | GET | `/smart-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_practice', kind: 'smart' })` 返回原有数组 JSON。按历史练习正确率推荐薄弱或巩固课时，不表达掌握阶段 |
 | GET | `/special-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_practice', kind: 'special' })` 返回原有数组 JSON，按历史练习正确率从低到高排序，不表达掌握阶段 |
 | GET | `/sync-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_sync_practice' })` 返回原有课程/单元/课时数组 JSON。有效直接分配和有效班级项目均可提供课程；目录、题量、练习统计与最近练习时间均由核心聚合 |
 | PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
+| GET | `/today-learning` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_today_plan' })` 返回今日学习单 `{ planRef, localDate, timezone, version, changeReason, mainItem, optionalItems }`；main 至多 1 条，optional 可为空数组 |
+| POST | `/today-learning/items/:itemId/commit` | `{ scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'commit_plan_item' })` 把计划项物化为正式任务并返回 `{ kind, itemRef, taskRef, planRef, version, correlationId, replayed }` |
+| GET | `/today-learning/choice-candidates` | 无 body | 仅认证学生本人；返回当前已验证、可被自主选择的行动候选，不含自由文本或路由 |
+| POST | `/today-learning/choices` | `{ candidateKey }`；必须传 `Idempotency-Key` | 仅认证学生本人；只能从当前已验证候选创建带 `localDate`/`timezone` 的 `student_choice` 不可变快照。同键同输入重放、同键异输入冲突；同 learner+本地日+候选在事务内原子复用。未物化选择才替换当日原候选，物化时关联 task 并消费，快照/target 严格解码且不含路由/HTTP。 |
+| GET | `/family-agreements` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_family_agreements' })` 返回 `{ agreements }`，含 `proposed/confirmed/rejected/invalidated` 状态与服务端权威时间 `proposedAt`/`statusChangedAt`/`confirmedAt` |
+| PATCH | `/family-agreements/:agreementId` | `{ decision: 'confirm' \| 'reschedule' \| 'reject', scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'respond_family_agreement' })` 响应家庭约定；确认/改期会物化正式任务并触发当日 replan |
 | GET | `/wrong-questions` | 无 body | 仅认证学生本人可读；经 `WrongQuestionBook.list` 返回列表，canonical `resolved` 由订正状态得出，旧 `isMastered` 原值继续兼容；新调用方不得用旧字段判断订正状态 |
 | POST | `/wrong-questions/:id/review` | `{ answer, durationSeconds? }` | 通过 `LearningUnit.submit_correction` 订正；返回 canonical `resolved`，保留旧 `isMastered` 字段兼容；有候选时追加 `variantPractice` |
 | POST | `/wrong-questions/:id/variant-practice` | `{ lessonId, questionId, answer }` | 提交订正后变式题；返回 `repeat_micro_assessment | retry_variant_practice` |
@@ -85,6 +92,8 @@
 | GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |
 | GET | `/learning-children` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部经 `LearningAccess.listBoundLearners` 返回稳定引用、姓名、`shared_self \| guardian_binding` 和审计引用。共享账号只返回同 ID 本人且不查亲子关系；独立家长返回有效绑定多孩 |
 | GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`。`shared_self` 只允许相同 ID，`guardian_binding` 要求有效绑定；两者都只返回 `guardian_summary`，越权统一拒绝 |
+| GET | `/children/:childId/action-candidates` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.read({ view: 'guardian_action_candidates' })` 返回当前可约定的稳定候选。`shared_self` 只允许相同 ID 且不查亲子关系，`guardian_binding` 要求有效绑定 |
+| POST | `/children/:childId/family-agreements` | `{ itemRef, proposedFor }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.dispatch({ type: 'propose_family_agreement' })` 对经授权孩子发起时间约定。`shared_self` 和 `guardian_binding` 均沿用同一 `parent:<id> → student:<id>` 授权；同一 `itemRef` 幂等复用进行中的约定 |
 
 ## 当前教师授权投影契约：`/api/teacher`
 
@@ -348,6 +357,30 @@ interface Intervention {
 - 证据写入失败时任务状态回滚。`not_found/forbidden/invalid_command/invalid_state/idempotency_conflict/dependency_unavailable` 在 HTTP Adapter 映射为稳定状态码和 `errorCode`。
 - 学生旧路由仍返回 `{ message: '任务已完成', taskId, completedAt }`，不向客户端暴露 `evidenceRefs`。未来 Module 可直接注入 `INTERVENTION`，不调用学生 Controller。
 - `progress({ view: 'teacher_task_worklist' })` 对授权班级后端权威聚合每批次的完成率、未完成学生稳定引用和已完成任务的效果证据引用；教师任务反馈只在任务完成后可写入。`parent_support` 不属于本票的教师干预闭环。
+- `materialize_plan_item`（ADR-0009）是 LearningPlan 专用窄命令：只接收核心已验证的 `learnerRef`、`planSourceRef`、任务类型/标题/排期快照与幂等上下文，在同一原始 Prisma 事务创建（或幂等复用）正式 `StudyTasksDaily`、`plan_item_committed` 证据和对应 Outbox。该事实以 `plan_item` 来源引用 `plan-item:<id>` 或 `family-agreement:<id>`，结果带正式 `taskRef/taskType`，并固定以任务 `createdAt` 为发生时间；因此同一业务快照使用新的请求、关联或发生时间重试仍返回原任务且不追加事实/Outbox。它表示学生承诺计划行动而非教师布置或任务完成；排序、优先级与家庭约定规则不进入 Intervention。角色 Controller 不得直接调用该命令。
+
+## 已激活的 LearningPlan Interface（P6）
+
+当前权威定义由 `backend/src/learning-core/public/v1/` 导出：
+
+```ts
+interface LearningPlan {
+  read(query: LearnerTodayPlanQuery): Promise<LearnerTodayPlanProjection>
+  read(query: GuardianActionCandidatesQuery): Promise<GuardianActionCandidatesProjection>
+  read(query: LearnerFamilyAgreementsQuery): Promise<LearnerFamilyAgreementsProjection>
+  dispatch(command: CommitPlanItemCommand): Promise<CommitPlanItemOutcome>
+  dispatch(command: ProposeFamilyAgreementCommand): Promise<FamilyAgreementOutcome>
+  dispatch(command: RespondFamilyAgreementCommand): Promise<FamilyAgreementOutcome>
+}
+```
+
+- LearningPlan 拥有「今天先做什么」的完整决策：候选归一化（教师任务/复测到期/薄弱巩固/课程下一课）、固定六层优先级、学生本地日期（首期固定 `Asia/Shanghai`，无个人时区）、当日计划版本（`LearningPlanVersion` + `LearningPlanItem`，`changeReason` 记录重排原因）与家庭约定生命周期（`FamilyAgreement`，乐观并发由 `stateVersion` 守卫）。
+- `learner_today_plan` 至多 1 条 `mainItem`，其余为 `optionalItems`；每条计划项携带稳定 `itemRef`、来源类型、优先级层级/原因和领域 `action`（`enter_task` 已物化任务 / `commit_plan_item` 待学生承诺）。`action.target` 必须为 `teacher_task(taskRef)`、`spaced_retest(taskRef, cycleRef, lessonRef)`、`course_lesson(lessonRef)` 或 `reinforcement_practice`；`action`、计划项和家庭约定快照均不包含 Vue 路由或 HTTP 细节。前端只能在边缘映射这些领域引用；无权威 target 必须失败关闭。课程课时完成仅在 CTA 显式携带的 `taskRef` 上经 Intervention 完成；复测走既有 spaced-retest 命令，其任务完成仍由 LearningUnit 委托 Intervention。
+- 计划项不是任务。`commit_plan_item` 与家庭约定 `confirm/reschedule` 通过 Intervention `materialize_plan_item` 窄命令物化正式任务；任务完成仍只由 `Intervention.complete_task` 写状态。`task_completed` 事件经 `LearningEvents` 提交后订阅触发当日 replan（主项完成或更高优先级候选出现时版本递增）。
+- 并发安全：同一学生的 replan 在 Prisma 事务内以 `pg_advisory_xact_lock(20260826, learnerId)` 串行；家庭约定提议在 learner 事务锁和 `status='proposed'` 的 `(learnerId,candidateKey)` 部分唯一索引下收敛。每个约定幂等键被独立映射到指纹和 agreement：同键不同输入冲突；丢响应换键仍复用同一进行中候选；约定终态后可再次提议。
+- 授权边界：学生只能读/写本人计划与约定；家长 `guardian_action_candidates`/`propose_family_agreement` 必须先经 LearningAccess 证明已确认绑定，越权统一 `forbidden`，不暴露关系细节。教师端本票不暴露计划路由。
+- 家庭约定时间语义（支撑 #65 家长只读状态追踪）：`proposedAt` 为提议成功写入的服务端时间，初始状态 `proposed`；`statusChangedAt` 只在状态实际离开 `proposed`（进入 confirmed/rejected/invalidated）时写入服务端业务时间，初始为 null；`confirmedAt` 与 `confirmedFor` 仅 confirmed 有值，改期保留最初 `proposedFor` 与最终 `confirmedFor`。同键重放、并发状态收敛和纯读取不得改变 `proposedAt`/`statusChangedAt` 或其他既有状态事实；客户端不得自行推断这些时间。
+- 持久化为纯新增四张表（migration `20260826190000_add_learning_plan`），不改既有表；回滚等价于 drop 四表并回退代码，旧 `/student/daily-tasks` 兼容入口不受影响。
 
 ## P1-C V2 Chat Gateway 试点契约
 
@@ -415,7 +448,7 @@ interface LearningEvidence {
 - `record` 对同一幂等键和相同规范化负载返回原 `evidenceRef` + `duplicate`；同一键不同负载返回原引用 + `conflict`，不会产生第二条事实。数据库唯一约束负责并发竞争下的最终保证。
 - `query` 提供按学生、行为、来源和数量裁剪的事实读取，并以 `occurredAt + evidenceId` 复合顺序返回不透明游标；调用方不接触 Prisma Model、表名或裸数据库 ID，事实引用统一为 `learning-evidence:<id>`。
 - 这是受信任内部 Module 的 Interface，不是 HTTP Controller 写入口。学生、家长和教师页面不得自行提交事实或直接读取事实表，未来只消费经授权的 `LearningProjection`。
-- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、间隔复测、错题订正、变式题、`LearnerCourseProgress.complete`、`Intervention.complete_task` 与教师任务发布/反馈会写入类型化证据。Ask、微测、复测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测、复测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
+- 当前 V1/V2 `LearningUnit Ask`、微测、费曼阐述、间隔复测、错题订正、变式题、`LearnerCourseProgress.complete`、`Intervention.complete_task`、计划项 `materialize_plan_item` 与教师任务发布/反馈会写入类型化证据。计划项物化只写 `plan_item_committed`，不得伪装为 `teacher_task_assigned` 或 `task_completed`；它的正式任务、事实和 Outbox 同事务，重放不追加第二条事实或事件。Ask、微测、复测、订正、变式题、课时完成与任务完成的业务状态/事实各自同事务；微测、复测与课时完成的相同输入重放不重复创建 `StudyRecord`，同键不同业务输入返回 `idempotency_conflict`。
 - V2 HTTP 响应仍严格保持 `userMessage/assistantMessage/queryDetail` 形状；`evidenceRefs` 只存在于内部 `LearningOutcome`，不新增客户端字段。
 - migration 是纯新增 `learning_evidence_records` 表。发布顺序为先 migrate 后代码；应用回滚时旧版忽略新表。事实开始被画像/投影消费后不得删表回滚，详见 ADR-0002。
 
@@ -490,7 +523,7 @@ interface LearningProjection {
 ```
 
 - `GET /api/student/learning-insight` 只接受认证上下文中带有 `student` 角色的当前用户，并据此构造同一个 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色。
-- `GET /api/student/dashboard` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_dashboard' })`，Controller 不读取 Prisma 或重算指标；返回既有 Dashboard JSON 形状。看板的 `learningIndex` 前端标签为“学习活跃度”，只由练习正确率与连续学习等活跃事实组成，不能解释为知识掌握；掌握阶段继续只读 `learner_insight`。
+- `GET /api/student/dashboard` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_dashboard' })`，Controller 不读取 Prisma 或重算指标；返回既有 Dashboard JSON 形状。看板的 `learningIndex` 前端标签为“学习活跃度”，只由练习正确率与连续学习等活跃事实组成，不能解释为知识掌握；掌握阶段继续只读 `learner_insight`。自 P6 起 Dashboard 投影不再携带 `todayPlan`：今日学习单唯一来源是 `GET /api/student/today-learning`（LearningPlan），前端不得再从 Dashboard 聚合推导「今天学什么」。
 - `GET /api/student/study-analysis` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_study_analysis' })`，Controller 不读取 Prisma 或重算指标；返回既有 `stats/accuracyTrend/courseProgress/weakKnowledge/suggestions` JSON 形状。`weakKnowledge` 仅表示 `wrongCount > 0` 的待订正题目按学科聚合，不表达掌握。
 - `GET /api/parent/children/:childId/learning-insight` 只接受认证上下文中带有 `parent` 角色的当前用户；客户端只提供正整数孩子标识，是否存在已确认绑定由 LearningAccess 统一判断，Controller 不查询或泄露关系状态。非目标角色都在调用 Projection 前被拒绝。
 - `GET /api/teacher/students/:studentId/learning-insight` 只接受认证上下文中带有 `teacher` 角色的当前用户；客户端只提供正整数学生标识，Controller 不接收任课范围或字段权限，由 LearningAccess 从可验证关系生成 `teachingScope`。非教师在调用 Projection 前被拒绝。

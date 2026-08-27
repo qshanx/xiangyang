@@ -48,21 +48,6 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
       const weakKnowledge = await this.readWeakKnowledge(unresolvedRows)
       const recentCourses = await this.readRecentCourses(learnerId, lessonRecords)
       const streakDays = await this.readStreakDays(learnerId, occurredAt)
-      const planItems: LearnerDashboardData['todayPlan']['items'] = weakKnowledge.slice(0, 2).map(item => ({
-        type: 'review' as const,
-        title: `复习 ${item.subject} 错题`,
-        desc: `${item.count} 道待订正`,
-        route: '/student/wrong-book',
-      }))
-      if (planItems.length === 0 && recentCourses.length > 0) {
-        const course = recentCourses[0]
-        planItems.push({
-          type: 'course',
-          title: `继续学习：${course.name}`,
-          desc: `已完成 ${course.completedLessons}/${course.totalLessons} 课`,
-          route: `/student/courses/${course.id}`,
-        })
-      }
       const learningIndex = Math.min(100, Math.round(50 + accuracy * 0.3 + streakDays * 3))
       const learningIndexText = learningIndex >= 85
         ? '非常适合学习'
@@ -108,7 +93,6 @@ export class PrismaLearnerDashboardSource implements LearnerDashboardSource {
           report: { label: '成长档案', badge: '查看数据', count: 0 },
           profile: { label: '个人中心', badge: '查看资料', completionRate: 50 },
         },
-        todayPlan: { items: planItems, emptyText: '暂无学习计划' },
         recentCourses,
         weakPoints: weakKnowledge.map(item => ({
           subject: item.subject,

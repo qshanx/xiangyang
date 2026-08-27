@@ -80,3 +80,28 @@ export interface TeacherTaskProcessor {
   sendFeedback(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
 }
+
+/**
+ * 已确认计划项物化端口：按来源引用幂等创建正式任务；
+ * 同一来源重放返回同一 taskRef，同来源不同快照返回冲突。
+ */
+export type PlanItemMaterializationRequest = {
+  learnerRef: string
+  planSourceRef: string
+  taskType: LearningTaskType
+  title: string
+  description: string | null
+  scheduledFor: string
+  context: CommandContext
+}
+
+export type PlanItemMaterializationResult = {
+  taskRef: string
+  correlationId: string
+  stateVersion: number
+  created: boolean
+}
+
+export interface PlanItemMaterializationProcessor {
+  materialize(request: PlanItemMaterializationRequest): Promise<PlanItemMaterializationResult>
+}

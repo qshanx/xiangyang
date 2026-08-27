@@ -165,6 +165,23 @@ const startTime = Date.now()
 const practiceSource = (route.query.source as string) || 'sync'
 const practiceTypeMap: Record<string, string> = { sync: 'sync_practice', special: 'special_practice', smart: 'smart_practice' }
 const practiceType = practiceTypeMap[practiceSource] || 'sync_practice'
+const retestTaskRef = typeof route.query.retestTaskRef === 'string'
+  && /^daily-task:[1-9]\d*$/.test(route.query.retestTaskRef)
+  ? route.query.retestTaskRef
+  : null
+const retestCycleRef = typeof route.query.retestCycleRef === 'string'
+  && /^learning-evidence:[1-9]\d*$/.test(route.query.retestCycleRef)
+  ? route.query.retestCycleRef
+  : null
+const reinforcementTaskRef = typeof route.query.reinforcementTaskRef === 'string'
+  && /^daily-task:[1-9]\d*$/.test(route.query.reinforcementTaskRef)
+  ? route.query.reinforcementTaskRef
+  : null
+const reinforcementKnowledgePointRef = typeof route.query.reinforcementKnowledgePointRef === 'string'
+  && /^knowledge-point:[1-9]\d*$/.test(route.query.reinforcementKnowledgePointRef)
+  ? route.query.reinforcementKnowledgePointRef
+  : null
+const reinforcementMode = reinforcementTaskRef !== null || reinforcementKnowledgePointRef !== null
 
 const loading = ref(true)
 const questions = ref<any[]>([])
@@ -267,23 +284,29 @@ async function submitAnswers() {
       answer: getAnswerFor(q.id),
     }))
     const elapsedMinutes = Math.max(1, Math.floor((Date.now() - startTime) / 60000))
-    const res = await request.post('/student/practice/submit', {
-      lessonId,
-      answers: ansList,
-      durationMinutes: elapsedMinutes,
-      practiceType,
-    })
+    const res = retestTaskRef
+      ? await request.post(`/student/lessons/${lessonId}/spaced-retest`, {
+        taskId: Number(retestTaskRef.replace(/^daily-task:/, '')),
+        answers: ansList,
+      })
+      : reinforcementMode
+        ? await request.post(`/student/lessons/${lessonId}/reinforcement-practice`, {
+          taskId: Number(reinforcementTaskRef!.replace(/^daily-task:/, '')),
+          knowledgePointId: Number(reinforcementKnowledgePointRef!.replace(/^knowledge-point:/, '')),
+          answers: ansList,
+        })
+      : await request.post('/student/practice/submit', {
+        lessonId,
+        answers: ansList,
+        durationMinutes: elapsedMinutes,
+        practiceType,
+      })
     const data = res.data || res
-    result.value = data
+    result.value = retestTaskRef ? decodeRetestResult(data)
+      : reinforcementMode ? decodeReinforcementResult(data) : data
     submitted.value = true
     showFeedback.value = true
     try { sessionStorage.setItem('gf_done_practice_' + lessonId, String(Date.now())); sessionStorage.setItem('gf_done_practice', String(Date.now())) } catch {}
-    try {
-      const tasksRes = await request.get('/student/daily-tasks')
-      const tasks = tasksRes.data || tasksRes || []
-      const match = (Array.isArray(tasks) ? tasks : []).find((t: any) => t.taskType === 'practice' && t.sourceId === lessonId)
-      if (match) await request.patch('/student/daily-tasks/' + match.id + '/complete', {})
-    } catch {}
   } catch {
     ElMessage.error('提交失败，请重试')
   }
@@ -300,11 +323,28 @@ function goNextLesson() {
 async function loadPractice() {
   loading.value = true
   try {
-    const res = await request.get('/student/lessons/' + lessonId + '/practice')
+    if (retestTaskRef && (!retestCycleRef || reinforcementMode)) throw new Error('missing_retest_cycle')
+    if (reinforcementMode && (!reinforcementTaskRef || !reinforcementKnowledgePointRef)) throw new Error('missing_reinforcement_scope')
+    const res = retestTaskRef
+      ? await request.get(`/student/lessons/${lessonId}/spaced-retest`, {
+        params: {
+          taskId: Number(retestTaskRef.replace(/^daily-task:/, '')),
+          cycleId: Number(retestCycleRef!.replace(/^learning-evidence:/, '')),
+        },
+      })
+      : reinforcementMode
+        ? await request.get(`/student/lessons/${lessonId}/reinforcement-practice`, {
+          params: {
+            taskId: Number(reinforcementTaskRef!.replace(/^daily-task:/, '')),
+            knowledgePointId: Number(reinforcementKnowledgePointRef!.replace(/^knowledge-point:/, '')),
+          },
+        })
+      : await request.get('/student/lessons/' + lessonId + '/practice')
     const data = res.data || res
-    questions.value = data || []
+    questions.value = retestTaskRef ? decodeRetestQuestions(data)
+      : reinforcementMode ? decodeReinforcementQuestions(data) : data || []
     // Cache options for result display
-    for (const q of data || []) {
+    for (const q of questions.value) {
       optionsCache.value[q.id] = q.options || []
     }
   } catch {
@@ -312,6 +352,80 @@ async function loadPractice() {
     questions.value = []
   }
   loading.value = false
+}
+
+function decodeRetestQuestions(value: any) {
+  if (!value || value.view !== 'spaced_retest_questions' || !Array.isArray(value.questions)
+    || value.questions.length !== 3) throw new Error('invalid_retest_questions')
+  return value.questions.map((question: any) => {
+    if (!question || !/^question:[1-9]\d*$/.test(question.questionRef)
+      || typeof question.type !== 'string' || typeof question.stem !== 'string'
+      || !Array.isArray(question.options)
+      || !question.options.every((option: any) => option && typeof option.label === 'string' && typeof option.content === 'string'
+        && Object.keys(option).length === 2)
+      || !['questionRef', 'type', 'stem', 'options'].every(key => key in question)
+      || Object.keys(question).length !== 4) throw new Error('invalid_retest_question')
+    return { id: Number(question.questionRef.replace(/^question:/, '')), type: question.type,
+      title: question.stem, options: question.options }
+  })
+}
+
+function decodeReinforcementQuestions(value: any) {
+  if (!value || value.view !== 'reinforcement_practice_questions'
+    || !/^lesson:[1-9]\d*$/.test(value.lessonRef)
+    || !/^daily-task:[1-9]\d*$/.test(value.taskRef)
+    || !/^knowledge-point:[1-9]\d*$/.test(value.knowledgePointRef)
+    || !Array.isArray(value.questions) || value.questions.length !== 3
+    || Object.keys(value).length !== 5) throw new Error('invalid_reinforcement_questions')
+  return value.questions.map((question: any) => {
+    if (!question || !/^question:[1-9]\d*$/.test(question.questionRef)
+      || typeof question.type !== 'string' || typeof question.stem !== 'string'
+      || !Array.isArray(question.options)
+      || !question.options.every((option: any) => option && typeof option.label === 'string' && typeof option.content === 'string' && Object.keys(option).length === 2)
+      || !['questionRef', 'type', 'stem', 'options'].every(key => key in question)
+      || Object.keys(question).length !== 4) throw new Error('invalid_reinforcement_question')
+    return { id: Number(question.questionRef.replace(/^question:/, '')), type: question.type, title: question.stem, options: question.options }
+  })
+}
+
+function decodeRetestResult(value: any) {
+  const retest = value?.retest
+  if (!retest || retest.total !== 3 || !Number.isInteger(retest.correct) || retest.correct < 0 || retest.correct > 3
+    || !Number.isInteger(retest.score) || retest.score !== Math.round(retest.correct / retest.total * 100)
+    || !Array.isArray(retest.items) || retest.items.length !== 3) throw new Error('invalid_retest_result')
+  const results = retest.items.map((item: any) => {
+    if (!item || !/^question:[1-9]\d*$/.test(item.questionRef) || typeof item.correct !== 'boolean'
+      || (item.title !== undefined && typeof item.title !== 'string')
+      || (item.type !== undefined && typeof item.type !== 'string')
+      || (item.userAnswer !== undefined && typeof item.userAnswer !== 'string')
+      || (item.correctAnswer !== undefined && typeof item.correctAnswer !== 'string')
+      || (item.analysis !== undefined && item.analysis !== null && typeof item.analysis !== 'string')) {
+      throw new Error('invalid_retest_item')
+    }
+    return { questionId: Number(item.questionRef.replace(/^question:/, '')), isCorrect: item.correct,
+      title: item.title || '', userAnswer: item.userAnswer, correctAnswer: item.correctAnswer, analysis: item.analysis }
+  })
+  return { total: retest.total, correct: retest.correct, accuracy: retest.score, results }
+}
+
+function decodeReinforcementResult(value: any) {
+  const reinforcement = value?.reinforcement
+  if (!reinforcement || !/^daily-task:[1-9]\d*$/.test(reinforcement.taskRef)
+    || reinforcement.total !== 3 || !Number.isInteger(reinforcement.correct)
+    || reinforcement.correct < 0 || reinforcement.correct > 3
+    || !Number.isInteger(reinforcement.score) || reinforcement.score !== Math.round(reinforcement.correct / reinforcement.total * 100)
+    || !Array.isArray(reinforcement.items) || reinforcement.items.length !== 3) throw new Error('invalid_reinforcement_result')
+  const results = reinforcement.items.map((item: any) => {
+    if (!item || !/^question:[1-9]\d*$/.test(item.questionRef) || typeof item.correct !== 'boolean'
+      || (item.title !== undefined && typeof item.title !== 'string')
+      || (item.type !== undefined && typeof item.type !== 'string')
+      || (item.userAnswer !== undefined && typeof item.userAnswer !== 'string')
+      || (item.correctAnswer !== undefined && typeof item.correctAnswer !== 'string')
+      || (item.analysis !== undefined && item.analysis !== null && typeof item.analysis !== 'string')) throw new Error('invalid_reinforcement_item')
+    return { questionId: Number(item.questionRef.replace(/^question:/, '')), isCorrect: item.correct,
+      title: item.title || '', userAnswer: item.userAnswer, correctAnswer: item.correctAnswer, analysis: item.analysis }
+  })
+  return { total: reinforcement.total, correct: reinforcement.correct, accuracy: reinforcement.score, results }
 }
 
 

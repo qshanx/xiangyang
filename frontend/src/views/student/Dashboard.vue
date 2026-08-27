@@ -59,100 +59,92 @@
       </div>
     </div>
 
-    <!-- ═══ 老师布置的任务（提醒卡：橙描边） ═══ -->
-    <template v-if="teacherTasks.length > 0">
-      <div class="section-header"><h3 class="section-title">老师布置的任务</h3><span class="section-note">围绕已有任务的有限支持</span></div>
-      <div class="teacher-task-list">
-        <article v-for="task in teacherTasks" :key="task.id" class="teacher-task-card">
-          <div class="teacher-task-main">
-            <div class="teacher-task-title">{{ task.title }}</div>
-            <p v-if="task.guidance?.reason" class="teacher-task-reason">{{ task.guidance.reason }}</p>
-            <p v-if="task.guidance?.completionCriteria" class="teacher-task-criterion">完成标准：{{ task.guidance.completionCriteria }}</p>
-            <p v-if="task.teacherFeedback?.length" class="teacher-task-feedback">教师反馈：{{ task.teacherFeedback[task.teacherFeedback.length - 1]?.message }}</p>
-          </div>
-          <div class="teacher-task-actions">
-            <button class="teacher-task-btn" type="button" @click="enterTeacherTask(task)">
-              {{ task.status === 'completed' ? '继续复习' : '进入学习' }}
-            </button>
-            <button
-              v-if="task.status !== 'completed'"
-              class="teacher-task-complete-btn"
-              type="button"
-              :disabled="completingTaskId === task.id"
-              @click="completeTeacherTask(task)"
-            >{{ completingTaskId === task.id ? '提交中…' : '完成任务' }}</button>
-          </div>
-        </article>
-      </div>
-    </template>
-
-    <!-- ═══ 巩固与复测：间隔复测任务 + 费曼阐述入口（真实数据驱动） ═══ -->
-    <template v-if="retestTasks.length > 0 || teachbackCount > 0">
-      <div class="section-header">
-        <h3 class="section-title">巩固与复测</h3>
-        <span class="section-note">第 3—7 天记忆窗口 · 讲出来才算真的学会</span>
-      </div>
-      <div class="teacher-task-list">
-        <article v-for="task in retestTasks" :key="task.id" class="teacher-task-card retest-card">
-          <div class="task-dot retest-dot">🔁</div>
-          <div class="teacher-task-main">
-            <div class="teacher-task-title">
-              <span class="tag tag-blue">间隔复测</span> {{ task.title }}
-            </div>
-            <p class="teacher-task-reason">{{ task.description || '距初步掌握已进入记忆关键窗口，今天复测巩固效果最好。' }}</p>
-          </div>
-          <div class="teacher-task-actions">
-            <button class="teacher-task-btn" type="button" @click="enterTeacherTask(task)">
-              {{ task.status === 'completed' ? '再测一次' : '开始复测' }}
-            </button>
-            <button
-              v-if="task.status !== 'completed'"
-              class="teacher-task-complete-btn"
-              type="button"
-              :disabled="completingTaskId === task.id"
-              @click="completeTeacherTask(task)"
-            >{{ completingTaskId === task.id ? '提交中…' : '完成任务' }}</button>
-          </div>
-        </article>
-        <article v-if="teachbackCount > 0" class="teacher-task-card teachback-card">
-          <div class="task-dot teachback-dot">🗣️</div>
-          <div class="teacher-task-main">
-            <div class="teacher-task-title">
-              <span class="tag tag-sun">讲一讲</span> 有 {{ teachbackCount }} 个知识点等你阐述思路
-            </div>
-            <p class="teacher-task-reason">用费曼技巧把解题思路讲给 AI 老师听，讲清楚了才会记入「稳定掌握」。</p>
-          </div>
-          <div class="teacher-task-actions">
-            <button class="teacher-task-btn" type="button" @click="router.push('/student/ai-teacher')">去阐述 →</button>
-          </div>
-        </article>
-      </div>
-    </template>
-
-    <!-- ═══ 今日学习闭环 ═══ -->
+    <!-- ═══ 今日学习（LearningPlan 唯一入口：一个主行动 + 次行动列表） ═══ -->
     <div class="section-header">
-      <h3 class="section-title">今日学习闭环</h3>
-      <span class="section-note">学一学 → 测一测 → 讲一讲 → 下一步</span>
-      <router-link to="/student/courses" class="section-more">查看全部 →</router-link>
+      <h3 class="section-title">今日学习</h3>
+      <span class="section-note">系统按优先级为你排好的今天</span>
     </div>
-    <div v-if="data.todayPlan.items.length > 0" class="plan-cards">
-      <div class="plan-card" v-for="(item, idx) in data.todayPlan.items" :key="idx" @click="router.push(item.route)">
-        <div class="plan-icon" :class="'plan-icon-' + item.type">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2">
+    <div v-if="todayPlanState.status === 'loading'" class="empty-section">
+      <p class="empty-text">今日学习加载中…</p>
+    </div>
+    <div v-else-if="todayPlanState.status === 'failed'" class="empty-section">
+      <p class="empty-text">今日学习暂时没有加载出来</p>
+      <button type="button" class="empty-btn" @click="refreshTodayPlan">重试</button>
+    </div>
+    <template v-else-if="todayPlan && todayPlan.mainItem">
+      <div
+        class="plan-main-card"
+        :class="{ 'plan-retest-card': todayPlan.mainItem.sourceType === 'spaced_retest' }"
+        @click="startPlanItem(todayPlan.mainItem)"
+      >
+        <div class="plan-icon" :class="planItemIconClass(todayPlan.mainItem)">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2">
             <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
           </svg>
         </div>
         <div class="plan-body">
-          <div class="plan-title">{{ item.title }}</div>
-          <div class="plan-meta">{{ item.desc }}</div>
+          <div class="plan-title">
+            <span v-if="todayPlan.mainItem.sourceType === 'spaced_retest'" class="tag tag-blue">间隔复测</span>
+            <span v-else-if="todayPlan.mainItem.sourceType === 'teacher_assignment'" class="tag tag-sun">老师任务</span>
+            {{ todayPlan.mainItem.title }}
+          </div>
+          <div class="plan-meta">
+            {{ todayPlan.mainItem.priorityReason }}
+            <template v-if="todayPlan.mainItem.description"> · {{ todayPlan.mainItem.description }}</template>
+          </div>
         </div>
-        <button class="plan-btn plan-btn-primary">开始</button>
+        <button class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null">
+          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.taskRef ? '进入学习' : '承诺计划') }}
+        </button>
       </div>
-    </div>
+      <div v-if="todayPlan.optionalItems.length > 0" class="plan-cards">
+        <div
+          :class="['plan-card', { 'plan-retest-card': item.sourceType === 'spaced_retest' }]"
+          v-for="item in todayPlan.optionalItems"
+          :key="item.itemRef"
+          @click="startPlanItem(item)"
+        >
+          <div class="plan-icon" :class="planItemIconClass(item)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
+            </svg>
+          </div>
+          <div class="plan-body">
+            <div class="plan-title">
+              <span v-if="item.sourceType === 'spaced_retest'" class="tag tag-blue">间隔复测</span>
+              <span v-else-if="item.sourceType === 'teacher_assignment'" class="tag tag-sun">老师任务</span>
+              {{ item.title }}
+            </div>
+            <div class="plan-meta">{{ item.priorityReason }}</div>
+          </div>
+          <button class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null">
+            {{ startingItemRef === item.itemRef ? '提交中…' : (item.taskRef ? '进入学习' : '承诺计划') }}
+          </button>
+          <button v-if="item.sourceType !== 'student_choice'" class="plan-choice-btn" @click.stop="choosePlanItem(item)">自主选择</button>
+        </div>
+      </div>
+    </template>
     <div v-else class="empty-section">
-      <p class="empty-text">{{ data.todayPlan.emptyText }}</p>
+      <p class="empty-text">今天还没有学习安排，去课程里看看吧</p>
       <router-link to="/student/courses" class="empty-btn">浏览课程</router-link>
     </div>
+
+    <template v-if="teachbackCount > 0">
+      <div class="section-header">
+        <h3 class="section-title">巩固与复测</h3>
+        <span class="section-note">间隔复测已在今日学习中标识 · 讲出来才算真的学会</span>
+      </div>
+      <article class="teachback-card">
+        <div class="task-dot teachback-dot">🗣️</div>
+        <div class="teachback-body">
+          <div class="plan-title"><span class="tag tag-sun">讲一讲</span>有 {{ teachbackCount }} 个知识点等你阐述思路</div>
+          <p>用费曼技巧把解题思路讲给 AI 老师听。</p>
+        </div>
+        <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher')">去阐述 →</button>
+      </article>
+    </template>
+
+    <StudentFamilyAgreements />
 
     <!-- ═══ 快捷入口 ═══ -->
     <div class="section-header"><h3 class="section-title">快捷入口</h3></div>
@@ -224,34 +216,49 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { subjectColor } from '@/config/subjectColors'
-import { completeDailyTask, getDailyTasks, getStudentDashboard } from '@/api/student'
+import { getStudentDashboard } from '@/api/student'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
+import { learningPlanHttpAdapter, newIdempotencyKey } from '@/api/learning-plan'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
+import {
+  createTodayPlanResource,
+  type TodayPlanItem,
+} from '@/modules/learning-plan'
 import { ElMessage } from 'element-plus'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import StudentLearningReminders from '@/components/StudentLearningReminders.vue'
+import StudentFamilyAgreements from '@/components/StudentFamilyAgreements.vue'
 
 const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const data = ref<any>(null)
-const allTasks = ref<any[]>([])
-const teacherTasks = computed(() =>
-  allTasks.value.filter(task => task?.taskOrigin?.kind === 'teacher' && task.status !== 'skipped'))
-const retestTasks = computed(() =>
-  allTasks.value.filter(task => task?.taskType === 'review' && task?.taskOrigin?.kind !== 'teacher' && task.status !== 'skipped'))
-const completingTaskId = ref<number | null>(null)
-
-/** 费曼阐述入口：待阐述知识点计数（来自 learner_insight 画像分组） */
-const teachbackCount = computed(() => {
-  const state = insightState.value
-  if (state.status !== 'loaded') return 0
-  return state.summary.groups.find(g => g.stage === 'awaiting_teachback')?.count ?? 0
-})
+const startingItemRef = ref<string | null>(null)
 const {
   state: insightState,
   load: loadDashboardWithInsight,
 } = createLearningInsightPageResource(() => learningInsightHttpAdapter.read({ role: 'student' }))
+const {
+  state: todayPlanState,
+  refresh: refreshTodayPlan,
+} = createTodayPlanResource(() => learningPlanHttpAdapter.readTodayPlan())
+
+const todayPlan = computed(() => (
+  todayPlanState.value.status === 'loaded' ? todayPlanState.value.plan : null
+))
+
+/** 费曼阐述入口只读统一 LearningInsight，不写任务状态。 */
+const teachbackCount = computed(() => {
+  const state = insightState.value
+  if (state.status !== 'loaded') return 0
+  return state.summary.groups.find(group => group.stage === 'awaiting_teachback')?.count ?? 0
+})
+
+function planItemIconClass(item: TodayPlanItem) {
+  if (item.sourceType === 'course_next_lesson') return 'plan-icon-course'
+  if (item.sourceType === 'teacher_assignment') return 'plan-icon-practice'
+  return 'plan-icon-review'
+}
 
 async function loadDashboard() {
   loading.value = true
@@ -261,7 +268,6 @@ async function loadDashboard() {
       const response = await getStudentDashboard()
       return response.data ?? response
     })
-    await loadTeacherTasks()
   } catch (e: any) {
     if (e?.response?.status === 401) return
     error.value = '加载学习数据失败'
@@ -270,31 +276,76 @@ async function loadDashboard() {
   loading.value = false
 }
 
-async function loadTeacherTasks() {
+/** 计划项只携带领域 target；本页面把 target 映射到已存在的学生流程。 */
+async function startPlanItem(item: TodayPlanItem) {
+  if (startingItemRef.value) return
+  startingItemRef.value = item.itemRef
   try {
-    const response: any = await getDailyTasks()
-    const tasks = response?.data ?? response
-    allTasks.value = Array.isArray(tasks) ? tasks : []
-  } catch {
-    allTasks.value = []
-  }
-}
-
-function enterTeacherTask(task: { id: number }) {
-  router.push({ path: '/student/ai-teacher', query: { taskId: String(task.id) } })
-}
-
-async function completeTeacherTask(task: { id: number }) {
-  completingTaskId.value = task.id
-  try {
-    await completeDailyTask(task.id)
-    ElMessage.success('任务已完成，学习记录正在更新')
-    await loadDashboard()
-  } catch (error: any) {
-    ElMessage.error(error?.response?.data?.message || '任务完成失败，请稍后重试')
+    if (item.action.kind === 'enter_task') {
+      enterPlanTarget(item.action.target, item.taskRef)
+      return
+    }
+    if (item.action.kind !== 'commit_plan_item' || item.taskRef) {
+      throw new Error('today_plan_unknown_action')
+    }
+    const committed = await learningPlanHttpAdapter.commitPlanItem(
+      item.itemRef,
+      newIdempotencyKey('plan-item-commit'),
+    )
+    enterPlanTarget(item.action.target, committed.taskRef)
+  } catch (cause: any) {
+    ElMessage.error(cause?.response?.data?.message || '提交学习计划失败，请稍后重试')
   } finally {
-    completingTaskId.value = null
+    startingItemRef.value = null
   }
+}
+
+async function choosePlanItem(item: TodayPlanItem) {
+  if (startingItemRef.value) return
+  startingItemRef.value = item.itemRef
+  try {
+    await learningPlanHttpAdapter.selectPlanCandidate(item.candidateKey, newIdempotencyKey('student-choice'))
+    await refreshTodayPlan()
+  } catch (cause: any) {
+    ElMessage.error(cause?.response?.data?.message || '自主选择暂时没有保存，请重试')
+  } finally { startingItemRef.value = null }
+}
+
+function enterPlanTarget(target: TodayPlanItem['action']['target'], planTaskRef?: string) {
+  if (target.kind === 'teacher_task') {
+    const taskId = target.taskRef.replace(/^daily-task:/, '')
+    router.push(`/student/ai-teacher?taskId=${taskId}`)
+    return
+  }
+  if (target.kind === 'spaced_retest') {
+    const lessonId = target.lessonRef.replace(/^lesson:/, '')
+    router.push({
+      path: `/student/lesson/${lessonId}/practice`,
+      query: { retestTaskRef: target.taskRef, retestCycleRef: target.cycleRef },
+    })
+    return
+  }
+  if (target.kind === 'reinforcement_practice') {
+    if (!planTaskRef) throw new Error('reinforcement_plan_task_missing')
+    const lessonId = target.lessonRef.replace(/^lesson:/, '')
+    router.push({
+      path: `/student/lesson/${lessonId}/practice`,
+      query: {
+        reinforcementTaskRef: planTaskRef,
+        reinforcementKnowledgePointRef: target.knowledgePointRef,
+      },
+    })
+    return
+  }
+  if (target.kind === 'course_lesson') {
+    const lessonId = target.lessonRef.replace(/^lesson:/, '')
+    router.push({
+      path: `/student/lesson/${lessonId}`,
+      ...(planTaskRef ? { query: { planTaskRef } } : {}),
+    })
+    return
+  }
+  throw new Error('today_plan_unknown_target')
 }
 
 /** 今日日期文案：8月26日 · 星期三 · 上午好 */
@@ -323,7 +374,7 @@ const barPcts = computed(() => {
   }
 })
 
-onMounted(() => { loadDashboard() })
+onMounted(() => { loadDashboard(); refreshTodayPlan() })
 </script>
 
 <style scoped>
@@ -371,30 +422,16 @@ onMounted(() => { loadDashboard() })
 .section-more { margin-left: auto; font-size: 13px; color: var(--color-secondary-dark); text-decoration: none; font-weight: 600; }
 .section-more:hover { color: var(--color-secondary); }
 
-/* 教师任务卡：白底 + 橙描边提醒卡（对齐原型 .remind） */
-.teacher-task-list { display: flex; flex-direction: column; gap: 12px; }
-.teacher-task-card { display: flex; align-items: center; gap: var(--space-lg); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 20px 26px; }
-.teacher-task-main { flex: 1; min-width: 0; }
-.teacher-task-title { color: var(--color-text-primary); font-size: 15px; font-weight: 700; }
-.teacher-task-title b, .teacher-task-feedback { color: var(--color-primary-dark); }
-.teacher-task-reason, .teacher-task-criterion, .teacher-task-feedback { margin: 4px 0 0; color: var(--color-text-regular); font-size: 12px; }
-.teacher-task-actions { display: flex; gap: 10px; flex-shrink: 0; }
-.teacher-task-btn { flex-shrink: 0; border: 0; border-radius: 12px; background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); color: #fff; cursor: pointer; font-size: 13px; font-weight: 700; padding: 8px 16px; box-shadow: 0 8px 20px rgba(124,181,24,.3); }
-.teacher-task-btn:hover { opacity: .92; }
-.teacher-task-complete-btn { border: 1.5px solid var(--color-border); border-radius: 12px; background: #fff; color: var(--color-text-primary); cursor: pointer; font-size: 13px; font-weight: 700; padding: 8px 16px; }
-.teacher-task-complete-btn:disabled { cursor: wait; opacity: .65; }
-
-/* 巩固与复测：间隔复测（书本蓝）+ 费曼阐述（朝阳橙描边，原型 .remind 语言） */
 .task-dot { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 15px; flex-shrink: 0; }
-.retest-card { border-color: rgba(30,155,224,.35); }
-.retest-dot { background: var(--color-brand-blue-bg); }
-.teachback-card { border-color: rgba(255,149,0,.35); }
 .teachback-dot { background: rgba(255,149,0,.12); }
 .tag { display: inline-block; font-size: 11px; padding: 2px 10px; border-radius: 999px; font-weight: 700; margin-right: 4px; }
 .tag-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue-dark); }
 .tag-sun { background: rgba(255,149,0,.12); color: var(--color-primary-dark); }
-
 /* 闭环计划卡：白卡 + 1px 绿描边（原型 .card 语言） */
+.plan-main-card { background: var(--color-bg-card); border: 1px solid var(--color-secondary); border-radius: 16px; padding: 22px 26px; display: flex; gap: var(--space-md); align-items: center; cursor: pointer; transition: all var(--transition-normal); margin-bottom: 16px; box-shadow: 0 10px 26px rgba(124,181,24,.16); }
+.plan-main-card:hover { box-shadow: 0 16px 38px rgba(124,181,24,.2); transform: translateY(-2px); }
+.plan-main-card .plan-title { font-size: 16px; }
+.plan-retest-card { border-color: rgba(30,155,224,.48); }
 .plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .plan-card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 18px 20px; display: flex; gap: var(--space-md); align-items: center; cursor: pointer; transition: all var(--transition-normal); }
 .plan-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
@@ -408,6 +445,10 @@ onMounted(() => { loadDashboard() })
 .plan-btn { padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 .plan-btn:hover { opacity: 0.9; }
 .plan-btn-primary { background: linear-gradient(135deg, #8CC63F, var(--color-secondary-dark)); box-shadow: 0 8px 20px rgba(124,181,24,.3); }
+.plan-choice-btn { border: 1px solid var(--color-border); background: #fff; color: var(--color-text-regular); border-radius: 10px; padding: 7px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
+.teachback-card { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 18px 20px; }
+.teachback-body { flex: 1; min-width: 0; }
+.teachback-body p { margin: 4px 0 0; color: var(--color-text-regular); font-size: 12px; }
 
 /* 快捷入口：白卡描边语言 */
 .quick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }
@@ -446,5 +487,5 @@ onMounted(() => { loadDashboard() })
 .error-state { text-align: center; padding: 80px 20px; }
 .error-state p { color: var(--color-danger); margin-bottom: 16px; }
 
-@media (max-width: 768px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .greeting { font-size: 26px; } .score-card { width: 100%; } .stats-row { grid-template-columns: repeat(2,1fr); } .quick-grid { grid-template-columns: repeat(3,1fr); } .plan-cards { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } .teacher-task-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } }
+@media (max-width: 768px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .greeting { font-size: 26px; } .score-card { width: 100%; } .stats-row { grid-template-columns: repeat(2,1fr); } .quick-grid { grid-template-columns: repeat(3,1fr); } .plan-cards { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } .plan-main-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } }
 </style>

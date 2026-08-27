@@ -4,7 +4,7 @@
 
 ## 1. 架构摘要
 
-LearningUnit 现已接管间隔复测命令：公开输入只含学生 actor、追踪上下文、课时引用、每日任务引用和 3 道回答。初步掌握通过 `retest_scheduled` 追加事实绑定同轮 3/3 微测、费曼阐述、复测任务和 `correlationId`；第 3—7 天内完整覆盖同一知识点且再次 3/3 才产生 `retest_submitted` 并由 LearnerInsight 派生 `stable_mastery`，未通过回到 `needs_reinforcement`。复测作答、错题和证据由 LearningUnit 内部事务拥有，`StudyTasksDaily` 完成与 `task_completed` 仍只由 Intervention 写入，LearningUnit 通过公共 Interface 委托它，不形成第二个任务状态写者。
+LearningUnit 现已接管间隔复测命令和受限读题：`spaced_retest_questions` 只接受学生 actor、课时/任务/cycle 稳定引用与追踪上下文，沿 `retest_scheduled → teachback_submitted → practice_submitted` 因果链读取当前 cycle 恰好 3 题的安全投影。Prisma source 复核 pending `spaced_retest` task 的 learner/sourceId，并只选择题干、类型与选项，绝不输出答案、解析或 option 正确位。复测作答、错题和证据由 LearningUnit 内部事务拥有，`StudyTasksDaily` 完成与 `task_completed` 仍只由 Intervention 写入，LearningUnit 通过公共 Interface 委托它，不形成第二个任务状态写者。
 
 学生本人上传和授权班主任代收的试卷现在共用 `LearningUnit.prepare_paper_assessment / confirm_paper_assessment`。`PaperAssessmentAttempt` 是 OCR intake 的唯一持久状态，保存操作人、学习者、来源、班级授权范围、内容哈希、确认者、候选与幂等凭据；它不是 LearningEvidence。OCR Port 只返回 `candidateRef + text` 的待确认候选或稳定失败，只有确认命令才经 claim/resume/finalize 交给既有三题微测 Handler 写入作答、错题、订正链和追加式证据；同一 attempt 固定下游幂等键。原始二进制只存在私有临时目录，OCR 结束或失败后由 Upload Port 清理。生产只在 `OCR_SERVICE_URL` 精确等于 `http://localhost:3090/ocr` 时启用本机 OCR Adapter；请求禁止重定向，目录逃逸、符号链接、超限输入/响应和其他目标全部失败关闭，且不记录原文。不得把未确认候选或原始试卷正文写入证据、画像或 AI 网关。
 
@@ -17,6 +17,8 @@ LearningProjection 已增加班主任班级工作清单：公开查询只含教�
 根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程列表、课程详情和课时详情的授权、目录、进度、内容与跨章导航；Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。两者公共结果只使用稳定引用和 canonical 值；旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 只停留在学生 HTTP Adapter。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
 
 `ContentSupply` 现也由 `LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`；它的 RAG 依赖由 `RagModule` 内部显式组装，不依赖 AppModule 的装配顺序。学生 V2 和未来 Module 只依赖根公共入口与核心 Nest Module，不知道内容模块的物理路径。
+
+根 `learning-core/public/v1` 还直接导出 `LearningPlan` 与 `LEARNING_PLAN`：每日计划、家庭约定和领域 action target 的调用方不经角色 HTTP，也不导出 Prisma、Vue 路由或 HTTP 细节。
 
 当前系统是一个 Vue SPA + NestJS 模块化单体 + PostgreSQL 的业务服务，另有独立 OCR 进程和境外 AI 网关。`backend/src/learning-core/public/v1` 是学习核心唯一公共导入入口，统一导出 LearningUnit、WrongQuestionBook、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader、LearningEvents、token 和稳定错误码。核心代码不再 import Student V1/V2；外层 `LearningRuntimeNestModule` 只组合仍依赖旧角色实现的 LearningUnit，WrongQuestionBook 与 Intervention 等核心自有能力由 `LearningCoreNestModule` 直接装配。LearningUnit 已接管 V1/V2 Ask、V1 SSE、3 题微测、费曼阐述、错题订正和变式题提交；WrongQuestionBook 已接管学生错题列表的本人校验、稳定引用、题目/学科/章节/知识点批量拼装与订正状态，旧数值字段只在 HTTP Adapter 回填。旧 `/student/practice/submit` 仅作为固定 3 题微测的 HTTP 兼容 Adapter。Intervention 已接管学生 `complete_task`，以及教师向授权班级全班、筛选组或个人发布、回收进度和完成后反馈；每名学生任务状态与 `task_completed` 证据仍同事务提交，教师回收结果在后端权威返回完成率、未完成学生与完成效果证据。每条新学习事实与 `learning-evidence.recorded.v1` Outbox 事件同事务追加，提交后至少一次交付给内部 LearnerInsight；Insight 按 eventId 幂等生成可从事实重建的快照，但不从根公共入口暴露。LearningAccess 已统一本人、已确认亲子关系和可验证任课范围的画像读取决策与审计，亲子申请/确认/拒绝/解绑、幂等和变更审计已收口到同一 Interface；待确认不授权，解绑立即失效。LearningProjection 现在先授权、后读取同一 Insight，按 `learner_full | guardian_summary | instructor_summary` 裁剪学生、家长、教师视图，并显式返回 `insufficient_data` 与 `current | updating` 新鲜度；学生 `GET /api/student/learning-insight`、家长 `GET /api/parent/children/:childId/learning-insight` 与教师 `GET /api/teacher/students/:studentId/learning-insight` 已成为三个只依赖该 Interface 的角色 HTTP Adapter。教师 `GET /api/teacher/learning-students` 另通过 `LearningAccess.listAuthorizedLearners` 返回经审计的班主任学生清单，不暴露通用班级 CRUD。这些 Adapter 只 import `learning-core/public/v1`，追踪上下文与稳定错误到 HTTP 的转换位于外层 `common/learning-core-http.ts`，不再穿透核心内部 Adapter。学生首页、学生学习分析页、学生成长档案和教师学情分析页已读取该投影；教师页先读取受信任清单并校验 `learnerRef`，只展示授权摘要与字段策略说明。学生其他画像字段与家长看板/通知仍未完成切流；教师班级工作清单与家长学习报告已切流。当前只有可验证班主任范围可读，学科教师/助教继续失败关闭。家长支持和其他旧任务写入仍在兼容窗。ContentSupply 已接管 V2 Ask 的三种内容路径。原始教材查询、导入编排和其他旧学习状态写入仍在兼容窗。
 
@@ -51,6 +53,7 @@ ADR-0010 于 2026-08-27 接受以下目标边界。当前 `LearningUnit` 尚无�
 | Learner Insight P4-A | 从追加式证据归约知识点阶段和活动计数，提供可重建内部快照 | `LearnerInsightSnapshot` 与每事件处理凭证 | 子模块内 `LearnerInsightReader.snapshot`；根 `public/v1` 不导出 | LearningEvidenceReader、LearningEvents、PostgreSQL/Prisma | 已支持幂等、乱序、并发串行、重建和复测派生的稳定掌握；风险/习惯仍未激活 |
 | Learning Projection P4-D | 授权后将同一 Insight 或活动读取裁剪为角色视图，隐藏关系查询、内部快照、聚合和证据版本对比 | 不拥有业务真相；当前无独立持久化投影 | `LearningProjection.read` | LearningAccess、内部 LearnerInsight、私有 Prisma Source | 已激活 `learner_insight`、学生 `learner_dashboard`、`learner_study_analysis`、`learner_practice` 与 `learner_sync_practice`、三个角色 HTTP Adapter、三个学生画像页和教师单生学情页；活动/待订正/练习正确率不表达掌握，掌握仍只来自 Insight |
 | Intervention P2-C/P5 | 完成学习任务并隐藏归属校验、状态转换、幂等、证据和事务 | 拥有 `StudyTasksDaily` 的完成转换；教师发布为同一任务表逐学生创建 | `Intervention.dispatch/ progress` | LearningEvidence、PostgreSQL/Prisma；不依赖角色 Module | 学生完成、教师按全班/筛选组/个人发布、结果清单与完成后反馈已接入；家长支持仍在兼容窗 |
+| LearningPlan P6 | 决定「今天先做什么」：行动候选归一化、固定优先级排序、学生本地日期判定、每日计划版本与家庭约定生命周期；通过窄命令委托 Intervention 物化正式任务 | `LearningPlanVersion`、`LearningPlanItem`、`FamilyAgreement`、`StudentPlanChoice` 与幂等映射；不拥有任务的 pending/completed 状态 | `LearningPlan.read/dispatch` | LearningAccess、LearningEvents、Intervention、PostgreSQL/Prisma；不依赖角色 Module | 学生今日学习单、家庭约定与自主选择命令已激活；`StudentPlanChoice` 固定为 learner+localDate 的不可变快照，`PrismaStudentChoiceCandidateSource` 仅投影未消费记录；同 learner+idempotency 与 learner+localDate+candidate 唯一约束、事务咨询锁和物化 task/consumed 生命周期收敛重放，不复制任务状态。投影 action 仅含领域 target，前端边缘映射既有流程；`resolveLearningTimezone` 固定 Asia/Shanghai，个人时区未激活 |
 | Content Supply P2-B | 按调用者和稳定内容引用提供可用教材片段与来源身份 | 不拥有业务真相；封装角色区分的内容访问、知识库/文档派生状态读取与 RAG 调用 | `ContentSupply.resolve` | 内部 ContentAccess、Prisma、RAG | V2 Ask 三种检索模式已接入；只有学生可继承学生项目/班级教材绑定，家长/教师须显式授权；原始教材查询与导入命令尚未收口 |
 | Student V1 | 学生问答、练习、错题兼容写入、任务、报告与来源访问 | 多个学习相关表、聊天 V1；不再拥有课时完成写侧、Dashboard、学习分析或三种练习聚合 | `/student/*`；会话生命周期由 `StudentChatSessionService`、Dashboard/学习分析/智能/专项/同步练习由 LearningProjection、课程旅程读由 LearnerCourseJourney、课时完成由 LearnerCourseProgress、问答/练习由 LearningUnit、错题列表由 WrongQuestionBook、任务完成由 Intervention 适配；错题 AI 分析由私有深 Module 承担 | Prisma、RAG、Chat Gateway Port、Auth | 内部仍过宽；会话生命周期、Dashboard、学习分析、三种练习、课程旅程读、课时完成、SSE、错题列表、错题 AI 分析与任务完成已迁出复杂性。旧 LearningRuntime 仅保留消息读取薄转发；周期报告、日历和历史等读侧仍待复用 Projection |
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply，模块缺失时失败关闭且无直连旁路；原始查询和其他路由仍在兼容窗 |
@@ -71,6 +74,7 @@ flowchart LR
     HTTP --> BOOK["WrongQuestionBook public/v1\nlist own corrections"]
     HTTP --> JOURNEY["LearnerCourseJourney public/v1\nread courses/course/lesson"]
     HTTP --> PROGRESS["LearnerCourseProgress public/v1\ncomplete lesson"]
+    HTTP --> PLAN["LearningPlan public/v1\ntoday plan + family agreements"]
     HTTP --> PROJECTION
     HTTP --> S1["Student V1\n其他路由"]
     HTTP --> S2["Student V2\n其他路由"]
@@ -80,6 +84,7 @@ flowchart LR
     CORENEST --> BOOK
     CORENEST --> JOURNEY
     CORENEST --> PROGRESS
+    CORENEST --> PLAN
     RUNTIME --> LEGACY["Legacy Tutor Adapter"]
     RUNTIME --> S1
     RUNTIME --> S2
@@ -119,6 +124,10 @@ flowchart LR
     INTERVENTION --> DB
     PROGRESS -->|"StudyRecord + lesson_completed\none transaction"| EVIDENCE
     PROGRESS --> DB
+    PLAN -->|"materialize_plan_item\nnarrow delegation"| INTERVENTION
+    PLAN --> ACCESS
+    PLAN --> DB
+    EVENTS -->|"task_completed triggers replan"| PLAN
     BOOK --> DB
     JOURNEY --> DB
     ADMIN --> DB
@@ -280,6 +289,26 @@ flowchart LR
 
 任务归属、可完成状态、并发锁定、幂等重放和证据原子性都在 Intervention 内；Controller 只把认证用户、追踪头和任务引用转换为命令，再映射旧响应。教师发布、回收与反馈复用同一任务事实；家长支持仍是独立兼容范围。
 
+### 今日学习计划决策与家庭约定
+
+```mermaid
+flowchart LR
+    STUDENT["学生"] --> HTTP["GET /student/today-learning"]
+    HTTP --> PLAN["LearningPlan.read\nlearner_today_plan"]
+    PLAN --> STORE["Prisma Store\npg_advisory_xact_lock 串行 replan"]
+    STORE --> CAND["候选源归一化\n教师任务 / 复测 / 薄弱巩固 / 课程下一课"]
+    CAND --> PRIO["固定六层优先级\n+ 学生本地日期 Asia/Shanghai"]
+    PRIO --> VERSION["LearningPlanVersion + Items\nmain × 1 / optional × n"]
+    VERSION --> HTTP
+    PARENT["家长"] --> PROPOSE["POST /parent/children/:id/family-agreements"]
+    PROPOSE --> PLAN
+    PLAN --> AGREE["FamilyAgreement 生命周期\nproposed→confirmed/rejected/invalidated"]
+    AGREE -->|"confirm / reschedule"| MATERIALIZE["Intervention.dispatch\nmaterialize_plan_item 窄命令"]
+    EVENTS["task_completed 事件"] -->|"提交后订阅触发"| STORE
+```
+
+「今天先做什么」只在 LearningPlan 内决定；计划项不是任务，`commit_plan_item` 与家庭约定确认通过 `materialize_plan_item` 窄命令委托 Intervention 在同事务物化正式任务并写证据/Outbox；学生 Dashboard 只消费 `learner_today_plan` 投影，Dashboard 聚合投影不再携带 `todayPlan`。每项 action 持久化窄领域 target，绝不持久化 Vue route/HTTP；页面只把 teacher task、retest、lesson、reinforcement target 映射到已有流程，缺目标失败关闭。
+
 ## 5. 已存在的真实 Seam 与 Adapter
 
 | Interface / Seam | 定义位置 | 调用方 | Adapter | 约束唯一来源 |
@@ -294,6 +323,7 @@ flowchart LR
 | 错题本读侧 Seam | 公共入口导出 `WrongQuestionBook` 和 `WRONG_QUESTION_BOOK` | 当前学生错题列表 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaWrongQuestionBookReader` + 显式窄 Store；测试 `InMemoryWrongQuestionBookReader`，统一经 `WrongQuestionBookHandler` | 只允许合法且安全整数 `student:<id>` 读取本人；公共结果对稳定引用、时间与状态失败关闭，不暴露 Prisma ID/旧字段名；家长/教师只读聚合 LearningProjection，不读取原始答案 |
 | 课程学习旅程 Seam | 公共入口导出 `LearnerCourseJourney` 和 `LEARNER_COURSE_JOURNEY` | 当前学生课程/课时 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearnerCourseJourneyReader`；测试 `InMemoryLearnerCourseJourneyReader`，统一经 `LearnerCourseJourneyHandler` | 只允许合法学生本人；直接/班级项目授权、Prisma 多表关系、数字 ID 和旧 `0 | 1` 字段均不进入公共 Interface；越权详情失败关闭 |
 | 课时完成 Seam | 公共入口导出 `LearnerCourseProgress` 和 `LEARNER_COURSE_PROGRESS` | 当前学生完成课时 HTTP Adapter；未来任务/推荐等受信任 Module | 生产 `PrismaLearnerCourseProgressProcessor` + 显式窄 Store；测试 `InMemoryLearnerCourseProgress`，统一经 Handler | 只信任 `lessonRef` 并反查课程；直接/班级授权、事务锁、StudyRecord、LearningEvidence/Outbox 均私有；重放不二次写，越权失败关闭 |
+| 今日学习计划 Seam | 公共入口导出 `LearningPlan` 和 `LEARNING_PLAN` | 当前学生今日学习/家庭约定与家长行动候选 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearningPlanStore`（`pg_advisory_xact_lock` 串行 replan）+ 候选源 Adapter + `LearningEvents` 订阅；测试 `InMemoryLearningPlan`，统一经 `LearningPlanHandler` | 优先级、本地日期与家庭约定规则只在核心实现；计划项不表达任务完成状态；物化只经 Intervention `materialize_plan_item`；学生/家长读取先经 LearningAccess 授权 |
 | V1 会话生命周期 Seam | `backend/src/student/student-chat-session.service.ts` 私有类 | 当前 Student V1 HTTP Adapter；未来同角色会话入口 | 生产 Prisma；LearningRuntime 仅经 `StudentService.getMessages` 薄转发兼容旧 Tutor Adapter | 归属、学生可选模型、可访问知识库过滤和“已有消息不得原地切换知识库”的并发比较全部内聚；不改变既有 HTTP JSON、V1 软删除或清空语义 |
 | AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式、V1 SSE、V1 错题 AI 分析与可选费曼评估 Gateway | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | 调用方只传业务 alias、消息与生成参数；`TEACHBACK_AI_GATEWAY_ENABLED=false` 时费曼评估维持既有 `LlmService` 兼容路径，明确开启后只经 `TeachbackEvaluator → ChatCompletionPort`，失败不回退；ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
