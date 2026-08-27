@@ -197,7 +197,7 @@ const highlightText = computed(() => {
   if (mastery > 0) parts.push(`本周有 <b>${mastery}</b> 个知识点达到初步掌握`)
   if (weak.length > 0) {
     const names = weak.slice(0, 2).map(p => `「${p.name}」`).join('')
-    parts.push(`${names}${weak.length > 2 ? `等 ${weak.length} 个知识点` : '知识点'}正在巩固，系统已安排复习`)
+    parts.push(weak.length > 2 ? `${names}等 ${weak.length} 个知识点正在巩固，系统已安排复习` : `${names}正在巩固，系统已安排复习`)
   }
   return parts.length ? `🌟 ${parts.join('；')}。` : ''
 })
