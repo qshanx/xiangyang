@@ -1,10 +1,12 @@
 import type { ActorContext } from '../../public/v1/learning-unit.interface'
+import type { LearningAccessMode } from '../public/v1'
 
 export type LearningAccessRelationState = {
   actorActive: boolean
   actorRoles: ActorContext['role'][]
   learnerActive: boolean
   guardianLinked: boolean
+  guardianAccessMode: LearningAccessMode | null
   instructorAssignments: Array<
     | {
         classRef: string
@@ -38,6 +40,7 @@ export type LearningAccessBoundLearnerListState = {
   learners: Array<{
     learnerRef: string
     displayName: string
+    accessMode: LearningAccessMode
   }>
 }
 

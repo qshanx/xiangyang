@@ -27,8 +27,16 @@ export class AuthService {
       throw new BadRequestException('用户名已被注册')
     }
 
-    const role = await this.prisma.role.findUnique({ where: { name: dto.role } })
-    if (!role) {
+    if (dto.role === 'parent') {
+      throw new BadRequestException('已有独立家长账号请直接登录；新学生注册后可切换家长角色')
+    }
+
+    const registrationRoleNames = dto.role === 'student' ? ['student', 'parent'] : [dto.role]
+    const registrationRoles = await this.prisma.role.findMany({
+      where: { name: { in: registrationRoleNames } },
+      select: { id: true, name: true },
+    })
+    if (registrationRoles.length !== registrationRoleNames.length) {
       throw new BadRequestException('角色不存在')
     }
 
@@ -49,10 +57,6 @@ export class AuthService {
         await tx.studentProfile.create({
           data: { userId: newUser.id, gradeId: dto.gradeId || null },
         })
-      } else if (dto.role === 'parent') {
-        await tx.parentProfile.create({
-          data: { userId: newUser.id, relation: dto.relation || '其他' },
-        })
       } else if (dto.role === 'teacher') {
         await tx.teacherProfile.create({
           data: {
@@ -63,8 +67,11 @@ export class AuthService {
         })
       }
 
-      await tx.userRole.create({
-        data: { userId: newUser.id, roleId: role.id },
+      await tx.userRole.createMany({
+        data: registrationRoleNames.map((roleName) => ({
+          userId: newUser.id,
+          roleId: registrationRoles.find((role) => role.name === roleName)!.id,
+        })),
       })
     })
 
@@ -78,20 +85,25 @@ export class AuthService {
       }
     }
 
-    // 学生/家长注册返回 Token
+    // 学生注册返回绑定 student 角色的凭据
     const user = await this.prisma.user.findUnique({ where: { username: dto.username } })
-    const token = await this.generateToken(user!, false)
+    const activeRole = 'student'
+    const token = await this.generateToken(user!, activeRole, false)
 
     return {
       success: true,
       message: '注册成功',
       accessToken: token,
+      refreshToken: await this.generateRefreshToken(user!, activeRole),
+      activeRole,
+      availableRoles: registrationRoleNames,
+      roles: [activeRole],
       user: {
         id: user!.id,
         username: user!.username,
         name: user!.name,
         phone: user!.phone,
-        role: dto.role,
+        role: activeRole,
         status: user!.status,
       },
     }
@@ -131,18 +143,13 @@ export class AuthService {
       },
     })
 
-    const roles: string[] = []
-    const permissions: string[] = []
-    for (const ur of userRoles) {
-      roles.push(ur.role.name)
-      for (const rp of ur.role.permissions) {
-        permissions.push(rp.permission.code)
-      }
-    }
+    const availableRoles = userRoles.map((ur) => ur.role.name)
+    const activeRole = this.resolveActiveRole(dto.role, availableRoles)
+    const permissions = this.permissionsForRole(userRoles, activeRole)
 
     // rememberMe=true → 30天，否则7天
     const rememberMe = dto.rememberMe === true
-    const token = await this.generateToken(user, rememberMe)
+    const token = await this.generateToken(user, activeRole, rememberMe)
 
     await this.recordLoginLog(user.id, 'password', ipAddress, userAgent, LoginStatus.LOGIN_SUCCESS, null)
 
@@ -150,7 +157,7 @@ export class AuthService {
 
     return {
       accessToken: token,
-      refreshToken: await this.generateRefreshToken(user),
+      refreshToken: await this.generateRefreshToken(user, activeRole),
       userInfo: {
         id: user.id,
         username: user.username,
@@ -159,7 +166,9 @@ export class AuthService {
         avatar: user.avatar,
         status: user.status,
       },
-      roles,
+      activeRole,
+      availableRoles,
+      roles: [activeRole],
       permissions,
     }
   }
@@ -167,7 +176,7 @@ export class AuthService {
   // ═══════════════════════════════════════
   // 获取当前用户
   // ═══════════════════════════════════════
-  async getMe(userId: number) {
+  async getMe(userId: number, activeRole: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
@@ -192,14 +201,11 @@ export class AuthService {
       throw new UnauthorizedException('用户不存在')
     }
 
-    const roles: string[] = []
-    const permissions: string[] = []
-    for (const ur of user.roles) {
-      roles.push(ur.role.name)
-      for (const rp of ur.role.permissions) {
-        permissions.push(rp.permission.code)
-      }
+    const availableRoles = user.roles.map((ur) => ur.role.name)
+    if (!availableRoles.includes(activeRole)) {
+      throw new UnauthorizedException('登录角色已失效，请重新登录')
     }
+    const permissions = this.permissionsForRole(user.roles, activeRole)
 
     return {
       id: user.id,
@@ -211,7 +217,9 @@ export class AuthService {
       studentProfile: user.studentProfile,
       parentProfile: user.parentProfile,
       teacherProfile: user.teacherProfile,
-      roles,
+      activeRole,
+      availableRoles,
+      roles: [activeRole],
       permissions,
     }
   }
@@ -232,36 +240,125 @@ export class AuthService {
         secret: JWT_SECRET,
       })
 
+      if (payload.type !== 'refresh' || typeof payload.activeRole !== 'string') {
+        throw new UnauthorizedException('refreshToken 无效')
+      }
+
       const user = await this.prisma.user.findUnique({ where: { id: payload.sub } })
       if (!user || user.status !== 1) {
         throw new UnauthorizedException('refreshToken 无效')
       }
 
-      const newToken = await this.generateToken(user, false)
-      return { accessToken: newToken }
+      if (payload.tver !== undefined && user.tokenVersion !== payload.tver) {
+        throw new UnauthorizedException('refreshToken 无效')
+      }
+
+      const userRoles = await this.findUserRoles(user.id)
+      const availableRoles = userRoles.map((ur) => ur.role.name)
+      if (!availableRoles.includes(payload.activeRole)) {
+        throw new UnauthorizedException('refreshToken 无效')
+      }
+
+      return {
+        accessToken: await this.generateToken(user, payload.activeRole, false),
+        refreshToken: await this.generateRefreshToken(user, payload.activeRole),
+        activeRole: payload.activeRole,
+        availableRoles,
+        roles: [payload.activeRole],
+        permissions: this.permissionsForRole(userRoles, payload.activeRole),
+      }
     } catch {
       throw new UnauthorizedException('refreshToken 已过期或无效')
+    }
+  }
+
+  async switchActiveRole(userId: number, requestedRole: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } })
+    if (!user || user.status !== 1) {
+      throw new UnauthorizedException('用户不存在或已被禁用')
+    }
+
+    const userRoles = await this.findUserRoles(user.id)
+    const availableRoles = userRoles.map((ur) => ur.role.name)
+    const activeRole = this.resolveActiveRole(requestedRole, availableRoles)
+
+    return {
+      accessToken: await this.generateToken(user, activeRole, false),
+      refreshToken: await this.generateRefreshToken(user, activeRole),
+      activeRole,
+      availableRoles,
+      roles: [activeRole],
+      permissions: this.permissionsForRole(userRoles, activeRole),
     }
   }
 
   // ═══════════════════════════════════════
   // 辅助方法
   // ═══════════════════════════════════════
-  private async generateToken(user: { id: number; username: string }, rememberMe: boolean): Promise<string> {
+  private async generateToken(
+    user: { id: number; username: string },
+    activeRole: string,
+    rememberMe: boolean,
+  ): Promise<string> {
     const dbUser = await this.prisma.user.findUnique({ where: { id: user.id }, select: { tokenVersion: true } })
-    const payload = { sub: user.id, username: user.username, tver: dbUser?.tokenVersion || 1 }
+    const payload = {
+      sub: user.id,
+      username: user.username,
+      tver: dbUser?.tokenVersion || 1,
+      type: 'access' as const,
+      activeRole,
+    }
     return this.jwtService.sign(payload, {
       expiresIn: rememberMe ? '30d' : '7d',
     })
   }
 
-  private async generateRefreshToken(user: { id: number; username: string }): Promise<string> {
+  private async generateRefreshToken(user: { id: number; username: string }, activeRole: string): Promise<string> {
     const dbUser = await this.prisma.user.findUnique({ where: { id: user.id }, select: { tokenVersion: true } })
-    const payload = { sub: user.id, username: user.username, tver: dbUser?.tokenVersion || 1, type: 'refresh' }
+    const payload = { sub: user.id, username: user.username, tver: dbUser?.tokenVersion || 1, type: 'refresh', activeRole }
     return this.jwtService.sign(payload, {
       secret: JWT_SECRET,
       expiresIn: '30d',
     })
+  }
+
+  private async findUserRoles(userId: number) {
+    return this.prisma.userRole.findMany({
+      where: { userId },
+      include: {
+        role: {
+          include: {
+            permissions: {
+              include: { permission: true },
+            },
+          },
+        },
+      },
+    })
+  }
+
+  private resolveActiveRole(requestedRole: string | undefined, availableRoles: string[]) {
+    if (!requestedRole && availableRoles.length === 1) {
+      return availableRoles[0]
+    }
+
+    const resolvedRole = requestedRole === 'admin'
+      ? availableRoles.find((role) => role.startsWith('admin_'))
+      : requestedRole
+
+    if (!resolvedRole || !availableRoles.includes(resolvedRole)) {
+      throw new UnauthorizedException('所选角色不可用，请重新选择')
+    }
+
+    return resolvedRole
+  }
+
+  private permissionsForRole(
+    userRoles: Array<{ role: { name: string; permissions: Array<{ permission: { code: string } }> } }>,
+    activeRole: string,
+  ) {
+    const role = userRoles.find((item) => item.role.name === activeRole)
+    return role?.role.permissions.map((item) => item.permission.code) || []
   }
 
   private async recordLoginLog(

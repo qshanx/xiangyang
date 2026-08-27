@@ -111,7 +111,11 @@ export class LearningAccessHandler implements LearningAccess {
       const learners = relation.learners.flatMap(learner => {
         if (!isCanonicalNumericLearningRef(learner.learnerRef, 'student')) return []
         const displayName = learner.displayName.trim()
-        return displayName ? [{ learnerRef: learner.learnerRef, displayName }] : []
+        return displayName ? [{
+          learnerRef: learner.learnerRef,
+          displayName,
+          accessMode: learner.accessMode,
+        }] : []
       }).sort((left, right) => left.learnerRef.localeCompare(right.learnerRef))
       const auditRef = await this.audit.record({
         query,
@@ -237,6 +241,7 @@ export class LearningAccessHandler implements LearningAccess {
       && relation.learnerActive
       && query.actor.role === 'parent'
       && relation.guardianLinked
+      && relation.guardianAccessMode
       && (
         query.capability === 'learner_insight.read'
         || query.capability === 'parent_support.send'
@@ -244,7 +249,8 @@ export class LearningAccessHandler implements LearningAccess {
     ) {
       return {
         decision: 'allow',
-        reason: 'guardian_binding',
+        reason: relation.guardianAccessMode,
+        accessMode: relation.guardianAccessMode,
         capability: query.capability,
         learnerRef: query.learnerRef,
         projectionScope: 'guardian_summary',

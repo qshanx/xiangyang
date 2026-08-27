@@ -13,3 +13,4 @@
 | [0009](./0009-learning-plan-owns-daily-decisions-not-task-state.md) | accepted | LearningPlan 拥有每日决策，Intervention 继续拥有正式任务状态 |
 | [0010](./0010-ai-coach-separates-deterministic-learning-policy-from-generative-coaching.md) | accepted | AI 教练分离确定性学习决策与生成式教学表达 |
 | [0011](./0011-periodic-learning-summary-is-an-immutable-deep-module.md) | accepted | PeriodicLearningSummary 独立拥有不可变周期总结与角色快照 |
+| [0012](./0012-role-bound-session-and-shared-self-access.md) | accepted | 会话绑定 activeRole，共享账号通过 shared_self 授权 |

@@ -1,64 +1,176 @@
+import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
 import type { UserRole } from '@/types'
-import request from '@/api/request'
+import request, { setSessionInvalidationHandler } from '@/api/request'
+import {
+  beginSessionTransition,
+  captureSessionEpoch,
+  commitSessionEpoch,
+  completeSessionTransition,
+  invalidateSessionEpoch,
+  isSessionEpochCurrent,
+  type SessionTransition,
+} from '@/modules/auth-session'
+
+type ServerSession = {
+  accessToken?: string
+  refreshToken?: string
+  activeRole: string
+  availableRoles: string[]
+}
+
+function unwrapSession(response: any): ServerSession {
+  const session = response?.data || response
+  if (
+    !session
+    || typeof session.activeRole !== 'string'
+    || !Array.isArray(session.availableRoles)
+    || !session.availableRoles.includes(session.activeRole)
+  ) {
+    throw new Error('服务端登录角色状态无效')
+  }
+  return session
+}
+
+function toUserRole(role: string): UserRole {
+  return role.startsWith('admin_') ? 'admin' : role as UserRole
+}
 
 export const useAuthStore = defineStore('auth', () => {
-  const token = ref<string>(localStorage.getItem('xy-token') || '')
-  const selectedRole = ref<UserRole>((localStorage.getItem('xy-role') as UserRole) || 'student')
-  const rememberMe = ref<boolean>(false)
+  const token = ref(localStorage.getItem('xy-token') || '')
+  const refreshToken = ref(localStorage.getItem('xy-refresh-token') || '')
+  const activeRole = ref('')
+  const availableRoles = ref<string[]>([])
+  const sessionChecked = ref(false)
+  const rememberMe = ref(false)
 
   const isLoggedIn = computed(() => !!token.value)
+  const selectedRole = computed<UserRole>(() => toUserRole(activeRole.value))
 
-  function setToken(val: string) {
-    token.value = val
-    localStorage.setItem('xy-token', val)
-  }
-
-  function setSelectedRole(role: UserRole) {
-    selectedRole.value = role
-    localStorage.setItem('xy-role', role)
-  }
-
-  function setRememberMe(val: boolean) {
-    rememberMe.value = val
-  }
-
-  async function login(params: { account: string; password: string; role: UserRole }) {
-    const res = await request.post('/auth/login', {
-      username: params.account,
-      password: params.password,
-      rememberMe: true,
-    })
-    // 响应拦截器已执行 response.data，res 是完整的包装对象
-    // { code: 201, message: "操作成功", data: { accessToken: "...", ... } }
-    const innerData = res.data
-    if (!innerData || !innerData.accessToken) {
-      throw new Error('登录返回数据异常')
-    }
-    token.value = innerData.accessToken
-    localStorage.setItem('xy-token', innerData.accessToken)
-    selectedRole.value = params.role
-    localStorage.setItem('xy-role', params.role)
-    return innerData
-  }
-
-  function logout() {
+  function clearSession() {
+    invalidateSessionEpoch()
     token.value = ''
-    selectedRole.value = 'student'
+    refreshToken.value = ''
+    activeRole.value = ''
+    availableRoles.value = []
+    sessionChecked.value = true
     localStorage.removeItem('xy-token')
+    localStorage.removeItem('token')
+    localStorage.removeItem('xy-refresh-token')
     localStorage.removeItem('xy-role')
   }
 
+  function applySession(response: any, epoch = captureSessionEpoch()) {
+    const session = unwrapSession(response)
+    const applied = commitSessionEpoch(epoch, () => writeSession(session))
+    if (!applied) {
+      throw new Error('会话已失效')
+    }
+    return session
+  }
+
+  function applyTransitionSession(response: any, transition: SessionTransition) {
+    const session = unwrapSession(response)
+    const applied = completeSessionTransition(transition, () => writeSession(session))
+    if (!applied) {
+      throw new Error('会话已失效')
+    }
+    return session
+  }
+
+  function writeSession(session: ServerSession) {
+    if (session.accessToken) {
+      token.value = session.accessToken
+      localStorage.setItem('xy-token', session.accessToken)
+    }
+    if (session.refreshToken) {
+      refreshToken.value = session.refreshToken
+      localStorage.setItem('xy-refresh-token', session.refreshToken)
+    }
+    activeRole.value = session.activeRole
+    availableRoles.value = session.availableRoles
+    localStorage.setItem('xy-role', toUserRole(session.activeRole))
+    sessionChecked.value = true
+  }
+
+  setSessionInvalidationHandler(clearSession)
+
+  function setRememberMe(value: boolean) { rememberMe.value = value }
+
+  async function login(params: { account: string; password: string; role: UserRole; remember?: boolean }) {
+    const epoch = captureSessionEpoch()
+    const response = await request.post('/auth/login', {
+      username: params.account,
+      password: params.password,
+      rememberMe: params.remember ?? rememberMe.value,
+      role: params.role,
+    })
+    return applySession(response, epoch)
+  }
+
+  async function register(params: any) {
+    const epoch = captureSessionEpoch()
+    const response = await request.post('/auth/register', {
+      username: params.phone,
+      password: params.password,
+      name: params.name,
+      phone: params.phone,
+      role: params.role,
+      ...(params.gradeId ? { gradeId: params.gradeId } : {}),
+      ...(params.role === 'teacher' ? {
+        teacherInfo: {
+          subjects: params.subjectId ? String(params.subjectId) : '',
+          school: params.school || '',
+          experience: params.experience || '',
+        },
+      } : {}),
+    })
+    const result = response?.data || response
+    return result?.accessToken ? applySession(result, epoch) : result
+  }
+
+  async function restoreSession() {
+    if (sessionChecked.value) return isLoggedIn.value && !!activeRole.value
+    if (!token.value) {
+      clearSession()
+      return false
+    }
+    const epoch = captureSessionEpoch()
+    try {
+      applySession(await request.get('/auth/me'), epoch)
+      return true
+    } catch (error) {
+      if (isSessionEpochCurrent(epoch)) clearSession()
+      throw error
+    }
+  }
+
+  async function switchActiveRole(role: string) {
+    const transition = beginSessionTransition()
+    try {
+      return applyTransitionSession(await request.post('/auth/active-role', { role }), transition)
+    } catch (error) {
+      clearSession()
+      throw error
+    }
+  }
+
+  function logout() { clearSession() }
+
   return {
     token,
+    refreshToken,
+    activeRole,
+    availableRoles,
     selectedRole,
+    sessionChecked,
     rememberMe,
     isLoggedIn,
-    setToken,
-    setSelectedRole,
     setRememberMe,
     login,
+    register,
+    restoreSession,
+    switchActiveRole,
     logout,
   }
 })

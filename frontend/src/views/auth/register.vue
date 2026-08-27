@@ -15,11 +15,6 @@
       ref="studentFormRef"
       @submit="handleSubmit"
     />
-    <ParentRegisterForm
-      v-else-if="selectedRole === 'parent'"
-      ref="parentFormRef"
-      @submit="handleSubmit"
-    />
     <TeacherRegisterForm
       v-else-if="selectedRole === 'teacher'"
       ref="teacherFormRef"
@@ -36,25 +31,38 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import type { UserRole } from '@/types'
 import logoMark from '@/assets/brand/logo-mark.png'
 import RegisterRoleSelector from './components/RegisterRoleSelector.vue'
 import StudentRegisterForm from './components/StudentRegisterForm.vue'
-import ParentRegisterForm from './components/ParentRegisterForm.vue'
 import TeacherRegisterForm from './components/TeacherRegisterForm.vue'
 
 const router = useRouter()
+const authStore = useAuthStore()
 const selectedRole = ref<UserRole>('student')
 
 const studentFormRef = ref<InstanceType<typeof StudentRegisterForm> | null>(null)
-const parentFormRef = ref<InstanceType<typeof ParentRegisterForm> | null>(null)
 const teacherFormRef = ref<InstanceType<typeof TeacherRegisterForm> | null>(null)
 
-function handleSubmit(data: any) {
-  // 模拟注册，后续对接真实 API
-  setTimeout(() => {
+async function handleSubmit(data: any) {
+  try {
+    const result = await authStore.register(data)
+    if (result?.activeRole === 'student') {
+      router.push('/student/dashboard')
+      return
+    }
     router.push('/login')
-  }, 1000)
+  } catch (error: any) {
+    const message = error?.response?.data?.message || '注册失败，请检查填写内容'
+    if (data.role === 'student') {
+      studentFormRef.value?.setError(message)
+      studentFormRef.value?.setLoading(false)
+    } else {
+      teacherFormRef.value?.setError(message)
+      teacherFormRef.value?.setLoading(false)
+    }
+  }
 }
 </script>
 

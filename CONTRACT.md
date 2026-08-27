@@ -34,6 +34,19 @@
 
 - DTO 校验使用 whitelist + forbid unknown fields + transform；不能靠忽略未声明字段维持兼容。
 
+## 当前认证与角色会话契约：`/api/auth`
+
+| Method | Path | 请求 | `data` payload / 语义 |
+|---|---|---|---|
+| POST | `/register` | 学生 `{ username, password, name, phone, role: 'student', gradeId? }`；教师保持既有审核入口 | 学生原子创建一个用户、学生档案和 `student + parent` 两条角色，不创建亲子关系；返回绑定 `student` 的双 Token、`activeRole`、`availableRoles`。公开 `parent` 注册拒绝，既有家长账号可登录 |
+| POST | `/login` | `{ username, password, role?, rememberMe? }` | `role` 只是请求，服务端按数据库角色确认；多角色账号缺少角色或请求未拥有角色时拒绝。返回 `type=access` 的 access Token、`type=refresh` 的 refresh Token、单一 `activeRole`、全部 `availableRoles`、仅当前角色的 `roles` 与 `permissions` |
+| POST | `/refresh` | `{ refreshToken }` | refresh Token 必须为 `type=refresh` 且绑定仍有效的 `activeRole/tokenVersion`；重新签发双 Token并返回同一角色会话，角色已撤销时拒绝 |
+| GET | `/me` | Bearer Token | 每请求复核账号、`tokenVersion` 和 `activeRole` 后返回当前用户、`activeRole`、`availableRoles` 与当前角色权限 |
+| POST | `/active-role` | Bearer Token + `{ role }` | 切换期间前端在 Axios 本地拒绝任何普通资源 HTTP 请求，旧 Token 只随本请求发送；服务端重新校验目标数据库角色，成功时原子替换 access/refresh Token 并释放新会话；失败、401 或登出清空会话 |
+
+- access/refresh Token 都绑定一个实际 `activeRole`，且类型严格分离：Bearer/JwtStrategy 只接受 `type=access`，`/refresh` 只接受 `type=refresh`。旧 Token、缺失类型或角色、角色已撤销或角色端不匹配均失败关闭；`/student*` 只接受 `activeRole=student`，`/parent*` 只接受 `activeRole=parent`。
+- `availableRoles` 是可发起切换的集合，不是当前权限；兼容字段 `roles` 只含 `activeRole`。前端 `xy-role` 只是显示镜像，启动必须先用 `/auth/me` 恢复；切换开始进入 session transition，Axios 在本地拒绝所有普通资源 HTTP 请求，旧 Token 只在该原子切换完成前随 `/auth/active-role` 请求发送；成功时仅对应响应原子替换双 Token、解除 transition 并创建新 epoch，失败、401 或登出才清除 access/refresh Token、角色镜像和 Pinia 会话。任何旧异步响应不得回填。
+
 ## 当前 V1 契约：`/api/student`
 
 | Method | Path | 请求 | `data` payload / 语义 |
@@ -69,8 +82,9 @@
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
-| GET | `/learning-children` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证家长可请求；内部经 `LearningAccess.listBoundLearners` 返回已绑定且启用的孩子稳定引用、姓名和审计引用。关系、账号有效性与审计均由核心处理；空列表合法，非家长或依赖异常失败关闭 |
-| GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证家长可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`，只有已确认绑定才返回 `guardian_summary`；未绑定与越权统一拒绝，不暴露关系细节 |
+| GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |
+| GET | `/learning-children` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部经 `LearningAccess.listBoundLearners` 返回稳定引用、姓名、`shared_self \| guardian_binding` 和审计引用。共享账号只返回同 ID 本人且不查亲子关系；独立家长返回有效绑定多孩 |
+| GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`。`shared_self` 只允许相同 ID，`guardian_binding` 要求有效绑定；两者都只返回 `guardian_summary`，越权统一拒绝 |
 
 ## 当前教师授权投影契约：`/api/teacher`
 
@@ -456,7 +470,8 @@ interface LearningAccess {
 ```
 
 - 当前只接受 `learner_insight.read`。请求携带由受信任认证 Adapter 构造的 `ActorContext`、`student:<id>` 学生引用与 `requestId/correlationId/occurredAt`；客户端不能自由声明角色。
-- 生产 Adapter 仍核对账号启用状态和数据库实际角色。仅学生本人获得 `learner_full`；存在 `ParentChild` 的已绑定家长获得 `guardian_summary`；教师最多获得 `instructor_summary`，并必须携带可验证的班级/学科 assignment 与 `learning_summary_without_private_content` 字段策略。
+- 生产 Adapter 仍核对账号启用状态和数据库实际角色。仅学生本人获得 `learner_full`；同一用户 ID 同时拥有启用的学生/家长角色时，以 `accessMode=shared_self` 只授权本人 `guardian_summary` 且不查询关系表；存在有效关系的独立家长以 `accessMode=guardian_binding` 获得 `guardian_summary`；教师最多获得 `instructor_summary`，并必须携带可验证的班级/学科 assignment 与 `learning_summary_without_private_content` 字段策略。
+- `BoundLearnerListResult.learners[]` 稳定返回 `{ learnerRef, displayName, accessMode }`。#19 FamilyAgreement 必须沿用 `parent:<id> → student:<id>`：`shared_self` 两个数字 ID 相同且不得创建 `ParentChild/GuardianRelationState/Event`；`guardian_binding` 继续依赖关系生命周期。
 - 存量 `ParentChild` 已回填为 active 兼容投影；新关系通过 `LearningAccess.changeRelation` 的申请、学生/管理员确认或拒绝、解绑状态机变更。待确认不授权，解绑后兼容投影立即失效。
 - 任课教师班级范围由 `ClassTeacher + 启用 Class + 启用 ClassStudent` 证明。当前生产 Adapter 只允许 `head_teacher` 的班级摘要；现有 `TeacherProfile.subjects` 只是全局教师学科列表，不能证明具体班级的任课学科，因此 `subject`、`assistant` 在新增可审计的班级—教师—学科关系前默认拒绝。单一教学项目关系不会自动扩大为对学生全部画像的访问。
 - 允许和拒绝都追加 `AuditLog`，决策返回不透明 `auditRef`。拒绝理由固定为 `not_authorized`，不用“学生不存在”“未绑定”等差异结果暴露关系。

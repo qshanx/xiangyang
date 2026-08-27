@@ -42,6 +42,8 @@
 | TEST-CONTENT-003 | V2 LearningUnit 的 semantic、outline、section-location Ask 只经 ContentSupply 完成授权、就绪、检索模式和来源解析；缺失供给模块时失败关闭，document 级稳定来源经 HTTP 兼容为旧 `chunkId: 0` | `content-supply-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 | TEST-ACCESS-001 | 学生本人、已绑定家长和有效任课教师经同一 Interface 获得不同投影范围；伪造角色、禁用账号、未绑定和未特授管理员默认拒绝 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖（当前只激活画像读取） |
 | TEST-ACCESS-002 | 授权和拒绝都形成 AuditLog 引用；关系或审计存储故障不返回无审计 allow，且不泄露 Prisma 错误 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts` | 已覆盖 |
+| TEST-AUTH-ROLE-001 | 登录、刷新和角色切换只签发绑定服务端确认 `activeRole` 的双 Token；每请求复核角色，权限不跨角色；全部学生/家长 Controller 缺少或错配 activeRole 时失败关闭 | `auth-active-role.spec.ts`、`active-role.guard.spec.ts`、前端 `auth-active-role-session.spec.mjs` | 已覆盖 |
+| TEST-ACCESS-003 | 同 ID 双角色家长只以 `shared_self` 读取本人 guardian_summary，完全不查询 ParentChild；独立家长以 `guardian_binding` 保留多孩，公开清单携带 accessMode | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`family-learning-intervention-http.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-001 | 学生、家长、教师读取同一 Insight 时只获得授权 scope；家长不见单证据计数/evidenceRefs，范围不可证失败关闭 | `learning-projection-interface.spec.ts`、`learning-projection-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-002 | 学生角色 HTTP Adapter 只能用认证学生读取本人画像，非学生不进入 Projection，并保留追踪上下文、投影结果和稳定错误 | `learning-projection-http-adapter.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-003 | 家长角色 HTTP Adapter 只把认证家长与正整数孩子引用交给授权 Projection，非家长不进入 Projection | `parent-learning-projection-http-adapter.spec.ts` | 已覆盖（家长 overview/页面待续） |

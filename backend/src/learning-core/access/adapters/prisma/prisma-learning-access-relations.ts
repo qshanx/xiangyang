@@ -9,6 +9,8 @@ import type {
 
 type UserAccessRow = {
   id: number
+  name?: string | null
+  username?: string
   status: number
   roles: Array<{ role: { name: string } }>
 }
@@ -66,7 +68,13 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
     const learnerIsActiveStudent = learnerUser?.status === 1
       && learnerUser.roles.some(item => item.role.name === 'student')
 
-    const guardian = actor.prefix === 'parent'
+    const sharedSelf = actor.prefix === 'parent'
+      && actor.id === learner.id
+      && actorUser?.status === 1
+      && roles.includes('parent')
+      && roles.includes('student')
+
+    const guardian = actor.prefix === 'parent' && !sharedSelf
       ? await this.store.parentChild.findUnique({
           where: { parentId_childId: { parentId: actor.id, childId: learner.id } },
           select: { id: true },
@@ -97,7 +105,8 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       actorActive: actorUser?.status === 1,
       actorRoles: roles,
       learnerActive: learnerIsActiveStudent,
-      guardianLinked: guardian !== null,
+      guardianLinked: sharedSelf || guardian !== null,
+      guardianAccessMode: sharedSelf ? 'shared_self' : guardian ? 'guardian_binding' : null,
       instructorAssignments,
     }
   }
@@ -179,6 +188,8 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       where: { id: { in: [actor.id] } },
       select: {
         id: true,
+        name: true,
+        username: true,
         status: true,
         roles: { select: { role: { select: { name: true } } } },
       },
@@ -187,6 +198,22 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
     const roles = (actorUser?.roles ?? [])
       .map(item => item.role.name)
       .filter((role): role is ActorContext['role'] => actorRoles.has(role as ActorContext['role']))
+    if (
+      actorUser?.status === 1
+      && roles.includes('parent')
+      && roles.includes('student')
+    ) {
+      const displayName = actorUser.name?.trim() || actorUser.username || ''
+      return {
+        actorActive: true,
+        actorRoles: roles,
+        learners: displayName ? [{
+          learnerRef: `student:${actor.id}`,
+          displayName,
+          accessMode: 'shared_self',
+        }] : [],
+      }
+    }
     const bindings = await this.store.parentChild.findMany({
       where: {
         parentId: actor.id,
@@ -207,7 +234,11 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
         throw new Error('learning_access_inconsistent_bound_child')
       }
       const displayName = binding.child.name?.trim() || binding.child.username
-      if (displayName) learners.push({ learnerRef: `student:${binding.childId}`, displayName })
+      if (displayName) learners.push({
+        learnerRef: `student:${binding.childId}`,
+        displayName,
+        accessMode: 'guardian_binding',
+      })
     }
     return {
       actorActive: actorUser?.status === 1,
@@ -236,6 +267,7 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       actorRoles: [],
       learnerActive: false,
       guardianLinked: false,
+      guardianAccessMode: null,
       instructorAssignments: [],
     }
   }

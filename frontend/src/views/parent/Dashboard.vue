@@ -9,8 +9,8 @@
     </div>
 
     <div v-else-if="children.length === 0" class="state-panel">
-      <h2>还没有绑定孩子</h2>
-      <p>完成家长与学生账号绑定后，这里会显示任务、测评和知识点状态。</p>
+      <h2>暂时没有可展示的学习摘要</h2>
+      <p>有可访问的学习数据后，这里会显示任务、测评和知识点状态。</p>
     </div>
 
     <template v-else-if="overview">
@@ -18,14 +18,14 @@
       <header class="card p-hero">
         <div class="p-hero-head">
           <span class="kicker">每周家书 · {{ weekRange }}</span>
-          <label v-if="children.length > 1" class="child-switcher">
-            <span>当前孩子</span>
+          <label v-if="presentation.canSelectLearner" class="child-switcher">
+            <span>当前学习者</span>
             <el-select v-model="selectedChildId" @change="loadOverview">
               <el-option v-for="child in children" :key="child.id" :label="child.name" :value="child.id" />
             </el-select>
           </label>
         </div>
-        <h1>{{ shortName }}这周<br><em>学得怎么样？</em></h1>
+        <h1>{{ isSharedSelf ? '我' : shortName }}这周<br><em>学得怎么样？</em></h1>
         <p class="lead">{{ heroLead }}</p>
         <div class="p-stats">
           <div>
@@ -56,8 +56,8 @@
       <template v-if="remindTask">
         <div class="sec-title"><h3>任务关联提醒</h3><span class="note">围绕已有任务的有限支持</span></div>
         <div class="card remind">
-          <div class="title">{{ shortName }}今天有一项学习任务：{{ remindTask.title }}</div>
-          <div class="desc">提醒围绕这项已有任务发送，不会创建新任务，也不会进入孩子的 AI 私密问答。</div>
+          <div class="title">{{ isSharedSelf ? '你' : shortName }}今天有一项学习任务：{{ remindTask.title }}</div>
+          <div class="desc">提醒围绕这项已有任务发送，不会创建新任务，也不会进入学习者的 AI 私密问答。</div>
           <div class="actions">
             <button class="btn btn-green" :disabled="remindSent || reminding" @click="sendShortcut('start_now')">
               {{ remindSent ? '提醒已发送' : '温馨提醒：现在开始' }}
@@ -65,7 +65,7 @@
             <button class="btn btn-ghost" :disabled="remindSent || reminding" @click="sendShortcut('need_help')">问问需要帮助吗</button>
             <button class="btn btn-plain" :disabled="remindSent || reminding" @click="sendShortcut('talk_tonight')">今晚聊聊</button>
           </div>
-          <div class="foot">孩子可确认、稍后完成或告诉你需要帮助 · 同一任务当天只提醒一次</div>
+          <div class="foot">学习者可确认、稍后完成或告诉你需要帮助 · 同一任务当天只提醒一次</div>
         </div>
       </template>
 
@@ -142,10 +142,21 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getChildLearningOverview, getParentChildren, sendTaskReminder } from '@/api/parent'
+import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
+import {
+  describeBoundLearnerPresentation,
+  type LearningAccessMode,
+} from '@/modules/learning-insight'
 
 const loading = ref(true)
 const error = ref('')
-const children = ref<any[]>([])
+type ParentDashboardLearner = {
+  id: number
+  name: string
+  accessMode: LearningAccessMode
+}
+
+const children = ref<ParentDashboardLearner[]>([])
 const selectedChildId = ref<number>()
 const overview = ref<any>(null)
 const reminderVisible = ref(false)
@@ -154,6 +165,8 @@ const sending = ref(false)
 const reminding = ref(false)
 const remindedTaskIds = ref<Set<number>>(new Set())
 const reminder = reactive({ shortcut: 'start_now' as 'start_now' | 'need_help' | 'talk_tonight', message: '' })
+let dashboardRun = 0
+let overviewRun = 0
 
 function payload<T>(response: any): T { return (response?.data || response) as T }
 function date(value: string) { return new Date(value) }
@@ -161,9 +174,17 @@ function dayNumber(value: string) { return String(date(value).getDate()).padStar
 function monthLabel(value: string) { return `${date(value).getMonth() + 1}月` }
 
 const shortName = computed(() => {
-  const name: string = overview.value?.child?.name || '孩子'
+  const name: string = overview.value?.child?.name || '学习者'
   return name.length > 2 ? name.slice(-2) : name.replace(/^[小老]/, '')
 })
+
+const presentation = computed(() => describeBoundLearnerPresentation(children.value.map(child => ({
+  learnerRef: `student:${child.id}`,
+  displayName: child.name,
+  accessMode: child.accessMode,
+}))))
+
+const isSharedSelf = computed(() => presentation.value.kind === 'shared_self')
 
 const weekRange = computed(() => {
   const now = new Date()
@@ -181,7 +202,7 @@ const heroLead = computed(() => {
   const weak = overview.value.weakKnowledgePoints.length
   const grade = overview.value.child.gradeName ? `${overview.value.child.gradeName} · ` : ''
   const focus = weak > 0 ? `有 ${weak} 个知识点正在巩固，系统已安排复习，无需额外干预。` : '目前没有需要额外干预的知识点。'
-  return `${grade}${focus} 数据来自孩子的学习事实。`
+  return `${grade}${focus} 数据来自学习事实。`
 })
 
 const masteryNote = computed(() => {
@@ -210,24 +231,56 @@ const remindTask = computed(() => {
 const remindSent = computed(() => remindTask.value ? remindedTaskIds.value.has(remindTask.value.id) : false)
 
 async function load() {
+  const run = ++dashboardRun
+  const sessionEpoch = captureSessionEpoch()
   loading.value = true
   error.value = ''
   try {
-    children.value = payload<any[]>(await getParentChildren())
+    const nextChildren = decodeParentDashboardLearners(payload<unknown>(await getParentChildren()))
+    if (!isCurrentDashboardRun(run, sessionEpoch)) return
+    children.value = nextChildren
     if (children.value.length) {
       selectedChildId.value ||= children.value[0].id
-      await loadOverview()
+      await loadOverview(run, sessionEpoch)
     }
   } catch (cause: any) {
+    if (!isCurrentDashboardRun(run, sessionEpoch)) return
     error.value = cause?.response?.data?.message || '请稍后再试。'
   } finally {
-    loading.value = false
+    if (isCurrentDashboardRun(run, sessionEpoch)) loading.value = false
   }
 }
 
-async function loadOverview() {
+async function loadOverview(expectedDashboardRun = dashboardRun, expectedSessionEpoch = captureSessionEpoch()) {
   if (!selectedChildId.value) return
-  overview.value = payload(await getChildLearningOverview(selectedChildId.value))
+  const run = ++overviewRun
+  const childId = selectedChildId.value
+  const nextOverview = payload(await getChildLearningOverview(childId))
+  if (!isCurrentDashboardRun(expectedDashboardRun, expectedSessionEpoch) || run !== overviewRun || childId !== selectedChildId.value) return
+  overview.value = nextOverview
+}
+
+function isCurrentDashboardRun(run: number, sessionEpoch: number) {
+  return run === dashboardRun && isSessionEpochCurrent(sessionEpoch)
+}
+
+function decodeParentDashboardLearners(value: unknown): ParentDashboardLearner[] {
+  if (!Array.isArray(value)) throw new Error('parent_children_invalid')
+  const learners = value.map(item => {
+    if (!item || typeof item !== 'object') throw new Error('parent_child_invalid')
+    const child = item as Record<string, unknown>
+    if (!Number.isSafeInteger(child.id) || (child.id as number) <= 0 || typeof child.name !== 'string') {
+      throw new Error('parent_child_invalid')
+    }
+    if (child.accessMode !== 'shared_self' && child.accessMode !== 'guardian_binding') {
+      throw new Error('parent_child_access_mode_invalid')
+    }
+    return { id: child.id as number, name: child.name, accessMode: child.accessMode as LearningAccessMode }
+  })
+  if (learners.some(child => child.accessMode === 'shared_self') && learners.length !== 1) {
+    throw new Error('parent_shared_self_invalid')
+  }
+  return learners
 }
 
 async function sendShortcut(shortcut: 'start_now' | 'need_help' | 'talk_tonight') {

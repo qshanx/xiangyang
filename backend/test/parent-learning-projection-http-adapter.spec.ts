@@ -106,7 +106,11 @@ test('a parent lists bound children through LearningAccess before choosing a rep
     listBoundLearners: async query => {
       queries.push(query)
       return {
-        learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+        learners: [{
+          learnerRef: 'student:8',
+          displayName: '小林',
+          accessMode: 'guardian_binding',
+        }],
         auditRef: 'learning-access-audit:73',
       }
     },
@@ -134,7 +138,11 @@ test('a parent lists bound children through LearningAccess before choosing a rep
     },
   }])
   assert.deepEqual(result, {
-    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      accessMode: 'guardian_binding',
+    }],
     auditRef: 'learning-access-audit:73',
   })
 })
