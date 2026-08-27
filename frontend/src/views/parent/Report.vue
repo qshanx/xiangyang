@@ -3,23 +3,23 @@
     <header class="page-header">
       <div>
         <h2>📊 学习报告</h2>
-        <p>只展示已绑定孩子的学习画像，不展示私密对话或单题答案。</p>
+        <p>{{ isSharedSelf ? '只展示本人的学习摘要，不展示私密对话或单题答案。' : '只展示已授权学习者的学习画像，不展示私密对话或单题答案。' }}</p>
       </div>
-      <button class="text-button" type="button" @click="refreshBoundLearners">刷新孩子列表</button>
+      <button class="text-button" type="button" @click="refreshBoundLearners">刷新学习信息</button>
     </header>
 
-    <div v-if="boundLearnerState.status === 'loading'" class="state-card">正在读取已授权的孩子列表…</div>
+    <div v-if="boundLearnerState.status === 'loading'" class="state-card">正在读取学习信息…</div>
     <div v-else-if="boundLearnerState.status === 'failed'" class="state-card state-card-error">
-      <p>暂时无法读取孩子列表，请稍后重试。</p>
+      <p>暂时无法读取学习信息，请稍后重试。</p>
       <button class="primary-button" type="button" @click="refreshBoundLearners">重试</button>
     </div>
     <div v-else-if="boundLearnerState.result.learners.length === 0" class="state-card">
-      当前没有可展示学习报告的已绑定孩子。
+      当前没有可展示的学习报告。
     </div>
 
     <template v-else>
-      <section class="child-picker" aria-label="选择孩子">
-        <label for="report-child">查看孩子</label>
+      <section v-if="presentation?.canSelectLearner" class="child-picker" aria-label="选择学习者">
+        <label for="report-child">查看学习者</label>
         <select id="report-child" :value="selectedChildId ?? ''" @change="selectChild">
           <option
             v-for="child in boundLearnerState.result.learners"
@@ -34,7 +34,7 @@
       <section class="report-card">
         <div class="report-card-header">
           <div>
-            <h3>{{ selectedChild?.displayName || '孩子' }}的学习画像</h3>
+            <h3>{{ isSharedSelf ? '我的学习画像' : `${selectedChild?.displayName || '学习者'}的学习画像` }}</h3>
             <p>学习状态依据已记录的作答、订正和思路阐述更新。</p>
           </div>
           <button class="text-button" type="button" @click="refreshInsight">刷新画像</button>
@@ -58,6 +58,7 @@ import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import {
   createBoundLearningLearnerListResource,
   createLearningInsightPageResource,
+  describeBoundLearnerPresentation,
 } from '@/modules/learning-insight'
 
 const selectedChildId = ref<number | null>(null)
@@ -83,6 +84,13 @@ const selectedChild = computed(() => {
     child => learnerId(child.learnerRef) === selectedChildId.value,
   ) ?? null
 })
+
+const presentation = computed(() => {
+  if (boundLearnerState.value.status !== 'loaded') return null
+  return describeBoundLearnerPresentation(boundLearnerState.value.result.learners)
+})
+
+const isSharedSelf = computed(() => presentation.value?.kind === 'shared_self')
 
 watch(boundLearnerState, state => {
   if (state.status !== 'loaded') return

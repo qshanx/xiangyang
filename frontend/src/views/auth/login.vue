@@ -88,8 +88,9 @@ async function handlePasswordLogin(params: {
       account: params.account,
       password: params.password,
       role: params.role,
+      remember: params.remember,
     })
-    router.push(getRedirectPath(params.role))
+    router.push(getRedirectPath(authStore.activeRole))
   } catch {
     passwordFormRef.value?.setError('账号信息需要再确认一下')
     passwordFormRef.value?.setLoading(false)
@@ -107,7 +108,7 @@ async function handleSmsLogin(params: {
       password: params.code,
       role: params.role,
     })
-    router.push(getRedirectPath(params.role))
+    router.push(getRedirectPath(authStore.activeRole))
   } catch {
     smsFormRef.value?.setError('账号信息需要再确认一下')
   }

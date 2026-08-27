@@ -38,8 +38,8 @@ function isActive(basePath: string): boolean { return route.path === basePath ||
 
 <style scoped>
 .nav-section { padding: 4px 12px; }
-.nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-placeholder); margin: 16px 8px 8px; padding: 0; }
-.nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-md); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
+.nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-secondary); margin: 20px 8px 8px; padding: 0; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 9px 11px; font-size: 14px; color: var(--color-text-regular); border-radius: var(--radius-button); margin-bottom: 2px; transition: all var(--transition-fast); text-decoration: none; cursor: pointer; }
 .nav-item:hover { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
 .nav-label { white-space: nowrap; }

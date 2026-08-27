@@ -50,6 +50,10 @@ export class PrismaLearningAccessAudit implements LearningAccessAudit {
       && entry.decision.reason === 'teaching_assignment'
       ? entry.decision.teachingScope
       : undefined
+    const accessMode = entry.decision.decision === 'allow'
+      && (entry.decision.reason === 'shared_self' || entry.decision.reason === 'guardian_binding')
+      ? entry.decision.accessMode
+      : undefined
     const audit = await this.store.auditLog.create({
       data: {
         userId: actorId,
@@ -62,6 +66,7 @@ export class PrismaLearningAccessAudit implements LearningAccessAudit {
           reason: entry.decision.reason,
           capability: entry.decision.capability,
           ...(projectionScope ? { projectionScope } : {}),
+          ...(accessMode ? { accessMode } : {}),
           ...(teachingScope ? { teachingScope } : {}),
           actorRole: entry.query.actor.role,
           requestId: entry.query.context.requestId,

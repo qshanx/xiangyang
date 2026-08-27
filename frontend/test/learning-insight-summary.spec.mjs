@@ -7,8 +7,11 @@ import {
   createLearningInsightHttpAdapter,
   createLearningInsightPageResource,
   createTeacherWorklistResource,
+  describeBoundLearnerPresentation,
   summarizeLearningInsight,
 } from '../src/modules/learning-insight.ts'
+import { beginSessionTransition, invalidateSessionEpoch } from '../src/modules/auth-session.ts'
+import { createParentReminderListResource } from '../src/modules/parent-reminders.ts'
 
 test('学生首页把同一学习投影归纳为可解释的阶段摘要', () => {
   const summary = summarizeLearningInsight({
@@ -214,6 +217,7 @@ test('家长绑定孩子 Adapter 只接受授权名单并忽略额外个人字�
         learners: [{
           learnerRef: 'student:8',
           displayName: '小林',
+          accessMode: 'guardian_binding',
           privateConversation: 'must_not_reach_the_page',
         }],
         auditRef: 'learning-access-audit:81',
@@ -222,10 +226,35 @@ test('家长绑定孩子 Adapter 只接受授权名单并忽略额外个人字�
   })
 
   assert.deepEqual(await adapter.listBoundLearners(), {
-    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      accessMode: 'guardian_binding',
+    }],
     auditRef: 'learning-access-audit:81',
   })
   assert.deepEqual(paths, ['/parent/learning-children'])
+})
+
+test('共享账号家长端只呈现本人摘要，独立家长仍可选择多个已绑定孩子', () => {
+  assert.deepEqual(describeBoundLearnerPresentation([{
+    learnerRef: 'student:8',
+    displayName: '小林',
+    accessMode: 'shared_self',
+  }]), {
+    kind: 'shared_self',
+    canSelectLearner: false,
+    learnerRef: 'student:8',
+  })
+
+  assert.deepEqual(describeBoundLearnerPresentation([
+    { learnerRef: 'student:8', displayName: '小林', accessMode: 'guardian_binding' },
+    { learnerRef: 'student:9', displayName: '小周', accessMode: 'guardian_binding' },
+  ]), {
+    kind: 'guardian_binding',
+    canSelectLearner: true,
+    learnerRef: null,
+  })
 })
 
 test('家长绑定孩子资源忽略较旧的名单响应', async () => {
@@ -237,12 +266,20 @@ test('家长绑定孩子资源忽略较旧的名单响应', async () => {
   resource.refresh()
   resource.refresh()
   runs[1]({
-    learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+    learners: [{
+      learnerRef: 'student:8',
+      displayName: '小林',
+      accessMode: 'guardian_binding',
+    }],
     auditRef: 'learning-access-audit:82',
   })
   await Promise.resolve()
   runs[0]({
-    learners: [{ learnerRef: 'student:9', displayName: '已解绑孩子' }],
+    learners: [{
+      learnerRef: 'student:9',
+      displayName: '已解绑孩子',
+      accessMode: 'guardian_binding',
+    }],
     auditRef: 'learning-access-audit:83',
   })
   await Promise.resolve()
@@ -250,10 +287,65 @@ test('家长绑定孩子资源忽略较旧的名单响应', async () => {
   assert.deepEqual(resource.state.value, {
     status: 'loaded',
     result: {
-      learners: [{ learnerRef: 'student:8', displayName: '小林' }],
+      learners: [{
+        learnerRef: 'student:8',
+        displayName: '小林',
+        accessMode: 'guardian_binding',
+      }],
       auditRef: 'learning-access-audit:82',
     },
   })
+})
+
+test('会话失效后，家长孩子清单和画像的旧异步响应不得回填', async () => {
+  const learnerRuns = []
+  const insightRuns = []
+  const learners = createBoundLearningLearnerListResource(
+    () => new Promise(resolve => learnerRuns.push(resolve)),
+  )
+  const insight = createLearningInsightPageResource(
+    () => new Promise(resolve => insightRuns.push(resolve)),
+  )
+
+  learners.refresh()
+  insight.refresh()
+  invalidateSessionEpoch()
+
+  learnerRuns[0]({
+    learners: [{ learnerRef: 'student:8', displayName: '旧会话', accessMode: 'shared_self' }],
+    auditRef: 'learning-access-audit:old',
+  })
+  insightRuns[0]({
+    learnerRef: 'student:8',
+    status: 'observed',
+    freshness: 'current',
+    knowledgePoints: [{ stage: 'stable_mastery' }],
+  })
+  await Promise.resolve()
+
+  assert.deepEqual(learners.state.value, { status: 'loading' })
+  assert.deepEqual(insight.state.value, { status: 'loading' })
+})
+
+test('会话切换或失效后，家长提醒与孩子回复的旧响应不得回填', async () => {
+  const runs = []
+  const reminders = createParentReminderListResource(
+    () => new Promise((resolve, reject) => runs.push({ resolve, reject })),
+  )
+
+  reminders.refresh()
+  beginSessionTransition()
+  runs[0].resolve({ reminders: [{ supportRef: 'support:old', taskTitle: '旧任务', reply: '旧回复' }] })
+  await Promise.resolve()
+
+  assert.deepEqual(reminders.state.value, { status: 'loading' })
+
+  reminders.refresh()
+  invalidateSessionEpoch()
+  runs[1].reject(new Error('old role failure'))
+  await Promise.resolve()
+
+  assert.deepEqual(reminders.state.value, { status: 'loading' })
 })
 
 test('画像摘要转换异常也收敛为局部失败', async () => {
@@ -385,6 +477,17 @@ test('画像 HTTP Adapter 拒绝畸形投影和授权清单', async () => {
     () => malformedRoster.listAuthorizedLearners(),
     /learning_insight_invalid_response/,
   )
+
+  const malformedBoundLearner = createLearningInsightHttpAdapter(async () => ({
+    data: {
+      learners: [{ learnerRef: 'student:8', displayName: '小林', accessMode: 'unverified' }],
+      auditRef: 'learning-access-audit:52',
+    },
+  }))
+  await assert.rejects(
+    () => malformedBoundLearner.listBoundLearners(),
+    /learning_insight_invalid_response/,
+  )
 })
 
 test('学生成长档案只通过共享画像 Module 表达掌握阶段', () => {
@@ -422,6 +525,16 @@ test('家长学习报告只通过授权孩子清单和共享画像 Module 展示
   assert.match(source, /learningInsightHttpAdapter\.read\(\{ role: 'parent', learnerId:/)
   assert.match(source, /<LearningInsightCard[^>]+:state="insightState"/)
   assert.doesNotMatch(source, /knowledgePoints\.filter/)
+})
+
+test('家长 Dashboard 和 Report 按 accessMode 隐藏共享账号的孩子选择语义', () => {
+  const report = readFileSync(new URL('../src/views/parent/Report.vue', import.meta.url), 'utf8')
+  const dashboard = readFileSync(new URL('../src/views/parent/Dashboard.vue', import.meta.url), 'utf8')
+
+  assert.match(report, /describeBoundLearnerPresentation/)
+  assert.match(report, /presentation\?\.canSelectLearner/)
+  assert.match(dashboard, /describeBoundLearnerPresentation/)
+  assert.match(dashboard, /presentation\.canSelectLearner/)
 })
 
 test('学生成长档案只保留路由对外的单一页面 Module', () => {

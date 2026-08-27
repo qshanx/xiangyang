@@ -65,6 +65,62 @@ export type SubmitMicroAssessmentCommand = {
   responses: MicroAssessmentResponse[]
 }
 
+/**
+ * OCR only proposes answers. A paper becomes a learning attempt only when the
+ * learner explicitly confirms answers through the existing micro assessment
+ * command, so recognition output can never become LearningEvidence by itself.
+ */
+export type PreparePaperAssessmentCommand = {
+  type: 'prepare_paper_assessment'
+  actor: ActorContext
+  learnerRef: string
+  context: CommandContext
+  unitRef: string
+  /** Opaque key allocated by the role HTTP adapter after it accepts the file. */
+  upload: {
+    storageKey: string
+    fileName: string
+    mimeType: string
+    contentHash: string
+  }
+  source: 'student_self_upload' | 'teacher_collected_upload'
+}
+
+export type PaperAssessmentPreparation = {
+  attemptRef: string
+  learnerRef: string
+  unitRef: string
+  source: PreparePaperAssessmentCommand['source']
+  authorizationScope: 'self' | 'teacher_class'
+  ocr: {
+    status: 'pending' | 'completed' | 'failed'
+    candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>
+    confirmationRequired: true
+  }
+}
+
+/**
+ * This is deliberately a separate command from OCR preparation.  The submitted
+ * answers, rather than OCR candidates, are passed to the same micro-assessment
+ * evidence/grade/correction pipeline as an ordinary three-question micro test.
+ */
+export type ConfirmPaperAssessmentCommand = {
+  type: 'confirm_paper_assessment'
+  actor: ActorContext
+  context: CommandContext
+  attemptRef: string
+  responses: MicroAssessmentResponse[]
+}
+
+export type PaperAssessmentOutcome = MicroAssessmentOutcome & {
+  attemptRef: string
+  learnerRef: string
+  operatorRef: string
+  confirmedByRef: string
+  source: PreparePaperAssessmentCommand['source']
+  authorizationScope: 'self' | 'teacher_class'
+}
+
 export type SubmitSpacedRetestCommand = {
   type: 'submit_spaced_retest'
   actor: ActorContext
@@ -283,6 +339,8 @@ export type LearningStreamEvent =
 
 export interface LearningUnit {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
+  execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>

@@ -1,7 +1,7 @@
 /**
  * xiangyang-ocr-service/server.js
  *
- * 独立 OCR 服务 — 接收 PDF，提取文字。
+ * 独立 OCR 服务 — 接收 PDF 或单页图片，提取文字。
  *
  * 策略（按优先级）：
  *   1. pdfjs-dist getTextContent() — 提取文本层（支持大部分PDF，包括pdf-parse不兼容的）
@@ -9,7 +9,7 @@
  *   3. Linux / Vision 失败: JPEG 分页 → tesseract.js
  *
  * API：
- *   POST /ocr   — 上传 PDF，返回识别文本
+ *   POST /ocr   — 上传 PDF/JPEG/PNG/WebP，返回识别文本
  *   GET  /health — 健康检查
  *
  * 部署：
@@ -25,10 +25,12 @@ const { execFile, execFileSync } = require('child_process');
 const { promisify } = require('util');
 const {
   aggregatePhysicalPages,
+  hasExpectedOcrFileSignature,
   hasSufficientTextLayer,
   recognizeAppleVisionBatches,
-  recognizePageImages,
+ recognizePageImages,
   recognizeWithPlatformFallback,
+  prepareUploadedImagePage,
   validateRenderedPages,
 } = require('./ocr-batch');
 
@@ -47,21 +49,54 @@ const VISION_BATCH_TIMEOUT_MS = boundedInteger(
   600000,
 );
 const APPLE_VISION_SCRIPT = path.resolve(__dirname, '../backend/scripts/ocr-page-images.swift');
-const upload = multer({ dest: os.tmpdir() + '/xy-ocr-uploads/' });
+const OCR_UPLOAD_DIRECTORY = os.tmpdir() + '/xy-ocr-uploads/';
+const PAPER_MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = boundedInteger(process.env.OCR_MAX_UPLOAD_BYTES, 2_000_000_000, PAPER_MAX_UPLOAD_BYTES, 2_000_000_000);
+const SUPPORTED_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+const uploadOptions = fileSize => ({
+  dest: OCR_UPLOAD_DIRECTORY,
+  limits: { files: 1, fileSize },
+  fileFilter: (_request, file, callback) => callback(null, SUPPORTED_MIME_TYPES.has(file.mimetype)),
+});
+const upload = multer(uploadOptions(MAX_UPLOAD_BYTES));
+const paperUpload = multer(uploadOptions(PAPER_MAX_UPLOAD_BYTES));
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'xiangyang-ocr', version: '1.0.0' });
 });
 
 // ─── OCR 主入口 ───
-app.post('/ocr', upload.single('file'), async (req, res) => {
+app.post('/ocr', receiveOcrUpload, async (req, res) => {
   const startTime = Date.now();
-  if (!req.file) return res.status(400).json({ error: '请上传PDF文件' });
+  if (!req.file) return res.status(400).json({ success: false, error: '请上传 PDF、JPEG、PNG 或 WebP 文件', pages: 0, text: '' });
 
   const filePath = req.file.path;
-  const originalName = req.file.originalname;
+  if (!hasExpectedOcrFileSignature(readFileHeader(filePath), req.file.mimetype)) {
+    cleanup(filePath);
+    return res.status(400).json({ success: false, error: '试卷文件类型与内容不一致', pages: 0, text: '' });
+  }
 
   try {
+    const imageTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xy-ocr-image-'));
+    try {
+      const imagePages = prepareUploadedImagePage(filePath, req.file.mimetype, imageTempDir);
+      if (imagePages) {
+        const ocrResult = await recognizeImages(imagePages, 1);
+        const fullText = aggregatePhysicalPages(ocrResult.pages);
+        const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+        return res.json({
+          success: true, pages: 1, text: fullText.trim(),
+          duration: elapsed + 's', confidence: 'medium', source: ocrResult.source,
+          ...(ocrResult.fallbackReason
+            ? { warning: `Apple Vision 不可用，已回退 Tesseract: ${ocrResult.fallbackReason}` }
+            : {}),
+        });
+      }
+    } finally {
+      try { fs.rmSync(imageTempDir, { recursive: true }); } catch {}
+    }
+    if (req.file.mimetype !== 'application/pdf') throw new Error('不支持的试卷文件类型');
+
     const pageCount = await getPageCount(filePath);
     if (pageCount > MAX_PAGES) throw new Error(`PDF 页数(${pageCount})超过限制(${MAX_PAGES})`);
     if (pageCount === 0) throw new Error('无法获取 PDF 页数');
@@ -108,25 +143,7 @@ app.post('/ocr', upload.single('file'), async (req, res) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xy-ocr-pages-'));
     try {
       const pageImages = await renderPdfPages(filePath, tempDir, pageCount);
-      const ocrResult = await recognizeWithPlatformFallback(pageImages, {
-        platform: process.platform,
-        recognizeAppleVision: images => recognizeAppleVisionBatches(images, {
-          batchSize: VISION_BATCH_SIZE,
-          runBatch: runAppleVisionBatch,
-        }),
-        recognizeTesseract: async (images) => {
-          const { createWorker } = require('tesseract.js');
-          return recognizePageImages(images, {
-            createWorker,
-            timeoutMs: 60000,
-            onPage: ({ pageNumber, text, error }) => {
-              if (error?.message === 'TIMEOUT') console.warn(`[OCR] page ${pageNumber} timeout`);
-              if (pageNumber % 20 === 0) console.log(`[OCR] page ${pageNumber}/${pageCount}: ${text.length}c`);
-            },
-          });
-        },
-        onFallback: error => console.warn(`[OCR] Apple Vision failed, fallback to Tesseract: ${error.message}`),
-      });
+      const ocrResult = await recognizeImages(pageImages, pageCount);
       const fullText2 = aggregatePhysicalPages(ocrResult.pages);
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
       console.log(`[OCR] ${ocrResult.source} done: ${pageCount}p, ${fullText2.length}c, ${elapsed}s`);
@@ -162,10 +179,54 @@ app.post('/ocr', upload.single('file'), async (req, res) => {
 
 function cleanup(fp) { try { fs.unlinkSync(fp); } catch {} }
 
+function receiveOcrUpload(req, res, next) {
+  const middleware = req.get('x-xiangyang-paper-assessment') === '1'
+    ? paperUpload.single('file')
+    : upload.single('file');
+  middleware(req, res, error => {
+    if (!error) return next();
+    if (req.file?.path) cleanup(req.file.path);
+    return res.status(400).json({ success: false, error: '上传文件无效或超过大小限制', pages: 0, text: '' });
+  });
+}
+
+function readFileHeader(filePath) {
+  const descriptor = fs.openSync(filePath, 'r');
+  try {
+    const header = Buffer.alloc(12);
+    const bytesRead = fs.readSync(descriptor, header, 0, header.length, 0);
+    return header.subarray(0, bytesRead);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
 function boundedInteger(value, fallback, minimum, maximum) {
   const parsed = Number.parseInt(value || '', 10);
   if (!Number.isInteger(parsed)) return fallback;
   return Math.min(maximum, Math.max(minimum, parsed));
+}
+
+async function recognizeImages(pageImages, pageCount) {
+  return recognizeWithPlatformFallback(pageImages, {
+    platform: process.platform,
+    recognizeAppleVision: images => recognizeAppleVisionBatches(images, {
+      batchSize: VISION_BATCH_SIZE,
+      runBatch: runAppleVisionBatch,
+    }),
+    recognizeTesseract: async (images) => {
+      const { createWorker } = require('tesseract.js');
+      return recognizePageImages(images, {
+        createWorker,
+        timeoutMs: 60000,
+        onPage: ({ pageNumber, text, error }) => {
+          if (error?.message === 'TIMEOUT') console.warn(`[OCR] page ${pageNumber} timeout`);
+          if (pageNumber % 20 === 0) console.log(`[OCR] page ${pageNumber}/${pageCount}: ${text.length}c`);
+        },
+      });
+    },
+    onFallback: error => console.warn(`[OCR] Apple Vision failed, fallback to Tesseract: ${error.message}`),
+  });
 }
 
 async function runAppleVisionBatch(pageImages) {

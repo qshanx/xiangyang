@@ -32,6 +32,7 @@ import type {
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
@@ -54,6 +55,7 @@ const chatStorage = diskStorage({
   },
 })
 
+@ActiveRole('student')
 @Controller('student')
 export class StudentController {
   constructor(

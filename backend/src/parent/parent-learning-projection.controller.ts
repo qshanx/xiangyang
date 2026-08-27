@@ -10,7 +10,9 @@ import {
   learningCoreHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
+@ActiveRole('parent')
 @Controller('parent')
 export class ParentLearningProjectionController {
   constructor(

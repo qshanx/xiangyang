@@ -28,6 +28,15 @@ import { TeachbackHandler } from '../learning-core/implementation/teachback-hand
 import { CorrectionHandler } from '../learning-core/implementation/correction-handler'
 import { VariantPracticeHandler } from '../learning-core/implementation/variant-practice-handler'
 import { SpacedRetestHandler } from '../learning-core/implementation/spaced-retest-handler'
+import { PaperAssessmentHandler } from '../learning-core/implementation/paper-assessment-handler'
+import { PrismaPaperAssessmentAttemptStore } from '../learning-core/adapters/prisma/prisma-paper-assessment-attempt-store'
+import { PrismaPaperAssessmentAccess } from '../learning-core/adapters/prisma/prisma-paper-assessment-access'
+import { UnavailablePaperAssessmentOcr } from '../learning-core/adapters/ocr/unavailable-paper-assessment-ocr'
+import {
+  isLocalPaperAssessmentOcrEnabled,
+  LocalPaperAssessmentOcr,
+} from '../learning-core/adapters/ocr/local-paper-assessment-ocr'
+import { PrivatePaperAssessmentUpload } from '../learning-core/adapters/upload/private-paper-assessment-upload'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
@@ -56,16 +65,20 @@ import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core
           evidence,
           transaction => evidence.inTransaction(transaction),
         )
+        const microAssessment = new MicroAssessmentHandler(
+          new PrismaMicroAssessmentGrader(prisma),
+          evidence,
+          new PrismaMicroAssessmentRecorder(
+            prisma as any,
+            transaction => evidence.inTransaction(transaction),
+          ),
+        )
+        const paperAssessmentOcr = isLocalPaperAssessmentOcrEnabled(process.env.OCR_SERVICE_URL)
+          ? new LocalPaperAssessmentOcr()
+          : new UnavailablePaperAssessmentOcr()
         return new RoutedLearningUnit(
           ask,
-          new MicroAssessmentHandler(
-            new PrismaMicroAssessmentGrader(prisma),
-            evidence,
-            new PrismaMicroAssessmentRecorder(
-              prisma as any,
-              transaction => evidence.inTransaction(transaction),
-            ),
-          ),
+          microAssessment,
           new TeachbackHandler(
             new LlmTeachbackEvaluator(prisma, llm, chatCompletion, teachbackGatewayRouting),
             evidence,
@@ -92,6 +105,13 @@ import { INTERVENTION, LEARNING_UNIT, type Intervention } from '../learning-core
             intervention,
           ),
           new PrismaTaskLearningContextResolver(prisma as any),
+          new PaperAssessmentHandler(
+            new PrismaPaperAssessmentAttemptStore(prisma as any),
+            paperAssessmentOcr,
+            microAssessment,
+            new PrismaPaperAssessmentAccess(prisma as any),
+            new PrivatePaperAssessmentUpload(),
+          ),
         )
       },
       inject: [

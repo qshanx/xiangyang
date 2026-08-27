@@ -3,7 +3,9 @@ import {
   STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
   type StudentWrongQuestionLegacyMasteryWriter,
 } from './student-wrong-question-legacy-mastery'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
+@ActiveRole('student')
 @Controller('student/wrong-questions')
 export class StudentWrongQuestionLegacyMasteryController {
   constructor(

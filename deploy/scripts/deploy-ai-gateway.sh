@@ -7,26 +7,29 @@ PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/deploy/targets/ai-gateway-prototype.env"
 
-if [[ "$PROJECT_DIR" != /root/xiangyang-source ]]; then
-  echo "AI 网关源码目录必须是 /root/xiangyang-source" >&2
+if [[ "$PROJECT_DIR" != /opt/xiangyang-ai-gateway/source ]]; then
+  echo "AI 网关源码目录必须是 /opt/xiangyang-ai-gateway/source" >&2
   exit 1
 fi
 
 release_dir="$RELEASE_PATH/$DEPLOY_SHA"
 shared_env="$DEPLOY_PATH/shared/.env"
+compose_file="$PROJECT_DIR/deploy/templates/ai-gateway-docker-compose.yml"
 previous_release=""
 switched=0
 
 start_gateway() {
   local cwd="$1"
-  set -a
-  # shellcheck disable=SC1090
-  source "$shared_env"
-  set +a
-  if pm2 describe "$PM2_NAME" >/dev/null 2>&1; then
-    pm2 delete "$PM2_NAME"
-  fi
-  pm2 start "$cwd/server.mjs" --name "$PM2_NAME" --cwd "$cwd" --time
+  local release_sha
+  release_sha="$(basename "$cwd")"
+  AI_GATEWAY_RELEASE_DIR="$cwd" \
+  AI_GATEWAY_SHARED_ENV="$shared_env" \
+  AI_GATEWAY_IMAGE_TAG="$release_sha" \
+  AI_GATEWAY_PORT="$APP_PORT" \
+    docker compose \
+      --project-name "$COMPOSE_PROJECT_NAME" \
+      --file "$compose_file" \
+      up --detach --build --remove-orphans
 }
 
 rollback() {
@@ -43,6 +46,18 @@ rollback() {
 trap rollback ERR
 
 mkdir -p "$release_dir" "$DEPLOY_PATH/shared"
+command -v docker >/dev/null || {
+  echo "缺少 Docker，无法发布 AI 网关" >&2
+  exit 1
+}
+docker compose version >/dev/null || {
+  echo "缺少 Docker Compose，无法发布 AI 网关" >&2
+  exit 1
+}
+[[ -f "$compose_file" ]] || {
+  echo "缺少网关 Docker Compose 模板: $compose_file" >&2
+  exit 1
+}
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" prototypes/ai-gateway-prototype \
   | tar -x --strip-components=2 -C "$release_dir"
 
@@ -56,16 +71,6 @@ if [[ ! -f "$shared_env" ]]; then
 fi
 ln -s "$shared_env" "$release_dir/.env"
 
-(
-  cd "$release_dir"
-  if [[ -f package-lock.json ]]; then
-    npm ci --omit=dev
-  else
-    npm install --omit=dev --ignore-scripts
-  fi
-  npm test
-)
-
 if [[ -L "$DEPLOY_PATH/current" ]]; then
   previous_release="$(readlink -f "$DEPLOY_PATH/current")"
 fi
@@ -74,9 +79,11 @@ mv -Tf "$DEPLOY_PATH/current.next" "$DEPLOY_PATH/current"
 switched=1
 
 start_gateway "$DEPLOY_PATH/current"
-pm2 save
 curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 \
   "http://127.0.0.1:$APP_PORT/health" >/dev/null
+bash "$PROJECT_DIR/deploy/scripts/verify-ai-gateway-model.sh" \
+  --env-file "$shared_env" \
+  --port "$APP_PORT"
 
 trap - ERR
 echo "✅ AI 网关发布成功: $DEPLOY_SHA"

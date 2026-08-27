@@ -9,7 +9,7 @@
       <button class="btn-code" :disabled="countdown > 0" @click="sendCode">{{ countdown > 0 ? `${countdown}s` : '获取验证码' }}</button>
     </div>
     <div class="form-item">
-      <input v-model="form.password" type="password" placeholder="至少 6 位，包含字母和数字" class="form-input" />
+      <input v-model="form.password" type="password" placeholder="至少 8 位，包含字母和数字" class="form-input" />
     </div>
     <div class="form-item">
       <input v-model="form.passwordConfirm" type="password" placeholder="再次输入密码" class="form-input" />
@@ -85,7 +85,7 @@ function toggleGrade(id: number) {
 
 function validate(): boolean {
   if (form.phone.length !== 11) { errorMsg.value = '手机号好像不太对，再检查一下'; return false }
-  if (form.password.length < 6) { errorMsg.value = '密码需要至少 6 位，再检查一下'; return false }
+  if (form.password.length < 8) { errorMsg.value = '密码需要至少 8 位，再检查一下'; return false }
   if (form.password !== form.passwordConfirm) { errorMsg.value = '两次输入的密码不一致，再确认一下'; return false }
   if (!form.name) { errorMsg.value = '请输入姓名'; return false }
   return true

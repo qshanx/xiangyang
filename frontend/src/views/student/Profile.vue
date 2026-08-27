@@ -81,6 +81,9 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getStudentProfile, updateStudentProfile, changePassword, getGrades, getStudentDashboard, getStudyAnalysis, getWrongQuestions } from '@/api/student'
 import { toWrongQuestionView } from '@/modules/wrong-question-correction'
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
 const router = useRouter()
 
 const grades = ref<{ id: number; name: string }[]>([])
@@ -118,6 +121,9 @@ const completedLessons = computed(() => stats.completedLessons ?? '—')
 const wrongCount = computed(() => stats.wrongCount ?? '—')
 
 async function loadStats() {
+  stats.streakDays = null
+  stats.completedLessons = null
+  stats.wrongCount = null
   const [dashboard, analysis, wrongQuestions] = await Promise.allSettled([
     getStudentDashboard(),
     getStudyAnalysis(),
@@ -188,8 +194,7 @@ async function handleChangePassword() {
     pwdForm.oldPassword = ''; pwdForm.newPassword = ''; pwdForm.confirmPassword = ''
     // 2秒后自动登出，跳转到登录页
     setTimeout(() => {
-      localStorage.removeItem('xy-token')
-      localStorage.removeItem('xy-role')
+      authStore.logout()
       router.push('/login')
     }, 2000)
   } catch (e: any) {

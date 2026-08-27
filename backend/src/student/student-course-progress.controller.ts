@@ -7,6 +7,7 @@ import {
   type LearnerCourseProgressOutcome,
 } from '../learning-core/public/v1'
 import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 type LegacyStudyRecordBody = {
   courseId: number
@@ -14,6 +15,7 @@ type LegacyStudyRecordBody = {
   durationMinutes: number
 }
 
+@ActiveRole('student')
 @Controller('student')
 export class StudentCourseProgressController {
   constructor(

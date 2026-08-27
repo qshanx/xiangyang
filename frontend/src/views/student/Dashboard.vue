@@ -86,6 +86,49 @@
       </div>
     </template>
 
+    <!-- ═══ 巩固与复测：间隔复测任务 + 费曼阐述入口（真实数据驱动） ═══ -->
+    <template v-if="retestTasks.length > 0 || teachbackCount > 0">
+      <div class="section-header">
+        <h3 class="section-title">巩固与复测</h3>
+        <span class="section-note">第 3—7 天记忆窗口 · 讲出来才算真的学会</span>
+      </div>
+      <div class="teacher-task-list">
+        <article v-for="task in retestTasks" :key="task.id" class="teacher-task-card retest-card">
+          <div class="task-dot retest-dot">🔁</div>
+          <div class="teacher-task-main">
+            <div class="teacher-task-title">
+              <span class="tag tag-blue">间隔复测</span> {{ task.title }}
+            </div>
+            <p class="teacher-task-reason">{{ task.description || '距初步掌握已进入记忆关键窗口，今天复测巩固效果最好。' }}</p>
+          </div>
+          <div class="teacher-task-actions">
+            <button class="teacher-task-btn" type="button" @click="enterTeacherTask(task)">
+              {{ task.status === 'completed' ? '再测一次' : '开始复测' }}
+            </button>
+            <button
+              v-if="task.status !== 'completed'"
+              class="teacher-task-complete-btn"
+              type="button"
+              :disabled="completingTaskId === task.id"
+              @click="completeTeacherTask(task)"
+            >{{ completingTaskId === task.id ? '提交中…' : '完成任务' }}</button>
+          </div>
+        </article>
+        <article v-if="teachbackCount > 0" class="teacher-task-card teachback-card">
+          <div class="task-dot teachback-dot">🗣️</div>
+          <div class="teacher-task-main">
+            <div class="teacher-task-title">
+              <span class="tag tag-sun">讲一讲</span> 有 {{ teachbackCount }} 个知识点等你阐述思路
+            </div>
+            <p class="teacher-task-reason">用费曼技巧把解题思路讲给 AI 老师听，讲清楚了才会记入「稳定掌握」。</p>
+          </div>
+          <div class="teacher-task-actions">
+            <button class="teacher-task-btn" type="button" @click="router.push('/student/ai-teacher')">去阐述 →</button>
+          </div>
+        </article>
+      </div>
+    </template>
+
     <!-- ═══ 今日学习闭环 ═══ -->
     <div class="section-header">
       <h3 class="section-title">今日学习闭环</h3>
@@ -192,8 +235,19 @@ const router = useRouter()
 const loading = ref(true)
 const error = ref('')
 const data = ref<any>(null)
-const teacherTasks = ref<any[]>([])
+const allTasks = ref<any[]>([])
+const teacherTasks = computed(() =>
+  allTasks.value.filter(task => task?.taskOrigin?.kind === 'teacher' && task.status !== 'skipped'))
+const retestTasks = computed(() =>
+  allTasks.value.filter(task => task?.taskType === 'review' && task?.taskOrigin?.kind !== 'teacher' && task.status !== 'skipped'))
 const completingTaskId = ref<number | null>(null)
+
+/** 费曼阐述入口：待阐述知识点计数（来自 learner_insight 画像分组） */
+const teachbackCount = computed(() => {
+  const state = insightState.value
+  if (state.status !== 'loaded') return 0
+  return state.summary.groups.find(g => g.stage === 'awaiting_teachback')?.count ?? 0
+})
 const {
   state: insightState,
   load: loadDashboardWithInsight,
@@ -220,11 +274,9 @@ async function loadTeacherTasks() {
   try {
     const response: any = await getDailyTasks()
     const tasks = response?.data ?? response
-    teacherTasks.value = Array.isArray(tasks)
-      ? tasks.filter(task => task?.taskOrigin?.kind === 'teacher' && task.status !== 'skipped')
-      : []
+    allTasks.value = Array.isArray(tasks) ? tasks : []
   } catch {
-    teacherTasks.value = []
+    allTasks.value = []
   }
 }
 
@@ -331,6 +383,16 @@ onMounted(() => { loadDashboard() })
 .teacher-task-btn:hover { opacity: .92; }
 .teacher-task-complete-btn { border: 1.5px solid var(--color-border); border-radius: 12px; background: #fff; color: var(--color-text-primary); cursor: pointer; font-size: 13px; font-weight: 700; padding: 8px 16px; }
 .teacher-task-complete-btn:disabled { cursor: wait; opacity: .65; }
+
+/* 巩固与复测：间隔复测（书本蓝）+ 费曼阐述（朝阳橙描边，原型 .remind 语言） */
+.task-dot { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 15px; flex-shrink: 0; }
+.retest-card { border-color: rgba(30,155,224,.35); }
+.retest-dot { background: var(--color-brand-blue-bg); }
+.teachback-card { border-color: rgba(255,149,0,.35); }
+.teachback-dot { background: rgba(255,149,0,.12); }
+.tag { display: inline-block; font-size: 11px; padding: 2px 10px; border-radius: 999px; font-weight: 700; margin-right: 4px; }
+.tag-blue { background: var(--color-brand-blue-bg); color: var(--color-brand-blue-dark); }
+.tag-sun { background: rgba(255,149,0,.12); color: var(--color-primary-dark); }
 
 /* 闭环计划卡：白卡 + 1px 绿描边（原型 .card 语言） */
 .plan-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }

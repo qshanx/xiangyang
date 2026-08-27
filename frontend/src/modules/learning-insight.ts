@@ -1,4 +1,5 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
+import { captureSessionEpoch, isSessionEpochCurrent } from './auth-session.ts'
 
 export type LearningInsightStage =
   | 'insufficient_data'
@@ -25,13 +26,30 @@ export type AuthorizedLearningLearnerList = {
   auditRef: string
 }
 
+export type LearningAccessMode = 'shared_self' | 'guardian_binding'
+
+export type BoundLearningLearner = {
+  learnerRef: string
+  displayName: string
+  accessMode: LearningAccessMode
+}
+
 export type BoundLearningLearnerList = {
-  learners: Array<{
-    learnerRef: string
-    displayName: string
-  }>
+  learners: BoundLearningLearner[]
   auditRef: string
 }
+
+export type BoundLearnerPresentation =
+  | {
+      kind: 'shared_self'
+      canSelectLearner: false
+      learnerRef: string
+    }
+  | {
+      kind: 'guardian_binding'
+      canSelectLearner: boolean
+      learnerRef: null
+    }
 
 export type TeacherWorklistAttention =
   | 'needs_reinforcement'
@@ -111,6 +129,23 @@ export type LearningInsightSummary = {
   }>
 }
 
+export function describeBoundLearnerPresentation(
+  learners: readonly BoundLearningLearner[],
+): BoundLearnerPresentation {
+  if (learners.length === 1 && learners[0].accessMode === 'shared_self') {
+    return {
+      kind: 'shared_self',
+      canSelectLearner: false,
+      learnerRef: learners[0].learnerRef,
+    }
+  }
+  return {
+    kind: 'guardian_binding',
+    canSelectLearner: learners.length > 1,
+    learnerRef: null,
+  }
+}
+
 export type LearningInsightViewState =
   | { status: 'loading' }
   | { status: 'loaded'; summary: LearningInsightSummary }
@@ -180,19 +215,20 @@ export function createAuthorizedLearningLearnerListResource(
 
   function refresh() {
     const currentRun = ++loadRun
+    const sessionEpoch = captureSessionEpoch()
     state.value = { status: 'loading' }
     try {
       void loadLearners()
         .then(result => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'loaded', result }
         })
         .catch(() => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'failed' }
         })
     } catch {
-      if (currentRun !== loadRun) return
+      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
       state.value = { status: 'failed' }
     }
   }
@@ -208,19 +244,20 @@ export function createBoundLearningLearnerListResource(
 
   function refresh() {
     const currentRun = ++loadRun
+    const sessionEpoch = captureSessionEpoch()
     state.value = { status: 'loading' }
     try {
       void loadLearners()
         .then(result => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'loaded', result }
         })
         .catch(() => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'failed' }
         })
     } catch {
-      if (currentRun !== loadRun) return
+      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
       state.value = { status: 'failed' }
     }
   }
@@ -236,19 +273,20 @@ export function createLearningInsightPageResource(
 
   function refresh() {
     const currentRun = ++loadRun
+    const sessionEpoch = captureSessionEpoch()
     state.value = { status: 'loading' }
     try {
       void loadInsight()
         .then(projection => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'loaded', summary: summarizeLearningInsight(projection) }
         })
         .catch(() => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'failed' }
         })
     } catch {
-      if (currentRun !== loadRun) return
+      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
       state.value = { status: 'failed' }
     }
   }
@@ -271,19 +309,20 @@ export function createTeacherWorklistResource(
 
   function refresh() {
     const currentRun = ++loadRun
+    const sessionEpoch = captureSessionEpoch()
     state.value = { status: 'loading' }
     try {
       void loadWorklist()
         .then(result => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'loaded', result }
         })
         .catch(() => {
-          if (currentRun !== loadRun) return
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'failed' }
         })
     } catch {
-      if (currentRun !== loadRun) return
+      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
       state.value = { status: 'failed' }
     }
   }
@@ -377,14 +416,19 @@ function decodeBoundLearningLearnerList(value: unknown): BoundLearningLearnerLis
       || !isCanonicalRef(learner.learnerRef, 'student')
       || typeof learner.displayName !== 'string'
       || !learner.displayName.trim()
+      || !isLearningAccessMode(learner.accessMode)
     ) {
       throw new Error('learning_insight_invalid_response')
     }
     return {
       learnerRef: learner.learnerRef,
       displayName: learner.displayName.trim(),
+      accessMode: learner.accessMode,
     }
   })
+  if (learners.some(learner => learner.accessMode === 'shared_self') && learners.length !== 1) {
+    throw new Error('learning_insight_invalid_response')
+  }
   return { learners, auditRef: value.auditRef }
 }
 
@@ -453,6 +497,10 @@ function isTeacherWorklistAttention(value: unknown): value is TeacherWorklistAtt
     || value === 'awaiting_teachback'
     || value === 'insufficient_data'
     || value === 'none'
+}
+
+function isLearningAccessMode(value: unknown): value is LearningAccessMode {
+  return value === 'shared_self' || value === 'guardian_binding'
 }
 
 function isProjectionFreshness(value: unknown): value is 'current' | 'updating' {

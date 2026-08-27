@@ -329,19 +329,34 @@ function inMemoryAccess(bindings: InMemoryGuardianBinding[]): LearningAccess {
           auditRef: 'learning-access-audit:deny',
         }
       }
+      if (query.actor.role === 'parent') {
+        return {
+          decision: 'allow',
+          reason: 'guardian_binding',
+          accessMode: 'guardian_binding',
+          capability: query.capability,
+          learnerRef: query.learnerRef,
+          projectionScope: 'guardian_summary',
+          auditRef: 'learning-access-audit:allow',
+        }
+      }
       return {
         decision: 'allow',
-        reason: query.actor.role === 'parent' ? 'guardian_binding' : 'self',
+        reason: 'self',
         capability: query.capability,
         learnerRef: query.learnerRef,
-        projectionScope: query.actor.role === 'parent' ? 'guardian_summary' : 'learner_full',
+        projectionScope: 'learner_full',
         auditRef: 'learning-access-audit:allow',
       }
     },
     listBoundLearners: async query => ({
       learners: bindings
         .filter(binding => binding.parentRef === query.actor.actorId)
-        .map(binding => ({ learnerRef: binding.learnerRef, displayName: binding.learnerRef })),
+        .map(binding => ({
+          learnerRef: binding.learnerRef,
+          displayName: binding.learnerRef,
+          accessMode: 'guardian_binding',
+        })),
       auditRef: 'learning-access-audit:list',
     }),
     listAuthorizedLearners: async () => ({ learners: [], auditRef: 'learning-access-audit:list' }),

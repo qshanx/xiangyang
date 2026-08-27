@@ -4,10 +4,12 @@ import { StudentV2Service } from './student-v2.service'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
 import { CONTENT_CATALOG, LEARNING_UNIT } from '../learning-core/public/v1'
 import type { ContentCatalog, LearningMessage, LearningSourceCitation, LearningUnit } from '../learning-core/public/v1'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 /**
  * 新版AI对话 V2 API — 完全独立于旧版 student controller
  */
+@ActiveRole('student')
 @Controller('student-v2')
 export class StudentV2Controller {
   constructor(

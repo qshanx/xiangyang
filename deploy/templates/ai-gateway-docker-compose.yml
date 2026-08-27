@@ -1,0 +1,35 @@
+services:
+  ai-gateway:
+    build:
+      context: ${AI_GATEWAY_RELEASE_DIR:?AI_GATEWAY_RELEASE_DIR is required}
+      dockerfile: Dockerfile
+    image: xiangyang-ai-gateway:${AI_GATEWAY_IMAGE_TAG:?AI_GATEWAY_IMAGE_TAG is required}
+    container_name: xiangyang-ai-gateway
+    env_file:
+      - ${AI_GATEWAY_SHARED_ENV:?AI_GATEWAY_SHARED_ENV is required}
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3107
+    ports:
+      - 127.0.0.1:${AI_GATEWAY_PORT:-3107}:3107
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - xiangyang-gateway
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3107/health').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  xiangyang-gateway:
+    name: xiangyang-gateway
+    driver: bridge

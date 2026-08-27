@@ -32,7 +32,14 @@ test('family reminder HTTP adapters route requests only through Intervention', a
   const access = {
     listBoundLearners: async (query: any) => {
       accessQueries.push(query)
-      return { learners: [{ learnerRef: 'student:8', displayName: '小明' }], auditRef: 'audit:1' }
+      return {
+        learners: [{
+          learnerRef: 'student:8',
+          displayName: '小明',
+          accessMode: 'guardian_binding',
+        }],
+        auditRef: 'audit:1',
+      }
     },
   }
   const projection = {
@@ -68,6 +75,7 @@ test('family reminder HTTP adapters route requests only through Intervention', a
     avatar: null,
     relation: '',
     gradeName: '',
+    accessMode: 'guardian_binding',
   }])
   assert.equal((await parent.getOverview(8, parentReq)).child.name, '小明')
   await parent.getReminders(parentReq)

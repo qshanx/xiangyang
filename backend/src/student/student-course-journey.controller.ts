@@ -8,7 +8,9 @@ import {
   type LearnerLessonDetail,
 } from '../learning-core/public/v1'
 import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
+@ActiveRole('student')
 @Controller('student')
 export class StudentCourseJourneyController {
   constructor(
