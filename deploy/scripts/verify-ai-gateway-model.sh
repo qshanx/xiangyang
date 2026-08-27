@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+
+# 在网关所在主机内执行真实最小模型请求。模型密钥只从受限 .env 读取，
+# 不传给 GitHub Actions，也不写入日志或进程参数。
+set -Eeuo pipefail
+
+env_file=""
+port=""
+
+while (($#)); do
+  case "$1" in
+    --env-file)
+      env_file="${2:?--env-file requires a value}"
+      shift 2
+      ;;
+    --port)
+      port="${2:?--port requires a value}"
+      shift 2
+      ;;
+    *)
+      echo "用法：$0 --env-file /secure/gateway.env --port 3107" >&2
+      exit 2
+      ;;
+  esac
+done
+
+[[ -n "$env_file" && -r "$env_file" ]] || {
+  echo "模型探针缺少可读的网关环境文件" >&2
+  exit 2
+}
+[[ "$port" =~ ^[0-9]{1,5}$ ]] && ((port >= 1 && port <= 65535)) || {
+  echo "模型探针端口非法" >&2
+  exit 2
+}
+
+set -a
+# shellcheck disable=SC1090
+source "$env_file"
+set +a
+
+[[ -n "${GATEWAY_SECRET:-}" ]] || {
+  echo "模型探针缺少 GATEWAY_SECRET" >&2
+  exit 1
+}
+
+probe_timeout="${AI_GATEWAY_MODEL_PROBE_TIMEOUT_SECONDS:-25}"
+[[ "$probe_timeout" =~ ^[0-9]{1,3}$ ]] && ((probe_timeout >= 5 && probe_timeout <= 120)) || {
+  echo "AI_GATEWAY_MODEL_PROBE_TIMEOUT_SECONDS 必须在 5 到 120 秒之间" >&2
+  exit 2
+}
+
+temp_dir="$(mktemp -d)"
+trap 'rm -rf "$temp_dir"' EXIT
+header_file="$temp_dir/header"
+payload_file="$temp_dir/payload.json"
+response_file="$temp_dir/response.json"
+
+umask 077
+printf 'Authorization: Bearer %s\n' "$GATEWAY_SECRET" > "$header_file"
+printf '%s\n' '{"messages":[{"role":"user","content":"Reply with exactly OK."}],"max_tokens":4,"temperature":0,"stream":false}' > "$payload_file"
+
+status="$(curl --silent --show-error \
+  --connect-timeout 5 \
+  --max-time "$probe_timeout" \
+  --output "$response_file" \
+  --write-out '%{http_code}' \
+  --request POST \
+  --header 'Content-Type: application/json' \
+  --header "@$header_file" \
+  --data-binary "@$payload_file" \
+  "http://127.0.0.1:$port/v1/chat/completions")" || {
+  echo "AI 网关模型探针网络请求失败" >&2
+  exit 1
+}
+
+if [[ ! "$status" =~ ^2[0-9][0-9]$ ]]; then
+  echo "AI 网关模型探针失败（HTTP $status；响应已脱敏丢弃）" >&2
+  exit 1
+fi
+
+node - "$response_file" <<'NODE'
+const fs = require('node:fs')
+const responsePath = process.argv[2]
+let payload
+try {
+  payload = JSON.parse(fs.readFileSync(responsePath, 'utf8'))
+} catch {
+  process.stderr.write('AI 网关模型探针返回的不是合法 JSON\n')
+  process.exit(1)
+}
+
+const content = payload?.choices?.[0]?.message?.content
+if (typeof content !== 'string' || content.trim().length === 0) {
+  process.stderr.write('AI 网关模型探针响应缺少模型文本\n')
+  process.exit(1)
+}
+NODE
+
+echo "✅ AI 网关模型探针通过"

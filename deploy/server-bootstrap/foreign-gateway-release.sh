@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 
-# 安装位置：/usr/local/sbin/xiangyang-release
+# 安装位置：/usr/local/sbin/xiangyang-release-ai-gateway
 # 执行身份：root；只允许由受限的 xiangyang-deploy 用户经 sudo 调用。
 set -Eeuo pipefail
 
 TARGET="${1:?target is required}"
 DEPLOY_SHA="${2:?deploy SHA is required}"
-SOURCE_DIR=/root/xiangyang-source
+SOURCE_DIR=/opt/xiangyang-ai-gateway/source
 REPOSITORY_SSH_URL=git@github.com:Seekers2001/xiangyang.git
 REPOSITORY_KEY=/root/.ssh/xiangyang-github-read
 
