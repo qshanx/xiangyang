@@ -2,6 +2,8 @@
 
 > 每个有意义的事件使用一个标题：`## [日期] 类型 | 一句话`。旧事件不改不删；任务、负责人和排期由 Issue Tracker 管理。
 
+## [2026-08-27] feat | #48 家长错题概览由 LearningProjection 在授权后聚合；公开 HTTP/前端 DTO 不含题目、错题或内部数字 ID，学生端仍独占单题订正
+
 ## [2026-08-25] refactor | 增加 Embedding Gateway 纵向切片：业务 `EmbeddingPort` 只接收模型 alias、文本、维度和用途；Gateway `/v1/embeddings` 保管 endpoint/凭据、固定维度、fallback 与响应标准化。默认仍为兼容 Provider，只有显式 `EMBEDDING_PROVIDER=gateway` 才切流；业务端口、边界扫描、后端构建和本地假上游 Gateway 契约通过
 
 ## [2026-08-25] test | 增加共享学习状态写入者门禁：`StudyRecord`、错题、任务、事实/事件、洞察、亲子关系和教师任务只能由 Learning Core 写入；学生端仅保留字段受限的旧 `isMastered` 兼容 Adapter，新增角色 Module 直写会失败

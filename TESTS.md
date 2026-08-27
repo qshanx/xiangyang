@@ -6,6 +6,7 @@
 
 | TEST-ID | 要保护的行为 | 现有证据 | 状态 |
 |---|---|---|---|
+| TEST-WRONG-SUMMARY-001 | 家长错题摘要必须先经专属 capability 授权；拒绝零 Source 调用，允许后的依赖异常统一 unavailable | `guardian-wrong-question-summary.spec.ts` | 已覆盖 |
 | TEST-TUTOR-001 | 学生只能读写自己的会话、消息、反馈和有权知识库 | `student-kb-access.spec.ts`、`student-v2-messages.spec.ts`、`student-v2-feedback.spec.ts` | 已覆盖 |
 | TEST-TUTOR-002 | V1/V2 会话创建、列表、更名、删除的当前差异不被抽取意外改写 | `tutor-compatibility.spec.ts` 锁定默认创建和 V1 软删/V2 硬删；其余列表/更名由现有 V1/V2 spec 保护 | 已覆盖 |
 | TEST-TUTOR-003 | V1 有消息后禁止切库，请求 KB 与会话 KB 不一致时返回稳定 409/errorCode | `student-kb-context-switch.spec.ts` | 已覆盖 |

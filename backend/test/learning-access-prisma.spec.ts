@@ -192,7 +192,7 @@ test('the Prisma-backed public seam lists only active children of the parent and
     },
     select: {
       childId: true,
-      child: { select: { id: true, name: true, username: true } },
+      child: { select: { id: true, name: true } },
     },
     orderBy: { childId: 'asc' },
   })

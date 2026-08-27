@@ -4,6 +4,7 @@ import type { LearnerDashboardData } from './learner-dashboard-projection'
 import type { LearnerStudyAnalysisData } from './learner-study-analysis-projection'
 import type { LearnerPracticeItem, LearnerPracticeKind } from './learner-practice-projection'
 import type { LearnerSyncPracticeCourse } from './learner-sync-practice-projection'
+import type { GuardianWrongQuestionSummary } from './guardian-wrong-question-summary-projection'
 
 export type LearningProjectionStage =
   | 'insufficient_data'
@@ -55,6 +56,13 @@ export type GuardianLearningOverviewProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type GuardianWrongQuestionSummaryProjectionQuery = {
+  view: 'guardian_wrong_question_summary'
+  actor: ActorContext
+  learnerRef: string
+  context: LearningAccessContext
+}
+
 export type TeacherWorklistProjectionQuery = {
   view: 'teacher_worklist'
   actor: ActorContext
@@ -69,6 +77,7 @@ export type LearningProjectionQuery =
   | LearnerPracticeProjectionQuery
   | LearnerSyncPracticeProjectionQuery
   | GuardianLearningOverviewProjectionQuery
+  | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
 
 export type LearningProjectionActivity = {
@@ -222,6 +231,13 @@ export type GuardianLearningOverviewProjection = {
   accessAuditRef: string
 }
 
+export type GuardianWrongQuestionSummaryProjection = GuardianWrongQuestionSummary & {
+  view: 'guardian_wrong_question_summary'
+  scope: 'guardian_summary'
+  learnerRef: string
+  accessAuditRef: string
+}
+
 export type LearningProjectionResult =
   | LearnerFullProjection
   | LearnerDashboardProjection
@@ -231,6 +247,7 @@ export type LearningProjectionResult =
   | GuardianSummaryProjection
   | InstructorSummaryProjection
   | GuardianLearningOverviewProjection
+  | GuardianWrongQuestionSummaryProjection
   | TeacherWorklistProjection
 
 export interface LearningProjection {

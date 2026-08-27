@@ -7,6 +7,7 @@ import type {
   LearningProjectionResult,
 } from '../src/learning-core/public/v1'
 import type { LearningAccess } from '../src/learning-core/access/public/v1'
+import { LearningCoreError } from '../src/learning-core/public/v1'
 import { ParentLearningProjectionController } from '../src/parent/parent-learning-projection.controller'
 
 const UNUSED_ACCESS: LearningAccess = {
@@ -175,4 +176,32 @@ test('the bound-child Adapter rejects a non-parent before reading the list', asy
     },
   )
   assert.equal(listCalls, 0)
+})
+
+test('the parent wrong-summary Adapter requires activeRole and strips internal projection keys', async () => {
+  const controller = new ParentLearningProjectionController({
+    read: async () => ({ view: 'guardian_wrong_question_summary', scope: 'guardian_summary', learnerRef: 'student:8', accessAuditRef: 'audit:8', freshness: 'unavailable', subjects: [], wrongQuestionId: 81, learnerInternalId: 8 } as unknown as LearningProjectionResult),
+  }, UNUSED_ACCESS)
+  assert.deepEqual(await controller.getChildWrongQuestionSummary(8, { user: { id: 3, activeRole: 'parent' }, headers: {} }), { freshness: 'unavailable', subjects: [] })
+  await assert.rejects(() => controller.getChildWrongQuestionSummary(8, { user: { id: 3, activeRole: 'student', roles: ['parent'] }, headers: {} }), (error: unknown) => error instanceof HttpException && error.getStatus() === 403)
+})
+
+test('the parent wrong-summary HTTP seam does not reveal whether an unbound child exists', async () => {
+  let queries = 0
+  const controller = new ParentLearningProjectionController({
+    read: async () => {
+      queries += 1
+      throw new LearningCoreError('forbidden', '家长错题概览未获授权')
+    },
+  }, UNUSED_ACCESS)
+  await assert.rejects(
+    () => controller.getChildWrongQuestionSummary(999, { user: { id: 3, activeRole: 'parent' }, headers: {} }),
+    (error: unknown) => {
+      if (!(error instanceof HttpException)) return false
+      assert.equal(error.getStatus(), 403)
+      assert.deepEqual(error.getResponse(), { code: 'forbidden', message: '家长错题概览未获授权' })
+      return true
+    },
+  )
+  assert.equal(queries, 1)
 })

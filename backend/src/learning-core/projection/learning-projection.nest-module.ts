@@ -9,6 +9,7 @@ import {
 } from '../insight/public/v1'
 import { PrismaLearningProjectionFreshness } from './adapters/prisma/prisma-learning-projection-freshness'
 import { PrismaGuardianLearningOverviewSource } from './adapters/prisma/prisma-guardian-learning-overview-source'
+import { PrismaGuardianWrongQuestionSummarySource, type GuardianWrongQuestionSummaryStore } from './adapters/prisma/prisma-guardian-wrong-question-summary-source'
 import { PrismaLearnerDashboardSource } from './adapters/prisma/prisma-learner-dashboard-source'
 import { PrismaLearnerStudyAnalysisSource } from './adapters/prisma/prisma-learner-study-analysis-source'
 import { PrismaLearnerPracticeSource } from './adapters/prisma/prisma-learner-practice-source'
@@ -27,6 +28,11 @@ import { LEARNING_PROJECTION } from './public/v1'
     {
       provide: PrismaGuardianLearningOverviewSource,
       useFactory: (prisma: PrismaClient) => new PrismaGuardianLearningOverviewSource(prisma),
+      inject: ['PRISMA'],
+    },
+    {
+      provide: PrismaGuardianWrongQuestionSummarySource,
+      useFactory: (prisma: PrismaClient) => new PrismaGuardianWrongQuestionSummarySource(prisma as unknown as GuardianWrongQuestionSummaryStore),
       inject: ['PRISMA'],
     },
     {
@@ -56,16 +62,18 @@ import { LEARNING_PROJECTION } from './public/v1'
         insights: LearnerInsightReader,
         freshness: PrismaLearningProjectionFreshness,
         overview: PrismaGuardianLearningOverviewSource,
+        wrongSummary: PrismaGuardianWrongQuestionSummarySource,
         dashboard: PrismaLearnerDashboardSource,
         analysis: PrismaLearnerStudyAnalysisSource,
         practice: PrismaLearnerPracticeSource,
         syncPractice: PrismaLearnerSyncPracticeSource,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice),
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
         PrismaLearningProjectionFreshness,
         PrismaGuardianLearningOverviewSource,
+        PrismaGuardianWrongQuestionSummarySource,
         PrismaLearnerDashboardSource,
         PrismaLearnerStudyAnalysisSource,
         PrismaLearnerPracticeSource,

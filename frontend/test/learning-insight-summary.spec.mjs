@@ -6,12 +6,86 @@ import {
   createBoundLearningLearnerListResource,
   createLearningInsightHttpAdapter,
   createLearningInsightPageResource,
+  createGuardianWrongQuestionSummaryResource,
   createTeacherWorklistResource,
   describeBoundLearnerPresentation,
   summarizeLearningInsight,
 } from '../src/modules/learning-insight.ts'
 import { beginSessionTransition, invalidateSessionEpoch } from '../src/modules/auth-session.ts'
 import { createParentReminderListResource } from '../src/modules/parent-reminders.ts'
+
+test('家长错题摘要严格拒绝额外字段且失效后不回填旧响应', async () => {
+  const adapter = createLearningInsightHttpAdapter(async () => ({ data: { child: { displayName: '小林' }, generatedAt: '2026-08-27T00:00:00.000Z', freshness: 'current', subjects: [], leakedId: 8 } }))
+  await assert.rejects(() => adapter.readGuardianWrongQuestionSummary(8, '小林'))
+  let resolve
+  const resource = createGuardianWrongQuestionSummaryResource(() => new Promise(done => { resolve = done }))
+  resource.refresh(); resource.invalidate(); resolve({ freshness: 'unavailable', subjects: [] }); await Promise.resolve()
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+})
+
+test('家长错题 HTTP DTO 对缺失、敏感、非法计数和时间字段全部拒绝', async () => {
+  const current = {
+    child: { displayName: '小林' }, generatedAt: '2026-08-27T00:00:00.000Z', freshness: 'current',
+    subjects: [{ subject: '数学', totalWrong: 1, pendingCorrection: 1, corrected: 0, unclassifiedWrong: 0, updatedAt: '2026-08-27T00:00:00.000Z', knowledgePoints: [{ name: '方程', totalWrong: 1, pendingCorrection: 1, corrected: 0, updatedAt: '2026-08-27T00:00:00.000Z' }] }],
+  }
+  const variants = [
+    { ...current, child: { displayName: '小林', learnerRef: 'student:8' } },
+    { ...current, child: { displayName: '小周' } },
+    { ...current, generatedAt: 'not-a-time' },
+    { ...current, subjects: [{ ...current.subjects[0], totalWrong: 1.5 }] },
+    { ...current, subjects: [{ ...current.subjects[0], pendingCorrection: -1 }] },
+    { ...current, subjects: [{ ...current.subjects[0], knowledgePoints: [{ ...current.subjects[0].knowledgePoints[0], updatedAt: '2026-08-27' }] }] },
+    { freshness: 'unavailable', subjects: [], child: { displayName: '小林' } },
+  ]
+  for (const data of variants) {
+    const adapter = createLearningInsightHttpAdapter(async () => ({ data }))
+    await assert.rejects(() => adapter.readGuardianWrongQuestionSummary(8, '小林'), /wrong_summary_/)
+  }
+})
+
+test('家长错题资源在真实 transition 开始和会话失效时同步清空且不回填旧摘要', async () => {
+  const runs = []
+  const resource = createGuardianWrongQuestionSummaryResource(
+    () => new Promise(resolve => runs.push(resolve)),
+  )
+  resource.refresh()
+  runs[0]({ child: { displayName: '小林' }, generatedAt: '2026-08-27T00:00:00.000Z', freshness: 'current', subjects: [] })
+  await Promise.resolve()
+  assert.equal(resource.state.value.status, 'loaded')
+
+  beginSessionTransition()
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+  invalidateSessionEpoch()
+
+  resource.refresh()
+  resource.invalidate()
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+  runs[1]({ freshness: 'unavailable', subjects: [] })
+  await Promise.resolve()
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+
+  resource.refresh()
+  const currentRun = runs.length - 1
+  beginSessionTransition()
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+  runs[currentRun]({ freshness: 'unavailable', subjects: [] })
+  await Promise.resolve()
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+  invalidateSessionEpoch()
+  resource.dispose()
+})
+
+test('家长错题页以 activeRole、transition、孩子显示名和学科选项卡约束旧响应与导航', () => {
+  const source = readFileSync(new URL('../src/views/parent/WrongBook.vue', import.meta.url), 'utf8')
+  assert.match(source, /readGuardianWrongQuestionSummary\(selectedId\.value, child\.displayName\)/)
+  assert.match(source, /watch\(\(\) => auth\.activeRole, role => \{ if \(role !== 'parent'\) summary\.invalidate\(\) \}\)/)
+  assert.match(source, /onBeforeUnmount\(\(\) => summary\.dispose\(\)\)/)
+  assert.doesNotMatch(source, /setInterval\(/)
+  assert.match(source, /<nav class="subjects" aria-label="选择学科">/)
+  assert.match(source, /<article v-if="activeSubject" class="subject">/)
+  assert.doesNotMatch(source, /v-for="subject in summaryState\.result\.subjects"[^>]*><article/)
+  assert.match(source, /async function goStudent\(\) \{ summary\.invalidate\(\); try \{ await auth\.switchActiveRole\('student'\); await router\.push\('\/student\/wrong-book'\) \} catch \{ summary\.invalidate\(\) \} \}/)
+})
 
 test('学生首页把同一学习投影归纳为可解释的阶段摘要', () => {
   const summary = summarizeLearningInsight({

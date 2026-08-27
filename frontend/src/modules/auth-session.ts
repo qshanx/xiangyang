@@ -3,6 +3,7 @@ export type SessionEpochGate = {
   invalidate(): number
   beginTransition(): SessionTransition
   completeTransition(transition: SessionTransition, apply: () => void): boolean
+  subscribe(listener: () => void): () => void
   isTransitioning(): boolean
   isRequestAllowed(url?: string): boolean
   isCurrent(epoch: number): boolean
@@ -16,16 +17,21 @@ export type SessionTransition = {
 export function createSessionEpochGate(): SessionEpochGate {
   let epoch = 0
   let transition: SessionTransition | null = null
+  const listeners = new Set<() => void>()
+  const notify = () => listeners.forEach(listener => listener())
 
   return {
     capture: () => epoch,
     invalidate: () => {
       transition = null
-      return ++epoch
+      const next = ++epoch
+      notify()
+      return next
     },
     beginTransition: () => {
       const next = { epoch: ++epoch }
       transition = next
+      notify()
       return next
     },
     completeTransition(candidate, apply) {
@@ -33,7 +39,12 @@ export function createSessionEpochGate(): SessionEpochGate {
       apply()
       transition = null
       ++epoch
+      notify()
       return true
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
     },
     isTransitioning: () => transition !== null,
     isRequestAllowed: (url) => transition === null || isActiveRoleSwitchUrl(url),
@@ -66,6 +77,10 @@ export function beginSessionTransition(): SessionTransition {
 
 export function completeSessionTransition(transition: SessionTransition, apply: () => void): boolean {
   return sessionEpochGate.completeTransition(transition, apply)
+}
+
+export function subscribeSessionEpoch(listener: () => void): () => void {
+  return sessionEpochGate.subscribe(listener)
 }
 
 export function isSessionTransitionInProgress(): boolean {
