@@ -15,6 +15,7 @@ export type {
 } from '../../evidence/public/v1'
 export { LEARNING_EVIDENCE_READER } from '../../evidence/public/v1'
 export * from '../../projection/public/v1'
+export * from '../../plan/public/v1'
 export * from '../../correction/public/v1'
 export * from '../../journey/public/v1'
 export * from '../../progress/public/v1'

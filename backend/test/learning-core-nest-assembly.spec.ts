@@ -7,12 +7,14 @@ import {
   CONTENT_CATALOG,
   CONTENT_SUPPLY,
   INTERVENTION,
+  LEARNING_PLAN,
   LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
   WRONG_QUESTION_BOOK,
   type ContentCatalog,
   type ContentSupply,
   type Intervention,
+  type LearningPlan,
   type LearnerCourseProgress,
   type LearnerCourseJourney,
   type WrongQuestionBook,
@@ -24,6 +26,7 @@ const FUTURE_MODULE_CONTENT_CATALOG = Symbol('FUTURE_MODULE_CONTENT_CATALOG')
 const FUTURE_MODULE_COURSE_PROGRESS = Symbol('FUTURE_MODULE_COURSE_PROGRESS')
 const FUTURE_MODULE_COURSE_JOURNEY = Symbol('FUTURE_MODULE_COURSE_JOURNEY')
 const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
+const FUTURE_MODULE_LEARNING_PLAN = Symbol('FUTURE_MODULE_LEARNING_PLAN')
 
 let task = {
   id: 77,
@@ -44,6 +47,7 @@ const prisma: any = {
     findFirst: async ({ where }: any) => (
       task.id === where.id && task.userId === where.userId ? { ...task } : null
     ),
+    findMany: async () => [],
     updateMany: async ({ where, data }: any) => {
       if (task.id !== where.id || task.userId !== where.userId || task.status !== where.status) {
         return { count: 0 }
@@ -51,6 +55,39 @@ const prisma: any = {
       task = { ...task, ...data }
       return { count: 1 }
     },
+  },
+  learningPlanVersion: {
+    findFirst: async () => null,
+    create: async ({ data }: any) => ({
+      id: 901,
+      learnerId: data.learnerId,
+      localDate: data.localDate,
+      timezone: data.timezone,
+      version: data.version,
+      changeReason: data.changeReason,
+      items: [],
+    }),
+  },
+  learningPlanItem: {
+    findUnique: async () => null,
+    findMany: async () => [],
+    update: async () => ({}),
+  },
+  familyAgreement: {
+    create: async () => { throw new Error('must not create agreement in assembly test') },
+    findFirst: async () => null,
+    findUnique: async () => null,
+    findMany: async () => [],
+    updateMany: async () => ({ count: 0 }),
+    update: async () => ({}),
+  },
+  teacherTaskPublication: { findMany: async () => [] },
+  knowledgePoint: { findMany: async () => [] },
+  learnerInsightSnapshot: { findUnique: async () => null },
+  learnerInsightProcessedEvent: {
+    createMany: async () => ({ count: 1 }),
+    findUnique: async () => null,
+    deleteMany: async () => ({ count: 0 }),
   },
   learningEvidenceRecord: {
     findUnique: async ({ where }: any) => evidenceRows.find(row => (
@@ -147,6 +184,11 @@ class TestDatabaseModule {}
       provide: FUTURE_MODULE_WRONG_QUESTION_BOOK,
       useFactory: (book: WrongQuestionBook) => book,
       inject: [WRONG_QUESTION_BOOK],
+    },
+    {
+      provide: FUTURE_MODULE_LEARNING_PLAN,
+      useFactory: (plan: LearningPlan) => plan,
+      inject: [LEARNING_PLAN],
     },
   ],
 })
@@ -246,6 +288,30 @@ test('a future Nest Module resolves ContentCatalog from LearningCoreNestModule',
   try {
     const contentCatalog = application.get<ContentCatalog>(FUTURE_MODULE_CONTENT_CATALOG)
     assert.equal(typeof contentCatalog.listAvailable, 'function')
+  } finally {
+    await application.close()
+  }
+})
+
+test('a future Nest Module reads the learner today plan through LearningPlan only', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  try {
+    const plan = application.get<LearningPlan>(FUTURE_MODULE_LEARNING_PLAN)
+    const projection = await plan.read({
+      view: 'learner_today_plan',
+      actor: { actorId: 'student:8', role: 'student' },
+      context: {
+        requestId: 'request-plan-assembly',
+        correlationId: 'correlation-plan-assembly',
+        occurredAt: '2026-08-25T07:00:00.000Z',
+      },
+    })
+    assert.equal(projection.view, 'learner_today_plan')
+    assert.equal(projection.learnerRef, 'student:8')
+    assert.equal(projection.version, 1)
+    assert.equal(projection.changeReason, 'initial')
+    assert.equal(projection.mainItem, null)
+    assert.deepEqual(projection.optionalItems, [])
   } finally {
     await application.close()
   }

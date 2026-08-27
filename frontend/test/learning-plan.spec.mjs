@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  agreementActions,
+  createLearningPlanHttpAdapter,
+  createTodayPlanResource,
+  resolvePlanItemStart,
+} from '../src/modules/learning-plan.ts'
+
+const planItem = {
+  itemRef: 'plan-item:41',
+  candidateKey: 'unmastered:knowledge-point:5',
+  sourceType: 'unmastered_reinforcement',
+  title: '巩固练习：分数乘法',
+  description: '该知识点仍需巩固',
+  scheduledFor: null,
+  priorityTier: 2,
+  priorityReason: '复测到期或知识点仍需巩固',
+  role: 'main',
+  action: { kind: 'commit_and_start', route: '/student/ai-teacher' },
+}
+
+const taskItem = {
+  ...planItem,
+  itemRef: 'plan-item:42',
+  candidateKey: 'teacher-task:publication:1',
+  sourceType: 'teacher_assignment',
+  role: 'optional',
+  priorityTier: 1,
+  taskRef: 'daily-task:51',
+  action: { kind: 'enter_task', route: '/student/ai-teacher?taskId=51' },
+}
+
+const todayPlanPayload = {
+  planRef: 'learning-plan:9',
+  localDate: '2026-08-26',
+  timezone: 'Asia/Shanghai',
+  version: 3,
+  changeReason: 'urgent_teacher_task',
+  mainItem: planItem,
+  optionalItems: [taskItem],
+}
+
+function httpStub(routes) {
+  const calls = []
+  return {
+    calls,
+    async get(path) { calls.push({ method: 'get', path }); return { data: routes.get } },
+    async post(path, body, headers) { calls.push({ method: 'post', path, body, headers }); return { data: routes.post } },
+    async patch(path, body, headers) { calls.push({ method: 'patch', path, body, headers }); return { data: routes.patch } },
+  }
+}
+
+test('今日学习响应严格解码：main/optional 角色与顺序原样保留', async () => {
+  const http = httpStub({ get: todayPlanPayload })
+  const adapter = createLearningPlanHttpAdapter(http)
+  const plan = await adapter.readTodayPlan()
+
+  assert.equal(http.calls[0].path, '/student/today-learning')
+  assert.equal(plan.version, 3)
+  assert.equal(plan.changeReason, 'urgent_teacher_task')
+  assert.equal(plan.mainItem.role, 'main')
+  assert.equal(plan.mainItem.taskRef, undefined)
+  assert.equal(plan.optionalItems.length, 1)
+  assert.equal(plan.optionalItems[0].itemRef, 'plan-item:42')
+  assert.equal(plan.optionalItems[0].taskRef, 'daily-task:51')
+})
+
+test('畸形响应一律拒绝，不进入视图', async () => {
+  const adapter = createLearningPlanHttpAdapter(httpStub({
+    get: { ...todayPlanPayload, optionalItems: [{ ...taskItem, taskRef: 'not-a-ref' }] },
+  }))
+  await assert.rejects(adapter.readTodayPlan(), /learning_plan_invalid_response/)
+
+  const badMain = createLearningPlanHttpAdapter(httpStub({
+    get: { ...todayPlanPayload, mainItem: { ...planItem, role: 'hero' } },
+  }))
+  await assert.rejects(badMain.readTodayPlan(), /learning_plan_invalid_response/)
+
+  const badVersion = createLearningPlanHttpAdapter(httpStub({
+    get: { ...todayPlanPayload, version: 0 },
+  }))
+  await assert.rejects(badVersion.readTodayPlan(), /learning_plan_invalid_response/)
+})
+
+test('普通候选先 commit 再进入学习路由；已有任务的候选不重复 commit', async () => {
+  const commits = []
+  const commit = async itemRef => {
+    commits.push(itemRef)
+    return { taskRef: 'daily-task:900001', replayed: false }
+  }
+
+  const fresh = await resolvePlanItemStart(planItem, commit)
+  assert.deepEqual(commits, ['plan-item:41'])
+  assert.equal(fresh.taskRef, 'daily-task:900001')
+  assert.equal(fresh.route, '/student/ai-teacher')
+
+  commits.length = 0
+  const existing = await resolvePlanItemStart(taskItem, commit)
+  assert.deepEqual(commits, [])
+  assert.equal(existing.taskRef, 'daily-task:51')
+  assert.equal(existing.route, '/student/ai-teacher?taskId=51')
+})
+
+test('commit 命令走幂等键与数值化路径参数', async () => {
+  const http = httpStub({ post: { taskRef: 'daily-task:77', replayed: false } })
+  const adapter = createLearningPlanHttpAdapter(http)
+  const outcome = await adapter.commitPlanItem('plan-item:41', 'idem-1')
+
+  assert.equal(http.calls[0].method, 'post')
+  assert.equal(http.calls[0].path, '/student/today-learning/items/41/commit')
+  assert.equal(http.calls[0].headers['Idempotency-Key'], 'idem-1')
+  assert.equal(outcome.taskRef, 'daily-task:77')
+})
+
+test('家庭约定三种回应的解码与动作约束', async () => {
+  const base = {
+    agreementRef: 'family-agreement:7',
+    itemRef: 'unmastered:knowledge-point:5',
+    parentRef: 'parent:3',
+    learnerRef: 'student:8',
+    title: '巩固练习：分数乘法',
+    description: null,
+    proposedFor: '2026-08-26T11:00:00.000Z',
+    confirmedFor: null,
+    status: 'proposed',
+    stateVersion: 1,
+  }
+  const http = httpStub({ get: { agreements: [
+    base,
+    { ...base, agreementRef: 'family-agreement:8', status: 'confirmed', confirmedFor: '2026-08-26T11:00:00.000Z', stateVersion: 2 },
+    { ...base, agreementRef: 'family-agreement:9', status: 'invalidated', stateVersion: 2 },
+  ] } })
+  const adapter = createLearningPlanHttpAdapter(http)
+  const agreements = await adapter.listFamilyAgreements()
+
+  assert.equal(agreements.length, 3)
+  assert.deepEqual(agreementActions(agreements[0]), ['confirm', 'reschedule', 'reject'])
+  assert.deepEqual(agreementActions(agreements[1]), [])
+  assert.deepEqual(agreementActions(agreements[2]), [])
+})
+
+test('reschedule 必须携带合法时间；confirm/reject 不带 scheduledFor', async () => {
+  const http = httpStub({ patch: {
+    agreementRef: 'family-agreement:7',
+    itemRef: 'unmastered:knowledge-point:5',
+    parentRef: 'parent:3',
+    learnerRef: 'student:8',
+    title: '巩固练习：分数乘法',
+    description: null,
+    proposedFor: '2026-08-26T11:00:00.000Z',
+    confirmedFor: '2026-08-27T11:30:00.000Z',
+    status: 'confirmed',
+    stateVersion: 2,
+  } })
+  const adapter = createLearningPlanHttpAdapter(http)
+
+  const outcome = await adapter.respondFamilyAgreement(
+    'family-agreement:7',
+    'reschedule',
+    'idem-2',
+    '2026-08-27T11:30:00.000Z',
+  )
+  assert.equal(http.calls[0].path, '/student/family-agreements/7')
+  assert.deepEqual(http.calls[0].body, {
+    decision: 'reschedule',
+    scheduledFor: '2026-08-27T11:30:00.000Z',
+  })
+  assert.equal(outcome.status, 'confirmed')
+
+  await assert.rejects(
+    adapter.respondFamilyAgreement('family-agreement:7', 'reschedule', 'idem-3'),
+    /learning_plan_invalid_request/,
+  )
+  assert.equal(http.calls.length, 1)
+})
+
+test('家长候选列表与提议约定的路径和幂等键', async () => {
+  const http = httpStub({
+    get: { candidates: [{
+      itemRef: 'unmastered:knowledge-point:5',
+      candidateKey: 'unmastered:knowledge-point:5',
+      sourceType: 'unmastered_reinforcement',
+      title: '巩固练习：分数乘法',
+      description: null,
+      scheduledFor: null,
+    }] },
+    post: {
+      agreementRef: 'family-agreement:10',
+      itemRef: 'unmastered:knowledge-point:5',
+      parentRef: 'parent:3',
+      learnerRef: 'student:8',
+      title: '巩固练习：分数乘法',
+      description: null,
+      proposedFor: '2026-08-26T11:00:00.000Z',
+      confirmedFor: null,
+      status: 'proposed',
+      stateVersion: 1,
+    },
+  })
+  const adapter = createLearningPlanHttpAdapter(http)
+
+  const candidates = await adapter.listActionCandidates(8)
+  assert.equal(http.calls[0].path, '/parent/children/8/action-candidates')
+  assert.equal(candidates[0].sourceType, 'unmastered_reinforcement')
+
+  const outcome = await adapter.proposeFamilyAgreement(
+    8,
+    { itemRef: 'unmastered:knowledge-point:5', proposedFor: '2026-08-26T11:00:00.000Z' },
+    'idem-4',
+  )
+  assert.equal(http.calls[1].path, '/parent/children/8/family-agreements')
+  assert.equal(http.calls[1].headers['Idempotency-Key'], 'idem-4')
+  assert.equal(outcome.status, 'proposed')
+})
+
+test('今日学习资源三态：加载失败可重试，成功后保留数据', async () => {
+  let attempt = 0
+  const resource = createTodayPlanResource(async () => {
+    attempt += 1
+    if (attempt === 1) throw new Error('network')
+    const adapter = createLearningPlanHttpAdapter(httpStub({ get: todayPlanPayload }))
+    return adapter.readTodayPlan()
+  })
+
+  resource.refresh()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(resource.state.value.status, 'failed')
+
+  resource.refresh()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(resource.state.value.status, 'loaded')
+  assert.equal(resource.state.value.plan.mainItem.itemRef, 'plan-item:41')
+})

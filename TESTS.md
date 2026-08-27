@@ -50,6 +50,7 @@
 | TEST-PROJECTION-008 | 学生学习分析只经 `LearningProjection.read({ view: 'learner_study_analysis' })` 获取本人学习时长、趋势、课程进度与待订正聚合；Controller 只解包兼容 JSON，待订正不读旧 `isMastered` | `learner-dashboard-projection.spec.ts`、后端/前端构建 | 已覆盖 |
 | TEST-PROJECTION-009 | 学生智能练习与专项突破只经 `LearningProjection.read({ view: 'learner_practice', kind })` 获取历史练习聚合；Controller 保持旧数组 JSON，报告推荐复用同一投影；正确率不表达掌握阶段 | `learner-dashboard-projection.spec.ts`、后端构建 | 已覆盖 |
 | TEST-PROJECTION-010 | 学生同步练习只经 `LearningProjection.read({ view: 'learner_sync_practice' })` 获取有效项目授权、课程目录、题量与练习聚合；Controller 保持旧数组 JSON，最近练习取最新记录 | `learner-dashboard-projection.spec.ts`、后端构建 | 已覆盖 |
+| TEST-PLAN-001 | 「今天学什么」只由 `LearningPlan.read/dispatch` 决定：固定优先级、学生本地日期、main/optional 结构和家庭约定生命周期不进入角色 Adapter；计划项物化只经 Intervention 窄命令，任务状态仍由 Intervention 独占；家长候选/约定先经 LearningAccess 授权；Dashboard 投影不再携带 `todayPlan` | `learning-plan-interface.spec.ts`、`learning-plan-prisma.spec.ts`、`learning-plan-materialization.spec.ts`、`family-agreement.spec.ts`、`learning-plan-http-adapter.spec.ts`、`learner-dashboard-projection.spec.ts`、`learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts`、前端 `learning-plan.spec.mjs`、`task-completion-entry.spec.mjs` | 已覆盖 |
 
 ## 2026-08-23 P0 实跑基线
 
@@ -252,3 +253,22 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 家长 HTTP Adapter | `parent-learning-projection-http-adapter.spec.ts` | `GET /parent/learning-children` 只接受家长，将受信任身份与追踪上下文交给 `LearningAccess`；非家长在调用核心前拒绝 |
 | 前端报告消费 | `frontend/test/learning-insight-summary.spec.mjs` | 绑定孩子清单严格解码并丢弃额外字段；列表过期响应不覆盖新结果；报告只经授权清单和共享画像 Module 读取，不本地重算阶段 |
 | 全量与构建 | `cd backend && node --test --test-reporter=dot --require ts-node/register test/*.spec.ts`、沙箱外 `proxy-fetch.spec.ts`、`npm run build`、`npx prisma validate`；`cd frontend && npm test && npm run build` | 后端当前工作区 521 项中 519 项受限沙箱通过，2 项回环端口测试沙箱外 2/2 通过；前端 38/38 通过；两端构建与 Prisma 校验通过。未改 Schema 或 migration。 |
+
+## 2026-08-27 LearningPlan 每日决策链实跑证据（issue #19）
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| 计划决策与优先级（TEST-PLAN-001） | `learning-plan-interface.spec.ts` | 8/8 通过：候选归一化、六层固定优先级、main 至多 1 条、本地日期（Asia/Shanghai）边界、版本递增与 `changeReason`、畸形输入失败关闭 |
+| Prisma 持久化与并发 | `learning-plan-prisma.spec.ts` | 5/5 通过：三表落库、`pg_advisory_xact_lock` 串行 replan、同学生并发只产生一次提交、幂等键重放返回原结果 |
+| 窄物化委托 | `learning-plan-materialization.spec.ts` | 4/4 通过：`commit_plan_item` 与约定确认只经 `materialize_plan_item` 物化正式任务；任务状态仍由 Intervention 独占；`task_completed` 事件触发 replan |
+| 家庭约定生命周期 | `family-agreement.spec.ts` | 8/8 通过：proposed→confirmed/rejected/invalidated 状态机、`stateVersion` 乐观并发、同 `itemRef` 幂等复用、改期带新时间 |
+| 角色 HTTP Adapter | `learning-plan-http-adapter.spec.ts` | 6/6 通过：学生 4 条 + 家长 2 条路由只转换身份/引用/追踪上下文；非学生/非家长在调用核心前拒绝；越权统一 `forbidden` |
+| 公共边界与 Nest 装配 | `learning-core-public-interface.spec.ts`（29 项）、`learning-core-nest-assembly.spec.ts`（7 项） | 全过：`LEARNING_PLAN` 由根 `public/v1` 导出；真实 Nest 上下文可注入执行；角色 Adapter 不 import 核心内部 |
+| Dashboard 单一来源 | `learner-dashboard-projection.spec.ts` | Dashboard 投影不再携带 `todayPlan`；fixture 与类型同步删除 |
+| 前端 | `cd frontend && npm test` | 8 个文件、48/48 通过：`learning-plan.spec.mjs` 覆盖严格运行时解码、三态资源与 `resolvePlanItemStart`；`task-completion-entry.spec.mjs` 锁定学生首页只消费 today-learning 单一来源、不再出现 `teacherTasks`/`todayPlan.items` |
+| Schema / 构建 | `npx prisma validate`；`cd backend && npm run build`；`cd frontend && npm run build`（含 vue-tsc） | 均通过；migration `20260826190000_add_learning_plan` 纯新增三表，未改既有表、未操作生产数据库 |
+| 仓库安全 | `bash scripts/repository-safety-check.sh` | 通过 |
+| 视觉验收 | Playwright 真实渲染学生 Dashboard（mock `/api`） | `frontend/screenshots/acceptance/issue-19/`：1440px 全页、390px 顶部与 390px 今日学习滚动区三张截图；两视口横向溢出均为 0，无 console/page error；单一「今日学习」区 main 主卡 + optional 次卡 + 家庭约定卡层级清晰 |
+| 当前工作区后端全量 | `node --test --test-reporter=dot --require ts-node/register test/*.spec.ts` | 131 个 spec、635 项中 590 项通过；45 项失败全部为干净 worktree 缺失 gitignored `backend/reports/evidence/**` 教材金标准夹具的 `ENOENT`（已知环境限制，与本票无关），学习核心相关 spec 全绿 |
+
+发布注意：migration 尚未应用生产，必须先执行 `20260826190000_add_learning_plan` 再发布读/写代码；回滚等价于 drop 三张新表并回退代码，旧 `/student/daily-tasks` 兼容入口不受影响。

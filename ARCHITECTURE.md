@@ -36,6 +36,7 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 | Learner Insight P4-A | 从追加式证据归约知识点阶段和活动计数，提供可重建内部快照 | `LearnerInsightSnapshot` 与每事件处理凭证 | 子模块内 `LearnerInsightReader.snapshot`；根 `public/v1` 不导出 | LearningEvidenceReader、LearningEvents、PostgreSQL/Prisma | 已支持幂等、乱序、并发串行、重建和复测派生的稳定掌握；风险/习惯仍未激活 |
 | Learning Projection P4-D | 授权后将同一 Insight 或活动读取裁剪为角色视图，隐藏关系查询、内部快照、聚合和证据版本对比 | 不拥有业务真相；当前无独立持久化投影 | `LearningProjection.read` | LearningAccess、内部 LearnerInsight、私有 Prisma Source | 已激活 `learner_insight`、学生 `learner_dashboard`、`learner_study_analysis`、`learner_practice` 与 `learner_sync_practice`、三个角色 HTTP Adapter、三个学生画像页和教师单生学情页；活动/待订正/练习正确率不表达掌握，掌握仍只来自 Insight |
 | Intervention P2-C/P5 | 完成学习任务并隐藏归属校验、状态转换、幂等、证据和事务 | 拥有 `StudyTasksDaily` 的完成转换；教师发布为同一任务表逐学生创建 | `Intervention.dispatch/ progress` | LearningEvidence、PostgreSQL/Prisma；不依赖角色 Module | 学生完成、教师按全班/筛选组/个人发布、结果清单与完成后反馈已接入；家长支持仍在兼容窗 |
+| LearningPlan P6 | 决定「今天先做什么」：行动候选归一化、固定优先级排序、学生本地日期判定、每日计划版本与家庭约定生命周期；通过窄命令委托 Intervention 物化正式任务 | `LearningPlanVersion`、`LearningPlanItem`、`FamilyAgreement`；不拥有任务的 pending/completed 状态 | `LearningPlan.read/dispatch` | LearningAccess、LearningEvents、Intervention、PostgreSQL/Prisma；不依赖角色 Module | 学生今日学习单、家庭约定与三项命令已激活；候选来源当前为教师任务/复测到期/薄弱巩固/课程下一课；`resolveLearningTimezone` 固定 Asia/Shanghai，个人时区未激活 |
 | Content Supply P2-B | 按调用者和稳定内容引用提供可用教材片段与来源身份 | 不拥有业务真相；封装角色区分的内容访问、知识库/文档派生状态读取与 RAG 调用 | `ContentSupply.resolve` | 内部 ContentAccess、Prisma、RAG | V2 Ask 三种检索模式已接入；只有学生可继承学生项目/班级教材绑定，家长/教师须显式授权；原始教材查询与导入命令尚未收口 |
 | Student V1 | 学生问答、练习、错题兼容写入、任务、报告与来源访问 | 多个学习相关表、聊天 V1；不再拥有课时完成写侧、Dashboard、学习分析或三种练习聚合 | `/student/*`；会话生命周期由 `StudentChatSessionService`、Dashboard/学习分析/智能/专项/同步练习由 LearningProjection、课程旅程读由 LearnerCourseJourney、课时完成由 LearnerCourseProgress、问答/练习由 LearningUnit、错题列表由 WrongQuestionBook、任务完成由 Intervention 适配；错题 AI 分析由私有深 Module 承担 | Prisma、RAG、Chat Gateway Port、Auth | 内部仍过宽；会话生命周期、Dashboard、学习分析、三种练习、课程旅程读、课时完成、SSE、错题列表、错题 AI 分析与任务完成已迁出复杂性。旧 LearningRuntime 仅保留消息读取薄转发；周期报告、日历和历史等读侧仍待复用 Projection |
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply，模块缺失时失败关闭且无直连旁路；原始查询和其他路由仍在兼容窗 |
@@ -56,6 +57,7 @@ flowchart LR
     HTTP --> BOOK["WrongQuestionBook public/v1\nlist own corrections"]
     HTTP --> JOURNEY["LearnerCourseJourney public/v1\nread courses/course/lesson"]
     HTTP --> PROGRESS["LearnerCourseProgress public/v1\ncomplete lesson"]
+    HTTP --> PLAN["LearningPlan public/v1\ntoday plan + family agreements"]
     HTTP --> PROJECTION
     HTTP --> S1["Student V1\n其他路由"]
     HTTP --> S2["Student V2\n其他路由"]
@@ -65,6 +67,7 @@ flowchart LR
     CORENEST --> BOOK
     CORENEST --> JOURNEY
     CORENEST --> PROGRESS
+    CORENEST --> PLAN
     RUNTIME --> LEGACY["Legacy Tutor Adapter"]
     RUNTIME --> S1
     RUNTIME --> S2
@@ -104,6 +107,10 @@ flowchart LR
     INTERVENTION --> DB
     PROGRESS -->|"StudyRecord + lesson_completed\none transaction"| EVIDENCE
     PROGRESS --> DB
+    PLAN -->|"materialize_plan_item\nnarrow delegation"| INTERVENTION
+    PLAN --> ACCESS
+    PLAN --> DB
+    EVENTS -->|"task_completed triggers replan"| PLAN
     BOOK --> DB
     JOURNEY --> DB
     ADMIN --> DB
@@ -265,6 +272,26 @@ flowchart LR
 
 任务归属、可完成状态、并发锁定、幂等重放和证据原子性都在 Intervention 内；Controller 只把认证用户、追踪头和任务引用转换为命令，再映射旧响应。教师发布、回收与反馈复用同一任务事实；家长支持仍是独立兼容范围。
 
+### 今日学习计划决策与家庭约定
+
+```mermaid
+flowchart LR
+    STUDENT["学生"] --> HTTP["GET /student/today-learning"]
+    HTTP --> PLAN["LearningPlan.read\nlearner_today_plan"]
+    PLAN --> STORE["Prisma Store\npg_advisory_xact_lock 串行 replan"]
+    STORE --> CAND["候选源归一化\n教师任务 / 复测 / 薄弱巩固 / 课程下一课"]
+    CAND --> PRIO["固定六层优先级\n+ 学生本地日期 Asia/Shanghai"]
+    PRIO --> VERSION["LearningPlanVersion + Items\nmain × 1 / optional × n"]
+    VERSION --> HTTP
+    PARENT["家长"] --> PROPOSE["POST /parent/children/:id/family-agreements"]
+    PROPOSE --> PLAN
+    PLAN --> AGREE["FamilyAgreement 生命周期\nproposed→confirmed/rejected/invalidated"]
+    AGREE -->|"confirm / reschedule"| MATERIALIZE["Intervention.dispatch\nmaterialize_plan_item 窄命令"]
+    EVENTS["task_completed 事件"] -->|"提交后订阅触发"| STORE
+```
+
+「今天先做什么」只在 LearningPlan 内决定；计划项不是任务，`commit_plan_item` 与家庭约定确认通过 `materialize_plan_item` 窄命令委托 Intervention 在同事务物化正式任务并写证据/Outbox；学生 Dashboard 只消费 `learner_today_plan` 投影，Dashboard 聚合投影不再携带 `todayPlan`。
+
 ## 5. 已存在的真实 Seam 与 Adapter
 
 | Interface / Seam | 定义位置 | 调用方 | Adapter | 约束唯一来源 |
@@ -279,6 +306,7 @@ flowchart LR
 | 错题本读侧 Seam | 公共入口导出 `WrongQuestionBook` 和 `WRONG_QUESTION_BOOK` | 当前学生错题列表 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaWrongQuestionBookReader` + 显式窄 Store；测试 `InMemoryWrongQuestionBookReader`，统一经 `WrongQuestionBookHandler` | 只允许合法且安全整数 `student:<id>` 读取本人；公共结果对稳定引用、时间与状态失败关闭，不暴露 Prisma ID/旧字段名；家长/教师只读聚合 LearningProjection，不读取原始答案 |
 | 课程学习旅程 Seam | 公共入口导出 `LearnerCourseJourney` 和 `LEARNER_COURSE_JOURNEY` | 当前学生课程/课时 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearnerCourseJourneyReader`；测试 `InMemoryLearnerCourseJourneyReader`，统一经 `LearnerCourseJourneyHandler` | 只允许合法学生本人；直接/班级项目授权、Prisma 多表关系、数字 ID 和旧 `0 | 1` 字段均不进入公共 Interface；越权详情失败关闭 |
 | 课时完成 Seam | 公共入口导出 `LearnerCourseProgress` 和 `LEARNER_COURSE_PROGRESS` | 当前学生完成课时 HTTP Adapter；未来任务/推荐等受信任 Module | 生产 `PrismaLearnerCourseProgressProcessor` + 显式窄 Store；测试 `InMemoryLearnerCourseProgress`，统一经 Handler | 只信任 `lessonRef` 并反查课程；直接/班级授权、事务锁、StudyRecord、LearningEvidence/Outbox 均私有；重放不二次写，越权失败关闭 |
+| 今日学习计划 Seam | 公共入口导出 `LearningPlan` 和 `LEARNING_PLAN` | 当前学生今日学习/家庭约定与家长行动候选 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearningPlanStore`（`pg_advisory_xact_lock` 串行 replan）+ 候选源 Adapter + `LearningEvents` 订阅；测试 `InMemoryLearningPlan`，统一经 `LearningPlanHandler` | 优先级、本地日期与家庭约定规则只在核心实现；计划项不表达任务完成状态；物化只经 Intervention `materialize_plan_item`；学生/家长读取先经 LearningAccess 授权 |
 | V1 会话生命周期 Seam | `backend/src/student/student-chat-session.service.ts` 私有类 | 当前 Student V1 HTTP Adapter；未来同角色会话入口 | 生产 Prisma；LearningRuntime 仅经 `StudentService.getMessages` 薄转发兼容旧 Tutor Adapter | 归属、学生可选模型、可访问知识库过滤和“已有消息不得原地切换知识库”的并发比较全部内聚；不改变既有 HTTP JSON、V1 软删除或清空语义 |
 | AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式、V1 SSE 与 V1 错题 AI 分析 | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | 调用方只传业务 alias、消息与生成参数；ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |

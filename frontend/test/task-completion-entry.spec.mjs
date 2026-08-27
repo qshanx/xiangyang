@@ -9,10 +9,12 @@ test('lesson completion never guesses and completes an unrelated daily task', ()
   assert.doesNotMatch(source, /from '@\/api\/request'/)
 })
 
-test('teacher task cards complete only their displayed stable task identity', () => {
+test('today-learning plan items enter only their displayed stable identity, never guessing a task id', () => {
   const source = readFileSync(new URL('../src/views/student/Dashboard.vue', import.meta.url), 'utf8')
 
-  assert.match(source, /completeDailyTask\(task\.id\)/)
-  assert.match(source, /completeTeacherTask\(task\)/)
-  assert.match(source, /query: \{ taskId: String\(task\.id\) \}/)
+  // 单一「今日学习」区：CTA 以稳定 itemRef 走 resolvePlanItemStart，不再从日任务列表猜测任务
+  assert.match(source, /startPlanItem\(item\)/)
+  assert.match(source, /resolvePlanItemStart\(item/)
+  assert.match(source, /commitPlanItem\(itemRef, newIdempotencyKey\('plan-item-commit'\)\)/)
+  assert.doesNotMatch(source, /completeDailyTask|teacherTasks|todayPlan\.items/)
 })

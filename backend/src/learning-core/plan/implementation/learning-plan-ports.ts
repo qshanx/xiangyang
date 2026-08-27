@@ -1,0 +1,139 @@
+import type {
+  FamilyAgreementStatus,
+  LearningPlanChangeReason,
+  PlanItemAction,
+  PlanItemSourceType,
+} from '../public/v1'
+import type { PlanCandidate } from './plan-priority'
+
+/**
+ * LearningPlan 内部端口。排序与家庭约定规则都在 Handler/纯函数内；
+ * Store 只负责版本链、计划项快照与约定状态的持久化与并发保护。
+ */
+
+export type PlanCandidateRequest = {
+  learnerRef: string
+  localDate: string
+  timezone: string
+  dayStartAt: string
+  dayEndAt: string
+  now: string
+}
+
+export interface PlanCandidateSource {
+  collect(request: PlanCandidateRequest): Promise<PlanCandidate[]>
+}
+
+export type NewPlanItem = {
+  candidateKey: string
+  sourceType: PlanItemSourceType
+  sourceSnapshot: unknown
+  title: string
+  description: string | null
+  action: PlanItemAction
+  priorityTier: number
+  rank: number
+  role: 'main' | 'optional'
+  priorityReason: string
+  scheduledFor: string | null
+  taskRef?: string
+}
+
+export type StoredPlanItem = NewPlanItem & {
+  itemRef: string
+}
+
+export type StoredPlanVersion = {
+  planRef: string
+  learnerRef: string
+  localDate: string
+  timezone: string
+  version: number
+  changeReason: LearningPlanChangeReason
+  items: StoredPlanItem[]
+}
+
+export type FamilyAgreementSnapshot = {
+  sourceType: PlanItemSourceType
+  title: string
+  description: string | null
+  action: PlanItemAction
+  existingTaskRef?: string
+}
+
+export type StoredFamilyAgreement = {
+  agreementRef: string
+  parentRef: string
+  learnerRef: string
+  candidateKey: string
+  snapshot: FamilyAgreementSnapshot
+  proposedFor: string
+  confirmedFor: string | null
+  status: FamilyAgreementStatus
+  stateVersion: number
+  materializedTaskRef?: string
+}
+
+export type CreateFamilyAgreementRequest = {
+  parentRef: string
+  learnerRef: string
+  candidateKey: string
+  snapshot: FamilyAgreementSnapshot
+  proposedFor: string
+  idempotencyKey: string
+  commandFingerprint: string
+}
+
+export type RespondFamilyAgreementTransition = {
+  agreementRef: string
+  toStatus: FamilyAgreementStatus
+  confirmedFor: string | null
+  respondedAt: string
+}
+
+export interface LearningPlanStore {
+  /** 读取某学生某本地日期的当前（最大版本号）计划版本。 */
+  readCurrentVersion(request: {
+    learnerRef: string
+    localDate: string
+  }): Promise<StoredPlanVersion | null>
+
+  /**
+   * 在 learner+localDate 事务锁内生成下一版本；并发首版创建返回既有版本，
+   * 已存版本的排序与项目不就地改写。
+   */
+  createNextVersion(request: {
+    learnerRef: string
+    localDate: string
+    timezone: string
+    changeReason: LearningPlanChangeReason
+    items: NewPlanItem[]
+  }): Promise<StoredPlanVersion>
+
+  /** 读取单个计划项及其所属版本（提交承诺时校验归属与当前性）。 */
+  readItem(itemRef: string): Promise<{ version: StoredPlanVersion; item: StoredPlanItem } | null>
+
+  /** 回写计划项的物化任务关联；不改变排序与版本。 */
+  markItemMaterialized(itemRef: string, taskRef: string): Promise<void>
+
+  createAgreement(request: CreateFamilyAgreementRequest): Promise<StoredFamilyAgreement>
+
+  findAgreementByIdempotencyKey(
+    learnerRef: string,
+    idempotencyKey: string,
+  ): Promise<StoredFamilyAgreement | null>
+
+  readAgreement(agreementRef: string): Promise<StoredFamilyAgreement | null>
+
+  listAgreements(learnerRef: string): Promise<StoredFamilyAgreement[]>
+
+  /**
+   * 并发安全的约定状态迁移：仅当当前状态仍为 proposed 时生效，
+   * 返回迁移后的约定；竞争失败返回 null。
+   */
+  transitionAgreement(
+    request: RespondFamilyAgreementTransition,
+  ): Promise<StoredFamilyAgreement | null>
+
+  markAgreementMaterialized(agreementRef: string, taskRef: string): Promise<void>
+}

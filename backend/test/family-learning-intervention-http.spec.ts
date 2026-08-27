@@ -47,7 +47,7 @@ test('family reminder HTTP adapters route requests only through Intervention', a
       }
     },
   }
-  const parent = new ParentLearningController(intervention as any, access as any, projection as any)
+  const parent = new ParentLearningController(intervention as any, access as any, projection as any, {} as any)
   const student = new StudentLearningReminderController(intervention as any)
   const parentReq = {
     user: { id: 3, roles: ['parent'] },

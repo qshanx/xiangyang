@@ -9,6 +9,7 @@ import { WrongQuestionBookNestModule } from './correction/wrong-question-book.ne
 import { LearnerCourseJourneyNestModule } from './journey/learner-course-journey.nest-module'
 import { LearnerCourseProgressNestModule } from './progress/learner-course-progress.nest-module'
 import { ContentSupplyNestModule } from './content/content-supply.nest-module'
+import { LearningPlanNestModule } from './plan/learning-plan.nest-module'
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { ContentSupplyNestModule } from './content/content-supply.nest-module'
     LearningEventsNestModule,
     LearnerInsightNestModule,
     InterventionNestModule,
+    LearningPlanNestModule,
     LearningProjectionNestModule,
     WrongQuestionBookNestModule,
     LearnerCourseJourneyNestModule,
@@ -28,6 +30,7 @@ import { ContentSupplyNestModule } from './content/content-supply.nest-module'
     LearningEvidenceNestModule,
     LearningEventsNestModule,
     InterventionNestModule,
+    LearningPlanNestModule,
     LearningProjectionNestModule,
     WrongQuestionBookNestModule,
     LearnerCourseJourneyNestModule,

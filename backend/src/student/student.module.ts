@@ -11,6 +11,7 @@ import { StudentLearningProjectionController } from './student-learning-projecti
 import { StudentWrongQuestionBookController } from './student-wrong-question-book.controller'
 import { StudentCourseJourneyController } from './student-course-journey.controller'
 import { StudentCourseProgressController } from './student-course-progress.controller'
+import { StudentTodayLearningController } from './student-today-learning.controller'
 import { StudentWrongQuestionLegacyMasteryController } from './student-wrong-question-legacy-mastery.controller'
 import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { StudentChatSessionService } from './student-chat-session.service'
@@ -28,6 +29,7 @@ import {
     StudentWrongQuestionLegacyMasteryController,
     StudentCourseJourneyController,
     StudentCourseProgressController,
+    StudentTodayLearningController,
   ],
   providers: [
     StudentService,

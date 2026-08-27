@@ -28,18 +28,19 @@
 | Git 文件级状态项 | 间隔复测与稳定掌握本票和持续变动的家庭提醒、家长页面、学生练习页、教材脚本及产品架构/UI 原型工作树分离 | 本票只提交 LearningUnit 复测闭环、Intervention 完成权威校验、Insight/Projection 稳定掌握与契约回归；其他工作树不纳入；保持本地/远程 `main` 同步 | 黄 |
 | 最大业务源码文件 | 本轮提交后 3363 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
-| Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 本轮提交后 41 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | 当前工作区全量 521 项中 519 项受限沙箱通过；2 项回环端口测试已在沙箱外 2/2 通过；后端 build/tsc 与 Prisma validate 通过 | 保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；保持角色 Adapter 只依赖根 `public/v1`；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
+| Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | LearningPlan 本票后 42 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
+| 后端测试基线 | LearningPlan 本票干净 worktree 全量 131 个 spec、635 项中 590 项通过；45 项失败全部为缺失 gitignored `backend/reports/evidence/**` 教材金标准夹具的 `ENOENT`（环境限制，学习核心相关 spec 全绿）；后端 build/tsc 与 Prisma validate 通过 | 保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningPlan/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度；保持角色 Adapter 只依赖根 `public/v1`；补齐干净 worktree 所需教材报告夹具治理 | 绿 |
 | 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖 3 题微测—费曼阐述—第 3—7 天复测闭环，同轮再次 3/3 由 LearnerInsight 派生 `stable_mastery`；Outbox 至少一次交付，Insight 可重建；LearningAccess 统一三端范围，LearningProjection 按授权裁剪同一 Insight；三个角色 HTTP Adapter、教师班级工作清单与家长绑定孩子清单均已激活，学生首页/学习分析/成长档案、教师单生学情页和家长学习报告共用前端深 Module 消费投影 | 继续切换学生其他画像字段及家长看板/通知；学科教师/助教在真实班级—学科映射完成前继续失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 三种 Ask 模式只消费稳定引用和失败态，缺少供给模块时失败关闭；内部 ContentAccess 已按角色隔离学生关系授权，家长/教师 ID 碰撞默认拒绝、显式授权仍可用 | 逐条收口 V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
-| 前端测试基线 | 6 个文件；38/38 通过；vue-tsc/build 通过；投影/清单运行时解码、异常收敛、过期响应丢弃、成长档案单一画像口径、家长报告授权多孩选择、唯一路由页面、生产 Mock 独立性、完成反馈纯依赖/非法计数失败关闭与错题订正严格解码已覆盖；学生/教师桌面与 390px 真实渲染通过，教师越权 URL 与清单失败均失败关闭 | 继续为家长看板/通知和权限降级路径补回归覆盖 | 黄 |
+| 前端测试基线 | 8 个文件；48/48 通过；vue-tsc/build 通过；投影/清单运行时解码、异常收敛、过期响应丢弃、成长档案单一画像口径、家长报告授权多孩选择、唯一路由页面、生产 Mock 独立性、完成反馈纯依赖/非法计数失败关闭、错题订正严格解码与今日学习单（learning-plan）严格解码/三态资源已覆盖；学生/教师桌面与 390px 真实渲染通过，学生 Dashboard 今日学习区 1440px/390px 截图验收无横向溢出，教师越权 URL 与清单失败均失败关闭 | 继续为家长看板/通知和权限降级路径补回归覆盖 | 黄 |
 | OCR 测试基线 | 3 个文件；8/8 通过 | HTTP Adapter 的成功、超时和降级路径持续覆盖 | 绿 |
 | AI 网关测试基线 | 网关 9 项 Chat 契约通过；业务侧 Chat Port + V1 SSE/V2 非流式默认关闭试点通过 | 先按发布审批配置灰度；`/v1/embeddings` 仍待迁 | 黄 |
 | ADR 索引 | 已建立 | 新难回退决策可发现、状态明确 | 绿 |
 
 ## P1 关注项
 
-- `learning-core/public/v1` 已激活 LearningUnit、LearnerCourseJourney、LearnerCourseProgress、WrongQuestionBook、Intervention、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader 和 LearningEvents；未来 Module 可直接完成本人课时、读取课程旅程/错题订正清单、授权投影、读取事实或订阅版本化事件，不经过角色 HTTP。
+- `learning-core/public/v1` 已激活 LearningUnit、LearnerCourseJourney、LearnerCourseProgress、WrongQuestionBook、Intervention、LearningPlan、LearningAccess、LearningProjection、ContentSupply、LearningEvidenceReader 和 LearningEvents；未来 Module 可直接完成本人课时、读取课程旅程/错题订正清单、读取/提交今日学习计划与家庭约定、授权投影、读取事实或订阅版本化事件，不经过角色 HTTP。
+- LearningPlan（ADR-0009，issue #19）已拥有「今天先做什么」的每日决策链：候选归一化、固定优先级、Asia/Shanghai 本地日期、当日计划版本与家庭约定生命周期；计划项物化只经 Intervention `materialize_plan_item` 窄命令，任务状态仍由 Intervention 独占；学生 Dashboard 的「今日学习」唯一来源切换为 `GET /student/today-learning`，Dashboard 聚合投影不再携带 `todayPlan`；migration `20260826190000_add_learning_plan` 为纯新增三表，尚未应用生产。
 - Intervention 生产装配已由 `LearningCoreNestModule` 拥有，真实 Nest 上下文已验证未来 Module 只导入该核心 Module 即可注入并执行 `INTERVENTION`，任务、LearningEvidence 与 Outbox 共用原始 Prisma 事务；`LearningRuntimeNestModule` 不再 import Intervention Handler/Prisma Processor，仅保留 Legacy LearningUnit 组合。
 - V1 SSE 与 V2 非流式已具备 `provider:modelCode → alias` 的默认关闭 Gateway 试点；生产未配置/未切流。
 - P2-A/P2-C 已建立 LearningEvidence 单一 Interface 并接入 Ask/微测/阐述/间隔复测/订正/变式题/课时完成/每日任务完成；复测任务以初步掌握事实形成独立 cycle identity，通用完成路由不能绕过复测因果链，不同幂等键并发由 task 级事务锁防重；课时完成已由 LearnerCourseProgress 接管，`StudyRecord`、`lesson_completed` 与 Outbox 同事务，共享完成反馈也不再向 `/student/task-feedback` 写估算画像；错题订正 HTTP 已新增 canonical `resolved` 并保留旧 `isMastered`。后端兼容写路由/旧表、其他任务创建及旧写入仍在，不能表述为全部学习事实已收口。

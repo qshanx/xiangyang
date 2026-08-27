@@ -1,0 +1,307 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { LearningCoreError } from '../src/learning-core/public/v1'
+import { InMemoryLearningPlan } from '../src/learning-core/plan/adapters/in-memory/in-memory-learning-plan'
+import { InMemoryIntervention } from '../src/learning-core/adapters/in-memory/in-memory-intervention'
+import type { PlanCandidate } from '../src/learning-core/plan/implementation/plan-priority'
+
+const NOW = '2026-08-26T02:00:00.000Z'
+const student = { actorId: 'student:8', role: 'student' as const }
+const parent = { actorId: 'parent:3', role: 'parent' as const }
+const bindings = [{ parentRef: 'parent:3', learnerRef: 'student:8' }]
+
+function queryContext(occurredAt = NOW) {
+  return { requestId: 'req-fa', correlationId: 'cor-fa', occurredAt }
+}
+
+function commandContext(key: string, occurredAt = NOW) {
+  return { requestId: `req-${key}`, idempotencyKey: key, correlationId: `cor-${key}`, occurredAt }
+}
+
+function candidate(overrides: Partial<PlanCandidate> & { candidateKey: string }): PlanCandidate {
+  return {
+    sourceType: 'unmastered_reinforcement',
+    sourceSnapshot: {},
+    title: '巩固练习：分数乘法',
+    description: null,
+    scheduledFor: null,
+    dueAt: null,
+    action: { kind: 'commit_and_start', route: '/student/ai-teacher' },
+    ...overrides,
+  }
+}
+
+function setup(candidates: PlanCandidate[] = [candidate({ candidateKey: 'unmastered:knowledge-point:5' })]) {
+  const intervention = new InMemoryIntervention()
+  const plan = new InMemoryLearningPlan(candidates, { guardianBindings: bindings, intervention })
+  return { plan, intervention }
+}
+
+async function propose(
+  plan: InMemoryLearningPlan,
+  key: string,
+  itemRef = 'unmastered:knowledge-point:5',
+  proposedFor = '2026-08-26T11:00:00.000Z',
+  actor: { actorId: string; role: 'parent' | 'student' } = parent,
+) {
+  const outcome = await plan.dispatch({
+    type: 'propose_family_agreement',
+    actor,
+    context: commandContext(key),
+    learnerRef: 'student:8',
+    itemRef,
+    proposedFor,
+  })
+  assert.equal(outcome.kind, 'family_agreement')
+  return outcome
+}
+
+test('只有已绑定家长可以提议；约定只能引用当前有效候选', async () => {
+  const { plan } = setup()
+
+  await assert.rejects(
+    propose(plan, 'fa-unbound', 'unmastered:knowledge-point:5', '2026-08-26T11:00:00.000Z', {
+      actorId: 'parent:99',
+      role: 'parent',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden',
+  )
+
+  await assert.rejects(
+    propose(plan, 'fa-unknown', 'next-lesson:lesson:404'),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+
+  await assert.rejects(
+    propose(plan, 'fa-student', 'unmastered:knowledge-point:5', '2026-08-26T11:00:00.000Z', student),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden',
+  )
+})
+
+test('confirm：确认后物化任务、生成 family_agreement_confirmed 新版本，重放返回同一结果', async () => {
+  const { plan } = setup()
+  // 先建立今日首版，确认后的重排才有可比较的旧版本
+  const before = await plan.read({
+    view: 'learner_today_plan',
+    actor: student,
+    context: queryContext(),
+  })
+  assert.equal(before.view, 'learner_today_plan')
+  assert.equal(before.version, 1)
+
+  const proposed = await propose(plan, 'fa-confirm')
+  assert.equal(proposed.status, 'proposed')
+
+  const confirmed = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-confirm-resp'),
+    agreementRef: proposed.agreementRef,
+    decision: 'confirm',
+  })
+  assert.equal(confirmed.status, 'confirmed')
+  assert.equal(confirmed.confirmedFor, '2026-08-26T11:00:00.000Z')
+  assert.match(confirmed.taskRef || '', /^daily-task:9\d{5}$/)
+  assert.equal(confirmed.replayed, false)
+
+  // 确认触发的重排已生成带原因的下一版本；约定候选携带既有 taskRef 回到计划
+  const today = await plan.read({
+    view: 'learner_today_plan',
+    actor: student,
+    context: queryContext(),
+  })
+  assert.equal(today.view, 'learner_today_plan')
+  assert.equal(today.version, 2)
+  assert.equal(today.changeReason, 'family_agreement_confirmed')
+  const agreementItem = [today.mainItem, ...today.optionalItems]
+    .find(item => item?.sourceType === 'family_agreement')
+  assert.ok(agreementItem)
+  assert.equal(agreementItem.taskRef, confirmed.taskRef)
+
+  // 重放 confirm：返回同一约定与同一 taskRef
+  const replayed = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-confirm-resp-replay'),
+    agreementRef: proposed.agreementRef,
+    decision: 'confirm',
+  })
+  assert.equal(replayed.status, 'confirmed')
+  assert.equal(replayed.taskRef, confirmed.taskRef)
+  assert.equal(replayed.replayed, true)
+})
+
+test('引用既有任务的候选确认后不新建任务，直接复用既有 taskRef', async () => {
+  const { plan } = setup([candidate({
+    candidateKey: 'teacher-task:publication:1',
+    sourceType: 'teacher_assignment',
+    title: '教师布置的任务',
+    existingTaskRef: 'daily-task:51',
+    action: { kind: 'enter_task', route: '/student/ai-teacher?taskId=51' },
+  })])
+  const proposed = await propose(plan, 'fa-existing', 'teacher-task:publication:1')
+  const confirmed = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-existing-resp'),
+    agreementRef: proposed.agreementRef,
+    decision: 'confirm',
+  })
+  assert.equal(confirmed.status, 'confirmed')
+  assert.equal(confirmed.taskRef, 'daily-task:51')
+})
+
+test('reschedule：确认时间改为学生给出的新时间', async () => {
+  const { plan } = setup()
+  const proposed = await propose(plan, 'fa-reschedule')
+  const rescheduled = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-reschedule-resp'),
+    agreementRef: proposed.agreementRef,
+    decision: 'reschedule',
+    scheduledFor: '2026-08-27T11:30:00.000Z',
+  })
+  assert.equal(rescheduled.status, 'confirmed')
+  assert.equal(rescheduled.confirmedFor, '2026-08-27T11:30:00.000Z')
+  assert.ok(rescheduled.taskRef)
+})
+
+test('reject：拒绝后不可再确认，重放拒绝返回同一结果', async () => {
+  const { plan } = setup()
+  const proposed = await propose(plan, 'fa-reject')
+
+  const rejected = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-reject-resp'),
+    agreementRef: proposed.agreementRef,
+    decision: 'reject',
+  })
+  assert.equal(rejected.status, 'rejected')
+  assert.equal(rejected.confirmedFor, null)
+
+  const replayed = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-reject-replay'),
+    agreementRef: proposed.agreementRef,
+    decision: 'reject',
+  })
+  assert.equal(replayed.replayed, true)
+  assert.equal(replayed.status, 'rejected')
+
+  await assert.rejects(
+    plan.dispatch({
+      type: 'respond_family_agreement',
+      actor: student,
+      context: commandContext('fa-reject-confirm'),
+      agreementRef: proposed.agreementRef,
+      decision: 'confirm',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
+})
+
+test('候选失效：确认前候选消失时约定进入 invalidated 且不自动替换；重读列表时惰性失效', async () => {
+  const { plan } = setup()
+  const proposed = await propose(plan, 'fa-stale')
+
+  // 候选在确认前完成/消失
+  plan.candidateSource.setCandidates([])
+  const outcome = await plan.dispatch({
+    type: 'respond_family_agreement',
+    actor: student,
+    context: commandContext('fa-stale-resp'),
+    agreementRef: proposed.agreementRef,
+    decision: 'confirm',
+  })
+  assert.equal(outcome.status, 'invalidated')
+  assert.equal(outcome.taskRef, undefined)
+
+  await assert.rejects(
+    plan.dispatch({
+      type: 'respond_family_agreement',
+      actor: student,
+      context: commandContext('fa-stale-again'),
+      agreementRef: proposed.agreementRef,
+      decision: 'confirm',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
+
+  // 惰性失效：新约定在候选消失后读取列表时自动迁移为 invalidated
+  plan.candidateSource.setCandidates([candidate({ candidateKey: 'unmastered:knowledge-point:6' })])
+  const second = await propose(plan, 'fa-lazy', 'unmastered:knowledge-point:6')
+  assert.equal(second.status, 'proposed')
+  plan.candidateSource.setCandidates([])
+  const list = await plan.read({
+    view: 'learner_family_agreements',
+    actor: student,
+    context: queryContext(),
+  })
+  assert.equal(list.view, 'learner_family_agreements')
+  const lazy = list.agreements.find(agreement => agreement.agreementRef === second.agreementRef)
+  assert.equal(lazy?.status, 'invalidated')
+
+  // 失效不会自动替换为其他候选：今日计划中没有约定项
+  const today = await plan.read({
+    view: 'learner_today_plan',
+    actor: student,
+    context: queryContext(),
+  })
+  assert.equal(today.view, 'learner_today_plan')
+  assert.ok(![today.mainItem, ...today.optionalItems].some(item => (
+    item?.sourceType === 'family_agreement'
+  )))
+})
+
+test('并发回应只有一个生效：confirm 与 reject 竞争时结果是单一终态', async () => {
+  const { plan } = setup()
+  const proposed = await propose(plan, 'fa-race')
+
+  const [first, second] = await Promise.allSettled([
+    plan.dispatch({
+      type: 'respond_family_agreement',
+      actor: student,
+      context: commandContext('fa-race-confirm'),
+      agreementRef: proposed.agreementRef,
+      decision: 'confirm',
+    }),
+    plan.dispatch({
+      type: 'respond_family_agreement',
+      actor: student,
+      context: commandContext('fa-race-reject'),
+      agreementRef: proposed.agreementRef,
+      decision: 'reject',
+    }),
+  ])
+
+  const outcomes = [first, second].map(result => (
+    result.status === 'fulfilled' ? result.value.status : (result.reason as LearningCoreError).code
+  ))
+  // 一个进入终态；另一个要么按同一终态重放冲突报错，要么读到已处理状态
+  assert.equal(new Set(outcomes.filter(value => value === 'confirmed' || value === 'rejected')).size, 1)
+  const list = await plan.read({
+    view: 'learner_family_agreements',
+    actor: student,
+    context: queryContext(),
+  })
+  assert.equal(list.view, 'learner_family_agreements')
+  const agreement = list.agreements.find(entry => entry.agreementRef === proposed.agreementRef)
+  assert.ok(['confirmed', 'rejected'].includes(agreement?.status || ''))
+  assert.equal(agreement?.stateVersion, 2)
+})
+
+test('提议幂等：同键同载荷返回原约定，同键不同载荷报幂等冲突', async () => {
+  const { plan } = setup()
+  const first = await propose(plan, 'fa-idem')
+  const replayed = await propose(plan, 'fa-idem')
+  assert.equal(replayed.agreementRef, first.agreementRef)
+  assert.equal(replayed.replayed, true)
+
+  await assert.rejects(
+    propose(plan, 'fa-idem', 'unmastered:knowledge-point:5', '2026-08-26T12:00:00.000Z'),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+})

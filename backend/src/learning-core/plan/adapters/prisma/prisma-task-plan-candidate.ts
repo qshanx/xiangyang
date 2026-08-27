@@ -1,0 +1,219 @@
+import type { PlanItemAction } from '../../public/v1'
+import type {
+  PlanCandidateRequest,
+  PlanCandidateSource,
+} from '../../implementation/learning-plan-ports'
+import type { PlanCandidate } from '../../implementation/plan-priority'
+import { requireCanonicalNumericLearningRef } from '../../../implementation/require-command-learning-ref'
+
+/**
+ * 正式任务候选源：今日及之前仍未完成的 StudyTasksDaily。
+ * - 教师布置任务：关联发布取截止/计划时间与指导快照，候选携带既有 taskRef；
+ * - 到期复测任务：同样是正式任务，携带既有 taskRef；
+ * - 计划项/家庭约定物化任务：回查计划项或约定恢复原 candidateKey，
+ *   保证重排后仍是同一候选而不是新增一项。
+ */
+
+type DailyTaskRow = {
+  id: number
+  taskType: string
+  sourceType: string | null
+  sourceId: number | null
+  title: string
+  description: string | null
+  status: string
+  taskDate: Date
+}
+
+type PublicationRow = {
+  id: number
+  title: string
+  description: string | null
+  guidance: unknown
+  scheduledFor: Date
+  dueAt: Date | null
+}
+
+type PlanItemRow = {
+  id: number
+  candidateKey: string
+  sourceType: string
+  title: string
+  description: string | null
+  action: unknown
+  scheduledFor: Date | null
+}
+
+type AgreementRow = {
+  id: number
+  candidateKey: string
+  candidateSnapshot: unknown
+  confirmedFor: Date | null
+}
+
+type TaskCandidateStore = {
+  studyTasksDaily: {
+    findMany(args: unknown): Promise<DailyTaskRow[]>
+  }
+  teacherTaskPublication: {
+    findMany(args: unknown): Promise<PublicationRow[]>
+  }
+  learningPlanItem: {
+    findMany(args: unknown): Promise<PlanItemRow[]>
+  }
+  familyAgreement: {
+    findMany(args: unknown): Promise<AgreementRow[]>
+  }
+}
+
+export class PrismaTaskPlanCandidateSource implements PlanCandidateSource {
+  constructor(private readonly store: TaskCandidateStore) {}
+
+  async collect(request: PlanCandidateRequest): Promise<PlanCandidate[]> {
+    const learnerId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const tasks = await this.store.studyTasksDaily.findMany({
+      where: {
+        userId: learnerId,
+        status: 'pending',
+        taskDate: { lt: new Date(request.dayEndAt) },
+        sourceType: { in: [
+          'teacher_assignment',
+          'spaced_retest',
+          'learning_plan_item',
+          'family_agreement',
+        ] },
+      },
+      orderBy: { id: 'asc' },
+    })
+    if (tasks.length === 0) return []
+
+    const publicationIds = uniqueIds(tasks, 'teacher_assignment')
+    const planItemIds = uniqueIds(tasks, 'learning_plan_item')
+    const agreementIds = uniqueIds(tasks, 'family_agreement')
+
+    const [publications, planItems, agreements] = await Promise.all([
+      publicationIds.length
+        ? this.store.teacherTaskPublication.findMany({ where: { id: { in: publicationIds } } })
+        : Promise.resolve([] as PublicationRow[]),
+      planItemIds.length
+        ? this.store.learningPlanItem.findMany({ where: { id: { in: planItemIds } } })
+        : Promise.resolve([] as PlanItemRow[]),
+      agreementIds.length
+        ? this.store.familyAgreement.findMany({ where: { id: { in: agreementIds } } })
+        : Promise.resolve([] as AgreementRow[]),
+    ])
+    const publicationById = new Map(publications.map(row => [row.id, row]))
+    const planItemById = new Map(planItems.map(row => [row.id, row]))
+    const agreementById = new Map(agreements.map(row => [row.id, row]))
+
+    const candidates: PlanCandidate[] = []
+    for (const task of tasks) {
+      const taskRef = `daily-task:${task.id}`
+      if (task.sourceType === 'teacher_assignment' && task.sourceId) {
+        const publication = publicationById.get(task.sourceId)
+        if (!publication) continue
+        candidates.push({
+          candidateKey: `teacher-task:publication:${publication.id}`,
+          sourceType: 'teacher_assignment',
+          sourceSnapshot: {
+            publicationRef: `teacher-task-publication:${publication.id}`,
+            taskRef,
+            title: publication.title,
+            description: publication.description,
+            guidance: publication.guidance,
+            scheduledFor: publication.scheduledFor.toISOString(),
+            dueAt: publication.dueAt ? publication.dueAt.toISOString() : null,
+          },
+          title: publication.title,
+          description: publication.description,
+          scheduledFor: publication.scheduledFor.toISOString(),
+          dueAt: publication.dueAt ? publication.dueAt.toISOString() : null,
+          existingTaskRef: taskRef,
+          action: enterTaskAction(task.id),
+        })
+        continue
+      }
+      if (task.sourceType === 'spaced_retest' && task.sourceId) {
+        const dueAt = endOfUtcDay(task.taskDate)
+        candidates.push({
+          candidateKey: `spaced-retest:cycle:${task.sourceId}`,
+          sourceType: 'spaced_retest',
+          sourceSnapshot: {
+            cycleRef: `learning-evidence:${task.sourceId}`,
+            taskRef,
+            title: task.title,
+          },
+          title: task.title,
+          description: task.description,
+          scheduledFor: task.taskDate.toISOString(),
+          dueAt,
+          existingTaskRef: taskRef,
+          action: enterTaskAction(task.id),
+        })
+        continue
+      }
+      if (task.sourceType === 'learning_plan_item' && task.sourceId) {
+        const planItem = planItemById.get(task.sourceId)
+        if (!planItem) continue
+        candidates.push({
+          candidateKey: planItem.candidateKey,
+          // 恢复原候选来源类型，保证物化后重排的层级与原候选一致。
+          sourceType: planItem.sourceType as PlanCandidate['sourceType'],
+          sourceSnapshot: { planItemRef: `plan-item:${planItem.id}`, taskRef },
+          title: planItem.title,
+          description: planItem.description,
+          scheduledFor: planItem.scheduledFor
+            ? planItem.scheduledFor.toISOString()
+            : task.taskDate.toISOString(),
+          dueAt: null,
+          existingTaskRef: taskRef,
+          action: enterTaskAction(task.id),
+        })
+        continue
+      }
+      if (task.sourceType === 'family_agreement' && task.sourceId) {
+        const agreement = agreementById.get(task.sourceId)
+        if (!agreement) continue
+        const snapshot = agreement.candidateSnapshot as {
+          title?: string
+          description?: string | null
+        } | null
+        candidates.push({
+          candidateKey: agreement.candidateKey,
+          sourceType: 'family_agreement',
+          sourceSnapshot: {
+            agreementRef: `family-agreement:${agreement.id}`,
+            taskRef,
+          },
+          title: snapshot?.title || task.title,
+          description: snapshot?.description ?? task.description,
+          scheduledFor: (agreement.confirmedFor || task.taskDate).toISOString(),
+          dueAt: null,
+          existingTaskRef: taskRef,
+          action: enterTaskAction(task.id),
+        })
+      }
+    }
+    return candidates
+  }
+}
+
+function uniqueIds(tasks: DailyTaskRow[], sourceType: string): number[] {
+  return [...new Set(tasks
+    .filter(task => task.sourceType === sourceType && task.sourceId !== null)
+    .map(task => task.sourceId as number))]
+}
+
+function enterTaskAction(taskId: number): PlanItemAction {
+  return { kind: 'enter_task', route: `/student/ai-teacher?taskId=${taskId}` }
+}
+
+function endOfUtcDay(date: Date): string {
+  const end = new Date(date)
+  end.setUTCHours(23, 59, 59, 999)
+  return end.toISOString()
+}
+
+export function createPrismaTaskPlanCandidateSource(store: unknown) {
+  return new PrismaTaskPlanCandidateSource(store as TaskCandidateStore)
+}

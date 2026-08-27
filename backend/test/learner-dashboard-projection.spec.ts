@@ -13,7 +13,6 @@ const dashboard = {
   summary: { learningIndex: 72, learningIndexText: '学习状态良好', weekStudyMinutes: 90, totalPracticeQuestions: 30, accuracy: 80, streakDays: 2 },
   today: { studyMinutes: 90, completedLessons: 2, practiceQuestions: 30, correctQuestions: 24, wrongQuestions: 6, aiChats: 0 },
   quickEntries: {},
-  todayPlan: { items: [], emptyText: '暂无学习计划' },
   recentCourses: [],
   weakPoints: [],
   trends: { last7Days: [] },

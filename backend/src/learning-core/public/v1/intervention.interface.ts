@@ -62,12 +62,29 @@ export type SendTeacherTaskFeedbackCommand = {
   message: string
 }
 
+/**
+ * 已确认计划项物化窄命令（ADR-0009）：只接收 LearningPlan 已验证的
+ * 计划项/约定来源引用、快照与幂等上下文；排序与约定规则留在 LearningPlan。
+ */
+export type MaterializePlanItemCommand = {
+  type: 'materialize_plan_item'
+  actor: ActorContext
+  context: CommandContext
+  learnerRef: string
+  planSourceRef: string
+  taskType: TeacherTaskType
+  title: string
+  description?: string
+  scheduledFor: string
+}
+
 export type InterventionCommand =
   | CompleteTaskCommand
   | SendParentSupportCommand
   | ReplyParentSupportCommand
   | AssignTaskCommand
   | SendTeacherTaskFeedbackCommand
+  | MaterializePlanItemCommand
 
 export type TaskCompletionOutcome = {
   taskRef: string
@@ -123,7 +140,17 @@ export type TeacherTaskFeedbackOutcome = TeacherTaskFeedback & {
   replayed: boolean
 }
 
-export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome
+export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome | PlanItemMaterializationOutcome
+
+export type PlanItemMaterializationOutcome = {
+  kind: 'plan_item_materialization'
+  taskRef: string
+  learnerRef: string
+  correlationId: string
+  stateVersion: number
+  created: boolean
+  replayed: boolean
+}
 
 export type ParentSupportReminder = {
   supportRef: string
@@ -228,6 +255,7 @@ export interface Intervention {
   dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
+  dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>

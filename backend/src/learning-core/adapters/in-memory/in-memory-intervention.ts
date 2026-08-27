@@ -17,6 +17,8 @@ import type {
   ParentSupportReply,
   ParentSupportShortcut,
   CompleteTaskCommand,
+  MaterializePlanItemCommand,
+  PlanItemMaterializationOutcome,
   TaskCompletionOutcome,
   TeacherTaskPublication,
   SendTeacherTaskFeedbackCommand,
@@ -33,6 +35,9 @@ import type {
   ParentSupportReplyRequest,
   ParentSupportRequest,
   ParentSupportResult,
+  PlanItemMaterializationProcessor,
+  PlanItemMaterializationRequest,
+  PlanItemMaterializationResult,
   TaskCompletionProcessor,
   TaskCompletionRequest,
   TaskCompletionResult,
@@ -135,6 +140,49 @@ class InMemoryLearnerTaskReader implements LearnerTaskReader {
         status: task.status || 'pending',
         scheduledFor: task.scheduledFor!,
       }))
+  }
+}
+
+class InMemoryPlanItemMaterializationProcessor implements PlanItemMaterializationProcessor {
+  private readonly bySource = new Map<string, PlanItemMaterializationResult & { fingerprint: string }>()
+  private nextTaskId = 900000
+
+  constructor(private readonly tasks: Map<string, InMemoryLearningTask>) {}
+
+  async materialize(
+    request: PlanItemMaterializationRequest,
+  ): Promise<PlanItemMaterializationResult> {
+    const fingerprint = JSON.stringify({
+      taskType: request.taskType,
+      title: request.title,
+    })
+    const existing = this.bySource.get(request.planSourceRef)
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) {
+        throw new LearningCoreError('idempotency_conflict', '计划项物化来源与已有任务冲突')
+      }
+      return { ...existing, created: false }
+    }
+    const taskRef = `daily-task:${this.nextTaskId++}`
+    this.tasks.set(taskRef, {
+      taskRef,
+      learnerRef: request.learnerRef,
+      taskType: request.taskType,
+      title: request.title,
+      description: request.description,
+      status: 'pending',
+      scheduledFor: request.scheduledFor,
+    })
+    const result: PlanItemMaterializationResult & { fingerprint: string } = {
+      taskRef,
+      correlationId: request.context.correlationId,
+      stateVersion: 1,
+      created: true,
+      fingerprint,
+    }
+    this.bySource.set(request.planSourceRef, result)
+    const { fingerprint: _omit, ...publicResult } = result
+    return publicResult
   }
 }
 
@@ -364,6 +412,8 @@ export class InMemoryIntervention implements Intervention {
       inMemoryAccess(options.guardianBindings || []),
       new InMemoryParentSupportProcessor(taskMap),
       new InMemoryLearnerTaskReader(taskMap),
+      undefined,
+      new InMemoryPlanItemMaterializationProcessor(taskMap),
     )
   }
 
@@ -372,6 +422,7 @@ export class InMemoryIntervention implements Intervention {
   async dispatch(command: import('../../public/v1').ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
+  async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     return this.handler.dispatch(command)

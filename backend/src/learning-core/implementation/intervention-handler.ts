@@ -10,9 +10,11 @@ import type {
   LearnerTodayTasksQuery,
   LearnerSupportInboxProgress,
   LearnerSupportInboxQuery,
+  MaterializePlanItemCommand,
   ParentSupportOutboxProgress,
   ParentSupportOutboxQuery,
   ParentSupportOutcome,
+  PlanItemMaterializationOutcome,
   ReplyParentSupportCommand,
   SendParentSupportCommand,
   SendTeacherTaskFeedbackCommand,
@@ -27,6 +29,7 @@ import type { LearningAccess } from '../access/public/v1'
 import type {
   ParentSupportProcessor,
   LearnerTaskReader,
+  PlanItemMaterializationProcessor,
   TaskCompletionProcessor,
   TeacherTaskProcessor,
 } from './intervention-ports'
@@ -40,6 +43,7 @@ export class InterventionHandler implements Intervention {
     private readonly parentSupport?: ParentSupportProcessor,
     private readonly taskReader?: LearnerTaskReader,
     private readonly teacherTasks?: TeacherTaskProcessor,
+    private readonly planMaterialization?: PlanItemMaterializationProcessor,
   ) {}
 
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
@@ -47,12 +51,14 @@ export class InterventionHandler implements Intervention {
   async dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
+  async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     if (command.type === 'assign') return this.assignTask(command)
     if (command.type === 'send_teacher_task_feedback') return this.sendTeacherTaskFeedback(command)
     if (command.type === 'send_parent_support') return this.sendParentSupport(command)
     if (command.type === 'reply_parent_support') return this.replyParentSupport(command)
+    if (command.type === 'materialize_plan_item') return this.materializePlanItem(command)
     return this.completeTask(command)
   }
 
@@ -116,6 +122,48 @@ export class InterventionHandler implements Intervention {
 
   private async assignTask(command: AssignTaskCommand): Promise<TeacherTaskPublication> {
     return this.requireTeacherTasks().assign(command)
+  }
+
+  private async materializePlanItem(
+    command: MaterializePlanItemCommand,
+  ): Promise<PlanItemMaterializationOutcome> {
+    if (
+      command.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+      || command.actor.actorId !== command.learnerRef
+    ) {
+      throw new LearningCoreError('forbidden', '只有学生本人可以物化自己的计划项')
+    }
+    const planSourceValid = isCanonicalNumericLearningRef(command.planSourceRef, 'plan-item')
+      || isCanonicalNumericLearningRef(command.planSourceRef, 'family-agreement')
+    if (
+      !planSourceValid
+      || !['practice', 'review', 'lesson', 'daily'].includes(command.taskType)
+      || !command.title.trim()
+      || command.title.trim().length > 200
+      || !Number.isFinite(Date.parse(command.scheduledFor))
+    ) {
+      throw new LearningCoreError('invalid_command', '计划项物化命令无效')
+    }
+    this.validateCommandContext(command.context)
+    const result = await this.requirePlanMaterialization().materialize({
+      learnerRef: command.learnerRef,
+      planSourceRef: command.planSourceRef,
+      taskType: command.taskType,
+      title: command.title.trim(),
+      description: command.description?.trim() || null,
+      scheduledFor: command.scheduledFor,
+      context: command.context,
+    })
+    return {
+      kind: 'plan_item_materialization',
+      taskRef: result.taskRef,
+      learnerRef: command.learnerRef,
+      correlationId: result.correlationId,
+      stateVersion: result.stateVersion,
+      created: result.created,
+      replayed: !result.created,
+    }
   }
 
   private async sendTeacherTaskFeedback(
@@ -296,6 +344,13 @@ export class InterventionHandler implements Intervention {
       throw new LearningCoreError('dependency_unavailable', '教师任务模块暂时不可用')
     }
     return this.teacherTasks
+  }
+
+  private requirePlanMaterialization(): PlanItemMaterializationProcessor {
+    if (!this.planMaterialization) {
+      throw new LearningCoreError('dependency_unavailable', '计划项物化模块暂时不可用')
+    }
+    return this.planMaterialization
   }
 
   private utcDayStart(occurredAt: string): string {

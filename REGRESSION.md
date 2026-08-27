@@ -9,7 +9,8 @@
 | `backend/src/student/` V1 对话 | `frontend/src/api/student.ts`、`AiTeacher.vue`、V1 来源文件访问 | V1 学生相关 spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-003、TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-010、TEST-TUTOR-011 |
 | `backend/src/student-v2/` | `AiTeacherV2.vue`、V2 反馈与原始教材查询 | V2 messages/feedback/query/section spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-004、TEST-TUTOR-005、TEST-TUTOR-007、TEST-TUTOR-008、TEST-TUTOR-009 |
 | `backend/src/learning-core/` Interface / Adapter | V1/V2 Ask、V1 SSE、新旧微测入口、费曼阐述、错题订正、变式题与旧 HTTP 兼容 | LearningUnit 纯度/内存完整闭环 + HTTP/SSE/练习兼容转换 + 微测/订正/变式题事务与幂等 + 后端全量/build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-CORRECTION-001、TEST-CONTRACT-001 |
-| `backend/src/learning-core/` Intervention | 学生每日任务完成、未来教师任务/家长支持/业务 Module | Intervention public/v1 纯度 + In-memory 复用 + HTTP 转换 + Prisma 任务/证据事务、幂等与回滚 + 后端全量/build | TEST-INTERVENTION-001、TEST-EVIDENCE-003、TEST-CONTRACT-001 |
+| `backend/src/learning-core/` Intervention | 学生每日任务完成、LearningPlan 窄物化、未来教师任务/家长支持/业务 Module | Intervention public/v1 纯度 + In-memory 复用 + HTTP 转换 + Prisma 任务/证据事务、幂等与回滚 + 后端全量/build | TEST-INTERVENTION-001、TEST-EVIDENCE-003、TEST-PLAN-001、TEST-CONTRACT-001 |
+| `backend/src/learning-core/plan/`、`LearningPlanVersion/LearningPlanItem/FamilyAgreement` | 学生今日学习单与家庭约定页面、家长行动候选/约定入口、Intervention 物化、LearningEvents 订阅 | LearningPlan Interface/In-memory/Prisma（advisory lock 并发）+ 窄物化 + 家庭约定状态机 + 学生/家长 HTTP Adapter + Dashboard 投影 todayPlan 移除 + 前端 learning-plan/约定卡/双端 Dashboard + 后端全量/build | TEST-PLAN-001、TEST-PROJECTION-007、TEST-CONTRACT-001 |
 | `backend/src/learning-core/evidence/`、`LearningEvidenceRecord` | V1/V2 Ask、微测、费曼阐述、错题订正、变式题、每日任务完成、未来画像/投影 | Evidence Interface/In-memory/Prisma Adapter + Ask/练习/任务事务 + 幂等冲突/重放 + 后端全量/build | TEST-EVIDENCE-001、TEST-EVIDENCE-002、TEST-EVIDENCE-003、TEST-CORRECTION-001、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/events/`、`LearningEventOutbox` | 全部新学习事实、未来 LearnerInsight/LearningProjection/Intervention 订阅者 | 公共 Interface 纯度 + 事实/Outbox 原子性 + 提交后分发 + 重试/隐私裁剪 + Prisma Schema/migration + 后端全量/build | TEST-EVENT-001、TEST-EVIDENCE-003、TEST-INTERVENTION-001 |
 | `backend/src/learning-core/insight/`、`LearnerInsightSnapshot` | LearningEvidence 事件消费、未来 LearningProjection 与三端授权视图 | Insight 归约/乱序/幂等/重建 + Prisma 事务/回滚/学生隔离 + 事件订阅 + 根公共入口隔离 + Schema/migration + 后端全量/build | TEST-INSIGHT-001、TEST-EVENT-001、TEST-CONTRACT-001 |
@@ -46,6 +47,11 @@ cd backend && node --test --require ts-node/register \
   test/learning-evidence-correction.spec.ts \
   test/learning-evidence-variant-practice.spec.ts \
   test/learning-evidence-task-completion.spec.ts \
+  test/learning-plan-interface.spec.ts \
+  test/learning-plan-prisma.spec.ts \
+  test/learning-plan-materialization.spec.ts \
+  test/family-agreement.spec.ts \
+  test/learning-plan-http-adapter.spec.ts \
   test/learning-events-outbox.spec.ts \
   test/learner-insight-interface.spec.ts \
   test/learner-insight-events.spec.ts \

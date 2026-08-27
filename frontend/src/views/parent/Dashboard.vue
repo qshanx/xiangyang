@@ -55,6 +55,7 @@
         <section class="surface task-section">
           <div class="section-heading">
             <div><h3>接下来要做什么</h3><p>任务由学习结果自动生成，也可以由学生自己完成。</p></div>
+            <el-button plain size="small" @click="openAgreementDialog">和孩子约定一个时间</el-button>
           </div>
 
           <div v-if="overview.tasks.length" class="task-list">
@@ -94,6 +95,38 @@
       </div>
     </template>
 
+    <el-dialog v-model="agreementVisible" title="和孩子约定一个学习时间" width="520px">
+      <div class="reminder-form">
+        <p class="helper" style="margin: 0">从孩子当前真实的学习候选中选择一件，约定经孩子确认后才生效。</p>
+        <div v-if="candidatesLoading" class="inline-empty">候选加载中…</div>
+        <div v-else-if="candidates.length === 0" class="inline-empty">孩子今天暂时没有可约定的学习候选。</div>
+        <label v-else>
+          <span>选择要做的事</span>
+          <el-radio-group v-model="agreementItemRef" class="candidate-list">
+            <label v-for="candidate in candidates" :key="candidate.itemRef" class="candidate-row">
+              <el-radio :value="candidate.itemRef">
+                <span class="candidate-title">{{ candidate.title }}</span>
+                <span class="candidate-desc">{{ candidate.description || '按计划完成。' }}</span>
+              </el-radio>
+            </label>
+          </el-radio-group>
+        </label>
+        <label>
+          <span>约定时间</span>
+          <el-date-picker v-model="agreementAt" type="datetime" placeholder="选择时间" style="width: 100%" />
+        </label>
+      </div>
+      <template #footer>
+        <el-button @click="agreementVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="proposing"
+          :disabled="!agreementItemRef || !agreementAt"
+          @click="submitAgreement"
+        >发出约定</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="reminderVisible" title="发送一次学习提醒" width="480px">
       <div v-if="activeTask" class="reminder-form">
         <p class="reminder-task">关联任务：{{ activeTask.title }}</p>
@@ -123,6 +156,8 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getChildLearningOverview, getParentChildren, sendTaskReminder } from '@/api/parent'
+import { learningPlanHttpAdapter, newIdempotencyKey } from '@/api/learning-plan'
+import type { GuardianActionCandidate } from '@/modules/learning-plan'
 
 const loading = ref(true)
 const error = ref('')
@@ -133,6 +168,12 @@ const reminderVisible = ref(false)
 const activeTask = ref<any>(null)
 const sending = ref(false)
 const reminder = reactive({ shortcut: 'start_now' as 'start_now' | 'need_help' | 'talk_tonight', message: '' })
+const agreementVisible = ref(false)
+const candidates = ref<GuardianActionCandidate[]>([])
+const candidatesLoading = ref(false)
+const agreementItemRef = ref('')
+const agreementAt = ref<Date | null>(null)
+const proposing = ref(false)
 
 function payload<T>(response: any): T { return (response?.data || response) as T }
 function date(value: string) { return new Date(value) }
@@ -181,6 +222,40 @@ async function submitReminder() {
   }
 }
 
+async function openAgreementDialog() {
+  if (!selectedChildId.value) return
+  agreementVisible.value = true
+  agreementItemRef.value = ''
+  agreementAt.value = null
+  candidatesLoading.value = true
+  try {
+    candidates.value = await learningPlanHttpAdapter.listActionCandidates(selectedChildId.value)
+  } catch {
+    candidates.value = []
+    ElMessage.error('学习候选暂时没有加载出来')
+  } finally {
+    candidatesLoading.value = false
+  }
+}
+
+async function submitAgreement() {
+  if (!selectedChildId.value || !agreementItemRef.value || !agreementAt.value) return
+  proposing.value = true
+  try {
+    await learningPlanHttpAdapter.proposeFamilyAgreement(
+      selectedChildId.value,
+      { itemRef: agreementItemRef.value, proposedFor: agreementAt.value.toISOString() },
+      newIdempotencyKey('family-agreement-propose'),
+    )
+    ElMessage.success('约定已发出，等孩子确认后生效')
+    agreementVisible.value = false
+  } catch (cause: any) {
+    ElMessage.error(cause?.response?.data?.message || '约定发送失败，请稍后重试')
+  } finally {
+    proposing.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -223,6 +298,12 @@ onMounted(load)
 .inline-empty { margin-top: 18px; padding: 28px 16px; text-align: center; color: var(--color-text-secondary); background: var(--color-bg-page); border-radius: 10px; }
 .state-panel { max-width: 680px; padding: 40px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 12px; }.state-panel h2 { margin-top: 0; }.state-panel p { color: var(--color-text-secondary); }.state-error { border-color: var(--color-danger-light); }
 .reminder-form { display: grid; gap: 20px; }.reminder-form label { display: grid; gap: 9px; font-size: 14px; color: var(--color-text-regular); }.reminder-task { margin: 0; padding: 12px 14px; background: var(--color-primary-bg); border-radius: 10px; }
+.candidate-list { display: grid; gap: 10px; }
+.candidate-row { display: block; }
+.candidate-row :deep(.el-radio) { height: auto; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; width: 100%; margin-right: 0; }
+.candidate-row :deep(.el-radio__label) { display: grid; gap: 3px; }
+.candidate-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+.candidate-desc { font-size: 12px; color: var(--color-text-secondary); }
 @media (max-width: 900px) { .p-stats { grid-template-columns: repeat(2, 1fr); row-gap: 18px; }.p-stats > div:nth-child(3) { border-left: 0; padding-left: 0; }.content-grid { grid-template-columns: 1fr; }.p-hero-head { align-items: stretch; flex-direction: column; }.child-switcher { width: 100%; } }
 @media (max-width: 600px) { .task-row { grid-template-columns: 46px minmax(0, 1fr); }.task-action { grid-column: 2; justify-content: flex-start; }.surface { padding: 17px; }.p-hero { padding: 24px 22px; }.p-hero h1 { font-size: 24px; } }
 </style>
