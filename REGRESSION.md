@@ -44,6 +44,10 @@
 
 ## 快速选测
 
+### #23 教师任务 V2（后端已实现，默认关闭）
+
+改动 `ContentCatalog` scope receipt、Intervention V2 Port、LearningEvents lifecycle/replay、teacher/student/parent V2 Adapter 或 #23 migration 时，只跑 #23 定向契约集与 #11 `teacher-task-interface.spec.ts` 兼容边界，再执行 Prisma validate、tsc、backend build；migration 仅在专用数据库从 `origin/main` schema 建基线后验证本票 migration 与关键约束。当前 Sol 证据为定向 58/58、专用 PostgreSQL migration/约束、Prisma validate/generate、tsc/build 通过；前端另票验收。
+
 ```bash
 # 后端常规 CI 集（排除需外部数据的验收集）
 cd backend && npm run test:ci

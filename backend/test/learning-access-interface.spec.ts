@@ -74,6 +74,25 @@ test('a student can read only their own task list through the public access seam
   })).decision, 'deny')
 })
 
+test('teacher task capabilities are role-scoped at the LearningAccess public seam', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [
+        { actorRef: 'student:8', roles: ['student'], active: true },
+        { actorRef: 'parent:12', roles: ['parent'], active: true },
+      ],
+      learners: [{ learnerRef: 'student:8', active: true }],
+      guardianBindings: [{ guardianRef: 'parent:12', learnerRef: 'student:8' }],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+  const context = { requestId: 'request:teacher-task-capabilities', correlationId: 'correlation:teacher-task-capabilities', occurredAt: '2026-08-29T08:00:00.000Z' }
+  assert.equal((await access.authorize({ actor: { actorId: 'student:8', role: 'student' }, capability: 'teacher_task.follow_up.self' as any, learnerRef: 'student:8', context })).decision, 'allow')
+  assert.equal((await access.authorize({ actor: { actorId: 'parent:12', role: 'parent' }, capability: 'teacher_task.follow_up.self' as any, learnerRef: 'student:8', context })).decision, 'deny')
+  assert.equal((await access.authorize({ actor: { actorId: 'parent:12', role: 'parent' }, capability: 'teacher_task.history.guardian' as any, learnerRef: 'student:8', context })).decision, 'allow')
+})
+
 test('a linked guardian receives only the learner summary projection scope', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({

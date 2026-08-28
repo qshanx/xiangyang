@@ -296,6 +296,13 @@ export class LearningAccessHandler implements LearningAccess {
         'guardian_wrong_question_summary.read',
         'parent_task_summary.read',
         'family_agreement.read',
+        'teacher_task.cancel',
+        'teacher_task.feedback.write',
+        'teacher_task.note.write',
+        'teacher_task.recovery.read',
+        'teacher_task.follow_up.self',
+        'teacher_task.history.self',
+        'teacher_task.history.guardian',
       ].includes(query.capability)
       || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
       || !isCanonicalNumericLearningRef(query.learnerRef, 'student')
@@ -309,7 +316,14 @@ export class LearningAccessHandler implements LearningAccess {
 
   private assertValidLearnerListQuery(query: AuthorizedLearnerListQuery): void {
     if (
-      query.capability !== 'learner_insight.read'
+      ![
+        'learner_insight.read',
+        'teacher_task.assign',
+        'teacher_task.cancel',
+        'teacher_task.feedback.write',
+        'teacher_task.note.write',
+        'teacher_task.recovery.read',
+      ].includes(query.capability)
       || query.actor.role !== 'teacher'
       || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
       || !query.context.requestId.trim()
@@ -322,7 +336,11 @@ export class LearningAccessHandler implements LearningAccess {
 
   private assertValidBoundLearnerListQuery(query: BoundLearnerListQuery): void {
     if (
-      !['learner_insight.read', 'parent_task_summary.read'].includes(query.capability)
+      ![
+        'learner_insight.read',
+        'parent_task_summary.read',
+        'teacher_task.history.guardian',
+      ].includes(query.capability)
       || query.actor.role !== 'parent'
       || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')
       || !query.context.requestId.trim()
@@ -451,6 +469,8 @@ export class LearningAccessHandler implements LearningAccess {
         query.capability === 'learner_insight.read'
         || query.capability === 'learner_tasks.read'
         || query.capability === 'parent_support.reply'
+        || query.capability === 'teacher_task.follow_up.self'
+        || query.capability === 'teacher_task.history.self'
       )
     ) {
       return {
@@ -473,6 +493,7 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'guardian_wrong_question_summary.read'
         || query.capability === 'parent_task_summary.read'
         || query.capability === 'family_agreement.read'
+        || query.capability === 'teacher_task.history.guardian'
       )
     ) {
       return {
@@ -509,7 +530,13 @@ export class LearningAccessHandler implements LearningAccess {
       validActor
       && relation.learnerActive
       && query.actor.role === 'teacher'
-      && query.capability === 'learner_insight.read'
+      && (
+        query.capability === 'learner_insight.read'
+        || query.capability === 'teacher_task.cancel'
+        || query.capability === 'teacher_task.feedback.write'
+        || query.capability === 'teacher_task.note.write'
+        || query.capability === 'teacher_task.recovery.read'
+      )
       && teachingAssignments.length > 0
     ) {
       return {

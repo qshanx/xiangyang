@@ -14,6 +14,7 @@ import type { LearningAccess } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
 import { TeacherAssignableCursorCodec } from '../implementation/teacher-assignable-cursor'
 import { TeacherAssignableContentInvalidStateError, type TeacherAssignableContentSource } from '../implementation/teacher-assignable-content-source'
+import type { TeacherTaskScopeResolver } from '../implementation/teacher-task-scope-resolution'
 
 type ContentCatalogStore = {
   subject: {
@@ -68,6 +69,7 @@ export class PrismaContentCatalog implements ContentCatalog {
     private readonly teacherSource?: TeacherAssignableContentSource,
     private readonly teacherCursor = new TeacherAssignableCursorCodec(process.env.TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET),
     teacherConfig: { mode?: string; shadowAllowlist?: string | undefined } = {},
+    private readonly teacherTaskScopeResolver?: TeacherTaskScopeResolver,
   ) {
     this.teacherMode = teacherConfig.mode === 'enabled' || teacherConfig.mode === 'shadow' ? teacherConfig.mode : 'off'
     const raw = teacherConfig.shadowAllowlist
@@ -77,6 +79,16 @@ export class PrismaContentCatalog implements ContentCatalog {
       this.shadowAllowlist = values.some(value => !this.canonicalRef(value, 'teacher')) ? null : [...new Set(values)]
     }
     console.info(JSON.stringify({ event: 'teacher_assignable_content_shadow_allowlist_loaded', count: this.shadowAllowlist?.length ?? 0 }))
+  }
+
+  async resolveTeacherTaskScope(command: Parameters<ContentCatalog['resolveTeacherTaskScope']>[0]) {
+    if (!this.teacherTaskScopeResolver) throw new LearningCoreError('dependency_unavailable', 'Teacher task scope resolution is unavailable')
+    return this.teacherTaskScopeResolver.resolve(command)
+  }
+
+  async claimTeacherTaskScopeResolution(command: Parameters<ContentCatalog['claimTeacherTaskScopeResolution']>[0]) {
+    if (!this.teacherTaskScopeResolver) throw new LearningCoreError('dependency_unavailable', 'Teacher task scope resolution is unavailable')
+    return this.teacherTaskScopeResolver.claim(command)
   }
 
   async listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>> {

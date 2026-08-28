@@ -1,5 +1,12 @@
 import type {
   AssignTaskCommand,
+  AddTeacherTaskPrivateNoteCommand,
+  AdvanceTeacherTaskFollowUpCommand,
+  AuthorizedTeacherTaskHistoryProgress,
+  AuthorizedTeacherTaskHistoryQuery,
+  AuthorizedTeacherTaskHistoryDetailProgress,
+  AuthorizedTeacherTaskHistoryDetailQuery,
+  CancelTeacherTaskPublicationCommand,
   CompleteTaskCommand,
   Intervention,
   InterventionCommand,
@@ -13,6 +20,8 @@ import type {
   MaterializePlanItemCommand,
   ParentSupportOutboxProgress,
   ParentSupportOutboxQuery,
+  ParentSharedFeedbackDeliveriesProgress,
+  ParentSharedFeedbackDeliveriesQuery,
   ParentSupportOutcome,
   PlanItemMaterializationOutcome,
   ReplyParentSupportCommand,
@@ -21,6 +30,11 @@ import type {
   TaskCompletionOutcome,
   TeacherTaskPublication,
   TeacherTaskFeedbackOutcome,
+  TeacherTaskFollowUpProgress,
+  TeacherTaskFollowUpQuery,
+  TeacherTaskRecoveryProgress,
+  TeacherTaskRecoveryQuery,
+  TeacherTaskV2Outcome,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
 } from '../public/v1'
@@ -32,9 +46,11 @@ import type {
   PlanItemMaterializationProcessor,
   TaskCompletionProcessor,
   TeacherTaskProcessor,
+  TeacherTaskV2Processor,
 } from './intervention-ports'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 import { validateDependencyRefs } from './validate-learning-ref-result'
+import { requireTeacherInterventionV2Mode } from '../teacher-task/implementation/teacher-intervention-v2-mode'
 
 export class InterventionHandler implements Intervention {
   constructor(
@@ -44,6 +60,7 @@ export class InterventionHandler implements Intervention {
     private readonly taskReader?: LearnerTaskReader,
     private readonly teacherTasks?: TeacherTaskProcessor,
     private readonly planMaterialization?: PlanItemMaterializationProcessor,
+    private readonly teacherTasksV2?: TeacherTaskV2Processor,
   ) {}
 
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
@@ -51,24 +68,67 @@ export class InterventionHandler implements Intervention {
   async dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
+  async dispatch(command: CancelTeacherTaskPublicationCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_publication_cancelled' }>>
+  async dispatch(command: AddTeacherTaskPrivateNoteCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_private_note_added' }>>
+  async dispatch(command: AdvanceTeacherTaskFollowUpCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     if (command.type === 'assign') return this.assignTask(command)
     if (command.type === 'send_teacher_task_feedback') return this.sendTeacherTaskFeedback(command)
+    if (
+      command.type === 'cancel_teacher_task_publication'
+      || command.type === 'add_teacher_task_private_note'
+      || command.type === 'submit_teacher_task_assessment'
+      || command.type === 'submit_teacher_task_teachback'
+      || command.type === 'submit_teacher_task_retest'
+      || command.type === 'restart_teacher_task_follow_up'
+    ) return this.dispatchTeacherTaskV2(command)
     if (command.type === 'send_parent_support') return this.sendParentSupport(command)
     if (command.type === 'reply_parent_support') return this.replyParentSupport(command)
     if (command.type === 'materialize_plan_item') return this.materializePlanItem(command)
-    return this.completeTask(command)
+    if (command.type === 'complete_task') return this.completeTask(command)
+    throw new LearningCoreError('invalid_command', '不支持的干预命令')
   }
 
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   async progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
+  async progress(query: TeacherTaskRecoveryQuery): Promise<TeacherTaskRecoveryProgress>
+  async progress(query: AuthorizedTeacherTaskHistoryQuery): Promise<AuthorizedTeacherTaskHistoryProgress>
+  async progress(query: TeacherTaskFollowUpQuery): Promise<TeacherTaskFollowUpProgress>
+  async progress(query: ParentSharedFeedbackDeliveriesQuery): Promise<ParentSharedFeedbackDeliveriesProgress>
+  async progress(query: AuthorizedTeacherTaskHistoryDetailQuery): Promise<AuthorizedTeacherTaskHistoryDetailProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
     this.validateProgressContext(query)
+    if (query.view === 'teacher_task_recovery') {
+      requireTeacherInterventionV2Mode(query.actor.actorId)
+      return this.requireTeacherTasksV2().recovery(query)
+    }
+    if (query.view === 'authorized_teacher_task_history') {
+      requireTeacherInterventionV2Mode(query.actor.actorId)
+      const capability = query.actor.role === 'parent' ? 'teacher_task.history.guardian' : 'teacher_task.history.self'
+      await this.authorize(query.actor, query.learnerRef, capability, query.context)
+      return this.requireTeacherTasksV2().history(query)
+    }
+    if (query.view === 'teacher_task_follow_up') {
+      requireTeacherInterventionV2Mode(query.actor.actorId)
+      await this.authorize(query.actor, query.actor.actorId, 'teacher_task.follow_up.self', query.context)
+      return this.requireTeacherTasksV2().followUp(query)
+    }
+    if (query.view === 'parent_shared_feedback_deliveries') {
+      requireTeacherInterventionV2Mode(query.actor.actorId)
+      await this.authorize(query.actor, query.learnerRef, 'teacher_task.history.guardian', query.context)
+      return this.requireTeacherTasksV2().parentSharedFeedbackDeliveries(query)
+    }
+    if (query.view === 'authorized_teacher_task_history_detail') {
+      requireTeacherInterventionV2Mode(query.actor.actorId)
+      const capability = query.actor.role === 'parent' ? 'teacher_task.history.guardian' : 'teacher_task.history.self'
+      await this.authorize(query.actor, query.learnerRef, capability, query.context)
+      return this.requireTeacherTasksV2().historyDetail(query)
+    }
     if (query.view === 'teacher_task_worklist') {
       return this.requireTeacherTasks().worklist(query)
     }
@@ -171,6 +231,26 @@ export class InterventionHandler implements Intervention {
   ): Promise<TeacherTaskFeedbackOutcome> {
     this.validateTeacherTaskFeedback(command)
     return this.requireTeacherTasks().sendFeedback(command)
+  }
+
+  private async dispatchTeacherTaskV2(command: import('../public/v1').TeacherTaskV2Command): Promise<TeacherTaskV2Outcome> {
+    requireTeacherInterventionV2Mode(command.actor.actorId)
+    this.validateCommandContext(command.context)
+    if (
+      (command.type === 'submit_teacher_task_assessment'
+        || command.type === 'submit_teacher_task_teachback'
+        || command.type === 'submit_teacher_task_retest'
+        || command.type === 'restart_teacher_task_follow_up')
+      && (command.actor.role !== 'student'
+        || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+        || !/^teacher-task-target:[A-Za-z0-9_-]{1,150}$/.test(command.targetRef)
+        || !isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point')
+        || !Number.isSafeInteger(command.expectedStateVersion)
+        || command.expectedStateVersion < 1)
+    ) {
+      throw new LearningCoreError('invalid_command', '教师任务跟进命令无效')
+    }
+    return this.requireTeacherTasksV2().dispatch(command)
   }
 
   private async completeTask(command: CompleteTaskCommand): Promise<TaskCompletionOutcome> {
@@ -304,7 +384,7 @@ export class InterventionHandler implements Intervention {
   private async authorize(
     actor: SendParentSupportCommand['actor'],
     learnerRef: string,
-    capability: 'parent_support.send' | 'parent_support.reply' | 'learner_tasks.read',
+    capability: 'parent_support.send' | 'parent_support.reply' | 'learner_tasks.read' | 'parent_task_summary.read' | 'teacher_task.follow_up.self' | 'teacher_task.history.self' | 'teacher_task.history.guardian',
     context: Omit<CompleteTaskCommand['context'], 'idempotencyKey'>,
   ): Promise<void> {
     const decision = await this.requireAccess().authorize({
@@ -344,6 +424,13 @@ export class InterventionHandler implements Intervention {
       throw new LearningCoreError('dependency_unavailable', '教师任务模块暂时不可用')
     }
     return this.teacherTasks
+  }
+
+  private requireTeacherTasksV2(): TeacherTaskV2Processor {
+    if (!this.teacherTasksV2) {
+      throw new LearningCoreError('dependency_unavailable', '教师任务验证链模块暂时不可用')
+    }
+    return this.teacherTasksV2
   }
 
   private requirePlanMaterialization(): PlanItemMaterializationProcessor {

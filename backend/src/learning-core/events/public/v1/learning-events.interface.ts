@@ -27,7 +27,69 @@ export type LearningEvidenceRecordedEvent = {
   payload: LearningEvidenceRecordedPayload
 }
 
-export type LearningCoreEvent = LearningEvidenceRecordedEvent
+/** #23 activation only carries immutable references required by LearningUnit. */
+export type TeacherTaskTargetCompletedEvent = {
+  eventId: string
+  eventType: 'teacher-task-target.completed.v1'
+  aggregateRef: string
+  stateVersion: number
+  correlationId: string
+  causationId?: string
+  occurredAt: string
+  payload: {
+    schemaVersion: 1
+    teacherTaskTargetRef: string
+    dailyTaskRef: string
+    publicationRef: string
+    knowledgePointTargets: Array<{
+      knowledgePointRef: string
+      lessonRef: string
+      bindingRef: string
+      bindingVersion: number
+      documentVersionRef: string
+      resolutionRef: string
+      contentHash: string
+    }>
+  }
+}
+
+export type TeacherTaskFollowUpLifecycleEvent = {
+  eventId: string
+  eventType: 'teacher-task-follow-up.lifecycle.v1'
+  aggregateRef: string
+  stateVersion: number
+  correlationId: string
+  causationId?: string
+  occurredAt: string
+  payload: {
+    schemaVersion: 1
+    teacherTaskTargetRef: string
+    knowledgePointRef: string
+    attemptRef: string
+    cycleRef: string
+    attemptNumber: number
+    transition:
+      | 'attempt_started'
+      | 'step_changed'
+      | 'dependency_exhausted'
+      | 'dependency_retry_resumed'
+      | 'attempt_finished'
+    step: 'awaiting_assessment' | 'awaiting_teachback' | 'awaiting_retest' | 'finished'
+    verdict:
+      | 'pending'
+      | 'in_progress'
+      | 'needs_reinforcement'
+      | 'verified_effective'
+      | 'incomplete_follow_up'
+      | 'temporarily_unavailable'
+    safeErrorCode?: 'question_supply_unavailable' | 'model_unavailable'
+  }
+}
+
+export type LearningCoreEvent =
+  | LearningEvidenceRecordedEvent
+  | TeacherTaskTargetCompletedEvent
+  | TeacherTaskFollowUpLifecycleEvent
 export type LearningCoreEventType = LearningCoreEvent['eventType']
 export type LearningCoreEventOf<T extends LearningCoreEventType> = Extract<
   LearningCoreEvent,
@@ -37,9 +99,25 @@ export type LearningEventSubscriber<T extends LearningCoreEventType> = (
   event: LearningCoreEventOf<T>,
 ) => void | Promise<void>
 
+export type LearningEventReplayQuery = {
+  eventType: 'teacher-task-follow-up.lifecycle.v1'
+  aggregateRef: string
+  afterCursor?: string
+  throughStateVersion?: number
+  limit: number
+}
+
+export type LearningEventReplayResult = {
+  items: TeacherTaskFollowUpLifecycleEvent[]
+  nextCursor: string | null
+  completeThroughStateVersion: number
+  gap?: { expectedStateVersion: number; observedStateVersion: number }
+}
+
 export interface LearningEvents {
   subscribe<T extends LearningCoreEventType>(
     eventType: T,
     subscriber: LearningEventSubscriber<T>,
   ): () => void
+  replay(query: LearningEventReplayQuery): Promise<LearningEventReplayResult>
 }

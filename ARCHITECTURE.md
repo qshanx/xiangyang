@@ -349,6 +349,12 @@ flowchart LR
 
 ## 6. 更新与验证
 
+### #23 教师任务 V2（后端已实现，默认关闭）
+
+`Intervention` 仍是 publication、target、取消、共享反馈、私有备注和教师回收投影的唯一 owner；`StudyTasksDaily` 仍是每名学生执行状态唯一来源。`ContentCatalog` 新增 resolve/claim scope receipt 窄用例，只返回稳定 ref、快照和哈希，不把 binding/Prisma 行交给 Intervention。`LearningUnit` 继续拥有题目、评分、teachback、复测窗口和 cycle；两者只能通过 `teacher-task-target.completed.v1` 与 `teacher-task-follow-up.lifecycle.v1` 白名单事件协作，不能互相 import implementation 或读取对方私表。`LearningEvents.replay` 只面向内部 projector/reconciler，不面向角色 HTTP。
+
+根 `Intervention` 通过生产 `TeacherTaskV2Processor` 实现 publication/target、取消、回收、备注、历史与 follow-up 命令/查询，角色 Controller 只依赖公共 Port，不读 Prisma。`TEACHER_INTERVENTION_V2_MODE` 的默认/非法值为 `off`，V2 入口在读取或写入前失败关闭；`shadow` 只允许 `TEACHER_INTERVENTION_V2_SHADOW_ALLOWLIST` 内 actor，`enabled` 才允许所有已授权 actor。#11 发布、worklist 与反馈不受该开关影响；#43（班级卡片/摘要）、#24（周期复盘）和 #20（教师 Vue）仍未交付，生产也未切流。
+
 - 新增、删除、拆分或合并 Module，或改变状态拥有者、Interface、依赖和核心流转时，同次更新本文。
 - `ParentTaskSummary.calendar_future` 是同一深 Module 的只读用例：LearningCalendarPolicy 唯一给出 Shanghai 今天及未来第 6 日，Intervention 既有 calendar reader Port 扩展 future summary/day/overdue 三个读操作并校验 canonical task 来源；Owner 在每个详情页重新授权、重新解析 policy/revision 后才读 reader。该用例不创建第二 reader 或第二 Module，不写任务状态。
 - 未来方案不得提前画入当前依赖图；完成一阶段迁移后再把对应边改成事实。

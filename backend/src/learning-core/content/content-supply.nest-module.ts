@@ -7,6 +7,7 @@ import { SourceCitationService } from '../../rag/source-citation.service'
 import { PrismaContentAccessAdapter } from './adapters/prisma-content-access'
 import { PrismaContentCatalog } from './adapters/prisma-content-catalog'
 import { PrismaTeacherAssignableContentSource } from './adapters/prisma-teacher-assignable-content-source'
+import { PrismaTeacherTaskScopeResolver } from './adapters/prisma-teacher-task-scope-resolver'
 import { TeacherAssignableCursorCodec } from './implementation/teacher-assignable-cursor'
 import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
 import { CONTENT_ACCESS, type ContentAccess } from './implementation/content-access'
@@ -56,6 +57,7 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
         new PrismaTeacherAssignableContentSource(prisma as any),
         new TeacherAssignableCursorCodec(process.env.TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET),
         { mode: process.env.TEACHER_ASSIGNABLE_CONTENT_MODE, shadowAllowlist: process.env.TEACHER_ASSIGNABLE_CONTENT_SHADOW_ALLOWLIST },
+        new PrismaTeacherTaskScopeResolver(prisma),
       ),
       inject: ['PRISMA', CONTENT_ACCESS, LEARNING_ACCESS],
     },

@@ -4,6 +4,7 @@ import { TeacherLearningProjectionController } from './teacher-learning-projecti
 import { TeacherAssignableLearningScopeController } from './teacher-assignable-learning-scope.controller'
 import { TeacherPaperAssessmentController } from './teacher-paper-assessment.controller'
 import { TeacherPaperUploadGuard } from './teacher-paper-upload.guard'
+import { TeacherTaskV2Controller } from './teacher-task-v2.controller'
 
 @Module({
   imports: [LearningCoreNestModule],
@@ -11,6 +12,7 @@ import { TeacherPaperUploadGuard } from './teacher-paper-upload.guard'
     TeacherLearningProjectionController,
     TeacherAssignableLearningScopeController,
     TeacherPaperAssessmentController,
+    TeacherTaskV2Controller,
   ],
   providers: [TeacherPaperUploadGuard],
 })

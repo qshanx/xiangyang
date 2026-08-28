@@ -1,5 +1,17 @@
 import type {
   AssignTaskCommand,
+  TeacherTaskV2Command,
+  TeacherTaskV2Outcome,
+  TeacherTaskRecoveryProgress,
+  TeacherTaskRecoveryQuery,
+  AuthorizedTeacherTaskHistoryProgress,
+  AuthorizedTeacherTaskHistoryQuery,
+  TeacherTaskFollowUpProgress,
+  TeacherTaskFollowUpQuery,
+  ParentSharedFeedbackDeliveriesProgress,
+  ParentSharedFeedbackDeliveriesQuery,
+  AuthorizedTeacherTaskHistoryDetailProgress,
+  AuthorizedTeacherTaskHistoryDetailQuery,
   CommandContext,
   LearnerTodayTask,
   ParentSupportReminder,
@@ -79,6 +91,19 @@ export interface TeacherTaskProcessor {
   assign(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   sendFeedback(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
+}
+
+/**
+ * #23 的持久任务目标与验证链由同一个 teacher-task 深模块实现。
+ * Intervention Handler 仅经这个窄 Port 调用，绝不读取其 Prisma 行或 LearningUnit 私有状态。
+ */
+export interface TeacherTaskV2Processor {
+  dispatch(command: TeacherTaskV2Command): Promise<TeacherTaskV2Outcome>
+  recovery(query: TeacherTaskRecoveryQuery): Promise<TeacherTaskRecoveryProgress>
+  history(query: AuthorizedTeacherTaskHistoryQuery): Promise<AuthorizedTeacherTaskHistoryProgress>
+  followUp(query: TeacherTaskFollowUpQuery): Promise<TeacherTaskFollowUpProgress>
+  parentSharedFeedbackDeliveries(query: ParentSharedFeedbackDeliveriesQuery): Promise<ParentSharedFeedbackDeliveriesProgress>
+  historyDetail(query: AuthorizedTeacherTaskHistoryDetailQuery): Promise<AuthorizedTeacherTaskHistoryDetailProgress>
 }
 
 /**

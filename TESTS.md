@@ -1,5 +1,30 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## #23 教师任务 V2（后端实跑证据）
+
+Sol 已在隔离 worktree 运行 #23 定向契约集，覆盖授权 capability、mode/allowlist、scope receipt、V2 processor、家长历史、完成事件、follow-up/replay/reconcile、生产 command adapter 与 #11 兼容边界，共 58/58 通过。可复现最小命令：
+
+```bash
+cd backend && TEACHER_TASK_V2_CURSOR_SECRET='<至少32字节专用密钥>' node --test --require ts-node/register \
+  test/learning-access-interface.spec.ts \
+  test/teacher-task-scope-resolution.spec.ts \
+  test/teacher-intervention-v2-mode.spec.ts \
+  test/teacher-task-v2-processor.spec.ts \
+  test/parent-teacher-task-history.controller.spec.ts \
+  test/teacher-task-follow-up.spec.ts \
+  test/teacher-task-follow-up-events.spec.ts \
+  test/teacher-intervention-worker.spec.ts \
+  test/prisma-task-completion-follow-up-event.spec.ts \
+  test/prisma-teacher-task-follow-up-command-adapter.spec.ts \
+  test/learning-evidence-task-completion.spec.ts \
+  test/teacher-task-interface.spec.ts
+
+# 仅专用 issue23 PostgreSQL；从 origin/main schema 建基线后应用本票 migration，绝不使用生产 URL。
+cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
+```
+
+专用 PostgreSQL 已验证 `origin/main` schema 基线、本票 migration 与 scope receipt、publication-target、feedback ref 三个关键唯一约束；Prisma validate/generate、tsc 和 backend build 通过。14 路后端 HTTP、shadow allowlist 与生产 processor 已实现；前端不在本票范围。
+
 > 本文档管理可复用学习核心的高价值测试资产，不枚举每个单元函数。“已覆盖”表示当前工作树有可重跑证据；“部分覆盖”表示仍有明确兼容窗；“缺口”表示切换对应生产路径前必须先补。
 
 ## Interface 级测试资产

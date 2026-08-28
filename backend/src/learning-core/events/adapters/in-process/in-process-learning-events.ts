@@ -3,8 +3,11 @@ import type {
   LearningCoreEventType,
   LearningEventSubscriber,
   LearningEvents,
+  LearningEventReplayQuery,
+  LearningEventReplayResult,
 } from '../../public/v1'
 import type { LearningEventPublisher } from '../../implementation/learning-event-outbox'
+import { LearningCoreError } from '../../../public/v1/errors'
 
 export class InProcessLearningEvents implements LearningEvents, LearningEventPublisher {
   private readonly subscribers = new Map<LearningCoreEventType, Set<LearningEventSubscriber<any>>>()
@@ -25,5 +28,11 @@ export class InProcessLearningEvents implements LearningEvents, LearningEventPub
       throw new Error(`no_subscriber_for_${event.eventType}`)
     }
     for (const subscriber of subscribers) await subscriber(event)
+  }
+
+  async replay(_query: LearningEventReplayQuery): Promise<LearningEventReplayResult> {
+    // In-process delivery intentionally has no durable event log. The production
+    // replay reader is injected with the persisted outbox by the #23 runtime.
+    throw new LearningCoreError('dependency_unavailable', '学习事件回放存储暂时不可用')
   }
 }

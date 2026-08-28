@@ -15,3 +15,13 @@ _Avoid_: AI 后端、国外业务服务器、模型数据库
 **模型提供商**:
 接收 AI 网关转发请求并生成回答的外部模型服务，例如 DeepSeek 或 OpenAI。
 _Avoid_: 网关、老师
+
+## 教师任务 V2（#23，后端已实现、默认关闭）
+
+**scope resolution**：ContentCatalog 签发的一次性、按全局幂等 key 重放的内容范围收据；它固定稳定引用、显示快照和 content hash。claim 只线性化 binding 有效性，不替代 Intervention 的发布授权。
+
+**教师任务 target**：一个 publication 对一个学习者的固定执行目标；`StudyTasksDaily` 仍是它的 pending/completed/skipped 权威状态。target 不是可独立修改的任务状态副本。
+
+**follow-up cycle**：LearningUnit 拥有的每 target × knowledge point × attempt 验证链，包含初测、teachback、复测及其窗口。Intervention 只消费白名单 lifecycle event 形成读投影，不拥有题目、评分或答案。
+
+**共享反馈与私有备注**：共享反馈可在授权范围内投影；私有备注只属于教师任务 owner，绝不进入 Evidence、Insight、角色事件或学生/家长 payload。`feedbackRef` 是不可变公开引用；更正必须产生新引用。

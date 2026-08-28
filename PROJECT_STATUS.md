@@ -40,6 +40,8 @@
 
 ## P1 关注项
 
+- #23 教师干预 V2 后端已收口：ContentCatalog scope resolution/claim、Intervention V2 processor、14 路角色 HTTP、完成事件、follow-up 生命周期、replay/reconcile 与 additive migration 已接入；默认/非法 mode 失败关闭，`shadow` 仅服务端 allowlist actor 可用，#11 发布/反馈兼容不受影响。Sol 定向 58/58、Prisma validate/generate、tsc、backend build 通过；专用 PostgreSQL 已从 `origin/main` schema 建基线并验证本票 migration 及三个关键唯一约束。前端和 #43/#24/#20 仍属后续票，生产未切流或发布。
+
 - #109 已在根 `ContentCatalog.listTeacherAssignableScopes` 激活教师授权后的可发布范围读侧：先经 LearningAccess 证明班主任—班级关系，再按 off/shadow/enabled 与服务端 allowlist 读取 active binding、ready immutable version 和同一有效项目 class/course/KB 交集。结果只含 stable refs 与展示白名单；15 分钟 HMAC cursor 绑定班级、规范化搜索和 course/lesson/binding keyset，直属 lesson 知识点才可输出。无 Schema/migration、无前端、无任务发布写入；启用分页必须配置至少 32 字节 `TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET`。
 
 - #48 已交付家长端错题概览：LearningProjection 在授权后聚合 `WrongQuestion` 的学科/知识点去重摘要；未授权 Source 零调用，授权后异常统一 unavailable，孩子展示名只来自 `User.name`。无 Schema/migration；学生端仍是唯一单题错题本和订正入口。

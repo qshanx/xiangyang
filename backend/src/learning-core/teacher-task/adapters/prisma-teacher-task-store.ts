@@ -67,6 +67,9 @@ type PrismaStore = {
     }>>
     findUnique(args: unknown): Promise<PrismaDailyTaskForFeedback | null>
   }
+  teacherTaskTarget: {
+    create(args: unknown): Promise<unknown>
+  }
   learningEvidenceRecord: {
     findMany(args: unknown): Promise<Array<{ id: number; sourceRef: string }>>
   }
@@ -80,6 +83,17 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
 
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(transaction => callback(this.transactionStore(transaction)))
+  }
+
+  async findPublicationByIdempotency(key: string): Promise<PrismaPublication | null> {
+    return this.prisma.teacherTaskPublication.findUnique({
+      where: { idempotencyKey: key },
+      select: {
+        id: true, teacherId: true, classId: true, title: true, taskType: true, guidance: true,
+        scheduledFor: true, dueAt: true, correlationId: true, stateVersion: true, createdAt: true,
+        commandFingerprint: true,
+      },
+    })
   }
 
   async listPublications(input: { teacherId: number; classId: number }): Promise<PrismaPublication[]> {
@@ -221,6 +235,29 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
         },
       }),
       createDailyTasks: input => transaction.studyTasksDaily.createMany({ data: input, skipDuplicates: true }).then(result => result.count),
+      findDailyTasksForPublication: input => transaction.studyTasksDaily.findMany({
+        where: { userId: { in: input.learnerIds }, sourceType: 'teacher_assignment', sourceId: input.publicationId },
+        select: { id: true, userId: true },
+      }).then(tasks => tasks.map(task => ({ id: task.id, learnerId: task.userId }))),
+      createV2Targets: async input => {
+        await Promise.all(input.map(target => transaction.teacherTaskTarget.create({ data: {
+          publicationId: target.publicationId,
+          learnerId: target.learnerId,
+          dailyTaskId: target.dailyTaskId,
+          targetRef: target.targetRef,
+          knowledgeTargets: { create: target.targets.map(knowledge => ({
+            knowledgePointRef: knowledge.knowledgePointRef,
+            knowledgePointDisplayNameSnapshot: knowledge.knowledgePointDisplayNameSnapshot,
+            lessonRef: knowledge.lessonRef,
+            lessonDisplayNameSnapshot: knowledge.lessonDisplayNameSnapshot,
+            bindingRef: knowledge.bindingRef,
+            bindingVersion: knowledge.bindingVersion,
+            documentVersionRef: target.contentSnapshot.documentVersionRef,
+            resolutionRef: target.resolutionRef,
+            contentHash: target.contentHash,
+          })) },
+        } })))
+      },
       recordEvidence: (
         facts: LearningEvidenceFact[],
         context: LearningEvidenceRecordContext,

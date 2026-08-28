@@ -35,10 +35,13 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
   publications: any[] = []
   tasks: any[] = []
   feedbacks: any[] = []
+  targets: any[] = []
   createdInputs: any[] = []
   completionEvidence: Array<{ taskRef: string; evidenceRef: string }> = []
   readonly evidence = new InMemoryLearningEvidence()
   failEvidence = false
+
+  async findPublicationByIdempotency(key: string) { return this.publications.find(item => item.idempotencyKey === key) || null }
 
   async transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T> {
     const publications = [...this.publications]
@@ -66,6 +69,10 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
           }
         }
       },
+      findDailyTasksForPublication: async input => this.tasks
+        .filter(item => item.sourceId === input.publicationId && input.learnerIds.includes(item.userId))
+        .map(item => ({ id: item.id, learnerId: item.userId })),
+      createV2Targets: async input => { this.targets.push(...input) },
       recordEvidence: (facts, context) => {
         if (this.failEvidence) throw new Error('evidence_unavailable')
         return this.evidence.record(facts, context)
@@ -131,6 +138,7 @@ function createHandler(
   classes = ['class:12'],
   learnerIds = [8, 9],
   accessOverride?: any,
+  contentCatalog?: any,
 ) {
   const defaultAccess = {
     listAuthorizedLearners: async () => ({
@@ -177,7 +185,7 @@ function createHandler(
       access as any,
       undefined,
       undefined,
-      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }, { scope: async () => { throw new Error('not used') }, localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }) }),
+      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }, { scope: async () => { throw new Error('not used') }, localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }) }, contentCatalog),
     ),
     store,
     access,
@@ -235,6 +243,44 @@ test('teacher publishes one idempotent task batch through Intervention into ever
       dueAt: '2026-08-26T16:00:00.000Z',
     },
   }])
+})
+
+test('v2 assignment claims one ContentCatalog receipt then atomically persists target rows', async () => {
+  const previous = process.env.TEACHER_INTERVENTION_V2_MODE
+  process.env.TEACHER_INTERVENTION_V2_MODE = 'enabled'
+  const calls: any[] = []
+  const resolution = {
+    resolutionRef: 'teacher-task-scope-resolution:1', kind: 'knowledge_targets' as const, classRef: 'class:12',
+    contentSnapshot: { documentRef: 'document:1', documentVersionRef: 'document-version:1', displayTitleSnapshot: '第一章' },
+    targets: [{ knowledgePointRef: 'knowledge-point:3', knowledgePointDisplayNameSnapshot: '分数', lessonRef: 'lesson:2', lessonDisplayNameSnapshot: '第一课', bindingRef: 'course-content-binding:4', bindingVersion: 2 }],
+    resolvedAt: '2026-08-25T08:00:00.000Z', expiresAt: '2026-08-25T08:10:00.000Z', contentHash: 'a'.repeat(64),
+  }
+  try {
+    const { handler, store } = createHandler(undefined, undefined, undefined, undefined, {
+      resolveTeacherTaskScope: async (command: any) => { calls.push(['resolve', command]); return resolution },
+      claimTeacherTaskScopeResolution: async (command: any) => { calls.push(['claim', command]); return resolution },
+    })
+    const command: AssignTaskCommand = {
+      type: 'assign', actor: { actorId: 'teacher:4', role: 'teacher' },
+      context: { ...context, idempotencyKey: 'publish-v2' }, classRef: 'class:12', title: '分数复习', taskType: 'practice', guidance,
+      scheduledFor: '2026-08-26T00:00:00.000Z', contractVersion: 2, kind: 'knowledge_targets',
+      contentSelection: { kind: 'versioned', documentVersionRef: 'document-version:1' },
+      knowledgePointTargets: [{ knowledgePointRef: 'knowledge-point:3', bindingRef: 'course-content-binding:4' }],
+    }
+    await handler.dispatch(command)
+    const replay = await handler.dispatch(command)
+    assert.equal(calls[0][0], 'resolve')
+    assert.equal(calls[1][0], 'claim')
+    assert.equal(calls[0][1].requestFingerprintV2, calls[1][1].requestFingerprintV2)
+    assert.equal(calls.length, 2)
+    assert.equal(replay.replayed, true)
+    assert.equal(store.publications[0].resolutionRef, resolution.resolutionRef)
+    assert.equal(store.targets.length, 2)
+    assert.equal(store.targets[0].targets[0].knowledgePointRef, 'knowledge-point:3')
+  } finally {
+    if (previous === undefined) delete process.env.TEACHER_INTERVENTION_V2_MODE
+    else process.env.TEACHER_INTERVENTION_V2_MODE = previous
+  }
 })
 
 test('teacher publishes an authorized filtered group or one learner without creating tasks for the rest of the class', async () => {

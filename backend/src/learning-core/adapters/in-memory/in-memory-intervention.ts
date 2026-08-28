@@ -443,6 +443,9 @@ export class InMemoryIntervention implements Intervention {
   async dispatch(command: import('../../public/v1').ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
+  async dispatch(command: import('../../public/v1').CancelTeacherTaskPublicationCommand): Promise<Extract<import('../../public/v1').TeacherTaskV2Outcome, { kind: 'teacher_task_publication_cancelled' }>>
+  async dispatch(command: import('../../public/v1').AddTeacherTaskPrivateNoteCommand): Promise<Extract<import('../../public/v1').TeacherTaskV2Outcome, { kind: 'teacher_task_private_note_added' }>>
+  async dispatch(command: import('../../public/v1').AdvanceTeacherTaskFollowUpCommand): Promise<Extract<import('../../public/v1').TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
@@ -453,6 +456,11 @@ export class InMemoryIntervention implements Intervention {
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   async progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
+  async progress(query: import('../../public/v1').TeacherTaskRecoveryQuery): Promise<import('../../public/v1').TeacherTaskRecoveryProgress>
+  async progress(query: import('../../public/v1').AuthorizedTeacherTaskHistoryQuery): Promise<import('../../public/v1').AuthorizedTeacherTaskHistoryProgress>
+  async progress(query: import('../../public/v1').TeacherTaskFollowUpQuery): Promise<import('../../public/v1').TeacherTaskFollowUpProgress>
+  async progress(query: import('../../public/v1').ParentSharedFeedbackDeliveriesQuery): Promise<import('../../public/v1').ParentSharedFeedbackDeliveriesProgress>
+  async progress(query: import('../../public/v1').AuthorizedTeacherTaskHistoryDetailQuery): Promise<import('../../public/v1').AuthorizedTeacherTaskHistoryDetailProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress>
   async progress(query: InterventionProgressQuery): Promise<InterventionProgress> {
     return this.handler.progress(query)
