@@ -586,6 +586,12 @@ ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、
 
 ## 变更规则
 
+### ParentTaskSummary calendar_future
+
+- `GET /parent/children/:childId/learning-calendar/future` 不接受 query，返回服务端 `{ todayLocalDate, throughLocalDate, days, overdue, futureScope }`；`days` 固定七个 Shanghai 本地日期且只含 pending 数。
+- 日期与 overdue 详情分别只接受 `futureScope` 和可选 cursor；日期 item 不含 localDate，overdue item 必含原计划 localDate。三路均为 `private, no-store`，token 绑定 parent、learner、policy/timezone、today/through、revision、asOf 和查询分区；每页重新授权并在 reader 前检查过期 scope。
+- 兼容窗：#57 历史日历路由与语义保持不变；在 #119 合并、前端消费前本新接口可无人消费。本票不含 Schema、migration 或数据变更；回滚为普通代码回滚，新 future 路由不可用而历史日历仍保持可用。
+
 1. 先修改本契约，标明兼容窗、数据迁移与回滚。
 2. 同次更新 `TESTS.md` 的 Interface 特征测试和 `REGRESSION.md` 的下游命令。
 3. 破坏性路由、存储或语义变更必须新建 ADR；兼容窗结束前不删旧入口。

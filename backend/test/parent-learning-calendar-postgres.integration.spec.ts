@@ -3,6 +3,15 @@ import * as assert from 'node:assert/strict'
 import { PrismaClient } from '@prisma/client'
 import { PrismaParentTaskCalendarReader } from '../src/learning-core/intervention/adapters/prisma/prisma-parent-task-summary-readers'
 
+const issue63Url = validateIssue63Url()
+function validateIssue63Url() {
+  const value = process.env.ISSUE63_DATABASE_URL
+  if (!value) return undefined
+  const parsed = new URL(value)
+  if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1' || parsed.port !== '55472' || parsed.pathname !== '/issue63') throw new Error('ISSUE63_DATABASE_URL must target dedicated issue63 PostgreSQL')
+  return value
+}
+
 const url = validateUrl()
 function validateUrl() {
   const value = process.env.TEST_DATABASE_URL
@@ -73,6 +82,55 @@ test('opt-in PostgreSQL validates #57 Shanghai backfill expression, audit gate, 
     } finally { await prisma.user.delete({ where: { id: sparseUser.id } }) }
   } finally {
     if (userId) { await prisma.studyTasksDaily.deleteMany({ where: { userId } }); await prisma.learningCalendarRevision.deleteMany({ where: { learnerId: userId } }); await prisma.user.deleteMany({ where: { id: userId } }) }
+    await prisma.$disconnect()
+  }
+})
+
+test('opt-in PostgreSQL validates #63 future pending partition, revision invalidation and overdue composite keyset', { skip: !issue63Url }, async () => {
+  const prisma = new PrismaClient({ datasources: { db: { url: issue63Url } } })
+  const concurrentPrisma = new PrismaClient({ datasources: { db: { url: issue63Url } } })
+  const suffix = `${process.pid}${Date.now()}`.slice(-12)
+  let userId: number | undefined
+  try {
+    const user = await prisma.user.create({ data: { username: `issue63-${suffix}`, password: 'x', name: 'Issue63' } }); userId = user.id
+    const atShanghaiMidnight = (localDate: string) => new Date(Date.parse(`${localDate}T00:00:00.000Z`) - 8 * 60 * 60 * 1000)
+    const create = (localDate: string, status: 'pending' | 'completed' | 'skipped' = 'pending', title = localDate) => prisma.studyTasksDaily.create({ data: { userId: user.id, taskType: 'daily', title, status, taskDate: atShanghaiMidnight(localDate), learningLocalDate: localDate, learningTimezone: 'Asia/Shanghai', sortOrder: 0 } })
+    await create('2026-08-27', 'pending', 'overdue')
+    await create('2026-08-28', 'pending', 'today')
+    const moved = await create('2026-08-29', 'pending', 'moved')
+    await create('2026-08-30', 'completed', 'completed')
+    await create('2026-08-31', 'skipped', 'skipped')
+    const finalized = await create('2026-08-31', 'pending', 'finalized concurrently')
+    const revision = (await prisma.learningCalendarRevision.findUniqueOrThrow({ where: { learnerId: user.id } })).revision
+    const reader = new PrismaParentTaskCalendarReader(prisma)
+    const scope = { timezone: 'Asia/Shanghai', policyVersion: 1, calendarRevision: revision, todayLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03' }
+    const initial = await reader.future({ learnerRef: `student:${user.id}`, scope })
+    assert.deepEqual(initial.overdue, { pending: 1 })
+    assert.deepEqual(initial.days, [{ localDate: '2026-08-28', pending: 1 }, { localDate: '2026-08-29', pending: 1 }, { localDate: '2026-08-31', pending: 1 }])
+    await Promise.all([
+      prisma.$transaction(tx => tx.studyTasksDaily.update({ where: { id: moved.id }, data: { taskDate: atShanghaiMidnight('2026-08-30'), learningLocalDate: '2026-08-30' } })),
+      concurrentPrisma.$transaction(tx => tx.studyTasksDaily.update({ where: { id: finalized.id }, data: { status: 'completed' } })),
+    ])
+    await assert.rejects(() => reader.future({ learnerRef: `student:${user.id}`, scope }), /学习日历已更新/)
+    const freshRevision = (await prisma.learningCalendarRevision.findUniqueOrThrow({ where: { learnerId: user.id } })).revision
+    const fresh = await reader.future({ learnerRef: `student:${user.id}`, scope: { ...scope, calendarRevision: freshRevision } })
+    assert.deepEqual(fresh.days, [{ localDate: '2026-08-28', pending: 1 }, { localDate: '2026-08-30', pending: 1 }])
+    const movedPage = await reader.futureDay({ learnerRef: `student:${user.id}`, scope: { ...scope, calendarRevision: freshRevision }, localDate: '2026-08-30', take: 51 })
+    assert.deepEqual(movedPage.map(item => item.taskRef), [`daily-task:${moved.id}`])
+    const finalizedPage = await reader.futureDay({ learnerRef: `student:${user.id}`, scope: { ...scope, calendarRevision: freshRevision }, localDate: '2026-08-31', take: 51 })
+    assert.deepEqual(finalizedPage, [])
+    for (let index = 0; index < 52; index += 1) await create(index < 50 ? '2026-08-26' : '2026-08-27', 'pending', `keyset-${index}`)
+    const keysetRevision = (await prisma.learningCalendarRevision.findUniqueOrThrow({ where: { learnerId: user.id } })).revision
+    const keysetScope = { ...scope, calendarRevision: keysetRevision }
+    const first = await reader.futureOverdue({ learnerRef: `student:${user.id}`, scope: keysetScope, take: 51 })
+    assert.equal(first.length, 51)
+    const last = first.at(-1)!
+    const second = await reader.futureOverdue({ learnerRef: `student:${user.id}`, scope: keysetScope, after: { localDate: last.localDate, plannedAt: last.sort.plannedAt, taskId: last.sort.taskId }, take: 51 })
+    assert.equal(second.length, 2)
+    assert.ok(second.every(item => item.localDate >= last.localDate && item.taskRef !== last.taskRef))
+  } finally {
+    if (userId) { await prisma.studyTasksDaily.deleteMany({ where: { userId } }); await prisma.learningCalendarRevision.deleteMany({ where: { learnerId: userId } }); await prisma.user.deleteMany({ where: { id: userId } }) }
+    await concurrentPrisma.$disconnect()
     await prisma.$disconnect()
   }
 })

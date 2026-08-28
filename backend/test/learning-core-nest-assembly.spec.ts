@@ -228,6 +228,9 @@ test('a future Nest Module resolves ParentTaskSummary from LearningCoreNestModul
     assert.equal(typeof summary.read, 'function')
     assert.equal(typeof summary.calendarMonth, 'function')
     assert.equal(typeof summary.calendarDay, 'function')
+    assert.equal(typeof summary.calendarFuture, 'function')
+    assert.equal(typeof summary.calendarFutureDay, 'function')
+    assert.equal(typeof summary.calendarFutureOverdue, 'function')
   } finally {
     await application.close()
   }

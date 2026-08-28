@@ -273,6 +273,8 @@ export type LearningCalendarPolicyScope = {
   todayLocalDate: string
   /** The server-authoritative last calendar day. Clients must not infer this. */
   throughLocalDate: string
+  /** Server-authoritative final day for the seven-day parent future calendar. */
+  futureThroughLocalDate?: string
   earliestLocalDate: string
   policyVersion: number
   calendarRevision: number

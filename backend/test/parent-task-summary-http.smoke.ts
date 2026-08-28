@@ -28,6 +28,9 @@ test('parent task summary guards reach the real exceptions filter before the Lea
       return { days: [], calendarScope: 'opaque-scope' }
     },
     calendarDay: async () => ({ items: [], nextCursor: null }),
+    calendarFuture: async () => ({ todayLocalDate: '2026-08-28', throughLocalDate: '2026-09-03', days: [], overdue: { pending: 0 }, futureScope: 'opaque-scope' }),
+    calendarFutureDay: async () => ({ items: [], nextCursor: null }),
+    calendarFutureOverdue: async () => ({ items: [], nextCursor: null }),
   }
   const access: LearningAccess = {
     authorize: async () => { throw new Error('not used') },
@@ -81,6 +84,18 @@ test('parent task summary guards reach the real exceptions filter before the Lea
       assert.equal(response.status, status)
       assert.equal(response.headers.get('cache-control'), 'private, no-store')
     }
+    for (const path of [
+      '/api/parent/children/8/learning-calendar/future',
+      '/api/parent/children/8/learning-calendar/future/days/2026-08-28?futureScope=opaque-scope',
+      '/api/parent/children/8/learning-calendar/future/overdue?futureScope=opaque-scope',
+    ]) {
+      const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { headers: { authorization: `Bearer ${parentToken}` } })
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('cache-control'), 'private, no-store')
+    }
+    const invalidFuture = await fetch(`http://127.0.0.1:${address.port}/api/parent/children/8/learning-calendar/future?timezone=UTC`, { headers: { authorization: `Bearer ${parentToken}` } })
+    assert.equal(invalidFuture.status, 400)
+    assert.equal(invalidFuture.headers.get('cache-control'), 'private, no-store')
     assert.equal(sourceReads, 0)
   } finally {
     await app.close()

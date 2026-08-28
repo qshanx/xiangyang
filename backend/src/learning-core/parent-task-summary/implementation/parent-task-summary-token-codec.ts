@@ -5,7 +5,7 @@ type Binding = {
   actorId: `parent:${number}`
   role: 'parent'
   learnerRef: `student:${number}`
-  view: 'parent_task_summary' | 'calendar_month' | 'calendar_day'
+  view: 'parent_task_summary' | 'calendar_month' | 'calendar_day' | 'calendar_future' | 'calendar_future_day' | 'calendar_future_overdue'
 }
 
 type DestinationPayload = Binding & { type: 'destination'; taskRef: `daily-task:${number}` }
@@ -17,6 +17,8 @@ type CursorPayload = Binding & {
 }
 type CalendarScopePayload = Omit<Binding, 'view'> & { view: 'calendar_month'; type: 'calendar_scope'; month: string; throughLocalDate: string; timezone: string; policyVersion: number; calendarRevision: number; asOf: string; expiresAt: string }
 type CalendarCursorPayload = Omit<Binding, 'view'> & { view: 'calendar_day'; type: 'calendar_cursor'; month: string; localDate: string; throughLocalDate: string; timezone: string; policyVersion: number; calendarRevision: number; asOf: string; plannedAt: string; taskId: number; expiresAt: string }
+type FutureScopePayload = Omit<Binding, 'view'> & { view: 'calendar_future'; type: 'future_scope'; todayLocalDate: string; futureThroughLocalDate: string; timezone: string; policyVersion: number; calendarRevision: number; asOf: string; expiresAt: string }
+type FutureCursorPayload = Omit<Binding, 'view'> & { view: 'calendar_future_day' | 'calendar_future_overdue'; type: 'future_cursor'; todayLocalDate: string; futureThroughLocalDate: string; timezone: string; policyVersion: number; calendarRevision: number; asOf: string; partition: string; localDate?: string; plannedAt: string; taskId: number; expiresAt: string }
 
 export class ParentTaskSummaryTokenCodec {
   private readonly key: Buffer
@@ -67,14 +69,34 @@ export class ParentTaskSummaryTokenCodec {
     return { month: value.month, localDate: value.localDate, throughLocalDate: value.throughLocalDate, timezone: value.timezone, policyVersion: value.policyVersion, calendarRevision: value.calendarRevision, asOf: value.asOf, plannedAt: value.plannedAt, taskId: value.taskId }
   }
 
-  private seal(payload: DestinationPayload | CursorPayload | CalendarScopePayload | CalendarCursorPayload): string {
+  futureScope(binding: Omit<Binding, 'view'>, value: Omit<FutureScopePayload, keyof Binding | 'type' | 'view' | 'expiresAt'>): string {
+    return this.seal({ ...binding, view: 'calendar_future', type: 'future_scope', ...value, expiresAt: this.expiresAt() } as FutureScopePayload)
+  }
+
+  openFutureScope(ref: string, binding: Omit<Binding, 'view'>): Omit<FutureScopePayload, keyof Binding | 'type' | 'view' | 'expiresAt'> {
+    const value = this.open(ref, { ...binding, view: 'calendar_future' }, 'future_scope') as FutureScopePayload
+    if (!this.localDate(value.todayLocalDate) || !this.localDate(value.futureThroughLocalDate) || value.futureThroughLocalDate < value.todayLocalDate || !this.utc(value.asOf) || !this.active(value.expiresAt) || typeof value.timezone !== 'string' || !value.timezone || !Number.isSafeInteger(value.policyVersion) || value.policyVersion < 1 || !Number.isSafeInteger(value.calendarRevision) || value.calendarRevision < 1) this.invalid()
+    return { todayLocalDate: value.todayLocalDate, futureThroughLocalDate: value.futureThroughLocalDate, timezone: value.timezone, policyVersion: value.policyVersion, calendarRevision: value.calendarRevision, asOf: value.asOf }
+  }
+
+  futureCursor(binding: Omit<Binding, 'view'>, view: 'calendar_future_day' | 'calendar_future_overdue', value: Omit<FutureCursorPayload, keyof Binding | 'type' | 'view' | 'expiresAt'>): string {
+    return this.seal({ ...binding, view, type: 'future_cursor', ...value, expiresAt: this.expiresAt() } as FutureCursorPayload)
+  }
+
+  openFutureCursor(ref: string, binding: Omit<Binding, 'view'>, view: 'calendar_future_day' | 'calendar_future_overdue'): Omit<FutureCursorPayload, keyof Binding | 'type' | 'view' | 'expiresAt'> {
+    const value = this.open(ref, { ...binding, view }, 'future_cursor') as FutureCursorPayload
+    if (!this.localDate(value.todayLocalDate) || !this.localDate(value.futureThroughLocalDate) || !this.utc(value.asOf) || !this.active(value.expiresAt) || typeof value.partition !== 'string' || !value.partition || (value.localDate !== undefined && !this.localDate(value.localDate)) || !this.utc(value.plannedAt) || !Number.isSafeInteger(value.taskId) || value.taskId < 1 || typeof value.timezone !== 'string' || !value.timezone || !Number.isSafeInteger(value.policyVersion) || value.policyVersion < 1 || !Number.isSafeInteger(value.calendarRevision) || value.calendarRevision < 1) this.invalid()
+    return { todayLocalDate: value.todayLocalDate, futureThroughLocalDate: value.futureThroughLocalDate, timezone: value.timezone, policyVersion: value.policyVersion, calendarRevision: value.calendarRevision, asOf: value.asOf, partition: value.partition, ...(value.localDate ? { localDate: value.localDate } : {}), plannedAt: value.plannedAt, taskId: value.taskId }
+  }
+
+  private seal(payload: DestinationPayload | CursorPayload | CalendarScopePayload | CalendarCursorPayload | FutureScopePayload | FutureCursorPayload): string {
     const iv = randomBytes(12)
     const cipher = createCipheriv('aes-256-gcm', this.key, iv)
     const encrypted = Buffer.concat([cipher.update(JSON.stringify({ v: 1, ...payload }), 'utf8'), cipher.final()])
     return `pts1.${iv.toString('base64url')}.${encrypted.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}`
   }
 
-  private open(ref: string, binding: Binding, expected: 'destination' | 'cursor' | 'calendar_scope' | 'calendar_cursor'): unknown {
+  private open(ref: string, binding: Binding, expected: 'destination' | 'cursor' | 'calendar_scope' | 'calendar_cursor' | 'future_scope' | 'future_cursor'): unknown {
     if (typeof ref !== 'string' || !ref) this.invalid()
     const parts = ref.split('.')
     if (parts.length !== 4 || parts[0] !== 'pts1' || parts.some(part => !part)) this.invalid()

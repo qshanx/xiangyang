@@ -29,10 +29,23 @@ export type ParentTaskCalendarDayFact = {
   sort: { plannedAt: string; taskId: number }
 }
 
+export type ParentTaskCalendarFutureScope = {
+  timezone: string
+  policyVersion: number
+  calendarRevision: number
+  todayLocalDate: string
+  futureThroughLocalDate: string
+}
+export type ParentTaskCalendarFutureFact = Omit<ParentTaskCalendarDayFact, 'status'> & { status: 'pending' }
+export type ParentTaskCalendarFutureSummary = { days: Array<{ localDate: string; pending: number }>; overdue: { pending: number } }
+
 /** Intervention 的只读日历 source；它不授予授权、也不修改任务。 */
 export interface ParentTaskCalendarReader {
   month(input: { learnerRef: `student:${number}`; scope: ParentTaskCalendarScope }): Promise<ParentTaskCalendarMonthFact[]>
   day(input: { learnerRef: `student:${number}`; scope: ParentTaskCalendarScope; localDate: string; after?: { plannedAt: string; taskId: number }; take: 51 }): Promise<ParentTaskCalendarDayFact[]>
+  future(input: { learnerRef: `student:${number}`; scope: ParentTaskCalendarFutureScope }): Promise<ParentTaskCalendarFutureSummary>
+  futureDay(input: { learnerRef: `student:${number}`; scope: ParentTaskCalendarFutureScope; localDate: string; after?: { plannedAt: string; taskId: number }; take: 51 }): Promise<ParentTaskCalendarFutureFact[]>
+  futureOverdue(input: { learnerRef: `student:${number}`; scope: ParentTaskCalendarFutureScope; after?: { localDate: string; plannedAt: string; taskId: number }; take: 51 }): Promise<ParentTaskCalendarFutureFact[]>
 }
 
 export type ParentTaskReminderFact = {

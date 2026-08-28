@@ -18,10 +18,16 @@ import type {
   ParentTaskSummaryDetail,
   ParentTaskSummaryItem,
   CalendarDayQuery,
+  CalendarFutureDayQuery,
+  CalendarFutureOverdueQuery,
+  CalendarFutureQuery,
   CalendarMonthQuery,
   ParentTaskCalendarDayPage,
   ParentTaskCalendarItem,
   ParentTaskCalendarMonth,
+  ParentTaskCalendarFuture,
+  ParentTaskCalendarFuturePage,
+  ParentTaskCalendarFutureOverduePage,
   ReadParentTaskSummaryQuery,
 } from '../public/v1'
 import { ParentTaskSummaryTokenCodec } from './parent-task-summary-token-codec'
@@ -38,6 +44,30 @@ export class ParentTaskSummaryHandler implements ParentTaskSummary {
     private readonly calendarPolicy?: LearningCalendarPolicy,
     private readonly calendar?: ParentTaskCalendarReader,
   ) {}
+
+  async calendarFuture(query: CalendarFutureQuery): Promise<ParentTaskCalendarFuture> {
+    this.assertQuery(query)
+    await this.authorize(query)
+    const policy = await this.requireCalendarPolicy().scope({ learnerRef: query.learnerRef, occurredAt: query.context.occurredAt })
+    const scope = this.futureScope(policy)
+    const result = await this.requireCalendar().future({ learnerRef: query.learnerRef, scope })
+    const dates = this.futureDates(scope.todayLocalDate, scope.futureThroughLocalDate)
+    const pending = new Map<string, number>()
+    for (const day of result.days) {
+      if (!dates.includes(day.localDate) || !Number.isSafeInteger(day.pending) || day.pending < 0 || pending.has(day.localDate)) throw new LearningCoreError('dependency_unavailable', '未来学习日历摘要不完整')
+      pending.set(day.localDate, day.pending)
+    }
+    if (!result.overdue || !Number.isSafeInteger(result.overdue.pending) || result.overdue.pending < 0) throw new LearningCoreError('dependency_unavailable', '未来学习日历逾期摘要不完整')
+    return { todayLocalDate: scope.todayLocalDate, throughLocalDate: scope.futureThroughLocalDate, days: dates.map(localDate => ({ localDate, pending: pending.get(localDate) || 0 })), overdue: { pending: result.overdue.pending }, futureScope: this.tokens.futureScope(this.calendarBinding(query), { ...scope, asOf: query.context.occurredAt }) }
+  }
+
+  async calendarFutureDay(query: CalendarFutureDayQuery): Promise<ParentTaskCalendarFuturePage> {
+    return this.calendarFuturePage(query, 'day')
+  }
+
+  async calendarFutureOverdue(query: CalendarFutureOverdueQuery): Promise<ParentTaskCalendarFutureOverduePage> {
+    return this.calendarFuturePage(query, 'overdue') as Promise<ParentTaskCalendarFutureOverduePage>
+  }
 
   async calendarMonth(query: CalendarMonthQuery): Promise<ParentTaskCalendarMonth> {
     this.assertQuery(query)
@@ -179,6 +209,39 @@ export class ParentTaskSummaryHandler implements ParentTaskSummary {
   }
 
   private calendarBinding(query: Pick<ListParentTaskSummariesQuery, 'actor' | 'learnerRef'>) { return { actorId: query.actor.actorId, role: 'parent' as const, learnerRef: query.learnerRef } }
+  private futureScope(policy: Awaited<ReturnType<LearningCalendarPolicy['scope']>>) {
+    if (policy.timezone !== 'Asia/Shanghai' || !this.localDate(policy.todayLocalDate) || !this.localDate(policy.futureThroughLocalDate || '') || this.daysBetween(policy.todayLocalDate, policy.futureThroughLocalDate!) !== 6) throw new LearningCoreError('dependency_unavailable', '未来学习日历策略不完整')
+    return { timezone: policy.timezone, policyVersion: policy.policyVersion, calendarRevision: policy.calendarRevision, todayLocalDate: policy.todayLocalDate, futureThroughLocalDate: policy.futureThroughLocalDate! }
+  }
+  private async calendarFuturePage(query: CalendarFutureDayQuery | CalendarFutureOverdueQuery, partition: 'day' | 'overdue'): Promise<ParentTaskCalendarFuturePage | ParentTaskCalendarFutureOverduePage> {
+    this.assertQuery(query)
+    if (typeof query.futureScope !== 'string' || !query.futureScope.trim() || (partition === 'day' && (!this.localDate((query as CalendarFutureDayQuery).localDate)))) throw new LearningCoreError('invalid_command', '未来学习日历请求无效')
+    await this.authorize(query)
+    const snapshot = this.tokens.openFutureScope(query.futureScope, this.calendarBinding(query))
+    const currentPolicy = await this.requireCalendarPolicy().scope({ learnerRef: query.learnerRef, occurredAt: query.context.occurredAt })
+    if (snapshot.timezone !== currentPolicy.timezone) throw new LearningCoreError('invalid_state', '未来学习日历已更新')
+    const current = this.futureScope(currentPolicy)
+    if (snapshot.timezone !== current.timezone || snapshot.policyVersion !== current.policyVersion || snapshot.calendarRevision !== current.calendarRevision || snapshot.todayLocalDate !== current.todayLocalDate || snapshot.futureThroughLocalDate !== current.futureThroughLocalDate) throw new LearningCoreError('invalid_state', '未来学习日历已更新')
+    const localDate = partition === 'day' ? (query as CalendarFutureDayQuery).localDate : undefined
+    if (localDate && !this.futureDates(current.todayLocalDate, current.futureThroughLocalDate).includes(localDate)) throw new LearningCoreError('invalid_command', '未来学习日历日期不可用')
+    const cursor = query.cursor === undefined ? undefined : this.tokens.openFutureCursor(query.cursor, this.calendarBinding(query), partition === 'day' ? 'calendar_future_day' : 'calendar_future_overdue')
+    if (cursor && (cursor.todayLocalDate !== snapshot.todayLocalDate || cursor.futureThroughLocalDate !== snapshot.futureThroughLocalDate || cursor.timezone !== snapshot.timezone || cursor.policyVersion !== snapshot.policyVersion || cursor.calendarRevision !== snapshot.calendarRevision || cursor.asOf !== snapshot.asOf || cursor.partition !== (localDate || 'overdue') || (partition === 'day' ? cursor.localDate !== localDate : !cursor.localDate))) throw new LearningCoreError('invalid_command', '未来学习日历分页游标无效')
+    const calendar = this.requireCalendar()
+    const facts = partition === 'day'
+      ? await calendar.futureDay({ learnerRef: query.learnerRef, scope: current, localDate: localDate!, ...(cursor ? { after: { plannedAt: cursor.plannedAt, taskId: cursor.taskId } } : {}), take: 51 })
+      : await calendar.futureOverdue({ learnerRef: query.learnerRef, scope: current, ...(cursor ? { after: { localDate: cursor.localDate!, plannedAt: cursor.plannedAt, taskId: cursor.taskId } } : {}), take: 51 })
+    if (facts.length > 51) throw new LearningCoreError('dependency_unavailable', '未来学习日历分页不完整')
+    const page = facts.slice(0, 50)
+    for (const fact of page) this.safeFutureFact(fact, current, partition, localDate)
+    const last = page.at(-1)
+    return { items: page.map(fact => ({ ...(partition === 'overdue' ? { localDate: fact.localDate } : {}), safeTitle: this.safeTitle(fact.taskType), taskType: fact.taskType, status: fact.status, plannedAt: fact.plannedAt, ...(fact.dueAt ? { dueAt: fact.dueAt } : {}) })), nextCursor: facts.length === 51 && last ? this.tokens.futureCursor(this.calendarBinding(query), partition === 'day' ? 'calendar_future_day' : 'calendar_future_overdue', { ...snapshot, partition: localDate || 'overdue', localDate: partition === 'day' ? localDate! : last.localDate, plannedAt: last.sort.plannedAt, taskId: last.sort.taskId }) : null }
+  }
+  private safeFutureFact(fact: import('../../public/v1').ParentTaskCalendarFutureFact, scope: { todayLocalDate: string; futureThroughLocalDate: string }, partition: 'day' | 'overdue', localDate?: string): void {
+    this.safeCalendarFact(fact, fact.localDate)
+    if (fact.status !== 'pending' || (partition === 'day' && fact.localDate !== localDate) || (partition === 'overdue' && !(fact.localDate < scope.todayLocalDate))) throw new LearningCoreError('dependency_unavailable', '未来学习日历任务不完整')
+  }
+  private futureDates(today: string, through: string): string[] { return Array.from({ length: 7 }, (_, index) => new Date(Date.parse(`${today}T00:00:00.000Z`) + index * 86_400_000).toISOString().slice(0, 10)).filter(value => value <= through) }
+  private daysBetween(start: string, end: string): number { return Math.round((Date.parse(`${end}T00:00:00.000Z`) - Date.parse(`${start}T00:00:00.000Z`)) / 86_400_000) }
   private requireCalendarPolicy(): LearningCalendarPolicy { if (!this.calendarPolicy) throw new LearningCoreError('dependency_unavailable', '学习日历策略暂时不可用'); return this.calendarPolicy }
   private requireCalendar(): ParentTaskCalendarReader { if (!this.calendar) throw new LearningCoreError('dependency_unavailable', '学习日历任务暂时不可用'); return this.calendar }
   private month(value: string): boolean { return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) }
