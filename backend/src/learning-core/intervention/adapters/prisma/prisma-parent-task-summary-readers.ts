@@ -32,6 +32,9 @@ type CalendarTaskRow = {
   sourceId: number | null
 }
 type PublicationRow = { scheduledFor: Date; dueAt: Date | null }
+type FuturePartition =
+  | { kind: 'day'; localDate: string; after?: { plannedAt: string; taskId: number } }
+  | { kind: 'overdue'; after?: { localDate: string; plannedAt: string; taskId: number } }
 
 export class PrismaParentTaskSummaryReminderReader implements ParentTaskSummaryReminderReader {
   constructor(private readonly prisma: PrismaClient) {}
@@ -225,7 +228,111 @@ export class PrismaParentTaskCalendarReader implements ParentTaskCalendarReader 
       return facts
     } catch (error) { if (error instanceof LearningCoreError) throw error; throw new LearningCoreError('dependency_unavailable', '学习日历暂时无法读取') }
   }
+  async future(input: Parameters<NonNullable<ParentTaskCalendarReader['future']>>[0]) {
+    const learnerId = this.id(input.learnerRef)
+    try {
+      await this.assertReady(learnerId, input.scope.calendarRevision)
+      await this.assertFutureFacts(learnerId, input.scope)
+      await this.assertAllFutureSources(learnerId, input.scope)
+      const rows = await (this.prisma as any).$queryRawUnsafe(
+        `SELECT "learning_local_date" AS "learningLocalDate", COUNT(*)::integer AS "pending"
+           FROM "study_tasks_daily"
+          WHERE "user_id" = $1 AND "status" = 'pending' AND "learning_timezone" = $3 AND "learning_local_date" <= $2
+          GROUP BY "learning_local_date" ORDER BY "learning_local_date" ASC`,
+        learnerId, input.scope.futureThroughLocalDate, input.scope.timezone,
+      ) as Array<{ learningLocalDate: string; pending: number }>
+      let overdue = 0
+      const days: Array<{ localDate: string; pending: number }> = []
+      for (const row of rows) {
+        if (!this.localDate(row.learningLocalDate) || !Number.isSafeInteger(row.pending) || row.pending < 1) throw new LearningCoreError('dependency_unavailable', '未来学习日历汇总不完整')
+        if (row.learningLocalDate < input.scope.todayLocalDate) overdue += row.pending
+        else days.push({ localDate: row.learningLocalDate, pending: row.pending })
+      }
+      await this.assertRevision(learnerId, input.scope.calendarRevision)
+      return { days, overdue: { pending: overdue } }
+    } catch (error) { if (error instanceof LearningCoreError) throw error; throw new LearningCoreError('dependency_unavailable', '未来学习日历暂时无法读取') }
+  }
+  async futureDay(input: Parameters<NonNullable<ParentTaskCalendarReader['futureDay']>>[0]) {
+    return this.futureFacts(input, { kind: 'day', localDate: input.localDate, ...(input.after ? { after: input.after } : {}) })
+  }
+  async futureOverdue(input: Parameters<NonNullable<ParentTaskCalendarReader['futureOverdue']>>[0]) {
+    return this.futureFacts(input, { kind: 'overdue', ...(input.after ? { after: input.after } : {}) })
+  }
+  private async futureFacts(input: { learnerRef: `student:${number}`; scope: import('../../public/v1').ParentTaskCalendarFutureScope; take: 51 }, partition: FuturePartition) {
+    const learnerId = this.id(input.learnerRef)
+    if (input.take !== 51) throw new LearningCoreError('invalid_command', '未来学习日历分页无效')
+    try {
+      await this.assertReady(learnerId, input.scope.calendarRevision)
+      await this.assertFutureFacts(learnerId, input.scope)
+      await this.assertAllFutureSources(learnerId, input.scope)
+      const where = partition.kind === 'day'
+        ? { learningLocalDate: partition.localDate, ...(partition.after ? { OR: [{ taskDate: { gt: new Date(partition.after.plannedAt) } }, { taskDate: new Date(partition.after.plannedAt), id: { gt: partition.after.taskId } }] } : {}) }
+        : { learningLocalDate: { lt: input.scope.todayLocalDate }, ...(partition.after ? { OR: [{ learningLocalDate: { gt: partition.after.localDate } }, { learningLocalDate: partition.after.localDate, taskDate: { gt: new Date(partition.after.plannedAt) } }, { learningLocalDate: partition.after.localDate, taskDate: new Date(partition.after.plannedAt), id: { gt: partition.after.taskId } }] } : {}) }
+      const rows = await (this.prisma.studyTasksDaily as any).findMany({
+        where: { userId: learnerId, learningTimezone: input.scope.timezone, status: 'pending', ...where },
+        select: { id: true, learningLocalDate: true, learningTimezone: true, taskType: true, status: true, taskDate: true, sourceType: true, sourceId: true }, orderBy: [{ learningLocalDate: 'asc' }, { taskDate: 'asc' }, { id: 'asc' }], take: 51,
+      }) as CalendarTaskRow[]
+      const dueAt = await this.futureTeacherDueAt(rows)
+      const facts = await Promise.all(rows.map(async row => {
+        if (!this.localDate(row.learningLocalDate) || row.learningTimezone !== input.scope.timezone || row.status !== 'pending' || !['practice', 'review', 'lesson', 'daily'].includes(row.taskType) || this.taskLocalDate(row.taskDate, input.scope.timezone) !== row.learningLocalDate) throw new LearningCoreError('dependency_unavailable', '未来学习日历日期事实不一致')
+        return { taskRef: `daily-task:${row.id}` as `daily-task:${number}`, localDate: row.learningLocalDate, taskType: row.taskType as ParentTaskCalendarDayFact['taskType'], status: 'pending' as const, plannedAt: row.taskDate.toISOString(), dueAt: dueAt.get(row.id) || null, sort: { plannedAt: row.taskDate.toISOString(), taskId: row.id } }
+      }))
+      await this.assertRevision(learnerId, input.scope.calendarRevision)
+      return facts
+    } catch (error) { if (error instanceof LearningCoreError) throw error; throw new LearningCoreError('dependency_unavailable', '未来学习日历暂时无法读取') }
+  }
   private id(ref: string): number { const id = readCanonicalNumericLearningRef(ref, 'student'); if (id === null) throw new LearningCoreError('invalid_command', '学习日历引用无效'); return id }
+  private async assertFutureFacts(learnerId: number, scope: import('../../public/v1').ParentTaskCalendarFutureScope): Promise<void> {
+    const malformed = await (this.prisma as any).$queryRawUnsafe(
+      `SELECT "id" FROM "study_tasks_daily" WHERE "user_id" = $1 AND ("id" <= 0 OR "learning_local_date" <= $2 OR to_char(("task_date" AT TIME ZONE 'UTC') AT TIME ZONE $3, 'YYYY-MM-DD') <= $2) AND ("id" <= 0 OR "learning_timezone" IS DISTINCT FROM $3 OR "task_type" NOT IN ('practice','review','lesson','daily') OR "status" NOT IN ('pending','completed','skipped') OR "learning_local_date" IS DISTINCT FROM to_char(("task_date" AT TIME ZONE 'UTC') AT TIME ZONE $3, 'YYYY-MM-DD')) LIMIT 1`,
+      learnerId, scope.futureThroughLocalDate, scope.timezone,
+    )
+    if (malformed.length) throw new LearningCoreError('dependency_unavailable', '未来学习日历事实不完整')
+  }
+  private async assertAllFutureSources(learnerId: number, scope: import('../../public/v1').ParentTaskCalendarFutureScope): Promise<void> {
+    const malformed = await (this.prisma as any).$queryRawUnsafe(`
+      SELECT t."id" FROM "study_tasks_daily" t
+      LEFT JOIN "teacher_task_publications" p ON t."source_type" = 'teacher_assignment' AND p."id" = t."source_id"
+      LEFT JOIN "learning_plan_items" i ON t."source_type" = 'learning_plan_item' AND i."id" = t."source_id"
+      LEFT JOIN "learning_plan_versions" v ON v."id" = i."plan_version_id"
+      LEFT JOIN "family_agreements" f ON t."source_type" = 'family_agreement' AND f."id" = t."source_id"
+      LEFT JOIN "learning_evidence_records" e ON t."source_type" = 'spaced_retest' AND e."id" = t."source_id"
+      WHERE t."user_id" = $1
+        AND (t."id" <= 0 OR t."learning_local_date" <= $2 OR to_char((t."task_date" AT TIME ZONE 'UTC') AT TIME ZONE $3, 'YYYY-MM-DD') <= $2)
+        AND (
+          t."source_type" IS NULL AND t."source_id" IS NOT NULL
+          OR t."source_type" IN ('recommendation','weak_point','auto_generate') AND t."source_id" IS NOT NULL AND t."source_id" <= 0
+          OR t."source_type" NOT IN ('recommendation','weak_point','auto_generate','teacher_assignment','spaced_retest','learning_plan_item','family_agreement')
+          OR t."source_type" IN ('teacher_assignment','spaced_retest','learning_plan_item','family_agreement') AND (t."source_id" IS NULL OR t."source_id" <= 0)
+          OR t."source_type" = 'teacher_assignment' AND (p."id" IS NULL OR p."task_type" IS DISTINCT FROM t."task_type" OR p."scheduled_for" IS DISTINCT FROM t."task_date")
+          OR t."source_type" = 'learning_plan_item' AND (i."id" IS NULL OR v."learner_id" IS DISTINCT FROM t."user_id" OR i."materialized_task_id" IS DISTINCT FROM t."id" OR i."scheduled_for" IS DISTINCT FROM t."task_date" OR t."task_type" IS DISTINCT FROM CASE i."source_type" WHEN 'unmastered_reinforcement' THEN 'practice' WHEN 'course_next_lesson' THEN 'lesson' WHEN 'teacher_assignment' THEN 'daily' WHEN 'spaced_retest' THEN 'daily' WHEN 'family_agreement' THEN 'daily' WHEN 'student_choice' THEN 'daily' ELSE '' END)
+          OR t."source_type" = 'family_agreement' AND (f."id" IS NULL OR f."learner_id" IS DISTINCT FROM t."user_id" OR f."status" IS DISTINCT FROM 'confirmed' OR f."materialized_task_id" IS DISTINCT FROM t."id" OR f."confirmed_for" IS DISTINCT FROM t."task_date" OR t."task_type" IS DISTINCT FROM CASE f."candidate_snapshot"->>'sourceType' WHEN 'unmastered_reinforcement' THEN 'practice' WHEN 'course_next_lesson' THEN 'lesson' WHEN 'teacher_assignment' THEN 'daily' WHEN 'spaced_retest' THEN 'daily' WHEN 'family_agreement' THEN 'daily' WHEN 'student_choice' THEN 'daily' ELSE '' END)
+          OR t."source_type" = 'spaced_retest' AND (
+            e."id" IS NULL OR e."learner_id" IS DISTINCT FROM t."user_id" OR e."behavior_type" IS DISTINCT FROM 'teachback_submitted' OR e."source_type" IS DISTINCT FROM 'teachback'
+            OR e."source_ref" !~ '^teachback:micro-assessment:((([a-z][a-z0-9-]*):[1-9][0-9]*)|([1-9][0-9]*)(-([1-9][0-9]*)|:([^:[:space:]]+)))$'
+            OR e."result"->>'status' IS DISTINCT FROM 'completed' OR (e."result"->>'score')::numeric IS DISTINCT FROM 100 OR (e."result"->>'correct')::boolean IS NOT TRUE
+            OR t."task_type" <> 'review' OR cardinality(e."knowledge_point_refs") = 0
+            OR EXISTS (SELECT 1 FROM unnest(e."knowledge_point_refs") kp WHERE kp !~ '^knowledge-point:[1-9][0-9]*$')
+            OR (SELECT count(*) FROM "learning_evidence_records" s WHERE s."learner_id" = t."user_id" AND s."behavior_type" = 'retest_scheduled' AND s."source_type" = 'task' AND s."source_ref" = ('daily-task:' || t."id")) <> 1
+            OR NOT EXISTS (SELECT 1 FROM "learning_evidence_records" s JOIN "learning_evidence_records" m ON m."learner_id" = t."user_id" AND m."behavior_type" = 'practice_submitted' AND m."source_type" = 'practice' AND m."correlation_id" = e."correlation_id" WHERE s."learner_id" = t."user_id" AND s."behavior_type" = 'retest_scheduled' AND s."source_type" = 'task' AND s."source_ref" = ('daily-task:' || t."id") AND s."correlation_id" = e."correlation_id" AND s."causation_id" = ('learning-evidence:' || t."source_id") AND COALESCE(s."evidence"->'refs','[]'::jsonb) ? ('learning-evidence:' || t."source_id") AND s."result"->>'earliestAt' = to_char(t."task_date" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AND (s."result"->>'latestAt')::timestamptz > (s."result"->>'earliestAt')::timestamptz AND s."occurred_at" < (s."result"->>'earliestAt')::timestamptz AND e."source_ref" = ('teachback:' || m."source_ref") AND e."causation_id" = ('learning-evidence:' || m."id") AND m."knowledge_point_refs" @> e."knowledge_point_refs" AND m."knowledge_point_refs" <@ e."knowledge_point_refs" AND m."result"->>'status' = 'completed' AND (m."result"->>'correct')::boolean IS TRUE AND (m."result"->>'score')::numeric = 100 AND m."source_ref" IN (SELECT ref FROM jsonb_array_elements_text(COALESCE(e."evidence"->'refs','[]'::jsonb)) ref WHERE ref ~ '^micro-assessment:((([a-z][a-z0-9-]*):[1-9][0-9]*)|([1-9][0-9]*)(-([1-9][0-9]*)|:([^:[:space:]]+)))$') AND jsonb_array_length(COALESCE(m."evidence"->'refs','[]'::jsonb)) = 3 AND (SELECT count(DISTINCT q) FROM jsonb_array_elements_text(COALESCE(m."evidence"->'refs','[]'::jsonb)) q) = 3 AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(COALESCE(m."evidence"->'refs','[]'::jsonb)) q WHERE q !~ '^question:[1-9][0-9]*$') AND EXISTS (SELECT 1 FROM unnest(s."content_refs") shared JOIN unnest(e."content_refs") initial ON initial = shared JOIN unnest(m."content_refs") practice ON practice = shared WHERE shared ~ '^lesson:[1-9][0-9]*$'))
+          )
+        ) LIMIT 1`, learnerId, scope.futureThroughLocalDate, scope.timezone)
+    if (malformed.length) throw new LearningCoreError('dependency_unavailable', '未来学习日历来源不完整')
+  }
+  private async futureTeacherDueAt(rows: CalendarTaskRow[]): Promise<Map<number, string | null>> {
+    const teacherRows = rows.filter(row => row.sourceType === 'teacher_assignment')
+    if (teacherRows.some(row => !Number.isSafeInteger(row.sourceId) || row.sourceId === null || row.sourceId < 1)) throw new LearningCoreError('dependency_unavailable', '未来学习日历教师任务不完整')
+    const ids = teacherRows.map(row => row.sourceId).filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0)
+    if (!teacherRows.length) return new Map()
+    const publications = await (this.prisma as any).teacherTaskPublication.findMany({ where: { id: { in: ids } }, select: { id: true, dueAt: true } })
+    const dueAtBySourceId = new Map<number, string | null>(publications.map((row: any): [number, string | null] => [row.id, row.dueAt ? row.dueAt.toISOString() : null]))
+    const dueAtByTaskId = new Map<number, string | null>()
+    for (const row of teacherRows) {
+      if (!Number.isSafeInteger(row.sourceId) || row.sourceId === null || row.sourceId < 1 || !dueAtBySourceId.has(row.sourceId)) throw new LearningCoreError('dependency_unavailable', '未来学习日历教师任务不完整')
+      dueAtByTaskId.set(row.id, dueAtBySourceId.get(row.sourceId) || null)
+    }
+    return dueAtByTaskId
+  }
   private async assertReady(learnerId: number, revision: number): Promise<void> {
     const audit = await (this.prisma as any).learningCalendarBackfillAudit.findUnique({ where: { id: 1 }, select: { completedAt: true, policyVersion: true, timezone: true, taskCount: true, verifiedTaskCount: true } })
     if (!audit?.completedAt || audit.policyVersion !== 1 || audit.timezone !== 'Asia/Shanghai' || audit.taskCount !== audit.verifiedTaskCount) throw new LearningCoreError('dependency_unavailable', '学习日历回填尚未完成')

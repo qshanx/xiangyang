@@ -18,7 +18,8 @@ export class LearningCalendarPolicyHandler {
       throw new LearningCoreError('dependency_unavailable', '学习日历依赖暂时不可用')
     }
     const [year, month] = day.localDate.slice(0, 7).split('-').map(Number)
-    return { timezone: day.timezone, todayLocalDate: day.localDate, throughLocalDate: day.localDate, earliestLocalDate: new Date(Date.UTC(year, month - 7, 1)).toISOString().slice(0, 10), policyVersion: 1, calendarRevision: storedRevision }
+    const futureThroughLocalDate = new Date(Date.UTC(year, month - 1, Number(day.localDate.slice(8)) + 6)).toISOString().slice(0, 10)
+    return { timezone: day.timezone, todayLocalDate: day.localDate, throughLocalDate: day.localDate, futureThroughLocalDate, earliestLocalDate: new Date(Date.UTC(year, month - 7, 1)).toISOString().slice(0, 10), policyVersion: 1, calendarRevision: storedRevision }
   }
 
   async localDate(input: { learnerRef: `student:${number}`; occurredAt: string }) {
