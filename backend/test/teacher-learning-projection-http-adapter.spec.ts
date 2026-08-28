@@ -8,6 +8,9 @@ import type {
   LearningProjectionResult,
   Intervention,
 } from '../src/learning-core/public/v1'
+import { InMemoryLearningAccessAudit } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-audit'
+import { InMemoryLearningAccessRelations } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-relations'
+import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
 import { TeacherLearningProjectionController } from '../src/teacher/teacher-learning-projection.controller'
 
 const UNUSED_ACCESS: LearningAccess = {
@@ -16,6 +19,10 @@ const UNUSED_ACCESS: LearningAccess = {
   listAuthorizedClasses: async () => { throw new Error('not_used') },
   listBoundLearners: async () => { throw new Error('not_used') },
   changeRelation: async () => { throw new Error('not_used') },
+}
+
+const UNUSED_RELATION_CHANGES = {
+  change: async (): Promise<never> => { throw new Error('not_used') },
 }
 
 test('a teacher lists authorized classes through the access seam', async () => {
@@ -39,6 +46,80 @@ test('a teacher lists authorized classes through the access seam', async () => {
   }), { classes: [], auditRef: 'learning-access-audit:91' })
   assert.equal(queries[0].capability, 'teacher_class_context.read')
   assert.deepEqual(queries[0].actor, { actorId: 'teacher:21', role: 'teacher' })
+})
+
+test('the authorized-class Adapter rejects a non-teacher before reading LearningAccess', async () => {
+  let accessReads = 0
+  const access: LearningAccess = {
+    ...UNUSED_ACCESS,
+    listAuthorizedClasses: async () => {
+      accessReads += 1
+      throw new Error('must_not_read')
+    },
+  }
+  const controller = new TeacherLearningProjectionController(
+    { read: async () => { throw new Error('not_used') } },
+    access,
+    UNUSED_INTERVENTION,
+  )
+
+  await assert.rejects(
+    () => controller.listAuthorizedClasses({ user: { id: 3, roles: ['parent'] }, headers: {} }),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 403,
+  )
+  assert.equal(accessReads, 0)
+})
+
+test('the authorized-class HTTP Adapter maps invalid input to invalid_command', async () => {
+  const controller = new TeacherLearningProjectionController(
+    { read: async () => { throw new Error('not_used') } },
+    new LearningAccessHandler(
+      new InMemoryLearningAccessRelations(),
+      new InMemoryLearningAccessAudit(),
+      UNUSED_RELATION_CHANGES,
+    ),
+    UNUSED_INTERVENTION,
+  )
+
+  await assert.rejects(
+    () => controller.listAuthorizedClasses({
+      user: { id: 0, roles: ['teacher'] },
+      headers: { 'x-request-id': 'request:invalid-actor', 'x-correlation-id': 'correlation:invalid-actor' },
+    }),
+    (error: unknown) => error instanceof HttpException
+      && error.getStatus() === 400
+      && assert.deepEqual(error.getResponse(), {
+        code: 'invalid_command',
+        message: 'Teacher class context query is invalid',
+      }) === undefined,
+  )
+})
+
+test('the authorized-class HTTP Adapter maps relation failure to dependency_unavailable', async () => {
+  const relations = new InMemoryLearningAccessRelations()
+  relations.listAuthorizedClasses = async () => { throw new Error('database details must not escape') }
+  const controller = new TeacherLearningProjectionController(
+    { read: async () => { throw new Error('not_used') } },
+    new LearningAccessHandler(
+      relations,
+      new InMemoryLearningAccessAudit(),
+      UNUSED_RELATION_CHANGES,
+    ),
+    UNUSED_INTERVENTION,
+  )
+
+  await assert.rejects(
+    () => controller.listAuthorizedClasses({
+      user: { id: 21, roles: ['teacher'] },
+      headers: { 'x-request-id': 'request:dependency', 'x-correlation-id': 'correlation:dependency' },
+    }),
+    (error: unknown) => error instanceof HttpException
+      && error.getStatus() === 503
+      && assert.deepEqual(error.getResponse(), {
+        code: 'dependency_unavailable',
+        message: 'Teacher class context is unavailable',
+      }) === undefined,
+  )
 })
 
 const UNUSED_INTERVENTION = {

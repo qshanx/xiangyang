@@ -126,7 +126,7 @@ test('parent task summary capability authorizes active guardian bindings and aud
   assert.equal((await access.authorize({ actor: { actorId: 'parent:12', role: 'parent' }, capability: 'parent_task_summary.read', learnerRef: 'student:8', context })).decision, 'allow')
   assert.equal((await access.authorize({ actor: { actorId: 'parent:13', role: 'parent' }, capability: 'parent_task_summary.read', learnerRef: 'student:8', context })).decision, 'deny')
   assert.deepEqual(audit.entries().map(record => (record as any).decision.decision), ['allow', 'deny'])
-  assert.deepEqual(audit.entries().map(record => record.query.capability), ['parent_task_summary.read', 'parent_task_summary.read'])
+  assert.deepEqual(audit.entries().map(record => (record as any).query.capability), ['parent_task_summary.read', 'parent_task_summary.read'])
 })
 
 test('a shared account parent role reads only its own guardian summary as shared_self', async () => {
@@ -715,4 +715,293 @@ test('a head teacher lists authorized classes including an empty class through t
     ],
     auditRef: 'learning-access-audit:1',
   })
+})
+
+test('invalid authorized-class inputs fail before relation reads and audit only a canonical teacher actor', async () => {
+  let relationReads = 0
+  const audit = new InMemoryLearningAccessAudit()
+  const relations = new InMemoryLearningAccessRelations()
+  relations.listAuthorizedClasses = async () => {
+    relationReads += 1
+    throw new Error('must not read invalid input')
+  }
+  const access = new LearningAccessHandler(relations, audit, UNUSED_RELATION_CHANGES)
+  const context = {
+    requestId: 'request:invalid-classes',
+    correlationId: 'correlation:invalid-classes',
+    occurredAt: '2026-08-28T08:00:00.000Z',
+  }
+
+  await assert.rejects(access.listAuthorizedClasses({
+    actor: { actorId: 'teacher:21', role: 'student' },
+    capability: 'teacher_class_context.read',
+    context,
+  } as any), (error: any) => error?.code === 'invalid_command')
+  assert.equal(relationReads, 0)
+  assert.deepEqual((audit.entries()[0] as any), {
+    actorRef: 'teacher:21',
+    actorRole: 'teacher',
+    capability: 'teacher_class_context.read',
+    context,
+    decision: 'deny',
+    outcome: 'invalid_input',
+    reasonCode: 'invalid_input',
+    classRefs: [],
+  })
+
+  await assert.rejects(access.listAuthorizedClasses({
+    actor: { actorId: 'not-a-teacher-ref', role: 'teacher' },
+    capability: 'teacher_class_context.read',
+    context,
+  } as any), (error: any) => error?.code === 'invalid_command')
+  assert.equal(relationReads, 0)
+  assert.equal(audit.entries().length, 1)
+})
+
+test('inactive, non-teacher, and subject-only actors are denied with an empty class audit', async () => {
+  const scenarios = [
+    {
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher' as const], active: false }],
+      teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'class:5', learnerCount: 0, assignmentRole: 'head_teacher' as const }],
+    },
+    {
+      actors: [{ actorRef: 'teacher:21', roles: ['student' as const], active: true }],
+      teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'class:5', learnerCount: 0, assignmentRole: 'head_teacher' as const }],
+    },
+    {
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher' as const], active: true }],
+      teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'class:5', learnerCount: 2, assignmentRole: 'subject' as const }],
+    },
+    {
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher' as const], active: true }],
+      teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'class:5', learnerCount: 2, assignmentRole: 'head_teacher' as const, active: false }],
+    },
+  ]
+
+  for (const seed of scenarios) {
+    const audit = new InMemoryLearningAccessAudit()
+    const access = new LearningAccessHandler(
+      new InMemoryLearningAccessRelations(seed),
+      audit,
+      UNUSED_RELATION_CHANGES,
+    )
+    await assert.rejects(access.listAuthorizedClasses({
+      actor: { actorId: 'teacher:21', role: 'teacher' },
+      capability: 'teacher_class_context.read',
+      context: {
+        requestId: 'request:denied-classes',
+        correlationId: 'correlation:denied-classes',
+        occurredAt: '2026-08-28T08:00:00.000Z',
+      },
+    }), (error: any) => error?.code === 'forbidden')
+    assert.deepEqual((audit.entries()[0] as any), {
+      actorRef: 'teacher:21',
+      actorRole: 'teacher',
+      capability: 'teacher_class_context.read',
+      context: {
+        requestId: 'request:denied-classes',
+        correlationId: 'correlation:denied-classes',
+        occurredAt: '2026-08-28T08:00:00.000Z',
+      },
+      decision: 'deny',
+      outcome: 'forbidden',
+      reasonCode: 'not_head_teacher',
+      classRefs: [],
+    })
+  }
+})
+
+test('authorized-class relation and audit failures stay unavailable with redacted audit attempts', async () => {
+  const query = {
+    actor: { actorId: 'teacher:21', role: 'teacher' as const },
+    capability: 'teacher_class_context.read' as const,
+    context: {
+      requestId: 'request:class-dependency',
+      correlationId: 'correlation:class-dependency',
+      occurredAt: '2026-08-28T08:00:00.000Z',
+    },
+  }
+  const dependencyAudit = new InMemoryLearningAccessAudit()
+  const failingRelations = new InMemoryLearningAccessRelations()
+  failingRelations.listAuthorizedClasses = async () => { throw new Error('relation details must not escape') }
+  await assert.rejects(
+    new LearningAccessHandler(failingRelations, dependencyAudit, UNUSED_RELATION_CHANGES)
+      .listAuthorizedClasses(query),
+    (error: any) => error?.code === 'dependency_unavailable',
+  )
+  assert.deepEqual((dependencyAudit.entries()[0] as any), {
+    actorRef: 'teacher:21',
+    actorRole: 'teacher',
+    capability: 'teacher_class_context.read',
+    context: query.context,
+    decision: 'deny',
+    outcome: 'dependency_failure',
+    reasonCode: 'dependency_failure',
+    classRefs: [],
+  })
+
+  const auditAttempts: any[] = []
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+      teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'class:5', learnerCount: 0, assignmentRole: 'head_teacher' }],
+    }),
+    { record: async entry => { auditAttempts.push(entry); throw new Error('audit details must not escape') } },
+    UNUSED_RELATION_CHANGES,
+  )
+  await assert.rejects(
+    access.listAuthorizedClasses(query),
+    (error: any) => error?.code === 'dependency_unavailable',
+  )
+  assert.equal(auditAttempts.length, 1)
+  assert.equal(auditAttempts[0].outcome, 'allowed')
+  assert.deepEqual(auditAttempts[0].classRefs, ['class:5'])
+})
+
+test('authorized-class operational logs use fixed event codes without raw request or relation data', async () => {
+  const logged: unknown[][] = []
+  const originalConsoleError = console.error
+  console.error = (...args: unknown[]) => { logged.push(args) }
+  const context = {
+    requestId: 'RAW_BODY_REQUEST_SECRET',
+    correlationId: 'RAW_BODY_CORRELATION_SECRET',
+    occurredAt: '2026-08-28T08:00:00.000Z',
+  }
+  const query = {
+    actor: { actorId: 'teacher:21', role: 'teacher' as const },
+    capability: 'teacher_class_context.read' as const,
+    context,
+    rawBody: 'RAW_BODY_SECRET',
+  }
+  const failingAudit = { record: async () => { throw new Error('RAW_AUDIT_SECRET') } }
+  const scenarios = [
+    {
+      event: 'invalid_input_actor_unresolved',
+      run: () => new LearningAccessHandler(
+        new InMemoryLearningAccessRelations(),
+        failingAudit,
+        UNUSED_RELATION_CHANGES,
+      ).listAuthorizedClasses({ ...query, actor: { actorId: 'RAW_ACTOR_SECRET', role: 'teacher' } } as any),
+    },
+    {
+      event: 'invalid_input_audit_failed',
+      run: () => new LearningAccessHandler(
+        new InMemoryLearningAccessRelations(),
+        failingAudit,
+        UNUSED_RELATION_CHANGES,
+      ).listAuthorizedClasses({
+        ...query,
+        context: { ...context, occurredAt: 'RAW_INVALID_CONTEXT_SECRET' },
+      } as any),
+    },
+    {
+      event: 'dependency_failure_audit_failed',
+      run: () => {
+        const relations = new InMemoryLearningAccessRelations()
+        relations.listAuthorizedClasses = async () => { throw new Error('RAW_DEPENDENCY_SECRET') }
+        return new LearningAccessHandler(relations, failingAudit, UNUSED_RELATION_CHANGES)
+          .listAuthorizedClasses(query)
+      },
+    },
+    {
+      event: 'forbidden_audit_failed',
+      run: () => new LearningAccessHandler(
+        new InMemoryLearningAccessRelations({
+          actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: false }],
+          teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'class:5', className: 'RAW_CLASSES_SECRET', learnerCount: 1, assignmentRole: 'head_teacher' }],
+        }),
+        failingAudit,
+        UNUSED_RELATION_CHANGES,
+      ).listAuthorizedClasses(query),
+    },
+    {
+      event: 'invalid_state_audit_failed',
+      run: () => new LearningAccessHandler(
+        new InMemoryLearningAccessRelations({
+          actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+          teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'RAW_CLASSES_SECRET', className: '坏关系', learnerCount: 1, assignmentRole: 'head_teacher' }],
+        }),
+        failingAudit,
+        UNUSED_RELATION_CHANGES,
+      ).listAuthorizedClasses(query),
+    },
+    {
+      event: 'allow_audit_failed',
+      run: () => new LearningAccessHandler(
+        new InMemoryLearningAccessRelations({
+          actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+          teachingClasses: [{ instructorRef: 'teacher:21', classRef: 'class:5', className: 'RAW_CLASSES_SECRET', learnerCount: 1, assignmentRole: 'head_teacher' }],
+        }),
+        failingAudit,
+        UNUSED_RELATION_CHANGES,
+      ).listAuthorizedClasses(query),
+    },
+  ]
+
+  try {
+    for (const scenario of scenarios) {
+      if (scenario.event === 'invalid_input_audit_failed') {
+        await assert.rejects(
+          scenario.run(),
+          (error: any) => error?.code === 'dependency_unavailable',
+        )
+      } else {
+        await assert.rejects(scenario.run())
+      }
+    }
+  } finally {
+    console.error = originalConsoleError
+  }
+
+  assert.deepEqual(logged, scenarios.map(({ event }) => [
+    `[learning_access.list_authorized_classes] ${event}`,
+  ]))
+  const serializedLogs = JSON.stringify(logged)
+  for (const secret of [
+    'RAW_ACTOR_SECRET',
+    'RAW_BODY_SECRET',
+    'RAW_BODY_REQUEST_SECRET',
+    'RAW_BODY_CORRELATION_SECRET',
+    'RAW_CLASSES_SECRET',
+    'RAW_DEPENDENCY_SECRET',
+    'RAW_AUDIT_SECRET',
+    'RAW_INVALID_CONTEXT_SECRET',
+  ]) assert.equal(serializedLogs.includes(secret), false)
+})
+
+test('authorized classes reject malformed or conflicting relations and deduplicate identical class refs', async () => {
+  const query = {
+    actor: { actorId: 'teacher:21', role: 'teacher' as const },
+    capability: 'teacher_class_context.read' as const,
+    context: {
+      requestId: 'request:class-integrity',
+      correlationId: 'correlation:class-integrity',
+      occurredAt: '2026-08-28T08:00:00.000Z',
+    },
+  }
+  for (const teachingClasses of [
+    [{ instructorRef: 'teacher:21', classRef: 'invalid-ref', className: '坏关系', learnerCount: 1, assignmentRole: 'head_teacher' as const }],
+    [
+      { instructorRef: 'teacher:21', classRef: 'class:5', className: '一班', learnerCount: 1, assignmentRole: 'head_teacher' as const },
+      { instructorRef: 'teacher:21', classRef: 'class:5', className: '冲突班名', learnerCount: 2, assignmentRole: 'head_teacher' as const },
+    ],
+  ]) {
+    const audit = new InMemoryLearningAccessAudit()
+    const access = new LearningAccessHandler(new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+      teachingClasses,
+    }), audit, UNUSED_RELATION_CHANGES)
+    await assert.rejects(access.listAuthorizedClasses(query), (error: any) => error?.code === 'invalid_state')
+    assert.equal((audit.entries()[0] as any).outcome, 'invalid_state')
+    assert.deepEqual((audit.entries()[0] as any).classRefs, [])
+  }
+
+  const audit = new InMemoryLearningAccessAudit()
+  const duplicate = { instructorRef: 'teacher:21', classRef: 'class:5', className: '一班', learnerCount: 1, assignmentRole: 'head_teacher' as const }
+  const result = await new LearningAccessHandler(new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+    teachingClasses: [duplicate, { ...duplicate }],
+  }), audit, UNUSED_RELATION_CHANGES).listAuthorizedClasses(query)
+  assert.equal(result.classes.length, 1)
+  assert.deepEqual((audit.entries()[0] as any).classRefs, ['class:5'])
 })

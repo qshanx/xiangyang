@@ -42,7 +42,7 @@ export type AuthorizedLearnerListResult = {
 }
 
 export type AuthorizedClassListQuery = {
-  actor: ActorContext
+  actor: { actorId: string; role: 'teacher' }
   capability: 'teacher_class_context.read'
   context: LearningAccessContext
 }

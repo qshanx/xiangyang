@@ -533,6 +533,7 @@ interface LearnerInsightReader {
 ```ts
 interface LearningAccess {
   authorize(query: AuthorizationQuery): Promise<AuthorizationDecision>
+  listAuthorizedClasses(query: AuthorizedClassListQuery): Promise<AuthorizedClassListResult>
 }
 ```
 
@@ -542,8 +543,9 @@ interface LearningAccess {
 - 存量 `ParentChild` 已回填为 active 兼容投影；新关系通过 `LearningAccess.changeRelation` 的申请、学生/管理员确认或拒绝、解绑状态机变更。待确认不授权，解绑后兼容投影立即失效。
 - 任课教师班级范围由 `ClassTeacher + 启用 Class + 启用 ClassStudent` 证明。当前生产 Adapter 只允许 `head_teacher` 的班级摘要；现有 `TeacherProfile.subjects` 只是全局教师学科列表，不能证明具体班级的任课学科，因此 `subject`、`assistant` 在新增可审计的班级—教师—学科关系前默认拒绝。单一教学项目关系不会自动扩大为对学生全部画像的访问。
 - 允许和拒绝都追加 `AuditLog`，决策返回不透明 `auditRef`。拒绝理由固定为 `not_authorized`，不用“学生不存在”“未绑定”等差异结果暴露关系。
-- 非规范 actor/learner 引用、未知 capability、空追踪标识或不能按 UTC ISO 毫秒格式完整往返的时间在访问任何存储前抛出 `LEARNING_ACCESS_INVALID_REQUEST`；这是受信任调用方编程错误，不是可忽略的 deny 决策。
-- 关系读取或审计写入失败时不会返回 allow，而是抛出稳定 `LEARNING_ACCESS_UNAVAILABLE`；Prisma 错误和数据库细节不进入公共 Interface。
+- `authorize` 与其他既有用例中，非规范 actor/learner 引用、未知 capability、空追踪标识或不能按 UTC ISO 毫秒格式完整往返的时间仍在访问任何存储前抛出 `LEARNING_ACCESS_INVALID_REQUEST`；这是受信任调用方编程错误，不是可忽略的 deny 决策。
+- `listAuthorizedClasses` 是受审计的窄例外：shape 校验仍先于关系读取；若教师 actor 可 canonicalize，则先持久记录 `invalid_input`、`classRefs=[]` 再以 `LearningCoreError(code='invalid_command')` 失败，若 actor 无法 canonicalize 则不访问存储，只输出不含输入的固定运维事件。教师 HTTP Adapter 将该错误稳定映射为 `invalid_command`/400；关系读取或该用例审计写入失败统一为 `dependency_unavailable`/503，既有 `forbidden`/403 与 `invalid_state`/409 语义保持不变。
+- `authorize` 与其他既有用例的关系读取或审计写入失败仍不会返回 allow，而是抛出稳定 `LEARNING_ACCESS_UNAVAILABLE`；Prisma 错误和数据库细节不进入公共 Interface。
 - 管理员在显式的受审计特授流程落地前默认拒绝。学生、家长与教师画像 HTTP Adapter 都调用该授权链，但角色 Controller 仍不得直接读取 Insight；本轮无 Schema migration。详见 ADR-0005。
 
 ## P4-D LearningProjection 与学生/家长/教师 HTTP Adapter 契约

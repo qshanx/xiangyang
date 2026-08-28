@@ -282,20 +282,24 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
 })
 
 test('the Prisma-backed public seam lists authorized classes including zero-student classes', async () => {
+  const actorQueries: any[] = []
   const classQueries: any[] = []
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
     new PrismaLearningAccessRelations({
       user: {
-        findMany: async () => [{ id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] }],
+        findMany: async (args: any) => {
+          actorQueries.push(args)
+          return [{ id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] }]
+        },
       },
       parentChild: { findUnique: async () => null, findMany: async () => [] },
       classTeacher: {
         findMany: async (args: any) => {
           classQueries.push(args)
           return [
-            { classId: 5, role: 'head_teacher', class: { name: '一班', _count: { students: 2 } } },
-            { classId: 9, role: 'head_teacher', class: { name: '二班', _count: { students: 0 } } },
+            { classId: 5, role: 'head_teacher', teacher: { id: 21, status: 1 }, class: { name: '一班', _count: { students: 2 } } },
+            { classId: 9, role: 'head_teacher', teacher: { id: 21, status: 1 }, class: { name: '二班', _count: { students: 0 } } },
           ]
         },
       },
@@ -323,8 +327,47 @@ test('the Prisma-backed public seam lists authorized classes including zero-stud
     ],
     auditRef: 'learning-access-audit:61',
   })
-  assert.deepEqual(classQueries[0].where, { teacherId: 21, role: 'head_teacher', class: { status: 1 } })
+  assert.deepEqual(classQueries[0].where, {
+    teacherId: 21,
+    role: 'head_teacher',
+    teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } },
+    class: { status: 1 },
+  })
+  assert.deepEqual(classQueries[0].select.teacher, { select: { id: true, status: true } })
+  assert.equal(actorQueries.length, 0)
+  assert.equal(classQueries.length, 1)
+  assert.deepEqual(classQueries[0].select.class.select._count.select.students.where, {
+    status: 1,
+    student: { status: 1, roles: { some: { role: { name: 'student' } } } },
+  })
   assert.deepEqual(auditWrites[0].data.afterValue.classRefs, ['class:5', 'class:9'])
+  assert.equal(auditWrites[0].data.afterValue.outcome, 'allowed')
+})
+
+test('the Prisma class source authorizes actor and classes in one bounded relation query', async () => {
+  let userQueries = 0
+  const classQueries: any[] = []
+  const auditWrites: any[] = []
+  const access = new LearningAccessHandler(new PrismaLearningAccessRelations({
+    user: { findMany: async () => { userQueries += 1; return [] } },
+    parentChild: { findUnique: async () => null, findMany: async () => [] },
+    classTeacher: { findMany: async (args: any) => { classQueries.push(args); return [] } },
+  }), new PrismaLearningAccessAudit({
+    auditLog: { create: async (args: any) => { auditWrites.push(args); return { id: 62 } } },
+  }), UNUSED_RELATION_CHANGES)
+  await assert.rejects(access.listAuthorizedClasses({
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'teacher_class_context.read',
+    context: { requestId: 'request:prisma-deny', correlationId: 'correlation:prisma-deny', occurredAt: '2026-08-28T08:00:00.000Z' },
+  }), (error: any) => error?.code === 'forbidden')
+  assert.equal(userQueries, 0)
+  assert.equal(classQueries.length, 1)
+  assert.deepEqual(classQueries[0].where.teacher, {
+    status: 1,
+    roles: { some: { role: { name: 'teacher' } } },
+  })
+  assert.equal(auditWrites[0].data.afterValue.outcome, 'forbidden')
+  assert.deepEqual(auditWrites[0].data.afterValue.classRefs, [])
 })
 
 test('the Prisma-backed roster lists active students from head-teacher classes and audits the refs', async () => {

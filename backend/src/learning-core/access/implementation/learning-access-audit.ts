@@ -1,9 +1,9 @@
 import type {
   AuthorizedLearnerListQuery,
-  AuthorizedClassListQuery,
   BoundLearnerListQuery,
   AuthorizationDecision,
   AuthorizationQuery,
+  LearningAccessContext,
 } from '../public/v1'
 
 export type UnauditedAuthorizationDecision = AuthorizationDecision extends infer Decision
@@ -23,8 +23,13 @@ export type LearningAccessAuditRecord =
       learnerRefs: string[]
     }
   | {
-      query: AuthorizedClassListQuery
+      actorRef: string
+      actorRole: 'teacher'
+      capability: 'teacher_class_context.read'
+      context: LearningAccessContext
       decision: 'allow' | 'deny'
+      outcome: 'allowed' | 'forbidden' | 'invalid_input' | 'invalid_state' | 'dependency_failure'
+      reasonCode: 'authorized' | 'not_head_teacher' | 'invalid_input' | 'invalid_relation' | 'dependency_failure'
       classRefs: string[]
     }
 

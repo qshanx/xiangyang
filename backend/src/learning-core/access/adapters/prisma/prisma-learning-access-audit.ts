@@ -15,7 +15,7 @@ export class PrismaLearningAccessAudit implements LearningAccessAudit {
 
   async record(entry: LearningAccessAuditRecord): Promise<string> {
     if ('classRefs' in entry) {
-      const actorId = this.readId(entry.query.actor.actorId, 'teacher')
+      const actorId = this.readId(entry.actorRef, 'teacher')
       if (!actorId) throw new Error('learning_access_invalid_audit_reference')
       const audit = await this.store.auditLog.create({
         data: {
@@ -26,12 +26,14 @@ export class PrismaLearningAccessAudit implements LearningAccessAudit {
           action: 'list_authorized_classes',
           afterValue: {
             decision: entry.decision,
-            capability: entry.query.capability,
-            actorRole: 'teacher',
+            outcome: entry.outcome,
+            reasonCode: entry.reasonCode,
+            capability: entry.capability,
+            actorRole: entry.actorRole,
             classRefs: entry.classRefs,
-            requestId: entry.query.context.requestId,
-            correlationId: entry.query.context.correlationId,
-            occurredAt: entry.query.context.occurredAt,
+            requestId: entry.context.requestId,
+            correlationId: entry.context.correlationId,
+            occurredAt: entry.context.occurredAt,
           },
           isSuspicious: entry.decision === 'deny' ? 1 : 0,
         },

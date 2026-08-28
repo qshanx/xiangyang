@@ -30,6 +30,7 @@ type InstructorAssignmentRow = {
 type AuthorizedClassRow = {
   classId: number
   role: string
+  teacher: { id: number; status: number }
   class?: { name: string; _count: { students: number } }
 }
 
@@ -191,19 +192,17 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
   async listAuthorizedClasses(actorRef: string): Promise<LearningAccessClassListState> {
     const actor = this.readRef(actorRef, 'teacher')
     if (!actor) return { actorActive: false, actorRoles: [], classes: [] }
-    const users = await this.store.user.findMany({
-      where: { id: { in: [actor.id] } },
-      select: { id: true, status: true, roles: { select: { role: { select: { name: true } } } } },
-    })
-    const actorUser = users[0]
-    const roles = (actorUser?.roles ?? [])
-      .map(item => item.role.name)
-      .filter((role): role is ActorContext['role'] => actorRoles.has(role as ActorContext['role']))
     const rows = await this.store.classTeacher.findMany({
-      where: { teacherId: actor.id, role: 'head_teacher', class: { status: 1 } },
+      where: {
+        teacherId: actor.id,
+        role: 'head_teacher',
+        teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } },
+        class: { status: 1 },
+      },
       select: {
         classId: true,
         role: true,
+        teacher: { select: { id: true, status: true } },
         class: {
           select: {
             name: true,
@@ -222,9 +221,10 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       },
       orderBy: { classId: 'asc' },
     }) as AuthorizedClassRow[]
+    const actorAuthorized = rows.some(row => row.teacher.id === actor.id && row.teacher.status === 1)
     return {
-      actorActive: actorUser?.status === 1,
-      actorRoles: roles,
+      actorActive: actorAuthorized,
+      actorRoles: actorAuthorized ? ['teacher'] : [],
       classes: rows.flatMap(row => row.role === 'head_teacher' && row.class ? [{
         classRef: `class:${row.classId}`,
         displayName: row.class.name,

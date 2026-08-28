@@ -39,6 +39,7 @@ type InMemoryLearningAccessSeed = {
     className?: string
     learnerCount: number
     assignmentRole: 'head_teacher' | 'subject'
+    active?: boolean
   }>
 }
 
@@ -206,7 +207,7 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
   async listAuthorizedClasses(actorRef: string): Promise<LearningAccessClassListState> {
     const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
     const classes = (this.seed.teachingClasses ?? []).flatMap(item => {
-      if (item.instructorRef !== actorRef || item.assignmentRole !== 'head_teacher') return []
+      if (item.instructorRef !== actorRef || item.assignmentRole !== 'head_teacher' || item.active === false) return []
       return [{
         classRef: item.classRef,
         displayName: item.className ?? item.classRef,
