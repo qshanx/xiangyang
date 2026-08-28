@@ -6,11 +6,15 @@ process.env.JWT_SECRET ??= 'parent-task-summary-test-secret'
 
 import { LearningCoreError, type LearningAccess } from '../src/learning-core/public/v1'
 import type {
+  ParentTaskCalendarReader,
+  ParentTaskCalendarDayFact,
+  ParentTaskCalendarMonthFact,
   ParentTaskCurrentFact,
   ParentTaskReminderFact,
   ParentTaskSummaryReminderReader,
   ParentTaskSummaryTaskReader,
 } from '../src/learning-core/public/v1'
+import type { LearningCalendarPolicy } from '../src/learning-core/plan/public/v1'
 import { ParentTaskSummaryHandler } from '../src/learning-core/parent-task-summary/implementation/parent-task-summary-handler'
 import { ParentTaskSummaryTokenCodec } from '../src/learning-core/parent-task-summary/implementation/parent-task-summary-token-codec'
 
@@ -165,3 +169,80 @@ test('cursor preserves asOf and numeric tuple tie breaker without raw task refer
 function errorCode(code: string) {
   return (error: unknown) => error instanceof LearningCoreError && error.code === code
 }
+
+test('calendar month and day expose only canonical scheduled facts without reminder dependence', async () => {
+  const policy: LearningCalendarPolicy = {
+    scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
+    localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+  }
+  const months: ParentTaskCalendarMonthFact[] = [
+    { localDate: '2026-08-02', planned: 2, completed: 1, pending: 1, skipped: 0 },
+  ]
+  const days: ParentTaskCalendarDayFact[] = [
+    { taskRef: 'daily-task:10', localDate: '2026-08-02', taskType: 'practice', status: 'completed', plannedAt: '2026-08-02T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-02T00:00:00.000Z', taskId: 10 } },
+  ]
+  const calendars: ParentTaskCalendarReader = {
+    month: async () => months,
+    day: async () => days,
+  }
+  const fixture = new ParentTaskSummaryHandler(allowAccess(), reader([]).value, taskReader().value,
+    new ParentTaskSummaryTokenCodec('issue-57-test-secret'), policy, calendars)
+  const month = await fixture.calendarMonth({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', month: '2026-08', context })
+  assert.deepEqual(month.days, months)
+  assert.equal(JSON.stringify(month).includes('daily-task:'), false)
+  const detail = await fixture.calendarDay({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', localDate: '2026-08-02', calendarScope: month.calendarScope, context })
+  assert.deepEqual(detail.items, [{ safeTitle: '练习任务', taskType: 'practice', status: 'completed', plannedAt: '2026-08-02T00:00:00.000Z' }])
+  assert.equal(detail.nextCursor, null)
+  days[0] = { ...days[0], taskType: 'unknown' as any }
+  await assert.rejects(() => fixture.calendarDay({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', localDate: '2026-08-02', calendarScope: month.calendarScope, context }), errorCode('dependency_unavailable'))
+})
+
+test('calendar scope and cursor expire before a calendar source read', async () => {
+  let now = new Date('2026-08-28T08:00:00.000Z')
+  const policy: LearningCalendarPolicy = {
+    scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
+    localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+  }
+  let monthReads = 0; let dayReads = 0
+  const calendars: ParentTaskCalendarReader = {
+    month: async () => { monthReads += 1; return [{ localDate: '2026-08-02', planned: 1, completed: 1, pending: 0, skipped: 0 }] },
+    day: async () => { dayReads += 1; return [] },
+  }
+  const codec = new ParentTaskSummaryTokenCodec('issue-57-expiry-secret', () => now)
+  const fixture = new ParentTaskSummaryHandler(allowAccess(), reader([]).value, taskReader().value, codec, policy, calendars)
+  const scope = (await fixture.calendarMonth({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', month: '2026-08', context })).calendarScope
+  const cursor = codec.calendarCursor({ actorId: 'parent:1', role: 'parent', learnerRef: 'student:8' }, { month: '2026-08', localDate: '2026-08-02', throughLocalDate: '2026-08-28', timezone: 'Asia/Shanghai', policyVersion: 1, calendarRevision: 3, asOf: context.occurredAt, plannedAt: '2026-08-02T00:00:00.000Z', taskId: 10 })
+  now = new Date('2026-08-28T08:16:00.000Z')
+  await assert.rejects(() => fixture.calendarDay({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', localDate: '2026-08-02', calendarScope: scope, context }), errorCode('invalid_command'))
+  assert.throws(() => codec.openCalendarCursor(cursor, { actorId: 'parent:1', role: 'parent', learnerRef: 'student:8' }), errorCode('invalid_command'))
+  assert.equal(dayReads, 0)
+  assert.equal(monthReads, 1)
+})
+
+test('calendar day rejects a Gregorian-invalid or absent day before its day source', async () => {
+  const policy: LearningCalendarPolicy = {
+    scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
+    localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+  }
+  let dayReads = 0
+  const calendars: ParentTaskCalendarReader = { month: async () => [], day: async () => { dayReads += 1; return [] } }
+  const fixture = new ParentTaskSummaryHandler(allowAccess(), reader([]).value, taskReader().value, new ParentTaskSummaryTokenCodec('issue-57-day-secret'), policy, calendars)
+  const scope = new ParentTaskSummaryTokenCodec('issue-57-day-secret').calendarScope({ actorId: 'parent:1', role: 'parent', learnerRef: 'student:8' }, { month: '2026-08', throughLocalDate: '2026-08-28', timezone: 'Asia/Shanghai', policyVersion: 1, calendarRevision: 3, asOf: context.occurredAt })
+  await assert.rejects(() => fixture.calendarDay({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', localDate: '2026-02-30', calendarScope: scope, context }), errorCode('invalid_command'))
+  await assert.rejects(() => fixture.calendarDay({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', localDate: '2026-08-02', calendarScope: scope, context }), errorCode('not_found'))
+  assert.equal(dayReads, 0)
+})
+
+test('calendar scope closes future days before the month or day source', async () => {
+  const policy: LearningCalendarPolicy = {
+    scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-27', throughLocalDate: '2026-08-27', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 1 }),
+    localDate: async () => ({ localDate: '2026-08-27', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-26T16:00:00.000Z' }),
+  }
+  let monthReads = 0; let dayReads = 0
+  const calendars: ParentTaskCalendarReader = { month: async () => { monthReads += 1; return [] }, day: async () => { dayReads += 1; return [] } }
+  const fixture = new ParentTaskSummaryHandler(allowAccess(), reader([]).value, taskReader().value, new ParentTaskSummaryTokenCodec('issue-57-future-secret'), policy, calendars)
+  const scope = new ParentTaskSummaryTokenCodec('issue-57-future-secret').calendarScope({ actorId: 'parent:1', role: 'parent', learnerRef: 'student:8' }, { month: '2026-08', throughLocalDate: '2026-08-27', timezone: 'Asia/Shanghai', policyVersion: 1, calendarRevision: 1, asOf: context.occurredAt })
+  await assert.rejects(() => fixture.calendarDay({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', localDate: '2026-08-28', calendarScope: scope, context }), errorCode('invalid_command'))
+  assert.equal(monthReads, 0)
+  assert.equal(dayReads, 0)
+})

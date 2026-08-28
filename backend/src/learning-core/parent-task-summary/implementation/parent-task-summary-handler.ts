@@ -5,16 +5,23 @@ import {
   type LearningAccess,
 } from '../../public/v1'
 import type {
+  ParentTaskCalendarReader,
   ParentTaskCurrentFact,
   ParentTaskReminderFact,
   ParentTaskSummaryReminderReader,
   ParentTaskSummaryTaskReader,
 } from '../../public/v1'
+import type { LearningCalendarPolicy } from '../../plan/public/v1'
 import type {
   ListParentTaskSummariesQuery,
   ParentTaskSummary,
   ParentTaskSummaryDetail,
   ParentTaskSummaryItem,
+  CalendarDayQuery,
+  CalendarMonthQuery,
+  ParentTaskCalendarDayPage,
+  ParentTaskCalendarItem,
+  ParentTaskCalendarMonth,
   ReadParentTaskSummaryQuery,
 } from '../public/v1'
 import { ParentTaskSummaryTokenCodec } from './parent-task-summary-token-codec'
@@ -28,7 +35,51 @@ export class ParentTaskSummaryHandler implements ParentTaskSummary {
     private readonly reminders: ParentTaskSummaryReminderReader,
     private readonly tasks: ParentTaskSummaryTaskReader,
     private readonly tokens: ParentTaskSummaryTokenCodec,
+    private readonly calendarPolicy?: LearningCalendarPolicy,
+    private readonly calendar?: ParentTaskCalendarReader,
   ) {}
+
+  async calendarMonth(query: CalendarMonthQuery): Promise<ParentTaskCalendarMonth> {
+    this.assertQuery(query)
+    if (!this.month(query.month)) throw new LearningCoreError('invalid_command', '学习日历月份无效')
+    await this.authorize(query)
+    const policy = await this.requireCalendarPolicy().scope({ learnerRef: query.learnerRef, occurredAt: query.context.occurredAt })
+    if (!this.inWindow(query.month, policy.earliestLocalDate, policy.throughLocalDate) || policy.timezone !== 'Asia/Shanghai') {
+      throw new LearningCoreError('invalid_command', '学习日历月份不在可用范围')
+    }
+    const scope = { timezone: policy.timezone, policyVersion: policy.policyVersion, calendarRevision: policy.calendarRevision, month: query.month, throughLocalDate: policy.throughLocalDate }
+    const days = await this.requireCalendar().month({ learnerRef: query.learnerRef, scope })
+    const seen = new Set<string>()
+    for (const day of days) {
+      if (!this.localDate(day.localDate) || !day.localDate.startsWith(`${query.month}-`) || seen.has(day.localDate)
+        || !this.calendarCounts(day)) throw new LearningCoreError('dependency_unavailable', '学习日历摘要不完整')
+      seen.add(day.localDate)
+    }
+    return { days: days.map(day => ({ localDate: day.localDate, planned: day.planned, completed: day.completed, pending: day.pending, skipped: day.skipped })), calendarScope: this.tokens.calendarScope(this.calendarBinding(query), { ...scope, asOf: query.context.occurredAt }) }
+  }
+
+  async calendarDay(query: CalendarDayQuery): Promise<ParentTaskCalendarDayPage> {
+    this.assertQuery(query)
+    if (!this.localDate(query.localDate) || typeof query.calendarScope !== 'string' || !query.calendarScope.trim()) throw new LearningCoreError('invalid_command', '学习日历日期无效')
+    await this.authorize(query)
+    const scope = this.tokens.openCalendarScope(query.calendarScope, this.calendarBinding(query))
+    if (!query.localDate.startsWith(`${scope.month}-`)) throw new LearningCoreError('invalid_command', '学习日历日期不在月份范围')
+    const policy = await this.requireCalendarPolicy().scope({ learnerRef: query.learnerRef, occurredAt: query.context.occurredAt })
+    if (!this.inWindow(scope.month, policy.earliestLocalDate, policy.throughLocalDate) || policy.calendarRevision !== scope.calendarRevision || policy.policyVersion !== scope.policyVersion || policy.timezone !== scope.timezone || policy.throughLocalDate !== scope.throughLocalDate) throw new LearningCoreError('invalid_state', '学习日历已更新')
+    if (query.localDate > scope.throughLocalDate) throw new LearningCoreError('invalid_command', '学习日历日期尚不可用')
+    const cursor = query.cursor === undefined ? undefined : this.tokens.openCalendarCursor(query.cursor, this.calendarBinding(query))
+    if (cursor && (cursor.month !== scope.month || cursor.localDate !== query.localDate || cursor.throughLocalDate !== scope.throughLocalDate || cursor.calendarRevision !== scope.calendarRevision || cursor.asOf !== scope.asOf)) throw new LearningCoreError('invalid_command', '学习日历分页游标无效')
+    const calendar = this.requireCalendar()
+    const summary = await calendar.month({ learnerRef: query.learnerRef, scope })
+    if (!summary.some(day => day.localDate === query.localDate && this.calendarCounts(day))) throw new LearningCoreError('not_found', '学习日历日期不可用')
+    const read = await calendar.day({ learnerRef: query.learnerRef, scope, localDate: query.localDate, ...(cursor ? { after: { plannedAt: cursor.plannedAt, taskId: cursor.taskId } } : {}), take: 51 })
+    if (read.length > 51) throw new LearningCoreError('dependency_unavailable', '学习日历任务分页不完整')
+    const hasMore = read.length === 51
+    const facts = hasMore ? read.slice(0, 50) : read
+    for (const fact of facts) this.safeCalendarFact(fact, query.localDate)
+    const last = facts.length ? facts[facts.length - 1] : undefined
+    return { items: facts.map(({ taskType, status, plannedAt, dueAt }) => ({ safeTitle: this.safeTitle(taskType), taskType, status, plannedAt, ...(dueAt ? { dueAt } : {}) })), nextCursor: hasMore && last ? this.tokens.calendarCursor(this.calendarBinding(query), { ...scope, localDate: query.localDate, asOf: scope.asOf, plannedAt: last.sort.plannedAt, taskId: last.sort.taskId }) : null }
+  }
 
   async list(query: ListParentTaskSummariesQuery) {
     this.assertQuery(query)
@@ -126,6 +177,18 @@ export class ParentTaskSummaryHandler implements ParentTaskSummary {
   private binding(query: Pick<ListParentTaskSummariesQuery, 'actor' | 'learnerRef'>) {
     return { actorId: query.actor.actorId, role: 'parent' as const, learnerRef: query.learnerRef, view: VIEW }
   }
+
+  private calendarBinding(query: Pick<ListParentTaskSummariesQuery, 'actor' | 'learnerRef'>) { return { actorId: query.actor.actorId, role: 'parent' as const, learnerRef: query.learnerRef } }
+  private requireCalendarPolicy(): LearningCalendarPolicy { if (!this.calendarPolicy) throw new LearningCoreError('dependency_unavailable', '学习日历策略暂时不可用'); return this.calendarPolicy }
+  private requireCalendar(): ParentTaskCalendarReader { if (!this.calendar) throw new LearningCoreError('dependency_unavailable', '学习日历任务暂时不可用'); return this.calendar }
+  private month(value: string): boolean { return /^\d{4}-(0[1-9]|1[0-2])$/.test(value) }
+  private localDate(value: string): boolean { return /^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(value) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value }
+  private inWindow(month: string, earliest: string, today: string): boolean { return this.month(month) && month >= earliest.slice(0, 7) && month <= today.slice(0, 7) }
+  private calendarCounts(value: { planned: number; completed: number; pending: number; skipped: number }): boolean { return [value.planned, value.completed, value.pending, value.skipped].every(count => Number.isSafeInteger(count) && count >= 0) && value.planned === value.completed + value.pending + value.skipped }
+  private safeCalendarFact(fact: import('../../public/v1').ParentTaskCalendarDayFact, localDate: string): void {
+    if (!this.canonicalTaskRef(fact.taskRef) || fact.localDate !== localDate || !['practice', 'review', 'lesson', 'daily'].includes(fact.taskType) || !['pending', 'completed', 'skipped'].includes(fact.status) || !this.utc(fact.plannedAt) || (fact.dueAt !== null && !this.utc(fact.dueAt)) || !this.utc(fact.sort.plannedAt) || fact.sort.plannedAt !== fact.plannedAt || !Number.isSafeInteger(fact.sort.taskId) || fact.sort.taskId < 1) throw new LearningCoreError('dependency_unavailable', '学习日历任务不完整')
+  }
+  private safeTitle(taskType: ParentTaskCalendarItem['taskType']): ParentTaskCalendarItem['safeTitle'] { const title = ({ practice: '练习任务', review: '复习任务', lesson: '课程学习任务', daily: '每日学习任务' } as const)[taskType]; if (!title) throw new LearningCoreError('dependency_unavailable', '学习日历任务类型无效'); return title }
 
   private taskId(ref: string): number { return Number(ref.slice('daily-task:'.length)) }
   private canonicalTaskRef(value: string): value is `daily-task:${number}` { return /^daily-task:[1-9]\d*$/.test(value) && Number.isSafeInteger(this.taskId(value)) }

@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Param, Query, Req } from '@nestjs/common'
+import { Controller, Get, Header, Inject, Param, Query, Req } from '@nestjs/common'
 import {
   LearningCoreError,
   LEARNING_ACCESS,
@@ -18,6 +18,7 @@ export class ParentTaskSummaryController {
   ) {}
 
   @Get('task-summary-children')
+  @Header('Cache-Control', 'private, no-store')
   async children(@Req() req: any) {
     try {
       const result = await this.access.listBoundLearners({
@@ -36,6 +37,7 @@ export class ParentTaskSummaryController {
   }
 
   @Get('children/:childId/task-summaries')
+  @Header('Cache-Control', 'private, no-store')
   async list(@Param('childId') childId: string, @Query('cursor') cursor: unknown, @Req() req: any) {
     try {
       return await this.summaries.list({
@@ -49,7 +51,25 @@ export class ParentTaskSummaryController {
     }
   }
 
+  @Get('children/:childId/learning-calendar')
+  @Header('Cache-Control', 'private, no-store')
+  async calendarMonth(@Param('childId') childId: string, @Query() query: Record<string, unknown>, @Req() req: any) {
+    try {
+      return await this.summaries.calendarMonth({ actor: this.actor(req), learnerRef: this.learnerRef(childId), month: this.calendarMonthQuery(query), context: learningCoreHttpContext(req) })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Get('children/:childId/learning-calendar/days/:localDate')
+  @Header('Cache-Control', 'private, no-store')
+  async calendarDay(@Param('childId') childId: string, @Param('localDate') localDate: string, @Query() query: Record<string, unknown>, @Req() req: any) {
+    try {
+      const { calendarScope, cursor } = this.calendarDayQuery(query)
+      return await this.summaries.calendarDay({ actor: this.actor(req), learnerRef: this.learnerRef(childId), localDate: this.localDate(localDate), calendarScope: this.opaque(calendarScope, '学习日历范围无效'), ...(cursor === undefined ? {} : { cursor: this.opaque(cursor, '学习日历游标无效') }), context: learningCoreHttpContext(req) })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get('children/:childId/task-summaries/destinations/:destinationRef')
+  @Header('Cache-Control', 'private, no-store')
   async read(@Param('childId') childId: string, @Param('destinationRef') destinationRef: string, @Req() req: any) {
     try {
       return await this.summaries.read({
@@ -88,4 +108,15 @@ export class ParentTaskSummaryController {
     if (typeof value !== 'string' || !value.trim()) throw new LearningCoreError('invalid_command', '任务摘要游标无效')
     return value
   }
+  private calendarMonthQuery(query: Record<string, unknown>): string {
+    if (!query || Object.keys(query).length !== 1 || !Object.prototype.hasOwnProperty.call(query, 'month')) throw new LearningCoreError('invalid_command', '学习日历查询无效')
+    return this.month(query.month)
+  }
+  private calendarDayQuery(query: Record<string, unknown>): { calendarScope: unknown; cursor?: unknown } {
+    if (!query || !Object.prototype.hasOwnProperty.call(query, 'calendarScope') || Object.keys(query).some(key => key !== 'calendarScope' && key !== 'cursor')) throw new LearningCoreError('invalid_command', '学习日历查询无效')
+    return { calendarScope: query.calendarScope, ...(Object.prototype.hasOwnProperty.call(query, 'cursor') ? { cursor: query.cursor } : {}) }
+  }
+  private month(value: unknown): string { if (typeof value !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new LearningCoreError('invalid_command', '学习日历月份无效'); return value }
+  private localDate(value: string): string { if (!/^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(value) || new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) !== value) throw new LearningCoreError('invalid_command', '学习日历日期无效'); return value }
+  private opaque(value: unknown, message: string): string { if (typeof value !== 'string' || !value.trim()) throw new LearningCoreError('invalid_command', message); return value }
 }

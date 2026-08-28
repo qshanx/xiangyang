@@ -23,6 +23,7 @@ import {
 import { JourneyPlanCandidateSource } from './adapters/journey-plan-candidate'
 import { LearningPlanHandler } from './implementation/learning-plan-handler'
 import { LEARNING_PLAN } from './public/v1'
+import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nest-module'
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { LEARNING_PLAN } from './public/v1'
     LearningEventsNestModule,
     LearnerInsightNestModule,
     InterventionNestModule,
+    LearningCalendarPolicyNestModule,
     LearnerCourseJourneyNestModule,
   ],
   providers: [
@@ -81,6 +83,6 @@ import { LEARNING_PLAN } from './public/v1'
       inject: ['PRISMA'],
     },
   ],
-  exports: [LEARNING_PLAN],
+  exports: [LEARNING_PLAN, LearningCalendarPolicyNestModule],
 })
 export class LearningPlanNestModule {}

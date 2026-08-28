@@ -16,6 +16,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp()
     const response = ctx.getResponse<Response>()
     const request = ctx.getRequest<Request>()
+    if (/^\/api\/parent\/children\/[^/]+\/learning-calendar(?:\/|$)/.test(request.path)) {
+      response.setHeader('Cache-Control', 'private, no-store')
+    }
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR
     let message = '服务器内部错误'

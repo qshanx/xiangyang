@@ -275,6 +275,8 @@ test('已确认计划项在同一原始 Prisma 事务内创建任务、plan_item
     description: null,
     status: 'pending',
     taskDate: new Date('2026-08-27T08:30:00.000Z'),
+    learningLocalDate: '2026-08-27',
+    learningTimezone: 'Asia/Shanghai',
     createdAt: new Date('2026-08-27T08:30:00.000Z'),
   }])
   assert.deepEqual(harness.state.evidenceRows.map(row => ({
@@ -414,6 +416,7 @@ function createPrismaMaterializationHarness(failures: { outbox?: boolean } = {})
     store,
     evidence,
     rawTransaction => evidence.inTransaction(rawTransaction),
+    { scope: async () => { throw new Error('not used') }, localDate: async input => ({ localDate: input.occurredAt.slice(0, 10), timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }) },
   )
   return {
     state,

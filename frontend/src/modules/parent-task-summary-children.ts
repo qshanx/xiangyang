@@ -45,6 +45,7 @@ export function createParentTaskSummaryChildrenResource(load: (signal: AbortSign
     selectedChildId: readonly(selectedChildId) as DeepReadonly<Ref<number | null>>,
     state: readonly(state) as DeepReadonly<Ref<'loading' | 'loaded' | 'failed'>>,
     refresh,
+    clear,
     select: (id: number | null) => { selectedChildId.value = children.value.some(child => child.id === id) ? id : null },
     dispose: () => { ++run; controller?.abort(); unsubscribe() },
   }

@@ -19,6 +19,7 @@ import type {
   LearningEvidenceReceipt,
   LearningEvidenceRecordContext,
 } from '../../evidence/public/v1'
+import type { LearningCalendarPolicy } from '../../plan/public/v1'
 
 type PublicationRow = {
   id: number
@@ -96,7 +97,9 @@ export type TeacherTaskTransaction = {
     taskDate: Date
     sourceType: string
     sourceId: number
-  }>): Promise<void>
+    learningLocalDate: string
+    learningTimezone: string
+  }>): Promise<number | void>
   recordEvidence(
     facts: LearningEvidenceFact[],
     context: LearningEvidenceRecordContext,
@@ -123,6 +126,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     private readonly access: LearningAccess,
     private readonly store: TeacherTaskStore,
     private readonly contentScopeValidator?: TeacherTaskContentScopeValidator,
+    private readonly calendarPolicy?: LearningCalendarPolicy,
   ) {}
 
   async assign(command: AssignTaskCommand): Promise<TeacherTaskPublication> {
@@ -163,15 +167,20 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
           commandFingerprint: fingerprint,
           correlationId: command.context.correlationId,
         })
-        await transaction.createDailyTasks(roster.map(learnerId => ({
+        const scheduledFor = new Date(command.scheduledFor)
+        const calendarDates = await Promise.all(roster.map(learnerId => this.requireCalendarPolicy().localDate({ learnerRef: `student:${learnerId}`, occurredAt: scheduledFor.toISOString() })))
+        const created = await transaction.createDailyTasks(roster.map((learnerId, index) => ({
           userId: learnerId,
           taskType: command.taskType,
           title: command.title.trim(),
           description: command.description?.trim() || null,
-          taskDate: new Date(command.scheduledFor),
+          taskDate: scheduledFor,
+          learningLocalDate: calendarDates[index].localDate,
+          learningTimezone: calendarDates[index].timezone,
           sourceType: 'teacher_assignment',
           sourceId: row.id,
         })))
+        if (created !== undefined && created !== roster.length) throw new LearningCoreError('dependency_unavailable', '教师任务日历事实未完整创建')
         this.assertEvidenceRecorded(await transaction.recordEvidence(
           roster.map(learnerId => this.assignmentEvidence(row, learnerId, command)),
           command.context,
@@ -242,6 +251,11 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '教师任务反馈暂时无法保存')
     }
+  }
+
+  private requireCalendarPolicy(): LearningCalendarPolicy {
+    if (!this.calendarPolicy) throw new LearningCoreError('dependency_unavailable', '学习日历策略暂时不可用')
+    return this.calendarPolicy
   }
 
   async worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress> {

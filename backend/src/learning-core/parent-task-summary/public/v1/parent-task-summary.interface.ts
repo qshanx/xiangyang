@@ -43,7 +43,28 @@ export type ParentTaskSummaryList = {
   cursor: string | null
 }
 
+export type ParentTaskCalendarDay = {
+  localDate: string
+  planned: number
+  completed: number
+  pending: number
+  skipped: number
+}
+export type ParentTaskCalendarMonth = { days: ParentTaskCalendarDay[]; calendarScope: string }
+export type ParentTaskCalendarItem = {
+  safeTitle: '练习任务' | '复习任务' | '课程学习任务' | '每日学习任务'
+  taskType: 'practice' | 'review' | 'lesson' | 'daily'
+  status: 'pending' | 'completed' | 'skipped'
+  plannedAt?: string
+  dueAt?: string
+}
+export type CalendarMonthQuery = Omit<ListParentTaskSummariesQuery, 'cursor'> & { month: string }
+export type CalendarDayQuery = Omit<ListParentTaskSummariesQuery, 'cursor'> & { localDate: string; calendarScope: string; cursor?: string }
+export type ParentTaskCalendarDayPage = { items: ParentTaskCalendarItem[]; nextCursor: string | null }
+
 export interface ParentTaskSummary {
   list(query: ListParentTaskSummariesQuery): Promise<ParentTaskSummaryList>
   read(query: ReadParentTaskSummaryQuery): Promise<ParentTaskSummaryDetail>
+  calendarMonth(query: CalendarMonthQuery): Promise<ParentTaskCalendarMonth>
+  calendarDay(query: CalendarDayQuery): Promise<ParentTaskCalendarDayPage>
 }

@@ -23,6 +23,10 @@ const testFiles = readdirSync(testDir)
   .sort()
   .map(file => resolve(testDir, file))
 
+// This loopback guard/cache contract is intentionally named *.smoke.ts so it
+// is not picked up by npm test's glob; CI must still run it.
+testFiles.push(resolve(testDir, 'parent-task-summary-http.smoke.ts'))
+
 process.stdout.write(
   `CI 代码回归: ${testFiles.length} 个文件；` +
   `教材数据验收: ${dataAcceptanceTests.size} 个文件转交发布后门禁\n`,
