@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, HttpException, Logger } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger } from '@nestjs/common'
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express'
 import { KnowledgeAdminService } from './knowledge-admin.service'
 import { Permission } from '../auth/decorators/permission.decorator'
@@ -7,6 +7,7 @@ import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { Response } from 'express'
+import { DocumentVersionReaderService } from './document-version-reader.service'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
@@ -36,7 +37,10 @@ function fileStorage(folder: string = '') {
 @Controller('knowledge-admin')
 export class KnowledgeAdminController {
   private readonly logger = new Logger(KnowledgeAdminController.name)
-  constructor(private readonly service: KnowledgeAdminService) {}
+  constructor(
+    private readonly service: KnowledgeAdminService,
+    private readonly documentVersionReader: DocumentVersionReaderService,
+  ) {}
 
   @Get() @Permission('knowledge_base:view')
   findAll(
@@ -159,6 +163,54 @@ export class KnowledgeAdminController {
   @Delete('documents/:docId') @Permission('knowledge_base:delete')
   deleteDocument(@Param('docId', ParseIntPipe) docId: number) { return this.service.deleteDocument(docId) }
 
+  @Get('documents/:documentId/versions') @Permission('knowledge_base:view')
+  listDocumentVersions(
+    @Param('documentId') documentId: string,
+    @Query('cursor') cursor: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Req() req: any,
+  ) {
+    this.assertVersionReaderQuery(req, ['cursor', 'limit'])
+    return this.documentVersionReader.listVersions({
+      actorId: this.versionReaderActor(req), documentId: this.versionReaderDocumentId(documentId), cursor: this.versionReaderCursor(cursor), limit: this.versionReaderLimit(limit),
+    })
+  }
+
+  @Get('documents/:documentId/versions/:versionRef/outline') @Permission('knowledge_base:view')
+  listDocumentVersionOutline(
+    @Param('documentId') documentId: string,
+    @Param('versionRef') versionRef: string,
+    @Query('cursor') cursor: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Req() req: any,
+  ) {
+    this.assertVersionReaderQuery(req, ['cursor', 'limit'])
+    const normalizedDocumentId = this.versionReaderDocumentId(documentId)
+    const normalizedVersionRef = this.versionReaderVersionRef(versionRef)
+    this.assertVersionBelongsToDocument(normalizedVersionRef, normalizedDocumentId)
+    return this.documentVersionReader.listOutline({
+      actorId: this.versionReaderActor(req), documentId: normalizedDocumentId, versionRef: normalizedVersionRef, cursor: this.versionReaderCursor(cursor), limit: this.versionReaderLimit(limit),
+    })
+  }
+
+  @Get('documents/:documentId/versions/compare') @Permission('knowledge_base:view')
+  compareDocumentVersions(
+    @Param('documentId') documentId: string,
+    @Query('leftVersionRef') leftVersionRef: string,
+    @Query('rightVersionRef') rightVersionRef: string,
+    @Req() req: any,
+  ) {
+    this.assertVersionReaderQuery(req, ['leftVersionRef', 'rightVersionRef'])
+    const normalizedDocumentId = this.versionReaderDocumentId(documentId)
+    const normalizedLeftVersionRef = this.versionReaderVersionRef(leftVersionRef)
+    const normalizedRightVersionRef = this.versionReaderVersionRef(rightVersionRef)
+    this.assertVersionBelongsToDocument(normalizedLeftVersionRef, normalizedDocumentId)
+    this.assertVersionBelongsToDocument(normalizedRightVersionRef, normalizedDocumentId)
+    return this.documentVersionReader.compareReadyVersions({
+      actorId: this.versionReaderActor(req), documentId: normalizedDocumentId, leftVersionRef: normalizedLeftVersionRef, rightVersionRef: normalizedRightVersionRef,
+    })
+  }
+
   @Post(':id/documents/batch-delete') @Permission('knowledge_base:delete')
   batchDeleteDocuments(@Param('id', ParseIntPipe) id: number, @Body() body: { docIds: number[] }) {
     if (!body.docIds || body.docIds.length === 0) throw new BadRequestException('请选择要删除的文档')
@@ -237,5 +289,50 @@ export class KnowledgeAdminController {
   saveDocumentContent(@Param('docId', ParseIntPipe) docId: number, @Body() body: { text: string }) {
     if (!body.text) throw new BadRequestException('内容不能为空')
     return this.service.saveDocumentContent(docId, body.text)
+  }
+
+  private versionReaderActor(req: any): string {
+    if (!Number.isSafeInteger(req?.user?.id) || req.user.id < 1) throw new ForbiddenException('未登录')
+    return `user:${req.user.id}`
+  }
+
+  private versionReaderDocumentId(value: string): number {
+    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) throw new BadRequestException('文档编号不合法')
+    const documentId = Number(value)
+    if (!Number.isSafeInteger(documentId)) throw new BadRequestException('文档编号不合法')
+    return documentId
+  }
+
+  private versionReaderVersionRef(value: string): string {
+    if (typeof value !== 'string' || !/^document-version:[1-9]\d*:[1-9]\d*$/.test(value)) throw new BadRequestException('文档版本引用不合法')
+    const [, documentId, generation] = value.split(':')
+    if (!Number.isSafeInteger(Number(documentId)) || !Number.isSafeInteger(Number(generation))) throw new BadRequestException('文档版本引用不合法')
+    return value
+  }
+
+  private assertVersionBelongsToDocument(versionRef: string, documentId: number): void {
+    if (Number(versionRef.split(':')[1]) !== documentId) throw new ConflictException('文档版本不属于该逻辑文档')
+  }
+
+  private versionReaderCursor(value: unknown): string | undefined {
+    if (value === undefined) return undefined
+    if (typeof value !== 'string' || !value.trim()) throw new BadRequestException('版本分页游标不合法')
+    return value
+  }
+
+  private versionReaderLimit(value: unknown): number {
+    if (value === undefined) return 20
+    if (typeof value !== 'string' || !/^(?:[1-9]\d*)$/.test(value)) throw new BadRequestException('版本分页大小不合法')
+    const limit = Number(value)
+    if (!Number.isSafeInteger(limit) || limit > 100) throw new BadRequestException('版本分页大小不合法')
+    return limit
+  }
+
+  private assertVersionReaderQuery(req: any, allowed: readonly string[]): void {
+    const query = req?.query
+    if (query === undefined) return
+    if (!query || typeof query !== 'object' || Array.isArray(query) || Object.keys(query).some(key => !allowed.includes(key))) {
+      throw new BadRequestException('版本查询参数不合法')
+    }
   }
 }

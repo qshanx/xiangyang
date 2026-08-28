@@ -482,6 +482,22 @@ interface LearningPlan {
 - 同一进程内同一文档的并发导入请求复用同一个执行结果；每次结束后由协调器统一回写 KnowledgeBase 的 `totalChunks/parseStatus`。Parser/OCR 本身保留可重复执行的清理/原子替换语义，因此可从 `KnowledgeDocument` 的持久状态由既有重解析/OCR端点恢复。
 - 上传后的后台执行仍是进程内 best-effort，不宣称为持久队列；若进程在后台执行前或中途退出，应以文档状态和显式重试恢复，而不是将其误认为已完成的异步任务。
 
+## DocumentVersioning B1 管理读侧契约：`/api/knowledge-admin`
+
+`KnowledgeDocument` 仍是 legacy 兼容根。B1 新增版本私有表和 `DocumentVersioning` 生命周期能力：同一 `(documentId, idempotencyKey)` 仅可重放相同 canonical input fingerprint；`building → ready | failed`、失败标记、attempt token 与 `stateVersion` 都经预期版本 CAS 失败关闭。`ready` document version、其 source/artifact 和 ready retrieval generation/vector 不可原地修改或删除；root current 与 retrieval current 分别由同根复合外键保护的 pointer 派生。generation 固化 `documentKind`、`retrievalMode` 以及适用的 model alias/dimension 策略快照，不能从文件名或进程配置推断。
+
+本票不为该生命周期开放写 HTTP：上传、确认、重解析、OCR、reoutline、内容保存和文件替换仍是 legacy 路径；B1 migration 只 expand，不能创建/激活 generation 1、`ready` 或 root current pointer。`audit-document-version-backfill.ts` 强制 policy manifest，默认且在 B1 唯一允许的模式为 `--dry-run`；`--apply` 无论开关值都由 B1 拒绝。#107 才能在审计批准后负责 apply、切写和指针激活；本票没有前端或课程 binding 契约。
+
+以下 API 都要求全局 `knowledge_base:view`，并在读取版本表前按 actor 对目标 logical document 所属知识库重新执行资源级授权；`admin_super` 可管理全部知识库，其余 actor 必须持有目标知识库的 user/role `view|edit|manage|audit` grant，续页逐次复核。Controller 仅做认证 actor、参数/DTO 与 HTTP 适配；不返回正文、source object/path、向量、Parser/Store/Prisma 细节或自动匹配结果。
+
+| 方法 | 路径 | 输入 | 返回与边界 |
+|---|---|---|---|
+| GET | `/knowledge-admin/documents/:documentId/versions?cursor=&limit=` | 正整数 document ID；`limit` 1–100，默认 20 | `VersionPageDto { items, nextCursor }`；generation DESC、versionRef DESC。条目仅含 stable `versionRef`、generation/status、标题/文件名/media type/大小、source/structure hash 摘要、时间与 artifact 完整度计数。 |
+| GET | `/knowledge-admin/documents/:documentId/versions/:versionRef/outline?cursor=&limit=` | 同上；`versionRef` 必须是 `document-version:<documentId>:<generation>` | `VersionOutlinePageDto`；chapterNo、sortOrder、outlineRef ASC。仅返回 outline/section stable ref、标题、页码、排序、hash 摘要和完整度。 |
+| GET | `/knowledge-admin/documents/:documentId/versions/compare?leftVersionRef=&rightVersionRef=` | 同一 logical document 的两个不同 version ref | 仅两个 `ready` generation 可比较，返回标题、页/排序/hash/完整度的摘要差异；不返回正文或自动匹配结果。 |
+
+stable ref 固定为 `document-version:<documentId>:<generation>`、`document-outline-version:<versionRef>:<chapterNo>`、`document-section-version:<outlineRef>:<sectionNo>`，不得以数字内部主键作为长期身份。分页 cursor 是绑定 actor/document/(version)/view/sort/limit/last key 的 HMAC opaque token，续页重新读取；签名配置或底层读取不可用为 `503`。畸形 ID/ref/cursor/limit 为 `400`，不存在 document/version 为 `404`，cross-document ref、非 ready compare 或不合法版本数据为 `409`。
+
 ## P2-A LearningEvidence v1 内部契约
 
 权威定义位于 `backend/src/learning-core/evidence/public/v1/`：

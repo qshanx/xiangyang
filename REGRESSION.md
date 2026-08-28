@@ -32,6 +32,7 @@
 | `backend/src/knowledge-admin/`、`document-parser/`、`outline/`、`blockify/` | 知识库管理页、OCR Adapter、RAG 检索和来源 | 教材解析/章节/页码/黄金目录 spec + RAG 质量 dry-run | TEST-TUTOR-006、TEST-TUTOR-007 |
 | `backend/src/ai-models/`、`backend/src/rag/llm.service.ts` | Courses Admin、Student V1/V2、网关迁移链 | adapter/LLM/student spec + gateway test | TEST-TUTOR-008、TEST-AI-BOUNDARY-001 |
 | `backend/src/rag/embedding.service.ts` | 教材导入、重建、检索就绪判断 | embedding spec + RAG quality + 网关 embedding 契约（待补） | TEST-AI-BOUNDARY-001 |
+| `backend/src/knowledge-admin/document-version*`、版本私有 Prisma migration、`audit-document-version-backfill.ts` | 管理端版本只读、旧教材导入/解析/OCR/outline/blockify/embedding/RAG 兼容路径 | #106 版本生命周期/私有 artifact/retrieval CAS、policy dry-run 与 B1 apply 拒绝；三个只读 API 的权限/隐私/cursor；再跑既有教材导入、解析、outline、embedding、检索与来源完整性定向集。不得把 B1 当作旧写入口、课程 binding 或前端切流验收 | TEST-DOCUMENT-VERSIONING-001、TEST-IMPORT-001、TEST-TUTOR-006、TEST-TUTOR-007 |
 | `frontend/src/api/request.ts`、`frontend/src/api/learning-insight.ts`、`frontend/src/modules/learning-insight.ts`、`LearningInsightCard.vue`、`AppMainLayout.vue` | 所有前端 API 消费者；学生首页/学习分析与教师单生学情；三端手机布局；V1 对话 SSE 降级 | 三角色路径/解包 + 教师受信任清单/越权 URL/身份不匹配 + 投影摘要与资源竞态/test + 共享卡片与布局 typecheck/build + 学生/教师桌面和 390px 真实渲染 | TEST-PROJECTION-006、TEST-CONTRACT-001、TEST-TUTOR-010 |
 | `ocr-service/` | Knowledge Admin 文档处理 | OCR test + 后端 OCR/parse 相关 spec | — |
 | `prototypes/ai-gateway-prototype/`、`.github/`、`deploy/` | 国内业务服务的 AI 调用和发布链 | gateway test + `ai-boundary.spec.ts` + repository safety + pre-release CI | TEST-AI-BOUNDARY-001 |
@@ -41,6 +42,36 @@
 ```bash
 # 后端常规 CI 集（排除需外部数据的验收集）
 cd backend && npm run test:ci
+
+# TEST-DOCUMENT-VERSIONING-001：只对临时、专用本机 issue106 数据库执行。
+# migration 必须先于 PostgreSQL 契约测试；B1 只验证 expand/dry-run，禁止传入 production 数据库或执行 apply/cutover。
+cd backend && DATABASE_URL=postgresql://user:password@127.0.0.1:5432/issue106 \
+  npx prisma migrate deploy
+cd backend && DATABASE_URL=postgresql://user:password@127.0.0.1:5432/issue106 \
+  npx prisma validate
+cd backend && npx prisma generate
+cd backend && ISSUE106_DATABASE_URL=postgresql://user:password@127.0.0.1:5432/issue106 \
+  node --test --require ts-node/register \
+    test/document-versioning.service.spec.ts \
+    test/document-version-reader.spec.ts \
+    test/document-versioning-backfill.spec.ts \
+    test/document-versioning-http.spec.ts \
+    test/document-versioning-nest-boundary.spec.ts \
+    test/document-versioning-postgres.integration.spec.ts
+cd backend && node --test --require ts-node/register \
+  test/document-import.service.spec.ts \
+  test/document-parser-scanned-pdf.spec.ts \
+  test/blockify-page-source.spec.ts \
+  test/blockify-unicode.spec.ts \
+  test/outline-pages.spec.ts \
+  test/outline-persistence.spec.ts \
+  test/outline-chunk-binding.spec.ts \
+  test/embedding.service.spec.ts \
+  test/retrieval-formula.spec.ts \
+  test/retrieval-textbook-history.spec.ts \
+  test/source-citation.service.spec.ts \
+  test/source-file-integrity.spec.ts \
+  test/textbook-rag-quality.spec.ts
 
 # TEST-GUARDIAN-FAMILY-AGREEMENT-001：只对临时、专用本机 issue65 数据库执行。
 # migration 必须先于测试；测试完成后可销毁该隔离数据库，不触及任何生产库。

@@ -43,6 +43,7 @@ model User {
   // 知识库关联（作为创建者）
   createdKnowledgeBases KnowledgeBase[]
   uploadedDocuments     KnowledgeDocument[]
+  createdDocumentVersions KnowledgeDocumentVersion[]
   createdPrompts        KnowledgePrompt[]
   createdPromptVersions KnowledgePromptVersion[]
   createdKbPermissions  KnowledgeBasePermission[]
@@ -563,6 +564,9 @@ model KnowledgeDocument {
   uploadedById    Int      @map("uploaded_by_id")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
+  currentReadyVersionId Int? @map("current_ready_version_id")
+  currentReadyVersionDocumentId Int? @map("current_ready_version_document_id")
+  nextVersionGeneration Int @default(0) @map("next_version_generation")
 
   knowledgeBase KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
   uploader      User          @relation(fields: [uploadedById], references: [id])
@@ -571,10 +575,270 @@ model KnowledgeDocument {
   contents  DocumentContent[]
   blocks    DocumentBlock[]
   outlines  DocumentOutline[]
+  versions  KnowledgeDocumentVersion[] @relation("KnowledgeDocumentVersions")
+  currentReadyVersion KnowledgeDocumentVersion? @relation("KnowledgeDocumentCurrentReadyVersion", fields: [currentReadyVersionDocumentId, currentReadyVersionId], references: [documentId, id], onDelete: Restrict)
 
   @@index([knowledgeBaseId])
   @@index([fileHash])
   @@map("knowledge_documents")
+}
+
+/// #106 immutable, version-private document root. B1 creates no ready row or pointer.
+model KnowledgeDocumentVersion {
+  id                        Int      @id @default(autoincrement())
+  versionRef                String   @unique @map("version_ref") @db.VarChar(120)
+  documentId                Int      @map("document_id")
+  generation                Int
+  idempotencyKey            String   @map("idempotency_key") @db.VarChar(160)
+  canonicalInputFingerprint String   @map("canonical_input_fingerprint") @db.VarChar(64)
+  attemptTokenHash          String   @map("attempt_token_hash") @db.VarChar(64)
+  stateVersion              Int      @default(1) @map("state_version")
+  documentKind              String   @map("document_kind") @db.VarChar(20)
+  retrievalMode             String   @map("retrieval_mode") @db.VarChar(20)
+  retrievalModelAlias       String?  @map("retrieval_model_alias") @db.VarChar(100)
+  retrievalDimension        Int?     @map("retrieval_dimension")
+  versionPolicyFingerprint  String   @map("version_policy_fingerprint") @db.VarChar(64)
+  status                    String   @db.VarChar(20)
+  sourceFileNameSnapshot    String   @map("source_file_name_snapshot") @db.VarChar(500)
+  sourceFileType            String   @map("source_file_type") @db.VarChar(120)
+  sourceFileSizeBytes       Int      @map("source_file_size_bytes")
+  sourceFileHash            String   @map("source_file_hash") @db.VarChar(64)
+  displayTitleSnapshot      String?  @map("display_title_snapshot") @db.VarChar(500)
+  parserVersion             String?  @map("parser_version") @db.VarChar(100)
+  structureContentHash      String?  @map("structure_content_hash") @db.VarChar(64)
+  artifactManifest          Json?    @map("artifact_manifest")
+  createdById               Int      @map("created_by_id")
+  createdAt                 DateTime @default(now()) @map("created_at")
+  readyAt                   DateTime? @map("ready_at")
+  failureCode               String?  @map("failure_code") @db.VarChar(100)
+
+  document     KnowledgeDocument @relation("KnowledgeDocumentVersions", fields: [documentId], references: [id], onDelete: Restrict)
+  currentForDocuments KnowledgeDocument[] @relation("KnowledgeDocumentCurrentReadyVersion")
+  createdBy    User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  source       DocumentVersionSource?
+  contents     DocumentVersionContent[]
+  blocks       DocumentVersionBlock[]
+  chunks       DocumentVersionChunk[]
+  outlines     DocumentOutlineVersion[]
+  sections     DocumentSectionVersion[]
+  embeddingGenerations DocumentEmbeddingGeneration[]
+  vectors      DocumentEmbeddingVector[] @relation("DocumentVersionVectors")
+  retrievalPointer DocumentVersionRetrievalPointer? @relation("DocumentVersionRetrievalPointer")
+  auditItems   DocumentVersionBackfillAuditItem[]
+
+  @@unique([documentId, generation])
+  @@unique([documentId, idempotencyKey])
+  @@unique([documentId, id])
+  @@index([documentId, status])
+  @@map("knowledge_document_versions")
+}
+
+model DocumentVersionSource {
+  id                Int      @id @default(autoincrement())
+  sourceRef         String   @unique @map("source_ref") @db.VarChar(120)
+  documentVersionId Int      @unique @map("document_version_id")
+  storageObjectRef  String   @map("storage_object_ref") @db.VarChar(1000)
+  fileNameSnapshot  String   @map("file_name_snapshot") @db.VarChar(500)
+  mediaType         String   @map("media_type") @db.VarChar(120)
+  sizeBytes         Int      @map("size_bytes")
+  sha256            String   @map("sha256") @db.VarChar(64)
+  createdAt         DateTime @default(now()) @map("created_at")
+  documentVersion   KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  @@map("document_version_sources")
+}
+
+model DocumentVersionContent {
+  id Int @id @default(autoincrement())
+  contentRef String @unique @map("content_ref") @db.VarChar(160)
+  documentVersionId Int @map("document_version_id")
+  contentType String @map("content_type") @db.VarChar(20)
+  content String @db.Text
+  contentHash String @map("content_hash") @db.VarChar(64)
+  pageNumber Int? @map("page_number")
+  sheetName String? @map("sheet_name") @db.VarChar(200)
+  rowIndex Int? @map("row_index")
+  sectionIndex Int? @map("section_index")
+  title String? @db.VarChar(500)
+  charCount Int @map("char_count")
+  sortOrder Int @map("sort_order")
+  metadata Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  @@unique([documentVersionId, sortOrder])
+  @@map("document_version_contents")
+}
+
+model DocumentVersionBlock {
+  id Int @id @default(autoincrement())
+  blockRef String @unique @map("block_ref") @db.VarChar(160)
+  documentVersionId Int @map("document_version_id")
+  blockIndex Int @map("block_index")
+  blockType String @map("block_type") @db.VarChar(30)
+  content String @db.Text
+  normalizedContent String @map("normalized_content") @db.Text
+  contentHash String @map("content_hash") @db.VarChar(64)
+  isPreviewVisible Boolean @default(true) @map("is_preview_visible")
+  isRagEligible Boolean @default(true) @map("is_rag_eligible")
+  qualityLevel String @map("quality_level") @db.VarChar(10)
+  issueReasons Json? @map("issue_reasons")
+  stats Json?
+  source Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  @@unique([documentVersionId, blockIndex])
+  @@map("document_version_blocks")
+}
+
+model DocumentVersionChunk {
+  id Int @id @default(autoincrement())
+  chunkRef String @unique @map("chunk_ref") @db.VarChar(160)
+  documentVersionId Int @map("document_version_id")
+  chunkIndex Int @map("chunk_index")
+  content String @db.Text
+  contentHash String @map("content_hash") @db.VarChar(64)
+  tokenCount Int @map("token_count")
+  blockIdRange Json? @map("block_id_range")
+  metadata Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  vectors DocumentEmbeddingVector[] @relation("DocumentVersionChunkVectors")
+  @@unique([documentVersionId, chunkIndex])
+  @@unique([documentVersionId, id])
+  @@map("document_version_chunks")
+}
+
+model DocumentOutlineVersion {
+  id Int @id @default(autoincrement())
+  outlineRef String @unique @map("outline_ref") @db.VarChar(180)
+  documentVersionId Int @map("document_version_id")
+  chapterNo Int @map("chapter_no")
+  chapterLabel String @map("chapter_label") @db.VarChar(200)
+  chapterTitle String @map("chapter_title") @db.VarChar(200)
+  chunkStartIndex Int? @map("chunk_start_index")
+  chunkEndIndex Int? @map("chunk_end_index")
+  pageStart Int? @map("page_start")
+  pageEnd Int? @map("page_end")
+  sortOrder Int @map("sort_order")
+  sourceText String? @map("source_text") @db.Text
+  confidence String @db.VarChar(20)
+  contentHash String @map("content_hash") @db.VarChar(64)
+  sections DocumentSectionVersion[] @relation("DocumentOutlineVersionSections")
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  @@unique([documentVersionId, chapterNo])
+  @@unique([documentVersionId, id])
+  @@map("document_outline_versions")
+}
+
+model DocumentSectionVersion {
+  id Int @id @default(autoincrement())
+  sectionRef String @unique @map("section_ref") @db.VarChar(220)
+  documentVersionId Int @map("document_version_id")
+  outlineVersionId Int @map("outline_version_id")
+  sectionNo String @map("section_no") @db.VarChar(20)
+  sectionTitle String @map("section_title") @db.VarChar(200)
+  pageNumber Int? @map("page_number")
+  sortOrder Int @map("sort_order")
+  contentHash String @map("content_hash") @db.VarChar(64)
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  outlineVersion DocumentOutlineVersion @relation("DocumentOutlineVersionSections", fields: [documentVersionId, outlineVersionId], references: [documentVersionId, id], onDelete: Restrict)
+  @@unique([outlineVersionId, sectionNo])
+  @@map("document_section_versions")
+}
+
+model DocumentEmbeddingGeneration {
+  id Int @id @default(autoincrement())
+  embeddingGenerationRef String @unique @map("embedding_generation_ref") @db.VarChar(180)
+  documentVersionId Int @map("document_version_id")
+  generation Int
+  modelAlias String @map("model_alias") @db.VarChar(100)
+  dimension Int
+  inputContentHash String @map("input_content_hash") @db.VarChar(64)
+  idempotencyKey String @map("idempotency_key") @db.VarChar(160)
+  canonicalInputFingerprint String @map("canonical_input_fingerprint") @db.VarChar(64)
+  attemptTokenHash String @map("attempt_token_hash") @db.VarChar(64)
+  status String @db.VarChar(20)
+  stateVersion Int @default(1) @map("state_version")
+  createdAt DateTime @default(now()) @map("created_at")
+  readyAt DateTime? @map("ready_at")
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  vectors DocumentEmbeddingVector[] @relation("DocumentEmbeddingGenerationVectors")
+  retrievalPointers DocumentVersionRetrievalPointer[] @relation("DocumentEmbeddingGenerationRetrievalPointers")
+  @@unique([documentVersionId, generation])
+  @@unique([documentVersionId, idempotencyKey])
+  @@unique([documentVersionId, id])
+  @@map("document_embedding_generations")
+}
+
+model DocumentEmbeddingVector {
+  id Int @id @default(autoincrement())
+  documentVersionId Int @map("document_version_id")
+  embeddingGenerationId Int @map("embedding_generation_id")
+  chunkId Int @map("chunk_id")
+  vector Json
+  vectorHash String @map("vector_hash") @db.VarChar(64)
+  inputContentHash String @map("input_content_hash") @db.VarChar(64)
+  dimension Int
+  createdAt DateTime @default(now()) @map("created_at")
+  documentVersion KnowledgeDocumentVersion @relation("DocumentVersionVectors", fields: [documentVersionId], references: [id], onDelete: Restrict)
+  embeddingGeneration DocumentEmbeddingGeneration @relation("DocumentEmbeddingGenerationVectors", fields: [documentVersionId, embeddingGenerationId], references: [documentVersionId, id], onDelete: Restrict)
+  chunk DocumentVersionChunk @relation("DocumentVersionChunkVectors", fields: [documentVersionId, chunkId], references: [documentVersionId, id], onDelete: Restrict)
+  @@unique([embeddingGenerationId, chunkId])
+  @@map("document_embedding_vectors")
+}
+
+model DocumentVersionRetrievalPointer {
+  documentVersionId Int @id @map("document_version_id")
+  embeddingGenerationId Int @map("embedding_generation_id")
+  stateVersion Int @default(1) @map("state_version")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  documentVersion KnowledgeDocumentVersion @relation("DocumentVersionRetrievalPointer", fields: [documentVersionId], references: [id], onDelete: Restrict)
+  embeddingGeneration DocumentEmbeddingGeneration @relation("DocumentEmbeddingGenerationRetrievalPointers", fields: [documentVersionId, embeddingGenerationId], references: [documentVersionId, id], onDelete: Restrict)
+  @@map("document_version_retrieval_pointers")
+}
+
+model DocumentVersionBackfillAuditRun {
+  id Int @id @default(autoincrement())
+  auditRunRef String @unique @map("audit_run_ref") @db.VarChar(160)
+  policyRef String @map("policy_ref") @db.VarChar(64)
+  reportHash String @map("report_hash") @db.VarChar(64)
+  mode String @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  items DocumentVersionBackfillAuditItem[]
+  @@map("document_version_backfill_audit_runs")
+}
+
+model DocumentVersionBackfillAuditItem {
+  id Int @id @default(autoincrement())
+  auditRunId Int @map("audit_run_id")
+  documentId Int @map("document_id")
+  documentVersionId Int? @map("document_version_id")
+  candidateRef String? @map("candidate_ref") @db.VarChar(160)
+  inputFingerprint String? @map("input_fingerprint") @db.VarChar(64)
+  status String @db.VarChar(20)
+  failureCode String? @map("failure_code") @db.VarChar(100)
+  manifest Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  auditRun DocumentVersionBackfillAuditRun @relation(fields: [auditRunId], references: [id], onDelete: Restrict)
+  documentVersion KnowledgeDocumentVersion? @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+  @@unique([auditRunId, documentId])
+  @@map("document_version_backfill_audit_items")
+}
+
+model DocumentVersionCleanupAudit {
+  id Int @id @default(autoincrement())
+  cleanupRef String @unique @map("cleanup_ref") @db.VarChar(160)
+  documentVersionRef String @map("document_version_ref") @db.VarChar(160)
+  targetRef String @map("target_ref") @db.VarChar(1000)
+  reason String @db.VarChar(200)
+  approvedByRef String @map("approved_by_ref") @db.VarChar(120)
+  status String @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+  storageDeletedAt DateTime? @map("storage_deleted_at")
+  completedAt DateTime? @map("completed_at")
+  failureCode String? @map("failure_code") @db.VarChar(100)
+  @@index([documentVersionRef, status])
+  @@map("document_version_cleanup_audits")
 }
 
 /// ★ 知识库切片 — 用于 RAG 检索（新增）

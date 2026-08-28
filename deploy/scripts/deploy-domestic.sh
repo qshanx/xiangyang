@@ -51,6 +51,7 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 (
   cd "$release_dir/backend"
   npm ci
+  node -e "require('dotenv').config(); const secret=process.env.DOCUMENT_VERSION_CURSOR_HMAC_SECRET; if (typeof secret !== 'string' || secret.length < 32) { console.error('DOCUMENT_VERSION_CURSOR_HMAC_SECRET 必须至少 32 字符'); process.exit(1) }"
   npx prisma generate
   npm run build
 )

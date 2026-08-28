@@ -64,7 +64,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 | Student V1 | 学生问答、练习、错题兼容写入、任务、报告与来源访问 | 多个学习相关表、聊天 V1；不再拥有课时完成写侧、Dashboard、学习分析或三种练习聚合 | `/student/*`；会话生命周期由 `StudentChatSessionService`、Dashboard/学习分析/智能/专项/同步练习由 LearningProjection、课程旅程读由 LearnerCourseJourney、课时完成由 LearnerCourseProgress、问答/练习由 LearningUnit、错题列表由 WrongQuestionBook、任务完成由 Intervention 适配；错题 AI 分析由私有深 Module 承担 | Prisma、RAG、Chat Gateway Port、Auth | 内部仍过宽；会话生命周期、Dashboard、学习分析、三种练习、课程旅程读、课时完成、SSE、错题列表、错题 AI 分析与任务完成已迁出复杂性。旧 LearningRuntime 仅保留消息读取薄转发；周期报告、日历和历史等读侧仍待复用 Projection |
 | Student V2 | V2 会话、消息、反馈和知识库切换 | `ChatSessionV2`、`ChatMessageV2`、反馈；Ask 成功时事务内委托 LearningEvidence 写事实 | `/student-v2/*` | Prisma、ContentSupply、LearningEvidence、Chat Gateway 路由配置 | Ask 内容读取已统一走 ContentSupply，模块缺失时失败关闭且无直连旁路；原始查询和其他路由仍在兼容窗 |
 | Teaching Administration | 教材、课程、班级、项目与教学配置 CRUD；课程方案/课时内容生成只交给私有 `CourseGenerationAiService.completeJson` | 教材、课程、章节、知识点、班级、项目 | 各管理 Controller；内部 `completeJson` | Prisma、RAG、AI Gateway Chat Port、AI 模型兼容 Adapter | 课程业务层不再处理 Key/provider 请求；配置 alias 的课程生成可灰度走 Gateway，未映射模型暂留一个兼容调用器；教师发现、干预与回收由 LearningProjection + Intervention 深 Module 承担 |
-| Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排；`DocumentImportService.run` 是上传/ZIP/确认/重解析/OCR/替换的唯一生命周期入口 | 知识库、文档、内容块、章节树、Embedding | `/knowledge-admin/*`；内部 `run(documentId, standard | automatic | ocr)` | Prisma、Parser、Blockify、Outline、RAG、OCR | OCR 保持独立远程能力；协调器统一 PDF 解析不足才 OCR、同进程并发合并与 KB 聚合回写。上传后台执行仍非持久队列，进程中断后需由已有重解析/OCR入口恢复 |
+| Knowledge Ingestion | 文档上传、解析、分块、章节树、向量化和重处理编排；`DocumentImportService.run` 是上传/ZIP/确认/重解析/OCR/替换的**旧**唯一生命周期入口 | 知识库、文档、内容块、章节树、Embedding | `/knowledge-admin/*`；内部 `run(documentId, standard | automatic | ocr)` | Prisma、Parser、Blockify、Outline、RAG、OCR | 旧入口尚未切入版本生命周期；OCR 保持独立远程能力，协调器统一 PDF 解析不足才 OCR、同进程并发合并与 KB 聚合回写。上传后台执行仍非持久队列，进程中断后需由已有重解析/OCR入口恢复 |
+| DocumentVersioning B1 | 不可变 `KnowledgeDocument` generation 的版本私有状态、策略快照、attempt/CAS 和管理读侧；隐藏 source、artifact 与 retrieval generation 的持久化细节 | 新增 version/source/content/block/chunk/outline/section、embedding generation/vector、retrieval pointer 与 backfill/cleanup audit；root 的 nullable ready pointer | 私有 `begin/resumeBuilding/writeArtifacts/promote/markFailed` 与 retrieval 对等用例；三个 `/knowledge-admin/documents/:documentId/versions*` 管理只读 API | PostgreSQL/Prisma、版本私有 source storage/embedding capability；不依赖课程、班级、教师 HTTP 或 ContentSupply | #106 仅 expand 和 dry-run：新 generation、`ready` 与 root current pointer 均未由生产入口激活。上传、确认、解析、OCR、reoutline、保存和替换仍写 legacy 表；#107 才负责 apply/切写，课程 binding 与前端不在本票范围 |
 | RAG & Model Calling | Embedding、检索、引用组装和 LLM 请求 | Embedding 与检索派生数据；`TokenUsage` 尚未由当前 RAG 调用链记账 | Nest provider methods、内部 `ChatCompletionPort` / `EmbeddingPort` | Prisma、Outline、AdapterRegistry、AI Gateway | V2 非流式与 V1 SSE 可走 Gateway；Embedding 已有独立 Gateway Port 与 alias/维度契约，但仅显式 `EMBEDDING_PROVIDER=gateway` 时切入，管理端及默认兼容路径仍可在业务服务内持有凭据并直连提供商 |
 | OCR | 调用独立 OCR 进程并把结果写回文档处理链 | OCR 结果及后续章节/向量派生状态 | `OcrService` | Prisma、Outline、RAG、Blockify、OCR HTTP | 远程进程是实际 Seam，但 Interface 仍与持久化编排耦合 |
 | Persistence | 提供 PostgreSQL 连接和 Prisma Client | 全部业务权威数据 | 全局 `PRISMA` token | PostgreSQL | 几乎所有 Module 可直接写库，领域状态缺少单一拥有者 |
@@ -199,6 +200,10 @@ flowchart LR
     OUTLINE --> DB
     EMBED --> DB
 ```
+
+`DocumentVersioning B1` 已在同一知识域建立版本私有表与管理读侧，但尚未接入上图的任何 legacy 写入口。它以 `building → ready | failed`、attempt token 和 `stateVersion` CAS 管理 generation；`ready` document/retrieval artifact 由数据库约束与触发器保护为不可变，旧 ready 是否 current 只由 root/retrieval pointer 派生。`textbook | generic` 与 `lexical | vector`（后者连同 model alias/dimension）是 generation 的策略快照，不从运行环境或文件名反推。B1 不设置任何 pointer，也不回填或激活 generation 1。
+
+版本私有 source/content/block/chunk/outline/section 与 retrieval generation/vector 均只归属 `documentVersionId`（或版本私有 parent）；旧 artifact 表保持 legacy 兼容 owner，直至 #107 的审计 apply/cutover。B1 的回填脚本只接受人工 policy manifest，默认 `--dry-run` 以 document ID 稳定分页、读取并核验 legacy source/artifact 后输出脱敏候选/失败报告；本二进制拒绝 `--apply`。没有新增前端或课程内容 binding，不能以旧 outline/section 数字 ID 作为 versioned 教材的长期 binding 身份。
 
 ### 课程学习旅程读侧
 
