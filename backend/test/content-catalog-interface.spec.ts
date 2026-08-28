@@ -3,6 +3,9 @@ import * as assert from 'node:assert/strict'
 import { PrismaContentCatalog } from '../src/learning-core/content/adapters/prisma-content-catalog'
 import { StudentController } from '../src/student/student.controller'
 import { StudentV2Controller } from '../src/student-v2/student-v2.controller'
+import { LearningCoreError } from '../src/learning-core/public/v1'
+import { TeacherAssignableCursorCodec } from '../src/learning-core/content/implementation/teacher-assignable-cursor'
+import { PrismaTeacherAssignableContentSource } from '../src/learning-core/content/adapters/prisma-teacher-assignable-content-source'
 
 test('a future learning entry lists only ready, authorized textbooks through stable public references', async () => {
   const accessCalls: any[] = []
@@ -99,6 +102,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
         }],
       }]
     },
+    listTeacherAssignableScopes: async () => assert.fail('student adapters must not read teacher assignable scopes'),
   }
   const v1 = new (StudentController as any)(
     { getSubjectKbs: async () => assert.fail('V1 adapter must not query the legacy service') },
@@ -245,4 +249,76 @@ test('V1 and V2 question adapters carry one selected textbook scope into Learnin
     chapterRef: 'document-outline:101',
     sectionRef: 'document-section:201',
   })
+})
+
+test('teacher assignable scopes authorize before source reads, enforce rollout modes, and bind opaque cursors', async () => {
+  const previousMode = process.env.TEACHER_ASSIGNABLE_CONTENT_MODE
+  const previousAllowlist = process.env.TEACHER_ASSIGNABLE_CONTENT_SHADOW_ALLOWLIST
+  const accessCalls: any[] = []
+  const sourceCalls: any[] = []
+  const source = {
+    list: async (query: any) => {
+      sourceCalls.push(query)
+      return [{
+        bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', bindingVersion: 1,
+        contentRef: 'knowledge-base:3', contentTitle: '教材', courseRef: 'course:2', courseTitle: '课程',
+        lessonRef: 'lesson:4', lessonTitle: '课时', documentRef: 'document:5', documentVersionRef: 'document-version:5:1',
+        documentVersionGeneration: 1, documentTitle: '教材.pdf', subject: '数学', grade: '五年级', textbook: '人教版',
+        knowledgePoints: [{ knowledgePointRef: 'knowledge-point:6', displayName: '分数' }],
+      }, {
+        bindingRef: 'course-content-binding:22222222-2222-4222-8222-222222222222', bindingVersion: 1,
+        contentRef: 'knowledge-base:3', contentTitle: '教材', courseRef: 'course:2', courseTitle: '课程',
+        lessonRef: 'lesson:4', lessonTitle: '课时', documentRef: 'document:5', documentVersionRef: 'document-version:5:1',
+        documentVersionGeneration: 1, documentTitle: '教材.pdf', subject: '数学', grade: '五年级', textbook: '人教版', knowledgePoints: [],
+      }]
+    },
+  }
+  let clock = new Date('2026-08-29T00:00:00.000Z')
+  const makeCatalog = (mode: string, allowlist?: string) => new PrismaContentCatalog({} as any, {} as any, {
+    listAuthorizedClasses: async (query: any) => { accessCalls.push(query); return { classes: [{ classRef: 'class:9' }], auditRef: 'audit:1' } },
+  } as any, source as any, new TeacherAssignableCursorCodec('x'.repeat(32), () => clock), { mode, shadowAllowlist: allowlist })
+  const query: any = { actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', limit: 1, context: { requestId: 'request-109', correlationId: 'correlation-109', occurredAt: '2026-08-29T00:00:00.000Z' } }
+  try {
+    const catalog = makeCatalog('off')
+    await assert.rejects(() => catalog.listTeacherAssignableScopes(query), (error: any) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
+    assert.equal(sourceCalls.length, 0)
+    await assert.rejects(() => makeCatalog('shadow').listTeacherAssignableScopes(query), (error: any) => error.code === 'forbidden')
+    await assert.rejects(() => makeCatalog('shadow', 'teacher:7,').listTeacherAssignableScopes(query), (error: any) => error.code === 'dependency_unavailable')
+    await assert.rejects(() => makeCatalog('shadow', 'teacher:8').listTeacherAssignableScopes(query), (error: any) => error.code === 'forbidden')
+    assert.equal(sourceCalls.length, 0)
+    const shadowCatalog = makeCatalog('shadow', 'teacher:7,teacher:7')
+    const first = await shadowCatalog.listTeacherAssignableScopes(query)
+    assert.equal(first.items.length, 1)
+    assert.ok(first.nextCursor)
+    await shadowCatalog.listTeacherAssignableScopes({ ...query, cursor: first.nextCursor })
+    assert.deepEqual(sourceCalls[1].after, { courseRef: 'course:2', lessonRef: 'lesson:4', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111' })
+    clock = new Date('2026-08-29T00:16:00.000Z')
+    await assert.rejects(() => shadowCatalog.listTeacherAssignableScopes({ ...query, cursor: first.nextCursor }), (error: any) => error.code === 'invalid_command')
+    await assert.rejects(() => shadowCatalog.listTeacherAssignableScopes({ ...query, classRef: 'class:10' }), (error: any) => error.code === 'forbidden')
+    assert.equal(sourceCalls.length, 2)
+    assert.equal(accessCalls.length, 8)
+  } finally {
+    if (previousMode === undefined) delete process.env.TEACHER_ASSIGNABLE_CONTENT_MODE
+    else process.env.TEACHER_ASSIGNABLE_CONTENT_MODE = previousMode
+    if (previousAllowlist === undefined) delete process.env.TEACHER_ASSIGNABLE_CONTENT_SHADOW_ALLOWLIST
+    else process.env.TEACHER_ASSIGNABLE_CONTENT_SHADOW_ALLOWLIST = previousAllowlist
+  }
+})
+
+test('teacher assignable source uses valid Project relations and pushes pair/search/keyset to Prisma', async () => {
+  const calls: any[] = []
+  const store = {
+    projectCourse: { findMany: async (input: any) => { calls.push(input); return [{ courseId: 2, project: { knowledgeBases: [{ knowledgeBaseId: 3 }] } }] } },
+    courseContentScopeBinding: { findMany: async (input: any) => { calls.push(input); return [{ bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', stateVersion: 2, lesson: { id: 10, title: '课时', type: 'lesson', course: { id: 2, name: '课程', subject: { name: '数学' }, grade: null, textbook: null }, knowledgePoints: [{ id: 6, name: '直属', chapterId: 10 }, { id: 7, name: '单元点', chapterId: 8 }] }, documentVersion: { versionRef: 'document-version:5:1', generation: 1, status: 'ready', sourceFileNameSnapshot: '教材.pdf', document: { id: 5, knowledgeBase: { id: 3, name: '教材' } } }, outlineVersion: null, sectionVersion: null }] } },
+  }
+  const audits: any[] = []
+  const result = await new PrismaTeacherAssignableContentSource(store, event => audits.push(event)).list({ classRef: 'class:9', normalizedQuery: '稀疏', after: { courseRef: 'course:2', lessonRef: 'lesson:10', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111' }, limit: 20 })
+  assert.equal(result[0].knowledgePoints.length, 1)
+  assert.deepEqual(audits, [{ event: 'teacher_assignable_content_excluded_non_lesson_knowledge_points', count: 1 }])
+  assert.match(JSON.stringify(calls[0]), /"classes"/)
+  assert.match(JSON.stringify(calls[0]), /"knowledgeBases"/)
+  assert.match(JSON.stringify(calls[1]), /"take":21/)
+  assert.match(JSON.stringify(calls[1]), /"courseId":2/)
+  assert.match(JSON.stringify(calls[1]), /"id":10/)
+  assert.doesNotMatch(JSON.stringify(calls[0]), /projectClasses|projectKnowledgeBases/)
 })

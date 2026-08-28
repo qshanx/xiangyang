@@ -6,6 +6,8 @@ import { RetrievalService } from '../../rag/retrieval.service'
 import { SourceCitationService } from '../../rag/source-citation.service'
 import { PrismaContentAccessAdapter } from './adapters/prisma-content-access'
 import { PrismaContentCatalog } from './adapters/prisma-content-catalog'
+import { PrismaTeacherAssignableContentSource } from './adapters/prisma-teacher-assignable-content-source'
+import { TeacherAssignableCursorCodec } from './implementation/teacher-assignable-cursor'
 import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
 import { CONTENT_ACCESS, type ContentAccess } from './implementation/content-access'
 import {
@@ -13,9 +15,11 @@ import {
   PrismaLearningRoundContentSupply,
 } from './implementation/learning-round-content'
 import { CONTENT_CATALOG, CONTENT_SUPPLY } from './public/v1'
+import { LearningAccessNestModule } from '../access/learning-access.nest-module'
+import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
 
 @Module({
-  imports: [RagModule],
+  imports: [RagModule, LearningAccessNestModule],
   providers: [
     {
       provide: CONTENT_ACCESS,
@@ -45,11 +49,15 @@ import { CONTENT_CATALOG, CONTENT_SUPPLY } from './public/v1'
     },
     {
       provide: CONTENT_CATALOG,
-      useFactory: (prisma: PrismaClient, access: ContentAccess) => new PrismaContentCatalog(
+      useFactory: (prisma: PrismaClient, access: ContentAccess, learningAccess: LearningAccess) => new PrismaContentCatalog(
         prisma as any,
         access,
+        learningAccess,
+        new PrismaTeacherAssignableContentSource(prisma as any),
+        new TeacherAssignableCursorCodec(process.env.TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET),
+        { mode: process.env.TEACHER_ASSIGNABLE_CONTENT_MODE, shadowAllowlist: process.env.TEACHER_ASSIGNABLE_CONTENT_SHADOW_ALLOWLIST },
       ),
-      inject: ['PRISMA', CONTENT_ACCESS],
+      inject: ['PRISMA', CONTENT_ACCESS, LEARNING_ACCESS],
     },
     {
       provide: LEARNING_ROUND_CONTENT,
