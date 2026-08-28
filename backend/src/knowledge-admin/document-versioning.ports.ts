@@ -1,7 +1,14 @@
 /** Private capability: staging/object storage never crosses the admin HTTP boundary. */
+export type DocumentVersionSourceCleanupAuthorization = Readonly<{
+  storageObjectRef: string
+  authorizationRef: string
+}>
+
 export interface DocumentVersionSourceStorage {
+  inspectStaging(input: { storageObjectRef: string; sha256: string; sizeBytes: number }): Promise<{ trustedPath: string; expectedStorageObjectRef: string; sha256: string; sizeBytes: number }>
   stageImmutable(input: { storageObjectRef: string; sha256: string; sizeBytes: number; bytes?: Buffer }): Promise<{ storageObjectRef: string; sha256: string; sizeBytes: number }>
-  cleanupUnbound(storageObjectRef: string): Promise<void>
+  authorizeCleanup(storageObjectRef: string): Promise<DocumentVersionSourceCleanupAuthorization>
+  cleanupUnbound(input: { storageObjectRef: string; authorization: DocumentVersionSourceCleanupAuthorization }): Promise<void>
 }
 
 /** Private capability: computes vectors only; lifecycle state remains with DocumentVersioning. */

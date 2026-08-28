@@ -4,7 +4,7 @@ import { ConflictException } from '@nestjs/common'
 import { createHash } from 'node:crypto'
 import { DocumentVersioningService } from '../src/knowledge-admin/document-versioning.service'
 
-function harness(sourceStorage: any = { stageImmutable: async (source: any) => source, cleanupUnbound: async () => undefined }) {
+function harness(sourceStorage: any = { stageImmutable: async (source: any) => source, inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async () => undefined }) {
   const versions: any[] = []
   const document = {
     id: 9,
@@ -87,7 +87,8 @@ test('begin compensates a newly staged unbound source when the version create fa
   }
   const service = new DocumentVersioningService({ $transaction: async (callback: any) => callback(tx) } as any, {
     stageImmutable: async () => ({ storageObjectRef: 'immutable/math.pdf', sha256: 'a'.repeat(64), sizeBytes: 12 }),
-    cleanupUnbound: async ref => { cleaned.push(ref) },
+    inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }),
+    cleanupUnbound: async ({ storageObjectRef }: any) => { cleaned.push(storageObjectRef) },
   })
   await assert.rejects(service.begin({
     documentId: 9, createdById: 7, idempotencyKey: 'create-failure', documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: 'c'.repeat(64),
@@ -109,7 +110,8 @@ test('a same-key begin loser cleans only its different staged object after the w
   }
   const service = new DocumentVersioningService({ $transaction: async (callback: any) => callback(tx) } as any, {
     stageImmutable: async () => ({ storageObjectRef: 'immutable/loser', sha256: 'a'.repeat(64), sizeBytes: 12 }),
-    cleanupUnbound: async ref => { cleaned.push(ref) },
+    inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }),
+    cleanupUnbound: async ({ storageObjectRef }: any) => { cleaned.push(storageObjectRef) },
   })
   const result = await service.begin({
     documentId: 9, createdById: 7, idempotencyKey: 'race-key', documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: 'c'.repeat(64),
@@ -127,7 +129,7 @@ test('a different-fingerprint begin loser cleans its different staged object bef
     knowledgeDocumentVersion: { findFirst: async () => (++lookups === 1 ? null : { versionRef: 'document-version:9:1', generation: 1, stateVersion: 1, status: 'building', canonicalInputFingerprint: 'b'.repeat(64), source: { storageObjectRef: 'immutable/winner' } }) },
   }
   const service = new DocumentVersioningService({ $transaction: async (callback: any) => callback(tx) } as any, {
-    stageImmutable: async () => ({ storageObjectRef: 'immutable/loser', sha256: 'a'.repeat(64), sizeBytes: 12 }), cleanupUnbound: async ref => { cleaned.push(ref) },
+    stageImmutable: async () => ({ storageObjectRef: 'immutable/loser', sha256: 'a'.repeat(64), sizeBytes: 12 }), inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async ({ storageObjectRef }: any) => { cleaned.push(storageObjectRef) },
   })
   await assert.rejects(service.begin({ documentId: 9, createdById: 7, idempotencyKey: 'race-conflict', documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: 'c'.repeat(64), source: { storageObjectRef: 'staging/math.pdf', sha256: 'a'.repeat(64), sizeBytes: 12, mediaType: 'application/pdf', fileName: 'math.pdf' } }), ConflictException)
   assert.deepEqual(cleaned, ['immutable/loser'])
@@ -135,7 +137,7 @@ test('a different-fingerprint begin loser cleans its different staged object bef
 
 test('a source-storage verification mismatch fails before a building generation is allocated', async () => {
   const cleaned: string[] = []
-  const { service, versions } = harness({ stageImmutable: async (source: any) => ({ ...source, storageObjectRef: 'immutable/mismatch', sha256: '0'.repeat(64) }), cleanupUnbound: async ref => { cleaned.push(ref) } })
+  const { service, versions } = harness({ stageImmutable: async (source: any) => ({ ...source, storageObjectRef: 'immutable/mismatch', sha256: '0'.repeat(64) }), authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async ({ storageObjectRef }: any) => { cleaned.push(storageObjectRef) } })
   await assert.rejects(service.begin({
     documentId: 9, createdById: 7, idempotencyKey: 'bad-source', documentKind: 'generic', retrievalMode: 'lexical',
     policyFingerprint: 'c'.repeat(64),
@@ -208,7 +210,7 @@ test('non-ready cleanup audits first, deletes the blob, then removes version-pri
     documentVersionSource: { deleteMany: async () => { calls.push('source') } },
   }
   const prisma: any = { ...tx, $transaction: async (callback: any) => callback(tx), documentVersionCleanupAudit: { update: async () => { calls.push('audit:storage-deleted') } } }
-  const service = new DocumentVersioningService(prisma, { stageImmutable: async (source: any) => source, cleanupUnbound: async () => { calls.push('blob') } })
+  const service = new DocumentVersioningService(prisma, { stageImmutable: async (source: any) => source, inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async () => { calls.push('blob') } })
   await service.cleanupNonReady('document-version:9:2', 7, 'retention elapsed', new Date(1))
   assert.deepEqual(calls, ['blob', 'audit:storage-deleted', 'pointer', 'vectors', 'generations', 'sections', 'outlines', 'chunks', 'blocks', 'contents', 'source', 'version', 'audit:completed'])
 })
@@ -254,10 +256,11 @@ test('cleanup claims a building version before blob deletion so a live worker ca
   const prisma: any = { ...tx, $transaction: async (callback: any) => callback(tx), documentVersionCleanupAudit: { update: async () => { calls.push('audit:storage-deleted') } } }
   const service = new DocumentVersioningService(prisma, {
     stageImmutable: async (source: any) => source,
+    inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }),
     cleanupUnbound: async () => {
       calls.push('blob')
       assert.equal(version.status, 'failed')
-      await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: oldToken, expectedStateVersion: 4, structureContentHash: 'b'.repeat(64) }), ConflictException)
+      await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: oldToken, expectedStateVersion: 4 }), ConflictException)
     },
   })
   await service.cleanupNonReady(version.versionRef, 7, 'retention elapsed', new Date(1))
@@ -289,51 +292,56 @@ test('resume rotates state/token and rejects a late worker artifact write', asyn
   await assert.rejects(service.writeArtifacts({
     versionRef: version.versionRef, attemptToken: oldToken, expectedStateVersion: 1,
     manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' },
-  }), ConflictException)
+  } as any), ConflictException)
 })
 
 test('partial generic artifact manifest cannot promote or move the current pointer', async () => {
   const token = 'artifact-token'
-  const version: any = { id: 4, versionRef: 'document-version:9:2', documentId: 9, documentKind: 'generic', status: 'building', stateVersion: 1, attemptTokenHash: createHash('sha256').update(token).digest('hex'), sourceFileHash: 'a'.repeat(64), sourceFileSizeBytes: 2, source: { sha256: 'a'.repeat(64), sizeBytes: 2 }, artifactManifest: null }
-  const root: any = { currentReadyVersionId: null }
+  const version: any = { id: 4, versionRef: 'document-version:9:2', documentId: 9, documentKind: 'generic', status: 'building', stateVersion: 1, attemptTokenHash: createHash('sha256').update(token).digest('hex'), sourceFileNameSnapshot: 'math.pdf', sourceFileType: 'application/pdf', sourceFileHash: 'a'.repeat(64), sourceFileSizeBytes: 2, source: { storageObjectRef: 'sha256/aa/' + 'a'.repeat(64), sha256: 'a'.repeat(64), sizeBytes: 2 }, artifactManifest: null }
+  const root: any = { id: 9, knowledgeBaseId: 3, currentReadyVersionId: null, totalChunks: 0, fileSizeBytes: 2 }
   const stores: any = { contents: [], blocks: [], chunks: [], outlines: [], sections: [] }
+  const rowHash = createHash('sha256').update('x').digest('hex')
   const artifactHash = createHash('sha256').update(JSON.stringify({
-    blocks: [{ hash: '1'.repeat(64), ref: `document-block-version:${version.versionRef}:0` }],
-    chunks: [{ hash: '1'.repeat(64), ref: `document-chunk-version:${version.versionRef}:0` }],
-    contents: [{ hash: '1'.repeat(64), ref: `document-content-version:${version.versionRef}:0` }], outlines: [], sections: [],
+    blocks: [{ hash: rowHash, index: 0 }], chunks: [{ hash: rowHash, index: 0 }],
+    contents: [{ hash: rowHash, index: 0 }], outlines: [], sections: [],
   })).digest('hex')
   const tx: any = {
     $executeRawUnsafe: async () => undefined,
     knowledgeDocumentVersion: {
       findUnique: async ({ include }: any) => include ? version : version,
+      aggregate: async () => ({ _sum: { sourceFileSizeBytes: 2 } }),
       updateMany: async ({ where, data }: any) => {
         if (where.id !== version.id || where.status !== version.status || where.stateVersion !== version.stateVersion || where.attemptTokenHash !== version.attemptTokenHash) return { count: 0 }
         const increment = data.stateVersion?.increment ?? 0; const copy = { ...data }; delete copy.stateVersion
         Object.assign(version, copy); version.stateVersion += increment; return { count: 1 }
       },
     },
-    knowledgeDocument: { findUnique: async () => root, updateMany: async ({ data }: any) => { Object.assign(root, data); return { count: 1 } } },
+    knowledgeDocument: { findUnique: async () => root, findMany: async () => [root], updateMany: async ({ data }: any) => { Object.assign(root, data); return { count: 1 } } },
     documentVersionContent: { findMany: async () => stores.contents, createMany: async ({ data }: any) => stores.contents.push(...data) },
     documentVersionBlock: { findMany: async () => stores.blocks, count: async () => 0, createMany: async ({ data }: any) => stores.blocks.push(...data) },
-    documentVersionChunk: { findMany: async () => stores.chunks, createMany: async ({ data }: any) => stores.chunks.push(...data) },
+    documentVersionChunk: { findMany: async () => stores.chunks, count: async () => stores.chunks.length, createMany: async ({ data }: any) => stores.chunks.push(...data) },
     documentOutlineVersion: { findMany: async () => stores.outlines, createMany: async ({ data }: any) => stores.outlines.push(...data) },
     documentSectionVersion: { findMany: async () => stores.sections, createMany: async ({ data }: any) => stores.sections.push(...data) },
+    knowledgeBase: { update: async () => undefined },
   }
   const service = new DocumentVersioningService({ $transaction: async (callback: any) => callback(tx) } as any)
-  await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: 1, structureContentHash: 'b'.repeat(64) }), ConflictException)
+  await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: 1 }), ConflictException)
   assert.equal(root.currentReadyVersionId, null)
   const written = await service.writeArtifacts({
     versionRef: version.versionRef, attemptToken: token, expectedStateVersion: 1,
-    contents: [{ contentRef: `document-content-version:${version.versionRef}:0`, contentType: 'PAGE', content: 'x', contentHash: '1'.repeat(64), sortOrder: 0 }],
-    blocks: [{ blockRef: `document-block-version:${version.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', contentHash: '1'.repeat(64), qualityLevel: 'PASS' }],
-    chunks: [{ chunkRef: `document-chunk-version:${version.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash: '1'.repeat(64), tokenCount: 1 }],
+    contents: [{ contentRef: `document-content-version:${version.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, contentHash: rowHash, sortOrder: 0 }],
+    blocks: [{ blockRef: `document-block-version:${version.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', isPreviewVisible: true, isRagEligible: true, contentHash: rowHash, qualityLevel: 'PASS' }],
+    chunks: [{ chunkRef: `document-chunk-version:${version.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash: rowHash, tokenCount: 1 }],
+    outlines: [], sections: [],
     manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' },
+    structureContentHash: artifactHash,
+    rootProjection: { fileName: 'math.pdf', fileType: 'application/pdf', fileSizeBytes: 2, filePath: 'staging/math.pdf', fileHash: 'a'.repeat(64), chunkStatus: 2, totalChunks: 1, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: '2026-08-28T00:00:00.000Z' },
   })
   stores.chunks[0].contentHash = '2'.repeat(64)
-  await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: written.stateVersion, structureContentHash: artifactHash }), ConflictException)
+  await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: written.stateVersion }), ConflictException)
   assert.equal(root.currentReadyVersionId, null)
-  stores.chunks[0].contentHash = '1'.repeat(64)
-  const promoted = await service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: written.stateVersion, structureContentHash: artifactHash })
+  stores.chunks[0].contentHash = rowHash
+  const promoted = await service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: written.stateVersion })
   assert.equal(promoted.status, 'ready'); assert.equal(root.currentReadyVersionId, version.id)
 })
 
@@ -347,7 +355,7 @@ test('failed CAS beats a late promote and leaves the current pointer unchanged',
   }
   const service = new DocumentVersioningService(prisma)
   await service.markFailed(version.versionRef, token, 1, 'worker_failed')
-  await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: 1, structureContentHash: 'a'.repeat(64) }), ConflictException)
+  await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: token, expectedStateVersion: 1 }), ConflictException)
   assert.equal(root.currentReadyVersionId, 17)
 })
 
@@ -408,4 +416,23 @@ test('a delayed retrieval generation cannot move the pointer back behind a newer
   }
   const service = new DocumentVersioningService({ $transaction: async (callback: any) => callback(tx) } as any)
   await assert.rejects(service.promoteRetrieval({ embeddingGenerationRef: generation.embeddingGenerationRef, attemptToken: token, expectedStateVersion: 1, expectedPointerStateVersion: 1 }), ConflictException)
+})
+
+test('root projection accepts parser totals that include blank pages/sheets but rejects artifact lower bounds and row-count drift', () => {
+  const service = new DocumentVersioningService({} as any)
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+  const sourceHash = digest('source')
+  const version = { documentKind: 'generic', sourceFileNameSnapshot: 'sheet.xlsx', sourceFileType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', sourceFileSizeBytes: 5, sourceFileHash: sourceHash, source: { storageObjectRef: `sha256/${sourceHash.slice(0, 2)}/${sourceHash}` } }
+  const contents = [
+    { contentRef: 'content:0', sortOrder: 0, content: 'first', contentHash: digest('first'), pageNumber: 1, sheetName: 'Data', rowIndex: 1 },
+    { contentRef: 'content:1', sortOrder: 1, content: 'third', contentHash: digest('third'), pageNumber: 3, sheetName: 'Data', rowIndex: 3 },
+  ]
+  const blocks = [{ blockRef: 'block:0', blockIndex: 0, content: 'first', normalizedContent: 'first', contentHash: digest('first'), qualityLevel: 'PASS' }]
+  const chunks = [{ chunkRef: 'chunk:0', chunkIndex: 0, content: 'first', contentHash: digest('first') }]
+  const projection = { fileName: 'sheet.xlsx', fileType: version.sourceFileType, fileSizeBytes: 5, filePath: version.source.storageObjectRef, fileHash: sourceHash, chunkStatus: 2, totalChunks: 1, totalPages: 5, totalSheets: 2, totalRows: 2, failureReason: null, qualityStatus: 1, qualityCheckedAt: '2026-08-28T00:00:00.000Z' }
+  const manifest = { contents: 2, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' }
+  assert.equal((service as any).isRootProjectionConsistent(version, projection, manifest, contents, blocks, chunks, [], []), true)
+  assert.equal((service as any).isRootProjectionConsistent(version, { ...projection, totalPages: 2 }, manifest, contents, blocks, chunks, [], []), false)
+  assert.equal((service as any).isRootProjectionConsistent(version, { ...projection, totalSheets: 0 }, manifest, contents, blocks, chunks, [], []), false)
+  assert.equal((service as any).isRootProjectionConsistent(version, { ...projection, totalRows: 3 }, manifest, contents, blocks, chunks, [], []), false)
 })

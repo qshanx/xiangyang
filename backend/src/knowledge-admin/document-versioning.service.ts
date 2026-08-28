@@ -21,15 +21,35 @@ export type BeginDocumentVersionInput = {
 }
 
 export type VersionAttempt = { versionRef: string; generation: number; stateVersion: number; attemptToken?: string; status: 'building' | 'ready' | 'failed' }
-export type PromoteDocumentVersionInput = { versionRef: string; attemptToken: string; expectedStateVersion: number; expectedCurrentVersionRef?: string | null; structureContentHash: string }
+/** Promote only claims the worker attempt and current pointer CAS.  Artifact
+ * hashes and the root projection are saved by writeArtifacts, never supplied
+ * again by a caller at promotion time. */
+export type PromoteDocumentVersionInput = { versionRef: string; attemptToken: string; expectedStateVersion: number; expectedCurrentVersionRef?: string | null }
+export type RootCompatibilityProjection = {
+  fileName: string
+  fileType: string
+  fileSizeBytes: number
+  filePath: string
+  fileHash: string
+  chunkStatus: number
+  totalChunks: number
+  totalPages: number
+  totalSheets: number
+  totalRows: number
+  failureReason: string | null
+  qualityStatus: number
+  qualityCheckedAt: string | Date | null
+}
 export type WriteArtifactsInput = {
   versionRef: string; attemptToken: string; expectedStateVersion: number
-  contents?: Array<{ contentRef: string; contentType: string; content: string; contentHash: string; sortOrder: number; charCount?: number; pageNumber?: number; metadata?: unknown }>
-  blocks?: Array<{ blockRef: string; blockIndex: number; blockType: string; content: string; normalizedContent: string; contentHash: string; qualityLevel: string; metadata?: unknown }>
-  chunks?: Array<{ chunkRef: string; chunkIndex: number; content: string; contentHash: string; tokenCount: number; metadata?: unknown }>
-  outlines?: Array<{ outlineRef: string; chapterNo: number; chapterLabel: string; chapterTitle: string; sortOrder: number; contentHash: string }>
-  sections?: Array<{ sectionRef: string; outlineRef: string; sectionNo: string; sectionTitle: string; sortOrder: number; contentHash: string }>
+  contents: Array<{ contentRef: string; contentType: string; pageNumber?: number | null; sheetName?: string | null; rowIndex?: number | null; sectionIndex?: number | null; title?: string | null; content: string; charCount: number; sortOrder: number; metadata?: unknown; contentHash: string }>
+  blocks: Array<{ blockRef: string; blockIndex: number; blockType: string; content: string; normalizedContent: string; isPreviewVisible: boolean; isRagEligible: boolean; qualityLevel: string; issueReasons?: unknown; stats?: unknown; source?: unknown; contentHash: string }>
+  chunks: Array<{ chunkRef: string; chunkIndex: number; content: string; contentHash: string; tokenCount: number; blockIdRange?: unknown; metadata?: unknown }>
+  outlines: Array<{ outlineRef: string; chapterNo: number; chapterLabel: string; chapterTitle: string; chunkStartIndex?: number | null; chunkEndIndex?: number | null; pageStart?: number | null; pageEnd?: number | null; sortOrder: number; sourceText?: string | null; confidence: string; contentHash: string }>
+  sections: Array<{ sectionRef: string; outlineRef: string; sectionNo: string; sectionTitle: string; pageNumber?: number | null; sortOrder: number; contentHash: string }>
   manifest: Record<string, unknown>
+  structureContentHash: string
+  rootProjection: RootCompatibilityProjection
 }
 export type BeginRetrievalInput = { versionRef: string; idempotencyKey: string; modelAlias: string; dimension: number; inputContentHash: string }
 export type RetrievalAttempt = { embeddingGenerationRef: string; generation: number; stateVersion: number; status: 'building' | 'ready' | 'failed'; attemptToken?: string }
@@ -87,8 +107,13 @@ export class DocumentVersioningService {
       if (staged.sha256 !== input.source.sha256 || staged.sizeBytes !== input.source.sizeBytes) throw new ConflictException('不可变 source storage 复核失败')
       const result = await db.$transaction(async (tx: any) => {
         await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', input.documentId)
+        await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock(hashtext($1))', staged.storageObjectRef)
         const document = await tx.knowledgeDocument.findUnique({ where: { id: input.documentId } })
         if (!document) throw new NotFoundException('文档不存在')
+        const cleanupPending = tx.documentVersionCleanupAudit
+          ? await tx.documentVersionCleanupAudit.findFirst({ where: { targetRef: staged.storageObjectRef, status: 'pending' } })
+          : null
+        if (cleanupPending) throw new ConflictException('source cleanup authorization 正在执行')
         const existing = await tx.knowledgeDocumentVersion.findFirst({ where: { documentId: input.documentId, idempotencyKey: input.idempotencyKey }, include: { source: { select: { storageObjectRef: true } } } })
         if (existing) {
           loserStagedRef = existing.source?.storageObjectRef === stagedRef ? undefined : stagedRef
@@ -118,13 +143,21 @@ export class DocumentVersioningService {
         return { versionRef: version.versionRef, generation: version.generation, stateVersion: version.stateVersion, attemptToken, status: 'building' as const }
       })
       stagedRef = undefined
-      if (loserStagedRef) await sourceStorage.cleanupUnbound(loserStagedRef)
+      if (loserStagedRef) await this.cleanupUnboundAfterBeginFailure(input, loserStagedRef, 'begin_loser')
       return result
     } catch (error) {
-      if (stagedRef) await sourceStorage.cleanupUnbound(stagedRef)
-      if (loserStagedRef) await sourceStorage.cleanupUnbound(loserStagedRef)
+      if (stagedRef) await this.cleanupUnboundAfterBeginFailure(input, stagedRef, 'begin_database_failure')
+      if (loserStagedRef) await this.cleanupUnboundAfterBeginFailure(input, loserStagedRef, 'begin_loser')
       throw error
     }
+  }
+
+  async inspectStagingSource(input: { documentId: number; stagingObjectRef: string }) {
+    if (!Number.isInteger(input.documentId) || input.documentId < 1 || !input.stagingObjectRef || !this.sourceStorage?.inspectStaging) throw new ConflictException('source staging inspection capability 未装配或输入不合法')
+    const document = await (this.prisma as any).knowledgeDocument.findUnique({ where: { id: input.documentId }, select: { fileName: true, fileType: true, fileSizeBytes: true, fileHash: true } })
+    if (!document) throw new NotFoundException('文档不存在')
+    const inspected = await this.sourceStorage.inspectStaging({ storageObjectRef: input.stagingObjectRef, sha256: document.fileHash, sizeBytes: document.fileSizeBytes })
+    return { ...inspected, fileName: document.fileName, mediaType: document.fileType }
   }
 
   async markFailed(versionRef: string, attemptToken: string, expectedStateVersion: number, failureCode: string) {
@@ -157,16 +190,22 @@ export class DocumentVersioningService {
     const db = this.prisma as any
     return db.$transaction(async (tx: any) => {
       const version = await this.requireBuildingAttempt(tx, input.versionRef, input.attemptToken, input.expectedStateVersion)
-      const contentRows = input.contents ?? []
-      const blockRows = input.blocks ?? []
-      const chunkRows = input.chunks ?? []
-      const outlineRows = input.outlines ?? []
-      const sectionRows = input.sections ?? []
+      const contentRows = input.contents
+      const blockRows = input.blocks
+      const chunkRows = input.chunks
+      const outlineRows = input.outlines
+      const sectionRows = input.sections
       this.assertArtifactInput(version.versionRef, version.documentKind, input.manifest, contentRows, blockRows, chunkRows, outlineRows, sectionRows)
-      if (contentRows.length) await tx.documentVersionContent.createMany({ data: contentRows.map(row => ({ ...row, documentVersionId: version.id, charCount: row.charCount ?? row.content.length })) })
-      if (blockRows.length) await tx.documentVersionBlock.createMany({ data: blockRows.map(row => ({ ...row, documentVersionId: version.id, qualityLevel: row.qualityLevel, source: row.metadata })) })
+      if (!/^[a-f0-9]{64}$/.test(input.structureContentHash) || this.structureContentHash(contentRows, blockRows, chunkRows, outlineRows, sectionRows) !== input.structureContentHash) throw new ConflictException('版本私有结构内容哈希不一致')
+      // The compiler only knows the trusted staging descriptor.  The immutable
+      // object ref is created by begin(), so it is the lifecycle owner—not the
+      // compiler—that seals this one root field before persisting the snapshot.
+      const rootProjection = this.normalizeRootProjection({ ...input.rootProjection, filePath: version.source?.storageObjectRef })
+      this.assertRootProjection(version, rootProjection, input.manifest, contentRows, blockRows, chunkRows, outlineRows, sectionRows)
+      if (contentRows.length) await tx.documentVersionContent.createMany({ data: contentRows.map(row => ({ ...row, documentVersionId: version.id })) })
+      if (blockRows.length) await tx.documentVersionBlock.createMany({ data: blockRows.map(row => ({ ...row, documentVersionId: version.id })) })
       if (chunkRows.length) await tx.documentVersionChunk.createMany({ data: chunkRows.map(row => ({ ...row, documentVersionId: version.id })) })
-      if (outlineRows.length) await tx.documentOutlineVersion.createMany({ data: outlineRows.map(row => ({ ...row, documentVersionId: version.id, confidence: 'high' })) })
+      if (outlineRows.length) await tx.documentOutlineVersion.createMany({ data: outlineRows.map(row => ({ ...row, documentVersionId: version.id })) })
       if (sectionRows.length) {
         const outlines = await tx.documentOutlineVersion.findMany({ where: { documentVersionId: version.id, outlineRef: { in: sectionRows.map(row => row.outlineRef) } }, select: { id: true, outlineRef: true } })
         const ids = new Map(outlines.map((outline: any) => [outline.outlineRef, outline.id]))
@@ -175,7 +214,7 @@ export class DocumentVersioningService {
       }
       const updated = await tx.knowledgeDocumentVersion.updateMany({
         where: { id: version.id, status: 'building', stateVersion: input.expectedStateVersion, attemptTokenHash: sha256(input.attemptToken) },
-        data: { artifactManifest: input.manifest, stateVersion: { increment: 1 } },
+        data: { artifactManifest: input.manifest, structureContentHash: input.structureContentHash, rootCompatibilityProjection: rootProjection, stateVersion: { increment: 1 } },
       })
       if (updated.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
       return { stateVersion: input.expectedStateVersion + 1 }
@@ -183,31 +222,31 @@ export class DocumentVersioningService {
   }
 
   async promoteDocument(input: PromoteDocumentVersionInput) {
-    if (!/^[a-f0-9]{64}$/.test(input.structureContentHash)) throw new ConflictException('结构内容哈希不合法')
     const db = this.prisma as any
     return db.$transaction(async (tx: any) => {
-      let version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true } })
+      let version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true, document: { select: { knowledgeBaseId: true } } } })
       if (!version) throw new NotFoundException('文档版本不存在')
       if (version.status !== 'building' || version.stateVersion !== input.expectedStateVersion || version.attemptTokenHash !== sha256(input.attemptToken)) {
         throw new ConflictException('版本 worker attempt 已过期或状态已变化')
       }
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', version.documentId)
       await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
-      version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true } })
+      version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true, document: { select: { knowledgeBaseId: true } } } })
       if (!version || version.status !== 'building' || version.stateVersion !== input.expectedStateVersion || version.attemptTokenHash !== sha256(input.attemptToken)) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
       const [contentRows, blockRows, chunkRows, outlineRows, sectionRows, badBlocks] = await Promise.all([
-        tx.documentVersionContent.findMany({ where: { documentVersionId: version.id }, select: { contentRef: true, sortOrder: true, contentHash: true } }),
-        tx.documentVersionBlock.findMany({ where: { documentVersionId: version.id }, select: { blockRef: true, blockIndex: true, contentHash: true, qualityLevel: true } }),
-        tx.documentVersionChunk.findMany({ where: { documentVersionId: version.id }, select: { chunkRef: true, chunkIndex: true, contentHash: true } }),
-        tx.documentOutlineVersion.findMany({ where: { documentVersionId: version.id }, select: { outlineRef: true, chapterNo: true, contentHash: true } }),
-        tx.documentSectionVersion.findMany({ where: { documentVersionId: version.id }, select: { sectionRef: true, sectionNo: true, sortOrder: true, contentHash: true, outlineVersion: { select: { outlineRef: true } } } }),
+        tx.documentVersionContent.findMany({ where: { documentVersionId: version.id }, select: { contentRef: true, sortOrder: true, contentHash: true, content: true, pageNumber: true, sheetName: true, rowIndex: true } }),
+        tx.documentVersionBlock.findMany({ where: { documentVersionId: version.id }, select: { blockRef: true, blockIndex: true, contentHash: true, content: true, normalizedContent: true, qualityLevel: true } }),
+        tx.documentVersionChunk.findMany({ where: { documentVersionId: version.id }, select: { chunkRef: true, chunkIndex: true, contentHash: true, content: true } }),
+        tx.documentOutlineVersion.findMany({ where: { documentVersionId: version.id }, select: { outlineRef: true, chapterNo: true, chapterLabel: true, chapterTitle: true, sourceText: true, contentHash: true } }),
+        tx.documentSectionVersion.findMany({ where: { documentVersionId: version.id }, select: { sectionRef: true, sectionNo: true, sectionTitle: true, sortOrder: true, contentHash: true, outlineVersion: { select: { outlineRef: true } } } }),
         tx.documentVersionBlock.count({ where: { documentVersionId: version.id, qualityLevel: 'FAILED' } }),
       ])
       const counts = { contents: contentRows.length, blocks: blockRows.length, chunks: chunkRows.length, outlines: outlineRows.length, sections: sectionRows.length }
-      if (!version.source || version.source.sha256 !== version.sourceFileHash || version.source.sizeBytes !== version.sourceFileSizeBytes || badBlocks > 0 || !this.isCompleteManifest(version.documentKind, version.artifactManifest, counts) || !this.hasStableArtifactRows(version.versionRef, contentRows, blockRows, chunkRows, outlineRows, sectionRows) || this.structureContentHash(contentRows, blockRows, chunkRows, outlineRows, sectionRows) !== input.structureContentHash) {
+      const rootProjection = this.readRootProjection(version.rootCompatibilityProjection)
+      if (!version.source || version.source.sha256 !== version.sourceFileHash || version.source.sizeBytes !== version.sourceFileSizeBytes || badBlocks > 0 || !this.isCompleteManifest(version.documentKind, version.artifactManifest, counts) || !this.hasStableArtifactRows(version.versionRef, contentRows, blockRows, chunkRows, outlineRows, sectionRows) || !version.structureContentHash || this.structureContentHash(contentRows, blockRows, chunkRows, outlineRows, sectionRows) !== version.structureContentHash || !rootProjection || !this.isRootProjectionConsistent(version, rootProjection, version.artifactManifest, contentRows, blockRows, chunkRows, outlineRows, sectionRows)) {
         throw new ConflictException('版本私有产物或质量门禁不完整')
       }
-      const root = await tx.knowledgeDocument.findUnique({ where: { id: version.documentId }, select: { currentReadyVersionId: true } })
+      const root = await tx.knowledgeDocument.findUnique({ where: { id: version.documentId }, select: { currentReadyVersionId: true, knowledgeBaseId: true } })
       if (!root) throw new NotFoundException('文档不存在')
       const current = input.expectedCurrentVersionRef ?? null
       if (current === null && root.currentReadyVersionId !== null) throw new ConflictException('当前 ready 指针已变化')
@@ -215,11 +254,18 @@ export class DocumentVersioningService {
         const old = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: current }, select: { id: true, documentId: true, status: true } })
         if (!old || old.documentId !== version.documentId || old.status !== 'ready' || old.generation >= version.generation || root.currentReadyVersionId !== old.id) throw new ConflictException('当前 ready 指针已变化或候选 generation 倒退')
       }
+      await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', root.knowledgeBaseId)
       const promoted = await tx.knowledgeDocumentVersion.updateMany({
         where: { id: version.id, status: 'building', stateVersion: input.expectedStateVersion, attemptTokenHash: sha256(input.attemptToken) },
-        data: { status: 'ready', readyAt: new Date(), structureContentHash: input.structureContentHash, stateVersion: { increment: 1 } },
+        data: { status: 'ready', readyAt: new Date(), stateVersion: { increment: 1 } },
       })
       if (promoted.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
+      const rootProjectionUpdate = this.rootProjectionUpdate(rootProjection)
+      const projection = await tx.knowledgeDocument.updateMany({ where: { id: version.documentId, currentReadyVersionId: root.currentReadyVersionId }, data: rootProjectionUpdate })
+      if (projection.count !== 1) throw new ConflictException('当前 ready 指针已变化')
+      await this.refreshKnowledgeBaseProjection(tx, root.knowledgeBaseId, version.documentId, version.id)
+      // The pointer is deliberately last.  A failed root/KB projection leaves
+      // the previous ready generation visible after the transaction rolls back.
       const pointer = await tx.knowledgeDocument.updateMany({ where: { id: version.documentId, currentReadyVersionId: root.currentReadyVersionId }, data: { currentReadyVersionId: version.id, currentReadyVersionDocumentId: version.documentId } })
       if (pointer.count !== 1) throw new ConflictException('当前 ready 指针已变化')
       return { versionRef: version.versionRef, status: 'ready' as const }
@@ -328,6 +374,7 @@ export class DocumentVersioningService {
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', version.documentId)
       version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef }, include: { source: true } })
       if (!version) throw new NotFoundException('文档版本不存在')
+      if (version.source) await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock(hashtext($1))', version.source.storageObjectRef)
       if (!['building', 'failed'].includes(version.status) || !version.source || !reason || !(retentionBefore instanceof Date) || version.createdAt > retentionBefore) throw new ConflictException('版本不满足非 ready retention 清理条件')
       if (version.status === 'building') {
         const claimed = await tx.knowledgeDocumentVersion.updateMany({
@@ -348,7 +395,7 @@ export class DocumentVersioningService {
     if (prepared.completed) return { cleanupRef: prepared.cleanupRef, status: 'completed' as const }
     if (!prepared.storageDeletedAt) {
       try {
-        await this.sourceStorage.cleanupUnbound(prepared.storageObjectRef)
+        await this.sourceStorage.cleanupUnbound({ storageObjectRef: prepared.storageObjectRef, authorization: await this.cleanupAuthorization(prepared.storageObjectRef) })
         await db.documentVersionCleanupAudit.update({ where: { cleanupRef: prepared.cleanupRef }, data: { status: 'storage_deleted', storageDeletedAt: new Date(), failureCode: null } })
       } catch {
         await db.documentVersionCleanupAudit.update({ where: { cleanupRef: prepared.cleanupRef }, data: { status: 'failed', failureCode: 'storage_cleanup_failed' } })
@@ -381,31 +428,50 @@ export class DocumentVersioningService {
   }
 
   private async requireBuildingAttempt(tx: any, versionRef: string, attemptToken: string, expectedStateVersion: number) {
-    const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef } })
+    const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef }, include: { source: true } })
     if (!version) throw new NotFoundException('文档版本不存在')
     if (version.status !== 'building' || version.stateVersion !== expectedStateVersion || version.attemptTokenHash !== sha256(attemptToken)) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
     return version
   }
 
   private assertArtifactInput(versionRef: string, kind: string, manifest: Record<string, unknown>, contents: Array<any>, blocks: Array<any>, chunks: Array<any>, outlines: Array<any>, sections: Array<any>) {
-    if (!manifest || contents.length === 0 || blocks.length === 0 || chunks.length === 0 || (kind === 'textbook' && (outlines.length === 0 || sections.length === 0)) || (kind === 'generic' && (manifest.outline !== 'not_applicable' || manifest.section !== 'not_applicable')) || !this.hasStableArtifactRows(versionRef, contents, blocks, chunks, outlines, sections)) throw new ConflictException('版本私有产物 manifest 不合法')
+    const contentValid = contents.every(row => typeof row.content === 'string' && sha256(row.content) === row.contentHash && Number.isInteger(row.charCount) && row.charCount === row.content.length && this.isNonNegativeIntegerOrNull(row.pageNumber) && this.isNonNegativeIntegerOrNull(row.rowIndex) && this.isNonNegativeIntegerOrNull(row.sectionIndex) && (row.sheetName === undefined || row.sheetName === null || typeof row.sheetName === 'string') && (row.title === undefined || row.title === null || typeof row.title === 'string'))
+    const blockValid = blocks.every(row => typeof row.content === 'string' && typeof row.normalizedContent === 'string' && sha256(row.normalizedContent) === row.contentHash && typeof row.isPreviewVisible === 'boolean' && typeof row.isRagEligible === 'boolean')
+    const chunkValid = chunks.every(row => typeof row.content === 'string' && sha256(row.content) === row.contentHash && Number.isInteger(row.tokenCount) && row.tokenCount >= 0)
+    const outlineValid = outlines.every(row => this.isNonNegativeIntegerOrNull(row.chunkStartIndex) && this.isNonNegativeIntegerOrNull(row.chunkEndIndex) && this.isNonNegativeIntegerOrNull(row.pageStart) && this.isNonNegativeIntegerOrNull(row.pageEnd) && (row.chunkStartIndex == null || row.chunkEndIndex == null || row.chunkStartIndex <= row.chunkEndIndex) && (row.pageStart == null || row.pageEnd == null || row.pageStart <= row.pageEnd) && typeof row.confidence === 'string' && row.confidence.length > 0 && sha256(row.sourceText || `${row.chapterLabel}\n${row.chapterTitle}`) === row.contentHash)
+    const sectionValid = sections.every(row => this.isNonNegativeIntegerOrNull(row.pageNumber) && sha256(row.sectionTitle) === row.contentHash)
+    if (!manifest || contents.length === 0 || blocks.length === 0 || chunks.length === 0 || (kind === 'textbook' && (outlines.length === 0 || sections.length === 0)) || (kind === 'generic' && (manifest.outline !== 'not_applicable' || manifest.section !== 'not_applicable')) || !contentValid || !blockValid || !chunkValid || !outlineValid || !sectionValid || !this.hasStableArtifactRows(versionRef, contents, blocks, chunks, outlines, sections)) throw new ConflictException('版本私有产物 manifest 不合法')
+  }
+
+  private isNonNegativeIntegerOrNull(value: unknown) {
+    return value === undefined || value === null || (Number.isInteger(value) && (value as number) >= 0)
   }
 
   private hasStableArtifactRows(versionRef: string, contents: Array<any>, blocks: Array<any>, chunks: Array<any>, outlines: Array<any>, sections: Array<any>) {
     const hash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
-    return contents.every(row => row.contentRef === `document-content-version:${versionRef}:${row.sortOrder}` && Number.isInteger(row.sortOrder) && row.sortOrder >= 0 && hash(row.contentHash))
-      && blocks.every(row => row.blockRef === `document-block-version:${versionRef}:${row.blockIndex}` && Number.isInteger(row.blockIndex) && row.blockIndex >= 0 && hash(row.contentHash) && ['PASS', 'WARNING', 'FAILED'].includes(row.qualityLevel))
-      && chunks.every(row => row.chunkRef === `document-chunk-version:${versionRef}:${row.chunkIndex}` && Number.isInteger(row.chunkIndex) && row.chunkIndex >= 0 && hash(row.contentHash))
-      && outlines.every(row => row.outlineRef === `document-outline-version:${versionRef}:${row.chapterNo}` && Number.isInteger(row.chapterNo) && row.chapterNo >= 1 && hash(row.contentHash))
+    return contents.every(row => row.contentRef === `document-content-version:${versionRef}:${row.sortOrder}` && Number.isInteger(row.sortOrder) && row.sortOrder >= 0 && hash(row.contentHash) && (row.content === undefined || sha256(row.content) === row.contentHash))
+      && blocks.every(row => row.blockRef === `document-block-version:${versionRef}:${row.blockIndex}` && Number.isInteger(row.blockIndex) && row.blockIndex >= 0 && hash(row.contentHash) && ['PASS', 'WARNING', 'FAILED'].includes(row.qualityLevel) && (row.normalizedContent === undefined || sha256(row.normalizedContent) === row.contentHash))
+      && chunks.every(row => row.chunkRef === `document-chunk-version:${versionRef}:${row.chunkIndex}` && Number.isInteger(row.chunkIndex) && row.chunkIndex >= 0 && hash(row.contentHash) && (row.content === undefined || sha256(row.content) === row.contentHash))
+      && outlines.every(row => row.outlineRef === `document-outline-version:${versionRef}:${row.chapterNo}` && Number.isInteger(row.chapterNo) && row.chapterNo >= 1 && hash(row.contentHash) && (row.chapterTitle === undefined || sha256(row.sourceText || `${row.chapterLabel}\n${row.chapterTitle}`) === row.contentHash))
       && sections.every(row => {
         const outlineRef = row.outlineRef ?? row.outlineVersion?.outlineRef
-        return typeof outlineRef === 'string' && row.sectionRef === `document-section-version:${outlineRef}:${row.sectionNo}` && outlineRef.startsWith(`document-outline-version:${versionRef}:`) && typeof row.sectionNo === 'string' && row.sectionNo.length > 0 && hash(row.contentHash)
+        return typeof outlineRef === 'string' && row.sectionRef === `document-section-version:${outlineRef}:${row.sectionNo}` && outlineRef.startsWith(`document-outline-version:${versionRef}:`) && typeof row.sectionNo === 'string' && row.sectionNo.length > 0 && hash(row.contentHash) && (row.sectionTitle === undefined || sha256(row.sectionTitle) === row.contentHash)
       })
   }
 
   private structureContentHash(contents: Array<any>, blocks: Array<any>, chunks: Array<any>, outlines: Array<any>, sections: Array<any>) {
-    const by = (rows: Array<any>, index: string, ref: string) => rows.slice().sort((left, right) => left[index] - right[index] || String(left[ref]).localeCompare(String(right[ref]))).map(row => ({ ref: row[ref], hash: row.contentHash }))
-    return sha256(stableJson({ contents: by(contents, 'sortOrder', 'contentRef'), blocks: by(blocks, 'blockIndex', 'blockRef'), chunks: by(chunks, 'chunkIndex', 'chunkRef'), outlines: by(outlines, 'chapterNo', 'outlineRef'), sections: by(sections, 'sortOrder', 'sectionRef') }))
+    // Generation refs necessarily differ for every retry.  The compiler and
+    // writer therefore hash only immutable ordering coordinates and content
+    // hashes; stable refs are validated separately at both boundaries.
+    const by = (rows: Array<any>, index: string) => rows.slice().sort((left, right) => left[index] - right[index]).map(row => ({ index: row[index], hash: row.contentHash }))
+    const outlineKey = (row: any) => {
+      const ref = row.outlineRef ?? row.outlineVersion?.outlineRef
+      return `outline:${String(ref).split(':').at(-1)}`
+    }
+    return sha256(stableJson({
+      contents: by(contents, 'sortOrder'), blocks: by(blocks, 'blockIndex'), chunks: by(chunks, 'chunkIndex'), outlines: by(outlines, 'chapterNo'),
+      sections: sections.slice().sort((left, right) => outlineKey(left).localeCompare(outlineKey(right)) || left.sortOrder - right.sortOrder || String(left.sectionNo).localeCompare(String(right.sectionNo))).map(row => ({ outlineKey: outlineKey(row), sectionNo: row.sectionNo, sortOrder: row.sortOrder, hash: row.contentHash })),
+    }))
   }
 
   private isCompleteManifest(kind: string, manifest: unknown, counts: { contents: number; blocks: number; chunks: number; outlines: number; sections: number }) {
@@ -416,16 +482,145 @@ export class DocumentVersioningService {
       : value.outline === 'not_applicable' && value.section === 'not_applicable' && counts.outlines === 0 && counts.sections === 0
   }
 
+  private assertRootProjection(version: any, projection: RootCompatibilityProjection, manifest: Record<string, unknown>, contents: Array<any>, blocks: Array<any>, chunks: Array<any>, outlines: Array<any>, sections: Array<any>) {
+    if (!this.isRootProjectionConsistent(version, projection, manifest, contents, blocks, chunks, outlines, sections)) throw new ConflictException('root compatibility projection 与版本私有产物不一致')
+  }
+
+  private readRootProjection(value: unknown): RootCompatibilityProjection | null {
+    if (!value || typeof value !== 'object') return null
+    const candidate = value as RootCompatibilityProjection
+    const string = (field: keyof RootCompatibilityProjection) => typeof candidate[field] === 'string'
+    const integer = (field: keyof RootCompatibilityProjection) => Number.isInteger(candidate[field]) && (candidate[field] as number) >= 0
+    if (!string('fileName') || !string('fileType') || !string('filePath') || !string('fileHash') || !integer('fileSizeBytes') || !integer('chunkStatus') || !integer('totalChunks') || !integer('totalPages') || !integer('totalSheets') || !integer('totalRows') || !integer('qualityStatus') || (candidate.failureReason !== null && typeof candidate.failureReason !== 'string') || (candidate.qualityCheckedAt !== null && (typeof candidate.qualityCheckedAt !== 'string' || Number.isNaN(Date.parse(candidate.qualityCheckedAt))))) return null
+    return candidate
+  }
+
+  private normalizeRootProjection(projection: RootCompatibilityProjection): RootCompatibilityProjection {
+    return { ...projection, qualityCheckedAt: projection.qualityCheckedAt instanceof Date ? projection.qualityCheckedAt.toISOString() : projection.qualityCheckedAt }
+  }
+
+  private isRootProjectionConsistent(version: any, projection: RootCompatibilityProjection, manifest: unknown, contents: Array<any>, blocks: Array<any>, chunks: Array<any>, outlines: Array<any>, sections: Array<any>) {
+    const normalized = this.readRootProjection(projection)
+    if (!normalized || !version.source) return false
+    // Parser projections may include blank PDF pages/sheets that produce no
+    // content row.  Private rows can prove only a lower bound for those two
+    // totals; CSV/XLSX rows are one content record per row and stay exact.
+    const observedMaxPage = Math.max(0, ...contents.map(row => row.pageNumber ?? 0))
+    const observedSheets = new Set(contents.map(row => row.sheetName).filter((value): value is string => typeof value === 'string' && value.length > 0)).size
+    const observedRows = contents.filter(row => Number.isInteger(row.rowIndex)).length
+    const qualityStatus = blocks.some(row => row.qualityLevel === 'FAILED') ? 3 : blocks.some(row => row.qualityLevel === 'WARNING') ? 2 : 1
+    return normalized.fileName === version.sourceFileNameSnapshot
+      && normalized.fileType === version.sourceFileType
+      && normalized.fileSizeBytes === version.sourceFileSizeBytes
+      && normalized.filePath === version.source.storageObjectRef
+      && normalized.fileHash === version.sourceFileHash
+      && normalized.chunkStatus === 2
+      && normalized.totalChunks === chunks.length
+      && normalized.totalPages >= observedMaxPage
+      && normalized.totalSheets >= observedSheets
+      && normalized.totalRows === observedRows
+      && normalized.failureReason === null
+      && normalized.qualityStatus === qualityStatus
+      && normalized.qualityCheckedAt !== null
+      && this.isCompleteManifest(version.documentKind, manifest, { contents: contents.length, blocks: blocks.length, chunks: chunks.length, outlines: outlines.length, sections: sections.length })
+  }
+
+  private rootProjectionUpdate(projection: RootCompatibilityProjection) {
+    return {
+      fileName: projection.fileName,
+      fileType: projection.fileType,
+      fileSizeBytes: projection.fileSizeBytes,
+      filePath: projection.filePath,
+      fileHash: projection.fileHash,
+      chunkStatus: projection.chunkStatus,
+      totalChunks: projection.totalChunks,
+      totalPages: projection.totalPages,
+      totalSheets: projection.totalSheets,
+      totalRows: projection.totalRows,
+      failureReason: projection.failureReason,
+      qualityStatus: projection.qualityStatus,
+      qualityCheckedAt: projection.qualityCheckedAt ? new Date(projection.qualityCheckedAt) : null,
+    }
+  }
+
+  private async refreshKnowledgeBaseProjection(tx: any, knowledgeBaseId: number, promotedDocumentId: number, promotedVersionId: number) {
+    const roots = await tx.knowledgeDocument.findMany({ where: { knowledgeBaseId }, select: { id: true, currentReadyVersionId: true, totalChunks: true, fileSizeBytes: true } })
+    const ids = roots.map((root: any) => root.id === promotedDocumentId ? promotedVersionId : root.currentReadyVersionId).filter((id: unknown): id is number => Number.isInteger(id))
+    const chunks = ids.length ? await tx.documentVersionChunk.count({ where: { documentVersionId: { in: ids } } }) : 0
+    const sizes = ids.length ? await tx.knowledgeDocumentVersion.aggregate({ where: { id: { in: ids } }, _sum: { sourceFileSizeBytes: true } }) : { _sum: { sourceFileSizeBytes: 0 } }
+    const legacyRoots = roots.filter((root: any) => root.id !== promotedDocumentId && !Number.isInteger(root.currentReadyVersionId))
+    const legacyChunks = legacyRoots.reduce((sum: number, root: any) => sum + root.totalChunks, 0)
+    const legacySize = legacyRoots.reduce((sum: bigint, root: any) => sum + BigInt(root.fileSizeBytes), 0n)
+    await tx.knowledgeBase.update({
+      where: { id: knowledgeBaseId },
+      data: {
+        totalChunks: chunks + legacyChunks,
+        totalSizeBytes: BigInt(sizes._sum.sourceFileSizeBytes ?? 0) + legacySize,
+        parseStatus: roots.length === 0 ? 0 : ids.length === roots.length ? 2 : 1,
+      },
+    })
+  }
+
   private retrievalInputHash(chunks: Array<{ chunkIndex: number; contentHash: string }>) {
     return sha256(stableJson(chunks.slice().sort((left, right) => left.chunkIndex - right.chunkIndex).map(chunk => ({ chunkIndex: chunk.chunkIndex, contentHash: chunk.contentHash }))))
   }
 
-  private async assertNoCleanupReferences(tx: any, version: { id: number }) {
-    const [backfillItems, retrievalPointers, currentRoots] = await Promise.all([
+  private async assertNoCleanupReferences(tx: any, version: { id: number; source?: { storageObjectRef: string } | null }) {
+    const [backfillItems, retrievalPointers, currentRoots, otherSources, readySources] = await Promise.all([
       tx.documentVersionBackfillAuditItem.count({ where: { documentVersionId: version.id } }),
       tx.documentVersionRetrievalPointer.count({ where: { documentVersionId: version.id } }),
       tx.knowledgeDocument.count({ where: { currentReadyVersionId: version.id } }),
+      version.source && tx.documentVersionSource.count ? tx.documentVersionSource.count({ where: { storageObjectRef: version.source.storageObjectRef, documentVersionId: { not: version.id } } }) : 0,
+      version.source && tx.knowledgeDocumentVersion.count ? tx.knowledgeDocumentVersion.count({ where: { status: 'ready', source: { storageObjectRef: version.source.storageObjectRef } } }) : 0,
     ])
-    if (backfillItems > 0 || retrievalPointers > 0 || currentRoots > 0) throw new ConflictException('版本仍被 audit/retry/binding/current 引用，不能清理')
+    if (backfillItems > 0 || retrievalPointers > 0 || currentRoots > 0 || otherSources > 0 || readySources > 0) throw new ConflictException('版本仍被 audit/retry/binding/current 引用，不能清理')
+  }
+
+  private async cleanupAuthorization(storageObjectRef: string) {
+    if (!this.sourceStorage?.authorizeCleanup) throw new ConflictException('source cleanup authorization capability 未装配')
+    return this.sourceStorage.authorizeCleanup(storageObjectRef)
+  }
+
+  /** A staged object has no version row.  Persist cleanup progress when the
+   * database is available, but never let a secondary cleanup error hide the
+   * original begin failure. */
+  private async cleanupUnboundAfterBeginFailure(input: BeginDocumentVersionInput, storageObjectRef: string, reason: string) {
+    const db = this.prisma as any
+    const storage = this.sourceStorage
+    if (!storage) return
+    const documentVersionRef = `unbound-source:${input.documentId}:${sha256(input.idempotencyKey)}`
+    let cleanupRef: string | undefined
+    try {
+      const prepared = db.documentVersionCleanupAudit && db.$transaction
+        ? await db.$transaction(async (tx: any) => {
+          await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', input.documentId)
+          await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock(hashtext($1))', storageObjectRef)
+          const existing = await tx.documentVersionCleanupAudit.findFirst({ where: { documentVersionRef, targetRef: storageObjectRef }, orderBy: { createdAt: 'desc' } })
+          if (existing?.status === 'completed') return { cleanupRef: existing.cleanupRef, cleanup: false }
+          const references = tx.documentVersionSource?.count ? await tx.documentVersionSource.count({ where: { storageObjectRef } }) : 0
+          if (references > 0) {
+            const audit = existing ?? await tx.documentVersionCleanupAudit.create({ data: {
+              cleanupRef: `document-cleanup:${randomUUID()}`, documentVersionRef, targetRef: storageObjectRef, reason,
+              approvedByRef: `user:${input.createdById}`, status: 'pending',
+            } })
+            await tx.documentVersionCleanupAudit.update({ where: { cleanupRef: audit.cleanupRef }, data: { status: 'completed', completedAt: new Date(), failureCode: 'source_referenced' } })
+            return { cleanupRef: audit.cleanupRef, cleanup: false }
+          }
+          const audit = existing ?? await tx.documentVersionCleanupAudit.create({ data: {
+            cleanupRef: `document-cleanup:${randomUUID()}`, documentVersionRef, targetRef: storageObjectRef, reason,
+            approvedByRef: `user:${input.createdById}`, status: 'pending',
+          } })
+          if (existing?.status === 'failed') await tx.documentVersionCleanupAudit.update({ where: { cleanupRef: audit.cleanupRef }, data: { status: 'pending', failureCode: null } })
+          return { cleanupRef: audit.cleanupRef, cleanup: true }
+        })
+        : { cleanupRef: undefined, cleanup: true }
+      cleanupRef = prepared.cleanupRef
+      if (!prepared.cleanup) return
+      const authorization = await this.cleanupAuthorization(storageObjectRef)
+      await storage.cleanupUnbound({ storageObjectRef, authorization })
+      if (cleanupRef) await db.documentVersionCleanupAudit.update({ where: { cleanupRef }, data: { status: 'completed', completedAt: new Date(), failureCode: null } })
+    } catch (cleanupError: any) {
+      if (cleanupRef) await db.documentVersionCleanupAudit.update({ where: { cleanupRef }, data: { status: 'failed', failureCode: 'storage_cleanup_failed' } }).catch(() => undefined)
+    }
   }
 }

@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import { DocumentImportService } from '../src/knowledge-admin/document-import.service'
 
 function createHarness(initial: { fileType: string; totalChunks: number; qualityStatus: number | null }) {
@@ -69,10 +70,130 @@ test('standard document import does not trigger OCR and concurrent requests shar
 
 test('Knowledge Administration enters parser and OCR only through the import lifecycle', () => {
   const source = readFileSync(join(process.cwd(), 'src/knowledge-admin/knowledge-admin.service.ts'), 'utf8')
+  const importSource = readFileSync(join(process.cwd(), 'src/knowledge-admin/document-import.service.ts'), 'utf8')
 
   assert.match(source, /documentImport\.runInBackground\(/)
   assert.match(source, /documentImport\.run\(doc\.id, 'automatic'\)/)
   assert.match(source, /documentImport\.run\(docId, 'ocr'\)/)
   assert.doesNotMatch(source, /this\.parser\.parseDocument\(/)
   assert.doesNotMatch(source, /this\.ocrService\./)
+  assert.equal((importSource.match(/compileVersionedCandidate\(/g) || []).length, 1)
+})
+
+function sha(value: string) {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function genericCandidate() {
+  return {
+    contents: [{ contentKey: 'content:0', contentType: 'PAGE', pageNumber: 1, content: 'first page', charCount: 10, sortOrder: 0, metadata: { pageType: 'body' }, contentHash: sha('first page') }],
+    blocks: [{ blockKey: 'block:0', blockIndex: 0, blockType: 'paragraph', content: 'first page', normalizedContent: 'first page', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', issueReasons: [], stats: { chars: 10 }, source: { pageNumber: 1 }, contentHash: sha('first page') }],
+    chunks: [{ chunkKey: 'chunk:0', chunkIndex: 0, content: 'first page', contentHash: sha('first page'), tokenCount: 7, blockIdRange: { blockIndices: [0] }, metadata: { pageType: 'body' } }],
+    outlines: [],
+    sections: [],
+    manifest: { schemaVersion: 'document-version-artifact-compiler/v1', parserVersion: 'pure-parser/v1', contents: 1, blocks: 1, chunks: 1, outlines: 0, sections: 0, outline: 'not_applicable', section: 'not_applicable' },
+    structureContentHash: sha('candidate-local-keys'),
+    rootCompatibilityProjection: {
+      fileName: 'math.pdf', fileType: 'application/pdf', fileSizeBytes: 12, filePath: 'uploads/math.pdf', fileHash: 'a'.repeat(64),
+      chunkStatus: 2, totalChunks: 1, totalPages: 1, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date('2026-08-28T00:00:00.000Z'),
+    },
+  }
+}
+
+function versionedHarness(compileResult: any, attempt: any = { versionRef: 'document-version:9:1', stateVersion: 1, attemptToken: 'worker-token', status: 'building' }, inspectError?: Error) {
+  const calls: Array<{ method: string; input?: any }> = []
+  const document = {
+    id: 9,
+    knowledgeBaseId: 3,
+    knowledgeBase: { textbookId: null },
+    currentReadyVersion: null,
+    fileName: 'math.pdf',
+    fileType: 'application/pdf',
+    fileSizeBytes: 12,
+    filePath: 'uploads/math.pdf',
+    fileHash: 'a'.repeat(64),
+    uploadedById: 7,
+  }
+  const prisma = { knowledgeDocument: { findUnique: async () => ({ ...document }) } }
+  const compiler = { compile: async (input: any) => { calls.push({ method: 'compile', input }); return compileResult } }
+  const versioning = {
+    inspectStagingSource: async (input: any) => {
+      calls.push({ method: 'inspectStagingSource', input })
+      if (inspectError) throw inspectError
+      return {
+        trustedPath: '/trusted/staging/math.pdf',
+        expectedStorageObjectRef: `sha256/aa/${'a'.repeat(64)}`,
+        sha256: 'a'.repeat(64),
+        sizeBytes: 12,
+        fileName: 'math.pdf',
+        mediaType: 'application/pdf',
+      }
+    },
+    begin: async (input: any) => { calls.push({ method: 'begin', input }); return attempt },
+    writeArtifacts: async (input: any) => { calls.push({ method: 'writeArtifacts', input }); return { stateVersion: 2 } },
+    promoteDocument: async (input: any) => { calls.push({ method: 'promoteDocument', input }); return { versionRef: input.versionRef, status: 'ready' as const } },
+  }
+  return {
+    service: new DocumentImportService(prisma as any, {} as any, {} as any, versioning as any, compiler as any),
+    calls,
+  }
+}
+
+test('private versioned candidate path compiles before begin then binds every artifact to one CAS attempt', async () => {
+  const harness = versionedHarness({ ok: true, candidate: genericCandidate() })
+
+  const result = await (harness.service as any).compileVersionedCandidate({ documentId: 9, stagingObjectRef: 'staging/math.pdf' })
+
+  assert.deepEqual(result, { status: 'ready', versionRef: 'document-version:9:1' })
+  assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile', 'begin', 'writeArtifacts', 'promoteDocument'])
+  assert.deepEqual(harness.calls[0].input, {
+    documentId: 9,
+    stagingObjectRef: 'staging/math.pdf',
+  })
+  assert.deepEqual(harness.calls[1].input, {
+    documentId: 9,
+    documentKind: 'generic',
+    source: { filePath: '/trusted/staging/math.pdf', storageObjectRef: `sha256/aa/${'a'.repeat(64)}`, fileName: 'math.pdf', mediaType: 'application/pdf', sizeBytes: 12, sha256: 'a'.repeat(64) },
+  })
+  assert.equal(harness.calls[2].input.idempotencyKey, `document-version-import:v1:9:${'a'.repeat(64)}:${harness.calls[2].input.policyFingerprint}`)
+  assert.equal(harness.calls[2].input.parserVersion, 'pure-parser/v1')
+  assert.equal(harness.calls[2].input.source.storageObjectRef, 'staging/math.pdf')
+  assert.equal(harness.calls[3].input.contents[0].contentRef, 'document-content-version:document-version:9:1:0')
+  assert.equal(harness.calls[3].input.blocks[0].blockRef, 'document-block-version:document-version:9:1:0')
+  assert.equal(harness.calls[3].input.chunks[0].chunkRef, 'document-chunk-version:document-version:9:1:0')
+  assert.deepEqual(harness.calls[3].input.rootProjection, {
+    ...genericCandidate().rootCompatibilityProjection,
+    qualityCheckedAt: '2026-08-28T00:00:00.000Z',
+  })
+  assert.equal(harness.calls[4].input.expectedStateVersion, 2)
+  assert.equal(harness.calls[4].input.expectedCurrentVersionRef, null)
+})
+
+test('private versioned candidate compiler failure never begins or writes a generation', async () => {
+  const harness = versionedHarness({ ok: false, failureCode: 'OCR_FAILED' })
+
+  const result = await (harness.service as any).compileVersionedCandidate({ documentId: 9, stagingObjectRef: 'staging/math.pdf' })
+
+  assert.deepEqual(result, { status: 'candidate_failed', failureCode: 'OCR_FAILED' })
+  assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile'])
+})
+
+test('private versioned candidate terminal replay does not write artifacts or allocate another generation', async () => {
+  const harness = versionedHarness({ ok: true, candidate: genericCandidate() }, { versionRef: 'document-version:9:1', stateVersion: 3, status: 'ready' })
+
+  const result = await (harness.service as any).compileVersionedCandidate({ documentId: 9, stagingObjectRef: 'staging/math.pdf' })
+
+  assert.deepEqual(result, { status: 'ready', versionRef: 'document-version:9:1' })
+  assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource', 'compile', 'begin'])
+})
+
+test('private versioned candidate rejects an untrusted staging ref before compiling or writing', async () => {
+  const harness = versionedHarness({ ok: true, candidate: genericCandidate() }, undefined, new Error('staging path denied'))
+
+  await assert.rejects(
+    (harness.service as any).compileVersionedCandidate({ documentId: 9, stagingObjectRef: '../outside/math.pdf' }),
+    /staging path denied/,
+  )
+
+  assert.deepEqual(harness.calls.map(call => call.method), ['inspectStagingSource'])
 })
