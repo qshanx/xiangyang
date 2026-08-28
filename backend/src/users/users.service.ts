@@ -1,4 +1,12 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
+import {
+  Injectable,
+  Inject,
+  NotFoundException,
+  BadRequestException,
+  Logger,
+  HttpException,
+  ServiceUnavailableException,
+} from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { CreateUserDto, UpdateUserDto } from './dto/create-user.dto'
 
@@ -212,15 +220,33 @@ export class UsersService {
       throw new BadRequestException(`角色类型不匹配：用户类别 "${category}" 不能授予角色 "${names}"`)
     }
 
-    // 执行分配
-    await this.prisma.$transaction(async (tx) => {
-      await tx.userRole.deleteMany({ where: { userId } })
-      for (const roleId of uniqueIds) {
-        await tx.userRole.create({
-          data: { userId, roleId },
-        })
-      }
-    })
+    // 与自助账户修改保持同一锁顺序，避免角色撤销与账户写入交叉提交。
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '1500ms'")
+        const lockedUsers = await tx.$queryRawUnsafe<Array<{ id: number }>>(
+          'SELECT id FROM users WHERE id = $1 FOR UPDATE',
+          userId,
+        )
+        if (lockedUsers.length !== 1) throw new NotFoundException('用户不存在')
+        await tx.$queryRawUnsafe<Array<{ id: number }>>(
+          'SELECT id FROM user_roles WHERE user_id = $1 ORDER BY id FOR UPDATE',
+          userId,
+        )
+        await tx.userRole.deleteMany({ where: { userId } })
+        for (const roleId of uniqueIds) {
+          await tx.userRole.create({
+            data: { userId, roleId },
+          })
+        }
+      })
+    } catch (error) {
+      if (error instanceof HttpException) throw error
+      throw new ServiceUnavailableException({
+        code: 'account_unavailable',
+        message: '账户服务暂不可用',
+      })
+    }
 
     // 审计日志
     await this.writeAuditLog(operatorId, 'authorize', 'user_role', userId,

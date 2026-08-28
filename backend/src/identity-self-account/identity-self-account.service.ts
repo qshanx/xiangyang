@@ -1,0 +1,206 @@
+import { Injectable, Inject } from '@nestjs/common'
+import { PrismaClient } from '@prisma/client'
+import * as bcrypt from 'bcryptjs'
+import { isIP } from 'node:net'
+import type {
+  IdentitySelfAccount,
+  PasswordChanged,
+  SelfAccountActor,
+  SelfAccountAuditContext,
+  SelfAccountView,
+} from './identity-self-account'
+
+type RejectionReason =
+  | 'invalid_payload' | 'unknown_field' | 'empty_patch' | 'invalid_name'
+  | 'invalid_phone' | 'invalid_password' | 'invalid_credentials' | 'account_forbidden'
+type ProfileCommand = { name?: string; phone?: string }
+type PasswordCommand = { oldPassword: string; newPassword: string }
+
+export class SelfAccountError extends Error {
+  constructor(
+    readonly code: 'account_invalid_request' | 'account_invalid_credentials' | 'account_forbidden' | 'account_unavailable',
+    readonly reason?: RejectionReason,
+  ) {
+    super(code)
+  }
+}
+
+@Injectable()
+export class IdentitySelfAccountService implements IdentitySelfAccount {
+  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
+
+  async readSelfAccount(actor: SelfAccountActor, audit: SelfAccountAuditContext): Promise<SelfAccountView> {
+    this.requireActor(actor)
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedUser(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        return { kind: 'ok' as const, value: this.toView(user) }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      return result.value
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
+  async updateSelfProfile(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<SelfAccountView> {
+    this.requireActor(actor)
+    const command = await this.decodeWithRejectionAudit<ProfileCommand>(actor, payload, audit, this.decodeProfile.bind(this))
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedUser(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        const data: ProfileCommand = {}
+        if (command.name !== undefined && command.name !== user.name) data.name = command.name
+        if (command.phone !== undefined && command.phone !== user.phone) data.phone = command.phone
+        if (!Object.keys(data).length) return { kind: 'ok' as const, value: this.toView(user) }
+        const updated = await tx.user.update({
+          where: { id: actor.userId },
+          data,
+          select: { username: true, name: true, phone: true, createdAt: true },
+        })
+        await this.writeAudit(tx, actor.userId, audit, 'self_account_profile_updated', { changedFields: ['name', 'phone'].filter(field => field in data) })
+        return { kind: 'ok' as const, value: this.toView(updated) }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      return result.value
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
+  async changeSelfPassword(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<PasswordChanged> {
+    this.requireActor(actor)
+    const command = await this.decodeWithRejectionAudit<PasswordCommand>(actor, payload, audit, this.decodePassword.bind(this))
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedUser(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        if (!this.isStoredPasswordHash(user.password)) throw new Error('invalid stored password hash')
+        if (!bcrypt.compareSync(command.oldPassword, user.password)) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'invalid_credentials' })
+          return { kind: 'invalid_credentials' as const }
+        }
+        const password = bcrypt.hashSync(command.newPassword, 10)
+        await tx.user.update({
+          where: { id: actor.userId },
+          data: { password, tokenVersion: { increment: 1 } },
+        })
+        await this.writeAudit(tx, actor.userId, audit, 'self_account_password_changed', { passwordChanged: true })
+        return { kind: 'ok' as const }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      if (result.kind === 'invalid_credentials') throw new SelfAccountError('account_invalid_credentials', 'invalid_credentials')
+      return { changed: true }
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
+  private async decodeWithRejectionAudit<T>(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext, decode: (value: unknown) => T): Promise<T> {
+    try {
+      return decode(payload)
+    } catch (error) {
+      if (!(error instanceof SelfAccountError) || !error.reason) throw error
+      let reason: RejectionReason
+      try {
+        reason = await this.prisma.$transaction(async (tx: any) => {
+          const user = await this.lockAuthorizedUser(tx, actor)
+          const reasonCode = user ? error.reason! : 'account_forbidden'
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode })
+          return reasonCode
+        })
+      } catch {
+        throw new SelfAccountError('account_unavailable')
+      }
+      if (reason === 'account_forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      throw error
+    }
+  }
+
+  private decodeProfile(payload: unknown): ProfileCommand {
+    const record = this.exactRecord(payload)
+    const keys = Object.keys(record)
+    if (keys.some(key => key !== 'name' && key !== 'phone')) this.reject('unknown_field')
+    if (!keys.length) this.reject('empty_patch')
+    const command: ProfileCommand = {}
+    if ('name' in record) {
+      if (typeof record.name !== 'string') this.reject('invalid_name')
+      const name = record.name.trim()
+      if (!name || name.length > 100) this.reject('invalid_name')
+      command.name = name
+    }
+    if ('phone' in record) {
+      if (typeof record.phone !== 'string' || !/^1[3-9]\d{9}$/.test(record.phone)) this.reject('invalid_phone')
+      command.phone = record.phone
+    }
+    return command
+  }
+
+  private decodePassword(payload: unknown): PasswordCommand {
+    const record = this.exactRecord(payload)
+    const keys = Object.keys(record)
+    if (keys.some(key => key !== 'oldPassword' && key !== 'newPassword')) this.reject('unknown_field')
+    if (keys.length !== 2 || !('oldPassword' in record) || !('newPassword' in record)) this.reject('invalid_payload')
+    if (typeof record.oldPassword !== 'string' || typeof record.newPassword !== 'string') this.reject('invalid_password')
+    if (!this.isValidPassword(record.newPassword)) this.reject('invalid_password')
+    return { oldPassword: record.oldPassword, newPassword: record.newPassword }
+  }
+
+  private exactRecord(payload: unknown): Record<string, unknown> {
+    if (!payload || Array.isArray(payload) || Object.getPrototypeOf(payload) !== Object.prototype) this.reject('invalid_payload')
+    return payload as Record<string, unknown>
+  }
+
+  private async lockAuthorizedUser(tx: any, actor: SelfAccountActor): Promise<any | null> {
+    await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '1500ms'")
+    const users = await tx.$queryRawUnsafe('SELECT id FROM users WHERE id = $1 FOR UPDATE', actor.userId)
+    if (!Array.isArray(users) || users.length !== 1) return null
+    const roleRows = await tx.$queryRawUnsafe("SELECT ur.id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 AND r.name = 'parent' FOR UPDATE OF ur", actor.userId)
+    const user = await tx.user.findUnique({ where: { id: actor.userId } })
+    if (!user || user.status !== 1 || !Array.isArray(roleRows) || roleRows.length !== 1) return null
+    return user
+  }
+
+  private async writeAudit(tx: any, actorId: number, audit: SelfAccountAuditContext, action: string, afterValue: object) {
+    await tx.auditLog.create({
+      data: {
+        userId: actorId,
+        auditType: 'identity_self_account',
+        targetType: 'user_account',
+        targetId: actorId,
+        action,
+        beforeValue: null,
+        afterValue,
+        ipAddress: this.safeIp(audit.ipAddress),
+        isSuspicious: 0,
+      },
+    })
+  }
+
+  private toView(user: { username: string; name: string; phone: string | null; createdAt: Date }): SelfAccountView {
+    return { username: user.username, name: user.name, phone: user.phone, createdAt: user.createdAt.toISOString() }
+  }
+
+  private requireActor(actor: SelfAccountActor) {
+    if (!actor || actor.activeRole !== 'parent' || !Number.isSafeInteger(actor.userId) || actor.userId <= 0) throw new SelfAccountError('account_forbidden', 'account_forbidden')
+  }
+  private safeIp(ipAddress: string | null): string | null { return typeof ipAddress === 'string' && ipAddress.length <= 45 && isIP(ipAddress) !== 0 ? ipAddress : null }
+  private isValidPassword(value: string) { return value.length >= 8 && value.length <= 100 && /[A-Za-z]/.test(value) && /\d/.test(value) }
+  private isStoredPasswordHash(value: unknown) { return typeof value === 'string' && /^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{53}$/.test(value) }
+  private reject(reason: RejectionReason): never { throw new SelfAccountError(reason === 'invalid_credentials' ? 'account_invalid_credentials' : reason === 'account_forbidden' ? 'account_forbidden' : 'account_invalid_request', reason) }
+  private rethrowKnown(error: unknown): never | void { if (error instanceof SelfAccountError) throw error }
+}

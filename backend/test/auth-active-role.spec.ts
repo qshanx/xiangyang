@@ -178,6 +178,36 @@ test('JWT validation accepts only role-bound access credentials', async () => {
   }), UnauthorizedException)
 })
 
+test('password tokenVersion change invalidates both role sessions and a new login restores access', async () => {
+  let tokenVersion = user.tokenVersion
+  const jwt = createJwtService()
+  const prisma = createPrisma() as any
+  prisma.user.findUnique = async (args: any) => {
+    if (args.where.username) return { ...user, tokenVersion }
+    if (args.select) return { tokenVersion }
+    return { ...user, tokenVersion, roles: roleRows }
+  }
+  const strategy = new JwtStrategy(prisma)
+  const service = new AuthService(prisma, jwt as any)
+  const oldAccess = (activeRole: 'student' | 'parent') => ({
+    sub: user.id, username: user.username, tver: user.tokenVersion, type: 'access' as const, activeRole,
+  })
+  const oldRefresh = (activeRole: 'student' | 'parent') => JSON.stringify({
+    sub: user.id, username: user.username, tver: user.tokenVersion, type: 'refresh', activeRole,
+  })
+
+  tokenVersion += 1
+  for (const role of ['student', 'parent'] as const) {
+    await assert.rejects(strategy.validate(oldAccess(role)), UnauthorizedException)
+    await assert.rejects(service.refresh({ refreshToken: oldRefresh(role) }), UnauthorizedException)
+  }
+
+  const login = await service.login({ username: user.username, password: 'Test1234', role: 'parent' } as any)
+  assert.equal(JSON.parse(login.accessToken).tver, tokenVersion)
+  assert.equal(JSON.parse(login.refreshToken).tver, tokenVersion)
+  assert.equal((await strategy.validate(JSON.parse(login.accessToken))).activeRole, 'parent')
+})
+
 test('student registration creates one shared account with student and parent roles but no guardian binding', async () => {
   const writes: Array<{ model: string; data: any }> = []
   const registeredUser = { ...user, id: 18, username: 'new-student', tokenVersion: 1 }
