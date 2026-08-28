@@ -18,11 +18,14 @@ const UNUSED_ACCESS: LearningAccess = {
   listAuthorizedLearners: async () => { throw new Error('not_used') },
   listAuthorizedClasses: async () => { throw new Error('not_used') },
   listBoundLearners: async () => { throw new Error('not_used') },
+  listGuardianRelationManagement: async () => { throw new Error('not_used') },
+  unbindGuardianRelation: async () => { throw new Error('not_used') },
   changeRelation: async () => { throw new Error('not_used') },
 }
 
 const UNUSED_RELATION_CHANGES = {
   change: async (): Promise<never> => { throw new Error('not_used') },
+  unbindManaged: async (): Promise<never> => { throw new Error('not_used') },
 }
 
 test('a teacher lists authorized classes through the access seam', async () => {

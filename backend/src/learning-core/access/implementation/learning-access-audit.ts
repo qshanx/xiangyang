@@ -23,6 +23,7 @@ export type LearningAccessAuditRecord =
       learnerRefs: string[]
     }
   | {
+      query?: never
       actorRef: string
       actorRole: 'teacher'
       capability: 'teacher_class_context.read'
@@ -31,6 +32,16 @@ export type LearningAccessAuditRecord =
       outcome: 'allowed' | 'forbidden' | 'invalid_input' | 'invalid_state' | 'dependency_failure'
       reasonCode: 'authorized' | 'not_head_teacher' | 'invalid_input' | 'invalid_relation' | 'dependency_failure'
       classRefs: string[]
+    }
+  | {
+      query?: never
+      actorRef: string
+      actorRole: 'parent'
+      operation: 'list_guardian_relation_management' | 'unbind_guardian_relation'
+      context: LearningAccessContext
+      decision: 'allow' | 'deny'
+      outcome: 'allowed' | 'forbidden' | 'access_revoked'
+      relationRef?: string
     }
 
 export interface LearningAccessAudit {

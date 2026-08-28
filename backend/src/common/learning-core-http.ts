@@ -12,6 +12,7 @@ const statusByCode: Record<LearningCoreErrorCode, number> = {
   feature_disabled: HttpStatus.NOT_FOUND,
   invalid_command: HttpStatus.BAD_REQUEST,
   forbidden: HttpStatus.FORBIDDEN,
+  access_revoked: HttpStatus.FORBIDDEN,
   not_found: HttpStatus.NOT_FOUND,
   invalid_state: HttpStatus.CONFLICT,
   idempotency_conflict: HttpStatus.CONFLICT,

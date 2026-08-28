@@ -441,6 +441,8 @@ function inMemoryPlanAccess(bindings: Array<{ parentRef: string; learnerRef: str
     }),
     listAuthorizedLearners: async () => ({ learners: [], auditRef: 'learning-access-audit:list' }),
     listAuthorizedClasses: async () => ({ classes: [], auditRef: 'learning-access-audit:list' }),
+    listGuardianRelationManagement: async () => { throw new LearningCoreError('dependency_unavailable', 'In-memory relation management is not configured') },
+    unbindGuardianRelation: async () => { throw new LearningCoreError('dependency_unavailable', 'In-memory relation management is not configured') },
     changeRelation: async () => {
       throw new LearningCoreError('dependency_unavailable', 'In-memory relation changes are not configured')
     },

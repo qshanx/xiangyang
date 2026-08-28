@@ -3,10 +3,11 @@ import { LearningCoreNestModule } from '../learning-core/learning-core.nest-modu
 import { ParentLearningProjectionController } from './parent-learning-projection.controller'
 import { ParentTaskSummaryController } from './parent-task-summary.controller'
 import { ParentSelfAccountController } from './parent-self-account.controller'
+import { ParentGuardianRelationManagementController } from './parent-guardian-relation-management.controller'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 
 @Module({
   imports: [LearningCoreNestModule, IdentitySelfAccountNestModule],
-  controllers: [ParentLearningProjectionController, ParentTaskSummaryController, ParentSelfAccountController],
+  controllers: [ParentLearningProjectionController, ParentTaskSummaryController, ParentSelfAccountController, ParentGuardianRelationManagementController],
 })
 export class ParentLearningProjectionNestModule {}

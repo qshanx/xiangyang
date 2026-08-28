@@ -3,6 +3,7 @@ import { readCanonicalNumericLearningRef } from '../../../implementation/canonic
 import type {
   LearningAccessBoundLearnerListState,
   LearningAccessClassListState,
+  LearningAccessGuardianRelationManagementState,
   LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
@@ -44,6 +45,9 @@ type LearningAccessStore = {
       childId: number
       child: { id: number; name: string | null; username: string }
     }>>
+  }
+  guardianRelationState: {
+    findMany(args: unknown): Promise<Array<{ id: number; relationshipLabel: string | null; childId: number; child: { id: number; name: string | null; username: string; status: number; roles: Array<{ role: { name: string } }> } }>>
   }
   classTeacher: {
     findMany(args: unknown): Promise<InstructorAssignmentRow[] | AuthorizedClassRow[]>
@@ -297,6 +301,29 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       actorRoles: roles,
       learners,
     }
+  }
+
+  async listGuardianRelationManagement(actorRef: string): Promise<LearningAccessGuardianRelationManagementState> {
+    const actor = this.readRef(actorRef, 'parent')
+    if (!actor) return { actorActive: false, actorRoles: [], sharedSelf: false, relations: [] }
+    const users = await this.store.user.findMany({ where: { id: actor.id }, select: { id: true, status: true, roles: { select: { role: { select: { name: true } } } } } })
+    const user = users[0]
+    const roles = (user?.roles ?? []).map(item => item.role.name).filter((role): role is ActorContext['role'] => actorRoles.has(role as ActorContext['role']))
+    if (user?.status !== 1 || !roles.includes('parent')) return { actorActive: user?.status === 1, actorRoles: roles, sharedSelf: false, relations: [] }
+    if (roles.includes('student')) return { actorActive: true, actorRoles: roles, sharedSelf: true, relations: [] }
+    const rows = await this.store.guardianRelationState.findMany({
+      where: { parentId: actor.id, status: 'active', child: { status: 1, roles: { some: { role: { name: 'student' } } } } },
+      select: { id: true, relationshipLabel: true, childId: true, child: { select: { id: true, name: true, username: true, status: true, roles: { select: { role: { select: { name: true } } } } } } },
+      orderBy: { id: 'asc' },
+    })
+    const relations = rows.flatMap(row => {
+      if (row.child.id !== row.childId || row.child.status !== 1 || !row.child.roles.some(item => item.role.name === 'student')) return []
+      const displayName = row.child.name?.trim() || row.child.username.trim()
+      if (!displayName) return []
+      const relationshipLabel: 'father' | 'mother' | 'guardian' | 'other' | undefined = row.relationshipLabel === 'father' || row.relationshipLabel === 'mother' || row.relationshipLabel === 'guardian' || row.relationshipLabel === 'other' ? row.relationshipLabel : undefined
+      return [{ relationRef: `guardian-relation:${row.id}`, displayName, ...(relationshipLabel ? { relationshipLabel } : {}) }]
+    })
+    return { actorActive: true, actorRoles: roles, sharedSelf: false, relations }
   }
 
   private readRef(ref: string, expectedPrefix?: ActorContext['role']): {
