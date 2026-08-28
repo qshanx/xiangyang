@@ -73,6 +73,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 | Persistence | 提供 PostgreSQL 连接和 Prisma Client | 全部业务权威数据 | 全局 `PRISMA` token | PostgreSQL | 几乎所有 Module 可直接写库，领域状态缺少单一拥有者 |
 | AI Gateway | 境外鉴权并转发模型请求 | 仅运行配置；不得持久化业务数据 | `/v1/chat/completions`、`/v1/embeddings`：model alias、fallback、超时、稳定错误；Embedding 固定维度并标准化结果 | 模型提供商 | Chat 与 Embedding 契约和业务侧 Port 已验证；V1 SSE/V2 非流式和 Embedding 均未发布生产配置，业务侧保留显式兼容路径 |
 
+DocumentVersionWriteCutover 是默认关闭的创建入口编排 owner。启用后，普通上传、preview confirm 与 ZIP member 必须先由私有 source storage 原子接受为 opaque staging ref，再以 knowledgeBaseId/sourceSha256 的 source reservation 复用唯一 logical root，并以独立 command receipt 记录每个 online identity；ZIP 同名 member 由 archive position 区分。receipt-bound attempt 的 claim/reclaim、artifact write、promote 和 failed 在 DocumentVersioning 的同一事务内同时 CAS receipt lease/state 与 version attempt state，receipt-bound generation 禁止裸 resume。新 root 的 ready projection 仍只由 promote 更新，legacy artifact 不双写。enabled 的 versioned root 文件读取只经受控 source-storage read capability；删除在任何 source 删除前失败关闭，完整 versioned delete 仍属后票。
+
 ## 3. 当前代码依赖图
 
 ```mermaid

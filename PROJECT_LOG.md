@@ -2,6 +2,8 @@
 
 > 每个有意义的事件使用一个标题：`## [日期] 类型 | 一句话`。旧事件不改不删；任务、负责人和排期由 Issue Tracker 管理。
 
+## [2026-08-29] feat | #128 增加默认关闭的 DocumentVersionWriteCutover：上传、preview confirm 与 ZIP member 启用后共用 KB/hash reservation 与 durable command receipt，receipt/version/immutable source 原子 begin，claim/reclaim、artifact 和终态双 CAS；opaque versioned source 受控读取且删除在 cleanup 前失败关闭。专用 PostgreSQL migration 与定向契约 8/8、tsc、backend build、Prisma validate 通过
+
 ## [2026-08-28] feat | #106 建立 DocumentVersioning B1 不可变文档/retrieval generation、版本私有 artifact、CAS/pointer/数据库不变式、脱敏管理读侧和 policy 驱动的只读回填审计；本票仅 expand/dry-run，未切换旧写入口、未回填或激活 pointer。全新 origin/main baseline 专用 PostgreSQL migration 成功，版本/权限/回填/真实 PG 定向 37/37、既有教材/RAG 影响集 89/89、Prisma validate、后端 build 与仓库安全检查通过
 
 ## [2026-08-27] feat | #48 家长错题概览由 LearningProjection 在授权后聚合；公开 HTTP/前端 DTO 不含题目、错题或内部数字 ID，学生端仍独占单题订正

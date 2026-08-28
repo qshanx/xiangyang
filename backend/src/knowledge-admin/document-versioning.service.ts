@@ -42,6 +42,7 @@ export type RootCompatibilityProjection = {
 }
 export type WriteArtifactsInput = {
   versionRef: string; attemptToken: string; expectedStateVersion: number
+  receiptGuard?: ReceiptAttemptGuard
   contents: Array<{ contentRef: string; contentType: string; pageNumber?: number | null; sheetName?: string | null; rowIndex?: number | null; sectionIndex?: number | null; title?: string | null; content: string; charCount: number; sortOrder: number; metadata?: unknown; contentHash: string }>
   blocks: Array<{ blockRef: string; blockIndex: number; blockType: string; content: string; normalizedContent: string; isPreviewVisible: boolean; isRagEligible: boolean; qualityLevel: string; issueReasons?: unknown; stats?: unknown; source?: unknown; contentHash: string }>
   chunks: Array<{ chunkRef: string; chunkIndex: number; content: string; contentHash: string; tokenCount: number; blockIdRange?: unknown; metadata?: unknown }>
@@ -51,6 +52,8 @@ export type WriteArtifactsInput = {
   structureContentHash: string
   rootProjection: RootCompatibilityProjection
 }
+export type ReceiptAttemptGuard = { commandRef: string; expectedReceiptStateVersion: number; leaseToken: string }
+export type ReceiptBoundBeginInput = BeginDocumentVersionInput & { commandRef: string; expectedReceiptStateVersion: number; leaseExpiresAt: Date }
 export type BeginRetrievalInput = { versionRef: string; idempotencyKey: string; modelAlias: string; dimension: number; inputContentHash: string }
 export type RetrievalAttempt = { embeddingGenerationRef: string; generation: number; stateVersion: number; status: 'building' | 'ready' | 'failed'; attemptToken?: string }
 export type WriteRetrievalVectorsInput = { embeddingGenerationRef: string; attemptToken: string; expectedStateVersion: number; vectors: Array<{ chunkId: number; vector: number[]; vectorHash: string; inputContentHash: string; dimension: number }> }
@@ -152,6 +155,120 @@ export class DocumentVersioningService {
     }
   }
 
+  async beginReceiptBound(input: ReceiptBoundBeginInput): Promise<VersionAttempt> {
+    this.assertBeginInput(input)
+    if (!(input.leaseExpiresAt instanceof Date) || input.leaseExpiresAt.valueOf() <= Date.now()) throw new ConflictException('receipt lease 过期')
+    if (!this.sourceStorage?.stageImmutable || !this.sourceStorage?.cleanupUnbound) {
+      throw new ConflictException('不可变 source storage/cleanup capability 未装配')
+    }
+    const sourceStorage = this.sourceStorage
+    const source = {
+      fileName: input.source.fileName,
+      mediaType: input.source.mediaType,
+      sizeBytes: input.source.sizeBytes,
+      sha256: input.source.sha256,
+    }
+    const fingerprint = this.beginFingerprint(input, source)
+    const staged = await sourceStorage.stageImmutable(input.source)
+    if (!staged.storageObjectRef || staged.sha256 !== source.sha256 || staged.sizeBytes !== source.sizeBytes) {
+      if (staged.storageObjectRef) await this.cleanupUnboundAfterBeginFailure(input, staged.storageObjectRef, 'receipt_begin_source_mismatch')
+      throw new ConflictException('不可变 source storage 复核失败')
+    }
+    let immutableRef: string | undefined = staged.storageObjectRef
+    const db = this.prisma as any
+    try {
+      const result = await db.$transaction(async (tx: any) => {
+        // The receipt is the online lifecycle owner.  Lock it before looking
+        // at a version so an accepted command cannot leave a naked generation.
+        await tx.$executeRawUnsafe?.('SELECT "id" FROM "document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', input.commandRef)
+        const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef: input.commandRef } })
+        if (!receipt || receipt.status !== 'accepted' || receipt.stateVersion !== input.expectedReceiptStateVersion || receipt.documentId !== input.documentId) {
+          throw new ConflictException('receipt begin 已过期或状态已变化')
+        }
+        await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', input.documentId)
+        await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_documents" WHERE "id" = $1 FOR UPDATE', input.documentId)
+        const document = await tx.knowledgeDocument.findUnique({ where: { id: input.documentId } })
+        if (!document) throw new NotFoundException('文档不存在')
+        const existing = await tx.knowledgeDocumentVersion.findFirst({
+          where: { documentId: input.documentId, idempotencyKey: input.idempotencyKey },
+        })
+        if (existing) {
+          if (existing.canonicalInputFingerprint !== fingerprint || existing.versionRef !== receipt.versionRef) {
+            throw new ConflictException('receipt/version 幂等状态已漂移')
+          }
+          return { versionRef: existing.versionRef, generation: existing.generation, stateVersion: existing.stateVersion, status: existing.status as VersionAttempt['status'] }
+        }
+        const attemptToken = randomUUID()
+        const allocation = await tx.knowledgeDocument.update({
+          where: { id: input.documentId }, data: { nextVersionGeneration: { increment: 1 } }, select: { nextVersionGeneration: true },
+        })
+        const versionRef = `document-version:${input.documentId}:${allocation.nextVersionGeneration}`
+        const version = await tx.knowledgeDocumentVersion.create({
+          data: {
+            versionRef, documentId: input.documentId, generation: allocation.nextVersionGeneration,
+            idempotencyKey: input.idempotencyKey, canonicalInputFingerprint: fingerprint,
+            attemptTokenHash: sha256(attemptToken), stateVersion: 1,
+            documentKind: input.documentKind, retrievalMode: input.retrievalMode,
+            retrievalModelAlias: input.retrievalMode === 'vector' ? input.retrievalModelAlias : null,
+            retrievalDimension: input.retrievalMode === 'vector' ? input.retrievalDimension : null,
+            versionPolicyFingerprint: input.policyFingerprint, status: 'building',
+            sourceFileNameSnapshot: source.fileName, sourceFileType: source.mediaType,
+            sourceFileSizeBytes: source.sizeBytes, sourceFileHash: source.sha256,
+            displayTitleSnapshot: input.displayTitleSnapshot, parserVersion: input.parserVersion,
+            createdById: input.createdById,
+            source: { create: {
+              sourceRef: `document-source:${randomUUID()}`, storageObjectRef: staged.storageObjectRef,
+              fileNameSnapshot: source.fileName, mediaType: source.mediaType,
+              sizeBytes: source.sizeBytes, sha256: source.sha256,
+            } },
+          },
+        })
+        // Both CASes are deliberately in this transaction.  A lost receipt
+        // lease or version state rolls the newly allocated source/version back.
+        const receiptClaim = await tx.documentVersionWriteReceipt.updateMany({
+          where: { id: receipt.id, status: 'accepted', stateVersion: input.expectedReceiptStateVersion, versionRef: null },
+          data: { status: 'building', versionRef, leaseTokenHash: sha256(attemptToken), leaseExpiresAt: input.leaseExpiresAt, stateVersion: { increment: 1 } },
+        })
+        const versionClaim = await tx.knowledgeDocumentVersion.updateMany({
+          where: { id: version.id, status: 'building', stateVersion: 1, attemptTokenHash: sha256(attemptToken) },
+          data: { stateVersion: { increment: 1 } },
+        })
+        if (receiptClaim.count !== 1 || versionClaim.count !== 1) throw new ConflictException('receipt begin 已过期或状态已变化')
+        return { versionRef, generation: version.generation, stateVersion: 2, attemptToken, status: 'building' as const }
+      })
+      immutableRef = undefined
+      return result
+    } catch (error) {
+      if (immutableRef) await this.cleanupUnboundAfterBeginFailure(input, immutableRef, 'receipt_begin_database_failure')
+      throw error
+    }
+  }
+
+  async reclaimReceiptBound(commandRef: string, expectedReceiptStateVersion: number, now = new Date()): Promise<VersionAttempt> {
+    const token = randomUUID()
+    const db = this.prisma as any
+    return db.$transaction(async (tx: any) => {
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM "document_version_write_receipts" WHERE "command_ref" = $1 FOR UPDATE', commandRef)
+      const receipt = await tx.documentVersionWriteReceipt.findUnique({ where: { commandRef } })
+      if (!receipt || receipt.status !== 'building' || receipt.stateVersion !== expectedReceiptStateVersion || !receipt.versionRef || !receipt.leaseExpiresAt || new Date(receipt.leaseExpiresAt).valueOf() > now.valueOf()) {
+        throw new ConflictException('receipt reclaim 不可用')
+      }
+      const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: receipt.versionRef } })
+      if (!version || version.status !== 'building' || version.attemptTokenHash !== receipt.leaseTokenHash) throw new ConflictException('receipt/version attempt 已漂移')
+      await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
+      const receiptUpdate = await tx.documentVersionWriteReceipt.updateMany({
+        where: { id: receipt.id, status: 'building', stateVersion: expectedReceiptStateVersion, leaseTokenHash: receipt.leaseTokenHash, leaseExpiresAt: { lte: now } },
+        data: { leaseTokenHash: sha256(token), leaseExpiresAt: new Date(now.valueOf() + 5 * 60_000), stateVersion: { increment: 1 } },
+      })
+      const versionUpdate = await tx.knowledgeDocumentVersion.updateMany({
+        where: { id: version.id, status: 'building', stateVersion: version.stateVersion, attemptTokenHash: receipt.leaseTokenHash },
+        data: { attemptTokenHash: sha256(token), stateVersion: { increment: 1 } },
+      })
+      if (receiptUpdate.count !== 1 || versionUpdate.count !== 1) throw new ConflictException('receipt reclaim 已过期或状态已变化')
+      return { versionRef: version.versionRef, generation: version.generation, stateVersion: version.stateVersion + 1, attemptToken: token, status: 'building' }
+    })
+  }
+
   async inspectStagingSource(input: { documentId: number; stagingObjectRef: string }) {
     if (!Number.isInteger(input.documentId) || input.documentId < 1 || !input.stagingObjectRef || !this.sourceStorage?.inspectStaging) throw new ConflictException('source staging inspection capability 未装配或输入不合法')
     const document = await (this.prisma as any).knowledgeDocument.findUnique({ where: { id: input.documentId }, select: { fileName: true, fileType: true, fileSizeBytes: true, fileHash: true } })
@@ -160,12 +277,26 @@ export class DocumentVersioningService {
     return { ...inspected, fileName: document.fileName, mediaType: document.fileType }
   }
 
-  async markFailed(versionRef: string, attemptToken: string, expectedStateVersion: number, failureCode: string) {
-    return (this.prisma as any).knowledgeDocumentVersion.updateMany({
-      where: { versionRef, status: 'building', stateVersion: expectedStateVersion, attemptTokenHash: sha256(attemptToken) },
-      data: { status: 'failed', failureCode, stateVersion: { increment: 1 } },
-    }).then((result: { count: number }) => {
-      if (result.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
+  async markFailed(versionRef: string, attemptToken: string, expectedStateVersion: number, failureCode: string, receiptGuard?: ReceiptAttemptGuard) {
+    if (!receiptGuard) {
+      return (this.prisma as any).knowledgeDocumentVersion.updateMany({
+        where: { versionRef, status: 'building', stateVersion: expectedStateVersion, attemptTokenHash: sha256(attemptToken) },
+        data: { status: 'failed', failureCode, stateVersion: { increment: 1 } },
+      }).then((result: { count: number }) => {
+        if (result.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
+        return { status: 'failed' as const }
+      })
+    }
+    const db = this.prisma as any
+    return db.$transaction(async (tx: any) => {
+      const version = await this.requireBuildingAttempt(tx, versionRef, attemptToken, expectedStateVersion)
+      const receipt = receiptGuard ? await this.requireReceiptAttempt(tx, receiptGuard, version) : undefined
+      const failed = await tx.knowledgeDocumentVersion.updateMany({
+        where: { id: version.id, status: 'building', stateVersion: expectedStateVersion, attemptTokenHash: sha256(attemptToken) },
+        data: { status: 'failed', failureCode, stateVersion: { increment: 1 } },
+      })
+      if (failed.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
+      if (receipt) await this.advanceReceipt(tx, receipt, receiptGuard!, { status: 'failed', terminalAt: new Date(), leaseTokenHash: null, leaseExpiresAt: null })
       return { status: 'failed' as const }
     })
   }
@@ -176,6 +307,10 @@ export class DocumentVersioningService {
     return db.$transaction(async (tx: any) => {
       const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef } })
       if (!version) throw new NotFoundException('文档版本不存在')
+      if (tx.documentVersionWriteReceipt?.findFirst) {
+        const receipt = await tx.documentVersionWriteReceipt.findFirst({ where: { versionRef } })
+        if (receipt) throw new ConflictException('receipt_bound_attempt_requires_reclaim')
+      }
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', version.documentId)
       const result = await tx.knowledgeDocumentVersion.updateMany({
         where: { id: version.id, status: 'building', stateVersion: expectedStateVersion },
@@ -190,6 +325,7 @@ export class DocumentVersioningService {
     const db = this.prisma as any
     return db.$transaction(async (tx: any) => {
       const version = await this.requireBuildingAttempt(tx, input.versionRef, input.attemptToken, input.expectedStateVersion)
+      const receipt = input.receiptGuard ? await this.requireReceiptAttempt(tx, input.receiptGuard, version) : undefined
       const contentRows = input.contents
       const blockRows = input.blocks
       const chunkRows = input.chunks
@@ -217,6 +353,7 @@ export class DocumentVersioningService {
         data: { artifactManifest: input.manifest, structureContentHash: input.structureContentHash, rootCompatibilityProjection: rootProjection, stateVersion: { increment: 1 } },
       })
       if (updated.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
+      if (receipt) await this.advanceReceipt(tx, receipt, input.receiptGuard!, {})
       return { stateVersion: input.expectedStateVersion + 1 }
     })
   }
@@ -229,6 +366,8 @@ export class DocumentVersioningService {
       if (version.status !== 'building' || version.stateVersion !== input.expectedStateVersion || version.attemptTokenHash !== sha256(input.attemptToken)) {
         throw new ConflictException('版本 worker attempt 已过期或状态已变化')
       }
+      const receiptGuard = (input as any).receiptGuard as ReceiptAttemptGuard | undefined
+      const receipt = receiptGuard ? await this.requireReceiptAttempt(tx, receiptGuard, version) : undefined
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', version.documentId)
       await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
       version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true, document: { select: { knowledgeBaseId: true } } } })
@@ -268,6 +407,7 @@ export class DocumentVersioningService {
       // the previous ready generation visible after the transaction rolls back.
       const pointer = await tx.knowledgeDocument.updateMany({ where: { id: version.documentId, currentReadyVersionId: root.currentReadyVersionId }, data: { currentReadyVersionId: version.id, currentReadyVersionDocumentId: version.documentId } })
       if (pointer.count !== 1) throw new ConflictException('当前 ready 指针已变化')
+      if (receipt) await this.advanceReceipt(tx, receipt, receiptGuard!, { status: 'ready', terminalAt: new Date(), leaseTokenHash: null, leaseExpiresAt: null })
       return { versionRef: version.versionRef, status: 'ready' as const }
     })
   }
@@ -427,11 +567,46 @@ export class DocumentVersioningService {
     if ((input.retrievalMode === 'vector') !== Boolean(input.retrievalModelAlias && Number.isInteger(input.retrievalDimension) && input.retrievalDimension! > 0)) throw new ConflictException('检索策略快照不合法')
   }
 
+  private beginFingerprint(input: BeginDocumentVersionInput, source: { fileName: string; mediaType: string; sizeBytes: number; sha256: string }) {
+    return sha256(stableJson({
+      documentId: input.documentId, documentKind: input.documentKind, retrievalMode: input.retrievalMode,
+      retrievalModelAlias: input.retrievalModelAlias ?? null, retrievalDimension: input.retrievalDimension ?? null,
+      parserVersion: input.parserVersion ?? null, displayTitleSnapshot: input.displayTitleSnapshot ?? null,
+      policyFingerprint: input.policyFingerprint, source,
+    }))
+  }
+
   private async requireBuildingAttempt(tx: any, versionRef: string, attemptToken: string, expectedStateVersion: number) {
     const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef }, include: { source: true } })
     if (!version) throw new NotFoundException('文档版本不存在')
     if (version.status !== 'building' || version.stateVersion !== expectedStateVersion || version.attemptTokenHash !== sha256(attemptToken)) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
     return version
+  }
+
+  private async requireReceiptAttempt(tx: any, guard: ReceiptAttemptGuard, version: { versionRef: string; documentId: number }) {
+    const receipt = await tx.documentVersionWriteReceipt?.findUnique?.({ where: { commandRef: guard.commandRef } })
+    if (!receipt
+      || receipt.versionRef !== version.versionRef
+      || receipt.documentId !== version.documentId
+      || receipt.status !== 'building'
+      || receipt.stateVersion !== guard.expectedReceiptStateVersion
+      || receipt.leaseTokenHash !== sha256(guard.leaseToken)
+      || !(receipt.leaseExpiresAt instanceof Date ? receipt.leaseExpiresAt : new Date(receipt.leaseExpiresAt)).valueOf()
+      || new Date(receipt.leaseExpiresAt).valueOf() <= Date.now()) {
+      throw new ConflictException('receipt worker attempt 已过期或状态已变化')
+    }
+    return receipt
+  }
+
+  private async advanceReceipt(tx: any, receipt: any, guard: ReceiptAttemptGuard, data: Record<string, unknown>) {
+    const updated = await tx.documentVersionWriteReceipt.updateMany({
+      where: {
+        id: receipt.id, status: 'building', stateVersion: guard.expectedReceiptStateVersion,
+        leaseTokenHash: sha256(guard.leaseToken),
+      },
+      data: { ...data, stateVersion: { increment: 1 } },
+    })
+    if (updated.count !== 1) throw new ConflictException('receipt worker attempt 已过期或状态已变化')
   }
 
   private assertArtifactInput(versionRef: string, kind: string, manifest: Record<string, unknown>, contents: Array<any>, blocks: Array<any>, chunks: Array<any>, outlines: Array<any>, sections: Array<any>) {

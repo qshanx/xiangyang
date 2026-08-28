@@ -111,9 +111,9 @@ export class KnowledgeAdminController {
   }
 
   @Post(':id/documents/confirm') @Permission('knowledge_base:edit')
-  async confirmUpload(@Param('id', ParseIntPipe) id: number, @Body() body: { previewToken: string; fileName: string }) {
+  async confirmUpload(@Param('id', ParseIntPipe) id: number, @Body() body: { previewToken: string; fileName: string }, @Req() req: any) {
     if (!body.previewToken) throw new BadRequestException('缺少 previewToken')
-    return this.service.confirmUpload(id, body.previewToken, body.fileName)
+    return this.service.confirmUpload(id, body.previewToken, body.fileName, req.user.id)
   }
 
   /**
@@ -279,9 +279,13 @@ export class KnowledgeAdminController {
   @Get('documents/:docId/file') @Permission('knowledge_base:view')
   async getDocumentFile(@Param('docId', ParseIntPipe) docId: number, @Res() res: Response) {
     const file = await this.service.getDocumentFile(docId)
-    if (!existsSync(file.filePath)) throw new BadRequestException('文档原文件不存在')
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
     if (file.fileType.toLowerCase() === 'pdf') res.type('application/pdf')
+    if ('stream' in file) {
+      file.stream.on('error', () => res.destroy())
+      return file.stream.pipe(res)
+    }
+    if (!existsSync(file.filePath)) throw new BadRequestException('文档原文件不存在')
     return res.sendFile(file.filePath)
   }
 

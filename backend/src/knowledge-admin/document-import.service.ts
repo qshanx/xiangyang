@@ -37,6 +37,7 @@ type VersionedCandidateCompileResult =
 type VersionedCandidateCompileInput = {
   documentId: number
   stagingObjectRef: string
+  receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean }
 }
 
 /**
@@ -195,12 +196,12 @@ export class DocumentImportService {
     if (!compiled.ok) return { status: 'candidate_failed', failureCode: compiled.failureCode }
 
     const policyFingerprint = this.versionedPolicyFingerprint(documentKind)
-    const attempt = await this.versioning.begin({
+    const beginInput = {
       documentId: input.documentId,
       createdById: document.uploadedById,
       idempotencyKey: `document-version-import:v1:${input.documentId}:${source.sha256}:${policyFingerprint}`,
       documentKind,
-      retrievalMode: 'lexical',
+      retrievalMode: 'lexical' as const,
       parserVersion: this.parserVersion(compiled.candidate),
       displayTitleSnapshot: document.fileName,
       policyFingerprint,
@@ -211,23 +212,32 @@ export class DocumentImportService {
         sizeBytes: source.sizeBytes,
         sha256: source.sha256,
       },
-    })
+    }
+    const attempt = input.receipt
+      ? input.receipt.reclaim
+        ? await this.versioning.reclaimReceiptBound(input.receipt.commandRef, input.receipt.expectedStateVersion)
+        : await this.versioning.beginReceiptBound({ ...beginInput, commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion, leaseExpiresAt: new Date(Date.now() + 5 * 60_000) })
+      : await this.versioning.begin(beginInput)
     if (attempt.status !== 'building' || !attempt.attemptToken) {
       return { status: 'ready', versionRef: attempt.versionRef }
     }
 
-    const written = await this.versioning.writeArtifacts(this.bindCandidate(
+    const writeInput: any = this.bindCandidate(
       compiled.candidate,
       attempt.versionRef,
       attempt.attemptToken,
       attempt.stateVersion,
-    ))
-    const promoted = await this.versioning.promoteDocument({
+    )
+    if (input.receipt) writeInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 1, leaseToken: attempt.attemptToken }
+    const written = await this.versioning.writeArtifacts(writeInput)
+    const promoteInput: any = {
       versionRef: attempt.versionRef,
       attemptToken: attempt.attemptToken,
       expectedStateVersion: written.stateVersion,
       expectedCurrentVersionRef: document.currentReadyVersion?.versionRef ?? null,
-    })
+    }
+    if (input.receipt) promoteInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 2, leaseToken: attempt.attemptToken }
+    const promoted = await this.versioning.promoteDocument(promoteInput)
     return { status: promoted.status, versionRef: promoted.versionRef }
   }
 

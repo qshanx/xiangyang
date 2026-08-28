@@ -1,12 +1,29 @@
+import type { Readable } from 'node:stream'
+
 /** Private capability: staging/object storage never crosses the admin HTTP boundary. */
 export type DocumentVersionSourceCleanupAuthorization = Readonly<{
   storageObjectRef: string
   authorizationRef: string
 }>
 
+/** A receipt-scoped authority to discard staging that never became immutable. */
+export type DocumentVersionStagingCleanupAuthorization = Readonly<{
+  storageObjectRef: string
+  authorizationRef: string
+}>
+
 export interface DocumentVersionSourceStorage {
+  /**
+   * Move a file already accepted by Multer/ZIP extraction into the private
+   * staging area. Callers never manufacture a staging ref or pass a path
+   * outside the configured incoming root.
+   */
+  acceptStaging?(input: { incomingPath: string; receiptScope: string }): Promise<{ storageObjectRef: string; sha256: string; sizeBytes: number }>
   inspectStaging(input: { storageObjectRef: string; sha256: string; sizeBytes: number }): Promise<{ trustedPath: string; expectedStorageObjectRef: string; sha256: string; sizeBytes: number }>
+  authorizeStagingCleanup(storageObjectRef: string): Promise<DocumentVersionStagingCleanupAuthorization>
+  cleanupStaging(input: { storageObjectRef: string; authorization: DocumentVersionStagingCleanupAuthorization }): Promise<void>
   stageImmutable(input: { storageObjectRef: string; sha256: string; sizeBytes: number; bytes?: Buffer }): Promise<{ storageObjectRef: string; sha256: string; sizeBytes: number }>
+  openImmutableRead(storageObjectRef: string): Promise<{ stream: Readable; sizeBytes: number }>
   authorizeCleanup(storageObjectRef: string): Promise<DocumentVersionSourceCleanupAuthorization>
   cleanupUnbound(input: { storageObjectRef: string; authorization: DocumentVersionSourceCleanupAuthorization }): Promise<void>
 }
