@@ -39,6 +39,22 @@ export class TeacherLearningProjectionController {
     }
   }
 
+  @Get('authorized-classes')
+  async listAuthorizedClasses(@Req() req: any) {
+    try {
+      if (!req.user?.roles?.includes('teacher')) {
+        throw new LearningCoreError('forbidden', '仅教师可读取授权班级')
+      }
+      return await this.access.listAuthorizedClasses({
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        capability: 'teacher_class_context.read',
+        context: learningCoreHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   @Get('students/:studentId/learning-insight')
   async getStudentLearningInsight(
     @Param('studentId', ParseIntPipe) studentId: number,

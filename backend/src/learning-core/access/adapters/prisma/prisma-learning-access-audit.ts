@@ -14,6 +14,32 @@ export class PrismaLearningAccessAudit implements LearningAccessAudit {
   constructor(private readonly store: LearningAccessAuditStore) {}
 
   async record(entry: LearningAccessAuditRecord): Promise<string> {
+    if ('classRefs' in entry) {
+      const actorId = this.readId(entry.actorRef, 'teacher')
+      if (!actorId) throw new Error('learning_access_invalid_audit_reference')
+      const audit = await this.store.auditLog.create({
+        data: {
+          userId: actorId,
+          auditType: 'learning_access',
+          targetType: 'teacher_class_context',
+          targetId: actorId,
+          action: 'list_authorized_classes',
+          afterValue: {
+            decision: entry.decision,
+            outcome: entry.outcome,
+            reasonCode: entry.reasonCode,
+            capability: entry.capability,
+            actorRole: entry.actorRole,
+            classRefs: entry.classRefs,
+            requestId: entry.context.requestId,
+            correlationId: entry.context.correlationId,
+            occurredAt: entry.context.occurredAt,
+          },
+          isSuspicious: entry.decision === 'deny' ? 1 : 0,
+        },
+      })
+      return `learning-access-audit:${audit.id}`
+    }
     if ('learnerRefs' in entry) {
       const parentList = entry.query.actor.role === 'parent'
       const actorId = this.readId(entry.query.actor.actorId, parentList ? 'parent' : 'teacher')

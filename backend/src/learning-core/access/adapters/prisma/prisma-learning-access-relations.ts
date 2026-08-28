@@ -2,6 +2,7 @@ import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 import type {
   LearningAccessBoundLearnerListState,
+  LearningAccessClassListState,
   LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
@@ -26,6 +27,13 @@ type InstructorAssignmentRow = {
   }
 }
 
+type AuthorizedClassRow = {
+  classId: number
+  role: string
+  teacher: { id: number; status: number }
+  class?: { name: string; _count: { students: number } }
+}
+
 type LearningAccessStore = {
   user: {
     findMany(args: unknown): Promise<UserAccessRow[]>
@@ -38,7 +46,7 @@ type LearningAccessStore = {
     }>>
   }
   classTeacher: {
-    findMany(args: unknown): Promise<InstructorAssignmentRow[]>
+    findMany(args: unknown): Promise<InstructorAssignmentRow[] | AuthorizedClassRow[]>
   }
 }
 
@@ -155,7 +163,7 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
         },
       },
       orderBy: { classId: 'asc' },
-    })
+    }) as InstructorAssignmentRow[]
     const learners = new Map<string, LearningAccessLearnerListState['learners'][number]>()
     for (const row of rows) {
       if (row.role !== 'head_teacher' || !row.class) continue
@@ -178,6 +186,51 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
       actorActive: actorUser?.status === 1,
       actorRoles: roles,
       learners: [...learners.values()],
+    }
+  }
+
+  async listAuthorizedClasses(actorRef: string): Promise<LearningAccessClassListState> {
+    const actor = this.readRef(actorRef, 'teacher')
+    if (!actor) return { actorActive: false, actorRoles: [], classes: [] }
+    const rows = await this.store.classTeacher.findMany({
+      where: {
+        teacherId: actor.id,
+        role: 'head_teacher',
+        teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } },
+        class: { status: 1 },
+      },
+      select: {
+        classId: true,
+        role: true,
+        teacher: { select: { id: true, status: true } },
+        class: {
+          select: {
+            name: true,
+            _count: {
+              select: {
+                students: {
+                  where: {
+                    status: 1,
+                    student: { status: 1, roles: { some: { role: { name: 'student' } } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { classId: 'asc' },
+    }) as AuthorizedClassRow[]
+    const actorAuthorized = rows.some(row => row.teacher.id === actor.id && row.teacher.status === 1)
+    return {
+      actorActive: actorAuthorized,
+      actorRoles: actorAuthorized ? ['teacher'] : [],
+      classes: rows.flatMap(row => row.role === 'head_teacher' && row.class ? [{
+        classRef: `class:${row.classId}`,
+        displayName: row.class.name,
+        learnerCount: row.class._count.students,
+        assignmentRole: 'head_teacher' as const,
+      }] : []),
     }
   }
 

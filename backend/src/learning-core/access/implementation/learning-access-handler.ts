@@ -1,6 +1,8 @@
 import type {
   AuthorizedLearnerListQuery,
   AuthorizedLearnerListResult,
+  AuthorizedClassListQuery,
+  AuthorizedClassListResult,
   BoundLearnerListQuery,
   BoundLearnerListResult,
   AuthorizationDecision,
@@ -98,6 +100,128 @@ export class LearningAccessHandler implements LearningAccess {
     }
   }
 
+  async listAuthorizedClasses(
+    query: AuthorizedClassListQuery,
+  ): Promise<AuthorizedClassListResult> {
+    if (!this.isValidClassListQuery(query)) {
+      const actorRef = this.canonicalTeacherAuditRef(query)
+      if (actorRef) {
+        try {
+          await this.audit.record({
+            actorRef,
+            actorRole: 'teacher',
+            capability: 'teacher_class_context.read',
+            context: this.safeClassAuditContext(query),
+            decision: 'deny',
+            outcome: 'invalid_input',
+            reasonCode: 'invalid_input',
+            classRefs: [],
+          })
+        } catch {
+          this.reportClassListOperationalFailure('invalid_input_audit_failed')
+          throw new LearningCoreError(
+            'dependency_unavailable',
+            'Teacher class context is unavailable',
+          )
+        }
+      } else {
+        this.reportClassListOperationalFailure('invalid_input_actor_unresolved')
+      }
+      throw new LearningCoreError(
+        'invalid_command',
+        'Teacher class context query is invalid',
+      )
+    }
+    let relation
+    try {
+      relation = await this.relations.listAuthorizedClasses(query.actor.actorId)
+    } catch {
+      await this.recordClassListAudit({
+        actorRef: query.actor.actorId,
+        actorRole: 'teacher',
+        capability: query.capability,
+        context: query.context,
+        decision: 'deny',
+        outcome: 'dependency_failure',
+        reasonCode: 'dependency_failure',
+        classRefs: [],
+      }, 'dependency_failure_audit_failed')
+      throw new LearningCoreError(
+        'dependency_unavailable',
+        'Teacher class context is unavailable',
+      )
+    }
+    const validActor = relation.actorActive
+      && relation.actorRoles.includes('teacher')
+      && relation.classes.length > 0
+    if (!validActor) {
+      await this.recordClassListAudit({
+        actorRef: query.actor.actorId,
+        actorRole: 'teacher',
+        capability: query.capability,
+        context: query.context,
+        decision: 'deny',
+        outcome: 'forbidden',
+        reasonCode: 'not_head_teacher',
+        classRefs: [],
+      }, 'forbidden_audit_failed')
+      throw new LearningCoreError('forbidden', 'Teacher class context is not authorized')
+    }
+    const classesByRef = new Map<string, AuthorizedClassListResult['classes'][number]>()
+    let invalidRelation = false
+    for (const item of relation.classes) {
+      const displayName = typeof item.displayName === 'string' ? item.displayName.trim() : ''
+      if (
+        item.assignmentRole !== 'head_teacher'
+        || !isCanonicalNumericLearningRef(item.classRef, 'class')
+        || !displayName
+        || !Number.isSafeInteger(item.learnerCount)
+        || item.learnerCount < 0
+      ) {
+        invalidRelation = true
+        break
+      }
+      const next = {
+        classRef: item.classRef,
+        displayName,
+        learnerCount: item.learnerCount,
+        accessScope: { role: 'head_teacher' as const, coverage: 'class_summary' as const },
+      }
+      const existing = classesByRef.get(item.classRef)
+      if (existing && (existing.displayName !== next.displayName || existing.learnerCount !== next.learnerCount)) {
+        invalidRelation = true
+        break
+      }
+      classesByRef.set(item.classRef, next)
+    }
+    if (invalidRelation) {
+      await this.recordClassListAudit({
+        actorRef: query.actor.actorId,
+        actorRole: 'teacher',
+        capability: query.capability,
+        context: query.context,
+        decision: 'deny',
+        outcome: 'invalid_state',
+        reasonCode: 'invalid_relation',
+        classRefs: [],
+      }, 'invalid_state_audit_failed')
+      throw new LearningCoreError('invalid_state', 'Teacher class relation is invalid')
+    }
+    const classes = [...classesByRef.values()]
+      .sort((left, right) => left.classRef.localeCompare(right.classRef))
+    const auditRef = await this.recordClassListAudit({
+        actorRef: query.actor.actorId,
+        actorRole: 'teacher',
+        capability: query.capability,
+        context: query.context,
+        decision: 'allow',
+        outcome: 'allowed',
+        reasonCode: 'authorized',
+        classRefs: classes.map(item => item.classRef),
+      }, 'allow_audit_failed')
+    return { classes, auditRef }
+  }
+
   async listBoundLearners(query: BoundLearnerListQuery): Promise<BoundLearnerListResult> {
     this.assertValidBoundLearnerListQuery(query)
     try {
@@ -174,6 +298,58 @@ export class LearningAccessHandler implements LearningAccess {
     ) {
       throw new LearningAccessInvalidRequestError()
     }
+  }
+
+  private isValidClassListQuery(query: AuthorizedClassListQuery): boolean {
+    return query?.capability === 'teacher_class_context.read'
+      && query?.actor?.role === 'teacher'
+      && isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
+      && typeof query?.context?.requestId === 'string'
+      && query.context.requestId.trim().length > 0
+      && typeof query.context.correlationId === 'string'
+      && query.context.correlationId.trim().length > 0
+      && this.isCanonicalUtcInstant(query.context.occurredAt)
+  }
+
+  private canonicalTeacherAuditRef(query: AuthorizedClassListQuery): string | null {
+    const actorRef = (query as any)?.actor?.actorId
+    return typeof actorRef === 'string' && isCanonicalNumericLearningRef(actorRef, 'teacher')
+      ? actorRef
+      : null
+  }
+
+  private safeClassAuditContext(query: AuthorizedClassListQuery) {
+    const context = (query as any)?.context
+    return {
+      requestId: typeof context?.requestId === 'string' && context.requestId.trim() ? context.requestId.trim() : 'unresolved',
+      correlationId: typeof context?.correlationId === 'string' && context.correlationId.trim() ? context.correlationId.trim() : 'unresolved',
+      occurredAt: typeof context?.occurredAt === 'string' && this.isCanonicalUtcInstant(context.occurredAt) ? context.occurredAt : 'unresolved',
+    }
+  }
+
+  private async recordClassListAudit(
+    entry: Parameters<LearningAccessAudit['record']>[0],
+    failureEvent: 'dependency_failure_audit_failed' | 'forbidden_audit_failed' | 'invalid_state_audit_failed' | 'allow_audit_failed',
+  ): Promise<string> {
+    try {
+      return await this.audit.record(entry)
+    } catch {
+      this.reportClassListOperationalFailure(failureEvent)
+      throw new LearningCoreError(
+        'dependency_unavailable',
+        'Teacher class context is unavailable',
+      )
+    }
+  }
+
+  private reportClassListOperationalFailure(event:
+    | 'invalid_input_actor_unresolved'
+    | 'invalid_input_audit_failed'
+    | 'dependency_failure_audit_failed'
+    | 'forbidden_audit_failed'
+    | 'invalid_state_audit_failed'
+    | 'allow_audit_failed') {
+    console.error(`[learning_access.list_authorized_classes] ${event}`)
   }
 
   private assertValidRelationChange(command: GuardianRelationChangeCommand): void {
