@@ -2,23 +2,66 @@ name: 上线 RAG 真实验收
 
 on:
   workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "已通过 CI 的 main 分支 40 位 commit SHA"
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: xiangyang-release-rag-gate
   cancel-in-progress: false
 
 jobs:
+  validate:
+    name: 校验验收版本
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - name: 确认当前工作流来自 main
+        run: |
+          test "$GITHUB_REF_TYPE" = "branch"
+          test "$GITHUB_REF" = "refs/heads/main"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit_sha }}
+          fetch-depth: 0
+
+      - id: ref
+        name: 确认 SHA 属于 main
+        env:
+          REQUESTED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$REQUESTED_SHA" origin/main
+          echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: 确认该 SHA 的 CI 已通过
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_SHA: ${{ steps.ref.outputs.sha }}
+        run: |
+          success_count="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REQUESTED_SHA&status=completed&per_page=100" \
+            --jq '[.workflow_runs[] | select(.name == "CI" and .path == ".github/workflows/ci.yml" and .head_branch == "main" and .head_sha == env.REQUESTED_SHA and .conclusion == "success")] | length')"
+          test "$success_count" -ge 1
+
   release-gate:
     name: 真实教材问答与溯源验收
-    if: github.ref == 'refs/heads/main'
+    needs: validate
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
 
       - uses: actions/setup-node@v7
         with:
@@ -45,6 +88,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: rag-release-gate-report
+          name: rag-release-gate-report-${{ needs.validate.outputs.sha }}
           path: .runtime/release-gate
           if-no-files-found: warn
