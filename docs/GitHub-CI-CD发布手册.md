@@ -35,7 +35,7 @@ GitHub CI 不上传教材原文、MinerU 派生文本或历史对话证据，因
 
 > 当前账号的 GitHub Free 私有仓库不允许启用 `main` 分支保护。在升级 GitHub Pro 前，CI 和手工发布流程可运行，但 GitHub 不能强制阻止管理员绕过门禁直接推送。这是平台套餐限制，不得将当前状态标记为“已强制审批”。
 
-生产发布仍会二次查询 GitHub Actions：只有所选 40 位 SHA 存在成功的 `CI` 运行记录时才继续，无 CI 或 CI 失败的旧版本不允许发布。
+生产发布仍会二次查询 GitHub Actions：只有所选 40 位 SHA 存在成功的 `CI` 运行记录时才继续，无 CI 或 CI 失败的旧版本不允许发布。当前生产发布查询按工作流名称、SHA 和成功结论校验；“上线 RAG 真实验收”的 success 不是部署授权，不能替代这项独立查询。
 
 在发布国外网关前，工作流还会统一验证两台服务器的 Secrets/Variables、参数格式、受限 SSH + sudo 入口和两个 HTTPS 健康地址。任何一项缺失都在切版前停止，避免“国外已上线、国内才失败”的跨版本状态。
 
@@ -55,7 +55,7 @@ GitHub CI 不上传教材原文、MinerU 派生文本或历史对话证据，因
 
 ## 测试环境现状与目标
 
-**当前没有一套独立、可部署的测试环境。** GitHub 的 `CI` 是代码测试，`release-gate.yml` 是对手工输入 URL 执行真实验收，二者都不等于独立 staging 服务器。
+**当前没有一套独立、可部署的测试环境。** GitHub 的 `CI` 是代码测试，`release-gate.yml` 是对 main 上已通过当前 `.github/workflows/ci.yml` 的 `CI`、且 run 的 `head_branch=main` 与 `head_sha` 精确匹配的 SHA 执行真实验收，二者都不等于独立 staging 服务器。
 
 正式测试环境应建立 GitHub Environment `staging`，并与生产隔离：
 
@@ -97,7 +97,11 @@ Environment Variables（无敏感值）：
 
 ## 发布和回滚
 
-CI 通过后，在 Actions 手工运行“生产发布”，输入 `main` 上已通过 CI 的 40 位 commit SHA。流水线按 SHA 拉取代码，不使用服务器上未提交的文件。
+CI 通过后，如需真实教材验收，先在 Actions 从默认分支 `main` 手工运行“上线 RAG 真实验收”，输入该 main SHA。无 Environment 的验证阶段会先确认当前 run 来自 main、SHA 是 main 祖先，并查询当前 `.github/workflows/ci.yml` 的 `CI` 是否为 completed/success，且 `head_branch=main`、`head_sha` 与输入精确匹配；通过后才进入 `production` Environment 并执行验收。保存的 artifact 名为 `rag-release-gate-report-<SHA>`。
+
+运行证据必须同时显示 workflow 路径 `.github/workflows/release-gate.yml`、`headBranch=main` 和输入 SHA 一致。GitHub 可以从 tag 或其他分支执行其各自保存的历史/自定义 workflow 版本；这些运行不构成本流程的验收证据。默认分支 YAML 无法单独消除这个平台边界。
+
+随后在 Actions 手工运行“生产发布”，输入同一 40 位 commit SHA。流水线会按现有规则再次独立查询同一 SHA 的成功 `CI`，并按 SHA 拉取代码，不使用服务器上未提交的文件；不得将 release-gate success 用作发布凭据。生产发布当前按名称、SHA 和成功结论查询，不得把真实验收新增的 workflow path 与 `head_branch` 绑定写成生产发布的既有事实。
 
 国内发布前自动生成 PostgreSQL custom dump 和应用文件备份。数据库备份位于 `/data/xiangyang-backups/<UTC时间>-pre-<SHA>/database.dump`，同目录包含 `database.dump.manifest.json`，记录大小和 SHA256。发布脚本在执行 Prisma 迁移前，会要求 `pg_dump` 成功、备份大于 1 KiB，并通过 `pg_restore --list` 归档结构检查。
 
