@@ -1,4 +1,4 @@
-import { Injectable, Inject, NotFoundException, BadRequestException, Logger } from '@nestjs/common'
+import { Injectable, Inject, NotFoundException, BadRequestException, ConflictException, Logger, Optional } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
 import * as path from 'path'
@@ -12,6 +12,8 @@ import { EmbeddingService } from '../rag/embedding.service'
 import { OutlineService } from '../outline/outline.service'
 import { DocumentImportService } from './document-import.service'
 import { buildFeedbackEvidenceBundle } from './benchmark-feedback-evidence'
+import { AcceptedWriteCommand, DocumentVersionWriteCutover } from './document-version-write-cutover.service'
+import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
 // yauzl: use require for CommonJS compatibility
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const yauzl = require('yauzl')
@@ -164,6 +166,8 @@ export class KnowledgeAdminService {
     private readonly embedder: EmbeddingService,
     private readonly outlineService: OutlineService,
     private readonly documentImport: DocumentImportService,
+    @Optional() private readonly documentVersionWriteCutover?: DocumentVersionWriteCutover,
+    @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly documentVersionSourceStorage?: DocumentVersionSourceStorage,
   ) {}
 
   async getBenchmarkFeedback(page = 1, pageSize = 20, reviewStatus = 'PENDING') {
@@ -569,6 +573,7 @@ export class KnowledgeAdminService {
       where: { knowledgeBaseId: id },
       select: { id: true, filePath: true, fileName: true },
     })
+    await this.assertVersionedRootsAreNotDeleted(docs.map(doc => doc.id))
 
     this.logger.log(`[deleteKB] ═══ 开始彻底删除知识库 ═══`)
     this.logger.log(`[deleteKB] id=${id} name=${kb.name}`)
@@ -748,6 +753,29 @@ export class KnowledgeAdminService {
    * Fixes garbled Chinese filenames via normalizeFileName.
    */
   async uploadDocuments(kbId: number, files: Express.Multer.File[], userId: number) {
+    if (DocumentVersionWriteCutover.isEnabled()) {
+      if (!this.documentVersionWriteCutover) throw new ConflictException('版本化创建 capability 未装配')
+      const docs: AcceptedWriteCommand['document'][] = []
+      const duplicates: string[] = []
+      for (const file of files) {
+        const fileName = normalizeFileName(file.originalname)
+        const accepted = await this.documentVersionWriteCutover.accept({
+          entryKind: 'upload', knowledgeBaseId: kbId, actorId: userId,
+          incomingPath: file.path, fileName,
+          fileType: fileName.split('.').pop()?.toLowerCase() || 'unknown',
+        })
+        if (!accepted.document) throw new ConflictException('版本化上传根文档不可用')
+        if (accepted.duplicate) duplicates.push(fileName)
+        docs.push({ ...accepted.document, chunkStatus: 0, totalChunks: 0 })
+        void this.documentVersionWriteCutover.compile(accepted.commandRef).catch(error => {
+          this.logger.warn(`[versioned upload] compiler failed for ${accepted.commandRef}: ${error instanceof Error ? error.message : 'unknown_error'}`)
+        })
+      }
+      return {
+        total: docs.length, docs,
+        ...(duplicates.length ? { duplicates, message: '成功受理 ' + docs.length + ' 个文件，' + duplicates.length + ' 个重复文件已关联既有文档' } : {}),
+      }
+    }
     const kb = await this.prisma.knowledgeBase.findUnique({ where: { id: kbId } })
     if (!kb) throw new NotFoundException('知识库不存在')
 
@@ -848,7 +876,7 @@ export class KnowledgeAdminService {
     this.logger.log(`[ZIP] file size: ${zipData.length} bytes`)
 
     // Parse ZIP with yauzl
-    const entries: Array<{ name: string; size: number; data: Buffer }> = []
+    const entries: Array<{ position: number; name: string; size: number; data: Buffer }> = []
 
     try {
       await new Promise<void>((resolve, reject) => {
@@ -868,7 +896,9 @@ export class KnowledgeAdminService {
 
           zipfile.readEntry()
 
+          let archivePosition = 0
           zipfile.on('entry', (entry) => {
+            const position = archivePosition++
             // Check for encrypted ZIP
             if (entry.generalPurposeBitFlag & 0x01) {
               this.logger.warn(`[ZIP] Encrypted entry detected: ${entry.fileName}`)
@@ -914,7 +944,7 @@ export class KnowledgeAdminService {
               readStream.on('data', (chunk: Buffer) => chunks.push(chunk))
               readStream.on('end', () => {
                 const fileData = Buffer.concat(chunks)
-                entries.push({ name: sanitizedName, size: entry.uncompressedSize, data: fileData })
+                entries.push({ position, name: sanitizedName, size: entry.uncompressedSize, data: fileData })
                 zipfile.readEntry()
               })
               readStream.on('error', () => {
@@ -946,6 +976,67 @@ export class KnowledgeAdminService {
       try { fs.unlinkSync(file.path) } catch {}
       try { fs.rmSync(extractDir, { recursive: true }) } catch {}
       throw new BadRequestException('ZIP中未找到支持的文档文件（PDF/DOCX/TXT/MD/XLSX/CSV）')
+    }
+
+    if (DocumentVersionWriteCutover.isEnabled()) {
+      if (!this.documentVersionWriteCutover) throw new ConflictException('版本化 ZIP capability 未装配')
+      const archive = await this.documentVersionWriteCutover.acceptArchive({
+        knowledgeBaseId: kbId,
+        actorId: userId,
+        incomingPath: file.path,
+        fileName: normalizeFileName(file.originalname),
+        fileType: 'zip',
+      })
+      const members: Array<{
+        position: number
+        normalizedName: string
+        sourceHash: string
+        status: 'accepted' | 'duplicate' | 'failed'
+        documentId?: number
+        versionRef?: string
+        errorCode?: string
+      }> = []
+      const docs: AcceptedWriteCommand['document'][] = []
+      for (const entry of entries) {
+        const position = entry.position
+        const safePath = path.join(extractDir, entry.name)
+        try {
+          const safeDir = path.dirname(safePath)
+          if (!fs.existsSync(safeDir)) fs.mkdirSync(safeDir, { recursive: true })
+          fs.writeFileSync(safePath, entry.data, { flag: 'wx' })
+          const accepted = await this.documentVersionWriteCutover.accept({
+            entryKind: 'zip_member', knowledgeBaseId: kbId, actorId: userId,
+            incomingPath: safePath, fileName: entry.name,
+            fileType: path.extname(entry.name).slice(1).toLowerCase() || 'unknown',
+            archiveCommandRef: archive.commandRef,
+            archiveMemberPosition: position,
+            normalizedName: entry.name,
+          })
+          const completed = await this.documentVersionWriteCutover.compile(accepted.commandRef)
+          if (completed.status !== 'ready' || !completed.document) throw new ConflictException('版本化 ZIP member 候选未完成')
+          docs.push({ ...completed.document, chunkStatus: 0, totalChunks: 0 })
+          members.push({
+            position, normalizedName: entry.name,
+            sourceHash: completed.sourceHash,
+            status: accepted.duplicate ? 'duplicate' : 'accepted',
+            documentId: completed.documentId,
+            versionRef: completed.versionRef,
+          })
+        } catch (error: any) {
+          members.push({
+            position,
+            normalizedName: entry.name,
+            sourceHash: '',
+            status: 'failed',
+            errorCode: error instanceof ConflictException && error.message === 'idempotency_conflict' ? 'idempotency_conflict' : 'member_accept_failed',
+          })
+        }
+      }
+      await this.documentVersionWriteCutover.finalizeArchive(archive.commandRef)
+      try { fs.unlinkSync(file.path) } catch {}
+      const conflicts = members.length > 0 && members.every(member => member.status === 'failed' && member.errorCode === 'idempotency_conflict')
+      if (conflicts) throw new ConflictException({ total: docs.length, docs, members })
+      return { total: docs.length, docs, members }
     }
 
     // Write files to disk and create DB records
@@ -996,6 +1087,7 @@ export class KnowledgeAdminService {
   async deleteDocument(docId: number) {
     const doc = await this.prisma.knowledgeDocument.findUnique({ where: { id: docId } })
     if (!doc) throw new NotFoundException('文档不存在')
+    await this.assertVersionedRootsAreNotDeleted([docId])
     try { fs.unlinkSync(doc.filePath) } catch {}
     await this.prisma.knowledgeDocument.delete({ where: { id: docId } })
     return { message: '文档已删除' }
@@ -1007,6 +1099,7 @@ export class KnowledgeAdminService {
     })
 
     if (docs.length === 0) throw new NotFoundException('未找到可删除的文档')
+    await this.assertVersionedRootsAreNotDeleted(docs.map(doc => doc.id))
 
     // Delete disk files (non-blocking)
     for (const doc of docs) {
@@ -1044,6 +1137,21 @@ export class KnowledgeAdminService {
         parseStatus: chunkAgg._count > 0 ? 2 : 0,
       },
     })
+  }
+
+  private async assertVersionedRootsAreNotDeleted(documentIds: number[]): Promise<void> {
+    if (!DocumentVersionWriteCutover.isEnabled() || documentIds.length === 0) return
+    const [reservation, version] = await Promise.all([
+      this.prisma.documentVersionSourceReservation.findFirst({
+        where: { documentId: { in: documentIds } },
+        select: { documentId: true },
+      }),
+      this.prisma.knowledgeDocumentVersion.findFirst({
+        where: { documentId: { in: documentIds } },
+        select: { documentId: true },
+      }),
+    ])
+    if (reservation || version) throw new ConflictException('versioned_document_delete_not_supported')
   }
   async embedKnowledgeBase(kbId: number) {
     return this.embedder.embedKnowledgeBase(kbId)
@@ -1283,12 +1391,29 @@ export class KnowledgeAdminService {
   /**
    * 确认上传 → 写入数据库
    */
-  async confirmUpload(kbId: number, previewToken: string, fileName?: string) {
+  async confirmUpload(kbId: number, previewToken: string, fileName?: string, actorId?: number) {
     const stored = this.previewTokens.get(previewToken)
     if (!stored) throw new BadRequestException('预览信息已过期或无效，请重新上传')
 
     const realName = fileName || stored.realName
     const ext = realName.split('.').pop()?.toLowerCase() || 'unknown'
+    if (DocumentVersionWriteCutover.isEnabled()) {
+      if (!this.documentVersionWriteCutover || !Number.isSafeInteger(actorId) || actorId! < 1) throw new ConflictException('版本化确认 capability 未装配')
+      if (stored.kbId !== kbId) throw new BadRequestException('预览不属于当前知识库')
+      const accepted = await this.documentVersionWriteCutover.accept({
+        entryKind: 'confirm', knowledgeBaseId: kbId, actorId: actorId!,
+        incomingPath: stored.filePath, fileName: realName, fileType: ext,
+        previewReceipt: previewToken,
+      })
+      const completed = await this.documentVersionWriteCutover.compile(accepted.commandRef)
+      if (completed.status !== 'ready' || !completed.versionRef || !completed.document) throw new ConflictException('版本化确认候选未完成')
+      this.previewTokens.delete(previewToken)
+      return {
+        message: '文档已保存并解析完成', documentId: completed.documentId, fileName: realName,
+        totalChunks: completed.document.totalChunks, totalBlocks: 0, chunkStatus: completed.document.chunkStatus,
+        qualityStatus: 0, embedStatus: 0, embedCreated: 0,
+      }
+    }
 
     // 计算文件哈希
     const fileBuffer = fs.readFileSync(stored.filePath)
@@ -1529,9 +1654,32 @@ export class KnowledgeAdminService {
   async getDocumentFile(docId: number) {
     const document = await this.prisma.knowledgeDocument.findUnique({
       where: { id: docId },
-      select: { fileName: true, fileType: true, filePath: true, fileHash: true },
+      select: { id: true, fileName: true, fileType: true, filePath: true, fileHash: true, currentReadyVersionId: true },
     })
     if (!document) throw new NotFoundException('文档不存在')
+    if (DocumentVersionWriteCutover.isEnabled()) {
+      const [reservation, version] = await Promise.all([
+        this.prisma.documentVersionSourceReservation.findUnique({
+          where: { documentId: document.id },
+          select: { id: true },
+        }),
+        this.prisma.knowledgeDocumentVersion.findFirst({
+          where: { documentId: document.id },
+          select: { id: true },
+        }),
+      ])
+      if (reservation || version) {
+        if (!document.currentReadyVersionId || !this.documentVersionSourceStorage) {
+          throw new ConflictException('versioned_document_file_not_ready')
+        }
+        try {
+          const opened = await this.documentVersionSourceStorage.openImmutableRead(document.filePath)
+          return { fileName: document.fileName, fileType: document.fileType, stream: opened.stream }
+        } catch {
+          throw new ConflictException('versioned_document_file_not_ready')
+        }
+      }
+    }
     return document
   }
 

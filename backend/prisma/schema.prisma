@@ -44,6 +44,8 @@ model User {
   createdKnowledgeBases KnowledgeBase[]
   uploadedDocuments     KnowledgeDocument[]
   createdDocumentVersions KnowledgeDocumentVersion[]
+  createdDocumentVersionSourceReservations DocumentVersionSourceReservation[]
+  documentVersionWriteReceipts DocumentVersionWriteReceipt[]
   createdPrompts        KnowledgePrompt[]
   createdPromptVersions KnowledgePromptVersion[]
   createdKbPermissions  KnowledgeBasePermission[]
@@ -530,6 +532,8 @@ model KnowledgeBase {
   instructions KnowledgeBaseInstruction[]
 
   documents   KnowledgeDocument[]
+  documentVersionSourceReservations DocumentVersionSourceReservation[]
+  documentVersionWriteReceipts DocumentVersionWriteReceipt[]
   permissions KnowledgeBasePermission[]
   projectKbs  ProjectKnowledgeBase[]
 
@@ -577,10 +581,66 @@ model KnowledgeDocument {
   outlines  DocumentOutline[]
   versions  KnowledgeDocumentVersion[] @relation("KnowledgeDocumentVersions")
   currentReadyVersion KnowledgeDocumentVersion? @relation("KnowledgeDocumentCurrentReadyVersion", fields: [currentReadyVersionDocumentId, currentReadyVersionId], references: [documentId, id], onDelete: Restrict)
+  sourceReservation DocumentVersionSourceReservation?
+  documentVersionWriteReceipts DocumentVersionWriteReceipt[]
 
   @@index([knowledgeBaseId])
   @@index([fileHash])
   @@map("knowledge_documents")
+}
+
+/// Online write ownership for the B2 creation entrypoints. A hash reservation
+/// ensures a source can create only one logical root within a KB.
+model DocumentVersionSourceReservation {
+  id              Int      @id @default(autoincrement())
+  knowledgeBaseId Int      @map("knowledge_base_id")
+  sourceSha256    String   @map("source_sha256") @db.VarChar(64)
+  documentId      Int      @unique @map("document_id")
+  createdById     Int      @map("created_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  knowledgeBase KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Restrict)
+  document      KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  createdBy     User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  receipts      DocumentVersionWriteReceipt[]
+
+  @@unique([knowledgeBaseId, sourceSha256])
+  @@unique([id, documentId])
+  @@map("document_version_source_reservations")
+}
+
+/// Persistent command receipt for online versioned creation. It is distinct
+/// from the backfill audit so request replay and worker leases survive restart.
+model DocumentVersionWriteReceipt {
+  id                   Int      @id @default(autoincrement())
+  commandRef           String   @unique @map("command_ref") @db.VarChar(160)
+  entryKind            String   @map("entry_kind") @db.VarChar(20)
+  canonicalIdentity    String   @map("canonical_identity") @db.VarChar(500)
+  canonicalFingerprint String   @map("canonical_fingerprint") @db.VarChar(64)
+  knowledgeBaseId      Int      @map("knowledge_base_id")
+  actorId              Int      @map("actor_id")
+  sourceSha256         String   @map("source_sha256") @db.VarChar(64)
+  sourceSizeBytes      Int      @map("source_size_bytes")
+  stagingObjectRef     String?  @map("staging_object_ref") @db.VarChar(1000)
+  reservationId        Int?     @map("reservation_id")
+  documentId           Int?     @map("document_id")
+  versionRef           String?  @map("version_ref") @db.VarChar(120)
+  status               String   @db.VarChar(20)
+  stateVersion         Int      @default(1) @map("state_version")
+  leaseTokenHash       String?  @map("lease_token_hash") @db.VarChar(64)
+  leaseExpiresAt       DateTime? @map("lease_expires_at")
+  terminalAt           DateTime? @map("terminal_at")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  knowledgeBase KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Restrict)
+  actor         User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  reservation   DocumentVersionSourceReservation? @relation(fields: [reservationId, documentId], references: [id, documentId], onDelete: Restrict)
+  document      KnowledgeDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([entryKind, canonicalIdentity])
+  @@index([knowledgeBaseId, sourceSha256])
+  @@map("document_version_write_receipts")
 }
 
 /// #106 immutable, version-private document root. B1 creates no ready row or pointer.

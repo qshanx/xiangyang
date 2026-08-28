@@ -18,6 +18,7 @@ import { OutlineModule } from '../outline/outline.module'
 import { OutlineService } from '../outline/outline.service'
 import { DocumentParserService } from '../document-parser/document-parser.service'
 import { OcrService } from '../ocr/ocr.service'
+import { DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 
 @Module({
   imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule],
@@ -27,6 +28,7 @@ import { OcrService } from '../ocr/ocr.service'
     DocumentImportService,
     DocumentVersionReaderService,
     DocumentVersioningService,
+    DocumentVersionWriteCutover,
     { provide: DOCUMENT_VERSION_SOURCE_STORAGE, useFactory: () => new LocalDocumentVersionSourceStorage() },
     {
       provide: DOCUMENT_VERSION_ARTIFACT_COMPILER,

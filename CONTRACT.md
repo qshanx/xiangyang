@@ -500,6 +500,12 @@ interface LearningPlan {
 
 stable ref 固定为 `document-version:<documentId>:<generation>`、`document-outline-version:<versionRef>:<chapterNo>`、`document-section-version:<outlineRef>:<sectionNo>`，不得以数字内部主键作为长期身份。分页 cursor 是绑定 actor/document/(version)/view/sort/limit/last key 的 HMAC opaque token，续页重新读取；签名配置或底层读取不可用为 `503`。畸形 ID/ref/cursor/limit 为 `400`，不存在 document/version 为 `404`，cross-document ref、非 ready compare 或不合法版本数据为 `409`。
 
+### 默认关闭的创建入口切换
+
+DOCUMENT_VERSIONING_WRITE_CUTOVER 只有精确 enabled 才打开；缺失、空或非法值均保持 legacy。enabled 时 POST /knowledge-admin/:kbId/documents 返回既有 201 { total, docs, duplicates?, message? }，新 root 固定 chunkStatus:0,totalChunks:0，不返回 version/source ref 或声称 ready。confirm 仅在 receipt-bound promote 成功后返回既有固定 201 payload，embedStatus:0 不表示 retrieval ready。ZIP 结构合法时返回 201 { total, docs, members }，members 按 archive position 原序且逐项为 accepted/duplicate/failed；仅全部成员因稳定 identity conflict 无法受理时返回 409。异 fingerprint、lease、attempt 或 pointer CAS conflict 均为 409；不安全 source/preview 和 archive 输入为 400，未授权为 403。
+
+enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路径，文件读取不可直接传给 sendFile。versioned root delete 在任何 source cleanup 前稳定返回 409 versioned_document_delete_not_supported；完整删除生命周期不在本票。
+
 ## P2-A LearningEvidence v1 内部契约
 
 权威定义位于 `backend/src/learning-core/evidence/public/v1/`：

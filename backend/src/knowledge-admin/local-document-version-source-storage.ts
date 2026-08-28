@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
+import { createReadStream, promises as fs } from 'node:fs'
+import type { Readable } from 'node:stream'
 import { dirname, relative, resolve, sep } from 'node:path'
 import type { DocumentVersionSourceStorage } from './document-versioning.ports'
 
@@ -12,15 +13,65 @@ const HASH = /^[a-f0-9]{64}$/
  * cleanup before this adapter receives it.
  */
 export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceStorage {
+  private readonly incomingRoot: string
   private readonly stagingRoot: string
   private readonly sourceRoot: string
   private readonly maxBytes: number
   private readonly cleanupCapabilities = new Map<string, string>()
+  private readonly stagingCleanupCapabilities = new Map<string, string>()
 
-  constructor(options: { stagingRoot?: string; sourceRoot?: string; maxBytes?: number } = {}) {
+  constructor(options: { incomingRoot?: string; stagingRoot?: string; sourceRoot?: string; maxBytes?: number } = {}) {
+    this.incomingRoot = options.incomingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT ?? ''
     this.stagingRoot = options.stagingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT ?? ''
     this.sourceRoot = options.sourceRoot ?? process.env.DOCUMENT_VERSION_SOURCE_ROOT ?? ''
     this.maxBytes = options.maxBytes ?? this.readMaxBytes()
+  }
+
+  async acceptStaging(input: { incomingPath: string; receiptScope: string }) {
+    if (typeof input.incomingPath !== 'string' || !input.incomingPath || !/^[a-z0-9:-]{1,120}$/.test(input.receiptScope)) {
+      throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_INVALID')
+    }
+    const incomingRoot = await this.realRoot(this.incomingRoot, 'DOCUMENT_VERSION_SOURCE_INCOMING_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const incoming = await this.resolveIncomingFile(incomingRoot, input.incomingPath)
+    const stagingRef = `staging/${input.receiptScope}/${randomUUID()}`
+    const target = await this.resolveInside(stagingRoot, stagingRef.slice('staging/'.length))
+    await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 })
+    const temporary = `${target}.tmp-${randomUUID()}`
+    let sourceHandle: any
+    let targetHandle: any
+    try {
+      sourceHandle = await fs.open(incoming, 'r')
+      targetHandle = await fs.open(temporary, 'wx', 0o600)
+      const digest = createHash('sha256')
+      const buffer = Buffer.allocUnsafe(64 * 1024)
+      let readOffset = 0
+      let sizeBytes = 0
+      for (;;) {
+        const { bytesRead } = await sourceHandle.read(buffer, 0, buffer.length, readOffset)
+        if (bytesRead === 0) break
+        sizeBytes += bytesRead
+        if (sizeBytes > this.maxBytes) throw new Error('DOCUMENT_VERSION_SOURCE_TOO_LARGE')
+        digest.update(buffer.subarray(0, bytesRead))
+        let written = 0
+        while (written < bytesRead) {
+          const result = await targetHandle.write(buffer, written, bytesRead - written, null)
+          written += result.bytesWritten
+        }
+        readOffset += bytesRead
+      }
+      await targetHandle.sync()
+      await targetHandle.close(); targetHandle = undefined
+      await sourceHandle.close(); sourceHandle = undefined
+      await fs.rename(temporary, target)
+      await fs.unlink(incoming).catch(() => undefined)
+      return { storageObjectRef: stagingRef, sha256: digest.digest('hex'), sizeBytes }
+    } catch (error) {
+      await targetHandle?.close().catch(() => undefined)
+      await sourceHandle?.close().catch(() => undefined)
+      await fs.unlink(temporary).catch(() => undefined)
+      throw error
+    }
   }
 
   async stageImmutable(input: { storageObjectRef: string; sha256: string; sizeBytes: number; bytes?: Buffer }) {
@@ -65,6 +116,26 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     return { trustedPath, expectedStorageObjectRef: `sha256/${input.sha256.slice(0, 2)}/${input.sha256}`, sha256: input.sha256, sizeBytes: input.sizeBytes }
   }
 
+  async authorizeStagingCleanup(storageObjectRef: string) {
+    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    await this.resolveStagingFile(stagingRoot, storageObjectRef)
+    const authorizationRef = `document-staging-cleanup:${randomUUID()}`
+    this.stagingCleanupCapabilities.set(authorizationRef, storageObjectRef)
+    return Object.freeze({ storageObjectRef, authorizationRef })
+  }
+
+  async cleanupStaging(input: { storageObjectRef: string; authorization: { storageObjectRef: string; authorizationRef: string } }): Promise<void> {
+    if (input.authorization?.storageObjectRef !== input.storageObjectRef || this.stagingCleanupCapabilities.get(input.authorization?.authorizationRef) !== input.storageObjectRef) {
+      throw new Error('DOCUMENT_VERSION_SOURCE_STAGING_CLEANUP_UNAUTHORIZED')
+    }
+    this.stagingCleanupCapabilities.delete(input.authorization.authorizationRef)
+    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const target = await this.resolveStagingPath(stagingRoot, input.storageObjectRef)
+    await fs.unlink(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+  }
+
   async authorizeCleanup(storageObjectRef: string) {
     const sourceRoot = await this.realRoot(this.sourceRoot, 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
     await this.resolveObjectPath(sourceRoot, storageObjectRef, false)
@@ -89,6 +160,18 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     }
   }
 
+  async openImmutableRead(storageObjectRef: string): Promise<{ stream: Readable; sizeBytes: number }> {
+    const sourceRoot = await this.realRoot(this.sourceRoot, 'DOCUMENT_VERSION_SOURCE_ROOT_REQUIRED')
+    const target = await this.resolveObjectPath(sourceRoot, storageObjectRef, false)
+    const stat = await fs.lstat(target)
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > this.maxBytes) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_INVALID')
+    const actual = await fs.realpath(target)
+    if (!this.isInside(sourceRoot, actual)) throw new Error('DOCUMENT_VERSION_SOURCE_OBJECT_ESCAPE')
+    const sourceHash = storageObjectRef.split('/')[2]
+    await this.verifyImmutableTarget(actual, { sha256: sourceHash, sizeBytes: stat.size })
+    return { stream: createReadStream(actual, { autoClose: true }), sizeBytes: stat.size }
+  }
+
   private readMaxBytes() {
     const configured = process.env.DOCUMENT_VERSION_SOURCE_MAX_BYTES
     if (!configured) return DEFAULT_MAX_BYTES
@@ -106,12 +189,26 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   }
 
   private async resolveStagingFile(root: string, storageObjectRef: string) {
-    if (!storageObjectRef.startsWith('staging/')) throw new Error('DOCUMENT_VERSION_SOURCE_STAGING_REF_INVALID')
-    const target = await this.resolveInside(root, storageObjectRef.slice('staging/'.length))
+    const target = await this.resolveStagingPath(root, storageObjectRef)
     const stat = await fs.lstat(target)
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('DOCUMENT_VERSION_SOURCE_STAGING_FILE_INVALID')
     const actual = await fs.realpath(target)
     if (!this.isInside(root, actual)) throw new Error('DOCUMENT_VERSION_SOURCE_STAGING_ESCAPE')
+    return actual
+  }
+
+  private async resolveStagingPath(root: string, storageObjectRef: string) {
+    if (!storageObjectRef.startsWith('staging/')) throw new Error('DOCUMENT_VERSION_SOURCE_STAGING_REF_INVALID')
+    return this.resolveInside(root, storageObjectRef.slice('staging/'.length))
+  }
+
+  private async resolveIncomingFile(root: string, incomingPath: string) {
+    const resolved = resolve(incomingPath)
+    if (!this.isInside(root, resolved)) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_ESCAPE')
+    const stat = await fs.lstat(resolved)
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_FILE_INVALID')
+    const actual = await fs.realpath(resolved)
+    if (!this.isInside(root, actual)) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_ESCAPE')
     return actual
   }
 

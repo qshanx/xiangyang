@@ -42,6 +42,8 @@
 
 - #48 已交付家长端错题概览：LearningProjection 在授权后聚合 `WrongQuestion` 的学科/知识点去重摘要；未授权 Source 零调用，授权后异常统一 unavailable，孩子展示名只来自 `User.name`。无 Schema/migration；学生端仍是唯一单题错题本和订正入口。
 
+- #128 已把默认关闭的版本化创建切换收口到 `DocumentVersionWriteCutover`：普通上传、preview confirm 与 ZIP member 启用后只经该 owner；KB/hash reservation 复用单 logical root，每条 online/archive/member identity 以独立 receipt 管理。receipt、version 与 immutable source 原子 begin，claim/reclaim、artifact、promote/failed 同时 CAS receipt 与 attempt；opaque versioned source 只经受控读取，删除在任何 cleanup 前失败关闭。专用 PostgreSQL migration 与定向契约 8/8、tsc、backend build、Prisma validate 通过；默认仍关闭，未回填生产。
+
 - #53 已交付家长单孩子安全任务摘要：独立 `ParentTaskSummary` 先经 `parent_task_summary.read` 授权，再通过 Intervention 两个受限 reader 读取同一孩子共享的 reminder/task 事实；`LearningReminder.parentId/message/reply` 不进入新 DTO、cursor 或前端状态。AES-GCM opaque destination/cursor 绑定当前家长、角色、孩子和 view，列表固定 20 条并冻结 asOf；旧 `/parent/reminders` 保持兼容 outbox。
 
 - #57 已增加家长学习概览内的只读历史完成日历：`ParentTaskSummary` 通过 LearningPlan 唯一 `LearningCalendarPolicy` 取得 Shanghai 本地日、窗口、`throughLocalDate` 与稀疏 revision，再经 Intervention 的受限 calendar reader 返回月计数和日期安全详情；scope/日期 cursor 是绑定家长、角色、孩子、view、revision 与 `throughLocalDate` 的 AES-GCM opaque token。`StudyTasksDaily.learningLocalDate/learningTimezone`、`LearningCalendarRevision` 与审计回填 migration 为 additive schema 迁移，并保留滚动发布/旧二进制回滚兼容 trigger：旧 writer 未给日历字段或只改 `task_date` 时按固定 Shanghai policy 补齐；任务完成、计划物化、教师发布和复测排期已在各自事务内写 revision。专用 PostgreSQL `issue57` 实际验证 UTC-naive 15:59/16:00 Shanghai 边界、旧 INSERT/UPDATE trigger、审计/NOT NULL/index/FK、revision rollback 与 reader 排序；Sol 已验证 1440/390 Chromium 无横向溢出和浏览器错误。
