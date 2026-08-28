@@ -173,6 +173,41 @@ export class UpdateKnowledgePointDto {
   sortOrder?: number
 }
 
+export class CreateCourseContentBindingDto {
+  @IsInt()
+  lessonId!: number
+
+  @IsString() @MinLength(1) @MaxLength(120)
+  documentVersionRef!: string
+
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(180)
+  outlineVersionRef?: string
+
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(220)
+  sectionVersionRef?: string
+}
+
+export class ReplaceCourseContentBindingDto extends CreateCourseContentBindingDto {
+  @IsString() @MinLength(1) @MaxLength(500)
+  reason!: string
+}
+
+export class RetireCourseContentBindingDto {
+  @IsString() @MinLength(1) @MaxLength(500)
+  reason!: string
+}
+
+export class ReassignKnowledgePointLessonDto {
+  @IsInt()
+  lessonId!: number
+
+  @IsString()
+  expectedUpdatedAt!: string
+
+  @IsString() @MinLength(1) @MaxLength(500)
+  reason!: string
+}
+
 // ─── Sprint 2.1: AI 教学方案 ───
 export class UpdateAiPlanDto {
   @IsOptional() @IsString()

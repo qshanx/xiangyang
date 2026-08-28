@@ -2,6 +2,8 @@
 
 > 每个有意义的事件使用一个标题：`## [日期] 类型 | 一句话`。旧事件不改不删；任务、负责人和排期由 Issue Tracker 管理。
 
+## [2026-08-29] feat | #108 由 Courses Admin 建立 lesson 与 immutable ready versioned range 的正式 binding：stable refs、固定锁序、幂等显式替代/退役、知识点 CAS 重绑、复合 Restrict/active unique 与只读续跑审计；不含教师发布范围或前端
+
 ## [2026-08-29] feat | #49A 建立 LearningAsset 私有附件 owner 内核：durable ingress receipt、内容检测、单 usage、opaque owner transaction、owner-scoped 撤权 capability 与 intent-only cleanup；paper intake、DocumentVersioning、HTTP 和聊天接入保持隔离，#49B 才接会话删除 UoW
 
 ## [2026-08-29] feat | #128 增加默认关闭的 DocumentVersionWriteCutover：上传、preview confirm 与 ZIP member 启用后共用 KB/hash reservation 与 durable command receipt，receipt/version/immutable source 原子 begin，claim/reclaim、artifact 和终态双 CAS；opaque versioned source 受控读取且删除在 cleanup 前失败关闭。专用 PostgreSQL migration 与定向契约 8/8、tsc、backend build、Prisma validate 通过

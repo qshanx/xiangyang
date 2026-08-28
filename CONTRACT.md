@@ -506,6 +506,22 @@ DOCUMENT_VERSIONING_WRITE_CUTOVER 只有精确 enabled 才打开；缺失、空�
 
 enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路径，文件读取不可直接传给 sendFile。versioned root delete 在任何 source cleanup 前稳定返回 409 versioned_document_delete_not_supported；完整删除生命周期不在本票。
 
+## #108 Courses Admin 正式内容绑定契约
+
+以下 `/api/courses-admin` 路由沿用管理权限；写请求必须同时携带 `Idempotency-Key`、`X-Request-Id` 与 `X-Correlation-Id`。Controller 只做权限、严格参数、追踪与响应白名单，不注入 Prisma。
+
+| 方法 | 路径 | 输入 | 返回与语义 |
+|---|---|---|---|
+| GET | `/content-bindings?lessonId?` | 可选正整数 lessonId | stable binding 白名单数组；不含内部 ID、FK 或 scope fingerprint |
+| POST | `/content-bindings` | `{ lessonId, documentVersionRef, outlineVersionRef?, sectionVersionRef? }` | 仅 draft/published course 下 lesson 与 ready、同源 versioned range；同 actor/key 同命令重放 |
+| POST | `/content-bindings/:bindingRef/replace` | 上述范围 + `{ reason }` | 显式创建 successor 并退役 predecessor；新 ready 绝不自动替代，历史 scope 保留 |
+| POST | `/content-bindings/:bindingRef/retire` | `{ reason }` | 幂等退役 active binding，保留历史与审计 |
+| POST | `/knowledge-points/:id/reassign-lesson` | `{ lessonId, expectedUpdatedAt, reason }` | 只改未来父 lesson；严格 UTC 毫秒乐观并发，不回填历史 publication |
+
+binding 输出只可含 `bindingRef/lessonRef/documentVersionRef/outlineVersionRef?/sectionVersionRef?/generation/status/stateVersion/createdAt/retiredAt?/retireReason?/supersedesBindingRef?`。数据库以同源复合 FK、Restrict、永久 `(scopeFingerprint,generation)` unique、active partial unique、lesson/ready/course trigger 和 actor+idempotency unique 失败关闭；写事务先锁 actor+key，再按 lesson root → active binding → target ready range 固定顺序执行。
+
+`audit-course-content-bindings.ts --dry-run` 在 REPEATABLE READ 只读事务内输出可续跑 checkpoint 和脱敏计数，分类 version missing、unbound、multiple candidates、unit/section parent 与 broken chain；不按名称、标题或 AI 相似度创建 binding。
+
 ## #49A LearningAsset 私有内部契约
 
 `backend/src/learning-core/learning-asset/` 只向同一 Learning Core 的受信任实现暴露 `LearningAssetOwner`；根 `public/v1`、角色 HTTP、前端和客户端 DTO 均不导出。稳定用例为 `withOwnerTransaction`、`stage`、`readStaged`、`claimUsage`、`authorizeUsageRevocation`、`revokeUsage` 与 `reconcile`。
