@@ -1,13 +1,41 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Headers, BadRequestException } from '@nestjs/common'
 import { CoursesAdminService } from './courses-admin.service'
+import { CourseContentBindingService } from './course-content-binding.service'
 import { Permission } from '../auth/decorators/permission.decorator'
-import { CreateCourseDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto } from './dto/course.dto'
+import { CreateCourseDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto, CreateCourseContentBindingDto, ReplaceCourseContentBindingDto, RetireCourseContentBindingDto, ReassignKnowledgePointLessonDto } from './dto/course.dto'
 
 @Controller('courses-admin')
 export class CoursesAdminController {
-  constructor(private readonly service: CoursesAdminService) {}
+  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService) {}
+
+  private idempotencyKey(value?: string) {
+    if (!value?.trim()) throw new BadRequestException('必须提供 Idempotency-Key')
+    return value.trim()
+  }
+
+  private trace(requestId?: string, correlationId?: string) {
+    return { requestId: this.traceValue(requestId, 'X-Request-Id'), correlationId: this.traceValue(correlationId, 'X-Correlation-Id') }
+  }
+
+  private traceValue(value: unknown, name: string) {
+    if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value.trim())) throw new BadRequestException(`${name} 非法`)
+    return value.trim()
+  }
+
+  private publicBinding(value: any) {
+    const fields = ['bindingRef', 'lessonRef', 'documentVersionRef', 'outlineVersionRef', 'sectionVersionRef', 'generation', 'status', 'stateVersion', 'createdAt', 'retiredAt', 'retireReason', 'supersedesBindingRef']
+    return Object.fromEntries(fields.filter(field => value?.[field] !== undefined).map(field => [field, value[field]]))
+  }
 
   // ─── Courses ───
+
+  // This static route must precede `:id`, otherwise an Express-style router
+  // could treat "content-bindings" as a course id.
+  @Get('content-bindings') @Permission('course:view')
+  async listContentBindings(@Query('lessonId') lessonId?: string) {
+    if (lessonId !== undefined && (!/^\d+$/.test(lessonId) || !Number.isSafeInteger(Number(lessonId)) || Number(lessonId) <= 0)) throw new BadRequestException('lessonId 必须是正整数')
+    return (await this.bindings.list(lessonId === undefined ? undefined : Number(lessonId))).map((value: any) => this.publicBinding(value))
+  }
 
   @Get() @Permission('course:view')
   findAll(
@@ -131,6 +159,27 @@ export class CoursesAdminController {
   @Delete('knowledge-points/:id') @Permission('course:edit')
   deleteKnowledgePoint(@Param('id', ParseIntPipe) id: number) {
     return this.service.deleteKnowledgePoint(id)
+  }
+
+  @Post('knowledge-points/:id/reassign-lesson') @Permission('course:edit')
+  async reassignKnowledgePointLesson(@Param('id', ParseIntPipe) id: number, @Body() dto: ReassignKnowledgePointLessonDto, @Headers('idempotency-key') idempotencyKey: string, @Headers('x-request-id') requestId: string, @Headers('x-correlation-id') correlationId: string, @Req() req: any) {
+    const value = await this.bindings.reassignKnowledgePoint(id, { ...dto, idempotencyKey: this.idempotencyKey(idempotencyKey), context: this.trace(requestId, correlationId) }, req.user.id)
+    return Object.fromEntries(['knowledgePointRef', 'previousChapterRef', 'lessonRef', 'expectedUpdatedAt', 'createdAt'].filter(field => value?.[field] !== undefined).map(field => [field, value[field]]))
+  }
+
+  @Post('content-bindings') @Permission('course:edit')
+  async createContentBinding(@Body() dto: CreateCourseContentBindingDto, @Headers('idempotency-key') idempotencyKey: string, @Headers('x-request-id') requestId: string, @Headers('x-correlation-id') correlationId: string, @Req() req: any) {
+    return this.publicBinding(await this.bindings.create({ ...dto, idempotencyKey: this.idempotencyKey(idempotencyKey), context: this.trace(requestId, correlationId) }, req.user.id))
+  }
+
+  @Post('content-bindings/:bindingRef/replace') @Permission('course:edit')
+  async replaceContentBinding(@Param('bindingRef') bindingRef: string, @Body() dto: ReplaceCourseContentBindingDto, @Headers('idempotency-key') idempotencyKey: string, @Headers('x-request-id') requestId: string, @Headers('x-correlation-id') correlationId: string, @Req() req: any) {
+    return this.publicBinding(await this.bindings.replace(bindingRef, { ...dto, idempotencyKey: this.idempotencyKey(idempotencyKey), context: this.trace(requestId, correlationId) }, req.user.id))
+  }
+
+  @Post('content-bindings/:bindingRef/retire') @Permission('course:edit')
+  async retireContentBinding(@Param('bindingRef') bindingRef: string, @Body() dto: RetireCourseContentBindingDto, @Headers('idempotency-key') idempotencyKey: string, @Headers('x-request-id') requestId: string, @Headers('x-correlation-id') correlationId: string, @Req() req: any) {
+    return this.publicBinding(await this.bindings.retire(bindingRef, { ...dto, idempotencyKey: this.idempotencyKey(idempotencyKey), context: this.trace(requestId, correlationId) }, req.user.id))
   }
 
   // ─── Lookups ───

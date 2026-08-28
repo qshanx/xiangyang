@@ -46,6 +46,10 @@ model User {
   createdDocumentVersions KnowledgeDocumentVersion[]
   createdDocumentVersionSourceReservations DocumentVersionSourceReservation[]
   documentVersionWriteReceipts DocumentVersionWriteReceipt[]
+  createdCourseContentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingCreator")
+  retiredCourseContentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingRetirer")
+  courseContentScopeBindingIdempotencies CourseContentScopeBindingIdempotency[]
+  knowledgePointLessonReassignments KnowledgePointLessonReassignment[]
   createdPrompts        KnowledgePrompt[]
   createdPromptVersions KnowledgePromptVersion[]
   createdKbPermissions  KnowledgeBasePermission[]
@@ -417,6 +421,9 @@ model Chapter {
 
   knowledgePoints KnowledgePoint[]
   questions       Question[]
+  contentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingLesson")
+  reassignedKnowledgePoints KnowledgePointLessonReassignment[] @relation("KnowledgePointReassignmentTargetLesson")
+  previousKnowledgePointReassignments KnowledgePointLessonReassignment[] @relation("KnowledgePointReassignmentPreviousChapter")
 
   @@index([courseId])
   @@index([parentId])
@@ -441,6 +448,7 @@ model KnowledgePoint {
   children KnowledgePoint[] @relation("KnowledgePointTree")
 
   questions QuestionKnowledgePoint[]
+  lessonReassignments KnowledgePointLessonReassignment[]
 
   @@index([chapterId])
   @@index([parentId])
@@ -690,6 +698,7 @@ model KnowledgeDocumentVersion {
   vectors      DocumentEmbeddingVector[] @relation("DocumentVersionVectors")
   retrievalPointer DocumentVersionRetrievalPointer? @relation("DocumentVersionRetrievalPointer")
   auditItems   DocumentVersionBackfillAuditItem[]
+  contentScopeBindings CourseContentScopeBinding[]
 
   @@unique([documentId, generation])
   @@unique([documentId, idempotencyKey])
@@ -789,6 +798,7 @@ model DocumentOutlineVersion {
   confidence String @db.VarChar(20)
   contentHash String @map("content_hash") @db.VarChar(64)
   sections DocumentSectionVersion[] @relation("DocumentOutlineVersionSections")
+  contentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingOutline")
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
   @@unique([documentVersionId, chapterNo])
   @@unique([documentVersionId, id])
@@ -807,8 +817,86 @@ model DocumentSectionVersion {
   contentHash String @map("content_hash") @db.VarChar(64)
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
   outlineVersion DocumentOutlineVersion @relation("DocumentOutlineVersionSections", fields: [documentVersionId, outlineVersionId], references: [documentVersionId, id], onDelete: Restrict)
+  contentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingSection")
   @@unique([outlineVersionId, sectionNo])
+  @@unique([documentVersionId, id], map: "document_section_versions_document_version_id_id_key")
+  @@unique([documentVersionId, outlineVersionId, id], map: "document_section_versions_dv_ov_id_key")
   @@map("document_section_versions")
+}
+
+/// Courses Admin owns the explicit, audited link between a lesson and a ready immutable content range.
+model CourseContentScopeBinding {
+  id                  Int      @id @default(autoincrement())
+  bindingRef          String   @unique @map("binding_ref") @db.VarChar(120)
+  lessonId            Int      @map("lesson_id")
+  documentVersionId   Int      @map("document_version_id")
+  outlineVersionId    Int?     @map("outline_version_id")
+  sectionVersionId    Int?     @map("section_version_id")
+  scopeFingerprint    String   @map("scope_fingerprint") @db.VarChar(64)
+  generation          Int
+  status              String   @db.VarChar(20)
+  stateVersion        Int      @default(1) @map("state_version")
+  createdById         Int      @map("created_by_id")
+  createdAt           DateTime @default(now()) @map("created_at")
+  retiredById         Int?     @map("retired_by_id")
+  retiredAt           DateTime? @map("retired_at")
+  retireReason        String?  @map("retire_reason") @db.VarChar(500)
+  supersedesBindingId Int?     @map("supersedes_binding_id")
+
+  lesson          Chapter @relation("CourseContentBindingLesson", fields: [lessonId], references: [id], onDelete: Restrict, map: "course_content_scope_bindings_lesson_fkey")
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict, map: "course_content_scope_bindings_document_version_fkey")
+  outlineVersion  DocumentOutlineVersion? @relation("CourseContentBindingOutline", fields: [documentVersionId, outlineVersionId], references: [documentVersionId, id], onDelete: Restrict, map: "course_content_scope_bindings_outline_same_version_fkey")
+  sectionVersion  DocumentSectionVersion? @relation("CourseContentBindingSection", fields: [documentVersionId, outlineVersionId, sectionVersionId], references: [documentVersionId, outlineVersionId, id], onDelete: Restrict, map: "course_content_scope_bindings_section_same_outline_fkey")
+  createdBy       User @relation("CourseContentBindingCreator", fields: [createdById], references: [id], onDelete: Restrict, map: "course_content_scope_bindings_created_by_fkey")
+  retiredBy       User? @relation("CourseContentBindingRetirer", fields: [retiredById], references: [id], onDelete: Restrict, map: "course_content_scope_bindings_retired_by_fkey")
+  supersedes      CourseContentScopeBinding? @relation("CourseContentBindingSupersedes", fields: [supersedesBindingId], references: [id], onDelete: Restrict, map: "course_content_scope_bindings_supersedes_fkey")
+  successors      CourseContentScopeBinding[] @relation("CourseContentBindingSupersedes")
+  idempotencies   CourseContentScopeBindingIdempotency[]
+
+  @@unique([scopeFingerprint, generation])
+  @@index([lessonId, status])
+  @@index([documentVersionId])
+  @@map("course_content_scope_bindings")
+}
+
+/// Durable replay receipt for create and replacement commands. A key is scoped to its actor.
+model CourseContentScopeBindingIdempotency {
+  id                 Int      @id @default(autoincrement())
+  actorId            Int      @map("actor_id")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(160)
+  fingerprintVersion String   @map("fingerprint_version") @db.VarChar(20)
+  commandFingerprint String   @map("command_fingerprint") @db.VarChar(64)
+  bindingId          Int      @map("binding_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  actor   User @relation(fields: [actorId], references: [id], onDelete: Restrict, map: "course_content_scope_binding_idempotencies_actor_fkey")
+  binding CourseContentScopeBinding @relation(fields: [bindingId], references: [id], onDelete: Restrict, map: "course_content_scope_binding_idempotencies_binding_fkey")
+
+  @@unique([actorId, idempotencyKey])
+  @@map("course_content_scope_binding_idempotencies")
+}
+
+/// Immutable audit trail for an explicit knowledge-point-to-lesson reassignment.
+model KnowledgePointLessonReassignment {
+  id                 Int      @id @default(autoincrement())
+  knowledgePointId   Int      @map("knowledge_point_id")
+  oldChapterId       Int      @map("old_chapter_id")
+  newLessonId        Int      @map("new_lesson_id")
+  expectedUpdatedAt  DateTime @map("expected_updated_at")
+  reason             String   @db.VarChar(500)
+  actorId            Int      @map("actor_id")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(160)
+  commandFingerprint String   @map("command_fingerprint") @db.VarChar(64)
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  knowledgePoint KnowledgePoint @relation(fields: [knowledgePointId], references: [id], onDelete: Restrict, map: "knowledge_point_lesson_reassignments_knowledge_point_fkey")
+  oldChapter     Chapter @relation("KnowledgePointReassignmentPreviousChapter", fields: [oldChapterId], references: [id], onDelete: Restrict, map: "knowledge_point_lesson_reassignments_old_chapter_fkey")
+  newLesson      Chapter @relation("KnowledgePointReassignmentTargetLesson", fields: [newLessonId], references: [id], onDelete: Restrict, map: "knowledge_point_lesson_reassignments_new_lesson_fkey")
+  actor          User @relation(fields: [actorId], references: [id], onDelete: Restrict, map: "knowledge_point_lesson_reassignments_actor_fkey")
+
+  @@unique([actorId, idempotencyKey])
+  @@index([knowledgePointId, createdAt])
+  @@map("knowledge_point_lesson_reassignments")
 }
 
 model DocumentEmbeddingGeneration {
