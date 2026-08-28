@@ -422,6 +422,8 @@ interface LearningPlan {
 }
 ```
 
+既有根 `LEARNING_CALENDAR_POLICY` 的 `LearningCalendarPolicy` 保持 `scope()` 与 `localDate()` 的输入和 DTO 不变，并新增必选窄用例 `range({ startDate, endDate })`。它只返回 `{ timezone, localStart, localEnd, periodStart, periodEnd, localDayCount, policyVersion }`：`startDate/endDate` 必须是严格 Gregorian `YYYY-MM-DD` 且范围含首含尾；`periodStart/periodEnd` 是各自本地零点（结束取 `endDate` 的下一本地日）的 UTC ISO instant，故 DST 可为 23 或 25 小时。生产固定 `Asia/Shanghai`；内部算法可验证显式 IANA 时区。非法日期、反向范围或未知时区在公开命令边界统一为 `invalid_command`，不得回退机器时区、UTC 或当前日期。
+
 - `guardian_family_agreements` 是只读家长契约：`proposed`/`confirmed` 始终可查；`rejected`/`invalidated` 按 `asOf` 的 `Asia/Shanghai` 本地日保留含当天最近 90 日。`effectiveStatusAt` 对 proposed 为 `proposedAt`，其余终态为权威 `statusChangedAt`；终态缺该时间、快照/签名密钥/迁移不可用均失败关闭。授权 allow 必须返回并由用例采用 canonical `parentRef + learnerRef`；首页在同一个 REPEATABLE READ 中取得 PostgreSQL transaction timestamp、投影并写入 module-private TTL snapshot，续页在一个 REPEATABLE READ 原子读取 snapshot+items 并核对期望页长。快照列是 Prisma UTC-naive `timestamp(3)`，janitor 以 PostgreSQL `transaction_timestamp() AT TIME ZONE 'UTC'` 比较，绝不使用应用机或上海墙钟；cursor 仅签名 `{ snapshotRef, position }`；TTL 默认 15 分钟、配置只能缩短，过期、越界、篡改、跨家长/孩子复用或撤权均不回退动态分页。
 
 - migration `20260828020000_add_guardian_family_agreement_page_snapshots` 只新增私有 snapshot 与 item 表、索引和约束。发布必须先执行 migration，再部署读取代码并配置至少 32 字节的 `GUARDIAN_FAMILY_AGREEMENT_CURSOR_SECRET`；`GUARDIAN_FAMILY_AGREEMENT_READ_ENABLED=false` 是只关闭 #65 家长读取 surface 的窄回滚开关，关闭时 HTTP 失败关闭且不触达 LearningPlan，不影响既有 #19 家庭约定写路径；janitor 继续以 PostgreSQL `transaction_timestamp()` 清理。回滚顺序是先关读取、至少保留 janitor 至最大 TTL 加观察期、另票以纯新增 migration 删表，不能手工 drop snapshot 表，因为旧 cursor 应按到期失败关闭而非回退动态分页。

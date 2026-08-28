@@ -185,7 +185,7 @@ function createHandler(
       access as any,
       undefined,
       undefined,
-      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }, { scope: async () => { throw new Error('not used') }, localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }) }, contentCatalog),
+      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }, { scope: async () => { throw new Error('not used') }, localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: async () => ({ timezone: 'Asia/Shanghai', localStart: '2026-08-28', localEnd: '2026-08-28', periodStart: '2026-08-27T16:00:00.000Z', periodEnd: '2026-08-28T16:00:00.000Z', localDayCount: 1, policyVersion: 1 }) }, contentCatalog),
     ),
     store,
     access,

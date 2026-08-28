@@ -1,6 +1,10 @@
 import { LearningCoreError } from '../../public/v1'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { localDateInTimezone, localDayBoundsUtc, resolveLearningTimezone } from './local-learning-date'
+import {
+  LearningCalendarInputError,
+  localDateRangeBoundsUtc,
+} from '../../calendar/learning-calendar-policy'
 
 type CalendarRevisionStore = {
   readCalendarRevision(learnerRef: `student:${number}`): Promise<number | null>
@@ -26,6 +30,22 @@ export class LearningCalendarPolicyHandler {
     this.assert(input)
     const day = this.day(input.occurredAt)
     return { localDate: day.localDate, timezone: day.timezone, dayStartAt: day.dayStartAt }
+  }
+
+  async range(input: { startDate: string; endDate: string }) {
+    try {
+      const timezone = resolveLearningTimezone()
+      return {
+        timezone,
+        ...localDateRangeBoundsUtc({ ...input, timezone }),
+        policyVersion: 1,
+      }
+    } catch (error) {
+      if (error instanceof LearningCalendarInputError) {
+        throw new LearningCoreError('invalid_command', '学习日历范围无效')
+      }
+      throw error
+    }
   }
 
   private assert(input: { learnerRef: string; occurredAt: string }): void {
