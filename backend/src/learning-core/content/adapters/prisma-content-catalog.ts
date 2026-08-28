@@ -4,9 +4,16 @@ import type {
   ContentCatalogQuery,
   ContentOutlineQuery,
   LearningMaterialOutline,
+  CursorPage,
+  TeacherAssignableScope,
+  TeacherAssignableScopeQuery,
 } from '../public/v1'
 import type { ContentAccess } from '../implementation/content-access'
 import { isCanonicalContentRequesterRef } from '../implementation/canonical-content-supply'
+import type { LearningAccess } from '../../access/public/v1'
+import { LearningCoreError } from '../../public/v1/errors'
+import { TeacherAssignableCursorCodec } from '../implementation/teacher-assignable-cursor'
+import { TeacherAssignableContentInvalidStateError, type TeacherAssignableContentSource } from '../implementation/teacher-assignable-content-source'
 
 type ContentCatalogStore = {
   subject: {
@@ -52,10 +59,60 @@ type ContentCatalogStore = {
 }
 
 export class PrismaContentCatalog implements ContentCatalog {
+  private readonly teacherMode: 'off' | 'shadow' | 'enabled'
+  private readonly shadowAllowlist: readonly string[] | null
   constructor(
     private readonly store: ContentCatalogStore,
     private readonly access: ContentAccess,
-  ) {}
+    private readonly teacherAccess?: LearningAccess,
+    private readonly teacherSource?: TeacherAssignableContentSource,
+    private readonly teacherCursor = new TeacherAssignableCursorCodec(process.env.TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET),
+    teacherConfig: { mode?: string; shadowAllowlist?: string | undefined } = {},
+  ) {
+    this.teacherMode = teacherConfig.mode === 'enabled' || teacherConfig.mode === 'shadow' ? teacherConfig.mode : 'off'
+    const raw = teacherConfig.shadowAllowlist
+    if (!raw?.trim()) this.shadowAllowlist = []
+    else {
+      const values = raw.split(',').map(value => value.trim())
+      this.shadowAllowlist = values.some(value => !this.canonicalRef(value, 'teacher')) ? null : [...new Set(values)]
+    }
+    console.info(JSON.stringify({ event: 'teacher_assignable_content_shadow_allowlist_loaded', count: this.shadowAllowlist?.length ?? 0 }))
+  }
+
+  async listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>> {
+    const normalized = this.teacherQuery(query)
+    if (!this.teacherAccess) throw new LearningCoreError('dependency_unavailable', 'Teacher assignable content is unavailable')
+    const authorized = await this.teacherAccess.listAuthorizedClasses({
+      actor: normalized.actor,
+      capability: 'teacher_class_context.read',
+      context: normalized.context,
+    })
+    if (!authorized.classes.some(item => item.classRef === normalized.classRef)) {
+      throw new LearningCoreError('forbidden', 'Teacher class context is not authorized')
+    }
+    if (this.teacherMode === 'off') {
+      throw new LearningCoreError('dependency_unavailable', 'Teacher assignable content is unavailable')
+    }
+    if (this.teacherMode === 'shadow') this.requireShadowAllowlist(normalized.actor.actorId)
+    if (!this.teacherSource) throw new LearningCoreError('dependency_unavailable', 'Teacher assignable content is unavailable')
+    const after = normalized.cursor ? this.teacherCursor.open(normalized.cursor, normalized) : undefined
+    let rows: TeacherAssignableScope[]
+    try {
+      rows = await this.teacherSource.list({ classRef: normalized.classRef, normalizedQuery: normalized.normalizedQuery, after, limit: normalized.limit })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof TeacherAssignableContentInvalidStateError) {
+        throw new LearningCoreError('invalid_state', 'Teacher assignable content is invalid')
+      }
+      throw new LearningCoreError('dependency_unavailable', 'Teacher assignable content is unavailable')
+    }
+    const items = rows.slice(0, normalized.limit)
+    const last = items[items.length - 1]
+    return {
+      items,
+      ...(rows.length > normalized.limit && last ? { nextCursor: this.teacherCursor.seal({ classRef: normalized.classRef, normalizedQuery: normalized.normalizedQuery, courseRef: last.courseRef, lessonRef: last.lessonRef, bindingRef: last.bindingRef }) } : {}),
+    }
+  }
 
   async listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]> {
     const subjectName = query.subject.trim()
@@ -177,5 +234,28 @@ export class PrismaContentCatalog implements ContentCatalog {
     if (!match) return null
     const id = Number(match[1])
     return Number.isSafeInteger(id) ? id : null
+  }
+
+  private teacherQuery(query: TeacherAssignableScopeQuery) {
+    if (!query || query.actor?.role !== 'teacher' || !this.canonicalRef(query.actor.actorId, 'teacher') || !this.canonicalRef(query.classRef, 'class')
+      || !this.trace(query.context) || (query.limit !== undefined && (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 100))
+      || (query.cursor !== undefined && (typeof query.cursor !== 'string' || !query.cursor)) || (query.query !== undefined && typeof query.query !== 'string')) {
+      throw new LearningCoreError('invalid_command', 'Teacher assignable scope query is invalid')
+    }
+    return { ...query, limit: query.limit ?? 20, normalizedQuery: (query.query ?? '').trim().toLocaleLowerCase() }
+  }
+
+  private requireShadowAllowlist(actorRef: string) {
+    if (this.shadowAllowlist === null) {
+      throw new LearningCoreError('dependency_unavailable', 'Teacher assignable content is unavailable')
+    }
+    if (!this.shadowAllowlist.includes(actorRef)) throw new LearningCoreError('forbidden', 'Teacher assignable content is not authorized')
+  }
+
+  private canonicalRef(value: unknown, prefix: string) { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
+  private trace(value: unknown): boolean {
+    const context = value as { requestId?: unknown; correlationId?: unknown; occurredAt?: unknown }
+    return [context?.requestId, context?.correlationId].every(item => typeof item === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(item))
+      && typeof context?.occurredAt === 'string' && new Date(context.occurredAt).toISOString() === context.occurredAt
   }
 }

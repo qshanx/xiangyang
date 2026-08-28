@@ -30,7 +30,7 @@
 | 最大业务源码文件 | 本轮提交后 3363 行（`backend/src/student/student.service.ts`） | 单一 Module Interface 清晰；实现可内部拆分，外部调用面不扩张 | 红 |
 | 并存学生对话实现 | V1 + V2 两套；非流式 Ask 与 V1 SSE 已共用 `LearningUnit` 入口 | 迁移状态所有权，最终收敛两套 Tutor 内部实现 | 红 |
 | Git 跟踪后端 Nest Module 文件（含 `*.nest-module.ts`） | 当前合并工作树 43 | 数量不是目标；依赖方向与状态归属可说明 | 黄 |
-| 后端测试基线 | #55 LearningAccess 家长关系管理定向核心/HTTP/Nest 45/45、guardian family 5/5、真实 PostgreSQL 生命周期审计 3/3 通过，`tsc`、backend build、Prisma validate 通过；审计前后四张业务表计数不变 | 后续票只跑与改动直接相关的关键集；保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningPlan/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度 | 黄 |
+| 后端测试基线 | #109 教师可发布范围核心/HTTP 定向 13/13 通过，`tsc`、backend build、Prisma validate 通过；未跑无关全量与 CI。#55 LearningAccess 家长关系管理定向核心/HTTP/Nest 45/45、guardian family 5/5、真实 PostgreSQL 生命周期审计 3/3 通过 | 后续票只跑与改动直接相关的关键集；保持 LearningUnit/LearnerCourseJourney/LearnerCourseProgress/WrongQuestionBook/Intervention/LearningPlan/LearningAccess/LearningProjection/LearningEvidence/LearningEvents/ContentSupply 与内部 Insight Interface 纯度 | 黄 |
 | 统一学习事实、事件、洞察与授权投影 | `LearningEvidence` v1 已覆盖 3 题微测—费曼阐述—第 3—7 天复测闭环，同轮再次 3/3 由 LearnerInsight 派生 `stable_mastery`；Outbox 至少一次交付，Insight 可重建；LearningAccess 统一三端范围，LearningProjection 按授权裁剪同一 Insight；Intervention 已承接完成、教师发布/反馈与任务关联家长提醒。LearningPlan 已拥有候选归一化、优先级、Asia/Shanghai 本地日期、版本和家庭约定；Dashboard 今日学习只读其计划投影 | 继续切换学生其他画像字段及家长看板/通知；学科教师/助教在真实班级—学科映射完成前继续失败关闭；继续收口任务创建/反馈和其他旧进度写入 | 黄 |
 | 稳定内容供给 | `ContentSupply` v1、Prisma/In-memory Adapter 已建立；V2 三种 Ask 模式只消费稳定引用和失败态，缺少供给模块时失败关闭；内部 ContentAccess 已按角色隔离学生关系授权，家长/教师 ID 碰撞默认拒绝、显式授权仍可用 | 逐条收口 V1 Ask、原始查询和导入命令；保持解析/RAG/ORM 私有 | 黄 |
 | 前端测试基线 | 当前集成 worktree：9 个文件 63/63 通过，`npx vue-tsc --noEmit` 与 `npm run build` 通过；Chromium 实测 Dashboard 1440×1000、390×844 均无横向溢出、无 console/page error，今日学习标题恰 1 次且 main/optional/承诺计划可见，三张截图已更新 | 继续为家长看板/通知和权限降级路径补回归覆盖 | 绿 |
@@ -39,6 +39,8 @@
 | ADR 索引 | 已建立 | 新难回退决策可发现、状态明确 | 绿 |
 
 ## P1 关注项
+
+- #109 已在根 `ContentCatalog.listTeacherAssignableScopes` 激活教师授权后的可发布范围读侧：先经 LearningAccess 证明班主任—班级关系，再按 off/shadow/enabled 与服务端 allowlist 读取 active binding、ready immutable version 和同一有效项目 class/course/KB 交集。结果只含 stable refs 与展示白名单；15 分钟 HMAC cursor 绑定班级、规范化搜索和 course/lesson/binding keyset，直属 lesson 知识点才可输出。无 Schema/migration、无前端、无任务发布写入；启用分页必须配置至少 32 字节 `TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET`。
 
 - #48 已交付家长端错题概览：LearningProjection 在授权后聚合 `WrongQuestion` 的学科/知识点去重摘要；未授权 Source 零调用，授权后异常统一 unavailable，孩子展示名只来自 `User.name`。无 Schema/migration；学生端仍是唯一单题错题本和订正入口。
 

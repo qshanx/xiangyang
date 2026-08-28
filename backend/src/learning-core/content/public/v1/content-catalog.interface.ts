@@ -37,7 +37,42 @@ export type LearningMaterialOutline = {
   }>
 }
 
+export type CursorPage<T> = { items: readonly T[]; nextCursor?: string }
+
+export type TeacherAssignableScopeQuery = {
+  actor: { actorId: string; role: 'teacher' }
+  classRef: string
+  cursor?: string
+  limit?: number
+  query?: string
+  context: { requestId: string; correlationId: string; occurredAt: string }
+}
+
+export type TeacherAssignableScope = {
+  bindingRef: string
+  bindingVersion: number
+  contentRef: string
+  contentTitle: string
+  courseRef: string
+  courseTitle: string
+  lessonRef: string
+  lessonTitle: string
+  documentRef: string
+  documentVersionRef: string
+  documentVersionGeneration: number
+  documentTitle: string
+  outlineVersionRef?: string
+  outlineTitle?: string
+  sectionVersionRef?: string
+  sectionTitle?: string
+  subject: string
+  grade: string | null
+  textbook: string | null
+  knowledgePoints: Array<{ knowledgePointRef: string; displayName: string }>
+}
+
 export interface ContentCatalog {
   listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]>
   readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]>
+  listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>>
 }
