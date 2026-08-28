@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Req } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
 import {
   LEARNING_ACCESS,
   LEARNING_PROJECTION,
@@ -152,13 +152,23 @@ export class TeacherLearningProjectionController {
   async getTeacherTaskWorklist(
     @Param('classId', ParseIntPipe) classId: number,
     @Req() req: any,
+    @Query() query: any = {},
   ) {
     try {
       this.requireTeacher(req)
+      const parsed = this.readTeacherTaskWorklistQuery(query)
+      const { contractVersion, limit } = parsed
+      if (contractVersion === 2) req.res?.setHeader?.('Cache-Control', 'private, no-store')
       return await this.intervention.progress({
         view: 'teacher_task_worklist',
         actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
         classRef: `class:${classId}`,
+        ...(contractVersion === 2 ? {
+          contractVersion: 2 as const,
+          ...(parsed.bucket !== undefined ? { bucket: parsed.bucket } : {}),
+          ...(parsed.cursor !== undefined ? { cursor: parsed.cursor } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+        } : {}),
         context: learningCoreHttpContext(req),
       })
     } catch (error) {
@@ -170,6 +180,24 @@ export class TeacherLearningProjectionController {
     if (!req.user?.roles?.includes('teacher')) {
       throw new LearningCoreError('forbidden', '仅教师可管理班级学习任务')
     }
+  }
+
+  private readTeacherTaskWorklistQuery(query: unknown): { contractVersion?: 2; bucket?: 'active' | 'needs_action' | 'ended'; cursor?: string; limit?: number } {
+    if (!query || typeof query !== 'object' || Array.isArray(query)) throw new LearningCoreError('invalid_command', '教师任务清单查询无效')
+    const input = query as Record<string, unknown>
+    const allowed = new Set(['contract', 'bucket', 'cursor', 'limit'])
+    if (Object.keys(input).some(key => !allowed.has(key) || Array.isArray(input[key]) || typeof input[key] !== 'string' || !(input[key] as string).trim())) {
+      throw new LearningCoreError('invalid_command', '教师任务清单查询无效')
+    }
+    if (input.contract === undefined) {
+      if (input.bucket !== undefined || input.cursor !== undefined || input.limit !== undefined) throw new LearningCoreError('invalid_command', '教师任务清单版本参数无效')
+      return {}
+    }
+    if (input.contract !== 'v2') throw new LearningCoreError('invalid_command', '教师任务清单版本无效')
+    if (input.bucket !== undefined && input.bucket !== 'active' && input.bucket !== 'needs_action' && input.bucket !== 'ended') throw new LearningCoreError('invalid_command', '教师任务清单筛选无效')
+    const limit = input.limit === undefined ? undefined : Number(input.limit)
+    if (limit !== undefined && (!/^[1-9]\d*$/.test(input.limit as string) || limit > 50)) throw new LearningCoreError('invalid_command', '教师任务清单分页无效')
+    return { contractVersion: 2, ...(input.bucket ? { bucket: input.bucket as 'active' | 'needs_action' | 'ended' } : {}), ...(input.cursor ? { cursor: input.cursor as string } : {}), ...(limit ? { limit } : {}) }
   }
 
   private readContentScope(dto: PublishTeacherTaskDto) {

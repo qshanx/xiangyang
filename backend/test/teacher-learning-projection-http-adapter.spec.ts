@@ -481,3 +481,34 @@ test('teacher task feedback route delegates one student-visible feedback command
     correlationId: 'cycle-teacher-feedback-1',
   }])
 })
+
+test('teacher task worklist forwards only explicit V2 query fields and disables caching', async () => {
+  const progressed: any[] = []
+  const intervention = { dispatch: async () => ({}), progress: async (query: any) => { progressed.push(query); return {} } } as unknown as Intervention
+  const controller = new TeacherLearningProjectionController({ read: async () => { throw new Error('not_used') } } as LearningProjection, UNUSED_ACCESS, intervention)
+  const headers: Record<string, string> = {}
+  await controller.getTeacherTaskWorklist(5, {
+    user: { id: 21, roles: ['teacher'] }, headers: {}, res: { setHeader: (key: string, value: string) => { headers[key] = value } },
+  }, { contract: 'v2', bucket: 'active', cursor: 'opaque', limit: '20' })
+  assert.deepEqual(progressed[0].contractVersion, 2)
+  assert.equal(progressed[0].bucket, 'active')
+  assert.equal(progressed[0].cursor, 'opaque')
+  assert.equal(progressed[0].limit, 20)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+})
+
+test('teacher task worklist rejects unknown, repeated, blank and mixed-version query fields before Intervention', async () => {
+  let progressCalls = 0
+  const intervention = { dispatch: async () => ({}), progress: async () => { progressCalls++; return {} } } as unknown as Intervention
+  const controller = new TeacherLearningProjectionController({ read: async () => { throw new Error('not_used') } } as LearningProjection, UNUSED_ACCESS, intervention)
+  const request = { user: { id: 21, roles: ['teacher'] }, headers: {} }
+  for (const query of [
+    { contract: 'v2', unexpected: 'x' }, { contract: ['v2', 'v2'] }, { contract: 'v2', cursor: ' ' }, { bucket: 'active' }, { contract: 'v1' },
+  ]) {
+    await assert.rejects(
+      () => controller.getTeacherTaskWorklist(5, request, query as any),
+      (error: unknown) => error instanceof HttpException && error.getStatus() === 400 && (error.getResponse() as any).code === 'invalid_command',
+    )
+  }
+  assert.equal(progressCalls, 0)
+})

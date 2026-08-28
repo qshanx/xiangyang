@@ -661,3 +661,63 @@ test('idempotency key cannot be reused for a different teacher task', async () =
     error instanceof LearningCoreError && error.code === 'idempotency_conflict'
   ))
 })
+
+test('V2 worklist reads fixed targets for every authorized class publication and stays closed by default', async () => {
+  const store = new InMemoryTeacherTaskStore()
+  const access = {
+    listAuthorizedClasses: async () => ({
+      classes: [{ classRef: 'class:12', displayName: '一班', learnerCount: 0, accessScope: { role: 'head_teacher' as const, coverage: 'class_summary' as const } }],
+      auditRef: 'access-audit:class-12',
+    }),
+    listAuthorizedLearners: async () => ({
+      learners: [8, 9].map(id => ({ learnerRef: `student:${id}`, assignments: [{ classRef: 'class:12' }] })),
+      auditRef: 'access-audit:class-12',
+    }),
+  }
+  const { handler } = createHandler(store, ['class:12'], [8, 9], access)
+  const batchRows = [{
+    id: 7, teacherId: 5, classId: 12, title: '历史任务', taskType: 'practice', guidance,
+    scheduledFor: new Date('2026-08-26T00:00:00.000Z'), dueAt: null, correlationId: 'c', stateVersion: 2,
+    createdAt: new Date('2026-08-25T00:00:00.000Z'), updatedAt: new Date('2026-08-27T00:00:00.000Z'), commandFingerprint: 'x',
+    publicationStatus: 'active', cancelledAt: null, publisherDisplayNameSnapshot: '王老师', feedbacks: [],
+    targets: [{ learnerId: 8, dailyTaskId: 100, dailyTask: { status: 'pending' }, knowledgeTargets: [{ knowledgePointRef: 'knowledge-point:1', knowledgePointDisplayNameSnapshot: '分数' }], followUpProjections: [{ followUpStep: 'awaiting_completion', effect: 'pending', updatedAt: new Date('2026-08-27T00:00:00.000Z') }] }],
+  }]
+  ;(store as any).listBatchWorklistV2 = async () => ({
+    asOf: batchRows[0].updatedAt, sourceFence: { publicationCount: 1, targetCount: 1, followUpProjectionCount: 1, feedbackCount: 0, maxPublicationStateVersion: 2, updatedAt: batchRows[0].updatedAt },
+    summary: { batches: { active: 1, needsAction: 0, ended: 0 }, targetDenominator: 1, targets: Object.fromEntries(['pending', 'followUpInProgress', 'needsReinforcement', 'incompleteFollowUp', 'temporarilyUnavailable', 'feedbackPending'].map(key => [key, { denominator: 1, values: { matching: key === 'pending' ? 1 : 0, notMatching: key === 'pending' ? 0 : 1 }, unknown: 0, completeness: 'complete' }])), completeness: 'complete', updatedAt: batchRows[0].updatedAt },
+    rows: batchRows, hasMore: true,
+  })
+  const query: any = { view: 'teacher_task_worklist', contractVersion: 2, actor: { actorId: 'teacher:4', role: 'teacher' }, classRef: 'class:12', context: { requestId: 'v2-read', correlationId: 'v2-cycle', occurredAt: '2026-08-27T00:00:00.000Z' } }
+  const previous = process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE
+  const previousKeys = process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS
+  delete process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE
+  await assert.rejects(() => handler.progress(query), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
+  process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE = 'enabled'
+  process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS = `active:${Buffer.alloc(32, 7).toString('base64')}`
+  const result: any = await handler.progress(query)
+  assert.equal(result.contractVersion, 2)
+  assert.equal(result.publications[0].publicationRef, 'teacher-task-publication:7')
+  assert.equal(result.publications[0].targetSummary.learnerCount, 1)
+  assert.equal(result.publications[0].targetSummary.kind, 'learners')
+  assert.equal(result.publications[0].publisher.displayName, '王老师')
+  assert.equal('effectEvidenceRefs' in result.publications[0], false)
+  await assert.rejects(
+    () => handler.progress({ ...query, cursor: `${result.nextCursor}.unexpected` }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+  const previousShadowAllowlist = process.env.TEACHER_TASK_BATCH_WORKLIST_SHADOW_ALLOWLIST
+  process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE = 'shadow'
+  process.env.TEACHER_TASK_BATCH_WORKLIST_SHADOW_ALLOWLIST = 'teacher:4'
+  const shadowResponse: any = await handler.progress({ ...query, contractVersion: undefined })
+  assert.equal(shadowResponse.contractVersion, undefined)
+  await assert.rejects(
+    () => handler.progress(query),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+  if (previous === undefined) delete process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE
+  else process.env.TEACHER_TASK_BATCH_WORKLIST_V2_MODE = previous
+  if (previousKeys === undefined) delete process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS
+  else process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS = previousKeys
+  if (previousShadowAllowlist === undefined) delete process.env.TEACHER_TASK_BATCH_WORKLIST_SHADOW_ALLOWLIST
+  else process.env.TEACHER_TASK_BATCH_WORKLIST_SHADOW_ALLOWLIST = previousShadowAllowlist
+})

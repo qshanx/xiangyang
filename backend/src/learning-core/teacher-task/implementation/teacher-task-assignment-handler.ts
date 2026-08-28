@@ -1,5 +1,6 @@
-import { createHash } from 'node:crypto'
-import { requireTeacherInterventionV2Mode } from './teacher-intervention-v2-mode'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { requireTeacherInterventionV2Mode, requireTeacherTaskBatchWorklistV2Mode, shouldShadowTeacherTaskBatchWorklist } from './teacher-intervention-v2-mode'
+import { evaluateTeacherTaskCapabilities } from './teacher-task-capability-policy'
 import type { LearningAccess } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
 import type {
@@ -11,6 +12,10 @@ import type {
   TeacherTaskPublication,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
+  TeacherTaskWorklistProgressV2,
+  TeacherTaskBatchCardV2,
+  CountProjection,
+  ProjectionCompleteness,
 } from '../../public/v1'
 import type { TeacherTaskProcessor } from '../../implementation/intervention-ports'
 import { isCanonicalNumericLearningRef, readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -65,6 +70,26 @@ type FeedbackRow = {
   commandFingerprint: string
 }
 
+type BatchTargetRow = {
+  learnerId: number
+  dailyTaskId: number
+  dailyTask: { status: string }
+  knowledgeTargets: Array<{ knowledgePointRef: string; knowledgePointDisplayNameSnapshot: string }>
+  followUpProjections: Array<{ followUpStep: string; effect: string; updatedAt: Date }>
+}
+
+type BatchPublicationRow = PublicationRow & {
+  publicationStatus: string | null
+  cancelledAt: Date | null
+  publisherDisplayNameSnapshot: string | null
+  updatedAt: Date
+  targets: BatchTargetRow[]
+  feedbacks: Array<{ dailyTaskId: number }>
+}
+
+type WorklistFence = { publicationCount: number; targetCount: number; followUpProjectionCount: number; feedbackCount: number; maxPublicationStateVersion: number; updatedAt: Date | null }
+type WorklistPage = { asOf: Date; sourceFence: WorklistFence; summary: { batches: { active: number; needsAction: number; ended: number }; targetDenominator: number | null; targets: TeacherTaskWorklistProgressV2['summary']['targets']; completeness: ProjectionCompleteness; updatedAt: Date | null }; rows: BatchPublicationRow[]; hasMore: boolean }
+
 export type TeacherTaskStore = {
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T>
   findPublicationByIdempotency(key: string): Promise<PublicationRow | null>
@@ -80,6 +105,8 @@ export type TeacherTaskStore = {
     taskRef: string
     evidenceRef: string
   }>>
+  listBatchWorklist?(input: { classId: number }): Promise<BatchPublicationRow[]>
+  listBatchWorklistV2?(input: { classId: number; bucket?: 'active' | 'needs_action' | 'ended'; limit: number; keyset?: { scheduledFor: Date; id: number }; sourceFence?: WorklistFence }): Promise<WorklistPage>
 }
 
 export type TeacherTaskTransaction = {
@@ -270,7 +297,10 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     if (task.status !== 'completed') {
       throw new LearningCoreError('invalid_state', '学生完成任务后才能给出教师反馈')
     }
-    if (publication.teacherId !== teacherId) {
+    const capabilities = evaluateTeacherTaskCapabilities({
+      authorized: true, publisher: publication.teacherId === teacherId, publicationStatus: 'active', completeness: 'complete', pendingTargets: 0, completedWithoutFeedback: 1,
+    })
+    if (!capabilities.sendFeedback) {
       throw new LearningCoreError('forbidden', '只有任务发布教师可以给出反馈')
     }
     const roster = await this.readClassRoster(command.actor, `class:${publication.classId}`, command.context, 'teacher_task.feedback.write')
@@ -325,6 +355,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
 
   async worklist(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress> {
     this.assertWorklistQuery(query)
+    if (query.contractVersion === 2) return this.worklistV2(query)
     const classId = this.readClassId(query.classRef)
     const teacherId = this.readTeacherId(query.actor.actorId)
     const roster = await this.readClassRoster(query.actor, query.classRef, query.context)
@@ -356,7 +387,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
         refs.push(evidence.evidenceRef)
         evidenceByTaskRef.set(evidence.taskRef, refs)
       }
-      return {
+      const response: TeacherTaskWorklistProgress = {
         view: 'teacher_task_worklist',
         classRef: query.classRef,
         publications: publications.map(row => {
@@ -380,10 +411,187 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
           }
         }),
       }
+      await this.shadowWorklistV2(query, classId, response)
+      return response
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '教师任务清单暂时无法读取')
     }
+  }
+
+  private async worklistV2(query: Extract<TeacherTaskWorklistQuery, { contractVersion: 2 }>): Promise<TeacherTaskWorklistProgressV2> {
+    requireTeacherTaskBatchWorklistV2Mode()
+    this.worklistCursorKeys()
+    const classId = this.readClassId(query.classRef)
+    const classes = await this.access.listAuthorizedClasses({
+      actor: { actorId: query.actor.actorId, role: 'teacher' },
+      capability: 'teacher_class_context.read',
+      context: query.context,
+    })
+    if (!classes.classes.some(item => item.classRef === query.classRef)) {
+      throw new LearningCoreError('forbidden', '教师无权读取该班级任务清单')
+    }
+    if (!this.store.listBatchWorklistV2) throw new LearningCoreError('dependency_unavailable', '教师任务批次读取暂不可用')
+    try {
+      const cursor = query.cursor ? this.readWorklistCursor(query.cursor, query.classRef, query.bucket) : undefined
+      const page = await this.store.listBatchWorklistV2({ classId, bucket: query.bucket, limit: query.limit || 20, ...(cursor ? { keyset: { scheduledFor: new Date(cursor.scheduledFor), id: cursor.id }, sourceFence: cursor.fence } : {}) })
+      const revision = this.worklistRevision(page.sourceFence)
+      const cards = page.rows.map(row => this.toBatchCard(row, query.actor.actorId))
+      const last = page.rows.at(-1)
+      return {
+        view: 'teacher_task_worklist', contractVersion: 2, classRef: query.classRef,
+        asOf: page.asOf.toISOString(), viewRevision: revision,
+        summary: {
+          batches: page.summary.batches, targetDenominator: page.summary.targetDenominator, targets: page.summary.targets, completeness: page.summary.completeness,
+          updatedAt: page.summary.updatedAt?.toISOString() || null,
+        },
+        publications: cards,
+        nextCursor: page.hasMore && last ? this.writeWorklistCursor({ classRef: query.classRef, bucket: query.bucket, fence: page.sourceFence, viewRevision: revision, scheduledFor: last.scheduledFor.toISOString(), id: last.id }) : null,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof Error && error.name === 'WorklistViewChangedError') {
+        throw new LearningCoreError('invalid_state', 'worklist_view_changed')
+      }
+      throw new LearningCoreError('dependency_unavailable', '教师任务批次清单暂时无法读取')
+    }
+  }
+
+  private worklistRevision(fence: WorklistFence): string {
+    return createHash('sha256').update(JSON.stringify({ ...fence, updatedAt: fence.updatedAt?.toISOString() || null })).digest('hex')
+  }
+
+  private worklistCursorKeys(): { kid: string; key: Buffer }[] {
+    const entries = (process.env.TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS || '').split(',').map(item => item.trim()).filter(Boolean).map(item => {
+      const parts = item.split(':')
+      const [kid, encoded] = parts
+      const key = parts.length === 2 && encoded ? Buffer.from(encoded, 'base64') : Buffer.alloc(0)
+      return { kid, key, valid: parts.length === 2 && /^[A-Za-z0-9_-]{1,64}$/.test(kid) && key.length >= 32 }
+    })
+    if (entries.length === 0 || entries.length > 2 || entries.some(item => !item.valid) || new Set(entries.map(item => item.kid)).size !== entries.length) {
+      throw new LearningCoreError('dependency_unavailable', '教师任务批次游标密钥不可用')
+    }
+    return entries
+  }
+
+  private writeWorklistCursor(input: { classRef: string; bucket?: string; fence: WorklistFence; viewRevision: string; scheduledFor: string; id: number }): string {
+    const [{ kid, key }] = this.worklistCursorKeys()
+    const issuedAt = Date.now()
+    const payload = { v: 1, kid, issuedAt, expiresAt: issuedAt + 15 * 60_000, contractVersion: 2, classRef: input.classRef, bucket: input.bucket || null, viewRevision: input.viewRevision, fence: input.fence, scheduledFor: input.scheduledFor, id: input.id }
+    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url')
+    const signature = createHmac('sha256', key).update(encoded).digest('base64url')
+    return `${encoded}.${signature}`
+  }
+
+  private readWorklistCursor(cursor: string, classRef: string, bucket?: string): { fence: WorklistFence; scheduledFor: string; id: number } {
+    const parts = cursor.split('.')
+    const [encoded, signature] = parts
+    if (parts.length !== 2 || !encoded || !signature) throw new LearningCoreError('invalid_command', '教师任务批次游标无效')
+    let payload: any
+    try { payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) } catch { throw new LearningCoreError('invalid_command', '教师任务批次游标无效') }
+    const key = this.worklistCursorKeys().find(item => item.kid === payload?.kid)
+    const expected = key ? createHmac('sha256', key.key).update(encoded).digest('base64url') : ''
+    const validSignature = Boolean(key) && Buffer.byteLength(signature) === Buffer.byteLength(expected) && timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
+    const expectedFields = ['bucket', 'classRef', 'contractVersion', 'expiresAt', 'fence', 'id', 'issuedAt', 'kid', 'scheduledFor', 'v', 'viewRevision']
+    const exactPayload = typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+      && Object.keys(payload).sort().join(',') === expectedFields.join(',')
+    const now = Date.now()
+    const scheduledFor = this.readCursorDate(payload?.scheduledFor)
+    const fence = this.readCursorFence(payload?.fence)
+    if (!validSignature || !exactPayload || payload.v !== 1 || payload.contractVersion !== 2 || !Number.isSafeInteger(payload.issuedAt) || !Number.isSafeInteger(payload.expiresAt)
+      || payload.expiresAt - payload.issuedAt !== 15 * 60_000 || payload.issuedAt > now || payload.expiresAt < now || payload.classRef !== classRef || payload.bucket !== (bucket || null)
+      || typeof payload.viewRevision !== 'string' || !/^[a-f0-9]{64}$/.test(payload.viewRevision) || payload.viewRevision !== this.worklistRevision(fence)
+      || !Number.isSafeInteger(payload.id) || payload.id < 1 || !scheduledFor) {
+      throw new LearningCoreError('invalid_command', '教师任务批次游标无效')
+    }
+    return { fence, scheduledFor, id: payload.id }
+  }
+
+  private readCursorDate(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const parsed = new Date(value)
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString() === value ? value : null
+  }
+
+  private readCursorFence(value: unknown): WorklistFence {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_command', '教师任务批次游标无效')
+    const fence = value as Record<string, unknown>
+    const fields = ['feedbackCount', 'followUpProjectionCount', 'maxPublicationStateVersion', 'publicationCount', 'targetCount', 'updatedAt']
+    if (Object.keys(fence).sort().join(',') !== fields.join(',') || !['publicationCount', 'targetCount', 'followUpProjectionCount', 'feedbackCount', 'maxPublicationStateVersion'].every(key => Number.isSafeInteger(fence[key]) && (fence[key] as number) >= 0)
+      || (fence.updatedAt !== null && this.readCursorDate(fence.updatedAt) === null)) throw new LearningCoreError('invalid_command', '教师任务批次游标无效')
+    return {
+      publicationCount: fence.publicationCount as number, targetCount: fence.targetCount as number,
+      followUpProjectionCount: fence.followUpProjectionCount as number, feedbackCount: fence.feedbackCount as number,
+      maxPublicationStateVersion: fence.maxPublicationStateVersion as number,
+      updatedAt: fence.updatedAt === null ? null : new Date(fence.updatedAt as string),
+    }
+  }
+
+  private toBatchCard(row: BatchPublicationRow, actorRef: string): TeacherTaskBatchCardV2 {
+    const status = row.publicationStatus === 'cancelled' ? 'cancelled' : 'active'
+    const denominator = row.targets.length || null
+    const execution = { pending: 0, completed: 0, skipped: 0 }
+    const followUp = { awaitingCompletion: 0, awaitingAssessment: 0, awaitingTeachback: 0, awaitingRetest: 0, finished: 0 }
+    const effect = { notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 }
+    const knowledge = new Map<string, string>()
+    let missingProjectionCount = 0
+    let feedbackPending = 0
+    const feedbackTaskIds = new Set(row.feedbacks.map(item => item.dailyTaskId))
+    for (const target of row.targets) {
+      const executionKey = target.dailyTask.status === 'completed' ? 'completed' : target.dailyTask.status === 'skipped' ? 'skipped' : 'pending'
+      execution[executionKey]++
+      target.knowledgeTargets.forEach(item => knowledge.set(item.knowledgePointRef, item.knowledgePointDisplayNameSnapshot))
+      if (target.dailyTask.status === 'completed' && !feedbackTaskIds.has(target.dailyTaskId)) feedbackPending++
+      const projection = target.followUpProjections[0]
+      if (!projection) { missingProjectionCount++; continue }
+      const stepMap: Record<string, keyof typeof followUp> = { awaiting_completion: 'awaitingCompletion', awaiting_assessment: 'awaitingAssessment', awaiting_teachback: 'awaitingTeachback', awaiting_retest: 'awaitingRetest', finished: 'finished' }
+      const effectMap: Record<string, keyof typeof effect> = { not_measurable: 'notMeasurable', pending: 'pending', in_progress: 'inProgress', needs_reinforcement: 'needsReinforcement', verified_effective: 'verifiedEffective', incomplete_follow_up: 'incompleteFollowUp', not_applicable: 'notApplicable', temporarily_unavailable: 'temporarilyUnavailable' }
+      if (stepMap[projection.followUpStep]) followUp[stepMap[projection.followUpStep]]++
+      else missingProjectionCount++
+      if (effectMap[projection.effect]) effect[effectMap[projection.effect]]++
+      else missingProjectionCount++
+    }
+    const completeness: ProjectionCompleteness = denominator === null ? 'unavailable' : missingProjectionCount ? 'partial' : 'complete'
+    const exact = <T>(values: T): CountProjection<T> => ({ denominator, values, unknown: denominator === null ? null : 0, completeness: denominator === null ? 'unavailable' : 'complete' })
+    const projected = <T>(values: T): CountProjection<T> => ({ denominator, values, unknown: denominator === null ? null : missingProjectionCount, completeness })
+    const feedback = { matching: feedbackPending, notMatching: denominator === null ? 0 : Math.max(0, denominator - feedbackPending) }
+    const bucket = status === 'cancelled' ? 'ended' as const
+      : completeness !== 'complete' || effect.needsReinforcement || effect.incompleteFollowUp || feedbackPending ? 'needs_action' as const
+        : execution.pending || effect.inProgress || effect.temporarilyUnavailable ? 'active' as const : 'ended' as const
+    const items = [...knowledge.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, 20).map(([knowledgePointRef, displayName]) => ({ knowledgePointRef, displayName }))
+    const policy = evaluateTeacherTaskCapabilities({ authorized: true, publisher: actorRef === `teacher:${row.teacherId}`, publicationStatus: status, completeness, pendingTargets: execution.pending, completedWithoutFeedback: feedbackPending })
+    const allowedActions = { ...policy, cancel: policy.cancel && execution.pending > 0 }
+    return {
+      publicationRef: `teacher-task-publication:${row.id}`, classRef: `class:${row.classId}`, title: row.title,
+      taskType: row.taskType as TeacherTaskBatchCardV2['taskType'], guidance: this.readGuidance(row.guidance), scheduledFor: row.scheduledFor.toISOString(), dueAt: row.dueAt?.toISOString() || null,
+      stateVersion: row.stateVersion, createdAt: row.createdAt.toISOString(), publisher: { displayName: row.publisherDisplayNameSnapshot || '教师' },
+      targetSummary: { kind: denominator === null ? 'legacy' : 'learners', learnerCount: denominator, provenance: denominator === null ? 'unavailable' : 'fixed_target' },
+      knowledgePointSummary: { total: knowledge.size, items, truncated: knowledge.size > items.length }, publicationStatus: status, bucket,
+      execution: exact(execution), followUp: projected(followUp), effect: projected(effect), feedbackPending: exact(feedback), completeness,
+      updatedAt: row.updatedAt.toISOString(), allowedActions,
+    }
+  }
+
+  private async shadowWorklistV2(query: Exclude<TeacherTaskWorklistQuery, { contractVersion: 2 }>, classId: number, v1: TeacherTaskWorklistProgress): Promise<void> {
+    if (!shouldShadowTeacherTaskBatchWorklist(query.actor.actorId) || !this.store.listBatchWorklistV2) return
+    const startedAt = Date.now()
+    try {
+      const classes = await this.access.listAuthorizedClasses({
+        actor: { actorId: query.actor.actorId, role: 'teacher' }, capability: 'teacher_class_context.read', context: query.context,
+      })
+      if (!classes.classes.some(item => item.classRef === query.classRef)) return
+      const page = await this.store.listBatchWorklistV2({ classId, limit: 20 })
+      this.writeShadowAudit({
+        outcome: 'compared', v1PublicationCount: v1.publications.length, v2BatchCount: page.summary.batches.active + page.summary.batches.needsAction + page.summary.batches.ended,
+        completeness: page.summary.completeness, latencyMs: Date.now() - startedAt, requestId: query.context.requestId, correlationId: query.context.correlationId,
+      })
+    } catch {
+      this.writeShadowAudit({ outcome: 'unavailable', latencyMs: Date.now() - startedAt, requestId: query.context.requestId, correlationId: query.context.correlationId })
+    }
+  }
+
+  private writeShadowAudit(entry: Record<string, string | number>): void {
+    console.info(JSON.stringify({ event: 'teacher_task_batch_worklist_shadow', ...entry }))
   }
 
   private async readClassRoster(
@@ -626,6 +834,17 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       || !query.context.correlationId.trim()
       || !this.isInstant(query.context.occurredAt)
     ) throw new LearningCoreError('invalid_command', '教师任务清单查询无效')
+    if (query.contractVersion !== undefined && query.contractVersion !== 1 && query.contractVersion !== 2) {
+      throw new LearningCoreError('invalid_command', '教师任务清单版本无效')
+    }
+    if (query.contractVersion !== 2 && ('bucket' in query || 'cursor' in query || 'limit' in query)) {
+      throw new LearningCoreError('invalid_command', '教师任务清单版本参数混用')
+    }
+    if (query.contractVersion === 2 && (
+      (query.bucket !== undefined && !['active', 'needs_action', 'ended'].includes(query.bucket))
+      || (query.cursor !== undefined && (typeof query.cursor !== 'string' || !query.cursor.trim()))
+      || (query.limit !== undefined && (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 50))
+    )) throw new LearningCoreError('invalid_command', '教师任务批次清单查询参数无效')
   }
 
   private fingerprint(command: AssignTaskCommand): string {

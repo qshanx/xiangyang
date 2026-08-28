@@ -284,12 +284,29 @@ export type LearnerTodayTasksQuery = {
   context: Omit<CommandContext, 'idempotencyKey'>
 }
 
-export type TeacherTaskWorklistQuery = {
+export type TeacherTaskWorklistQueryV1 = {
   view: 'teacher_task_worklist'
   actor: ActorContext
   classRef: string
+  contractVersion?: 1
   context: Omit<CommandContext, 'idempotencyKey'>
 }
+
+export type TeacherTaskWorklistBucket = 'active' | 'needs_action' | 'ended'
+export type ProjectionCompleteness = 'complete' | 'partial' | 'unavailable'
+
+export type TeacherTaskWorklistQueryV2 = {
+  view: 'teacher_task_worklist'
+  actor: ActorContext
+  classRef: string
+  contractVersion: 2
+  bucket?: TeacherTaskWorklistBucket
+  cursor?: string
+  limit?: number
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
+export type TeacherTaskWorklistQuery = TeacherTaskWorklistQueryV1 | TeacherTaskWorklistQueryV2
 
 export type TeacherTaskRecoveryQuery = {
   view: 'teacher_task_recovery'
@@ -376,7 +393,7 @@ export type LearnerTodayTasksProgress = {
   tasks: LearnerTodayTask[]
 }
 
-export type TeacherTaskWorklistProgress = {
+export type TeacherTaskWorklistProgressV1 = {
   view: 'teacher_task_worklist'
   classRef: string
   publications: Array<TeacherTaskPublication & {
@@ -388,6 +405,63 @@ export type TeacherTaskWorklistProgress = {
     effectEvidenceRefs: string[]
   }>
 }
+
+export type CountProjection<T> = {
+  denominator: number | null
+  values: T
+  unknown: number | null
+  completeness: ProjectionCompleteness
+}
+
+export type TeacherTaskBatchCardV2 = {
+  publicationRef: string
+  classRef: string
+  title: string
+  taskType: TeacherTaskType
+  guidance: TaskGuidance
+  scheduledFor: string
+  dueAt: string | null
+  stateVersion: number
+  createdAt: string
+  publisher: { displayName: string }
+  targetSummary: { kind: 'class' | 'learners' | 'legacy'; learnerCount: number | null; provenance: 'fixed_target' | 'legacy_daily_task' | 'unavailable' }
+  knowledgePointSummary: { total: number; items: Array<{ knowledgePointRef: string; displayName: string }>; truncated: boolean }
+  publicationStatus: 'active' | 'cancelled'
+  bucket: TeacherTaskWorklistBucket
+  execution: CountProjection<{ pending: number; completed: number; skipped: number }>
+  followUp: CountProjection<{ awaitingCompletion: number; awaitingAssessment: number; awaitingTeachback: number; awaitingRetest: number; finished: number }>
+  effect: CountProjection<{ notMeasurable: number; pending: number; inProgress: number; needsReinforcement: number; verifiedEffective: number; incompleteFollowUp: number; notApplicable: number; temporarilyUnavailable: number }>
+  feedbackPending: CountProjection<{ matching: number; notMatching: number }>
+  completeness: ProjectionCompleteness
+  updatedAt: string
+  allowedActions: { readRecovery: boolean; cancel: boolean; reissue: boolean; sendFeedback: boolean; addPrivateNote: boolean }
+}
+
+export type TeacherTaskWorklistProgressV2 = {
+  view: 'teacher_task_worklist'
+  contractVersion: 2
+  classRef: string
+  asOf: string
+  viewRevision: string
+  summary: {
+    batches: { active: number; needsAction: number; ended: number }
+    targetDenominator: number | null
+    targets: {
+      pending: CountProjection<{ matching: number; notMatching: number }>
+      followUpInProgress: CountProjection<{ matching: number; notMatching: number }>
+      needsReinforcement: CountProjection<{ matching: number; notMatching: number }>
+      incompleteFollowUp: CountProjection<{ matching: number; notMatching: number }>
+      temporarilyUnavailable: CountProjection<{ matching: number; notMatching: number }>
+      feedbackPending: CountProjection<{ matching: number; notMatching: number }>
+    }
+    completeness: ProjectionCompleteness
+    updatedAt: string | null
+  }
+  publications: TeacherTaskBatchCardV2[]
+  nextCursor: string | null
+}
+
+export type TeacherTaskWorklistProgress = TeacherTaskWorklistProgressV1 | TeacherTaskWorklistProgressV2
 
 export type TeacherTaskRecoveryProgress = {
   view: 'teacher_task_recovery'
@@ -472,6 +546,8 @@ export interface Intervention {
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
+  progress(query: TeacherTaskWorklistQueryV1): Promise<TeacherTaskWorklistProgressV1>
+  progress(query: TeacherTaskWorklistQueryV2): Promise<TeacherTaskWorklistProgressV2>
   progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
   progress(query: TeacherTaskRecoveryQuery): Promise<TeacherTaskRecoveryProgress>
   progress(query: AuthorizedTeacherTaskHistoryQuery): Promise<AuthorizedTeacherTaskHistoryProgress>
