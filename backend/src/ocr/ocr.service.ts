@@ -213,6 +213,36 @@ export class OcrService {
   }
 
   /**
+   * Read-only OCR candidate seam for version-private compilation. Unlike
+   * ocrDocument it does not delete, create, update, embed, or outline any
+   * legacy row; external OCR failures stay a controlled candidate failure.
+   */
+  async recognizeArtifactCandidate(filePath: string, _fileName: string): Promise<
+    | { kind: 'parsed'; candidate: { fullText: string; contents: Array<{ type: string; pageNumber?: number; sectionIndex?: number; content: string; metadata?: Record<string, unknown> }>; pageCount?: number; documentType?: string; parserVersion?: string } }
+    | { kind: 'failed'; failureCode: string }
+  > {
+    if (!this.OCR_SERVICE_URL || !filePath || !fs.existsSync(filePath)) return { kind: 'failed', failureCode: 'OCR_UNAVAILABLE' }
+    try {
+      const result = await this.callOcrService(filePath)
+      const text = this.cleanText(result.text || '')
+      if (!result.success || text.length < 100) return { kind: 'failed', failureCode: 'OCR_NO_USABLE_TEXT' }
+      const pages = splitOcrPages(text, result.pages)
+      return {
+        kind: 'parsed',
+        candidate: {
+          fullText: text,
+          contents: pages.map((page, index) => ({ type: 'PAGE', pageNumber: page.pageNumber, sectionIndex: index, content: page.content, metadata: { pageType: 'body', source: 'ocr', ocrPages: result.pages } })),
+          pageCount: result.pages,
+          documentType: 'textbook',
+          parserVersion: 'ocr',
+        },
+      }
+    } catch {
+      return { kind: 'failed', failureCode: 'OCR_FAILED' }
+    }
+  }
+
+  /**
    * 调用外部 OCR 服务（HTTP POST）
    */
   private async callOcrService(filePath: string): Promise<{ success: boolean; text: string; pages: number; error?: string }> {

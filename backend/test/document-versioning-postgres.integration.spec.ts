@@ -1,8 +1,10 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PrismaClient } from '@prisma/client'
+import { createHash } from 'node:crypto'
+import { DocumentVersioningService } from '../src/knowledge-admin/document-versioning.service'
 
-const databaseUrl = process.env.ISSUE106_DATABASE_URL
+const databaseUrl = process.env.ISSUE107_DATABASE_URL
 
 let savepointSequence = 0
 async function assertPgReject(tx: any, operation: () => Promise<unknown>) {
@@ -19,8 +21,8 @@ async function assertPgReject(tx: any, operation: () => Promise<unknown>) {
   await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${savepoint}`)
 }
 
-test('PostgreSQL B1 migration exposes same-root and immutable-version database guards', async (t) => {
-  if (!databaseUrl) return t.skip('ISSUE106_DATABASE_URL is required for the isolated #106 PostgreSQL contract database')
+test('PostgreSQL #107 migration exposes same-root and immutable-version database guards', async () => {
+  assert.ok(databaseUrl, 'ISSUE107_DATABASE_URL is required for the isolated #107 PostgreSQL contract database')
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   try {
     const constraints = await prisma.$queryRawUnsafe<Array<{ conname: string }>>(
@@ -45,13 +47,55 @@ test('PostgreSQL B1 migration exposes same-root and immutable-version database g
       `SELECT conname FROM pg_constraint WHERE conrelid = 'document_version_cleanup_audits'::regclass AND contype = 'f'`,
     )
     assert.deepEqual(cleanupForeignKeys, [])
+    const projectionColumn = await prisma.$queryRawUnsafe<Array<{ column_name: string }>>(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = 'knowledge_document_versions' AND column_name = 'root_compatibility_projection'`,
+    )
+    assert.deepEqual(projectionColumn, [{ column_name: 'root_compatibility_projection' }])
   } finally {
     await prisma.$disconnect()
   }
 })
 
-test('PostgreSQL rejects ready artifact mutation, child reparenting and cross-root current pointers', async (t) => {
-  if (!databaseUrl) return t.skip('ISSUE106_DATABASE_URL is required for the isolated #106 PostgreSQL contract database')
+test('PostgreSQL #107 service promotion atomically projects root/KB from private rows and rejects a forged artifact hash without partial rows', async () => {
+  assert.ok(databaseUrl, 'ISSUE107_DATABASE_URL is required for the isolated #107 PostgreSQL contract database')
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+  const rollback = new Error('issue107 service fixture rollback')
+  const suffix = `${process.pid}-${Date.now()}`
+  const h = (value: string) => createHash('sha256').update(value).digest('hex')
+  const sourceHash = h('x'); const contentHash = h('x')
+  const storage: any = {
+    inspectStaging: async () => ({ trustedPath: '/trusted/staging/x', expectedStorageObjectRef: `sha256/${sourceHash.slice(0, 2)}/${sourceHash}`, sha256: sourceHash, sizeBytes: 1 }),
+    stageImmutable: async () => ({ storageObjectRef: `sha256/${sourceHash.slice(0, 2)}/${sourceHash}`, sha256: sourceHash, sizeBytes: 1 }),
+    authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test-capability' }),
+    cleanupUnbound: async () => undefined,
+  }
+  try {
+    await assert.rejects(prisma.$transaction(async tx => {
+      const scoped = new Proxy(tx as any, { get(target, property) { return property === '$transaction' ? async (work: any) => work(target) : target[property] } })
+      const service = new DocumentVersioningService(scoped as any, storage)
+      const user = await tx.user.create({ data: { username: `issue107-${suffix}`, password: 'x', name: 'Issue107' } })
+      const kb = await tx.knowledgeBase.create({ data: { name: `issue107-${suffix}`, createdById: user.id } })
+      const root = await tx.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'versioned.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/versioned.pdf', fileHash: sourceHash, uploadedById: user.id } })
+      const legacy = await tx.knowledgeDocument.create({ data: { knowledgeBaseId: kb.id, fileName: 'legacy.pdf', fileType: 'application/pdf', fileSizeBytes: 99, filePath: 'legacy.pdf', fileHash: h('legacy'), totalChunks: 7, uploadedById: user.id } })
+      await tx.knowledgeChunk.create({ data: { documentId: legacy.id, chunkIndex: 0, content: 'legacy row must not count', contentHash: h('legacy row must not count') } })
+      const begin = await service.begin({ documentId: root.id, createdById: user.id, idempotencyKey: `ok-${suffix}`, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy'), source: { storageObjectRef: 'staging/versioned.pdf', fileName: 'versioned.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: sourceHash } })
+      assert.ok(begin.attemptToken)
+      const structureContentHash = h(JSON.stringify({ blocks: [{ hash: contentHash, index: 0 }], chunks: [{ hash: contentHash, index: 0 }], contents: [{ hash: contentHash, index: 0 }], outlines: [], sections: [] }))
+      const write = await service.writeArtifacts({ versionRef: begin.versionRef, attemptToken: begin.attemptToken!, expectedStateVersion: begin.stateVersion, contents: [{ contentRef: `document-content-version:${begin.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, sortOrder: 0, contentHash }], blocks: [{ blockRef: `document-block-version:${begin.versionRef}:0`, blockIndex: 0, blockType: 'TEXT', content: 'x', normalizedContent: 'x', isPreviewVisible: true, isRagEligible: true, qualityLevel: 'PASS', contentHash }], chunks: [{ chunkRef: `document-chunk-version:${begin.versionRef}:0`, chunkIndex: 0, content: 'x', contentHash, tokenCount: 1 }], outlines: [], sections: [], manifest: { contents: 1, blocks: 1, chunks: 1, outline: 'not_applicable', section: 'not_applicable' }, structureContentHash, rootProjection: { fileName: 'versioned.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/versioned.pdf', fileHash: sourceHash, chunkStatus: 2, totalChunks: 1, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date() } })
+      await service.promoteDocument({ versionRef: begin.versionRef, attemptToken: begin.attemptToken!, expectedStateVersion: write.stateVersion })
+      const [ready, projectedRoot, projectedKb] = await Promise.all([tx.knowledgeDocumentVersion.findUniqueOrThrow({ where: { versionRef: begin.versionRef } }), tx.knowledgeDocument.findUniqueOrThrow({ where: { id: root.id } }), tx.knowledgeBase.findUniqueOrThrow({ where: { id: kb.id } })])
+      assert.equal(ready.status, 'ready'); assert.equal(projectedRoot.currentReadyVersionId, ready.id); assert.equal(projectedRoot.filePath, `sha256/${sourceHash.slice(0, 2)}/${sourceHash}`)
+      assert.equal(projectedKb.totalChunks, 8); assert.equal(projectedKb.totalSizeBytes, 100n)
+      const bad = await service.begin({ documentId: root.id, createdById: user.id, idempotencyKey: `bad-${suffix}`, documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: h('policy-2'), source: { storageObjectRef: 'staging/versioned.pdf', fileName: 'versioned.pdf', mediaType: 'application/pdf', sizeBytes: 1, sha256: sourceHash } })
+      await assert.rejects(service.writeArtifacts({ versionRef: bad.versionRef, attemptToken: bad.attemptToken!, expectedStateVersion: bad.stateVersion, contents: [{ contentRef: `document-content-version:${bad.versionRef}:0`, contentType: 'PAGE', content: 'x', charCount: 1, sortOrder: 0, contentHash: h('forged') }], blocks: [], chunks: [], outlines: [], sections: [], manifest: {}, structureContentHash: h('forged'), rootProjection: { fileName: 'versioned.pdf', fileType: 'application/pdf', fileSizeBytes: 1, filePath: 'staging/versioned.pdf', fileHash: sourceHash, chunkStatus: 2, totalChunks: 0, totalPages: 0, totalSheets: 0, totalRows: 0, failureReason: null, qualityStatus: 1, qualityCheckedAt: new Date() } }))
+      assert.equal(await tx.documentVersionContent.count({ where: { documentVersion: { versionRef: bad.versionRef } } }), 0)
+      throw rollback
+    }), rollback)
+  } finally { await prisma.$disconnect() }
+})
+
+test('PostgreSQL rejects ready artifact mutation, child reparenting and cross-root current pointers', async () => {
+  assert.ok(databaseUrl, 'ISSUE107_DATABASE_URL is required for the isolated #107 PostgreSQL contract database')
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   const suffix = `${process.pid}${Date.now()}`
   const hash = (value: string) => 'a'.repeat(63) + value

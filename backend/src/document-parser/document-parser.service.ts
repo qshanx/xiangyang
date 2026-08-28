@@ -53,7 +53,7 @@ type PageType = 'title_page' | 'copyright' | 'toc' | 'body' | 'exercise' | 'appe
 type DocumentType = 'textbook' | 'exam_outline' | 'curriculum' | 'teacher_book' | 'exam_paper' | 'reference_book' | 'knowledge_outline' | 'teaching_material' | 'other'
 type ChunkContentType = 'body' | 'reference' | 'exercise' | 'noise'
 
-interface ParsedContent {
+export interface ParsedContent {
   type: 'PAGE' | 'SECTION' | 'PARAGRAPH' | 'ROW'
   pageNumber?: number
   sheetName?: string
@@ -65,7 +65,7 @@ interface ParsedContent {
   metadata?: Record<string, any>
 }
 
-interface ParseResult {
+export interface ParseResult {
   fullText: string
   contents: ParsedContent[]
   pageCount?: number
@@ -274,6 +274,43 @@ export class DocumentParserService {
       catch { failed++ }
     }
     return { parsed, failed }
+  }
+
+  /**
+   * Versioned import's read-only parser seam. It reuses this service's format
+   * parsers and cleanup/classification rules, but deliberately never touches
+   * `KnowledgeDocument` or any legacy artifact table.
+   */
+  async parseArtifactCandidate(filePath: string, fileName: string): Promise<
+    | { kind: 'parsed'; candidate: { fullText: string; contents: ParsedContent[]; pageCount?: number; sheetCount?: number; rowCount?: number; documentType?: string; parserVersion?: string } }
+    | { kind: 'ocr_required' }
+    | { kind: 'failed'; failureCode: string }
+  > {
+    if (!filePath || !fileName || !fs.existsSync(filePath)) return { kind: 'failed', failureCode: 'FILE_NOT_FOUND' }
+    const ext = path.extname(fileName).toLowerCase()
+    try {
+      let result: ParseResult
+      switch (ext) {
+        case '.pdf': result = await this.parsePdf(filePath); break
+        case '.docx': result = await this.parseDocx(filePath); break
+        case '.txt': result = await this.parseTxt(filePath); break
+        case '.md': result = await this.parseMd(filePath); break
+        case '.xlsx': case '.xls': result = await this.parseXlsx(filePath); break
+        case '.csv': result = await this.parseCsv(filePath); break
+        default: return { kind: 'failed', failureCode: 'UNSUPPORTED_FORMAT' }
+      }
+      if (ext === '.pdf' && this.isScannedPdf(result)) return { kind: 'ocr_required' }
+      if (!result.fullText?.trim() || result.contents.length === 0) return { kind: 'failed', failureCode: 'NO_TEXT_EXTRACTED' }
+      const documentType = this.inferDocumentType(fileName)
+      this.cleanParseResult(result, documentType)
+      if (!result.fullText?.trim() || result.contents.every(content => !content.content.trim())) return { kind: 'failed', failureCode: 'NO_TEXT_EXTRACTED' }
+      return { kind: 'parsed', candidate: {
+        fullText: result.fullText, contents: result.contents, pageCount: result.pageCount, sheetCount: result.sheetCount, rowCount: result.rowCount,
+        documentType, parserVersion: String(result.formatInfo?.parserVersion || result.formatInfo?.parser || 'document-parser-v4'),
+      } }
+    } catch {
+      return { kind: 'failed', failureCode: 'PARSE_ERROR' }
+    }
   }
 
   // ═══ Format parsers ═══

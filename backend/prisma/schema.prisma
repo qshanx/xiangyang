@@ -607,6 +607,7 @@ model KnowledgeDocumentVersion {
   parserVersion             String?  @map("parser_version") @db.VarChar(100)
   structureContentHash      String?  @map("structure_content_hash") @db.VarChar(64)
   artifactManifest          Json?    @map("artifact_manifest")
+  rootCompatibilityProjection Json? @map("root_compatibility_projection")
   createdById               Int      @map("created_by_id")
   createdAt                 DateTime @default(now()) @map("created_at")
   readyAt                   DateTime? @map("ready_at")
