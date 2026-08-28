@@ -1,5 +1,6 @@
 import type {
   AuthorizedLearnerListQuery,
+  AuthorizedClassListQuery,
   BoundLearnerListQuery,
   AuthorizationDecision,
   AuthorizationQuery,
@@ -20,6 +21,11 @@ export type LearningAccessAuditRecord =
       query: AuthorizedLearnerListQuery | BoundLearnerListQuery
       decision: 'allow' | 'deny'
       learnerRefs: string[]
+    }
+  | {
+      query: AuthorizedClassListQuery
+      decision: 'allow' | 'deny'
+      classRefs: string[]
     }
 
 export interface LearningAccessAudit {

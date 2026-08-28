@@ -177,6 +177,8 @@ V1 必须保留的特殊语义：
 - 流式请求找不到或无权访问会话时，返回 `event: error` + `CHAT_SESSION_NOT_FOUND`；已写出 SSE 头后的业务异常也以同一 `{ errorCode, message }` 形状发送。客户端可据此显示提示或走既有非流式降级，不能依赖错误文案判断。
 - 当前实现先持久化用户消息，再产生与持久化助手消息；这是现状，不是未来的事务目标。
 
+`GET /api/teacher/authorized-classes` 只接受认证教师，并通过 `LearningAccess.listAuthorizedClasses({ capability: 'teacher_class_context.read' })` 返回稳定排序的 `{ classRef, displayName, learnerCount, accessScope }`。仅有效班主任可读，零学生班级是合法结果；学科教师、助教、停用账号、畸形请求或审计失败均失败关闭。允许与拒绝审计分别只记录最终授权的 `classRefs` 或空数组。
+
 ## 当前 V2 契约：`/api/student-v2`
 
 | Method | Path | 请求 | `data` payload / 语义 |

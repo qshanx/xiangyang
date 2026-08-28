@@ -13,9 +13,33 @@ import { TeacherLearningProjectionController } from '../src/teacher/teacher-lear
 const UNUSED_ACCESS: LearningAccess = {
   authorize: async () => { throw new Error('not_used') },
   listAuthorizedLearners: async () => { throw new Error('not_used') },
+  listAuthorizedClasses: async () => { throw new Error('not_used') },
   listBoundLearners: async () => { throw new Error('not_used') },
   changeRelation: async () => { throw new Error('not_used') },
 }
+
+test('a teacher lists authorized classes through the access seam', async () => {
+  const queries: Parameters<LearningAccess['listAuthorizedClasses']>[0][] = []
+  const access: LearningAccess = {
+    ...UNUSED_ACCESS,
+    listAuthorizedClasses: async query => {
+      queries.push(query)
+      return { classes: [], auditRef: 'learning-access-audit:91' }
+    },
+  }
+  const controller = new TeacherLearningProjectionController(
+    { read: async () => { throw new Error('not_used') } },
+    access,
+    UNUSED_INTERVENTION,
+  )
+
+  assert.deepEqual(await controller.listAuthorizedClasses({
+    user: { id: 21, roles: ['teacher'] },
+    headers: { 'x-request-id': 'request:classes', 'x-correlation-id': 'correlation:classes' },
+  }), { classes: [], auditRef: 'learning-access-audit:91' })
+  assert.equal(queries[0].capability, 'teacher_class_context.read')
+  assert.deepEqual(queries[0].actor, { actorId: 'teacher:21', role: 'teacher' })
+})
 
 const UNUSED_INTERVENTION = {
   dispatch: async () => { throw new Error('not_used') },

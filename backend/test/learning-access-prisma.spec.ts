@@ -281,6 +281,52 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
   })
 })
 
+test('the Prisma-backed public seam lists authorized classes including zero-student classes', async () => {
+  const classQueries: any[] = []
+  const auditWrites: any[] = []
+  const access = new LearningAccessHandler(
+    new PrismaLearningAccessRelations({
+      user: {
+        findMany: async () => [{ id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] }],
+      },
+      parentChild: { findUnique: async () => null, findMany: async () => [] },
+      classTeacher: {
+        findMany: async (args: any) => {
+          classQueries.push(args)
+          return [
+            { classId: 5, role: 'head_teacher', class: { name: '一班', _count: { students: 2 } } },
+            { classId: 9, role: 'head_teacher', class: { name: '二班', _count: { students: 0 } } },
+          ]
+        },
+      },
+    }),
+    new PrismaLearningAccessAudit({
+      auditLog: { create: async (args: any) => { auditWrites.push(args); return { id: 61 } } },
+    }),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const result = await access.listAuthorizedClasses({
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'teacher_class_context.read',
+    context: {
+      requestId: 'request:prisma-classes',
+      correlationId: 'correlation:prisma-classes',
+      occurredAt: '2026-08-28T08:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    classes: [
+      { classRef: 'class:5', displayName: '一班', learnerCount: 2, accessScope: { role: 'head_teacher', coverage: 'class_summary' } },
+      { classRef: 'class:9', displayName: '二班', learnerCount: 0, accessScope: { role: 'head_teacher', coverage: 'class_summary' } },
+    ],
+    auditRef: 'learning-access-audit:61',
+  })
+  assert.deepEqual(classQueries[0].where, { teacherId: 21, role: 'head_teacher', class: { status: 1 } })
+  assert.deepEqual(auditWrites[0].data.afterValue.classRefs, ['class:5', 'class:9'])
+})
+
 test('the Prisma-backed roster lists active students from head-teacher classes and audits the refs', async () => {
   const actorQueries: any[] = []
   const rosterQueries: any[] = []

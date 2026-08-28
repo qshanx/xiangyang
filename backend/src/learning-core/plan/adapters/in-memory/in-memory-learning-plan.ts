@@ -440,6 +440,7 @@ function inMemoryPlanAccess(bindings: Array<{ parentRef: string; learnerRef: str
       auditRef: 'learning-access-audit:list',
     }),
     listAuthorizedLearners: async () => ({ learners: [], auditRef: 'learning-access-audit:list' }),
+    listAuthorizedClasses: async () => ({ classes: [], auditRef: 'learning-access-audit:list' }),
     changeRelation: async () => {
       throw new LearningCoreError('dependency_unavailable', 'In-memory relation changes are not configured')
     },

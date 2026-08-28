@@ -40,6 +40,8 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 - 默认 `AI_LEARNING_ROUND_ENABLED !== 'true'` 时 handler 在任何 owner 或数据库调用前返回 `feature_disabled`，外层 HTTP 固定为 404。生产 `LearningRuntimeNestModule` 仅把该深 handler 装入既有 `RoutedLearningUnit`；根 `public/v1` 只增加轮次 read/execute 类型，不导出 Journey/Content/Teaching 的私有 Port。
 - 学生 HTTP 只转换本人稳定引用、追踪与幂等上下文；前端从既有课时页面进入 V1 AI 教练，资源层以 session epoch、AbortController 和 run key 丢弃旧响应，并把 active 或 preview-only 的服务端 `completionPath` 显示为可读学习路线。切换由服务端返回带 active round ref/version 的 `confirm_switch` action；前端 dialog 以 `Teleport` 隔离背景、打开时聚焦确认按钮、Tab/Shift+Tab 限于 dialog、Esc 取消并恢复触发按钮焦点；成功后若触发按钮已卸载则聚焦稳定的轮次面板。失败响应只严格解码白名单 recovery action：有 action 时唯一操作是“返回课时”，没有 action 才显示“重试”；不向 V1 聊天写入任何轮次状态。
 
+教师授权班级读取现由 `LearningAccess.listAuthorizedClasses` 统一拥有：`GET /api/teacher/authorized-classes` 只返回班主任可管理的活跃班级、活跃学生数与固定范围，保留零学生班级；它不从学生清单反推班级，也不暴露学生明细或通用班级 CRUD。
+
 ## 2. Module 权责与状态归属
 
 | Module | 当前唯一职责 | 当前拥有/修改的状态 | 对外 Interface | 允许依赖 | 当前问题 |

@@ -34,6 +34,17 @@ export type LearningAccessLearnerListState = {
   }>
 }
 
+export type LearningAccessClassListState = {
+  actorActive: boolean
+  actorRoles: ActorContext['role'][]
+  classes: Array<{
+    classRef: string
+    displayName: string
+    learnerCount: number
+    assignmentRole: 'head_teacher'
+  }>
+}
+
 export type LearningAccessBoundLearnerListState = {
   actorActive: boolean
   actorRoles: ActorContext['role'][]
@@ -47,5 +58,6 @@ export type LearningAccessBoundLearnerListState = {
 export interface LearningAccessRelations {
   inspect(actorRef: string, learnerRef: string): Promise<LearningAccessRelationState>
   listAuthorizedLearners(actorRef: string): Promise<LearningAccessLearnerListState>
+  listAuthorizedClasses(actorRef: string): Promise<LearningAccessClassListState>
   listBoundLearners(actorRef: string): Promise<LearningAccessBoundLearnerListState>
 }

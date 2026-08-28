@@ -46,7 +46,7 @@
 | TEST-CONTENT-002 | 未就绪、无权、处理失败和无效显式来源范围具有稳定且默认拒绝的结果；家长/教师不能因数字 ID 与学生重合而继承学生项目/班级教材绑定，显式用户/角色授权仍有效 | `content-supply-interface.spec.ts` | 已覆盖 |
 | TEST-CONTENT-003 | V2 LearningUnit 的 semantic、outline、section-location Ask 只经 ContentSupply 完成授权、就绪、检索模式和来源解析；缺失供给模块时失败关闭，document 级稳定来源经 HTTP 兼容为旧 `chunkId: 0` | `content-supply-ask.spec.ts`、`learning-unit-http-adapter.spec.ts` | 已覆盖 |
 | TEST-ACCESS-001 | 学生本人、已绑定家长和有效任课教师经同一 Interface 获得不同投影范围；伪造角色、禁用账号、未绑定和未特授管理员默认拒绝 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖（当前只激活画像读取） |
-| TEST-ACCESS-002 | 授权和拒绝都形成 AuditLog 引用；关系或审计存储故障不返回无审计 allow，且不泄露 Prisma 错误 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts` | 已覆盖 |
+| TEST-ACCESS-002 | 授权和拒绝都形成 AuditLog 引用；班主任授权班级（含零学生）只记录最终 classRefs；关系或审计存储故障不返回无审计 allow，且不泄露 Prisma 错误 | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`teacher-learning-projection-http-adapter.spec.ts` | 已覆盖 |
 | TEST-AUTH-ROLE-001 | 登录、刷新和角色切换只签发绑定服务端确认 `activeRole` 的双 Token；每请求复核角色，权限不跨角色；全部学生/家长 Controller 缺少或错配 activeRole 时失败关闭 | `auth-active-role.spec.ts`、`active-role.guard.spec.ts`、前端 `auth-active-role-session.spec.mjs` | 已覆盖 |
 | TEST-ACCESS-003 | 同 ID 双角色家长只以 `shared_self` 读取本人 guardian_summary，完全不查询 ParentChild；独立家长以 `guardian_binding` 保留多孩，公开清单携带 accessMode | `learning-access-interface.spec.ts`、`learning-access-prisma.spec.ts`、`family-learning-intervention-http.spec.ts` | 已覆盖 |
 | TEST-PROJECTION-001 | 学生、家长、教师读取同一 Insight 时只获得授权 scope；家长不见单证据计数/evidenceRefs，范围不可证失败关闭 | `learning-projection-interface.spec.ts`、`learning-projection-prisma.spec.ts`、`learning-core-public-interface.spec.ts` | 已覆盖 |

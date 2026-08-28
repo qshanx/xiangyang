@@ -399,6 +399,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
         learners: [],
       }),
       listBoundLearners: async () => { throw new Error('not_used') },
+      listAuthorizedClasses: async () => { throw new Error('not_used') },
     },
     {
       record: async entry => {
@@ -434,6 +435,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
         inspect: async () => { throw new Error('not_used') },
         listAuthorizedLearners: async () => { throw new Error('relation details') },
         listBoundLearners: async () => { throw new Error('not_used') },
+        listAuthorizedClasses: async () => { throw new Error('not_used') },
       },
       new InMemoryLearningAccessAudit(),
       UNUSED_RELATION_CHANGES,
@@ -447,6 +449,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
           learners: [],
         }),
         listBoundLearners: async () => { throw new Error('not_used') },
+        listAuthorizedClasses: async () => { throw new Error('not_used') },
       },
       { record: async () => { throw new Error('audit details') } },
       UNUSED_RELATION_CHANGES,
@@ -502,6 +505,9 @@ test('invalid requests fail before authorization dependencies are used', async (
           throw new Error('must not list invalid requests')
         },
         listBoundLearners: async () => {
+          throw new Error('must not list invalid requests')
+        },
+        listAuthorizedClasses: async () => {
           throw new Error('must not list invalid requests')
         },
       },
@@ -604,6 +610,9 @@ test('authorization hides relationship-store failures behind the same stable una
       listBoundLearners: async () => {
         throw new Error('relation query details')
       },
+      listAuthorizedClasses: async () => {
+        throw new Error('relation query details')
+      },
     },
     new InMemoryLearningAccessAudit(),
     UNUSED_RELATION_CHANGES,
@@ -673,4 +682,37 @@ test('disabled accounts and unaudited administrator access remain denied', async
     })
     assert.equal(decision.decision, 'deny')
   }
+})
+
+test('a head teacher lists authorized classes including an empty class through the public seam', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+      teachingClasses: [
+        { instructorRef: 'teacher:21', classRef: 'class:9', className: '二班', learnerCount: 0, assignmentRole: 'head_teacher' },
+        { instructorRef: 'teacher:21', classRef: 'class:5', className: '一班', learnerCount: 2, assignmentRole: 'head_teacher' },
+        { instructorRef: 'teacher:21', classRef: 'class:7', className: '无权班', learnerCount: 3, assignmentRole: 'subject' },
+      ],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const result = await access.listAuthorizedClasses({
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'teacher_class_context.read',
+    context: {
+      requestId: 'request:authorized-classes',
+      correlationId: 'correlation:authorized-classes',
+      occurredAt: '2026-08-28T08:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result, {
+    classes: [
+      { classRef: 'class:5', displayName: '一班', learnerCount: 2, accessScope: { role: 'head_teacher', coverage: 'class_summary' } },
+      { classRef: 'class:9', displayName: '二班', learnerCount: 0, accessScope: { role: 'head_teacher', coverage: 'class_summary' } },
+    ],
+    auditRef: 'learning-access-audit:1',
+  })
 })

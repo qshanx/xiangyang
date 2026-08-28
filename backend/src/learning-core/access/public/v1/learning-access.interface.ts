@@ -8,6 +8,7 @@ export type LearningAccessCapability =
   | 'guardian_wrong_question_summary.read'
   | 'parent_task_summary.read'
   | 'family_agreement.read'
+  | 'teacher_class_context.read'
 
 export type LearningAccessContext = {
   requestId: string
@@ -37,6 +38,24 @@ export type AuthorizedLearnerListResult = {
       className: string
     }>
   }>
+  auditRef: string
+}
+
+export type AuthorizedClassListQuery = {
+  actor: ActorContext
+  capability: 'teacher_class_context.read'
+  context: LearningAccessContext
+}
+
+export type AuthorizedTeachingClass = {
+  classRef: string
+  displayName: string
+  learnerCount: number
+  accessScope: { role: 'head_teacher'; coverage: 'class_summary' }
+}
+
+export type AuthorizedClassListResult = {
+  classes: AuthorizedTeachingClass[]
   auditRef: string
 }
 
@@ -145,6 +164,7 @@ export type GuardianRelationChange = {
 export interface LearningAccess {
   authorize(query: AuthorizationQuery): Promise<AuthorizationDecision>
   listAuthorizedLearners(query: AuthorizedLearnerListQuery): Promise<AuthorizedLearnerListResult>
+  listAuthorizedClasses(query: AuthorizedClassListQuery): Promise<AuthorizedClassListResult>
   listBoundLearners(query: BoundLearnerListQuery): Promise<BoundLearnerListResult>
   changeRelation(command: GuardianRelationChangeCommand): Promise<GuardianRelationChange>
 }

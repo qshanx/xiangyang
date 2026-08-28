@@ -1,6 +1,8 @@
 import type {
   AuthorizedLearnerListQuery,
   AuthorizedLearnerListResult,
+  AuthorizedClassListQuery,
+  AuthorizedClassListResult,
   BoundLearnerListQuery,
   BoundLearnerListResult,
   AuthorizationDecision,
@@ -98,6 +100,49 @@ export class LearningAccessHandler implements LearningAccess {
     }
   }
 
+  async listAuthorizedClasses(
+    query: AuthorizedClassListQuery,
+  ): Promise<AuthorizedClassListResult> {
+    this.assertValidClassListQuery(query)
+    try {
+      const relation = await this.relations.listAuthorizedClasses(query.actor.actorId)
+      const validActor = relation.actorActive && relation.actorRoles.includes('teacher')
+      if (!validActor) {
+        await this.audit.record({ query, decision: 'deny', classRefs: [] })
+        throw new LearningCoreError('forbidden', 'Teacher class context is not authorized')
+      }
+      const classes = relation.classes.flatMap(item => {
+        const displayName = item.displayName.trim()
+        if (
+          item.assignmentRole !== 'head_teacher'
+          || !isCanonicalNumericLearningRef(item.classRef, 'class')
+          || !displayName
+          || !Number.isSafeInteger(item.learnerCount)
+          || item.learnerCount < 0
+        ) return []
+        return [{
+          classRef: item.classRef,
+          displayName,
+          learnerCount: item.learnerCount,
+          accessScope: { role: 'head_teacher' as const, coverage: 'class_summary' as const },
+        }]
+      }).sort((left, right) => left.classRef.localeCompare(right.classRef))
+      const unique = new Set<string>()
+      if (classes.some(item => unique.has(item.classRef) || !unique.add(item.classRef))) {
+        throw new Error('learning_access_duplicate_authorized_class')
+      }
+      const auditRef = await this.audit.record({
+        query,
+        decision: 'allow',
+        classRefs: classes.map(item => item.classRef),
+      })
+      return { classes, auditRef }
+    } catch (error) {
+      if (error instanceof LearningCoreError && error.code === 'forbidden') throw error
+      throw new LearningAccessUnavailableError()
+    }
+  }
+
   async listBoundLearners(query: BoundLearnerListQuery): Promise<BoundLearnerListResult> {
     this.assertValidBoundLearnerListQuery(query)
     try {
@@ -168,6 +213,19 @@ export class LearningAccessHandler implements LearningAccess {
       !['learner_insight.read', 'parent_task_summary.read'].includes(query.capability)
       || query.actor.role !== 'parent'
       || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) {
+      throw new LearningAccessInvalidRequestError()
+    }
+  }
+
+  private assertValidClassListQuery(query: AuthorizedClassListQuery): void {
+    if (
+      query.capability !== 'teacher_class_context.read'
+      || query.actor.role !== 'teacher'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
       || !query.context.requestId.trim()
       || !query.context.correlationId.trim()
       || !this.isCanonicalUtcInstant(query.context.occurredAt)
