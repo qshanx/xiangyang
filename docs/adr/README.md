@@ -15,3 +15,4 @@
 | [0011](./0011-periodic-learning-summary-is-an-immutable-deep-module.md) | accepted | PeriodicLearningSummary 独立拥有不可变周期总结与角色快照 |
 | [0012](./0012-role-bound-session-and-shared-self-access.md) | accepted | 会话绑定 activeRole，共享账号通过 shared_self 授权 |
 | [0013](./0013-document-versioning-owns-immutable-document-generations.md) | accepted | DocumentVersioning 拥有不可变教材文档 generation；#106 B1 只 expand/dry-run，#107 才切写和激活 |
+| [0014](./0014-learning-asset-owns-private-chat-attachment-lifecycle.md) | accepted | LearningAsset 拥有私有聊天附件、单 usage 撤权与 intent-only cleanup；#49B 才接入会话 UoW |
