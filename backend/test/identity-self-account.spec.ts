@@ -1,0 +1,228 @@
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import * as bcrypt from 'bcryptjs'
+
+import {
+  IdentitySelfAccountService,
+  SelfAccountError,
+} from '../src/identity-self-account/identity-self-account.service'
+import { ParentSelfAccountController } from '../src/parent/parent-self-account.controller'
+
+const actor = { userId: 7, activeRole: 'parent' as const }
+const audit = { ipAddress: '127.0.0.1' }
+const user = {
+  id: 7,
+  username: 'shared-user',
+  name: '原姓名',
+  phone: null,
+  password: bcrypt.hashSync('Current123', 4),
+  tokenVersion: 3,
+  status: 1,
+  createdAt: new Date('2026-08-01T00:00:00.000Z'),
+}
+
+function createPrisma(options: { authorized?: boolean; password?: string; status?: number; auditFailure?: boolean } = {}) {
+  const audits: any[] = []
+  const writes: any[] = []
+  const operations: string[] = []
+  const currentUser = { ...user, password: options.password ?? user.password, status: options.status ?? user.status }
+  const tx = {
+    $executeRawUnsafe: async (query: string) => { operations.push(query); return 0 },
+    $queryRawUnsafe: async (query: string) => {
+      operations.push(query)
+      return query.includes('user_roles') ? options.authorized === false ? [] : [{ id: 4 }] : [{ id: user.id }]
+    },
+    user: {
+      findUnique: async () => ({ ...currentUser }),
+      update: async (args: any) => {
+        writes.push(args.data)
+        return { ...currentUser, ...args.data }
+      },
+    },
+    auditLog: { create: async (args: any) => {
+      if (options.auditFailure) throw new Error('audit unavailable')
+      audits.push(args.data)
+      return { id: audits.length }
+    } },
+  }
+  return {
+    audits,
+    writes,
+    operations,
+    $transaction: async (callback: (inner: typeof tx) => unknown) => {
+      const writeCount = writes.length
+      const auditCount = audits.length
+      try { return await callback(tx) } catch (error) {
+        writes.length = writeCount
+        audits.length = auditCount
+        throw error
+      }
+    },
+    user: { findUnique: async () => ({ ...currentUser }) },
+  }
+}
+
+test('IdentitySelfAccount exposes unknown write boundaries and audits a rejected exact-record payload without values', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.updateSelfProfile(actor, { name: '新姓名', unexpected: 'secret' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_invalid_request',
+  )
+
+  assert.deepEqual(prisma.audits, [{
+    userId: actor.userId,
+    auditType: 'identity_self_account',
+    targetType: 'user_account',
+    targetId: actor.userId,
+    action: 'self_account_request_rejected',
+    beforeValue: null,
+    afterValue: { reasonCode: 'unknown_field' },
+    ipAddress: '127.0.0.1',
+    isSuspicious: 0,
+  }])
+  assert.match(prisma.operations[0], /SET LOCAL lock_timeout/)
+  assert.match(prisma.operations[1], /FROM users .*FOR UPDATE/)
+  assert.match(prisma.operations[2], /FROM user_roles .*FOR UPDATE OF ur/)
+})
+
+test('revoked parent payload rejection is audited as account_forbidden after the same lock and role recheck', async () => {
+  const prisma = createPrisma({ authorized: false })
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.updateSelfProfile(actor, { unexpected: 'secret' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_forbidden',
+  )
+
+  assert.deepEqual(prisma.audits.map(item => item.afterValue), [{ reasonCode: 'account_forbidden' }])
+  assert.match(prisma.operations[0], /SET LOCAL lock_timeout/)
+  assert.match(prisma.operations[2], /FROM user_roles .*FOR UPDATE OF ur/)
+})
+
+test('profile update writes only changed safe fields and emits the exact redacted success audit schema', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  const result = await service.updateSelfProfile(actor, { name: '  新姓名  ', phone: '13800138000' }, audit)
+
+  assert.deepEqual(prisma.writes, [{ name: '新姓名', phone: '13800138000' }])
+  assert.deepEqual(prisma.audits, [{
+    userId: actor.userId,
+    auditType: 'identity_self_account',
+    targetType: 'user_account',
+    targetId: actor.userId,
+    action: 'self_account_profile_updated',
+    beforeValue: null,
+    afterValue: { changedFields: ['name', 'phone'] },
+    ipAddress: '127.0.0.1',
+    isSuspicious: 0,
+  }])
+  assert.deepEqual(result, { username: 'shared-user', name: '新姓名', phone: '13800138000', createdAt: '2026-08-01T00:00:00.000Z' })
+})
+
+test('valid profile no-op does not write User or fabricate a successful audit', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await service.updateSelfProfile(actor, { name: '原姓名' }, audit)
+
+  assert.deepEqual(prisma.writes, [])
+  assert.deepEqual(prisma.audits, [])
+})
+
+test('password change increments only password/tokenVersion and emits the exact redacted audit schema', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  assert.deepEqual(await service.changeSelfPassword(actor, { oldPassword: 'Current123', newPassword: 'NewPassword123' }, audit), { changed: true })
+  assert.equal(typeof prisma.writes[0].password, 'string')
+  assert.deepEqual(prisma.writes[0].tokenVersion, { increment: 1 })
+  assert.deepEqual(prisma.audits, [{
+    userId: actor.userId,
+    auditType: 'identity_self_account',
+    targetType: 'user_account',
+    targetId: actor.userId,
+    action: 'self_account_password_changed',
+    beforeValue: null,
+    afterValue: { passwordChanged: true },
+    ipAddress: '127.0.0.1',
+    isSuspicious: 0,
+  }])
+})
+
+test('invalid old password commits exactly one redacted rejection audit without writing User', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.changeSelfPassword(actor, { oldPassword: 'Wrong1234', newPassword: 'NewPassword123' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_invalid_credentials',
+  )
+  assert.deepEqual(prisma.writes, [])
+  assert.equal(prisma.audits.length, 1)
+  assert.equal(prisma.audits[0].action, 'self_account_request_rejected')
+  assert.deepEqual(prisma.audits[0].afterValue, { reasonCode: 'invalid_credentials' })
+})
+
+test('malformed stored password hash fails closed as account_unavailable without a credential audit', async () => {
+  const prisma = createPrisma({ password: 'damaged-hash' })
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.changeSelfPassword(actor, { oldPassword: 'Current123', newPassword: 'NewPassword123' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_unavailable',
+  )
+  assert.deepEqual(prisma.writes, [])
+  assert.deepEqual(prisma.audits, [])
+})
+
+test('successful profile data rolls back when its audit cannot commit', async () => {
+  const prisma = createPrisma({ auditFailure: true })
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.updateSelfProfile(actor, { name: '不得部分提交' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_unavailable',
+  )
+  assert.deepEqual(prisma.writes, [])
+  assert.deepEqual(prisma.audits, [])
+})
+
+test('rejection audit failure maps to account_unavailable instead of returning an unaudited validation error', async () => {
+  const prisma = createPrisma({ auditFailure: true })
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.updateSelfProfile(actor, { unexpected: 'secret' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_unavailable',
+  )
+  assert.deepEqual(prisma.writes, [])
+  assert.deepEqual(prisma.audits, [])
+})
+
+test('disabled parent read commits one redacted account_forbidden audit', async () => {
+  const prisma = createPrisma({ status: 0 })
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.readSelfAccount(actor, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_forbidden',
+  )
+  assert.deepEqual(prisma.audits.map(item => item.afterValue), [{ reasonCode: 'account_forbidden' }])
+})
+
+test('HTTP boundary refuses target-account references before the self-account module is called', () => {
+  let calls = 0
+  const controller = new ParentSelfAccountController({
+    readSelfAccount: async () => { calls++; return {} },
+    updateSelfProfile: async () => { calls++; return {} },
+    changeSelfPassword: async () => { calls++; return { changed: true } },
+  } as any)
+  const req = { user: { id: actor.userId }, ip: '127.0.0.1' }
+
+  assert.throws(() => controller.update(req, {}, { userId: 8 }))
+  assert.throws(() => controller.password(req, { id: '8' }, { oldPassword: 'Test1234', newPassword: 'Test12345' }))
+  assert.equal(calls, 0)
+})
