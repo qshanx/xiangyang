@@ -7,6 +7,7 @@ import type {
   PlanItemMaterializationResult,
 } from '../../implementation/intervention-ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import type { LearningCalendarPolicy } from '../../plan/public/v1'
 
 type DailyTaskRow = {
   id: number
@@ -41,6 +42,8 @@ type MaterializationTransaction = {
         description: string | null
         status: string
         taskDate: Date
+        learningLocalDate: string
+        learningTimezone: string
       }
     }): Promise<DailyTaskRow>
   }
@@ -82,6 +85,7 @@ export class PrismaPlanItemMaterializationProcessor implements PlanItemMateriali
     private readonly store: MaterializationStore,
     private readonly evidence: LearningEvidence,
     private readonly bindEvidenceTransaction: BindEvidenceTransaction,
+    private readonly calendarPolicy: LearningCalendarPolicy,
   ) {}
 
   async materialize(
@@ -93,6 +97,7 @@ export class PrismaPlanItemMaterializationProcessor implements PlanItemMateriali
     if (!Number.isFinite(taskDate.getTime())) {
       throw new LearningCoreError('invalid_command', '计划项物化日期无效')
     }
+    const calendarDate = await this.calendarPolicy.localDate({ learnerRef: request.learnerRef as `student:${number}`, occurredAt: taskDate.toISOString() })
     try {
       return await this.store.$transaction(async (transaction, rawTransaction) => {
         const existing = await transaction.studyTasksDaily.findFirst({
@@ -108,6 +113,8 @@ export class PrismaPlanItemMaterializationProcessor implements PlanItemMateriali
             description: request.description,
             status: 'pending',
             taskDate,
+            learningLocalDate: calendarDate.localDate,
+            learningTimezone: calendarDate.timezone,
           },
         })
         const result = existing

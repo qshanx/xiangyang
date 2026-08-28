@@ -8,6 +8,7 @@
 |---|---|---|---|
 | TEST-WRONG-SUMMARY-001 | 家长错题摘要必须先经专属 capability 授权；拒绝零 Source 调用，允许后的依赖异常统一 unavailable | `guardian-wrong-question-summary.spec.ts` | 已覆盖 |
 | TEST-PARENT-TASK-SUMMARY-001 | 家长任务摘要必须先经 `parent_task_summary.read` 授权；同一孩子的多家长见相同安全 item，deny/撤权零 source；AES-GCM destination/cursor 绑定 actor/role/learner/view，source-before-task、Prisma keyset/asOf/tie-breaker、受限 select 与前端 whitelist/epoch/abort 全部失败关闭 | `parent-task-summary.spec.ts`、`parent-task-summary-prisma.spec.ts`、前端 `parent-task-summaries.spec.mjs` | 已覆盖 |
+| TEST-PARENT-LEARNING-CALENDAR-001 | 月/日历只消费 LearningCalendarPolicy + Intervention restricted calendar reader；scope/cursor 的 expiry/revision/throughLocalDate、严格 query、DTO whitelist、Shanghai 本地日、稀疏 revision、任务 writer 和审计门闩均失败关闭 | `parent-task-summary.spec.ts`、`parent-task-summary-http.spec.ts`、`prisma-learning-task-scheduler.spec.ts`、`parent-learning-calendar-postgres.integration.spec.ts`、前端 `parent-learning-calendar.spec.mjs` | PostgreSQL 55472 专用库和 Sol Chromium 1440/390 已实际覆盖 |
 | TEST-TUTOR-001 | 学生只能读写自己的会话、消息、反馈和有权知识库 | `student-kb-access.spec.ts`、`student-v2-messages.spec.ts`、`student-v2-feedback.spec.ts` | 已覆盖 |
 | TEST-TUTOR-002 | V1/V2 会话创建、列表、更名、删除的当前差异不被抽取意外改写 | `tutor-compatibility.spec.ts` 锁定默认创建和 V1 软删/V2 硬删；其余列表/更名由现有 V1/V2 spec 保护 | 已覆盖 |
 | TEST-TUTOR-003 | V1 有消息后禁止切库，请求 KB 与会话 KB 不一致时返回稳定 409/errorCode | `student-kb-context-switch.spec.ts` | 已覆盖 |

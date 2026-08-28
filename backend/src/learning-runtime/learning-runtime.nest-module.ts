@@ -46,7 +46,7 @@ import { LearningRoundHandler } from '../learning-core/round/implementation/lear
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
-import { INTERVENTION, LEARNING_UNIT, LearningCoreError, type Intervention } from '../learning-core/public/v1'
+import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreError, type Intervention, type LearningCalendarPolicy } from '../learning-core/public/v1'
 
 @Global()
 @Module({
@@ -64,6 +64,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, type Intervention } fro
         chatCompletion: ChatCompletionPort,
         teachbackGatewayRouting: ChatGatewayRouting,
         learningRound: LearningRoundHandler,
+        calendarPolicy: LearningCalendarPolicy,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -88,7 +89,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, type Intervention } fro
           new TeachbackHandler(
             new LlmTeachbackEvaluator(prisma, llm, chatCompletion, teachbackGatewayRouting),
             evidence,
-            new PrismaLearningTaskScheduler(prisma),
+            new PrismaLearningTaskScheduler(prisma, calendarPolicy),
           ),
           new CorrectionHandler(new PrismaCorrectionAttemptProcessor(
             prisma as any,
@@ -175,6 +176,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, type Intervention } fro
         CHAT_COMPLETION_PORT,
         TEACHBACK_CHAT_GATEWAY_ROUTING,
         LearningRoundHandler,
+        LEARNING_CALENDAR_POLICY,
       ],
     },
   ],

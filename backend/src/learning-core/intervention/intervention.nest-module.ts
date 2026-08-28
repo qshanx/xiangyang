@@ -12,6 +12,8 @@ import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-m
 import { PrismaLearningEvidenceAdapter } from '../evidence/adapters/prisma-learning-evidence'
 import { LEARNING_EVIDENCE } from '../evidence/public/v1'
 import { LearningAccessNestModule } from '../access/learning-access.nest-module'
+import { LearningCalendarPolicyNestModule } from '../plan/learning-calendar-policy.nest-module'
+import { LEARNING_CALENDAR_POLICY, type LearningCalendarPolicy } from '../plan/public/v1'
 import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
 import { InterventionHandler } from '../implementation/intervention-handler'
 import { INTERVENTION } from '../public/v1'
@@ -30,20 +32,23 @@ import { PrismaContentAccessAdapter } from '../content/adapters/prisma-content-a
 import {
   PARENT_TASK_SUMMARY_REMINDER_READER,
   PARENT_TASK_SUMMARY_TASK_READER,
+  PARENT_TASK_CALENDAR_READER,
 } from './public/v1'
 import {
   PrismaParentTaskSummaryReminderReader,
   PrismaParentTaskSummaryTaskReader,
+  PrismaParentTaskCalendarReader,
 } from './adapters/prisma/prisma-parent-task-summary-readers'
 
 @Module({
-  imports: [LearningEvidenceNestModule, LearningAccessNestModule],
+  imports: [LearningEvidenceNestModule, LearningAccessNestModule, LearningCalendarPolicyNestModule],
   providers: [{
     provide: INTERVENTION,
     useFactory: (
       prisma: PrismaClient,
       evidence: PrismaLearningEvidenceAdapter,
       access: LearningAccess,
+      calendarPolicy: LearningCalendarPolicy,
     ) => (
       new InterventionHandler(new PrismaTaskCompletionProcessor(
         createPrismaTaskCompletionStore(prisma),
@@ -58,14 +63,16 @@ import {
           prisma as any,
           new PrismaContentAccessAdapter(prisma as any),
         ),
+        calendarPolicy,
       ),
       new PrismaPlanItemMaterializationProcessor(
         createPrismaPlanItemMaterializationStore(prisma),
         evidence,
         transaction => evidence.inTransaction(transaction),
+        calendarPolicy,
       ))
     ),
-    inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS],
+    inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS, LEARNING_CALENDAR_POLICY],
   }, {
     provide: PARENT_TASK_SUMMARY_REMINDER_READER,
     useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryReminderReader(prisma),
@@ -74,7 +81,11 @@ import {
     provide: PARENT_TASK_SUMMARY_TASK_READER,
     useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryTaskReader(prisma),
     inject: ['PRISMA'],
+  }, {
+    provide: PARENT_TASK_CALENDAR_READER,
+    useFactory: (prisma: PrismaClient) => new PrismaParentTaskCalendarReader(prisma),
+    inject: ['PRISMA'],
   }],
-  exports: [INTERVENTION, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER],
+  exports: [INTERVENTION, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER, PARENT_TASK_CALENDAR_READER],
 })
 export class InterventionNestModule {}

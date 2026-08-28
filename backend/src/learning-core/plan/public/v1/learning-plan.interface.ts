@@ -267,7 +267,23 @@ export type StudentChoiceOutcome = {
 
 export type LearningPlanOutcome = CommitPlanItemOutcome | FamilyAgreementOutcome | StudentChoiceOutcome
 
-export interface LearningPlan {
+/** LearningPlan 唯一的学习日期规则入口，角色端不得自行推导。 */
+export type LearningCalendarPolicyScope = {
+  timezone: string
+  todayLocalDate: string
+  /** The server-authoritative last calendar day. Clients must not infer this. */
+  throughLocalDate: string
+  earliestLocalDate: string
+  policyVersion: number
+  calendarRevision: number
+}
+
+export interface LearningCalendarPolicy {
+  scope(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<LearningCalendarPolicyScope>
+  localDate(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<{ localDate: string; timezone: string; dayStartAt: string }>
+}
+
+export interface LearningPlan extends LearningCalendarPolicy {
   read(query: LearnerTodayPlanQuery): Promise<LearnerTodayPlanProjection>
   read(query: GuardianActionCandidatesQuery): Promise<GuardianActionCandidatesProjection>
   read(query: LearnerFamilyAgreementsQuery): Promise<LearnerFamilyAgreementsProjection>

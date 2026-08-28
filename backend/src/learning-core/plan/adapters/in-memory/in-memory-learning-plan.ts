@@ -44,6 +44,7 @@ import { LearningPlanHandler } from '../../implementation/learning-plan-handler'
 import { samePlanItems, type PlanCandidate } from '../../implementation/plan-priority'
 
 export class InMemoryLearningPlanStore implements LearningPlanStore {
+  async readCalendarRevision(): Promise<number | null> { return 1 }
   private readonly versionsByDay = new Map<string, StoredPlanVersion[]>()
   private readonly agreements = new Map<string, StoredFamilyAgreement & {
     idempotencyKey: string
@@ -491,6 +492,11 @@ export class InMemoryLearningPlan implements LearningPlan {
   async dispatch(command: LearningPlanCommand): Promise<LearningPlanOutcome> {
     return this.handler.dispatch(command as CommitPlanItemCommand)
   }
+
+  async scope(input: { learnerRef: `student:${number}`; occurredAt: string }) {
+    return this.handler.scope(input)
+  }
+  async localDate(input: { learnerRef: `student:${number}`; occurredAt: string }) { return this.handler.localDate(input) }
 
   async handleEvidenceRecorded(event: unknown): Promise<void> {
     return this.handler.handleEvidenceRecorded(event as never)

@@ -13,7 +13,12 @@
       <p>有可访问的学习数据后，这里会显示任务、测评和知识点状态。</p>
     </div>
 
-    <template v-else-if="overview">
+    <div v-else-if="!overview" class="state-panel">
+      <h2>请选择要查看的孩子</h2>
+      <el-select v-model="selectedChildId" placeholder="选择孩子" @change="loadOverview()"><el-option v-for="child in children" :key="child.id" :label="child.name" :value="child.id" /></el-select>
+    </div>
+
+    <template v-else>
       <!-- ═══ 每周家书 HERO ═══ -->
       <header class="card p-hero">
         <div class="p-hero-head">
@@ -98,10 +103,31 @@
         <section class="surface task-section">
           <div class="section-heading">
             <div><h3>接下来要做什么</h3><p>任务由学习结果自动生成，也可以由学生自己完成。</p></div>
-            <el-button plain size="small" @click="openAgreementDialog">和孩子约定一个时间</el-button>
+            <div class="section-actions"><el-button plain size="small" @click="toggleCalendar">{{ calendar.open ? '返回待办' : '查看历史完成' }}</el-button><el-button v-if="!calendar.open" plain size="small" @click="openAgreementDialog">和孩子约定一个时间</el-button></div>
           </div>
 
-          <div v-if="overview.tasks.length" class="task-list">
+          <section v-if="calendar.open" class="calendar-panel" aria-label="历史学习完成日历">
+            <div v-if="calendarChildren.state.value === 'loading'" class="inline-empty">正在读取可查看的孩子…</div>
+            <div v-else-if="calendarChildren.state.value === 'failed'" class="inline-empty">孩子授权暂不可用，请重新打开。</div>
+            <div v-else-if="!calendarChildren.children.value.length" class="inline-empty">当前没有可查看的孩子。</div>
+            <template v-else>
+              <el-select :model-value="calendarChildId" placeholder="选择要查看的孩子" @update:model-value="selectCalendarChild"><el-option v-for="child in calendarChildren.children.value" :key="child.id" :label="child.name" :value="child.id" /></el-select>
+              <div v-if="!calendarChildId" class="inline-empty">请选择要查看的孩子。</div>
+              <template v-else>
+                <div class="calendar-controls"><el-input v-model="calendar.month" maxlength="7" placeholder="输入月份，如 2026-08" @input="calendarMonthChanged" /><el-button plain size="small" @click="openCalendar">读取月份</el-button></div>
+                <div v-if="calendar.loading" class="inline-empty">正在读取历史完成情况…</div>
+                <div v-else-if="calendar.failed" class="inline-empty">历史完成情况暂不可用，请重新打开。</div>
+                <div v-else-if="calendar.days.length" class="calendar-days"><button v-for="day in calendar.days" :key="day.localDate" type="button" class="calendar-day" @click="openCalendarDay(day.localDate)"><strong>{{ day.localDate.slice(-2) }}</strong><span>计划 {{ day.planned }} · 完成 {{ day.completed }} · 待完成 {{ day.pending }} · 已跳过 {{ day.skipped }}</span></button></div>
+                <div v-else class="inline-empty">本月没有学习任务。</div>
+                <div v-if="calendar.dayLoading" class="inline-empty">正在读取当天任务…</div>
+                <ul v-else-if="calendar.day && calendar.items.length" class="calendar-items"><li v-for="(item, index) in calendar.items" :key="index">{{ item.safeTitle }} · {{ item.status === 'completed' ? '已完成' : item.status === 'skipped' ? '已跳过' : '待完成' }}</li></ul>
+                <div v-else-if="calendar.day" class="inline-empty">当天没有学习任务。</div>
+                <el-button v-if="calendar.nextCursor && !calendar.dayLoading" plain size="small" @click="loadMoreCalendarDay">加载更多</el-button>
+              </template>
+            </template>
+          </section>
+
+          <div v-if="!calendar.open && overview.tasks.length" class="task-list">
             <article v-for="task in overview.tasks" :key="task.id" class="task-row">
               <div class="task-date">
                 <strong>{{ dayNumber(task.taskDate) }}</strong>
@@ -119,7 +145,7 @@
               </div>
             </article>
           </div>
-          <div v-else class="inline-empty">未来 7 天没有待办任务，先让孩子按自己的节奏学习。</div>
+          <div v-else-if="!calendar.open" class="inline-empty">未来 7 天没有待办任务，先让孩子按自己的节奏学习。</div>
         </section>
 
         <aside class="surface weak-section">
@@ -196,9 +222,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getChildLearningOverview, getParentChildren, sendTaskReminder } from '@/api/parent'
+import { getChildLearningOverview, getParentChildren, getParentLearningCalendar, getParentLearningCalendarDay, getParentTaskSummaryChildren, sendTaskReminder } from '@/api/parent'
 import { learningPlanHttpAdapter, newIdempotencyKey } from '@/api/learning-plan'
 import { guardianFamilyAgreementLoadFailedState, type GuardianActionCandidate, type GuardianFamilyAgreementItem } from '@/modules/learning-plan'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
@@ -206,6 +232,9 @@ import {
   describeBoundLearnerPresentation,
   type LearningAccessMode,
 } from '@/modules/learning-insight'
+import { createParentTaskCalendarResource, type CalendarDay, type CalendarItem } from '@/modules/parent-task-calendar'
+import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
+import { useAuthStore } from '@/stores'
 
 const loading = ref(true)
 const error = ref('')
@@ -217,6 +246,14 @@ type ParentDashboardLearner = {
 
 const children = ref<ParentDashboardLearner[]>([])
 const selectedChildId = ref<number>()
+const auth = useAuthStore()
+const calendarChildren = createParentTaskSummaryChildrenResource(signal => getParentTaskSummaryChildren(signal))
+const calendarChildId = calendarChildren.selectedChildId
+const calendarResource = createParentTaskCalendarResource(
+  input => getParentLearningCalendar(input.learnerId, input.month, input.signal),
+  input => getParentLearningCalendarDay(input.learnerId, input.localDate, input.calendarScope, input.cursor, input.signal),
+)
+const calendar = reactive({ open: false, month: '', day: '', loading: false, failed: false, dayLoading: false, days: [] as CalendarDay[], items: [] as CalendarItem[], scope: '', nextCursor: null as string | null })
 const overview = ref<any>(null)
 const reminderVisible = ref(false)
 const activeTask = ref<any>(null)
@@ -239,6 +276,7 @@ const familyAgreements = ref<{
 let dashboardRun = 0
 let overviewRun = 0
 let familyAgreementRun = 0
+let calendarRun = 0
 
 function payload<T>(response: any): T { return (response?.data || response) as T }
 function date(value: string) { return new Date(value) }
@@ -312,7 +350,9 @@ async function load() {
     if (!isCurrentDashboardRun(run, sessionEpoch)) return
     children.value = nextChildren
     if (children.value.length) {
-      selectedChildId.value ||= children.value[0].id
+      const shared = children.value.length === 1 && children.value[0].accessMode === 'shared_self'
+      selectedChildId.value = shared ? children.value[0].id : undefined
+      if (!selectedChildId.value) { overview.value = null; return }
       await loadOverview(run, sessionEpoch)
     }
   } catch (cause: any) {
@@ -323,8 +363,71 @@ async function load() {
   }
 }
 
+function clearCalendarState(close = false) {
+  ++calendarRun
+  calendarResource.clear()
+  calendar.open = close ? false : calendar.open
+  calendar.day = ''
+  calendar.loading = false
+  calendar.dayLoading = false
+  calendar.failed = false
+  calendar.days = []
+  calendar.items = []
+  calendar.scope = ''
+  calendar.nextCursor = null
+}
+
+function toggleCalendar() {
+  if (calendar.open) { clearCalendarState(true); calendarChildren.clear(); return }
+  if (auth.activeRole !== 'parent') { clearCalendarState(true); calendarChildren.clear(); return }
+  calendar.open = true
+  void calendarChildren.refresh()
+}
+function selectCalendarChild(value: number | null) { calendarChildren.select(value); clearCalendarState() }
+function calendarMonthChanged() { clearCalendarState() }
+
+async function openCalendar() {
+  if (!calendarChildId.value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(calendar.month)) { clearCalendarState(); calendar.failed = true; return }
+  const run = ++calendarRun
+  const childId = calendarChildId.value
+  const month = calendar.month
+  calendar.loading = true; calendar.failed = false
+  calendar.day = ''; calendar.items = []; calendar.nextCursor = null
+  await calendarResource.loadMonth({ activeRole: auth.activeRole, learnerId: childId, month })
+  if (run !== calendarRun || childId !== calendarChildId.value || month !== calendar.month || !calendar.open) return
+  calendar.loading = calendarResource.loading.value; calendar.failed = calendarResource.failed.value; calendar.days = [...calendarResource.days.value]; calendar.scope = calendarResource.scope.value; calendar.items = []; calendar.nextCursor = null
+  if (calendar.failed) calendarChildren.clear()
+}
+async function openCalendarDay(localDate: string) {
+  if (!calendarChildId.value || !calendar.scope) return
+  const run = ++calendarRun
+  const childId = calendarChildId.value
+  const month = calendar.month
+  const scope = calendar.scope
+  calendar.day = localDate; calendar.dayLoading = true; calendar.failed = false
+  await calendarResource.loadDay({ activeRole: auth.activeRole, learnerId: childId, month }, localDate)
+  if (run !== calendarRun || childId !== calendarChildId.value || month !== calendar.month || scope !== calendar.scope || calendar.day !== localDate || !calendar.open) return
+  syncCalendarDay()
+}
+async function loadMoreCalendarDay() {
+  if (!calendarChildId.value || !calendar.day || !calendar.nextCursor || !calendar.scope) return
+  const run = ++calendarRun
+  const childId = calendarChildId.value
+  const month = calendar.month
+  const day = calendar.day
+  const scope = calendar.scope
+  const cursor = calendar.nextCursor
+  calendar.dayLoading = true; calendar.failed = false
+  await calendarResource.loadDay({ activeRole: auth.activeRole, learnerId: childId, month }, day, cursor)
+  if (run !== calendarRun || childId !== calendarChildId.value || month !== calendar.month || day !== calendar.day || scope !== calendar.scope || cursor !== calendar.nextCursor || !calendar.open) return
+  syncCalendarDay()
+}
+function syncCalendarDay() { calendar.dayLoading = calendarResource.dayLoading.value; calendar.failed = calendarResource.failed.value; calendar.days = [...calendarResource.days.value]; calendar.scope = calendarResource.scope.value; calendar.items = [...calendarResource.items.value]; calendar.nextCursor = calendarResource.nextCursor.value; if (!calendar.scope) calendar.day = ''; if (calendar.failed) calendarChildren.clear() }
+
 async function loadOverview(expectedDashboardRun = dashboardRun, expectedSessionEpoch = captureSessionEpoch()) {
   if (!selectedChildId.value) return
+  clearCalendarState(true)
+  calendarChildren.clear()
   const run = ++overviewRun
   const childId = selectedChildId.value
   // 与 overview 同一上下文切换起点：先撤销旧卡片，再独立开始本票安全读取。
@@ -475,10 +578,14 @@ async function submitAgreement() {
 const unsubscribeSessionEpoch = subscribeSessionEpoch(() => {
   ++familyAgreementRun
   familyAgreements.value = guardianFamilyAgreementLoadFailedState()
+  clearCalendarState(true)
+  calendarChildren.clear()
 })
 
+watch(() => auth.activeRole, role => { if (role !== 'parent') { clearCalendarState(true); calendarChildren.clear() } })
+
 onMounted(load)
-onBeforeUnmount(unsubscribeSessionEpoch)
+onBeforeUnmount(() => { unsubscribeSessionEpoch(); calendarResource.dispose(); calendarChildren.dispose() })
 </script>
 
 <style scoped>
@@ -562,6 +669,11 @@ onBeforeUnmount(unsubscribeSessionEpoch)
 .family-agreement-row h4 { margin: 0; font-size: 15px; }.family-agreement-row p { margin: 5px 0 0; color: var(--color-text-secondary); font-size: 13px; }
 .agreement-times { display: grid; gap: 4px; text-align: right; color: var(--color-text-regular); font-size: 12px; white-space: nowrap; }
 .agreement-more { margin-top: 14px; }
+.section-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.calendar-panel { margin-top: 16px; border-top: 1px solid var(--color-border-light); padding-top: 14px; }
+.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; }
+.calendar-day { min-width: 0; text-align: left; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg-page); padding: 8px; color: var(--color-text-primary); cursor: pointer; }.calendar-day strong,.calendar-day span { display:block; }.calendar-day span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--color-text-secondary); }
+.calendar-items { margin: 12px 0 0; padding-left: 18px; display:grid; gap:6px; font-size:13px; }
 
 @media (max-width: 900px) {
   .content-grid { grid-template-columns: 1fr; }
@@ -577,6 +689,7 @@ onBeforeUnmount(unsubscribeSessionEpoch)
   .task-row { grid-template-columns: 46px minmax(0, 1fr); }
   .task-action { grid-column: 2; justify-content: flex-start; }
   .surface { padding: 17px; }
+  .calendar-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .family-agreement-row { display: grid; gap: 8px; }.agreement-times { text-align: left; white-space: normal; }
 }
 </style>

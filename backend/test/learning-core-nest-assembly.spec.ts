@@ -62,6 +62,7 @@ const prisma: any = {
       return { count: 1 }
     },
   },
+  learningCalendarRevision: { upsert: async () => ({ learnerId: 8, revision: 2 }) },
   learningPlanVersion: {
     findFirst: async () => null,
     create: async ({ data }: any) => ({
@@ -220,18 +221,20 @@ class FutureModule {}
 class TestApplicationModule {}
 
 test('a future Nest Module resolves ParentTaskSummary from LearningCoreNestModule', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const summary = application.get<ParentTaskSummary>(FUTURE_MODULE_PARENT_TASK_SUMMARY)
     assert.equal(typeof summary.list, 'function')
     assert.equal(typeof summary.read, 'function')
+    assert.equal(typeof summary.calendarMonth, 'function')
+    assert.equal(typeof summary.calendarDay, 'function')
   } finally {
     await application.close()
   }
 })
 
 test('a future Nest Module completes a lesson through LearnerCourseProgress', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const progress = application.get<LearnerCourseProgress>(FUTURE_MODULE_COURSE_PROGRESS)
     const outcome = await progress.complete({
@@ -256,7 +259,7 @@ test('a future Nest Module completes a lesson through LearnerCourseProgress', as
 })
 
 test('a future Nest Module resolves LearnerCourseJourney from LearningCoreNestModule', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const journey = application.get<LearnerCourseJourney>(FUTURE_MODULE_COURSE_JOURNEY)
     assert.deepEqual(await journey.read({ view: 'courses', actorRef: 'student:8' }), {
@@ -269,7 +272,7 @@ test('a future Nest Module resolves LearnerCourseJourney from LearningCoreNestMo
 })
 
 test('a future Nest Module resolves WrongQuestionBook from LearningCoreNestModule', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const book = application.get<WrongQuestionBook>(FUTURE_MODULE_WRONG_QUESTION_BOOK)
     assert.deepEqual(await book.list({ actorRef: 'student:8' }), { items: [] })
@@ -279,7 +282,7 @@ test('a future Nest Module resolves WrongQuestionBook from LearningCoreNestModul
 })
 
 test('a future Nest Module resolves Intervention from LearningCoreNestModule', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const evidenceCount = evidenceRows.length
     const outboxCount = outboxRows.length
@@ -305,7 +308,7 @@ test('a future Nest Module resolves Intervention from LearningCoreNestModule', a
 })
 
 test('a future Nest Module resolves ContentSupply from LearningCoreNestModule', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const contentSupply = application.get<ContentSupply>(FUTURE_MODULE_CONTENT_SUPPLY)
     assert.equal(typeof contentSupply.resolve, 'function')
@@ -315,7 +318,7 @@ test('a future Nest Module resolves ContentSupply from LearningCoreNestModule', 
 })
 
 test('a future Nest Module resolves ContentCatalog from LearningCoreNestModule', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const contentCatalog = application.get<ContentCatalog>(FUTURE_MODULE_CONTENT_CATALOG)
     assert.equal(typeof contentCatalog.listAvailable, 'function')
@@ -325,7 +328,7 @@ test('a future Nest Module resolves ContentCatalog from LearningCoreNestModule',
 })
 
 test('LearningCoreNestModule assembles the real learning-round owner capability', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const rounds = application.get(LearningRoundHandler)
     assert.equal(typeof rounds.read, 'function')
@@ -336,7 +339,7 @@ test('LearningCoreNestModule assembles the real learning-round owner capability'
 })
 
 test('a future Nest Module reads the learner today plan with the Prisma student choice source', async () => {
-  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: false })
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     choiceCandidateReads = 0
     const plan = application.get<LearningPlan>(FUTURE_MODULE_LEARNING_PLAN)

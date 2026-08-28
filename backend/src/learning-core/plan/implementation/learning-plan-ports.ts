@@ -159,6 +159,7 @@ export type RespondFamilyAgreementTransition = {
 }
 
 export interface LearningPlanStore {
+  readCalendarRevision(learnerRef: string): Promise<number | null>
   /** 读取某学生某本地日期的当前（最大版本号）计划版本。 */
   readCurrentVersion(request: {
     learnerRef: string

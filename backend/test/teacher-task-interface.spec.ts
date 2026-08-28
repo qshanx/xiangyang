@@ -177,7 +177,7 @@ function createHandler(
       access as any,
       undefined,
       undefined,
-      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }),
+      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }, { scope: async () => { throw new Error('not used') }, localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }) }),
     ),
     store,
     access,

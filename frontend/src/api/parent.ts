@@ -46,6 +46,14 @@ export function getParentTaskSummary(childId: number, destinationRef: string, si
   return request.get(`/parent/children/${childId}/task-summaries/destinations/${encodeURIComponent(destinationRef)}`, { signal })
 }
 
+export function getParentLearningCalendar(childId: number, month: string, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/learning-calendar`, { params: { month }, signal })
+}
+
+export function getParentLearningCalendarDay(childId: number, localDate: string, calendarScope: string, cursor?: string, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/learning-calendar/days/${localDate}`, { params: { calendarScope, ...(cursor ? { cursor } : {}) }, signal })
+}
+
 export function getStudentLearningReminders() {
   return request.get('/student/learning-reminders')
 }

@@ -123,7 +123,6 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
         if (currentTask.status !== 'completed') {
           throw new LearningCoreError('invalid_state', '当前任务状态不允许完成')
         }
-
         const taskType = this.readTaskType(currentTask.taskType)
         const sourceRecord = await this.findByTaskRef(transactionEvidence, request)
         if (sourceRecord) return this.replay(request, inputHash, sourceRecord)

@@ -10,7 +10,7 @@ import { PassportModule } from '@nestjs/passport'
 import { CommonModule } from '../src/common/common.module'
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard'
 import { ActiveRoleGuard } from '../src/auth/guards/active-role.guard'
-import { LEARNING_ACCESS, PARENT_TASK_SUMMARY, type LearningAccess, type ParentTaskSummary } from '../src/learning-core/public/v1'
+import { LearningCoreError, LEARNING_ACCESS, PARENT_TASK_SUMMARY, type LearningAccess, type ParentTaskSummary } from '../src/learning-core/public/v1'
 import { ParentTaskSummaryController } from '../src/parent/parent-task-summary.controller'
 
 test('parent task summary guards reach the real exceptions filter before the LearningCore handler', async () => {
@@ -22,6 +22,12 @@ test('parent task summary guards reach the real exceptions filter before the Lea
   const summary: ParentTaskSummary = {
     list: async () => { sourceReads += 1; return { items: [], cursor: null } },
     read: async () => { sourceReads += 1; throw new Error('not used') },
+    calendarMonth: async query => {
+      if (query.month === '2026-07') throw new LearningCoreError('invalid_state', '日历已更新')
+      if (query.month === '2026-06') throw new LearningCoreError('dependency_unavailable', '日历暂不可用')
+      return { days: [], calendarScope: 'opaque-scope' }
+    },
+    calendarDay: async () => ({ items: [], nextCursor: null }),
   }
   const access: LearningAccess = {
     authorize: async () => { throw new Error('not used') },
@@ -53,7 +59,7 @@ test('parent task summary guards reach the real exceptions filter before the Lea
   try {
     await app.listen(0, '127.0.0.1')
     const address = app.getHttpServer().address() as AddressInfo
-    const url = `http://127.0.0.1:${address.port}/api/parent/task-summary-children`
+    const url = `http://127.0.0.1:${address.port}/api/parent/children/8/learning-calendar?month=2026-08`
     for (const [token, status] of [[undefined, 401], [new JwtService({ secret: jwtSecret }).sign({ sub: 2, username: 'student2', type: 'access', activeRole: 'student', tver: 1 }), 403]] as const) {
       const response = await fetch(url, { headers: token ? { authorization: `Bearer ${token}` } : {} })
       const body = await response.json() as Record<string, unknown>
@@ -61,6 +67,19 @@ test('parent task summary guards reach the real exceptions filter before the Lea
       assert.equal(body.code, status)
       assert.equal(body.data, null)
       assert.equal(body.errorCode, undefined)
+      assert.equal(response.headers.get('cache-control'), 'private, no-store')
+    }
+    const parentToken = new JwtService({ secret: jwtSecret }).sign({ sub: 1, username: 'parent1', type: 'access', activeRole: 'parent', tver: 1 })
+    const calendar = await fetch(`http://127.0.0.1:${address.port}/api/parent/children/8/learning-calendar?month=2026-08`, { headers: { authorization: `Bearer ${parentToken}` } })
+    assert.equal(calendar.status, 200)
+    assert.equal(calendar.headers.get('cache-control'), 'private, no-store')
+    const invalidCalendar = await fetch(`http://127.0.0.1:${address.port}/api/parent/children/8/learning-calendar?month=2026-13`, { headers: { authorization: `Bearer ${parentToken}` } })
+    assert.equal(invalidCalendar.status, 400)
+    assert.equal(invalidCalendar.headers.get('cache-control'), 'private, no-store')
+    for (const [month, status] of [['2026-07', 409], ['2026-06', 503]] as const) {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/parent/children/8/learning-calendar?month=${month}`, { headers: { authorization: `Bearer ${parentToken}` } })
+      assert.equal(response.status, status)
+      assert.equal(response.headers.get('cache-control'), 'private, no-store')
     }
     assert.equal(sourceReads, 0)
   } finally {

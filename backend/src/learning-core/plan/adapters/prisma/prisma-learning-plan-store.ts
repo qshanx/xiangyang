@@ -224,6 +224,17 @@ const GUARDIAN_SNAPSHOT_ITEM_SELECT = {
 } as const
 
 export class PrismaLearningPlanStore implements LearningPlanStore {
+  async readCalendarRevision(learnerRef: string): Promise<number | null> {
+    const learnerId = this.learnerId(learnerRef)
+    try {
+      const row = await (this.store as any).learningCalendarRevision.findUnique({
+        where: { learnerId }, select: { revision: true },
+      }) as { revision: number } | null
+      return row?.revision ?? null
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '学习日历版本暂时无法读取')
+    }
+  }
   constructor(private readonly store: PlanStore) {}
 
   async readCurrentVersion(request: {

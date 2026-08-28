@@ -58,7 +58,7 @@ type PrismaStore = {
     create(args: unknown): Promise<PrismaFeedback>
   }
   studyTasksDaily: {
-    createMany(args: unknown): Promise<unknown>
+    createMany(args: unknown): Promise<{ count: number }>
     findMany(args: unknown): Promise<Array<{
       id: number
       userId: number
@@ -220,7 +220,7 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
           commandFingerprint: true,
         },
       }),
-      createDailyTasks: input => transaction.studyTasksDaily.createMany({ data: input, skipDuplicates: true }).then(() => undefined),
+      createDailyTasks: input => transaction.studyTasksDaily.createMany({ data: input, skipDuplicates: true }).then(result => result.count),
       recordEvidence: (
         facts: LearningEvidenceFact[],
         context: LearningEvidenceRecordContext,

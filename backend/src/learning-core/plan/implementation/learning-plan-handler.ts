@@ -37,6 +37,7 @@ import {
   localDayBoundsUtc,
   resolveLearningTimezone,
 } from './local-learning-date'
+import { LearningCalendarPolicyHandler } from './learning-calendar-policy-handler'
 import {
   prioritizeCandidates,
   samePlanItems,
@@ -70,6 +71,7 @@ type DayContext = {
 }
 
 export class LearningPlanHandler implements LearningPlan {
+  private readonly calendarPolicy: LearningCalendarPolicyHandler
   constructor(
     private readonly store: LearningPlanStore,
     private readonly candidateSources: PlanCandidateSource[],
@@ -78,7 +80,7 @@ export class LearningPlanHandler implements LearningPlan {
     private readonly guardianCursor = new GuardianFamilyAgreementCursorCodec(
       process.env.GUARDIAN_FAMILY_AGREEMENT_CURSOR_SECRET,
     ),
-  ) {}
+  ) { this.calendarPolicy = new LearningCalendarPolicyHandler(store) }
 
   async read(query: LearnerTodayPlanQuery): Promise<LearnerTodayPlanProjection>
   async read(query: GuardianActionCandidatesQuery): Promise<GuardianActionCandidatesProjection>
@@ -105,6 +107,14 @@ export class LearningPlanHandler implements LearningPlan {
     if (command.type === 'propose_family_agreement') return this.proposeFamilyAgreement(command)
     if (command.type === 'select_plan_candidate') return this.selectPlanCandidate(command)
     return this.respondFamilyAgreement(command)
+  }
+
+  async scope(input: { learnerRef: `student:${number}`; occurredAt: string }) {
+    return this.calendarPolicy.scope(input)
+  }
+
+  async localDate(input: { learnerRef: `student:${number}`; occurredAt: string }) {
+    return this.calendarPolicy.localDate(input)
   }
 
   /**

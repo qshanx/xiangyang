@@ -363,7 +363,8 @@ interface LearnerCourseProgress {
 
 ### ParentTaskSummary v1
 
-- 根 `learning-core/public/v1` 导出 `PARENT_TASK_SUMMARY`、`ParentTaskSummary` 与 Intervention 的两个只读 Port。公开列表只返回 `safeTitle`、`lastReminderAt` 与 `{ kind: 'parent_task_summary', ref }`；详情额外只返回 canonical taskType/status/plannedAt/dueAt。任何 raw taskRef、reminder parentId、message/reply、标题和描述均不属于 DTO、URL 或 cursor。
+- 根 `learning-core/public/v1` 导出 `PARENT_TASK_SUMMARY`、`ParentTaskSummary` 与 Intervention 的三个只读 Port（reminder、当前任务、calendar）。公开列表只返回 `safeTitle`、`lastReminderAt` 与 `{ kind: 'parent_task_summary', ref }`；详情额外只返回 canonical taskType/status/plannedAt/dueAt。任何 raw taskRef、reminder parentId、message/reply、标题和描述均不属于 DTO、URL 或 cursor。
+- `GET /parent/children/:childId/learning-calendar?month=YYYY-MM` 只接受 `month` 这一个 query key，返回 `{ days: [{ localDate, planned, completed, pending, skipped }], calendarScope }`；日期路由只接受 `calendarScope` 与可选 opaque cursor，固定 50 条 keyset。两路成功或失败均 `Cache-Control: private, no-store`，不含 taskRef、destination、标题说明或写入参数；scope/cursor 绑定 revision 与服务器固化 `throughLocalDate`，过期、revision 或可用日变化返回稳定错误并要求重读月摘要。
 - `GET /parent/task-summary-children` 以同一 capability 返回可选择的授权孩子；`GET /parent/children/:childId/task-summaries?cursor=` 与 `GET /parent/children/:childId/task-summaries/destinations/:destinationRef` 都要求可信 `activeRole=parent`。handler 的 deny 为 `not_found:404`，失效/篡改 token 为 `invalid_command:400`，授权或 source/task 完整性故障为 `dependency_unavailable:503`；guard 前 401/403 仍沿既有非 LearningCore envelope。
 - destination/cursor 是 actor/role/learner/view 绑定的 AES-GCM token。列表固定 20 条，以首次 `asOf` 和 `sentAt DESC,dailyTaskId DESC` tuple keyset 翻页；详情先验证 reminder source，再读取 task。`StudyTasksDaily.taskDate` 是 plannedAt，teacher_assignment 仅在 publication scheduledFor 一致时给 dueAt，其他任务 dueAt 为 null。
 
