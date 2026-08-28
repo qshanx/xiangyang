@@ -1,6 +1,7 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common'
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { ACTIVE_ROLE_KEY } from '../decorators/active-role.decorator'
+import { activeRoleForbidden } from '../auth-errors'
 
 @Injectable()
 export class ActiveRoleGuard implements CanActivate {
@@ -21,7 +22,7 @@ export class ActiveRoleGuard implements CanActivate {
 
     const user = context.switchToHttp().getRequest().user
     if (!user?.activeRole || user.activeRole !== requiredRole) {
-      throw new ForbiddenException('当前登录角色无权访问该角色端')
+      throw activeRoleForbidden()
     }
     return true
   }

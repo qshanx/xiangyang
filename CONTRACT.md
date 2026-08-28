@@ -98,6 +98,21 @@
 
 ## 当前家长授权投影契约：`/api/parent`
 
+### 当前本人账户契约：`/api/parent/account`
+
+三条路由仅接受经 access Token 确认且 `activeRole=parent` 的当前用户；不接受 path/query/body 中任何目标用户标识，且只由 `IdentitySelfAccount` 使用受信任 actor 的 `userId` 读写本人。
+
+| Method | Path | 请求 | `data` payload / 语义 |
+|---|---|---|---|
+| GET | `/account` | 无 body、空 query | 精确 `{ username, name, phone: string \| null, createdAt }`；存量非空不规范手机号照实只读 |
+| PATCH | `/account` | exact partial `{ name?: string, phone?: string }` | `name` trim 后为 1–100 字符；phone 必须为大陆 11 位；未知字段、空对象、数组/null 或畸形值拒绝。成功返回同一精确投影；有效 no-op 不写 User、不更新时间、不写成功审计 |
+| POST | `/account/password` | exact `{ oldPassword, newPassword }` | 新密码为 8–100 字符且至少包含字母、数字；成功只返回精确 `{ changed: true }`，不签发 Token |
+
+- PATCH 与改密的公开写边界均为 `unknown`，只有 `IdentitySelfAccount` 可运行时解码；Controller 不预读字段或使用 DTO transform。含 `id`、`userId` 或 `targetUserId` 的请求在 HTTP 边界拒绝且不调用 Module。
+- Module 在短 PostgreSQL 事务内按 `User → parent UserRole` 锁序执行，且任一业务行锁前 `SET LOCAL lock_timeout = '1500ms'`。锁、死锁、序列化、密码/hash、User 或审计依赖故障不重试，返回 503 `account_unavailable`，不得留下部分 User/UserRole/AuditLog 写入。
+- 审计只允许三种 exact schema：资料成功 `self_account_profile_updated/{ changedFields }`，改密成功 `self_account_password_changed/{ passwordChanged: true }`，Module 拒绝 `self_account_request_rejected/{ reasonCode }`；固定 actor/target 为本人、`auditType=identity_self_account`、`targetType=user_account`，合法 IPv4/IPv6 才写 IP。姓名、手机号、密码、hash、tokenVersion、未知字段、原始 body 和 request/correlation metadata 一律省略。
+- 失败 envelope 的稳定语义为：认证无效 401 `auth_session_invalid`；认证依赖不可用 503 `auth_unavailable`；非 parent activeRole 403 `active_role_forbidden`；Module 请求无效 400 `account_invalid_request`；旧密码无效 401 `account_invalid_credentials`；角色/账号复核失败 403 `account_forbidden`；账户依赖或审计不可用 503 `account_unavailable`。稳定 message 分别为“登录状态已失效，请重新登录 / 认证服务暂不可用 / 当前角色无权访问 / 账户资料请求无效 / 账户凭据无效 / 当前角色无权管理账户 / 账户服务暂不可用”。
+
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |

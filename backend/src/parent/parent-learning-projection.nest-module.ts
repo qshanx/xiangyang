@@ -2,9 +2,11 @@ import { Module } from '@nestjs/common'
 import { LearningCoreNestModule } from '../learning-core/learning-core.nest-module'
 import { ParentLearningProjectionController } from './parent-learning-projection.controller'
 import { ParentTaskSummaryController } from './parent-task-summary.controller'
+import { ParentSelfAccountController } from './parent-self-account.controller'
+import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 
 @Module({
-  imports: [LearningCoreNestModule],
-  controllers: [ParentLearningProjectionController, ParentTaskSummaryController],
+  imports: [LearningCoreNestModule, IdentitySelfAccountNestModule],
+  controllers: [ParentLearningProjectionController, ParentTaskSummaryController, ParentSelfAccountController],
 })
 export class ParentLearningProjectionNestModule {}
