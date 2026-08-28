@@ -117,6 +117,8 @@
 |---|---|---|---|
 | GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |
 | GET | `/learning-children` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部经 `LearningAccess.listBoundLearners` 返回稳定引用、姓名、`shared_self \| guardian_binding` 和审计引用。共享账号只返回同 ID 本人且不查亲子关系；独立家长返回有效绑定多孩 |
+| GET | `/guardian-relations` | 无 query/body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；经 `LearningAccess.listGuardianRelationManagement` 返回 `shared_self`（无关系数组）或 `guardian_binding` 的 `{ relationRef, displayName, relationshipLabel? }[]`。只列启用家长与启用学生之间的 active 关系，按数值 relationRef 稳定排序，不暴露内部用户、孩子或审计表 ID |
+| DELETE | `/guardian-relations/:relationRef` | canonical `guardian-relation:<positive-safe-int>`；无 query/body；必须传 1—100 字符 `Idempotency-Key`，可传追踪头 | 仅解绑当前独立家长名下的 active 关系；成功返回 `{ relationRef, status:'unbound', auditRef, replayed }`。非法命令 400 `invalid_command`，关系已撤权 403 `access_revoked`，幂等冲突 409 `idempotency_conflict`，依赖不可用 503 `dependency_unavailable` |
 | GET | `/children/:childId/learning-insight` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；内部以 `parent:<id>` 和 `student:<childId>` 调用 `LearningProjection.read`。`shared_self` 只允许相同 ID，`guardian_binding` 要求有效绑定；两者都只返回 `guardian_summary`，越权统一拒绝 |
 | GET | `/children/:childId/wrong-question-summary` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent`；先经 `guardian_wrong_question_summary.read` 授权。成功只含孩子姓名、学科/知识点、待订正/已订正去重数和 UTC 时间；授权后数据异常固定为 `{ freshness: 'unavailable', subjects: [] }`，不泄露 ID、题目或依赖细节 |
 | GET | `/children/:childId/action-candidates` | 正整数 `childId` 路径参数；可传 `X-Request-Id`、`X-Correlation-Id` | 仅 `activeRole=parent` 可请求；经 `LearningPlan.read({ view: 'guardian_action_candidates' })` 返回当前可约定的稳定候选。`shared_self` 只允许相同 ID 且不查亲子关系，`guardian_binding` 要求有效绑定 |
@@ -565,6 +567,8 @@ interface LearnerInsightReader {
 interface LearningAccess {
   authorize(query: AuthorizationQuery): Promise<AuthorizationDecision>
   listAuthorizedClasses(query: AuthorizedClassListQuery): Promise<AuthorizedClassListResult>
+  listGuardianRelationManagement(query: GuardianRelationManagementQuery): Promise<GuardianRelationManagementResult>
+  unbindGuardianRelation(command: UnbindGuardianRelationCommand): Promise<UnbindGuardianRelationResult>
 }
 ```
 
@@ -572,6 +576,8 @@ interface LearningAccess {
 - 生产 Adapter 仍核对账号启用状态和数据库实际角色。仅学生本人获得 `learner_full`；同一用户 ID 同时拥有启用的学生/家长角色时，以 `accessMode=shared_self` 只授权本人 `guardian_summary` 且不查询关系表；存在有效关系的独立家长以 `accessMode=guardian_binding` 获得 `guardian_summary`；教师最多获得 `instructor_summary`，并必须携带可验证的班级/学科 assignment 与 `learning_summary_without_private_content` 字段策略。
 - `BoundLearnerListResult.learners[]` 稳定返回 `{ learnerRef, displayName, accessMode }`。#19 FamilyAgreement 必须沿用 `parent:<id> → student:<id>`：`shared_self` 两个数字 ID 相同且不得创建 `ParentChild/GuardianRelationState/Event`；`guardian_binding` 继续依赖关系生命周期。
 - 存量 `ParentChild` 已回填为 active 兼容投影；新关系通过 `LearningAccess.changeRelation` 的申请、学生/管理员确认或拒绝、解绑状态机变更。待确认不授权，解绑后兼容投影立即失效。
+- 家长管理清单只返回 active、双方账号启用且拥有对应 `parent/student` 角色的绑定，并按 relationRef 数值稳定排序；同 ID 双角色固定返回 `shared_self` 且不暴露可解绑目标。管理解绑必须 receipt-first，并以关系版本 CAS 同事务写状态、事件与兼容投影；同键同指纹可重放，不同指纹稳定冲突。
+- `backend/scripts/audit-guardian-relation-lifecycle.ts` 是只读发布审计：核对 state/event 连续版本与合法 from/to、active 兼容投影一致性、receipt 指纹/结果和 migration baseline 唯一有效性；不修复或写入业务表。本票无 Schema migration。
 - 任课教师班级范围由 `ClassTeacher + 启用 Class + 启用 ClassStudent` 证明。当前生产 Adapter 只允许 `head_teacher` 的班级摘要；现有 `TeacherProfile.subjects` 只是全局教师学科列表，不能证明具体班级的任课学科，因此 `subject`、`assistant` 在新增可审计的班级—教师—学科关系前默认拒绝。单一教学项目关系不会自动扩大为对学生全部画像的访问。
 - 允许和拒绝都追加 `AuditLog`，决策返回不透明 `auditRef`。拒绝理由固定为 `not_authorized`，不用“学生不存在”“未绑定”等差异结果暴露关系。
 - `authorize` 与其他既有用例中，非规范 actor/learner 引用、未知 capability、空追踪标识或不能按 UTC ISO 毫秒格式完整往返的时间仍在访问任何存储前抛出 `LEARNING_ACCESS_INVALID_REQUEST`；这是受信任调用方编程错误，不是可忽略的 deny 决策。

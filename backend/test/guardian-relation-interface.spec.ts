@@ -308,6 +308,10 @@ test('invalid relationship labels are rejected before a relation adapter is call
         adapterCalls += 1
         throw new Error('must not be called')
       },
+      unbindManaged: async () => {
+        adapterCalls += 1
+        throw new Error('must not be called')
+      },
     },
   )
 
@@ -331,4 +335,27 @@ test('invalid relationship labels are rejected before a relation adapter is call
     ),
   )
   assert.equal(adapterCalls, 0)
+})
+
+test('management lists only active owned relations and managed unbind is replay-safe', async () => {
+  const relations = new InMemoryLearningAccessRelations({
+    actors: [
+      { actorRef: 'parent:12', roles: ['parent'], active: true },
+      { actorRef: 'student:8', roles: ['student'], active: true },
+    ],
+    learners: [{ learnerRef: 'student:8', displayName: '小林', active: true }],
+    guardianBindings: [{ guardianRef: 'parent:12', learnerRef: 'student:8' }],
+  })
+  const audit = new InMemoryLearningAccessAudit()
+  const access = new LearningAccessHandler(relations, audit, relations)
+  const context = { requestId: 'request:management', correlationId: 'correlation:management', occurredAt: '2026-08-28T00:00:00.000Z' }
+  assert.deepEqual(await access.listGuardianRelationManagement({ actor: { actorId: 'parent:12', role: 'parent' }, context }), {
+    mode: 'guardian_binding', relations: [{ relationRef: 'guardian-relation:1', displayName: '小林' }], auditRef: 'learning-access-audit:1',
+  })
+  const first = await access.unbindGuardianRelation({ actor: { actorId: 'parent:12', role: 'parent' }, relationRef: 'guardian-relation:1', context: { ...context, idempotencyKey: 'unbind:1' } })
+  assert.equal(first.outcome, 'unbound')
+  const replay = await access.unbindGuardianRelation({ actor: { actorId: 'parent:12', role: 'parent' }, relationRef: 'guardian-relation:1', context: { ...context, idempotencyKey: 'unbind:1' } })
+  assert.deepEqual(replay, { ...first, replayed: true })
+  const revoked = await access.unbindGuardianRelation({ actor: { actorId: 'parent:12', role: 'parent' }, relationRef: 'guardian-relation:1', context: { ...context, idempotencyKey: 'unbind:2' } })
+  assert.equal(revoked.outcome, 'access_revoked')
 })

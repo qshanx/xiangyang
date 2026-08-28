@@ -13,7 +13,10 @@ import { ParentLearningProjectionController } from '../src/parent/parent-learnin
 const UNUSED_ACCESS: LearningAccess = {
   authorize: async () => { throw new Error('not used') },
   listAuthorizedLearners: async () => { throw new Error('not used') },
+  listAuthorizedClasses: async () => { throw new Error('not used') },
   listBoundLearners: async () => { throw new Error('not used') },
+  listGuardianRelationManagement: async () => { throw new Error('not used') },
+  unbindGuardianRelation: async () => { throw new Error('not used') },
   changeRelation: async () => { throw new Error('not used') },
 }
 
@@ -104,6 +107,7 @@ test('a parent lists bound children through LearningAccess before choosing a rep
   const access: LearningAccess = {
     authorize: async () => { throw new Error('not used') },
     listAuthorizedLearners: async () => { throw new Error('not used') },
+    listAuthorizedClasses: async () => { throw new Error('not used') },
     listBoundLearners: async query => {
       queries.push(query)
       return {
@@ -115,6 +119,8 @@ test('a parent lists bound children through LearningAccess before choosing a rep
         auditRef: 'learning-access-audit:73',
       }
     },
+    listGuardianRelationManagement: async () => { throw new Error('not used') },
+    unbindGuardianRelation: async () => { throw new Error('not used') },
     changeRelation: async () => { throw new Error('not used') },
   }
   const controller = new ParentLearningProjectionController({
@@ -153,10 +159,13 @@ test('the bound-child Adapter rejects a non-parent before reading the list', asy
   const access: LearningAccess = {
     authorize: async () => { throw new Error('not used') },
     listAuthorizedLearners: async () => { throw new Error('not used') },
+    listAuthorizedClasses: async () => { throw new Error('not used') },
     listBoundLearners: async () => {
       listCalls += 1
       throw new Error('must not be called')
     },
+    listGuardianRelationManagement: async () => { throw new Error('not used') },
+    unbindGuardianRelation: async () => { throw new Error('not used') },
     changeRelation: async () => { throw new Error('not used') },
   }
   const controller = new ParentLearningProjectionController({

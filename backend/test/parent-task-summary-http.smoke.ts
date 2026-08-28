@@ -35,7 +35,10 @@ test('parent task summary guards reach the real exceptions filter before the Lea
   const access: LearningAccess = {
     authorize: async () => { throw new Error('not used') },
     listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:smoke' }),
+    listAuthorizedClasses: async () => ({ classes: [], auditRef: 'audit:smoke' }),
     listBoundLearners: async () => ({ learners: [], auditRef: 'audit:smoke' }),
+    listGuardianRelationManagement: async () => { throw new Error('not used') },
+    unbindGuardianRelation: async () => { throw new Error('not used') },
     changeRelation: async () => { throw new Error('not used') },
   }
   const prisma = { user: { findUnique: async ({ where }: { where: { id: number } }) => ({

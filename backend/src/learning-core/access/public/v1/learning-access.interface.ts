@@ -135,6 +135,15 @@ export type AuthorizationDecision =
 
 export type GuardianRelationshipLabel = 'father' | 'mother' | 'guardian' | 'other'
 
+export type GuardianRelationManagementQuery = { actor: { actorId: string; role: 'parent' }; context: LearningAccessContext }
+export type GuardianRelationManagementResult =
+  | { mode: 'shared_self'; auditRef: string }
+  | { mode: 'guardian_binding'; relations: Array<{ relationRef: string; displayName: string; relationshipLabel?: GuardianRelationshipLabel }>; auditRef: string }
+export type UnbindGuardianRelationCommand = { actor: { actorId: string; role: 'parent' }; relationRef: string; context: LearningAccessContext & { idempotencyKey: string } }
+export type UnbindGuardianRelationResult =
+  | { outcome: 'unbound'; relationRef: string; auditRef: string; replayed: boolean }
+  | { outcome: 'access_revoked'; auditRef: string }
+
 export type GuardianRelationChangeCommand = {
   action:
     | 'request_guardian_binding'
@@ -166,5 +175,7 @@ export interface LearningAccess {
   listAuthorizedLearners(query: AuthorizedLearnerListQuery): Promise<AuthorizedLearnerListResult>
   listAuthorizedClasses(query: AuthorizedClassListQuery): Promise<AuthorizedClassListResult>
   listBoundLearners(query: BoundLearnerListQuery): Promise<BoundLearnerListResult>
+  listGuardianRelationManagement(query: GuardianRelationManagementQuery): Promise<GuardianRelationManagementResult>
+  unbindGuardianRelation(command: UnbindGuardianRelationCommand): Promise<UnbindGuardianRelationResult>
   changeRelation(command: GuardianRelationChangeCommand): Promise<GuardianRelationChange>
 }

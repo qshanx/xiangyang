@@ -2,6 +2,7 @@ export type LearningCoreErrorCode =
   | 'unauthenticated'
   | 'feature_disabled'
   | 'forbidden'
+  | 'access_revoked'
   | 'invalid_command'
   | 'not_found'
   | 'invalid_state'

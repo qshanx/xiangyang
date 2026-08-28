@@ -23,7 +23,7 @@ const reminder: ParentTaskReminderFact = { taskRef: 'daily-task:10', sentAt: '20
 const task: ParentTaskCurrentFact = { taskRef: 'daily-task:10', taskType: 'practice', status: 'pending', plannedAt: '2026-08-28T00:00:00.000Z', dueAt: null }
 
 function allowAccess(): LearningAccess {
-  return { authorize: async query => ({ decision: 'allow', reason: 'guardian_binding', accessMode: 'guardian_binding', capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:53' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:53' }), listBoundLearners: async () => ({ learners: [], auditRef: 'audit:53' }), changeRelation: async () => { throw new Error('not used') } }
+  return { authorize: async query => ({ decision: 'allow', reason: 'guardian_binding', accessMode: 'guardian_binding', capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:53' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:53' }), listAuthorizedClasses: async () => ({ classes: [], auditRef: 'audit:53' }), listBoundLearners: async () => ({ learners: [], auditRef: 'audit:53' }), listGuardianRelationManagement: async () => { throw new Error('not used') }, unbindGuardianRelation: async () => { throw new Error('not used') }, changeRelation: async () => { throw new Error('not used') } }
 }
 
 function reader(rows: ParentTaskReminderFact[] = [reminder]) {

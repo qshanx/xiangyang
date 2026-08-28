@@ -7,7 +7,10 @@ import { ParentTaskSummaryController } from '../src/parent/parent-task-summary.c
 const access: LearningAccess = {
   authorize: async () => { throw new Error('not used') },
   listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:53' }),
+  listAuthorizedClasses: async () => ({ classes: [], auditRef: 'audit:53' }),
   listBoundLearners: async () => ({ learners: [], auditRef: 'audit:53' }),
+  listGuardianRelationManagement: async () => { throw new Error('not used') },
+  unbindGuardianRelation: async () => { throw new Error('not used') },
   changeRelation: async () => { throw new Error('not used') },
 }
 

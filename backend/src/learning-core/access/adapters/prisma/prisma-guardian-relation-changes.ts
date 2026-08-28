@@ -1,10 +1,11 @@
-import { guardianRelationFingerprint } from '../../implementation/guardian-relation-fingerprint'
+import { guardianRelationFingerprint, managedGuardianRelationUnbindFingerprint } from '../../implementation/guardian-relation-fingerprint'
 import { nextGuardianRelationStatus } from '../../implementation/guardian-relation-state-machine'
-import type { GuardianRelationChanges } from '../../implementation/guardian-relation-changes'
+import type { GuardianRelationChanges, ManagedGuardianRelationUnbind } from '../../implementation/guardian-relation-changes'
 import type {
   GuardianRelationChange,
   GuardianRelationChangeCommand,
   GuardianRelationshipLabel,
+  UnbindGuardianRelationCommand,
 } from '../../public/v1'
 import { LearningRelationChangeError } from '../../public/v1'
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
@@ -143,6 +144,40 @@ export class PrismaGuardianRelationChanges implements GuardianRelationChanges {
         throw new LearningRelationChangeError('idempotency_conflict')
       }
       return this.resultFromEvent(replay, true)
+    }
+  }
+
+  async unbindManaged(command: UnbindGuardianRelationCommand): Promise<ManagedGuardianRelationUnbind> {
+    const parentId = this.readId(command.actor.actorId, 'parent')
+    const relationId = this.readId(command.relationRef, 'guardian-relation')
+    if (!parentId || !relationId) return { outcome: 'access_revoked' }
+    const fingerprint = managedGuardianRelationUnbindFingerprint(command)
+    try {
+      return await this.store.$transaction(async transaction => {
+        const replay = await transaction.guardianRelationEvent.findUnique({ where: { actorRef_idempotencyKey: { actorRef: command.actor.actorId, idempotencyKey: command.context.idempotencyKey } } })
+        if (replay) {
+          if (replay.inputHash !== fingerprint) throw new LearningRelationChangeError('idempotency_conflict')
+          return replay.toStatus === 'unbound'
+            ? { outcome: 'unbound' as const, relationRef: `guardian-relation:${replay.relationStateId}`, auditRef: `guardian-relation-event:${replay.id}`, replayed: true }
+            : { outcome: 'access_revoked' as const }
+        }
+        const users = await transaction.user.findMany({ where: { id: parentId }, select: { id: true, status: true, roles: { select: { role: { select: { name: true } } } } } })
+        const parent = users[0]
+        if (parent?.status !== 1 || !parent.roles.some(item => item.role.name === 'parent')) return { outcome: 'access_revoked' as const }
+        const current = await transaction.guardianRelationState.findUnique({ where: { id: relationId } })
+        if (!current || current.parentId !== parentId || current.status !== 'active') return { outcome: 'access_revoked' as const }
+        const changedAt = new Date(command.context.occurredAt)
+        const update = await transaction.guardianRelationState.updateMany({ where: { id: current.id, status: 'active', version: current.version }, data: { status: 'unbound', version: { increment: 1 }, unboundAt: changedAt } })
+        if (update.count !== 1) return { outcome: 'access_revoked' as const }
+        const next = await transaction.guardianRelationState.findUnique({ where: { id: relationId } })
+        if (!next) throw new Error('guardian_relation_state_missing_after_unbind')
+        await transaction.parentChild.deleteMany({ where: { parentId, childId: current.childId } })
+        const event = await transaction.guardianRelationEvent.create({ data: { relationStateId: next.id, parentId, childId: next.childId, actorRef: command.actor.actorId, action: 'unbind_guardian_binding', fromStatus: 'active', toStatus: 'unbound', relationshipLabel: next.relationshipLabel, stateVersion: next.version, idempotencyKey: command.context.idempotencyKey, inputHash: fingerprint, requestId: command.context.requestId, correlationId: command.context.correlationId, changedAt } })
+        return { outcome: 'unbound' as const, relationRef: command.relationRef, auditRef: `guardian-relation-event:${event.id}`, replayed: false }
+      })
+    } catch (error) {
+      if (error instanceof LearningRelationChangeError) throw error
+      throw error
     }
   }
 

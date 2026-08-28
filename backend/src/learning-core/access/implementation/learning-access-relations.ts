@@ -54,10 +54,15 @@ export type LearningAccessBoundLearnerListState = {
     accessMode: LearningAccessMode
   }>
 }
+export type LearningAccessGuardianRelationManagementState = {
+  actorActive: boolean; actorRoles: ActorContext['role'][]; sharedSelf: boolean
+  relations: Array<{ relationRef: string; displayName: string; relationshipLabel?: 'father' | 'mother' | 'guardian' | 'other' }>
+}
 
 export interface LearningAccessRelations {
   inspect(actorRef: string, learnerRef: string): Promise<LearningAccessRelationState>
   listAuthorizedLearners(actorRef: string): Promise<LearningAccessLearnerListState>
   listAuthorizedClasses(actorRef: string): Promise<LearningAccessClassListState>
   listBoundLearners(actorRef: string): Promise<LearningAccessBoundLearnerListState>
+  listGuardianRelationManagement(actorRef: string): Promise<LearningAccessGuardianRelationManagementState>
 }

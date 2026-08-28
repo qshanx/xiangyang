@@ -26,6 +26,9 @@ test('家长家庭约定查询先授权，只返回脱敏白名单与固定状�
     },
     async listBoundLearners() { return { learners: [], auditRef: 'audit:1' } },
     async listAuthorizedLearners() { return { learners: [], auditRef: 'audit:1' } },
+    async listAuthorizedClasses() { return { classes: [], auditRef: 'audit:1' } },
+    async listGuardianRelationManagement() { throw new Error('not used') },
+    async unbindGuardianRelation() { throw new Error('not used') },
     async changeRelation() { throw new Error('not used') },
   }
   const plan = new LearningPlanHandler(
@@ -51,7 +54,7 @@ test('家长约定只采用授权返回的 canonical 亲子身份，shared_self 
   await store.createOrReplayAgreement({ parentRef: 'parent:8', learnerRef: 'student:8', candidateKey: 'shared', snapshot: { sourceType: 'course_next_lesson', title: '本人课程', description: null, action: { kind: 'commit_plan_item', target: { kind: 'course_lesson', lessonRef: 'lesson:12' } } }, proposedFor: now, proposedAt: now, idempotencyKey: 'shared', commandFingerprint: 'c'.repeat(64) })
   const access = (mismatch: boolean): LearningAccess => ({
     authorize: async query => ({ decision: 'allow', reason: 'shared_self', accessMode: 'shared_self', capability: query.capability, parentRef: mismatch ? 'parent:9' : 'parent:8', learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:shared' }),
-    listBoundLearners: async () => ({ learners: [], auditRef: 'audit:shared' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:shared' }), changeRelation: async () => { throw new Error('not used') },
+    listBoundLearners: async () => ({ learners: [], auditRef: 'audit:shared' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:shared' }), listAuthorizedClasses: async () => ({ classes: [], auditRef: 'audit:shared' }), listGuardianRelationManagement: async () => { throw new Error('not used') }, unbindGuardianRelation: async () => { throw new Error('not used') }, changeRelation: async () => { throw new Error('not used') },
   })
   const codec = new GuardianFamilyAgreementCursorCodec('a cursor secret shared by every application instance')
   const query = { view: 'guardian_family_agreements' as const, actor: { actorId: 'parent:8', role: 'parent' as const }, learnerRef: 'student:8', context }
@@ -61,7 +64,7 @@ test('家长约定只采用授权返回的 canonical 亲子身份，shared_self 
 
 test('缺少签名密钥和携带 legacy v 的 cursor 都失败关闭', async () => {
   const store = new InMemoryLearningPlanStore()
-  const access: LearningAccess = { authorize: async query => ({ decision: 'allow', reason: 'guardian_binding', accessMode: 'guardian_binding', capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:1' }), listBoundLearners: async () => ({ learners: [], auditRef: 'audit:1' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:1' }), changeRelation: async () => { throw new Error('not used') } }
+  const access: LearningAccess = { authorize: async query => ({ decision: 'allow', reason: 'guardian_binding', accessMode: 'guardian_binding', capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:1' }), listBoundLearners: async () => ({ learners: [], auditRef: 'audit:1' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:1' }), listAuthorizedClasses: async () => ({ classes: [], auditRef: 'audit:1' }), listGuardianRelationManagement: async () => { throw new Error('not used') }, unbindGuardianRelation: async () => { throw new Error('not used') }, changeRelation: async () => { throw new Error('not used') } }
   const query = { view: 'guardian_family_agreements' as const, actor, learnerRef: 'student:8', context }
   await assert.rejects(new LearningPlanHandler(store, [], undefined, access, new GuardianFamilyAgreementCursorCodec(undefined)).read(query), (error: unknown) => (error as { code?: string }).code === 'dependency_unavailable')
   const secret = 'a cursor secret shared by every application instance'
@@ -78,7 +81,7 @@ test('终态保留窗口以 Asia/Shanghai 当前业务日含第 89 天、排除�
   const daysAgo = (days: number) => { const value = new Date(); value.setUTCDate(value.getUTCDate() - days); return value.toISOString() }
   await store.transitionAgreement({ agreementRef: within.agreement.agreementRef, toStatus: 'rejected', confirmedFor: null, confirmedAt: null, statusChangedAt: daysAgo(89) })
   await store.transitionAgreement({ agreementRef: outside.agreement.agreementRef, toStatus: 'rejected', confirmedFor: null, confirmedAt: null, statusChangedAt: daysAgo(90) })
-  const access: LearningAccess = { authorize: async query => ({ decision: 'allow', reason: 'guardian_binding', accessMode: 'guardian_binding', capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:1' }), listBoundLearners: async () => ({ learners: [], auditRef: 'audit:1' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:1' }), changeRelation: async () => { throw new Error('not used') } }
+  const access: LearningAccess = { authorize: async query => ({ decision: 'allow', reason: 'guardian_binding', accessMode: 'guardian_binding', capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:1' }), listBoundLearners: async () => ({ learners: [], auditRef: 'audit:1' }), listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:1' }), listAuthorizedClasses: async () => ({ classes: [], auditRef: 'audit:1' }), listGuardianRelationManagement: async () => { throw new Error('not used') }, unbindGuardianRelation: async () => { throw new Error('not used') }, changeRelation: async () => { throw new Error('not used') } }
   const result = await new LearningPlanHandler(store, [], undefined, access, new GuardianFamilyAgreementCursorCodec('a cursor secret shared by every application instance')).read({ view: 'guardian_family_agreements', actor, learnerRef: 'student:8', context })
   assert.deepEqual(result.items.map(item => item.candidate.safeTitle), ['within-89'])
 })
@@ -102,6 +105,9 @@ test('分页 cursor 只推进 snapshot ordinal，续页撤权时失败关闭', a
     },
     async listBoundLearners() { return { learners: [], auditRef: 'audit:1' } },
     async listAuthorizedLearners() { return { learners: [], auditRef: 'audit:1' } },
+    async listAuthorizedClasses() { return { classes: [], auditRef: 'audit:1' } },
+    async listGuardianRelationManagement() { throw new Error('not used') },
+    async unbindGuardianRelation() { throw new Error('not used') },
     async changeRelation() { throw new Error('not used') },
   }
   const plan = new LearningPlanHandler(store, [], undefined, access, new GuardianFamilyAgreementCursorCodec('a cursor secret shared by every application instance'))

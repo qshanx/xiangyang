@@ -2,17 +2,19 @@ import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 import type {
   LearningAccessBoundLearnerListState,
   LearningAccessClassListState,
+  LearningAccessGuardianRelationManagementState,
   LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
 } from '../../implementation/learning-access-relations'
-import type { GuardianRelationChanges } from '../../implementation/guardian-relation-changes'
-import { guardianRelationFingerprint } from '../../implementation/guardian-relation-fingerprint'
+import type { GuardianRelationChanges, ManagedGuardianRelationUnbind } from '../../implementation/guardian-relation-changes'
+import { guardianRelationFingerprint, managedGuardianRelationUnbindFingerprint } from '../../implementation/guardian-relation-fingerprint'
 import { nextGuardianRelationStatus } from '../../implementation/guardian-relation-state-machine'
 import type {
   GuardianRelationChange,
   GuardianRelationChangeCommand,
   GuardianRelationshipLabel,
+  UnbindGuardianRelationCommand,
 } from '../../public/v1'
 import { LearningRelationChangeError } from '../../public/v1'
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
@@ -125,6 +127,27 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
     const change = this.changeResult(relation, command)
     this.relationEvents.set(eventKey, { fingerprint, result: change })
     return change
+  }
+
+  async unbindManaged(command: UnbindGuardianRelationCommand): Promise<ManagedGuardianRelationUnbind> {
+    const eventKey = `${command.actor.actorId}:${command.context.idempotencyKey}`
+    const fingerprint = managedGuardianRelationUnbindFingerprint(command)
+    const replay = this.relationEvents.get(eventKey)
+    if (replay) {
+      if (replay.fingerprint !== fingerprint) throw new LearningRelationChangeError('idempotency_conflict')
+      return replay.result.status === 'unbound'
+        ? { outcome: 'unbound', relationRef: replay.result.relationRef, auditRef: replay.result.auditRef, replayed: true }
+        : { outcome: 'access_revoked' }
+    }
+    const relationId = readCanonicalNumericLearningRef(command.relationRef, 'guardian-relation')
+    const actor = this.seed.actors?.find(item => item.actorRef === command.actor.actorId)
+    const relation = relationId === null ? undefined : this.guardianRelations.find(item => item.id === relationId)
+    if (actor?.active !== true || !actor.roles.includes('parent') || !relation || relation.guardianRef !== command.actor.actorId || relation.status !== 'active') return { outcome: 'access_revoked' }
+    relation.status = nextGuardianRelationStatus('unbind_guardian_binding', relation.status)
+    relation.stateVersion += 1
+    const result: GuardianRelationChange = { relationRef: command.relationRef, guardianRef: relation.guardianRef, learnerRef: relation.learnerRef, ...(relation.relationshipLabel ? { relationshipLabel: relation.relationshipLabel } : {}), status: relation.status, stateVersion: relation.stateVersion, correlationId: command.context.correlationId, changedAt: command.context.occurredAt, auditRef: `guardian-relation-event:${this.relationEvents.size + 1}`, replayed: false }
+    this.relationEvents.set(eventKey, { fingerprint, result })
+    return { outcome: 'unbound', relationRef: command.relationRef, auditRef: result.auditRef, replayed: false }
   }
 
   private changeResult(
@@ -254,5 +277,21 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
       actorRoles: actor?.roles ?? [],
       learners,
     }
+  }
+
+  async listGuardianRelationManagement(actorRef: string): Promise<LearningAccessGuardianRelationManagementState> {
+    const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
+    const actorId = readCanonicalNumericLearningRef(actorRef, 'parent')
+    const sharedSelf = actor?.active === true && actor.roles.includes('parent') && actor.roles.includes('student') && actorId !== null
+    if (sharedSelf) return { actorActive: true, actorRoles: actor.roles, sharedSelf: true, relations: [] }
+    const relations = this.guardianRelations.flatMap(relation => {
+      if (relation.guardianRef !== actorRef || relation.status !== 'active') return []
+      const learner = this.seed.learners?.find(item => item.learnerRef === relation.learnerRef)
+      const learnerActor = this.seed.actors?.find(item => item.actorRef === relation.learnerRef)
+      const displayName = learner?.displayName?.trim()
+      if (!learner?.active || !learnerActor?.active || !learnerActor.roles.includes('student') || !displayName) return []
+      return [{ relationRef: `guardian-relation:${relation.id}`, displayName, ...(relation.relationshipLabel ? { relationshipLabel: relation.relationshipLabel } : {}) }]
+    })
+    return { actorActive: actor?.active === true, actorRoles: actor?.roles ?? [], sharedSelf: false, relations }
   }
 }

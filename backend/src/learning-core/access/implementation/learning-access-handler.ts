@@ -5,12 +5,16 @@ import type {
   AuthorizedClassListResult,
   BoundLearnerListQuery,
   BoundLearnerListResult,
+  GuardianRelationManagementQuery,
+  GuardianRelationManagementResult,
   AuthorizationDecision,
   AuthorizationQuery,
   GuardianRelationChange,
   GuardianRelationChangeCommand,
   InstructorTeachingScope,
   LearningAccess,
+  UnbindGuardianRelationCommand,
+  UnbindGuardianRelationResult,
 } from '../public/v1'
 import {
   LearningAccessInvalidRequestError,
@@ -46,6 +50,35 @@ export class LearningAccessHandler implements LearningAccess {
         'Guardian relation change is unavailable',
       )
     }
+  }
+
+  async listGuardianRelationManagement(query: GuardianRelationManagementQuery): Promise<GuardianRelationManagementResult> {
+    this.assertValidManagementQuery(query)
+    let state
+    try { state = await this.relations.listGuardianRelationManagement(query.actor.actorId) } catch { throw new LearningAccessUnavailableError() }
+    if (!state.actorActive || !state.actorRoles.includes('parent')) {
+      await this.recordManagementAudit({ actorRef: query.actor.actorId, actorRole: 'parent', operation: 'list_guardian_relation_management', context: query.context, decision: 'deny', outcome: 'forbidden' })
+      throw new LearningCoreError('forbidden', 'Guardian relation management is not authorized')
+    }
+    const auditRef = await this.recordManagementAudit({ actorRef: query.actor.actorId, actorRole: 'parent', operation: 'list_guardian_relation_management', context: query.context, decision: 'allow', outcome: 'allowed' })
+    if (state.sharedSelf) return { mode: 'shared_self', auditRef }
+    const relations = state.relations.flatMap(item => {
+      if (!isCanonicalNumericLearningRef(item.relationRef, 'guardian-relation') || !item.displayName.trim()) return []
+      return [{ relationRef: item.relationRef, displayName: item.displayName.trim(), ...(item.relationshipLabel ? { relationshipLabel: item.relationshipLabel } : {}) }]
+    }).sort((a, b) => Number(a.relationRef.slice(18)) - Number(b.relationRef.slice(18)))
+    return { mode: 'guardian_binding', relations, auditRef }
+  }
+
+  async unbindGuardianRelation(command: UnbindGuardianRelationCommand): Promise<UnbindGuardianRelationResult> {
+    this.assertValidManagedUnbind(command)
+    let result
+    try { result = await this.relationChanges.unbindManaged(command) } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningAccessUnavailableError()
+    }
+    if (result.outcome === 'unbound') return result
+    const auditRef = await this.recordManagementAudit({ actorRef: command.actor.actorId, actorRole: 'parent', operation: 'unbind_guardian_relation', context: command.context, decision: 'deny', outcome: 'access_revoked', relationRef: command.relationRef })
+    return { outcome: 'access_revoked', auditRef }
   }
 
   async authorize(query: AuthorizationQuery): Promise<AuthorizationDecision> {
@@ -388,6 +421,19 @@ export class LearningAccessHandler implements LearningAccess {
     ) {
       throw new LearningCoreError('invalid_command', 'Guardian relation change command is invalid')
     }
+  }
+
+  private assertValidManagementQuery(query: GuardianRelationManagementQuery): void {
+    if (query?.actor?.role !== 'parent' || !isCanonicalNumericLearningRef(query.actor.actorId, 'parent') || typeof query?.context?.requestId !== 'string' || !query.context.requestId.trim() || typeof query.context.correlationId !== 'string' || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningAccessInvalidRequestError()
+  }
+
+  private assertValidManagedUnbind(command: UnbindGuardianRelationCommand): void {
+    this.assertValidManagementQuery(command)
+    if (!isCanonicalNumericLearningRef(command.relationRef, 'guardian-relation') || typeof command.context.idempotencyKey !== 'string' || !command.context.idempotencyKey.trim() || command.context.idempotencyKey.length > 100) throw new LearningAccessInvalidRequestError()
+  }
+
+  private async recordManagementAudit(entry: Extract<Parameters<LearningAccessAudit['record']>[0], { operation: string }>): Promise<string> {
+    try { return await this.audit.record(entry) } catch { throw new LearningAccessUnavailableError() }
   }
 
   private decide(
