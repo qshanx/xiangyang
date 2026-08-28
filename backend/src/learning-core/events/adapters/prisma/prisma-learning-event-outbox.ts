@@ -1,4 +1,4 @@
-import type { LearningCoreEvent } from '../../public/v1'
+import type { LearningCoreEvent, LearningEventReplayQuery, LearningEventReplayResult, TeacherTaskFollowUpLifecycleEvent } from '../../public/v1'
 import type {
   LearningEventOutbox,
   PendingLearningEvent,
@@ -15,6 +15,7 @@ type StoredOutboxEvent = {
   occurredAt: Date | string
   payload: LearningCoreEvent['payload']
   attempts: number
+  id?: number
 }
 
 type OutboxStore = {
@@ -41,7 +42,15 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
       take: limit,
     })
-    return rows.map(row => ({ event: this.toEvent(row), attempts: row.attempts }))
+    const pending: PendingLearningEvent[] = []
+    for (const row of rows) {
+      try {
+        pending.push({ event: this.toEvent(row), attempts: row.attempts })
+      } catch (error) {
+        await this.park(row.eventId, error instanceof UnknownLearningEventError ? error.code : 'invalid_event_payload', now)
+      }
+    }
+    return pending
   }
 
   async markPublished(eventId: string, publishedAt: Date): Promise<void> {
@@ -67,8 +76,62 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
     })
   }
 
+  async unpark(eventId: string, availableAt: Date): Promise<void> {
+    await this.store.learningEventOutbox.updateMany({
+      where: { eventId, status: 'parked' },
+      data: { status: 'pending', availableAt, parkedAt: null, parkReason: null, lastError: null },
+    })
+  }
+
+  async replay(query: LearningEventReplayQuery): Promise<LearningEventReplayResult> {
+    const input = this.replayQuery(query)
+    const rows = await this.store.learningEventOutbox.findMany({
+      where: {
+        eventType: input.eventType,
+        aggregateRef: input.aggregateRef,
+        ...(input.afterStateVersion > 0 ? { stateVersion: { gt: input.afterStateVersion } } : {}),
+        ...(input.throughStateVersion ? { stateVersion: { lte: input.throughStateVersion } } : {}),
+      },
+      orderBy: [{ stateVersion: 'asc' }, { id: 'asc' }],
+      take: input.limit + 1,
+    })
+    const items: TeacherTaskFollowUpLifecycleEvent[] = []
+    let expected = input.afterStateVersion + 1
+    let completeThroughStateVersion = input.afterStateVersion
+    let gap: LearningEventReplayResult['gap']
+    for (const row of rows) {
+      let event: LearningCoreEvent
+      try {
+        event = this.toEvent(row)
+      } catch (error) {
+        await this.park(row.eventId, error instanceof UnknownLearningEventError ? error.code : 'invalid_event_payload', new Date())
+        continue
+      }
+      if (event.eventType !== 'teacher-task-follow-up.lifecycle.v1') continue
+      if (event.stateVersion < expected) continue
+      if (event.stateVersion > expected) {
+        gap = { expectedStateVersion: expected, observedStateVersion: event.stateVersion }
+        break
+      }
+      items.push(event)
+      completeThroughStateVersion = event.stateVersion
+      expected++
+      if (items.length === input.limit) break
+    }
+    const hasMore = !gap && rows.length > items.length
+    const last = items[items.length - 1]
+    return { items, nextCursor: hasMore && last ? cursor(last) : null, completeThroughStateVersion, ...(gap ? { gap } : {}) }
+  }
+
+  private async park(eventId: string, reason: string, now: Date) {
+    await this.store.learningEventOutbox.updateMany({
+      where: { eventId, status: 'pending' },
+      data: { status: 'parked', parkedAt: now, parkReason: reason.slice(0, 200), lastError: null },
+    })
+  }
+
   private toEvent(row: StoredOutboxEvent): LearningCoreEvent {
-    return {
+    const event = {
       eventId: row.eventId,
       eventType: row.eventType,
       aggregateRef: row.aggregateRef,
@@ -78,5 +141,38 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
       occurredAt: new Date(row.occurredAt).toISOString(),
       payload: row.payload,
     }
+    if (event.eventType === 'teacher-task-follow-up.lifecycle.v1') {
+      const payload = event.payload as any
+      if (!payload || payload.schemaVersion !== 1) throw new UnknownLearningEventError('unknown_lifecycle_schema_version')
+      if (!isRef(payload.teacherTaskTargetRef, 'teacher-task-target') || !isRef(payload.knowledgePointRef, 'knowledge-point')
+        || !isRef(payload.cycleRef, 'teacher-task-follow-up-cycle') || !isRef(payload.attemptRef, 'teacher-task-attempt')
+        || !Number.isSafeInteger(payload.attemptNumber) || payload.attemptNumber < 1) throw new UnknownLearningEventError('invalid_lifecycle_payload')
+    } else if (event.eventType !== 'learning-evidence.recorded.v1' && event.eventType !== 'teacher-task-target.completed.v1') {
+      throw new UnknownLearningEventError('unknown_event_type')
+    }
+    return event as LearningCoreEvent
   }
+
+  private replayQuery(query: LearningEventReplayQuery) {
+    if (!query || query.eventType !== 'teacher-task-follow-up.lifecycle.v1' || !isRef(query.aggregateRef, 'teacher-task-follow-up-cycle')
+      || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 100
+      || (query.throughStateVersion !== undefined && (!Number.isSafeInteger(query.throughStateVersion) || query.throughStateVersion < 1))) {
+      throw new UnknownLearningEventError('invalid_replay_query')
+    }
+    const after = query.afterCursor ? openCursor(query.afterCursor, query.aggregateRef) : 0
+    return { ...query, afterStateVersion: after }
+  }
+}
+
+class UnknownLearningEventError extends Error {
+  constructor(readonly code: string) { super(code) }
+}
+function isRef(value: unknown, prefix: string) { return typeof value === 'string' && new RegExp(`^${prefix}:[A-Za-z0-9-][A-Za-z0-9:_-]{0,158}$`).test(value) }
+function cursor(event: TeacherTaskFollowUpLifecycleEvent) { return Buffer.from(JSON.stringify({ v: 1, aggregateRef: event.aggregateRef, stateVersion: event.stateVersion })).toString('base64url') }
+function openCursor(value: string, aggregateRef: string) {
+  try {
+    const payload = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'))
+    if (payload?.v !== 1 || payload.aggregateRef !== aggregateRef || !Number.isSafeInteger(payload.stateVersion) || payload.stateVersion < 1) throw new Error('invalid')
+    return payload.stateVersion
+  } catch { throw new UnknownLearningEventError('invalid_replay_cursor') }
 }

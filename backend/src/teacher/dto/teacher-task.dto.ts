@@ -45,3 +45,19 @@ export class SendTeacherTaskFeedbackDto {
   @IsString() @MinLength(1) @MaxLength(1000)
   message!: string
 }
+
+export class CancelTeacherTaskPublicationDto {
+  @IsString() @MinLength(1) @MaxLength(500)
+  reason!: string
+}
+
+export class AddTeacherTaskPrivateNoteDto {
+  @IsString() @MinLength(1) @MaxLength(2000)
+  message!: string
+
+  @IsOptional() @IsInt() @Min(1)
+  learnerId?: number
+
+  @IsOptional() @IsString() @MaxLength(160)
+  supersedesNoteRef?: string
+}

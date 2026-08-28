@@ -12,6 +12,8 @@ import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-m
 import { PrismaLearningEvidenceAdapter } from '../evidence/adapters/prisma-learning-evidence'
 import { LEARNING_EVIDENCE } from '../evidence/public/v1'
 import { LearningAccessNestModule } from '../access/learning-access.nest-module'
+import { ContentSupplyNestModule } from '../content/content-supply.nest-module'
+import { CONTENT_CATALOG, type ContentCatalog } from '../content/public/v1'
 import { LearningCalendarPolicyNestModule } from '../plan/learning-calendar-policy.nest-module'
 import { LEARNING_CALENDAR_POLICY, type LearningCalendarPolicy } from '../plan/public/v1'
 import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
@@ -28,6 +30,9 @@ import {
 import { createPrismaTeacherTaskStore } from '../teacher-task/adapters/prisma-teacher-task-store'
 import { TeacherTaskAssignmentHandler } from '../teacher-task/implementation/teacher-task-assignment-handler'
 import { PrismaTeacherTaskContentScopeValidator } from '../teacher-task/adapters/prisma-teacher-task-content-scope-validator'
+import { PrismaTeacherTaskV2Processor } from '../teacher-task/adapters/prisma-teacher-task-v2-processor'
+import { PrismaTeacherTaskFollowUpCommandAdapter } from '../teacher-task/follow-up/prisma-teacher-task-follow-up-command-adapter'
+import { LearningCoreError } from '../public/v1/errors'
 import { PrismaContentAccessAdapter } from '../content/adapters/prisma-content-access'
 import {
   PARENT_TASK_SUMMARY_REMINDER_READER,
@@ -40,8 +45,14 @@ import {
   PrismaParentTaskCalendarReader,
 } from './adapters/prisma/prisma-parent-task-summary-readers'
 
+const unavailableFollowUpEvaluation = {
+  assessment: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务测评依赖暂不可用') },
+  teachback: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务讲解评估依赖暂不可用') },
+  retest: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务复测依赖暂不可用') },
+}
+
 @Module({
-  imports: [LearningEvidenceNestModule, LearningAccessNestModule, LearningCalendarPolicyNestModule],
+  imports: [LearningEvidenceNestModule, LearningAccessNestModule, LearningCalendarPolicyNestModule, ContentSupplyNestModule],
   providers: [{
     provide: INTERVENTION,
     useFactory: (
@@ -49,6 +60,7 @@ import {
       evidence: PrismaLearningEvidenceAdapter,
       access: LearningAccess,
       calendarPolicy: LearningCalendarPolicy,
+      contentCatalog: ContentCatalog,
     ) => (
       new InterventionHandler(new PrismaTaskCompletionProcessor(
         createPrismaTaskCompletionStore(prisma),
@@ -64,15 +76,22 @@ import {
           new PrismaContentAccessAdapter(prisma as any),
         ),
         calendarPolicy,
+        contentCatalog,
       ),
       new PrismaPlanItemMaterializationProcessor(
         createPrismaPlanItemMaterializationStore(prisma),
         evidence,
         transaction => evidence.inTransaction(transaction),
         calendarPolicy,
+      ),
+      new PrismaTeacherTaskV2Processor(
+        prisma as any,
+        undefined,
+        new PrismaTeacherTaskFollowUpCommandAdapter(prisma as any, unavailableFollowUpEvaluation),
+        access,
       ))
     ),
-    inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS, LEARNING_CALENDAR_POLICY],
+    inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS, LEARNING_CALENDAR_POLICY, CONTENT_CATALOG],
   }, {
     provide: PARENT_TASK_SUMMARY_REMINDER_READER,
     useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryReminderReader(prisma),

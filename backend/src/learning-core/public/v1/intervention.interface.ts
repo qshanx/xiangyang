@@ -1,5 +1,5 @@
 import type { ActorContext, CommandContext } from './learning-unit.interface'
-import type { ContentScope } from '../../content/public/v1'
+import type { ContentScope, TeacherTaskContentSelection } from '../../content/public/v1'
 
 export type CompleteTaskCommand = {
   type: 'complete_task'
@@ -52,6 +52,11 @@ export type AssignTaskCommand = {
   scheduledFor: string
   dueAt?: string
   contentScope?: ContentScope
+  /** V2 uses an immutable ContentCatalog receipt; V1 contentScope remains unchanged. */
+  contractVersion?: 1 | 2
+  kind?: 'content_only' | 'knowledge_targets'
+  contentSelection?: TeacherTaskContentSelection
+  knowledgePointTargets?: Array<{ knowledgePointRef: string; bindingRef: string }>
 }
 
 export type SendTeacherTaskFeedbackCommand = {
@@ -61,6 +66,99 @@ export type SendTeacherTaskFeedbackCommand = {
   taskRef: string
   message: string
 }
+
+/** #23 的新能力与 #11 发布/反馈兼容命令分开，避免旧调用方误入新状态机。 */
+export type TeacherTaskFollowUpStep =
+  | 'awaiting_completion'
+  | 'awaiting_assessment'
+  | 'awaiting_teachback'
+  | 'awaiting_retest'
+  | 'finished'
+
+export type TeacherTaskEffect =
+  | 'not_measurable'
+  | 'pending'
+  | 'in_progress'
+  | 'needs_reinforcement'
+  | 'verified_effective'
+  | 'incomplete_follow_up'
+  | 'not_applicable'
+  | 'temporarily_unavailable'
+
+export type CancelTeacherTaskPublicationCommand = {
+  type: 'cancel_teacher_task_publication'
+  actor: ActorContext
+  publicationRef: string
+  reason: string
+  context: CommandContext
+}
+
+export type AddTeacherTaskPrivateNoteCommand = {
+  type: 'add_teacher_task_private_note'
+  actor: ActorContext
+  publicationRef: string
+  learnerRef?: string
+  message: string
+  supersedesNoteRef?: string
+  context: CommandContext
+}
+
+export type AdvanceTeacherTaskFollowUpCommand = {
+  type:
+    | 'submit_teacher_task_assessment'
+    | 'submit_teacher_task_teachback'
+    | 'submit_teacher_task_retest'
+    | 'restart_teacher_task_follow_up'
+  actor: ActorContext
+  targetRef: string
+  knowledgePointRef: string
+  expectedStateVersion: number
+  context: CommandContext
+}
+
+export type TeacherTaskV2Command =
+  | CancelTeacherTaskPublicationCommand
+  | AddTeacherTaskPrivateNoteCommand
+  | AdvanceTeacherTaskFollowUpCommand
+
+export type TeacherTaskPrivateNote = {
+  noteRef: string
+  learnerRef: string | null
+  message: string
+  createdAt: string
+  supersedesNoteRef: string | null
+}
+
+export type TeacherTaskFollowUpItem = {
+  knowledgePointRef: string
+  attemptRef: string | null
+  cycleRef: string | null
+  stateVersion: number | null
+  step: TeacherTaskFollowUpStep
+  effect: TeacherTaskEffect
+  allowedCommands: Array<AdvanceTeacherTaskFollowUpCommand['type']>
+  retestWindow: { startsAt: string; endsAt: string } | null
+}
+
+export type TeacherTaskV2Outcome =
+  | {
+      kind: 'teacher_task_publication_cancelled'
+      publicationRef: string
+      cancelledAt: string
+      replayed: boolean
+    }
+  | {
+      kind: 'teacher_task_private_note_added'
+      publicationRef: string
+      note: TeacherTaskPrivateNote
+      replayed: boolean
+    }
+  | {
+      kind: 'teacher_task_follow_up_advanced'
+      targetRef: string
+      followUp: TeacherTaskFollowUpItem
+      replayed: boolean
+    }
 
 /**
  * 已确认计划项物化窄命令（ADR-0009）：只接收 LearningPlan 已验证的
@@ -84,6 +182,7 @@ export type InterventionCommand =
   | ReplyParentSupportCommand
   | AssignTaskCommand
   | SendTeacherTaskFeedbackCommand
+  | TeacherTaskV2Command
   | MaterializePlanItemCommand
 
 export type TaskCompletionOutcome = {
@@ -140,7 +239,7 @@ export type TeacherTaskFeedbackOutcome = TeacherTaskFeedback & {
   replayed: boolean
 }
 
-export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome | PlanItemMaterializationOutcome
+export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome | TeacherTaskV2Outcome | PlanItemMaterializationOutcome
 
 export type PlanItemMaterializationOutcome = {
   kind: 'plan_item_materialization'
@@ -192,11 +291,58 @@ export type TeacherTaskWorklistQuery = {
   context: Omit<CommandContext, 'idempotencyKey'>
 }
 
+export type TeacherTaskRecoveryQuery = {
+  view: 'teacher_task_recovery'
+  actor: ActorContext
+  publicationRef: string
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
+export type AuthorizedTeacherTaskHistoryQuery = {
+  view: 'authorized_teacher_task_history'
+  actor: ActorContext
+  learnerRef: string
+  cursor?: string
+  limit?: number
+  from?: string
+  until?: string
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
+export type TeacherTaskFollowUpQuery = {
+  view: 'teacher_task_follow_up'
+  actor: ActorContext
+  targetRef: string
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
+export type ParentSharedFeedbackDeliveriesQuery = {
+  view: 'parent_shared_feedback_deliveries'
+  actor: ActorContext
+  learnerRef: string
+  cursor?: string
+  limit?: number
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
+export type AuthorizedTeacherTaskHistoryDetailQuery = {
+  view: 'authorized_teacher_task_history_detail'
+  actor: ActorContext
+  learnerRef: string
+  taskRef: string
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
 export type InterventionProgressQuery =
   | LearnerSupportInboxQuery
   | ParentSupportOutboxQuery
   | LearnerTodayTasksQuery
   | TeacherTaskWorklistQuery
+  | TeacherTaskRecoveryQuery
+  | AuthorizedTeacherTaskHistoryQuery
+  | TeacherTaskFollowUpQuery
+  | ParentSharedFeedbackDeliveriesQuery
+  | AuthorizedTeacherTaskHistoryDetailQuery
 
 export type LearnerSupportInboxProgress = {
   view: 'learner_support_inbox'
@@ -243,11 +389,74 @@ export type TeacherTaskWorklistProgress = {
   }>
 }
 
+export type TeacherTaskRecoveryProgress = {
+  view: 'teacher_task_recovery'
+  publicationRef: string
+  targets: Array<{
+    targetRef: string
+    learnerRef: string
+    execution: 'pending' | 'completed' | 'skipped'
+    followUpStep: TeacherTaskFollowUpStep
+    effect: TeacherTaskEffect
+    feedback: TeacherTaskFeedback[]
+    privateNotes: TeacherTaskPrivateNote[]
+  }>
+}
+
+export type AuthorizedTeacherTaskHistoryProgress = {
+  view: 'authorized_teacher_task_history'
+  learnerRef: string
+  items: Array<{
+    targetRef: string
+    publicationRef: string
+    title: string
+    execution: 'pending' | 'completed' | 'skipped'
+    followUpStep: TeacherTaskFollowUpStep
+    effect: TeacherTaskEffect
+  }>
+  nextCursor: string | null
+}
+
+export type TeacherTaskFollowUpProgress = {
+  view: 'teacher_task_follow_up'
+  targetRef: string
+  items: TeacherTaskFollowUpItem[]
+}
+
+export type ParentSharedFeedbackDeliveriesProgress = {
+  view: 'parent_shared_feedback_deliveries'
+  contractVersion: 1
+  learnerRef: string
+  items: Array<{
+    feedbackRef: string
+    taskRef: string
+    deliveredAt: string
+    parentDestination: { kind: 'teacher_task_feedback_detail'; learnerRef: string; taskRef: string }
+  }>
+  nextCursor: string | null
+}
+
+export type AuthorizedTeacherTaskHistoryDetailProgress = {
+  view: 'authorized_teacher_task_history_detail'
+  contractVersion: 1
+  learnerRef: string
+  taskRef: string
+  title: string
+  execution: 'pending' | 'completed' | 'skipped'
+  effect: TeacherTaskEffect
+  sharedFeedback?: { feedbackRef: string; message: string; deliveredAt: string }
+}
+
 export type InterventionProgress =
   | LearnerSupportInboxProgress
   | ParentSupportOutboxProgress
   | LearnerTodayTasksProgress
   | TeacherTaskWorklistProgress
+  | TeacherTaskRecoveryProgress
+  | AuthorizedTeacherTaskHistoryProgress
+  | TeacherTaskFollowUpProgress
+  | ParentSharedFeedbackDeliveriesProgress
+  | AuthorizedTeacherTaskHistoryDetailProgress
 
 export interface Intervention {
   dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
@@ -255,11 +464,19 @@ export interface Intervention {
   dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
   dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
+  dispatch(command: CancelTeacherTaskPublicationCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_publication_cancelled' }>>
+  dispatch(command: AddTeacherTaskPrivateNoteCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_private_note_added' }>>
+  dispatch(command: AdvanceTeacherTaskFollowUpCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
+  progress(query: TeacherTaskRecoveryQuery): Promise<TeacherTaskRecoveryProgress>
+  progress(query: AuthorizedTeacherTaskHistoryQuery): Promise<AuthorizedTeacherTaskHistoryProgress>
+  progress(query: TeacherTaskFollowUpQuery): Promise<TeacherTaskFollowUpProgress>
+  progress(query: ParentSharedFeedbackDeliveriesQuery): Promise<ParentSharedFeedbackDeliveriesProgress>
+  progress(query: AuthorizedTeacherTaskHistoryDetailQuery): Promise<AuthorizedTeacherTaskHistoryDetailProgress>
   progress(query: InterventionProgressQuery): Promise<InterventionProgress>
 }

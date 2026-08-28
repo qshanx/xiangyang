@@ -103,6 +103,8 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
       }]
     },
     listTeacherAssignableScopes: async () => assert.fail('student adapters must not read teacher assignable scopes'),
+    resolveTeacherTaskScope: async () => assert.fail('student adapters must not resolve teacher task scopes'),
+    claimTeacherTaskScopeResolution: async () => assert.fail('student adapters must not claim teacher task scopes'),
   }
   const v1 = new (StudentController as any)(
     { getSubjectKbs: async () => assert.fail('V1 adapter must not query the legacy service') },

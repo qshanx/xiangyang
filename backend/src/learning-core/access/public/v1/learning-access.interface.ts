@@ -9,6 +9,14 @@ export type LearningAccessCapability =
   | 'parent_task_summary.read'
   | 'family_agreement.read'
   | 'teacher_class_context.read'
+  | 'teacher_task.assign'
+  | 'teacher_task.cancel'
+  | 'teacher_task.feedback.write'
+  | 'teacher_task.note.write'
+  | 'teacher_task.recovery.read'
+  | 'teacher_task.follow_up.self'
+  | 'teacher_task.history.self'
+  | 'teacher_task.history.guardian'
 
 export type LearningAccessContext = {
   requestId: string

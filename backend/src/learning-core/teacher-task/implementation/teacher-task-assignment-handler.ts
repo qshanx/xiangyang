@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { requireTeacherInterventionV2Mode } from './teacher-intervention-v2-mode'
 import type { LearningAccess } from '../../access/public/v1'
 import { LearningCoreError } from '../../public/v1/errors'
 import type {
@@ -13,7 +14,7 @@ import type {
 } from '../../public/v1'
 import type { TeacherTaskProcessor } from '../../implementation/intervention-ports'
 import { isCanonicalNumericLearningRef, readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
-import type { ContentScope } from '../../content/public/v1'
+import type { ContentCatalog, ContentScope, ResolvedTeacherTaskScope } from '../../content/public/v1'
 import type {
   LearningEvidenceFact,
   LearningEvidenceReceipt,
@@ -34,6 +35,13 @@ type PublicationRow = {
   stateVersion: number
   createdAt: Date
   commandFingerprint: string
+}
+
+function sameRoster(left: number[], right: number[]): boolean {
+  if (left.length !== right.length) return false
+  const expected = [...left].sort((a, b) => a - b)
+  const actual = [...right].sort((a, b) => a - b)
+  return expected.every((id, index) => id === actual[index])
 }
 
 type FeedbackTaskRow = {
@@ -59,6 +67,7 @@ type FeedbackRow = {
 
 export type TeacherTaskStore = {
   transaction<T>(callback: (transaction: TeacherTaskTransaction) => Promise<T>): Promise<T>
+  findPublicationByIdempotency(key: string): Promise<PublicationRow | null>
   listPublications(input: { teacherId: number; classId: number }): Promise<PublicationRow[]>
   findFeedbackTask(input: { dailyTaskId: number }): Promise<FeedbackTaskRow | null>
   listTasks(input: { publicationIds: number[]; learnerIds: number[] }): Promise<Array<{
@@ -88,6 +97,12 @@ export type TeacherTaskTransaction = {
     idempotencyKey: string
     commandFingerprint: string
     correlationId: string
+    commandFingerprintVersion?: number
+    publicationStatus?: 'active'
+    resolutionRef?: string
+    targetKind?: 'content_only' | 'knowledge_targets'
+    contentSnapshot?: unknown
+    contentHash?: string
   }): Promise<PublicationRow>
   createDailyTasks(input: Array<{
     userId: number
@@ -100,6 +115,17 @@ export type TeacherTaskTransaction = {
     learningLocalDate: string
     learningTimezone: string
   }>): Promise<number | void>
+  findDailyTasksForPublication(input: { publicationId: number; learnerIds: number[] }): Promise<Array<{ id: number; learnerId: number }>>
+  createV2Targets(input: Array<{
+    publicationId: number
+    learnerId: number
+    dailyTaskId: number
+    targetRef: string
+    resolutionRef: string
+    contentHash: string
+    contentSnapshot: ResolvedTeacherTaskScope['contentSnapshot']
+    targets: ResolvedTeacherTaskScope['targets']
+  }>): Promise<void>
   recordEvidence(
     facts: LearningEvidenceFact[],
     context: LearningEvidenceRecordContext,
@@ -127,23 +153,35 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     private readonly store: TeacherTaskStore,
     private readonly contentScopeValidator?: TeacherTaskContentScopeValidator,
     private readonly calendarPolicy?: LearningCalendarPolicy,
+    private readonly contentCatalog?: ContentCatalog,
   ) {}
 
   async assign(command: AssignTaskCommand): Promise<TeacherTaskPublication> {
     this.assertPublishCommand(command)
+    if (this.isV2(command)) requireTeacherInterventionV2Mode(command.actor.actorId)
+    const classId = this.readClassId(command.classRef)
+    const teacherId = this.readTeacherId(command.actor.actorId)
+    const classRoster = await this.readClassRoster(command.actor, command.classRef, command.context, 'teacher_task.assign')
+    if (classRoster.length === 0) throw new LearningCoreError('forbidden', '教师无权向该班级发布学习任务')
+    const learnerRefs = this.normalizeLearnerRefs(command.learnerRefs)
+    const roster = this.selectLearners(learnerRefs, classRoster)
+    const fingerprint = this.fingerprint({ ...command, learnerRefs })
+    const published = await this.store.findPublicationByIdempotency(command.context.idempotencyKey)
+    if (published) {
+      if (published.commandFingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '任务发布幂等键与已有任务不一致')
+      return this.toPublication(published, command.classRef, roster.length, true)
+    }
+    const resolution = await this.resolveTeacherTaskScope(command)
+    if (resolution) {
+      const reauthorized = this.selectLearners(learnerRefs, await this.readClassRoster(command.actor, command.classRef, command.context, 'teacher_task.assign'))
+      if (!sameRoster(roster, reauthorized)) throw new LearningCoreError('access_revoked', '教师任务范围授权已变化')
+    }
     if (command.contentScope) {
       await this.requireContentScopeValidator().validate({
         teacherRef: command.actor.actorId,
         contentScope: command.contentScope,
       })
     }
-    const classId = this.readClassId(command.classRef)
-    const teacherId = this.readTeacherId(command.actor.actorId)
-    const classRoster = await this.readClassRoster(command.actor, command.classRef, command.context)
-    if (classRoster.length === 0) throw new LearningCoreError('forbidden', '教师无权向该班级发布学习任务')
-    const learnerRefs = this.normalizeLearnerRefs(command.learnerRefs)
-    const roster = this.selectLearners(learnerRefs, classRoster)
-    const fingerprint = this.fingerprint({ ...command, learnerRefs })
     try {
       const result = await this.store.transaction(async transaction => {
         const existing = await transaction.findPublicationByIdempotency(command.context.idempotencyKey)
@@ -166,6 +204,14 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
           idempotencyKey: command.context.idempotencyKey,
           commandFingerprint: fingerprint,
           correlationId: command.context.correlationId,
+          ...(resolution ? {
+            commandFingerprintVersion: 2,
+            publicationStatus: 'active' as const,
+            resolutionRef: resolution.resolutionRef,
+            targetKind: resolution.kind,
+            contentSnapshot: resolution.contentSnapshot,
+            contentHash: resolution.contentHash,
+          } : {}),
         })
         const scheduledFor = new Date(command.scheduledFor)
         const calendarDates = await Promise.all(roster.map(learnerId => this.requireCalendarPolicy().localDate({ learnerRef: `student:${learnerId}`, occurredAt: scheduledFor.toISOString() })))
@@ -181,8 +227,18 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
           sourceId: row.id,
         })))
         if (created !== undefined && created !== roster.length) throw new LearningCoreError('dependency_unavailable', '教师任务日历事实未完整创建')
+        if (resolution) {
+          const tasks = await transaction.findDailyTasksForPublication({ publicationId: row.id, learnerIds: roster })
+          if (tasks.length !== roster.length) throw new LearningCoreError('dependency_unavailable', '教师任务目标未完整创建')
+          await transaction.createV2Targets(tasks.map(task => ({
+            publicationId: row.id, learnerId: task.learnerId, dailyTaskId: task.id,
+            targetRef: `teacher-task-target:${task.id}`,
+            resolutionRef: resolution.resolutionRef, contentHash: resolution.contentHash,
+            contentSnapshot: resolution.contentSnapshot, targets: resolution.targets,
+          })))
+        }
         this.assertEvidenceRecorded(await transaction.recordEvidence(
-          roster.map(learnerId => this.assignmentEvidence(row, learnerId, command)),
+          roster.map(learnerId => this.assignmentEvidence(row, learnerId, command, resolution)),
           command.context,
         ))
         return { row, replayed: false }
@@ -190,6 +246,15 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       return this.toPublication(result.row, command.classRef, roster.length, result.replayed)
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
+      try {
+        const raced = await this.store.findPublicationByIdempotency(command.context.idempotencyKey)
+        if (raced) {
+          if (raced.commandFingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '任务发布幂等键与已有任务不一致')
+          return this.toPublication(raced, command.classRef, roster.length, true)
+        }
+      } catch (raceError) {
+        if (raceError instanceof LearningCoreError) throw raceError
+      }
       throw new LearningCoreError('dependency_unavailable', '教师任务暂时无法发布')
     }
   }
@@ -208,7 +273,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     if (publication.teacherId !== teacherId) {
       throw new LearningCoreError('forbidden', '只有任务发布教师可以给出反馈')
     }
-    const roster = await this.readClassRoster(command.actor, `class:${publication.classId}`, command.context)
+    const roster = await this.readClassRoster(command.actor, `class:${publication.classId}`, command.context, 'teacher_task.feedback.write')
     if (!roster.includes(task.learnerId)) {
       throw new LearningCoreError('forbidden', '教师无权向该学生反馈学习任务')
     }
@@ -325,10 +390,11 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     actor: AssignTaskCommand['actor'],
     classRef: string,
     context: Omit<AssignTaskCommand['context'], 'idempotencyKey'>,
+    capability: 'teacher_task.assign' | 'teacher_task.feedback.write' | 'learner_insight.read' = 'learner_insight.read',
   ): Promise<number[]> {
     const result = await this.access.listAuthorizedLearners({
       actor,
-      capability: 'learner_insight.read',
+      capability,
       context,
     })
     return result.learners
@@ -352,14 +418,21 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     publication: PublicationRow,
     learnerId: number,
     command: AssignTaskCommand,
+    resolution?: ResolvedTeacherTaskScope,
   ): LearningEvidenceFact {
     return {
       idempotencyKey: `teacher-task-publication:${publication.id}:student:${learnerId}`,
       learnerRef: `student:${learnerId}`,
       behaviorType: 'teacher_task_assigned',
       source: { type: 'teacher_task', ref: `teacher-task-publication:${publication.id}` },
-      contentRefs: this.contentScopeRefs(command.contentScope),
-      knowledgePointRefs: [],
+      contentRefs: resolution
+        ? [
+            resolution.contentSnapshot.documentRef,
+            resolution.contentSnapshot.outlineVersionRef,
+            resolution.contentSnapshot.sectionVersionRef,
+          ].filter((ref): ref is string => Boolean(ref))
+        : this.contentScopeRefs(command.contentScope),
+      knowledgePointRefs: resolution?.targets.map(target => target.knowledgePointRef) || [],
       occurredAt: command.context.occurredAt,
       result: {
         status: 'observed',
@@ -397,6 +470,68 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     return [scope.documentRef, scope.chapterRef, scope.sectionRef].filter(
       (ref): ref is string => Boolean(ref),
     )
+  }
+
+  private async resolveTeacherTaskScope(command: AssignTaskCommand): Promise<ResolvedTeacherTaskScope | undefined> {
+    if (!this.isV2(command)) return undefined
+    if (
+      command.contractVersion !== 2
+      || !command.kind
+      || command.contentScope !== undefined
+      || !command.contentSelection
+      || !Array.isArray(command.knowledgePointTargets)
+      || (command.kind === 'knowledge_targets' && command.knowledgePointTargets.length === 0)
+      || (command.kind === 'content_only' && command.knowledgePointTargets.length !== 0)
+    ) {
+      throw new LearningCoreError('invalid_command', '教师任务 V2 内容范围命令无效')
+    }
+    const targets = [...command.knowledgePointTargets]
+      .map(target => ({ knowledgePointRef: target.knowledgePointRef, bindingRef: target.bindingRef }))
+      .sort((left, right) => left.knowledgePointRef.localeCompare(right.knowledgePointRef) || left.bindingRef.localeCompare(right.bindingRef))
+    if (new Set(targets.map(target => target.knowledgePointRef)).size !== targets.length) {
+      throw new LearningCoreError('invalid_command', '教师任务知识点目标重复')
+    }
+    const requestFingerprintV2 = createHash('sha256').update(this.canonicalJson({
+      contract: 'teacher_task_scope_resolution.v2',
+      actor: { actorId: command.actor.actorId, role: 'teacher' },
+      classRef: command.classRef,
+      contentSelection: command.contentSelection,
+      targets,
+    })).digest('hex')
+    const resolved = await this.requireContentCatalog().resolveTeacherTaskScope({
+      actor: { actorId: command.actor.actorId, role: 'teacher' },
+      classRef: command.classRef,
+      contentSelection: command.contentSelection,
+      targets,
+      idempotencyKey: command.context.idempotencyKey,
+      requestFingerprintV2,
+      context: command.context,
+    })
+    return this.requireContentCatalog().claimTeacherTaskScopeResolution({
+      resolutionRef: resolved.resolutionRef,
+      idempotencyKey: command.context.idempotencyKey,
+      requestFingerprintV2,
+    })
+  }
+
+  private isV2(command: AssignTaskCommand): boolean {
+    return command.contractVersion === 2 || command.kind !== undefined || command.contentSelection !== undefined || command.knowledgePointTargets !== undefined
+  }
+
+  private requireContentCatalog(): ContentCatalog {
+    if (!this.contentCatalog) {
+      throw new LearningCoreError('dependency_unavailable', '教师任务内容范围模块暂时不可用')
+    }
+    return this.contentCatalog
+  }
+
+  private canonicalJson(value: unknown): string {
+    if (Array.isArray(value)) return `[${value.map(item => this.canonicalJson(item)).join(',')}]`
+    if (value && typeof value === 'object') {
+      const record = value as Record<string, unknown>
+      return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${this.canonicalJson(record[key])}`).join(',')}}`
+    }
+    return JSON.stringify(value)
   }
 
   private assertEvidenceRecorded(receipt: LearningEvidenceReceipt): void {
@@ -505,6 +640,12 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       scheduledFor: command.scheduledFor,
       dueAt: command.dueAt || null,
       contentScope: command.contentScope || null,
+      contractVersion: command.contractVersion || 1,
+      kind: command.kind || null,
+      contentSelection: command.contentSelection || null,
+      knowledgePointTargets: command.knowledgePointTargets
+        ? [...command.knowledgePointTargets].sort((left, right) => left.knowledgePointRef.localeCompare(right.knowledgePointRef) || left.bindingRef.localeCompare(right.bindingRef))
+        : null,
     })).digest('hex')
   }
 

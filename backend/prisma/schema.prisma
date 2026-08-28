@@ -718,6 +718,7 @@ model DocumentVersionSource {
   sha256            String   @map("sha256") @db.VarChar(64)
   createdAt         DateTime @default(now()) @map("created_at")
   documentVersion   KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+
   @@map("document_version_sources")
 }
 
@@ -738,6 +739,7 @@ model DocumentVersionContent {
   metadata Json?
   createdAt DateTime @default(now()) @map("created_at")
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+
   @@unique([documentVersionId, sortOrder])
   @@map("document_version_contents")
 }
@@ -760,6 +762,7 @@ model DocumentVersionBlock {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+
   @@unique([documentVersionId, blockIndex])
   @@map("document_version_blocks")
 }
@@ -777,6 +780,7 @@ model DocumentVersionChunk {
   createdAt DateTime @default(now()) @map("created_at")
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
   vectors DocumentEmbeddingVector[] @relation("DocumentVersionChunkVectors")
+
   @@unique([documentVersionId, chunkIndex])
   @@unique([documentVersionId, id])
   @@map("document_version_chunks")
@@ -800,6 +804,7 @@ model DocumentOutlineVersion {
   sections DocumentSectionVersion[] @relation("DocumentOutlineVersionSections")
   contentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingOutline")
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+
   @@unique([documentVersionId, chapterNo])
   @@unique([documentVersionId, id])
   @@map("document_outline_versions")
@@ -818,6 +823,7 @@ model DocumentSectionVersion {
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
   outlineVersion DocumentOutlineVersion @relation("DocumentOutlineVersionSections", fields: [documentVersionId, outlineVersionId], references: [documentVersionId, id], onDelete: Restrict)
   contentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingSection")
+
   @@unique([outlineVersionId, sectionNo])
   @@unique([documentVersionId, id], map: "document_section_versions_document_version_id_id_key")
   @@unique([documentVersionId, outlineVersionId, id], map: "document_section_versions_dv_ov_id_key")
@@ -917,6 +923,7 @@ model DocumentEmbeddingGeneration {
   documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
   vectors DocumentEmbeddingVector[] @relation("DocumentEmbeddingGenerationVectors")
   retrievalPointers DocumentVersionRetrievalPointer[] @relation("DocumentEmbeddingGenerationRetrievalPointers")
+
   @@unique([documentVersionId, generation])
   @@unique([documentVersionId, idempotencyKey])
   @@unique([documentVersionId, id])
@@ -936,6 +943,7 @@ model DocumentEmbeddingVector {
   documentVersion KnowledgeDocumentVersion @relation("DocumentVersionVectors", fields: [documentVersionId], references: [id], onDelete: Restrict)
   embeddingGeneration DocumentEmbeddingGeneration @relation("DocumentEmbeddingGenerationVectors", fields: [documentVersionId, embeddingGenerationId], references: [documentVersionId, id], onDelete: Restrict)
   chunk DocumentVersionChunk @relation("DocumentVersionChunkVectors", fields: [documentVersionId, chunkId], references: [documentVersionId, id], onDelete: Restrict)
+
   @@unique([embeddingGenerationId, chunkId])
   @@map("document_embedding_vectors")
 }
@@ -947,6 +955,7 @@ model DocumentVersionRetrievalPointer {
   updatedAt DateTime @updatedAt @map("updated_at")
   documentVersion KnowledgeDocumentVersion @relation("DocumentVersionRetrievalPointer", fields: [documentVersionId], references: [id], onDelete: Restrict)
   embeddingGeneration DocumentEmbeddingGeneration @relation("DocumentEmbeddingGenerationRetrievalPointers", fields: [documentVersionId, embeddingGenerationId], references: [documentVersionId, id], onDelete: Restrict)
+
   @@map("document_version_retrieval_pointers")
 }
 
@@ -958,6 +967,7 @@ model DocumentVersionBackfillAuditRun {
   mode String @db.VarChar(20)
   createdAt DateTime @default(now()) @map("created_at")
   items DocumentVersionBackfillAuditItem[]
+
   @@map("document_version_backfill_audit_runs")
 }
 
@@ -974,6 +984,7 @@ model DocumentVersionBackfillAuditItem {
   createdAt DateTime @default(now()) @map("created_at")
   auditRun DocumentVersionBackfillAuditRun @relation(fields: [auditRunId], references: [id], onDelete: Restrict)
   documentVersion KnowledgeDocumentVersion? @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+
   @@unique([auditRunId, documentId])
   @@map("document_version_backfill_audit_items")
 }
@@ -990,6 +1001,7 @@ model DocumentVersionCleanupAudit {
   storageDeletedAt DateTime? @map("storage_deleted_at")
   completedAt DateTime? @map("completed_at")
   failureCode String? @map("failure_code") @db.VarChar(100)
+
   @@index([documentVersionRef, status])
   @@map("document_version_cleanup_audits")
 }
@@ -1755,8 +1767,10 @@ model StudyTasksDaily {
   user     User              @relation(fields: [userId], references: [id])
   reminder LearningReminder?
   teacherTaskFeedbacks TeacherTaskFeedback[]
+  teacherTaskTargets   TeacherTaskTarget[]
 
   @@unique([userId, taskDate, sourceType, sourceId])
+  @@unique([id, userId])
   @@index([userId, taskDate, status])
   @@index([userId, learningLocalDate, learningTimezone, status], map: "study_tasks_daily_calendar_status_idx")
   @@map("study_tasks_daily")
@@ -1780,6 +1794,7 @@ model LearningCalendarBackfillAudit {
   taskCount Int @map("task_count")
   verifiedTaskCount Int @map("verified_task_count")
   completedAt DateTime @map("completed_at")
+
   @@map("learning_calendar_backfill_audits")
 }
 
@@ -1830,10 +1845,26 @@ model TeacherTaskPublication {
   stateVersion       Int       @default(1) @map("state_version")
   createdAt          DateTime  @default(now()) @map("created_at")
 
+  commandFingerprintVersion Int?      @map("command_fingerprint_version")
+  publicationStatus         String?   @map("publication_status") @db.VarChar(20)
+  cancelledAt               DateTime? @map("cancelled_at")
+  cancelledById             Int?      @map("cancelled_by_id")
+  cancellationReason        String?   @map("cancellation_reason") @db.VarChar(500)
+  resolutionRef             String?   @unique @map("resolution_ref") @db.VarChar(160)
+  targetKind                String?   @map("target_kind") @db.VarChar(30)
+  contentSnapshot           Json?     @map("content_snapshot")
+  contentHash               String?   @map("content_hash") @db.VarChar(64)
+  authorizationAuditRef     String?   @map("authorization_audit_ref") @db.VarChar(160)
+  authorizedLearnerSetHash  String?   @map("authorized_learner_set_hash") @db.VarChar(64)
+  authorizationStateVersion Int?      @map("authorization_state_version")
+
   feedbacks TeacherTaskFeedback[]
+  targets      TeacherTaskTarget[]
+  privateNotes TeacherTaskPrivateNote[]
 
   @@index([teacherId, classId, scheduledFor])
   @@index([classId, scheduledFor])
+  @@index([classId, publicationStatus, scheduledFor])
   @@map("teacher_task_publications")
 }
 
@@ -1849,6 +1880,8 @@ model TeacherTaskFeedback {
   commandFingerprint String   @map("command_fingerprint") @db.VarChar(64)
   correlationId      String   @map("correlation_id") @db.VarChar(100)
   stateVersion       Int      @default(1) @map("state_version")
+  feedbackRef        String?   @unique @map("feedback_ref") @db.VarChar(160)
+  deliveredAt        DateTime? @map("delivered_at")
   createdAt          DateTime @default(now()) @map("created_at")
 
   dailyTask   StudyTasksDaily        @relation(fields: [dailyTaskId], references: [id], onDelete: Cascade)
@@ -1858,6 +1891,238 @@ model TeacherTaskFeedback {
   @@index([learnerId, createdAt])
   @@index([dailyTaskId, createdAt])
   @@map("teacher_task_feedbacks")
+}
+
+/// ContentCatalog 签发、Intervention 认领的一次性教师任务范围收据。
+/// 不以外键穿透 ContentCatalog 私表，只保存稳定 ref、指纹和不可变快照。
+model TeacherTaskScopeResolution {
+  id                   Int       @id @default(autoincrement())
+  resolutionRef        String    @unique @map("resolution_ref") @db.VarChar(160)
+  teacherId            Int       @map("teacher_id")
+  classId              Int       @map("class_id")
+  idempotencyKey       String    @unique @map("idempotency_key") @db.VarChar(160)
+  requestFingerprintV2 String    @map("request_fingerprint_v2") @db.VarChar(64)
+  resolvedFingerprint  String    @map("resolved_fingerprint") @db.VarChar(64)
+  contentHash          String    @map("resolved_content_hash") @db.VarChar(64)
+  resolvedScope        Json      @map("resolved_scope")
+  status               String    @default("issued") @db.VarChar(20)
+  resolvedAt           DateTime  @map("resolved_at")
+  expiresAt            DateTime  @map("expires_at")
+  claimedAt            DateTime? @map("claimed_at")
+  claimFingerprint     String?   @map("claim_fingerprint") @db.VarChar(64)
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@index([teacherId, classId, status, expiresAt])
+  @@map("teacher_task_scope_resolutions")
+}
+
+/// 一条 V2 发布与一个学习者的一个每日任务严格一一对应。
+model TeacherTaskTarget {
+  id            Int      @id @default(autoincrement())
+  publicationId Int      @map("publication_id")
+  learnerId     Int      @map("learner_id")
+  dailyTaskId   Int      @unique @map("daily_task_id")
+  targetRef     String   @unique @map("target_ref") @db.VarChar(160)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  publication         TeacherTaskPublication          @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  dailyTask           StudyTasksDaily                 @relation(fields: [dailyTaskId, learnerId], references: [id, userId], onDelete: Restrict)
+  knowledgeTargets    TeacherTaskKnowledgeTarget[]
+  followUpProjections TeacherTaskFollowUpProjection[]
+
+  @@unique([publicationId, learnerId])
+  @@index([learnerId, createdAt])
+  @@index([publicationId, dailyTaskId])
+  @@map("teacher_task_targets")
+}
+
+/// 目标生成时冻结知识点与课程内容 binding；以后 binding 变化不改写历史任务。
+model TeacherTaskKnowledgeTarget {
+  id                                Int      @id @default(autoincrement())
+  targetId                          Int      @map("target_id")
+  knowledgePointRef                 String   @map("knowledge_point_ref") @db.VarChar(160)
+  knowledgePointDisplayNameSnapshot String   @map("knowledge_point_display_name_snapshot") @db.VarChar(200)
+  lessonRef                         String   @map("lesson_ref") @db.VarChar(160)
+  lessonDisplayNameSnapshot         String   @map("lesson_display_name_snapshot") @db.VarChar(200)
+  bindingRef                        String   @map("binding_ref") @db.VarChar(160)
+  bindingVersion                    Int      @map("binding_version")
+  documentVersionRef                String   @map("document_version_ref") @db.VarChar(160)
+  resolutionRef                     String   @map("resolution_ref") @db.VarChar(160)
+  contentHash                       String   @map("content_hash") @db.VarChar(64)
+  createdAt                         DateTime @default(now()) @map("created_at")
+
+  target TeacherTaskTarget @relation(fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@unique([targetId, knowledgePointRef])
+  @@index([lessonRef, bindingRef])
+  @@map("teacher_task_knowledge_targets")
+}
+
+/// 追加式教师私密备注，公开任务投影绝不读取本表。
+model TeacherTaskPrivateNote {
+  id                 Int      @id @default(autoincrement())
+  noteRef            String   @unique @map("note_ref") @db.VarChar(160)
+  publicationId      Int      @map("publication_id")
+  learnerId          Int?     @map("learner_id")
+  authorTeacherId    Int      @map("author_teacher_id")
+  message            String   @db.Text
+  supersedesNoteId   Int?     @map("supersedes_note_id")
+  idempotencyKey     String   @unique @map("idempotency_key") @db.VarChar(160)
+  commandFingerprint String   @map("command_fingerprint") @db.VarChar(64)
+  correlationId      String   @map("correlation_id") @db.VarChar(100)
+  stateVersion       Int      @default(1) @map("state_version")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  publication  TeacherTaskPublication   @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  supersedes   TeacherTaskPrivateNote?  @relation("TeacherTaskPrivateNoteSupersession", fields: [supersedesNoteId, publicationId], references: [id, publicationId], onDelete: Restrict)
+  supersededBy TeacherTaskPrivateNote[] @relation("TeacherTaskPrivateNoteSupersession")
+
+  @@unique([id, publicationId])
+  @@index([publicationId, learnerId, createdAt])
+  @@map("teacher_task_private_notes")
+}
+
+/// Intervention 对 LearningUnit 跟进事实的受限读投影；不复制题目、评分或答案。
+model TeacherTaskFollowUpProjection {
+  id                  Int      @id @default(autoincrement())
+  targetId            Int      @map("target_id")
+  knowledgePointRef   String   @map("knowledge_point_ref") @db.VarChar(160)
+  sourceCycleRef      String   @unique @map("source_cycle_ref") @db.VarChar(160)
+  sourceAttemptRef    String?  @map("source_attempt_ref") @db.VarChar(160)
+  sourceAttemptNumber Int      @map("source_attempt_number")
+  sourceStateVersion  Int      @map("source_state_version")
+  followUpStep        String   @map("follow_up_step") @db.VarChar(40)
+  effect              String   @db.VarChar(40)
+  safeErrorCode       String?  @map("safe_error_code") @db.VarChar(80)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  target TeacherTaskTarget @relation(fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@unique([targetId, knowledgePointRef])
+  @@index([effect, updatedAt])
+  @@map("teacher_task_follow_up_projections")
+}
+
+/// 同一 LearningUnit cycle 的读取进度，支持投影器可恢复重放。
+model TeacherTaskFollowUpCheckpoint {
+  id                     Int      @id @default(autoincrement())
+  cycleRef               String   @map("cycle_ref") @db.VarChar(160)
+  projectorVersion       String   @map("projector_version") @db.VarChar(40)
+  lastSourceStateVersion Int      @map("last_source_state_version")
+  lastEventId            String   @map("last_event_id") @db.VarChar(200)
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@unique([cycleRef, projectorVersion])
+  @@index([lastEventId])
+  @@map("teacher_task_follow_up_checkpoints")
+}
+
+/// 至少一次 LearningEvents 消费收据；事件不因重复投递再次改变投影。
+model TeacherTaskFollowUpInbox {
+  id                 Int      @id @default(autoincrement())
+  eventId            String   @map("event_id") @db.VarChar(200)
+  projectorVersion   String   @map("projector_version") @db.VarChar(40)
+  aggregateRef       String   @map("aggregate_ref") @db.VarChar(160)
+  sourceStateVersion Int      @map("source_state_version")
+  processedAt        DateTime @default(now()) @map("processed_at")
+
+  @@unique([eventId, projectorVersion])
+  @@index([aggregateRef, sourceStateVersion])
+  @@map("teacher_task_follow_up_inbox")
+}
+
+/// source version 缺口以稳定 identity 排队，租约字段只服务可恢复 reconciliation worker。
+model TeacherTaskFollowUpReconcileJob {
+  id                   Int       @id @default(autoincrement())
+  jobRef               String    @unique @map("job_ref") @db.VarChar(160)
+  cycleRef             String    @map("cycle_ref") @db.VarChar(160)
+  projectorVersion     String    @map("projector_version") @db.VarChar(40)
+  expectedStateVersion Int       @map("expected_state_version")
+  observedStateVersion Int       @map("observed_state_version")
+  status               String    @default("pending") @db.VarChar(20)
+  attempts             Int       @default(0)
+  availableAt          DateTime  @default(now()) @map("available_at")
+  leaseTokenHash       String?   @map("lease_token_hash") @db.VarChar(64)
+  leaseExpiresAt       DateTime? @map("lease_expires_at")
+  lastError            String?   @map("last_error") @db.VarChar(1000)
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@unique([cycleRef, projectorVersion, expectedStateVersion, observedStateVersion])
+  @@index([status, availableAt, id])
+  @@map("teacher_task_follow_up_reconcile_jobs")
+}
+
+/// LearningUnit 私有跟进循环。只保存跨模块协作需要的稳定 ref/哈希及状态机。
+model TeacherTaskFollowUpCycle {
+  id                     Int       @id @default(autoincrement())
+  cycleRef               String    @unique @map("cycle_ref") @db.VarChar(160)
+  teacherTaskTargetRef   String    @map("teacher_task_target_ref") @db.VarChar(160)
+  knowledgePointRef      String    @map("knowledge_point_ref") @db.VarChar(160)
+  attemptRef             String    @unique @map("attempt_ref") @db.VarChar(160)
+  attemptNumber          Int       @map("attempt_number")
+  lessonRef              String    @map("lesson_ref") @db.VarChar(160)
+  bindingRef             String    @map("binding_ref") @db.VarChar(160)
+  bindingVersion         Int       @map("binding_version")
+  documentVersionRef     String    @map("document_version_ref") @db.VarChar(160)
+  resolutionRef          String    @map("resolution_ref") @db.VarChar(160)
+  contentHash            String    @map("content_hash") @db.VarChar(64)
+  assessmentQuestionRefs String[]  @default([]) @map("assessment_question_refs") @db.VarChar(160)
+  assessmentQuestionHash String?   @map("assessment_question_hash") @db.VarChar(64)
+  retestQuestionRefs     String[]  @default([]) @map("retest_question_refs") @db.VarChar(160)
+  retestQuestionHash     String?   @map("retest_question_hash") @db.VarChar(64)
+  state                  String    @db.VarChar(40)
+  stateVersion           Int       @default(1) @map("state_version")
+  retestWindowStartsAt   DateTime? @map("retest_window_starts_at")
+  retestWindowEndsAt     DateTime? @map("retest_window_ends_at")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  commandReceipts TeacherTaskFollowUpCommandReceipt[]
+
+  @@unique([teacherTaskTargetRef, knowledgePointRef, attemptNumber])
+  @@index([teacherTaskTargetRef, state])
+  @@map("teacher_task_follow_up_cycles")
+}
+
+/// cycle transition 命令的幂等收据，保存可安全重放的结果快照。
+model TeacherTaskFollowUpCommandReceipt {
+  id                   Int      @id @default(autoincrement())
+  cycleId              Int      @map("cycle_id")
+  commandKey           String   @map("command_key") @db.VarChar(160)
+  commandFingerprint   String   @map("command_fingerprint") @db.VarChar(64)
+  expectedStateVersion Int      @map("expected_state_version")
+  resultSnapshot       Json     @map("result_snapshot")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  cycle TeacherTaskFollowUpCycle @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+
+  @@unique([cycleId, commandKey])
+  @@map("teacher_task_follow_up_command_receipts")
+}
+
+/// LearningUnit 私有 worker 的稳定 job identity；不暴露给 Intervention 或角色 HTTP。
+model TeacherTaskFollowUpJob {
+  id             Int       @id @default(autoincrement())
+  jobRef         String    @unique @map("job_ref") @db.VarChar(160)
+  cycleRef       String    @map("cycle_ref") @db.VarChar(160)
+  attemptNumber  Int       @map("attempt_number")
+  step           String    @db.VarChar(40)
+  status         String    @default("pending") @db.VarChar(20)
+  attempts       Int       @default(0)
+  availableAt    DateTime  @default(now()) @map("available_at")
+  leaseTokenHash String?   @map("lease_token_hash") @db.VarChar(64)
+  leaseExpiresAt DateTime? @map("lease_expires_at")
+  lastError      String?   @map("last_error") @db.VarChar(1000)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@unique([cycleRef, attemptNumber, step])
+  @@index([status, availableAt, id])
+  @@map("teacher_task_follow_up_jobs")
 }
 
 /// 每日学习计划版本：每个学生、每个学习时区本地日期形成一条只追加的版本链。
@@ -2290,12 +2555,16 @@ model LearningEventOutbox {
   attempts       Int       @default(0)
   availableAt    DateTime  @default(now()) @map("available_at")
   publishedAt    DateTime? @map("published_at")
+  parkedAt      DateTime? @map("parked_at")
+  parkReason    String?   @map("park_reason") @db.VarChar(200)
   lastError      String?   @map("last_error") @db.VarChar(1000)
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   @@index([status, availableAt, id])
   @@index([aggregateRef, stateVersion])
+  @@index([eventType, aggregateRef, stateVersion, eventId])
+  @@index([status, parkedAt, id])
   @@index([correlationId])
   @@map("learning_event_outbox")
 }

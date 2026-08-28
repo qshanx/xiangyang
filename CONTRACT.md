@@ -659,6 +659,29 @@ interface ContentSupply {
 
 ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、Embedding、存储或 ORM 细节变成公共契约；这些实现可以替换而不要求调用 Module 修改。
 
+## #23 教师任务 V2 HTTP 登记（后端已实现，默认关闭）
+
+以下 14 条是冻结并已注册的 V2 路由面；数字 ID 只在 Adapter 转为稳定 ref，命令必须带 request/idempotency/correlation，查询必须带 request/correlation。它们不是“生产已启用”的声明：全部 V2 路由均受 `TEACHER_INTERVENTION_V2_MODE` 门禁，默认/非法值 `off` 返回 `feature_disabled`（HTTP 404）；`shadow` 只允许服务端 `TEACHER_INTERVENTION_V2_SHADOW_ALLOWLIST` 内 actor，`enabled` 才允许所有已授权 actor。
+
+| # | 路由 | 角色白名单 | 当前状态 |
+| --- | --- | --- | --- |
+| 1 | `POST /teacher/classes/:classId/learning-tasks` | 当前授权班主任 | #11 兼容发布已存在 |
+| 2 | `POST /teacher/learning-task-publications/:publicationId/cancel` | 教师 | 已注册，V2 mode gate |
+| 3 | `GET /teacher/learning-task-publications/:publicationId/recovery` | 当前授权班主任 | 已注册，V2 mode gate |
+| 4 | `POST /teacher/learning-task-publications/:publicationId/notes` | 原发布者且当前授权 | 已注册，V2 mode gate |
+| 5 | `POST /teacher/learning-tasks/:taskId/feedback` | 原发布教师 | #11 兼容反馈已存在 |
+| 6 | `GET /student/learning-task-history` | 学生本人 | 已注册，V2 mode gate |
+| 7 | `GET /parent/children/:childId/learning-task-history` | `shared_self` 或当前 guardian binding | 已注册，V2 mode gate |
+| 8 | `GET /parent/children/:childId/teacher-task-feedback-deliveries` | 当前家长 | 已注册，先经 LearningAccess，再走 V2 mode gate |
+| 9 | `GET /parent/children/:childId/learning-task-history/:taskId` | 当前家长 | 已注册，V2 mode gate |
+| 10 | `GET /student/teacher-task-follow-ups/:targetRef` | 学生本人 | 已注册，V2 mode gate |
+| 11 | `POST .../:targetRef/knowledge-points/:knowledgePointRef/assessment` | 学生本人 | 已注册，V2 mode gate |
+| 12 | `POST .../:targetRef/knowledge-points/:knowledgePointRef/teachback` | 学生本人 | 已注册，V2 mode gate |
+| 13 | `POST .../:targetRef/knowledge-points/:knowledgePointRef/retest` | 学生本人 | 已注册，V2 mode gate |
+| 14 | `POST .../:targetRef/knowledge-points/:knowledgePointRef/restart` | 学生本人 | 已注册，V2 mode gate |
+
+V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解正文、私有备注、模型输出、文件路径或内部错误。家长 delivery 只允许 `{ contractVersion, feedbackRef, taskRef, deliveredAt, parentDestination }` 的安全元数据；反馈正文只可由独立详情路由在重新授权、核对 task 属于目标 learner 后返回。delivery/detail 由生产 V2 processor 执行这些授权与白名单约束。
+
 ## 变更规则
 
 ### ParentTaskSummary calendar_future

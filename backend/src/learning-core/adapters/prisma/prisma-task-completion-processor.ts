@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import type { PrismaClient } from '@prisma/client'
 import type { LearningEvidence, LearningEvidenceRecord } from '../../evidence/public/v1'
 import type { LearningTaskType } from '../../public/v1'
 import { LearningCoreError } from '../../public/v1'
@@ -28,6 +27,24 @@ type TeacherTaskPublicationRow = {
   guidance: unknown
 }
 
+type TeacherTaskKnowledgeTargetRow = {
+  knowledgePointRef: string
+  lessonRef: string
+  bindingRef: string
+  bindingVersion: number
+  documentVersionRef: string
+  resolutionRef: string
+  contentHash: string
+}
+
+type TeacherTaskTargetRow = {
+  publicationId: number
+  learnerId: number
+  dailyTaskId: number
+  targetRef: string
+  knowledgeTargets: TeacherTaskKnowledgeTargetRow[]
+}
+
 type TaskTransaction = {
   studyTasksDaily: {
     findFirst(args: {
@@ -49,6 +66,15 @@ type TaskTransaction = {
       select: { id: true; correlationId: true; contentScope: true; guidance: true }
     }): Promise<TeacherTaskPublicationRow | null>
   }
+  teacherTaskTarget?: {
+    findFirst(args: {
+      where: { publicationId: number; learnerId: number; dailyTaskId: number }
+      include: { knowledgeTargets: true }
+    }): Promise<TeacherTaskTargetRow | null>
+  }
+  learningEventOutbox: {
+    createMany(args: { data: Array<Record<string, unknown>>; skipDuplicates: boolean }): Promise<{ count: number }>
+  }
 }
 
 type TaskStore = TaskTransaction & {
@@ -59,16 +85,25 @@ type TaskStore = TaskTransaction & {
 
 type BindEvidenceTransaction = (transaction: unknown) => LearningEvidence
 
-export function createPrismaTaskCompletionStore(prisma: PrismaClient): TaskStore {
-  const bindTransaction = (
-    transaction: Pick<PrismaClient, 'studyTasksDaily' | 'teacherTaskPublication'>,
-  ): TaskTransaction => ({
+export function createPrismaTaskCompletionStore(prisma: any): TaskStore {
+  // Schema generation can lag a migration in isolated worktrees; keep the
+  // transaction boundary typed locally rather than coupling this adapter to a
+  // stale generated delegate surface.
+  const bindTransaction = (transaction: any): TaskTransaction => ({
     studyTasksDaily: {
       findFirst: args => transaction.studyTasksDaily.findFirst(args),
       updateMany: args => transaction.studyTasksDaily.updateMany(args),
     },
     teacherTaskPublication: {
       findUnique: args => transaction.teacherTaskPublication.findUnique(args),
+    },
+    ...(transaction.teacherTaskTarget ? {
+      teacherTaskTarget: {
+        findFirst: (args: { where: { publicationId: number; learnerId: number; dailyTaskId: number }; include: { knowledgeTargets: true } }) => transaction.teacherTaskTarget.findFirst(args),
+      },
+    } : {}),
+    learningEventOutbox: {
+      createMany: args => transaction.learningEventOutbox.createMany(args),
     },
   })
   return {
@@ -124,8 +159,17 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
           throw new LearningCoreError('invalid_state', '当前任务状态不允许完成')
         }
         const taskType = this.readTaskType(currentTask.taskType)
+        const teacherTaskTarget = await this.readTeacherTaskTarget(transaction, currentTask)
         const sourceRecord = await this.findByTaskRef(transactionEvidence, request)
-        if (sourceRecord) return this.replay(request, inputHash, sourceRecord)
+        if (sourceRecord) {
+          await this.appendTeacherTaskTargetCompleted(
+            transaction,
+            teacherTaskTarget,
+            teacherPublication?.correlationId || request.context.correlationId,
+            completedAt,
+          )
+          return this.replay(request, inputHash, sourceRecord)
+        }
 
         const contentRefs = this.contentRefs(
           currentTask,
@@ -162,6 +206,12 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
         if (receipt.results[0].status === 'conflict') {
           throw new LearningCoreError('idempotency_conflict', '任务完成幂等键与已有记录冲突')
         }
+        await this.appendTeacherTaskTargetCompleted(
+          transaction,
+          teacherTaskTarget,
+          teacherPublication?.correlationId || request.context.correlationId,
+          completedAt,
+        )
         if (receipt.results[0].status === 'duplicate') {
           const replay = await this.findByIdempotencyKey(transactionEvidence, request)
           if (replay) return this.replay(request, inputHash, replay)
@@ -210,6 +260,51 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
       throw new LearningCoreError('invalid_state', '教师任务发布批次不存在')
     }
     return readTeacherTaskPublicationContext(publication)
+  }
+
+  private async readTeacherTaskTarget(transaction: TaskTransaction, task: DailyTask) {
+    if (task.sourceType !== 'teacher_assignment' || !task.sourceId || !transaction.teacherTaskTarget) return undefined
+    return transaction.teacherTaskTarget.findFirst({
+      where: { publicationId: task.sourceId, learnerId: task.userId, dailyTaskId: task.id },
+      include: { knowledgeTargets: true },
+    })
+  }
+
+  private async appendTeacherTaskTargetCompleted(
+    transaction: TaskTransaction,
+    target: TeacherTaskTargetRow | null | undefined,
+    correlationId: string,
+    completedAt: Date,
+  ) {
+    if (!target || target.knowledgeTargets.length === 0) return
+    const publicationRef = `teacher-task-publication:${target.publicationId}`
+    await transaction.learningEventOutbox.createMany({
+      data: [{
+        eventId: `teacher-task-target.completed.v1:${target.targetRef}:1`,
+        eventType: 'teacher-task-target.completed.v1',
+        aggregateRef: target.targetRef,
+        stateVersion: 1,
+        correlationId,
+        causationId: publicationRef,
+        occurredAt: completedAt,
+        payload: {
+          schemaVersion: 1,
+          teacherTaskTargetRef: target.targetRef,
+          dailyTaskRef: `daily-task:${target.dailyTaskId}`,
+          publicationRef,
+          knowledgePointTargets: target.knowledgeTargets.map(item => ({
+            knowledgePointRef: item.knowledgePointRef,
+            lessonRef: item.lessonRef,
+            bindingRef: item.bindingRef,
+            bindingVersion: item.bindingVersion,
+            documentVersionRef: item.documentVersionRef,
+            resolutionRef: item.resolutionRef,
+            contentHash: item.contentHash,
+          })),
+        },
+      }],
+      skipDuplicates: true,
+    })
   }
 
   private async findByTaskRef(evidence: LearningEvidence, request: TaskCompletionRequest) {

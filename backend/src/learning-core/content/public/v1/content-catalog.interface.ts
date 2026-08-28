@@ -71,8 +71,55 @@ export type TeacherAssignableScope = {
   knowledgePoints: Array<{ knowledgePointRef: string; displayName: string }>
 }
 
+export type TeacherTaskContentSelection =
+  | { kind: 'legacy'; documentRef: string; outlineRef?: string; sectionRef?: string }
+  | { kind: 'versioned'; documentVersionRef: string; outlineVersionRef?: string; sectionVersionRef?: string }
+
+export type ResolveTeacherTaskScopeCommand = {
+  actor: { actorId: string; role: 'teacher' }
+  classRef: string
+  contentSelection?: TeacherTaskContentSelection
+  targets: Array<{ knowledgePointRef: string; bindingRef: string }>
+  idempotencyKey: string
+  /** Input-only v2 fingerprint calculated by the trusted Intervention caller. */
+  requestFingerprintV2: string
+  context: { requestId: string; correlationId: string; occurredAt: string }
+}
+
+export type ResolvedTeacherTaskScope = {
+  resolutionRef: string
+  kind: 'content_only' | 'knowledge_targets'
+  classRef: string
+  contentSnapshot: {
+    documentRef: string
+    documentVersionRef: string
+    outlineVersionRef?: string
+    sectionVersionRef?: string
+    displayTitleSnapshot: string
+  }
+  targets: Array<{
+    knowledgePointRef: string
+    knowledgePointDisplayNameSnapshot: string
+    lessonRef: string
+    lessonDisplayNameSnapshot: string
+    bindingRef: string
+    bindingVersion: number
+  }>
+  resolvedAt: string
+  expiresAt: string
+  contentHash: string
+}
+
+export type ClaimTeacherTaskScopeResolutionCommand = {
+  resolutionRef: string
+  idempotencyKey: string
+  requestFingerprintV2: string
+}
+
 export interface ContentCatalog {
   listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]>
   readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]>
   listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>>
+  resolveTeacherTaskScope(command: ResolveTeacherTaskScopeCommand): Promise<ResolvedTeacherTaskScope>
+  claimTeacherTaskScopeResolution(command: ClaimTeacherTaskScopeResolutionCommand): Promise<ResolvedTeacherTaskScope>
 }
