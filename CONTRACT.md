@@ -506,6 +506,17 @@ DOCUMENT_VERSIONING_WRITE_CUTOVER 只有精确 enabled 才打开；缺失、空�
 
 enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路径，文件读取不可直接传给 sendFile。versioned root delete 在任何 source cleanup 前稳定返回 409 versioned_document_delete_not_supported；完整删除生命周期不在本票。
 
+## #49A LearningAsset 私有内部契约
+
+`backend/src/learning-core/learning-asset/` 只向同一 Learning Core 的受信任实现暴露 `LearningAssetOwner`；根 `public/v1`、角色 HTTP、前端和客户端 DTO 均不导出。稳定用例为 `withOwnerTransaction`、`stage`、`readStaged`、`claimUsage`、`authorizeUsageRevocation`、`revokeUsage` 与 `reconcile`。
+
+- actor 固定为数据库复核后的 canonical `student:<safe-positive-id>`；错 owner、禁用用户或失去 student 角色失败关闭。
+- ingress receipt、asset ref、usage ref 与 revocation capability 均不透明；公开结果不含 URL、路径、对象 key、Prisma row 或内部数字 ID。内容 type/MIME、size 与 SHA-256 由私有 ingress 实测，声明 MIME 不能替代检测；单对象上限 10MB。
+- 同 owner + idempotency key + fingerprint 重放同一 asset，异 fingerprint 稳定冲突；不跨 owner hash 去重。每个 asset 首版至多一个 usage。
+- `withOwnerTransaction` 是唯一 transaction owner，scope 在 callback 后失效；后续 `TutorConversationTransactionParticipant` 只能复用该 scope，禁止嵌套 transaction。
+- usage 撤权、asset `delete_pending` 和精确 cleanup intent 同事务。worker 只删除已提交 intent 授权且通过 owner/target/hash/保留期/状态复核的私有对象；未知对象先 quarantine 并提交 receipt/intent。
+- 生产必须显式配置互不重叠、非公开且不位于代码树内的 `LEARNING_ASSET_INGRESS_ROOT` 与 `LEARNING_ASSET_STORAGE_ROOT`，并与 DocumentVersion source/staging roots 物理隔离。#49A 不新增 HTTP 路由，也不接 ChatSession/ChatMessage、paper intake 或 DocumentVersioning。
+
 ## P2-A LearningEvidence v1 内部契约
 
 权威定义位于 `backend/src/learning-core/evidence/public/v1/`：

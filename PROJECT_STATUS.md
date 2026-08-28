@@ -42,6 +42,8 @@
 
 - #48 已交付家长端错题概览：LearningProjection 在授权后聚合 `WrongQuestion` 的学科/知识点去重摘要；未授权 Source 零调用，授权后异常统一 unavailable，孩子展示名只来自 `User.name`。无 Schema/migration；学生端仍是唯一单题错题本和订正入口。
 
+- #49A 已建立未接 HTTP 的 `LearningAssetOwner` 内核：私有 ingress、内容检测、durable receipt、单 usage、owner-scoped revocation capability 和 intent-only cleanup 统一归属 Learning Core；scope callback 后失效，worker 以数据库租约领取并在删除前复核精确 target。专用真实 PostgreSQL + 文件系统定向 5/5、migration deploy、tsc、backend build、Prisma validate 通过。`PaperAssessmentAttempt` 与 DocumentVersioning 完全隔离；#49B 才能把会话 participant 接入同一 transaction，当前不能称为聊天附件已上线。
+
 - #128 已把默认关闭的版本化创建切换收口到 `DocumentVersionWriteCutover`：普通上传、preview confirm 与 ZIP member 启用后只经该 owner；KB/hash reservation 复用单 logical root，每条 online/archive/member identity 以独立 receipt 管理。receipt、version 与 immutable source 原子 begin，claim/reclaim、artifact、promote/failed 同时 CAS receipt 与 attempt；opaque versioned source 只经受控读取，删除在任何 cleanup 前失败关闭。专用 PostgreSQL migration 与定向契约 8/8、tsc、backend build、Prisma validate 通过；默认仍关闭，未回填生产。
 
 - #53 已交付家长单孩子安全任务摘要：独立 `ParentTaskSummary` 先经 `parent_task_summary.read` 授权，再通过 Intervention 两个受限 reader 读取同一孩子共享的 reminder/task 事实；`LearningReminder.parentId/message/reply` 不进入新 DTO、cursor 或前端状态。AES-GCM opaque destination/cursor 绑定当前家长、角色、孩子和 view，列表固定 20 条并冻结 asOf；旧 `/parent/reminders` 保持兼容 outbox。

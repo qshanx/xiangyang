@@ -77,6 +77,10 @@ model User {
   learningEvidenceRecords LearningEvidenceRecord[]
   paperAssessmentAttemptsOperated PaperAssessmentAttempt[] @relation("PaperAssessmentOperator")
   paperAssessmentAttemptsForLearner PaperAssessmentAttempt[] @relation("PaperAssessmentLearner")
+  learningAssets              LearningAsset[] @relation("LearningAssetOwner")
+  learningAssetStageReceipts  LearningAssetStageReceipt[] @relation("LearningAssetStageReceiptOwner")
+  learningAssetUsages          LearningAssetUsage[] @relation("LearningAssetUsageOwner")
+  learningAssetCleanupIntents  LearningAssetCleanupIntent[] @relation("LearningAssetCleanupIntentOwner")
   studyReports         StudyReport[]
   wrongQuestions       WrongQuestion[]
   wrongQuestionReviews WrongQuestionReview[]
@@ -1950,6 +1954,113 @@ model LearningRoundCommandReceipt {
   @@unique([learnerId, idempotencyKey])
   @@index([roundId])
   @@map("learning_round_command_receipts")
+}
+
+/// Private tutor attachment lifecycle. It deliberately does not reference chat or paper intake.
+model LearningAsset {
+  id               Int      @id @default(autoincrement())
+  publicRef        String   @unique @map("public_ref") @db.Uuid
+  ownerId          Int      @map("owner_id")
+  purpose          String   @default("tutor_attachment") @db.VarChar(40)
+  originalName     String   @map("original_name") @db.VarChar(500)
+  detectedType     String   @map("detected_type") @db.VarChar(80)
+  detectedMime     String   @map("detected_mime") @db.VarChar(120)
+  sizeBytes        Int      @map("size_bytes")
+  sha256           String   @db.Char(64)
+  privateObjectKey String   @unique @map("private_object_key") @db.VarChar(200)
+  status           String   @db.VarChar(30)
+  expiresAt        DateTime @map("expires_at")
+  failureCode      String?  @map("failure_code") @db.VarChar(100)
+  deletedAt        DateTime? @map("deleted_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
+
+  owner          User                          @relation("LearningAssetOwner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "learning_assets_owner_fkey")
+  usages         LearningAssetUsage[]          @relation("LearningAssetUsageAsset")
+  receipts       LearningAssetStageReceipt[]   @relation("LearningAssetStageReceiptAsset")
+  cleanupIntents LearningAssetCleanupIntent[]  @relation("LearningAssetCleanupIntentAsset")
+
+  @@unique([id, ownerId], map: "learning_assets_id_owner_key")
+  @@unique([id, ownerId, privateObjectKey], map: "learning_assets_id_owner_private_object_key")
+  @@index([ownerId, status], map: "learning_assets_owner_status_idx")
+  @@map("learning_assets")
+}
+
+model LearningAssetStageReceipt {
+  id             Int      @id @default(autoincrement())
+  ownerId        Int      @map("owner_id")
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(100)
+  fingerprint    String   @db.Char(64)
+  assetId        Int?     @map("asset_id")
+  phase          String   @db.VarChar(30)
+  stagingKey     String?  @map("staging_key") @db.VarChar(200)
+  finalKey       String?  @map("final_key") @db.VarChar(200)
+  quarantineKey  String?  @map("quarantine_key") @db.VarChar(200)
+  leaseUntil     DateTime? @map("lease_until")
+  attempts       Int      @default(0)
+  failureCode    String?  @map("failure_code") @db.VarChar(100)
+  retentionUntil DateTime? @map("retention_until")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  owner          User                         @relation("LearningAssetStageReceiptOwner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "learning_asset_stage_receipts_owner_fkey")
+  asset          LearningAsset?               @relation("LearningAssetStageReceiptAsset", fields: [assetId, ownerId], references: [id, ownerId], onDelete: Restrict, onUpdate: NoAction, map: "learning_asset_stage_receipts_asset_owner_fkey")
+  cleanupIntents LearningAssetCleanupIntent[] @relation("LearningAssetCleanupIntentReceipt")
+
+  @@unique([ownerId, idempotencyKey], map: "learning_asset_stage_receipts_owner_idempotency_key")
+  @@unique([id, ownerId], map: "learning_asset_stage_receipts_id_owner_key")
+  @@unique([id, ownerId, stagingKey], map: "learning_asset_stage_receipts_id_owner_staging_key")
+  @@unique([id, ownerId, quarantineKey], map: "learning_asset_stage_receipts_id_owner_quarantine_key")
+  @@index([phase, leaseUntil], map: "learning_asset_stage_receipts_phase_lease_idx")
+  @@map("learning_asset_stage_receipts")
+}
+
+model LearningAssetUsage {
+  id           Int      @id @default(autoincrement())
+  assetId      Int      @map("asset_id")
+  ownerId      Int      @map("owner_id")
+  usageRef     String   @map("usage_ref") @db.VarChar(200)
+  status       String   @db.VarChar(20)
+  revokedAt    DateTime? @map("revoked_at")
+  revokeReason String?  @map("revoke_reason") @db.VarChar(100)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  asset LearningAsset @relation("LearningAssetUsageAsset", fields: [assetId, ownerId], references: [id, ownerId], onDelete: Restrict, onUpdate: NoAction, map: "learning_asset_usages_asset_owner_fkey")
+  owner User @relation("LearningAssetUsageOwner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "learning_asset_usages_owner_fkey")
+
+  @@unique([assetId], map: "learning_asset_usages_asset_one_usage_key")
+  @@unique([ownerId, usageRef], map: "learning_asset_usages_owner_usage_ref_key")
+  @@index([ownerId, status], map: "learning_asset_usages_owner_status_idx")
+  @@map("learning_asset_usages")
+}
+
+model LearningAssetCleanupIntent {
+  id                Int      @id @default(autoincrement())
+  intentRef         String   @unique @map("intent_ref") @db.Uuid
+  targetKind        String   @map("target_kind") @db.VarChar(30)
+  targetKey         String   @map("target_key") @db.VarChar(200)
+  ownerId           Int      @map("owner_id")
+  assetId           Int?     @map("asset_id")
+  receiptId         Int?     @map("receipt_id")
+  reason            String   @db.VarChar(100)
+  notBefore         DateTime @map("not_before")
+  authorizationHash String   @map("authorization_hash") @db.Char(64)
+  status            String   @db.VarChar(20)
+  availableAt       DateTime @map("available_at")
+  leaseUntil        DateTime? @map("lease_until")
+  attempts          Int      @default(0)
+  failureCode       String?  @map("failure_code") @db.VarChar(1000)
+  completedAt       DateTime? @map("completed_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at")
+
+  owner User @relation("LearningAssetCleanupIntentOwner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "learning_asset_cleanup_intents_owner_fkey")
+  asset   LearningAsset?             @relation("LearningAssetCleanupIntentAsset", fields: [assetId, ownerId], references: [id, ownerId], onDelete: Restrict, onUpdate: NoAction, map: "learning_asset_cleanup_intents_asset_owner_fkey")
+  receipt LearningAssetStageReceipt? @relation("LearningAssetCleanupIntentReceipt", fields: [receiptId, ownerId], references: [id, ownerId], onDelete: Restrict, onUpdate: NoAction, map: "learning_asset_cleanup_intents_receipt_owner_fkey")
+
+  @@unique([targetKind, targetKey], map: "learning_asset_cleanup_intents_target_key_unique")
+  @@index([status, availableAt], map: "learning_asset_cleanup_intents_status_available_at_idx")
+  @@map("learning_asset_cleanup_intents")
 }
 
 /// 任务反馈记录（每次学习完成后的反馈数据）

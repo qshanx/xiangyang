@@ -1,0 +1,116 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { PrivateLearningAssetIngressRef } from './private-learning-asset-blob-store'
+import { PrivateLearningAssetBlobStore, PrivateLearningAssetIngress } from './private-learning-asset-blob-store'
+import { PrismaLearningAssetStore } from './prisma-learning-asset-store'
+
+const scopeMarker = Symbol('learning-asset-private-scope')
+export type TrustedStudentActor = { role: 'student', actorId: string }
+export type LearningAssetPrivateTransactionScope = { readonly [scopeMarker]: true }
+type Scope = LearningAssetPrivateTransactionScope & { tx: any, closed: boolean }
+export type AssetReceipt = { assetRef: string, expiresAt: string, replayed: boolean }
+export type TrustedAssetDescriptor = { assetRef: string, displayName: string, detectedMime: string, sizeBytes: number, sha256: string }
+export type UsageRevocationCapability = { readonly token: symbol }
+
+/** #49B's only private participant seam; it cannot open a nested Prisma transaction. */
+export interface TutorConversationTransactionParticipant {
+  lockAndCasActive(scope: LearningAssetPrivateTransactionScope, request: { actorRef: string, conversationRef: string, expectedSessionKbIds?: string | null }): Promise<unknown>
+  deleteClaimedConversations(scope: LearningAssetPrivateTransactionScope, claim: unknown): Promise<void>
+}
+
+const parseOwner = (actor: TrustedStudentActor) => {
+  if (actor?.role !== 'student' || !/^student:[1-9]\d*$/.test(actor.actorId)) throw new Error('learning_asset_forbidden')
+  const ownerId = Number(actor.actorId.slice(8)); if (!Number.isSafeInteger(ownerId)) throw new Error('learning_asset_forbidden'); return ownerId
+}
+const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const retention = (now: Date, days: number) => new Date(now.getTime() + days * 86400_000)
+
+/** Internal owner: scopes, keys, paths, rows and cleanup authority never cross this Module boundary. */
+export class LearningAssetOwner {
+  private readonly capabilities = new WeakMap<object, { scope: Scope, ownerId: number, usageRefs: string[], reason: string }>()
+  constructor(private readonly store: PrismaLearningAssetStore, private readonly blobs: PrivateLearningAssetBlobStore, private readonly ingress: PrivateLearningAssetIngress, private readonly now: () => Date = () => new Date()) {}
+
+  async withOwnerTransaction<T>(callback: (scope: LearningAssetPrivateTransactionScope) => Promise<T>): Promise<T> {
+    return this.store.transaction(async tx => {
+      const scope = { [scopeMarker]: true, tx, closed: false } as Scope
+      try { return await callback(scope) } finally { scope.closed = true }
+    })
+  }
+  private scope(value: LearningAssetPrivateTransactionScope) { const scope = value as Scope; if (!scope?.[scopeMarker] || scope.closed) throw new Error('learning_asset_scope_invalid'); return scope }
+
+  async stage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef }): Promise<AssetReceipt> {
+    const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor)
+    if (!input.idempotencyKey || input.idempotencyKey.length > 100 || !input.displayName || input.displayName.length > 500) throw new Error('learning_asset_invalid_command')
+    await this.store.requireStudent(scope.tx, ownerId)
+    let receipt = await this.store.receipt(scope.tx, ownerId, input.idempotencyKey)
+    if (receipt?.phase === 'committed' && receipt.asset) return { assetRef: receipt.asset.publicRef, expiresAt: receipt.asset.expiresAt.toISOString(), replayed: true }
+    const stagingKey = await this.ingress.keyFor(input.ingressRef); const inspected = await this.blobs.inspect(stagingKey, input.declaredMimeType)
+    const commandFingerprint = fingerprint({ displayName: input.displayName, declaredMimeType: input.declaredMimeType, sha256: inspected.sha256, sizeBytes: inspected.sizeBytes })
+    if (receipt) {
+      if (receipt.fingerprint !== commandFingerprint) throw new Error('idempotency_conflict')
+      if (receipt.stagingKey !== stagingKey) throw new Error('learning_asset_invalid_state')
+    } else receipt = await scope.tx.learningAssetStageReceipt.create({ data: { ownerId, idempotencyKey: input.idempotencyKey, fingerprint: commandFingerprint, phase: 'receiving', stagingKey, leaseUntil: retention(this.now(), 1) } })
+    let finalKey = receipt.finalKey
+    try {
+      if (!finalKey) {
+        finalKey = await this.blobs.promote(stagingKey)
+        receipt = await scope.tx.learningAssetStageReceipt.update({ where: { id: receipt.id }, data: { phase: 'promoted', stagingKey: null, finalKey, leaseUntil: retention(this.now(), 7) } })
+      }
+      const expiresAt = retention(this.now(), 1)
+      const asset = await scope.tx.learningAsset.create({ data: { publicRef: randomUUID(), ownerId, purpose: 'tutor_attachment', originalName: input.displayName, detectedType: inspected.type, detectedMime: inspected.mime, sizeBytes: inspected.sizeBytes, sha256: inspected.sha256, privateObjectKey: finalKey, status: 'staged', expiresAt } })
+      await scope.tx.learningAssetStageReceipt.update({ where: { id: receipt.id }, data: { phase: 'committed', assetId: asset.id, finalKey, leaseUntil: null } })
+      return { assetRef: asset.publicRef, expiresAt: expiresAt.toISOString(), replayed: false }
+    } catch (error) {
+      // A committed failed receipt plus intent is the only cleanup authority; if the DB transaction itself aborts, reconcile quarantines the orphan.
+      if (receipt?.id && finalKey) {
+        const quarantineKey = await this.blobs.quarantine(finalKey)
+        await scope.tx.learningAssetStageReceipt.update({ where: { id: receipt.id }, data: { phase: 'failed', stagingKey: null, finalKey: null, leaseUntil: null, quarantineKey, failureCode: 'promote_or_commit_failed', retentionUntil: retention(this.now(), 7) } })
+        await this.store.createCleanupIntent(scope.tx, { ownerId, targetKind: 'quarantine', targetKey: quarantineKey, receiptId: receipt.id, reason: 'promote_or_commit_failed', notBefore: retention(this.now(), 7) })
+      }
+      throw error
+    }
+  }
+  async readStaged(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, assetRef: string }): Promise<TrustedAssetDescriptor> {
+    const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor); await this.store.requireStudent(scope.tx, ownerId)
+    const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, status: { in: ['staged', 'claimed'] } } })
+    if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
+    return { assetRef: asset.publicRef, displayName: asset.originalName, detectedMime: asset.detectedMime, sizeBytes: asset.sizeBytes, sha256: asset.sha256 }
+  }
+  async claimUsage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, assetRef: string, usageRef: string }) {
+    const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor); await this.store.requireStudent(scope.tx, ownerId)
+    const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, status: 'staged' } }); if (!asset || !input.usageRef) throw new Error('learning_asset_invalid_state')
+    await scope.tx.learningAssetUsage.create({ data: { assetId: asset.id, ownerId, usageRef: input.usageRef, status: 'active' } }); await scope.tx.learningAsset.update({ where: { id: asset.id }, data: { status: 'claimed' } })
+  }
+  async authorizeUsageRevocation(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, usageRefs: string[], reason: string }): Promise<UsageRevocationCapability> {
+    const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor); await this.store.requireStudent(scope.tx, ownerId); const usageRefs = [...input.usageRefs].sort()
+    if (!input.reason || !usageRefs.length || new Set(usageRefs).size !== usageRefs.length) throw new Error('learning_asset_invalid_state')
+    const usages = await scope.tx.learningAssetUsage.findMany({ where: { ownerId, usageRef: { in: usageRefs }, status: 'active' }, include: { asset: true } })
+    if (usages.length !== usageRefs.length || usages.some((usage: any) => usage.asset.ownerId !== ownerId)) throw new Error('learning_asset_forbidden')
+    const capability: UsageRevocationCapability = { token: Symbol('usage-revocation') }; this.capabilities.set(capability, { scope, ownerId, usageRefs, reason: input.reason }); return capability
+  }
+  async revokeUsage(scopeValue: LearningAssetPrivateTransactionScope, input: { capability: UsageRevocationCapability }): Promise<any[]> {
+    const scope = this.scope(scopeValue); const cap = this.capabilities.get(input.capability); if (!cap || cap.scope !== scope) throw new Error('learning_asset_capability_invalid'); this.capabilities.delete(input.capability)
+    const usages = await scope.tx.learningAssetUsage.findMany({ where: { ownerId: cap.ownerId, usageRef: { in: cap.usageRefs }, status: 'active' }, include: { asset: true } }); if (usages.length !== cap.usageRefs.length) throw new Error('learning_asset_invalid_state')
+    const intents: any[] = []; for (const usage of usages) { await scope.tx.learningAssetUsage.update({ where: { id: usage.id }, data: { status: 'revoked', revokedAt: this.now(), revokeReason: cap.reason } }); await scope.tx.learningAsset.update({ where: { id: usage.assetId }, data: { status: 'delete_pending' } }); intents.push(await this.store.createCleanupIntent(scope.tx, { ownerId: cap.ownerId, targetKind: 'asset_final', targetKey: usage.asset.privateObjectKey, assetId: usage.assetId, reason: cap.reason, notBefore: this.now() })) }
+    return intents
+  }
+  async reconcile(now = this.now()) {
+    return this.store.transaction(async tx => {
+      const receipts = await tx.learningAssetStageReceipt.findMany({ where: { OR: [{ phase: { in: ['receiving', 'failed'] }, leaseUntil: { lte: now } }, { phase: 'promoted' }] } })
+      for (const receipt of receipts) {
+        let key = receipt.phase === 'promoted' ? receipt.finalKey : receipt.stagingKey
+        // A crash between rename and the promoted receipt update leaves a receiving row;
+        // its random ingress key determines exactly one recoverable final key.
+        if (receipt.phase === 'receiving' && key && !await this.blobs.exists(key)) {
+          const promotedKey = this.blobs.finalKeyFor(key)
+          if (await this.blobs.exists(promotedKey)) key = promotedKey
+        }
+        if (!key || !await this.blobs.exists(key)) continue
+        const quarantineKey = await this.blobs.quarantine(key)
+        await tx.learningAssetStageReceipt.update({ where: { id: receipt.id }, data: { phase: 'failed', stagingKey: null, finalKey: null, leaseUntil: null, quarantineKey, retentionUntil: retention(now, receipt.phase === 'receiving' ? 1 : 7), failureCode: 'reconciled' } })
+        await this.store.createCleanupIntent(tx, { ownerId: receipt.ownerId, targetKind: 'quarantine', targetKey: quarantineKey, receiptId: receipt.id, reason: 'reconciled', notBefore: retention(now, receipt.phase === 'receiving' ? 1 : 7) })
+      }
+      const assets = await tx.learningAsset.findMany({ where: { status: 'staged', expiresAt: { lte: now } } })
+      for (const asset of assets) { await tx.learningAsset.update({ where: { id: asset.id }, data: { status: 'delete_pending' } }); await this.store.createCleanupIntent(tx, { ownerId: asset.ownerId, targetKind: 'asset_final', targetKey: asset.privateObjectKey, assetId: asset.id, reason: 'staged_expired', notBefore: now }) }
+    })
+  }
+}
