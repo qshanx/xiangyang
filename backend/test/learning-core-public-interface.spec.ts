@@ -9,6 +9,7 @@ import {
   LEARNING_ACCESS,
   LEARNING_EVIDENCE_READER,
   LEARNING_EVENTS,
+  LEARNING_CALENDAR_POLICY,
   LEARNING_PLAN,
   LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
@@ -21,6 +22,7 @@ import {
   type LearningAccess,
   type LearningEvidenceReader,
   type LearningEvents,
+  type LearningCalendarPolicy,
   type LearningPlan,
   type LearnerCourseProgress,
   type LearnerCourseJourney,
@@ -38,6 +40,7 @@ test('future Modules consume all reusable learning capabilities through one publ
     CONTENT_SUPPLY,
     LEARNING_EVIDENCE_READER,
     LEARNING_EVENTS,
+    LEARNING_CALENDAR_POLICY,
     LEARNER_COURSE_PROGRESS,
     LEARNER_COURSE_JOURNEY,
     LEARNING_PLAN,
@@ -47,10 +50,10 @@ test('future Modules consume all reusable learning capabilities through one publ
   const interfaces: Array<
     LearningUnit | Intervention | LearningAccess | ContentCatalog | ContentSupply | LearningEvidenceReader
       | LearningEvents | LearningProjection | WrongQuestionBook
-      | LearnerCourseJourney | LearnerCourseProgress | LearningPlan
+      | LearnerCourseJourney | LearnerCourseProgress | LearningPlan | LearningCalendarPolicy
   > = []
 
-  assert.equal(tokens.length, 12)
+  assert.equal(tokens.length, 13)
   assert.deepEqual(interfaces, [])
 })
 
@@ -407,6 +410,16 @@ test('the public LearningPlan Interface owns daily decisions without exposing pe
   assert.match(source, /dispatch\(command: CommitPlanItemCommand\)/)
   assert.doesNotMatch(source, /Prisma|Nest|Store|pg_advisory|StudyTasksDaily|taskStatus/)
   assert.match(coreNestModule, /exports: \[[^\]]*LearningPlanNestModule/)
+})
+
+test('the existing public calendar policy adds only the stable range DTO', () => {
+  const source = readFileSync(join(
+    process.cwd(),
+    'src/learning-core/plan/public/v1/learning-plan.interface.ts',
+  ), 'utf8')
+  assert.match(source, /interface LearningCalendarPolicy[\s\S]*range\(input: \{ startDate: string; endDate: string \}\)/)
+  assert.match(source, /export type LearningCalendarRange = \{[\s\S]*timezone:[\s\S]*localStart:[\s\S]*localEnd:[\s\S]*periodStart:[\s\S]*periodEnd:[\s\S]*localDayCount:[\s\S]*policyVersion:/)
+  assert.doesNotMatch(source, /Prisma|DateTimeFormat|timezoneOffsetMs/)
 })
 
 test('role HTTP Adapters for today-learning depend only on the public learning seam', () => {

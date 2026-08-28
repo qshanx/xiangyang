@@ -280,9 +280,20 @@ export type LearningCalendarPolicyScope = {
   calendarRevision: number
 }
 
+export type LearningCalendarRange = {
+  timezone: string
+  localStart: string
+  localEnd: string
+  periodStart: string
+  periodEnd: string
+  localDayCount: number
+  policyVersion: number
+}
+
 export interface LearningCalendarPolicy {
   scope(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<LearningCalendarPolicyScope>
   localDate(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<{ localDate: string; timezone: string; dayStartAt: string }>
+  range(input: { startDate: string; endDate: string }): Promise<LearningCalendarRange>
 }
 
 export interface LearningPlan extends LearningCalendarPolicy {

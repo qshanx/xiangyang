@@ -170,10 +170,17 @@ function errorCode(code: string) {
   return (error: unknown) => error instanceof LearningCoreError && error.code === code
 }
 
+const calendarRange = async () => ({
+  timezone: 'Asia/Shanghai', localStart: '2026-08-28', localEnd: '2026-08-28',
+  periodStart: '2026-08-27T16:00:00.000Z', periodEnd: '2026-08-28T16:00:00.000Z',
+  localDayCount: 1, policyVersion: 1,
+})
+
 test('calendar future uses the policy-owned seven-day window and only exposes pending counts', async () => {
   const policy: LearningCalendarPolicy = {
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-12-29', throughLocalDate: '2026-12-29', futureThroughLocalDate: '2027-01-04', earliestLocalDate: '2026-06-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-12-29', timezone: 'Asia/Shanghai', dayStartAt: '2026-12-28T16:00:00.000Z' }),
+    range: calendarRange,
   }
   const calendar: any = {
     future: async () => ({ days: [{ localDate: '2026-12-29', pending: 1 }], overdue: { pending: 2 } }),
@@ -200,6 +207,7 @@ test('future scope rechecks Shanghai day, policy and revision before reader acce
   const policy: LearningCalendarPolicy = {
     scope: async ({ occurredAt }) => ({ timezone: 'Asia/Shanghai', todayLocalDate: occurredAt < '2026-08-28T16:00:00.000Z' ? '2026-08-28' : '2026-08-29', throughLocalDate: occurredAt < '2026-08-28T16:00:00.000Z' ? '2026-08-28' : '2026-08-29', futureThroughLocalDate: occurredAt < '2026-08-28T16:00:00.000Z' ? '2026-09-03' : '2026-09-04', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+    range: calendarRange,
   }
   const calendar: any = { future: async () => ({ days: [], overdue: { pending: 0 } }), futureDay: async () => { reads += 1; return [] }, futureOverdue: async () => [] }
   const fixture: any = new ParentTaskSummaryHandler(allowAccess(), reader([]).value, taskReader().value, new ParentTaskSummaryTokenCodec('issue-63-midnight-secret'), policy, calendar)
@@ -212,6 +220,7 @@ test('future overdue cursor binds the last localDate across a 50+1 keyset page',
   const policy: LearningCalendarPolicy = {
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+    range: calendarRange,
   }
   const rows = Array.from({ length: 51 }, (_, index) => ({ taskRef: `daily-task:${index + 1}` as `daily-task:${number}`, localDate: index < 50 ? '2026-08-26' : '2026-08-27', taskType: 'daily' as const, status: 'pending' as const, plannedAt: '2026-08-26T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-26T00:00:00.000Z', taskId: index + 1 } }))
   const seen: any[] = []
@@ -227,7 +236,7 @@ test('future overdue cursor binds the last localDate across a 50+1 keyset page',
 })
 
 test('future authorization accepts shared_self and guardian_binding, but deny or revocation reads no calendar source', async () => {
-  const policy: LearningCalendarPolicy = { scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }) }
+  const policy: LearningCalendarPolicy = { scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
   let mode: 'shared_self' | 'guardian_binding' | 'deny' = 'shared_self'; let future = 0; let day = 0; let overdue = 0
   const access = { ...allowAccess(), authorize: async (query: any) => mode === 'deny' ? ({ decision: 'deny', reason: 'not_authorized', capability: query.capability, learnerRef: query.learnerRef, auditRef: 'audit:deny' }) : ({ decision: 'allow', reason: mode, accessMode: mode, capability: query.capability, parentRef: query.actor.actorId, learnerRef: query.learnerRef, projectionScope: 'guardian_summary', auditRef: 'audit:allow' }) } as LearningAccess
   const rows = Array.from({ length: 51 }, (_, index) => ({ taskRef: `daily-task:${index + 1}` as `daily-task:${number}`, localDate: '2026-08-28', taskType: 'daily' as const, status: 'pending' as const, plannedAt: '2026-08-28T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-28T00:00:00.000Z', taskId: index + 1 } }))
@@ -252,7 +261,7 @@ test('future DTO is pending-only and rejects a completed fact before exposing it
   const publicContract = readFileSync(join(process.cwd(), 'src/learning-core/parent-task-summary/public/v1/parent-task-summary.interface.ts'), 'utf8')
   assert.match(publicContract, /export type ParentTaskCalendarFutureItem = \{[\s\S]*?status: 'pending'/)
   assert.doesNotMatch(publicContract, /ParentTaskCalendarFuturePage = \{ items: ParentTaskCalendarItem\[\]/)
-  const policy: LearningCalendarPolicy = { scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }) }
+  const policy: LearningCalendarPolicy = { scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }), localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
   const calendar: any = { future: async () => ({ days: [], overdue: { pending: 0 } }), futureDay: async () => [{ taskRef: 'daily-task:1', localDate: '2026-08-28', taskType: 'daily', status: 'completed', plannedAt: '2026-08-28T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-28T00:00:00.000Z', taskId: 1 } }], futureOverdue: async () => [] }
   const fixture: any = new ParentTaskSummaryHandler(allowAccess(), reader([]).value, taskReader().value, new ParentTaskSummaryTokenCodec('issue-63-dto-secret'), policy, calendar)
   const scope = (await fixture.calendarFuture({ actor: { actorId: 'parent:1', role: 'parent' }, learnerRef: 'student:8', context })).futureScope
@@ -261,7 +270,7 @@ test('future DTO is pending-only and rejects a completed fact before exposing it
 
 test('future scope and cursor reject replay, tamper, expiry, and changed policy before a reader call', async () => {
   let current = { timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', futureThroughLocalDate: '2026-09-03', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }
-  const policy: LearningCalendarPolicy = { scope: async () => current, localDate: async () => ({ localDate: current.todayLocalDate, timezone: current.timezone, dayStartAt: '2026-08-27T16:00:00.000Z' }) }
+  const policy: LearningCalendarPolicy = { scope: async () => current, localDate: async () => ({ localDate: current.todayLocalDate, timezone: current.timezone, dayStartAt: '2026-08-27T16:00:00.000Z' }), range: calendarRange }
   let dayReads = 0; let overdueReads = 0
   const rows = Array.from({ length: 51 }, (_, index) => ({ taskRef: `daily-task:${index + 1}` as `daily-task:${number}`, localDate: '2026-08-28', taskType: 'daily' as const, status: 'pending' as const, plannedAt: '2026-08-28T00:00:00.000Z', dueAt: null, sort: { plannedAt: '2026-08-28T00:00:00.000Z', taskId: index + 1 } }))
   const calendar: any = { future: async () => ({ days: [], overdue: { pending: 0 } }), futureDay: async () => { dayReads += 1; return rows }, futureOverdue: async () => { overdueReads += 1; return [] } }
@@ -296,6 +305,7 @@ test('calendar month and day expose only canonical scheduled facts without remin
   const policy: LearningCalendarPolicy = {
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+    range: calendarRange,
   }
   const months: ParentTaskCalendarMonthFact[] = [
     { localDate: '2026-08-02', planned: 2, completed: 1, pending: 1, skipped: 0 },
@@ -325,6 +335,7 @@ test('calendar scope and cursor expire before a calendar source read', async () 
   const policy: LearningCalendarPolicy = {
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+    range: calendarRange,
   }
   let monthReads = 0; let dayReads = 0
   const calendars: ParentTaskCalendarReader = {
@@ -347,6 +358,7 @@ test('calendar day rejects a Gregorian-invalid or absent day before its day sour
   const policy: LearningCalendarPolicy = {
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-28', throughLocalDate: '2026-08-28', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 3 }),
     localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }),
+    range: calendarRange,
   }
   let dayReads = 0
   const calendars: ParentTaskCalendarReader = { month: async () => [], day: async () => { dayReads += 1; return [] }, future: async () => ({ days: [], overdue: { pending: 0 } }), futureDay: async () => [], futureOverdue: async () => [] }
@@ -361,6 +373,7 @@ test('calendar scope closes future days before the month or day source', async (
   const policy: LearningCalendarPolicy = {
     scope: async () => ({ timezone: 'Asia/Shanghai', todayLocalDate: '2026-08-27', throughLocalDate: '2026-08-27', earliestLocalDate: '2026-02-01', policyVersion: 1, calendarRevision: 1 }),
     localDate: async () => ({ localDate: '2026-08-27', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-26T16:00:00.000Z' }),
+    range: calendarRange,
   }
   let monthReads = 0; let dayReads = 0
   const calendars: ParentTaskCalendarReader = { month: async () => { monthReads += 1; return [] }, day: async () => { dayReads += 1; return [] }, future: async () => ({ days: [], overdue: { pending: 0 } }), futureDay: async () => [], futureOverdue: async () => [] }

@@ -11,6 +11,7 @@ import {
   INTERVENTION,
   PARENT_TASK_SUMMARY,
   LEARNING_PLAN,
+  LEARNING_CALENDAR_POLICY,
   LEARNER_COURSE_PROGRESS,
   LEARNER_COURSE_JOURNEY,
   WRONG_QUESTION_BOOK,
@@ -19,6 +20,7 @@ import {
   type Intervention,
   type ParentTaskSummary,
   type LearningPlan,
+  type LearningCalendarPolicy,
   type LearnerCourseProgress,
   type LearnerCourseJourney,
   type WrongQuestionBook,
@@ -31,6 +33,7 @@ const FUTURE_MODULE_COURSE_PROGRESS = Symbol('FUTURE_MODULE_COURSE_PROGRESS')
 const FUTURE_MODULE_COURSE_JOURNEY = Symbol('FUTURE_MODULE_COURSE_JOURNEY')
 const FUTURE_MODULE_WRONG_QUESTION_BOOK = Symbol('FUTURE_MODULE_WRONG_QUESTION_BOOK')
 const FUTURE_MODULE_LEARNING_PLAN = Symbol('FUTURE_MODULE_LEARNING_PLAN')
+const FUTURE_MODULE_LEARNING_CALENDAR_POLICY = Symbol('FUTURE_MODULE_LEARNING_CALENDAR_POLICY')
 const FUTURE_MODULE_PARENT_TASK_SUMMARY = Symbol('FUTURE_MODULE_PARENT_TASK_SUMMARY')
 
 let task = {
@@ -49,6 +52,7 @@ let choiceCandidateReads = 0
 const prisma: any = {
   $transaction: async (work: (transaction: unknown) => Promise<unknown>) => work(prisma),
   $executeRawUnsafe: async () => undefined,
+  $queryRawUnsafe: async () => [],
   studyTasksDaily: {
     findFirst: async ({ where }: any) => (
       task.id === where.id && task.userId === where.userId ? { ...task } : null
@@ -129,6 +133,14 @@ const prisma: any = {
     findMany: async () => [],
     updateMany: async () => ({ count: 0 }),
   },
+  learningAssetStageReceipt: {
+    findMany: async () => [],
+    update: async () => ({}),
+  },
+  learningAsset: {
+    findMany: async () => [],
+    update: async () => ({}),
+  },
   wrongQuestion: { findMany: async () => [] },
   question: { findMany: async () => [] },
   subject: { findMany: async () => [] },
@@ -205,6 +217,11 @@ class TestDatabaseModule {}
       provide: FUTURE_MODULE_LEARNING_PLAN,
       useFactory: (plan: LearningPlan) => plan,
       inject: [LEARNING_PLAN],
+    },
+    {
+      provide: FUTURE_MODULE_LEARNING_CALENDAR_POLICY,
+      useFactory: (policy: LearningCalendarPolicy) => policy,
+      inject: [LEARNING_CALENDAR_POLICY],
     },
     {
       provide: FUTURE_MODULE_PARENT_TASK_SUMMARY,
@@ -362,6 +379,16 @@ test('a future Nest Module reads the learner today plan with the Prisma student 
     assert.equal(projection.mainItem, null)
     assert.deepEqual(projection.optionalItems, [])
     assert.equal(choiceCandidateReads > 0, true)
+  } finally {
+    await application.close()
+  }
+})
+
+test('a future Nest Module resolves the existing calendar policy token and range capability', async () => {
+  const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
+  try {
+    const policy = application.get<LearningCalendarPolicy>(FUTURE_MODULE_LEARNING_CALENDAR_POLICY)
+    assert.equal((await policy.range({ startDate: '2026-08-28', endDate: '2026-08-28' })).timezone, 'Asia/Shanghai')
   } finally {
     await application.close()
   }

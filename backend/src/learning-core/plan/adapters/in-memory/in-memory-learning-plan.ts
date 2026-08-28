@@ -500,6 +500,7 @@ export class InMemoryLearningPlan implements LearningPlan {
     return this.handler.scope(input)
   }
   async localDate(input: { learnerRef: `student:${number}`; occurredAt: string }) { return this.handler.localDate(input) }
+  async range(input: { startDate: string; endDate: string }) { return this.handler.range(input) }
 
   async handleEvidenceRecorded(event: unknown): Promise<void> {
     return this.handler.handleEvidenceRecorded(event as never)
