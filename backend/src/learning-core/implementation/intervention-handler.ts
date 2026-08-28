@@ -94,6 +94,8 @@ export class InterventionHandler implements Intervention {
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
+  async progress(query: import('../public/v1').TeacherTaskWorklistQueryV1): Promise<import('../public/v1').TeacherTaskWorklistProgressV1>
+  async progress(query: import('../public/v1').TeacherTaskWorklistQueryV2): Promise<import('../public/v1').TeacherTaskWorklistProgressV2>
   async progress(query: TeacherTaskWorklistQuery): Promise<TeacherTaskWorklistProgress>
   async progress(query: TeacherTaskRecoveryQuery): Promise<TeacherTaskRecoveryProgress>
   async progress(query: AuthorizedTeacherTaskHistoryQuery): Promise<AuthorizedTeacherTaskHistoryProgress>

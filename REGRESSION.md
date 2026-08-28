@@ -46,6 +46,10 @@
 
 ### #23 教师任务 V2（后端已实现，默认关闭）
 
+### #43 班级任务批次 V2（默认关闭）
+
+改动 `teacher_task_worklist` V2、批次 Store、cursor、迁移或教师 HTTP 时，运行 `teacher-task-interface.spec.ts`、`prisma-teacher-task-store.spec.ts`、`teacher-learning-projection-http-adapter.spec.ts` 与可用的 `teacher-task-batch-worklist-postgres.integration.spec.ts`，再执行 Prisma validate/generate、tsc 与后端 build。V1 worklist 六字段是兼容窗口，不能由 V2 替代或删除。
+
 改动 `ContentCatalog` scope receipt、Intervention V2 Port、LearningEvents lifecycle/replay、teacher/student/parent V2 Adapter 或 #23 migration 时，只跑 #23 定向契约集与 #11 `teacher-task-interface.spec.ts` 兼容边界，再执行 Prisma validate、tsc、backend build；migration 仅在专用数据库从 `origin/main` schema 建基线后验证本票 migration 与关键约束。当前 Sol 证据为定向 58/58、专用 PostgreSQL migration/约束、Prisma validate/generate、tsc/build 通过；前端另票验收。
 
 ```bash

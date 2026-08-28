@@ -52,3 +52,147 @@ test('Prisma teacher task store returns only stable task and completed-evidence 
     },
   ])
 })
+
+test('Prisma teacher task store reads a bounded repeatable batch page with source fences', async () => {
+  const createdAt = new Date('2026-08-29T07:00:00.000Z')
+  const updatedAt = new Date('2026-08-29T09:00:00.000Z')
+  const fence = {
+    publicationCount: 2,
+    targetCount: 2,
+    followUpProjectionCount: 2,
+    feedbackCount: 1,
+    maxPublicationStateVersion: 3,
+    updatedAt,
+  }
+  const store = new PrismaTeacherTaskStore({
+    $transaction: async (callback: any) => callback({
+      $queryRawUnsafe: async (query: string) => {
+        if (query.includes('"publicationCount"')) return [fence]
+        if (query.includes('"targetDenominator"')) return [{
+          active: 1, needsAction: 1, ended: 0, targetDenominator: null, completeness: 'partial', updatedAt,
+        }]
+        return [{ id: 11 }, { id: 10 }]
+      },
+      teacherTaskPublication: {
+        findMany: async () => [
+          batchPublication(10, createdAt, updatedAt),
+          batchPublication(11, createdAt, updatedAt),
+        ],
+      },
+    }),
+    teacherTaskPublication: {} as any,
+    teacherTaskFeedback: {} as any,
+    studyTasksDaily: {} as any,
+    teacherTaskTarget: {} as any,
+    learningEvidenceRecord: {} as any,
+    user: {} as any,
+    $queryRawUnsafe: async () => { throw new Error('not_used') },
+  } as any, () => { throw new Error('not_used') })
+
+  const page = await store.listBatchWorklistV2({ classId: 12, limit: 1 })
+  assert.deepEqual(page.sourceFence, fence)
+  assert.deepEqual(page.summary.batches, { active: 1, needsAction: 1, ended: 0 })
+  assert.equal(page.summary.targetDenominator, null)
+  assert.equal(page.summary.completeness, 'partial')
+  assert.equal(page.summary.updatedAt, updatedAt)
+  assert.deepEqual(page.summary.targets.pending, { denominator: null, values: { matching: 0, notMatching: 0 }, unknown: null, completeness: 'unavailable' })
+  assert.equal(page.hasMore, true)
+  assert.deepEqual(page.rows.map(row => row.id), [11])
+  assert.equal(page.rows[0].updatedAt.toISOString(), updatedAt.toISOString())
+})
+
+test('Prisma teacher task store retains known summary lower bounds when a fixed-target card is partial', async () => {
+  const createdAt = new Date('2026-08-29T07:00:00.000Z')
+  const updatedAt = new Date('2026-08-29T09:00:00.000Z')
+  const fence = {
+    publicationCount: 1,
+    targetCount: 3,
+    followUpProjectionCount: 2,
+    feedbackCount: 1,
+    maxPublicationStateVersion: 3,
+    updatedAt,
+  }
+  const store = new PrismaTeacherTaskStore({
+    $transaction: async (callback: any) => callback({
+      $queryRawUnsafe: async (query: string) => {
+        if (query.includes('"publicationCount"')) return [fence]
+        if (query.includes('"targetDenominator"')) return [{
+          active: 0,
+          needsAction: 1,
+          ended: 0,
+          targetDenominator: 3,
+          pending: 2,
+          followUpInProgress: 1,
+          needsReinforcement: 0,
+          incompleteFollowUp: 0,
+          temporarilyUnavailable: 0,
+          feedbackPending: 1,
+          projectionUnknown: 1,
+          completeness: 'partial',
+          updatedAt,
+        }]
+        return [{ id: 11 }]
+      },
+      teacherTaskPublication: {
+        findMany: async () => [batchPublication(11, createdAt, updatedAt)],
+      },
+    }),
+    teacherTaskPublication: {} as any,
+    teacherTaskFeedback: {} as any,
+    studyTasksDaily: {} as any,
+    teacherTaskTarget: {} as any,
+    learningEvidenceRecord: {} as any,
+    user: {} as any,
+    $queryRawUnsafe: async () => { throw new Error('not_used') },
+  } as any, () => { throw new Error('not_used') })
+
+  const { summary } = await store.listBatchWorklistV2({ classId: 12, limit: 1 })
+
+  assert.equal(summary.targetDenominator, 3)
+  assert.deepEqual(summary.targets.pending, {
+    denominator: 3,
+    values: { matching: 2, notMatching: 1 },
+    unknown: 0,
+    completeness: 'partial',
+  })
+  assert.deepEqual(summary.targets.followUpInProgress, {
+    denominator: 3,
+    values: { matching: 1, notMatching: 1 },
+    unknown: 1,
+    completeness: 'partial',
+  })
+  assert.deepEqual(summary.targets.feedbackPending, {
+    denominator: 3,
+    values: { matching: 1, notMatching: 2 },
+    unknown: 0,
+    completeness: 'partial',
+  })
+})
+
+function batchPublication(id: number, createdAt: Date, updatedAt: Date) {
+  return {
+    id,
+    teacherId: 4,
+    classId: 12,
+    title: '二元一次方程组复习',
+    taskType: 'practice',
+    guidance: { reason: '巩固', estimatedMinutes: 20, completionCriteria: '完成', nextStep: '订正' },
+    scheduledFor: new Date('2026-08-29T08:00:00.000Z'),
+    dueAt: null,
+    correlationId: 'cycle-43',
+    stateVersion: 3,
+    createdAt,
+    commandFingerprint: 'a'.repeat(64),
+    publicationStatus: 'active',
+    cancelledAt: null,
+    publisherDisplayNameSnapshot: '王老师',
+    targets: [{
+      learnerId: 8,
+      dailyTaskId: 77,
+      dailyTask: { status: 'completed', updatedAt },
+      knowledgeTargets: [{ knowledgePointRef: 'knowledge-point:9', knowledgePointDisplayNameSnapshot: '消元法' }],
+      followUpProjections: [{ followUpStep: 'awaiting_teachback', effect: 'in_progress', updatedAt }],
+    }],
+    feedbacks: [{ dailyTaskId: 77, createdAt: updatedAt }],
+  }
+}

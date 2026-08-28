@@ -1857,6 +1857,7 @@ model TeacherTaskPublication {
   authorizationAuditRef     String?   @map("authorization_audit_ref") @db.VarChar(160)
   authorizedLearnerSetHash  String?   @map("authorized_learner_set_hash") @db.VarChar(64)
   authorizationStateVersion Int?      @map("authorization_state_version")
+  publisherDisplayNameSnapshot String? @map("publisher_display_name_snapshot") @db.VarChar(200)
 
   feedbacks TeacherTaskFeedback[]
   targets      TeacherTaskTarget[]
@@ -1864,6 +1865,7 @@ model TeacherTaskPublication {
 
   @@index([teacherId, classId, scheduledFor])
   @@index([classId, scheduledFor])
+  @@index([classId, scheduledFor(sort: Desc), id(sort: Desc)], map: "teacher_task_publications_class_scheduled_id_idx")
   @@index([classId, publicationStatus, scheduledFor])
   @@map("teacher_task_publications")
 }

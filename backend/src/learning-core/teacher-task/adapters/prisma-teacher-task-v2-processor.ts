@@ -20,6 +20,7 @@ import type {
 } from '../../public/v1'
 import type { TeacherTaskV2Processor } from '../../implementation/intervention-ports'
 import type { LearningAccess, LearningAccessCapability } from '../../access/public/v1'
+import { evaluateTeacherTaskCapabilities } from '../implementation/teacher-task-capability-policy'
 
 /**
  * Private Prisma adapter for #23.  It owns V2 publication mutation and only
@@ -44,7 +45,9 @@ export class PrismaTeacherTaskV2Processor implements TeacherTaskV2Processor {
     const teacherId = idFromRef(query.actor.actorId, 'teacher')
     const publication = await this.prisma.teacherTaskPublication.findUnique({ where: { id: publicationId } })
     if (!publication) throw new LearningCoreError('not_found', '教师任务发布不存在')
-    if (publication.teacherId !== teacherId) throw new LearningCoreError('forbidden', '仅发布教师可读取恢复视图')
+    if (!evaluateTeacherTaskCapabilities({ authorized: true, publisher: publication.teacherId === teacherId, publicationStatus: publication.publicationStatus === 'cancelled' ? 'cancelled' : 'active', completeness: 'complete', pendingTargets: 0, completedWithoutFeedback: 0 }).readRecovery) {
+      throw new LearningCoreError('forbidden', '仅发布教师可读取恢复视图')
+    }
     await this.authorizeTeacher(query.actor, publication.classId, 'teacher_task.recovery.read', query.context)
     const targets = await this.prisma.teacherTaskTarget.findMany({
       where: { publicationId },
@@ -126,13 +129,17 @@ export class PrismaTeacherTaskV2Processor implements TeacherTaskV2Processor {
     const reason = command.reason.trim()
     const preflight = await this.prisma.teacherTaskPublication.findUnique({ where: { id: publicationId } })
     if (!preflight) throw new LearningCoreError('not_found', '教师任务发布不存在')
-    if (preflight.teacherId !== teacherId) throw new LearningCoreError('forbidden', '仅发布教师可以取消任务')
+    if (!evaluateTeacherTaskCapabilities({ authorized: true, publisher: preflight.teacherId === teacherId, publicationStatus: 'active', completeness: 'complete', pendingTargets: 0, completedWithoutFeedback: 0 }).cancel) {
+      throw new LearningCoreError('forbidden', '仅发布教师可以取消任务')
+    }
     await this.authorizeTeacher(command.actor, preflight.classId, 'teacher_task.cancel', command.context)
     return this.prisma.$transaction(async (tx: any) => {
       await lockPublication(tx, publicationId)
       const publication = await tx.teacherTaskPublication.findUnique({ where: { id: publicationId } })
       if (!publication) throw new LearningCoreError('not_found', '教师任务发布不存在')
-      if (publication.teacherId !== teacherId) throw new LearningCoreError('forbidden', '仅发布教师可以取消任务')
+      if (!evaluateTeacherTaskCapabilities({ authorized: true, publisher: publication.teacherId === teacherId, publicationStatus: 'active', completeness: 'complete', pendingTargets: 0, completedWithoutFeedback: 0 }).cancel) {
+        throw new LearningCoreError('forbidden', '仅发布教师可以取消任务')
+      }
       if (publication.publicationStatus === 'cancelled') {
         if (publication.cancelledById === teacherId && publication.cancellationReason === reason) {
           return { kind: 'teacher_task_publication_cancelled', publicationRef: command.publicationRef, cancelledAt: iso(publication.cancelledAt), replayed: true }
@@ -168,7 +175,9 @@ export class PrismaTeacherTaskV2Processor implements TeacherTaskV2Processor {
       await lockPublication(tx, publicationId)
       const publication = await tx.teacherTaskPublication.findUnique({ where: { id: publicationId } })
       if (!publication) throw new LearningCoreError('not_found', '教师任务发布不存在')
-      if (publication.teacherId !== teacherId) throw new LearningCoreError('forbidden', '仅发布教师可以记录私密备注')
+      if (!evaluateTeacherTaskCapabilities({ authorized: true, publisher: publication.teacherId === teacherId, publicationStatus: publication.publicationStatus === 'cancelled' ? 'cancelled' : 'active', completeness: 'complete', pendingTargets: 0, completedWithoutFeedback: 0 }).addPrivateNote) {
+        throw new LearningCoreError('forbidden', '当前教师任务不可记录私密备注')
+      }
       const existing = await tx.teacherTaskPrivateNote.findUnique({ where: { idempotencyKey: command.context.idempotencyKey } })
       if (existing) {
         if (existing.commandFingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '私密备注幂等键不一致')
