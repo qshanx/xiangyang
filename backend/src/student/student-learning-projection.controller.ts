@@ -50,11 +50,11 @@ export class StudentLearningProjectionController {
         context,
       } as const
       const result = query.view === 'timeline'
-        ? await this.projection.read({ view: 'learner_activity_timeline', ...identity, filter: query.filter, ...(query.limit ? { limit: query.limit } : {}) })
+        ? await this.projection.read({ view: 'learner_activity_timeline', ...identity, filter: query.filter, ...(query.limit ? { limit: query.limit } : {}), ...(query.from ? { from: query.from } : {}), ...(query.until ? { until: query.until } : {}), ...(query.cursor ? { cursor: query.cursor } : {}) })
         : await this.projection.read({ view: 'learner_activity_calendar', ...identity, month: query.month })
       if (result.scope !== 'learner_full') throw new LearningCoreError('dependency_unavailable', '学习足迹投影返回无效')
-      if (query.view === 'timeline' && result.view === 'learner_activity_timeline') return { schemaVersion: 1, view: 'timeline', filter: query.filter, timezone: result.timezone, freshness: result.freshness, items: result.items.map(item => ({ ...item })) }
-      if (query.view === 'calendar' && result.view === 'learner_activity_calendar') return { schemaVersion: 1, view: 'calendar', month: result.month, timezone: result.timezone, freshness: result.freshness, monthActiveDays: result.monthActiveDays, days: result.days.map(day => ({ localDate: day.localDate, activities: day.activities.map(item => ({ ...item })) })) }
+      if (query.view === 'timeline' && result.view === 'learner_activity_timeline') return { schemaVersion: 1, view: 'timeline', filter: query.filter, timezone: result.timezone, freshness: result.freshness, items: result.items.map(item => ({ ...item })), ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}) }
+      if (query.view === 'calendar' && result.view === 'learner_activity_calendar') return { schemaVersion: 1, view: 'calendar', month: result.month, timezone: result.timezone, freshness: result.freshness, monthActiveDays: result.monthActiveDays, currentStreakDays: result.currentStreakDays, days: result.days.map(day => ({ localDate: day.localDate, activities: day.activities.map(item => ({ ...item })) })) }
       throw new LearningCoreError('dependency_unavailable', '学习足迹投影返回无效')
     } catch (error) {
       throwLearningCoreHttpException(error)
@@ -78,10 +78,10 @@ export class StudentLearningProjectionController {
 
 }
 
-export function parseLearningActivityQuery(value: Record<string, unknown>): { view: 'timeline'; filter: 'all' | 'practice'; limit?: number } | { view: 'calendar'; month: string } {
+export function parseLearningActivityQuery(value: Record<string, unknown>): { view: 'timeline'; filter: 'all' | 'practice'; limit?: number; from?: string; until?: string; cursor?: string } | { view: 'calendar'; month: string } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_command', '学习足迹查询无效')
   for (const [key, raw] of Object.entries(value)) {
-    if (!['view', 'filter', 'limit', 'month'].includes(key) || Array.isArray(raw) || typeof raw !== 'string') throw new LearningCoreError('invalid_command', '学习足迹查询无效')
+    if (!['view', 'filter', 'limit', 'month', 'from', 'until', 'cursor'].includes(key) || Array.isArray(raw) || typeof raw !== 'string') throw new LearningCoreError('invalid_command', '学习足迹查询无效')
   }
   if (value.view === 'calendar') {
     if (Object.keys(value).some(key => key !== 'view' && key !== 'month') || typeof value.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value.month)) throw new LearningCoreError('invalid_command', '学习足迹月份无效')
@@ -90,7 +90,8 @@ export function parseLearningActivityQuery(value: Record<string, unknown>): { vi
   if (value.view !== 'timeline' || value.month !== undefined) throw new LearningCoreError('invalid_command', '学习足迹视图无效')
   const filter = value.filter === undefined ? 'all' : value.filter
   if (filter !== 'all' && filter !== 'practice') throw new LearningCoreError('invalid_command', '学习足迹筛选无效')
-  if (value.limit === undefined) return { view: 'timeline', filter }
+  if ((value.from !== undefined && Number.isNaN(Date.parse(value.from))) || (value.until !== undefined && Number.isNaN(Date.parse(value.until))) || (value.cursor !== undefined && !/^learning-activity:[0-9a-f-]{36}$/i.test(value.cursor))) throw new LearningCoreError('invalid_command', '学习足迹范围无效')
+  if (value.limit === undefined) return { view: 'timeline', filter, ...(value.from ? { from: value.from } : {}), ...(value.until ? { until: value.until } : {}), ...(value.cursor ? { cursor: value.cursor } : {}) }
   if (typeof value.limit !== 'string' || !/^(?:[1-9]|1\d|20)$/.test(value.limit)) throw new LearningCoreError('invalid_command', '学习足迹分页无效')
-  return { view: 'timeline', filter, limit: Number(value.limit) }
+  return { view: 'timeline', filter, limit: Number(value.limit), ...(value.from ? { from: value.from } : {}), ...(value.until ? { until: value.until } : {}), ...(value.cursor ? { cursor: value.cursor } : {}) }
 }

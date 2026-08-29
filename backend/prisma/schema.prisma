@@ -83,6 +83,9 @@ model User {
   studyRecords         StudyRecord[]
   learningEvidenceRecords LearningEvidenceRecord[]
   learningEvidenceStream LearningEvidenceStream?
+  learnerActivityIdentities LearnerActivityIdentity[] @relation("LearnerActivityIdentityLearner")
+  learnerActivityIndexState LearnerActivityIndexState?
+  learnerActivityInbox LearnerActivityInbox[] @relation("LearnerActivityInboxLearner")
   periodicLearningSummaryRanges PeriodicLearningSummaryRange[]
   periodicLearningSummaryJobs PeriodicLearningSummaryJob[]
   periodicLearningSummaries PeriodicLearningSummary[]
@@ -2626,6 +2629,57 @@ model LearningEvidenceStream {
   learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
 
   @@map("learning_evidence_streams")
+}
+
+/// Projection-private public identity only; activity content remains in LearningEvidence.
+model LearnerActivityIdentity {
+  id          Int      @id @default(autoincrement())
+  publicId    String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  learnerId   Int      @map("learner_id")
+  evidenceRef String   @unique @map("evidence_ref") @db.VarChar(50)
+  kind        String   @db.VarChar(30)
+  occurredAt  DateTime @map("occurred_at")
+  localDate   String   @map("local_date") @db.VarChar(10)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  learner User @relation("LearnerActivityIdentityLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@index([learnerId, occurredAt(sort: Desc), publicId(sort: Desc)])
+  @@index([learnerId, kind, occurredAt(sort: Desc), publicId(sort: Desc)])
+  @@index([learnerId, localDate])
+  @@map("learner_activity_identities")
+}
+
+/// Per-learner receipt/fence for recoverable intent draining; no activity content is duplicated.
+model LearnerActivityIndexState {
+  learnerId            Int      @id @map("learner_id")
+  indexedSourceVersion String?  @map("indexed_source_version") @db.VarChar(2048)
+  backfillSourceVersion String? @map("backfill_source_version") @db.VarChar(2048)
+  backfillCursor       String?  @map("backfill_cursor") @db.VarChar(50)
+  backfillStatus       String   @default("pending") @map("backfill_status") @db.VarChar(30)
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@map("learner_activity_index_states")
+}
+
+/// Event intent pointer only. The indexer rehydrates canonical facts through LearningEvidenceReader.
+model LearnerActivityInbox {
+  id          Int       @id @default(autoincrement())
+  eventId     String    @unique @map("event_id") @db.VarChar(100)
+  learnerId   Int       @map("learner_id")
+  evidenceRef String    @unique @map("evidence_ref") @db.VarChar(50)
+  occurredAt  DateTime  @map("occurred_at")
+  status      String    @default("pending") @db.VarChar(30)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  processedAt DateTime? @map("processed_at")
+
+  learner User @relation("LearnerActivityInboxLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@index([learnerId, status, occurredAt])
+  @@map("learner_activity_inbox")
 }
 
 /// Logical root for a student's immutable stage-summary revision chain.

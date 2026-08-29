@@ -31,6 +31,10 @@ import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-m
 import { LearningCalendarPolicyNestModule } from '../plan/learning-calendar-policy.nest-module'
 import { ContentSupplyNestModule } from '../content/content-supply.nest-module'
 import { LearnerActivityTimelineSource } from './implementation/learner-activity-timeline-source'
+import { PrismaLearnerActivityIdentityStore } from './adapters/prisma/prisma-learner-activity-identity-store'
+import { LearningEvidenceActivityIndexSubscriber } from './adapters/nest/learning-evidence-activity-index-subscriber'
+import { LearningEventsNestModule } from '../events/learning-events.nest-module'
+import { LEARNING_EVENTS, type LearningEvents } from '../events/public/v1'
 import {
   LEARNING_CALENDAR_POLICY,
   LEARNING_EVIDENCE_READER,
@@ -39,7 +43,7 @@ import {
 } from '../public/v1'
 
 @Module({
-  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningCalendarPolicyNestModule, ContentSupplyNestModule],
+  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningEventsNestModule, LearningCalendarPolicyNestModule, ContentSupplyNestModule],
   providers: [
     {
       provide: PrismaLearningProjectionFreshness,
@@ -82,10 +86,12 @@ import {
       inject: ['PRISMA', QUESTION_SUPPLY],
     },
     { provide: PrismaPeriodicLearningSummarySource, useFactory: (prisma: PrismaClient) => new PrismaPeriodicLearningSummarySource(prisma as any), inject: ['PRISMA'] },
+    { provide: PrismaLearnerActivityIdentityStore, useFactory: (prisma: PrismaClient) => new PrismaLearnerActivityIdentityStore(prisma as any), inject: ['PRISMA'] },
+    { provide: LearningEvidenceActivityIndexSubscriber, useFactory: (events: LearningEvents, identities: PrismaLearnerActivityIdentityStore) => new LearningEvidenceActivityIndexSubscriber(events, identities), inject: [LEARNING_EVENTS, PrismaLearnerActivityIdentityStore] },
     {
       provide: LearnerActivityTimelineSource,
-      useFactory: (evidence: LearningEvidenceReader, calendar: LearningCalendarPolicy) => new LearnerActivityTimelineSource(evidence, calendar),
-      inject: [LEARNING_EVIDENCE_READER, LEARNING_CALENDAR_POLICY],
+      useFactory: (evidence: LearningEvidenceReader, calendar: LearningCalendarPolicy, identities: PrismaLearnerActivityIdentityStore) => new LearnerActivityTimelineSource(evidence, calendar, identities),
+      inject: [LEARNING_EVIDENCE_READER, LEARNING_CALENDAR_POLICY, PrismaLearnerActivityIdentityStore],
     },
     {
       provide: LearningProjectionHandler,

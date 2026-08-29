@@ -92,6 +92,7 @@ export class InMemoryLearningEvidence implements LearningEvidence {
     const matches = this.records
       .filter(record => record.learnerRef === query.learnerRef)
       .filter(record => !query.idempotencyKey || record.idempotencyKey === query.idempotencyKey)
+      .filter(record => !query.evidenceRefs || query.evidenceRefs.includes(record.evidenceRef))
       .filter(record => !query.behaviorTypes || query.behaviorTypes.includes(record.behaviorType))
       .filter(record => !query.sourceRef || record.source.ref === query.sourceRef)
       .filter(record => this.readInstant(record.occurredAt)! >= (occurredFrom ?? Number.NEGATIVE_INFINITY))

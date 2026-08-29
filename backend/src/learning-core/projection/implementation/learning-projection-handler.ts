@@ -105,6 +105,9 @@ export class LearningProjectionHandler implements LearningProjection {
         occurredAt: query.context.occurredAt,
         filter: query.filter,
         limit: query.limit ?? 20,
+        ...(query.from ? { from: query.from } : {}),
+        ...(query.until ? { until: query.until } : {}),
+        ...(query.cursor ? { cursor: query.cursor } : {}),
       })
       return {
         view: 'learner_activity_timeline',
@@ -114,6 +117,7 @@ export class LearningProjectionHandler implements LearningProjection {
         timezone: timeline.timezone,
         freshness: 'current',
         items: timeline.items.map(item => ({ ...item })),
+        ...(timeline.nextCursor ? { nextCursor: timeline.nextCursor } : {}),
       }
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
@@ -128,7 +132,7 @@ export class LearningProjectionHandler implements LearningProjection {
     if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生学习足迹未获授权')
     try {
       const calendar = await this.requireLearnerActivity().readCalendar({ learnerRef: query.learnerRef as `student:${number}`, month: query.month, occurredAt: query.context.occurredAt })
-      return { view: 'learner_activity_calendar', scope: 'learner_full', learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, timezone: calendar.timezone, freshness: 'current', month: query.month, monthActiveDays: calendar.monthActiveDays, days: calendar.days.map(day => ({ localDate: day.localDate, activities: day.activities.map(item => ({ ...item })) })) }
+      return { view: 'learner_activity_calendar', scope: 'learner_full', learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, timezone: calendar.timezone, freshness: 'current', month: query.month, monthActiveDays: calendar.monthActiveDays, currentStreakDays: calendar.currentStreakDays, days: calendar.days.map(day => ({ localDate: day.localDate, activities: day.activities.map(item => ({ ...item })) })) }
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '学生学习日历暂时不可用')
@@ -737,7 +741,9 @@ export class LearningProjectionHandler implements LearningProjection {
     try {
       return await this.access.authorize({
         actor: query.actor,
-        capability: 'learner_insight.read',
+        capability: query.view === 'learner_activity_timeline' || query.view === 'learner_activity_calendar' || query.view === 'learner_activity_detail'
+          ? 'learner_activity.read'
+          : 'learner_insight.read',
         learnerRef: query.learnerRef,
         context: query.context,
       })
@@ -815,7 +821,7 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view !== 'learner_activity_timeline' || query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef) {
       throw new LearningCoreError('forbidden', '学习足迹仅限学生本人读取')
     }
-    if (!isCanonicalNumericLearningRef(query.actor.actorId, 'student') || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['all', 'practice'].includes(query.filter) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生学习足迹查询无效')
+    if (!isCanonicalNumericLearningRef(query.actor.actorId, 'student') || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['all', 'practice'].includes(query.filter) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || (query.from !== undefined && !this.isCanonicalUtcInstant(query.from)) || (query.until !== undefined && !this.isCanonicalUtcInstant(query.until)) || (query.from !== undefined && query.until !== undefined && query.from >= query.until) || (query.cursor !== undefined && !/^learning-activity:[0-9a-f-]{36}$/i.test(query.cursor)) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生学习足迹查询无效')
   }
 
   private assertValidActivityCalendarQuery(query: LearnerActivityCalendarProjectionQuery): void {

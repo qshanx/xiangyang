@@ -211,6 +211,8 @@ export type LearningEvidenceRecord = LearningEvidenceFact & {
 export type LearningEvidenceQuery = {
   learnerRef: string
   idempotencyKey?: string
+  /** Canonical refs only; projection indexers use this to rehydrate an intent without Prisma access. */
+  evidenceRefs?: string[]
   behaviorTypes?: LearningEvidenceBehaviorType[]
   sourceRef?: string
   /** Inclusive lower UTC instant for a stable evidence snapshot. */

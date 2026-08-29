@@ -81,6 +81,9 @@ export type LearnerActivityTimelineProjectionQuery = {
   actor: ActorContext
   learnerRef: string
   filter: 'all' | 'practice'
+  from?: string
+  until?: string
+  cursor?: string
   limit?: number
   context: LearningAccessContext
 }
@@ -251,6 +254,7 @@ export type LearnerSyncPracticeProjection = {
 }
 
 export type LearnerActivityTimelineItem = {
+  activityRef: string
   kind: 'ai_learning' | 'lesson' | 'practice' | 'correction' | 'teachback' | 'retest' | 'task' | 'other'
   occurredAt: string
   localDate: string
@@ -266,6 +270,8 @@ export type LearnerActivityTimelineProjection = {
   accessAuditRef: string
   timezone: string
   freshness: 'current'
+  nextCursor?: string
+  currentStreakDays?: number
   items: LearnerActivityTimelineItem[]
 }
 
@@ -287,6 +293,7 @@ export type LearnerActivityCalendarProjection = {
   freshness: 'current'
   month: string
   monthActiveDays: number
+  currentStreakDays: number
   days: LearnerActivityCalendarDay[]
 }
 
