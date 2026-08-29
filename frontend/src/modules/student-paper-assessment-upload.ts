@@ -1,7 +1,7 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
 
-export type PaperAssessmentCandidate = { text: string; page: number | null }
+export type PaperAssessmentCandidate = { text: string; clarity: 'clear' | 'needs_review'; page: number | null }
 export type PaperAssessmentPreparation = {
   attemptRef: string
   ocr: { status: 'completed' | 'failed'; candidates: readonly PaperAssessmentCandidate[] }
@@ -71,14 +71,15 @@ function decodePreparation(value: unknown): PaperAssessmentPreparation {
 }
 
 function decodeCandidate(value: unknown): PaperAssessmentCandidate {
-  if (!isRecord(value) || !onlyKeys(value, ['candidateRef', 'confidence', 'page', 'text'])
-    || !hasKeys(value, ['candidateRef', 'text']) || !/^ocr-candidate:[1-9]\d*$/.test(string(value.candidateRef))
+  if (!isRecord(value) || !onlyKeys(value, ['candidateRef', 'clarity', 'page', 'text'])
+    || !hasKeys(value, ['candidateRef', 'clarity', 'text']) || !/^ocr-candidate:[1-9]\d*$/.test(string(value.candidateRef))
     || typeof value.text !== 'string' || value.text.trim().length === 0 || value.text.length > 4000
+    || (value.clarity !== 'clear' && value.clarity !== 'needs_review')
     || !(value.page === undefined || (typeof value.page === 'number' && Number.isSafeInteger(value.page) && value.page > 0))
     || !(value.confidence === undefined || (typeof value.confidence === 'number' && value.confidence >= 0 && value.confidence <= 1))) {
     throw new Error('paper_assessment_invalid_candidate')
   }
-  return { text: value.text, page: typeof value.page === 'number' ? value.page : null }
+  return { text: value.text, clarity: value.clarity, page: typeof value.page === 'number' ? value.page : null }
 }
 
 function isPaperFile(file: File) {

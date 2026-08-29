@@ -86,6 +86,22 @@ export function uploadStudentPaperAssessment(lessonId: number, file: File, reque
   }).then(responseData)
 }
 
+export function getStudentPaperAssessment(attemptId: number, signal?: AbortSignal) {
+  return request.get(`/student/paper-assessments/${attemptId}`, { signal }).then(responseData)
+}
+
+export function reviewStudentPaperAssessmentCandidate(attemptId: number, candidateRef: string, input: { expectedCandidateVersion: number; text: string; answer: string }, requestId: string) {
+  return request.patch(`/student/paper-assessments/${attemptId}/candidates/${encodeURIComponent(candidateRef)}/review`, input, { headers: requestHeaders(requestId) }).then(responseData)
+}
+
+export function selectStudentPaperAssessmentQuestions(attemptId: number, choices: Array<{ candidateRef: string; suggestionRef: string; answer: string }>, requestId: string) {
+  return request.post(`/student/paper-assessments/${attemptId}/reviewed-selection`, { choices }, { headers: requestHeaders(requestId) }).then(responseData)
+}
+
+export function confirmStudentPaperAssessment(attemptId: number, requestId: string) {
+  return request.post(`/student/paper-assessments/${attemptId}/reviewed-confirm`, undefined, { headers: requestHeaders(requestId) }).then(responseData)
+}
+
 // ─── AI 学习教练轮次（服务端拥有状态、版本与切换确认） ───
 export const learningRoundApi = {
   current(signal: AbortSignal) {
@@ -210,4 +226,12 @@ export function replyToStudentCollaborationReminder(
 
 function responseData(response: any) {
   return response.data
+}
+
+function requestHeaders(requestId: string) {
+  return {
+    'x-request-id': requestId,
+    'x-correlation-id': requestId,
+    'idempotency-key': requestId,
+  }
 }
