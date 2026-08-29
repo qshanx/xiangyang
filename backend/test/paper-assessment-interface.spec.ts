@@ -5,6 +5,7 @@ import { InMemoryPaperAssessmentOcr } from '../src/learning-core/adapters/in-mem
 import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
 import type { PaperAssessmentAttemptStore, PaperAssessmentOcrPort } from '../src/learning-core/implementation/ports'
 import { InMemoryPaperAssessmentAttemptStore } from '../src/learning-core/adapters/in-memory/in-memory-paper-assessment-attempt-store'
+import { InMemoryQuestionSupply } from '../src/learning-core/content/adapters/in-memory-question-supply'
 
 const context = {
   requestId: 'paper-request-1', idempotencyKey: 'paper-upload-1', correlationId: 'paper-cycle-1', occurredAt: '2026-08-26T08:00:00.000Z',
@@ -23,9 +24,49 @@ test('student paper OCR creates a confirmation-required intake but no learning f
 
   assert.deepEqual(outcome, {
     attemptRef: 'paper-assessment:1', learnerRef: 'student:8', unitRef: 'lesson:41', source: 'student_self_upload', authorizationScope: 'self',
-    ocr: { status: 'completed', candidates: [{ candidateRef: 'ocr-candidate:1', text: 'A', confidence: 0.91 }], confirmationRequired: true },
+    ocr: { status: 'completed', candidates: [{ candidateRef: 'ocr-candidate:1', text: 'A', clarity: 'clear' }], confirmationRequired: true },
   })
   assert.deepEqual(await evidence.query({ learnerRef: 'student:8' }), { records: [] })
+})
+
+test('student can safely re-read their OCR candidates and lesson-scoped reviewed suggestions without learning facts', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const supply = new InMemoryQuestionSupply([{
+    questionRef: 'question:1', chapterRef: 'chapter:41', primaryKnowledgePointRef: 'knowledge-point:3',
+    sourceLabel: '已审核校本题库', origin: 'manual', analysis: '解析', type: 'choice', difficulty: 1,
+    stem: '计算 1 + 1', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }],
+    correctAnswer: 'A', reviewStatus: 'approved', reviewVersion: 1,
+  }])
+  const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
+    paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [{ candidateRef: 'ocr-candidate:1', text: '计算 1 + 1', confidence: 0.93, page: 1 }] }),
+    paperQuestionSuggestions: supply,
+    evidence,
+  })
+  const prepared = await learningUnit.execute({
+    type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context,
+    unitRef: 'lesson:41', upload, source: 'student_self_upload',
+  })
+  const projection = await learningUnit.read({
+    view: 'paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: prepared.attemptRef,
+    context: { requestId: 'paper-read-1', correlationId: 'paper-cycle-1', occurredAt: context.occurredAt },
+  })
+
+  assert.deepEqual(projection, {
+    view: 'paper_assessment', attemptRef: 'paper-assessment:1', unitRef: 'lesson:41', state: 'review_required',
+    candidates: [{ candidateRef: 'ocr-candidate:1', text: '计算 1 + 1', clarity: 'clear', page: 1, suggestions: [{
+      suggestionRef: projection.candidates[0].suggestions[0].suggestionRef,
+      sourceLabel: '已审核校本题库', type: 'choice', stem: '计算 1 + 1', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }],
+    }]},
+    ],
+  })
+  assert.equal('confidence' in projection.candidates[0], false)
+  assert.equal('questionRef' in projection.candidates[0].suggestions[0], false)
+  assert.equal('correctAnswer' in projection.candidates[0].suggestions[0], false)
+  assert.deepEqual(await evidence.query({ learnerRef: 'student:8' }), { records: [] })
+  await assert.rejects(
+    () => learningUnit.read({ view: 'paper_assessment', actor: { actorId: 'student:9', role: 'student' }, attemptRef: prepared.attemptRef, context: { requestId: 'paper-read-2', correlationId: 'paper-cycle-1', occurredAt: context.occurredAt } }),
+    { message: '无权读取该试卷识别结果' },
+  )
 })
 
 test('teacher needs a class authorization, and an OCR failure has one stable preparation result', async () => {

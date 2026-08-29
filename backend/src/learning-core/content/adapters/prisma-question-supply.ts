@@ -4,6 +4,8 @@ import { readCanonicalNumericLearningRef } from '../../implementation/canonical-
 import { type QuestionSelectionGrader } from '../implementation/question-selection-grader'
 import type { QuestionReviewOutcome, QuestionReviewOwner, ReviewQuestionCommand } from '../implementation/question-review-owner'
 import type {
+  PaperQuestionSuggestion,
+  PaperQuestionSuggestionRequest,
   QuestionSupply,
   ReviewedQuestionPresentation,
   ReviewedQuestionSelection,
@@ -100,6 +102,41 @@ export class PrismaQuestionSupply implements QuestionSupply {
     }
   }
 
+  async suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]> {
+    const ids = this.validatePaperSuggestion(request)
+    try {
+      const candidates = await this.store.question.findMany({
+        where: {
+          reviewStatus: 'approved', status: 1, chapterId: ids.lessonId,
+          contentHash: { not: null }, sourceLabel: { not: null },
+          type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
+        },
+        select: {
+          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, status: true,
+          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+          knowledgePoints: { select: { knowledgePointId: true } },
+        },
+      })
+      const recognized = this.normalize(request.recognizedText)
+      return candidates
+        .filter(question => this.isUsable(question, { chapterId: ids.lessonId, knowledgePointId: question.knowledgePointId })
+          && this.normalize(question.title) === recognized)
+        .sort((left, right) => left.id - right.id)
+        .slice(0, request.limit)
+        .map(question => ({
+          suggestionRef: `paper-question-suggestion:${this.hash({ lessonRef: request.lessonRef, candidateRef: request.candidateRef, questionId: question.id, reviewVersion: question.reviewVersion, contentHash: question.contentHash }).slice(0, 40)}`,
+          sourceLabel: question.sourceLabel as string,
+          type: question.type,
+          stem: question.title,
+          options: question.options.map(option => ({ label: option.label, content: option.content })),
+        }))
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '试卷题目匹配暂时不可用')
+    }
+  }
+
   async reviewInternal(command: ReviewQuestionCommand): Promise<QuestionReviewOutcome> {
     const actorId = readCanonicalNumericLearningRef(command.actorRef, 'admin')
     const questionId = readCanonicalNumericLearningRef(command.questionRef, 'question')
@@ -160,6 +197,18 @@ export class PrismaQuestionSupply implements QuestionSupply {
     return { learnerId, chapterId, knowledgePointId }
   }
 
+  private validatePaperSuggestion(request: PaperQuestionSuggestionRequest) {
+    const requesterStudentId = readCanonicalNumericLearningRef(request.requesterRef, 'student')
+    const learnerId = readCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const lessonId = readCanonicalNumericLearningRef(request.lessonRef, 'lesson')
+    if (requesterStudentId === null || requesterStudentId !== learnerId || learnerId === null || lessonId === null
+      || !/^ocr-candidate:[1-9]\d*$/.test(request.candidateRef) || !this.bounded(request.recognizedText, 4000)
+      || !Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 5) {
+      throw new LearningCoreError('invalid_command', '试卷题目匹配请求格式错误')
+    }
+    return { lessonId }
+  }
+
   private isUsable(question: QuestionRow, scope: { chapterId: number | null; knowledgePointId: number | null }) {
     const objective = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
     const hasPrimary = question.knowledgePointId !== null && question.knowledgePointId === scope.knowledgePointId && question.knowledgePoints.some(item => item.knowledgePointId === question.knowledgePointId)
@@ -179,6 +228,7 @@ export class PrismaQuestionSupply implements QuestionSupply {
   private contentHash(question: Pick<QuestionRow, 'type' | 'title' | 'correctAnswer' | 'analysis' | 'difficulty' | 'chapterId' | 'knowledgePointId' | 'origin' | 'sourceLabel' | 'options'>) { return this.hash({ type: question.type, title: question.title, correctAnswer: question.correctAnswer, analysis: question.analysis, difficulty: question.difficulty, chapterId: question.chapterId, knowledgePointId: question.knowledgePointId, origin: question.origin, sourceLabel: question.sourceLabel, options: question.options }) }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
   private bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
+  private normalize(value: string) { return value.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('zh-CN') }
   private decodeSnapshot(value: unknown): { policyVersion: 'reviewed-question-selection.v1'; items: ReviewedQuestionPresentation[]; grades: Array<{ questionRef: string; answer: string }> } {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
     const snapshot = value as Record<string, unknown>

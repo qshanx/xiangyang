@@ -46,7 +46,7 @@ import { LearningRoundHandler } from '../learning-core/round/implementation/lear
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
-import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreError, type Intervention, type LearningCalendarPolicy } from '../learning-core/public/v1'
+import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreError, QUESTION_SUPPLY, type Intervention, type LearningCalendarPolicy, type QuestionSupply } from '../learning-core/public/v1'
 
 @Global()
 @Module({
@@ -65,6 +65,7 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
         teachbackGatewayRouting: ChatGatewayRouting,
         learningRound: LearningRoundHandler,
         calendarPolicy: LearningCalendarPolicy,
+        questionSupply: QuestionSupply,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -118,6 +119,7 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
             microAssessment,
             new PrismaPaperAssessmentAccess(prisma as any),
             new PrivatePaperAssessmentUpload(),
+            questionSupply,
           ),
           new SpacedRetestQuestionHandler(
             evidence,
@@ -177,6 +179,7 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
         TEACHBACK_CHAT_GATEWAY_ROUTING,
         LearningRoundHandler,
         LEARNING_CALENDAR_POLICY,
+        QUESTION_SUPPLY,
       ],
     },
   ],

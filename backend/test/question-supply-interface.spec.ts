@@ -43,6 +43,60 @@ test('QuestionSupply fails closed for insufficient inventory and invalid replay'
   await assert.rejects(() => supply.select({ ...request, selectionBusinessKey: 'x'.repeat(161) }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command')
 })
 
+test('QuestionSupply resolves an OCR candidate only against reviewed questions in the same lesson', async () => {
+  const reviewed = question(1, 2)
+  reviewed.chapterRef = 'chapter:41'
+  reviewed.stem = '  计算　1 + 1  '
+  const otherLesson = question(2, 2)
+  otherLesson.chapterRef = 'chapter:42'
+  otherLesson.stem = '计算 1 + 1'
+  const supply = new InMemoryQuestionSupply([reviewed, otherLesson])
+
+  const suggestions = await supply.suggestForPaperCandidate({
+    requesterRef: 'student:5', learnerRef: 'student:5', lessonRef: 'lesson:41',
+    candidateRef: 'ocr-candidate:9', recognizedText: '计算 1 + 1', limit: 5,
+  })
+
+  assert.equal(suggestions.length, 1)
+  assert.match(suggestions[0].suggestionRef, /^paper-question-suggestion:[a-f0-9]{40}$/)
+  assert.equal(suggestions[0].stem, reviewed.stem)
+  assert.equal('questionRef' in suggestions[0], false)
+  assert.equal('correctAnswer' in suggestions[0], false)
+  assert.equal('analysis' in suggestions[0], false)
+  await assert.rejects(
+    () => supply.suggestForPaperCandidate({ requesterRef: 'student:6', learnerRef: 'student:5', lessonRef: 'lesson:41', candidateRef: 'ocr-candidate:9', recognizedText: '计算 1 + 1', limit: 5 }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+})
+
+test('Prisma QuestionSupply projects only a safe exact OCR match from the requested lesson', async () => {
+  const row = {
+    id: 9, type: 'choice', title: '计算 1 + 1', correctAnswer: 'A', analysis: '解析', difficulty: 1,
+    chapterId: 41, knowledgePointId: 3, origin: 'manual', sourceLabel: '已审核校本题库', reviewStatus: 'approved', reviewVersion: 2,
+    contentHash: '', status: 1,
+    options: [{ label: 'A', content: '2', isCorrect: 1 }, { label: 'B', content: '3', isCorrect: 0 }],
+    knowledgePoints: [{ knowledgePointId: 3 }],
+  }
+  row.contentHash = createHash('sha256').update(JSON.stringify({
+    type: row.type, title: row.title, correctAnswer: row.correctAnswer, analysis: row.analysis, difficulty: row.difficulty,
+    chapterId: row.chapterId, knowledgePointId: row.knowledgePointId, origin: row.origin, sourceLabel: row.sourceLabel, options: row.options,
+  })).digest('hex')
+  const store = { question: { findMany: async () => [row] } }
+  const supply = new PrismaQuestionSupply(store as never)
+
+  const suggestions = await supply.suggestForPaperCandidate({
+    requesterRef: 'student:5', learnerRef: 'student:5', lessonRef: 'lesson:41',
+    candidateRef: 'ocr-candidate:4', recognizedText: '计算　1 + 1', limit: 5,
+  })
+
+  assert.deepEqual(suggestions.map(item => ({ ...item, suggestionRef: 'opaque' })), [{
+    suggestionRef: 'opaque', sourceLabel: '已审核校本题库', type: 'choice', stem: '计算 1 + 1',
+    options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }],
+  }])
+  assert.equal('correctAnswer' in suggestions[0], false)
+  assert.equal('questionRef' in suggestions[0], false)
+})
+
 test('QuestionSupply approval requires a complete objective question and advances its review version', async () => {
   const questions = [question(1, 2, 'pending_review')]
   const review = new InMemoryQuestionReviewOwner(questions)

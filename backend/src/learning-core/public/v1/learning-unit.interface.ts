@@ -94,9 +94,37 @@ export type PaperAssessmentPreparation = {
   authorizationScope: 'self' | 'teacher_class'
   ocr: {
     status: 'pending' | 'completed' | 'failed'
-    candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>
+    candidates: Array<{ candidateRef: string; text: string; clarity: 'clear' | 'needs_review'; page?: number }>
     confirmationRequired: true
   }
+}
+
+/** Student-only safe read model for an existing OCR intake. */
+export type PaperAssessmentQuery = {
+  view: 'paper_assessment'
+  actor: ActorContext
+  attemptRef: string
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+}
+
+export type PaperAssessmentProjection = {
+  view: 'paper_assessment'
+  attemptRef: string
+  unitRef: string
+  state: 'ocr_pending' | 'review_required' | 'ocr_failed' | 'confirmed'
+  candidates: Array<{
+    candidateRef: string
+    text: string
+    clarity: 'clear' | 'needs_review'
+    page?: number
+    suggestions: Array<{
+      suggestionRef: string
+      sourceLabel: string
+      type: string
+      stem: string
+      options: Array<{ label: string; content: string }>
+    }>
+  }>
 }
 
 /**
@@ -503,6 +531,7 @@ export type LearningStreamEvent =
   | { type: 'failed'; code: LearningCoreErrorCode; message: string }
 
 export interface LearningUnit {
+  read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
   read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
   read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>

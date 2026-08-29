@@ -40,6 +40,30 @@ export type ReviewedQuestionSupplyResult = ReviewedQuestionSelection | {
   available: number
 }
 
+/**
+ * A read-only, lesson-scoped suggestion for an OCR candidate.  It deliberately
+ * contains no database question id, grading material, or submit-ready token.
+ * PaperAssessment owns candidate provenance; QuestionSupply owns whether a
+ * reviewed question is safe to show as a possible match.
+ */
+export type PaperQuestionSuggestion = {
+  suggestionRef: string
+  sourceLabel: string
+  type: string
+  stem: string
+  options: Array<{ label: string; content: string }>
+}
+
+export type PaperQuestionSuggestionRequest = {
+  requesterRef: string
+  learnerRef: string
+  lessonRef: string
+  candidateRef: string
+  recognizedText: string
+  limit: number
+}
+
 export interface QuestionSupply {
   select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult>
+  suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]>
 }

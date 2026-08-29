@@ -1,11 +1,13 @@
-import { BadRequestException, Body, Controller, Inject, Param, ParseIntPipe, Post, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
-import { LEARNING_UNIT, type LearningUnit } from '../learning-core/public/v1'
-import { learningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { LEARNING_UNIT, LearningCoreError, type LearningUnit } from '../learning-core/public/v1'
+import { learningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { PaperAssessmentConfirmDto } from '../learning-core/adapters/http/paper-assessment-confirm.dto'
 import { paperAssessmentContentHash, paperAssessmentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
+
+type NoStoreResponse = { setHeader(name: string, value: string): void }
 
 // This directory is deliberately outside Nest's public /uploads static root.
 
@@ -15,10 +17,29 @@ export class StudentPaperAssessmentController {
   constructor(@Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit) {}
 
   @Post('lessons/:lessonId/paper-assessments') @UseGuards(StudentPaperUploadGuard) @UseInterceptors(FileInterceptor('file', paperAssessmentUploadOptions))
-  async upload(@Param('lessonId', ParseIntPipe) lessonId: number, @UploadedFile() file: Express.Multer.File, @Req() req: any) {
+  async upload(@Param('lessonId', ParseIntPipe) lessonId: number, @UploadedFile() file: Express.Multer.File, @Req() req: any, @Res({ passthrough: true }) response: NoStoreResponse) {
     try {
       if (!file) throw new BadRequestException('仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 试卷')
-      return await this.learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: `student:${req.user.id}`, role: 'student' }, learnerRef: `student:${req.user.id}`, context: learningCoreCommandHttpContext(req), unitRef: `lesson:${lessonId}`, upload: { storageKey: file.filename, fileName: file.originalname, mimeType: file.mimetype, contentHash: await paperAssessmentContentHash(file) }, source: 'student_self_upload' })
+      const result = await this.learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: `student:${req.user.id}`, role: 'student' }, learnerRef: `student:${req.user.id}`, context: learningCoreCommandHttpContext(req), unitRef: `lesson:${lessonId}`, upload: { storageKey: file.filename, fileName: file.originalname, mimeType: file.mimetype, contentHash: await paperAssessmentContentHash(file) }, source: 'student_self_upload' })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Get('paper-assessments/:attemptId')
+  async read(@Param('attemptId', ParseIntPipe) attemptId: number, @Req() req: any, @Res({ passthrough: true }) response: NoStoreResponse) {
+    try {
+      if (!Number.isSafeInteger(req.user?.id) || req.user.id < 1 || !req.user?.roles?.includes('student')) {
+        throw new LearningCoreError('forbidden', '仅学生本人可读取试卷识别结果')
+      }
+      const result = await this.learningUnit.read({
+        view: 'paper_assessment',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        attemptRef: `paper-assessment:${attemptId}`,
+        context: learningCoreHttpContext(req),
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 

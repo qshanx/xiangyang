@@ -5,6 +5,8 @@ import {
   type MicroAssessmentOutcome,
   type PaperAssessmentOutcome,
   type PaperAssessmentPreparation,
+  type PaperAssessmentProjection,
+  type PaperAssessmentQuery,
   type PreparePaperAssessmentCommand,
 } from '../public/v1'
 import type {
@@ -12,6 +14,7 @@ import type {
   PaperAssessmentAttempt,
   PaperAssessmentAttemptStore,
   PaperAssessmentOcrPort,
+  PaperQuestionSuggestionResolver,
   PaperAssessmentUploadPort,
 } from './ports'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
@@ -25,6 +28,7 @@ export class PaperAssessmentHandler {
     private readonly microAssessment: MicroAssessmentHandler,
     private readonly access?: PaperAssessmentAccess,
     private readonly uploads?: PaperAssessmentUploadPort,
+    private readonly questionSuggestions?: PaperQuestionSuggestionResolver,
   ) {}
 
   async prepare(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation> {
@@ -92,6 +96,39 @@ export class PaperAssessmentHandler {
     }), outcome)
   }
 
+  async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection> {
+    if (query.actor.role !== 'student' || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+      || !isCanonicalNumericLearningRef(query.attemptRef, 'paper-assessment')) {
+      throw new LearningCoreError('forbidden', '仅学生本人可读取试卷识别结果')
+    }
+    const attempt = await this.attempts.find(query.attemptRef)
+    if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    if (query.actor.actorId !== attempt.learnerRef) throw new LearningCoreError('forbidden', '无权读取该试卷识别结果')
+    await this.authorize(query.actor, attempt.learnerRef, attempt.unitRef)
+    const candidates = attempt.ocr.status === 'completed'
+      ? await Promise.all(attempt.ocr.candidates.map(async candidate => ({
+        candidateRef: candidate.candidateRef,
+        text: candidate.text,
+        clarity: this.clarity(candidate.confidence),
+        ...(candidate.page === undefined ? {} : { page: candidate.page }),
+        suggestions: await this.suggest(attempt, candidate),
+      })))
+      : []
+    return {
+      view: 'paper_assessment',
+      attemptRef: attempt.attemptRef,
+      unitRef: attempt.unitRef,
+      state: attempt.confirmation?.state === 'confirmed'
+        ? 'confirmed'
+        : attempt.ocr.status === 'pending'
+          ? 'ocr_pending'
+          : attempt.ocr.status === 'failed'
+            ? 'ocr_failed'
+            : 'review_required',
+      candidates,
+    }
+  }
+
   private async authorize(actor: PreparePaperAssessmentCommand['actor'], learnerRef: string, unitRef: string): Promise<'self' | 'teacher_class'> {
     if (actor.role === 'student') {
       if (await this.access?.authorizeStudent({ actorRef: actor.actorId, learnerRef, unitRef }) === 'self') return 'self'
@@ -126,15 +163,33 @@ export class PaperAssessmentHandler {
   }
 
   private validCandidates(candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>) {
-    return candidates.filter(candidate => /^ocr-candidate:[1-9]\d*$/.test(candidate.candidateRef) && candidate.text.trim().length > 0
-      && (candidate.confidence === undefined || (candidate.confidence >= 0 && candidate.confidence <= 1)))
+    if (candidates.length > 100) throw new LearningCoreError('invalid_state', '试卷识别结果过大')
+    if (candidates.some(candidate => !/^ocr-candidate:[1-9]\d*$/.test(candidate.candidateRef)
+      || !candidate.text.trim() || this.codePointLength(candidate.text) > 4000
+      || (candidate.confidence !== undefined && (!Number.isFinite(candidate.confidence) || candidate.confidence < 0 || candidate.confidence > 1))
+      || (candidate.page !== undefined && (!Number.isSafeInteger(candidate.page) || candidate.page < 1)))
+      || new Set(candidates.map(candidate => candidate.candidateRef)).size !== candidates.length) {
+      throw new LearningCoreError('invalid_state', '试卷识别结果无效')
+    }
+    return candidates.map(candidate => ({ ...candidate }))
   }
 
   private toPreparation(attempt: PaperAssessmentAttempt): PaperAssessmentPreparation {
     return {
       attemptRef: attempt.attemptRef, learnerRef: attempt.learnerRef, unitRef: attempt.unitRef, source: attempt.source,
       authorizationScope: attempt.authorizationScope,
-      ocr: { status: attempt.ocr.status, candidates: attempt.ocr.status === 'completed' ? attempt.ocr.candidates : [], confirmationRequired: true },
+      ocr: {
+        status: attempt.ocr.status,
+        candidates: attempt.ocr.status === 'completed'
+          ? attempt.ocr.candidates.map(candidate => ({
+            candidateRef: candidate.candidateRef,
+            text: candidate.text,
+            clarity: this.clarity(candidate.confidence),
+            ...(candidate.page === undefined ? {} : { page: candidate.page }),
+          }))
+          : [],
+        confirmationRequired: true,
+      },
     }
   }
 
@@ -144,5 +199,23 @@ export class PaperAssessmentHandler {
 
   private hash(value: unknown): string {
     return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  }
+
+  private clarity(confidence: number | undefined): 'clear' | 'needs_review' {
+    return confidence !== undefined && confidence >= 0.9 ? 'clear' : 'needs_review'
+  }
+
+  private codePointLength(value: string) { return Array.from(value).length }
+
+  private async suggest(attempt: PaperAssessmentAttempt, candidate: PaperAssessmentAttempt['ocr']['candidates'][number]) {
+    if (!this.questionSuggestions) throw new LearningCoreError('dependency_unavailable', '试卷题目匹配服务暂不可用')
+    return this.questionSuggestions.suggestForPaperCandidate({
+      requesterRef: attempt.learnerRef,
+      learnerRef: attempt.learnerRef,
+      lessonRef: attempt.unitRef,
+      candidateRef: candidate.candidateRef,
+      recognizedText: candidate.text,
+      limit: 5,
+    })
   }
 }

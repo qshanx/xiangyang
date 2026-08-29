@@ -10,11 +10,29 @@ const preparation = { attemptRef: 'paper-assessment:11', learnerRef: 'student:8'
 test('student upload adapter maps an authenticated file to the single paper-assessment public command', async () => {
   let received: any
   const controller = new StudentPaperAssessmentController({ execute: async command => { received = command; return preparation }, async *stream() {} } as unknown as LearningUnit)
-  assert.deepEqual(await controller.upload(41, { filename: 'stored.png', originalname: '试卷.png', mimetype: 'image/png', buffer: Buffer.from('paper') } as any, request), preparation)
+  const headers: Record<string, string> = {}
+  assert.deepEqual(await controller.upload(41, { filename: 'stored.png', originalname: '试卷.png', mimetype: 'image/png', buffer: Buffer.from('paper') } as any, request, { setHeader: (name, value) => { headers[name] = value } }), preparation)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
   assert.deepEqual(received, {
     type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', unitRef: 'lesson:41',
     upload: { storageKey: 'stored.png', fileName: '试卷.png', mimeType: 'image/png', contentHash: '382635c9325bf3273d195ff1b8a44e5b11afd7d97addeb8863ea35feb98c1a07' }, source: 'student_self_upload',
     context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt },
+  })
+})
+
+test('student OCR read adapter uses the authenticated owner and marks the response private no-store', async () => {
+  let received: any
+  const projection = {
+    view: 'paper_assessment' as const, attemptRef: 'paper-assessment:11', unitRef: 'lesson:41', state: 'review_required' as const,
+    candidates: [{ candidateRef: 'ocr-candidate:1', text: '题目', clarity: 'needs_review' as const, suggestions: [] }],
+  }
+  const controller = new StudentPaperAssessmentController({ read: async query => { received = query; return projection }, execute: async () => preparation, async *stream() {} } as unknown as LearningUnit)
+  const headers: Record<string, string> = {}
+  assert.deepEqual(await controller.read(11, request, { setHeader: (name, value) => { headers[name] = value } }), projection)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.deepEqual(received, {
+    view: 'paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: 'paper-assessment:11',
+    context: { requestId: 'paper-http', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt },
   })
 })
 
