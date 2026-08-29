@@ -622,6 +622,20 @@ test('教师学情页通过工作清单 Module 呈现班级优先级，而不在
   assert.doesNotMatch(source, /knowledgePoints\.filter/)
 })
 
+test('教师工作台把当前授权班级作为只读名册与学情入口', () => {
+  const source = readFileSync(
+    new URL('../src/views/teacher/Dashboard.vue', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /class="card current-class-card"/)
+  assert.match(source, /currentClassLearnerCount/)
+  assert.match(source, /assignment\.classRef === `class:\$\{current\.id\}`/)
+  assert.match(source, /查看班级学情/)
+  assert.match(source, /`\/teacher\/analytics\?classId=\$\{c\.id\}`/)
+  assert.doesNotMatch(source, /\/teaching-review/)
+})
+
 test('家长学习报告只通过授权孩子清单和共享画像 Module 展示学习状态', () => {
   const source = readFileSync(
     new URL('../src/views/parent/Report.vue', import.meta.url),
