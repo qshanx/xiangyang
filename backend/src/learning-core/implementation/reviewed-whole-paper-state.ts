@@ -11,6 +11,21 @@ export type ReviewedWholePaperState = typeof REVIEWED_WHOLE_PAPER_STATES[number]
 export type ReviewedWholePaperFollowUpDisposition = 'no_follow_up' | 'follow_up' | 'score_only'
 export type ReviewedWholePaperTeacherRef = `teacher:${number}`
 
+export type ReviewedWholePaperAttemptState = {
+  attemptRef: string
+  operatorRef: ReviewedWholePaperTeacherRef
+  privacyOwnerRef: ReviewedWholePaperTeacherRef
+  learnerRef: `student:${number}`
+  classRef: `class:${number}`
+  bindingRef: `course-content-binding:${string}`
+  courseRef: `course:${number}`
+  assetRef: string
+  assetContentHash: string
+  state: ReviewedWholePaperState
+  attemptVersion: number
+  activeRevision: number
+}
+
 export type ReviewedWholePaperSnapshotBinding = {
   snapshotRef: string
   snapshotVersion: number
@@ -40,11 +55,43 @@ export type ReviewedWholePaperRevisionState = {
   snapshotHash: string
 }
 
+export type ReviewedWholePaperPublicationReceiptState = {
+  receiptRef: string
+  attemptRef: string
+  revision: number
+  publicationKey: string
+  idempotencyKey: string
+  commandFingerprint: string
+  privacyOwnerRef: ReviewedWholePaperTeacherRef
+  state: 'pending' | 'published' | 'failed'
+}
+
 const HASH = /^[a-f0-9]{64}$/
 const ITEM_REF = /^reviewed-whole-paper-item:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SNAPSHOT_REF = /^question-snapshot:[1-9]\d*:[1-9]\d*$/
 const TEACHER_REF = /^teacher:[1-9]\d*$/
+const ATTEMPT_REF = /^reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const DISPOSITIONS = new Set<ReviewedWholePaperFollowUpDisposition>(['no_follow_up', 'follow_up', 'score_only'])
+
+export function decodeReviewedWholePaperAttempt(value: unknown): ReviewedWholePaperAttemptState {
+  if (!isRecord(value)
+    || !isString(value.attemptRef, ATTEMPT_REF)
+    || !isString(value.operatorRef, TEACHER_REF)
+    || value.privacyOwnerRef !== value.operatorRef
+    || !isString(value.learnerRef, /^student:[1-9]\d*$/)
+    || !isString(value.classRef, /^class:[1-9]\d*$/)
+    || !isString(value.bindingRef, /^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    || !isString(value.courseRef, /^course:[1-9]\d*$/)
+    || !isString(value.assetRef, UUID)
+    || !isString(value.assetContentHash, HASH)
+    || typeof value.state !== 'string' || !REVIEWED_WHOLE_PAPER_STATES.includes(value.state as ReviewedWholePaperState)
+    || !isIntegerIn(value.attemptVersion, 1, Number.MAX_SAFE_INTEGER)
+    || !isIntegerIn(value.activeRevision, 0, Number.MAX_SAFE_INTEGER)) {
+    throw new Error('reviewed_whole_paper_state_invalid')
+  }
+  return value as ReviewedWholePaperAttemptState
+}
 
 /** Defensive boundary for a future Prisma store. Invalid persisted state fails closed. */
 export function decodeReviewedWholePaperItem(value: unknown): ReviewedWholePaperItemState {
@@ -91,10 +138,26 @@ export function decodeReviewedWholePaperRevision(value: unknown): ReviewedWholeP
     || !isIntegerIn(value.totalMaxPointsCenti, 0, 10_000_000)
     || !isIntegerIn(value.totalEarnedPointsCenti, 0, value.totalMaxPointsCenti)
     || !isIntegerIn(value.followUpItemCount, 0, value.itemCount)
-    || !isString(value.snapshotHash, HASH)) {
+    || !isString(value.snapshotHash, HASH)
+    || ('privateSnapshot' in value && !isRecord(value.privateSnapshot))) {
     throw new Error('reviewed_whole_paper_state_invalid')
   }
   return value as ReviewedWholePaperRevisionState
+}
+
+export function decodeReviewedWholePaperPublicationReceipt(value: unknown): ReviewedWholePaperPublicationReceiptState {
+  if (!isRecord(value)
+    || !isString(value.receiptRef, UUID)
+    || !isString(value.attemptRef, ATTEMPT_REF)
+    || !isIntegerIn(value.revision, 1, Number.MAX_SAFE_INTEGER)
+    || !isString(value.publicationKey, /^whole-paper:reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[1-9]\d*$/)
+    || !isString(value.idempotencyKey, /^.{1,160}$/)
+    || !isString(value.commandFingerprint, HASH)
+    || !isString(value.privacyOwnerRef, TEACHER_REF)
+    || !['pending', 'published', 'failed'].includes(value.state as string)) {
+    throw new Error('reviewed_whole_paper_state_invalid')
+  }
+  return value as ReviewedWholePaperPublicationReceiptState
 }
 
 function decodeSnapshotBinding(value: unknown): ReviewedWholePaperSnapshotBinding {
