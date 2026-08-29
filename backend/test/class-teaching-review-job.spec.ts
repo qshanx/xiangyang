@@ -1,0 +1,102 @@
+import * as assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { InMemoryClassTeachingReviewJobStore } from '../src/learning-core/periodic-summary/adapters/in-memory-class-teaching-review-job-store'
+import { ClassTeachingReviewJobHandler } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-job'
+
+const range = { timezone: 'Asia/Shanghai', localStart: '2026-08-01', localEnd: '2026-08-07', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-07T16:00:00.000Z', localDayCount: 7 }
+const command = (key: string) => ({ actor: { actorId: 'teacher:7', role: 'teacher' as const }, classRef: 'class:9', startDate: '2026-08-01', endDate: '2026-08-07', context: { requestId: `request:${key}`, correlationId: `correlation:${key}`, idempotencyKey: key, occurredAt: '2026-08-29T00:00:00.000Z' } })
+
+test('class review job persists one immutable input cut, replays same input, and appends a changed revision', async () => {
+  let learnerHash = 'a'.repeat(64)
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod() { return range } },
+    { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: ['student:2'] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: learnerHash, learnerCount: 1, coveredLearnerCount: 1, insufficientDataCount: 0, activityCount: 3, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
+    { async read() { return { completedTaskCount: 1, pendingTaskCount: 0, skippedTaskCount: 0, snapshotVersion: 'd'.repeat(64) } } },
+    store,
+  )
+  const first = await handler.dispatch(command('one')); await handler.process(first.jobRef)
+  const original = (await store.findJob('teacher:7', 'one'))!
+  assert.equal(original.status, 'completed')
+  assert.equal(store.reviewHistory().length, 1)
+  const replay = await handler.dispatch(command('two')); await handler.process(replay.jobRef)
+  assert.equal(store.reviewHistory().length, 1)
+  assert.equal((await store.findJob('teacher:7', 'two'))?.reviewRef, original.reviewRef)
+  learnerHash = 'e'.repeat(64)
+  const revised = await handler.dispatch(command('three')); await handler.process(revised.jobRef)
+  assert.equal(store.reviewHistory().length, 2)
+  assert.deepEqual(store.reviewHistory().map(item => [item.revision, item.revisionOfRef]), [[1, undefined], [2, original.reviewRef]])
+  learnerHash = 'a'.repeat(64)
+  const historicalReplay = await handler.dispatch(command('four')); await handler.process(historicalReplay.jobRef)
+  assert.equal(store.reviewHistory().length, 2)
+  assert.equal((await store.findJob('teacher:7', 'four'))?.reviewRef, original.reviewRef)
+})
+
+test('class review job failure leaves no review half-product', async () => {
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod() { return range } },
+    { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { throw new Error('dependency failure') } },
+    { async read() { throw new Error('must not read after failed learner cut') } }, store,
+  )
+  const job = await handler.dispatch(command('failure')); await handler.process(job.jobRef)
+  assert.equal((await store.findJob('teacher:7', 'failure'))?.status, 'failed')
+  assert.equal(store.reviewHistory().length, 0)
+})
+
+test('class review Job claim is a single pending-state receipt and a completed replay carries its review reference', async () => {
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod() { return range } },
+    { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
+    { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, snapshotVersion: 'e'.repeat(64) } } }, store,
+  )
+  const dispatched = await handler.dispatch(command('claim'))
+  const [first, second] = await Promise.all([store.claim(dispatched.jobRef), store.claim(dispatched.jobRef)])
+  assert.equal(Boolean(first) !== Boolean(second), true)
+  await store.fail(first!)
+  const retry = await handler.dispatch(command('completed')); await handler.process(retry.jobRef)
+  const replay = await handler.dispatch(command('completed'))
+  assert.equal(replay.reviewRef, (await store.findJob('teacher:7', 'completed'))?.reviewRef)
+})
+
+test('class review re-checks authorization before reading a frozen owner input', async () => {
+  let captures = 0
+  let learnerReads = 0
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod() { return range } },
+    { async captureAuthorizedClassRoster() { captures += 1; if (captures > 1) throw Object.assign(new Error('revoked'), { code: 'forbidden' }); return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { learnerReads += 1; throw new Error('must not read') } },
+    { async read() { throw new Error('must not read') } }, store,
+  )
+  const job = await handler.dispatch(command('revoked')); await handler.process(job.jobRef)
+  assert.equal(learnerReads, 0)
+  assert.equal((await store.findJob('teacher:7', 'revoked'))?.status, 'failed')
+})
+
+test('class review migration keeps additive identity FKs and state constraints', () => {
+  const migration = readFileSync('prisma/migrations/20260829230000_add_class_teaching_review_jobs/migration.sql', 'utf8')
+  assert.match(migration, /teacher_id_fkey.*"users"/)
+  assert.match(migration, /class_id_fkey.*"classes"/)
+  assert.match(migration, /status.*'pending'.*'processing'.*'completed'.*'failed'/)
+  assert.match(migration, /revision" > 0/)
+})
+
+test('class review P2002 create race re-reads the canonical idempotency receipt', async () => {
+  class P2002AfterInsertStore extends InMemoryClassTeachingReviewJobStore {
+    override async createJob(value: any) { await super.createJob(value); throw Object.assign(new Error('duplicate'), { code: 'P2002' }) }
+  }
+  const store = new P2002AfterInsertStore()
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod() { return range } },
+    { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { throw new Error('not reached') } }, { async read() { throw new Error('not reached') } }, store,
+  )
+  const receipt = await handler.dispatch(command('p2002'))
+  assert.equal(receipt.jobRef, (await store.findJob('teacher:7', 'p2002'))?.jobRef)
+})

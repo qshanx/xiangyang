@@ -2805,6 +2805,75 @@ model PeriodicLearningRoleSnapshot {
   @@map("periodic_learning_role_snapshots")
 }
 
+/// Class-scoped immutable teaching-review range.  It deliberately has no
+/// cross-module foreign key to task or Evidence internals.
+model ClassTeachingReviewRange {
+  id             Int                    @id @default(autoincrement())
+  classId        Int                    @map("class_id")
+  localStart     String                 @map("local_start") @db.VarChar(10)
+  localEnd       String                 @map("local_end") @db.VarChar(10)
+  timezone       String                 @db.VarChar(100)
+  latestReviewId Int?                   @map("latest_review_id")
+  latestRevision Int                    @default(0) @map("latest_revision")
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+  latestReview   ClassTeachingReview?   @relation("ClassTeachingReviewLatest", fields: [latestReviewId], references: [id], onDelete: Restrict)
+  reviews        ClassTeachingReview[]  @relation("ClassTeachingReviewRange")
+
+  @@unique([classId, localStart, localEnd, timezone])
+  @@map("class_teaching_review_ranges")
+}
+
+model ClassTeachingReviewJob {
+  id                 Int                   @id @default(autoincrement())
+  jobRef             String                @unique @map("job_ref") @db.VarChar(100)
+  teacherId          Int                   @map("teacher_id")
+  classId            Int                   @map("class_id")
+  idempotencyKey     String                @map("idempotency_key") @db.VarChar(200)
+  requestFingerprint String                @map("request_fingerprint") @db.Char(64)
+  rosterPayload      Json                  @map("roster_payload")
+  localStart         String                @map("local_start") @db.VarChar(10)
+  localEnd           String                @map("local_end") @db.VarChar(10)
+  timezone           String                @db.VarChar(100)
+  timezoneSource     String                @map("timezone_source") @db.VarChar(30)
+  calendarPolicyVersion Int                 @map("calendar_policy_version")
+  authorizationContext Json                 @map("authorization_context")
+  occurredFrom       DateTime              @map("occurred_from")
+  occurredBefore     DateTime              @map("occurred_before")
+  inputCheckpoint    Json?                 @map("input_checkpoint")
+  status             String                @db.VarChar(20)
+  attempts           Int                   @default(0)
+  reviewId           Int?                  @map("review_id")
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+  review             ClassTeachingReview?  @relation("ClassTeachingReviewJob", fields: [reviewId], references: [id], onDelete: Restrict)
+
+  @@unique([teacherId, idempotencyKey])
+  @@index([status, id])
+  @@map("class_teaching_review_jobs")
+}
+
+model ClassTeachingReview {
+  id             Int                    @id @default(autoincrement())
+  reviewRef      String                 @unique @map("review_ref") @db.VarChar(100)
+  rangeId        Int                    @map("range_id")
+  revision       Int
+  revisionOfId   Int?                   @map("revision_of_id")
+  inputSetHash   String                 @map("input_set_hash") @db.Char(64)
+  rosterRevision String                 @map("roster_revision") @db.Char(64)
+  payload        Json
+  createdAt      DateTime               @default(now()) @map("created_at")
+  range          ClassTeachingReviewRange @relation("ClassTeachingReviewRange", fields: [rangeId], references: [id], onDelete: Restrict)
+  latestForRange ClassTeachingReviewRange[] @relation("ClassTeachingReviewLatest")
+  revisionOf     ClassTeachingReview?   @relation("ClassTeachingReviewRevision", fields: [revisionOfId], references: [id], onDelete: Restrict)
+  revisions      ClassTeachingReview[]  @relation("ClassTeachingReviewRevision")
+  jobs           ClassTeachingReviewJob[] @relation("ClassTeachingReviewJob")
+
+  @@unique([rangeId, revision])
+  @@unique([rangeId, inputSetHash])
+  @@map("class_teaching_reviews")
+}
+
 /// Student-private inbox entry for an immutable generated week/month summary.
 /// It deliberately stores no summary payload; reads re-check the immutable student snapshot.
 model PeriodicSummaryStudentNotification {

@@ -1,0 +1,136 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { LearningCoreError } from '../../public/v1/errors'
+import type { TeachingReviewRosterCapture, TeachingReviewRosterSource } from '../../access/implementation/teaching-review-roster-source'
+import type { TeachingReviewSnapshotSource, TeachingReviewTaskSnapshot } from '../../intervention/implementation/teaching-review-snapshot-source'
+import type { ClassTeachingReviewLearnerInputManifest, ClassTeachingReviewLearnerInputSource } from './class-teaching-review-learner-input-source'
+import type { PeriodicSummaryCalendarPolicy } from './periodic-summary-ports'
+
+export type ClassTeachingReviewJobCommand = {
+  actor: { actorId: string; role: 'teacher' }
+  classRef: string
+  startDate: string
+  endDate: string
+  context: { requestId: string; correlationId: string; idempotencyKey: string; occurredAt: string }
+}
+
+export type ClassTeachingReviewJob = {
+  jobRef: string
+  teacherRef: string
+  fingerprint: string
+  idempotencyKey: string
+  roster: TeachingReviewRosterCapture
+  localStart: string
+  localEnd: string
+  timezone: string
+  occurredFrom: string
+  occurredBefore: string
+  timezoneSource: 'system_default'
+  calendarPolicyVersion: number
+  authorizationContext: Omit<ClassTeachingReviewJobCommand['context'], 'idempotencyKey'>
+  checkpoint?: ClassTeachingReviewCheckpoint
+  status: 'pending' | 'processing' | 'completed' | 'failed'
+  attempts: number
+  reviewRef?: string
+}
+
+export type ClassTeachingReviewCheckpoint = {
+  inputSetHash: string
+  rosterRevision: string
+  accessAuditRef: string
+  timezoneSource: 'system_default'
+  calendarPolicyVersion: number
+  learnerInput: ClassTeachingReviewLearnerInputManifest
+  taskInput: TeachingReviewTaskSnapshot
+}
+
+export type ImmutableClassTeachingReview = {
+  reviewRef: string
+  classRef: string
+  localStart: string
+  localEnd: string
+  timezone: string
+  revision: number
+  revisionOfRef?: string
+  inputSetHash: string
+  rosterRevision: string
+  learnerInput: ClassTeachingReviewLearnerInputManifest
+  taskInput: TeachingReviewTaskSnapshot
+}
+
+export interface ClassTeachingReviewJobStore {
+  findJob(teacherRef: string, idempotencyKey: string): Promise<ClassTeachingReviewJob | null>
+  createJob(job: ClassTeachingReviewJob): Promise<void>
+  claim(jobRef: string): Promise<ClassTeachingReviewJob | null>
+  saveCheckpoint(job: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint): Promise<ClassTeachingReviewJob>
+  finalize(input: { job: ClassTeachingReviewJob; checkpoint: ClassTeachingReviewCheckpoint }): Promise<ImmutableClassTeachingReview>
+  fail(job: ClassTeachingReviewJob): Promise<void>
+}
+
+/** PeriodicSummary-private Job: it owns only immutable class-review history. */
+export class ClassTeachingReviewJobHandler {
+  constructor(
+    private readonly calendar: PeriodicSummaryCalendarPolicy,
+    private readonly rosterSource: TeachingReviewRosterSource,
+    private readonly learnerInput: ClassTeachingReviewLearnerInputSource,
+    private readonly taskInput: TeachingReviewSnapshotSource,
+    private readonly store: ClassTeachingReviewJobStore,
+  ) {}
+
+  async dispatch(command: ClassTeachingReviewJobCommand): Promise<ClassTeachingReviewJob> {
+    this.validate(command)
+    const range = await this.calendar.normalizeClosedPeriod({ selector: { type: 'range', startDate: command.startDate, endDate: command.endDate } })
+    if (range.localDayCount > 366) throw new LearningCoreError('invalid_command', '班级复盘范围必须已经结束且不超过 366 天')
+    // Authorization and roster are captured before a replay receipt is exposed.
+    const roster = await this.rosterSource.captureAuthorizedClassRoster({ actor: command.actor, classRef: command.classRef, context: command.context })
+    const policyVersion = range.policyVersion ?? 1
+    const fingerprint = digest({ v: 1, type: 'class_teaching_review', teacherRef: command.actor.actorId, classRef: command.classRef, utcStart: range.periodStart, utcEndExclusive: range.periodEnd, timezone: range.timezone, timezoneSource: 'system_default', calendarPolicyVersion: policyVersion })
+    const existing = await this.store.findJob(command.actor.actorId, command.context.idempotencyKey)
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '幂等键已用于不同班级复盘范围')
+      return existing
+    }
+    const job: ClassTeachingReviewJob = {
+      jobRef: `class-teaching-review-job:${randomUUID()}`, teacherRef: command.actor.actorId,
+      fingerprint, idempotencyKey: command.context.idempotencyKey, roster,
+      localStart: range.localStart, localEnd: range.localEnd, timezone: range.timezone,
+      occurredFrom: range.periodStart, occurredBefore: range.periodEnd, status: 'pending', attempts: 0,
+      timezoneSource: 'system_default', calendarPolicyVersion: policyVersion,
+      authorizationContext: { requestId: command.context.requestId, correlationId: command.context.correlationId, occurredAt: command.context.occurredAt },
+    }
+    try { await this.store.createJob(job); return job } catch (error: any) {
+      if (error?.code !== 'P2002') throw error
+      const raced = await this.store.findJob(command.actor.actorId, command.context.idempotencyKey)
+      if (!raced) throw error
+      if (raced.fingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '幂等键已用于不同班级复盘范围')
+      return raced
+    }
+  }
+
+  async process(jobRef: string): Promise<void> {
+    const job = await this.store.claim(jobRef)
+    if (!job) return
+    try {
+      // Re-authorize before any input owner is read; retain the dispatch-time roster.
+      await this.rosterSource.captureAuthorizedClassRoster({ actor: { actorId: job.teacherRef, role: 'teacher' }, classRef: job.roster.classRef, context: job.authorizationContext })
+      const checkpoint = job.checkpoint ?? await this.captureCheckpoint(job)
+      const checkpointed = job.checkpoint ? job : await this.store.saveCheckpoint(job, checkpoint)
+      await this.store.finalize({ job: checkpointed, checkpoint: checkpointed.checkpoint ?? checkpoint })
+    } catch {
+      await this.store.fail(job)
+    }
+  }
+
+  private async captureCheckpoint(job: ClassTeachingReviewJob): Promise<ClassTeachingReviewCheckpoint> {
+    const learnerInput = await this.learnerInput.capture({ roster: job.roster, occurredFrom: job.occurredFrom, occurredBefore: job.occurredBefore })
+    const taskInput = await this.taskInput.read({ classRef: job.roster.classRef, learnerRefs: job.roster.learnerRefs, rosterRevision: job.roster.rosterRevision, localStart: job.localStart, localEnd: job.localEnd, timezone: job.timezone })
+    return { rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, learnerInput, taskInput, inputSetHash: digest({ v: 1, classRef: job.roster.classRef, utcStart: job.occurredFrom, utcEndExclusive: job.occurredBefore, timezone: job.timezone, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, learnerFence: learnerInput.sourceFenceVersion, learnerHash: learnerInput.inputSetHash, taskVersion: taskInput.snapshotVersion, taskAggregate: taskInput }) }
+  }
+
+  private validate(command: ClassTeachingReviewJobCommand): void {
+    if (command?.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(command.actor.actorId) || !/^class:[1-9]\d*$/.test(command.classRef) || !isDate(command.startDate) || !isDate(command.endDate) || !command.context?.requestId?.trim() || !command.context.correlationId?.trim() || !command.context.idempotencyKey?.trim() || !isUtc(command.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级复盘请求无效')
+  }
+}
+
+function digest(value: unknown): string { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
+function isDate(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) }
+function isUtc(value: unknown): boolean { return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value }
