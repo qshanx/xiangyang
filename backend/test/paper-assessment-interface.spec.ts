@@ -1,11 +1,13 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { InMemoryLearningUnit } from '../src/learning-core/adapters/in-memory/in-memory-learning-unit'
 import { InMemoryPaperAssessmentOcr } from '../src/learning-core/adapters/in-memory/in-memory-paper-assessment-ocr'
 import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
 import type { PaperAssessmentAttemptStore, PaperAssessmentOcrPort } from '../src/learning-core/implementation/ports'
 import { InMemoryPaperAssessmentAttemptStore } from '../src/learning-core/adapters/in-memory/in-memory-paper-assessment-attempt-store'
 import { InMemoryQuestionSupply } from '../src/learning-core/content/adapters/in-memory-question-supply'
+import { PaperAssessmentHandler } from '../src/learning-core/implementation/paper-assessment-handler'
 
 const context = {
   requestId: 'paper-request-1', idempotencyKey: 'paper-upload-1', correlationId: 'paper-cycle-1', occurredAt: '2026-08-26T08:00:00.000Z',
@@ -278,6 +280,55 @@ test('a finalize failure resumes the claimed confirmation without a second evide
   await assert.rejects(() => learningUnit.execute(command))
   await learningUnit.execute(command)
   assert.equal((await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef })).records.length, 1)
+})
+
+test('reviewed confirmation finalizes its persisted outcome without grading again after a finalize retry', async () => {
+  const persistedOutcome = {
+    unitId: 'lesson:41', correlationId: context.correlationId, stateVersion: 1, state: 'checking' as const,
+    assessment: { assessmentRef: 'paper-assessment:1', total: 3, correct: 3, score: 100, items: [1, 2, 3].map(id => ({ questionRef: `question:${id}`, correct: true })) },
+    mastery: 'awaiting_teachback' as const, wrongQuestionRefs: [], evidenceRefs: ['learning-evidence:1'], nextAction: 'explain_reasoning' as const,
+  }
+  const selection = {
+    selectionRef: `question-selection:${'a'.repeat(40)}`,
+    responses: [1, 2, 3].map(id => ({ candidateRef: `ocr-candidate:${id}`, questionRef: `question:${id}`, answer: 'A' })),
+    knowledgePointRefs: ['knowledge-point:3'], candidateVersion: 1,
+  }
+  const payloadHash = createHash('sha256').update(JSON.stringify({
+    attemptRef: 'paper-assessment:1', selectionRef: selection.selectionRef, responses: selection.responses, confirmedByRef: 'student:8',
+  })).digest('hex')
+  const claimed: any = {
+    attemptRef: 'paper-assessment:1', operatorRef: 'student:8', learnerRef: 'student:8', unitRef: 'lesson:41',
+    source: 'student_self_upload', authorizationScope: 'self', upload, ocr: { status: 'completed', candidates: [] }, candidateVersion: 1,
+    reviewedSelection: selection,
+    confirmation: { state: 'claimed', idempotencyKey: 'reviewed-finalize-retry', payloadHash, confirmedByRef: 'student:8' },
+    reviewedRecovery: {
+      phase: 'micro_assessment_committed', attempts: 1, retryAt: context.occurredAt, context: { ...context, idempotencyKey: 'reviewed-finalize-retry' },
+      microAssessment: { outcome: persistedOutcome, outcomeHash: 'c'.repeat(64), outcomeRef: 'learning-evidence:1' },
+    },
+  }
+  let gradingCalls = 0
+  let finalized: any
+  const handler = new PaperAssessmentHandler({
+    find: async () => claimed,
+    claimReviewedConfirmation: async () => claimed,
+    finalizeConfirmation: async (request: any) => {
+      finalized = request
+      return { ...claimed, confirmation: { ...claimed.confirmation, state: 'confirmed', outcome: persistedOutcome } }
+    },
+  } as any, {} as any, {} as any, {
+    authorizeStudent: async () => 'self',
+  } as any, undefined, undefined, undefined, {
+    grade: async () => { gradingCalls++; return [] },
+  })
+
+  const outcome = await handler.confirmReviewed({
+    type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: claimed.attemptRef,
+    context: { ...context, idempotencyKey: 'reviewed-finalize-retry' },
+  })
+
+  assert.equal(gradingCalls, 0)
+  assert.equal(finalized.outcome, persistedOutcome)
+  assert.equal(outcome.assessment.score, 100)
 })
 
 test('reviewed selection fixes three server-owned questions and safe confirmation replays one fact', async () => {
