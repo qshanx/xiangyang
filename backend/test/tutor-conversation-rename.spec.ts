@@ -279,3 +279,135 @@ test('the V1 GET adapter reads through LearningUnit and restores the legacy sess
     _count: { messages: 6 },
   }])
 })
+
+const messageRow = (id: number, sequence: number, role = 'assistant') => ({
+  id,
+  role,
+  content: `消息 ${id}`,
+  attachments: id === 11 ? [{ type: 'pdf', url: '/uploads/chat/math.pdf' }] : null,
+  sources: id === 11 ? [{ citationLabel: 'S1', documentId: 73, chunkId: 7 }] : null,
+  contentType: null,
+  inputTokens: null,
+  outputTokens: id,
+  latencyMs: null,
+  sequence,
+  createdAt: new Date(`2026-08-30T00:0${id - 10}:00.000Z`),
+})
+
+test('TutorConversation reads only the owner\'s V1 messages with stable keyset pagination', async () => {
+  const messageQueries: any[] = []
+  const rows = [messageRow(11, 1, 'user'), messageRow(12, 2), messageRow(13, 3)]
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => row(),
+      update: async () => assert.fail('message read must not update the conversation'),
+    },
+    chatMessage: {
+      findMany: async (args: any) => {
+        messageQueries.push(args)
+        return args.where.OR ? [rows[2]] : rows
+      },
+    },
+  }, undefined, 'x'.repeat(32))
+  const query = {
+    view: 'tutor_conversation_messages' as const,
+    actor: { actorId: 'student:8', role: 'student' as const },
+    context: { requestId: 'messages-1', correlationId: 'messages-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+    conversationRef: 'student-v1:41',
+    limit: 2,
+  }
+
+  const first = await handler.listMessages(query)
+  assert.deepEqual(messageQueries[0], {
+    where: { sessionId: 41 },
+    orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
+    take: 3,
+  })
+  assert.deepEqual(first.messages.map(message => message.messageRef), ['student-v1-message:11', 'student-v1-message:12'])
+  assert.deepEqual(first.messages[0].attachments, rows[0].attachments)
+  assert.equal(typeof first.nextCursor, 'string')
+
+  const second = await handler.listMessages({ ...query, cursor: first.nextCursor! })
+  assert.deepEqual(messageQueries[1].where, {
+    sessionId: 41,
+    OR: [{ sequence: { gt: 2 } }, { sequence: 2, id: { gt: 12 } }],
+  })
+  assert.deepEqual(second.messages.map(message => message.messageRef), ['student-v1-message:13'])
+  assert.equal(second.nextCursor, null)
+})
+
+test('TutorConversation message read does not disclose another student\'s V1 conversation', async () => {
+  const handler = new TutorConversationHandler({
+    chatSession: { findFirst: async () => null, update: async () => assert.fail('missing conversation must not update') },
+    chatMessage: { findMany: async () => assert.fail('missing conversation must not read messages') },
+  }, undefined, 'x'.repeat(32))
+  await assert.rejects(
+    () => handler.listMessages({
+      view: 'tutor_conversation_messages', actor: { actorId: 'student:8', role: 'student' },
+      context: { requestId: 'messages-2', correlationId: 'messages-2', occurredAt: '2026-08-30T00:00:00.000Z' },
+      conversationRef: 'student-v1:41', limit: 30,
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+})
+
+test('TutorConversation fails closed when a message continuation cannot be signed', async () => {
+  const handler = new TutorConversationHandler({
+    chatSession: { findFirst: async () => row(), update: async () => assert.fail('message read must not update') },
+    chatMessage: { findMany: async () => [messageRow(11, 1), messageRow(12, 2)] },
+  }, undefined, 'short')
+  await assert.rejects(
+    () => handler.listMessages({
+      view: 'tutor_conversation_messages', actor: { actorId: 'student:8', role: 'student' },
+      context: { requestId: 'messages-3', correlationId: 'messages-3', occurredAt: '2026-08-30T00:00:00.000Z' },
+      conversationRef: 'student-v1:41', limit: 1,
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
+})
+
+test('the V1 message GET adapter aggregates the legacy array and exposes explicit cursor pages', async () => {
+  const reads: any[] = []
+  const firstMessage = {
+    messageRef: 'student-v1-message:11', role: 'user', content: '请解释这道题',
+    attachments: [{ type: 'pdf', url: '/uploads/chat/math.pdf' }], sources: null,
+    contentType: null, inputTokens: null, outputTokens: null, latencyMs: null,
+    sequence: 1, createdAt: '2026-08-30T00:01:00.000Z',
+  }
+  const secondMessage = {
+    messageRef: 'student-v1-message:12', role: 'assistant', content: '先看题设。',
+    attachments: null, sources: [{ citationLabel: 'S1', documentId: 73, chunkId: 7 }],
+    contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56,
+    sequence: 2, createdAt: '2026-08-30T00:02:00.000Z',
+  }
+  const learningUnit: any = {
+    read: async (value: any) => {
+      reads.push(value)
+      if (value.cursor === 'next-page') return { view: 'tutor_conversation_messages', messages: [secondMessage], nextCursor: null }
+      return { view: 'tutor_conversation_messages', messages: [firstMessage], nextCursor: 'next-page' }
+    },
+    async *stream() {},
+  }
+  const legacySessions = { listMessages: async () => assert.fail('message GET must not reach StudentChatSessionService') }
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any, learningUnit, {} as any,
+    undefined, legacySessions as any,
+  )
+  const request = { user: { id: 8 }, headers: { 'x-request-id': 'messages-3', 'x-correlation-id': 'messages-3' } }
+
+  const legacy = await controller.getMessages(41, request, {})
+  assert.deepEqual(legacy, [
+    { id: 11, sessionId: 41, role: 'user', content: '请解释这道题', attachments: firstMessage.attachments, sources: null, contentType: null, inputTokens: null, outputTokens: null, latencyMs: null, sequence: 1, createdAt: '2026-08-30T00:01:00.000Z' },
+    { id: 12, sessionId: 41, role: 'assistant', content: '先看题设。', attachments: null, sources: secondMessage.sources, contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56, sequence: 2, createdAt: '2026-08-30T00:02:00.000Z' },
+  ])
+  assert.equal(reads[0].limit, 100)
+  assert.equal(reads[1].cursor, 'next-page')
+
+  const page = await controller.getMessages(41, request, { limit: '2', cursor: 'next-page' })
+  assert.deepEqual(page, {
+    items: [{ id: 12, sessionId: 41, role: 'assistant', content: '先看题设。', attachments: null, sources: secondMessage.sources, contentType: null, inputTokens: 12, outputTokens: 34, latencyMs: 56, sequence: 2, createdAt: '2026-08-30T00:02:00.000Z' }],
+    nextCursor: null,
+  })
+  assert.equal(reads[2].limit, 2)
+  assert.equal(reads[2].cursor, 'next-page')
+})

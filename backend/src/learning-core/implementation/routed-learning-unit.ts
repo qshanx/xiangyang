@@ -50,6 +50,8 @@ import type {
   TeachbackOutcome,
   CloseTutorConversationCommand,
   TutorConversationCloseOutcome,
+  TutorConversationMessagesProjection,
+  TutorConversationMessagesQuery,
   TutorConversationsProjection,
   TutorConversationsQuery,
   RenameTutorConversationCommand,
@@ -114,6 +116,7 @@ export class RoutedLearningUnit implements LearningUnit {
       rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
       close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
       list(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
+      listMessages(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
     },
     private readonly goalTopicMatcher?: GoalTopicMatcher,
   ) {}
@@ -124,10 +127,15 @@ export class RoutedLearningUnit implements LearningUnit {
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   async read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
-  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | TutorConversationsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | TutorConversationsProjection> {
+  async read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | TutorConversationsQuery | TutorConversationMessagesQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | TutorConversationsProjection | TutorConversationMessagesProjection> {
     if (query.view === 'tutor_conversations') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
       return this.tutorConversation.list(query)
+    }
+    if (query.view === 'tutor_conversation_messages') {
+      if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.tutorConversation.listMessages(query)
     }
     if (query.view === 'paper_assessment') {
       if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')

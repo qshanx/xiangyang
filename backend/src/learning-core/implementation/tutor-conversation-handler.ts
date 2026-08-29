@@ -1,8 +1,11 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { LearningCoreError } from '../public/v1/errors'
 import type {
   CloseTutorConversationCommand,
   RenameTutorConversationCommand,
   TutorConversationCloseOutcome,
+  TutorConversationMessagesProjection,
+  TutorConversationMessagesQuery,
   TutorConversationsProjection,
   TutorConversationsQuery,
   TutorConversationRenameOutcome,
@@ -43,10 +46,27 @@ type TutorConversationListRow = TutorConversationRow & {
   selectedModel: { id: number; name: string; displayName: string | null; usageTag: string | null } | null
 }
 
+type TutorConversationMessageRow = {
+  id: number
+  role: string
+  content: string
+  attachments: unknown | null
+  sources: unknown | null
+  contentType: string | null
+  inputTokens: number | null
+  outputTokens: number | null
+  latencyMs: number | null
+  sequence: number
+  createdAt: Date
+}
+
 type TutorConversationStore = {
   $transaction?<T>(work: (transaction: TutorConversationTransaction) => Promise<T>): Promise<T>
   chatSession: TutorConversationTransaction['chatSession'] & {
     findMany?(args: unknown): Promise<TutorConversationListRow[]>
+  }
+  chatMessage?: {
+    findMany(args: unknown): Promise<TutorConversationMessageRow[]>
   }
 }
 
@@ -55,6 +75,7 @@ export class TutorConversationHandler {
   constructor(
     private readonly store: TutorConversationStore,
     private readonly streamParticipant?: LearningRoundStreamParticipant,
+    private readonly messageCursorSecret = process.env.TUTOR_CONVERSATION_MESSAGE_CURSOR_SECRET,
   ) {}
 
   async rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome> {
@@ -109,6 +130,38 @@ export class TutorConversationHandler {
     return { view: 'tutor_conversations', conversations: rows.map(row => this.toListItem(row)) }
   }
 
+  async listMessages(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection> {
+    this.requireMessagesQuery(query)
+    if (!this.store.chatMessage) throw new LearningCoreError('dependency_unavailable', '会话消息服务暂不可用')
+    const learnerId = Number(query.actor.actorId.slice('student:'.length))
+    const conversationId = Number(query.conversationRef.slice('student-v1:'.length))
+    const conversation = await this.store.chatSession.findFirst({ where: { id: conversationId, userId: learnerId } })
+    if (!conversation) throw new LearningCoreError('not_found', '对话不存在')
+    const after = query.cursor ? this.openMessageCursor(query.cursor, query.actor.actorId, query.conversationRef) : undefined
+    const rows = await this.store.chatMessage.findMany({
+      where: {
+        sessionId: conversationId,
+        ...(after ? {
+          OR: [
+            { sequence: { gt: after.sequence } },
+            { sequence: after.sequence, id: { gt: after.id } },
+          ],
+        } : {}),
+      },
+      orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
+      take: query.limit + 1,
+    })
+    const page = rows.slice(0, query.limit)
+    const last = page.at(-1)
+    return {
+      view: 'tutor_conversation_messages',
+      messages: page.map(row => this.toMessage(row)),
+      nextCursor: rows.length > page.length && last
+        ? this.sealMessageCursor(last, query.actor.actorId, query.conversationRef)
+        : null,
+    }
+  }
+
   private requireCommand(command: RenameTutorConversationCommand): void {
     if (command.type !== 'rename_tutor_conversation'
       || typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200) {
@@ -131,6 +184,18 @@ export class TutorConversationHandler {
       || (query.subject !== undefined && typeof query.subject !== 'string')
       || !this.hasReadContext(query.context)) {
       throw new LearningCoreError('invalid_command', '会话读取请求无效')
+    }
+  }
+
+  private requireMessagesQuery(query: TutorConversationMessagesQuery): void {
+    if (query.view !== 'tutor_conversation_messages'
+      || query.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+      || !isCanonicalNumericLearningRef(query.conversationRef, 'student-v1')
+      || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > 100
+      || (query.cursor !== undefined && (typeof query.cursor !== 'string' || query.cursor.length < 1 || query.cursor.length > 4096))
+      || !this.hasReadContext(query.context)) {
+      throw new LearningCoreError('invalid_command', '会话消息读取请求无效')
     }
   }
 
@@ -203,5 +268,75 @@ export class TutorConversationHandler {
       } : null,
       messageCount: row._count.messages,
     }
+  }
+
+  private toMessage(row: TutorConversationMessageRow): TutorConversationMessagesProjection['messages'][number] {
+    if (!Number.isSafeInteger(row.id) || row.id < 1
+      || typeof row.role !== 'string' || row.role.length < 1 || row.role.length > 10
+      || typeof row.content !== 'string'
+      || (row.contentType !== null && typeof row.contentType !== 'string')
+      || !Number.isSafeInteger(row.sequence) || row.sequence < 1
+      || !Number.isFinite(row.createdAt?.getTime())
+      || !this.optionalCount(row.inputTokens) || !this.optionalCount(row.outputTokens) || !this.optionalCount(row.latencyMs)) {
+      throw new LearningCoreError('invalid_state', '会话消息状态无效')
+    }
+    return {
+      messageRef: `student-v1-message:${row.id}`,
+      role: row.role,
+      content: row.content,
+      attachments: row.attachments,
+      sources: row.sources,
+      contentType: row.contentType,
+      inputTokens: row.inputTokens,
+      outputTokens: row.outputTokens,
+      latencyMs: row.latencyMs,
+      sequence: row.sequence,
+      createdAt: row.createdAt.toISOString(),
+    }
+  }
+
+  private optionalCount(value: number | null): boolean {
+    return value === null || (Number.isSafeInteger(value) && value >= 0)
+  }
+
+  private sealMessageCursor(row: TutorConversationMessageRow, actorRef: string, conversationRef: string): string {
+    const secret = this.requireMessageCursorSecret()
+    const payload = Buffer.from(JSON.stringify({ v: 1, actorRef, conversationRef, sequence: row.sequence, messageRef: `student-v1-message:${row.id}` })).toString('base64url')
+    return `${payload}.${createHmac('sha256', secret).update(payload).digest('base64url')}`
+  }
+
+  private openMessageCursor(value: string, actorRef: string, conversationRef: string): { id: number; sequence: number } {
+    const secret = this.requireMessageCursorSecret()
+    const [payload, signature, extra] = value.split('.')
+    const expected = payload ? createHmac('sha256', secret).update(payload).digest('base64url') : ''
+    const actual = signature ? Buffer.from(signature) : Buffer.alloc(0)
+    const expectedBuffer = Buffer.from(expected)
+    if (!payload || !signature || extra !== undefined || actual.length !== expectedBuffer.length || !timingSafeEqual(actual, expectedBuffer)) this.invalidMessageCursor()
+    try {
+      const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>
+      const expectedKeys = ['actorRef', 'conversationRef', 'messageRef', 'sequence', 'v']
+      if (!decoded || Object.keys(decoded).sort().join(',') !== expectedKeys.join(',')
+        || decoded.v !== 1 || decoded.actorRef !== actorRef || decoded.conversationRef !== conversationRef
+        || !isCanonicalNumericLearningRef(decoded.messageRef, 'student-v1-message')
+        || !Number.isSafeInteger(decoded.sequence) || (decoded.sequence as number) < 1) this.invalidMessageCursor()
+      return {
+        id: Number((decoded.messageRef as string).slice('student-v1-message:'.length)),
+        sequence: decoded.sequence as number,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      this.invalidMessageCursor()
+    }
+  }
+
+  private requireMessageCursorSecret(): string {
+    if (typeof this.messageCursorSecret !== 'string' || Buffer.byteLength(this.messageCursorSecret, 'utf8') < 32) {
+      throw new LearningCoreError('dependency_unavailable', '会话消息分页游标密钥未配置')
+    }
+    return this.messageCursorSecret
+  }
+
+  private invalidMessageCursor(): never {
+    throw new LearningCoreError('invalid_command', '会话消息分页游标无效')
   }
 }

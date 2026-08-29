@@ -120,6 +120,35 @@ export type TutorConversationsProjection = {
   }>
 }
 
+/** V1 compatibility read; messages remain scoped to the requesting student's conversation. */
+export type TutorConversationMessagesQuery = {
+  view: 'tutor_conversation_messages'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  conversationRef: string
+  limit: number
+  cursor?: string
+}
+
+/** Safe V1 compatibility projection; numeric ids are restored only by the HTTP adapter. */
+export type TutorConversationMessagesProjection = {
+  view: 'tutor_conversation_messages'
+  messages: Array<{
+    messageRef: string
+    role: string
+    content: string
+    attachments: unknown | null
+    sources: unknown | null
+    contentType: string | null
+    inputTokens: number | null
+    outputTokens: number | null
+    latencyMs: number | null
+    sequence: number
+    createdAt: string
+  }>
+  nextCursor: string | null
+}
+
 export type MicroAssessmentResponse = {
   questionRef: string
   answer: string
@@ -767,6 +796,7 @@ export interface LearningUnit {
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
+  read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
