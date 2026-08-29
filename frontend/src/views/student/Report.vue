@@ -9,6 +9,33 @@
     <!-- ═══ 页面标题 ═══ -->
     <PageHeader title="成长档案" description="记录你的成长，发现你的变化" />
 
+    <section v-if="periodicNotificationState.status === 'loading'" class="report-notification report-notification-loading" aria-busy="true" aria-label="正在加载周报提醒">
+      <span class="report-notification-skeleton report-notification-skeleton-title"></span>
+      <span class="report-notification-skeleton report-notification-skeleton-text"></span>
+    </section>
+
+    <section v-else-if="periodicNotificationState.status === 'failed'" class="report-notification report-notification-error" role="status">
+      <div>
+        <p class="report-notification-title">周报提醒暂时无法加载</p>
+        <p class="report-notification-text">你可以稍后重新加载。</p>
+      </div>
+      <button class="report-notification-button report-notification-retry" type="button" @click="periodicNotifications.refresh">重新加载</button>
+    </section>
+
+    <section v-else-if="latestPeriodicNotification" class="report-notification" :aria-busy="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef" aria-labelledby="periodic-notification-title">
+      <div class="report-notification-copy">
+        <p id="periodic-notification-title" class="report-notification-title">有新的{{ latestPeriodicNotification.type === 'week' ? '周' : '月' }}报</p>
+        <p class="report-notification-text">{{ formatNotificationPeriod(latestPeriodicNotification.localStart, latestPeriodicNotification.localEnd) }}</p>
+        <p v-if="periodicNotificationState.actionError" class="report-notification-action-error" role="status">确认未完成，请重试。</p>
+      </div>
+      <button
+        class="report-notification-button"
+        type="button"
+        :disabled="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef"
+        @click="periodicNotifications.markLatestRead"
+      >{{ periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef ? '处理中' : '确认已读' }}</button>
+    </section>
+
     <!-- ═══════════ Loading 骨架屏 ═══════════ -->
     <div v-if="pageState === 'loading'" class="skeleton-wrap">
       <!-- 概览骨架 -->
@@ -312,8 +339,13 @@ import { subjectColor } from '@/config/subjectColors'
 import PageHeader from '@/components/PageHeader.vue'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import request from '@/api/request'
+import { getPeriodicSummaryNotifications, markPeriodicSummaryNotificationRead } from '@/api/student'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
+import {
+  createStudentPeriodicSummaryNotificationResource,
+  latestUnreadNotification,
+} from '@/modules/student-periodic-summary-notifications'
 
 type ReportPageData = {
   growthOverview?: any
@@ -369,6 +401,12 @@ type ReportPageData = {
 const route = useRoute()
 const pageState = ref<'loading' | 'loaded' | 'error'>('loading')
 const isOffline = ref(false)
+const periodicNotifications = createStudentPeriodicSummaryNotificationResource({
+  list: getPeriodicSummaryNotifications,
+  markRead: markPeriodicSummaryNotificationRead,
+})
+const periodicNotificationState = periodicNotifications.state
+const latestPeriodicNotification = computed(() => latestUnreadNotification(periodicNotificationState.value))
 
 
 /** URL 参数 mock=empty/error/loading 仅用于 Mock 验收调试 */
@@ -717,16 +755,26 @@ async function loadData() {
 function onOnline() { isOffline.value = false }
 function onOffline() { isOffline.value = true }
 
+function formatNotificationPeriod(localStart: string, localEnd: string) {
+  const format = (value: string) => {
+    const [year, month, day] = value.split('-')
+    return `${year}年${Number(month)}月${Number(day)}日`
+  }
+  return `${format(localStart)} - ${format(localEnd)}`
+}
+
 onMounted(() => {
   isOffline.value = !navigator.onLine
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
+  periodicNotifications.refresh()
   loadData()
 })
 
 onUnmounted(() => {
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
+  periodicNotifications.dispose()
 })
 </script>
 
@@ -756,6 +804,47 @@ onUnmounted(() => {
   color: var(--color-text-regular);
 }
 .offline-icon { font-size: 16px; }
+
+.report-notification {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  background: #FFF6E0;
+  border: 1px solid #FFE1A8;
+  border-radius: 14px;
+}
+.report-notification-copy { min-width: 0; }
+.report-notification-title,
+.report-notification-text,
+.report-notification-action-error { margin: 0; }
+.report-notification-title { color: var(--color-text-primary); font-size: 15px; font-weight: 650; }
+.report-notification-text { margin-top: 4px; color: var(--color-text-regular); font-size: 13px; }
+.report-notification-action-error { margin-top: 6px; color: #B54708; font-size: 12px; }
+.report-notification-button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 8px 14px;
+  color: #fff;
+  background: #FF9500;
+  border: 1px solid #FF9500;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.report-notification-button:hover:not(:disabled) { background: #FF7A00; border-color: #FF7A00; }
+.report-notification-button:active:not(:disabled) { transform: translateY(1px); }
+.report-notification-button:focus-visible { outline: 3px solid rgba(30, 155, 224, 0.45); outline-offset: 2px; }
+.report-notification-button:disabled { cursor: wait; opacity: 0.68; }
+.report-notification-retry { background: #fff; color: #A85A00; border-color: #E6AA52; }
+.report-notification-retry:hover { background: #FFF1D3; border-color: #D9942E; }
+.report-notification-loading { align-items: flex-start; flex-direction: column; gap: 8px; }
+.report-notification-skeleton { display: block; border-radius: 4px; background: #F3D899; }
+.report-notification-skeleton-title { width: 142px; height: 16px; }
+.report-notification-skeleton-text { width: 204px; max-width: 100%; height: 13px; }
 
 /* ═══ 模块标题 ═══ */
 .module-title {
@@ -1446,5 +1535,7 @@ onUnmounted(() => {
   .lp-conn { width: 16px; }
   .sk-row { flex-direction: column; }
   .sk-row-2 { grid-template-columns: 1fr; }
+  .report-notification { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .report-notification-button { width: 100%; }
 }
 </style>

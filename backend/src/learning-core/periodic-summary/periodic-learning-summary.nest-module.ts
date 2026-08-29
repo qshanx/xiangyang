@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
-import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
 import { LearningAccessNestModule } from '../access/learning-access.nest-module'
 import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
+import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
 import { PERIODIC_SUMMARY_COMMITTED_EVIDENCE_FENCE, type PeriodicSummaryCommittedEvidenceFence } from '../evidence/implementation/periodic-summary-committed-evidence-fence'
 import { LEARNING_EVIDENCE, type LearningEvidence } from '../evidence/public/v1'
 import { LearningEventsNestModule } from '../events/learning-events.nest-module'
@@ -12,17 +12,19 @@ import { LEARNING_CALENDAR_POLICY, type LearningCalendarPolicy } from '../plan/p
 import { PeriodicLearningSummaryPump } from './adapters/nest/periodic-learning-summary-pump'
 import { PeriodicSummaryEvidenceRefreshSubscriber } from './adapters/nest/periodic-summary-evidence-refresh-subscriber'
 import { PeriodicSummaryStudentNotificationSubscriber } from './adapters/nest/periodic-summary-student-notification-subscriber'
+import { PrismaClassTeachingReviewSource } from './adapters/prisma-class-teaching-review-source'
+import { PrismaLearnerAutomationEligibilitySource } from './adapters/prisma-learner-automation-eligibility-source'
+import { PrismaPeriodicSummaryParentNotificationSource } from './adapters/prisma-periodic-summary-parent-notification-source'
 import { PrismaPeriodicSummaryStore } from './adapters/prisma-periodic-summary-store'
 import { PrismaPeriodicSummaryStudentNotificationStore } from './adapters/prisma-periodic-summary-student-notification-store'
-import { PrismaLearnerAutomationEligibilitySource } from './adapters/prisma-learner-automation-eligibility-source'
-import { PrismaClassTeachingReviewSource } from './adapters/prisma-class-teaching-review-source'
 import { ClassTeachingReviewHandler } from './implementation/class-teaching-review-handler'
 import { PeriodicLearningSummaryHandler } from './implementation/periodic-learning-summary-handler'
+import { PeriodicSummaryParentNotificationReaderHandler } from './implementation/periodic-summary-parent-notification-reader'
 import { PeriodicSummaryStudentNotificationHandler } from './implementation/periodic-summary-student-notifications'
-import { CLASS_TEACHING_REVIEW, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from './public/v1/tokens'
+import { CLASS_TEACHING_REVIEW, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from './public/v1/tokens'
 
 @Module({
-  imports: [LearningEvidenceNestModule, LearningAccessNestModule, LearningCalendarPolicyNestModule, LearningEventsNestModule],
+  imports: [LearningAccessNestModule, LearningEvidenceNestModule, LearningCalendarPolicyNestModule, LearningEventsNestModule],
   providers: [
     { provide: PrismaLearnerAutomationEligibilitySource, useFactory: (prisma: PrismaClient) => new PrismaLearnerAutomationEligibilitySource(prisma as any), inject: ['PRISMA'] },
     { provide: PrismaPeriodicSummaryStore, useFactory: (prisma: PrismaClient, fence: PeriodicSummaryCommittedEvidenceFence, eligibility: PrismaLearnerAutomationEligibilitySource) => new PrismaPeriodicSummaryStore(prisma as any, fence, eligibility), inject: ['PRISMA', PERIODIC_SUMMARY_COMMITTED_EVIDENCE_FENCE, PrismaLearnerAutomationEligibilitySource] },
@@ -34,10 +36,13 @@ import { CLASS_TEACHING_REVIEW, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_STUD
     { provide: PrismaPeriodicSummaryStudentNotificationStore, useFactory: (prisma: PrismaClient) => new PrismaPeriodicSummaryStudentNotificationStore(prisma as any), inject: ['PRISMA'] },
     { provide: PeriodicSummaryStudentNotificationHandler, useFactory: (store: PrismaPeriodicSummaryStudentNotificationStore) => new PeriodicSummaryStudentNotificationHandler(store), inject: [PrismaPeriodicSummaryStudentNotificationStore] },
     { provide: PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, useExisting: PeriodicSummaryStudentNotificationHandler },
+    { provide: PrismaPeriodicSummaryParentNotificationSource, useFactory: (prisma: PrismaClient) => new PrismaPeriodicSummaryParentNotificationSource(prisma as any), inject: ['PRISMA'] },
+    { provide: PeriodicSummaryParentNotificationReaderHandler, useFactory: (access: LearningAccess, source: PrismaPeriodicSummaryParentNotificationSource) => new PeriodicSummaryParentNotificationReaderHandler(access, source, process.env.PARENT_NOTIFICATION_FEED_CURSOR_SECRET), inject: [LEARNING_ACCESS, PrismaPeriodicSummaryParentNotificationSource] },
+    { provide: PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER, useExisting: PeriodicSummaryParentNotificationReaderHandler },
     PeriodicLearningSummaryPump,
     { provide: PeriodicSummaryEvidenceRefreshSubscriber, useFactory: (events: LearningEvents, summary: PeriodicLearningSummaryHandler) => new PeriodicSummaryEvidenceRefreshSubscriber(events, summary), inject: [LEARNING_EVENTS, PeriodicLearningSummaryHandler] },
     { provide: PeriodicSummaryStudentNotificationSubscriber, useFactory: (events: LearningEvents, notifications: PeriodicSummaryStudentNotificationHandler) => new PeriodicSummaryStudentNotificationSubscriber(events, notifications), inject: [LEARNING_EVENTS, PeriodicSummaryStudentNotificationHandler] },
   ],
-  exports: [PERIODIC_LEARNING_SUMMARY, CLASS_TEACHING_REVIEW, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS],
+  exports: [PERIODIC_LEARNING_SUMMARY, CLASS_TEACHING_REVIEW, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER],
 })
 export class PeriodicLearningSummaryNestModule {}

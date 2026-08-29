@@ -141,6 +141,10 @@ export function getWrongQuestions() {
 }
 
 // ─── Profile ───
+export function getStudentAccount() {
+  return request.get('/student/account')
+}
+
 export function getStudentProfile() {
   return request.get('/student/profile')
 }
@@ -157,4 +161,12 @@ export function getGrades() {
 // ─── Change Password ───
 export function changePassword(data: { oldPassword: string; newPassword: string }) {
   return request.post('/student/change-password', data)
+}
+
+export function getPeriodicSummaryNotifications() {
+  return request.get('/student/periodic-summary-notifications')
+}
+
+export function markPeriodicSummaryNotificationRead(notificationRef: string) {
+  return request.post(`/student/periodic-summary-notifications/${notificationRef}/read`)
 }

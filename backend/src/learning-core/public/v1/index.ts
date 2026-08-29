@@ -26,6 +26,7 @@ export { PERIODIC_LEARNING_SUMMARY } from '../../periodic-summary/public/v1/toke
 export { CLASS_TEACHING_REVIEW } from '../../periodic-summary/public/v1/tokens'
 export { PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from '../../periodic-summary/public/v1/tokens'
 export * from '../../collaboration-reminder/public/v1'
+export * from '../../parent-notification-feed/public/v1'
 export type { PeriodicLearningSummary } from '../../periodic-summary/public/v1/periodic-learning-summary.interface'
 export type { ClassTeachingReviewReader, ClassTeachingReview, ClassTeachingReviewQuery } from '../../periodic-summary/public/v1/class-teaching-review.interface'
 export type { PeriodicSummaryStudentNotifications, StudentPeriodicSummaryNotification } from '../../periodic-summary/public/v1/student-periodic-summary-notification.interface'
