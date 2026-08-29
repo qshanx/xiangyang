@@ -1,10 +1,14 @@
 import type { Router } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
+
+const managementRoles = new Set(['admin_super', 'admin_authorized', 'admin_regular'])
 
 function getDefaultRoute(role: string): string {
   if (role === 'student') return '/student/dashboard'
   if (role === 'parent') return '/parent/dashboard'
-  if (role === 'teacher' || role.startsWith('admin_')) return '/teacher/dashboard'
+  if (role === 'teacher') return '/teacher/dashboard'
+  if (managementRoles.has(role)) return teacherWorkspaceV2Enabled ? '/teacher/management' : '/teacher/dashboard'
   return '/login'
 }
 
@@ -39,6 +43,25 @@ export function setupGuards(router: Router) {
       authStore.logout()
       next({ path: '/login', query: { redirect: to.fullPath } })
       return
+    }
+
+    if (to.path === '/teacher') {
+      next(getDefaultRoute(authStore.activeRole))
+      return
+    }
+
+    if (teacherWorkspaceV2Enabled) {
+      const workspace = [...to.matched]
+        .reverse()
+        .map(record => record.meta?.workspace)
+        .find((value): value is 'teaching' | 'management' => value === 'teaching' || value === 'management')
+      if (
+        (workspace === 'teaching' && authStore.activeRole !== 'teacher')
+        || (workspace === 'management' && !managementRoles.has(authStore.activeRole))
+      ) {
+        next(getDefaultRoute(authStore.activeRole))
+        return
+      }
     }
 
     const routeRoles = new Set<string>()

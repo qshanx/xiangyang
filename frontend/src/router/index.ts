@@ -1,15 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { setupGuards } from './guard'
-import { useAuthStore } from '@/stores/auth'
-
-function teacherOnly() {
-  const activeRole = useAuthStore().activeRole
-  if (activeRole === 'teacher') return true
-  if (activeRole === 'parent') return { name: 'ParentDashboard' }
-  if (activeRole === 'student') return { name: 'StudentDashboard' }
-  return { name: 'TeacherDashboard' }
-}
 
 const routes: RouteRecordRaw[] = [
   // ═══════════════ 官网 ═══════════════
@@ -110,34 +101,35 @@ const routes: RouteRecordRaw[] = [
     meta: { roles: ['teacher', 'admin_super', 'admin_authorized', 'admin_regular'] },
     children: [
       // 教师工作台
-      { path: 'dashboard', name: 'TeacherDashboard', component: () => import('@/views/teacher/Dashboard.vue'), meta: { title: '教师工作台' } },
+      { path: 'dashboard', name: 'TeacherDashboard', component: () => import('@/views/teacher/Dashboard.vue'), meta: { title: '教师工作台', workspace: 'teaching' } },
+      { path: 'management', name: 'TeacherManagement', component: () => import('@/views/admin/ManagementDashboard.vue'), meta: { title: '管理工作区', workspace: 'management' } },
       // 系统管理
-      { path: 'users', name: 'TeacherUsers', component: () => import('@/views/admin/Users.vue'), meta: { title: '用户管理' } },
-      { path: 'roles', name: 'TeacherRoles', component: () => import('@/views/admin/Roles.vue'), meta: { title: '角色权限' } },
+      { path: 'users', name: 'TeacherUsers', component: () => import('@/views/admin/Users.vue'), meta: { title: '用户管理', workspace: 'management' } },
+      { path: 'roles', name: 'TeacherRoles', component: () => import('@/views/admin/Roles.vue'), meta: { title: '角色权限', workspace: 'management' } },
       // 基础资料
-      { path: 'grades', name: 'TeacherGrades', component: () => import('@/views/admin/GradeManage.vue'), meta: { title: '年级管理' } },
-      { path: 'subjects', name: 'TeacherSubjects', component: () => import('@/views/admin/SubjectManage.vue'), meta: { title: '学科管理' } },
-      { path: 'textbooks', name: 'TeacherTextbooks', component: () => import('@/views/admin/TextbookManage.vue'), meta: { title: '教材版本' } },
+      { path: 'grades', name: 'TeacherGrades', component: () => import('@/views/admin/GradeManage.vue'), meta: { title: '年级管理', workspace: 'management' } },
+      { path: 'subjects', name: 'TeacherSubjects', component: () => import('@/views/admin/SubjectManage.vue'), meta: { title: '学科管理', workspace: 'management' } },
+      { path: 'textbooks', name: 'TeacherTextbooks', component: () => import('@/views/admin/TextbookManage.vue'), meta: { title: '教材版本', workspace: 'management' } },
       // 教学资源
-      { path: 'course-library', name: 'TeacherCourseLibrary', component: () => import('@/views/admin/CourseLibrary.vue'), meta: { title: '课程模板' } },
-      { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理' } },
-      { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理' } },
+      { path: 'course-library', name: 'TeacherCourseLibrary', component: () => import('@/views/admin/CourseLibrary.vue'), meta: { title: '课程模板', workspace: 'management' } },
+      { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理', workspace: 'management' } },
+      { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理', workspace: 'management' } },
       // 教学管理
-      { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), beforeEnter: teacherOnly, meta: { title: '学生名册', roles: ['teacher'] } },
-      { path: 'tasks', name: 'TeacherTasks', component: () => import('@/views/teacher/Tasks.vue'), beforeEnter: teacherOnly, meta: { title: '班级任务', roles: ['teacher'] } },
-      { path: 'tasks/:publicationId', name: 'TeacherTaskRecovery', component: () => import('@/views/teacher/TaskRecovery.vue'), beforeEnter: teacherOnly, meta: { title: '任务回收', roles: ['teacher'] } },
-      { path: 'reviews', name: 'TeacherReviews', component: () => import('@/views/teacher/Reviews.vue'), beforeEnter: teacherOnly, meta: { title: '教学复盘', roles: ['teacher'] } },
-      { path: 'reviews/:reviewId', name: 'TeacherReviewDetail', component: () => import('@/views/teacher/ReviewDetail.vue'), beforeEnter: teacherOnly, meta: { title: '复盘详情', roles: ['teacher'] } },
-      { path: 'classes', name: 'TeacherClasses', component: () => import('@/views/teacher/Classes.vue'), meta: { title: '班级管理' } },
-      { path: 'projects', name: 'TeacherProjects', component: () => import('@/views/teacher/Projects.vue'), meta: { title: '教学项目' } },
+      { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生名册', workspace: 'teaching' } },
+      { path: 'tasks', name: 'TeacherTasks', component: () => import('@/views/teacher/Tasks.vue'), meta: { title: '班级任务', workspace: 'teaching' } },
+      { path: 'tasks/:publicationId', name: 'TeacherTaskRecovery', component: () => import('@/views/teacher/TaskRecovery.vue'), meta: { title: '任务回收', workspace: 'teaching' } },
+      { path: 'reviews', name: 'TeacherReviews', component: () => import('@/views/teacher/Reviews.vue'), meta: { title: '教学复盘', workspace: 'teaching' } },
+      { path: 'reviews/:reviewId', name: 'TeacherReviewDetail', component: () => import('@/views/teacher/ReviewDetail.vue'), meta: { title: '复盘详情', workspace: 'teaching' } },
+      { path: 'classes', name: 'TeacherClasses', component: () => import('@/views/teacher/Classes.vue'), meta: { title: '班级管理', workspace: 'management' } },
+      { path: 'projects', name: 'TeacherProjects', component: () => import('@/views/teacher/Projects.vue'), meta: { title: '教学项目', workspace: 'management' } },
       // AI 中心
-      { path: 'analytics', name: 'TeacherAnalytics', component: () => import('@/views/teacher/Analytics.vue'), meta: { title: '学情分析' } },
-      { path: 'models', name: 'TeacherModels', component: () => import('@/views/admin/AiModelManage.vue'), meta: { title: 'AI 模型管理' } },
-      { path: 'prompts', name: 'TeacherPrompts', component: () => import('@/views/teacher/Prompts.vue'), meta: { title: '指令库管理' } },
+      { path: 'analytics', name: 'TeacherAnalytics', component: () => import('@/views/teacher/Analytics.vue'), meta: { title: '学情分析', workspace: 'teaching' } },
+      { path: 'models', name: 'TeacherModels', component: () => import('@/views/admin/AiModelManage.vue'), meta: { title: 'AI 模型管理', workspace: 'management' } },
+      { path: 'prompts', name: 'TeacherPrompts', component: () => import('@/views/teacher/Prompts.vue'), meta: { title: '指令库管理', workspace: 'management' } },
       // 数据中心
-      { path: 'tokens', name: 'TeacherTokens', component: () => import('@/views/admin/Tokens.vue'), meta: { title: 'Token 统计' } },
-      { path: 'login-logs', name: 'TeacherLoginLogs', component: () => import('@/views/admin/LoginLogs.vue'), meta: { title: '登录日志' } },
-      { path: 'audit-logs', name: 'TeacherAuditLogs', component: () => import('@/views/admin/AuditLogs.vue'), meta: { title: '审计日志' } },
+      { path: 'tokens', name: 'TeacherTokens', component: () => import('@/views/admin/Tokens.vue'), meta: { title: 'Token 统计', workspace: 'management' } },
+      { path: 'login-logs', name: 'TeacherLoginLogs', component: () => import('@/views/admin/LoginLogs.vue'), meta: { title: '登录日志', workspace: 'management' } },
+      { path: 'audit-logs', name: 'TeacherAuditLogs', component: () => import('@/views/admin/AuditLogs.vue'), meta: { title: '审计日志', workspace: 'management' } },
       // 个人
       { path: 'profile', name: 'TeacherProfile', component: () => import('@/views/teacher/Profile.vue'), meta: { title: '个人中心' } },
     ],
