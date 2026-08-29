@@ -17,6 +17,8 @@ import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-fi
 import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT } from '../learning-core/public/v1'
 import type {
   AskLearningCommand,
+  CoachLearningCommand,
+  CoachActionProposal,
   CompleteTaskCommand,
   ExplainReasoningCommand,
   Intervention,
@@ -116,10 +118,15 @@ export class StudentController {
 
   @Post('chat-sessions/:id/messages')
   async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any) {
-    const outcome = await this.learningUnit.execute(this.buildLearningCommand(id, dto, req))
+    const command = this.buildLearningCommand(id, dto, req)
+    const coaching = this.readCoaching(dto, true)
+    const outcome = coaching
+      ? await this.learningUnit.execute({ ...command, coaching })
+      : await this.learningUnit.execute(command)
+    if (this.isCoachActionProposal(outcome)) return outcome
     const legacyResponse = readLegacyV1Response(outcome)
     if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
-    return legacyResponse
+    return outcome.coachAction ? { ...legacyResponse, coachAction: outcome.coachAction } : legacyResponse
   }
 
   private buildLearningCommand(id: number, dto: SendMessageDto, req: any): AskLearningCommand {
@@ -149,6 +156,25 @@ export class StudentController {
       ...(contentScope ? { contentScope } : {}),
       ...(dto.taskId !== undefined ? { taskRef: `daily-task:${dto.taskId}` } : {}),
     }
+  }
+
+  private readCoaching(dto: SendMessageDto, allowCoaching: boolean): CoachLearningCommand['coaching'] | undefined {
+    const supplied = dto.roundId !== undefined || dto.expectedRoundVersion !== undefined || dto.coachIntent !== undefined
+    if (!supplied) return undefined
+    if (!allowCoaching) throw new BadRequestException('学习教练轮次仅支持非流式问答')
+    if (dto.roundId === undefined || dto.expectedRoundVersion === undefined || dto.coachIntent === undefined) {
+      throw new BadRequestException('学习教练请求必须包含轮次、版本和动作')
+    }
+    return {
+      roundRef: `learning-round:${dto.roundId}`,
+      expectedRoundVersion: dto.expectedRoundVersion,
+      intent: dto.coachIntent,
+    }
+  }
+
+  private isCoachActionProposal(value: unknown): value is CoachActionProposal {
+    return Boolean(value && typeof value === 'object'
+      && (value as CoachActionProposal).contract === 'coach-action.v1')
   }
 
   private readContentScope(dto: SendMessageDto): AskLearningCommand['contentScope'] | undefined {
@@ -239,6 +265,7 @@ export class StudentController {
       started = true
     }
     try {
+      this.readCoaching(dto, false)
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req))) {
         if (event.type === 'text_delta') {
           ensureStarted()

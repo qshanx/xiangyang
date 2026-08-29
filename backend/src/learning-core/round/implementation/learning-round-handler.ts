@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import {
   LearningCoreError,
+  type CoachLearningCommand,
+  type CoachActionProposal,
   type LearningRoundPreview,
   type LearningRoundPreviewQuery,
   type LearningRoundPrimaryAction,
@@ -23,6 +25,7 @@ import {
 } from '../../public/v1'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { LearningRoundQuestionSelectionOwner } from '../../content/implementation/learning-round-question-selection-owner'
+import { DeterministicCoachingPolicy, type CoachingDecision } from './coaching-policy'
 
 type GoalSource = {
   lessonRef: string
@@ -121,6 +124,10 @@ export type LearningRoundTeachbackExecution = {
   replay?: TeachbackOutcome
 }
 
+export type LearningRoundCoachingDecision = CoachingDecision & {
+  proposal: CoachActionProposal
+}
+
 export interface LearningRoundTransaction {
   readRound(roundRef: string): Promise<StoredLearningRound | null>
   readActive(learnerRef: string): Promise<StoredLearningRound | null>
@@ -154,6 +161,8 @@ type RoundCommand = StartLearningRoundCommand | PauseLearningRoundCommand | Resu
  * 并独占 round、版本、单 active、切换和命令收据。不会写消息、证据或任务。
  */
 export class LearningRoundHandler {
+  private readonly coachingPolicy = new DeterministicCoachingPolicy()
+
   constructor(private readonly dependencies: {
     store: LearningRoundStore
     lessonSource: LearningRoundLessonSource
@@ -207,6 +216,29 @@ export class LearningRoundHandler {
     if (command.type === 'start_learning_round') return this.start(learnerRef, command)
     if (command.type === 'pause_learning_round') return this.pause(learnerRef, command)
     return this.resume(learnerRef, command)
+  }
+
+  /**
+   * A round-aware Ask is read-only coordination.  The result may permit a
+   * normal explanation response, but every phase transition remains behind a
+   * separate round owner command and its evidence/receipt gate.
+   */
+  async proposeCoachingAction(command: CoachLearningCommand): Promise<LearningRoundCoachingDecision> {
+    this.assertEnabled()
+    const learnerRef = this.assertStudent(command.actor)
+    this.assertCommandContext(command.context)
+    this.assertCoachingAsk(command)
+    const round = await this.requireRound(learnerRef, command.coaching.roundRef)
+    await this.validateStoredRound(learnerRef, round)
+    return this.coachingPolicy.decide({
+      roundRef: round.roundRef,
+      expectedRoundVersion: command.coaching.expectedRoundVersion,
+      actualRoundVersion: round.roundVersion,
+      state: round.state,
+      phase: round.phase,
+      hasPendingClaim: this.hasPendingClaim(round),
+      intent: command.coaching.intent,
+    })
   }
 
   /**
@@ -979,6 +1011,19 @@ export class LearningRoundHandler {
       || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1
       || typeof command.explanation !== 'string' || command.explanation.trim().length === 0 || command.explanation.length > 12000) {
       throw new LearningCoreError('invalid_command', '学习轮次阐述命令无效')
+    }
+  }
+
+  private assertCoachingAsk(command: CoachLearningCommand) {
+    const coaching = command.coaching
+    if (!coaching
+      || !isCanonicalNumericLearningRef(coaching.roundRef, 'learning-round')
+      || !Number.isSafeInteger(coaching.expectedRoundVersion)
+      || coaching.expectedRoundVersion < 1
+      || typeof coaching.intent !== 'string'
+      || coaching.intent.length === 0
+      || coaching.intent.length > 64) {
+      throw new LearningCoreError('invalid_command', '学习教练问答上下文无效')
     }
   }
 

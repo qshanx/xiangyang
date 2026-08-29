@@ -49,6 +49,16 @@ export type AskLearningCommand = {
   attachments?: LearningAttachment[]
 }
 
+/** A distinct non-stream Ask so ordinary Ask callers retain their precise outcome type. */
+export type CoachLearningCommand = AskLearningCommand & {
+  coaching: {
+    roundRef: string
+    expectedRoundVersion: number
+    /** Unrecognized values are deliberately mapped to retry_current_step by the private policy. */
+    intent: string
+  }
+}
+
 export type MicroAssessmentResponse = {
   questionRef: string
   answer: string
@@ -473,6 +483,16 @@ export type LearningOutcome = {
   retrieval?: LearningRetrievalSummary
   evidenceRefs: string[]
   nextAction: 'continue'
+  coachAction?: CoachActionProposal
+}
+
+/** Server policy output for a round-aware non-streaming Ask. It never advances round state. */
+export type CoachActionProposal = {
+  contract: 'coach-action.v1'
+  code: 'answer' | 'hint' | 'reteach' | 'start_micro_assessment' | 'submit_micro_assessment' | 'explain_reasoning' | 'retry_current_step'
+  roundRef: string
+  expectedRoundVersion: number
+  phase: LearningRoundPhase
 }
 
 export type MicroAssessmentOutcome = {
@@ -607,6 +627,7 @@ export interface LearningUnit {
   read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+  execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
