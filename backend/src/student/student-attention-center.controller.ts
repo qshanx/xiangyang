@@ -12,6 +12,21 @@ const queryKeys = new Set(['tab', 'source', 'cursor', 'limit'])
 export class StudentAttentionCenterController {
   constructor(@Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection) {}
 
+  @Get('summary')
+  async summary(@Query() rawQuery: Record<string, unknown>, @Req() req: { user?: { id?: number; roles?: string[] } }, @Res({ passthrough: true }) response: NoStoreResponse) {
+    try {
+      const studentId = req.user?.id
+      if (!req.user?.roles?.includes('student') || typeof studentId !== 'number' || !Number.isSafeInteger(studentId) || studentId < 1) throw new LearningCoreError('forbidden', '仅学生可读取待办摘要')
+      parseAttentionSummaryQuery(rawQuery)
+      const result = await this.projection.read({
+        view: 'learner_attention_summary', actor: { actorId: `student:${studentId}`, role: 'student' }, learnerRef: `student:${studentId}`,
+        context: learningCoreHttpContext(req),
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get()
   async read(@Query() rawQuery: Record<string, unknown>, @Req() req: { user?: { id?: number; roles?: string[] } }, @Res({ passthrough: true }) response: NoStoreResponse) {
     try {
@@ -26,6 +41,10 @@ export class StudentAttentionCenterController {
       return result
     } catch (error) { throwLearningCoreHttpException(error) }
   }
+}
+
+export function parseAttentionSummaryQuery(raw: Record<string, unknown>): void {
+  if (Object.keys(raw).length !== 0) throw new LearningCoreError('invalid_command', '学生待办摘要查询参数无效')
 }
 
 export function parseAttentionQuery(raw: Record<string, unknown>): AttentionQuery {

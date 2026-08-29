@@ -16,6 +16,8 @@ import type {
   LearnerTodayTasksProgress,
   LearnerTodayTasksQuery,
   LearnerSupportInboxProgress,
+  LearnerSupportInboxCountProgress,
+  LearnerSupportInboxCountQuery,
   LearnerSupportInboxQuery,
   MaterializePlanItemCommand,
   ParentSupportOutboxProgress,
@@ -92,6 +94,7 @@ export class InterventionHandler implements Intervention {
   }
 
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
+  async progress(query: LearnerSupportInboxCountQuery): Promise<LearnerSupportInboxCountProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   async progress(query: import('../public/v1').TeacherTaskWorklistQueryV1): Promise<import('../public/v1').TeacherTaskWorklistProgressV1>
@@ -150,12 +153,17 @@ export class InterventionHandler implements Intervention {
       }
     }
     const parentSupport = this.requireParentSupport()
-    if (query.view === 'learner_support_inbox' || query.view === 'learner_support_inbox_page') {
+    if (query.view === 'learner_support_inbox' || query.view === 'learner_support_inbox_page' || query.view === 'learner_support_inbox_count') {
       if (query.actor.role !== 'student'
         || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')) {
         throw new LearningCoreError('forbidden', '只有学生可以读取自己的家庭支持提醒')
       }
       await this.authorize(query.actor, query.actor.actorId, 'parent_support.reply', query.context)
+      if (query.view === 'learner_support_inbox_count') return {
+        view: query.view,
+        learnerRef: query.actor.actorId,
+        count: await parentSupport.countForLearner(query.actor.actorId),
+      }
       if (query.view === 'learner_support_inbox') return {
         view: query.view,
         learnerRef: query.actor.actorId,

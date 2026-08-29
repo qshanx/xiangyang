@@ -24,7 +24,7 @@ import type {
   StudentChoiceOutcome,
 } from '../../../public/v1'
 import { LearningCoreError } from '../../../public/v1'
-import type { LearningAccess } from '../../../access/public/v1'
+import type { LearningAccess, LearningAccessContext } from '../../../access/public/v1'
 import type {
   CreateGuardianFamilyAgreementSnapshotRequest,
   CreateFamilyAgreementRequest,
@@ -497,6 +497,10 @@ export class InMemoryLearningPlan implements LearningPlan {
   async read(query: LearningPlanQuery): Promise<LearningPlanProjection>
   async read(query: LearningPlanQuery): Promise<LearningPlanProjection> {
     return this.handler.read(query as LearnerTodayPlanQuery)
+  }
+
+  async countLearnerFamilyAgreements(input: { actor: ActorContext; context: LearningAccessContext }) {
+    return this.handler.countLearnerFamilyAgreements(input)
   }
 
   async dispatch(command: CommitPlanItemCommand): Promise<CommitPlanItemOutcome>
