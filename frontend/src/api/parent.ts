@@ -58,6 +58,18 @@ export function getParentLearningCalendarDay(childId: number, localDate: string,
   return request.get(`/parent/children/${childId}/learning-calendar/days/${localDate}`, { params: { calendarScope, ...(cursor ? { cursor } : {}) }, signal })
 }
 
+export function getParentLearningCalendarFuture(childId: number, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/learning-calendar/future`, { signal })
+}
+
+export function getParentLearningCalendarFutureDay(childId: number, localDate: string, futureScope: string, cursor?: string, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/learning-calendar/future/days/${localDate}`, { params: { futureScope, ...(cursor ? { cursor } : {}) }, signal })
+}
+
+export function getParentLearningCalendarFutureOverdue(childId: number, futureScope: string, cursor?: string, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/learning-calendar/future/overdue`, { params: { futureScope, ...(cursor ? { cursor } : {}) }, signal })
+}
+
 export function getStudentLearningReminders() {
   return request.get('/student/learning-reminders')
 }
