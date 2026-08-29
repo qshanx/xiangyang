@@ -22,6 +22,14 @@ import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { GUARDIAN_GUIDANCE, type GuardianGuidance } from '../guardian-guidance/public/v1'
 import { ReplyLegacySupportReminderDto } from './dto/reply-legacy-support-reminder.dto'
 
+type LegacySupportReminderPageQuery = {
+  cursor?: string
+  status?: 'requires_response' | 'resolved'
+  limit?: number
+}
+
+const legacySupportReminderPageQueryKeys = new Set(['cursor', 'status', 'limit'])
+
 @ActiveRole('parent')
 @Controller('parent')
 export class ParentLearningController {
@@ -276,6 +284,25 @@ export class StudentLearningReminderController {
     }
   }
 
+  @Get('legacy-support-reminders')
+  @Header('Cache-Control', 'private, no-store')
+  async getReminderPage(@Query() rawQuery: Record<string, unknown>, @Req() req: any) {
+    try {
+      this.assertRole(req)
+      const query = parseLegacySupportReminderPageQuery(rawQuery)
+      return await this.intervention.progress({
+        view: 'learner_support_inbox_page',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.limit ? { limit: query.limit } : {}),
+        context: learningCoreHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   @Patch('learning-reminders/:id/reply')
   async reply(
     @Param('id', ParseIntPipe) id: number,
@@ -322,5 +349,34 @@ export class StudentLearningReminderController {
     if (!req.user?.roles?.includes('student')) {
       throw new LearningCoreError('forbidden', '仅学生可回复家庭学习提醒')
     }
+  }
+}
+
+export function parseLegacySupportReminderPageQuery(raw: Record<string, unknown>): LegacySupportReminderPageQuery {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new LearningCoreError('invalid_command', '家庭支持提醒查询参数无效')
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    if (!legacySupportReminderPageQueryKeys.has(key) || Array.isArray(value) || typeof value !== 'string' || !value.trim()) {
+      throw new LearningCoreError('invalid_command', '家庭支持提醒查询参数无效')
+    }
+  }
+  const status = typeof raw.status === 'string' ? raw.status : undefined
+  if (status !== undefined && status !== 'requires_response' && status !== 'resolved') {
+    throw new LearningCoreError('invalid_command', '家庭支持提醒状态无效')
+  }
+  const cursor = typeof raw.cursor === 'string' ? raw.cursor : undefined
+  if (cursor !== undefined && cursor.length > 1024) {
+    throw new LearningCoreError('invalid_command', '家庭支持提醒游标无效')
+  }
+  const rawLimit = raw.limit
+  if (rawLimit !== undefined && (typeof rawLimit !== 'string' || !/^(?:[1-9]|1\d|20)$/.test(rawLimit))) {
+    throw new LearningCoreError('invalid_command', '家庭支持提醒分页参数无效')
+  }
+  const limit = rawLimit === undefined ? undefined : Number(rawLimit)
+  return {
+    ...(cursor ? { cursor } : {}),
+    ...(status ? { status } : {}),
+    ...(limit ? { limit } : {}),
   }
 }
