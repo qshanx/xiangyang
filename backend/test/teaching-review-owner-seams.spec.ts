@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { InMemoryLearningAccessAudit } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-audit'
 import { InMemoryLearningAccessRelations } from '../src/learning-core/access/adapters/in-memory/in-memory-learning-access-relations'
 import { PrismaLearningAccessRelations } from '../src/learning-core/access/adapters/prisma/prisma-learning-access-relations'
+import { PrismaSystemTeachingReviewRosterEligibility } from '../src/learning-core/access/adapters/prisma/prisma-system-teaching-review-roster-eligibility'
 import { TeachingReviewRosterCaptureHandler } from '../src/learning-core/access/implementation/teaching-review-roster-source'
 import { InMemoryTeachingReviewSnapshotSource } from '../src/learning-core/intervention/adapters/in-memory/in-memory-teaching-review-snapshot-source'
 import { PrismaTeachingReviewSnapshotSource } from '../src/learning-core/intervention/adapters/prisma/prisma-teaching-review-snapshot-source'
@@ -77,6 +78,52 @@ test('Prisma roster capture binds the requested teacher and class in one relatio
     class: { status: 1 },
   })
   assert.equal(received.select.class.select.students.orderBy.studentId, 'asc')
+})
+
+test('system class-review roster eligibility writes a payload-free receipt with no forged AuditLog user', async () => {
+  const queries: any[] = []
+  const receipts: any[] = []
+  const source = new PrismaSystemTeachingReviewRosterEligibility({
+    async $transaction(run: any) {
+      return run({
+        class: {
+          async findUnique(input: any) {
+            queries.push(input)
+            return { id: 9, status: 1, teachers: [{ id: 1 }], students: [{ studentId: 3 }, { studentId: 2 }] }
+          },
+        },
+        systemClassRosterEligibilityReceipt: { async create(input: any) { receipts.push(input); return { id: 1 } },
+      })
+    },
+  } as any)
+  const result = await source.revalidateSystemEligibleClassRoster({ classRef: 'class:9', context })
+  assert.deepEqual(result.learnerRefs, ['student:2', 'student:3'])
+  assert.match(result.rosterRevision, /^[a-f0-9]{64}$/)
+  assert.match(result.auditRef, /^system-roster-eligibility:/)
+  assert.deepEqual(queries[0].where, { id: 9 })
+  assert.deepEqual(queries[0].select.teachers.where, { role: 'head_teacher', teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } } })
+  assert.deepEqual(queries[0].select.students.where, { status: 1, student: { status: 1, roles: { some: { role: { name: 'student' } } } } })
+  assert.equal(receipts[0].data.actorRef, 'system:periodic-summary')
+  assert.equal(receipts[0].data.decision, 'allow')
+  assert.equal(JSON.stringify(receipts[0]).match(/learnerRefs|student:|teacher:/), null)
+})
+
+test('system class-review roster eligibility persists a denial before failing closed', async () => {
+  const receipts: any[] = []
+  const source = new PrismaSystemTeachingReviewRosterEligibility({
+    async $transaction(run: any) {
+      return run({
+        class: { async findUnique() { return { id: 9, status: 1, teachers: [], students: [{ studentId: 2 }] } } },
+        systemClassRosterEligibilityReceipt: { async create(input: any) { receipts.push(input); return { id: 2 } } },
+      })
+    },
+  } as any)
+  await assert.rejects(
+    source.revalidateSystemEligibleClassRoster({ classRef: 'class:9', context }),
+    (error: any) => error?.code === 'access_revoked',
+  )
+  assert.equal(receipts[0].data.decision, 'deny')
+  assert.equal(receipts[0].data.reasonCode, 'no_active_head_teacher')
 })
 
 test('Intervention teaching-review snapshot returns only checked aggregate task facts', async () => {

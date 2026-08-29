@@ -16,9 +16,9 @@ export function requireClassTeachingReviewMode(actorRef?: string): ClassTeaching
 }
 
 /** Workers may process only jobs that the current rollout mode could have exposed. */
-export function canProcessClassTeachingReviewJob(teacherRef: string): boolean {
+export function canProcessClassTeachingReviewJob(teacherRef?: string): boolean {
   const mode = classTeachingReviewMode()
-  return mode === 'enabled' || (mode === 'shadow' && classTeachingReviewShadowAllowlist().has(teacherRef))
+  return mode === 'enabled' || (mode === 'shadow' && classTeachingReviewShadowAllowlist().has(teacherRef ?? ''))
 }
 
 function classTeachingReviewShadowAllowlist(value = process.env.CLASS_TEACHING_REVIEW_SHADOW_ALLOWLIST): Set<string> {

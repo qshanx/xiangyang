@@ -50,7 +50,42 @@ test('automatic class-review jobs bind a server-derived natural period without i
   assert.equal(first.teacherRef, undefined)
   assert.deepEqual(first.requester, { kind: 'system', businessKey: 'automatic_period:class:9:week:2026-08-01:2026-08-07:Asia/Shanghai:1' })
   assert.equal((await store.findSystemJob(first.requester!.kind === 'system' ? first.requester.businessKey : ''))?.jobRef, first.jobRef)
-  assert.deepEqual(await store.listRecoverable(10), [])
+  assert.deepEqual(await store.listRecoverable(10), [first.jobRef])
+})
+
+test('system class-review jobs revalidate the dispatch roster before reading inputs and complete through the existing pump path', async () => {
+  let eligibilityReads = 0
+  let learnerReads = 0
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const roster = { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' }
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod(input: any) { return { ...normalizedClosedRange(), type: input.selector.type } } },
+    {} as any,
+    { async capture() { learnerReads += 1; return { schemaVersion: 1 as const, rosterRevision: roster.rosterRevision, sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
+    { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, effectAtClose: emptyEffectAtClose, snapshotVersion: 'e'.repeat(64) } } },
+    store,
+    { async revalidateSystemEligibleClassRoster(input: any) { eligibilityReads += 1; assert.deepEqual(input, { classRef: 'class:9', context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } }); return { ...roster, auditRef: 'system-roster-eligibility:1' } },
+  )
+  const job = await handler.dispatchAutomatic({ classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-05' }, roster, context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } })
+  await handler.process(job.jobRef)
+  assert.equal(eligibilityReads, 1)
+  assert.equal(learnerReads, 1)
+  assert.equal((await store.findSystemJob(job.requester!.kind === 'system' ? job.requester.businessKey : ''))?.status, 'completed')
+})
+
+test('system class-review jobs fail closed before inputs when the current roster differs from dispatch', async () => {
+  let learnerReads = 0
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const roster = { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' }
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod(input: any) { return { ...normalizedClosedRange(), type: input.selector.type } } }, {} as any,
+    { async capture() { learnerReads += 1; throw new Error('must not read') } }, { async read() { throw new Error('must not read') } }, store,
+    { async revalidateSystemEligibleClassRoster() { return { ...roster, rosterRevision: 'c'.repeat(64), auditRef: 'system-roster-eligibility:2' } } },
+  )
+  const job = await handler.dispatchAutomatic({ classRef: 'class:9', selector: { type: 'month', yearMonth: '2026-08' }, roster, context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } })
+  await handler.process(job.jobRef)
+  assert.equal(learnerReads, 0)
+  assert.equal((await store.findSystemJob(job.requester!.kind === 'system' ? job.requester.businessKey : ''))?.status, 'failed')
 })
 
 test('class review job persists one immutable input cut, replays same input, and appends a changed revision', async () => {
@@ -166,6 +201,11 @@ test('class review migration keeps additive identity FKs and state constraints',
   assert.match(automationMigration, /system_business_key/)
   assert.match(automationMigration, /class_teaching_review_automation_cursors/)
   assert.match(automationMigration, /class_teaching_review_refresh_intents/)
+  const systemRosterMigration = readFileSync('prisma/migrations/20260830150000_add_system_class_roster_eligibility_receipts/migration.sql', 'utf8')
+  assert.match(systemRosterMigration, /system_class_roster_eligibility_receipts/)
+  assert.match(systemRosterMigration, /actor_ref.*system:periodic-summary/)
+  assert.match(systemRosterMigration, /decision.*'allow'.*'deny'/)
+  assert.doesNotMatch(systemRosterMigration, /audit_logs|user_id/)
 })
 
 test('Prisma review leases own their clock inside each transaction', () => {
