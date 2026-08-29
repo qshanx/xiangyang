@@ -11,9 +11,20 @@ export type TeacherTaskWorklistItem = {
   title: string
   bucket: Bucket
   publicationStatus: 'active' | 'cancelled'
-  pendingCount: number
-  completedCount: number
+  targetSummary: { kind: 'class' | 'learners' | 'legacy'; learnerCount: number | null; provenance: 'fixed_target' | 'legacy_daily_task' | 'unavailable' }
+  knowledgePoints: { displayNames: readonly string[]; total: number; truncated: boolean }
+  execution: TeacherTaskAxis
+  followUp: TeacherTaskAxis
+  effect: TeacherTaskAxis
+  completeness: 'complete' | 'partial' | 'unavailable'
+  updatedAt: string
   canReadRecovery: boolean
+}
+
+export type TeacherTaskAxis = {
+  completeness: 'complete' | 'partial' | 'unavailable'
+  hasExactCounts: boolean
+  counts: ReadonlyArray<{ key: string; count: number }>
 }
 
 export type TeacherTaskRecoveryItem = {
@@ -104,8 +115,20 @@ function decodeWorklistItem(value: unknown, classId: number, expectedBucket: Buc
     || !countProjection(value.followUp, ['awaitingCompletion', 'awaitingAssessment', 'awaitingTeachback', 'awaitingRetest', 'finished'])
     || !countProjection(value.effect, ['notMeasurable', 'pending', 'inProgress', 'needsReinforcement', 'verifiedEffective', 'incompleteFollowUp', 'notApplicable', 'temporarilyUnavailable'])
     || !countProjection(value.feedbackPending, ['matching', 'notMatching']) || !completeness(value.completeness) || !allowedActions(value.allowedActions)) throw new Error('teacher_task_worklist_item_invalid')
-  const executionProjection = value.execution as CountProjection
-  return { publicationRef: value.publicationRef as string, title: value.title as string, bucket: value.bucket as Bucket, publicationStatus: value.publicationStatus as 'active' | 'cancelled', pendingCount: executionProjection.values.pending, completedCount: executionProjection.values.completed, canReadRecovery: value.allowedActions.readRecovery }
+  return {
+    publicationRef: value.publicationRef as string,
+    title: value.title as string,
+    bucket: value.bucket as Bucket,
+    publicationStatus: value.publicationStatus as 'active' | 'cancelled',
+    targetSummary: value.targetSummary as TeacherTaskWorklistItem['targetSummary'],
+    knowledgePoints: knowledgePointSummary(value.knowledgePointSummary as Record<string, unknown>),
+    execution: axis(value.execution as CountProjection, ['pending', 'completed', 'skipped']),
+    followUp: axis(value.followUp as CountProjection, ['awaitingCompletion', 'awaitingAssessment', 'awaitingTeachback', 'awaitingRetest', 'finished']),
+    effect: axis(value.effect as CountProjection, ['notMeasurable', 'pending', 'inProgress', 'needsReinforcement', 'verifiedEffective', 'incompleteFollowUp', 'notApplicable', 'temporarilyUnavailable']),
+    completeness: value.completeness as TeacherTaskWorklistItem['completeness'],
+    updatedAt: value.updatedAt as string,
+    canReadRecovery: value.allowedActions.readRecovery,
+  }
 }
 
 function decodeRecoveryItem(value: unknown): TeacherTaskRecoveryItem {
@@ -124,7 +147,12 @@ function isWorklistSummary(value: unknown) {
   return ['feedbackPending', 'followUpInProgress', 'incompleteFollowUp', 'needsReinforcement', 'pending', 'temporarilyUnavailable'].every(key => countProjection(targets[key], ['matching', 'notMatching']))
 }
 
-type CountProjection = { values: Record<string, number> }
+type CountProjection = {
+  completeness: TeacherTaskAxis['completeness']
+  denominator: number | null
+  unknown: number | null
+  values: Record<string, number>
+}
 function countProjection(value: unknown, keys: string[]): value is CountProjection {
   if (!isRecord(value) || !exactKeys(value, ['completeness', 'denominator', 'unknown', 'values']) || !completeness(value.completeness)
     || !(value.denominator === null || safeCount(value.denominator)) || !(value.unknown === null || safeCount(value.unknown))) return false
@@ -135,6 +163,21 @@ function countProjection(value: unknown, keys: string[]): value is CountProjecti
   return value.denominator === null
     ? value.unknown === null
     : typeof value.unknown === 'number' && total + value.unknown === value.denominator
+}
+function axis(value: CountProjection, keys: string[]): TeacherTaskAxis {
+  return {
+    completeness: value.completeness,
+    hasExactCounts: value.denominator !== null && value.completeness === 'complete',
+    counts: keys.map(key => ({ key, count: value.values[key] })),
+  }
+}
+function knowledgePointSummary(value: Record<string, unknown>): TeacherTaskWorklistItem['knowledgePoints'] {
+  const items = value.items as Array<Record<string, unknown>>
+  return {
+    displayNames: items.map(item => item.displayName as string),
+    total: value.total as number,
+    truncated: value.truncated as boolean,
+  }
 }
 function guidance(value: unknown) { return isRecord(value) && exactKeys(value, ['completionCriteria', 'estimatedMinutes', 'nextStep', 'reason']) && nonBlank(value.reason, 500) && safeCount(value.estimatedMinutes) && nonBlank(value.completionCriteria, 500) && nonBlank(value.nextStep, 500) }
 function publisher(value: unknown) { return isRecord(value) && exactKeys(value, ['displayName']) && nonBlank(value.displayName, 120) }

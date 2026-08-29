@@ -27,7 +27,15 @@ test('教师 V2 任务清单只接收授权班级的 canonical 投影', () => {
     summary: { batches: { active: 1, needsAction: 0, ended: 0 }, targetDenominator: 2, targets, completeness: 'complete', updatedAt: iso },
     publications: [card], nextCursor: null,
   }, 4, 'active')
-  assert.deepEqual(items, [{ publicationRef: 'teacher-task-publication:9', title: '本周分数练习', bucket: 'active', publicationStatus: 'active', pendingCount: 1, completedCount: 1, canReadRecovery: true }])
+  assert.deepEqual(items, [{
+    publicationRef: 'teacher-task-publication:9', title: '本周分数练习', bucket: 'active', publicationStatus: 'active',
+    targetSummary: { kind: 'learners', learnerCount: 2, provenance: 'fixed_target' },
+    knowledgePoints: { displayNames: [], total: 0, truncated: false },
+    execution: { completeness: 'complete', hasExactCounts: true, counts: [{ key: 'pending', count: 1 }, { key: 'completed', count: 1 }, { key: 'skipped', count: 0 }] },
+    followUp: { completeness: 'complete', hasExactCounts: true, counts: [{ key: 'awaitingCompletion', count: 1 }, { key: 'awaitingAssessment', count: 0 }, { key: 'awaitingTeachback', count: 0 }, { key: 'awaitingRetest', count: 0 }, { key: 'finished', count: 1 }] },
+    effect: { completeness: 'complete', hasExactCounts: true, counts: [{ key: 'notMeasurable', count: 0 }, { key: 'pending', count: 0 }, { key: 'inProgress', count: 1 }, { key: 'needsReinforcement', count: 0 }, { key: 'verifiedEffective', count: 1 }, { key: 'incompleteFollowUp', count: 0 }, { key: 'notApplicable', count: 0 }, { key: 'temporarilyUnavailable', count: 0 }] },
+    completeness: 'complete', updatedAt: iso, canReadRecovery: true,
+  }])
   assert.throws(() => decodeTeacherTaskWorklist({ view: 'teacher_task_worklist' }, 4, 'active'))
   assert.throws(() => decodeTeacherTaskWorklist({
     view: 'teacher_task_worklist', contractVersion: 2, classRef: 'class:4', asOf: iso, viewRevision: 'a'.repeat(64),
