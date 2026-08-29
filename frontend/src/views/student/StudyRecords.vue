@@ -1,143 +1,98 @@
 <template>
-<div class="records-page">
-    
-    <!-- Date filter -->
-<StudentPageHeader title="学习记录" description="查看学习时长和练习记录" />
-
-    <div class="filter-bar">
-      <span class="filter-tag" :class="{ active: days === 7 }" @click="switchDays(7)">本周</span>
-      <span class="filter-tag" :class="{ active: days === 30 }" @click="switchDays(30)">本月</span>
-      <span class="filter-tag" :class="{ active: days === 0 }" @click="switchDays(0)">全部</span>
+  <div class="records-page">
+    <StudentPageHeader title="学习足迹" description="查看你的学习、练习与日历记录" />
+    <div class="filter-bar" role="tablist" aria-label="学习足迹视图">
+      <button v-for="tab in tabs" :key="tab.id" class="filter-tag" :class="{ active: activeTab === tab.id }" role="tab" :aria-selected="activeTab === tab.id" @click="selectTab(tab.id)">{{ tab.label }}</button>
     </div>
-
     <div v-if="loading" class="loading">加载中...</div>
-
-    <template v-else-if="records.length === 0">
-      <div class="empty">
-        <p>暂无学习记录</p>
-        <router-link to="/student/courses" class="empty-btn">去课程页开始学习</router-link>
+    <div v-else-if="error" class="empty"><p>{{ error }}</p></div>
+    <template v-else-if="activeTab !== 'calendar'">
+      <div v-if="timeline.length === 0" class="empty"><p>暂无学习足迹</p></div>
+      <div v-else class="date-group">
+        <button v-for="item in timeline" :key="item.activityRef" class="record-card" @click="openDetail(item.activityRef)">
+          <div class="record-body"><div class="record-title">{{ item.title }}</div><div class="record-meta">{{ item.localDate }} · {{ item.summary }}</div></div>
+          <time class="record-meta">{{ formatTime(item.occurredAt) }}</time>
+        </button>
       </div>
     </template>
-
     <template v-else>
-      <!-- Summary cards -->
-      <div class="summary-row">
-        <div class="summary-card">
-          <span class="summary-num">{{ summary.totalMinutes }}</span>
-          <span class="summary-label">学习时长（分钟）</span>
-        </div>
-        <div class="summary-card">
-          <span class="summary-num">{{ summary.lessonCount }}</span>
-          <span class="summary-label">完成课时</span>
-        </div>
-        <div class="summary-card">
-          <span class="summary-num">{{ summary.practiceCount }}</span>
-          <span class="summary-label">练习次数</span>
-        </div>
-      </div>
-
-      <!-- Grouped by date -->
-      <div class="date-group" v-for="(group, dateStr) in groupedRecords" :key="dateStr">
-        <div class="date-header">
-          <span class="date-label">{{ formatDate(dateStr) }}</span>
-          <span class="date-total">{{ groupTotalMinutes(group) }}分钟</span>
-        </div>
-
-        <div class="record-card" v-for="r in group" :key="r.id">
-          <div class="record-icon">
-            <span v-if="r.activityType === 'lesson_complete'">📖</span>
-            <span v-else>✏️</span>
-          </div>
-          <div class="record-body">
-            <div class="record-title">{{ r.recordTime }} {{ r.courseName }} · {{ r.lessonTitle }}</div>
-            <div class="record-meta">
-              <span v-if="r.activityType === 'lesson_complete'">完成课时 · {{ r.durationMinutes }}分钟</span>
-              <span v-else-if="r.activityType === 'practice'">课后练习 · {{ r.total }}题 / 正确{{ r.correct }}题 / 正确率{{ r.accuracy }}%</span>
-              <span v-else>{{ r.activityType }}</span>
-            </div>
-          </div>
-        </div>
+      <div class="summary-row"><div class="summary-card"><span class="summary-num">{{ calendar?.currentStreakDays || 0 }}</span><span class="summary-label">连续学习（天）</span></div><div class="summary-card"><span class="summary-num">{{ calendar?.monthActiveDays || 0 }}</span><span class="summary-label">本月活跃天数</span></div></div>
+      <div v-if="calendar?.days.every(day => day.activities.length === 0)" class="empty"><p>本月暂无学习足迹</p></div>
+      <div v-else class="date-group" v-for="day in calendar?.days" :key="day.localDate" v-show="day.activities.length">
+        <div class="date-header"><span class="date-label">{{ day.localDate }}</span></div>
+        <button v-for="item in day.activities" :key="item.activityRef" class="record-card" @click="openDetail(item.activityRef)"><div class="record-body"><div class="record-title">{{ item.title }}</div><div class="record-meta">{{ item.summary }}</div></div><time class="record-meta">{{ formatTime(item.occurredAt) }}</time></button>
       </div>
     </template>
+    <div v-if="detail" class="summary-card"><button class="back-btn" @click="detail = undefined">关闭</button><div class="record-title">{{ detail.title }}</div><div class="record-meta">{{ detail.summary }}</div></div>
   </div>
 </template>
 
 <script setup lang="ts">
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
-import { ref, reactive, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import request from '@/api/request'
-import { ElMessage } from 'element-plus'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getLearningActivityCalendar, getLearningActivityDetail, getLearningActivityTimeline, type LearningActivityCalendar, type LearningActivityItem } from '@/api/learning-activity'
 
+type Tab = 'timeline' | 'practice' | 'calendar'
+const tabs: Array<{ id: Tab; label: string }> = [{ id: 'timeline', label: '时间线' }, { id: 'practice', label: '练习' }, { id: 'calendar', label: '日历' }]
+const route = useRoute()
 const router = useRouter()
-
-const days = ref(7)
+const activeTab = ref<Tab>('timeline')
 const loading = ref(true)
-const records = ref<any[]>([])
-const summary = reactive({ totalMinutes: 0, lessonCount: 0, practiceCount: 0 })
-
-const groupedRecords = computed(() => {
-  const groups: Record<string, any[]> = {}
-  for (const r of records.value) {
-    const key = r.recordDate
-    if (!groups[key]) groups[key] = []
-    groups[key].push(r)
-  }
-  return groups
+const error = ref('')
+const timeline = ref<LearningActivityItem[]>([])
+const calendar = ref<LearningActivityCalendar>()
+const detail = ref<LearningActivityItem>()
+const currentMonth = computed(() => {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 })
 
-function groupTotalMinutes(group: any[]): number {
-  return group.reduce((s: number, r: any) => s + (r.durationMinutes || 0), 0)
+function tabFromRoute(value: unknown): Tab {
+  return value === 'practice' || value === 'calendar' || value === 'timeline' ? value : 'timeline'
 }
 
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr)
-  const today = new Date()
-  const yesterday = new Date(today.getTime() - 86400000)
-
-  if (dateStr === today.toISOString().slice(0, 10)) return '今天'
-  if (dateStr === yesterday.toISOString().slice(0, 10)) return '昨天'
-
-  const month = d.getMonth() + 1
-  const day = d.getDate()
-  const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-  const weekday = weekdays[d.getDay()]
-  return month + '月' + day + '日 周' + weekday
-}
-
-async function switchDays(val: number) {
-  days.value = val
-  await loadRecords()
-}
-
-async function loadRecords() {
+async function load() {
   loading.value = true
+  error.value = ''
+  detail.value = undefined
   try {
-    const params: any = {}
-    if (days.value === 7) {
-      params.period = 'week'
-    } else if (days.value > 0) {
-      params.days = days.value
+    if (activeTab.value === 'calendar') {
+      calendar.value = await getLearningActivityCalendar(currentMonth.value)
+    } else {
+      const result = await getLearningActivityTimeline({ filter: activeTab.value === 'practice' ? 'practice' : 'all', limit: 20 })
+      timeline.value = result.items
     }
-    const res = await request.get('/student/study-records', { params })
-    const data = res?.data || res || {}
-    records.value = data.records || []
-    summary.totalMinutes = data.totalMinutes || 0
-    summary.lessonCount = data.lessonCount || 0
-    summary.practiceCount = data.practiceCount || 0
   } catch {
-    records.value = []
-    ElMessage.error('加载学习记录失败')
+    timeline.value = []
+    calendar.value = undefined
+    error.value = '学习足迹暂时不可用，请稍后重试'
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
 
-function goBack() {
-  if (window.history.length > 1) router.back()
-  else router.push('/student/dashboard')
+async function selectTab(tab: Tab) {
+  if (activeTab.value !== tab) await router.replace({ name: 'StudentStudyRecords', query: tab === 'timeline' ? {} : { tab } })
 }
 
-onMounted(() => { loadRecords() })
+async function openDetail(activityRef: string) {
+  try {
+    detail.value = (await getLearningActivityDetail(activityRef)).item
+  } catch {
+    error.value = '该学习足迹暂时不可读取'
+  }
+}
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+}
+
+watch(() => route.query.tab, value => {
+  activeTab.value = tabFromRoute(value)
+  void load()
+})
+onMounted(() => { activeTab.value = tabFromRoute(route.query.tab); void load() })
 </script>
 
 <style scoped>

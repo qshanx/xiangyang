@@ -10,6 +10,8 @@ declare module 'vue-router' {
     layout?: string
     /** 允许访问的角色 */
     roles?: string[]
+    /** 教师端的明确工作区；访问控制始终以服务端确认的 activeRole 为准。 */
+    workspace?: 'teaching' | 'management'
     /** 页面过渡动画 */
     transition?: string
     /** 是否需要缓存 */

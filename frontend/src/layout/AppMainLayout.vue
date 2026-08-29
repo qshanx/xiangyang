@@ -81,6 +81,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
 import logoMark from '@/assets/brand/logo-mark.png'
 
 withDefaults(defineProps<{
@@ -141,7 +142,8 @@ function handleLogout() {
 function getRoleHome(role: string): string {
   if (role === 'student') return '/student/dashboard'
   if (role === 'parent') return '/parent/dashboard'
-  return '/teacher/dashboard'
+  if (role === 'teacher') return '/teacher/dashboard'
+  return teacherWorkspaceV2Enabled ? '/teacher/management' : '/teacher/dashboard'
 }
 
 function roleLabel(role: string): string {
