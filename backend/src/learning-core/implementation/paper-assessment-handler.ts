@@ -156,7 +156,9 @@ export class PaperAssessmentHandler {
     const attempt = await this.requireAttempt(command)
     const selection = attempt.reviewedSelection
     if (!selection) throw new LearningCoreError('invalid_state', '请先完成三题选择')
-    if (!this.selectionGrader) throw new LearningCoreError('dependency_unavailable', '试卷题目判分服务暂不可用')
+    if (!attempt.confirmation && !this.selectionGrader) {
+      throw new LearningCoreError('dependency_unavailable', '试卷题目判分服务暂不可用')
+    }
     const payloadHash = this.hash({ attemptRef: attempt.attemptRef, selectionRef: selection.selectionRef, responses: selection.responses, confirmedByRef: command.actor.actorId })
     const claimed = await this.attempts.claimReviewedConfirmation({
       attemptRef: attempt.attemptRef,
@@ -190,6 +192,7 @@ export class PaperAssessmentHandler {
         outcome,
       }), outcome)
     }
+    if (!this.selectionGrader) throw new LearningCoreError('dependency_unavailable', '试卷题目判分服务暂不可用')
     const outcome = await this.executeClaimedReviewedConfirmation(claimed, command.context)
     const committed = await this.attempts.commitReviewedMicroAssessment({
       attemptRef: attempt.attemptRef,
