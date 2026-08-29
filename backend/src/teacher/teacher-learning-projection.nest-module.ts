@@ -8,6 +8,7 @@ import { TeacherTaskV2Controller } from './teacher-task-v2.controller'
 import { TeacherCollaborationReminderController } from './teacher-collaboration-reminder.controller'
 import { TeacherClassTeachingReviewController } from './teacher-class-teaching-review.controller'
 import { TeacherTeachingReviewJobController } from './teacher-teaching-review-job.controller'
+import { TeacherClassCourseProgressController } from './teacher-class-course-progress.controller'
 
 @Module({
   imports: [LearningCoreNestModule],
@@ -19,6 +20,7 @@ import { TeacherTeachingReviewJobController } from './teacher-teaching-review-jo
     TeacherCollaborationReminderController,
     TeacherClassTeachingReviewController,
     TeacherTeachingReviewJobController,
+    TeacherClassCourseProgressController,
   ],
   providers: [TeacherPaperUploadGuard],
 })

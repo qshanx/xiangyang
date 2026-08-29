@@ -14,6 +14,7 @@ import { PrismaLearnerDashboardSource } from './adapters/prisma/prisma-learner-d
 import { PrismaLearnerStudyAnalysisSource } from './adapters/prisma/prisma-learner-study-analysis-source'
 import { PrismaLearnerPracticeSource } from './adapters/prisma/prisma-learner-practice-source'
 import { PrismaLearnerSyncPracticeSource } from './adapters/prisma/prisma-learner-sync-practice-source'
+import { PrismaTeacherClassCourseProgressSource } from './adapters/prisma/prisma-teacher-class-course-progress-source'
 import { PrismaPeriodicLearningSummarySource } from './adapters/prisma/prisma-periodic-learning-summary-source'
 import { LearningProjectionHandler } from './implementation/learning-projection-handler'
 import { AttentionCenterCursorCodec } from './implementation/attention-center-cursor'
@@ -74,6 +75,11 @@ import {
       useFactory: (prisma: PrismaClient) => new PrismaLearnerSyncPracticeSource(prisma),
       inject: ['PRISMA'],
     },
+    {
+      provide: PrismaTeacherClassCourseProgressSource,
+      useFactory: (prisma: PrismaClient) => new PrismaTeacherClassCourseProgressSource(prisma),
+      inject: ['PRISMA'],
+    },
     { provide: PrismaPeriodicLearningSummarySource, useFactory: (prisma: PrismaClient) => new PrismaPeriodicLearningSummarySource(prisma as any), inject: ['PRISMA'] },
     {
       provide: LearnerActivityTimelineSource,
@@ -99,7 +105,8 @@ import {
         intervention: Intervention,
         activity: LearnerActivityTimelineSource,
         attentionCursor: AttentionCenterCursorCodec,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor),
+        courseProgress: PrismaTeacherClassCourseProgressSource,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor, courseProgress),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -117,6 +124,7 @@ import {
         INTERVENTION,
         LearnerActivityTimelineSource,
         AttentionCenterCursorCodec,
+        PrismaTeacherClassCourseProgressSource,
       ],
     },
     {

@@ -124,6 +124,13 @@ export type TeacherWorklistProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type TeacherClassCourseProgressProjectionQuery = {
+  view: 'teacher_class_course_progress'
+  actor: ActorContext
+  classRef: string
+  context: LearningAccessContext
+}
+
 export type LearnerAttentionTab = 'requires_response' | 'unread' | 'resolved'
 export type LearnerAttentionSource = 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'
 export type LearnerAttentionCenterProjectionQuery = {
@@ -156,6 +163,7 @@ export type LearningProjectionQuery =
   | GuardianLearningOverviewProjectionQuery
   | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
+  | TeacherClassCourseProgressProjectionQuery
   | LearnerAttentionCenterProjectionQuery
   | LearnerAttentionSummaryProjectionQuery
   | PeriodicSummaryHistoryProjectionQuery
@@ -328,6 +336,23 @@ export type TeacherWorklistProjection = {
   learners: TeacherWorklistLearnerProjection[]
 }
 
+export type TeacherClassCourseProgressProjection = {
+  view: 'teacher_class_course_progress'
+  scope: 'instructor_summary'
+  classRef: string
+  className: string
+  accessAuditRef: string
+  courses: Array<{
+    courseRef: string
+    courseTitle: string
+    learnerCount: number
+    totalLessons: number
+    totalLessonSlots: number
+    completedLessonSlots: number
+    completionRate: number
+  }>
+}
+
 export type GuardianLearningOverviewProjection = {
   view: 'guardian_learning_overview'
   scope: 'guardian_summary'
@@ -382,6 +407,7 @@ export type LearningProjectionResult =
   | GuardianLearningOverviewProjection
   | GuardianWrongQuestionSummaryProjection
   | TeacherWorklistProjection
+  | TeacherClassCourseProgressProjection
   | PeriodicSummaryHistoryProjection
   | PeriodicSummaryDetailProjection
   | PeriodicSummaryRevisionsProjection
