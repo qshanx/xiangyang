@@ -8,12 +8,20 @@ const UNUSED_RELATION_CHANGES = {
   change: async (): Promise<never> => {
     throw new Error('relation changes are outside this authorization test')
   },
+  unbindManaged: async (): Promise<never> => {
+    throw new Error('relation changes are outside this authorization test')
+  },
 }
+
+const withGuardianRelationState = <T extends object>(store: T) => ({
+  guardianRelationState: { findMany: async () => [] },
+  ...store,
+})
 
 test('the Prisma-backed public seam authorizes an active parent-child binding and records the decision', async () => {
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
-    new PrismaLearningAccessRelations({
+    new PrismaLearningAccessRelations(withGuardianRelationState({
       user: {
         findMany: async () => [
           { id: 12, status: 1, roles: [{ role: { name: 'parent' } }] },
@@ -27,7 +35,7 @@ test('the Prisma-backed public seam authorizes an active parent-child binding an
       classTeacher: {
         findMany: async () => [],
       },
-    }),
+    })),
     new PrismaLearningAccessAudit({
       auditLog: {
         create: async (args: any) => {
@@ -76,7 +84,7 @@ test('the Prisma-backed public seam authorizes an active parent-child binding an
 test('shared_self authorization never queries ParentChild and exposes only the same learner id', async () => {
   let parentChildQueries = 0
   const access = new LearningAccessHandler(
-    new PrismaLearningAccessRelations({
+    new PrismaLearningAccessRelations(withGuardianRelationState({
       user: {
         findMany: async () => [{
           id: 18,
@@ -97,7 +105,7 @@ test('shared_self authorization never queries ParentChild and exposes only the s
         },
       },
       classTeacher: { findMany: async () => [] },
-    } as any),
+    } as any)),
     new PrismaLearningAccessAudit({
       auditLog: { create: async () => ({ id: 60 }) },
     }),
@@ -140,7 +148,7 @@ test('the Prisma-backed public seam lists only active children of the parent and
   const bindingQueries: any[] = []
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
-    new PrismaLearningAccessRelations({
+    new PrismaLearningAccessRelations(withGuardianRelationState({
       user: {
         findMany: async () => [{ id: 12, status: 1, roles: [{ role: { name: 'parent' } }] }],
       },
@@ -152,7 +160,7 @@ test('the Prisma-backed public seam lists only active children of the parent and
         },
       },
       classTeacher: { findMany: async () => [] },
-    }),
+    })),
     new PrismaLearningAccessAudit({
       auditLog: {
         create: async (args: any) => {
@@ -219,7 +227,7 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
   const assignmentQueries: any[] = []
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
-    new PrismaLearningAccessRelations({
+    new PrismaLearningAccessRelations(withGuardianRelationState({
       user: {
         findMany: async () => [
           { id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] },
@@ -233,7 +241,7 @@ test('the Prisma-backed public seam returns a restricted, verifiable head-teache
           return [{ classId: 5, role: 'head_teacher' }]
         },
       },
-    }),
+    })),
     new PrismaLearningAccessAudit({
       auditLog: {
         create: async (args: any) => {
@@ -286,7 +294,7 @@ test('the Prisma-backed public seam lists authorized classes including zero-stud
   const classQueries: any[] = []
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
-    new PrismaLearningAccessRelations({
+    new PrismaLearningAccessRelations(withGuardianRelationState({
       user: {
         findMany: async (args: any) => {
           actorQueries.push(args)
@@ -303,7 +311,7 @@ test('the Prisma-backed public seam lists authorized classes including zero-stud
           ]
         },
       },
-    }),
+    })),
     new PrismaLearningAccessAudit({
       auditLog: { create: async (args: any) => { auditWrites.push(args); return { id: 61 } } },
     }),
@@ -348,11 +356,11 @@ test('the Prisma class source authorizes actor and classes in one bounded relati
   let userQueries = 0
   const classQueries: any[] = []
   const auditWrites: any[] = []
-  const access = new LearningAccessHandler(new PrismaLearningAccessRelations({
+  const access = new LearningAccessHandler(new PrismaLearningAccessRelations(withGuardianRelationState({
     user: { findMany: async () => { userQueries += 1; return [] } },
     parentChild: { findUnique: async () => null, findMany: async () => [] },
     classTeacher: { findMany: async (args: any) => { classQueries.push(args); return [] } },
-  }), new PrismaLearningAccessAudit({
+  })), new PrismaLearningAccessAudit({
     auditLog: { create: async (args: any) => { auditWrites.push(args); return { id: 62 } } },
   }), UNUSED_RELATION_CHANGES)
   await assert.rejects(access.listAuthorizedClasses({
@@ -375,7 +383,7 @@ test('the Prisma-backed roster lists active students from head-teacher classes a
   const rosterQueries: any[] = []
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
-    new PrismaLearningAccessRelations({
+    new PrismaLearningAccessRelations(withGuardianRelationState({
       user: {
         findMany: async (args: any) => {
           actorQueries.push(args)
@@ -396,7 +404,7 @@ test('the Prisma-backed roster lists active students from head-teacher classes a
           }]
         },
       },
-    }),
+    })),
     new PrismaLearningAccessAudit({
       auditLog: {
         create: async (args: any) => {
@@ -491,7 +499,7 @@ test('subject instructors and assistants are denied until a class-subject assign
   ]) {
     const auditWrites: any[] = []
     const access = new LearningAccessHandler(
-      new PrismaLearningAccessRelations({
+      new PrismaLearningAccessRelations(withGuardianRelationState({
         user: {
           findMany: async () => [
             { id: 21, status: 1, roles: [{ role: { name: 'teacher' } }] },
@@ -500,7 +508,7 @@ test('subject instructors and assistants are denied until a class-subject assign
         },
         parentChild: { findUnique: async () => null, findMany: async () => [] },
         classTeacher: { findMany: async () => [assignment] },
-      }),
+      })),
       new PrismaLearningAccessAudit({
         auditLog: {
           create: async (args: any) => {
@@ -531,7 +539,7 @@ test('subject instructors and assistants are denied until a class-subject assign
 test('a claimed role not held by the actor is denied and marked suspicious in the audit', async () => {
   const auditWrites: any[] = []
   const access = new LearningAccessHandler(
-    new PrismaLearningAccessRelations({
+    new PrismaLearningAccessRelations(withGuardianRelationState({
       user: {
         findMany: async () => [
           { id: 12, status: 1, roles: [{ role: { name: 'student' } }] },
@@ -540,7 +548,7 @@ test('a claimed role not held by the actor is denied and marked suspicious in th
       },
       parentChild: { findUnique: async () => ({ id: 91 }), findMany: async () => [] },
       classTeacher: { findMany: async () => [] },
-    }),
+    })),
     new PrismaLearningAccessAudit({
       auditLog: {
         create: async (args: any) => {

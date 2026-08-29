@@ -83,6 +83,20 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
     })
   }
 
+  async parkNoSubscriber(eventId: string, parkedAt: Date): Promise<void> {
+    await this.store.learningEventOutbox.updateMany({
+      where: { eventId, status: 'pending' },
+      data: { status: 'parked', parkedAt, parkReason: 'no_subscriber', lastError: null },
+    })
+  }
+
+  async restoreNoSubscriberEvents(eventType: LearningCoreEvent['eventType'], availableAt: Date): Promise<void> {
+    await this.store.learningEventOutbox.updateMany({
+      where: { eventType, status: 'parked', parkReason: 'no_subscriber' },
+      data: { status: 'pending', availableAt, parkedAt: null, parkReason: null, lastError: null },
+    })
+  }
+
   async replay(query: LearningEventReplayQuery): Promise<LearningEventReplayResult> {
     const input = this.replayQuery(query)
     const rows = await this.store.learningEventOutbox.findMany({
@@ -147,6 +161,17 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
       if (!isRef(payload.teacherTaskTargetRef, 'teacher-task-target') || !isRef(payload.knowledgePointRef, 'knowledge-point')
         || !isRef(payload.cycleRef, 'teacher-task-follow-up-cycle') || !isRef(payload.attemptRef, 'teacher-task-attempt')
         || !Number.isSafeInteger(payload.attemptNumber) || payload.attemptNumber < 1) throw new UnknownLearningEventError('invalid_lifecycle_payload')
+    } else if (event.eventType === 'periodic-learning-summary.generated.v1') {
+      const payload = event.payload as any
+      if (!payload || payload.schemaVersion !== 1 || !isRef(payload.summaryRef, 'periodic-learning-summary')
+        || !isRef(payload.learnerRef, 'student') || payload.type !== 'stage'
+        || typeof payload.timezone !== 'string' || !payload.timezone
+        || typeof payload.sourceVersion !== 'string' || !payload.sourceVersion
+        || !Number.isSafeInteger(payload.revision) || payload.revision < 1
+        || !['completed', 'insufficient_data'].includes(payload.status)
+        || Number.isNaN(Date.parse(payload.periodStart)) || Number.isNaN(Date.parse(payload.periodEnd))) {
+        throw new UnknownLearningEventError('invalid_periodic_learning_summary_payload')
+      }
     } else if (event.eventType !== 'learning-evidence.recorded.v1' && event.eventType !== 'teacher-task-target.completed.v1') {
       throw new UnknownLearningEventError('unknown_event_type')
     }

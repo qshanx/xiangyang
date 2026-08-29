@@ -86,10 +86,34 @@ export type TeacherTaskFollowUpLifecycleEvent = {
   }
 }
 
+/** A generated summary is safe to park until a real consumer is installed. */
+export type PeriodicLearningSummaryGeneratedEvent = {
+  eventId: string
+  eventType: 'periodic-learning-summary.generated.v1'
+  aggregateRef: string
+  stateVersion: number
+  correlationId: string
+  causationId?: string
+  occurredAt: string
+  payload: {
+    schemaVersion: 1
+    summaryRef: string
+    learnerRef: string
+    type: 'stage'
+    periodStart: string
+    periodEnd: string
+    timezone: string
+    sourceVersion: string
+    revision: number
+    status: 'completed' | 'insufficient_data'
+  }
+}
+
 export type LearningCoreEvent =
   | LearningEvidenceRecordedEvent
   | TeacherTaskTargetCompletedEvent
   | TeacherTaskFollowUpLifecycleEvent
+  | PeriodicLearningSummaryGeneratedEvent
 export type LearningCoreEventType = LearningCoreEvent['eventType']
 export type LearningCoreEventOf<T extends LearningCoreEventType> = Extract<
   LearningCoreEvent,

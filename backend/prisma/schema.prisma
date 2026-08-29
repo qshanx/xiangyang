@@ -79,6 +79,10 @@ model User {
   // 学习体系
   studyRecords         StudyRecord[]
   learningEvidenceRecords LearningEvidenceRecord[]
+  learningEvidenceStream LearningEvidenceStream?
+  periodicLearningSummaryRanges PeriodicLearningSummaryRange[]
+  periodicLearningSummaryJobs PeriodicLearningSummaryJob[]
+  periodicLearningSummaries PeriodicLearningSummary[]
   paperAssessmentAttemptsOperated PaperAssessmentAttempt[] @relation("PaperAssessmentOperator")
   paperAssessmentAttemptsForLearner PaperAssessmentAttempt[] @relation("PaperAssessmentLearner")
   learningAssets              LearningAsset[] @relation("LearningAssetOwner")
@@ -2482,6 +2486,7 @@ model LearningEvidenceRecord {
   id                 Int      @id @default(autoincrement())
   evidenceVersion    Int      @default(1) @map("evidence_version")
   learnerId          Int      @map("learner_id")
+  streamSequence     Int      @map("stream_sequence")
   behaviorType       String   @map("behavior_type") @db.VarChar(40)
   sourceType         String   @map("source_type") @db.VarChar(40)
   sourceRef          String   @map("source_ref") @db.VarChar(200)
@@ -2500,10 +2505,132 @@ model LearningEvidenceRecord {
   learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
 
   @@index([learnerId, occurredAt])
+  @@unique([learnerId, streamSequence])
+  @@index([learnerId, streamSequence])
   @@index([behaviorType, occurredAt])
   @@index([sourceRef])
   @@index([correlationId])
   @@map("learning_evidence_records")
+}
+
+/// Per-learner committed Evidence stream fence. It is private to LearningEvidence.
+model LearningEvidenceStream {
+  learnerId     Int      @id @map("learner_id")
+  nextSequence  Int      @map("next_sequence")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@map("learning_evidence_streams")
+}
+
+/// Logical root for a student's immutable stage-summary revision chain.
+model PeriodicLearningSummaryRange {
+  id                  Int      @id @default(autoincrement())
+  learnerId           Int      @map("learner_id")
+  type                String   @db.VarChar(30)
+  localStart          String   @map("local_start") @db.VarChar(10)
+  localEnd            String   @map("local_end") @db.VarChar(10)
+  timezone            String   @db.VarChar(100)
+  latestSummaryId     Int?     @map("latest_summary_id")
+  latestSourceVersion String?  @map("latest_source_version") @db.VarChar(500)
+  latestRevision      Int      @default(0) @map("latest_revision")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  learner       User                       @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+  latestSummary PeriodicLearningSummary?   @relation("PeriodicSummaryLatest", fields: [latestSummaryId], references: [id], onDelete: Restrict)
+  summaries     PeriodicLearningSummary[]  @relation("PeriodicSummaryRange")
+
+  @@unique([learnerId, type, localStart, localEnd, timezone])
+  @@map("periodic_learning_summary_ranges")
+}
+
+/// Durable request/lease state. A failed row is immutable; retry has a new idempotency key.
+model PeriodicLearningSummaryJob {
+  id              Int       @id @default(autoincrement())
+  jobRef          String    @unique @map("job_ref") @db.VarChar(100)
+  learnerId       Int       @map("learner_id")
+  idempotencyKey  String    @map("idempotency_key") @db.VarChar(200)
+  requestFingerprint String @map("request_fingerprint") @db.Char(64)
+  type            String    @db.VarChar(30)
+  periodStart     DateTime  @map("period_start")
+  periodEnd       DateTime  @map("period_end")
+  localStart      String    @map("local_start") @db.VarChar(10)
+  localEnd        String    @map("local_end") @db.VarChar(10)
+  localDayCount   Int       @map("local_day_count")
+  timezone        String    @db.VarChar(100)
+  correlationId   String    @map("correlation_id") @db.VarChar(100)
+  status          String    @db.VarChar(20)
+  sourceVersion   String?   @map("source_version") @db.VarChar(500)
+  attempts        Int       @default(0)
+  availableAt     DateTime  @default(now()) @map("available_at")
+  leaseUntil      DateTime? @map("lease_until")
+  lastError       String?   @map("last_error") @db.VarChar(200)
+  summaryId       Int?      @map("summary_id")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  learner User                     @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+  summary PeriodicLearningSummary? @relation(fields: [summaryId], references: [id], onDelete: Restrict)
+
+  @@unique([learnerId, idempotencyKey])
+  @@index([status, availableAt, id])
+  @@index([learnerId, localStart, localEnd, timezone])
+  @@map("periodic_learning_summary_jobs")
+}
+
+/// Immutable generated summary. New Evidence creates a successor revision rather than an update.
+model PeriodicLearningSummary {
+  id              Int       @id @default(autoincrement())
+  summaryRef      String    @unique @map("summary_ref") @db.VarChar(100)
+  learnerId       Int       @map("learner_id")
+  rangeId         Int       @map("range_id")
+  type            String    @db.VarChar(30)
+  periodStart     DateTime  @map("period_start")
+  periodEnd       DateTime  @map("period_end")
+  localStart      String    @map("local_start") @db.VarChar(10)
+  localEnd        String    @map("local_end") @db.VarChar(10)
+  timezone        String    @db.VarChar(100)
+  sourceVersion   String    @map("source_version") @db.VarChar(500)
+  evidenceSetHash String    @map("evidence_set_hash") @db.Char(64)
+  generatedAt     DateTime  @map("generated_at")
+  status          String    @db.VarChar(30)
+  revision        Int
+  revisionOfId    Int?      @map("revision_of_id")
+  schemaVersion   Int       @default(1) @map("schema_version")
+  contentHash     String    @map("content_hash") @db.Char(64)
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  learner          User                          @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+  range            PeriodicLearningSummaryRange  @relation("PeriodicSummaryRange", fields: [rangeId], references: [id], onDelete: Restrict)
+  latestForRanges  PeriodicLearningSummaryRange[] @relation("PeriodicSummaryLatest")
+  revisionOf       PeriodicLearningSummary?      @relation("PeriodicLearningSummaryRevision", fields: [revisionOfId], references: [id], onDelete: Restrict)
+  revisions        PeriodicLearningSummary[]     @relation("PeriodicLearningSummaryRevision")
+  snapshots        PeriodicLearningRoleSnapshot[]
+  jobs             PeriodicLearningSummaryJob[]
+
+  @@unique([rangeId, revision])
+  @@unique([learnerId, type, localStart, localEnd, timezone, evidenceSetHash])
+  @@index([learnerId, generatedAt])
+  @@map("periodic_learning_summaries")
+}
+
+/// Immutable role-specific copy; payload is never dynamically recropped during reads.
+model PeriodicLearningRoleSnapshot {
+  id            Int      @id @default(autoincrement())
+  summaryId     Int      @map("summary_id")
+  audience      String   @db.VarChar(20)
+  schemaVersion Int      @default(1) @map("schema_version")
+  status        String   @db.VarChar(30)
+  payload       Json
+  contentHash   String   @map("content_hash") @db.Char(64)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  summary PeriodicLearningSummary @relation(fields: [summaryId], references: [id], onDelete: Restrict)
+
+  @@unique([summaryId, audience])
+  @@map("periodic_learning_role_snapshots")
 }
 
 /// OCR intake only. It is intentionally separate from append-only LearningEvidence;

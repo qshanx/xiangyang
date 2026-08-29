@@ -30,6 +30,10 @@ export class InProcessLearningEvents implements LearningEvents, LearningEventPub
     for (const subscriber of subscribers) await subscriber(event)
   }
 
+  hasSubscribers(eventType: LearningCoreEventType): boolean {
+    return Boolean(this.subscribers.get(eventType)?.size)
+  }
+
   async replay(_query: LearningEventReplayQuery): Promise<LearningEventReplayResult> {
     // In-process delivery intentionally has no durable event log. The production
     // replay reader is injected with the persisted outbox by the #23 runtime.

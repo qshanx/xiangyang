@@ -6,6 +6,30 @@ import type { LearnerPracticeItem, LearnerPracticeKind } from './learner-practic
 import type { LearnerSyncPracticeCourse } from './learner-sync-practice-projection'
 import type { GuardianWrongQuestionSummary } from './guardian-wrong-question-summary-projection'
 
+export type PeriodicSummaryProjectionAudience = 'student' | 'guardian' | 'teacher'
+export type PeriodicSummaryHistoryProjectionQuery = {
+  view: 'periodic_learning_summary_history'
+  actor: ActorContext
+  learnerRef: string
+  cursor?: string
+  limit?: number
+  context: LearningAccessContext
+}
+export type PeriodicSummaryDetailProjectionQuery = {
+  view: 'periodic_learning_summary_detail'
+  actor: ActorContext
+  learnerRef: string
+  summaryRef: string
+  context: LearningAccessContext
+}
+export type PeriodicSummaryRevisionsProjectionQuery = {
+  view: 'periodic_learning_summary_revisions'
+  actor: ActorContext
+  learnerRef: string
+  summaryRef: string
+  context: LearningAccessContext
+}
+
 export type LearningProjectionStage =
   | 'insufficient_data'
   | 'needs_reinforcement'
@@ -79,6 +103,9 @@ export type LearningProjectionQuery =
   | GuardianLearningOverviewProjectionQuery
   | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
+  | PeriodicSummaryHistoryProjectionQuery
+  | PeriodicSummaryDetailProjectionQuery
+  | PeriodicSummaryRevisionsProjectionQuery
 
 export type LearningProjectionActivity = {
   tutorAnswers: number
@@ -249,6 +276,23 @@ export type LearningProjectionResult =
   | GuardianLearningOverviewProjection
   | GuardianWrongQuestionSummaryProjection
   | TeacherWorklistProjection
+  | PeriodicSummaryHistoryProjection
+  | PeriodicSummaryDetailProjection
+  | PeriodicSummaryRevisionsProjection
+
+export type PeriodicSummaryCard = {
+  summaryRef: string
+  generatedAt: string
+  revision: number
+  status: 'completed' | 'insufficient_data'
+  localStart: string
+  localEnd: string
+  timezone: string
+  payload: Record<string, unknown>
+}
+export type PeriodicSummaryHistoryProjection = { view: 'periodic_learning_summary_history'; scope: 'learner_full' | 'guardian_summary' | 'instructor_summary'; learnerRef: string; accessAuditRef: string; items: PeriodicSummaryCard[]; nextCursor: string | null }
+export type PeriodicSummaryDetailProjection = { view: 'periodic_learning_summary_detail'; scope: 'learner_full' | 'guardian_summary' | 'instructor_summary'; learnerRef: string; accessAuditRef: string; summary: PeriodicSummaryCard }
+export type PeriodicSummaryRevisionsProjection = { view: 'periodic_learning_summary_revisions'; scope: 'learner_full' | 'guardian_summary' | 'instructor_summary'; learnerRef: string; accessAuditRef: string; revisions: Array<Omit<PeriodicSummaryCard, 'payload'>> }
 
 export interface LearningProjection {
   read(query: LearningProjectionQuery): Promise<LearningProjectionResult>

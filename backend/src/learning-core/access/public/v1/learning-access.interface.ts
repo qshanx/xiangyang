@@ -8,6 +8,7 @@ export type LearningAccessCapability =
   | 'guardian_wrong_question_summary.read'
   | 'parent_task_summary.read'
   | 'family_agreement.read'
+  | 'periodic_learning_summary.read'
   | 'teacher_class_context.read'
   | 'teacher_task.assign'
   | 'teacher_task.cancel'
