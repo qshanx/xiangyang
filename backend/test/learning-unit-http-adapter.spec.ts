@@ -788,7 +788,8 @@ test('student reinforcement HTTP Adapter forwards only canonical task and knowle
   } as unknown as LearningUnit
   const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
   const req = { user: { id: 8 }, headers: { 'x-request-id': 'reinforce-read', 'idempotency-key': 'reinforce-write', 'x-correlation-id': 'reinforce-cycle' } }
-  await controller.readReinforcementPracticeQuestions('41', '77', '5', req)
+  const headers: Record<string, string> = {}
+  await controller.readReinforcementPracticeQuestions('41', { taskId: '77', knowledgePointId: '5' }, req, { setHeader(name, value) { headers[name] = value } })
   await controller.submitReinforcementPractice('41', {
     taskId: 77, knowledgePointId: 5,
     answers: [{ questionId: 31, answer: 'A' }, { questionId: 32, answer: 'B' }, { questionId: 33, answer: 'C' }],
@@ -797,7 +798,10 @@ test('student reinforcement HTTP Adapter forwards only canonical task and knowle
   assert.deepEqual(calls[0][1].taskRef, 'daily-task:77')
   assert.deepEqual(calls[0][1].knowledgePointRef, 'knowledge-point:5')
   assert.deepEqual(calls[1][1].responses.map((item: any) => item.questionRef), ['question:31', 'question:32', 'question:33'])
-  await assert.rejects(controller.readReinforcementPracticeQuestions('041', '77', '5', req), /规范正整数/)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  await assert.rejects(controller.readReinforcementPracticeQuestions('041', { taskId: '77', knowledgePointId: '5' }, req, { setHeader() {} }), /规范正整数/)
+  await assert.rejects(controller.readReinforcementPracticeQuestions('41', { taskId: '77', knowledgePointId: '5', lessonId: '41' }, req, { setHeader() {} }), /参数无效/)
+  await assert.rejects(controller.readReinforcementPracticeQuestions('41', { taskId: '77', knowledgePointId: '5' }, { ...req, headers: { ...req.headers, 'content-length': '1' } }, { setHeader() {} }), /不接受请求体/)
   assert.equal(calls.length, 2)
 })
 
