@@ -32,6 +32,8 @@ export interface ClassTeachingReviewLearnerInputSource {
   capture(query: ClassTeachingReviewLearnerInputQuery): Promise<ClassTeachingReviewLearnerInputManifest>
 }
 
+type ClassTeachingReviewEvidenceReader = Pick<PeriodicSummaryEvidenceReader, 'querySnapshot'>
+
 type FrozenLearnerInput = {
   learnerRef: `student:${number}`
   sourceVersion: string
@@ -44,7 +46,7 @@ type FrozenLearnerInput = {
 
 /** PeriodicSummary-owned EvidenceReader adapter. Callers must first hold #179's roster capture. */
 export class PeriodicSummaryClassTeachingReviewLearnerInputSource implements ClassTeachingReviewLearnerInputSource {
-  constructor(private readonly evidence: PeriodicSummaryEvidenceReader) {}
+  constructor(private readonly evidence: ClassTeachingReviewEvidenceReader) {}
 
   async capture(query: ClassTeachingReviewLearnerInputQuery): Promise<ClassTeachingReviewLearnerInputManifest> {
     this.validate(query)
