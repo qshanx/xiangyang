@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common'
+import { Body, Controller, Get, Header, Inject, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common'
 import {
   INTERVENTION,
   LEARNING_ACCESS,
@@ -18,6 +18,7 @@ import {
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
+import { GUARDIAN_GUIDANCE, type GuardianGuidance } from '../guardian-guidance/public/v1'
 
 @ActiveRole('parent')
 @Controller('parent')
@@ -27,6 +28,7 @@ export class ParentLearningController {
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
     @Inject(LEARNING_PLAN) private readonly plan: LearningPlan,
+    @Inject(GUARDIAN_GUIDANCE) private readonly guidance: GuardianGuidance,
   ) {}
 
   @Get('children')
@@ -46,6 +48,40 @@ export class ParentLearningController {
         gradeName: '',
         accessMode: learner.accessMode,
       }))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('children/:childId/ai-guidance')
+  @Header('Cache-Control', 'private, no-store')
+  async getAiGuidance(@Param('childId', ParseIntPipe) childId: number, @Req() req: any) {
+    try {
+      this.assertRole(req, 'parent')
+      const learnerRef = `student:${childId}`
+      const overview = await this.projection.read({
+        view: 'guardian_learning_overview',
+        actor: { actorId: `parent:${req.user.id}`, role: 'parent' },
+        learnerRef,
+        context: learningCoreHttpContext(req),
+      })
+      if (
+        overview.view !== 'guardian_learning_overview'
+        || overview.scope !== 'guardian_summary'
+        || overview.learnerRef !== learnerRef
+      ) throw new LearningCoreError('dependency_unavailable', '家长学习概览返回无效')
+      return await this.guidance.read({
+        guardianId: req.user.id,
+        learnerId: childId,
+        safeInput: {
+          pendingTasks: overview.summary.pendingTasks,
+          completedTasks: overview.summary.completedTasks,
+          initialMasteryCount: overview.summary.initialMasteryCount,
+          weakKnowledgePointNames: overview.weakKnowledgePoints
+            .slice(0, 3)
+            .map(point => point.displayName),
+        },
+      })
     } catch (error) {
       throwLearningCoreHttpException(error)
     }
