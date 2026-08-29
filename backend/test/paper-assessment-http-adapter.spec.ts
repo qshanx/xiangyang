@@ -74,3 +74,19 @@ test('student reviewed routes submit only opaque candidate suggestions and use p
     { message: '必须提供有效的 Idempotency-Key' },
   )
 })
+
+test('student candidate-review adapter submits only an opaque candidate ref with CAS version', async () => {
+  let received: any
+  const controller = new StudentPaperAssessmentController({ execute: async command => { received = command; return { attemptRef: 'paper-assessment:11', candidateRef: 'ocr-candidate:1', candidateVersion: 2, selectionInvalidated: false } as any }, async *stream() {} } as unknown as LearningUnit)
+  const headers: Record<string, string> = {}
+  await controller.reviewCandidate(11, 'ocr-candidate:1', {
+    expectedCandidateVersion: 1, text: '核对后的题面', options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }], answer: 'A',
+  }, request, { setHeader: (name, value) => { headers[name] = value } })
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.deepEqual(received, {
+    type: 'review_paper_assessment_candidate', actor: { actorId: 'student:8', role: 'student' }, attemptRef: 'paper-assessment:11', candidateRef: 'ocr-candidate:1',
+    expectedCandidateVersion: 1, text: '核对后的题面', options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }], answer: 'A',
+    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt },
+  })
+  assert.equal(JSON.stringify(received).match(/question(Id|Ref)|correctAnswer/), null)
+})

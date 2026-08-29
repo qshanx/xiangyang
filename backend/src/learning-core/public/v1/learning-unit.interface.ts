@@ -111,12 +111,15 @@ export type PaperAssessmentProjection = {
   view: 'paper_assessment'
   attemptRef: string
   unitRef: string
+  candidateVersion: number
   state: 'ocr_pending' | 'review_required' | 'ocr_failed' | 'confirmed'
   candidates: Array<{
     candidateRef: string
     text: string
     clarity: 'clear' | 'needs_review'
     page?: number
+    options?: Array<{ label: string; content: string }>
+    answer?: string
     suggestions: Array<{
       suggestionRef: string
       sourceLabel: string
@@ -153,6 +156,26 @@ export type ConfirmReviewedPaperAssessmentCommand = {
   actor: ActorContext
   context: CommandContext
   attemptRef: string
+}
+
+/** Student-owned correction of one OCR candidate; opaque refs only, never a question identity. */
+export type ReviewPaperAssessmentCandidateCommand = {
+  type: 'review_paper_assessment_candidate'
+  actor: ActorContext
+  context: CommandContext
+  attemptRef: string
+  candidateRef: string
+  expectedCandidateVersion: number
+  text: string
+  options?: Array<{ label: string; content: string }>
+  answer: string
+}
+
+export type PaperAssessmentCandidateReview = {
+  attemptRef: string
+  candidateRef: string
+  candidateVersion: number
+  selectionInvalidated: boolean
 }
 
 export type PaperAssessmentOutcome = MicroAssessmentOutcome & {
@@ -556,6 +579,7 @@ export interface LearningUnit {
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
   execute(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
+  execute(command: ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentCandidateReview>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>

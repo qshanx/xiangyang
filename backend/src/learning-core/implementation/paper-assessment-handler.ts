@@ -9,6 +9,8 @@ import {
   type PaperAssessmentProjection,
   type PaperAssessmentQuery,
   type PreparePaperAssessmentCommand,
+  type ReviewPaperAssessmentCandidateCommand,
+  type PaperAssessmentCandidateReview,
   type SelectReviewedPaperAssessmentCommand,
 } from '../public/v1'
 import type {
@@ -140,6 +142,7 @@ export class PaperAssessmentHandler {
         answer: command.choices[index].answer.trim(),
       })),
       knowledgePointRefs: [...new Set(fixed.items.map(item => item.primaryKnowledgePointRef))],
+      candidateVersion: attempt.candidateVersion,
     })
     return { attemptRef: saved.attemptRef, selectionRef: saved.reviewedSelection!.selectionRef, selectedCount: 3 }
   }
@@ -151,8 +154,10 @@ export class PaperAssessmentHandler {
     if (!selection) throw new LearningCoreError('invalid_state', '请先完成三题选择')
     if (!this.selectionGrader) throw new LearningCoreError('dependency_unavailable', '试卷题目判分服务暂不可用')
     const payloadHash = this.hash({ attemptRef: attempt.attemptRef, selectionRef: selection.selectionRef, responses: selection.responses, confirmedByRef: command.actor.actorId })
-    const claimed = await this.attempts.claimConfirmation({
+    const claimed = await this.attempts.claimReviewedConfirmation({
       attemptRef: attempt.attemptRef,
+      expectedCandidateVersion: attempt.candidateVersion,
+      expectedReviewedSelection: selection,
       idempotencyKey: command.context.idempotencyKey,
       payloadHash,
       confirmedByRef: command.actor.actorId,
@@ -199,6 +204,28 @@ export class PaperAssessmentHandler {
     }), outcome)
   }
 
+  async reviewCandidate(command: ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentCandidateReview> {
+    this.validateCandidateReview(command)
+    const attempt = await this.requireStudentAttempt(command)
+    const text = this.normalizeCandidateText(command.text)
+    const options = command.options?.map(option => ({ label: this.normalizeCandidateText(option.label), content: this.normalizeCandidateText(option.content) }))
+    const answer = this.normalizeCandidateText(command.answer)
+    const payloadHash = this.hash({ attemptRef: attempt.attemptRef, candidateRef: command.candidateRef, expectedCandidateVersion: command.expectedCandidateVersion, text, options: options || null, answer })
+    const saved = await this.attempts.reviewCandidate({
+      attemptRef: attempt.attemptRef,
+      candidateRef: command.candidateRef,
+      expectedCandidateVersion: command.expectedCandidateVersion,
+      text,
+      ...(options ? { options } : {}),
+      answer,
+      idempotencyKey: command.context.idempotencyKey,
+      payloadHash,
+    })
+    const receipt = saved.candidateReviewReceipts?.find(item => item.idempotencyKey === command.context.idempotencyKey)
+    if (!receipt || receipt.payloadHash !== payloadHash) throw new LearningCoreError('invalid_state', '试卷候选核对状态不完整')
+    return { attemptRef: saved.attemptRef, candidateRef: receipt.candidateRef, candidateVersion: receipt.candidateVersion, selectionInvalidated: receipt.selectionInvalidated }
+  }
+
   async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection> {
     if (query.actor.role !== 'student' || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
       || !isCanonicalNumericLearningRef(query.attemptRef, 'paper-assessment')) {
@@ -214,6 +241,8 @@ export class PaperAssessmentHandler {
         text: candidate.text,
         clarity: this.clarity(candidate.confidence),
         ...(candidate.page === undefined ? {} : { page: candidate.page }),
+        ...(candidate.options ? { options: candidate.options.map(option => ({ ...option })) } : {}),
+        ...(candidate.answer ? { answer: candidate.answer } : {}),
         suggestions: await this.suggest(attempt, candidate),
       })))
       : []
@@ -221,6 +250,7 @@ export class PaperAssessmentHandler {
       view: 'paper_assessment',
       attemptRef: attempt.attemptRef,
       unitRef: attempt.unitRef,
+      candidateVersion: attempt.candidateVersion,
       state: attempt.confirmation?.state === 'confirmed'
         ? 'confirmed'
         : attempt.ocr.status === 'pending'
@@ -283,7 +313,19 @@ export class PaperAssessmentHandler {
     }
   }
 
-  private async requireStudentAttempt(command: SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentAttempt> {
+  private validateCandidateReview(command: ReviewPaperAssessmentCandidateCommand): void {
+    if (command.actor.role !== 'student' || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+      || !isCanonicalNumericLearningRef(command.attemptRef, 'paper-assessment')
+      || !/^ocr-candidate:[1-9]\d*$/.test(command.candidateRef)
+      || !Number.isSafeInteger(command.expectedCandidateVersion) || command.expectedCandidateVersion < 1
+      || !command.context.idempotencyKey.trim() || !this.boundedText(command.text, 4000) || !this.boundedText(command.answer, 4000)
+      || (command.options !== undefined && (!Array.isArray(command.options) || command.options.length < 2 || command.options.length > 8
+        || command.options.some(option => !this.boundedText(option?.label, 10) || !this.boundedText(option?.content, 4000))))) {
+      throw new LearningCoreError('invalid_command', '试卷候选核对请求格式错误')
+    }
+  }
+
+  private async requireStudentAttempt(command: SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentAttempt> {
     const attempt = await this.attempts.find(command.attemptRef)
     if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
     if (attempt.learnerRef !== command.actor.actorId) throw new LearningCoreError('forbidden', '学生只能操作自己的试卷')
@@ -335,6 +377,9 @@ export class PaperAssessmentHandler {
   }
 
   private codePointLength(value: string) { return Array.from(value).length }
+
+  private normalizeCandidateText(value: string) { return value.normalize('NFKC').replace(/\s+/gu, ' ').trim() }
+  private boundedText(value: unknown, max: number) { return typeof value === 'string' && this.normalizeCandidateText(value).length > 0 && this.codePointLength(this.normalizeCandidateText(value)) <= max }
 
   private async suggest(attempt: PaperAssessmentAttempt, candidate: PaperAssessmentAttempt['ocr']['candidates'][number]) {
     if (!this.questionSuggestions) throw new LearningCoreError('dependency_unavailable', '试卷题目匹配服务暂不可用')

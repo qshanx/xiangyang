@@ -106,3 +106,32 @@ test('Prisma paper confirmation maps a uniqueness race to a stable conflict', as
     (error: any) => error?.code === 'idempotency_conflict',
   )
 })
+
+test('Prisma reviewed claim CAS binds selection_ready and the exact candidate snapshot', async () => {
+  const selection = {
+    selectionRef: `question-selection:${'a'.repeat(40)}`,
+    responses: [{ candidateRef: 'ocr-candidate:1', questionRef: 'question:1', answer: 'A' }],
+    knowledgePointRefs: ['knowledge-point:3'], candidateVersion: 2,
+  }
+  const persisted = Object.assign(row(), {
+    state: 'selection_ready',
+    ocrCandidates: { candidates: [{ candidateRef: 'ocr-candidate:1', text: '题目' }], candidateVersion: 2, candidateReviewReceipts: [], reviewedSelection: selection },
+  })
+  let capturedWhere: any
+  const store = new PrismaPaperAssessmentAttemptStore({
+    paperAssessmentAttempt: {
+      findUnique: async () => ({ ...persisted }),
+      create: async () => persisted,
+      update: async () => persisted,
+      updateMany: async ({ where, data }: any) => { capturedWhere = where; Object.assign(persisted, data); return { count: 1 } },
+    },
+  })
+  await store.claimReviewedConfirmation({
+    attemptRef: 'paper-assessment:1', expectedCandidateVersion: 2, expectedReviewedSelection: selection,
+    idempotencyKey: 'reviewed-claim', payloadHash: 'a'.repeat(64), confirmedByRef: 'student:8',
+  })
+  assert.deepEqual(capturedWhere, {
+    id: 1, state: 'selection_ready', confirmationIdempotencyKey: null,
+    ocrCandidates: { equals: persisted.ocrCandidates },
+  })
+})

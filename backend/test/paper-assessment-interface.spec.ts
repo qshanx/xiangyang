@@ -52,7 +52,7 @@ test('student can safely re-read their OCR candidates and lesson-scoped reviewed
   })
 
   assert.deepEqual(projection, {
-    view: 'paper_assessment', attemptRef: 'paper-assessment:1', unitRef: 'lesson:41', state: 'review_required',
+    view: 'paper_assessment', attemptRef: 'paper-assessment:1', unitRef: 'lesson:41', candidateVersion: 1, state: 'review_required',
     candidates: [{ candidateRef: 'ocr-candidate:1', text: '计算 1 + 1', clarity: 'clear', page: 1, suggestions: [{
       suggestionRef: projection.candidates[0].suggestions[0].suggestionRef,
       sourceLabel: '已审核校本题库', type: 'choice', stem: '计算 1 + 1', options: [{ label: 'A', content: '2' }, { label: 'B', content: '3' }],
@@ -143,7 +143,7 @@ test('a finalize failure resumes the claimed confirmation without a second evide
   const base = new InMemoryPaperAssessmentAttemptStore()
   let failFinalize = true
   const attempts: PaperAssessmentAttemptStore = {
-    begin: request => base.begin(request), completeOcr: request => base.completeOcr(request), failOcr: request => base.failOcr(request), find: ref => base.find(ref), recordReviewedSelection: request => base.recordReviewedSelection(request), claimConfirmation: request => base.claimConfirmation(request),
+    begin: request => base.begin(request), completeOcr: request => base.completeOcr(request), failOcr: request => base.failOcr(request), find: ref => base.find(ref), reviewCandidate: request => base.reviewCandidate(request), recordReviewedSelection: request => base.recordReviewedSelection(request), claimConfirmation: request => base.claimConfirmation(request), claimReviewedConfirmation: request => base.claimReviewedConfirmation(request),
     finalizeConfirmation: async request => { if (failFinalize) { failFinalize = false; throw new Error('transient_finalize_failure') }; return base.finalizeConfirmation(request) },
   }
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, { paperAssessmentAttempts: attempts, paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [] }), evidence, microAssessmentGrader: { grade: async request => ({ items: request.responses.map(response => ({ ...response, correct: true })) }) } })
@@ -186,8 +186,25 @@ test('reviewed selection fixes three server-owned questions and safe confirmatio
   const [firstSelection, replayedSelection] = await Promise.all([learningUnit.execute(command), learningUnit.execute(command)])
   assert.deepEqual(replayedSelection, firstSelection)
   assert.match(firstSelection.selectionRef, /^question-selection:/)
-  questions[0].reviewStatus = 'retired'
-  questions[0].correctAnswer = 'B'
+  const review = {
+    type: 'review_paper_assessment_candidate' as const, actor: command.actor, context: { ...context, idempotencyKey: 'candidate-review' },
+    attemptRef: prepared.attemptRef, candidateRef: 'ocr-candidate:1', expectedCandidateVersion: 1,
+    text: '  题目　1 ', options: [{ label: 'A', content: ' 对 ' }, { label: 'B', content: '错' }], answer: ' A ',
+  }
+  const reviewed = await learningUnit.execute(review)
+  assert.deepEqual(reviewed, { attemptRef: prepared.attemptRef, candidateRef: 'ocr-candidate:1', candidateVersion: 2, selectionInvalidated: true })
+  assert.deepEqual(await learningUnit.execute(review), reviewed)
+  await assert.rejects(() => learningUnit.execute({ ...review, text: '不同题面' }), { message: '试卷候选核对幂等键与已有提交冲突' })
+  await assert.rejects(() => learningUnit.execute({ ...review, actor: { actorId: 'student:9', role: 'student' }, context: { ...review.context, idempotencyKey: 'other-candidate-review' } }), { message: '学生只能操作自己的试卷' })
+  await assert.rejects(() => learningUnit.execute({ ...review, context: { ...review.context, idempotencyKey: 'stale-candidate-review' } }), { message: '试卷候选版本已变化，请重新读取' })
+  await assert.rejects(() => learningUnit.execute({ type: 'confirm_reviewed_paper_assessment', actor: command.actor, context: { ...context, idempotencyKey: 'confirm-invalidated' }, attemptRef: prepared.attemptRef }), { message: '请先完成三题选择' })
+  assert.deepEqual(await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef }), { records: [] })
+  const editedProjection = await learningUnit.read({ view: 'paper_assessment', actor: command.actor, attemptRef: prepared.attemptRef, context: { requestId: 'reviewed-read-2', correlationId: 'paper-cycle-1', occurredAt: context.occurredAt } })
+  assert.equal(editedProjection.candidateVersion, 2)
+  assert.deepEqual(editedProjection.candidates[0].options, [{ label: 'A', content: '对' }, { label: 'B', content: '错' }])
+  assert.equal(editedProjection.candidates[0].answer, 'A')
+  const reselected = await learningUnit.execute({ ...command, context: { ...command.context, idempotencyKey: 'reviewed-selection-after-edit' }, choices: editedProjection.candidates.map(candidate => ({ candidateRef: candidate.candidateRef, suggestionRef: candidate.suggestions[0].suggestionRef, answer: candidate.answer || 'A' })) })
+  assert.equal(reselected.selectedCount, 3)
   const legacy = {
     type: 'confirm_paper_assessment' as const, actor: command.actor, context: { ...context, idempotencyKey: 'legacy-after-selection' }, attemptRef: prepared.attemptRef,
     responses: [{ questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'A' }, { questionRef: 'question:3', answer: 'A' }],
@@ -211,4 +228,34 @@ test('reviewed selection fixes three server-owned questions and safe confirmatio
   assert.equal(first.assessment.correct, 3)
   assert.deepEqual(first.assessment.items.map(item => item.questionRef), ['question:1', 'question:2', 'question:3'])
   assert.equal((await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef })).records.length, 1)
+  await assert.rejects(() => learningUnit.execute({ ...review, context: { ...review.context, idempotencyKey: 'after-confirm-review' }, expectedCandidateVersion: 2 }), { message: '试卷当前不能核对候选' })
+})
+
+test('reviewed confirmation claim is mutually exclusive with candidate edits', async () => {
+  const start = async (store: InMemoryPaperAssessmentAttemptStore, key: string) => {
+    const attempt = (await store.begin({
+      operatorRef: 'student:8', learnerRef: 'student:8', unitRef: 'lesson:41', source: 'student_self_upload', authorizationScope: 'self',
+      upload: { ...upload, storageKey: `${key}.png`, contentHash: key.padEnd(64, 'a').slice(0, 64) }, idempotencyKey: key, payloadHash: 'b'.repeat(64),
+    })).attempt
+    await store.completeOcr({ attemptRef: attempt.attemptRef, candidates: [{ candidateRef: 'ocr-candidate:1', text: '题目 1' }] })
+    const selection = { selectionRef: `question-selection:${'c'.repeat(40)}`, responses: [{ candidateRef: 'ocr-candidate:1', questionRef: 'question:1', answer: 'A' }, { candidateRef: 'ocr-candidate:2', questionRef: 'question:2', answer: 'A' }, { candidateRef: 'ocr-candidate:3', questionRef: 'question:3', answer: 'A' }], knowledgePointRefs: ['knowledge-point:3'], candidateVersion: 1 }
+    const prepared = await store.recordReviewedSelection({ attemptRef: attempt.attemptRef, ...selection })
+    return { attemptRef: attempt.attemptRef, selection: prepared.reviewedSelection! }
+  }
+  const editWins = new InMemoryPaperAssessmentAttemptStore()
+  const first = await start(editWins, 'interleave-edit')
+  await editWins.reviewCandidate({ attemptRef: first.attemptRef, candidateRef: 'ocr-candidate:1', expectedCandidateVersion: 1, text: '修订题面', answer: 'A', idempotencyKey: 'edit-wins', payloadHash: 'd'.repeat(64) })
+  await assert.rejects(
+    () => editWins.claimReviewedConfirmation({ attemptRef: first.attemptRef, expectedCandidateVersion: 1, expectedReviewedSelection: first.selection, idempotencyKey: 'confirm-late', payloadHash: 'e'.repeat(64), confirmedByRef: 'student:8' }),
+    { message: '试卷三题选择已失效，请重新选择' },
+  )
+  assert.equal((await editWins.find(first.attemptRef))!.confirmation, undefined)
+
+  const confirmWins = new InMemoryPaperAssessmentAttemptStore()
+  const second = await start(confirmWins, 'interleave-confirm')
+  await confirmWins.claimReviewedConfirmation({ attemptRef: second.attemptRef, expectedCandidateVersion: 1, expectedReviewedSelection: second.selection, idempotencyKey: 'confirm-wins', payloadHash: 'f'.repeat(64), confirmedByRef: 'student:8' })
+  await assert.rejects(
+    () => confirmWins.reviewCandidate({ attemptRef: second.attemptRef, candidateRef: 'ocr-candidate:1', expectedCandidateVersion: 1, text: '不应写入', answer: 'A', idempotencyKey: 'edit-late', payloadHash: '1'.repeat(64) }),
+    { message: '试卷当前不能核对候选' },
+  )
 })

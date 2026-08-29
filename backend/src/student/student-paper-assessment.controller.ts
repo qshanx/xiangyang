@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
 import { LEARNING_UNIT, LearningCoreError, type LearningUnit } from '../learning-core/public/v1'
 import { learningCoreCommandHttpContext, learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
@@ -7,6 +7,7 @@ import { PaperAssessmentConfirmDto } from '../learning-core/adapters/http/paper-
 import { paperAssessmentContentHash, paperAssessmentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { PaperAssessmentReviewedSelectionDto } from '../learning-core/adapters/http/paper-assessment-reviewed-selection.dto'
+import { PaperAssessmentCandidateReviewDto } from '../learning-core/adapters/http/paper-assessment-candidate-review.dto'
 
 type NoStoreResponse = { setHeader(name: string, value: string): void }
 
@@ -74,6 +75,25 @@ export class StudentPaperAssessmentController {
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
         context: requiredLearningCoreCommandHttpContext(req),
         attemptRef: `paper-assessment:${attemptId}`,
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Patch('paper-assessments/:attemptId/candidates/:candidateRef/review')
+  async reviewCandidate(@Param('attemptId', ParseIntPipe) attemptId: number, @Param('candidateRef') candidateRef: string, @Body() body: PaperAssessmentCandidateReviewDto, @Req() req: any, @Res({ passthrough: true }) response: NoStoreResponse) {
+    try {
+      const result = await this.learningUnit.execute({
+        type: 'review_paper_assessment_candidate',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: requiredLearningCoreCommandHttpContext(req),
+        attemptRef: `paper-assessment:${attemptId}`,
+        candidateRef,
+        expectedCandidateVersion: body.expectedCandidateVersion,
+        text: body.text,
+        ...(body.options ? { options: body.options.map(option => ({ label: option.label, content: option.content })) } : {}),
+        answer: body.answer,
       })
       response.setHeader('Cache-Control', 'private, no-store')
       return result
