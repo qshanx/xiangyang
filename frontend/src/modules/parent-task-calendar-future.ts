@@ -72,14 +72,34 @@ export function decodeParentFutureCalendarPage(value: unknown, overdue = false):
 type FutureContext = { activeRole: string; learnerId: number | null }
 type FutureLoad = (input: { learnerId: number; signal: AbortSignal }) => Promise<unknown>
 type FuturePageLoad = (input: { learnerId: number; futureScope: string; localDate?: string; cursor?: string; signal: AbortSignal }) => Promise<unknown>
+type FutureCalendarOptions = { onAccessRevoked?: () => void }
 
-export function createParentFutureCalendarResource(load: FutureLoad, loadDay: FuturePageLoad, loadOverdue: FuturePageLoad) {
+function responseStatus(error: unknown): number | null {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status
+  return typeof status === 'number' ? status : null
+}
+
+function responseCode(error: unknown): string | null {
+  const code = (error as { response?: { data?: { errorCode?: unknown } } } | null)?.response?.data?.errorCode
+  return typeof code === 'string' ? code : null
+}
+
+function accessRevoked(error: unknown) {
+  const status = responseStatus(error)
+  return status === 401 || status === 403
+}
+
+function staleScope(error: unknown) {
+  return responseStatus(error) === 409 && responseCode(error) === 'invalid_state'
+}
+
+export function createParentFutureCalendarResource(load: FutureLoad, loadDay: FuturePageLoad, loadOverdue: FuturePageLoad, options: FutureCalendarOptions = {}) {
   const overview = ref<ParentFutureCalendar | null>(null)
-  const loading = ref(false); const failed = ref(false)
+  const loading = ref(false); const failed = ref(false); const revoked = ref(false)
   const detail = ref<{ kind: 'day' | 'overdue'; localDate?: string; items: ParentFutureCalendarItem[]; nextCursor: string | null } | null>(null)
   const detailLoading = ref(false); const detailFailed = ref(false)
   let overviewAbort: AbortController | undefined; let detailAbort: AbortController | undefined; let overviewRun = 0; let detailRun = 0; let contextKey = ''
-  const clear = () => { overviewAbort?.abort(); detailAbort?.abort(); ++overviewRun; ++detailRun; contextKey = ''; overview.value = null; loading.value = false; failed.value = false; detail.value = null; detailLoading.value = false; detailFailed.value = false }
+  const clear = () => { overviewAbort?.abort(); detailAbort?.abort(); ++overviewRun; ++detailRun; contextKey = ''; overview.value = null; loading.value = false; failed.value = false; revoked.value = false; detail.value = null; detailLoading.value = false; detailFailed.value = false }
   const unsubscribe = subscribeSessionEpoch(clear)
   const valid = (context: FutureContext) => context.activeRole === 'parent' && Number.isSafeInteger(context.learnerId) && context.learnerId !== null && context.learnerId > 0
   const key = (context: FutureContext, epoch: number) => `${epoch}|${context.activeRole}|${context.learnerId}`
@@ -92,8 +112,15 @@ export function createParentFutureCalendarResource(load: FutureLoad, loadDay: Fu
       if (!result) throw new Error('future_calendar_decode')
       if (current !== overviewRun || controller.signal.aborted || contextKey !== requestKey || !isSessionEpochCurrent(epoch)) return
       overview.value = result
-    } catch {
-      if (current === overviewRun && !controller.signal.aborted && contextKey === requestKey && isSessionEpochCurrent(epoch)) { overview.value = null; failed.value = true }
+    } catch (error) {
+      if (current === overviewRun && !controller.signal.aborted && contextKey === requestKey && isSessionEpochCurrent(epoch)) {
+        overview.value = null
+        if (accessRevoked(error)) {
+          clear()
+          revoked.value = true
+          options.onAccessRevoked?.()
+        } else failed.value = true
+      }
     } finally { if (current === overviewRun) loading.value = false }
   }
   async function loadDetail(context: FutureContext, kind: 'day' | 'overdue', localDate?: string, cursor?: string) {
@@ -108,9 +135,19 @@ export function createParentFutureCalendarResource(load: FutureLoad, loadDay: Fu
       if (!page) throw new Error('future_calendar_decode')
       if (current !== detailRun || controller.signal.aborted || contextKey !== key(context, epoch) || overview.value?.futureScope !== currentOverview.futureScope || !isSessionEpochCurrent(epoch)) return
       detail.value = { kind, ...(localDate ? { localDate } : {}), items: cursor && detail.value?.kind === kind ? [...detail.value.items, ...page.items] : page.items, nextCursor: page.nextCursor }
-    } catch {
-      if (current === detailRun && !controller.signal.aborted && contextKey === key(context, epoch) && isSessionEpochCurrent(epoch)) { detail.value = null; detailFailed.value = true }
+    } catch (error) {
+      if (current !== detailRun || controller.signal.aborted || contextKey !== key(context, epoch) || !isSessionEpochCurrent(epoch)) return
+      if (accessRevoked(error)) {
+        clear()
+        revoked.value = true
+        options.onAccessRevoked?.()
+      } else if (staleScope(error)) {
+        void loadOverview(context)
+      } else {
+        detail.value = null
+        detailFailed.value = true
+      }
     } finally { if (current === detailRun) detailLoading.value = false }
   }
-  return { overview: readonly(overview) as DeepReadonly<Ref<ParentFutureCalendar | null>>, loading: readonly(loading), failed: readonly(failed), detail: readonly(detail), detailLoading: readonly(detailLoading), detailFailed: readonly(detailFailed), loadOverview, loadDay: (context: FutureContext, localDate: string, cursor?: string) => loadDetail(context, 'day', localDate, cursor), loadOverdue: (context: FutureContext, cursor?: string) => loadDetail(context, 'overdue', undefined, cursor), clear, dispose: () => { clear(); unsubscribe() } }
+  return { overview: readonly(overview) as DeepReadonly<Ref<ParentFutureCalendar | null>>, loading: readonly(loading), failed: readonly(failed), revoked: readonly(revoked), detail: readonly(detail), detailLoading: readonly(detailLoading), detailFailed: readonly(detailFailed), loadOverview, loadDay: (context: FutureContext, localDate: string, cursor?: string) => loadDetail(context, 'day', localDate, cursor), loadOverdue: (context: FutureContext, cursor?: string) => loadDetail(context, 'overdue', undefined, cursor), clear, dispose: () => { clear(); unsubscribe() } }
 }
