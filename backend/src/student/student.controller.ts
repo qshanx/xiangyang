@@ -147,16 +147,15 @@ export class StudentController {
 
   @Patch('chat-sessions/:id')
   async updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateChatSessionDto, @Req() req: any) {
-    if (dto.kbIds === undefined && dto.title === undefined) return this.chatSessions!.update(id, req.user.id, dto)
     try {
-      if (dto.kbIds !== undefined) {
+      if (dto.kbIds !== undefined || dto.title === undefined) {
         const outcome = await this.learningUnit.execute({
           type: 'update_tutor_conversation_context',
           actor: { actorId: `student:${req.user.id}`, role: 'student' },
           context: learningCoreCommandHttpContext(req),
           conversationRef: `student-v1:${id}`,
           ...(dto.title !== undefined ? { title: dto.title } : {}),
-          knowledgeBaseRefs: dto.kbIds.filter(kbId => kbId > 0).map(kbId => `knowledge-base:${kbId}`),
+          ...(dto.kbIds !== undefined ? { knowledgeBaseRefs: dto.kbIds.filter(kbId => kbId > 0).map(kbId => `knowledge-base:${kbId}`) } : {}),
         })
         return this.toLegacyRenamedSession(id, req.user.id, outcome)
       }

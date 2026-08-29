@@ -198,6 +198,16 @@ export class TutorConversationHandler {
     }) as TutorConversationContextRow | null
     if (!session) throw new LearningCoreError('not_found', '对话不存在')
     this.toOutcome(session)
+    if (command.knowledgeBaseRefs === undefined) {
+      if (command.title === undefined) return this.toOutcome(session)
+      if (!Number.isSafeInteger(session._count.messages) || session._count.messages < 0) {
+        throw new LearningCoreError('invalid_state', '会话状态无效')
+      }
+      return this.toOutcome(await this.store.chatSession.update({
+        where: { id: conversationId },
+        data: { title: command.title },
+      }))
+    }
     if (!Number.isSafeInteger(session._count.messages) || session._count.messages < 0) {
       throw new LearningCoreError('invalid_state', '会话状态无效')
     }
@@ -359,8 +369,8 @@ export class TutorConversationHandler {
 
   private requireUpdateContextCommand(command: UpdateTutorConversationContextCommand): void {
     if (command.type !== 'update_tutor_conversation_context'
-      || !Array.isArray(command.knowledgeBaseRefs)
-      || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))
+      || (command.knowledgeBaseRefs !== undefined && (!Array.isArray(command.knowledgeBaseRefs)
+        || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))))
       || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200))) {
       throw new LearningCoreError('invalid_command', '会话知识库更新命令无效')
     }

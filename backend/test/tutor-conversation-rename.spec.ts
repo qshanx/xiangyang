@@ -129,6 +129,45 @@ test('the V1 PATCH adapter routes title-only updates through LearningUnit and pr
   })
 })
 
+test('TutorConversation preserves a legacy empty PATCH as an owner-scoped no-op', async () => {
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => ({ ...row(), _count: { messages: 4 } }),
+      update: async () => assert.fail('empty PATCH must not write the conversation'),
+    },
+  })
+
+  const outcome = await handler.updateContext({
+    type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'empty-patch-1', idempotencyKey: 'empty-patch-1', correlationId: 'empty-patch-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+    conversationRef: 'student-v1:41',
+  })
+
+  assert.equal(outcome.conversationRef, 'student-v1:41')
+  assert.equal(outcome.title, '一元一次方程复习')
+})
+
+test('the V1 empty PATCH adapter does not reach StudentChatSessionService', async () => {
+  const commands: any[] = []
+  const learningUnit: any = {
+    execute: async (command: any) => { commands.push(command); return row() },
+    async *stream() {},
+  }
+  const legacySessions = { update: async () => assert.fail('empty PATCH must not reach StudentChatSessionService') }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any, undefined, legacySessions as any)
+  const result = await controller.updateSession(41, {}, {
+    user: { id: 8 }, headers: { 'x-request-id': 'empty-patch-2', 'idempotency-key': 'empty-patch-2', 'x-correlation-id': 'empty-patch-2' },
+  })
+
+  assert.deepEqual(commands[0], {
+    type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'empty-patch-2', idempotencyKey: 'empty-patch-2', correlationId: 'empty-patch-2', occurredAt: commands[0].context.occurredAt },
+    conversationRef: 'student-v1:41',
+  })
+  assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
+  assert.equal(result.id, 41)
+})
+
 test('TutorConversation does not disclose another student\'s V1 conversation', async () => {
   const handler = new TutorConversationHandler({
     chatSession: {

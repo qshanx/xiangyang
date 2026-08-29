@@ -350,9 +350,10 @@ test('Student V1 HTTP routes delegate session lifecycle to the dedicated deep mo
   const controller = readFileSync(resolve(__dirname, '../src/student/student.controller.ts'), 'utf8')
   const studentService = readFileSync(resolve(__dirname, '../src/student/student.service.ts'), 'utf8')
 
-  assert.match(controller, /this\.chatSessions!\.create\(/)
-  assert.match(controller, /this\.chatSessions!\.update\(/)
+  assert.match(controller, /type: 'create_tutor_conversation'/)
+  assert.match(controller, /type: 'update_tutor_conversation_context'/)
   assert.match(controller, /type: 'close_all_tutor_conversations'/)
+  assert.doesNotMatch(controller, /this\.chatSessions!\.(create|update)\(/)
   assert.doesNotMatch(controller, /this\.chatSessions!\.clearAll\(/)
   assert.doesNotMatch(studentService, /async createSession\(/)
   assert.doesNotMatch(studentService, /async updateSession\(/)
