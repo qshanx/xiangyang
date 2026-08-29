@@ -13,6 +13,7 @@ import { StudentCourseJourneyController } from './student-course-journey.control
 import { StudentCourseProgressController } from './student-course-progress.controller'
 import { StudentTodayLearningController } from './student-today-learning.controller'
 import { StudentPeriodicLearningSummaryController } from './student-periodic-learning-summary.controller'
+import { StudentPeriodicSummaryNotificationController } from './student-periodic-summary-notification.controller'
 import { StudentWrongQuestionLegacyMasteryController } from './student-wrong-question-legacy-mastery.controller'
 import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { StudentChatSessionService } from './student-chat-session.service'
@@ -36,6 +37,7 @@ import {
     StudentCourseProgressController,
     StudentTodayLearningController,
     StudentPeriodicLearningSummaryController,
+    StudentPeriodicSummaryNotificationController,
     StudentPaperAssessmentController,
     StudentLearningRoundController,
     StudentTeacherTaskFollowUpController,

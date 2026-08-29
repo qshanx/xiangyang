@@ -645,6 +645,9 @@ interface LearningProjection {
 
 - #28 扩展只增加自动化 cursor、refresh intent/inbox 与 job `trigger/businessKey`。首期固定 `system_default/Asia/Shanghai`；自动和迟到修订不接受客户端幂等键。相同 automatic period 或 refresh generation 重放复用同一 job，下一 generation 才创建新 late-evidence job。Evidence committed fence 仅供 Summary 私有最终事务使用，不成为根公共契约；无 generated-event subscriber 时既有安全停放语义不变。
 
+- #141 学生周期总结提醒是 `PeriodicLearningSummary` 内部的 payload-free inbox，不复用通用通知或家长/教师提醒。仅 `periodic-learning-summary.generated.v1` 的 `week | month` revision 消费时创建一条记录；`stage` 忽略，`summaryRef` 唯一保证至少一次重放不重复。记录只含提醒/总结稳定引用、学生、类型、本地起止日、生成时间与 `readAt`，不复制摘要正文；标记已读前必须再次证明该学生拥有完全匹配的 immutable `student` snapshot。
+- 学生 Adapter：`GET /api/student/periodic-summary-notifications?cursor=` 固定返回最多 20 条，以 `(generatedAt DESC, notificationRef DESC)` keyset 翻页；`POST /api/student/periodic-summary-notifications/:notificationRef/read` 无请求体。两路都只从认证的当前 student 构造 learner，响应均为 `Cache-Control: private, no-store`；重复标记保留第一次 `readAt`。无效 ref/cursor/body 固定 `invalid_command`/400，不存在、非本人或无法复核快照固定 `not_found`/404，持久化不可用固定 `dependency_unavailable`/503。
+
 - `GET /api/student/learning-insight` 只接受认证上下文中带有 `student` 角色的当前用户，并据此构造同一个 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色。
 - `GET /api/student/dashboard` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_dashboard' })`，Controller 不读取 Prisma 或重算指标；返回既有 Dashboard JSON 形状。看板的 `learningIndex` 前端标签为“学习活跃度”，只由练习正确率与连续学习等活跃事实组成，不能解释为知识掌握；掌握阶段继续只读 `learner_insight`。自 P6 起 Dashboard 投影不再携带 `todayPlan`：今日学习单唯一来源是 `GET /api/student/today-learning`（LearningPlan），前端不得再从 Dashboard 聚合推导「今天学什么」。
 - `GET /api/student/study-analysis` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_study_analysis' })`，Controller 不读取 Prisma 或重算指标；返回既有 `stats/accuracyTrend/courseProgress/weakKnowledge/suggestions` JSON 形状。`weakKnowledge` 仅表示 `wrongCount > 0` 的待订正题目按学科聚合，不表达掌握。
