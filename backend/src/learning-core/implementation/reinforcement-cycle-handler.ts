@@ -3,7 +3,7 @@ import type { QuestionSupply, ReviewedQuestionSelection } from '../content/publi
 import type { QuestionSelectionGrader } from '../content/implementation/question-selection-grader'
 import type { LearningEvidence } from '../evidence/public/v1'
 import type { Intervention } from '../public/v1'
-import { LearningCoreError, type ReinforcementCycleOutcome, type ReinforcementCycleProjection, type StartReinforcementCycleCommand, type SubmitReinforcementCycleCommand } from '../public/v1'
+import { LearningCoreError, type ReinforcementCycleOutcome, type ReinforcementCycleProjection, type ReinforcementRecheckOutcome, type StartReinforcementCycleCommand, type SubmitReinforcementCycleCommand, type SubmitReinforcementRecheckCommand } from '../public/v1'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 
 /**
@@ -57,6 +57,17 @@ export class ReinforcementCycleHandler {
     })
     if (!scheduled.earliestAt || !scheduled.latestAt) throw new LearningCoreError('dependency_unavailable', '强化复测调度结果不完整')
     return { taskRef: command.taskRef, selectionRef: selection.selectionRef, correct: 5, total: 5, retestTaskRef: scheduled.taskRef, earliestAt: scheduled.earliestAt, latestAt: scheduled.latestAt, evidenceRefs: [receipt.results[0].evidenceRef] }
+  }
+  async recheck(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome> {
+    this.validateBase(command)
+    if (!isCanonicalNumericLearningRef(command.retestTaskRef, 'daily-task') || command.responses.length !== 3 || new Set(command.responses.map(item => item.questionRef)).size !== 3) throw new LearningCoreError('invalid_command', '强化复测必须提交冻结后三题')
+    const selection = await this.selection(command); const refs = selection.items.slice(5).map(item => item.questionRef)
+    if (!this.same(refs, command.responses.map(item => item.questionRef))) throw new LearningCoreError('invalid_state', '强化复测题目与冻结快照不一致')
+    const grades = await this.grader.grade({ selectionRef: selection.selectionRef, responses: command.responses }); if (!this.same(refs, grades.map(item => item.questionRef))) throw new LearningCoreError('dependency_unavailable', '强化复测判分结果与冻结题目不一致'); const correct = grades.filter(item => item.correct).length
+    const receipt = await this.evidence.record([{ idempotencyKey: command.context.idempotencyKey, learnerRef: command.actor.actorId, behaviorType: 'reinforcement_recheck_submitted', source: { type: 'reinforcement_cycle', ref: command.retestTaskRef }, contentRefs: [command.lessonRef], knowledgePointRefs: [command.knowledgePointRef], occurredAt: command.context.occurredAt, result: { status: 'completed', score: Math.round(correct / 3 * 100), correct: correct === 3 }, evidence: { refs: [selection.selectionRef, command.taskRef, ...refs], summary: `强化复测 ${correct}/3` } }], command.context)
+    if (receipt.results[0].status === 'conflict') throw new LearningCoreError('idempotency_conflict', '强化复测幂等键与已有提交不一致')
+    await this.intervention.dispatch({ type: 'complete_task', actor: command.actor, taskRef: command.retestTaskRef, context: { ...command.context, idempotencyKey: `recheck-retest-complete:${command.context.idempotencyKey}`, causationId: receipt.results[0].evidenceRef } }); await this.intervention.dispatch({ type: 'complete_task', actor: command.actor, taskRef: command.taskRef, context: { ...command.context, idempotencyKey: `recheck-practice-complete:${command.context.idempotencyKey}`, causationId: receipt.results[0].evidenceRef } })
+    return { taskRef: command.taskRef, retestTaskRef: command.retestTaskRef, selectionRef: selection.selectionRef, correct, state: correct === 3 ? 'awaiting_teachback' : 'needs_reinforcement', evidenceRefs: [receipt.results[0].evidenceRef] }
   }
 
   private async selection(command: StartReinforcementCycleCommand | SubmitReinforcementCycleCommand): Promise<ReviewedQuestionSelection> {

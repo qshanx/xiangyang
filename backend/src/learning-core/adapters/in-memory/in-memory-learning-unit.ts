@@ -34,6 +34,8 @@ import type {
   ReinforcementCycleProjection,
   StartReinforcementCycleCommand,
   SubmitReinforcementCycleCommand,
+  SubmitReinforcementRecheckCommand,
+  ReinforcementRecheckOutcome,
   LearningRoundPreview,
   LearningRoundPreviewQuery,
   LearningRoundQuery,
@@ -99,7 +101,7 @@ type InMemoryLearningUnitOptions = {
   paperSelectionGrader?: PaperSelectionGrader
   spacedRetestQuestions?: SpacedRetestQuestionReader
   reinforcementPractice?: ReinforcementPracticeReader & { execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome> }
-  reinforcementCycle?: { start(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>; submit(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome> }
+  reinforcementCycle?: { start(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>; submit(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>; recheck(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome> }
   learningRound?: {
     read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
     read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
@@ -182,11 +184,12 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
   execute(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>
   execute(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>
+  execute(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome>
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
   ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
@@ -312,9 +315,9 @@ export class InMemoryLearningUnit implements LearningUnit {
       if (!this.options.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
       return this.options.reinforcementPractice.execute(command)
     }
-    if (command.type === 'start_reinforcement_cycle' || command.type === 'submit_reinforcement_cycle') {
+    if (command.type === 'start_reinforcement_cycle' || command.type === 'submit_reinforcement_cycle' || command.type === 'submit_reinforcement_recheck') {
       if (!this.options.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '五题强化服务暂不可用')
-      return command.type === 'start_reinforcement_cycle' ? this.options.reinforcementCycle.start(command) : this.options.reinforcementCycle.submit(command)
+      return command.type === 'start_reinforcement_cycle' ? this.options.reinforcementCycle.start(command) : command.type === 'submit_reinforcement_cycle' ? this.options.reinforcementCycle.submit(command) : this.options.reinforcementCycle.recheck(command)
     }
     validateAskCommand(command)
     validateLearningSourceCitations(this.answer.sources || [])

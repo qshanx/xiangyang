@@ -47,7 +47,7 @@ export class PrismaReinforcementCycleSchedulerProcessor implements Reinforcement
       const evidence = this.bindEvidence(tx)
       const receipt = await evidence.record([{ idempotencyKey: command.context.idempotencyKey, learnerRef: command.learnerRef,
         behaviorType: 'retest_scheduled', source: { type: 'task', ref: `daily-task:${task.id}` }, contentRefs: [command.lessonRef], knowledgePointRefs: [command.knowledgePointRef], occurredAt: command.context.occurredAt,
-        result: { status: 'completed', stateVersion: 1, earliestAt: earliest.toISOString(), latestAt: latest.toISOString() }, evidence: { refs: [command.practiceEvidenceRef], summary: '五题强化完成，已安排独立复测' },
+        result: { status: 'completed', stateVersion: 1, earliestAt: earliest.toISOString(), latestAt: latest.toISOString() }, evidence: { refs: [command.practiceEvidenceRef, command.selectionRef, command.practiceTaskRef], summary: '五题强化完成，已安排独立复测' },
       }], { requestId: command.context.requestId, correlationId: command.context.correlationId, causationId: command.practiceEvidenceRef })
       if (receipt.results[0].status === 'conflict') throw new LearningCoreError('idempotency_conflict', '强化复测调度幂等键冲突')
       return { taskRef: `daily-task:${task.id}`, earliestAt: earliest.toISOString(), latestAt: latest.toISOString() }

@@ -2,6 +2,7 @@ export type LearningEvidenceBehaviorType =
   | 'tutor_answered'
   | 'practice_submitted'
   | 'reinforcement_practice_submitted'
+  | 'reinforcement_recheck_submitted'
   | 'correction_completed'
   | 'lesson_completed'
   | 'task_completed'
@@ -137,6 +138,11 @@ export type LearningEvidenceFact = LearningEvidenceFactBase & (
     }
   | {
       behaviorType: 'reinforcement_practice_submitted'
+      source: LearningEvidenceSource & { type: 'reinforcement_cycle' }
+      result: AssessedEvidenceResult
+    }
+  | {
+      behaviorType: 'reinforcement_recheck_submitted'
       source: LearningEvidenceSource & { type: 'reinforcement_cycle' }
       result: AssessedEvidenceResult
     }
