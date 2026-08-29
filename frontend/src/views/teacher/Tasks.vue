@@ -7,7 +7,7 @@
     <template v-else>
       <section class="task-card" aria-label="授权班级任务">
         <div class="class-tabs" role="tablist" aria-label="选择班级"><button v-for="item in workspaceState.classes" :key="item.id" type="button" role="tab" :aria-selected="workspaceState.selectedClass.id === item.id" :class="{ active: workspaceState.selectedClass.id === item.id }" @click="selectClass(item.id)">{{ item.displayName }} · {{ item.learnerCount }} 人</button></div>
-        <div class="heading"><div><p class="eyebrow">当前班级</p><h2>{{ workspaceState.selectedClass.displayName }}</h2></div><el-button plain size="small" @click="refresh">刷新任务</el-button></div>
+        <div class="heading"><div><p class="eyebrow">当前班级</p><h2>{{ workspaceState.selectedClass.displayName }}</h2></div><div class="heading-actions"><el-button plain size="small" @click="refresh">刷新任务</el-button><el-button type="primary" size="small" :disabled="!canPublish" @click="openComposer">发布任务</el-button></div></div>
         <p v-if="workspaceState.notice === 'class_changed'" class="notice">原班级已不可用，已切换到当前可查看班级。</p>
         <div class="bucket-tabs" role="tablist" aria-label="任务状态"><button v-for="item in buckets" :key="item.value" type="button" role="tab" :aria-selected="bucket === item.value" :class="{ active: bucket === item.value }" @click="selectBucket(item.value)">{{ item.label }}</button></div>
         <div v-if="state.status === 'loading'" class="state-card inner"><el-skeleton :rows="3" animated /></div>
@@ -15,6 +15,30 @@
         <p v-else-if="state.items.length === 0" class="empty">当前没有这一状态的任务。</p>
         <ul v-else class="task-list"><li v-for="item in state.items" :key="item.publicationRef"><div class="task-copy"><div class="task-title"><strong>{{ item.title }}</strong><span>{{ item.publicationStatus === 'cancelled' ? '已取消' : '进行中' }}</span></div><p>{{ targetText(item) }}</p><p>{{ knowledgePointText(item) }}</p><div class="task-axes"><p><b>执行</b>{{ axisText(item.execution, executionLabels) }}</p><p><b>跟进</b>{{ axisText(item.followUp, followUpLabels) }}</p><p><b>效果</b>{{ axisText(item.effect, effectLabels) }}</p></div><p class="task-meta"><span :class="`completeness-${item.completeness}`">{{ completenessText(item.completeness) }}</span> · 更新于 {{ formatUpdatedAt(item.updatedAt) }}</p></div><el-button v-if="item.canReadRecovery" plain type="primary" @click="openRecovery(item.publicationRef)">查看回收</el-button></li></ul>
       </section>
+      <el-drawer v-model="composerOpen" title="发布班级任务" size="min(520px, 100%)" destroy-on-close @closed="closeComposer">
+        <p class="drawer-intro">请选择已授权教材范围，并确认任务对象后发布。</p>
+        <div v-if="composerScopeState.status === 'loading'" class="drawer-state"><el-skeleton :rows="6" animated /></div>
+        <div v-else-if="composerScopeState.status === 'failed'" class="drawer-state"><p>可发布教材范围暂时无法加载。</p><el-button type="primary" @click="reloadComposerScopes">重新加载</el-button></div>
+        <div v-else-if="composerScopeState.status === 'empty'" class="drawer-state"><p>当前班级没有可发布的教材范围。</p></div>
+        <el-form v-else-if="composerScopeState.status === 'ready'" label-position="top" class="composer-form" @submit.prevent="submitComposer">
+          <el-form-item label="教材课时"><el-select v-model="composer.bindingRef" placeholder="选择课时" filterable @change="selectScope"><el-option v-for="scope in composerScopeState.scopes" :key="scope.bindingRef" :label="scopeLabel(scope)" :value="scope.bindingRef" /></el-select></el-form-item>
+          <el-form-item label="知识点"><el-select v-model="composer.knowledgePointRef" placeholder="选择知识点" :disabled="!selectedScope"><el-option v-for="point in selectedScope?.knowledgePoints || []" :key="point.knowledgePointRef" :label="point.displayName" :value="point.knowledgePointRef" /></el-select></el-form-item>
+          <el-form-item label="任务标题"><el-input v-model.trim="composer.title" maxlength="200" show-word-limit /></el-form-item>
+          <el-form-item label="任务类型"><el-radio-group v-model="composer.taskType"><el-radio-button label="practice">练习</el-radio-button><el-radio-button label="review">复习</el-radio-button><el-radio-button label="lesson">课时</el-radio-button><el-radio-button label="daily">日常</el-radio-button></el-radio-group></el-form-item>
+          <el-form-item label="发布对象"><el-radio-group v-model="composer.targetMode"><el-radio label="class">整班</el-radio><el-radio label="learners" :disabled="workspaceState.status !== 'ready'">选择学生</el-radio></el-radio-group><p v-if="workspaceState.status !== 'ready'" class="form-help">学生名单未完整确认时，只能发布给整班。</p></el-form-item>
+          <el-form-item v-if="composer.targetMode === 'learners'" label="选择学生"><el-checkbox-group v-model="composer.learnerIds" class="learner-options"><el-checkbox v-for="learner in workspaceState.learners" :key="learner.id" :label="learner.id">{{ learner.displayName }}</el-checkbox></el-checkbox-group></el-form-item>
+          <el-form-item label="发布说明"><el-input v-model.trim="composer.reason" type="textarea" :rows="2" maxlength="500" show-word-limit /></el-form-item>
+          <div class="form-grid"><el-form-item label="预计时长（分钟）"><el-input-number v-model="composer.estimatedMinutes" :min="1" :max="240" controls-position="right" /></el-form-item><el-form-item label="计划开始"><input v-model="composer.scheduledFor" class="native-input" type="datetime-local" /></el-form-item></div>
+          <el-form-item label="完成标准"><el-input v-model.trim="composer.completionCriteria" type="textarea" :rows="2" maxlength="500" show-word-limit /></el-form-item>
+          <el-form-item label="完成后下一步"><el-input v-model.trim="composer.nextStep" maxlength="500" /></el-form-item>
+          <el-form-item label="截止时间（可选）"><input v-model="composer.dueAt" class="native-input" type="datetime-local" /></el-form-item>
+          <el-form-item label="补充说明（可选）"><el-input v-model.trim="composer.description" type="textarea" :rows="2" maxlength="2000" show-word-limit /></el-form-item>
+          <el-checkbox v-model="composer.confirmed">我已确认教材范围、知识点和发布对象。</el-checkbox>
+          <p v-if="composerSubmitState.status === 'failed'" class="form-error" role="alert">发布失败，已保留当前内容。请检查后重试。</p>
+          <p v-else-if="composerSubmitState.status === 'succeeded'" class="form-success" role="status">任务已发布，任务列表已刷新。</p>
+          <div class="composer-actions"><el-button @click="closeComposer">取消</el-button><el-button native-type="submit" type="primary" :loading="composerSubmitState.status === 'submitting'" :disabled="!composerReady">确认发布</el-button></div>
+        </el-form>
+      </el-drawer>
     </template>
   </main>
 </template>
@@ -23,9 +47,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
-import { getTeacherTaskWorklist } from '@/api/teacher-task-v2'
+import { createTeacherTaskV2, getTeacherAssignableLearningScopes, getTeacherTaskWorklist } from '@/api/teacher-task-v2'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createTeacherTaskWorklistResource, type TeacherTaskWorklistItem } from '@/modules/teacher-task-v2'
+import { createTeacherTaskComposerResource, type TeacherAssignableScope } from '@/modules/teacher-task-composer'
 import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'
 import { useAuthStore } from '@/stores/auth'
 
@@ -37,19 +62,31 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const bucket = ref<(typeof buckets)[number]['value']>('active')
+const composerOpen = ref(false)
+const composerClassId = ref<number | null>(null)
+const composer = ref(newComposer())
 const workspace = createTeacherWorkspaceContextResource({
   loadAuthorizedClasses: signal => learningInsightHttpAdapter.listAuthorizedClasses({ signal }),
   loadAuthorizedLearners: signal => learningInsightHttpAdapter.listAuthorizedLearners({ signal }),
 })
 const worklist = createTeacherTaskWorklistResource((classId, selectedBucket, signal) => getTeacherTaskWorklist(classId, selectedBucket, signal).then(response => response.data))
+const composerResource = createTeacherTaskComposerResource({
+  listScopes: (classId, cursor, signal) => getTeacherAssignableLearningScopes(classId, cursor, signal),
+  publish: (classId, input, idempotencyKey, signal) => createTeacherTaskV2(classId, input, idempotencyKey, signal),
+})
 const workspaceState = computed(() => workspace.state.value)
 const state = computed(() => worklist.state.value)
+const composerScopeState = computed(() => composerResource.scopeState.value)
+const composerSubmitState = computed(() => composerResource.submitState.value)
+const selectedScope = computed(() => composerScopeState.value.status === 'ready' ? composerScopeState.value.scopes.find(scope => scope.bindingRef === composer.value.bindingRef) : undefined)
+const canPublish = computed(() => auth.activeRole === 'teacher' && (workspaceState.value.status === 'ready' || workspaceState.value.status === 'partial'))
+const composerReady = computed(() => composer.value.confirmed && !!composer.value.bindingRef && !!composer.value.knowledgePointRef && !!composer.value.title && !!composer.value.reason && !!composer.value.completionCriteria && !!composer.value.nextStep && !!toUtc(composer.value.scheduledFor) && (composer.value.targetMode === 'class' || (workspaceState.value.status === 'ready' && composer.value.learnerIds.length > 0)))
 const queryClassId = () => Array.isArray(route.query.classId) ? route.query.classId[0] : route.query.classId
 function syncRoute() { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') { const classId = String(current.selectedClass.id); if (queryClassId() !== classId) void router.replace({ name: 'TeacherTasks', query: { ...route.query, classId } }) } }
 function refreshWorkspace() { workspace.refresh(queryClassId()) }
 function refreshTasks() { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') worklist.refresh(current.selectedClass.id, bucket.value) }
 function refresh() { refreshWorkspace() }
-function selectClass(classId: number) { workspace.selectClass(String(classId)); syncRoute(); refreshTasks() }
+function selectClass(classId: number) { closeComposer(); workspace.selectClass(String(classId)); syncRoute(); refreshTasks() }
 function selectBucket(value: (typeof buckets)[number]['value']) { bucket.value = value; refreshTasks() }
 function openRecovery(ref: TeacherTaskWorklistItem['publicationRef']) { const id = /^teacher-task-publication:([1-9]\d*)$/.exec(ref)?.[1]; if (id) void router.push({ name: 'TeacherTaskRecovery', params: { publicationId: id }, query: { classId: queryClassId() } }) }
 function targetText(item: TeacherTaskWorklistItem) {
@@ -69,13 +106,29 @@ function axisText(axis: TeacherTaskWorklistItem['execution'], labels: Record<str
 }
 function completenessText(value: TeacherTaskWorklistItem['completeness']) { return value === 'complete' ? '数据完整' : value === 'partial' ? '数据待补齐' : '暂时无法验证' }
 function formatUpdatedAt(value: string) { return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(new Date(value)) }
-watch(workspaceState, current => { if (current.status === 'ready' || current.status === 'partial') { syncRoute(); refreshTasks() } })
-watch(() => route.query.classId, value => { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') { workspace.selectClass(Array.isArray(value) ? value[0] : value); syncRoute(); refreshTasks() } })
-watch(() => auth.activeRole, role => { if (role !== 'teacher') { workspace.invalidate(); worklist.dispose() } })
+function scopeLabel(scope: TeacherAssignableScope) { return `${scope.courseTitle} / ${scope.lessonTitle} / ${scope.documentTitle}` }
+function selectScope() { composer.value.knowledgePointRef = '' }
+function openComposer() { const current = workspaceState.value; if (current.status !== 'ready' && current.status !== 'partial') return; composer.value = newComposer(); composerResource.beginSession(); composerClassId.value = current.selectedClass.id; composerOpen.value = true; composerResource.refreshScopes(current.selectedClass.id) }
+function closeComposer() { composerOpen.value = false; composerClassId.value = null; composer.value = newComposer(); composerResource.endSession() }
+function reloadComposerScopes() { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') composerResource.refreshScopes(current.selectedClass.id) }
+function submitComposer() {
+  const current = workspaceState.value
+  const scheduledFor = toUtc(composer.value.scheduledFor); const dueAt = composer.value.dueAt ? toUtc(composer.value.dueAt) : undefined
+  if ((current.status !== 'ready' && current.status !== 'partial') || (composer.value.targetMode === 'learners' && current.status !== 'ready') || !scheduledFor || (composer.value.dueAt && !dueAt) || !composerReady.value) return
+  composerResource.submit(current.selectedClass.id, {
+    bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, title: composer.value.title, ...(composer.value.description ? { description: composer.value.description } : {}), taskType: composer.value.taskType, reason: composer.value.reason, estimatedMinutes: composer.value.estimatedMinutes, completionCriteria: composer.value.completionCriteria, nextStep: composer.value.nextStep, scheduledFor, ...(dueAt ? { dueAt } : {}), ...(composer.value.targetMode === 'learners' ? { learnerIds: composer.value.learnerIds } : {}),
+  }, () => { refreshTasks(); composerResource.refreshScopes(current.selectedClass.id) })
+}
+function localDateTime() { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16) }
+function newComposer() { return { bindingRef: '', knowledgePointRef: '', title: '', description: '', taskType: 'practice' as const, reason: '', estimatedMinutes: 20, completionCriteria: '', nextStep: '', scheduledFor: localDateTime(), dueAt: '', targetMode: 'class' as 'class' | 'learners', learnerIds: [] as number[], confirmed: false } }
+function toUtc(value: string) { if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null; const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toISOString() : null }
+watch(workspaceState, current => { if (current.status === 'ready' || current.status === 'partial') { if (composerOpen.value && composerClassId.value !== current.selectedClass.id) closeComposer(); syncRoute(); refreshTasks() } })
+watch(() => route.query.classId, value => { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') { if (composerOpen.value) closeComposer(); workspace.selectClass(Array.isArray(value) ? value[0] : value); syncRoute(); refreshTasks() } })
+watch(() => auth.activeRole, role => { if (role !== 'teacher') { composerOpen.value = false; workspace.invalidate(); worklist.dispose(); composerResource.dispose() } })
 onMounted(refreshWorkspace)
-onBeforeUnmount(() => { workspace.dispose(); worklist.dispose() })
+onBeforeUnmount(() => { workspace.dispose(); worklist.dispose(); composerResource.dispose() })
 </script>
 
 <style scoped>
-.task-page { max-width: 960px; }.state-card, .task-card { padding: 26px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-card { color: var(--color-text-secondary); }.state-card h2 { margin-top: 0; color: var(--color-text-primary); }.inner { margin-top: 16px; }.class-tabs, .bucket-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }.class-tabs button, .bucket-tabs button { flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--color-border-light); border-radius: 8px; background: var(--color-bg-page); color: var(--color-text-regular); cursor: pointer; }.class-tabs button.active, .bucket-tabs button.active { border-color: var(--color-primary); background: var(--color-primary-bg); color: var(--color-primary-dark); font-weight: 700; }.heading { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin: 22px 0 16px; }.heading h2 { margin: 4px 0 0; color: var(--color-text-primary); }.eyebrow, .task-list span, .notice { margin: 0; color: var(--color-text-secondary); font-size: 13px; }.notice { margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: var(--color-primary-bg); }.empty { padding: 30px 16px; color: var(--color-text-secondary); text-align: center; }.task-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }.task-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid var(--color-border-light); border-radius: 10px; background: var(--color-bg-page); }.task-copy { min-width: 0; }.task-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }.task-list strong { color: var(--color-text-primary); }.task-list p, .task-list span { margin: 5px 0 0; color: var(--color-text-secondary); font-size: 13px; }.task-axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }.task-axes p { margin: 0; padding: 8px; border-radius: 8px; background: var(--color-bg-card); line-height: 1.5; }.task-axes b { display: block; color: var(--color-text-primary); font-size: 12px; }.task-meta { margin-top: 12px !important; }.completeness-complete { color: var(--color-success) !important; }.completeness-partial, .completeness-unavailable { color: var(--color-warning) !important; } @media (max-width: 600px) { .state-card, .task-card, .task-list li { padding: 20px; }.heading, .task-list li { align-items: flex-start; flex-direction: column; }.task-axes { grid-template-columns: 1fr; width: 100%; }.heading :deep(.el-button), .task-list :deep(.el-button) { width: 100%; } }
+.task-page { max-width: 960px; }.state-card, .task-card { padding: 26px; background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: 14px; }.state-card { color: var(--color-text-secondary); }.state-card h2 { margin-top: 0; color: var(--color-text-primary); }.inner { margin-top: 16px; }.class-tabs, .bucket-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }.class-tabs button, .bucket-tabs button { flex: 0 0 auto; padding: 8px 12px; border: 1px solid var(--color-border-light); border-radius: 8px; background: var(--color-bg-page); color: var(--color-text-regular); cursor: pointer; }.class-tabs button.active, .bucket-tabs button.active { border-color: var(--color-primary); background: var(--color-primary-bg); color: var(--color-primary-dark); font-weight: 700; }.heading, .heading-actions { display: flex; align-items: end; gap: 8px; }.heading { justify-content: space-between; gap: 12px; margin: 22px 0 16px; }.heading h2 { margin: 4px 0 0; color: var(--color-text-primary); }.eyebrow, .task-list span, .notice { margin: 0; color: var(--color-text-secondary); font-size: 13px; }.notice { margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: var(--color-primary-bg); }.empty { padding: 30px 16px; color: var(--color-text-secondary); text-align: center; }.task-list { display: grid; gap: 12px; margin: 16px 0 0; padding: 0; list-style: none; }.task-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid var(--color-border-light); border-radius: 10px; background: var(--color-bg-page); }.task-copy { min-width: 0; }.task-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }.task-list strong { color: var(--color-text-primary); }.task-list p, .task-list span { margin: 5px 0 0; color: var(--color-text-secondary); font-size: 13px; }.task-axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }.task-axes p { margin: 0; padding: 8px; border-radius: 8px; background: var(--color-bg-card); line-height: 1.5; }.task-axes b { display: block; color: var(--color-text-primary); font-size: 12px; }.task-meta { margin-top: 12px !important; }.completeness-complete { color: var(--color-success) !important; }.completeness-partial, .completeness-unavailable { color: var(--color-warning) !important; }.drawer-intro, .form-help { margin: 0 0 16px; color: var(--color-text-secondary); line-height: 1.6; }.drawer-state { padding: 20px 0; }.composer-form :deep(.el-select), .composer-form :deep(.el-input-number), .native-input { width: 100%; }.form-grid { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; }.native-input { min-height: 32px; padding: 0 11px; border: 1px solid var(--color-border-light); border-radius: 4px; background: var(--color-bg-page); color: var(--color-text-primary); }.learner-options { display: grid; gap: 8px; max-height: 220px; overflow: auto; padding: 10px; border: 1px solid var(--color-border-light); border-radius: 8px; }.form-error { margin: 12px 0 0; color: var(--color-danger); }.form-success { margin: 12px 0 0; color: var(--color-success); }.composer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; } @media (max-width: 600px) { .state-card, .task-card, .task-list li { padding: 20px; }.heading, .task-list li { align-items: flex-start; flex-direction: column; }.heading-actions, .composer-actions { width: 100%; }.heading-actions :deep(.el-button), .composer-actions :deep(.el-button) { flex: 1; }.task-axes, .form-grid { grid-template-columns: 1fr; width: 100%; }.heading :deep(.el-button), .task-list :deep(.el-button) { width: 100%; } }
 </style>
