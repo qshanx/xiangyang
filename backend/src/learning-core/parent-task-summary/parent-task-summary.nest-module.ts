@@ -13,6 +13,7 @@ import {
   type ParentTaskSummaryTaskReader,
 } from '../public/v1'
 import { ParentTaskSummaryHandler } from './implementation/parent-task-summary-handler'
+import { PARENT_TASK_SUMMARY_NOTIFICATION_READER, ParentTaskSummaryNotificationReaderHandler } from './implementation/parent-task-summary-notification-reader'
 import { ParentTaskSummaryTokenCodec } from './implementation/parent-task-summary-token-codec'
 import { PARENT_TASK_SUMMARY } from './public/v1'
 
@@ -28,7 +29,11 @@ import { PARENT_TASK_SUMMARY } from './public/v1'
       calendar: ParentTaskCalendarReader,
     ) => new ParentTaskSummaryHandler(access, reminders, tasks, new ParentTaskSummaryTokenCodec(), policy, calendar),
     inject: [LEARNING_ACCESS, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER, LEARNING_CALENDAR_POLICY, PARENT_TASK_CALENDAR_READER],
+  }, {
+    provide: PARENT_TASK_SUMMARY_NOTIFICATION_READER,
+    useFactory: (reminders: ParentTaskSummaryReminderReader, tasks: ParentTaskSummaryTaskReader) => new ParentTaskSummaryNotificationReaderHandler(reminders, tasks, new ParentTaskSummaryTokenCodec()),
+    inject: [PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER],
   }],
-  exports: [PARENT_TASK_SUMMARY],
+  exports: [PARENT_TASK_SUMMARY, PARENT_TASK_SUMMARY_NOTIFICATION_READER],
 })
 export class ParentTaskSummaryNestModule {}
