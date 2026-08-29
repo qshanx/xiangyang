@@ -64,6 +64,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'smart-practice', name: 'StudentSmartPractice', component: () => import('@/views/student/SmartPractice.vue'), meta: { title: '智能练习' } },
       { path: 'wrong-book', name: 'StudentWrongBook', component: () => import('@/views/student/WrongBook.vue'), meta: { title: '错题本' } },
       { path: 'report', name: 'StudentReport', component: () => import('@/views/student/Report.vue'), meta: { title: '成长档案' } },
+      { path: 'notifications', name: 'StudentNotifications', component: () => import('@/views/student/Notifications.vue'), meta: { title: '报告通知' } },
       { path: 'profile', name: 'StudentProfile', component: () => import('@/views/student/Profile.vue'), meta: { title: '个人中心' } },
       // 学习统计（待开发）
       { path: 'study-records', name: 'StudentStudyRecords', component: () => import('@/views/student/StudyRecords.vue'), meta: { title: '学习记录' } },

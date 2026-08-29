@@ -34,6 +34,10 @@
           <span class="nav-icon">📊</span>
           <span class="nav-label">成长档案</span>
         </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/notifications') }" @click="goTo('/student/notifications')">
+          <span class="nav-icon">🔔</span>
+          <span class="nav-label">报告通知</span>
+        </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/profile') }" @click="goTo('/student/profile')">
           <span class="nav-icon">👤</span>
           <span class="nav-label">个人中心</span>
