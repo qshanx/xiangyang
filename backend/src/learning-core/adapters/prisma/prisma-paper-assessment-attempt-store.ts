@@ -428,9 +428,10 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
   }
 
   private toAttempt(row: any): PaperAssessmentAttempt {
-    if (row.state === 'confirmed' && !this.hasConfirmedReceipt(row)) {
-      throw new LearningCoreError('invalid_state', '试卷确认回执不完整')
+    if (!['ocr_pending', 'ocr_completed', 'ocr_failed', 'selection_ready', 'confirmed'].includes(row.state)) {
+      throw new LearningCoreError('invalid_state', '试卷状态无效')
     }
+    const confirmation = this.readConfirmation(row)
     const ocr = this.readOcrCandidates(row.ocrCandidates)
     return {
       attemptRef: `paper-assessment:${row.id}`, operatorRef: `${row.operatorRole}:${row.operatorId}`,
@@ -450,16 +451,39 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       ...(ocr.candidateReviewReceipts.length ? { candidateReviewReceipts: ocr.candidateReviewReceipts } : {}),
       ...(ocr.reviewedSelection ? { reviewedSelection: ocr.reviewedSelection } : {}),
       ...(ocr.reviewedRecovery ? { reviewedRecovery: ocr.reviewedRecovery } : {}),
-      ...(row.confirmationIdempotencyKey ? { confirmation: { state: row.confirmationState, idempotencyKey: row.confirmationIdempotencyKey, payloadHash: row.confirmationPayloadHash, confirmedByRef: row.confirmedByRef, ...(row.confirmationOutcome ? { outcome: row.confirmationOutcome } : {}) } } : {}),
+      ...(confirmation ? { confirmation } : {}),
     }
   }
 
-  private hasConfirmedReceipt(row: any): boolean {
-    return typeof row.confirmationIdempotencyKey === 'string' && row.confirmationIdempotencyKey.length > 0
-      && row.confirmationState === 'confirmed'
-      && typeof row.confirmationPayloadHash === 'string' && /^[a-f0-9]{64}$/.test(row.confirmationPayloadHash)
-      && typeof row.confirmedByRef === 'string' && /^(student|teacher):[1-9]\d*$/.test(row.confirmedByRef)
-      && Boolean(row.confirmationOutcome) && typeof row.confirmationOutcome === 'object'
+  private readConfirmation(row: any): PaperAssessmentAttempt['confirmation'] | undefined {
+    const hasAnyReceiptField = [
+      row.confirmationIdempotencyKey,
+      row.confirmationState,
+      row.confirmationPayloadHash,
+      row.confirmedByRef,
+      row.confirmationOutcome,
+    ].some(value => value !== null && value !== undefined)
+    if (!hasAnyReceiptField) {
+      if (row.state === 'confirmed') throw new LearningCoreError('invalid_state', '试卷确认回执不完整')
+      return undefined
+    }
+    if (typeof row.confirmationIdempotencyKey !== 'string' || row.confirmationIdempotencyKey.length === 0
+      || (row.confirmationState !== 'claimed' && row.confirmationState !== 'confirmed')
+      || typeof row.confirmationPayloadHash !== 'string' || !/^[a-f0-9]{64}$/.test(row.confirmationPayloadHash)
+      || typeof row.confirmedByRef !== 'string' || !/^(student|teacher):[1-9]\d*$/.test(row.confirmedByRef)
+      || (row.confirmationState === 'confirmed' && (!row.confirmationOutcome || typeof row.confirmationOutcome !== 'object' || Array.isArray(row.confirmationOutcome)))
+      || (row.confirmationState === 'claimed' && row.confirmationOutcome !== null && row.confirmationOutcome !== undefined)
+      || (row.confirmationState === 'confirmed' && row.state !== 'confirmed')
+      || (row.confirmationState === 'claimed' && !['ocr_completed', 'selection_ready'].includes(row.state))) {
+      throw new LearningCoreError('invalid_state', '试卷确认回执不完整')
+    }
+    return {
+      state: row.confirmationState,
+      idempotencyKey: row.confirmationIdempotencyKey,
+      payloadHash: row.confirmationPayloadHash,
+      confirmedByRef: row.confirmedByRef,
+      ...(row.confirmationOutcome ? { outcome: row.confirmationOutcome } : {}),
+    }
   }
 
   private persistedUpload(upload: PaperAssessmentAttempt['upload']) {
