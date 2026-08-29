@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { ClassTeachingReviewApiHandler } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-api'
 import { reduceClassTeachingReview } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-reducer'
 import { TeacherClassTeachingReviewController } from '../src/teacher/teacher-class-teaching-review.controller'
+import { TeacherTeachingReviewJobController } from '../src/teacher/teacher-teaching-review-job.controller'
 
 const cohortAtClose = { denominator: 4, completedEarly: 1, completedOnTime: 1, completedLateInPeriod: 0, pendingAtClose: 1, skipped: 1 }
 const effectAtClose = { denominator: 4, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 1, verifiedEffective: 2, incompleteFollowUp: 1, notApplicable: 0, temporarilyUnavailable: 0 }
@@ -53,4 +54,71 @@ test('class review API re-authorizes history before returning a persisted safe v
   const result = await api.history({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } })
   assert.equal(calls.length, 1)
   assert.deepEqual(result[0].summary.roster, { count: 4, coveredCount: 2, insufficientDataCount: 2 })
+})
+
+test('class review detail routes are private, strictly scoped, and register the job status adapter', () => {
+  const controller = readFileSync('src/teacher/teacher-class-teaching-review.controller.ts', 'utf8')
+  const jobController = readFileSync('src/teacher/teacher-teaching-review-job.controller.ts', 'utf8')
+  const module = readFileSync('src/teacher/teacher-learning-projection.nest-module.ts', 'utf8')
+  assert.match(controller, /@Get\(':reviewId'\)/)
+  assert.match(controller, /@Get\(':reviewId\/revisions'\)/)
+  assert.match(controller, /readReview\(/)
+  assert.match(controller, /readRevisions\(/)
+  assert.match(jobController, /@Controller\('teacher\/teaching-review-jobs'\)/)
+  assert.match(jobController, /@Get\(':jobId'\)/)
+  assert.match(jobController, /readJob\(/)
+  assert.match(jobController, /Cache-Control', 'private, no-store'/)
+  assert.match(module, /TeacherTeachingReviewJobController/)
+})
+
+test('class review detail, revision chain, and job status authorize current roster and never expose missing or revoked resources', async () => {
+  const calls: any[] = []
+  const review = {
+    reviewRef: 'class-teaching-review:123e4567-e89b-12d3-a456-426614174000',
+    localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai', revision: 2,
+    revisedFromRef: 'class-teaching-review:123e4567-e89b-12d3-a456-426614174001', summary: reduceClassTeachingReview(checkpoint),
+  }
+  const api: any = {
+    async generate() { throw new Error('not used') }, async latest() { return null }, async history() { return [] },
+    async readJob(input: any) { calls.push(['job', input]); return { jobRef: input.jobRef, status: 'completed', reviewRef: review.reviewRef } },
+    async readReview(input: any) { calls.push(['review', input]); return review },
+    async readRevisions(input: any) { calls.push(['revisions', input]); return [review] },
+  }
+  const request = { user: { id: 7, roles: ['teacher'], activeRole: 'teacher' }, headers: { 'x-request-id': 'request:detail', 'x-correlation-id': 'correlation:detail' } }
+  const reviews = new TeacherClassTeachingReviewController(api)
+  const jobs = new TeacherTeachingReviewJobController(api)
+  const reviewId = 'class-teaching-review:123e4567-e89b-12d3-a456-426614174000'
+  const jobId = 'class-teaching-review-job:123e4567-e89b-12d3-a456-426614174000'
+  assert.deepEqual(await reviews.detail(9, reviewId, {}, request), review)
+  assert.deepEqual(await reviews.revisions(9, reviewId, {}, request), [review])
+  assert.deepEqual(await jobs.read(jobId, {}, request), { jobRef: jobId, status: 'completed', reviewRef: review.reviewRef })
+  assert.deepEqual(calls.map(([kind, input]) => [kind, input.actor.actorId, input.classRef, input.reviewRef || input.jobRef]), [
+    ['review', 'teacher:7', 'class:9', reviewId],
+    ['revisions', 'teacher:7', 'class:9', reviewId],
+    ['job', 'teacher:7', undefined, jobId],
+  ])
+  await assert.rejects(() => reviews.detail(9, reviewId, {}, { ...request, user: { ...request.user, activeRole: 'parent' } }), (error: any) => error?.getStatus?.() === 403)
+  await assert.rejects(() => reviews.detail(9, 'class-teaching-review:not-a-uuid', {}, request), (error: any) => error?.getStatus?.() === 400)
+  await assert.rejects(() => jobs.read('class-teaching-review-job:not-a-uuid', {}, request), (error: any) => error?.getStatus?.() === 400)
+
+  const denied = new ClassTeachingReviewApiHandler(
+    { async dispatch() { throw new Error('not used') } } as any,
+    { async captureAuthorizedClassRoster() { throw Object.assign(new Error('revoked'), { code: 'forbidden' }) } } as any,
+    {
+      async findJobByRef() { return { jobRef: jobId, teacherRef: 'teacher:7', roster: { classRef: 'class:9' } } },
+      async findReview() { return review }, async revisionsForReview() { return [review] },
+    } as any,
+  )
+  const input = { actor: { actorId: 'teacher:7', role: 'teacher' as const }, classRef: 'class:9', reviewRef: reviewId, context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } }
+  await assert.rejects(() => denied.readJob({ ...input, jobRef: jobId }), (error: any) => error?.code === 'not_found')
+  await assert.rejects(() => denied.readReview(input), (error: any) => error?.code === 'not_found')
+  await assert.rejects(() => denied.readRevisions(input), (error: any) => error?.code === 'not_found')
+  const missing = new ClassTeachingReviewApiHandler(
+    { async dispatch() { throw new Error('not used') } } as any,
+    { async captureAuthorizedClassRoster() { throw new Error('must not authorize missing resources') } } as any,
+    { async findJobByRef() { return null }, async findReview() { return null }, async revisionsForReview() { return [] } } as any,
+  )
+  await assert.rejects(() => missing.readJob({ ...input, jobRef: jobId }), (error: any) => error?.code === 'not_found')
+  await assert.rejects(() => missing.readReview(input), (error: any) => error?.code === 'not_found')
+  await assert.rejects(() => missing.readRevisions(input), (error: any) => error?.code === 'not_found')
 })

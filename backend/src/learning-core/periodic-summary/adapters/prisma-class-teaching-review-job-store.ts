@@ -76,6 +76,20 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
     const rows = await this.prisma.classTeachingReview.findMany({ where: { range: { classId: id(classRef, 'class') } }, orderBy: [{ revision: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] })
     return rows.map(review)
   }
+  async findJobByRef(jobRef: string) {
+    const row = await this.prisma.classTeachingReviewJob.findUnique({ where: { jobRef }, include: { review: true } })
+    return row ? job(row) : null
+  }
+  async findReview(classRef: string, reviewRef: string) {
+    const row = await this.prisma.classTeachingReview.findFirst({ where: { reviewRef, range: { classId: id(classRef, 'class') } } })
+    return row ? review(row) : null
+  }
+  async revisionsForReview(classRef: string, reviewRef: string) {
+    const selected = await this.prisma.classTeachingReview.findFirst({ where: { reviewRef, range: { classId: id(classRef, 'class') } }, select: { rangeId: true } })
+    if (!selected) return []
+    const rows = await this.prisma.classTeachingReview.findMany({ where: { rangeId: selected.rangeId }, orderBy: [{ revision: 'desc' }, { id: 'desc' }] })
+    return rows.map(review)
+  }
 }
 
 function id(value: string, kind: 'teacher' | 'class') { const result = readCanonicalNumericLearningRef(value, kind); if (!result) throw new Error('invalid_class_teaching_review_ref'); return result }

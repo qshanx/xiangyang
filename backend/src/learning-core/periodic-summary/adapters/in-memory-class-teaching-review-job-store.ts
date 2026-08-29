@@ -14,6 +14,13 @@ export class InMemoryClassTeachingReviewJobStore implements ClassTeachingReviewJ
   async fail(job: ClassTeachingReviewJob, disposition: 'retry' | 'permanent') { const current = this.currentLease(job); if (!current) return; const terminal = disposition === 'permanent' || current.attempts >= 3; const now = this.now(); this.jobs.set(job.jobRef, { ...current, status: terminal ? 'failed' : 'pending', leaseOwner: undefined, leaseExpiresAt: undefined, ...(terminal ? {} : { nextAttemptAt: new Date(Date.parse(now) + 1_000 * 2 ** (current.attempts - 1)).toISOString() }) }) }
   async latestForClass(classRef: string) { return this.reviews.filter(item => item.classRef === classRef).at(-1) ?? null }
   async history(classRef: string) { return structuredClone(this.reviews.filter(item => item.classRef === classRef).sort((left, right) => right.revision - left.revision)) }
+  async findJobByRef(jobRef: string) { const job = this.jobs.get(jobRef); return job ? structuredClone(job) : null }
+  async findReview(classRef: string, reviewRef: string) { const review = this.reviews.find(item => item.classRef === classRef && item.reviewRef === reviewRef); return review ? structuredClone(review) : null }
+  async revisionsForReview(classRef: string, reviewRef: string) {
+    const review = await this.findReview(classRef, reviewRef)
+    if (!review) return []
+    return structuredClone(this.reviews.filter(item => item.classRef === classRef && item.localStart === review.localStart && item.localEnd === review.localEnd && item.timezone === review.timezone).sort((left, right) => right.revision - left.revision))
+  }
   reviewHistory() { return structuredClone(this.reviews) }
   private currentLease(job: ClassTeachingReviewJob) { const current = this.jobs.get(job.jobRef); return current?.status === 'processing' && current.attempts === job.attempts && current.leaseOwner === job.leaseOwner && !!current.leaseExpiresAt && current.leaseExpiresAt > this.now() ? current : null }
   private now() { const now = this.clock(); if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('class_teaching_review_clock_invalid'); return now.toISOString() }
