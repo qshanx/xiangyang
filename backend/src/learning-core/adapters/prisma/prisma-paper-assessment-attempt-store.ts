@@ -428,6 +428,9 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
   }
 
   private toAttempt(row: any): PaperAssessmentAttempt {
+    if (row.state === 'confirmed' && !this.hasConfirmedReceipt(row)) {
+      throw new LearningCoreError('invalid_state', '试卷确认回执不完整')
+    }
     const ocr = this.readOcrCandidates(row.ocrCandidates)
     return {
       attemptRef: `paper-assessment:${row.id}`, operatorRef: `${row.operatorRole}:${row.operatorId}`,
@@ -449,6 +452,14 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       ...(ocr.reviewedRecovery ? { reviewedRecovery: ocr.reviewedRecovery } : {}),
       ...(row.confirmationIdempotencyKey ? { confirmation: { state: row.confirmationState, idempotencyKey: row.confirmationIdempotencyKey, payloadHash: row.confirmationPayloadHash, confirmedByRef: row.confirmedByRef, ...(row.confirmationOutcome ? { outcome: row.confirmationOutcome } : {}) } } : {}),
     }
+  }
+
+  private hasConfirmedReceipt(row: any): boolean {
+    return typeof row.confirmationIdempotencyKey === 'string' && row.confirmationIdempotencyKey.length > 0
+      && row.confirmationState === 'confirmed'
+      && typeof row.confirmationPayloadHash === 'string' && /^[a-f0-9]{64}$/.test(row.confirmationPayloadHash)
+      && typeof row.confirmedByRef === 'string' && /^(student|teacher):[1-9]\d*$/.test(row.confirmedByRef)
+      && Boolean(row.confirmationOutcome) && typeof row.confirmationOutcome === 'object'
   }
 
   private persistedUpload(upload: PaperAssessmentAttempt['upload']) {
