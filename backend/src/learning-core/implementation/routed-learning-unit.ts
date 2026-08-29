@@ -1,5 +1,7 @@
 import type {
   AskLearningCommand,
+  CoachLearningCommand,
+  CoachActionProposal,
   CorrectionOutcome,
   ConfirmPaperAssessmentCommand,
   ConfirmReviewedPaperAssessmentCommand,
@@ -78,6 +80,7 @@ export class RoutedLearningUnit implements LearningUnit {
       completeMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand, outcome: MicroAssessmentOutcome): Promise<void>
       prepareTeachback(command: SubmitLearningRoundTeachbackCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundTeachbackExecution>
       completeTeachback(command: SubmitLearningRoundTeachbackCommand, outcome: TeachbackOutcome): Promise<void>
+      proposeCoachingAction(command: CoachLearningCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundCoachingDecision>
     },
   ) {}
 
@@ -107,6 +110,7 @@ export class RoutedLearningUnit implements LearningUnit {
     return this.reinforcementPractice.read(query)
   }
 
+  execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
@@ -125,8 +129,8 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
-  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
+    command: AskLearningCommand | CoachLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | CoachActionProposal | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.execute(command)
@@ -173,7 +177,19 @@ export class RoutedLearningUnit implements LearningUnit {
               ? this.paperAssessment.confirmReviewed(command)
               : this.paperAssessment.reviewCandidate(command)
     }
-    if (command.type === 'ask') return this.askUnit.execute(await this.bindTaskContext(command))
+    if (command.type === 'ask') {
+      const bound = await this.bindTaskContext(command)
+      if (this.isCoachLearningCommand(bound)) {
+        if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+        const coaching = await this.learningRound.proposeCoachingAction(bound)
+        if (!coaching.allowAsk) return coaching.proposal
+        const outcome = await this.askUnit.execute(bound)
+        outcome.coachAction = coaching.proposal
+        return outcome
+      }
+      const outcome = await this.askUnit.execute(bound)
+      return outcome
+    }
     if (command.type === 'submit_micro_assessment') return this.microAssessment.execute(command)
     if (command.type === 'submit_correction') {
       if (!this.correction) {
@@ -204,12 +220,15 @@ export class RoutedLearningUnit implements LearningUnit {
   }
 
   async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
+    if (this.isCoachLearningCommand(command)) {
+      throw new LearningCoreError('invalid_command', '学习教练轮次仅支持非流式问答')
+    }
     for await (const event of this.askUnit.stream(await this.bindTaskContext(command))) {
       yield event
     }
   }
 
-  private async bindTaskContext(command: AskLearningCommand): Promise<AskLearningCommand> {
+  private async bindTaskContext<T extends AskLearningCommand>(command: T): Promise<T> {
     if (!command.taskRef) return command
     if (!this.taskContextResolver) {
       throw new LearningCoreError('dependency_unavailable', '任务学习上下文服务暂不可用')
@@ -230,7 +249,11 @@ export class RoutedLearningUnit implements LearningUnit {
       },
       ...(task.contentScope ? { contentScope: task.contentScope } : {}),
       ...(task.knowledgeBaseRef ? { knowledgeBaseRefs: [task.knowledgeBaseRef] } : {}),
-    }
+    } as T
+  }
+
+  private isCoachLearningCommand(command: AskLearningCommand): command is CoachLearningCommand {
+    return 'coaching' in command
   }
 
   private sameContentScope(left: AskLearningCommand['contentScope'], right: AskLearningCommand['contentScope']): boolean {

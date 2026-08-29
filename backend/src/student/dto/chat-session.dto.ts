@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsInt, MinLength, MaxLength, IsArray, ValidateNested, IsIn } from 'class-validator'
+import { IsString, IsOptional, IsInt, Min, MinLength, MaxLength, IsArray, ValidateNested, IsIn } from 'class-validator'
 import { Type } from 'class-transformer'
 
 export class CreateChatSessionDto {
@@ -70,6 +70,17 @@ export class SendMessageDto {
   /** 教师任务卡的稳定数字标识；LearningUnit 将其恢复为受信任学习上下文。 */
   @IsOptional() @IsInt()
   taskId?: number
+
+  /** Non-streaming AI coach requests are bound to a server-owned learning round. */
+  @IsOptional() @IsInt() @Min(1)
+  roundId?: number
+
+  @IsOptional() @IsInt() @Min(1)
+  expectedRoundVersion?: number
+
+  @IsOptional()
+  @IsString() @MaxLength(64)
+  coachIntent?: string
 }
 
 export class SetSessionModelDto {
