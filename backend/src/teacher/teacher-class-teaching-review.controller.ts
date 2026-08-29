@@ -1,12 +1,15 @@
 import { Body, Controller, Get, Header, HttpCode, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
-import { CLASS_TEACHING_REVIEW_API, LearningCoreError, type ClassTeachingReviewApi } from '../learning-core/public/v1'
+import { CLASS_TEACHING_REVIEW_API, LEARNING_PROJECTION, LearningCoreError, type ClassTeachingReviewApi, type LearningProjection } from '../learning-core/public/v1'
 import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 @ActiveRole('teacher')
 @Controller('teacher/classes/:classId/teaching-reviews')
 export class TeacherClassTeachingReviewController {
-  constructor(@Inject(CLASS_TEACHING_REVIEW_API) private readonly reviews: ClassTeachingReviewApi) {}
+  constructor(
+    @Inject(CLASS_TEACHING_REVIEW_API) private readonly reviews: ClassTeachingReviewApi,
+    @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
+  ) {}
 
   @Post()
   @HttpCode(202)
@@ -22,25 +25,45 @@ export class TeacherClassTeachingReviewController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async latest(@Param('classId', ParseIntPipe) classId: number, @Query() query: unknown, @Req() req: any) {
-    try { this.teacher(req); this.emptyQuery(query); return await this.reviews.latest({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, context: learningCoreHttpContext(req) }) } catch (error) { throwLearningCoreHttpException(error) }
+    try {
+      this.teacher(req); this.emptyQuery(query)
+      const projection = await this.projection.read({ view: 'teacher_class_teaching_review_latest', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, context: learningCoreHttpContext(req) })
+      if (projection.view !== 'teacher_class_teaching_review_latest') throw new LearningCoreError('invalid_state', '班级教学复盘投影无效')
+      return projection.review
+    } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   @Get('history')
   @Header('Cache-Control', 'private, no-store')
   async history(@Param('classId', ParseIntPipe) classId: number, @Query() query: unknown, @Req() req: any) {
-    try { this.teacher(req); this.emptyQuery(query); return await this.reviews.history({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, context: learningCoreHttpContext(req) }) } catch (error) { throwLearningCoreHttpException(error) }
+    try {
+      this.teacher(req); this.emptyQuery(query)
+      const projection = await this.projection.read({ view: 'teacher_class_teaching_review_history', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, context: learningCoreHttpContext(req) })
+      if (projection.view !== 'teacher_class_teaching_review_history') throw new LearningCoreError('invalid_state', '班级教学复盘投影无效')
+      return projection.reviews
+    } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   @Get(':reviewId')
   @Header('Cache-Control', 'private, no-store')
   async detail(@Param('classId', ParseIntPipe) classId: number, @Param('reviewId') reviewId: string, @Query() query: unknown, @Req() req: any) {
-    try { this.teacher(req); this.emptyQuery(query); return await this.reviews.readReview({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, reviewRef: reviewRef(reviewId), context: learningCoreHttpContext(req) }) } catch (error) { throwLearningCoreHttpException(error) }
+    try {
+      this.teacher(req); this.emptyQuery(query)
+      const projection = await this.projection.read({ view: 'teacher_class_teaching_review_detail', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, reviewRef: reviewRef(reviewId), context: learningCoreHttpContext(req) })
+      if (projection.view !== 'teacher_class_teaching_review_detail') throw new LearningCoreError('invalid_state', '班级教学复盘投影无效')
+      return projection.review
+    } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   @Get(':reviewId/revisions')
   @Header('Cache-Control', 'private, no-store')
   async revisions(@Param('classId', ParseIntPipe) classId: number, @Param('reviewId') reviewId: string, @Query() query: unknown, @Req() req: any) {
-    try { this.teacher(req); this.emptyQuery(query); return await this.reviews.readRevisions({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, reviewRef: reviewRef(reviewId), context: learningCoreHttpContext(req) }) } catch (error) { throwLearningCoreHttpException(error) }
+    try {
+      this.teacher(req); this.emptyQuery(query)
+      const projection = await this.projection.read({ view: 'teacher_class_teaching_review_revisions', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, reviewRef: reviewRef(reviewId), context: learningCoreHttpContext(req) })
+      if (projection.view !== 'teacher_class_teaching_review_revisions') throw new LearningCoreError('invalid_state', '班级教学复盘投影无效')
+      return projection.reviews
+    } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   private teacher(req: any) { if (!req.user?.roles?.includes('teacher') || req.user?.activeRole !== 'teacher') throw new LearningCoreError('forbidden', '仅当前教师身份可读取班级教学复盘') }

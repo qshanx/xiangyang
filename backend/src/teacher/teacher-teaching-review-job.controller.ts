@@ -1,12 +1,12 @@
 import { Controller, Get, Header, Inject, Param, Query, Req } from '@nestjs/common'
-import { CLASS_TEACHING_REVIEW_API, LearningCoreError, type ClassTeachingReviewApi } from '../learning-core/public/v1'
+import { LEARNING_PROJECTION, LearningCoreError, type LearningProjection } from '../learning-core/public/v1'
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 
 @ActiveRole('teacher')
 @Controller('teacher/teaching-review-jobs')
 export class TeacherTeachingReviewJobController {
-  constructor(@Inject(CLASS_TEACHING_REVIEW_API) private readonly reviews: ClassTeachingReviewApi) {}
+  constructor(@Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection) {}
 
   @Get(':jobId')
   @Header('Cache-Control', 'private, no-store')
@@ -14,7 +14,9 @@ export class TeacherTeachingReviewJobController {
     try {
       this.teacher(req)
       this.emptyQuery(query)
-      return await this.reviews.readJob({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, jobRef: jobRef(jobId), context: learningCoreHttpContext(req) })
+      const projection = await this.projection.read({ view: 'teacher_class_teaching_review_job', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, jobRef: jobRef(jobId), context: learningCoreHttpContext(req) })
+      if (projection.view !== 'teacher_class_teaching_review_job') throw new LearningCoreError('invalid_state', '班级教学复盘投影无效')
+      return projection.job
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
