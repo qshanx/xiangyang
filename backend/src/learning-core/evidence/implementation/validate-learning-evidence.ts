@@ -70,7 +70,7 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
   }
   if (fact.source.type === 'legacy_import' || fact.result.status === 'failed') return
 
-  if (fact.behaviorType === 'practice_submitted'
+  if (fact.behaviorType === 'practice_submitted' || fact.behaviorType === 'reinforcement_practice_submitted'
     || fact.behaviorType === 'teachback_submitted'
     || fact.behaviorType === 'retest_submitted') {
     if (typeof fact.result.score !== 'number' || typeof fact.result.correct !== 'boolean') {
@@ -205,6 +205,7 @@ function isCanonicalEvidenceSource(source: LearningEvidenceFact['source']): bool
   if (source.type === 'practice' || source.type === 'teachback') {
     return isCanonicalLearningRef(source.ref)
   }
+  if (source.type === 'reinforcement_cycle') return isCanonicalNumericLearningRef(source.ref, 'daily-task')
   return source.type === 'legacy_import'
 }
 

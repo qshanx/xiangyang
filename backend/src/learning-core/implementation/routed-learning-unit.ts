@@ -41,6 +41,10 @@ import type {
   StartLearningRoundCommand,
   PauseLearningRoundCommand,
   ResumeLearningRoundCommand,
+  ReinforcementCycleOutcome,
+  ReinforcementCycleProjection,
+  StartReinforcementCycleCommand,
+  SubmitReinforcementCycleCommand,
   TeachbackOutcome,
   VariantPracticeOutcome,
 } from '../public/v1'
@@ -53,6 +57,7 @@ import type { VariantPracticeHandler } from './variant-practice-handler'
 import type { SpacedRetestHandler } from './spaced-retest-handler'
 import type { SpacedRetestQuestionReader } from './ports'
 import type { ReinforcementPracticeHandler } from './reinforcement-practice-handler'
+import type { ReinforcementCycleHandler } from './reinforcement-cycle-handler'
 import type { TaskLearningContextResolver } from './task-learning-context-resolver'
 import type { LearningRoundStreamJournalEvent } from '../round/implementation/learning-round-stream-journal'
 import { createHash } from 'crypto'
@@ -97,6 +102,7 @@ export class RoutedLearningUnit implements LearningUnit {
       claim(input: { roundRef: string; conversationRef: string; actorRef: string; idempotencyKey: string; requestFingerprint: string; roundVersion: number; correlationId: string; replayOnly?: boolean }): Promise<'new' | 'replay' | 'busy' | 'missing'>
       settle(input: { roundRef: string; idempotencyKey: string; state: 'completed' | 'failed' }): Promise<void>
     },
+    private readonly reinforcementCycle?: ReinforcementCycleHandler,
   ) {}
 
   async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
@@ -142,12 +148,14 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
+  execute(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>
+  execute(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | CoachLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
-  ): Promise<LearningOutcome | CoachActionProposal | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
+    command: AskLearningCommand | CoachLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | CoachActionProposal | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.execute(command)
@@ -245,6 +253,10 @@ export class RoutedLearningUnit implements LearningUnit {
     if (command.type === 'submit_reinforcement_practice') {
       if (!this.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
       return this.reinforcementPractice.execute(command)
+    }
+    if (command.type === 'start_reinforcement_cycle' || command.type === 'submit_reinforcement_cycle') {
+      if (!this.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '五题强化服务暂不可用')
+      return command.type === 'start_reinforcement_cycle' ? this.reinforcementCycle.start(command) : this.reinforcementCycle.submit(command)
     }
     if (!this.teachback) {
       throw new LearningCoreError('dependency_unavailable', '费曼阐述评估服务暂不可用')

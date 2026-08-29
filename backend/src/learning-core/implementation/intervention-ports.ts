@@ -24,6 +24,9 @@ import type {
   TeacherTaskWorklistQuery,
   ScheduleSpacedRetestCommand,
   SpacedRetestScheduleOutcome,
+  ReinforcementCycleScheduleOutcome,
+  ScheduleReinforcementPracticeCommand,
+  ScheduleReinforcementRetestCommand,
 } from '../public/v1'
 import type { LearningTaskType } from '../evidence/public/v1'
 
@@ -139,4 +142,9 @@ export interface PlanItemMaterializationProcessor {
 /** Intervention is the only task-state owner for accepted spaced-retest cycles. */
 export interface SpacedRetestSchedulerProcessor {
   schedule(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
+}
+
+export interface ReinforcementCycleSchedulerProcessor {
+  schedulePractice(command: ScheduleReinforcementPracticeCommand): Promise<ReinforcementCycleScheduleOutcome>
+  scheduleRetest(command: ScheduleReinforcementRetestCommand): Promise<ReinforcementCycleScheduleOutcome>
 }
