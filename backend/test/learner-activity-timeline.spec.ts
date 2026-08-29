@@ -134,6 +134,8 @@ test('activity calendar pins a non-empty evidence fence across every source page
     assert.equal(calls[1].throughSourceVersion, 'fence:1')
     const emptyFence = new LearnerActivityTimelineSource({ query: async () => ({ records: [] }), querySnapshot: async () => ({ records: [], sourceVersion: '  ' }), compareSourceVersions: async () => 'same' } as any, calendar)
     await assert.rejects(() => emptyFence.readCalendar({ learnerRef: 'student:8', month: '2026-08' }), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
+    const invalidFence = new LearnerActivityTimelineSource({ query: async () => ({ records: [] }), querySnapshot: async () => ({ records: [], sourceVersion: 'malformed' }), compareSourceVersions: async () => 'before' } as any, calendar)
+    await assert.rejects(() => invalidFence.readCalendar({ learnerRef: 'student:8', month: '2026-08' }), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
   } finally {
     if (previous === undefined) delete process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET
     else process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = previous
