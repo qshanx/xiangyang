@@ -69,18 +69,10 @@
   <section v-if="selectedClass !== null" class="card teaching-review-card">
     <div>
       <span class="current-class-label">班级教学复盘</span>
-      <h2>{{ reviewPeriod.startDate }} 至 {{ reviewPeriod.endDate }}</h2>
-      <p v-if="teachingReviewState.status === 'idle'">生成当前班级最近一个已结束周期的聚合复盘，不展示学生正文。</p>
-      <p v-else-if="teachingReviewState.status === 'failed'">复盘暂时无法生成，请稍后重试。</p>
-      <p v-else-if="teachingReviewState.status === 'loaded'">
-        覆盖 {{ teachingReviewState.result.coveredLearnerCount }} / {{ teachingReviewState.result.rosterCount }} 名学生 ·
-        {{ teachingReviewState.result.insufficientDataCount }} 名证据待积累 ·
-        {{ teachingReviewState.result.activityCount }} 条学习活动
-      </p>
+      <h2>查看周期复盘与历史修订</h2>
+      <p>在复盘页选择周、月或阶段范围；服务端决定已关闭周期并生成不可变版本。</p>
     </div>
-    <button class="btn btn-sun" :disabled="teachingReviewState.status === 'loading'" @click="generateTeachingReview">
-      {{ teachingReviewState.status === 'loading' ? '生成中…' : teachingReviewState.status === 'loaded' ? '重新生成复盘' : '生成班级复盘' }}
-    </button>
+    <button class="btn btn-sun" @click="goReviews">前往教学复盘</button>
   </section>
 
   <!-- ═══ 教学建议（原型 .advice，真实 worklist 数据推导） ═══ -->
@@ -195,18 +187,6 @@ type WorklistLearner = {
   readonly attention: 'needs_reinforcement' | 'awaiting_teachback' | 'insufficient_data' | 'none'
   readonly stages: Readonly<Record<StageKey, number>>
 }
-type TeachingReview = {
-  readonly rosterCount: number
-  readonly coveredLearnerCount: number
-  readonly insufficientDataCount: number
-  readonly activityCount: number
-}
-type TeachingReviewState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'loaded'; result: TeachingReview }
-  | { status: 'failed' }
-
 const { state: rosterState, refresh: loadRoster } = createAuthorizedLearningLearnerListResource(
   () => learningInsightHttpAdapter.listAuthorizedLearners(),
 )
@@ -235,9 +215,6 @@ const currentClassLearnerCount = computed(() => {
     assignment => assignment.classRef === `class:${current.id}`,
   )).length
 })
-const reviewPeriod = computed(() => completedSevenDayPeriod())
-const teachingReviewState = ref<TeachingReviewState>({ status: 'idle' })
-
 const { state: worklistState, refresh: refreshWorklist } = createTeacherWorklistResource(() => {
   const current = selectedClass.value
   if (current === null) return Promise.reject(new Error('missing authorized class'))
@@ -253,7 +230,6 @@ const worklistFailed = computed(() =>
 const worklistLearners = computed<readonly WorklistLearner[]>(() => worklist.value?.learners ?? [])
 
 watch(selectedClass, current => {
-  teachingReviewState.value = { status: 'idle' }
   if (current !== null) refreshWorklist()
 }, { immediate: true })
 
@@ -346,80 +322,14 @@ function goAnalytics() {
   const c = selectedClass.value
   navigateTo(c ? `/teacher/analytics?classId=${c.id}` : '/teacher/analytics')
 }
+function goReviews() {
+  const c = selectedClass.value
+  navigateTo(c ? `/teacher/reviews?classId=${c.id}` : '/teacher/reviews')
+}
 function selectClass(id: number) { selectedClassId.value = id }
 function classIdOf(classRef: string): number | null {
   const value = Number(classRef.slice('class:'.length))
   return classRef === `class:${value}` && Number.isSafeInteger(value) && value > 0 ? value : null
-}
-
-async function generateTeachingReview() {
-  const current = selectedClass.value
-  if (current === null) return
-  teachingReviewState.value = { status: 'loading' }
-  try {
-    const response = await request.post(`/teacher/classes/${current.id}/teaching-review`, reviewPeriod.value)
-    const result = decodeTeachingReview(
-      isRecord(response) ? response.data : undefined,
-      current.id,
-      reviewPeriod.value,
-    )
-    teachingReviewState.value = { status: 'loaded', result }
-  } catch {
-    teachingReviewState.value = { status: 'failed' }
-  }
-}
-
-function completedSevenDayPeriod() {
-  const end = new Date()
-  end.setDate(end.getDate() - 1)
-  const start = new Date(end)
-  start.setDate(start.getDate() - 6)
-  return { startDate: localDate(start), endDate: localDate(end) }
-}
-
-function localDate(value: Date) {
-  const year = value.getFullYear()
-  const month = String(value.getMonth() + 1).padStart(2, '0')
-  const day = String(value.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-function decodeTeachingReview(value: unknown, classId: number, period: { startDate: string; endDate: string }): TeachingReview {
-  if (
-    !isRecord(value)
-    || value.classRef !== `class:${classId}`
-    || value.localStart !== period.startDate
-    || value.localEnd !== period.endDate
-    || value.status !== 'completed'
-    || typeof value.className !== 'string'
-    || !value.className.trim()
-    || typeof value.timezone !== 'string'
-    || !value.timezone.trim()
-    || typeof value.reviewRef !== 'string'
-    || !value.reviewRef.trim()
-    || typeof value.accessAuditRef !== 'string'
-    || !value.accessAuditRef.trim()
-    || !isCount(value.rosterCount)
-    || !isCount(value.coveredLearnerCount)
-    || value.coveredLearnerCount > value.rosterCount
-    || !isCount(value.insufficientDataCount)
-    || value.insufficientDataCount !== value.rosterCount - value.coveredLearnerCount
-    || !isCount(value.activityCount)
-  ) throw new Error('invalid_teaching_review_response')
-  return {
-    rosterCount: value.rosterCount,
-    coveredLearnerCount: value.coveredLearnerCount,
-    insufficientDataCount: value.insufficientDataCount,
-    activityCount: value.activityCount,
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
 async function loadUserInfo() {

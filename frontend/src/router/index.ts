@@ -126,6 +126,8 @@ const routes: RouteRecordRaw[] = [
       { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), beforeEnter: teacherOnly, meta: { title: '学生名册', roles: ['teacher'] } },
       { path: 'tasks', name: 'TeacherTasks', component: () => import('@/views/teacher/Tasks.vue'), beforeEnter: teacherOnly, meta: { title: '班级任务', roles: ['teacher'] } },
       { path: 'tasks/:publicationId', name: 'TeacherTaskRecovery', component: () => import('@/views/teacher/TaskRecovery.vue'), beforeEnter: teacherOnly, meta: { title: '任务回收', roles: ['teacher'] } },
+      { path: 'reviews', name: 'TeacherReviews', component: () => import('@/views/teacher/Reviews.vue'), beforeEnter: teacherOnly, meta: { title: '教学复盘', roles: ['teacher'] } },
+      { path: 'reviews/:reviewId', name: 'TeacherReviewDetail', component: () => import('@/views/teacher/ReviewDetail.vue'), beforeEnter: teacherOnly, meta: { title: '复盘详情', roles: ['teacher'] } },
       { path: 'classes', name: 'TeacherClasses', component: () => import('@/views/teacher/Classes.vue'), meta: { title: '班级管理' } },
       { path: 'projects', name: 'TeacherProjects', component: () => import('@/views/teacher/Projects.vue'), meta: { title: '教学项目' } },
       // AI 中心
