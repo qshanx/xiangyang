@@ -10,6 +10,8 @@ import type {
   ConfirmPaperAssessmentCommand,
   PaperAssessmentOutcome,
   PaperAssessmentPreparation,
+  PaperAssessmentProjection,
+  PaperAssessmentQuery,
   PreparePaperAssessmentCommand,
   MicroAssessmentOutcome,
   SubmitMicroAssessmentCommand,
@@ -79,6 +81,7 @@ type InMemoryLearningUnitOptions = {
   paperAssessmentAccess?: PaperAssessmentAccess
   paperAssessmentAttempts?: PaperAssessmentAttemptStore
   paperAssessmentUploads?: PaperAssessmentUploadPort
+  paperQuestionSuggestions?: import('../../implementation/ports').PaperQuestionSuggestionResolver
   spacedRetestQuestions?: SpacedRetestQuestionReader
   reinforcementPractice?: ReinforcementPracticeReader & { execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome> }
   learningRound?: {
@@ -100,11 +103,23 @@ export class InMemoryLearningUnit implements LearningUnit {
     this.paperAssessmentAttempts = options.paperAssessmentAttempts || new InMemoryPaperAssessmentAttemptStore()
   }
 
+  async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
   async read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
   async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
-  async read(query: SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery): Promise<SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+    if (query.view === 'paper_assessment') {
+      if (!this.options.paperAssessmentOcr) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
+      return new PaperAssessmentHandler(
+        this.paperAssessmentAttempts,
+        this.options.paperAssessmentOcr,
+        new MicroAssessmentHandler(this.options.microAssessmentGrader || { grade: async () => ({ items: [] }) }, this.options.evidence, this.options.microAssessmentRecorder),
+        this.options.paperAssessmentAccess || { authorize: async () => undefined, authorizeStudent: async () => 'self' },
+        this.options.paperAssessmentUploads || new InMemoryPaperAssessmentUpload(),
+        this.options.paperQuestionSuggestions,
+      ).read(query)
+    }
     if (query.view === 'learning_round_preview') {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.options.learningRound.read(query)
@@ -164,6 +179,7 @@ export class InMemoryLearningUnit implements LearningUnit {
         ),
         this.options.paperAssessmentAccess || { authorize: async () => undefined, authorizeStudent: async () => 'self' },
         this.options.paperAssessmentUploads || new InMemoryPaperAssessmentUpload(),
+        this.options.paperQuestionSuggestions,
       )
       return command.type === 'prepare_paper_assessment'
         ? paperAssessment.prepare(command)

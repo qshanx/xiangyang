@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { LearningCoreError } from '../../public/v1/errors'
 import type {
+  PaperQuestionSuggestion,
+  PaperQuestionSuggestionRequest,
   QuestionSupply,
   ReviewedQuestionPresentation,
   ReviewedQuestionSelectionRequest,
@@ -52,6 +54,24 @@ export class InMemoryQuestionSupply implements QuestionSupply {
     return result
   }
 
+  async suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]> {
+    this.validatePaperSuggestion(request)
+    const recognized = this.normalize(request.recognizedText)
+    return this.questions
+      .filter(question => this.isUsable(question)
+        && this.id(question.chapterRef) === this.id(request.lessonRef)
+        && this.normalize(question.stem) === recognized)
+      .sort((left, right) => this.id(left.questionRef) - this.id(right.questionRef))
+      .slice(0, request.limit)
+      .map(question => ({
+        suggestionRef: `paper-question-suggestion:${this.hash({ lessonRef: request.lessonRef, candidateRef: request.candidateRef, questionRef: question.questionRef, reviewVersion: question.reviewVersion }).slice(0, 40)}`,
+        sourceLabel: question.sourceLabel,
+        type: question.type,
+        stem: question.stem,
+        options: question.options.map(option => ({ label: option.label, content: option.content })),
+      }))
+  }
+
   private isUsable(question: InMemoryReviewedQuestion) {
     const objective = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
     return question.reviewStatus === 'approved' && objective && [1, 2, 3].includes(question.difficulty)
@@ -73,7 +93,16 @@ export class InMemoryQuestionSupply implements QuestionSupply {
       || !['targeted_practice', 'paper_assessment'].includes(request.purpose) || !this.bounded(request.selectionBusinessKey, 160) || (request.excludeQuestionRefs || []).some(ref => !/^question:[1-9]\d*$/.test(ref))) throw new LearningCoreError('invalid_command', '题目选择请求格式错误')
   }
 
+  private validatePaperSuggestion(request: PaperQuestionSuggestionRequest) {
+    const requesterIsStudent = /^student:[1-9]\d*$/.test(request.requesterRef) && request.requesterRef === request.learnerRef
+    if (!requesterIsStudent || !/^lesson:[1-9]\d*$/.test(request.lessonRef) || !/^ocr-candidate:[1-9]\d*$/.test(request.candidateRef)
+      || !this.bounded(request.recognizedText, 4000) || !Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 5) {
+      throw new LearningCoreError('invalid_command', '试卷题目匹配请求格式错误')
+    }
+  }
+
   private id(ref: string) { return Number(ref.slice(ref.indexOf(':') + 1)) }
+  private normalize(value: string) { return value.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('zh-CN') }
   private bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
 }

@@ -2,9 +2,13 @@ import type {
   CommandContext,
   MicroAssessmentGrade,
   MicroAssessmentResponse,
+  QuestionSupply,
   TeachbackEvaluation,
   VariantPracticeQuestion,
 } from '../public/v1'
+
+/** PaperAssessment may only ask this owner capability for read-only suggestions. */
+export type PaperQuestionSuggestionResolver = Pick<QuestionSupply, 'suggestForPaperCandidate'>
 import type { SpacedRetestQuestionsProjection, SpacedRetestQuestionsQuery } from '../public/v1'
 import type {
   ReinforcementPracticeQuestionsProjection,

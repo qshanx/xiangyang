@@ -9,6 +9,8 @@ import type {
   MicroAssessmentOutcome,
   PaperAssessmentOutcome,
   PaperAssessmentPreparation,
+  PaperAssessmentProjection,
+  PaperAssessmentQuery,
   PreparePaperAssessmentCommand,
   SubmitMicroAssessmentCommand,
   SubmitCorrectionCommand,
@@ -69,11 +71,16 @@ export class RoutedLearningUnit implements LearningUnit {
     },
   ) {}
 
+  async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
   async read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
   async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
-  async read(query: SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery): Promise<SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+    if (query.view === 'paper_assessment') {
+      if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
+      return this.paperAssessment.read(query)
+    }
     if (query.view === 'learning_round_preview') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.read(query)

@@ -86,7 +86,8 @@
 学生入口与面板默认隐藏。只有前端 **构建/启动环境**的 `VITE_AI_LEARNING_ROUND_SURFACE` 恰为字符串 `true` 才显示；缺失、`false`、大小写变体或其他值都关闭。该变量只控制可见性，不能代替后端 feature gate、学生角色校验、owner 授权或轮次状态校验；后端仍是唯一权威。
 | POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
-| POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；返回候选、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
+| POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；返回候选安全摘要、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
+| GET | `/paper-assessments/:attemptId` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅当前认证学生本人；经 `LearningUnit.read({ view:'paper_assessment' })` 重新授权并返回 OCR 状态、候选文字、清晰度、页码及当前 lesson 的 reviewed-question 安全建议；不返回 raw confidence、题库数字 ID/题目引用、正确答案、解析或提交 token；响应 `Cache-Control: private, no-store`。该读侧不创建 selection，也不能用于提交确认。 |
 | POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 确认后复用微测判分、错题和证据闭环 |
 | POST | `/lessons/:id/spaced-retest` | `{ taskId, answers }`，`answers` 固定 3 题；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `LearningUnit.submit_spaced_retest` 核对系统调度任务、第 3—7 天窗口、同轮 3/3 微测与费曼阐述；再次 3/3 才返回 `stable_mastery`，任务完成内部委托给 `Intervention.complete_task` |
 | GET | `/lessons/:id/spaced-retest?taskId=&cycleId=` | 三个规范正整数引用；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningUnit.read({ view: 'spaced_retest_questions' })` 核对 learner/pending task/cycle/课时与有效窗口，返回恰好 3 题 `{ questionRef,type,stem,options }`；不返回 `correctAnswer`、`analysis` 或选项正确位。 |
@@ -306,6 +307,7 @@ type SourceCitation = {
 
 ```ts
 interface LearningUnit {
+  read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
@@ -325,7 +327,7 @@ interface LearningUnit {
 
 - `prepare_paper_assessment` 只接受学生本人或经班级范围验证的教师，以及单个不超过 10MB 的 PDF/JPEG/PNG/WebP 私有上传引用和 SHA-256 内容哈希。原始字节不进入公开 Interface、LearningEvidence、画像、投影或 AI 网关。
 - 生产 OCR 目标固定为 `http://localhost:3090/ocr`，仅当 `OCR_SERVICE_URL` 精确匹配时启用；不跟随重定向，不发送原文件名，不记录正文，识别完成或失败后删除临时原文件。任何其他目标、目录逃逸、符号链接或超限内容均失败关闭。
-- OCR 结果只是 `candidateRef + text` 待确认候选；只有 `confirm_paper_assessment` 明确提交三道题库 `questionRef + answer` 后，才复用既有微测、错题和追加式证据链。
+- OCR 结果只是 `candidateRef + text` 待确认候选；prepare/read 对学生只投影 `clarity: clear | needs_review`，不投影 OCR 小数 confidence。`paper_assessment` 安全读侧逐请求重验学生本人和课时访问，且只返回 QuestionSupply 的同课时已审核建议。建议仅供显示：没有题库 ID、questionRef、正确答案、解析、snapshot 或 selection token，不能用于确认。只有 legacy `confirm_paper_assessment` 明确提交三道题库 `questionRef + answer` 后，才复用既有微测、错题和追加式证据链；受持久 reviewed selection 保护的新确认命令尚未实现。
 
 - `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`。
 - `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。
@@ -713,6 +715,7 @@ ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、
 ## #31 Reviewed QuestionSupply 内部契约
 
 - `QUESTION_SUPPLY.select` 当前只接受学生本人、稳定 chapter/primary knowledge-point 引用、目标难度、用途、排除集和业务幂等键；教师选择必须等待具备 learner/course 授权证明的后续内部用例，不能凭 teacher ref 放行。
+- `QUESTION_SUPPLY.suggestForPaperCandidate` 是只读、学生本人、`lessonRef + candidateRef + recognizedText` 的窄建议用例。它仅在同一 lesson 中从 approved、启用、版本/hash 完整且可确定判分的客观题返回至多 5 个规范化精确匹配；结果只有 opaque `suggestionRef`、来源标签、题型、题干和选项。该 ref 不是题目 ID、resolution 或 selection，不能接入确认命令；PaperAssessment 只消费它的安全投影，不访问 Question Prisma 表。
 - 生产选择只使用 approved、启用、来源/主知识点/章节/难度/答案/讲解完整且具备可判分客观结构的题目。选择决定按 learner + business key 持久化，重放返回同一安全快照；同键异输入为 `idempotency_conflict`。
 - 公开 selection 只含题面、选项、stable question/snapshot refs 与 snapshot hash，不含 correctAnswer、analysis 或私有判分材料；持久快照按字段白名单重建并拒绝任何额外敏感字段。`QuestionSelectionGrader` 与审核 `QuestionReviewOwner` 均仅为 LearningUnit/管理端内部注入，绝不从根 `public/v1` 导出；审核会重验在用 `admin_super` 身份、expected review version 与 `(adminRef, idempotencyKey)` 收据。
 
