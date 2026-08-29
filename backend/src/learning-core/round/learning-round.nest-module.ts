@@ -50,6 +50,6 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
       ],
     },
   ],
-  exports: [LearningRoundHandler, LEARNING_ROUND_STREAM_PARTICIPANT],
+  exports: [LearningRoundHandler, LEARNING_ROUND_STREAM_PARTICIPANT, CoursesAdminLearningRoundOwnerNestModule],
 })
 export class LearningRoundNestModule {}
