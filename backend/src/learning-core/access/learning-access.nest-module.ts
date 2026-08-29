@@ -9,6 +9,8 @@ import { LearningAccessHandler } from './implementation/learning-access-handler'
 import { LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, TeachingReviewRosterCaptureHandler, type TeachingReviewRosterRelations } from './implementation/teaching-review-roster-source'
 import { LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY } from './implementation/system-teaching-review-roster-eligibility'
 import { PrismaSystemTeachingReviewRosterEligibility } from './adapters/prisma/prisma-system-teaching-review-roster-eligibility'
+import { PrismaClassReviewAutomationEligibilitySource } from './adapters/prisma/prisma-class-review-automation-eligibility-source'
+import { LEARNING_ACCESS_CLASS_REVIEW_AUTOMATION_ELIGIBILITY_SOURCE } from './implementation/class-review-automation-eligibility-source'
 import type { LearningAccessRelations } from './implementation/learning-access-relations'
 import { LEARNING_ACCESS } from './public/v1'
 
@@ -52,7 +54,12 @@ const GUARDIAN_RELATION_CHANGES = Symbol('GUARDIAN_RELATION_CHANGES')
       useFactory: (prisma: PrismaClient) => new PrismaSystemTeachingReviewRosterEligibility(prisma),
       inject: ['PRISMA'],
     },
+    {
+      provide: LEARNING_ACCESS_CLASS_REVIEW_AUTOMATION_ELIGIBILITY_SOURCE,
+      useFactory: (prisma: PrismaClient) => new PrismaClassReviewAutomationEligibilitySource(prisma),
+      inject: ['PRISMA'],
+    },
   ],
-  exports: [LEARNING_ACCESS, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY],
+  exports: [LEARNING_ACCESS, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY, LEARNING_ACCESS_CLASS_REVIEW_AUTOMATION_ELIGIBILITY_SOURCE],
 })
 export class LearningAccessNestModule {}
