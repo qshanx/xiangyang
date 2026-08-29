@@ -1,5 +1,7 @@
 import type {
   LearnerCourseJourney,
+  LearnerCourseContinuationQuery,
+  LearnerCourseContinuationResult,
   LearnerCourseQuery,
   LearnerCourseJourneyQuery,
   LearnerCourseJourneyResult,
@@ -24,6 +26,7 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
   read(query: LearnerCoursesQuery): Promise<LearnerCoursesResult>
   read(query: LearnerCourseQuery): Promise<LearnerCourseResult>
   read(query: LearnerLessonQuery): Promise<LearnerLessonResult>
+  read(query: LearnerCourseContinuationQuery): Promise<LearnerCourseContinuationResult>
   async read(query: LearnerCourseJourneyQuery): Promise<LearnerCourseJourneyResult> {
     if (!isCanonicalNumericLearningRef(query.actorRef, 'student')) {
       throw new LearningCoreError('forbidden', '仅学生可读取本人课程旅程')
@@ -140,6 +143,20 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
           ))
         ))
     }
+    if (result.view === 'continuation') {
+      const continuation = result.continuation
+      return continuation === null || (
+        isCanonicalNumericLearningRef(continuation.courseRef, 'course')
+        && isCanonicalNumericLearningRef(continuation.lessonRef, 'lesson')
+        && this.isProgress(
+          continuation.progress.totalLessons,
+          continuation.progress.completedLessons,
+          continuation.progress.percent,
+        )
+        && this.isVersion(continuation.lessonSourceVersion)
+        && this.isVersion(continuation.continuationVersion)
+      )
+    }
     if (query.view !== 'lesson' || result.view !== 'lesson') return false
     const lesson = result.lesson
     return isCanonicalNumericLearningRef(lesson.lessonRef, 'lesson')
@@ -211,5 +228,9 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
   private isCanonicalIsoDate(value: string): boolean {
     const date = new Date(value)
     return !Number.isNaN(date.valueOf()) && date.toISOString() === value
+  }
+
+  private isVersion(value: string): boolean {
+    return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
   }
 }

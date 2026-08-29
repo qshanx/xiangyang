@@ -30,6 +30,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
   async read(query: LearnerCourseJourneyQuery): Promise<LearnerCourseJourneyResult> {
     if (query.view === 'course') return this.readCourse(query.actorRef, query.courseRef)
     if (query.view === 'lesson') return this.readLesson(query.actorRef, query.lessonRef)
+    if (query.view === 'continuation') return this.readContinuation(query.actorRef)
     return this.readCourses(query.actorRef)
   }
 
@@ -196,6 +197,129 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
         }]
       }),
     }
+  }
+
+  private async readContinuation(actorRef: string): Promise<LearnerCourseJourneyResult> {
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
+    const projectIds = (await readLearnerCourseProjectAccess(this.store, userId))
+      .map(entry => entry.projectId)
+    if (projectIds.length === 0) return { view: 'continuation', continuation: null }
+
+    const assignments = await this.store.projectCourse.findMany({
+      where: { projectId: { in: projectIds } },
+      select: { courseId: true },
+    })
+    const courseIds = [...new Set(assignments.map(assignment => assignment.courseId))]
+    if (courseIds.length === 0) return { view: 'continuation', continuation: null }
+
+    const courses = await this.store.course.findMany({
+      where: { id: { in: courseIds }, status: 1 },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+      select: { id: true, status: true, sortOrder: true },
+    })
+    if (courses.length === 0) return { view: 'continuation', continuation: null }
+
+    const authorizedCourseIds = new Set(courses.map(course => course.id))
+    const lessons = await this.store.chapter.findMany({
+      where: { courseId: { in: courses.map(course => course.id) }, type: 'lesson' },
+      orderBy: [{ courseId: 'asc' }, { parentId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        courseId: true,
+        parentId: true,
+        sortOrder: true,
+        type: true,
+        title: true,
+        content: true,
+        lessonContent: true,
+        durationMinutes: true,
+        updatedAt: true,
+      },
+    })
+    const lessonIds = lessons.map(lesson => lesson.id)
+    if (lessonIds.length === 0) return { view: 'continuation', continuation: null }
+
+    const completedRecords = await this.store.studyRecord.findMany({
+      where: {
+        userId,
+        activityType: 'lesson_complete',
+        contentType: 'lesson',
+        contentId: { in: lessonIds },
+      },
+      orderBy: [{ recordDate: 'desc' }, { id: 'desc' }],
+      select: { contentId: true, recordDate: true },
+    })
+    const lessonById = new Map(lessons.map(lesson => [lesson.id, lesson]))
+    const completedLessonIds = new Set<number>()
+    const recentCourseIds: number[] = []
+    for (const record of completedRecords) {
+      if (record.contentId === null) continue
+      const lesson = lessonById.get(record.contentId)
+      if (!lesson || !authorizedCourseIds.has(lesson.courseId)) continue
+      completedLessonIds.add(lesson.id)
+      if (!recentCourseIds.includes(lesson.courseId)) recentCourseIds.push(lesson.courseId)
+    }
+
+    const lessonsByCourse = new Map<number, typeof lessons>()
+    for (const lesson of lessons) {
+      const courseLessons = lessonsByCourse.get(lesson.courseId) ?? []
+      courseLessons.push(lesson)
+      lessonsByCourse.set(lesson.courseId, courseLessons)
+    }
+    const candidateCourseIds = [
+      ...recentCourseIds,
+      ...courses.map(course => course.id).filter(courseId => !recentCourseIds.includes(courseId)),
+    ]
+    for (const courseId of candidateCourseIds) {
+      const course = courses.find(item => item.id === courseId)
+      const courseLessons = lessonsByCourse.get(courseId) ?? []
+      const completedLessons = courseLessons.filter(lesson => completedLessonIds.has(lesson.id)).length
+      const nextLesson = courseLessons.find(lesson => (
+        !completedLessonIds.has(lesson.id) && this.hasLessonContent(lesson.content, lesson.lessonContent)
+      ))
+      if (!course || !nextLesson) continue
+      const progress = {
+        totalLessons: courseLessons.length,
+        completedLessons,
+        percent: courseLessons.length > 0 ? Math.round(completedLessons / courseLessons.length * 100) : 0,
+      }
+      const lessonSourceVersion = this.createVersion({
+        schemaVersion: 1,
+        course: { id: course.id, status: course.status },
+        lesson: {
+          id: nextLesson.id,
+          courseId: nextLesson.courseId,
+          parentId: nextLesson.parentId,
+          sortOrder: nextLesson.sortOrder,
+          type: nextLesson.type,
+          title: nextLesson.title,
+          content: nextLesson.content,
+          lessonContent: nextLesson.lessonContent,
+          durationMinutes: nextLesson.durationMinutes,
+          updatedAt: this.toIso(nextLesson.updatedAt),
+        },
+      })
+      return {
+        view: 'continuation',
+        continuation: {
+          courseRef: `course:${course.id}`,
+          lessonRef: `lesson:${nextLesson.id}`,
+          progress,
+          lessonSourceVersion,
+          continuationVersion: this.createVersion({
+            schemaVersion: 1,
+            courseId: course.id,
+            lessonId: nextLesson.id,
+            completedLessonIds: courseLessons
+              .filter(lesson => completedLessonIds.has(lesson.id))
+              .map(lesson => lesson.id),
+            progress,
+            lessonSourceVersion,
+          }),
+        },
+      }
+    }
+    return { view: 'continuation', continuation: null }
   }
 
   private async readCourse(actorRef: string, courseRef: string): Promise<LearnerCourseJourneyResult> {
@@ -441,6 +565,34 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       parts.push(content.nextLessonGuide)
     }
     return parts.join('\n\n')
+  }
+
+  private hasLessonContent(content: string | null, lessonContent: unknown): boolean {
+    return Boolean(content?.trim()) || Boolean(this.buildLessonDisplayContent(lessonContent).trim())
+  }
+
+  private createVersion(value: unknown): string {
+    return createHash('sha256')
+      .update(JSON.stringify(this.normalizeVersionValue(value)))
+      .digest('hex')
+  }
+
+  private normalizeVersionValue(value: unknown): unknown {
+    if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      return value
+    }
+    if (value instanceof Date) return value.toISOString()
+    if (Array.isArray(value)) return value.map(item => this.normalizeVersionValue(item))
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, item]) => [key, this.normalizeVersionValue(item)]))
+    }
+    return null
+  }
+
+  private toIso(value: Date | undefined): string | null {
+    return value instanceof Date ? value.toISOString() : null
   }
 
 }
