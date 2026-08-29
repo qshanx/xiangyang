@@ -33,9 +33,10 @@ import type {
   SpacedRetestQuestionsQuery,
   SubmitReinforcementPracticeCommand,
   ReinforcementPracticeQuestionsQuery,
+  TutorConversationRenameOutcome,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
-import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type StudentSelfAccountActor } from '../identity-self-account/identity-self-account'
 import { LEGACY_STUDENT_PROFILE_COMPATIBILITY, type LegacyStudentProfileCompatibility } from '../identity-self-account/legacy-student-profile-compatibility'
@@ -96,8 +97,41 @@ export class StudentController {
   }
 
   @Patch('chat-sessions/:id')
-  updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateChatSessionDto, @Req() req: any) {
-    return this.chatSessions!.update(id, req.user.id, dto)
+  async updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateChatSessionDto, @Req() req: any) {
+    if (dto.kbIds !== undefined || dto.title === undefined) return this.chatSessions!.update(id, req.user.id, dto)
+    try {
+      const outcome = await this.learningUnit.execute({
+        type: 'rename_tutor_conversation',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreCommandHttpContext(req),
+        conversationRef: `student-v1:${id}`,
+        title: dto.title,
+      })
+      return this.toLegacyRenamedSession(id, req.user.id, outcome)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private toLegacyRenamedSession(id: number, userId: number, outcome: TutorConversationRenameOutcome) {
+    return {
+      id,
+      userId,
+      projectId: outcome.projectId,
+      title: outcome.title,
+      subjectId: outcome.subjectId,
+      subject: outcome.subject,
+      grade: outcome.grade,
+      selectedKbIds: outcome.selectedKbIds,
+      selectedModelId: outcome.selectedModelId,
+      totalMessages: outcome.totalMessages,
+      totalTokens: outcome.totalTokens,
+      status: outcome.status,
+      startedAt: outcome.startedAt,
+      endedAt: outcome.endedAt,
+      createdAt: outcome.createdAt,
+      updatedAt: outcome.updatedAt,
+    }
   }
 
   @Delete('chat-sessions/:id')
