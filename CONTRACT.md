@@ -576,6 +576,8 @@ binding 输出只可含 `bindingRef/lessonRef/documentVersionRef/outlineVersionR
 
 `backend/src/learning-core/learning-asset/` 只向同一 Learning Core 的受信任实现暴露 `LearningAssetOwner`；根 `public/v1`、角色 HTTP、前端和客户端 DTO 均不导出。稳定用例为 `withOwnerTransaction`、`stage`、`readStaged`、`claimUsage`、`authorizeUsageRevocation`、`revokeUsage` 与 `reconcile`。
 
+`PaperIntakeAssetOwner` 是同目录私有组合 Port：`stagePaperIntake` 只接收已由私有 ingress 收到的文件并返回 opaque assetRef；`claimPaperIntakeForOcr` 只把该 asset 绑定到规范 `paper-assessment:<id>` usage；`readPaperIntakeOnce` 仅接受前一步进程内 capability，在重验 student、purpose、有效 usage、期限与私有对象后向受信 OCR adapter 返回一次内存字节。它不返回路径、storage key、grant 或 URL；完成、失败与放弃以 `revokePaperIntake` 复用既有 revoke/cleanup intent，不新建 Blob 或删除管线。该 capability 已就绪但 PaperAssessment/HTTP 尚未接线。
+
 - actor 固定为数据库复核后的 canonical `student:<safe-positive-id>`；错 owner、禁用用户或失去 student 角色失败关闭。
 - ingress receipt、asset ref、usage ref 与 revocation capability 均不透明；公开结果不含 URL、路径、对象 key、Prisma row 或内部数字 ID。内容 type/MIME、size 与 SHA-256 由私有 ingress 实测，声明 MIME 不能替代检测；单对象上限 10MB。
 - 同 owner + idempotency key + fingerprint 重放同一 asset，异 fingerprint 稳定冲突；不跨 owner hash 去重。每个 asset 首版至多一个 usage。

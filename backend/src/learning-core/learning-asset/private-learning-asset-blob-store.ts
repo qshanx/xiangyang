@@ -82,6 +82,14 @@ export class PrivateLearningAssetBlobStore {
   }
   async promote(stagingKey: string) { const finalKey = this.finalKeyFor(stagingKey); await rename(await this.pathFor(stagingKey), await this.pathFor(finalKey)); return finalKey }
   async exists(key: string) { try { const stat = await lstat(await this.pathFor(key)); return stat.isFile() && !stat.isSymbolicLink() } catch { return false } }
+  /** Private byte read for a holder of an owner-issued capability; it never exposes a path or object key. */
+  async read(key: string) {
+    const path = await this.pathFor(key); const stat = await lstat(path)
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > LEARNING_ASSET_MAX_BYTES) throw new Error('learning_asset_blob_invalid')
+    const bytes = await readFile(path)
+    if (bytes.length !== stat.size) throw new Error('learning_asset_blob_invalid')
+    return bytes
+  }
   async remove(key: string) { await rm(await this.pathFor(key), { force: true }) }
   async quarantine(key: string) { const quarantineKey = `quarantine-${randomUUID()}`; await rename(await this.pathFor(key), await this.pathFor(quarantineKey)); return quarantineKey }
   async listPrivateKeys() { const { readdir } = await import('node:fs/promises'); return (await readdir(await this.initialize())).filter(key => safeKey(key) && !key.endsWith('.json')) }

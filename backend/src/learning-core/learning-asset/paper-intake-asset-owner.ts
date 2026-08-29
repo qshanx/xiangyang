@@ -1,0 +1,33 @@
+import type { PrivateLearningAssetIngressRef } from './private-learning-asset-blob-store'
+import type {
+  AssetReceipt,
+  PaperIntakeOcrCapability,
+  TrustedStudentActor,
+} from './learning-asset-owner'
+
+/**
+ * Private composition port for PaperAssessment and its OCR adapter.  It is not
+ * part of root public/v1, role HTTP, or a client DTO.
+ */
+export interface PaperIntakeAssetOwner {
+  stagePaperIntake(input: {
+    actor: TrustedStudentActor
+    idempotencyKey: string
+    displayName: string
+    declaredMimeType: string
+    ingressRef: PrivateLearningAssetIngressRef
+  }): Promise<AssetReceipt>
+  claimPaperIntakeForOcr(input: {
+    actor: TrustedStudentActor
+    assetRef: string
+    attemptRef: string
+  }): Promise<PaperIntakeOcrCapability>
+  readPaperIntakeOnce(input: {
+    capability: PaperIntakeOcrCapability
+  }): Promise<{ displayName: string, mimeType: string, bytes: Buffer }>
+  revokePaperIntake(input: {
+    actor: TrustedStudentActor
+    attemptRef: string
+    reason: string
+  }): Promise<unknown>
+}
