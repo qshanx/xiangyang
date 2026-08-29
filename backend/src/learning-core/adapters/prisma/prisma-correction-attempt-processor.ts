@@ -72,6 +72,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     try {
       const outcome = await this.store.$transaction(async transaction => {
         const target = await this.loadTarget(transaction, request)
+        const evidenceContext = this.evidenceContext(target, lifecycleFence)
         const correct = request.answer === target.question.correctAnswer.trim().toUpperCase()
         const wrongCount = correct
           ? Math.max(0, target.wrongCount - 1)
@@ -107,8 +108,8 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
           learnerRef: request.learnerRef,
           behaviorType: 'correction_completed',
           source: { type: 'wrong_question', ref: request.wrongQuestionRef },
-          contentRefs: this.contentRefs(target),
-          knowledgePointRefs: this.knowledgePointRefs(target),
+          contentRefs: evidenceContext.contentRefs,
+          knowledgePointRefs: evidenceContext.knowledgePointRefs,
           occurredAt: request.context.occurredAt,
           result: {
             status: 'completed',
@@ -197,6 +198,25 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
       }
       throw error
     }
+  }
+
+  /**
+   * The legacy correction transaction remains the only Review/Evidence writer.
+   * A migrated lifecycle is frozen before this transaction begins, so its
+   * reviewed content and knowledge-point refs—not a stale target projection—
+   * are what reaches the shared Insight reducer.
+   */
+  private evidenceContext(
+    target: CorrectionTarget,
+    expected?: Awaited<ReturnType<WrongQuestionLifecycleWriter['read']>>,
+  ) {
+    if (!expected || !this.lifecycle) {
+      return { contentRefs: this.contentRefs(target), knowledgePointRefs: this.knowledgePointRefs(target) }
+    }
+    if (target.question.id !== target.questionId || expected.questionRef !== `question:${target.questionId}`) {
+      throw new LearningCoreError('invalid_state', '错题来源或状态已更新，请刷新后重试')
+    }
+    return { contentRefs: expected.contentRefs, knowledgePointRefs: expected.knowledgePointRefs }
   }
 
   private async findExisting(request: CorrectionAttemptRequest) {
