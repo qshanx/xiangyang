@@ -6,7 +6,6 @@
   </div>
 
   <template v-else-if="data">
-    <StudentLearningReminders />
     <!-- ═══ 晨光田野 HERO：问候 + 学习指数（对齐 style-meadow 原型） ═══ -->
     <div class="hero">
       <div class="hero-sun"></div>
@@ -226,7 +225,6 @@ import {
 } from '@/modules/learning-plan'
 import { ElMessage } from 'element-plus'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
-import StudentLearningReminders from '@/components/StudentLearningReminders.vue'
 import StudentFamilyAgreements from '@/components/StudentFamilyAgreements.vue'
 
 const router = useRouter()

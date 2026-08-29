@@ -14,7 +14,8 @@ export interface PeriodicSummaryStudentNotificationStore {
     revision: number
     generatedAt: string
   }): Promise<void>
-  list(input: { learnerRef: string; after?: StudentNotificationCursor; limit: 20 }): Promise<StudentPeriodicSummaryNotification[]>
+  list(input: { learnerRef: string; after?: StudentNotificationCursor; limit: number; readState?: 'unread' | 'resolved' }): Promise<StudentPeriodicSummaryNotification[]>
+  countUnread(input: { learnerRef: string }): Promise<number>
   markRead(input: { learnerRef: string; notificationRef: string; readAt: string }): Promise<string | null>
 }
 
@@ -36,16 +37,18 @@ export class PeriodicSummaryStudentNotificationHandler implements PeriodicSummar
     })
   }
 
-  async list(input: { learnerRef: string; cursor?: string }) {
+  async list(input: { learnerRef: string; cursor?: string; readState?: 'unread' | 'resolved'; limit?: number }) {
     this.learner(input.learnerRef)
     const after = input.cursor ? this.openCursor(input.cursor) : undefined
+    const limit = input.limit ?? 20
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) throw new LearningCoreError('invalid_command', '阶段总结提醒分页参数无效')
     let items: StudentPeriodicSummaryNotification[]
-    try { items = await this.store.list({ learnerRef: input.learnerRef, after, limit: 20 }) }
+    try { items = await this.store.list({ learnerRef: input.learnerRef, after, limit, readState: input.readState }) }
     catch (error) { throw this.unavailable(error) }
     const last = items[items.length - 1]
     return {
       items,
-      nextCursor: items.length === 20 && last ? this.cursor(last) : null,
+      nextCursor: items.length === limit && last ? this.cursor(last) : null,
     }
   }
 
@@ -59,6 +62,12 @@ export class PeriodicSummaryStudentNotificationHandler implements PeriodicSummar
     catch (error) { throw this.unavailable(error) }
     if (!readAt) throw new LearningCoreError('not_found', '阶段总结提醒不存在')
     return { notificationRef: input.notificationRef, readAt }
+  }
+
+  async unreadCount(input: { learnerRef: string }): Promise<number> {
+    this.learner(input.learnerRef)
+    try { return await this.store.countUnread({ learnerRef: input.learnerRef }) }
+    catch (error) { throw this.unavailable(error) }
   }
 
   private generated(event: PeriodicLearningSummaryGeneratedEvent): boolean {

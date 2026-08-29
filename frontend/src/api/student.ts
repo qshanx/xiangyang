@@ -188,6 +188,10 @@ export function getStudentCollaborationReminderInbox() {
   return request.get('/student/collaboration-reminders/inbox').then(responseData)
 }
 
+export function getStudentAttentionCenter(input: { tab: 'requires_response' | 'unread' | 'resolved'; source?: 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'; cursor?: string; limit?: number }, signal?: AbortSignal) {
+  return request.get('/student/attention-center', { params: input, signal }).then(responseData)
+}
+
 export function replyToStudentCollaborationReminder(
   reminderRef: string,
   receipt: 'acknowledged' | 'starting_now' | 'need_help',

@@ -150,16 +150,27 @@ export class InterventionHandler implements Intervention {
       }
     }
     const parentSupport = this.requireParentSupport()
-    if (query.view === 'learner_support_inbox') {
+    if (query.view === 'learner_support_inbox' || query.view === 'learner_support_inbox_page') {
       if (query.actor.role !== 'student'
         || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')) {
         throw new LearningCoreError('forbidden', '只有学生可以读取自己的家庭支持提醒')
       }
       await this.authorize(query.actor, query.actor.actorId, 'parent_support.reply', query.context)
-      return {
+      if (query.view === 'learner_support_inbox') return {
         view: query.view,
         learnerRef: query.actor.actorId,
         reminders: await parentSupport.listForLearner(query.actor.actorId),
+      }
+      const after = query.cursor ? this.openSupportInboxCursor(query.cursor) : undefined
+      const take = query.limit ?? 20
+      if (!Number.isSafeInteger(take) || take < 1 || take > 20) throw new LearningCoreError('invalid_command', '家庭支持提醒分页参数无效')
+      const reminders = await parentSupport.listForLearnerPage({ learnerRef: query.actor.actorId, after, take, status: query.status })
+      return {
+        view: query.view,
+        learnerRef: query.actor.actorId,
+        reminders,
+        nextCursor: reminders.length === take ? this.supportInboxCursor(reminders.at(-1)!) : null,
+        count: await parentSupport.countForLearner(query.actor.actorId),
       }
     }
     if (query.actor.role !== 'parent'
@@ -412,6 +423,24 @@ export class InterventionHandler implements Intervention {
       throw new LearningCoreError('dependency_unavailable', '家庭支持模块暂时不可用')
     }
     return this.parentSupport
+  }
+
+  private supportInboxCursor(reminder: { supportRef: string; sentAt: string }): string {
+    return Buffer.from(JSON.stringify({ v: 1, supportRef: reminder.supportRef, sentAt: reminder.sentAt })).toString('base64url')
+  }
+
+  private openSupportInboxCursor(value: string): { sentAt: string; supportId: number } {
+    try {
+      const decoded = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'))
+      const matched = decoded?.v === 1 && typeof decoded.supportRef === 'string'
+        ? /^learning-reminder:([1-9]\d*)$/.exec(decoded.supportRef)
+        : null
+      const supportId = Number(matched?.[1])
+      if (!Number.isSafeInteger(supportId) || typeof decoded.sentAt !== 'string' || !Number.isFinite(Date.parse(decoded.sentAt))) throw new Error('invalid')
+      return { supportId, sentAt: new Date(decoded.sentAt).toISOString() }
+    } catch {
+      throw new LearningCoreError('invalid_command', '家庭支持提醒游标无效')
+    }
   }
 
   private requireTaskReader(): LearnerTaskReader {

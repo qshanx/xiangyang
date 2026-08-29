@@ -23,6 +23,7 @@ import { StudentLearningRoundController } from './student-learning-round.control
 import { StudentTeacherTaskFollowUpController } from './student-teacher-task-follow-up.controller'
 import { StudentCollaborationReminderController } from './student-collaboration-reminder.controller'
 import { StudentSelfAccountController } from './student-self-account.controller'
+import { StudentAttentionCenterController } from './student-attention-center.controller'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 import {
   createPrismaLegacyMasteryStore,
@@ -46,6 +47,7 @@ import {
     StudentTeacherTaskFollowUpController,
     StudentCollaborationReminderController,
     StudentSelfAccountController,
+    StudentAttentionCenterController,
   ],
   providers: [
     StudentService,

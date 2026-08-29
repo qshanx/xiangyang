@@ -196,6 +196,8 @@ export interface LearningPlanStore {
   readAgreement(agreementRef: string): Promise<StoredFamilyAgreement | null>
 
   listAgreements(learnerRef: string): Promise<StoredFamilyAgreement[]>
+  listAgreementsPage(request: { learnerRef: string; afterId?: number; take: number; status?: 'requires_response' | 'resolved' }): Promise<StoredFamilyAgreement[]>
+  countAgreements(learnerRef: string): Promise<{ requiresResponse: number; resolved: number }>
 
   /**
    * 并发安全的约定状态迁移：仅当当前状态仍为 proposed 时生效，

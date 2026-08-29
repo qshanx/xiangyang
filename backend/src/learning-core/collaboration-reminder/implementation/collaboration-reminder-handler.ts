@@ -9,7 +9,8 @@ export type StoredReminder = CollaborationReminderRecord & { senderRef: string; 
 export interface CollaborationReminderStore {
   task(input: { learnerRef: string; taskRef: string }): Promise<CollaborationReminderTask | null>
   send(input: { senderRef: string; senderKind: 'parent' | 'head_teacher'; learnerRef: string; task: CollaborationReminderTask; reminderType: CollaborationReminderType; body: string; idempotencyKey: string; fingerprint: string; sentAt: string }): Promise<{ record: StoredReminder; replayed: boolean }>
-  list(input: { learnerRef: string; senderRef?: string; senderKind?: 'parent' | 'head_teacher'; after?: ReminderCursor; take: number }): Promise<StoredReminder[]>
+  list(input: { learnerRef: string; senderRef?: string; senderKind?: 'parent' | 'head_teacher'; after?: ReminderCursor; take: number; receipt?: 'pending' | 'replied' }): Promise<StoredReminder[]>
+  count(input: { learnerRef: string; receipt: 'pending' | 'replied' }): Promise<number>
   reply(input: { learnerRef: string; reminderRef: string; receipt: CollaborationReminderReceipt; idempotencyKey: string; fingerprint: string; repliedAt: string }): Promise<{ record: StoredReminder; replayed: boolean } | null>
 }
 
@@ -39,7 +40,19 @@ export class CollaborationReminderHandler implements CollaborationReminder {
   async listInbox(input: Parameters<CollaborationReminder['listInbox']>[0]) {
     this.query(input.actor, input.learnerRef, input.context)
     if (input.actor.role !== 'student' || input.actor.actorId !== input.learnerRef) throw new LearningCoreError('forbidden', '仅学生可读取协作提醒')
-    return this.fullPage(await this.store.list({ learnerRef: input.learnerRef, after: this.cursor(input.cursor, input.actor, input.learnerRef, 'inbox'), take: TAKE }), input.actor, input.learnerRef, 'inbox')
+    const take = input.limit ?? TAKE
+    if (!Number.isSafeInteger(take) || take < 1 || take > TAKE) throw new LearningCoreError('invalid_command', '协作提醒分页参数无效')
+    return this.fullPage(await this.store.list({ learnerRef: input.learnerRef, after: this.cursor(input.cursor, input.actor, input.learnerRef, 'inbox'), take, ...(input.status ? { receipt: input.status === 'requires_response' ? 'pending' : 'replied' } : {}) }), input.actor, input.learnerRef, 'inbox', take)
+  }
+
+  async countInbox(input: Parameters<CollaborationReminder['countInbox']>[0]) {
+    this.query(input.actor, input.learnerRef, input.context)
+    if (input.actor.role !== 'student' || input.actor.actorId !== input.learnerRef) throw new LearningCoreError('forbidden', '仅学生可读取协作提醒')
+    const [requiresResponse, resolved] = await Promise.all([
+      this.store.count({ learnerRef: input.learnerRef, receipt: 'pending' }),
+      this.store.count({ learnerRef: input.learnerRef, receipt: 'replied' }),
+    ])
+    return { requiresResponse, resolved }
   }
 
   async reply(input: Parameters<CollaborationReminder['reply']>[0]) {
@@ -86,10 +99,10 @@ export class CollaborationReminderHandler implements CollaborationReminder {
     if (decision.decision !== 'allow') throw new LearningCoreError('forbidden', '协作提醒未获当前授权')
     if (actor.role === 'teacher' && decision.reason !== 'teaching_assignment') throw new LearningCoreError('forbidden', '仅当前班主任可操作协作提醒')
   }
-  private fullPage(records: StoredReminder[], actor: { actorId: string; role: string }, learnerRef: string, view: 'inbox' | 'outbox') {
+  private fullPage(records: StoredReminder[], actor: { actorId: string; role: string }, learnerRef: string, view: 'inbox' | 'outbox', take = TAKE) {
     const items = records.map(record => this.publicRecord(record))
     const last = records.at(-1)
-    return { items, nextCursor: records.length === TAKE && last ? this.encodeCursor(last, actor, learnerRef, view) : null }
+    return { items, nextCursor: records.length === take && last ? this.encodeCursor(last, actor, learnerRef, view) : null }
   }
   private timelinePage(records: StoredReminder[], actor: { actorId: string; role: string }, learnerRef: string, view: 'timeline') {
     const items = records.map(record => this.timelineRecord(record))

@@ -203,11 +203,17 @@ export class LearningPlanHandler implements LearningPlan {
     query: LearnerFamilyAgreementsQuery,
   ): Promise<LearnerFamilyAgreementsProjection> {
     const learnerRef = this.requireStudentActor(query.actor)
-    const agreements = await this.store.listAgreements(learnerRef)
+    const afterId = query.cursor ? this.openLearnerAgreementCursor(query.cursor) : undefined
+    const take = query.limit ?? 20
+    if (!Number.isSafeInteger(take) || take < 1 || take > 20) throw new LearningCoreError('invalid_command', '家庭约定分页参数无效')
+    const agreements = await this.store.listAgreementsPage({ learnerRef, afterId, take, status: query.status })
+    const count = await this.store.countAgreements(learnerRef)
     return {
       view: 'learner_family_agreements',
       learnerRef,
       agreements: agreements.map(agreement => this.toAgreementView(agreement)),
+      nextCursor: agreements.length === take ? this.learnerAgreementCursor(agreements.at(-1)!) : null,
+      count,
     }
   }
 
@@ -878,6 +884,24 @@ export class LearningPlanHandler implements LearningPlan {
       throw new LearningCoreError('forbidden', '只有学生本人可以执行该操作')
     }
     return actor.actorId
+  }
+
+  private learnerAgreementCursor(agreement: StoredFamilyAgreement): string {
+    return Buffer.from(JSON.stringify({ v: 1, agreementRef: agreement.agreementRef })).toString('base64url')
+  }
+
+  private openLearnerAgreementCursor(value: string): number {
+    try {
+      const decoded = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'))
+      const matched = decoded?.v === 1 && typeof decoded.agreementRef === 'string'
+        ? /^family-agreement:([1-9]\d*)$/.exec(decoded.agreementRef)
+        : null
+      const id = Number(matched?.[1])
+      if (!Number.isSafeInteger(id)) throw new Error('invalid')
+      return id
+    } catch {
+      throw new LearningCoreError('invalid_command', '家庭约定游标无效')
+    }
   }
 
   private requireIntervention(): Intervention {

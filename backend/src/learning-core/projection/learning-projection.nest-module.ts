@@ -17,9 +17,17 @@ import { PrismaLearnerSyncPracticeSource } from './adapters/prisma/prisma-learne
 import { PrismaPeriodicLearningSummarySource } from './adapters/prisma/prisma-periodic-learning-summary-source'
 import { LearningProjectionHandler } from './implementation/learning-projection-handler'
 import { LEARNING_PROJECTION } from './public/v1'
+import { LearningPlanNestModule } from '../plan/learning-plan.nest-module'
+import { LEARNING_PLAN, type LearningPlan } from '../plan/public/v1'
+import { CollaborationReminderNestModule } from '../collaboration-reminder/collaboration-reminder.nest-module'
+import { COLLABORATION_REMINDER, type CollaborationReminder } from '../collaboration-reminder/public/v1'
+import { PeriodicLearningSummaryNestModule } from '../periodic-summary/periodic-learning-summary.nest-module'
+import { PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, type PeriodicSummaryStudentNotifications } from '../periodic-summary/public/v1'
+import { InterventionNestModule } from '../intervention/intervention.nest-module'
+import { INTERVENTION, type Intervention } from '../public/v1'
 
 @Module({
-  imports: [LearningAccessNestModule, LearnerInsightNestModule],
+  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule],
   providers: [
     {
       provide: PrismaLearningProjectionFreshness,
@@ -70,7 +78,11 @@ import { LEARNING_PROJECTION } from './public/v1'
         practice: PrismaLearnerPracticeSource,
         syncPractice: PrismaLearnerSyncPracticeSource,
         periodicSummary: PrismaPeriodicLearningSummarySource,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary),
+        learningPlan: LearningPlan,
+        collaboration: CollaborationReminder,
+        periodicNotifications: PeriodicSummaryStudentNotifications,
+        intervention: Intervention,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -82,6 +94,10 @@ import { LEARNING_PROJECTION } from './public/v1'
         PrismaLearnerPracticeSource,
         PrismaLearnerSyncPracticeSource,
         PrismaPeriodicLearningSummarySource,
+        LEARNING_PLAN,
+        COLLABORATION_REMINDER,
+        PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS,
+        INTERVENTION,
       ],
     },
     {

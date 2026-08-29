@@ -17,9 +17,10 @@ export class InMemoryPeriodicSummaryStudentNotificationStore implements Periodic
       this.notifications.set(input.notificationRef, { notificationRef: input.notificationRef, summaryRef: input.summaryRef, learnerRef: input.learnerRef, type: input.type, localStart: summary.localStart, localEnd: summary.localEnd, generatedAt: summary.generatedAt, readAt: null })
     }
   }
-  async list(input: { learnerRef: string; after?: StudentNotificationCursor; limit: 20 }) {
+  async list(input: { learnerRef: string; after?: StudentNotificationCursor; limit: number; readState?: 'unread' | 'resolved' }) {
     return [...this.notifications.values()]
       .filter(item => item.learnerRef === input.learnerRef)
+      .filter(item => !input.readState || (input.readState === 'unread' ? item.readAt === null : item.readAt !== null))
       .sort((a, b) => b.generatedAt.localeCompare(a.generatedAt) || b.notificationRef.localeCompare(a.notificationRef))
       .filter(item => !input.after || item.generatedAt < input.after.generatedAt || (item.generatedAt === input.after.generatedAt && item.notificationRef < input.after.notificationRef))
       .slice(0, input.limit)
@@ -32,5 +33,8 @@ export class InMemoryPeriodicSummaryStudentNotificationStore implements Periodic
     if (!summary || !summary.hasStudentSnapshot || summary.learnerRef !== input.learnerRef || summary.type !== notification.type || summary.localStart !== notification.localStart || summary.localEnd !== notification.localEnd || summary.generatedAt !== notification.generatedAt) return null
     if (!notification.readAt) notification.readAt = input.readAt
     return notification.readAt
+  }
+  async countUnread(input: { learnerRef: string }) {
+    return [...this.notifications.values()].filter(item => item.learnerRef === input.learnerRef && item.readAt === null).length
   }
 }

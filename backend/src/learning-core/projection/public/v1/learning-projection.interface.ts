@@ -96,6 +96,19 @@ export type TeacherWorklistProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type LearnerAttentionTab = 'requires_response' | 'unread' | 'resolved'
+export type LearnerAttentionSource = 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'
+export type LearnerAttentionCenterProjectionQuery = {
+  view: 'learner_attention_center'
+  actor: ActorContext
+  learnerRef: string
+  tab: LearnerAttentionTab
+  source?: LearnerAttentionSource
+  cursor?: string
+  limit?: number
+  context: LearningAccessContext
+}
+
 export type LearningProjectionQuery =
   | IndividualProjectionQuery
   | LearnerDashboardProjectionQuery
@@ -105,6 +118,7 @@ export type LearningProjectionQuery =
   | GuardianLearningOverviewProjectionQuery
   | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
+  | LearnerAttentionCenterProjectionQuery
   | PeriodicSummaryHistoryProjectionQuery
   | PeriodicSummaryDetailProjectionQuery
   | PeriodicSummaryRevisionsProjectionQuery
@@ -281,6 +295,7 @@ export type LearningProjectionResult =
   | PeriodicSummaryHistoryProjection
   | PeriodicSummaryDetailProjection
   | PeriodicSummaryRevisionsProjection
+  | LearnerAttentionCenterProjection
 
 export type PeriodicSummaryCard = {
   summaryRef: string
@@ -296,6 +311,23 @@ export type PeriodicSummaryCard = {
 export type PeriodicSummaryHistoryProjection = { view: 'periodic_learning_summary_history'; scope: 'learner_full' | 'guardian_summary' | 'instructor_summary'; learnerRef: string; accessAuditRef: string; items: PeriodicSummaryCard[]; nextCursor: string | null }
 export type PeriodicSummaryDetailProjection = { view: 'periodic_learning_summary_detail'; scope: 'learner_full' | 'guardian_summary' | 'instructor_summary'; learnerRef: string; accessAuditRef: string; summary: PeriodicSummaryCard }
 export type PeriodicSummaryRevisionsProjection = { view: 'periodic_learning_summary_revisions'; scope: 'learner_full' | 'guardian_summary' | 'instructor_summary'; learnerRef: string; accessAuditRef: string; revisions: Array<Omit<PeriodicSummaryCard, 'payload'>> }
+
+export type LearnerAttentionItem = {
+  source: 'family_agreement' | 'collaboration_reminder' | 'periodic_summary' | 'parent_support'
+  itemRef: string
+  occurredAt: string
+  status: LearnerAttentionTab
+  title: string
+}
+export type LearnerAttentionSourcePage = { items: LearnerAttentionItem[]; nextCursor: string | null; count: number; partial: boolean }
+export type LearnerAttentionCenterProjection = {
+  view: 'learner_attention_center'
+  scope: 'learner_full'
+  learnerRef: string
+  accessAuditRef: string
+  tab: LearnerAttentionTab
+  sources: Record<'familyAgreements' | 'collaboration' | 'periodicReports' | 'parentSupport', LearnerAttentionSourcePage>
+}
 
 export interface LearningProjection {
   read(query: LearningProjectionQuery): Promise<LearningProjectionResult>

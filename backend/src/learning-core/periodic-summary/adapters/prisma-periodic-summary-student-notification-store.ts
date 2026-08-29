@@ -20,6 +20,7 @@ type Store = {
     findMany(args: unknown): Promise<NotificationRow[]>
     findFirst(args: unknown): Promise<NotificationRow | null>
     updateMany(args: unknown): Promise<{ count: number }>
+    count(args: unknown): Promise<number>
   }
 }
 
@@ -43,11 +44,12 @@ export class PrismaPeriodicSummaryStudentNotificationStore implements PeriodicSu
     })
   }
 
-  async list(input: { learnerRef: string; after?: StudentNotificationCursor; limit: 20 }): Promise<StudentPeriodicSummaryNotification[]> {
+  async list(input: { learnerRef: string; after?: StudentNotificationCursor; limit: number; readState?: 'unread' | 'resolved' }): Promise<StudentPeriodicSummaryNotification[]> {
     const learnerId = this.learnerId(input.learnerRef)
     const rows = await this.store.periodicSummaryStudentNotification.findMany({
       where: {
         learnerId,
+        ...(input.readState ? { readAt: input.readState === 'unread' ? null : { not: null } } : {}),
         ...(input.after ? { OR: [
           { generatedAt: { lt: new Date(input.after.generatedAt) } },
           { generatedAt: new Date(input.after.generatedAt), notificationRef: { lt: input.after.notificationRef } },
@@ -89,6 +91,10 @@ export class PrismaPeriodicSummaryStudentNotificationStore implements PeriodicSu
       select: { notificationRef: true, summaryRef: true, learnerId: true, type: true, localStart: true, localEnd: true, generatedAt: true, readAt: true },
     })
     return current?.readAt?.toISOString() ?? null
+  }
+
+  async countUnread(input: { learnerRef: string }): Promise<number> {
+    return this.store.periodicSummaryStudentNotification.count({ where: { learnerId: this.learnerId(input.learnerRef), readAt: null } })
   }
 
   private learnerId(ref: string): number {
