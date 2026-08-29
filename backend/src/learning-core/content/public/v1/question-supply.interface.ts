@@ -40,6 +40,11 @@ export type ReviewedQuestionSupplyResult = ReviewedQuestionSelection | {
   available: number
 }
 
+export type ReviewedQuestionLessonAvailability = {
+  lessonRef: string
+  availableQuestionCount: number
+}
+
 /**
  * A read-only, lesson-scoped suggestion for an OCR candidate.  It deliberately
  * contains no database question id, grading material, or submit-ready token.
@@ -66,4 +71,5 @@ export type PaperQuestionSuggestionRequest = {
 export interface QuestionSupply {
   select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult>
   suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]>
+  countAvailableForLessons(request: { lessonRefs: string[] }): Promise<ReviewedQuestionLessonAvailability[]>
 }

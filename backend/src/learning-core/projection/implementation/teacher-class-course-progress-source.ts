@@ -7,12 +7,20 @@ export type TeacherClassCourseProgressSnapshot = {
     totalLessonSlots: number
     completedLessonSlots: number
     completionRate: number
+    lessons?: Array<{
+      lessonRef: string
+      lessonTitle: string
+      totalLessonSlots: number
+      completedLessonSlots: number
+      completionRate: number
+      availableQuestionCount: number
+    }>
   }>
 }
 
 /** Private aggregate source. It receives only a class already authorized by the projection owner. */
 export interface TeacherClassCourseProgressSource {
-  read(query: { classRef: string }): Promise<TeacherClassCourseProgressSnapshot>
+  read(query: { classRef: string; includePreparation?: boolean }): Promise<TeacherClassCourseProgressSnapshot>
 }
 
 export class TeacherClassCourseProgressInvalidStateError extends Error {}

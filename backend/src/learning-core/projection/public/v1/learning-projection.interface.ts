@@ -131,6 +131,13 @@ export type TeacherClassCourseProgressProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type TeacherPreparationWorkspaceProjectionQuery = {
+  view: 'teacher_preparation_workspace'
+  actor: ActorContext
+  classRef: string
+  context: LearningAccessContext
+}
+
 export type LearnerAttentionTab = 'requires_response' | 'unread' | 'resolved'
 export type LearnerAttentionSource = 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'
 export type LearnerAttentionCenterProjectionQuery = {
@@ -164,6 +171,7 @@ export type LearningProjectionQuery =
   | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
   | TeacherClassCourseProgressProjectionQuery
+  | TeacherPreparationWorkspaceProjectionQuery
   | LearnerAttentionCenterProjectionQuery
   | LearnerAttentionSummaryProjectionQuery
   | PeriodicSummaryHistoryProjectionQuery
@@ -353,6 +361,31 @@ export type TeacherClassCourseProgressProjection = {
   }>
 }
 
+export type TeacherPreparationWorkspaceProjection = {
+  view: 'teacher_preparation_workspace'
+  scope: 'instructor_summary'
+  classRef: string
+  className: string
+  accessAuditRef: string
+  courses: Array<{
+    courseRef: string
+    courseTitle: string
+    learnerCount: number
+    totalLessons: number
+    totalLessonSlots: number
+    completedLessonSlots: number
+    completionRate: number
+    lessons: Array<{
+      lessonRef: string
+      lessonTitle: string
+      totalLessonSlots: number
+      completedLessonSlots: number
+      completionRate: number
+      availableQuestionCount: number
+    }>
+  }>
+}
+
 export type GuardianLearningOverviewProjection = {
   view: 'guardian_learning_overview'
   scope: 'guardian_summary'
@@ -408,6 +441,7 @@ export type LearningProjectionResult =
   | GuardianWrongQuestionSummaryProjection
   | TeacherWorklistProjection
   | TeacherClassCourseProgressProjection
+  | TeacherPreparationWorkspaceProjection
   | PeriodicSummaryHistoryProjection
   | PeriodicSummaryDetailProjection
   | PeriodicSummaryRevisionsProjection

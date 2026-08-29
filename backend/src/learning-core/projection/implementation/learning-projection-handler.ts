@@ -29,6 +29,8 @@ import type {
   TeacherWorklistProjectionQuery,
   TeacherClassCourseProgressProjection,
   TeacherClassCourseProgressProjectionQuery,
+  TeacherPreparationWorkspaceProjection,
+  TeacherPreparationWorkspaceProjectionQuery,
 } from '../public/v1'
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -79,6 +81,7 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'learner_attention_summary') return this.readLearnerAttentionSummary(query)
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'teacher_class_course_progress') return this.readTeacherClassCourseProgress(query)
+    if (query.view === 'teacher_preparation_workspace') return this.readTeacherPreparationWorkspace(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
     if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
@@ -669,6 +672,47 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private async readTeacherPreparationWorkspace(
+    query: TeacherPreparationWorkspaceProjectionQuery,
+  ): Promise<TeacherPreparationWorkspaceProjection> {
+    this.assertValidTeacherPreparationWorkspaceQuery(query)
+    const authorized = await this.authorizedTeacherClass(query)
+    try {
+      const snapshot = await this.requireTeacherClassCourseProgress().read({ classRef: query.classRef, includePreparation: true })
+      const courses = snapshot.courses.map(course => {
+        const safe = this.safeTeacherClassCourseProgress(course)
+        if (!course.lessons) throw new TeacherClassCourseProgressInvalidStateError('missing_workspace_lessons')
+        const lessons = course.lessons.map(lesson => this.safeTeacherPreparationLesson(lesson, safe.learnerCount))
+        if (new Set(lessons.map(lesson => lesson.lessonRef)).size !== lessons.length || lessons.length !== safe.totalLessons || lessons.reduce((sum, lesson) => sum + lesson.completedLessonSlots, 0) !== safe.completedLessonSlots) {
+          throw new TeacherClassCourseProgressInvalidStateError('invalid_workspace_aggregate')
+        }
+        return { ...safe, lessons }
+      })
+      if (new Set(courses.map(course => course.courseRef)).size !== courses.length || courses.some(course => course.learnerCount !== authorized.learnerCount)) {
+        throw new TeacherClassCourseProgressInvalidStateError('invalid_workspace_roster')
+      }
+      return { view: 'teacher_preparation_workspace', scope: 'instructor_summary', classRef: query.classRef, className: authorized.className, accessAuditRef: authorized.auditRef, courses }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof TeacherClassCourseProgressInvalidStateError) throw new LearningCoreError('invalid_state', '备课工作区数据无效')
+      throw new LearningCoreError('dependency_unavailable', '备课工作区暂时不可用')
+    }
+  }
+
+  private async authorizedTeacherClass(query: TeacherPreparationWorkspaceProjectionQuery): Promise<{ className: string; learnerCount: number; auditRef: string }> {
+    let authorized
+    try {
+      authorized = await this.access.listAuthorizedClasses({ actor: query.actor, capability: 'teacher_class_context.read', context: query.context })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '备课工作区授权暂时不可用')
+    }
+    const classes = authorized.classes.filter(item => item.classRef === query.classRef)
+    if (classes.length === 0) throw new LearningCoreError('forbidden', '教师未获授权读取该班级备课工作区')
+    if (classes.length !== 1 || !this.nonBlank(classes[0].displayName) || !Number.isSafeInteger(classes[0].learnerCount) || classes[0].learnerCount < 0 || !this.nonBlank(authorized.auditRef)) throw new LearningCoreError('invalid_state', '备课工作区授权结果无效')
+    return { className: classes[0].displayName.trim(), learnerCount: classes[0].learnerCount, auditRef: authorized.auditRef }
+  }
+
   private async readAuthorizedLearners(query: TeacherWorklistProjectionQuery) {
     try {
       const roster = await this.access.listAuthorizedLearners({
@@ -835,6 +879,10 @@ export class LearningProjectionHandler implements LearningProjection {
     ) throw new LearningCoreError('invalid_command', '班级课程进度查询无效')
   }
 
+  private assertValidTeacherPreparationWorkspaceQuery(query: TeacherPreparationWorkspaceProjectionQuery): void {
+    if (query.view !== 'teacher_preparation_workspace' || query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !isCanonicalNumericLearningRef(query.classRef, 'class') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '备课工作区查询无效')
+  }
+
   private assertValidDecision(
     query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | LearnerActivityCalendarProjectionQuery | LearnerActivityDetailProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
@@ -978,6 +1026,18 @@ export class LearningProjectionHandler implements LearningProjection {
       completedLessonSlots: course.completedLessonSlots,
       completionRate: course.completionRate,
     }
+  }
+
+  private safeTeacherPreparationLesson(lesson: {
+    lessonRef: string
+    lessonTitle: string
+    totalLessonSlots: number
+    completedLessonSlots: number
+    completionRate: number
+    availableQuestionCount: number
+  }, learnerCount: number) {
+    if (!isCanonicalNumericLearningRef(lesson.lessonRef, 'lesson') || !this.nonBlank(lesson.lessonTitle) || ![lesson.totalLessonSlots, lesson.completedLessonSlots, lesson.completionRate, lesson.availableQuestionCount].every(value => Number.isSafeInteger(value) && value >= 0) || lesson.totalLessonSlots !== learnerCount || lesson.completedLessonSlots > lesson.totalLessonSlots || lesson.completionRate !== (lesson.totalLessonSlots === 0 ? 0 : Math.round(lesson.completedLessonSlots / lesson.totalLessonSlots * 100))) throw new TeacherClassCourseProgressInvalidStateError('invalid_workspace_lesson')
+    return { lessonRef: lesson.lessonRef, lessonTitle: lesson.lessonTitle.trim(), totalLessonSlots: lesson.totalLessonSlots, completedLessonSlots: lesson.completedLessonSlots, completionRate: lesson.completionRate, availableQuestionCount: lesson.availableQuestionCount }
   }
 
   private toTeacherWorklistLearner(
