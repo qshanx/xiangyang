@@ -23,7 +23,7 @@ test('parent periodic-summary HTTP routes use authenticated parent context and n
       reads.push(query)
       if (query.view === 'periodic_learning_summary_history') return { view: query.view, scope: 'guardian_summary', learnerRef: query.learnerRef, accessAuditRef: 'audit:1', items: [], nextCursor: null } as any
       if (query.view === 'periodic_learning_summary_detail') return { view: query.view, scope: 'guardian_summary', learnerRef: query.learnerRef, accessAuditRef: 'audit:1', summary: { summaryRef: query.summaryRef } } as any
-      return { view: query.view, scope: 'guardian_summary', learnerRef: query.learnerRef, accessAuditRef: 'audit:1', revisions: [] } as any
+      return { view: query.view, scope: 'guardian_summary', learnerRef: (query as any).learnerRef, accessAuditRef: 'audit:1', revisions: [] } as any
     },
   }
   const prisma = { user: { findUnique: async ({ where }: { where: { id: number } }) => ({

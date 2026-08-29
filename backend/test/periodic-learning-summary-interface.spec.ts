@@ -8,7 +8,7 @@ const range = { type: 'range' as const, timezone: 'Asia/Shanghai', timezoneSourc
 
 function evidence(records = []) {
   return {
-    async query(input) {
+    async querySnapshot(input) {
       const version = input.throughSourceVersion ?? 'fence:1'
       return { records, sourceVersion: version }
     },
