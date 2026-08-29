@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, HttpException, Inject, Logger } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, Headers, HttpException, Inject, Logger } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
@@ -11,7 +11,6 @@ import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
 import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
-import { UpdateProfileDto } from './dto/profile.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
 import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT } from '../learning-core/public/v1'
@@ -39,6 +38,7 @@ import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-r
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type StudentSelfAccountActor } from '../identity-self-account/identity-self-account'
+import { LEGACY_STUDENT_PROFILE_COMPATIBILITY, type LegacyStudentProfileCompatibility } from '../identity-self-account/legacy-student-profile-compatibility'
 import { SelfAccountError } from '../identity-self-account/identity-self-account.service'
 
 // 确保上传目录存在
@@ -77,6 +77,7 @@ export class StudentController {
     private readonly chatSessions?: StudentChatSessionService,
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
     @Inject(IDENTITY_SELF_ACCOUNT) private readonly accounts?: IdentitySelfAccount,
+    @Inject(LEGACY_STUDENT_PROFILE_COMPATIBILITY) private readonly legacyProfiles?: LegacyStudentProfileCompatibility,
   ) {}
 
   @Get('available-ai-models')
@@ -374,11 +375,26 @@ export class StudentController {
   }
 
   @Get('profile')
-  getProfile(@Req() req: any) { return this.service.getProfile(req.user.id) }
+  async getProfile(@Req() req: any, @Res({ passthrough: true }) response: Response) {
+    const result = await this.callLegacyProfile(() => this.legacyProfiles!.read(this.studentActor(req), this.audit(req)))
+    response.setHeader('ETag', result.accountStateVersion)
+    response.setHeader('Cache-Control', 'private, no-store')
+    return result.profile
+  }
 
   @Patch('profile')
-  updateProfile(@Body() dto: UpdateProfileDto, @Req() req: any) {
-    return this.service.updateProfile(req.user.id, dto)
+  async updateProfile(@Body() payload: unknown, @Headers('if-match') expectedAccountStateVersion: string | undefined, @Headers('idempotency-key') idempotencyKey: string | undefined, @Req() req: any) {
+    if (this.hasRetiredProfileField(payload)) throw new GoneException({ code: 'legacy_student_profile_field_retired', message: '学生资料字段已退役' })
+    if (!expectedAccountStateVersion) throw new HttpException({ code: 'account_version_required', message: '请先刷新资料后再保存' }, 428)
+    if (!idempotencyKey) throw new BadRequestException({ code: 'account_invalid_request', message: '账户资料请求无效' })
+    const name = this.readLegacyProfileName(payload)
+    await this.callLegacyProfile(() => this.legacyProfiles!.updateName(
+      this.studentActor(req),
+      { name, expectedAccountStateVersion },
+      idempotencyKey,
+      this.audit(req),
+    ))
+    return { message: '资料更新成功' }
   }
 
   @Post('change-password')
@@ -392,13 +408,38 @@ export class StudentController {
     return { schemaVersion: 1, ...payload }
   }
 
+  private studentActor(req: any): StudentSelfAccountActor { return { userId: req.user.id, activeRole: 'student' } }
+  private audit(req: any) { return { ipAddress: typeof req?.ip === 'string' ? req.ip : null } }
+  private hasRetiredProfileField(payload: unknown): boolean {
+    return this.isPlainRecord(payload) && Object.keys(payload).some(key => key !== 'name')
+  }
+  private readLegacyProfileName(payload: unknown): unknown {
+    return this.isPlainRecord(payload) ? payload.name : undefined
+  }
+  private isPlainRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
+  }
+
+  private async callLegacyProfile<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this.legacyProfiles) throw new Error('LegacyStudentProfileCompatibility is not configured')
+    try { return await fn() } catch (error) {
+      if (!(error instanceof SelfAccountError)) throw error
+      if (error.code === 'legacy_student_profile_unavailable') throw new HttpException({ code: 'legacy_student_profile_unavailable', message: '学生资料暂不可用' }, 503)
+      if (error.code === 'account_version_conflict') throw new HttpException({ code: 'account_version_conflict', message: '账户状态已变更，请刷新后重试' }, 409)
+      if (error.code === 'idempotency_conflict') throw new HttpException({ code: 'idempotency_conflict', message: '幂等请求冲突' }, 409)
+      const status = error.code === 'account_invalid_request' ? 400 : error.code === 'account_forbidden' ? 403 : 503
+      const message = error.code === 'account_invalid_request' ? '账户资料请求无效' : error.code === 'account_forbidden' ? '当前角色无权管理账户' : '账户服务暂不可用'
+      throw new HttpException({ code: error.code, message }, status)
+    }
+  }
+
   private async callAccountPassword(req: any, payload: unknown) {
     if (!this.accounts) throw new Error('IdentitySelfAccount is not configured')
     try {
       await this.accounts.changeStudentPassword(
-        { userId: req.user.id, activeRole: 'student' } satisfies StudentSelfAccountActor,
+        this.studentActor(req),
         payload,
-        { ipAddress: typeof req?.ip === 'string' ? req.ip : null },
+        this.audit(req),
       )
     } catch (error) {
       if (!(error instanceof SelfAccountError)) throw error
