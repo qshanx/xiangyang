@@ -167,6 +167,32 @@ export const learningRoundApi = {
       },
     })
   },
+  submitCorrection(roundId: number, expectedRoundVersion: number, answer: string, idempotencyKey: string, signal: AbortSignal) {
+    return request.post(`/student/learning-rounds/${roundId}/correction`, {
+      expectedRoundVersion,
+      answer,
+    }, {
+      signal,
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        'X-Request-Id': idempotencyKey,
+        'X-Correlation-Id': idempotencyKey,
+      },
+    })
+  },
+  submitVariantPractice(roundId: number, expectedRoundVersion: number, answer: string, idempotencyKey: string, signal: AbortSignal) {
+    return request.post(`/student/learning-rounds/${roundId}/variant-practice`, {
+      expectedRoundVersion,
+      answer,
+    }, {
+      signal,
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        'X-Request-Id': idempotencyKey,
+        'X-Correlation-Id': idempotencyKey,
+      },
+    })
+  },
   submitTeachback(roundId: number, expectedRoundVersion: number, explanation: string, idempotencyKey: string, signal: AbortSignal) {
     return request.post(`/student/learning-rounds/${roundId}/teachback`, {
       expectedRoundVersion,

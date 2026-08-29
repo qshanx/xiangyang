@@ -19,8 +19,10 @@ export type LearningRound = {
   goalVersion: string
   roundVersion: number
   state: 'active' | 'paused' | 'completed'
-  phase: 'explanation' | 'micro_assessment' | 'teachback' | 'completed'
+  phase: 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'completed'
   microAssessment?: LearningRoundMicroAssessment
+  correction?: LearningRoundCorrectionQuestion
+  variantPractice?: LearningRoundVariantPracticeQuestion
   primaryAction: { code: LearningRoundPrimaryActionCode }
   recoveryAction: { code: 'return_to_lesson'; lessonRef: string }
   correlationId: string
@@ -31,6 +33,8 @@ export type LearningRoundPrimaryActionCode =
   | 'resume_learning'
   | 'continue_explanation'
   | 'submit_micro_assessment'
+  | 'submit_correction'
+  | 'submit_variant_practice'
   | 'explain_reasoning'
   | 'view_spaced_retest'
 
@@ -42,6 +46,22 @@ export type LearningRoundMicroAssessment = {
     stem: string
     options: ReadonlyArray<{ label: string; content: string }>
   }>
+}
+
+/** Safe current-question projection. The round keeps the wrong-question identity private. */
+export type LearningRoundCorrectionQuestion = {
+  ordinal: number
+  type: string
+  stem: string
+  options: ReadonlyArray<{ label: string; content: string }>
+}
+
+/** Safe fixed-variant projection. The round keeps the variant question identity private. */
+export type LearningRoundVariantPracticeQuestion = {
+  type: string
+  title: string
+  difficulty: number
+  options: ReadonlyArray<{ label: string; content: string }>
 }
 
 export type LearningRoundPreview = {
@@ -81,6 +101,8 @@ export type LearningRoundApi = {
   pause(roundId: number, expectedRoundVersion: number, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   resume(roundId: number, expectedRoundVersion: number, confirmSwitch: LearningRoundConfirmSwitch | undefined, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   submitMicroAssessment(roundId: number, expectedRoundVersion: number, selectionRef: string, answers: readonly string[], idempotencyKey: string, signal: AbortSignal): Promise<unknown>
+  submitCorrection(roundId: number, expectedRoundVersion: number, answer: string, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
+  submitVariantPractice(roundId: number, expectedRoundVersion: number, answer: string, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   submitTeachback(roundId: number, expectedRoundVersion: number, explanation: string, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
 }
 
@@ -201,6 +223,22 @@ export function createLearningRoundResource(api: LearningRoundApi) {
       value => requireCommandResult(value),
     ).then(result => result === undefined ? undefined : loadCurrent())
   }
+  const submitCorrection = (roundId: number, expectedRoundVersion: number, answer: string) => {
+    const fingerprint = `correction:${roundId}:${expectedRoundVersion}:${stableJson(answer)}`
+    clearOtherCommandKeys(`correction:${roundId}:`, fingerprint)
+    return command(fingerprint,
+      (idempotencyKey, signal) => api.submitCorrection(roundId, expectedRoundVersion, answer, idempotencyKey, signal),
+      value => requireCommandResult(value),
+    ).then(result => result === undefined ? undefined : loadCurrent())
+  }
+  const submitVariantPractice = (roundId: number, expectedRoundVersion: number, answer: string) => {
+    const fingerprint = `variant-practice:${roundId}:${expectedRoundVersion}:${stableJson(answer)}`
+    clearOtherCommandKeys(`variant-practice:${roundId}:`, fingerprint)
+    return command(fingerprint,
+      (idempotencyKey, signal) => api.submitVariantPractice(roundId, expectedRoundVersion, answer, idempotencyKey, signal),
+      value => requireCommandResult(value),
+    ).then(result => result === undefined ? undefined : loadCurrent())
+  }
   const submitTeachback = (roundId: number, expectedRoundVersion: number, explanation: string) => {
     const fingerprint = `teachback:${roundId}:${expectedRoundVersion}:${stableJson(explanation)}`
     clearOtherCommandKeys(`teachback:${roundId}:`, fingerprint)
@@ -229,6 +267,8 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     pause,
     resume,
     submitMicroAssessment,
+    submitCorrection,
+    submitVariantPractice,
     submitTeachback,
     dismissConfirmation,
     dispose: () => { ++run; controller?.abort(); commandKeys.clear(); unsubscribe() },
@@ -313,16 +353,20 @@ function decodeRound(value: unknown): LearningRound {
   const microAssessment = payload.microAssessment === undefined
     ? undefined
     : decodeMicroAssessment(payload.microAssessment)
+  const correction = payload.correction === undefined ? undefined : decodeCorrection(payload.correction)
+  const variantPractice = payload.variantPractice === undefined ? undefined : decodeVariantPractice(payload.variantPractice)
   if (!isRef(payload.roundRef, 'learning-round') || !isHash(payload.goalVersion)
     || !Number.isSafeInteger(payload.roundVersion) || payload.roundVersion < 1
-    || expectedAction === null
-    || primaryAction?.code !== expectedAction
-    || (phase === 'micro_assessment' && !microAssessment)
+    || expectedAction === null || primaryAction?.code !== expectedAction
+    || (expectedAction === 'submit_micro_assessment' && !microAssessment)
+    || (expectedAction === 'submit_correction' && !correction)
+    || (expectedAction === 'submit_variant_practice' && !variantPractice)
     || recoveryAction?.code !== 'return_to_lesson' || recoveryAction.lessonRef !== target.lessonRef
     || !isText(payload.correlationId)) throw new Error('learning_round_invalid_response')
   return {
     roundRef: payload.roundRef, target, goalVersion: payload.goalVersion, roundVersion: payload.roundVersion,
-    state, phase, ...(microAssessment ? { microAssessment } : {}), primaryAction: { code: expectedAction },
+    state, phase, ...(microAssessment ? { microAssessment } : {}), ...(correction ? { correction } : {}),
+    ...(variantPractice ? { variantPractice } : {}), primaryAction: { code: expectedAction },
     recoveryAction: { code: 'return_to_lesson', lessonRef: target.lessonRef }, correlationId: payload.correlationId,
   }
 }
@@ -367,6 +411,47 @@ function decodeMicroAssessment(value: unknown): LearningRoundMicroAssessment {
   return { selectionRef: assessment.selectionRef, questions }
 }
 
+function decodeCorrection(value: unknown): LearningRoundCorrectionQuestion {
+  const question = asRecord(value)
+  if (!question || !exactKeys(question, ['ordinal', 'type', 'stem', 'options'])
+    || !Number.isSafeInteger(question.ordinal) || question.ordinal < 1
+    || !isText(question.type) || !isText(question.stem)) throw new Error('learning_round_invalid_response')
+  return {
+    ordinal: question.ordinal,
+    type: question.type,
+    stem: question.stem,
+    options: decodeQuestionOptions(question.options),
+  }
+}
+
+function decodeVariantPractice(value: unknown): LearningRoundVariantPracticeQuestion {
+  const question = asRecord(value)
+  if (!question || !exactKeys(question, ['type', 'title', 'difficulty', 'options'])
+    || !isText(question.type) || !isText(question.title)
+    || !Number.isSafeInteger(question.difficulty) || question.difficulty < 1) {
+    throw new Error('learning_round_invalid_response')
+  }
+  return {
+    type: question.type,
+    title: question.title,
+    difficulty: question.difficulty,
+    options: decodeQuestionOptions(question.options),
+  }
+}
+
+function decodeQuestionOptions(value: unknown): ReadonlyArray<{ label: string; content: string }> {
+  if (!Array.isArray(value) || value.length === 0) throw new Error('learning_round_invalid_response')
+  const options = value.map(value => {
+    const option = asRecord(value)
+    if (!option || !exactKeys(option, ['label', 'content']) || !isText(option.label) || !isText(option.content)) {
+      throw new Error('learning_round_invalid_response')
+    }
+    return { label: option.label, content: option.content }
+  })
+  if (new Set(options.map(option => option.label)).size !== options.length) throw new Error('learning_round_invalid_response')
+  return options
+}
+
 function requireCommandResult(value: unknown): void {
   if (!asRecord(unwrap(value))) throw new Error('learning_round_invalid_response')
 }
@@ -376,6 +461,8 @@ function expectedPrimaryAction(state: unknown, phase: unknown): LearningRoundPri
   if (state === 'completed' || phase === 'completed') return 'view_spaced_retest'
   if (state !== 'active') return null
   if (phase === 'micro_assessment') return 'submit_micro_assessment'
+  if (phase === 'correction') return 'submit_correction'
+  if (phase === 'variant_practice') return 'submit_variant_practice'
   if (phase === 'teachback') return 'explain_reasoning'
   return phase === 'explanation' ? 'continue_explanation' : null
 }
@@ -423,7 +510,10 @@ function isHash(value: unknown): value is string { return typeof value === 'stri
 function isText(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
 function isSelectionRef(value: unknown): value is string { return typeof value === 'string' && /^learning-round-selection:[a-f0-9]{40}$/.test(value) }
 function isRoundState(value: unknown): value is LearningRound['state'] { return value === 'active' || value === 'paused' || value === 'completed' }
-function isRoundPhase(value: unknown): value is LearningRound['phase'] { return value === 'explanation' || value === 'micro_assessment' || value === 'teachback' || value === 'completed' }
+function isRoundPhase(value: unknown): value is LearningRound['phase'] {
+  return value === 'explanation' || value === 'micro_assessment' || value === 'correction'
+    || value === 'variant_practice' || value === 'teachback' || value === 'completed'
+}
 function asRecord(value: unknown): Record<string, unknown> | null { return isRecord(value) ? value : null }
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {

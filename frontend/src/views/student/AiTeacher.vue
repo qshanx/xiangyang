@@ -83,6 +83,26 @@
               </fieldset>
               <button type="submit" class="round-button primary" :disabled="!canSubmitMicroAssessment">提交微测</button>
             </form>
+            <form v-else-if="roundState.round.primaryAction.code === 'submit_correction' && roundState.round.correction" class="round-micro-assessment" @submit.prevent="submitLearningRoundCorrection">
+              <fieldset class="round-question">
+                <legend>订正第 {{ roundState.round.correction.ordinal }} 题：{{ roundState.round.correction.stem }}</legend>
+                <label v-for="option in roundState.round.correction.options" :key="option.label" class="round-option">
+                  <input v-model="correctionAnswer" type="radio" :name="`round-correction-${roundState.round.roundVersion}`" :value="option.content" :disabled="roundState.status === 'loading'" />
+                  <span>{{ option.label }}. {{ option.content }}</span>
+                </label>
+              </fieldset>
+              <button type="submit" class="round-button primary" :disabled="!canSubmitCorrection || roundState.status === 'loading'">提交订正</button>
+            </form>
+            <form v-else-if="roundState.round.primaryAction.code === 'submit_variant_practice' && roundState.round.variantPractice" class="round-micro-assessment" @submit.prevent="submitLearningRoundVariantPractice">
+              <fieldset class="round-question">
+                <legend>变式练习：{{ roundState.round.variantPractice.title }}</legend>
+                <label v-for="option in roundState.round.variantPractice.options" :key="option.label" class="round-option">
+                  <input v-model="variantPracticeAnswer" type="radio" :name="`round-variant-${roundState.round.roundVersion}`" :value="option.content" :disabled="roundState.status === 'loading'" />
+                  <span>{{ option.label }}. {{ option.content }}</span>
+                </label>
+              </fieldset>
+              <button type="submit" class="round-button primary" :disabled="!canSubmitVariantPractice || roundState.status === 'loading'">提交变式练习</button>
+            </form>
             <form v-else-if="roundState.round.primaryAction.code === 'explain_reasoning'" class="round-teachback" @submit.prevent="submitLearningRoundTeachback">
               <label class="round-target-label" for="round-teachback">请用自己的话解释本课要点</label>
               <textarea id="round-teachback" v-model="teachbackExplanation" class="round-teachback-input" rows="4" maxlength="12000" placeholder="写下你的理解" />
@@ -347,6 +367,8 @@ const learningRound = createLearningRoundResource(learningRoundApi)
 const roundState = learningRound.state
 const selectedRoundKnowledgePoint = ref<number | undefined>()
 const microAssessmentAnswers = ref<Record<number, string>>({})
+const correctionAnswer = ref('')
+const variantPracticeAnswer = ref('')
 const teachbackExplanation = ref('')
 const roundResultNotice = ref('')
 const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonId.value || roundState.value.round))
@@ -371,6 +393,8 @@ const canSubmitMicroAssessment = computed(() => {
   return Boolean(assessment && assessment.questions.every(question => microAssessmentAnswers.value[question.ordinal]?.trim()))
 })
 const canSubmitTeachback = computed(() => teachbackExplanation.value.trim().length > 0)
+const canSubmitCorrection = computed(() => correctionAnswer.value.trim().length > 0)
+const canSubmitVariantPractice = computed(() => variantPracticeAnswer.value.trim().length > 0)
 
 function readRoundRefId(value: string) {
   const match = /:[1-9]\d*$/.exec(value)
@@ -391,6 +415,8 @@ function roundPhaseText(phase: string) {
   const labels: Record<string, string> = {
     explanation: '讲解中',
     micro_assessment: '微测中',
+    correction: '订正中',
+    variant_practice: '变式练习中',
     teachback: '阐述中',
     completed: '本轮已结束',
   }
@@ -462,6 +488,22 @@ async function submitLearningRoundTeachback() {
     readRoundRefId(current.roundRef), current.roundVersion, explanation,
   )
   if (result !== undefined) roundResultNotice.value = '阐述已提交，已返回当前步骤。'
+}
+
+async function submitLearningRoundCorrection() {
+  const current = roundState.value.round
+  const answer = correctionAnswer.value.trim()
+  if (!current || current.primaryAction.code !== 'submit_correction' || !current.correction || !answer) return
+  const result = await learningRound.submitCorrection(readRoundRefId(current.roundRef), current.roundVersion, answer)
+  if (result !== undefined) roundResultNotice.value = '订正已提交，已返回当前步骤。'
+}
+
+async function submitLearningRoundVariantPractice() {
+  const current = roundState.value.round
+  const answer = variantPracticeAnswer.value.trim()
+  if (!current || current.primaryAction.code !== 'submit_variant_practice' || !current.variantPractice || !answer) return
+  const result = await learningRound.submitVariantPractice(readRoundRefId(current.roundRef), current.roundVersion, answer)
+  if (result !== undefined) roundResultNotice.value = '变式练习已提交，已返回当前步骤。'
 }
 
 async function confirmLearningRoundSwitch() {
@@ -539,6 +581,8 @@ watch(
   () => [roundState.value.round?.roundRef, roundState.value.round?.roundVersion, roundState.value.round?.phase],
   () => {
     microAssessmentAnswers.value = {}
+    correctionAnswer.value = ''
+    variantPracticeAnswer.value = ''
     teachbackExplanation.value = ''
     roundResultNotice.value = ''
   },
