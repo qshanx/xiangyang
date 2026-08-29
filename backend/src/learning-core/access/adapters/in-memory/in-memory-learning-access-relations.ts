@@ -6,7 +6,9 @@ import type {
   LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
+  LearningAccessTeachingReviewRosterState,
 } from '../../implementation/learning-access-relations'
+import type { TeachingReviewRosterRelations } from '../../implementation/teaching-review-roster-source'
 import type { GuardianRelationChanges, ManagedGuardianRelationUnbind } from '../../implementation/guardian-relation-changes'
 import { guardianRelationFingerprint, managedGuardianRelationUnbindFingerprint } from '../../implementation/guardian-relation-fingerprint'
 import { nextGuardianRelationStatus } from '../../implementation/guardian-relation-state-machine'
@@ -54,7 +56,7 @@ type GuardianRelationState = {
   stateVersion: number
 }
 
-export class InMemoryLearningAccessRelations implements LearningAccessRelations, GuardianRelationChanges {
+export class InMemoryLearningAccessRelations implements LearningAccessRelations, GuardianRelationChanges, TeachingReviewRosterRelations {
   private readonly guardianRelations: GuardianRelationState[]
   private readonly relationEvents = new Map<string, {
     fingerprint: string
@@ -243,6 +245,19 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
       actorRoles: actor?.roles ?? [],
       classes,
     }
+  }
+
+  async captureAuthorizedClassRoster(actorRef: string, classRef: string): Promise<LearningAccessTeachingReviewRosterState> {
+    const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
+    const teachingClass = (this.seed.teachingClasses ?? []).find(item => item.instructorRef === actorRef && item.classRef === classRef && item.assignmentRole === 'head_teacher' && item.active !== false)
+    if (actor?.active !== true || !actor.roles.includes('teacher') || !teachingClass) {
+      return { actorActive: false, actorRoles: actor?.roles ?? [], classActive: false, assignmentRole: null, learnerRefs: [] }
+    }
+    const learnerRefs = (this.seed.teachingAssignments ?? [])
+      .filter(item => item.instructorRef === actorRef && item.classRef === classRef && item.assignmentRole === 'head_teacher')
+      .map(item => item.learnerRef)
+      .filter(learnerRef => this.seed.learners?.some(learner => learner.learnerRef === learnerRef && learner.active) === true)
+    return { actorActive: true, actorRoles: actor.roles, classActive: true, assignmentRole: 'head_teacher', learnerRefs }
   }
 
   async listBoundLearners(actorRef: string): Promise<LearningAccessBoundLearnerListState> {
