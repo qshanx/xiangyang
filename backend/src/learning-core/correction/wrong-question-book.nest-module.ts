@@ -4,6 +4,10 @@ import {
   createPrismaWrongQuestionBookStore,
   PrismaWrongQuestionBookReader,
 } from './adapters/prisma-wrong-question-book-reader'
+import {
+  createPrismaWrongQuestionLifecycleStore,
+  PrismaWrongQuestionLifecycleProcessor,
+} from './adapters/prisma-wrong-question-lifecycle-processor'
 import { WrongQuestionBookHandler } from './implementation/wrong-question-book-handler'
 import { WRONG_QUESTION_BOOK } from './public/v1'
 
@@ -17,9 +21,16 @@ import { WRONG_QUESTION_BOOK } from './public/v1'
       inject: ['PRISMA'],
     },
     {
+      provide: PrismaWrongQuestionLifecycleProcessor,
+      useFactory: (prisma: PrismaClient) => new PrismaWrongQuestionLifecycleProcessor(
+        createPrismaWrongQuestionLifecycleStore(prisma),
+      ),
+      inject: ['PRISMA'],
+    },
+    {
       provide: WrongQuestionBookHandler,
-      useFactory: (reader: PrismaWrongQuestionBookReader) => new WrongQuestionBookHandler(reader),
-      inject: [PrismaWrongQuestionBookReader],
+      useFactory: (reader: PrismaWrongQuestionBookReader, lifecycle: PrismaWrongQuestionLifecycleProcessor) => new WrongQuestionBookHandler(reader, lifecycle),
+      inject: [PrismaWrongQuestionBookReader, PrismaWrongQuestionLifecycleProcessor],
     },
     {
       provide: WRONG_QUESTION_BOOK,

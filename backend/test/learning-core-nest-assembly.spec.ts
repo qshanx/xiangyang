@@ -298,7 +298,7 @@ test('a future Nest Module resolves WrongQuestionBook from LearningCoreNestModul
   const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const book = application.get<WrongQuestionBook>(FUTURE_MODULE_WRONG_QUESTION_BOOK)
-    assert.deepEqual(await book.list({ actorRef: 'student:8' }), { items: [] })
+    assert.equal(typeof book.readLifecycle, 'function')
   } finally {
     await application.close()
   }

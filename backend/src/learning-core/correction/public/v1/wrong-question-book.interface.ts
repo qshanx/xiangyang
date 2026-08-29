@@ -1,30 +1,17 @@
-export type WrongQuestionBookItem = {
+export type WrongQuestionLifecycleView = {
   wrongQuestionRef: string
-  questionRef: string
-  subject?: string
+  status: 'pending' | 'resolved'
+  stateVersion: number
+  sourceVersion: string
+  errorOccurrenceCount: number
+  lastOccurredAt: string
   title: string
-  questionType?: string
-  sourceCourseName?: string
-  sourceLessonTitle?: string
-  knowledgePoints: string[]
-  options: Array<{ label: string; content: string }>
-  learnerAnswer: string
-  correctAnswer: string
-  analysis?: string
-  errorReason: string
-  wrongCount: number
-  resolved: boolean
-  createdAt: string
+  subject?: string
+  action: 'submit_correction' | 'none'
 }
 
-export type WrongQuestionBookQuery = {
-  actorRef: string
-}
-
-export type WrongQuestionBookResult = {
-  items: WrongQuestionBookItem[]
-}
+export type WrongQuestionLifecycleQuery = { actorRef: string; wrongQuestionRef: string }
 
 export interface WrongQuestionBook {
-  list(query: WrongQuestionBookQuery): Promise<WrongQuestionBookResult>
+  readLifecycle(query: WrongQuestionLifecycleQuery): Promise<WrongQuestionLifecycleView>
 }

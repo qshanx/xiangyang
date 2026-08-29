@@ -21,6 +21,7 @@ import {
   type ChatCompletionPort,
 } from '../learning-core/ports/chat-completion.port'
 import { PrismaCorrectionAttemptProcessor } from '../learning-core/adapters/prisma/prisma-correction-attempt-processor'
+import { createPrismaWrongQuestionLifecycleStore, PrismaWrongQuestionLifecycleProcessor } from '../learning-core/correction/adapters/prisma-wrong-question-lifecycle-processor'
 import { PrismaVariantPracticeAttemptProcessor } from '../learning-core/adapters/prisma/prisma-variant-practice-attempt-processor'
 import { PrismaSpacedRetestRecorder } from '../learning-core/adapters/prisma/prisma-spaced-retest-recorder'
 import { MicroAssessmentHandler } from '../learning-core/implementation/micro-assessment-handler'
@@ -121,6 +122,7 @@ import { INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Intervention, type Q
             prisma as any,
             evidence,
             transaction => evidence.inTransaction(transaction),
+            new PrismaWrongQuestionLifecycleProcessor(createPrismaWrongQuestionLifecycleStore(prisma)),
           )),
           new VariantPracticeHandler(new PrismaVariantPracticeAttemptProcessor(
             prisma as any,

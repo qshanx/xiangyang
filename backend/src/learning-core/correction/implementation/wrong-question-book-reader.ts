@@ -1,5 +1,4 @@
-import type { WrongQuestionBookItem } from '../public/v1'
+import type { WrongQuestionBookLegacyItem } from './wrong-question-book-legacy'
 
-export interface WrongQuestionBookReader {
-  list(actorRef: string): Promise<WrongQuestionBookItem[]>
-}
+export type WrongQuestionBookReader = import('./wrong-question-book-legacy').WrongQuestionBookLegacyReader
+export type { WrongQuestionBookLegacyItem }

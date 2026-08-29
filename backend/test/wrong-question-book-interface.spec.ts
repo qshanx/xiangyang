@@ -29,7 +29,7 @@ test('a future Module reads the learner correction book through stable reference
     }],
   }))
 
-  const result = await book.list({ actorRef: 'student:8' })
+  const result = await book.listLegacy('student:8')
 
   assert.equal(result.items.length, 1)
   assert.equal(result.items[0].wrongQuestionRef, 'wrong-question:9')
@@ -56,7 +56,7 @@ test('the correction book rejects non-student and malformed actor references', a
     'student:9007199254740992',
   ]) {
     await assert.rejects(
-      () => book.list({ actorRef }),
+      () => book.listLegacy(actorRef),
       (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden',
     )
   }
@@ -71,7 +71,7 @@ test('the correction book closes dependency failures behind one stable error', a
   })
 
   await assert.rejects(
-    () => book.list({ actorRef: 'student:8' }),
+    () => book.listLegacy('student:8'),
     (error: unknown) => {
       assert.equal(error instanceof LearningCoreError, true)
       assert.equal((error as LearningCoreError).code, 'dependency_unavailable')
@@ -106,7 +106,7 @@ test('the correction book rejects malformed dependency output', async () => {
   ]) {
     const book = new WrongQuestionBookHandler({ list: async () => [malformed] })
     await assert.rejects(
-      () => book.list({ actorRef: 'student:8' }),
+      () => book.listLegacy('student:8'),
       (error: unknown) => (
         error instanceof LearningCoreError && error.code === 'dependency_unavailable'
       ),

@@ -56,7 +56,7 @@ test('the Prisma correction-book Adapter hides joins and derives canonical resol
   }
   const book = new WrongQuestionBookHandler(new PrismaWrongQuestionBookReader(prisma))
 
-  const result = await book.list({ actorRef: 'student:8' })
+  const result = await book.listLegacy('student:8')
 
   assert.deepEqual(wrongQuestionQueries, [{
     where: { userId: 8 },

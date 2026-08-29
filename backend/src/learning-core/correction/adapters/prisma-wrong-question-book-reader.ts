@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
-import type { WrongQuestionBookItem } from '../public/v1'
+import type { WrongQuestionBookLegacyItem } from '../implementation/wrong-question-book-legacy'
 import type { WrongQuestionBookReader } from '../implementation/wrong-question-book-reader'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
@@ -83,7 +83,7 @@ export function createPrismaWrongQuestionBookStore(prisma: PrismaClient): WrongQ
 export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
   constructor(private readonly store: WrongQuestionBookStore) {}
 
-  async list(actorRef: string): Promise<WrongQuestionBookItem[]> {
+  async list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
     const wrongQuestions = await this.store.wrongQuestion.findMany({
       where: { userId },
