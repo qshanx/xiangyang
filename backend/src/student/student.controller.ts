@@ -218,8 +218,8 @@ export class StudentController {
     this.writeStreamFailure(res, errorCode, message)
   }
 
-  private writeStreamFailure(res: Response, errorCode: string, message: string) {
-    res.write(`event: error\ndata: ${JSON.stringify({ errorCode, message })}\n\n`)
+  private writeStreamFailure(res: Response, errorCode: string, message: string, eventId?: number) {
+    res.write(`${eventId === undefined ? '' : `id: ${eventId}\n`}event: error\ndata: ${JSON.stringify({ errorCode, message })}\n\n`)
     res.end()
   }
 
@@ -258,14 +258,51 @@ export class StudentController {
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
     res.setHeader('X-Accel-Buffering', 'no')
-    let started = false
-    const ensureStarted = () => {
-      if (started) return
-      res.write('event: start\ndata: {}\n\n')
-      started = true
-    }
     try {
-      this.readCoaching(dto, false)
+      const coaching = this.readCoaching(dto, true)
+      if (coaching) {
+        res.setHeader('Cache-Control', 'private, no-store')
+        if (!this.readLearningHeader(req, 'idempotency-key')?.trim()) {
+          throw new BadRequestException('学习教练流式请求必须提供 Idempotency-Key')
+        }
+        const lastEventId = this.readLearningHeader(req, 'last-event-id')
+        const streamAfterEventId = lastEventId === undefined ? undefined : Number(lastEventId)
+        if (streamAfterEventId !== undefined && (!Number.isSafeInteger(streamAfterEventId) || streamAfterEventId < 0)) {
+          throw new BadRequestException('Last-Event-ID 无效')
+        }
+        for await (const event of this.learningUnit.stream({
+          ...this.buildLearningCommand(id, dto, req), coaching,
+          ...(streamAfterEventId === undefined ? {} : { streamAfterEventId }),
+        })) {
+          if (event.type === 'text_delta') {
+            res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'data: ' + JSON.stringify({ t: event.text }) + '\n\n')
+            continue
+          }
+          if (event.type === 'failed') {
+            this.writeStreamFailure(res, event.code, event.message, event.eventId)
+            return
+          }
+          if (!event.outcome) {
+            res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({ replayed: true }) + '\n\n')
+            res.end()
+            return
+          }
+          const legacyResponse = readLegacyV1Response(event.outcome)
+          const sources = legacyResponse?.sources || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
+          res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({ sources }) + '\n\n')
+          res.end()
+          return
+        }
+        this.writeStreamFailure(res, 'STREAM_INCOMPLETE', '流式问答未正常完成')
+        return
+      }
+      let started = false
+      const ensureStarted = () => {
+        if (!started) {
+          res.write('event: start\ndata: {}\n\n')
+          started = true
+        }
+      }
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req))) {
         if (event.type === 'text_delta') {
           ensureStarted()
@@ -276,6 +313,7 @@ export class StudentController {
           this.writeStreamFailure(res, event.code, event.message)
           return
         }
+        if (!event.outcome) throw new Error('LearningUnit stream completed without outcome')
         ensureStarted()
         const legacyResponse = readLegacyV1Response(event.outcome)
         const sources = legacyResponse?.sources

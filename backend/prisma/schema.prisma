@@ -2407,10 +2407,48 @@ model LearningRound {
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")
   commandReceipts     LearningRoundCommandReceipt[]
+  streamJournal       LearningRoundStreamJournal[]
+  streamAttempts      LearningRoundStreamAttempt[]
 
   @@unique([learnerId, source, lessonId, knowledgePointId])
   @@index([learnerId, state])
   @@map("learning_rounds")
+}
+
+/// Private safe replay journal for the round-aware V1 SSE adapter. It never stores prompts or model metadata.
+model LearningRoundStreamJournal {
+  id            Int      @id @default(autoincrement())
+  roundId       Int      @map("round_id")
+  idempotencyKey String  @map("idempotency_key") @db.VarChar(100)
+  eventId       Int      @map("event_id")
+  roundVersion  Int      @map("round_version")
+  correlationId String   @map("correlation_id") @db.VarChar(100)
+  eventType     String   @map("event_type") @db.VarChar(30)
+  safeText      String?  @map("safe_text") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at")
+  round         LearningRound @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([roundId, eventId])
+  @@index([roundId, idempotencyKey, eventId])
+  @@map("learning_round_stream_journal")
+}
+
+/// Receipt-first claim for one live round stream. One active claim per round prevents a second model invocation.
+model LearningRoundStreamAttempt {
+  id             Int      @id @default(autoincrement())
+  roundId        Int      @map("round_id")
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(100)
+  requestFingerprint String @map("request_fingerprint") @db.Char(64)
+  roundVersion   Int      @map("round_version")
+  correlationId  String   @map("correlation_id") @db.VarChar(100)
+  state          String   @db.VarChar(20)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  round          LearningRound @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([roundId, idempotencyKey])
+  @@index([roundId, state])
+  @@map("learning_round_stream_attempts")
 }
 
 /// 已提交 round 命令的不可变公开结果收据；重放仍须先走来源授权与版本复核。
