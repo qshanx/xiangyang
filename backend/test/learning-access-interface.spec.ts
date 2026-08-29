@@ -176,6 +176,28 @@ test('periodic summary reads require the current student, guardian, or teaching 
   assert.equal((await revoked.authorize({ actor: { actorId: 'parent:12', role: 'parent' }, capability: 'periodic_learning_summary.read', learnerRef: 'student:8', context })).decision, 'deny')
 })
 
+test('collaboration reminder accepts only a current head teacher, never subject or assistant coverage', async () => {
+  const context = { requestId: 'request:collaboration', correlationId: 'correlation:collaboration', occurredAt: '2026-08-29T08:00:00.000Z' }
+  const access = new LearningAccessHandler(new InMemoryLearningAccessRelations({
+    actors: [
+      { actorRef: 'teacher:21', roles: ['teacher'], active: true },
+      { actorRef: 'teacher:22', roles: ['teacher'], active: true },
+      { actorRef: 'teacher:23', roles: ['teacher'], active: true },
+    ],
+    learners: [{ learnerRef: 'student:8', active: true }],
+    teachingAssignments: [
+      { instructorRef: 'teacher:21', learnerRef: 'student:8', classRef: 'class:5', assignmentRole: 'head_teacher' },
+      { instructorRef: 'teacher:22', learnerRef: 'student:8', classRef: 'class:5', assignmentRole: 'subject', subjectRefs: ['subject:1'] },
+      { instructorRef: 'teacher:23', learnerRef: 'student:8', classRef: 'class:5', assignmentRole: 'assistant' as any },
+    ],
+  }), new InMemoryLearningAccessAudit(), UNUSED_RELATION_CHANGES)
+  for (const capability of ['collaboration_reminder.send', 'collaboration_reminder.read'] as const) {
+    assert.equal((await access.authorize({ actor: { actorId: 'teacher:21', role: 'teacher' }, capability, learnerRef: 'student:8', context })).decision, 'allow')
+    assert.equal((await access.authorize({ actor: { actorId: 'teacher:22', role: 'teacher' }, capability, learnerRef: 'student:8', context })).decision, 'deny')
+    assert.equal((await access.authorize({ actor: { actorId: 'teacher:23', role: 'teacher' }, capability, learnerRef: 'student:8', context })).decision, 'deny')
+  }
+})
+
 test('a shared account parent role reads only its own guardian summary as shared_self', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({

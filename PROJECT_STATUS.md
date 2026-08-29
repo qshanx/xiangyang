@@ -40,6 +40,8 @@
 
 ## P1 关注项
 
+- #12 已实现后端 `CollaborationReminder`：三端浅 HTTP 只经根 public/v1；提醒事实、固定回执、senderKind 幂等/own-outbox 隔离、事务内 guardian/head-teacher+任务归属重验、CAS 与安全时间线均归本 Module。additive migration 未实跑，未连真实 PostgreSQL，前端交互验收另行进行；最小核心/HTTP happy-path、Prisma validate、tsc 与 backend build 通过。
+
 - #28 正在实现学生自然周/月自动总结与迟到证据 revision 的后端私有链：Schema/migration 仅 additive；自动 cursor、refresh intent/inbox、job trigger/business key、Evidence committed-fence 与唯一 Summary Pump 均不扩张角色 HTTP、提醒或前端。真实 PostgreSQL migration、shadow student 与部署仍是合并后的 rollout gate，尚未执行。
 
 - #23 教师干预 V2 后端已收口：ContentCatalog scope resolution/claim、Intervention V2 processor、14 路角色 HTTP、完成事件、follow-up 生命周期、replay/reconcile 与 additive migration 已接入；默认/非法 mode 失败关闭，`shadow` 仅服务端 allowlist actor 可用，#11 发布/反馈兼容不受影响。Sol 定向 58/58、Prisma validate/generate、tsc、backend build 通过；专用 PostgreSQL 已从 `origin/main` schema 建基线并验证本票 migration 及三个关键唯一约束。前端和 #24/#20 仍属后续票，生产未切流或发布。

@@ -2,6 +2,10 @@
 
 > 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生、家长与教师端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
+## CollaborationReminder（#12，后端）
+
+根 `learning-core/public/v1` 的 `COLLABORATION_REMINDER` 是三端 HTTP Adapter 唯一依赖。`send/listInbox/reply/listOwnOutbox/listTimeline/listParentNotificationSafe` 均只接受稳定 ref 与服务端 actor；发送者正文只返回学生和同角色 senderKind 的 own-outbox。timeline 是严格白名单 `{senderKind,sentAt,reminderType,task:{title,destination},receiptStatus,receipt?,repliedAt?}`，不含 reminder/learner/task/sender ID 或正文。cursor 是受密钥配置的 opaque token，跨 actor/role/learner/view 复用或篡改均为 `invalid_command`。
+
 ## 全局 HTTP 契约
 
 - 业务 API 前缀为 `/api`，默认使用 Bearer Token 认证。

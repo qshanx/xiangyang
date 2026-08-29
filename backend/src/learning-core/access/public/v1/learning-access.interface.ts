@@ -9,6 +9,8 @@ export type LearningAccessCapability =
   | 'parent_task_summary.read'
   | 'family_agreement.read'
   | 'periodic_learning_summary.read'
+  | 'collaboration_reminder.send'
+  | 'collaboration_reminder.read'
   | 'teacher_class_context.read'
   | 'teacher_task.assign'
   | 'teacher_task.cancel'
