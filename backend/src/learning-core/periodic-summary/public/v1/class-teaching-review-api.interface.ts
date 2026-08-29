@@ -14,9 +14,14 @@ export type ClassTeachingReviewGenerateCommand = {
 
 export type ClassTeachingReviewJobReceipt = { jobRef: string; status: 'pending' | 'processing' | 'completed' | 'failed'; reviewRef?: string }
 export type ClassTeachingReviewSummaryView = { reviewRef: string; localStart: string; localEnd: string; timezone: string; revision: number; revisedFromRef?: string; summary: { schemaVersion: 1; reducerVersion: number; roster: { count: number; coveredCount: number; insufficientDataCount: number }; learning: { activityCount: number; contentCoverageCount: number; knowledgePointCoverageCount: number }; tasks: { completedCount: number; pendingCount: number; skippedCount: number; totalCount: number; cohortAtClose?: { denominator: number; completedEarly: number; completedOnTime: number; completedLateInPeriod: number; pendingAtClose: number; skipped: number }; effectAtClose?: { denominator: number; notMeasurable: number; pending: number; inProgress: number; needsReinforcement: number; verifiedEffective: number; incompleteFollowUp: number; notApplicable: number; temporarilyUnavailable: number } } } }
+export type ClassTeachingReviewReadJobQuery = { actor: { actorId: string; role: 'teacher' }; jobRef: string; context: LearningAccessContext }
+export type ClassTeachingReviewDetailQuery = { actor: { actorId: string; role: 'teacher' }; classRef: string; reviewRef: string; context: LearningAccessContext }
 
 export interface ClassTeachingReviewApi {
   generate(command: ClassTeachingReviewGenerateCommand): Promise<ClassTeachingReviewJobReceipt>
   latest(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: LearningAccessContext }): Promise<ClassTeachingReviewSummaryView | null>
   history(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: LearningAccessContext }): Promise<ClassTeachingReviewSummaryView[]>
+  readJob(input: ClassTeachingReviewReadJobQuery): Promise<ClassTeachingReviewJobReceipt>
+  readReview(input: ClassTeachingReviewDetailQuery): Promise<ClassTeachingReviewSummaryView>
+  readRevisions(input: ClassTeachingReviewDetailQuery): Promise<ClassTeachingReviewSummaryView[]>
 }

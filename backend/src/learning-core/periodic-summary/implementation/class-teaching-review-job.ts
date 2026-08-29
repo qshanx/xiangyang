@@ -74,6 +74,9 @@ export interface ClassTeachingReviewJobStore {
   fail(job: ClassTeachingReviewJob, disposition: 'retry' | 'permanent'): Promise<void>
   latestForClass(classRef: string): Promise<ImmutableClassTeachingReview | null>
   history(classRef: string): Promise<ImmutableClassTeachingReview[]>
+  findJobByRef(jobRef: string): Promise<ClassTeachingReviewJob | null>
+  findReview(classRef: string, reviewRef: string): Promise<ImmutableClassTeachingReview | null>
+  revisionsForReview(classRef: string, reviewRef: string): Promise<ImmutableClassTeachingReview[]>
 }
 
 /** PeriodicSummary-private Job: it owns only immutable class-review history. */

@@ -31,6 +31,18 @@ export class TeacherClassTeachingReviewController {
     try { this.teacher(req); this.emptyQuery(query); return await this.reviews.history({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, context: learningCoreHttpContext(req) }) } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Get(':reviewId')
+  @Header('Cache-Control', 'private, no-store')
+  async detail(@Param('classId', ParseIntPipe) classId: number, @Param('reviewId') reviewId: string, @Query() query: unknown, @Req() req: any) {
+    try { this.teacher(req); this.emptyQuery(query); return await this.reviews.readReview({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, reviewRef: reviewRef(reviewId), context: learningCoreHttpContext(req) }) } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Get(':reviewId/revisions')
+  @Header('Cache-Control', 'private, no-store')
+  async revisions(@Param('classId', ParseIntPipe) classId: number, @Param('reviewId') reviewId: string, @Query() query: unknown, @Req() req: any) {
+    try { this.teacher(req); this.emptyQuery(query); return await this.reviews.readRevisions({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, reviewRef: reviewRef(reviewId), context: learningCoreHttpContext(req) }) } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   private teacher(req: any) { if (!req.user?.roles?.includes('teacher') || req.user?.activeRole !== 'teacher') throw new LearningCoreError('forbidden', '仅当前教师身份可读取班级教学复盘') }
   private body(value: unknown): { selector: { type: 'week'; anchorDate: string } | { type: 'month'; yearMonth: string } | { type: 'stage'; startDate: string; endDate: string } } {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_command', '班级复盘请求无效')
@@ -44,3 +56,4 @@ export class TeacherClassTeachingReviewController {
 }
 function date(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) }
 function sameKeys(value: Record<string, unknown>, keys: string[]) { return Object.keys(value).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key)) }
+function reviewRef(value: string) { if (!/^class-teaching-review:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new LearningCoreError('invalid_command', '班级复盘标识无效'); return value }
