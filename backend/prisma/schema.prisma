@@ -3102,6 +3102,117 @@ model PaperAssessmentAttempt {
   @@map("paper_assessment_attempts")
 }
 
+/// Private foundation for the teacher-reviewed, whole-paper aggregate. It does not
+/// share the three-question PaperAssessmentAttempt state machine or its OCR JSON.
+/// External owner identities stay as canonical refs until their owners expose a
+/// transaction-safe reference contract; no speculative foreign keys are created.
+model ReviewedWholePaperAttempt {
+  id                 Int      @id @default(autoincrement())
+  attemptRef         String   @unique @map("attempt_ref") @db.VarChar(100)
+  operatorRef        String   @map("operator_ref") @db.VarChar(80)
+  privacyOwnerRef    String   @map("privacy_owner_ref") @db.VarChar(100)
+  learnerRef         String   @map("learner_ref") @db.VarChar(100)
+  classRef           String   @map("class_ref") @db.VarChar(100)
+  bindingRef         String   @map("binding_ref") @db.VarChar(200)
+  courseRef          String   @map("course_ref") @db.VarChar(100)
+  assetRef           String   @map("asset_ref") @db.Uuid
+  assetContentHash   String   @map("asset_content_hash") @db.Char(64)
+  state              String   @db.VarChar(30)
+  attemptVersion     Int      @default(1) @map("attempt_version")
+  activeRevision     Int      @default(0) @map("active_revision")
+  expiresAt          DateTime? @map("expires_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  items               ReviewedWholePaperItem[]
+  revisions           ReviewedWholePaperRevision[]
+  publicationReceipts ReviewedWholePaperPublicationReceipt[]
+
+  @@unique([id, privacyOwnerRef])
+  @@index([operatorRef, state, updatedAt])
+  @@index([learnerRef, state, updatedAt])
+  @@index([state, expiresAt, id])
+  @@map("reviewed_whole_paper_attempts")
+}
+
+/// A stable item identity is never reused after removal. Its content and grading
+/// are materialized only by an immutable whole-paper revision.
+model ReviewedWholePaperItem {
+  id                       Int      @id @default(autoincrement())
+  attemptId                Int      @map("attempt_id")
+  itemRef                  String   @map("item_ref") @db.VarChar(120)
+  itemOrdinal              Int      @map("item_ordinal")
+  state                    String   @db.VarChar(20)
+  itemVersion              Int      @default(1) @map("item_version")
+  maxPointsCenti           Int?     @map("max_points_centi")
+  earnedPointsCenti        Int?     @map("earned_points_centi")
+  followUpDisposition      String?  @map("follow_up_disposition") @db.VarChar(30)
+  questionSnapshotRef      String?  @map("question_snapshot_ref") @db.VarChar(120)
+  questionSnapshotVersion  Int?     @map("question_snapshot_version")
+  questionSnapshotHash     String?  @map("question_snapshot_hash") @db.Char(64)
+  lessonRef                String?  @map("lesson_ref") @db.VarChar(100)
+  knowledgePointRef        String?  @map("knowledge_point_ref") @db.VarChar(120)
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  attempt ReviewedWholePaperAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, itemRef])
+  @@index([attemptId, itemOrdinal])
+  @@index([attemptId, state, itemOrdinal])
+  @@map("reviewed_whole_paper_items")
+}
+
+/// Append-only, private teacher review snapshot. The JSON snapshot may contain
+/// reviewed text and answers, so it is intentionally not an evidence payload.
+model ReviewedWholePaperRevision {
+  id                   Int      @id @default(autoincrement())
+  attemptId            Int      @map("attempt_id")
+  revision             Int
+  privacyOwnerRef      String   @map("privacy_owner_ref") @db.VarChar(100)
+  itemCount            Int      @map("item_count")
+  totalMaxPointsCenti  Int      @map("total_max_points_centi")
+  totalEarnedPointsCenti Int    @map("total_earned_points_centi")
+  followUpItemCount    Int      @map("follow_up_item_count")
+  snapshotHash         String   @map("snapshot_hash") @db.Char(64)
+  privateSnapshot      Json     @map("private_snapshot")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  attempt             ReviewedWholePaperAttempt             @relation(fields: [attemptId, privacyOwnerRef], references: [id, privacyOwnerRef], onDelete: Restrict)
+  publicationReceipts ReviewedWholePaperPublicationReceipt[]
+
+  @@unique([attemptId, revision])
+  @@unique([attemptId, id])
+  @@unique([attemptId, id, privacyOwnerRef])
+  @@map("reviewed_whole_paper_revisions")
+}
+
+/// The durable confirmation boundary. Future recovery may finalize this receipt,
+/// but it must never construct a second publication for the same revision.
+model ReviewedWholePaperPublicationReceipt {
+  id                 Int      @id @default(autoincrement())
+  receiptRef         String   @unique @map("receipt_ref") @db.Uuid
+  attemptId          Int      @map("attempt_id")
+  revisionId         Int      @map("revision_id")
+  publicationKey     String   @unique @map("publication_key") @db.VarChar(180)
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(160)
+  commandFingerprint String   @map("command_fingerprint") @db.Char(64)
+  privacyOwnerRef    String   @map("privacy_owner_ref") @db.VarChar(100)
+  status             String   @db.VarChar(20)
+  evidenceRef        String?  @map("evidence_ref") @db.VarChar(160)
+  finalizedByRef     String?  @map("finalized_by_ref") @db.VarChar(100)
+  finalizedAt        DateTime? @map("finalized_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  attempt  ReviewedWholePaperAttempt  @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  revision ReviewedWholePaperRevision @relation(fields: [attemptId, revisionId, privacyOwnerRef], references: [attemptId, id, privacyOwnerRef], onDelete: Restrict)
+
+  @@unique([attemptId, idempotencyKey])
+  @@index([status, updatedAt, id])
+  @@map("reviewed_whole_paper_publication_receipts")
+}
+
 /// 事务型学习事件出口。与业务事实同事务追加，提交后由分发器至少一次交付。
 model LearningEventOutbox {
   id             Int       @id @default(autoincrement())
