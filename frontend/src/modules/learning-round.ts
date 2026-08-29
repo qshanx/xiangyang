@@ -19,10 +19,29 @@ export type LearningRound = {
   goalVersion: string
   roundVersion: number
   state: 'active' | 'paused' | 'completed'
-  phase: 'explanation'
-  primaryAction: { code: 'pause_learning' | 'resume_learning' }
+  phase: 'explanation' | 'micro_assessment' | 'teachback' | 'completed'
+  microAssessment?: LearningRoundMicroAssessment
+  primaryAction: { code: LearningRoundPrimaryActionCode }
   recoveryAction: { code: 'return_to_lesson'; lessonRef: string }
   correlationId: string
+}
+
+export type LearningRoundPrimaryActionCode =
+  | 'pause_learning'
+  | 'resume_learning'
+  | 'continue_explanation'
+  | 'submit_micro_assessment'
+  | 'explain_reasoning'
+  | 'view_spaced_retest'
+
+export type LearningRoundMicroAssessment = {
+  selectionRef: string
+  questions: ReadonlyArray<{
+    ordinal: 1 | 2 | 3
+    type: string
+    stem: string
+    options: ReadonlyArray<{ label: string; content: string }>
+  }>
 }
 
 export type LearningRoundPreview = {
@@ -61,6 +80,8 @@ export type LearningRoundApi = {
   start(input: LearningRoundStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   pause(roundId: number, expectedRoundVersion: number, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   resume(roundId: number, expectedRoundVersion: number, confirmSwitch: LearningRoundConfirmSwitch | undefined, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
+  submitMicroAssessment(roundId: number, expectedRoundVersion: number, selectionRef: string, answers: readonly string[], idempotencyKey: string, signal: AbortSignal): Promise<unknown>
+  submitTeachback(roundId: number, expectedRoundVersion: number, explanation: string, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
 }
 
 type State = {
@@ -172,6 +193,22 @@ export function createLearningRoundResource(api: LearningRoundApi) {
       value => applyCommandResult(value, state.value.preview),
     )
   }
+  const submitMicroAssessment = (roundId: number, expectedRoundVersion: number, selectionRef: string, answers: readonly string[]) => {
+    const fingerprint = `micro:${roundId}:${expectedRoundVersion}:${selectionRef}:${stableJson(answers)}`
+    clearOtherCommandKeys(`micro:${roundId}:`, fingerprint)
+    return command(fingerprint,
+      (idempotencyKey, signal) => api.submitMicroAssessment(roundId, expectedRoundVersion, selectionRef, answers, idempotencyKey, signal),
+      value => requireCommandResult(value),
+    ).then(result => result === undefined ? undefined : loadCurrent())
+  }
+  const submitTeachback = (roundId: number, expectedRoundVersion: number, explanation: string) => {
+    const fingerprint = `teachback:${roundId}:${expectedRoundVersion}:${stableJson(explanation)}`
+    clearOtherCommandKeys(`teachback:${roundId}:`, fingerprint)
+    return command(fingerprint,
+      (idempotencyKey, signal) => api.submitTeachback(roundId, expectedRoundVersion, explanation, idempotencyKey, signal),
+      value => requireCommandResult(value),
+    ).then(result => result === undefined ? undefined : loadCurrent())
+  }
   const dismissConfirmation = () => {
     if (!state.value.confirmation) return
     state.value = { ...state.value, confirmation: null }
@@ -191,38 +228,43 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     start,
     pause,
     resume,
+    submitMicroAssessment,
+    submitTeachback,
     dismissConfirmation,
     dispose: () => { ++run; controller?.abort(); commandKeys.clear(); unsubscribe() },
   }
 }
 
-function unwrap(value: any): any {
-  return value?.data ?? value
+function unwrap(value: unknown): unknown {
+  return isRecord(value) && 'data' in value ? value.data : value
 }
 
 function decodeCurrent(value: unknown): LearningRound | null {
-  const payload = unwrap(value)
-  if (!payload || payload.view !== 'learning_round' || !(payload.round === null || typeof payload.round === 'object')) {
+  const payload = asRecord(unwrap(value))
+  if (!payload || payload.view !== 'learning_round' || !(payload.round === null || isRecord(payload.round))) {
     throw new Error('learning_round_invalid_response')
   }
   return payload.round === null ? null : decodeRound(payload.round)
 }
 
 function decodePreview(value: unknown): LearningRoundPreview {
-  const payload = unwrap(value)
+  const payload = asRecord(unwrap(value))
   if (!payload || payload.view !== 'learning_round_preview') throw new Error('learning_round_invalid_response')
   const target = decodeTarget(payload.target)
+  const primaryAction = asRecord(payload.primaryAction)
+  const recoveryAction = asRecord(payload.recoveryAction)
   if (!isRef(payload.recommendedKnowledgePointRef, 'knowledge-point')
     || !isHash(payload.goalVersion)
-    || payload.primaryAction?.code !== 'start_learning'
-    || payload.recoveryAction?.code !== 'return_to_lesson'
-    || payload.recoveryAction.lessonRef !== target.lessonRef
+    || primaryAction?.code !== 'start_learning'
+    || recoveryAction?.code !== 'return_to_lesson'
+    || recoveryAction.lessonRef !== target.lessonRef
     || !Array.isArray(payload.knowledgePointCandidates)) throw new Error('learning_round_invalid_response')
-  const candidates = payload.knowledgePointCandidates.flatMap((item: any) => (
-    isRef(item?.knowledgePointRef, 'knowledge-point') && isText(item.title)
-      ? [{ knowledgePointRef: item.knowledgePointRef, title: item.title }]
+  const candidates = payload.knowledgePointCandidates.flatMap(item => {
+    const candidate = asRecord(item)
+    return isRef(candidate?.knowledgePointRef, 'knowledge-point') && isText(candidate.title)
+      ? [{ knowledgePointRef: candidate.knowledgePointRef, title: candidate.title }]
       : []
-  ))
+  })
   if (candidates.length !== payload.knowledgePointCandidates.length
     || new Set(candidates.map((candidate: { knowledgePointRef: string }) => candidate.knowledgePointRef)).size !== candidates.length
     || !candidates.some((candidate: { knowledgePointRef: string }) => candidate.knowledgePointRef === payload.recommendedKnowledgePointRef)
@@ -240,14 +282,15 @@ function decodePreview(value: unknown): LearningRoundPreview {
 }
 
 function decodeSwitchConfirmation(value: unknown): LearningRoundSwitchConfirmation | null {
-  const payload = unwrap(value)
+  const payload = asRecord(unwrap(value))
   if (payload?.view !== 'learning_round_switch_confirmation') return null
   const activeRound = decodeRound(payload.activeRound)
-  if (payload.action?.code !== 'confirm_switch'
-    || payload.action.activeRoundRef !== activeRound.roundRef
-    || !Number.isSafeInteger(payload.action.expectedRoundVersion)
-    || payload.action.expectedRoundVersion < 1
-    || payload.action.expectedRoundVersion !== activeRound.roundVersion) {
+  const action = asRecord(payload.action)
+  if (action?.code !== 'confirm_switch'
+    || action.activeRoundRef !== activeRound.roundRef
+    || !Number.isSafeInteger(action.expectedRoundVersion)
+    || action.expectedRoundVersion < 1
+    || action.expectedRoundVersion !== activeRound.roundVersion) {
     throw new Error('learning_round_invalid_response')
   }
   return {
@@ -258,53 +301,97 @@ function decodeSwitchConfirmation(value: unknown): LearningRoundSwitchConfirmati
 }
 
 function decodeRound(value: unknown): LearningRound {
-  const payload = unwrap(value)
-  const target = decodeTarget(payload?.target)
-  const expectedAction = payload?.state === 'active'
-    ? 'pause_learning'
-    : payload?.state === 'paused'
-      ? 'resume_learning'
-      : null
-  if (!isRef(payload?.roundRef, 'learning-round') || !isHash(payload.goalVersion)
+  const payload = asRecord(unwrap(value))
+  if (!payload) throw new Error('learning_round_invalid_response')
+  const target = decodeTarget(payload.target)
+  const state = payload.state
+  const phase = payload.phase
+  const primaryAction = asRecord(payload.primaryAction)
+  const recoveryAction = asRecord(payload.recoveryAction)
+  if (!isRoundState(state) || !isRoundPhase(phase)) throw new Error('learning_round_invalid_response')
+  const expectedAction = expectedPrimaryAction(state, phase)
+  const microAssessment = payload.microAssessment === undefined
+    ? undefined
+    : decodeMicroAssessment(payload.microAssessment)
+  if (!isRef(payload.roundRef, 'learning-round') || !isHash(payload.goalVersion)
     || !Number.isSafeInteger(payload.roundVersion) || payload.roundVersion < 1
     || expectedAction === null
-    || payload.phase !== 'explanation'
-    || payload.primaryAction?.code !== expectedAction
-    || payload.recoveryAction?.code !== 'return_to_lesson' || payload.recoveryAction.lessonRef !== target.lessonRef
+    || primaryAction?.code !== expectedAction
+    || (phase === 'micro_assessment' && !microAssessment)
+    || recoveryAction?.code !== 'return_to_lesson' || recoveryAction.lessonRef !== target.lessonRef
     || !isText(payload.correlationId)) throw new Error('learning_round_invalid_response')
   return {
     roundRef: payload.roundRef, target, goalVersion: payload.goalVersion, roundVersion: payload.roundVersion,
-    state: payload.state, phase: 'explanation', primaryAction: { code: payload.primaryAction.code },
+    state, phase, ...(microAssessment ? { microAssessment } : {}), primaryAction: { code: expectedAction },
     recoveryAction: { code: 'return_to_lesson', lessonRef: target.lessonRef }, correlationId: payload.correlationId,
   }
 }
 
-function decodeTarget(value: any): LearningRoundTarget {
-  if (!value || value.contract !== 'goal-contract.v1' || value.source !== 'self_lesson'
-    || !isRef(value.lessonRef, 'lesson') || !isRef(value.courseRef, 'course')
-    || !isText(value.lessonTitle) || !isRef(value.knowledgePointRef, 'knowledge-point') || !isText(value.knowledgePointTitle)
-    || !Array.isArray(value.contentRefs) || value.contentRefs.length === 0 || !value.contentRefs.every((ref: unknown) => isRef(ref, 'knowledge-base'))
-    || new Set(value.contentRefs).size !== value.contentRefs.length
-    || JSON.stringify(value.completionPath) !== JSON.stringify(['explanation', 'micro_assessment', 'teachback', 'spaced_retest'])) {
+function decodeTarget(value: unknown): LearningRoundTarget {
+  const target = asRecord(value)
+  if (!target || target.contract !== 'goal-contract.v1' || target.source !== 'self_lesson'
+    || !isRef(target.lessonRef, 'lesson') || !isRef(target.courseRef, 'course')
+    || !isText(target.lessonTitle) || !isRef(target.knowledgePointRef, 'knowledge-point') || !isText(target.knowledgePointTitle)
+    || !Array.isArray(target.contentRefs) || target.contentRefs.length === 0 || !target.contentRefs.every(ref => isRef(ref, 'knowledge-base'))
+    || new Set(target.contentRefs).size !== target.contentRefs.length
+    || JSON.stringify(target.completionPath) !== JSON.stringify(['explanation', 'micro_assessment', 'teachback', 'spaced_retest'])) {
     throw new Error('learning_round_invalid_response')
   }
   return {
-    contract: 'goal-contract.v1', source: 'self_lesson', lessonRef: value.lessonRef, courseRef: value.courseRef,
-    lessonTitle: value.lessonTitle, knowledgePointRef: value.knowledgePointRef, knowledgePointTitle: value.knowledgePointTitle,
-    contentRefs: [...value.contentRefs], completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
+    contract: 'goal-contract.v1', source: 'self_lesson', lessonRef: target.lessonRef, courseRef: target.courseRef,
+    lessonTitle: target.lessonTitle, knowledgePointRef: target.knowledgePointRef, knowledgePointTitle: target.knowledgePointTitle,
+    contentRefs: [...target.contentRefs], completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
   }
 }
 
-function isFeatureDisabled(error: any): boolean {
-  const payload = error?.response?.data
-  return error?.response?.status === 404 && (payload?.errorCode === 'feature_disabled'
-    || payload?.code === 'feature_disabled' || payload?.data?.code === 'feature_disabled')
+function decodeMicroAssessment(value: unknown): LearningRoundMicroAssessment {
+  const assessment = asRecord(value)
+  if (!assessment || !isSelectionRef(assessment.selectionRef) || !Array.isArray(assessment.questions) || assessment.questions.length !== 3) {
+    throw new Error('learning_round_invalid_response')
+  }
+  const questions = assessment.questions.map((value, index) => {
+    const question = asRecord(value)
+    if (!question || !exactKeys(question, ['ordinal', 'type', 'stem', 'options'])
+      || question.ordinal !== index + 1 || !isText(question.type) || !isText(question.stem)
+      || !Array.isArray(question.options) || question.options.length === 0) throw new Error('learning_round_invalid_response')
+    const options = question.options.map(value => {
+      const option = asRecord(value)
+      if (!option || !exactKeys(option, ['label', 'content']) || !isText(option.label) || !isText(option.content)) {
+        throw new Error('learning_round_invalid_response')
+      }
+      return { label: option.label, content: option.content }
+    })
+    if (new Set(options.map(option => option.label)).size !== options.length) throw new Error('learning_round_invalid_response')
+    return { ordinal: question.ordinal as 1 | 2 | 3, type: question.type, stem: question.stem, options }
+  })
+  return { selectionRef: assessment.selectionRef, questions }
 }
 
-function decodeErrorRecoveryAction(error: any): LearningRoundRecoveryAction | null {
-  const payload = error?.response?.data
+function requireCommandResult(value: unknown): void {
+  if (!asRecord(unwrap(value))) throw new Error('learning_round_invalid_response')
+}
+
+function expectedPrimaryAction(state: unknown, phase: unknown): LearningRoundPrimaryActionCode | null {
+  if (state === 'paused') return 'resume_learning'
+  if (state === 'completed' || phase === 'completed') return 'view_spaced_retest'
+  if (state !== 'active') return null
+  if (phase === 'micro_assessment') return 'submit_micro_assessment'
+  if (phase === 'teachback') return 'explain_reasoning'
+  return phase === 'explanation' ? 'continue_explanation' : null
+}
+
+function isFeatureDisabled(error: unknown): boolean {
+  const payload = responsePayload(error)
+  const response = asRecord(asRecord(error)?.response)
+  const data = asRecord(payload?.data)
+  return response?.status === 404 && (payload?.errorCode === 'feature_disabled'
+    || payload?.code === 'feature_disabled' || data?.code === 'feature_disabled')
+}
+
+function decodeErrorRecoveryAction(error: unknown): LearningRoundRecoveryAction | null {
+  const payload = responsePayload(error)
   const code = typeof payload?.errorCode === 'string' ? payload.errorCode : payload?.code
-  const action = payload?.details?.recoveryAction
+  const action = asRecord(asRecord(payload?.details)?.recoveryAction)
   if (!['not_found', 'forbidden', 'invalid_state'].includes(code)
     || action?.code !== 'return_to_lesson'
     || !isRef(action.lessonRef, 'lesson')) return null
@@ -334,3 +421,17 @@ function isRef(value: unknown, prefix: string): value is string {
 
 function isHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 function isText(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
+function isSelectionRef(value: unknown): value is string { return typeof value === 'string' && /^learning-round-selection:[a-f0-9]{40}$/.test(value) }
+function isRoundState(value: unknown): value is LearningRound['state'] { return value === 'active' || value === 'paused' || value === 'completed' }
+function isRoundPhase(value: unknown): value is LearningRound['phase'] { return value === 'explanation' || value === 'micro_assessment' || value === 'teachback' || value === 'completed' }
+function asRecord(value: unknown): Record<string, unknown> | null { return isRecord(value) ? value : null }
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
+function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  const actual = Object.keys(value).sort()
+  return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index])
+}
+function responsePayload(error: unknown): Record<string, unknown> | null {
+  const root = asRecord(error)
+  const response = asRecord(root?.response)
+  return asRecord(response?.data)
+}

@@ -19,7 +19,7 @@ const target = {
 const active = {
   roundRef: 'learning-round:6', target: { ...target, knowledgePointRef: 'knowledge-point:7', knowledgePointTitle: '分数表示的意义' },
   goalVersion: 'a'.repeat(64), roundVersion: 2, state: 'active', phase: 'explanation',
-  primaryAction: { code: 'pause_learning' }, recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' }, correlationId: 'browser-integration',
+  primaryAction: { code: 'continue_explanation' }, recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' }, correlationId: 'browser-integration',
 }
 const preview = {
   view: 'learning_round_preview', target, goalVersion: 'a'.repeat(64), recommendedKnowledgePointRef: 'knowledge-point:8',
@@ -138,7 +138,7 @@ async function mockApi(request, state) {
   } else if (path === '/api/student/learning-rounds/6/pause') {
     data = { ...active, state: 'paused', roundVersion: 4, primaryAction: { code: 'resume_learning' } }
   } else if (path === '/api/student/learning-rounds/6/resume') {
-    data = { ...active, state: 'active', roundVersion: 5, primaryAction: { code: 'pause_learning' } }
+    data = { ...active, state: 'active', roundVersion: 5, primaryAction: { code: 'continue_explanation' } }
   } else if (path === '/api/student/profile') data = { grade: 3 }
   else if (path === '/api/student/subjects') data = []
   else if (path === '/api/health') return request.respond({ status: 200, contentType: 'application/json', body: '{}' })
