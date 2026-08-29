@@ -103,6 +103,23 @@ export type TutorConversationCloseOutcome = {
   message: '删除成功'
 }
 
+/** V1 compatibility read; the actor may only list their active conversations. */
+export type TutorConversationsQuery = {
+  view: 'tutor_conversations'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  subject?: string
+}
+
+/** Safe V1 compatibility projection; numeric ids and userId remain HTTP-only. */
+export type TutorConversationsProjection = {
+  view: 'tutor_conversations'
+  conversations: Array<TutorConversationRenameOutcome & {
+    selectedModel: { id: number; name: string; displayName: string | null; usageTag: string | null } | null
+    messageCount: number
+  }>
+}
+
 export type MicroAssessmentResponse = {
   questionRef: string
   answer: string
@@ -744,6 +761,7 @@ export interface LearningUnit {
   read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+  read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>

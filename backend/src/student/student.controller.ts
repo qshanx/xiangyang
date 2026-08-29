@@ -34,6 +34,7 @@ import type {
   SubmitReinforcementPracticeCommand,
   ReinforcementPracticeQuestionsQuery,
   TutorConversationRenameOutcome,
+  TutorConversationsProjection,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 import { learningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
@@ -87,8 +88,18 @@ export class StudentController {
   }
 
   @Get('chat-sessions')
-  getSessions(@Req() req: any, @Query('subject') subject?: string) {
-    return this.chatSessions!.list(req.user.id, subject)
+  async getSessions(@Req() req: any, @Query('subject') subject?: string) {
+    try {
+      const projection = await this.learningUnit.read({
+        view: 'tutor_conversations',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreHttpContext(req),
+        ...(subject !== undefined ? { subject } : {}),
+      })
+      return projection.conversations.map(conversation => this.toLegacyListedSession(req.user.id, conversation))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Post('chat-sessions')
@@ -131,6 +142,29 @@ export class StudentController {
       endedAt: outcome.endedAt,
       createdAt: outcome.createdAt,
       updatedAt: outcome.updatedAt,
+    }
+  }
+
+  private toLegacyListedSession(userId: number, outcome: TutorConversationsProjection['conversations'][number]) {
+    return {
+      id: Number(outcome.conversationRef.slice('student-v1:'.length)),
+      userId,
+      projectId: outcome.projectId,
+      title: outcome.title,
+      subjectId: outcome.subjectId,
+      subject: outcome.subject,
+      grade: outcome.grade,
+      selectedKbIds: outcome.selectedKbIds,
+      selectedModelId: outcome.selectedModelId,
+      totalMessages: outcome.totalMessages,
+      totalTokens: outcome.totalTokens,
+      status: outcome.status,
+      startedAt: outcome.startedAt,
+      endedAt: outcome.endedAt,
+      createdAt: outcome.createdAt,
+      updatedAt: outcome.updatedAt,
+      selectedModel: outcome.selectedModel,
+      _count: { messages: outcome.messageCount },
     }
   }
 

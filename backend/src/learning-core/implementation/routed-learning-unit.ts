@@ -50,6 +50,8 @@ import type {
   TeachbackOutcome,
   CloseTutorConversationCommand,
   TutorConversationCloseOutcome,
+  TutorConversationsProjection,
+  TutorConversationsQuery,
   RenameTutorConversationCommand,
   TutorConversationRenameOutcome,
   VariantPracticeOutcome,
@@ -110,6 +112,7 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly tutorConversation?: {
       rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
       close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
+      list(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
     },
   ) {}
 
@@ -118,7 +121,12 @@ export class RoutedLearningUnit implements LearningUnit {
   async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
-  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+  async read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | TutorConversationsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | TutorConversationsProjection> {
+    if (query.view === 'tutor_conversations') {
+      if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.tutorConversation.list(query)
+    }
     if (query.view === 'paper_assessment') {
       if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
       return this.paperAssessment.read(query)
