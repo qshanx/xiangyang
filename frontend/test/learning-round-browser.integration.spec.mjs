@@ -139,8 +139,7 @@ async function mockApi(request, state) {
     data = { ...active, state: 'paused', roundVersion: 4, primaryAction: { code: 'resume_learning' } }
   } else if (path === '/api/student/learning-rounds/6/resume') {
     data = { ...active, state: 'active', roundVersion: 5, primaryAction: { code: 'continue_explanation' } }
-  } else if (path === '/api/student/profile') data = { grade: 3 }
-  else if (path === '/api/student/subjects') data = []
+  } else if (path === '/api/student/subjects') data = []
   else if (path === '/api/health') return request.respond({ status: 200, contentType: 'application/json', body: '{}' })
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
