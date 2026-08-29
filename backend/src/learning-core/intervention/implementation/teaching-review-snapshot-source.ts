@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { LearningCoreError } from '../../public/v1/errors'
+import type { TeacherTaskEffect } from '../../public/v1/intervention.interface'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export const TEACHING_REVIEW_SNAPSHOT_SOURCE = Symbol('TEACHING_REVIEW_SNAPSHOT_SOURCE')
@@ -24,6 +25,7 @@ export type TeachingReviewTaskSnapshot = {
   pendingTaskCount: number
   skippedTaskCount: number
   cohortAtClose: TeachingReviewTaskCohortAtClose
+  effectAtClose: TeachingReviewEffectAtClose
   snapshotVersion: string
 }
 
@@ -41,6 +43,25 @@ export type TeachingReviewTaskCohortFact = {
   dueAt?: string | null
   scheduledFor: string
   completedAt?: string | null
+}
+
+export type TeachingReviewEffectAtClose = {
+  denominator: number
+  notMeasurable: number
+  pending: number
+  inProgress: number
+  needsReinforcement: number
+  verifiedEffective: number
+  incompleteFollowUp: number
+  notApplicable: number
+  temporarilyUnavailable: number
+}
+
+export type TeachingReviewEffectAtCloseFact = {
+  createdAt: string
+  lifecycle?: Array<{ attemptNumber: number; stateVersion: number; occurredAt: string; effect: TeacherTaskEffect }>
+  baselineEffect?: TeacherTaskEffect
+  baselineUpdatedAt?: string
 }
 
 export interface TeachingReviewSnapshotSource {
@@ -94,6 +115,48 @@ export function classifyTeachingReviewTaskCohort(
   return counts
 }
 
+/** #23 lifecycle facts are selected as of the close, never inferred from scores or titles. */
+export function classifyTeachingReviewEffectAtClose(
+  query: TeachingReviewTaskSnapshotQuery,
+  facts: TeachingReviewEffectAtCloseFact[],
+): TeachingReviewEffectAtClose {
+  const counts: TeachingReviewEffectAtClose = { denominator: 0, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 }
+  for (const fact of facts) {
+    if (!isUtc(fact.createdAt)) throw new LearningCoreError('dependency_unavailable', '班级复盘效果事实时间无效')
+    if ((fact.baselineEffect !== undefined || fact.baselineUpdatedAt !== undefined) && (!isCanonicalEffect(fact.baselineEffect) || !isUtc(fact.baselineUpdatedAt))) {
+      throw new LearningCoreError('dependency_unavailable', '班级复盘效果基线不完整')
+    }
+    if (fact.createdAt >= query.occurredBefore) continue
+    const attempts = new Map<number, Map<number, TeacherTaskEffect>>()
+    for (const event of fact.lifecycle ?? []) {
+      if (!Number.isSafeInteger(event?.attemptNumber) || event.attemptNumber < 1 || !Number.isSafeInteger(event?.stateVersion) || event.stateVersion < 1 || !isUtc(event?.occurredAt) || !isCanonicalEffect(event.effect)) {
+        throw new LearningCoreError('dependency_unavailable', '班级复盘效果事实不完整')
+      }
+      if (event.occurredAt >= query.occurredBefore) continue
+      const states = attempts.get(event.attemptNumber) ?? new Map<number, TeacherTaskEffect>()
+      const prior = states.get(event.stateVersion)
+      if (prior && prior !== event.effect) throw new LearningCoreError('dependency_unavailable', '班级复盘效果状态冲突')
+      states.set(event.stateVersion, event.effect)
+      attempts.set(event.attemptNumber, states)
+    }
+    const latestAttempt = [...attempts.keys()].sort((left, right) => right - left)[0]
+    const states = latestAttempt === undefined ? undefined : attempts.get(latestAttempt)
+    const latestState = states ? [...states.keys()].sort((left, right) => right - left)[0] : undefined
+    let effect: TeacherTaskEffect
+    if (latestState !== undefined) effect = states!.get(latestState)!
+    else if (fact.baselineEffect && fact.baselineUpdatedAt) {
+      if (fact.baselineUpdatedAt >= query.occurredBefore) throw new LearningCoreError('dependency_unavailable', '班级复盘效果历史不完整')
+      effect = fact.baselineEffect
+    } else effect = 'not_measurable'
+    counts.denominator += 1
+    counts[effectKey(effect)] += 1
+  }
+  if (counts.denominator !== counts.notMeasurable + counts.pending + counts.inProgress + counts.needsReinforcement + counts.verifiedEffective + counts.incompleteFollowUp + counts.notApplicable + counts.temporarilyUnavailable) {
+    throw new LearningCoreError('dependency_unavailable', '班级复盘效果分母不守恒')
+  }
+  return counts
+}
+
 export function teachingReviewTaskSnapshotVersion(
   query: TeachingReviewTaskSnapshotQuery,
   counts: Omit<TeachingReviewTaskSnapshot, 'snapshotVersion'>,
@@ -116,4 +179,13 @@ function isLocalDate(value: unknown): value is string {
 
 function isUtc(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value
+}
+
+function isCanonicalEffect(value: unknown): value is TeacherTaskEffect {
+  return value === 'not_measurable' || value === 'pending' || value === 'in_progress' || value === 'needs_reinforcement' || value === 'verified_effective' || value === 'incomplete_follow_up' || value === 'not_applicable' || value === 'temporarily_unavailable'
+}
+
+function effectKey(effect: TeacherTaskEffect): Exclude<keyof TeachingReviewEffectAtClose, 'denominator'> {
+  const keys = { not_measurable: 'notMeasurable', pending: 'pending', in_progress: 'inProgress', needs_reinforcement: 'needsReinforcement', verified_effective: 'verifiedEffective', incomplete_follow_up: 'incompleteFollowUp', not_applicable: 'notApplicable', temporarily_unavailable: 'temporarilyUnavailable' } as const
+  return keys[effect]
 }

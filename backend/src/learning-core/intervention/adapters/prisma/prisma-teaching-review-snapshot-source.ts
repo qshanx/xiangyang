@@ -3,6 +3,7 @@ import { LearningCoreError } from '../../../public/v1/errors'
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 import {
   assertTeachingReviewTaskSnapshotQuery,
+  classifyTeachingReviewEffectAtClose,
   classifyTeachingReviewTaskCohort,
   teachingReviewTaskSnapshotVersion,
   type TeachingReviewSnapshotSource,
@@ -11,7 +12,7 @@ import {
 } from '../../implementation/teaching-review-snapshot-source'
 
 type AggregateRow = { status: string; _count: { _all: number } }
-type TeachingReviewTaskStore = Pick<PrismaClient, 'studyTasksDaily'>
+type TeachingReviewTaskStore = Pick<PrismaClient, 'studyTasksDaily' | 'teacherTaskKnowledgeTarget' | 'learningEventOutbox'>
 
 /** Prisma stays inside Intervention; callers receive only checked aggregate counters. */
 export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapshotSource {
@@ -25,7 +26,7 @@ export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapsho
     if (learnerIds.some((id): id is null => id === null)) {
       throw new LearningCoreError('invalid_command', '班级复盘任务名单无效')
     }
-    if (learnerIds.length === 0) return this.snapshot(query, { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 } })
+    if (learnerIds.length === 0) return this.snapshot(query, { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 }, effectAtClose: emptyEffectAtClose() })
     try {
       const rows = await (this.store.studyTasksDaily as any).groupBy({
         by: ['status'],
@@ -67,7 +68,48 @@ export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapsho
         }
         return { status: row.status as 'completed' | 'pending' | 'skipped', dueAt: target.publication.dueAt?.toISOString() ?? null, scheduledFor: target.publication.scheduledFor.toISOString(), completedAt: row.completedAt?.toISOString() ?? null }
       }))
-      return this.snapshot(query, { ...counts, cohortAtClose })
+      const effectRows = await (this.store.teacherTaskKnowledgeTarget as any).findMany({
+        where: { createdAt: { lt: new Date(query.occurredBefore) }, target: { learnerId: { in: learnerIds as number[] }, publication: { classId } } },
+        select: { knowledgePointRef: true, createdAt: true, target: { select: { targetRef: true, followUpProjections: { select: { knowledgePointRef: true, effect: true, updatedAt: true } } } } },
+      }) as Array<{ knowledgePointRef: string; createdAt: Date; target: { targetRef: string; followUpProjections: Array<{ knowledgePointRef: string; effect: string; updatedAt: Date }> } }>
+      const scoped = new Map<string, { createdAt: string; lifecycle: Array<{ attemptNumber: number; stateVersion: number; occurredAt: string; effect: any }>; baselineEffect?: any; baselineUpdatedAt?: string }>()
+      const scopedTargets = new Set<string>()
+      for (const row of effectRows) {
+        const key = `${row.target.targetRef}\u0000${row.knowledgePointRef}`
+        if (scoped.has(key)) throw new LearningCoreError('dependency_unavailable', '班级复盘效果目标重复')
+        const projections = row.target.followUpProjections.filter(item => item.knowledgePointRef === row.knowledgePointRef)
+        if (projections.length > 1) throw new LearningCoreError('dependency_unavailable', '班级复盘效果投影不一致')
+        const projection = projections[0]
+        scoped.set(key, {
+          createdAt: row.createdAt.toISOString(), lifecycle: [],
+          ...(projection ? { baselineEffect: projection.effect, baselineUpdatedAt: projection.updatedAt.toISOString() } : {}),
+        })
+        scopedTargets.add(row.target.targetRef)
+      }
+      if (scoped.size) {
+        const targetScope = [...scopedTargets].sort()
+        const lifecycleRows = await (this.store.learningEventOutbox as any).findMany({
+          where: {
+            eventType: 'teacher-task-follow-up.lifecycle.v1',
+            occurredAt: { lt: new Date(query.occurredBefore) },
+            OR: targetScope.map(targetRef => ({ payload: { path: ['teacherTaskTargetRef'], equals: targetRef } })),
+          },
+          select: { eventId: true, aggregateRef: true, stateVersion: true, occurredAt: true, payload: true },
+          orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+        }) as Array<{ eventId: string; aggregateRef: string; stateVersion: number; occurredAt: Date; payload: unknown }>
+        for (const row of lifecycleRows) {
+          const payload = row.payload as any
+          if (!scopedTargets.has(payload?.teacherTaskTargetRef)) continue
+          const key = `${payload?.teacherTaskTargetRef}\u0000${payload?.knowledgePointRef}`
+          const fact = scoped.get(key)
+          if (!fact || payload?.schemaVersion !== 1 || row.aggregateRef !== payload.cycleRef || row.stateVersion !== payload.stateVersion || typeof row.eventId !== 'string' || !/^teacher-task-follow-up-lifecycle:/.test(row.eventId) || !isLifecycleEffect(payload.verdict)) {
+            throw new LearningCoreError('dependency_unavailable', '班级复盘效果生命周期不完整')
+          }
+          fact.lifecycle.push({ attemptNumber: payload.attemptNumber, stateVersion: row.stateVersion, occurredAt: row.occurredAt.toISOString(), effect: payload.verdict })
+        }
+      }
+      const effectAtClose = classifyTeachingReviewEffectAtClose(query, [...scoped.values()])
+      return this.snapshot(query, { ...counts, cohortAtClose, effectAtClose })
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '班级复盘任务快照暂时不可用')
@@ -78,3 +120,6 @@ export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapsho
     return { ...counts, snapshotVersion: teachingReviewTaskSnapshotVersion(query, counts) }
   }
 }
+
+function emptyEffectAtClose() { return { denominator: 0, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 } }
+function isLifecycleEffect(value: unknown): boolean { return value === 'pending' || value === 'in_progress' || value === 'needs_reinforcement' || value === 'verified_effective' || value === 'incomplete_follow_up' || value === 'temporarily_unavailable' }

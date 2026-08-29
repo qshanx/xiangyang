@@ -1,6 +1,6 @@
 import type { ClassTeachingReviewCheckpoint } from './class-teaching-review-job'
 
-export const CLASS_TEACHING_REVIEW_REDUCER_VERSION = 1
+export const CLASS_TEACHING_REVIEW_REDUCER_VERSION = 2
 
 /** Deterministic and aggregate-only: no learner, Evidence, answer, or text input. */
 export function reduceClassTeachingReview(checkpoint: Pick<ClassTeachingReviewCheckpoint, 'learnerInput' | 'taskInput'>) {
@@ -24,6 +24,7 @@ export function reduceClassTeachingReview(checkpoint: Pick<ClassTeachingReviewCh
       skippedCount: tasks.skippedTaskCount,
       totalCount: tasks.completedTaskCount + tasks.pendingTaskCount + tasks.skippedTaskCount,
       cohortAtClose: tasks.cohortAtClose,
+      effectAtClose: tasks.effectAtClose,
     },
   }
 }

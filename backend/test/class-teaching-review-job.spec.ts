@@ -8,6 +8,7 @@ import type { NormalizedClosedLearningPeriod } from '../src/learning-core/plan/p
 const normalizedClosedRange = (): NormalizedClosedLearningPeriod => ({ type: 'range', timezone: 'Asia/Shanghai', timezoneSource: 'system_default', policyVersion: 1, localStart: '2026-08-01', localEnd: '2026-08-07', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-07T16:00:00.000Z', localDayCount: 7 })
 const command = (key: string) => ({ actor: { actorId: 'teacher:7', role: 'teacher' as const }, classRef: 'class:9', selector: { type: 'stage' as const, startDate: '2026-08-01', endDate: '2026-08-07' }, context: { requestId: `request:${key}`, correlationId: `correlation:${key}`, idempotencyKey: key, occurredAt: '2026-08-29T00:00:00.000Z' } })
 const emptyCohortAtClose = { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 }
+const emptyEffectAtClose = { denominator: 0, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 }
 
 test('class review jobs delegate week and month selectors to the canonical closed-period policy and bind selector plus policy version', async () => {
   const selectors: unknown[] = []; let policyVersion = 1
@@ -34,7 +35,7 @@ test('class review job persists one immutable input cut, replays same input, and
     { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: ['student:2'] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: learnerHash, learnerCount: 1, coveredLearnerCount: 1, insufficientDataCount: 0, activityCount: 3, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
-    { async read() { return { completedTaskCount: 1, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, snapshotVersion: 'd'.repeat(64) } } },
+    { async read() { return { completedTaskCount: 1, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, effectAtClose: emptyEffectAtClose, snapshotVersion: 'd'.repeat(64) } } },
     store,
   )
   const first = await handler.dispatch(command('one')); await handler.process(first.jobRef)
@@ -74,7 +75,7 @@ test('class review Job claim is a single pending-state receipt and a completed r
     { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
-    { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, snapshotVersion: 'e'.repeat(64) } } }, store,
+    { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, effectAtClose: emptyEffectAtClose, snapshotVersion: 'e'.repeat(64) } } }, store,
   )
   const dispatched = await handler.dispatch(command('claim'))
   const [first, second] = await Promise.all([store.claim({ jobRef: dispatched.jobRef, owner: 'worker:1' }), store.claim({ jobRef: dispatched.jobRef, owner: 'worker:2' })])
@@ -169,7 +170,7 @@ test('class review retry reuses a persisted checkpoint and stops after maximum a
     { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { reads += 1; return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
-    { async read() { reads += 1; return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, snapshotVersion: 'e'.repeat(64) } } }, store,
+    { async read() { reads += 1; return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, effectAtClose: emptyEffectAtClose, snapshotVersion: 'e'.repeat(64) } } }, store,
   )
   const dispatched = await handler.dispatch(command('checkpoint-retry'))
   await handler.process(dispatched.jobRef, 'worker:one')

@@ -1,11 +1,13 @@
 import {
   assertTeachingReviewTaskSnapshotQuery,
+  classifyTeachingReviewEffectAtClose,
   classifyTeachingReviewTaskCohort,
   teachingReviewTaskSnapshotVersion,
   type TeachingReviewSnapshotSource,
   type TeachingReviewTaskSnapshot,
   type TeachingReviewTaskCohortFact,
   type TeachingReviewTaskSnapshotQuery,
+  type TeachingReviewEffectAtCloseFact,
 } from '../../implementation/teaching-review-snapshot-source'
 
 type TaskFact = {
@@ -19,8 +21,14 @@ type TaskFact = {
   completedAt?: string
 }
 
+type EffectFact = TeachingReviewEffectAtCloseFact & {
+  learnerRef: `student:${number}`
+  teacherPublicationClassRef?: string
+  knowledgePointRef: string
+}
+
 export class InMemoryTeachingReviewSnapshotSource implements TeachingReviewSnapshotSource {
-  constructor(private readonly facts: TaskFact[] = []) {}
+  constructor(private readonly facts: TaskFact[] = [], private readonly effectFacts: EffectFact[] = []) {}
 
   async read(query: TeachingReviewTaskSnapshotQuery): Promise<TeachingReviewTaskSnapshot> {
     assertTeachingReviewTaskSnapshotQuery(query)
@@ -37,7 +45,10 @@ export class InMemoryTeachingReviewSnapshotSource implements TeachingReviewSnaps
       if (fact.scheduledFor) cohortFacts.push({ status: fact.status, dueAt: fact.dueAt, scheduledFor: fact.scheduledFor, completedAt: fact.completedAt })
     }
     const cohortAtClose = classifyTeachingReviewTaskCohort(query, cohortFacts)
-    const snapshot = { ...counts, cohortAtClose }
+    const effectAtClose = classifyTeachingReviewEffectAtClose(query, this.effectFacts
+      .filter(fact => learnerRefs.has(fact.learnerRef) && fact.teacherPublicationClassRef === query.classRef)
+      .map(({ learnerRef: _learnerRef, teacherPublicationClassRef: _classRef, knowledgePointRef: _knowledgePointRef, ...fact }) => fact))
+    const snapshot = { ...counts, cohortAtClose, effectAtClose }
     return { ...snapshot, snapshotVersion: teachingReviewTaskSnapshotVersion(query, snapshot) }
   }
 }

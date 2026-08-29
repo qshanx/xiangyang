@@ -96,6 +96,7 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
   assert.deepEqual(snapshot, {
     completedTaskCount: 1, pendingTaskCount: 1, skippedTaskCount: 0,
     cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 },
+    effectAtClose: { denominator: 0, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 },
     snapshotVersion: snapshot.snapshotVersion,
   })
   assert.match(snapshot.snapshotVersion, /^[a-f0-9]{64}$/)
@@ -108,11 +109,14 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
       async groupBy(input: unknown) { prismaQuery = input; return [{ status: 'completed', _count: { _all: 2 } }, { status: 'skipped', _count: { _all: 1 } }] },
       async findMany(input: unknown) { cohortQuery = input; return [] },
     },
+    teacherTaskKnowledgeTarget: { async findMany() { return [] } },
+    learningEventOutbox: { async findMany() { return [] } },
   } as any)
   const prismaSnapshot = await prisma.read(query)
   assert.deepEqual(prismaSnapshot, {
     completedTaskCount: 2, pendingTaskCount: 0, skippedTaskCount: 1,
     cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 },
+    effectAtClose: { denominator: 0, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 },
     snapshotVersion: prismaSnapshot.snapshotVersion,
   })
   assert.deepEqual(prismaQuery.where.teacherTaskTargets, { some: { publication: { classId: 9 } } })
@@ -129,6 +133,66 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
     prisma.read({ ...query, learnerRefs: ['student:2', 'student:2'] }),
     (error: any) => error?.code === 'invalid_command',
   )
+})
+
+test('Intervention effect distribution freezes the latest #23 attempt before period end', async () => {
+  const snapshot = await new InMemoryTeachingReviewSnapshotSource([], [
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:1', createdAt: '2026-08-01T00:00:00.000Z' },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:2', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-02T00:00:00.000Z', effect: 'pending' }] },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:3', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-02T00:00:00.000Z', effect: 'in_progress' }] },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:4', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'needs_reinforcement' }, { attemptNumber: 1, stateVersion: 3, occurredAt: '2026-08-08T00:00:00.000Z', effect: 'verified_effective' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:5', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'verified_effective' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:6', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 2, stateVersion: 3, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'incomplete_follow_up' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:7', createdAt: '2026-08-01T00:00:00.000Z', baselineEffect: 'not_applicable', baselineUpdatedAt: '2026-08-03T00:00:00.000Z' },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:8', createdAt: '2026-08-01T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 2, occurredAt: '2026-08-03T00:00:00.000Z', effect: 'temporarily_unavailable' }] },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', knowledgePointRef: 'knowledge-point:9', createdAt: '2026-08-08T00:00:00.000Z', lifecycle: [{ attemptNumber: 1, stateVersion: 1, occurredAt: '2026-08-08T00:00:00.000Z', effect: 'verified_effective' }] },
+  ]).read({
+    classRef: 'class:9', learnerRefs: ['student:2', 'student:3'], rosterRevision: 'a'.repeat(64), localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai',
+    occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z',
+  })
+
+  assert.deepEqual(snapshot.effectAtClose, {
+    denominator: 8, notMeasurable: 1, pending: 1, inProgress: 1, needsReinforcement: 1,
+    verifiedEffective: 1, incompleteFollowUp: 1, notApplicable: 1, temporarilyUnavailable: 1,
+  })
+  assert.equal(snapshot.effectAtClose.needsReinforcement + snapshot.effectAtClose.incompleteFollowUp, 2)
+  assert.equal(Object.values(snapshot.effectAtClose).slice(1).reduce((sum, count) => sum + count, 0), snapshot.effectAtClose.denominator)
+})
+
+test('Prisma Intervention Source reads only scoped #23 lifecycle facts before period end', async () => {
+  let knowledgeQuery: any
+  let lifecycleQuery: any
+  const query = {
+    classRef: 'class:9', learnerRefs: ['student:2'] as Array<`student:${number}`>, rosterRevision: 'a'.repeat(64), localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai',
+    occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z',
+  }
+  const snapshot = await new PrismaTeachingReviewSnapshotSource({
+    studyTasksDaily: { async groupBy() { return [] }, async findMany() { return [] } },
+    teacherTaskKnowledgeTarget: {
+      async findMany(input: unknown) {
+        knowledgeQuery = input
+        return [{ knowledgePointRef: 'knowledge-point:7', createdAt: new Date('2026-08-01T00:00:00.000Z'), target: { targetRef: 'teacher-task-target:20', followUpProjections: [] } }]
+      },
+    },
+    learningEventOutbox: {
+      async findMany(input: unknown) {
+        lifecycleQuery = input
+        return [
+          { eventId: 'teacher-task-follow-up-lifecycle:teacher-task-follow-up-cycle:4:2', aggregateRef: 'teacher-task-follow-up-cycle:4', stateVersion: 2, occurredAt: new Date('2026-08-03T00:00:00.000Z'), payload: { schemaVersion: 1, teacherTaskTargetRef: 'teacher-task-target:20', knowledgePointRef: 'knowledge-point:7', attemptRef: 'teacher-task-attempt:4', cycleRef: 'teacher-task-follow-up-cycle:4', attemptNumber: 1, stateVersion: 2, verdict: 'needs_reinforcement' } },
+          { eventId: 'teacher-task-follow-up-lifecycle:teacher-task-follow-up-cycle:99:2', aggregateRef: 'teacher-task-follow-up-cycle:99', stateVersion: 2, occurredAt: new Date('2026-08-03T00:00:00.000Z'), payload: { schemaVersion: 1, teacherTaskTargetRef: 'teacher-task-target:99', knowledgePointRef: 'knowledge-point:7', attemptRef: 'teacher-task-attempt:99', cycleRef: 'teacher-task-follow-up-cycle:99', attemptNumber: 1, stateVersion: 2, verdict: 'verified_effective' } },
+        ]
+      },
+    },
+  } as any).read(query)
+
+  assert.deepEqual(snapshot.effectAtClose, { denominator: 1, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 1, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 })
+  assert.deepEqual(knowledgeQuery.where, { createdAt: { lt: new Date(query.occurredBefore) }, target: { learnerId: { in: [2] }, publication: { classId: 9 } } })
+  assert.deepEqual(lifecycleQuery.where, {
+    eventType: 'teacher-task-follow-up.lifecycle.v1',
+    occurredAt: { lt: new Date(query.occurredBefore) },
+    OR: [{ payload: { path: ['teacherTaskTargetRef'], equals: 'teacher-task-target:20' } }],
+  })
+  assert.equal(JSON.stringify(snapshot).includes('teacher-task-target:'), false)
 })
 
 test('Intervention task cohort freezes outcomes at the half-open period end', async () => {

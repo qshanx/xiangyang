@@ -6,11 +6,12 @@ import { reduceClassTeachingReview } from '../src/learning-core/periodic-summary
 import { TeacherClassTeachingReviewController } from '../src/teacher/teacher-class-teaching-review.controller'
 
 const cohortAtClose = { denominator: 4, completedEarly: 1, completedOnTime: 1, completedLateInPeriod: 0, pendingAtClose: 1, skipped: 1 }
-const checkpoint: any = { learnerInput: { learnerCount: 4, coveredLearnerCount: 2, insufficientDataCount: 2, activityCount: 5, contentCoverageCount: 3, knowledgePointCoverageCount: 1 }, taskInput: { completedTaskCount: 2, pendingTaskCount: 1, skippedTaskCount: 1, cohortAtClose } }
+const effectAtClose = { denominator: 4, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 1, verifiedEffective: 2, incompleteFollowUp: 1, notApplicable: 0, temporarilyUnavailable: 0 }
+const checkpoint: any = { learnerInput: { learnerCount: 4, coveredLearnerCount: 2, insufficientDataCount: 2, activityCount: 5, contentCoverageCount: 3, knowledgePointCoverageCount: 1 }, taskInput: { completedTaskCount: 2, pendingTaskCount: 1, skippedTaskCount: 1, cohortAtClose, effectAtClose } }
 test('class review reducer is deterministic and exposes only aggregate counts', () => {
   const first = reduceClassTeachingReview(checkpoint)
   assert.deepEqual(first, reduceClassTeachingReview(structuredClone(checkpoint)))
-  assert.deepEqual(first.tasks, { completedCount: 2, pendingCount: 1, skippedCount: 1, totalCount: 4, cohortAtClose })
+  assert.deepEqual(first.tasks, { completedCount: 2, pendingCount: 1, skippedCount: 1, totalCount: 4, cohortAtClose, effectAtClose })
   assert.equal(JSON.stringify(first).includes('student:'), false)
   assert.equal(JSON.stringify(first).includes('evidence'), false)
 })
