@@ -6,10 +6,18 @@ export class InMemoryClassTeachingReviewJobStore implements ClassTeachingReviewJ
   private readonly reviews: ImmutableClassTeachingReview[] = []
   constructor(private readonly clock: () => Date = () => new Date()) {}
   async findJob(teacherRef: string, idempotencyKey: string) { return [...this.jobs.values()].find(job => job.teacherRef === teacherRef && job.idempotencyKey === idempotencyKey) ?? null }
-  async createJob(job: ClassTeachingReviewJob) { if (await this.findJob(job.teacherRef, job.idempotencyKey)) throw new Error('class_teaching_review_duplicate_job'); this.jobs.set(job.jobRef, structuredClone(job)) }
+  async findSystemJob(businessKey: string) { return [...this.jobs.values()].find(job => job.requester?.kind === 'system' && job.requester.businessKey === businessKey) ?? null }
+  async createJob(job: ClassTeachingReviewJob) {
+    const duplicate = job.requester?.kind === 'system'
+      ? await this.findSystemJob(job.requester.businessKey)
+      : typeof job.teacherRef === 'string' ? await this.findJob(job.teacherRef, job.idempotencyKey) : null
+    if (duplicate) throw Object.assign(new Error('class_teaching_review_duplicate_job'), { code: 'P2002' })
+    this.jobs.set(job.jobRef, structuredClone(job))
+  }
   async listRecoverable(limit: number) {
     const now = this.now()
     return [...this.jobs.values()]
+      .filter(job => job.requester?.kind !== 'system')
       .filter(job => (job.status === 'pending' && (!job.nextAttemptAt || job.nextAttemptAt <= now)) || (job.status === 'processing' && !!job.leaseExpiresAt && job.leaseExpiresAt <= now))
       .sort((left, right) => (left.nextAttemptAt || '').localeCompare(right.nextAttemptAt || '') || left.jobRef.localeCompare(right.jobRef))
       .slice(0, limit)
