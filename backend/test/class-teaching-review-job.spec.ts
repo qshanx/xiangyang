@@ -1,9 +1,16 @@
 import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import { InMemoryClassTeachingReviewJobStore } from '../src/learning-core/periodic-summary/adapters/in-memory-class-teaching-review-job-store'
 import { ClassTeachingReviewJobHandler } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-job'
 import type { NormalizedClosedLearningPeriod } from '../src/learning-core/plan/public/v1/learning-plan.interface'
+
+const previousClassTeachingReviewMode = process.env.CLASS_TEACHING_REVIEW_MODE
+before(() => { process.env.CLASS_TEACHING_REVIEW_MODE = 'enabled' })
+after(() => {
+  if (previousClassTeachingReviewMode === undefined) delete process.env.CLASS_TEACHING_REVIEW_MODE
+  else process.env.CLASS_TEACHING_REVIEW_MODE = previousClassTeachingReviewMode
+})
 
 const normalizedClosedRange = (): NormalizedClosedLearningPeriod => ({ type: 'range', timezone: 'Asia/Shanghai', timezoneSource: 'system_default', policyVersion: 1, localStart: '2026-08-01', localEnd: '2026-08-07', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-07T16:00:00.000Z', localDayCount: 7 })
 const command = (key: string) => ({ actor: { actorId: 'teacher:7', role: 'teacher' as const }, classRef: 'class:9', selector: { type: 'stage' as const, startDate: '2026-08-01', endDate: '2026-08-07' }, context: { requestId: `request:${key}`, correlationId: `correlation:${key}`, idempotencyKey: key, occurredAt: '2026-08-29T00:00:00.000Z' } })
