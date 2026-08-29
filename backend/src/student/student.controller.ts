@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, HttpException, Inject, Logger } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, GoneException, Header, HttpException, Inject, Logger } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
@@ -395,7 +395,17 @@ export class StudentController {
   }
 
   @Get('report')
-  getReport(@Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  getReport(@Query() query: unknown, @Req() req: any) {
+    if (!req.user?.roles?.includes('student') || req.user.activeRole !== 'student' || !Number.isSafeInteger(req.user.id) || req.user.id < 1) {
+      throw new HttpException({ code: 'forbidden', message: '仅当前学生身份可读取旧成长报告' }, 403)
+    }
+    if (!query || typeof query !== 'object' || Array.isArray(query) || Object.keys(query).length !== 0) {
+      throw new HttpException({ code: 'invalid_command', message: '旧成长报告查询无效' }, 400)
+    }
+    if (process.env.STUDENT_LEGACY_DYNAMIC_REPORT_MODE === 'off') {
+      throw new GoneException({ code: 'legacy_report_gone', message: '旧动态成长报告接口已停用' })
+    }
     // Retirement evidence only: no report content or learner identity enters this metric.
     this.logger.log(JSON.stringify({ metric: 'legacy_study_report.read', route: 'student/report' }))
     return this.service.getReport(req.user.id)
