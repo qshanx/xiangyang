@@ -1,406 +1,39 @@
 <template>
   <div class="report-page">
-    <!-- ═══ 离线提示条 ═══ -->
-    <div v-if="isOffline" class="offline-banner">
-      <span class="offline-icon">📡</span>
-      <span>当前网络已断开，部分数据可能无法显示</span>
-    </div>
-
-    <!-- ═══ 页面标题 ═══ -->
-    <PageHeader title="成长档案" description="记录你的成长，发现你的变化" />
-
-    <section v-if="periodicNotificationState.status === 'loading'" class="report-notification report-notification-loading" aria-busy="true" aria-label="正在加载周报提醒">
-      <span class="report-notification-skeleton report-notification-skeleton-title"></span>
-      <span class="report-notification-skeleton report-notification-skeleton-text"></span>
-    </section>
-
-    <section v-else-if="periodicNotificationState.status === 'failed'" class="report-notification report-notification-error" role="status">
-      <div>
-        <p class="report-notification-title">周报提醒暂时无法加载</p>
-        <p class="report-notification-text">你可以稍后重新加载。</p>
-      </div>
-      <button class="report-notification-button report-notification-retry" type="button" @click="periodicNotifications.refresh">重新加载</button>
-    </section>
-
-    <section v-else-if="latestPeriodicNotification" class="report-notification" :aria-busy="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef" aria-labelledby="periodic-notification-title">
-      <div class="report-notification-copy">
-        <p id="periodic-notification-title" class="report-notification-title">有新的{{ latestPeriodicNotification.type === 'week' ? '周' : '月' }}报</p>
-        <p class="report-notification-text">{{ formatNotificationPeriod(latestPeriodicNotification.localStart, latestPeriodicNotification.localEnd) }}</p>
-        <p v-if="periodicNotificationState.actionError" class="report-notification-action-error" role="status">确认未完成，请重试。</p>
-      </div>
-      <button
-        class="report-notification-button"
-        type="button"
-        :disabled="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef"
-        @click="periodicNotifications.markLatestRead"
-      >{{ periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef ? '处理中' : '确认已读' }}</button>
-    </section>
-
-    <!-- ═══════════ Loading 骨架屏 ═══════════ -->
-    <div v-if="pageState === 'loading'" class="skeleton-wrap">
-      <!-- 概览骨架 -->
-      <div class="sk-card sk-overview">
-        <div class="sk-row">
-          <div class="sk-circle"></div>
-          <div class="sk-col">
-            <div class="sk-line w-60"></div>
-            <div class="sk-line w-80"></div>
-            <div class="sk-line w-50"></div>
-          </div>
-          <div class="sk-col">
-            <div class="sk-line w-70"></div>
-            <div class="sk-line w-90"></div>
-            <div class="sk-line w-60"></div>
-          </div>
-        </div>
-        <div class="sk-line w-full" style="margin-top:12px"></div>
-      </div>
-      <!-- 并排行骨架 -->
-      <div class="sk-row-2">
-        <div class="sk-card"><div class="sk-line w-40"></div><div class="sk-line w-90" v-for="i in 3" :key="'a'+i"></div></div>
-        <div class="sk-card"><div class="sk-line w-40"></div><div class="sk-line w-80" v-for="i in 4" :key="'b'+i"></div></div>
-      </div>
-      <!-- 第三行骨架 -->
-      <div class="sk-row-2">
-        <div class="sk-card"><div class="sk-line w-40"></div><div class="sk-block" v-for="i in 2" :key="'c'+i"></div></div>
-        <div class="sk-card"><div class="sk-line w-40"></div><div class="sk-block" v-for="i in 2" :key="'d'+i"></div></div>
-      </div>
-    </div>
-
-    <!-- ═══════════ Error 状态 ═══════════ -->
-    <div v-else-if="pageState === 'error'" class="error-state">
-      <span class="error-icon">⚠️</span>
-      <p class="error-text">数据加载失败，请稍后重试</p>
-      <button class="retry-btn" @click="loadData">重新加载</button>
-    </div>
-
-    <!-- ═══════════ 正常内容 ═══════════ -->
-    <template v-else>
-      <!-- ════════════════════════════════════════════ -->
-      <!-- 第一屏：Hero + 聊天 + Quest（V6 最终版） -->
-<section class="v6" v-if="gv">
-  <!-- ═══ 第1行：Hero(30%) + AI老师聊天(70%) ═══ -->
-  <div class="v6-row1">
-    <!-- Hero 身份卡 -->
-    <div class="v6-hero">
-      <div class="v6-hero-card" :style="{ background: v6Grad }">
-        <span class="v6-hero-emoji">{{ gcLevelIcon }}</span>
-        <span class="v6-hero-letter" style="color:var(--color-text-primary);text-shadow:none">{{ gv.level }}</span>
-        <span class="v6-hero-name" style="color:rgba(48,49,51,0.85)">{{ gcLevelBrand }}</span>
-        <span class="v6-hero-lv">Lv.{{ v6Lv }}</span>
-        <div class="v6-hero-exp-bar"><div class="v6-hero-exp-fill" :style="{ width: gcGrowthPercent + '%' }"></div></div>
-        <span class="v6-hero-exp-text" style="color:rgba(48,49,51,0.6)">{{ gcDisplayValue }} / 100 EXP</span>
-      </div>
-      <div class="v6-hero-footer">
-        <span v-if="gv.nextLevel" class="v6-hero-target">🎯 距 {{ gcNextLevelBrand }} 还差 {{ gv.growthToNext }} EXP</span>
-      </div>
-    </div>
-
-    <!-- AI 老师聊天 -->
-    <div class="v6-chat">
-      <div class="v6-chat-header">
-        <span class="v6-chat-avatar">🙂</span>
-        <div class="v6-chat-info">
-          <span class="v6-chat-name">AI 老师</span>
-          <span class="v6-chat-status">刚刚在线</span>
-        </div>
-      </div>
-      <div class="v6-chat-bubble">
-        <p class="v6-chat-msg" v-for="(line, i) in v6ChatLines" :key="i">{{ line }}</p>
-      </div>
-      <div class="v6-chat-today">📋 今日建议：完成练习 + {{ gv?.growthToNext || 0 }} EXP 即可升级</div>
-      <div class="v6-chat-actions">
-        <button class="v6-btn v6-btn-primary" @click="v6OnPractice">📖 开始今日学习</button>
-        <button class="v6-btn v6-btn-secondary" @click="v6OnTasks">🎯 查看成长任务</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ═══ 第2行：Quest 晋级任务 ═══ -->
-  <div class="v6-quests">
-    <div class="v6-section-title">🎯 晋级任务</div>
-    <div class="v6-quest-grid">
-      <div v-for="(q, i) in v6Quests" :key="i" class="v6-quest" :class="{ 'v6-quest-done': q.done }">
-        <div class="v6-quest-icon">{{ q.done ? '✅' : q.icon }}</div>
-        <div class="v6-quest-body">
-          <div class="v6-quest-name">{{ q.name }}</div>
-          <div class="v6-quest-bar-w"><div class="v6-quest-bar" :style="{ width: q.pct + '%' }"></div></div>
-          <div class="v6-quest-bottom">
-            <span class="v6-quest-stat">{{ q.current }}{{ q.unit }} / {{ q.target }}{{ q.unit }}</span>
-            <span class="v6-quest-reward">🎁 +{{ q.reward }} EXP</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <!-- 升级奖励 -->
-    <div class="v6-unlock" v-if="gv.nextLevel">
-      <span class="v6-unlock-icon">{{ gcLevelIcons[gv.nextLevel] || '🌿' }}</span>
-      <div class="v6-unlock-body"><div class="v6-unlock-progress"><div class="v6-unlock-bar" :style="{ width: gcGrowthPercent + '%' }"></div></div>
-        <span class="v6-unlock-title">升级 <strong>{{ gcNextLevelBrand }}</strong> 解锁</span>
-        <span class="v6-unlock-items">✓ 新徽章 · ✓ 新特权 · ✓ 更高上限</span>
-      </div>
-    </div>
-  </div>
-</section>
-<section class="v6" v-else>
-  <div class="v6-empty">开始学习后，这里将展示你的成长名片。</div>
-</section>
-
-      <!-- ════════════════════════════════════════════ -->
-      <!-- 第二行：授权学习画像 + 成长档案 -->
-      <!-- ════════════════════════════════════════════ -->
-      <div class="row-2col insight-row">
-        <div class="module-insight">
-          <LearningInsightCard :state="insightState" />
-        </div>
-
-        <!-- ═══ 模块三：成长档案 ═══ -->
-        <section class="module module-archive">
-          <h3 class="module-title">成长档案</h3>
-
-          <!-- 统计摘要 -->
-          <div v-if="hasArchiveData" class="archive-stats">
-            <div class="as-grid">
-              <div class="as-item">
-                <span class="as-val">{{ data.archive.firstStudyDate || '--' }}</span>
-                <span class="as-label">首次学习</span>
-              </div>
-              <div class="as-item">
-                <span class="as-val">{{ data.archive.totalDays || '--' }}</span>
-                <span class="as-label">累计天数</span>
-              </div>
-              <div class="as-item">
-                <span class="as-val">{{ data.archive.totalQuestions || '--' }}</span>
-                <span class="as-label">累计练习</span>
-              </div>
-              <div class="as-item">
-                <span class="as-val">{{ data.archive.completedLessons || '--' }}</span>
-                <span class="as-label">完成课时</span>
-              </div>
-              <div class="as-item">
-                <span class="as-val">{{ data.archive.consecutiveDays || '--' }}</span>
-                <span class="as-label">连续学习</span>
-              </div>
-            </div>
-          </div>
-          <div v-else class="archive-empty-grid">
-            <div class="as-item" v-for="(_, i) in 5" :key="i">
-              <span class="as-val">--</span>
-              <span class="as-label">{{ ['首次学习','累计天数','累计练习','完成课时','连续学习'][i] }}</span>
-            </div>
-          </div>
-
-          <!-- 等级路径 D→C→B→A→S -->
-          <div class="level-path">
-            <span v-for="(lv, i) in levelList" :key="lv" class="lp-dot"
-              :class="{ active: data.overview.level === lv, passed: levelOrder.indexOf(lv) < currentLevelIdx, future: levelOrder.indexOf(lv) > currentLevelIdx }">
-              {{ lv }}
-            </span>
-            <span v-for="(_, i) in levelList.length - 1" :key="'conn'+i" class="lp-conn"
-              :class="{ 'conn-passed': i < currentLevelIdx }"></span>
-          </div>
-
-          <!-- 成长足迹 V2.0 — 成长中心 -->
-          <div class="badge-center">
-
-            <!-- 已获得徽章 -->
-            <div class="bc-section">
-              <div class="bc-section-header">
-                <span class="bc-section-title">已获得徽章</span>
-                <span class="bc-section-count">{{ earnedBadgeCount }} / {{ BADGE_TIERS.length }}</span>
-              </div>
-              <div v-if="hasEarnedBadges" class="bc-badge-grid">
-                <div v-for="(b, i) in data.archive.badges" :key="i" class="bc-badge-card">
-                  <span class="bc-badge-icon">{{ b.icon }}</span>
-                  <span class="bc-badge-name">{{ b.text }}</span>
-                  <span class="bc-badge-status">已获得</span>
-                  <span v-if="b.achievedAt" class="bc-badge-date">{{ b.achievedAt }}</span>
-                  <span v-else class="bc-badge-date bc-date-pending">获得时间待补充</span>
-                </div>
-              </div>
-              <div v-else class="bc-empty">
-                <span class="bc-empty-icon">🏆</span>
-                <p class="bc-empty-text">完成学习后，这里会记录你的成长足迹。</p>
-              </div>
-            </div>
-
-            <!-- 下一枚徽章 -->
-            <div v-if="hasNextBadge" class="bc-section bc-next-section">
-              <span class="bc-section-title">下一目标</span>
-              <div class="bc-next-card">
-                <span class="bc-next-icon">{{ nextBadge.icon }}</span>
-                <div class="bc-next-info">
-                  <span class="bc-next-name">{{ nextBadge.name }}</span>
-                  <span class="bc-next-progress-text">{{ nextBadgeProgressText }}</span>
-                  <div class="bc-next-bar-wrap">
-                    <div class="bc-next-bar" :style="{ width: nextBadgePercent + '%' }"></div>
-                  </div>
-                  <span class="bc-next-percent">{{ nextBadgePercent }}%</span>
-                </div>
-              </div>
-            </div>
-            <div v-else class="bc-section bc-next-section">
-              <span class="bc-section-title">下一目标</span>
-              <div class="bc-next-card bc-next-done">
-                <span class="bc-next-icon">🎉</span>
-                <div class="bc-next-info">
-                  <span class="bc-next-name">所有徽章已集齐</span>
-                  <span class="bc-next-progress-text">继续保持学习，后续将推出更多徽章！</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- 成长进度 -->
-            <div class="bc-section">
-              <span class="bc-section-title">成长进度</span>
-              <div class="bc-progress-row">
-                <div class="bc-progress-bar-wrap">
-                  <div class="bc-progress-bar" :style="{ width: overallBadgePercent + '%' }"></div>
-                </div>
-                <span class="bc-progress-text">{{ overallBadgePercent }}%</span>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <!-- ════════════════════════════════════════════ -->
-      <!-- 第三行并排：知识诊断 60% + 成长建议 40%        -->
-      <!-- ════════════════════════════════════════════ -->
-      <div class="row-2col row-2col-2">
-        <!-- ═══ 模块四：知识诊断 ═══ -->
-        <section class="module module-diagnosis">
-          <h3 class="module-title">知识诊断</h3>
-
-          <div v-if="data.diagnosis.weakPoints.length > 0" class="wp-list">
-            <div v-for="(wp, i) in data.diagnosis.weakPoints.slice(0, 3)" :key="i" class="wp-card">
-              <div class="wp-header" :style="{ borderLeftColor: subjectColor(wp.subject) }">
-                <span class="wp-subject">{{ wp.subject }}</span>
-                <span class="wp-name">{{ wp.knowledgePoint }}</span>
-                <span v-if="wp.diagnosisLevel === 'chapter'" class="wp-level-tag">章节级</span>
-              </div>
-              <div class="wp-metrics">
-                <span class="wp-metric">错误次数：<strong style="color:#F56C6C">{{ wp.errorCount }} 次</strong></span>
-                <span class="wp-metric">错误率：<strong style="color:#F56C6C">{{ wp.errorRate != null ? wp.errorRate + '%' : '--' }}</strong></span>
-              </div>
-              <p class="wp-analysis">{{ wp.analysis }}</p>
-              <div class="wp-path">
-                <span class="wp-path-label">建议巩固路径：</span>
-                <span class="wp-path-text">{{ wp.suggestionPath }}</span>
-                <router-link v-if="wp.lessonId" :to="'/student/lesson/' + wp.lessonId" class="wp-link">→ 查看对应课时</router-link>
-              </div>
-            </div>
-            <div class="diag-footnote">基于最近 7 天学习数据分析</div>
-          </div>
-          <p v-else class="module-empty">目前还没有明显薄弱知识点，继续保持学习记录后，这里会自动生成诊断。</p>
-        </section>
-
-        <!-- ═══ 模块五：成长建议 ═══ -->
-        <section class="module module-suggestion">
-          <h3 class="module-title">成长建议</h3>
-
-          <div v-if="data.suggestions.length > 0" class="sg-list">
-            <div v-for="(sg, i) in data.suggestions" :key="i" class="sg-card" :class="'sg-' + sg.type">
-              <div class="sg-header">
-                <span class="sg-icon">{{ sg.type === 'positive' ? '📈' : sg.type === 'reminder' ? '💡' : 'ℹ️' }}</span>
-                <span class="sg-title">{{ sg.title }}</span>
-              </div>
-              <div class="sg-section">
-                <span class="sg-section-title">原因说明</span>
-                <p class="sg-reason">{{ sg.reason }}</p>
-              </div>
-              <div class="sg-section">
-                <span class="sg-section-title">行动计划</span>
-                <div v-for="(step, si) in sg.plan" :key="si" class="sg-step">
-                  <span class="sg-step-dot">{{ si + 1 }}</span>
-                  <span>{{ step }}</span>
-                </div>
-              </div>
-              <div class="sg-section">
-                <span class="sg-section-title">预期结果</span>
-                <p class="sg-expected">{{ sg.expectedResult }}</p>
-              </div>
-              <div v-if="sg.lessonId" class="sg-link-row">
-                <router-link :to="'/student/lesson/' + sg.lessonId" class="sg-link">→ 查看对应课时</router-link>
-              </div>
-            </div>
-          </div>
-          <p v-else class="module-empty">当前暂无明确成长建议，继续保持学习记录后，这里会自动生成建议。</p>
-        </section>
-      </div>
-    </template>
+    <div v-if="isOffline" class="offline-banner" role="status">当前网络已断开，部分数据可能无法显示。</div>
+    <PageHeader title="成长档案" description="查看当前学习画像和已生成的周期总结" />
+    <section v-if="periodicNotificationState.status === 'loading'" class="notification-card" aria-busy="true">正在检查新的周期报告。</section>
+    <section v-else-if="periodicNotificationState.status === 'failed'" class="notification-card notification-error" role="status"><span>周期报告提醒暂时无法加载。</span><button type="button" class="text-button" @click="periodicNotifications.refresh">重新加载</button></section>
+    <section v-else-if="latestPeriodicNotification" class="notification-card" :aria-busy="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef"><div><h2>有新的{{ latestPeriodicNotification.type === 'week' ? '周' : '月' }}报</h2><p>{{ formatPeriod(latestPeriodicNotification.localStart, latestPeriodicNotification.localEnd) }}</p><p v-if="periodicNotificationState.actionError" class="action-error" role="status">确认未完成，请重试。</p></div><button type="button" class="primary-button" :disabled="periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef" @click="periodicNotifications.markLatestRead">{{ periodicNotificationState.markingRef === latestPeriodicNotification.notificationRef ? '处理中' : '确认已读' }}</button></section>
+    <section class="report-section" aria-labelledby="current-insight-title"><div class="section-heading"><div><h2 id="current-insight-title">当前学习状态</h2><p>只显示已授权的学习画像。</p></div><button v-if="insightState.status === 'failed'" type="button" class="text-button" @click="learningInsight.refresh">重新加载</button></div><LearningInsightCard :state="insightState" /></section>
+    <section class="report-section" aria-labelledby="summary-history-title"><div class="section-heading"><div><h2 id="summary-history-title">历史周期报告</h2><p>仅显示已经生成的周期总结。</p></div><button v-if="historyState.status === 'failed'" type="button" class="text-button" @click="reloadHistory">重新加载</button></div><div class="summary-tabs" role="group" aria-label="选择周期报告类型"><button v-for="type in summaryTypes" :key="type.value" type="button" class="summary-tab" :class="{ active: selectedSummaryType === type.value }" :aria-pressed="selectedSummaryType === type.value" @click="selectSummaryType(type.value)">{{ type.label }}</button></div><div v-if="historyState.status === 'loading'" class="history-state" aria-busy="true">正在加载历史周期报告。</div><div v-else-if="historyState.status === 'failed'" class="history-state" role="status">历史周期报告暂时无法加载。</div><div v-else-if="historyState.items.length === 0" class="history-state">暂无已生成的{{ summaryTypeLabel(historyState.type) }}报告。</div><ol v-else class="summary-list"><li v-for="summary in historyState.items" :key="summary.summaryRef" class="summary-card"><div><h3>{{ summaryTypeLabel(summary.type) }}报告</h3><p>{{ formatPeriod(summary.localStart, summary.localEnd) }}</p></div><dl><div><dt>生成时间</dt><dd>{{ formatInstant(summary.generatedAt) }}</dd></div><div><dt>版本</dt><dd>第 {{ summary.revision }} 版</dd></div><div><dt>状态</dt><dd>{{ summary.status === 'completed' ? '已生成' : '信息积累中' }}</dd></div></dl></li></ol></section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { subjectColor } from '@/config/subjectColors'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
-import request from '@/api/request'
 import { getPeriodicSummaryNotifications, markPeriodicSummaryNotificationRead } from '@/api/student'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import { createLearningInsightPageResource } from '@/modules/learning-insight'
+import { createStudentPeriodicLearningSummaryHistoryResource, type PeriodicLearningSummaryType } from '@/modules/student-periodic-learning-summaries'
 import {
   createStudentPeriodicSummaryNotificationResource,
   latestUnreadNotification,
 } from '@/modules/student-periodic-summary-notifications'
 
-type ReportPageData = {
-  growthOverview?: any
-  overview: {
-    level: string
-    levelText?: string
-    levelReason?: string
-    nextLevel?: string | null
-    nextLevelTargets?: Array<{ label: string; value: string }>
-    changes: Array<{
-      label: string
-      value: string
-      direction: 'up' | 'down' | 'flat'
-    }>
-    weeklyStory: string
-    summary: string
-  }
-  archive: {
-    firstStudyDate: string
-    totalDays: number
-    totalQuestions: number
-    completedLessons: number
-    consecutiveDays: number
-    badges: Array<{ icon: string; text: string; achievedAt?: string | null }>
-  }
-  diagnosis: {
-    weakPoints: Array<{
-      subject: string
-      knowledgePoint: string
-      diagnosisLevel?: string
-      errorCount: number
-      errorRate: number | null
-      analysis: string
-      suggestionPath: string
-      lessonId: number | null
-    }>
-  }
-  suggestions: Array<{
-    type: 'positive' | 'reminder' | 'info'
-    title: string
-    reason: string
-    plan: string[]
-    expectedResult: string
-    path?: string
-    lessonId?: number
-  }>
-}
-
-// ═══════════════════════════════════════════════════
-// 状态管理
-// ═══════════════════════════════════════════════════
-
-const route = useRoute()
-const pageState = ref<'loading' | 'loaded' | 'error'>('loading')
 const isOffline = ref(false)
+const selectedSummaryType = ref<PeriodicLearningSummaryType>('week')
+const summaryTypes: ReadonlyArray<{ value: PeriodicLearningSummaryType; label: string }> = [
+  { value: 'week', label: '周报' },
+  { value: 'month', label: '月报' },
+  { value: 'stage', label: '阶段总结' },
+]
+const learningInsight = createLearningInsightPageResource(() => learningInsightHttpAdapter.read({ role: 'student' }))
+const insightState = learningInsight.state
+const history = createStudentPeriodicLearningSummaryHistoryResource()
+const historyState = history.state
 const periodicNotifications = createStudentPeriodicSummaryNotificationResource({
   list: getPeriodicSummaryNotifications,
   markRead: markPeriodicSummaryNotificationRead,
@@ -409,371 +42,35 @@ const periodicNotificationState = periodicNotifications.state
 const latestPeriodicNotification = computed(() => latestUnreadNotification(periodicNotificationState.value))
 
 
-/** URL 参数 mock=empty/error/loading 仅用于 Mock 验收调试 */
-const mockParam = route.query.mock as string | undefined
 
-/** Mock 数据容器 */
-const data = reactive<ReportPageData>({
-  overview: { level: '', changes: [], weeklyStory: '', summary: '' },
-  archive: { firstStudyDate: '', totalDays: 0, totalQuestions: 0, completedLessons: 0, consecutiveDays: 0, badges: [] },
-  diagnosis: { weakPoints: [] },
-  suggestions: [],
-})
-
-const {
-  state: insightState,
-  load: loadReportWithInsight,
-} = createLearningInsightPageResource(() => learningInsightHttpAdapter.read({ role: 'student' }))
-
-// ═══════════════════════════════════════════════════
-// 成长名片 Growth Card 计算属性
-// ═══════════════════════════════════════════════════
-
-const gv = computed(() =>  data.growthOverview || null)
-
-const gcLevel = computed(() => gv.value?.level || '')
-const gcLevelIcon = computed(() => ({ D:'🌱',C:'🌿',B:'🌳',A:'⭐',S:'👑' } as any)[gcLevel.value] || '🌱')
-const gcLevelBrand = computed(() => ({ D:'萌芽学员',C:'成长学员',B:'进步学员',A:'卓越学员',S:'学霸大师' } as any)[gcLevel.value] || '')
-const gcLevelBrands: any = { D:'萌芽学员',C:'成长学员',B:'进步学员',A:'卓越学员',S:'学霸大师' }
-const gcLevelIcons: any = { D:'🌱',C:'🌿',B:'🌳',A:'⭐',S:'👑' }
-const gcGrowthValue = computed(() => gv.value?.growthValue ?? 0)
-const gcGrowthPercent = computed(() => Math.min(100, Math.round((gcGrowthValue.value / 100) * 100)))
-const gcGrowthToNext = computed(() => gv.value?.growthToNext ?? 0)
-const gcNextLevel = computed(() => gv.value?.nextLevel || null)
-const gcNextLevelBrand = computed(() => (gv.value?.nextLevel ? ((gcLevelBrands as any)[gv.value.nextLevel] || gv.value.nextLevel) : ''))
-const gcAiComment = computed(() => gv.value?.aiComment || '')
-const gcLevelColor = computed((): any => ({ S:'#FF9500',A:'#5E9A0E',B:'#1E9BE0',C:'#FFB400',D:'#F56C6C' } as any)[gcLevel.value] || '#A3B894')
-
-// 成长值动画
-const gcDisplayValue = ref(0)
-watch(gcGrowthValue, (nv: number) => {
-  if (gcDisplayValue.value !== nv) {
-    const start = gcDisplayValue.value; const dur = 600; const st = Date.now()
-    function tick() { const p = Math.min((Date.now()-st)/dur,1); gcDisplayValue.value = Math.round(start+(nv-start)*p); if(p<1) requestAnimationFrame(tick) }
-    requestAnimationFrame(tick)
-  }
-}, { immediate: true })
-
-// V6 computed
-const v6Lv = computed(() => { const o = ['D','C','B','A','S']; const i = o.indexOf(gcLevel.value); return i>=0?i+1:1 })
-const v6Grad = computed(() => ({ S:'linear-gradient(135deg,#FFD76E,#FF9500)',A:'linear-gradient(135deg,#8CC63F,#5E9A0E)',B:'linear-gradient(135deg,#B3D9F2,#1E9BE0)',C:'linear-gradient(135deg,#FFB400,#FF7A00)',D:'linear-gradient(135deg,#A3B894,#6B8460)' } as any)[gcLevel.value] || 'linear-gradient(135deg,#A3B894,#A3B894)')
-
-const v6ChatLines = computed(() => {
-  const c = gcAiComment.value; if (!c || c.length < 5) return ['同学你好！我是你的 AI 成长老师。完成首次学习后，我会为你生成个性化成长点评。']
-  const text = c.replace(/[。！？]$/, '').replace(/[。！？]/g, '~').split('~').filter((s: string) => s.trim().length > 0)
-  if (text.length <= 1) return ['同学你好！', text[0] || '继续加油！']
-  const result = ['同学你好！' + text[0]]
-  const rest = text.slice(1).join('，')
-  if (rest) result.push(rest)
-  return result
-})
-
-function v6OnPractice() {}
-function v6OnTasks() {}
-
-const v6Quests = computed(() => {
-  const raw: any[] = gv.value?.nextLevelTargets || []
-  const totalQ = data.archive?.totalQuestions || 0
-  const acc = (data as any).overallAccuracy || 0
-  const consec = data.archive?.consecutiveDays || 0
-  const icons = ['📝','🔥','⭐']; const rewards = [20,15,10]; const names = ['累计完成150题','连续学习5天','正确率达到60%']
-  const units = ['题','天','%']; const targets = [150,5,60]
-  return raw.map((t: any, idx: number) => {
-    let current = 0, target = 1, unit = ''
-    if (idx === 0) { current = Math.min(totalQ,150); target = 150; unit = '题' }
-    else if (idx === 1) { current = Math.min(consec,5); target = 5; unit = '天' }
-    else if (idx === 2) { current = Math.min(acc,60); target = 60; unit = '%' }
-    else { current = t.done?1:0; target = 1; unit = '' }
-    return { name: names[idx]||'任务', icon: icons[idx]||'⭐', current, target, unit, reward: rewards[idx]||10, pct: target>0?Math.round(current/target*100):0, done: current>=target }
-  })
-})
-
-/** 成长档案等级路径 */
-const levelOrder: string[] = ['D', 'C', 'B', 'A', 'S']
-const levelList = levelOrder
-const currentLevelIdx = computed(() => { const idx = levelOrder.indexOf(data.overview.level); return idx >= 0 ? idx : -1 })
-
-// ═══════════════════════════════════════════════════
-// 成长档案辅助
-// ═══════════════════════════════════════════════════
-
-const hasArchiveData = computed(() =>  data.archive.totalDays > 0)
-
-const isEmptyData = computed(() =>  data.archive.totalDays === 0)
-
-// ═══════════════════════════════════════════════════
-// 成长足迹 V2.0 — 徽章体系定义
-// ═══════════════════════════════════════════════════
-
-/** 所有可能的徽章阶梯定义（按类别升序，低→高） */
-const BADGE_TIERS = [
-  // 启动
-  { key: 'firstDay', icon: '🏅', name: '首次学习', field: 'totalDays', threshold: 1 },
-  // 练习 — 递进
-  { key: 'firstPractice', icon: '✍️', name: '第一次练习', field: 'totalQuestions', threshold: 1 },
-  { key: 'practice50', icon: '📝', name: '完成 50 题', field: 'totalQuestions', threshold: 50 },
-  { key: 'practice100', icon: '📝', name: '完成 100 题', field: 'totalQuestions', threshold: 100 },
-  { key: 'practice200', icon: '📝', name: '完成 200 题', field: 'totalQuestions', threshold: 200 },
-  // 连续 — 递进
-  { key: 'streak3', icon: '🔥', name: '连续 3 天', field: 'consecutiveDays', threshold: 3 },
-  { key: 'streak7', icon: '🔥', name: '连续 7 天', field: 'consecutiveDays', threshold: 7 },
-  { key: 'streak14', icon: '🔥', name: '连续 14 天', field: 'consecutiveDays', threshold: 14 },
-  // 课时 — 递进
-  { key: 'firstLesson', icon: '📖', name: '首次课时', field: 'completedLessons', threshold: 1 },
-  { key: 'lesson5', icon: '📚', name: '完成 5 课时', field: 'completedLessons', threshold: 5 },
-  { key: 'lesson10', icon: '📚', name: '完成 10 课时', field: 'completedLessons', threshold: 10 },
-  // 正确率 — 递进
-  { key: 'accuracy60', icon: '⭐', name: '正确率 60%', field: 'overallAccuracy', threshold: 60 },
-  { key: 'accuracy80', icon: '⭐', name: '正确率 80%', field: 'overallAccuracy', threshold: 80 },
-  // 错题攻克 — 递进
-  { key: 'firstMastered', icon: '✅', name: '首次攻克', field: 'masteredCount', threshold: 1 },
-  { key: 'mastered10', icon: '✅', name: '攻克 10 题', field: 'masteredCount', threshold: 10 },
-]
-
-/** 当前已获得的徽章名称集合 */
-const earnedBadgeNames = computed(() =>  new Set(data.archive.badges.map(b => b.text)))
-
-/** 从已有徽章推导 masteredCount */
-const derivedMasteredCount = computed(() =>  {
-  const names = earnedBadgeNames.value
-  if (names.has("攻克 10 题")) return 10
-  if (names.has("首次攻克")) return 1
-  return 0
-})
-
-/** 获取当前字段值 */
-function fieldValue(field: string) {
-  if (field === 'totalQuestions') return data.archive.totalQuestions
-  if (field === 'consecutiveDays') return data.archive.consecutiveDays
-  if (field === 'completedLessons') return data.archive.completedLessons
-  if (field === 'totalDays') return data.archive.totalDays
-  if (field === 'overallAccuracy') return overallAccuracy.value || 0
-  if (field === 'masteredCount') return derivedMasteredCount.value
-  return 0
+function selectSummaryType(type: PeriodicLearningSummaryType) {
+  if (selectedSummaryType.value === type && historyState.value.status === 'loaded') return
+  selectedSummaryType.value = type
+  history.refresh(type)
 }
 
-/** 某徽章是否已获得（含递进覆盖） */
-function isEarned(tier: any) {
-  if (earnedBadgeNames.value.has(tier.name)) return true
-  // 递进：如果更高等级的同类徽章已获得，则此低等级也算已获得
-  const higher = BADGE_TIERS.filter(t => t.field === tier.field && t.threshold > tier.threshold)
-  return higher.some(t => earnedBadgeNames.value.has(t.name))
-}
-
-/** 获取某徽章的当前进度百分比 */
-function badgeProgress(tier: any) {
-  const val = fieldValue(tier.field)
-  if (tier.threshold === 0) return 0
-  // 对于已获得的徽章，进度 100%
-  if (isEarned(tier)) return 100
-  if (val === 0) return 0
-  return Math.min(100, Math.round(val / tier.threshold * 100))
-}
-
-/** 下一枚徽章 */
-const nextBadge: any = computed(() =>  {
-  // 从全部 15 条规则中筛选未获得且进度最高的徽章
-  const unearned = BADGE_TIERS.filter(t => !isEarned(t))
-  if (unearned.length === 0) return null
-  unearned.sort((a, b) => badgeProgress(b) - badgeProgress(a))
-  return unearned[0]
-})
-
-/** 下一徽章进度百分比 */
-const nextBadgePercent = computed(() =>  {
-  if (!nextBadge.value) return 0
-  return badgeProgress(nextBadge.value)
-})
-
-/** 整体徽章完成度 */
-const overallBadgePercent = computed(() =>  {
-  const earned = BADGE_TIERS.filter(t => isEarned(t)).length
-  return BADGE_TIERS.length > 0 ? Math.round(earned / BADGE_TIERS.length * 100) : 0
-})
-
-/** 已获得徽章数量（完整口径） */
-const earnedBadgeCount = computed(() =>  BADGE_TIERS.filter(t => isEarned(t)).length)
-
-const hasNextBadge = computed(() =>  nextBadge.value !== null)
-const hasEarnedBadges = computed(() =>  data.archive.badges.length > 0)
-
-/** 下一目标进度描述 */
-const nextBadgeProgressText = computed(() =>  {
-  if (!nextBadge.value) return ''
-  if (nextBadge.value.field === 'overallAccuracy') {
-    const cur = fieldValue('overallAccuracy')
-    return cur + '% / ' + nextBadge.value.threshold + '%'
-  }
-  if (nextBadge.value.field === 'masteredCount') {
-    return fieldValue('masteredCount') + ' / ' + nextBadge.value.threshold
-  }
-  const val = fieldValue(nextBadge.value.field)
-  const remain = nextBadge.value.threshold - val
-  if (remain <= 0) return '即将达成！'
-  if (nextBadge.value.field === 'totalQuestions') return '还差 ' + remain + ' 题'
-  if (nextBadge.value.field === 'totalDays') return '还差 ' + remain + ' 天'
-  if (nextBadge.value.field === 'consecutiveDays') return '还差 ' + remain + ' 天'
-  if (nextBadge.value.field === 'completedLessons') return '还差 ' + remain + ' 课时'
-  return '还差 ' + remain
-})
-
-const overallAccuracy = ref(0)
-
-// ═══════════════════════════════════════════════════
-// 数据加载
-// ═══════════════════════════════════════════════════
-
-async function loadData() {
-  pageState.value = 'loading'
-
-  // URL 参数 mock=error 直接进入错误状态
-  if (mockParam === 'error') {
-    await new Promise((resolve) => setTimeout(resolve, 800))
-    pageState.value = 'error'
-    return
-  }
-
-  // URL 参数 mock=loading 持续展示骨架屏（用于验收截图）
-  if (mockParam === 'loading') {
-    await new Promise(() => {}) // never resolves
-    return
-  }
-
-  // 初始化所有模块为空（无 Mock fallback）
-  data.archive = { firstStudyDate: '', totalDays: 0, totalQuestions: 0, completedLessons: 0, consecutiveDays: 0, badges: [] }
-  data.diagnosis = { weakPoints: [] }
-  data.overview = { level: '', levelText: '', levelReason: '', nextLevel: null, nextLevelTargets: [], changes: [], weeklyStory: '', summary: '' }
-  data.suggestions = []
-  const overallAccuracy = ref(0)
-
-  try {
-    // 异步延迟，让骨架屏可见
-    await new Promise((resolve) => setTimeout(resolve, 600))
-
-    // 全部 5 个模块均使用真实 API 数据
-    if (mockParam !== 'empty') {
-      try {
-        const reportData = await loadReportWithInsight(async () => {
-          const res = await request.get('/student/report')
-          return res.data || res
-        })
-        if (!reportData) throw new Error('no data')
-
-        // archive
-        if (reportData.archive && reportData.archive.totalDays > 0) {
-          const archive = { ...reportData.archive }
-          if (archive.firstStudyDate && archive.firstStudyDate.includes('-')) {
-            const [y, m, d] = archive.firstStudyDate.split('-')
-            archive.firstStudyDate = `${y}年${m}月${d}日`
-          }
-          data.archive = archive
-        }
-
-        // diagnosis
-        if (reportData.diagnosis && Array.isArray(reportData.diagnosis.weakPoints)) {
-          data.diagnosis = {
-            weakPoints: reportData.diagnosis.weakPoints.slice(0, 3).map((wp: any) => ({
-              subject: wp.subject || '',
-              knowledgePoint: wp.knowledgePoint || '',
-              diagnosisLevel: wp.diagnosisLevel || 'knowledgePoint',
-              errorCount: wp.errorCount ?? 0,
-              errorRate: wp.errorRate,
-              analysis: wp.analysis || '',
-              suggestionPath: wp.suggestionPath || '',
-              lessonId: wp.lessonId || null,
-            })),
-          }
-        }
-
-        // overview
-                // Capture overallAccuracy from profile
-        if (reportData.profile && reportData.profile.overallAccuracy != null) {
-          overallAccuracy.value = reportData.profile.overallAccuracy
-        }
-
-        if (reportData.overview) {
-          const ov = reportData.overview
-          const changes: { label: string; value: string; direction: 'up' | 'down' | 'flat' }[] = []
-          function dir(v: string): 'up' | 'down' | 'flat' {
-            if (v.startsWith('+')) return 'up'
-            if (v.startsWith('-')) return 'down'
-            return 'flat'
-          }
-          if (ov.changes?.studyDays && ov.changes.studyDays !== '暂无对比') {
-            changes.push({ label: '学习天数', value: ov.changes.studyDays, direction: dir(ov.changes.studyDays) })
-          }
-          if (ov.changes?.accuracy && ov.changes.accuracy !== '暂无对比') {
-            changes.push({ label: '平均正确率', value: ov.changes.accuracy, direction: dir(ov.changes.accuracy) })
-          }
-          if (ov.changes?.weakSubjects && ov.changes.weakSubjects !== '暂无对比') {
-            changes.push({ label: '薄弱学科数', value: ov.changes.weakSubjects, direction: dir(ov.changes.weakSubjects) })
-          }
-          data.overview = {
-            level: ov.level || '',
-            levelText: ov.levelText || '',
-            levelReason: ov.levelReason || '',
-            nextLevel: ov.nextLevel || null,
-            nextLevelTargets: Array.isArray(ov.nextLevelTargets) ? ov.nextLevelTargets : [],
-            changes,
-            weeklyStory: ov.weeklyStory || '',
-            summary: ov.summary || '',
-          }
-        }
-
-        // growthOverview — 成长名片
-        if (reportData.growthOverview) {
-          data.growthOverview = { ...reportData.growthOverview }
-        }
-
-        // suggestions
-        if (reportData.suggestions && Array.isArray(reportData.suggestions)) {
-          data.suggestions = reportData.suggestions.map((sg: any) => ({
-            type: sg.type || 'info',
-            title: sg.title || '',
-            reason: sg.reason || '',
-            plan: Array.isArray(sg.plan) ? sg.plan : [],
-            expectedResult: sg.expectedResult || '',
-            path: sg.path || undefined,
-            lessonId: sg.lessonId || undefined,
-          }))
-        }
-      } catch {
-        console.warn('[成长档案] API 调用失败，显示空状态')
-      }
-    }
-
-    pageState.value = 'loaded'
-  } catch {
-    pageState.value = 'error'
-  }
-}
-
-// ═══════════════════════════════════════════════════
-// 离线检测
-// ═══════════════════════════════════════════════════
+function reloadHistory() { history.refresh(selectedSummaryType.value) }
+function summaryTypeLabel(type: PeriodicLearningSummaryType) { return type === 'week' ? '周报' : type === 'month' ? '月报' : '阶段总结' }
+function formatPeriod(localStart: string, localEnd: string) { return `${formatLocalDate(localStart)}至${formatLocalDate(localEnd)}` }
+function formatLocalDate(value: string) { const [year, month, day] = value.split('-'); return `${year}年${Number(month)}月${Number(day)}日` }
+function formatInstant(value: string) { return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(new Date(value)) }
 
 function onOnline() { isOffline.value = false }
 function onOffline() { isOffline.value = true }
-
-function formatNotificationPeriod(localStart: string, localEnd: string) {
-  const format = (value: string) => {
-    const [year, month, day] = value.split('-')
-    return `${year}年${Number(month)}月${Number(day)}日`
-  }
-  return `${format(localStart)} - ${format(localEnd)}`
-}
 
 onMounted(() => {
   isOffline.value = !navigator.onLine
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
+  learningInsight.refresh()
+  history.refresh(selectedSummaryType.value)
   periodicNotifications.refresh()
-  loadData()
 })
 
 onUnmounted(() => {
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
+  history.dispose()
   periodicNotifications.dispose()
 })
 </script>
@@ -1537,5 +834,58 @@ onUnmounted(() => {
   .sk-row-2 { grid-template-columns: 1fr; }
   .report-notification { align-items: flex-start; flex-direction: column; gap: 12px; }
   .report-notification-button { width: 100%; }
+}
+
+.notification-card,
+.report-section {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.notification-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 16px 18px;
+  border: 1px solid #FFE1A8;
+  background: #FFF6E0;
+}
+.notification-card h2,
+.notification-card p { margin: 0; }
+.notification-card h2 { color: var(--color-text-primary); font-size: var(--font-size-md); }
+.notification-card p { margin-top: 4px; color: var(--color-text-regular); font-size: var(--font-size-sm); }
+.action-error { color: var(--color-danger) !important; }
+.report-section { padding: 20px 22px; background: var(--color-bg-card); }
+.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-md); }
+.section-heading h2 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-md); }
+.section-heading p { margin: 4px 0 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.primary-button,
+.text-button,
+.summary-tab { font: inherit; cursor: pointer; }
+.primary-button { min-height: 36px; padding: 8px 14px; border: 1px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-primary); color: #fff; font-size: var(--font-size-sm); font-weight: 600; }
+.primary-button:disabled { cursor: wait; opacity: .7; }
+.text-button { min-height: 36px; padding: 6px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-card); color: var(--color-primary); font-size: var(--font-size-sm); }
+.primary-button:focus-visible,
+.text-button:focus-visible,
+.summary-tab:focus-visible { outline: 3px solid rgba(30, 155, 224, .45); outline-offset: 2px; }
+.summary-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--space-md); }
+.summary-tab { min-height: 36px; padding: 6px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-card); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.summary-tab.active { border-color: var(--color-primary); background: #F3FAE9; color: var(--color-text-primary); font-weight: 600; }
+.history-state { min-height: 96px; display: grid; place-items: center; color: var(--color-text-secondary); font-size: var(--font-size-sm); text-align: center; }
+.summary-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.summary-card { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); padding: 16px; border: 1px solid #EAF4DA; border-radius: var(--radius-md); }
+.summary-card h3 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-md); }
+.summary-card > div > p { margin: 6px 0 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.summary-card dl { display: grid; grid-template-columns: repeat(3, auto); gap: 12px; margin: 0; }
+.summary-card dl div { display: grid; gap: 2px; }
+.summary-card dt { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.summary-card dd { margin: 0; color: var(--color-text-regular); font-size: var(--font-size-sm); white-space: nowrap; }
+@media (max-width: 767px) {
+  .report-section { padding: 16px; }
+  .notification-card,
+  .summary-card { align-items: stretch; flex-direction: column; }
+  .primary-button { width: 100%; }
+  .summary-card dl { grid-template-columns: 1fr; gap: 8px; }
+  .summary-card dl div { grid-template-columns: 72px 1fr; align-items: baseline; }
 }
 </style>
