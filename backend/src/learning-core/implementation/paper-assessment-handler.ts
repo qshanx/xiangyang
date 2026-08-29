@@ -380,6 +380,7 @@ export class PaperAssessmentHandler {
     }
     if (actor.role !== 'teacher') throw new LearningCoreError('forbidden', '仅原代收教师可继续未确认试卷')
     if (!attempt.teacherScope) {
+      if (attempt.operatorRef !== actor.actorId) throw new LearningCoreError('forbidden', '仅原代收教师可继续未确认试卷')
       await this.authorize(actor, attempt.learnerRef, attempt.unitRef, undefined, context)
       return
     }

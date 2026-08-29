@@ -11,7 +11,7 @@ export class TeacherPaperUploadGuard implements CanActivate {
     const request = context.switchToHttp().getRequest()
     const teacherId = request.user?.id
     const studentId = Number(request.params?.studentId)
-    if (!Number.isSafeInteger(teacherId) || teacherId < 1 || !Number.isSafeInteger(studentId) || studentId < 1) return false
+    if (request.user?.activeRole !== 'teacher' || !Number.isSafeInteger(teacherId) || teacherId < 1 || !Number.isSafeInteger(studentId) || studentId < 1) return false
     return (await new PrismaPaperAssessmentAccess(this.prisma as any).authorize({
       actorRef: `teacher:${teacherId}`, learnerRef: `student:${studentId}`,
     })) === 'teacher_class'
