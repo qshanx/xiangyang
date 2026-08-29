@@ -17,6 +17,10 @@ export function getParentSelfAccount(signal?: AbortSignal) {
   return request.get('/parent/account', { signal })
 }
 
+export function getParentGuardianRelations(signal?: AbortSignal) {
+  return request.get('/parent/guardian-relations', { signal })
+}
+
 export function getChildLearningOverview(childId: number) {
   return request.get(`/parent/children/${childId}/learning-overview`)
 }
