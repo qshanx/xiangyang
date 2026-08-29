@@ -69,7 +69,7 @@ test('activity calendar uses the policy month and an opaque ref for a safe singl
   const source = new LearnerActivityTimelineSource({
     query: async () => ({ records: [] }),
     querySnapshot: async (query: any) => {
-      if (query.idempotencyKey) return { records: query.idempotencyKey === record.idempotencyKey ? [record] : [] }
+      if (query.idempotencyKey) return { records: query.idempotencyKey === record.idempotencyKey ? [record] : [], sourceVersion: 'learning-evidence-source.v1.test' }
       return { records: [record], sourceVersion: 'learning-evidence-source.v1.test', nextCursor: undefined }
     },
     compareSourceVersions: async () => 'same',
@@ -94,6 +94,14 @@ test('activity calendar uses the policy month and an opaque ref for a safe singl
       detailStatus: 'summary_only',
       detail: 'summary_only',
     })
+    const missingDetailFence = new LearnerActivityTimelineSource({
+      query: async () => ({ records: [] }),
+      querySnapshot: async () => ({ records: [record], sourceVersion: ' ' }),
+      compareSourceVersions: async () => 'same',
+    } as any, {
+      localDate: async () => ({ localDate: '2026-08-29', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-28T16:00:00.000Z' }),
+    } as any, { now: () => now })
+    await assert.rejects(() => missingDetailFence.readDetail({ learnerRef: 'student:8', activityRef: activity.activityRef }), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
     await assert.rejects(() => source.readDetail({ learnerRef: 'student:9', activityRef: activity.activityRef }), (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found')
     await assert.rejects(() => source.readDetail({ learnerRef: 'student:8', activityRef: `${activity.activityRef}x` }), (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found')
     now = new Date('2026-08-29T03:15:00.001Z')
