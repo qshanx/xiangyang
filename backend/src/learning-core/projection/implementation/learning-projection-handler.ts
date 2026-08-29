@@ -141,9 +141,9 @@ export class LearningProjectionHandler implements LearningProjection {
     const limit = query.limit ?? 20
     if (query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['requires_response', 'unread', 'resolved'].includes(query.tab) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || (query.source && !this.attentionSourceAllowed(query.tab, query.source)) || (query.cursor && !query.source) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生待办查询无效')
     let decision: AuthorizationDecision
-    try { decision = await this.access.authorize({ actor: query.actor, learnerRef: query.learnerRef, capability: 'parent_support.reply', context: query.context }) }
+    try { decision = await this.access.authorize({ actor: query.actor, learnerRef: query.learnerRef, capability: 'learner_attention.read', context: query.context }) }
     catch { throw new LearningCoreError('dependency_unavailable', '学生待办授权暂时不可用') }
-    if (decision.decision !== 'allow' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生待办未获授权')
+    if (decision.decision !== 'allow' || decision.capability !== 'learner_attention.read' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生待办未获授权')
     const ownerCursor = query.cursor ? this.attentionCursor.open(query.cursor, { learnerRef: query.learnerRef, role: 'student', tab: query.tab, source: query.source! }) : undefined
     const cursorFor = (source: import('../public/v1').LearnerAttentionSource) => query.source === source ? ownerCursor : undefined
     const [agreements, collaboration, reports, support] = await Promise.all([

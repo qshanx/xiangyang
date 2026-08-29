@@ -77,6 +77,40 @@ test('a student can read only their own task list through the public access seam
   })).decision, 'deny')
 })
 
+test('learner attention capability permits only an active student reading their own learner', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [
+        { actorRef: 'student:8', roles: ['student'], active: true },
+        { actorRef: 'parent:12', roles: ['parent'], active: true },
+        { actorRef: 'teacher:21', roles: ['teacher'], active: true },
+        { actorRef: 'student:9', roles: ['student'], active: false },
+      ],
+      learners: [
+        { learnerRef: 'student:8', active: true },
+        { learnerRef: 'student:9', active: true },
+      ],
+      guardianBindings: [{ guardianRef: 'parent:12', learnerRef: 'student:8' }],
+      teachingAssignments: [{ instructorRef: 'teacher:21', learnerRef: 'student:8', classRef: 'class:5', assignmentRole: 'head_teacher' }],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+  const context = { requestId: 'request:learner-attention', correlationId: 'correlation:learner-attention', occurredAt: '2026-08-29T08:00:00.000Z' }
+
+  const self = await access.authorize({ actor: { actorId: 'student:8', role: 'student' }, capability: 'learner_attention.read', learnerRef: 'student:8', context })
+  assert.equal(self.decision, 'allow')
+  assert.equal(self.projectionScope, 'learner_full')
+  for (const query of [
+    { actor: { actorId: 'parent:12', role: 'parent' as const }, learnerRef: 'student:8' },
+    { actor: { actorId: 'teacher:21', role: 'teacher' as const }, learnerRef: 'student:8' },
+    { actor: { actorId: 'student:8', role: 'student' as const }, learnerRef: 'student:9' },
+    { actor: { actorId: 'student:9', role: 'student' as const }, learnerRef: 'student:9' },
+  ]) {
+    assert.equal((await access.authorize({ ...query, capability: 'learner_attention.read', context })).decision, 'deny')
+  }
+})
+
 test('teacher task capabilities are role-scoped at the LearningAccess public seam', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({
