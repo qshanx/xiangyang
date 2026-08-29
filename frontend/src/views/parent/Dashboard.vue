@@ -51,6 +51,22 @@
         </div>
       </header>
 
+      <section class="surface pending-notifications" aria-label="待处理事项">
+        <div class="section-heading">
+          <div><h3>待处理事项</h3><p>关键通知只展示已授权的安全摘要。</p></div>
+          <el-button plain size="small" @click="openParentNotifications">查看通知中心</el-button>
+        </div>
+        <div v-if="parentNotifications.status === 'loading'" class="inline-empty">正在读取关键通知…</div>
+        <div v-else-if="parentNotifications.status === 'failed'" class="inline-empty">关键通知暂不可用，请稍后重试。</div>
+        <div v-else-if="parentNotifications.status === 'loaded' && parentNotifications.items.length" class="parent-notification-list">
+          <article v-for="(item, index) in parentNotifications.items.slice(0, 3)" :key="index" class="parent-notification-row">
+            <strong>{{ item.summary }}</strong>
+            <time>{{ formatNotificationTime(item.occurredAt) }}</time>
+          </article>
+        </div>
+        <div v-else class="inline-empty">暂时没有关键通知。</div>
+      </section>
+
       <!-- ═══ 本周亮点 ═══ -->
       <template v-if="highlightText">
         <div class="sec-title"><h3>本周亮点</h3></div>
@@ -223,11 +239,13 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getChildLearningOverview, getParentChildren, getParentLearningCalendar, getParentLearningCalendarDay, getParentTaskSummaryChildren, sendTaskReminder } from '@/api/parent'
+import { getChildLearningOverview, getParentChildren, getParentLearningCalendar, getParentLearningCalendarDay, getParentNotifications, getParentTaskSummaryChildren, sendTaskReminder } from '@/api/parent'
 import { learningPlanHttpAdapter, newIdempotencyKey } from '@/api/learning-plan'
 import { guardianFamilyAgreementLoadFailedState, type GuardianActionCandidate, type GuardianFamilyAgreementItem } from '@/modules/learning-plan'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
+import { decodeParentNotificationFeed, type ParentNotificationPreview } from '@/modules/parent-notifications'
 import {
   describeBoundLearnerPresentation,
   type LearningAccessMode,
@@ -247,6 +265,7 @@ type ParentDashboardLearner = {
 const children = ref<ParentDashboardLearner[]>([])
 const selectedChildId = ref<number>()
 const auth = useAuthStore()
+const router = useRouter()
 const calendarChildren = createParentTaskSummaryChildrenResource(signal => getParentTaskSummaryChildren(signal))
 const calendarChildId = calendarChildren.selectedChildId
 const calendarResource = createParentTaskCalendarResource(
@@ -273,10 +292,16 @@ const familyAgreements = ref<{
   nextCursor: string | null
   loadingMore: boolean
 }>({ status: 'loading', items: [], nextCursor: null, loadingMore: false })
+const parentNotifications = ref<{
+  status: 'idle' | 'loading' | 'loaded' | 'failed'
+  items: ParentNotificationPreview[]
+}>({ status: 'idle', items: [] })
 let dashboardRun = 0
 let overviewRun = 0
 let familyAgreementRun = 0
 let calendarRun = 0
+let parentNotificationRun = 0
+let parentNotificationAbort: AbortController | undefined
 
 function payload<T>(response: any): T { return (response?.data || response) as T }
 function date(value: string) { return new Date(value) }
@@ -343,6 +368,7 @@ const remindSent = computed(() => remindTask.value ? remindedTaskIds.value.has(r
 async function load() {
   const run = ++dashboardRun
   const sessionEpoch = captureSessionEpoch()
+  clearParentNotifications()
   loading.value = true
   error.value = ''
   try {
@@ -432,9 +458,35 @@ async function loadOverview(expectedDashboardRun = dashboardRun, expectedSession
   const childId = selectedChildId.value
   // 与 overview 同一上下文切换起点：先撤销旧卡片，再独立开始本票安全读取。
   void loadGuardianFamilyAgreements(expectedDashboardRun, expectedSessionEpoch)
+  void loadParentNotifications(expectedDashboardRun, expectedSessionEpoch)
   const nextOverview = payload(await getChildLearningOverview(childId))
   if (!isCurrentDashboardRun(expectedDashboardRun, expectedSessionEpoch) || run !== overviewRun || childId !== selectedChildId.value) return
   overview.value = nextOverview
+}
+
+function clearParentNotifications() {
+  ++parentNotificationRun
+  parentNotificationAbort?.abort()
+  parentNotificationAbort = undefined
+  parentNotifications.value = { status: 'idle', items: [] }
+}
+
+async function loadParentNotifications(expectedDashboardRun = dashboardRun, expectedSessionEpoch = captureSessionEpoch()) {
+  if (!selectedChildId.value) return
+  const run = ++parentNotificationRun
+  const childId = selectedChildId.value
+  parentNotificationAbort?.abort()
+  const controller = new AbortController()
+  parentNotificationAbort = controller
+  parentNotifications.value = { status: 'loading', items: [] }
+  try {
+    const items = decodeParentNotificationFeed(await getParentNotifications(childId, controller.signal))
+    if (!isCurrentDashboardRun(expectedDashboardRun, expectedSessionEpoch) || run !== parentNotificationRun || controller.signal.aborted || childId !== selectedChildId.value) return
+    parentNotifications.value = { status: 'loaded', items }
+  } catch {
+    if (!isCurrentDashboardRun(expectedDashboardRun, expectedSessionEpoch) || run !== parentNotificationRun || controller.signal.aborted || childId !== selectedChildId.value) return
+    parentNotifications.value = { status: 'failed', items: [] }
+  }
 }
 
 async function loadGuardianFamilyAgreements(expectedDashboardRun = dashboardRun, expectedSessionEpoch = captureSessionEpoch(), cursor?: string) {
@@ -470,6 +522,8 @@ function isCurrentDashboardRun(run: number, sessionEpoch: number) {
 }
 
 function formatAgreementTime(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
+function formatNotificationTime(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
+function openParentNotifications() { void router.push({ name: 'ParentNotifications' }) }
 function agreementStatusLabel(status: GuardianFamilyAgreementItem['status']) {
   return ({ proposed: '等待孩子响应', confirmed: '已确认', rejected: '已拒绝', invalidated: '候选已失效' } as const)[status]
 }
@@ -578,14 +632,15 @@ async function submitAgreement() {
 const unsubscribeSessionEpoch = subscribeSessionEpoch(() => {
   ++familyAgreementRun
   familyAgreements.value = guardianFamilyAgreementLoadFailedState()
+  clearParentNotifications()
   clearCalendarState(true)
   calendarChildren.clear()
 })
 
-watch(() => auth.activeRole, role => { if (role !== 'parent') { clearCalendarState(true); calendarChildren.clear() } })
+watch(() => auth.activeRole, role => { if (role !== 'parent') { clearParentNotifications(); clearCalendarState(true); calendarChildren.clear() } })
 
 onMounted(load)
-onBeforeUnmount(() => { unsubscribeSessionEpoch(); calendarResource.dispose(); calendarChildren.dispose() })
+onBeforeUnmount(() => { unsubscribeSessionEpoch(); clearParentNotifications(); calendarResource.dispose(); calendarChildren.dispose() })
 </script>
 
 <style scoped>
@@ -663,6 +718,11 @@ onBeforeUnmount(() => { unsubscribeSessionEpoch(); calendarResource.dispose(); c
 .candidate-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
 .candidate-desc { font-size: 12px; color: var(--color-text-secondary); }
 .family-agreements { margin-top: 34px; }
+.pending-notifications { margin-top: 24px; }
+.parent-notification-list { margin-top: 16px; }
+.parent-notification-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--color-border-light); }
+.parent-notification-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.parent-notification-row strong { font-size: 14px; }.parent-notification-row time { flex: 0 0 auto; color: var(--color-text-secondary); font-size: 12px; }
 .family-agreement-list { margin-top: 16px; display: grid; gap: 12px; }
 .family-agreement-row { display: flex; justify-content: space-between; gap: 18px; padding: 14px 0; border-bottom: 1px solid var(--color-border-light); }
 .family-agreement-row:last-child { border-bottom: 0; padding-bottom: 0; }
