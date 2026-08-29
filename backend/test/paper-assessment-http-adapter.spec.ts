@@ -36,25 +36,45 @@ test('student OCR read adapter uses the authenticated owner and marks the respon
   })
 })
 
-test('teacher adapter only uses opaque asset/attempt/candidate refs and requires the server-bound active teacher role', async () => {
-  let received: any
-  const controller = new TeacherPaperAssessmentController({ execute: async command => { received = command; return { attemptRef: 'paper-assessment:11' } as any }, async *stream() {} } as unknown as LearningUnit)
-  const teacherRequest = { user: { id: 7, roles: ['teacher'], activeRole: 'teacher' }, headers: request.headers }
+test('teacher adapter only uses owner-authorized opaque attempt/candidate commands and requires the server-bound active teacher role', async () => {
+  const received: any[] = []
+  const projection = { view: 'paper_assessment' as const, attemptRef: 'paper-assessment:11', unitRef: 'lesson:41', candidateVersion: 1, state: 'review_required' as const, candidates: [] }
+  const controller = new TeacherPaperAssessmentController({
+    read: async query => { received.push(query); return projection },
+    execute: async command => { received.push(command); return { attemptRef: 'paper-assessment:11' } as any },
+    async *stream() {},
+  } as unknown as LearningUnit)
+  const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
-  await controller.prepare(8, 41, { classId: 2, assetRef: '4a60d9d3-02ac-4e92-b674-adbeebdb57cb' }, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
-  assert.deepEqual(received, {
-    type: 'prepare_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, learnerRef: 'student:8', unitRef: 'lesson:41',
-    upload: { assetRef: '4a60d9d3-02ac-4e92-b674-adbeebdb57cb' }, source: 'teacher_collected_upload', teacherScope: { classRef: 'class:2' },
-    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt },
+  assert.deepEqual(await controller.read(11, teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), projection)
+  assert.deepEqual(received[0], {
+    view: 'paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: 'paper-assessment:11',
+    context: { requestId: 'paper-http', correlationId: 'paper-cycle', occurredAt: received[0].context.occurredAt },
   })
   assert.equal(headers['Cache-Control'], 'private, no-store')
-  await controller.confirm(11, teacherRequest, { setHeader() {} })
-  assert.deepEqual(received, {
-    type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: 'paper-assessment:11',
-    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt },
+  await controller.selectReviewed(11, {
+    choices: [{ candidateRef: 'ocr-candidate:1', suggestionRef: 'paper-question-suggestion:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', answer: 'A' }],
+  }, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
+  assert.deepEqual(received[1], {
+    type: 'select_reviewed_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: 'paper-assessment:11',
+    choices: [{ candidateRef: 'ocr-candidate:1', suggestionRef: 'paper-question-suggestion:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', answer: 'A' }],
+    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[1].context.occurredAt },
   })
-  assert.equal(JSON.stringify(received).match(/question(Id|Ref)|correctAnswer|answers/), null)
-  await assert.rejects(() => controller.confirm(11, { user: { id: 7, roles: ['teacher'], activeRole: 'student' }, headers: {} }, { setHeader() {} }), { message: '仅当前教师身份可代收或确认试卷' })
+  await controller.reviewCandidate(11, 'ocr-candidate:1', {
+    expectedCandidateVersion: 1, text: '核对后的题面', answer: 'A',
+  }, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
+  assert.deepEqual(received[2], {
+    type: 'review_paper_assessment_candidate', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: 'paper-assessment:11',
+    candidateRef: 'ocr-candidate:1', expectedCandidateVersion: 1, text: '核对后的题面', answer: 'A',
+    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[2].context.occurredAt },
+  })
+  await controller.confirmReviewed(11, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
+  assert.deepEqual(received[3], {
+    type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: 'paper-assessment:11',
+    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[3].context.occurredAt },
+  })
+  assert.equal(JSON.stringify(received).match(/question(Id|Ref)|correctAnswer/), null)
+  await assert.rejects(() => controller.confirmReviewed(11, { user: { id: 7, roles: ['teacher'], activeRole: 'student' }, headers: {} }, { setHeader() {} }), { message: '仅当前教师身份可代收或确认试卷' })
 })
 
 test('student reviewed routes submit only opaque candidate suggestions and use private no-store responses', async () => {

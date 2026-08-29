@@ -118,6 +118,30 @@ test('teacher safe selection delegates to the normal micro-assessment evidence a
   assert.equal(facts.records[0].behaviorType, 'practice_submitted')
 })
 
+test('legacy teacher attempts remain restricted to their original operator before any OCR projection is read', async () => {
+  const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
+    paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'failed' }),
+    paperAssessmentAccess: { authorize: async () => 'teacher_class' },
+  })
+  const prepared = await learningUnit.execute({
+    type: 'prepare_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, learnerRef: 'student:8', context,
+    unitRef: 'lesson:41', upload, source: 'teacher_collected_upload',
+  })
+
+  await assert.rejects(
+    () => learningUnit.read({
+      view: 'paper_assessment', actor: { actorId: 'teacher:9', role: 'teacher' }, attemptRef: prepared.attemptRef,
+      context: { requestId: 'paper-read-other-teacher', correlationId: context.correlationId, occurredAt: context.occurredAt },
+    }),
+    { message: '仅原代收教师可继续未确认试卷' },
+  )
+  const own = await learningUnit.read({
+    view: 'paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: prepared.attemptRef,
+    context: { requestId: 'paper-read-original-teacher', correlationId: context.correlationId, occurredAt: context.occurredAt },
+  })
+  assert.equal(own.state, 'ocr_failed')
+})
+
 test('concurrent confirmation preserves one paper evidence fact', async () => {
   const evidence = new InMemoryLearningEvidence()
   const attempts = new InMemoryPaperAssessmentAttemptStore()
