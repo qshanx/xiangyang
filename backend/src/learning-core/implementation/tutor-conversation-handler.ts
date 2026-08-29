@@ -4,10 +4,12 @@ import type {
   CloseTutorConversationCommand,
   CreateTutorConversationCommand,
   RenameTutorConversationCommand,
+  SetTutorConversationModelCommand,
   TutorConversationCloseOutcome,
   TutorConversationCreateOutcome,
   TutorConversationMessagesProjection,
   TutorConversationMessagesQuery,
+  TutorConversationModelOutcome,
   TutorConversationsProjection,
   TutorConversationsQuery,
   TutorConversationRenameOutcome,
@@ -120,6 +122,27 @@ export class TutorConversationHandler {
     return { ...this.toOutcome(created), selectedModel: this.toSelectedModel(created.selectedModel) }
   }
 
+  async setModel(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome> {
+    this.requireSetModelCommand(command)
+    if (!this.store.aiModel) throw new LearningCoreError('dependency_unavailable', '会话模型服务暂不可用')
+    const learnerId = Number(command.actor.actorId.slice('student:'.length))
+    const conversationId = Number(command.conversationRef.slice('student-v1:'.length))
+    const session = await this.store.chatSession.findFirst({ where: { id: conversationId, userId: learnerId } })
+    if (!session) throw new LearningCoreError('not_found', '对话不存在')
+    if (!isCanonicalNumericLearningRef(command.modelRef, 'model')) throw new LearningCoreError('invalid_command', '该模型不可用')
+    const modelId = Number(command.modelRef.slice('model:'.length))
+    if (!await this.isModelAvailable(modelId)) throw new LearningCoreError('invalid_command', '该模型不可用')
+    const updated = await this.store.chatSession.update({
+      where: { id: conversationId },
+      data: { selectedModelId: modelId },
+      select: { id: true, selectedModelId: true },
+    }) as unknown as { id: number; selectedModelId: number | null }
+    if (updated.id !== conversationId || updated.selectedModelId !== modelId) {
+      throw new LearningCoreError('invalid_state', '会话模型状态无效')
+    }
+    return { conversationRef: command.conversationRef, modelRef: command.modelRef }
+  }
+
   async rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome> {
     this.requireCommand(command)
     const learnerId = Number(command.actor.actorId.slice('student:'.length))
@@ -221,6 +244,13 @@ export class TutorConversationHandler {
       throw new LearningCoreError('invalid_command', '会话创建命令无效')
     }
     this.requireActorCommandContext(command)
+  }
+
+  private requireSetModelCommand(command: SetTutorConversationModelCommand): void {
+    if (command.type !== 'set_tutor_conversation_model') {
+      throw new LearningCoreError('invalid_command', '会话模型命令无效')
+    }
+    this.requireConversationCommand(command)
   }
 
   private requireCloseCommand(command: CloseTutorConversationCommand): void {
