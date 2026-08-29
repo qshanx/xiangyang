@@ -1,12 +1,13 @@
 import { Body, Controller, Get, Header, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
-import { LEARNING_UNIT, type LearningUnit } from '../learning-core/public/v1'
+import { LEARNING_UNIT, LearningCoreError, type LearningUnit } from '../learning-core/public/v1'
 import {
   ChangeLearningRoundDto,
   OptionalPositiveIntegerPipe,
   PositiveIntegerPipe,
   StartLearningRoundDto,
+  StartLearningRoundForLessonRefDto,
   SubmitLearningRoundMicroAssessmentDto,
   SubmitLearningRoundCorrectionDto,
   SubmitLearningRoundVariantPracticeDto,
@@ -37,6 +38,26 @@ export class StudentLearningRoundController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  /** Canonical Journey handoff: the ref reaches LearningUnit unchanged. */
+  @Get('learning-lessons/:lessonRef/learning-round-preview')
+  @Header('Cache-Control', 'private, no-store')
+  async previewForCanonicalLesson(
+    @Param('lessonRef') lessonRef: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: any,
+  ) {
+    try {
+      this.assertCanonicalReadShape(query, req, ['knowledgePointRef'])
+      return await this.learningUnit.read({
+        view: 'learning_round_preview',
+        actor: this.actor(req),
+        context: learningCoreHttpContext(req),
+        lessonRef: this.requireCanonicalRef(lessonRef, 'lesson'),
+        ...(query.knowledgePointRef === undefined ? {} : { knowledgePointRef: this.requireCanonicalRef(query.knowledgePointRef, 'knowledge-point') }),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get('learning-rounds/current')
   @Header('Cache-Control', 'private, no-store')
   async current(@Req() req: any) {
@@ -45,6 +66,24 @@ export class StudentLearningRoundController {
         view: 'learning_round',
         actor: this.actor(req),
         context: learningCoreHttpContext(req),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Get('learning-lessons/:lessonRef/learning-round')
+  @Header('Cache-Control', 'private, no-store')
+  async currentForCanonicalLesson(
+    @Param('lessonRef') lessonRef: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: any,
+  ) {
+    try {
+      this.assertCanonicalReadShape(query, req)
+      return await this.learningUnit.read({
+        view: 'learning_round',
+        actor: this.actor(req),
+        context: learningCoreHttpContext(req),
+        lessonRef: this.requireCanonicalRef(lessonRef, 'lesson'),
       })
     } catch (error) { throwLearningCoreHttpException(error) }
   }
@@ -76,6 +115,32 @@ export class StudentLearningRoundController {
           confirmSwitch: {
             code: 'confirm_switch' as const,
             activeRoundRef: `learning-round:${body.confirmSwitch.activeRoundId}`,
+            expectedRoundVersion: body.confirmSwitch.expectedRoundVersion,
+          },
+        } : {}),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-lessons/:lessonRef/learning-round')
+  @Header('Cache-Control', 'private, no-store')
+  async startForCanonicalLesson(
+    @Param('lessonRef') lessonRef: string,
+    @Body() body: StartLearningRoundForLessonRefDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'start_learning_round',
+        actor: this.actor(req),
+        context: requiredLearningCoreCommandHttpContext(req),
+        lessonRef: this.requireCanonicalRef(lessonRef, 'lesson'),
+        ...(body.knowledgePointRef === undefined ? {} : { knowledgePointRef: this.requireCanonicalRef(body.knowledgePointRef, 'knowledge-point') }),
+        expectedGoalVersion: body.expectedGoalVersion,
+        ...(body.confirmSwitch?.confirmed === true ? {
+          confirmSwitch: {
+            code: 'confirm_switch' as const,
+            activeRoundRef: this.requireCanonicalRef(body.confirmSwitch.activeRoundRef, 'learning-round'),
             expectedRoundVersion: body.confirmSwitch.expectedRoundVersion,
           },
         } : {}),
@@ -197,6 +262,27 @@ export class StudentLearningRoundController {
   }
 
   private actor(req: any) {
+    if (req?.user?.activeRole !== 'student' || !Number.isSafeInteger(req.user.id) || req.user.id < 1) {
+      throw new LearningCoreError('forbidden', '仅当前学生身份可访问学习轮次')
+    }
     return { actorId: `student:${req.user.id}`, role: 'student' as const }
+  }
+
+  private assertCanonicalReadShape(query: unknown, req: any, allowedKeys: readonly string[] = []): void {
+    if (!query || typeof query !== 'object' || Array.isArray(query)
+      || Object.keys(query).some(key => !allowedKeys.includes(key))) {
+      throw new LearningCoreError('invalid_command', '学习轮次读取查询格式错误')
+    }
+    const headers = req?.headers
+    if (headers?.['transfer-encoding'] !== undefined || (headers?.['content-length'] !== undefined && headers['content-length'] !== '0')) {
+      throw new LearningCoreError('invalid_command', '学习轮次预览请求不能包含正文')
+    }
+  }
+
+  private requireCanonicalRef(value: unknown, prefix: 'lesson' | 'knowledge-point' | 'learning-round'): string {
+    if (typeof value !== 'string' || !new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)) {
+      throw new LearningCoreError('invalid_command', '学习轮次引用格式错误')
+    }
+    return value
   }
 }

@@ -218,11 +218,17 @@ export class LearningRoundHandler {
     if (query.roundRef !== undefined && !isCanonicalNumericLearningRef(query.roundRef, 'learning-round')) {
       throw new LearningCoreError('invalid_command', '无效的学习轮次引用')
     }
+    if (query.lessonRef !== undefined && (!isCanonicalNumericLearningRef(query.lessonRef, 'lesson') || query.roundRef !== undefined)) {
+      throw new LearningCoreError('invalid_command', '无效的课时范围学习轮次读取')
+    }
     const round = query.roundRef
       ? await this.dependencies.store.readRound(learnerRef, query.roundRef)
       : await this.dependencies.store.readActive(learnerRef)
     if (!round) {
       if (query.roundRef) throw new LearningCoreError('not_found', '学习轮次不存在')
+      return { view: 'learning_round', round: null }
+    }
+    if (query.lessonRef !== undefined && round.lessonRef !== query.lessonRef) {
       return { view: 'learning_round', round: null }
     }
     const goal = await this.validateStoredRound(learnerRef, round)

@@ -35,12 +35,12 @@ function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' 
     { knowledgePointRef: 'knowledge-point:8', title: '分子与分母', revision: 'point-8-v1' },
   ]
   const source: LearningRoundLessonSource = {
-    async readGoalSource() {
+    async readGoalSource({ lessonRef }) {
       sourceCalls += 1
       sourceReads += 1
       if (sourceState !== 'authorized') throw new LearningCoreError('not_found', 'source unavailable')
       return {
-        lessonRef: 'lesson:10',
+        lessonRef,
         courseRef: 'course:2',
         lessonTitle: '分数的意义',
         contentRefs: ['knowledge-base:4'],
@@ -184,6 +184,27 @@ test('a self-lesson round previews without writing, starts explicitly, pauses, r
   assert.equal(current.round?.roundVersion, resumed.roundVersion)
   assert.equal(current.round?.state, 'active')
   assert.equal(current.round?.correlationId, 'correlation-current')
+})
+
+test('lesson-scoped current returns only the active round bound to that canonical lesson', async () => {
+  const { handler } = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await handler.read({
+    view: 'learning_round_preview', actor, context: context('scoped-current-preview'), lessonRef: 'lesson:10',
+  })
+  const started = asRound(await handler.execute({
+    type: 'start_learning_round', actor, context: context('scoped-current-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+  }))
+
+  const otherLesson = await handler.read({
+    view: 'learning_round', actor, context: context('scoped-current-other'), lessonRef: 'lesson:11',
+  })
+  const matchingLesson = await handler.read({
+    view: 'learning_round', actor, context: context('scoped-current-match'), lessonRef: 'lesson:10',
+  })
+
+  assert.equal(otherLesson.round, null)
+  assert.equal(matchingLesson.round?.roundRef, started.roundRef)
 })
 
 test('starting another target returns a server-confirmation contract and a stale confirmation cannot pause a newer active round', async () => {

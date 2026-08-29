@@ -405,6 +405,8 @@ export type LearningRoundQuery = {
   actor: ActorContext
   context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
   roundRef?: string
+  /** A canonical lesson-scoped current read never reveals another active target. */
+  lessonRef?: string
 }
 export type StartLearningRoundCommand = {
   type: 'start_learning_round'
