@@ -41,7 +41,7 @@
         <div class="stat-v">{{ weekStudyHours }}<small>h</small></div>
         <div class="stat-bar"><i :style="{ width: barPcts.week + '%', background: 'linear-gradient(90deg,#FFB400,#FF7A00)' }"></i></div>
       </div>
-      <div class="stat-card" @click="router.push('/student/practice-history')">
+      <div class="stat-card" @click="router.push('/student/study-records?tab=practice')">
         <div class="stat-k">累计练习</div>
         <div class="stat-v">{{ data.summary.totalPracticeQuestions }}<small>题</small></div>
         <div class="stat-bar"><i :style="{ width: barPcts.practice + '%', background: 'linear-gradient(90deg,#1E9BE0,#1778C7)' }"></i></div>
@@ -51,7 +51,7 @@
         <div class="stat-v">{{ data.summary.accuracy }}<small>%</small></div>
         <div class="stat-bar"><i :style="{ width: barPcts.accuracy + '%', background: 'linear-gradient(90deg,#8CC63F,#5E9A0E)' }"></i></div>
       </div>
-      <div class="stat-card" @click="router.push('/student/study-calendar')">
+      <div class="stat-card" @click="router.push('/student/study-records?tab=calendar')">
         <div class="stat-k">连续学习</div>
         <div class="stat-v">{{ data.summary.streakDays }}<small>天</small></div>
         <div class="stat-bar"><i :style="{ width: barPcts.streak + '%', background: 'linear-gradient(90deg,#8CC63F,#7CB518)' }"></i></div>
