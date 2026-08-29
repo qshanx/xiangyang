@@ -3,6 +3,8 @@ import type {
   CloseTutorConversationCommand,
   RenameTutorConversationCommand,
   TutorConversationCloseOutcome,
+  TutorConversationsProjection,
+  TutorConversationsQuery,
   TutorConversationRenameOutcome,
 } from '../public/v1/learning-unit.interface'
 import type { LearningRoundStreamParticipant } from '../round/implementation/learning-round-stream-participant'
@@ -36,9 +38,16 @@ type TutorConversationTransaction = {
   }
 }
 
+type TutorConversationListRow = TutorConversationRow & {
+  _count: { messages: number }
+  selectedModel: { id: number; name: string; displayName: string | null; usageTag: string | null } | null
+}
+
 type TutorConversationStore = {
   $transaction?<T>(work: (transaction: TutorConversationTransaction) => Promise<T>): Promise<T>
-  chatSession: TutorConversationTransaction['chatSession']
+  chatSession: TutorConversationTransaction['chatSession'] & {
+    findMany?(args: unknown): Promise<TutorConversationListRow[]>
+  }
 }
 
 /** Private LearningUnit participant for the V1 conversation aggregate. */
@@ -79,6 +88,27 @@ export class TutorConversationHandler {
     return { conversationRef: command.conversationRef, message: '删除成功' }
   }
 
+  async list(query: TutorConversationsQuery): Promise<TutorConversationsProjection> {
+    this.requireListQuery(query)
+    const chatSession = this.store.chatSession
+    if (!chatSession.findMany) {
+      throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+    }
+    const learnerId = Number(query.actor.actorId.slice('student:'.length))
+    const where: { userId: number; status: 1; subject?: string } = { userId: learnerId, status: 1 }
+    // Preserve V1's empty-subject behavior: only a truthy subject narrows the list.
+    if (query.subject) where.subject = query.subject
+    const rows = await chatSession.findMany({
+      where,
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        _count: { select: { messages: true } },
+        selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } },
+      },
+    })
+    return { view: 'tutor_conversations', conversations: rows.map(row => this.toListItem(row)) }
+  }
+
   private requireCommand(command: RenameTutorConversationCommand): void {
     if (command.type !== 'rename_tutor_conversation'
       || typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200) {
@@ -94,6 +124,16 @@ export class TutorConversationHandler {
     this.requireConversationCommand(command)
   }
 
+  private requireListQuery(query: TutorConversationsQuery): void {
+    if (query.view !== 'tutor_conversations'
+      || query.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+      || (query.subject !== undefined && typeof query.subject !== 'string')
+      || !this.hasReadContext(query.context)) {
+      throw new LearningCoreError('invalid_command', '会话读取请求无效')
+    }
+  }
+
   private requireConversationCommand(command: Pick<RenameTutorConversationCommand, 'actor' | 'context' | 'conversationRef'>): void {
     if (
       command.actor.role !== 'student'
@@ -105,8 +145,12 @@ export class TutorConversationHandler {
   }
 
   private hasCommandContext(context: RenameTutorConversationCommand['context']): boolean {
-    return typeof context?.requestId === 'string' && context.requestId.trim().length > 0
+    return this.hasReadContext(context)
       && typeof context.idempotencyKey === 'string' && context.idempotencyKey.trim().length > 0
+  }
+
+  private hasReadContext(context: Pick<RenameTutorConversationCommand['context'], 'requestId' | 'correlationId' | 'occurredAt'>): boolean {
+    return typeof context?.requestId === 'string' && context.requestId.trim().length > 0
       && typeof context.correlationId === 'string' && context.correlationId.trim().length > 0
       && typeof context.occurredAt === 'string' && Number.isFinite(Date.parse(context.occurredAt))
   }
@@ -138,6 +182,26 @@ export class TutorConversationHandler {
       endedAt: row.endedAt?.toISOString() || null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
+    }
+  }
+
+  private toListItem(row: TutorConversationListRow): TutorConversationsProjection['conversations'][number] {
+    if (!Number.isSafeInteger(row._count.messages) || row._count.messages < 0
+      || (row.selectedModel !== null && (!Number.isSafeInteger(row.selectedModel.id) || row.selectedModel.id < 1
+        || typeof row.selectedModel.name !== 'string'
+        || (row.selectedModel.displayName !== null && typeof row.selectedModel.displayName !== 'string')
+        || (row.selectedModel.usageTag !== null && typeof row.selectedModel.usageTag !== 'string')))) {
+      throw new LearningCoreError('invalid_state', '会话状态无效')
+    }
+    return {
+      ...this.toOutcome(row),
+      selectedModel: row.selectedModel ? {
+        id: row.selectedModel.id,
+        name: row.selectedModel.name,
+        displayName: row.selectedModel.displayName,
+        usageTag: row.selectedModel.usageTag,
+      } : null,
+      messageCount: row._count.messages,
     }
   }
 }

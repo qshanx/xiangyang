@@ -29,6 +29,17 @@ const closeCommand = {
   conversationRef: 'student-v1:41',
 }
 
+const listQuery = {
+  view: 'tutor_conversations' as const,
+  actor: { actorId: 'student:8', role: 'student' as const },
+  context: {
+    requestId: 'list-request',
+    correlationId: 'list-1',
+    occurredAt: '2026-08-30T00:00:00.000Z',
+  },
+  subject: '数学',
+}
+
 const row = (title = command.title) => ({
   id: 41,
   projectId: null,
@@ -181,4 +192,90 @@ test('the V1 DELETE adapter closes through LearningUnit and preserves its legacy
   })
   assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
   assert.deepEqual(result, { message: '删除成功' })
+})
+
+test('LearningUnit private TutorConversation lists only the current student\'s active conversations', async () => {
+  let findManyArgs: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => null,
+      update: async () => assert.fail('list must not update a conversation'),
+      findMany: async (args: any) => {
+        findManyArgs = args
+        return [{
+          ...row(),
+          _count: { messages: 6 },
+          selectedModel: { id: 5, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' },
+        }]
+      },
+    },
+  })
+
+  const projection = await handler.list(listQuery)
+
+  assert.deepEqual(findManyArgs, {
+    where: { userId: 8, status: 1, subject: '数学' },
+    orderBy: { updatedAt: 'desc' },
+    include: {
+      _count: { select: { messages: true } },
+      selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } },
+    },
+  })
+  assert.deepEqual(projection, {
+    view: 'tutor_conversations',
+    conversations: [{
+      conversationRef: 'student-v1:41', projectId: null, title: '一元一次方程复习', subjectId: null,
+      subject: '数学', grade: '七年级', selectedKbIds: '[73]', selectedModelId: 5,
+      totalMessages: 4, totalTokens: 120, status: 1,
+      startedAt: '2026-08-30T00:00:00.000Z', endedAt: null,
+      createdAt: '2026-08-30T00:00:00.000Z', updatedAt: '2026-08-30T00:01:00.000Z',
+      selectedModel: { id: 5, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' }, messageCount: 6,
+    }],
+  })
+})
+
+test('the V1 GET adapter reads through LearningUnit and restores the legacy session JSON', async () => {
+  const queries: any[] = []
+  const legacySessions = { list: async () => assert.fail('session list must not reach StudentChatSessionService') }
+  const learningUnit: any = {
+    read: async (value: any) => {
+      queries.push(value)
+      return {
+        view: 'tutor_conversations',
+        conversations: [{
+          conversationRef: 'student-v1:41', projectId: null, title: '一元一次方程复习', subjectId: null,
+          subject: '数学', grade: '七年级', selectedKbIds: '[73]', selectedModelId: 5,
+          totalMessages: 4, totalTokens: 120, status: 1,
+          startedAt: '2026-08-30T00:00:00.000Z', endedAt: null,
+          createdAt: '2026-08-30T00:00:00.000Z', updatedAt: '2026-08-30T00:01:00.000Z',
+          selectedModel: { id: 5, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' }, messageCount: 6,
+        }],
+      }
+    },
+    async *stream() {},
+  }
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any, learningUnit, {} as any,
+    undefined, legacySessions as any,
+  )
+
+  const result = await controller.getSessions({
+    user: { id: 8 },
+    headers: { 'x-request-id': 'list-request', 'x-correlation-id': 'list-1' },
+  }, '数学')
+
+  assert.deepEqual(queries[0], {
+    ...listQuery,
+    context: { ...listQuery.context, occurredAt: queries[0].context.occurredAt },
+  })
+  assert.equal(new Date(queries[0].context.occurredAt).toISOString(), queries[0].context.occurredAt)
+  assert.deepEqual(result, [{
+    id: 41, userId: 8, projectId: null, title: '一元一次方程复习', subjectId: null,
+    subject: '数学', grade: '七年级', selectedKbIds: '[73]', selectedModelId: 5,
+    totalMessages: 4, totalTokens: 120, status: 1,
+    startedAt: '2026-08-30T00:00:00.000Z', endedAt: null,
+    createdAt: '2026-08-30T00:00:00.000Z', updatedAt: '2026-08-30T00:01:00.000Z',
+    selectedModel: { id: 5, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' },
+    _count: { messages: 6 },
+  }])
 })
