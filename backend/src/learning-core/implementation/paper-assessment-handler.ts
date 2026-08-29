@@ -259,6 +259,16 @@ export class PaperAssessmentHandler {
     const attempt = await this.attempts.find(query.attemptRef)
     if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
     await this.authorizeAttempt(query.actor, attempt, query.context)
+    if (attempt.confirmation?.state === 'confirmed') {
+      return {
+        view: 'paper_assessment',
+        attemptRef: attempt.attemptRef,
+        unitRef: attempt.unitRef,
+        candidateVersion: attempt.candidateVersion,
+        state: 'confirmed',
+        candidates: [],
+      }
+    }
     const candidates = attempt.ocr.status === 'completed'
       ? await Promise.all(attempt.ocr.candidates.map(async candidate => ({
         candidateRef: candidate.candidateRef,
