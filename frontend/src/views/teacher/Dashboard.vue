@@ -54,6 +54,15 @@
     </template>
   </div>
 
+  <section v-if="selectedClass !== null" class="card current-class-card">
+    <div>
+      <span class="current-class-label">当前班级</span>
+      <h2>{{ selectedClass.name }}</h2>
+      <p>本班有 {{ currentClassLearnerCount }} 名授权学生，可查看只读名册和学习摘要。</p>
+    </div>
+    <button class="btn btn-green" @click="goAnalytics()">查看班级学情 →</button>
+  </section>
+
   <!-- ═══ 教学建议（原型 .advice，真实 worklist 数据推导） ═══ -->
   <template v-if="worklistLoaded">
     <div class="sec-title">
@@ -188,6 +197,13 @@ const classOptions = computed(() => {
 const selectedClassId = ref<number | null>(null)
 const selectedClass = computed(() =>
   classOptions.value.find(c => c.id === selectedClassId.value) ?? classOptions.value[0] ?? null)
+const currentClassLearnerCount = computed(() => {
+  const current = selectedClass.value
+  if (current === null) return 0
+  return learners.value.filter(learner => learner.assignments.some(
+    assignment => assignment.classRef === `class:${current.id}`,
+  )).length
+})
 
 const { state: worklistState, refresh: refreshWorklist } = createTeacherWorklistResource(() => {
   const current = selectedClass.value
@@ -376,6 +392,10 @@ onMounted(() => {
 
 /* ─── 卡片与按钮（原型 .card / .btn） ─── */
 .card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.current-class-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-top: 22px; padding: 20px 24px; }
+.current-class-label { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.current-class-card h2 { margin: 3px 0 0; color: var(--color-brand-ink); font-size: var(--font-size-xl); }
+.current-class-card p { margin: 5px 0 0; color: var(--color-text-regular); font-size: var(--font-size-sm); }
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-button); padding: 9px 18px; font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); cursor: pointer; font-family: inherit; transition: all var(--transition-fast); }
 .btn-green { background: var(--gradient-green); color: #fff; box-shadow: 0 8px 20px rgba(124,181,24,.3); }
 .btn-green:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(124,181,24,.36); }
@@ -421,6 +441,7 @@ onMounted(() => {
 }
 @media (max-width: 768px) {
   .t-hi h1 { font-size: var(--font-size-2xl); }
+  .current-class-card { align-items: flex-start; flex-direction: column; }
   .advice-item { flex-direction: column; }
   .advice-item .ops { margin-left: 0; padding-top: 0; }
 }
