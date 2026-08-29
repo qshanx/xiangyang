@@ -76,7 +76,7 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
       if (latest) {
         const order = await this.evidence.compareSourceVersions({ learnerRef: claimed.learnerRef, candidate: records.sourceVersion, reference: latest.sourceVersion })
         if (order !== 'newer' || latest.evidenceSetHash === hash) {
-          await this.store.complete(jobRef, latest)
+          await this.store.complete(jobRef, latest, claimed.attempts)
           return
         }
       }
@@ -94,10 +94,12 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
         correlationId: claimed.correlationId,
         snapshots: reducePeriodicSummary(records.records),
       }
-      await this.store.finalize(jobRef, summary, periodicSummaryGeneratedEvent(summary))
+      await this.store.finalize(jobRef, summary, periodicSummaryGeneratedEvent(summary), claimed.attempts)
     } catch {
       const current = await this.store.findJob(jobRef)
-      if (current && current.attempts >= MAX_ATTEMPTS) await this.store.fail(jobRef)
+      if (current && current.attempts === claimed.attempts && current.attempts >= MAX_ATTEMPTS) {
+        await this.store.fail(jobRef, claimed.attempts)
+      }
     }
   }
 
@@ -108,9 +110,9 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
   private async readFrozenEvidence(job: PeriodicSummaryJob) {
     let cursor: string | undefined
     let sourceVersion: string | undefined
-    const records = [] as Awaited<ReturnType<PeriodicSummaryEvidenceReader['query']>>['records']
+    const records = [] as Awaited<ReturnType<PeriodicSummaryEvidenceReader['querySnapshot']>>['records']
     do {
-      const page = await this.evidence.query({
+      const page = await this.evidence.querySnapshot({
         learnerRef: job.learnerRef,
         occurredFrom: job.range.periodStart,
         occurredBefore: job.range.periodEnd,

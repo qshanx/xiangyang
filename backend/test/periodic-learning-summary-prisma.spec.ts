@@ -7,12 +7,12 @@ test('finalization writes one summary, three role snapshots, completed job and o
   const tx: any = {
     periodicLearningSummaryJob: {
       findUnique: async () => ({ jobRef: 'periodic-summary-job:1', status: 'processing', correlationId: 'correlation-1' }),
-      update: async () => { calls.push('job.update') },
+      updateMany: async () => { calls.push('job.update'); return { count: 1 } },
     },
     periodicLearningSummaryRange: {
       upsert: async () => { calls.push('range.upsert'); return { id: 4 } },
       findUnique: async () => ({ id: 4, latestSummaryId: null, latestRevision: 0, latestSummary: null }),
-      update: async () => { calls.push('range.update') },
+      updateMany: async () => { calls.push('range.update'); return { count: 1 } },
     },
     periodicLearningSummary: {
       create: async (args: any) => { calls.push('summary.create'); assert.equal(args.data.snapshots.create.length, 3); return { id: 9, revision: 1 } },
@@ -32,7 +32,7 @@ test('finalization writes one summary, three role snapshots, completed job and o
   }, {
     type: 'periodic-learning-summary.generated.v1', summaryRef: 'periodic-learning-summary:1', learnerRef: 'student:8', typeName: 'stage',
     periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-03T16:00:00.000Z', timezone: 'Asia/Shanghai', sourceVersion: '8:3', revision: 1, status: 'completed', correlationId: 'correlation-1',
-  })
+  }, 1)
 
   assert.deepEqual(calls, ['transaction', 'range.upsert', 'summary.create', 'range.update', 'job.update', 'outbox.create'])
 })

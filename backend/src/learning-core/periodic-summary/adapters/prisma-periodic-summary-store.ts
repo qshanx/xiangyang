@@ -13,8 +13,8 @@ type Store = {
   $transaction<T>(work: (transaction: Store) => Promise<T>): Promise<T>
   $executeRawUnsafe?(query: string, ...values: unknown[]): Promise<unknown>
   periodicLearningSummaryJob: { findUnique(args: unknown): Promise<any>; findMany?(args: unknown): Promise<any[]>; create?(args: unknown): Promise<any>; update?(args: unknown): Promise<any>; updateMany?(args: unknown): Promise<{ count: number }> }
-  periodicLearningSummaryRange: { upsert(args: unknown): Promise<any>; findUnique(args: unknown): Promise<any>; findMany?(args: unknown): Promise<any[]>; update(args: unknown): Promise<any> }
-  periodicLearningSummary: { create(args: unknown): Promise<any> }
+  periodicLearningSummaryRange: { upsert(args: unknown): Promise<any>; findUnique(args: unknown): Promise<any>; findMany?(args: unknown): Promise<any[]>; update(args: unknown): Promise<any>; updateMany?(args: unknown): Promise<{ count: number }> }
+  periodicLearningSummary: { create(args: unknown): Promise<any>; findUnique?(args: unknown): Promise<any> }
   learningEventOutbox: { createMany(args: unknown): Promise<{ count: number }> }
 }
 
@@ -25,13 +25,13 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
   async findJobByIdempotency(learnerRef: string, idempotencyKey: string) {
     const learnerId = this.learnerId(learnerRef)
     const row = await this.store.periodicLearningSummaryJob.findUnique({
-      where: { learnerId_idempotencyKey: { learnerId, idempotencyKey } },
+      where: { learnerId_idempotencyKey: { learnerId, idempotencyKey } }, include: { summary: { select: { summaryRef: true } } },
     })
     return row ? this.job(row) : null
   }
 
   async findJob(jobRef: string) {
-    const row = await this.store.periodicLearningSummaryJob.findUnique({ where: { jobRef } })
+    const row = await this.store.periodicLearningSummaryJob.findUnique({ where: { jobRef }, include: { summary: { select: { summaryRef: true } } } })
     return row ? this.job(row) : null
   }
 
@@ -40,7 +40,7 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
     await this.store.periodicLearningSummaryJob.create?.({
       data: {
         jobRef: job.jobRef, learnerId, idempotencyKey: job.idempotencyKey,
-        requestFingerprint: job.fingerprint, type: 'stage', periodStart: new Date(job.range.periodStart), periodEnd: new Date(job.range.periodEnd), localStart: job.range.localStart,
+        requestFingerprint: job.fingerprint, type: 'stage', periodStart: utc(job.range.periodStart), periodEnd: utc(job.range.periodEnd), localStart: job.range.localStart,
         localEnd: job.range.localEnd, localDayCount: job.range.localDayCount, timezone: job.range.timezone, correlationId: job.correlationId, status: job.status,
         attempts: job.attempts, availableAt: new Date(),
       },
@@ -49,26 +49,37 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
 
   async claim(jobRef: string, now: string, leaseUntil: string) {
     return this.store.$transaction(async tx => {
-      await tx.$executeRawUnsafe?.('SELECT id FROM periodic_learning_summary_jobs WHERE job_ref = $1 FOR UPDATE', jobRef)
-      const row = await tx.periodicLearningSummaryJob.findUnique({ where: { jobRef } })
-      if (!row || row.status === 'completed' || row.status === 'failed' || (row.status === 'processing' && row.leaseUntil && new Date(row.leaseUntil).getTime() > Date.parse(now))) return null
-      const updated = await tx.periodicLearningSummaryJob.update?.({
-        where: { jobRef },
-        data: { status: 'processing', attempts: { increment: 1 }, leaseUntil: new Date(leaseUntil) },
+      const claimed = await tx.periodicLearningSummaryJob.updateMany?.({
+        where: {
+          jobRef,
+          OR: [
+            { status: 'pending', availableAt: { lte: utc(now) } },
+            { status: 'processing', leaseUntil: { lte: utc(now) } },
+          ],
+        },
+        data: { status: 'processing', attempts: { increment: 1 }, leaseUntil: utc(leaseUntil) },
       })
-      return this.job(updated || { ...row, status: 'processing', attempts: row.attempts + 1, leaseUntil })
+      if (!claimed || claimed.count !== 1) return null
+      const row = await tx.periodicLearningSummaryJob.findUnique({ where: { jobRef }, include: { summary: { select: { summaryRef: true } } } })
+      return row ? this.job(row) : null
     })
   }
 
-  async complete(jobRef: string, summary: PeriodicSummary) {
-    await this.store.periodicLearningSummaryJob.update?.({
-      where: { jobRef },
-      data: { status: 'completed', summary: { connect: { summaryRef: summary.summaryRef } }, sourceVersion: summary.sourceVersion, leaseUntil: null },
+  async complete(jobRef: string, summary: PeriodicSummary, expectedAttempts: number) {
+    await this.store.$transaction(async tx => {
+      const persisted = await tx.periodicLearningSummary.findUnique?.({ where: { summaryRef: summary.summaryRef }, select: { id: true } })
+      if (!persisted) throw new Error('periodic_summary_missing_replay_summary')
+      const completed = await tx.periodicLearningSummaryJob.updateMany?.({
+        where: { jobRef, status: 'processing', attempts: expectedAttempts },
+        data: { status: 'completed', summaryId: persisted.id, sourceVersion: summary.sourceVersion, leaseUntil: null },
+      })
+      if (!completed || completed.count !== 1) throw new Error('periodic_summary_stale_claim')
     })
   }
 
-  async fail(jobRef: string) {
-    await this.store.periodicLearningSummaryJob.update?.({ where: { jobRef }, data: { status: 'failed', leaseUntil: null } })
+  async fail(jobRef: string, expectedAttempts: number) {
+    const failed = await this.store.periodicLearningSummaryJob.updateMany?.({ where: { jobRef, status: 'processing', attempts: expectedAttempts }, data: { status: 'failed', leaseUntil: null } })
+    if (!failed || failed.count !== 1) throw new Error('periodic_summary_stale_claim')
   }
 
   async latest(learnerRef: string, range: PeriodicSummaryCalendarRange) {
@@ -81,7 +92,7 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
 
   async allocateSummaryRef() { return `periodic-learning-summary:${randomUUID()}` }
 
-  async finalize(jobRef: string, summary: PeriodicSummary, event: PeriodicSummaryGeneratedEvent) {
+  async finalize(jobRef: string, summary: PeriodicSummary, event: PeriodicSummaryGeneratedEvent, expectedAttempts: number) {
     await this.store.$transaction(async tx => {
       const learnerId = this.learnerId(summary.learnerRef)
       const range = await tx.periodicLearningSummaryRange.upsert({
@@ -89,20 +100,18 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
         create: { learnerId, type: 'stage', localStart: summary.startDate, localEnd: summary.endDate, timezone: summary.timezone },
         update: {},
       })
-      await tx.$executeRawUnsafe?.(
-        'SELECT id FROM periodic_learning_summary_ranges WHERE id = $1 FOR UPDATE',
-        range.id,
-      )
-      // Re-read inside the transaction after the logical root exists. The DB unique root
-      // serializes competing workers; immutable summaries are never overwritten.
-      await tx.periodicLearningSummaryRange.findUnique({ where: { id: range.id }, include: { latestSummary: true } })
+      const current = await tx.periodicLearningSummaryRange.findUnique({ where: { id: range.id }, include: { latestSummary: true } })
+      if (!current || current.latestRevision !== summary.revision - 1
+        || (summary.revisionOfRef ? current.latestSummary?.summaryRef !== summary.revisionOfRef : current.latestSummaryId !== null)) {
+        throw new Error('periodic_summary_stale_revision')
+      }
       const created = await tx.periodicLearningSummary.create({
         data: {
           summaryRef: summary.summaryRef, learnerId, rangeId: range.id, type: 'stage',
-          periodStart: new Date(event.periodStart), periodEnd: new Date(event.periodEnd),
+          periodStart: utc(event.periodStart), periodEnd: utc(event.periodEnd),
           localStart: summary.startDate, localEnd: summary.endDate, timezone: summary.timezone,
           sourceVersion: summary.sourceVersion, evidenceSetHash: summary.evidenceSetHash,
-          generatedAt: new Date(summary.generatedAt), status: summary.snapshots[0]?.status || 'insufficient_data',
+          generatedAt: utc(summary.generatedAt), status: summary.snapshots[0]?.status || 'insufficient_data',
           revision: summary.revision,
           ...(summary.revisionOfRef ? { revisionOf: { connect: { summaryRef: summary.revisionOfRef } } } : {}),
           contentHash: digest(summary),
@@ -111,14 +120,16 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
           })) },
         },
       })
-      await tx.periodicLearningSummaryRange.update({
-        where: { id: range.id },
+      const advanced = await tx.periodicLearningSummaryRange.updateMany?.({
+        where: { id: range.id, latestRevision: summary.revision - 1, latestSummaryId: current.latestSummaryId },
         data: { latestSummaryId: created.id, latestSourceVersion: summary.sourceVersion, latestRevision: summary.revision },
       })
-      await tx.periodicLearningSummaryJob.update?.({
-        where: { jobRef },
+      if (!advanced || advanced.count !== 1) throw new Error('periodic_summary_stale_revision')
+      const completed = await tx.periodicLearningSummaryJob.updateMany?.({
+        where: { jobRef, status: 'processing', attempts: expectedAttempts, correlationId: summary.correlationId },
         data: { status: 'completed', summaryId: created.id, sourceVersion: summary.sourceVersion, leaseUntil: null },
       })
+      if (!completed || completed.count !== 1) throw new Error('periodic_summary_stale_claim')
       const outbox = await tx.learningEventOutbox.createMany({ data: [learningEventOutboxData(toLearningEvent(event, summary))], skipDuplicates: true })
       if (outbox && outbox.count !== 1) throw new Error('periodic_summary_outbox_insert_failed')
     })
@@ -126,7 +137,7 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
 
   async listRecoverable(now: string) {
     const rows = await this.store.periodicLearningSummaryJob.findMany?.({
-      where: { OR: [{ status: 'pending', availableAt: { lte: new Date(now) } }, { status: 'processing', leaseUntil: { lte: new Date(now) } }] },
+      where: { OR: [{ status: 'pending', availableAt: { lte: utc(now) } }, { status: 'processing', leaseUntil: { lte: utc(now) } }] },
       orderBy: [{ availableAt: 'asc' }, { id: 'asc' }], take: 100,
     }) || []
     return rows.map(row => this.job(row))
@@ -140,6 +151,11 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
 }
 
 function digest(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
+function utc(value: string) {
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime()) || date.toISOString() !== value) throw new Error('invalid_periodic_summary_utc')
+  return date
+}
 function toLearningEvent(event: PeriodicSummaryGeneratedEvent, summary: PeriodicSummary) {
   return { eventId: `periodic-learning-summary-generated:${summary.summaryRef}`, eventType: event.type, aggregateRef: summary.summaryRef, stateVersion: summary.revision, correlationId: event.correlationId, occurredAt: summary.generatedAt, payload: { schemaVersion: 1, summaryRef: event.summaryRef, learnerRef: event.learnerRef, type: event.typeName, periodStart: event.periodStart, periodEnd: event.periodEnd, timezone: event.timezone, sourceVersion: event.sourceVersion, revision: event.revision, status: event.status } } as const
 }

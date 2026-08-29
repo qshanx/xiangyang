@@ -633,9 +633,16 @@ interface LearningProjection {
 
 ### PeriodicLearningSummary 阶段总结
 
+```ts
+interface PeriodicLearningSummary {
+  dispatch(command: RequestStageSummaryCommand): Promise<SummaryGenerationReceipt>
+  readJob(query: SummaryJobQuery): Promise<SummaryGenerationReceipt>
+}
+```
+
 - 根 `public/v1` 新增 `PeriodicLearningSummary` 与 `PERIODIC_LEARNING_SUMMARY`；公开命令仅允许学生本人 `request_stage_summary`，返回持久 job receipt。持久化、lease、Evidence fence、revision、角色 snapshot 和 Outbox 都是 Module 私有实现。
 - `LearningAccess` capability `periodic_learning_summary.read` 使用当前关系：学生本人、有效亲子绑定家长、可证教师教学关系；`LearningProjection` 在 Source 调用前完成授权，按角色只读 student/guardian/teacher snapshot，不动态重裁剪 payload。
-- 学生 Adapter：`POST /api/student/learning-summaries/stage`（活动 job 202、终态复用 200，必须提供 `Idempotency-Key`）；`GET /api/student/learning-summaries/jobs/:jobId`；`GET /api/student/learning-summaries`；`GET /api/student/learning-summaries/:summaryRef`；`GET /api/student/learning-summaries/:summaryRef/revisions`。非本人或不存在统一不泄漏内部 job/error/payload。
+- 学生 Adapter：`POST /api/student/learning-summaries/stage`（活动 job 202、终态复用 200，必须提供 `Idempotency-Key`）；`GET /api/student/learning-summaries/jobs/:jobId`；`GET /api/student/learning-summaries?type=stage&cursor?&limit?`；`GET /api/student/learning-summaries/:summaryRef`；`GET /api/student/learning-summaries/:summaryRef/revisions`。历史路由只接受这三个 query key，`limit` 为 1–50 的无前导零十进制；请求 body 与 route ref 均严格解码。非本人或不存在统一不泄漏内部 job/error/payload。
 - 旧 `GET /api/student/report` 保持既有响应；本票只增加无身份、无正文的结构化访问计量，`StudyReport` 仅可由运维聚合审计，不回填或展示为新 Summary。
 - 部署顺序固定为 expand → compatible Evidence Writer → contract migration → Summary worker/HTTP；应用回退仅可回到 compatible Writer，新增表与已生成总结/快照必须保留。
 

@@ -8,7 +8,7 @@ const range = { timezone: 'Asia/Shanghai', localStart: '2026-08-01', localEnd: '
 
 function evidence(records = []) {
   return {
-    async query(input) {
+    async querySnapshot(input) {
       const version = input.throughSourceVersion ?? 'fence:1'
       return { records, sourceVersion: version }
     },

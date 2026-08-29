@@ -22,7 +22,7 @@ export type EvidenceSnapshotPage = {
 
 /** Private extension of the root Evidence reader required by Summary. */
 export interface PeriodicSummaryEvidenceReader {
-  query(query: {
+  querySnapshot(query: {
     learnerRef: string
     occurredFrom: string
     occurredBefore: string
@@ -92,10 +92,10 @@ export interface PeriodicSummaryStore {
   findJob(jobRef: string): Promise<PeriodicSummaryJob | null>
   createJob(job: PeriodicSummaryJob): Promise<void>
   claim(jobRef: string, now: string, leaseUntil: string): Promise<PeriodicSummaryJob | null>
-  complete(jobRef: string, summary: PeriodicSummary): Promise<void>
-  fail(jobRef: string): Promise<void>
+  complete(jobRef: string, summary: PeriodicSummary, expectedAttempts: number): Promise<void>
+  fail(jobRef: string, expectedAttempts: number): Promise<void>
   latest(learnerRef: string, range: PeriodicSummaryCalendarRange): Promise<PeriodicSummary | null>
   allocateSummaryRef(): Promise<string>
-  finalize(jobRef: string, summary: PeriodicSummary, event: PeriodicSummaryGeneratedEvent): Promise<void>
+  finalize(jobRef: string, summary: PeriodicSummary, event: PeriodicSummaryGeneratedEvent, expectedAttempts: number): Promise<void>
   listRecoverable(now: string): Promise<PeriodicSummaryJob[]>
 }

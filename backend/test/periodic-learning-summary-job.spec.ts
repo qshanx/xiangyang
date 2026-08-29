@@ -12,7 +12,7 @@ test('新 key 重试创建新 job，但相同证据集合收敛到同一 immutab
   let broken = true
   const store = new InMemoryPeriodicSummaryStore()
   const handler = new PeriodicLearningSummaryHandler({ async range() { return range } }, {
-    async query(input) { if (broken) throw new Error('temporary dependency'); return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
+    async querySnapshot(input) { if (broken) throw new Error('temporary dependency'); return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
     async compareSourceVersions() { return 'same' as const },
   }, store)
   const failed = await handler.dispatch(command('first'))
@@ -31,7 +31,7 @@ test('较旧 fence 的 worker 只能收敛到最新 revision，不能覆盖它',
   const store = new InMemoryPeriodicSummaryStore()
   let version = 'fence:2'
   const handler = new PeriodicLearningSummaryHandler({ async range() { return range } }, {
-    async query(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? version } },
+    async querySnapshot(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? version } },
     async compareSourceVersions({ candidate, reference }) { return candidate === reference ? 'same' as const : candidate > reference ? 'newer' as const : 'older' as const },
   }, store)
   const newJob = await handler.dispatch(command('new')); await handler.process(newJob.jobRef, now)

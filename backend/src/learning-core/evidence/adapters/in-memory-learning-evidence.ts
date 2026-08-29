@@ -101,6 +101,10 @@ export class InMemoryLearningEvidence implements LearningEvidence {
     }
   }
 
+  async querySnapshot(query: LearningEvidenceQuery) {
+    return this.query(query)
+  }
+
   async compareSourceVersions(input: { learnerRef: string; candidate: string; reference: string }) {
     const learnerId = requireCanonicalNumericLearningRef(input.learnerRef, 'student')
     const candidate = decodeLearningEvidenceSourceVersion(input.candidate, learnerId)
