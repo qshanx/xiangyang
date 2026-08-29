@@ -61,6 +61,34 @@ export type CoachLearningCommand = AskLearningCommand & {
   streamAfterEventId?: number
 }
 
+/** V1 compatibility command; the numeric route id is converted before this boundary. */
+export type RenameTutorConversationCommand = {
+  type: 'rename_tutor_conversation'
+  actor: ActorContext
+  context: CommandContext
+  conversationRef: string
+  title: string
+}
+
+/** Safe V1 compatibility projection; it is not a Prisma ChatSession row. */
+export type TutorConversationRenameOutcome = {
+  conversationRef: string
+  projectId: number | null
+  title: string | null
+  subjectId: number | null
+  subject: string | null
+  grade: string | null
+  selectedKbIds: string | null
+  selectedModelId: number | null
+  totalMessages: number
+  totalTokens: number
+  status: number
+  startedAt: string
+  endedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export type MicroAssessmentResponse = {
   questionRef: string
   answer: string
@@ -704,6 +732,7 @@ export interface LearningUnit {
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>

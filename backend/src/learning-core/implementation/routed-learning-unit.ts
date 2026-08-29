@@ -48,6 +48,8 @@ import type {
   SubmitReinforcementRecheckCommand,
   ReinforcementRecheckOutcome,
   TeachbackOutcome,
+  RenameTutorConversationCommand,
+  TutorConversationRenameOutcome,
   VariantPracticeOutcome,
 } from '../public/v1'
 import type { MicroAssessmentHandler } from './micro-assessment-handler'
@@ -103,6 +105,9 @@ export class RoutedLearningUnit implements LearningUnit {
       settle(input: { roundRef: string; idempotencyKey: string; state: 'completed' | 'failed' }): Promise<void>
     },
     private readonly reinforcementCycle?: ReinforcementCycleHandler,
+    private readonly tutorConversation?: {
+      rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
+    },
   ) {}
 
   async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
@@ -132,6 +137,7 @@ export class RoutedLearningUnit implements LearningUnit {
 
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundCorrectionCommand): Promise<CorrectionOutcome>
@@ -154,8 +160,12 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | CoachLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
-  ): Promise<LearningOutcome | CoachActionProposal | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
+    command: AskLearningCommand | CoachLearningCommand | RenameTutorConversationCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | CoachActionProposal | TutorConversationRenameOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
+    if (command.type === 'rename_tutor_conversation') {
+      if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.tutorConversation.rename(command)
+    }
     if (command.type === 'start_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.execute(command)

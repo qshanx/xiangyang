@@ -32,6 +32,7 @@ import { SpacedRetestHandler } from '../learning-core/implementation/spaced-rete
 import { SpacedRetestQuestionHandler } from '../learning-core/implementation/spaced-retest-question-handler'
 import { createPrismaSpacedRetestQuestionSource } from '../learning-core/adapters/prisma/prisma-spaced-retest-question-source'
 import { ReinforcementCycleHandler } from '../learning-core/implementation/reinforcement-cycle-handler'
+import { TutorConversationHandler } from '../learning-core/implementation/tutor-conversation-handler'
 import { PaperAssessmentHandler } from '../learning-core/implementation/paper-assessment-handler'
 import { PaperAssessmentRecoveryPump } from '../learning-core/implementation/paper-assessment-recovery-pump'
 import { PaperAssessmentConfirmationEvidenceReader } from '../learning-core/implementation/paper-assessment-confirmation-receipt-reader'
@@ -158,6 +159,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
           learningRound,
           new PrismaLearningRoundStreamJournal(prisma as any),
           new ReinforcementCycleHandler(questionSupply, questionSelectionGrader, evidence, intervention),
+          new TutorConversationHandler(prisma as any),
         )
       },
       inject: [
