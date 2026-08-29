@@ -636,6 +636,23 @@ test('教师工作台把当前授权班级作为只读名册与学情入口', ()
   assert.doesNotMatch(source, /\/teaching-review/)
 })
 
+test('教师工作台用已授权班级工作清单提供只读备课概览', () => {
+  const source = readFileSync(
+    new URL('../src/views/teacher/Dashboard.vue', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /当前班级备课工作区/)
+  assert.match(source, /v-if="worklistLoaded" class="preparation-summary"/)
+  assert.match(source, /attentionCounts\.reinforcement/)
+  assert.match(source, /attentionCounts\.teachback/)
+  assert.match(source, /stageTotals\.stableMastery/)
+  assert.match(source, /查看班级学情与备课概览/)
+  assert.doesNotMatch(source, /\/courses-admin/)
+  assert.doesNotMatch(source, /assignable-learning-scopes/)
+  assert.doesNotMatch(source, /learning-tasks\/worklist/)
+})
+
 test('家长学习报告只通过授权孩子清单和共享画像 Module 展示学习状态', () => {
   const source = readFileSync(
     new URL('../src/views/parent/Report.vue', import.meta.url),
