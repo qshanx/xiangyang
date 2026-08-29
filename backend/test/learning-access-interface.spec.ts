@@ -12,6 +12,9 @@ const UNUSED_RELATION_CHANGES = {
   change: async (): Promise<never> => {
     throw new Error('relation changes are outside this authorization test')
   },
+  unbindManaged: async (): Promise<never> => {
+    throw new Error('relation changes are outside this authorization test')
+  },
 }
 
 test('a student is authorized to read their own learner insight through the public seam', async () => {
@@ -146,6 +149,31 @@ test('parent task summary capability authorizes active guardian bindings and aud
   assert.equal((await access.authorize({ actor: { actorId: 'parent:13', role: 'parent' }, capability: 'parent_task_summary.read', learnerRef: 'student:8', context })).decision, 'deny')
   assert.deepEqual(audit.entries().map(record => (record as any).decision.decision), ['allow', 'deny'])
   assert.deepEqual(audit.entries().map(record => (record as any).query.capability), ['parent_task_summary.read', 'parent_task_summary.read'])
+})
+
+test('periodic summary reads require the current student, guardian, or teaching relation', async () => {
+  const context = { requestId: 'request:periodic-summary', correlationId: 'correlation:periodic-summary', occurredAt: '2026-08-29T08:00:00.000Z' }
+  const access = new LearningAccessHandler(new InMemoryLearningAccessRelations({
+    actors: [
+      { actorRef: 'student:8', roles: ['student'], active: true },
+      { actorRef: 'parent:12', roles: ['parent'], active: true },
+      { actorRef: 'teacher:21', roles: ['teacher'], active: true },
+    ],
+    learners: [{ learnerRef: 'student:8', active: true }],
+    guardianBindings: [{ guardianRef: 'parent:12', learnerRef: 'student:8' }],
+    teachingAssignments: [{ instructorRef: 'teacher:21', learnerRef: 'student:8', classRef: 'class:5', assignmentRole: 'head_teacher' }],
+  }), new InMemoryLearningAccessAudit(), UNUSED_RELATION_CHANGES)
+  for (const actor of [
+    { actorId: 'student:8', role: 'student' as const },
+    { actorId: 'parent:12', role: 'parent' as const },
+    { actorId: 'teacher:21', role: 'teacher' as const },
+  ]) assert.equal((await access.authorize({ actor, capability: 'periodic_learning_summary.read', learnerRef: 'student:8', context })).decision, 'allow')
+
+  const revoked = new LearningAccessHandler(new InMemoryLearningAccessRelations({
+    actors: [{ actorRef: 'parent:12', roles: ['parent'], active: true }],
+    learners: [{ learnerRef: 'student:8', active: true }],
+  }), new InMemoryLearningAccessAudit(), UNUSED_RELATION_CHANGES)
+  assert.equal((await revoked.authorize({ actor: { actorId: 'parent:12', role: 'parent' }, capability: 'periodic_learning_summary.read', learnerRef: 'student:8', context })).decision, 'deny')
 })
 
 test('a shared account parent role reads only its own guardian summary as shared_self', async () => {
@@ -419,6 +447,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
       }),
       listBoundLearners: async () => { throw new Error('not_used') },
       listAuthorizedClasses: async () => { throw new Error('not_used') },
+      listGuardianRelationManagement: async () => { throw new Error('not_used') },
     },
     {
       record: async entry => {
@@ -455,6 +484,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
         listAuthorizedLearners: async () => { throw new Error('relation details') },
         listBoundLearners: async () => { throw new Error('not_used') },
         listAuthorizedClasses: async () => { throw new Error('not_used') },
+        listGuardianRelationManagement: async () => { throw new Error('not_used') },
       },
       new InMemoryLearningAccessAudit(),
       UNUSED_RELATION_CHANGES,
@@ -469,6 +499,7 @@ test('the teacher roster audits denied actors and fails closed on dependency err
         }),
         listBoundLearners: async () => { throw new Error('not_used') },
         listAuthorizedClasses: async () => { throw new Error('not_used') },
+        listGuardianRelationManagement: async () => { throw new Error('not_used') },
       },
       { record: async () => { throw new Error('audit details') } },
       UNUSED_RELATION_CHANGES,
@@ -529,6 +560,7 @@ test('invalid requests fail before authorization dependencies are used', async (
         listAuthorizedClasses: async () => {
           throw new Error('must not list invalid requests')
         },
+        listGuardianRelationManagement: async () => { throw new Error('must not list invalid requests') },
       },
       {
         record: async () => {
@@ -632,6 +664,7 @@ test('authorization hides relationship-store failures behind the same stable una
       listAuthorizedClasses: async () => {
         throw new Error('relation query details')
       },
+      listGuardianRelationManagement: async () => { throw new Error('relation query details') },
     },
     new InMemoryLearningAccessAudit(),
     UNUSED_RELATION_CHANGES,

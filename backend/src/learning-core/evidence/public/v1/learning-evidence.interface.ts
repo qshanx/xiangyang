@@ -213,14 +213,24 @@ export type LearningEvidenceQuery = {
   idempotencyKey?: string
   behaviorTypes?: LearningEvidenceBehaviorType[]
   sourceRef?: string
+  /** Inclusive lower UTC instant for a stable evidence snapshot. */
+  occurredFrom?: string
+  /** Exclusive upper UTC instant for a stable evidence snapshot. */
+  occurredBefore?: string
+  /** Opaque, learner-bound fence returned by a prior query. */
+  throughSourceVersion?: string
   cursor?: string
   limit?: number
 }
 
 export type LearningEvidenceQueryResult = {
   records: LearningEvidenceRecord[]
+  /** Opaque committed learner stream fence for range/snapshot queries. */
+  sourceVersion?: string
   nextCursor?: string
 }
+
+export type LearningEvidenceSourceVersionOrder = 'older' | 'same' | 'newer'
 
 export interface LearningEvidenceWriter {
   record(
@@ -231,6 +241,11 @@ export interface LearningEvidenceWriter {
 
 export interface LearningEvidenceReader {
   query(query: LearningEvidenceQuery): Promise<LearningEvidenceQueryResult>
+  compareSourceVersions(input: {
+    learnerRef: string
+    candidate: string
+    reference: string
+  }): Promise<LearningEvidenceSourceVersionOrder>
 }
 
 export interface LearningEvidence extends LearningEvidenceWriter, LearningEvidenceReader {}

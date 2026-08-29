@@ -8,12 +8,30 @@ import type {
 } from '../../public/v1'
 import type { LearningEventPublisher } from '../../implementation/learning-event-outbox'
 import { InProcessLearningEvents } from '../in-process/in-process-learning-events'
-import { PrismaLearningEventOutbox } from '../prisma/prisma-learning-event-outbox'
+import type { LearningEventOutbox } from '../../implementation/learning-event-outbox'
+
+type PersistedOutbox = LearningEventOutbox & {
+  replay(query: LearningEventReplayQuery): Promise<LearningEventReplayResult>
+}
 
 /** Runtime bridge: local delivery stays lightweight while replay always reads committed Outbox rows. */
 export class PersistedLearningEvents implements LearningEvents, LearningEventPublisher {
-  constructor(private readonly live: InProcessLearningEvents, private readonly outbox: PrismaLearningEventOutbox) {}
-  subscribe<T extends LearningCoreEventType>(eventType: T, subscriber: LearningEventSubscriber<T>) { return this.live.subscribe(eventType, subscriber) }
+  private readonly restoreFailures = new Set<LearningCoreEventType>()
+  constructor(private readonly live: InProcessLearningEvents, private readonly outbox: PersistedOutbox) {}
+  subscribe<T extends LearningCoreEventType>(eventType: T, subscriber: LearningEventSubscriber<T>) {
+    const stop = this.live.subscribe(eventType, subscriber)
+    // A first subscriber makes previously parked events immediately eligible;
+    // the pump supplies the actual dispatch clock.
+    void this.restoreParked(eventType)
+    return stop
+  }
   publish(event: LearningCoreEvent) { return this.live.publish(event) }
+  hasSubscribers(eventType: LearningCoreEventType) { return this.live.hasSubscribers(eventType) }
   replay(query: LearningEventReplayQuery): Promise<LearningEventReplayResult> { return this.outbox.replay(query) }
+  /** The outbox pump / a later subscriber deterministically retries a failed restore. */
+  async retryParkedRestores() { for (const type of this.restoreFailures) await this.restoreParked(type) }
+  private async restoreParked(eventType: LearningCoreEventType) {
+    try { await this.outbox.restoreNoSubscriberEvents(eventType, new Date(0)); this.restoreFailures.delete(eventType) }
+    catch (error) { this.restoreFailures.add(eventType); process.emitWarning(`learning_event_outbox_restore_failed:${eventType}:${error instanceof Error ? error.message : String(error)}`) }
+  }
 }

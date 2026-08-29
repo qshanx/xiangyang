@@ -631,6 +631,14 @@ interface LearningProjection {
 }
 ```
 
+### PeriodicLearningSummary 阶段总结
+
+- 根 `public/v1` 新增 `PeriodicLearningSummary` 与 `PERIODIC_LEARNING_SUMMARY`；公开命令仅允许学生本人 `request_stage_summary`，返回持久 job receipt。持久化、lease、Evidence fence、revision、角色 snapshot 和 Outbox 都是 Module 私有实现。
+- `LearningAccess` capability `periodic_learning_summary.read` 使用当前关系：学生本人、有效亲子绑定家长、可证教师教学关系；`LearningProjection` 在 Source 调用前完成授权，按角色只读 student/guardian/teacher snapshot，不动态重裁剪 payload。
+- 学生 Adapter：`POST /api/student/learning-summaries/stage`（活动 job 202、终态复用 200，必须提供 `Idempotency-Key`）；`GET /api/student/learning-summaries/jobs/:jobId`；`GET /api/student/learning-summaries`；`GET /api/student/learning-summaries/:summaryRef`；`GET /api/student/learning-summaries/:summaryRef/revisions`。非本人或不存在统一不泄漏内部 job/error/payload。
+- 旧 `GET /api/student/report` 保持既有响应；本票只增加无身份、无正文的结构化访问计量，`StudyReport` 仅可由运维聚合审计，不回填或展示为新 Summary。
+- 部署顺序固定为 expand → compatible Evidence Writer → contract migration → Summary worker/HTTP；应用回退仅可回到 compatible Writer，新增表与已生成总结/快照必须保留。
+
 - `GET /api/student/learning-insight` 只接受认证上下文中带有 `student` 角色的当前用户，并据此构造同一个 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色。
 - `GET /api/student/dashboard` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_dashboard' })`，Controller 不读取 Prisma 或重算指标；返回既有 Dashboard JSON 形状。看板的 `learningIndex` 前端标签为“学习活跃度”，只由练习正确率与连续学习等活跃事实组成，不能解释为知识掌握；掌握阶段继续只读 `learner_insight`。自 P6 起 Dashboard 投影不再携带 `todayPlan`：今日学习单唯一来源是 `GET /api/student/today-learning`（LearningPlan），前端不得再从 Dashboard 聚合推导「今天学什么」。
 - `GET /api/student/study-analysis` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_study_analysis' })`，Controller 不读取 Prisma 或重算指标；返回既有 `stats/accuracyTrend/courseProgress/weakKnowledge/suggestions` JSON 形状。`weakKnowledge` 仅表示 `wrongCount > 0` 的待订正题目按学科聚合，不表达掌握。

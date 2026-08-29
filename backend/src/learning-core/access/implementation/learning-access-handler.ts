@@ -296,6 +296,7 @@ export class LearningAccessHandler implements LearningAccess {
         'guardian_wrong_question_summary.read',
         'parent_task_summary.read',
         'family_agreement.read',
+        'periodic_learning_summary.read',
         'teacher_task.cancel',
         'teacher_task.feedback.write',
         'teacher_task.note.write',
@@ -471,6 +472,7 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'parent_support.reply'
         || query.capability === 'teacher_task.follow_up.self'
         || query.capability === 'teacher_task.history.self'
+        || query.capability === 'periodic_learning_summary.read'
       )
     ) {
       return {
@@ -494,6 +496,7 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'parent_task_summary.read'
         || query.capability === 'family_agreement.read'
         || query.capability === 'teacher_task.history.guardian'
+        || query.capability === 'periodic_learning_summary.read'
       )
     ) {
       return {
@@ -536,6 +539,7 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'teacher_task.feedback.write'
         || query.capability === 'teacher_task.note.write'
         || query.capability === 'teacher_task.recovery.read'
+        || query.capability === 'periodic_learning_summary.read'
       )
       && teachingAssignments.length > 0
     ) {

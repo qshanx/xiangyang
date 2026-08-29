@@ -30,6 +30,7 @@ import type { LearnerDashboardSource } from './learner-dashboard-source'
 import type { LearnerStudyAnalysisSource } from './learner-study-analysis-source'
 import type { LearnerPracticeSource } from './learner-practice-source'
 import type { LearnerSyncPracticeSource } from './learner-sync-practice-source'
+import type { PeriodicLearningSummarySource, PeriodicSummaryAudience } from './periodic-learning-summary-source'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -42,9 +43,13 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly learnerPractice?: LearnerPracticeSource,
     private readonly learnerSyncPractice?: LearnerSyncPracticeSource,
     private readonly guardianWrongQuestionSummary?: GuardianWrongQuestionSummarySource,
+    private readonly periodicSummary?: PeriodicLearningSummarySource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
+    if (query.view === 'periodic_learning_summary_history') return this.readPeriodicHistory(query)
+    if (query.view === 'periodic_learning_summary_detail') return this.readPeriodicDetail(query)
+    if (query.view === 'periodic_learning_summary_revisions') return this.readPeriodicRevisions(query)
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
@@ -54,6 +59,41 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'learner_sync_practice') return this.readLearnerSyncPractice(query)
     return this.readLearnerInsight(query)
   }
+
+  private async readPeriodicHistory(query: Extract<LearningProjectionQuery, { view: 'periodic_learning_summary_history' }>) {
+    const { decision, audience, scope } = await this.authorizePeriodic(query)
+    const limit = query.limit ?? 20
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new LearningCoreError('invalid_command', '阶段总结分页参数无效')
+    const result = await this.requirePeriodicSummary().history({ learnerRef: query.learnerRef, audience, ...(query.cursor ? { cursor: query.cursor } : {}), limit })
+    return { view: 'periodic_learning_summary_history' as const, scope, learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, items: result.items, nextCursor: result.nextCursor }
+  }
+
+  private async readPeriodicDetail(query: Extract<LearningProjectionQuery, { view: 'periodic_learning_summary_detail' }>) {
+    const { decision, audience, scope } = await this.authorizePeriodic(query)
+    const summary = await this.requirePeriodicSummary().detail({ learnerRef: query.learnerRef, audience, summaryRef: query.summaryRef })
+    if (!summary) throw new LearningCoreError('not_found', '阶段总结不存在')
+    return { view: 'periodic_learning_summary_detail' as const, scope, learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, summary }
+  }
+
+  private async readPeriodicRevisions(query: Extract<LearningProjectionQuery, { view: 'periodic_learning_summary_revisions' }>) {
+    const { decision, audience, scope } = await this.authorizePeriodic(query)
+    const revisions = await this.requirePeriodicSummary().revisions({ learnerRef: query.learnerRef, audience, summaryRef: query.summaryRef })
+    if (!revisions) throw new LearningCoreError('not_found', '阶段总结不存在')
+    return { view: 'periodic_learning_summary_revisions' as const, scope, learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, revisions }
+  }
+
+  private async authorizePeriodic(query: Extract<LearningProjectionQuery, { view: 'periodic_learning_summary_history' | 'periodic_learning_summary_detail' | 'periodic_learning_summary_revisions' }>) {
+    if (!['student', 'parent', 'teacher'].includes(query.actor.role) || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role) || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt) || (query.view !== 'periodic_learning_summary_history' && !/^periodic-learning-summary:[A-Za-z0-9-][A-Za-z0-9:_-]{0,158}$/.test(query.summaryRef))) throw new LearningCoreError('invalid_command', '阶段总结查询无效')
+    let decision: AuthorizationDecision
+    try { decision = await this.access.authorize({ actor: query.actor, capability: 'periodic_learning_summary.read', learnerRef: query.learnerRef, context: query.context }) } catch { throw new LearningCoreError('dependency_unavailable', '阶段总结授权暂时不可用') }
+    if (decision.decision === 'deny' || decision.capability !== 'periodic_learning_summary.read' || decision.learnerRef !== query.learnerRef || !decision.auditRef.trim()) throw new LearningCoreError('forbidden', '阶段总结未获授权')
+    const audience: PeriodicSummaryAudience = query.actor.role === 'student' ? 'student' : query.actor.role === 'parent' ? 'guardian' : 'teacher'
+    const scope = decision.projectionScope
+    if ((audience === 'student' && scope !== 'learner_full') || (audience === 'guardian' && scope !== 'guardian_summary') || (audience === 'teacher' && scope !== 'instructor_summary')) throw new LearningCoreError('forbidden', '阶段总结授权范围无效')
+    return { decision, audience, scope }
+  }
+
+  private requirePeriodicSummary(): PeriodicLearningSummarySource { if (!this.periodicSummary) throw new LearningCoreError('dependency_unavailable', '阶段总结模块暂时不可用'); return this.periodicSummary }
 
   private async readGuardianWrongQuestionSummary(
     query: GuardianWrongQuestionSummaryProjectionQuery,

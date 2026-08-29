@@ -1,11 +1,11 @@
-import type { LearningCoreEvent } from '../../public/v1'
+import type { LearningCoreEvent, LearningCoreEventType } from '../../public/v1'
 import type {
   LearningEventOutbox,
   PendingLearningEvent,
 } from '../../implementation/learning-event-outbox'
 
 type StoredEvent = PendingLearningEvent & {
-  status: 'pending' | 'published'
+  status: 'pending' | 'published' | 'parked_no_subscriber'
   availableAt: Date
   publishedAt?: Date
   lastError?: string
@@ -50,5 +50,21 @@ export class InMemoryLearningEventOutbox implements LearningEventOutbox {
     stored.attempts++
     stored.lastError = error
     stored.availableAt = availableAt
+  }
+
+  async parkNoSubscriber(eventId: string, parkedAt: Date): Promise<void> {
+    const stored = this.events.find(item => item.event.eventId === eventId)
+    if (!stored || stored.status !== 'pending') return
+    stored.status = 'parked_no_subscriber'
+    stored.availableAt = parkedAt
+    stored.lastError = undefined
+  }
+
+  async restoreNoSubscriberEvents(eventType: LearningCoreEventType, availableAt: Date): Promise<void> {
+    for (const stored of this.events) {
+      if (stored.status !== 'parked_no_subscriber' || stored.event.eventType !== eventType) continue
+      stored.status = 'pending'
+      stored.availableAt = availableAt
+    }
   }
 }

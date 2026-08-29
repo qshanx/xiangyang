@@ -2,6 +2,7 @@ import type {
   LearningEventOutbox,
   LearningEventPublisher,
 } from './learning-event-outbox'
+import { parksWithoutSubscriber } from './learning-event-outbox'
 
 export type DispatchPendingLearningEvents = {
   now: Date
@@ -26,6 +27,10 @@ export class LearningEventOutboxDispatcher {
     let published = 0
     let failed = 0
     for (const item of pending) {
+      if (parksWithoutSubscriber(item.event.eventType) && !this.publisher.hasSubscribers(item.event.eventType)) {
+        await this.outbox.parkNoSubscriber(item.event.eventId, input.now)
+        continue
+      }
       try {
         await this.publisher.publish(item.event)
         await this.outbox.markPublished(item.event.eventId, input.now)

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, HttpException, Inject } from '@nestjs/common'
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Res, UseInterceptors, UploadedFile, BadRequestException, ConflictException, HttpException, Inject, Logger } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { Public } from '../auth/decorators/public.decorator'
 import { Response } from 'express'
@@ -61,6 +61,7 @@ const chatStorage = diskStorage({
 @ActiveRole('student')
 @Controller('student')
 export class StudentController {
+  private readonly logger = new Logger(StudentController.name)
   constructor(
     private readonly service: StudentService,
     private readonly wrongQuestionAiAnalysis: StudentWrongQuestionAiAnalysisService,
@@ -395,6 +396,8 @@ export class StudentController {
 
   @Get('report')
   getReport(@Req() req: any) {
+    // Retirement evidence only: no report content or learner identity enters this metric.
+    this.logger.log(JSON.stringify({ metric: 'legacy_study_report.read', route: 'student/report' }))
     return this.service.getReport(req.user.id)
   }
 

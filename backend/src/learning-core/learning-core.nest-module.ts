@@ -13,6 +13,7 @@ import { LearningPlanNestModule } from './plan/learning-plan.nest-module'
 import { ParentTaskSummaryNestModule } from './parent-task-summary/parent-task-summary.nest-module'
 import { LearningRoundNestModule } from './round/learning-round.nest-module'
 import { LearningAssetNestModule } from './learning-asset/learning-asset.nest-module'
+import { PeriodicLearningSummaryNestModule } from './periodic-summary/periodic-learning-summary.nest-module'
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { LearningAssetNestModule } from './learning-asset/learning-asset.nest-mo
     ParentTaskSummaryNestModule,
     LearningRoundNestModule,
     LearningAssetNestModule,
+    PeriodicLearningSummaryNestModule,
   ],
   exports: [
     LearningAccessNestModule,
@@ -45,6 +47,7 @@ import { LearningAssetNestModule } from './learning-asset/learning-asset.nest-mo
     ParentTaskSummaryNestModule,
     LearningRoundNestModule,
     LearningAssetNestModule,
+    PeriodicLearningSummaryNestModule,
   ],
 })
 export class LearningCoreNestModule {}
