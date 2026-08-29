@@ -45,7 +45,7 @@ test('the teacher assignable-scope Adapter delegates only the trusted identity, 
     limit: 20,
     query: '分数',
   }, {
-    user: { id: 21, roles: ['teacher'] },
+    user: { id: 21, roles: ['teacher'], activeRole: 'teacher' },
     headers: {
       'x-request-id': 'request-assignable-scope-1',
       'x-correlation-id': 'correlation-assignable-scope-1',
@@ -97,14 +97,43 @@ test('the teacher assignable-scope Adapter rejects a non-teacher before reading 
   } as unknown as ContentCatalog
 
   await assert.rejects(
-    () => controller(contentCatalog).list(5, {}, { user: { id: 3, roles: ['parent'] }, headers: {} }),
+    () => controller(contentCatalog).list(5, {}, { user: { id: 3, roles: ['parent'], activeRole: 'parent' }, headers: {} }),
     (error: unknown) => error instanceof HttpException
       && (error as HttpException).getStatus() === 403
       && assert.deepEqual((error as HttpException).getResponse(), {
         code: 'forbidden',
-        message: '仅教师可读取可发布学习范围',
+        message: '仅当前教师身份可读取可发布学习范围',
       }) === undefined,
   )
+  assert.equal(reads, 0)
+})
+
+test('the teacher assignable-scope Adapter rejects a teacher membership with another active role before reading ContentCatalog', async () => {
+  let reads = 0
+  const contentCatalog = {
+    listTeacherAssignableScopes: async () => { reads += 1; throw new Error('must_not_read') },
+  } as unknown as ContentCatalog
+
+  await assert.rejects(
+    () => controller(contentCatalog).list(5, {}, { user: { id: 21, roles: ['teacher', 'parent'], activeRole: 'parent' }, headers: {} }),
+    (error: unknown) => error instanceof HttpException && (error as HttpException).getStatus() === 403,
+  )
+  assert.equal(reads, 0)
+})
+
+test('the teacher assignable-scope Adapter rejects unknown and malformed query values before reading ContentCatalog', async () => {
+  let reads = 0
+  const contentCatalog = {
+    listTeacherAssignableScopes: async () => { reads += 1; throw new Error('must_not_read') },
+  } as unknown as ContentCatalog
+  const request = { user: { id: 21, roles: ['teacher'], activeRole: 'teacher' }, headers: {} }
+
+  for (const query of [{ unexpected: 'value' }, { limit: '0' }, { cursor: ['not', 'opaque'] }]) {
+    await assert.rejects(
+      () => controller(contentCatalog).list(5, query, request),
+      (error: unknown) => error instanceof HttpException && (error as HttpException).getStatus() === 400,
+    )
+  }
   assert.equal(reads, 0)
 })
 
@@ -123,7 +152,7 @@ for (const [code, status] of [
     } as unknown as ContentCatalog
 
     await assert.rejects(
-      () => controller(contentCatalog).list(5, {}, { user: { id: 21, roles: ['teacher'] }, headers: {} }),
+      () => controller(contentCatalog).list(5, {}, { user: { id: 21, roles: ['teacher'], activeRole: 'teacher' }, headers: {} }),
       (error: unknown) => error instanceof HttpException
         && (error as HttpException).getStatus() === status
         && assert.deepEqual((error as HttpException).getResponse(), { code, message: `stable ${code}` }) === undefined,
