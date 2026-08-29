@@ -25,9 +25,18 @@ import { PeriodicLearningSummaryNestModule } from '../periodic-summary/periodic-
 import { PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, type PeriodicSummaryStudentNotifications } from '../periodic-summary/public/v1'
 import { InterventionNestModule } from '../intervention/intervention.nest-module'
 import { INTERVENTION, type Intervention } from '../public/v1'
+import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
+import { LearningCalendarPolicyNestModule } from '../plan/learning-calendar-policy.nest-module'
+import { LearnerActivityTimelineSource } from './implementation/learner-activity-timeline-source'
+import {
+  LEARNING_CALENDAR_POLICY,
+  LEARNING_EVIDENCE_READER,
+  type LearningCalendarPolicy,
+  type LearningEvidenceReader,
+} from '../public/v1'
 
 @Module({
-  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule],
+  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningCalendarPolicyNestModule],
   providers: [
     {
       provide: PrismaLearningProjectionFreshness,
@@ -66,6 +75,11 @@ import { INTERVENTION, type Intervention } from '../public/v1'
     },
     { provide: PrismaPeriodicLearningSummarySource, useFactory: (prisma: PrismaClient) => new PrismaPeriodicLearningSummarySource(prisma as any), inject: ['PRISMA'] },
     {
+      provide: LearnerActivityTimelineSource,
+      useFactory: (evidence: LearningEvidenceReader, calendar: LearningCalendarPolicy) => new LearnerActivityTimelineSource(evidence, calendar),
+      inject: [LEARNING_EVIDENCE_READER, LEARNING_CALENDAR_POLICY],
+    },
+    {
       provide: LearningProjectionHandler,
       useFactory: (
         access: LearningAccess,
@@ -82,7 +96,8 @@ import { INTERVENTION, type Intervention } from '../public/v1'
         collaboration: CollaborationReminder,
         periodicNotifications: PeriodicSummaryStudentNotifications,
         intervention: Intervention,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention),
+        activity: LearnerActivityTimelineSource,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -98,6 +113,7 @@ import { INTERVENTION, type Intervention } from '../public/v1'
         COLLABORATION_REMINDER,
         PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS,
         INTERVENTION,
+        LearnerActivityTimelineSource,
       ],
     },
     {

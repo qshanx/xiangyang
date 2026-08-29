@@ -75,6 +75,16 @@ export type LearnerSyncPracticeProjectionQuery = {
   context: LearningAccessContext
 }
 
+/** Minimal read-only activity timeline. Identity/detail/calendar wait for the #45 index migration. */
+export type LearnerActivityTimelineProjectionQuery = {
+  view: 'learner_activity_timeline'
+  actor: ActorContext
+  learnerRef: string
+  filter: 'all' | 'practice'
+  limit?: number
+  context: LearningAccessContext
+}
+
 export type GuardianLearningOverviewProjectionQuery = {
   view: 'guardian_learning_overview'
   actor: ActorContext
@@ -115,6 +125,7 @@ export type LearningProjectionQuery =
   | LearnerStudyAnalysisProjectionQuery
   | LearnerPracticeProjectionQuery
   | LearnerSyncPracticeProjectionQuery
+  | LearnerActivityTimelineProjectionQuery
   | GuardianLearningOverviewProjectionQuery
   | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
@@ -193,6 +204,25 @@ export type LearnerSyncPracticeProjection = {
   learnerRef: string
   accessAuditRef: string
   courses: LearnerSyncPracticeCourse[]
+}
+
+export type LearnerActivityTimelineItem = {
+  kind: 'ai_learning' | 'lesson' | 'practice' | 'correction' | 'teachback' | 'retest' | 'task' | 'other'
+  occurredAt: string
+  localDate: string
+  title: string
+  summary: string
+  detailStatus: 'summary_only' | 'not_applicable'
+}
+
+export type LearnerActivityTimelineProjection = {
+  view: 'learner_activity_timeline'
+  scope: 'learner_full'
+  learnerRef: string
+  accessAuditRef: string
+  timezone: string
+  freshness: 'current'
+  items: LearnerActivityTimelineItem[]
 }
 
 export type GuardianKnowledgePointProjection = Pick<
@@ -287,6 +317,7 @@ export type LearningProjectionResult =
   | LearnerStudyAnalysisProjection
   | LearnerPracticeProjection
   | LearnerSyncPracticeProjection
+  | LearnerActivityTimelineProjection
   | GuardianSummaryProjection
   | InstructorSummaryProjection
   | GuardianLearningOverviewProjection

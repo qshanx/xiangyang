@@ -112,3 +112,16 @@ test('the student projection HTTP Adapter rejects a non-student before reading a
   )
   assert.equal(readCount, 0)
 })
+
+test('the student activity HTTP Adapter accepts only the canonical timeline query and hides audit metadata', async () => {
+  const queries: LearningProjectionQuery[] = []
+  const controller = new StudentLearningProjectionController({ read: async query => {
+    queries.push(query)
+    return { view: 'learner_activity_timeline', scope: 'learner_full', learnerRef: 'student:8', accessAuditRef: 'learning-access-audit:hidden', timezone: 'Asia/Shanghai', freshness: 'current', items: [{ kind: 'lesson', occurredAt: '2026-08-29T01:00:00.000Z', localDate: '2026-08-29', title: '完成课时学习', summary: '已完成 15 分钟学习', detailStatus: 'not_applicable' }] }
+  } } as LearningProjection)
+  const result = await controller.getLearningActivity({ view: 'timeline', filter: 'all', limit: '20' }, { user: { id: 8, activeRole: 'student' }, headers: { 'x-request-id': 'request:activity', 'x-correlation-id': 'correlation:activity' } })
+  assert.deepEqual(result, { schemaVersion: 1, view: 'timeline', filter: 'all', timezone: 'Asia/Shanghai', freshness: 'current', items: [{ kind: 'lesson', occurredAt: '2026-08-29T01:00:00.000Z', localDate: '2026-08-29', title: '完成课时学习', summary: '已完成 15 分钟学习', detailStatus: 'not_applicable' }] })
+  assert.equal(queries[0].view, 'learner_activity_timeline')
+  await assert.rejects(() => controller.getLearningActivity({ view: 'calendar' }, { user: { id: 8, activeRole: 'student' }, headers: {} }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.getLearningActivity({ view: 'timeline' }, { user: { id: 8, activeRole: 'parent', roles: ['student'] }, headers: {} }), (error: unknown) => error instanceof HttpException && error.getStatus() === 403)
+})
