@@ -89,8 +89,12 @@ test('calendar resource rejects non-parent and 401/403, appends pages, then fail
 
 function tick() { return new Promise(resolve => setImmediate(resolve)) }
 
-test('Dashboard keeps the historical calendar as a true secondary view', () => {
+test('Dashboard only keeps the authorized future calendar preview', () => {
   const source = readFileSync(new URL('../src/views/parent/Dashboard.vue', import.meta.url), 'utf8')
-  assert.match(source, /v-if="!calendar\.open && overview\.tasks\.length"/)
-  assert.match(source, /v-else-if="!calendar\.open" class="inline-empty">未来 7 天没有待办任务/)
+  assert.match(source, /getParentLearningCalendarFuture/)
+  assert.doesNotMatch(source, /getParentLearningCalendar\b(?!Future)/)
+  assert.doesNotMatch(source, /getChildLearningOverview/)
+  assert.doesNotMatch(source, /sendTaskReminder|latestScore|v-html/)
+  assert.match(source, /activeRole !== 'parent'[\s\S]*childResource\.clear\(\)/)
+  assert.match(source, /previousActiveRole !== 'parent'\) childResource\.refresh\(\)/)
 })
