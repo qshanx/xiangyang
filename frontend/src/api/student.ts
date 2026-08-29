@@ -158,3 +158,11 @@ export function getGrades() {
 export function changePassword(data: { oldPassword: string; newPassword: string }) {
   return request.post('/student/change-password', data)
 }
+
+export function getPeriodicSummaryNotifications() {
+  return request.get('/student/periodic-summary-notifications')
+}
+
+export function markPeriodicSummaryNotificationRead(notificationRef: string) {
+  return request.post(`/student/periodic-summary-notifications/${notificationRef}/read`)
+}
