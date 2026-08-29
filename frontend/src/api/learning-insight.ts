@@ -2,5 +2,5 @@ import request from './request'
 import { createLearningInsightHttpAdapter } from '@/modules/learning-insight'
 
 export const learningInsightHttpAdapter = createLearningInsightHttpAdapter(
-  path => request.get<unknown, { data: unknown }>(path),
+  (path, options) => request.get<unknown, { data: unknown }>(path, { signal: options?.signal }),
 )

@@ -1,6 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 import { setupGuards } from './guard'
+import { useAuthStore } from '@/stores/auth'
+
+function teacherOnly() {
+  const activeRole = useAuthStore().activeRole
+  if (activeRole === 'teacher') return true
+  if (activeRole === 'parent') return { name: 'ParentDashboard' }
+  if (activeRole === 'student') return { name: 'StudentDashboard' }
+  return { name: 'TeacherDashboard' }
+}
 
 const routes: RouteRecordRaw[] = [
   // ═══════════════ 官网 ═══════════════
@@ -111,7 +120,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理' } },
       { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理' } },
       // 教学管理
-      { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生管理' } },
+      { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), beforeEnter: teacherOnly, meta: { title: '学生名册', roles: ['teacher'] } },
       { path: 'classes', name: 'TeacherClasses', component: () => import('@/views/teacher/Classes.vue'), meta: { title: '班级管理' } },
       { path: 'projects', name: 'TeacherProjects', component: () => import('@/views/teacher/Projects.vue'), meta: { title: '教学项目' } },
       // AI 中心
