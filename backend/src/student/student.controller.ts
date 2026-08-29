@@ -147,8 +147,19 @@ export class StudentController {
 
   @Patch('chat-sessions/:id')
   async updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateChatSessionDto, @Req() req: any) {
-    if (dto.kbIds !== undefined || dto.title === undefined) return this.chatSessions!.update(id, req.user.id, dto)
+    if (dto.kbIds === undefined && dto.title === undefined) return this.chatSessions!.update(id, req.user.id, dto)
     try {
+      if (dto.kbIds !== undefined) {
+        const outcome = await this.learningUnit.execute({
+          type: 'update_tutor_conversation_context',
+          actor: { actorId: `student:${req.user.id}`, role: 'student' },
+          context: learningCoreCommandHttpContext(req),
+          conversationRef: `student-v1:${id}`,
+          ...(dto.title !== undefined ? { title: dto.title } : {}),
+          knowledgeBaseRefs: dto.kbIds.filter(kbId => kbId > 0).map(kbId => `knowledge-base:${kbId}`),
+        })
+        return this.toLegacyRenamedSession(id, req.user.id, outcome)
+      }
       const outcome = await this.learningUnit.execute({
         type: 'rename_tutor_conversation',
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
@@ -158,6 +169,14 @@ export class StudentController {
       })
       return this.toLegacyRenamedSession(id, req.user.id, outcome)
     } catch (error) {
+      if (error instanceof LearningCoreError
+        && error.code === 'invalid_state'
+        && error.details?.compatibilityCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
+        throw new ConflictException({
+          code: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+          message: error.message,
+        })
+      }
       throwLearningCoreHttpException(error)
     }
   }

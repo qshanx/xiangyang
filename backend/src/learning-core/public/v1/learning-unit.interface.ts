@@ -70,6 +70,16 @@ export type RenameTutorConversationCommand = {
   title: string
 }
 
+/** V1 compatibility command; title and knowledge-base context change atomically when both are present. */
+export type UpdateTutorConversationContextCommand = {
+  type: 'update_tutor_conversation_context'
+  actor: ActorContext
+  context: CommandContext
+  conversationRef: string
+  title?: string
+  knowledgeBaseRefs: string[]
+}
+
 /** Safe V1 compatibility projection; it is not a Prisma ChatSession row. */
 export type TutorConversationRenameOutcome = {
   conversationRef: string
@@ -853,6 +863,7 @@ export interface LearningUnit {
   execute(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
   execute(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome>
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
+  execute(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome>
   execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>

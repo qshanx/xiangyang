@@ -515,6 +515,144 @@ test('the V1 POST adapter routes creation through LearningUnit and restores the 
   })
 })
 
+test('TutorConversation atomically updates a message-free V1 title and normalized authorized KB context', async () => {
+  const sessionQueries: any[] = []
+  let accessInput: any = null
+  let updateManyArgs: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async (args: any) => {
+        sessionQueries.push(args)
+        return sessionQueries.length === 1
+          ? { ...row('旧标题'), totalMessages: 0, _count: { messages: 0 } }
+          : { ...row('新标题'), totalMessages: 0, selectedKbIds: '[62,73]' }
+      },
+      update: async () => assert.fail('a changed KB context must use compare-and-set'),
+      updateMany: async (args: any) => { updateManyArgs = args; return { count: 1 } },
+    },
+  }, undefined, undefined, {
+    filterActiveAccessible: async (input: any) => {
+      accessInput = input
+      return ['knowledge-base:73', 'knowledge-base:62']
+    },
+  })
+
+  const outcome = await handler.updateContext({
+    type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'scope-1', idempotencyKey: 'scope-1', correlationId: 'scope-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+    conversationRef: 'student-v1:41', title: '新标题', knowledgeBaseRefs: ['knowledge-base:73', 'knowledge-base:62', 'knowledge-base:73'],
+  })
+
+  assert.deepEqual(sessionQueries, [
+    { where: { id: 41, userId: 8 }, include: { _count: { select: { messages: true } } } },
+    { where: { id: 41, userId: 8 } },
+  ])
+  assert.deepEqual(accessInput, { actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:62', 'knowledge-base:73'] })
+  assert.deepEqual(updateManyArgs, {
+    where: { id: 41, userId: 8, totalMessages: 0, selectedKbIds: '[73]', messages: { none: {} } },
+    data: { title: '新标题', selectedKbIds: '[62,73]' },
+  })
+  assert.equal(outcome.title, '新标题')
+})
+
+test('TutorConversation blocks an in-place KB change whenever the conversation has a message', async () => {
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => ({ ...row(), totalMessages: 0, _count: { messages: 1 } }),
+      update: async () => assert.fail('a message-bearing context must not update'),
+      updateMany: async () => assert.fail('a message-bearing context must not compare-and-set'),
+    },
+  }, undefined, undefined, {
+    filterActiveAccessible: async () => ['knowledge-base:73'],
+  })
+
+  await assert.rejects(
+    () => handler.updateContext({
+      type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
+      context: { requestId: 'scope-2', idempotencyKey: 'scope-2', correlationId: 'scope-2', occurredAt: '2026-08-30T00:00:00.000Z' },
+      conversationRef: 'student-v1:41', knowledgeBaseRefs: ['knowledge-base:73'],
+    }),
+    (error: unknown) => error instanceof LearningCoreError
+      && error.code === 'invalid_state'
+      && error.details?.compatibilityCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+  )
+})
+
+test('TutorConversation keeps a same empty KB scope compatible after messages exist', async () => {
+  let updateArgs: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => ({ ...row('旧标题'), selectedKbIds: null, totalMessages: 2, _count: { messages: 2 } }),
+      update: async (args: any) => {
+        updateArgs = args
+        return { ...row('新标题'), selectedKbIds: '[]', totalMessages: 2 }
+      },
+    },
+  })
+
+  const outcome = await handler.updateContext({
+    type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'scope-2b', idempotencyKey: 'scope-2b', correlationId: 'scope-2b', occurredAt: '2026-08-30T00:00:00.000Z' },
+    conversationRef: 'student-v1:41', title: '新标题', knowledgeBaseRefs: [],
+  })
+
+  assert.deepEqual(updateArgs, { where: { id: 41 }, data: { title: '新标题', selectedKbIds: '[]' } })
+  assert.equal(outcome.title, '新标题')
+})
+
+test('the V1 PATCH adapter preserves an atomic title and KB context update', async () => {
+  const commands: any[] = []
+  const learningUnit: any = {
+    execute: async (command: any) => {
+      commands.push(command)
+      return { ...row('新标题'), selectedKbIds: '[62,73]' }
+    },
+    async *stream() {},
+  }
+  const legacySessions = { update: async () => assert.fail('KB context update must not reach StudentChatSessionService') }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any, undefined, legacySessions as any)
+  const result = await controller.updateSession(41, { title: '新标题', kbIds: [73, -1, 62, 73] }, {
+    user: { id: 8 }, headers: { 'x-request-id': 'scope-3', 'idempotency-key': 'scope-3', 'x-correlation-id': 'scope-3' },
+  })
+
+  assert.deepEqual(commands[0], {
+    type: 'update_tutor_conversation_context', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'scope-3', idempotencyKey: 'scope-3', correlationId: 'scope-3', occurredAt: commands[0].context.occurredAt },
+    conversationRef: 'student-v1:41', title: '新标题', knowledgeBaseRefs: ['knowledge-base:73', 'knowledge-base:62', 'knowledge-base:73'],
+  })
+  assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
+  assert.equal(result.title, '新标题')
+  assert.equal(result.selectedKbIds, '[62,73]')
+})
+
+test('the V1 PATCH adapter restores the legacy KB switch conflict envelope', async () => {
+  const learningUnit: any = {
+    execute: async () => {
+      throw new LearningCoreError('invalid_state', '切换知识库需要新建对话，旧对话记录将保留', {
+        compatibilityCode: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+      })
+    },
+    async *stream() {},
+  }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+
+  await assert.rejects(
+    () => controller.updateSession(41, { kbIds: [73] }, {
+      user: { id: 8 }, headers: { 'x-request-id': 'scope-4', 'idempotency-key': 'scope-4', 'x-correlation-id': 'scope-4' },
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error && 'getStatus' in error)
+      const conflict = error as any
+      assert.equal(conflict.getStatus(), 409)
+      assert.deepEqual(conflict.getResponse(), {
+        code: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+        message: '切换知识库需要新建对话，旧对话记录将保留',
+      })
+      return true
+    },
+  )
+})
+
 test('TutorConversation changes a model only for the owning student and an eligible model', async () => {
   let sessionQuery: any = null
   let modelQuery: any = null

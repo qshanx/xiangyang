@@ -51,6 +51,7 @@ import type {
   CloseTutorConversationCommand,
   CreateTutorConversationCommand,
   SetTutorConversationModelCommand,
+  UpdateTutorConversationContextCommand,
   TutorConversationCloseOutcome,
   TutorConversationCreateOutcome,
   TutorConversationModelOutcome,
@@ -121,6 +122,7 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly tutorConversation?: {
       create(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
       setModel(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome>
+      updateContext(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome>
       listModels(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
       rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
       close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
@@ -175,6 +177,7 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
   execute(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome>
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
+  execute(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome>
   execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
@@ -198,7 +201,7 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | CloseTutorConversationCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
   ): Promise<LearningOutcome | CoachActionProposal | TutorConversationCreateOutcome | TutorConversationModelOutcome | TutorConversationRenameOutcome | TutorConversationCloseOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
     if (command.type === 'create_tutor_conversation') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
@@ -211,6 +214,10 @@ export class RoutedLearningUnit implements LearningUnit {
     if (command.type === 'rename_tutor_conversation') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
       return this.tutorConversation.rename(command)
+    }
+    if (command.type === 'update_tutor_conversation_context') {
+      if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.tutorConversation.updateContext(command)
     }
     if (command.type === 'close_tutor_conversation') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
