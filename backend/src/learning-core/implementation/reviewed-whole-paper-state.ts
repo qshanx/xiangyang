@@ -26,6 +26,8 @@ export type ReviewedWholePaperAttemptState = {
   activeRevision: number
 }
 
+export type ReviewedWholePaperAttemptCreation = Omit<ReviewedWholePaperAttemptState, 'state' | 'attemptVersion' | 'activeRevision'>
+
 export type ReviewedWholePaperSnapshotBinding = {
   snapshotRef: string
   snapshotVersion: number
@@ -91,6 +93,23 @@ export function decodeReviewedWholePaperAttempt(value: unknown): ReviewedWholePa
     throw new Error('reviewed_whole_paper_state_invalid')
   }
   return value as ReviewedWholePaperAttemptState
+}
+
+/** The only valid initial state for a newly persisted #110 attempt. */
+export function createReviewedWholePaperAttempt(value: ReviewedWholePaperAttemptCreation): ReviewedWholePaperAttemptState {
+  return decodeReviewedWholePaperAttempt({ ...value, state: 'created', attemptVersion: 1, activeRevision: 0 })
+}
+
+export function sameReviewedWholePaperAttemptCreation(current: ReviewedWholePaperAttemptState, created: ReviewedWholePaperAttemptState): boolean {
+  return current.attemptRef === created.attemptRef
+    && current.operatorRef === created.operatorRef
+    && current.privacyOwnerRef === created.privacyOwnerRef
+    && current.learnerRef === created.learnerRef
+    && current.classRef === created.classRef
+    && current.bindingRef === created.bindingRef
+    && current.courseRef === created.courseRef
+    && current.assetRef === created.assetRef
+    && current.assetContentHash === created.assetContentHash
 }
 
 /** Defensive boundary for a future Prisma store. Invalid persisted state fails closed. */

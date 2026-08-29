@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../public/v1/errors'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
-import type { ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef } from './reviewed-whole-paper-state'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
+import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef } from './reviewed-whole-paper-state'
 
 export type ReviewedWholePaperTeacherActor = {
   actorId: string
@@ -10,6 +10,14 @@ export type ReviewedWholePaperTeacherActor = {
 export type ReviewedWholePaperReadDraftInput = {
   actor: ReviewedWholePaperTeacherActor
   attemptRef: string
+}
+
+/**
+ * The upstream server-owned intake/orchestrator creates attemptRef and reuses it
+ * for retries. This is not a role HTTP DTO.
+ */
+export type ReviewedWholePaperCreateAttemptInput = Omit<ReviewedWholePaperAttemptCreation, 'operatorRef' | 'privacyOwnerRef'> & {
+  actor: ReviewedWholePaperTeacherActor
 }
 
 /**
@@ -36,6 +44,21 @@ export type ReviewedWholePaperReservePublicationInput = {
 /** Private #110 use-case owner. It is deliberately not a root public/v1 API. */
 export class ReviewedWholePaperHandler {
   constructor(private readonly store: ReviewedWholePaperStore) {}
+
+  async createAttempt(input: ReviewedWholePaperCreateAttemptInput): Promise<ReviewedWholePaperCreateAttemptResult> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    return this.store.createAttempt({
+      attemptRef: this.attemptRefOf(input.attemptRef),
+      operatorRef: privacyOwnerRef,
+      privacyOwnerRef,
+      learnerRef: input.learnerRef,
+      classRef: input.classRef,
+      bindingRef: input.bindingRef,
+      courseRef: input.courseRef,
+      assetRef: input.assetRef,
+      assetContentHash: input.assetContentHash,
+    })
+  }
 
   async readDraft(input: ReviewedWholePaperReadDraftInput): Promise<ReviewedWholePaperAggregate> {
     return this.ownedDraft(input.attemptRef, this.ownerOf(input.actor))
@@ -80,6 +103,13 @@ export class ReviewedWholePaperHandler {
       throw this.notFound()
     }
     return (actor as { actorId: ReviewedWholePaperTeacherRef }).actorId
+  }
+
+  private attemptRefOf(value: unknown): string {
+    if (typeof value !== 'string' || !/^reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)) {
+      throw new LearningCoreError('invalid_command', '整卷批改引用无效')
+    }
+    return value
   }
 
   private notFound() {

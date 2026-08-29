@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
-import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperPublicationReservation } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation } from '../../implementation/reviewed-whole-paper-store'
 import {
+  createReviewedWholePaperAttempt,
   decodeReviewedWholePaperAttempt,
   decodeReviewedWholePaperItem,
   decodeReviewedWholePaperPublicationReceipt,
   decodeReviewedWholePaperRevision,
+  sameReviewedWholePaperAttemptCreation,
   type ReviewedWholePaperAttemptState,
   type ReviewedWholePaperItemState,
   type ReviewedWholePaperRevisionState,
@@ -18,7 +20,7 @@ type ReceiptRow = any
 
 type Transaction = {
   $executeRawUnsafe(query: string, ...values: unknown[]): Promise<unknown>
-  reviewedWholePaperAttempt: { findUnique(args: any): Promise<AttemptRow | null>, updateMany(args: any): Promise<{ count: number }> }
+  reviewedWholePaperAttempt: { findUnique(args: any): Promise<AttemptRow | null>, create(args: any): Promise<AttemptRow>, updateMany(args: any): Promise<{ count: number }> }
   reviewedWholePaperItem: { findMany(args: any): Promise<ItemRow[]>, updateMany(args: any): Promise<{ count: number }>, upsert(args: any): Promise<ItemRow> }
   reviewedWholePaperRevision: { findFirst(args: any): Promise<RevisionRow | null>, findMany(args: any): Promise<RevisionRow[]>, create(args: any): Promise<RevisionRow> }
   reviewedWholePaperPublicationReceipt: { findFirst(args: any): Promise<ReceiptRow | null>, create(args: any): Promise<ReceiptRow> }
@@ -29,6 +31,32 @@ type PrismaStore = Transaction & { $transaction<T>(work: (transaction: Transacti
 /** Prisma implementation for the private #110 owner only. It exposes no rows or snapshots. */
 export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
   constructor(private readonly prisma: PrismaStore) {}
+
+  async createAttempt(input: Parameters<ReviewedWholePaperStore['createAttempt']>[0]): Promise<ReviewedWholePaperCreateAttemptResult> {
+    const created = createReviewedWholePaperAttempt(input)
+    try {
+      return await this.prisma.$transaction(async transaction => {
+        await transaction.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `reviewed-whole-paper:${created.attemptRef}`)
+        const existing = await transaction.reviewedWholePaperAttempt.findUnique({ where: { attemptRef: created.attemptRef } })
+        if (existing) {
+          if (!sameReviewedWholePaperAttemptCreation(this.toAttempt(existing), created)) {
+            throw new LearningCoreError('idempotency_conflict', '整卷批改创建引用已被其他请求使用')
+          }
+          return { attempt: await this.readAggregate(transaction, existing), replayed: true }
+        }
+        const row = await transaction.reviewedWholePaperAttempt.create({ data: {
+          attemptRef: created.attemptRef, operatorRef: created.operatorRef, privacyOwnerRef: created.privacyOwnerRef,
+          learnerRef: created.learnerRef, classRef: created.classRef, bindingRef: created.bindingRef,
+          courseRef: created.courseRef, assetRef: created.assetRef, assetContentHash: created.assetContentHash,
+          state: created.state, attemptVersion: created.attemptVersion, activeRevision: created.activeRevision,
+        } })
+        return { attempt: await this.readAggregate(transaction, row), replayed: false }
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw this.unavailable(error, '整卷批改暂时无法创建')
+    }
+  }
 
   async findAttempt({ attemptRef, privacyOwnerRef }: Parameters<ReviewedWholePaperStore['findAttempt']>[0]) {
     return this.inAttemptTransaction(attemptRef, async (transaction, attempt) => {
