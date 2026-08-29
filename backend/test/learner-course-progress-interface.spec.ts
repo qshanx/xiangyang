@@ -25,7 +25,13 @@ test('a future Module completes one authorized lesson through stable references'
     durationMinutes: 12,
   })
 
-  assert.deepEqual(outcome, {
+  assert.match(outcome.lessonSourceVersion, /^[a-f0-9]{64}$/)
+  assert.match(outcome.progressVersion, /^[a-f0-9]{64}$/)
+  assert.deepEqual({
+    ...outcome,
+    lessonSourceVersion: '<version>',
+    progressVersion: '<version>',
+  }, {
     learnerRef: 'student:8',
     courseRef: 'course:3',
     lessonRef: 'lesson:21',
@@ -35,6 +41,8 @@ test('a future Module completes one authorized lesson through stable references'
     completion: 'created',
     completedAt: '2026-08-25T08:00:00.000Z',
     durationMinutes: 12,
+    lessonSourceVersion: '<version>',
+    progressVersion: '<version>',
     progress: { completedLessons: 1, totalLessons: 2, percent: 50 },
     nextLessonRef: 'lesson:22',
     evidenceRefs: ['learning-evidence:1'],
@@ -91,7 +99,9 @@ test('lesson completion fails closed when an internal processor returns impossib
       stateVersion: 1,
       completion: 'created',
       completedAt: request.context.occurredAt,
-      durationMinutes: request.durationMinutes,
+      durationMinutes: request.durationMinutes ?? 15,
+      lessonSourceVersion: 'a'.repeat(64),
+      progressVersion: 'b'.repeat(64),
       completedLessons: 0,
       totalLessons: 0,
       evidenceRefs: ['learning-evidence:1'],

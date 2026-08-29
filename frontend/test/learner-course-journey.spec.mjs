@@ -43,8 +43,10 @@ test('canonical self-directed payloads expose only stable course presentation fi
 })
 
 test('canonical adapter payload is unwrapped before strict lesson DTO decoding', () => {
-  const payload = { schemaVersion: 1, lesson: { lessonRef: 'lesson:21', courseRef: 'course:8', title: '有理数', content: '内容', durationMinutes: 15, courseName: '数学', chapterTitle: '第一章', completed: false, progress: { totalLessons: 2, completedLessons: 1, percent: 50 } } }
+  const payload = { schemaVersion: 1, lesson: { lessonRef: 'lesson:21', courseRef: 'course:8', title: '有理数', content: '内容', durationMinutes: 15, lessonSourceVersion: 'a'.repeat(64), progressVersion: 'b'.repeat(64), courseName: '数学', chapterTitle: '第一章', completed: false, progress: { totalLessons: 2, completedLessons: 1, percent: 50 } } }
   assert.deepEqual(decodeLearningLesson(unwrapLearnerCourseJourneyEnvelope({ code: 200, message: '操作成功', data: payload, timestamp: '2026-08-29T00:00:00.000Z' })), payload.lesson)
+  assert.throws(() => decodeLearningLesson({ ...payload, lesson: { ...payload.lesson, lessonSourceVersion: 'A'.repeat(64) } }))
+  assert.throws(() => decodeLearningLesson({ ...payload, lesson: { ...payload.lesson, progressVersion: undefined } }))
   assert.throws(() => unwrapLearnerCourseJourneyEnvelope(payload))
 })
 

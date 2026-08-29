@@ -7,6 +7,7 @@ import type {
 import { readLearnerCourseProjectAccess } from '../../implementation/learner-course-project-access'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { createLessonProgressVersion, createLessonSourceVersion } from '../../implementation/lesson-source-version'
 import { LearningCoreError } from '../../public/v1'
 import type {
   LearnerCourseProgressProcessor,
@@ -16,6 +17,8 @@ import type {
 
 type LessonCompletion = {
   id: number
+  durationMinutes: number
+  completedAt: Date
 }
 
 type ProgressTransaction = {
@@ -25,6 +28,13 @@ type ProgressTransaction = {
     courseId: number
     type: string
     courseStatus: number | null
+    parentId?: number | null
+    sortOrder?: number | null
+    title?: string | null
+    content?: string | null
+    lessonContent?: unknown
+    durationMinutes?: number | null
+    updatedAt?: Date | null
   } | null>
   isCourseAuthorized(userId: number, courseId: number): Promise<boolean>
   listLessonIds(courseId: number): Promise<number[]>
@@ -80,6 +90,13 @@ export function createPrismaLearnerCourseProgressStore(
           id: true,
           courseId: true,
           type: true,
+          parentId: true,
+          sortOrder: true,
+          title: true,
+          content: true,
+          lessonContent: true,
+          durationMinutes: true,
+          updatedAt: true,
           course: { select: { status: true } },
         },
       })
@@ -88,6 +105,13 @@ export function createPrismaLearnerCourseProgressStore(
         courseId: lesson.courseId,
         type: lesson.type,
         courseStatus: lesson.course?.status ?? null,
+        parentId: lesson.parentId,
+        sortOrder: lesson.sortOrder,
+        title: lesson.title,
+        content: lesson.content,
+        lessonContent: lesson.lessonContent,
+        durationMinutes: lesson.durationMinutes,
+        updatedAt: lesson.updatedAt,
       } : null
     },
     isCourseAuthorized: async (userId, courseId) => {
@@ -103,19 +127,26 @@ export function createPrismaLearnerCourseProgressStore(
     listLessonIds: async courseId => (
       await transaction.chapter.findMany({
         where: { courseId, type: 'lesson' },
-        orderBy: [{ parentId: 'asc' }, { sortOrder: 'asc' }],
+        orderBy: [{ parentId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
         select: { id: true },
       })
     ).map(lesson => lesson.id),
-    findCompletion: (userId, lessonId) => transaction.studyRecord.findFirst({
-      where: {
-        userId,
-        contentType: 'lesson',
-        contentId: lessonId,
-        activityType: 'lesson_complete',
-      },
-      select: { id: true },
-    }),
+    findCompletion: async (userId, lessonId) => {
+      const record = await transaction.studyRecord.findFirst({
+        where: {
+          userId,
+          contentType: 'lesson',
+          contentId: lessonId,
+          activityType: 'lesson_complete',
+        },
+        select: { id: true, durationMinutes: true, recordDate: true },
+      })
+      return record && record.recordDate ? {
+        id: record.id,
+        durationMinutes: record.durationMinutes,
+        completedAt: record.recordDate,
+      } : null
+    },
     listCompletedLessonIds: async (userId, lessonIds) => (
       await transaction.studyRecord.findMany({
         where: {
@@ -166,18 +197,12 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
 
   async complete(request: LearnerLessonCompletionRequest): Promise<LearnerLessonCompletionResult> {
     const inputHash = this.inputHash(request)
-    const existing = await this.findByIdempotencyKey(this.evidence, request)
-    if (existing) return this.replay(request, inputHash, existing)
 
     try {
       return await this.store.$transaction(async (transaction, rawTransaction) => {
         const userId = requireCanonicalNumericLearningRef(request.learnerRef, 'student')
         const lessonId = requireCanonicalNumericLearningRef(request.lessonRef, 'lesson')
         await transaction.lockLesson(userId, lessonId)
-
-        const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
-        const transactionReplay = await this.findByIdempotencyKey(transactionEvidence, request)
-        if (transactionReplay) return this.replay(request, inputHash, transactionReplay)
 
         const lesson = await transaction.findLesson(lessonId)
         if (!lesson
@@ -187,6 +212,10 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
           throw new LearningCoreError('not_found', '课时不存在')
         }
 
+        const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
+        const transactionReplay = await this.findByIdempotencyKey(transactionEvidence, request)
+        if (transactionReplay) return this.replay(request, inputHash, transactionReplay)
+
         const lessonIds = await transaction.listLessonIds(lesson.courseId)
         const currentIndex = lessonIds.indexOf(lessonId)
         if (currentIndex < 0) throw new LearningCoreError('not_found', '课时不存在')
@@ -194,28 +223,70 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
         const completedIds = new Set(
           await transaction.listCompletedLessonIds(userId, lessonIds),
         )
+        const courseRef = `course:${lesson.courseId}`
+        const lessonSourceVersion = createLessonSourceVersion(lesson)
+        const currentProgressVersion = createLessonProgressVersion({
+          learnerRef: request.learnerRef,
+          courseRef,
+          lessonRefs: lessonIds.map(id => `lesson:${id}`),
+          completedLessonRefs: [...completedIds].map(id => `lesson:${id}`),
+        })
+        if (request.expectedLessonSourceVersion !== undefined
+          && request.expectedLessonSourceVersion !== lessonSourceVersion) {
+          throw new LearningCoreError('invalid_state', '课时内容已更新，请刷新后重试')
+        }
+        if (request.expectedProgressVersion !== undefined
+          && request.expectedProgressVersion !== currentProgressVersion) {
+          throw new LearningCoreError('invalid_state', '学习进度已更新，请刷新后重试')
+        }
+
+        const nextLessonRef = currentIndex < lessonIds.length - 1
+          ? `lesson:${lessonIds[currentIndex + 1]}`
+          : undefined
+        if (current && request.expectedProgressVersion !== undefined) {
+          return {
+            learnerRef: request.learnerRef,
+            courseRef,
+            lessonRef: request.lessonRef,
+            correlationId: request.context.correlationId,
+            stateVersion: 1,
+            completion: 'already_completed' as const,
+            completedAt: current.completedAt.toISOString(),
+            durationMinutes: current.durationMinutes,
+            lessonSourceVersion,
+            progressVersion: currentProgressVersion,
+            completedLessons: completedIds.size,
+            totalLessons: lessonIds.length,
+            ...(nextLessonRef ? { nextLessonRef } : {}),
+            evidenceRefs: [],
+          }
+        }
+
         const completion = current ? 'updated' as const : 'created' as const
         completedIds.add(lessonId)
         const completedAt = new Date(request.context.occurredAt)
+        const durationMinutes = request.durationMinutes ?? this.creditedDurationMinutes(lesson.durationMinutes)
         if (current) {
           await transaction.updateCompletion({
             recordId: current.id,
-            durationMinutes: request.durationMinutes,
+            durationMinutes,
             completedAt,
           })
         } else {
           await transaction.createCompletion({
             userId,
             lessonId,
-            durationMinutes: request.durationMinutes,
+            durationMinutes,
             completedAt,
           })
         }
 
-        const courseRef = `course:${lesson.courseId}`
-        const nextLessonRef = currentIndex < lessonIds.length - 1
-          ? `lesson:${lessonIds[currentIndex + 1]}`
-          : undefined
+        const progressVersion = createLessonProgressVersion({
+          learnerRef: request.learnerRef,
+          courseRef,
+          lessonRefs: lessonIds.map(id => `lesson:${id}`),
+          completedLessonRefs: [...completedIds].map(id => `lesson:${id}`),
+        })
         const receipt = await transactionEvidence.record([{
           idempotencyKey: request.context.idempotencyKey,
           learnerRef: request.learnerRef,
@@ -228,7 +299,9 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
             status: 'completed',
             stateVersion: 1,
             completion,
-            durationMinutes: request.durationMinutes,
+            durationMinutes,
+            lessonSourceVersion,
+            progressVersion,
             completedLessons: completedIds.size,
             totalLessons: lessonIds.length,
             ...(nextLessonRef ? { nextLessonRef } : {}),
@@ -261,7 +334,9 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
           stateVersion: 1,
           completion,
           completedAt: request.context.occurredAt,
-          durationMinutes: request.durationMinutes,
+          durationMinutes,
+          lessonSourceVersion,
+          progressVersion,
           completedLessons: completedIds.size,
           totalLessons: lessonIds.length,
           ...(nextLessonRef ? { nextLessonRef } : {}),
@@ -310,6 +385,8 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
       completion: existing.result.completion,
       completedAt: existing.occurredAt,
       durationMinutes: existing.result.durationMinutes,
+      lessonSourceVersion: existing.result.lessonSourceVersion || this.legacyLessonSourceVersion(request),
+      progressVersion: existing.result.progressVersion || this.legacyProgressVersion(request),
       completedLessons: existing.result.completedLessons,
       totalLessons: existing.result.totalLessons,
       ...(existing.result.nextLessonRef
@@ -332,7 +409,21 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
       learnerRef: request.learnerRef,
       lessonRef: request.lessonRef,
       durationMinutes: request.durationMinutes,
+      expectedLessonSourceVersion: request.expectedLessonSourceVersion,
+      expectedProgressVersion: request.expectedProgressVersion,
     })).digest('hex')
+  }
+
+  private creditedDurationMinutes(durationMinutes: number | null | undefined): number {
+    return Number.isSafeInteger(durationMinutes) && durationMinutes > 0 ? durationMinutes : 15
+  }
+
+  private legacyLessonSourceVersion(request: LearnerLessonCompletionRequest): string {
+    return createHash('sha256').update(`legacy:${request.lessonRef}`).digest('hex')
+  }
+
+  private legacyProgressVersion(request: LearnerLessonCompletionRequest): string {
+    return createHash('sha256').update(`legacy:${request.learnerRef}:${request.lessonRef}`).digest('hex')
   }
 
 }

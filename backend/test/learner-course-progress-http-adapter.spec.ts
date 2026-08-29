@@ -101,19 +101,24 @@ test('the student course-progress HTTP Adapter rejects non-students before calli
   assert.equal(calls, 0)
 })
 
-test('canonical completion accepts neither client duration nor course identity', async () => {
+test('canonical completion accepts only the snapshot versions and rejects client-owned fields', async () => {
   let command: any
+  const lessonSourceVersion = 'a'.repeat(64)
+  const progressVersion = 'b'.repeat(64)
   const controller = new StudentCourseProgressController({
     complete: async (input: any) => {
       command = input
-      return { learnerRef: 'student:8', courseRef: 'course:3', lessonRef: input.lessonRef, correlationId: input.context.correlationId, stateVersion: 1, status: 'completed', completion: 'created', completedAt: input.context.occurredAt, durationMinutes: input.durationMinutes, progress: { completedLessons: 1, totalLessons: 2, percent: 50 }, evidenceRefs: ['learning-evidence:1'] }
+      return { learnerRef: 'student:8', courseRef: 'course:3', lessonRef: input.lessonRef, correlationId: input.context.correlationId, stateVersion: 1, status: 'completed', completion: 'created', completedAt: input.context.occurredAt, durationMinutes: 15, lessonSourceVersion, progressVersion, progress: { completedLessons: 1, totalLessons: 2, percent: 50 }, evidenceRefs: ['learning-evidence:1'] }
     },
   } as LearnerCourseProgress)
-  const response = await controller.completeCanonicalLesson('lesson:21', { schemaVersion: 1 }, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-21' } })
-  assert.deepEqual({ ...response, completedAt: '<iso>' }, { schemaVersion: 1, courseRef: 'course:3', lessonRef: 'lesson:21', status: 'completed', completion: 'created', completedAt: '<iso>', creditedDurationMinutes: 15, progress: { completedLessons: 1, totalLessons: 2, percent: 50 } })
-  assert.equal(command.durationMinutes, 15)
-  await assert.rejects(() => controller.completeCanonicalLesson('lesson:21', { schemaVersion: 1, durationMinutes: 99 }, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-22' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
-  await assert.rejects(() => controller.completeCanonicalLesson('lesson:03', { schemaVersion: 1 }, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-22' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
-  await assert.rejects(() => controller.completeCanonicalLesson('lesson:9007199254740992', { schemaVersion: 1 }, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-22' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
-  await assert.rejects(() => controller.completeCanonicalLesson('lesson:21', { schemaVersion: 1 }, { user: { id: 8, activeRole: 'parent', roles: ['student'] }, headers: { 'idempotency-key': 'canonical-23' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 403)
+  const body = { schemaVersion: 1 as const, expectedLessonSourceVersion: lessonSourceVersion, expectedProgressVersion: progressVersion }
+  const response = await controller.completeCanonicalLesson('lesson:21', body, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-21' } })
+  assert.deepEqual({ ...response, completedAt: '<iso>' }, { schemaVersion: 1, courseRef: 'course:3', lessonRef: 'lesson:21', status: 'completed', completion: 'created', completedAt: '<iso>', creditedDurationMinutes: 15, lessonSourceVersion, progressVersion, progress: { completedLessons: 1, totalLessons: 2, percent: 50 } })
+  assert.equal(command.expectedLessonSourceVersion, lessonSourceVersion)
+  assert.equal(command.expectedProgressVersion, progressVersion)
+  assert.equal('durationMinutes' in command, false)
+  await assert.rejects(() => controller.completeCanonicalLesson('lesson:21', { ...body, durationMinutes: 99 }, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-22' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.completeCanonicalLesson('lesson:03', body, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-22' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.completeCanonicalLesson('lesson:9007199254740992', body, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'canonical-22' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.completeCanonicalLesson('lesson:21', body, { user: { id: 8, activeRole: 'parent', roles: ['student'] }, headers: { 'idempotency-key': 'canonical-23' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 403)
 })

@@ -84,6 +84,8 @@ export type LearnerLessonDetail = {
   title: string
   content: string
   durationMinutes: number
+  lessonSourceVersion: string
+  progressVersion: string
   courseName: string
   chapterTitle: string
   completed: boolean

@@ -83,6 +83,8 @@ export type LessonCompletedEvidenceResult = LearningEvidenceBaseResult & {
   status: 'completed' | 'observed'
   completion: 'created' | 'updated'
   durationMinutes: number
+  lessonSourceVersion?: string
+  progressVersion?: string
   completedLessons: number
   totalLessons: number
   nextLessonRef?: string
