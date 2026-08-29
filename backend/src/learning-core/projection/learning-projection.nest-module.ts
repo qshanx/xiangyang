@@ -26,9 +26,10 @@ import { COLLABORATION_REMINDER, type CollaborationReminder } from '../collabora
 import { PeriodicLearningSummaryNestModule } from '../periodic-summary/periodic-learning-summary.nest-module'
 import { PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, type PeriodicSummaryStudentNotifications } from '../periodic-summary/public/v1'
 import { InterventionNestModule } from '../intervention/intervention.nest-module'
-import { INTERVENTION, type Intervention } from '../public/v1'
+import { INTERVENTION, QUESTION_SUPPLY, type Intervention, type QuestionSupply } from '../public/v1'
 import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
 import { LearningCalendarPolicyNestModule } from '../plan/learning-calendar-policy.nest-module'
+import { ContentSupplyNestModule } from '../content/content-supply.nest-module'
 import { LearnerActivityTimelineSource } from './implementation/learner-activity-timeline-source'
 import {
   LEARNING_CALENDAR_POLICY,
@@ -38,7 +39,7 @@ import {
 } from '../public/v1'
 
 @Module({
-  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningCalendarPolicyNestModule],
+  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningCalendarPolicyNestModule, ContentSupplyNestModule],
   providers: [
     {
       provide: PrismaLearningProjectionFreshness,
@@ -77,8 +78,8 @@ import {
     },
     {
       provide: PrismaTeacherClassCourseProgressSource,
-      useFactory: (prisma: PrismaClient) => new PrismaTeacherClassCourseProgressSource(prisma),
-      inject: ['PRISMA'],
+      useFactory: (prisma: PrismaClient, questions: QuestionSupply) => new PrismaTeacherClassCourseProgressSource(prisma, questions),
+      inject: ['PRISMA', QUESTION_SUPPLY],
     },
     { provide: PrismaPeriodicLearningSummarySource, useFactory: (prisma: PrismaClient) => new PrismaPeriodicLearningSummarySource(prisma as any), inject: ['PRISMA'] },
     {

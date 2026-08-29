@@ -3,11 +3,15 @@ import {
   type TeacherClassCourseProgressSnapshot,
   type TeacherClassCourseProgressSource,
 } from '../../implementation/teacher-class-course-progress-source'
+import type { QuestionSupply } from '../../../content/public/v1'
 
 export class PrismaTeacherClassCourseProgressSource implements TeacherClassCourseProgressSource {
-  constructor(private readonly prisma: any) {}
+  constructor(
+    private readonly prisma: any,
+    private readonly questions: Pick<QuestionSupply, 'countAvailableForLessons'>,
+  ) {}
 
-  async read(query: { classRef: string }): Promise<TeacherClassCourseProgressSnapshot> {
+  async read(query: { classRef: string; includePreparation?: boolean }): Promise<TeacherClassCourseProgressSnapshot> {
     const classId = this.id(query.classRef, 'class')
     try {
       const projectClasses = await this.prisma.projectClass.findMany({
@@ -43,7 +47,8 @@ export class PrismaTeacherClassCourseProgressSource implements TeacherClassCours
 
       const lessons = await this.prisma.chapter.findMany({
         where: { courseId: { in: courseIds }, type: 'lesson' },
-        select: { id: true, courseId: true },
+        select: { id: true, courseId: true, title: true, parentId: true, sortOrder: true },
+        orderBy: [{ courseId: 'asc' }, { parentId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       })
       const lessonIds = lessons.map((lesson: { id: number }) => lesson.id)
       const records = learnerIds.length === 0 || lessonIds.length === 0
@@ -58,15 +63,20 @@ export class PrismaTeacherClassCourseProgressSource implements TeacherClassCours
             select: { userId: true, contentId: true },
           })
       const lessonCourse = new Map<number, number>()
+      const lessonsByCourse = new Map<number, Array<{ id: number; title: string }>>()
       const totals = new Map<number, number>()
       for (const lesson of lessons) {
-        if (!courses.has(lesson.courseId) || !Number.isSafeInteger(lesson.id) || lesson.id < 1) {
+        if (!courses.has(lesson.courseId) || !Number.isSafeInteger(lesson.id) || lesson.id < 1 || !this.text(lesson.title)) {
           throw new TeacherClassCourseProgressInvalidStateError('invalid_lesson')
         }
         lessonCourse.set(lesson.id, lesson.courseId)
+        const inCourse = lessonsByCourse.get(lesson.courseId) ?? []
+        inCourse.push({ id: lesson.id, title: lesson.title.trim() })
+        lessonsByCourse.set(lesson.courseId, inCourse)
         totals.set(lesson.courseId, (totals.get(lesson.courseId) ?? 0) + 1)
       }
       const completed = new Map<number, number>()
+      const completedByLesson = new Map<number, number>()
       const seenSlots = new Set<string>()
       for (const record of records) {
         const courseId = record.contentId === null ? undefined : lessonCourse.get(record.contentId)
@@ -77,6 +87,21 @@ export class PrismaTeacherClassCourseProgressSource implements TeacherClassCours
         if (seenSlots.has(slot)) continue
         seenSlots.add(slot)
         completed.set(courseId, (completed.get(courseId) ?? 0) + 1)
+        completedByLesson.set(record.contentId!, (completedByLesson.get(record.contentId!) ?? 0) + 1)
+      }
+      const availableByLesson = new Map<number, number>()
+      if (query.includePreparation) {
+        const availability = await this.questions.countAvailableForLessons({
+          lessonRefs: lessons.map((lesson: { id: number }) => `lesson:${lesson.id}`),
+        })
+        if (availability.length !== lessons.length) throw new TeacherClassCourseProgressInvalidStateError('invalid_question_availability')
+        for (const item of availability) {
+          const lessonId = this.id(item.lessonRef, 'lesson')
+          if (!lessonCourse.has(lessonId) || !Number.isSafeInteger(item.availableQuestionCount) || item.availableQuestionCount < 0 || availableByLesson.has(lessonId)) {
+            throw new TeacherClassCourseProgressInvalidStateError('invalid_question_availability')
+          }
+          availableByLesson.set(lessonId, item.availableQuestionCount)
+        }
       }
       return {
         courses: courseIds.map(courseId => {
@@ -94,6 +119,19 @@ export class PrismaTeacherClassCourseProgressSource implements TeacherClassCours
             totalLessonSlots,
             completedLessonSlots,
             completionRate: totalLessonSlots === 0 ? 0 : Math.round(completedLessonSlots / totalLessonSlots * 100),
+            ...(query.includePreparation ? { lessons: (lessonsByCourse.get(courseId) ?? []).map(lesson => {
+              const completedLessonSlots = completedByLesson.get(lesson.id) ?? 0
+              const totalLessonSlots = learnerIds.length
+              if (completedLessonSlots > totalLessonSlots) throw new TeacherClassCourseProgressInvalidStateError('invalid_lesson_totals')
+              return {
+                lessonRef: `lesson:${lesson.id}`,
+                lessonTitle: lesson.title,
+                totalLessonSlots,
+                completedLessonSlots,
+                completionRate: totalLessonSlots === 0 ? 0 : Math.round(completedLessonSlots / totalLessonSlots * 100),
+                availableQuestionCount: availableByLesson.get(lesson.id) ?? 0,
+              }
+            }) } : {}),
           }
         }),
       }

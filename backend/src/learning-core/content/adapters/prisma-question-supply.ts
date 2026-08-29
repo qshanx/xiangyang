@@ -7,6 +7,7 @@ import type {
   PaperQuestionSuggestion,
   PaperQuestionSuggestionRequest,
   QuestionSupply,
+  ReviewedQuestionLessonAvailability,
   ReviewedQuestionPresentation,
   ReviewedQuestionSelection,
   ReviewedQuestionSelectionRequest,
@@ -138,6 +139,37 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
     }
   }
 
+  async countAvailableForLessons(request: { lessonRefs: string[] }): Promise<ReviewedQuestionLessonAvailability[]> {
+    const lessonIds = this.validateLessonAvailability(request)
+    if (lessonIds.length === 0) return []
+    try {
+      const candidates = await this.store.question.findMany({
+        where: {
+          reviewStatus: 'approved', status: 1, chapterId: { in: lessonIds },
+          contentHash: { not: null }, sourceLabel: { not: null },
+          type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
+        },
+        select: {
+          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, status: true,
+          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+          knowledgePoints: { select: { knowledgePointId: true } },
+        },
+      })
+      const counts = new Map<number, number>(lessonIds.map(id => [id, 0]))
+      for (const question of candidates) {
+        if (question.chapterId === null || question.knowledgePointId === null) continue
+        if (this.isUsable(question, { chapterId: question.chapterId, knowledgePointId: question.knowledgePointId })) {
+          counts.set(question.chapterId, (counts.get(question.chapterId) ?? 0) + 1)
+        }
+      }
+      return lessonIds.map(lessonId => ({ lessonRef: `lesson:${lessonId}`, availableQuestionCount: counts.get(lessonId) ?? 0 }))
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '题目可用数量暂时不可用')
+    }
+  }
+
   async fixPaperSelection(request: FixPaperQuestionSelectionRequest): Promise<FixedPaperQuestionSelection> {
     const ids = this.validatePaperSelection(request)
     const fingerprint = this.hash(request)
@@ -245,6 +277,16 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
       throw new LearningCoreError('invalid_command', '试卷题目匹配请求格式错误')
     }
     return { lessonId }
+  }
+  private validateLessonAvailability(request: { lessonRefs: string[] }): number[] {
+    if (!Array.isArray(request?.lessonRefs) || request.lessonRefs.length > 500) {
+      throw new LearningCoreError('invalid_command', '题目可用数量请求格式错误')
+    }
+    const ids = request.lessonRefs.map(ref => readCanonicalNumericLearningRef(ref, 'lesson'))
+    if (ids.some((id): id is null => id === null) || new Set(ids).size !== ids.length) {
+      throw new LearningCoreError('invalid_command', '题目可用数量请求格式错误')
+    }
+    return ids as number[]
   }
   private validatePaperSelection(request: FixPaperQuestionSelectionRequest) {
     const learnerId = readCanonicalNumericLearningRef(request.learnerRef, 'student')

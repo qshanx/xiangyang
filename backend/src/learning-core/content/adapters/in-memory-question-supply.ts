@@ -4,6 +4,7 @@ import type {
   PaperQuestionSuggestion,
   PaperQuestionSuggestionRequest,
   QuestionSupply,
+  ReviewedQuestionLessonAvailability,
   ReviewedQuestionPresentation,
   ReviewedQuestionSelectionRequest,
   ReviewedQuestionSupplyResult,
@@ -71,6 +72,16 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
         stem: question.stem,
         options: question.options.map(option => ({ label: option.label, content: option.content })),
       }))
+  }
+
+  async countAvailableForLessons(request: { lessonRefs: string[] }): Promise<ReviewedQuestionLessonAvailability[]> {
+    if (!Array.isArray(request?.lessonRefs) || request.lessonRefs.length > 500 || request.lessonRefs.some(ref => !/^lesson:[1-9]\d*$/.test(ref)) || new Set(request.lessonRefs).size !== request.lessonRefs.length) {
+      throw new LearningCoreError('invalid_command', '题目可用数量请求格式错误')
+    }
+    return request.lessonRefs.map(lessonRef => ({
+      lessonRef,
+      availableQuestionCount: this.questions.filter(question => this.isUsable(question) && this.id(question.chapterRef) === this.id(lessonRef)).length,
+    }))
   }
 
   async fixPaperSelection(request: FixPaperQuestionSelectionRequest): Promise<FixedPaperQuestionSelection> {
