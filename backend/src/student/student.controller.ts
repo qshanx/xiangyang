@@ -641,30 +641,30 @@ export class StudentController {
   @Post('lessons/:id/reinforcement-practice')
   async submitReinforcementPractice(
     @Param('id') lessonId: string,
-    @Body() body: { taskId: string | number; knowledgePointId: string | number; answers: { questionId: string | number; answer: string }[] },
+    @Body() body: unknown,
+    @Query() query: Record<string, unknown>,
     @Req() req: any,
+    @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
     const lesson = this.requireCanonicalId(lessonId)
-    const task = this.requireCanonicalId(String(body.taskId))
-    const knowledgePoint = this.requireCanonicalId(String(body.knowledgePointId))
+    if (Object.keys(query ?? {}).length) throw new BadRequestException('巩固练习提交不接受查询参数')
+    const submission = this.reinforcementPracticeSubmission(body)
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
     const command: SubmitReinforcementPracticeCommand = {
       type: 'submit_reinforcement_practice',
       actor: { actorId: `student:${req.user.id}`, role: 'student' },
       context: {
         requestId,
-        idempotencyKey: this.readLearningHeader(req, 'idempotency-key') || requestId,
+        idempotencyKey: this.requireIdempotencyKey(req),
         correlationId: this.readLearningHeader(req, 'x-correlation-id') || requestId,
         occurredAt: new Date().toISOString(),
       },
       unitRef: `lesson:${lesson}`,
-      taskRef: `daily-task:${task}`,
-      knowledgePointRef: `knowledge-point:${knowledgePoint}`,
-      responses: (body.answers || []).map(answer => ({
-        questionRef: `question:${this.requireCanonicalId(String(answer.questionId))}`,
-        answer: answer.answer,
-      })),
+      taskRef: `daily-task:${submission.taskId}`,
+      knowledgePointRef: `knowledge-point:${submission.knowledgePointId}`,
+      responses: submission.answers,
     }
+    response.setHeader('Cache-Control', 'private, no-store')
     try {
       return await this.learningUnit.execute(command)
     } catch (error) {
@@ -718,6 +718,39 @@ export class StudentController {
   private hasRequestBody(req: { headers?: Record<string, unknown> }) {
     const contentLength = req.headers?.['content-length']
     return req.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')
+  }
+  private reinforcementPracticeSubmission(body: unknown) {
+    if (!body || Array.isArray(body) || Object.getPrototypeOf(body) !== Object.prototype) throw new BadRequestException('巩固练习提交参数无效')
+    const record = body as Record<string, unknown>
+    if (Object.keys(record).length !== 3 || !['taskId', 'knowledgePointId', 'answers'].every(key => Object.prototype.hasOwnProperty.call(record, key))) {
+      throw new BadRequestException('巩固练习提交参数无效')
+    }
+    if (!Array.isArray(record.answers) || record.answers.length !== 3) throw new BadRequestException('巩固练习提交参数无效')
+    return {
+      taskId: this.bodyCanonicalId(record.taskId),
+      knowledgePointId: this.bodyCanonicalId(record.knowledgePointId),
+      answers: record.answers.map(answer => {
+        if (!answer || Array.isArray(answer) || typeof answer !== 'object' || Object.getPrototypeOf(answer) !== Object.prototype) throw new BadRequestException('巩固练习提交参数无效')
+        const item = answer as Record<string, unknown>
+        if (Object.keys(item).length !== 2 || !Object.prototype.hasOwnProperty.call(item, 'questionId') || typeof item.answer !== 'string') {
+          throw new BadRequestException('巩固练习提交参数无效')
+        }
+        return { questionRef: `question:${this.bodyCanonicalId(item.questionId)}`, answer: item.answer }
+      }),
+    }
+  }
+  private bodyCanonicalId(value: unknown): number {
+    if (typeof value === 'number') {
+      if (!Number.isSafeInteger(value)) throw new BadRequestException('巩固练习提交参数无效')
+      return this.requireCanonicalId(String(value))
+    }
+    if (typeof value !== 'string') throw new BadRequestException('巩固练习提交参数无效')
+    return this.requireCanonicalId(value)
+  }
+  private requireIdempotencyKey(req: any) {
+    const value = this.readLearningHeader(req, 'idempotency-key')?.trim()
+    if (!value || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/.test(value)) throw new BadRequestException('必须提供有效的 Idempotency-Key')
+    return value
   }
 
   @Post('wrong-questions/:id/review')
