@@ -1,4 +1,5 @@
 import request from './request'
+import { requireLearningRef } from '@/modules/learner-course-journey'
 
 // ─── Chat Sessions ───
 export function getChatSessions(subject?: string) {
@@ -104,26 +105,31 @@ export function confirmStudentPaperAssessment(attemptId: number, requestId: stri
 
 // ─── AI 学习教练轮次（服务端拥有状态、版本与切换确认） ───
 export const learningRoundApi = {
-  current(signal: AbortSignal) {
-    return request.get('/student/learning-rounds/current', { signal })
+  current(lessonRef: string | undefined, signal: AbortSignal) {
+    if (lessonRef === undefined) return request.get('/student/learning-rounds/current', { signal })
+    const canonicalLessonRef = requireLearningRef(lessonRef, 'lesson')
+    return request.get(`/student/learning-lessons/${encodeURIComponent(canonicalLessonRef)}/learning-round`, { signal })
   },
   read(roundId: number, signal: AbortSignal) {
     return request.get(`/student/learning-rounds/${roundId}`, { signal })
   },
-  preview(lessonId: number, knowledgePointId: number | undefined, signal: AbortSignal) {
-    return request.get(`/student/lessons/${lessonId}/learning-round-preview`, {
+  preview(lessonRef: string, knowledgePointRef: string | undefined, signal: AbortSignal) {
+    const canonicalLessonRef = requireLearningRef(lessonRef, 'lesson')
+    return request.get(`/student/learning-lessons/${encodeURIComponent(canonicalLessonRef)}/learning-round-preview`, {
       signal,
-      params: knowledgePointId === undefined ? {} : { knowledgePointId },
+      params: knowledgePointRef === undefined ? {} : { knowledgePointRef: requireLearningRoundRef(knowledgePointRef, 'knowledge-point') },
     })
   },
-  start(input: { lessonId: number; knowledgePointId?: number; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
+  start(input: { lessonRef: string; knowledgePointRef?: string; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
     const { confirmSwitch, ...start } = input
-    return request.post('/student/learning-rounds', {
-      ...start,
+    const canonicalLessonRef = requireLearningRef(start.lessonRef, 'lesson')
+    return request.post(`/student/learning-lessons/${encodeURIComponent(canonicalLessonRef)}/learning-round`, {
+      ...(start.knowledgePointRef === undefined ? {} : { knowledgePointRef: requireLearningRoundRef(start.knowledgePointRef, 'knowledge-point') }),
+      expectedGoalVersion: start.expectedGoalVersion,
       ...(confirmSwitch ? {
         confirmSwitch: {
           confirmed: true,
-          activeRoundId: Number(confirmSwitch.activeRoundRef.split(':')[1]),
+          activeRoundRef: requireLearningRoundRef(confirmSwitch.activeRoundRef, 'learning-round'),
           expectedRoundVersion: confirmSwitch.expectedRoundVersion,
         },
       } : {}),
@@ -206,6 +212,13 @@ export const learningRoundApi = {
       },
     })
   },
+}
+
+function requireLearningRoundRef(value: unknown, prefix: 'knowledge-point' | 'learning-round'): string {
+  if (typeof value !== 'string') throw new Error('learning_round_invalid_ref')
+  const id = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value)?.[1]
+  if (!id || !Number.isSafeInteger(Number(id))) throw new Error('learning_round_invalid_ref')
+  return value
 }
 
 export function createStudyRecord(data: { courseId: number; lessonId: number; durationMinutes: number }) {

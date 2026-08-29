@@ -12,6 +12,11 @@
       <button class="primary-button" type="button" @click="loadCourses">重新加载</button>
     </section>
 
+    <section v-else-if="courseBrowser === 'unavailable'" class="page-state">
+      <h2>课程浏览暂不可用</h2>
+      <p>当前没有可安全展示的课程。</p>
+    </section>
+
     <section v-else-if="courses.length === 0" class="page-state">
       <h2>暂时没有可学习的课程</h2>
       <p>老师发布课程后，会显示在这里。</p>
@@ -43,33 +48,41 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
 import { decodeLearningCourses, decodeLearningEntry, type LearningCourse } from '@/modules/learner-course-journey'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 
 const router = useRouter()
 const state = ref<'loading' | 'loaded' | 'failed'>('loading')
 const courses = ref<readonly LearningCourse[]>([])
+const courseBrowser = ref<'enabled' | 'unavailable'>('unavailable')
 const featuredCourses = computed(() => courses.value.slice(0, 3))
+let controller: AbortController | undefined
+let run = 0
+const unsubscribe = subscribeSessionEpoch(() => { ++run; controller?.abort(); courses.value = []; courseBrowser.value = 'unavailable'; state.value = 'loading' })
 
 async function loadCourses() {
-  state.value = 'loading'
+  controller?.abort(); controller = new AbortController(); const current = ++run; const epoch = captureSessionEpoch(); state.value = 'loading'; courses.value = []; courseBrowser.value = 'unavailable'
   try {
-    decodeLearningEntry(await learnerCourseJourneyApi.entry())
-    courses.value = decodeLearningCourses(await learnerCourseJourneyApi.courses())
+    const entry = decodeLearningEntry(await learnerCourseJourneyApi.entry(controller.signal))
+    const loadedCourses = entry.courseBrowser === 'enabled'
+      ? decodeLearningCourses(await learnerCourseJourneyApi.courses(controller.signal))
+      : []
+    if (current !== run || !isSessionEpochCurrent(epoch)) return
+    courseBrowser.value = entry.courseBrowser
+    courses.value = loadedCourses
     state.value = 'loaded'
-  } catch {
-    courses.value = []
-    state.value = 'failed'
-  }
+  } catch { if (current === run && isSessionEpochCurrent(epoch)) state.value = 'failed' }
 }
 
 function openCourse(courseRef: string) { void router.push({ name: 'StudentLearningCourseDetail', params: { courseRef } }) }
 function viewAllCourses() { void router.push({ name: 'StudentLearningCourses' }) }
 
 onMounted(loadCourses)
+onUnmounted(() => { ++run; controller?.abort(); courses.value = []; courseBrowser.value = 'unavailable'; unsubscribe() })
 </script>
 
 <style scoped>

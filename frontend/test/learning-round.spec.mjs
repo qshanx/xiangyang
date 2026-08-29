@@ -24,22 +24,24 @@ const preview = {
 test('学习轮次 resource 只接收服务端权威预览和轮次字段', async () => {
   const calls = []
   const resource = createLearningRoundResource({
-    current: async signal => { calls.push(['current', signal]); return { data: { view: 'learning_round', round: null } } },
-    preview: async (lessonId, knowledgePointId, signal) => { calls.push(['preview', lessonId, knowledgePointId, signal]); return { data: preview } },
+    current: async (lessonRef, signal) => { calls.push(['current', lessonRef, signal]); return { data: { view: 'learning_round', round: null } } },
+    preview: async (lessonRef, knowledgePointRef, signal) => { calls.push(['preview', lessonRef, knowledgePointRef, signal]); return { data: preview } },
     start: async (input, idempotencyKey, signal) => { calls.push(['start', input, idempotencyKey, signal]); return { data: round } },
     pause: async () => ({ data: round }),
     resume: async () => ({ data: round }),
   })
 
-  await resource.loadCurrent()
-  await resource.loadPreview(21, 7)
+  await resource.loadCurrent('lesson:21')
+  await resource.loadPreview('lesson:21', 'knowledge-point:7')
   assert.equal(resource.state.value.status, 'ready')
   assert.equal(resource.state.value.preview?.target.knowledgePointRef, 'knowledge-point:7')
-  await resource.start({ lessonId: 21, knowledgePointId: 7, expectedGoalVersion: preview.goalVersion })
+  await resource.start({ lessonRef: 'lesson:21', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion })
   assert.equal(resource.state.value.round?.roundRef, 'learning-round:6')
   assert.equal(JSON.stringify(resource.state.value).includes('userId'), false)
   assert.equal(calls[2][1].confirmSwitch, undefined)
   assert.equal(typeof calls[2][2], 'string')
+  assert.deepEqual(calls[0].slice(0, 2), ['current', 'lesson:21'])
+  assert.deepEqual(calls[1].slice(0, 3), ['preview', 'lesson:21', 'knowledge-point:7'])
 })
 
 test('轮次命令失败或解码失败时清空旧预览和轮次，并以同一持久 key 重试未知结果', async () => {
@@ -56,11 +58,11 @@ test('轮次命令失败或解码失败时清空旧预览和轮次，并以同�
     },
     pause: async () => ({ data: round }), resume: async () => ({ data: round }),
   })
-  await resource.loadCurrent()
-  await resource.loadPreview(21, 7)
-  await resource.start({ lessonId: 21, knowledgePointId: 7, expectedGoalVersion: preview.goalVersion })
+  await resource.loadCurrent('lesson:21')
+  await resource.loadPreview('lesson:21', 'knowledge-point:7')
+  await resource.start({ lessonRef: 'lesson:21', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion })
   assert.deepEqual(resource.state.value, { status: 'failed', round: null, preview: null, confirmation: null, recoveryAction: null })
-  await resource.start({ lessonId: 21, knowledgePointId: 7, expectedGoalVersion: preview.goalVersion })
+  await resource.start({ lessonRef: 'lesson:21', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion })
   assert.equal(resource.state.value.round?.roundRef, 'learning-round:6')
   assert.equal(keys.length, 2)
   assert.equal(keys[0], keys[1])
@@ -78,10 +80,10 @@ test('服务端切换确认而非本地 confirm 决定下一步，并携带 acti
     start: async (input, key) => { calls.push([input, key]); return { data: calls.length === 1 ? confirmation : round } },
     pause: async () => ({ data: round }), resume: async () => ({ data: round }),
   })
-  await resource.start({ lessonId: 21, expectedGoalVersion: preview.goalVersion })
+  await resource.start({ lessonRef: 'lesson:21', expectedGoalVersion: preview.goalVersion })
   assert.equal(resource.state.value.confirmation?.action.expectedRoundVersion, 2)
   await resource.start({
-    lessonId: 21, expectedGoalVersion: preview.goalVersion,
+    lessonRef: 'lesson:21', expectedGoalVersion: preview.goalVersion,
     confirmSwitch: { activeRoundRef: 'learning-round:6', expectedRoundVersion: 2 },
   })
   assert.equal(calls[1][0].confirmSwitch.activeRoundRef, 'learning-round:6')
@@ -95,8 +97,8 @@ test('轮次资源实际执行知识点切换、暂停、恢复和服务端 reco
   const recovery = { code: 'invalid_state', details: { recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' } } }
   const resource = createLearningRoundResource({
     current: async () => ({ data: { view: 'learning_round', round } }),
-    preview: async (lessonId, knowledgePointId) => {
-      calls.push(['preview', lessonId, knowledgePointId])
+    preview: async (lessonRef, knowledgePointRef) => {
+      calls.push(['preview', lessonRef, knowledgePointRef])
       return { data: { ...preview, recommendedKnowledgePointRef: 'knowledge-point:8', target: { ...target, knowledgePointRef: 'knowledge-point:8', knowledgePointTitle: '分子与分母' }, knowledgePointCandidates: [
         preview.knowledgePointCandidates[0], { knowledgePointRef: 'knowledge-point:8', title: '分子与分母' },
       ] } }
@@ -105,18 +107,18 @@ test('轮次资源实际执行知识点切换、暂停、恢复和服务端 reco
     pause: async (roundId, version) => { calls.push(['pause', roundId, version]); return { data: paused } },
     resume: async (roundId, version) => { calls.push(['resume', roundId, version]); return { data: resumed } },
   })
-  await resource.loadPreview(21, 8)
-  await resource.start({ lessonId: 21, knowledgePointId: 8, expectedGoalVersion: preview.goalVersion })
+  await resource.loadPreview('lesson:21', 'knowledge-point:8')
+  await resource.start({ lessonRef: 'lesson:21', knowledgePointRef: 'knowledge-point:8', expectedGoalVersion: preview.goalVersion })
   await resource.pause(6, 2)
   await resource.resume(6, 3)
   assert.deepEqual(calls.map(call => call[0]), ['preview', 'start', 'pause', 'resume'])
-  await resource.loadCurrent()
-  await resource.loadPreview(21, 8)
+  await resource.loadCurrent('lesson:21')
+  await resource.loadPreview('lesson:21', 'knowledge-point:8')
   const failing = createLearningRoundResource({
     current: async () => { throw { response: { status: 409, data: recovery } } },
     preview: async () => ({ data: preview }), start: async () => ({ data: round }), pause: async () => ({ data: round }), resume: async () => ({ data: round }),
   })
-  await failing.loadCurrent()
+  await failing.loadCurrent('lesson:21')
   assert.equal(failing.state.value.status, 'failed')
   assert.deepEqual(failing.state.value.recoveryAction, { code: 'return_to_lesson', lessonRef: 'lesson:21' })
 })
@@ -127,8 +129,8 @@ test('AllExceptionsFilter feature_disabled envelope also fails closed and clears
     preview: async () => { throw { response: { status: 404, data: { errorCode: 'feature_disabled' } } } },
     start: async () => ({ data: round }), pause: async () => ({ data: round }), resume: async () => ({ data: round }),
   })
-  await resource.loadCurrent()
-  await resource.loadPreview(21)
+  await resource.loadCurrent('lesson:21')
+  await resource.loadPreview('lesson:21')
   assert.deepEqual(resource.state.value, { status: 'disabled', round: null, preview: null, confirmation: null, recoveryAction: null })
 })
 
@@ -152,7 +154,7 @@ test('轮次客户端严格拒绝状态动作不一致、重复教材、非安�
       preview: async () => ({ data: preview }), start: async () => ({ data: round }),
       pause: async () => ({ data: round }), resume: async () => ({ data: round }),
     })
-    await resource.loadCurrent()
+    await resource.loadCurrent('lesson:21')
     assert.deepEqual(resource.state.value, { status: 'failed', round: null, preview: null, confirmation: null, recoveryAction: null })
   }
   for (const malformedPreview of [
@@ -165,7 +167,7 @@ test('轮次客户端严格拒绝状态动作不一致、重复教材、非安�
       preview: async () => ({ data: malformedPreview }), start: async () => ({ data: round }),
       pause: async () => ({ data: round }), resume: async () => ({ data: round }),
     })
-    await resource.loadPreview(21, 7)
+    await resource.loadPreview('lesson:21', 'knowledge-point:7')
     assert.deepEqual(resource.state.value, { status: 'failed', round: null, preview: null, confirmation: null, recoveryAction: null })
   }
 })
@@ -173,15 +175,15 @@ test('轮次客户端严格拒绝状态动作不一致、重复教材、非安�
 test('新请求会 abort 旧请求，并且旧响应不能覆盖当前状态', async () => {
   const pending = []
   const resource = createLearningRoundResource({
-    current: signal => new Promise(resolve => {
+    current: (_lessonRef, signal) => new Promise(resolve => {
       signal.addEventListener('abort', () => pending.push({ aborted: true }))
       pending.push({ resolve })
     }),
     preview: async () => ({ data: preview }), start: async () => ({ data: round }),
     pause: async () => ({ data: round }), resume: async () => ({ data: round }),
   })
-  const first = resource.loadCurrent()
-  const second = resource.loadCurrent()
+  const first = resource.loadCurrent('lesson:21')
+  const second = resource.loadCurrent('lesson:22')
   assert.equal(pending.some(item => item.aborted), true)
   pending.find(item => item.resolve)?.resolve({ data: { view: 'learning_round', round } })
   await tick()
@@ -196,7 +198,7 @@ test('新请求会 abort 旧请求，并且旧响应不能覆盖当前状态', a
 
 test('AI 教练页从课时投影进入，并提供可访问的轮次控制而不写入聊天消息', () => {
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
-  const lesson = readFileSync(new URL('../src/views/student/LessonView.vue', import.meta.url), 'utf8')
+  const lesson = readFileSync(new URL('../src/views/student/LearningLesson.vue', import.meta.url), 'utf8')
   const release = readFileSync(new URL('../src/config/learning-round-release.ts', import.meta.url), 'utf8')
   assert.match(teacher, /createLearningRoundResource/)
   assert.match(teacher, /aria-live="polite"/)
@@ -219,7 +221,12 @@ test('AI 教练页从课时投影进入，并提供可访问的轮次控制而�
   assert.match(release, /VITE_AI_LEARNING_ROUND_SURFACE/)
   assert.match(lesson, /isLearningRoundReleased/)
   assert.match(lesson, /StudentAiTeacher/)
-  assert.match(lesson, /lessonId/)
+  assert.match(lesson, /跟 AI 学这一课/)
+  assert.match(lesson, /lessonRef/)
+  assert.match(teacher, /loadCurrent\(lessonRef\)/)
+  assert.match(teacher, /loadPreview\(lessonRef/)
+  assert.match(teacher, /router\.push\(\{ name: 'StudentLearningLesson', params: \{ lessonRef/)
+  assert.match(lesson, /router\.push\(\{ name: 'StudentAiTeacher', query: \{ lessonRef/)
 })
 
 test('轮次失败时 recovery 操作与重试互斥，preview-only 仍显示服务端学习路线', () => {
