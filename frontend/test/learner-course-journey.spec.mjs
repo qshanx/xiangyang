@@ -3,7 +3,39 @@ import { test } from 'node:test'
 import { createLessonCompletionIntent, decodeLearningCourses, decodeLearningEntry, decodeLearningLesson, requireLearningRef, unwrapLearnerCourseJourneyEnvelope } from '../src/modules/learner-course-journey.ts'
 
 test('canonical self-directed payloads expose only stable course presentation fields', () => {
-  assert.deepEqual(decodeLearningEntry({ schemaVersion: 1, courseBrowser: 'enabled', destination: { kind: 'course_browser' } }), { schemaVersion: 1, courseBrowser: 'enabled', destination: { kind: 'course_browser' } })
+  const entry = decodeLearningEntry({
+    schemaVersion: 1,
+    courseBrowser: 'enabled',
+    destination: { kind: 'course_browser' },
+    continuation: {
+      courseRef: 'course:8',
+      lessonRef: 'lesson:21',
+      progress: { totalLessons: 12, completedLessons: 3, percent: 25 },
+      lessonSourceVersion: 'a'.repeat(64),
+      continuationVersion: 'b'.repeat(64),
+    },
+  })
+  assert.deepEqual(entry, {
+    schemaVersion: 1,
+    courseBrowser: 'enabled',
+    destination: { kind: 'course_browser' },
+    continuation: {
+      courseRef: 'course:8',
+      lessonRef: 'lesson:21',
+      progress: { totalLessons: 12, completedLessons: 3, percent: 25 },
+      lessonSourceVersion: 'a'.repeat(64),
+      continuationVersion: 'b'.repeat(64),
+    },
+  })
+  assert.equal(Object.isFrozen(entry), true)
+  assert.equal(Object.isFrozen(entry.continuation), true)
+  assert.equal(Object.isFrozen(entry.continuation?.progress), true)
+  assert.deepEqual(decodeLearningEntry({ schemaVersion: 1, courseBrowser: 'unavailable', destination: { kind: 'course_browser' }, continuation: null }).continuation, null)
+  assert.throws(() => decodeLearningEntry({ schemaVersion: 1, courseBrowser: 'enabled', destination: { kind: 'course_browser' } }))
+  assert.throws(() => decodeLearningEntry({ schemaVersion: 1, courseBrowser: 'enabled', destination: { kind: 'course_browser' }, continuation: { ...entry.continuation, continuationVersion: 'B'.repeat(64) } }))
+  assert.throws(() => decodeLearningEntry({ schemaVersion: 1, courseBrowser: 'enabled', destination: { kind: 'course_browser' }, continuation: { ...entry.continuation, progress: { totalLessons: 12, completedLessons: 3, percent: 99 } } }))
+  assert.throws(() => decodeLearningEntry({ schemaVersion: 1, courseBrowser: 'enabled', destination: { kind: 'course_browser' }, continuation: { ...entry.continuation, extra: true } }))
+  assert.throws(() => decodeLearningEntry({ schemaVersion: 1, courseBrowser: 'enabled', destination: { kind: 'course_browser' }, continuation: null, extra: true }))
   assert.deepEqual(decodeLearningCourses({ schemaVersion: 1, courses: [{ courseRef: 'course:8', name: '初中数学基础', subject: '数学', grade: '初一', totalLessons: 12, completedLessons: 3, progress: 25 }] }), [{ courseRef: 'course:8', name: '初中数学基础', subject: '数学', grade: '初一', totalLessons: 12, completedLessons: 3, progress: 25 }])
   assert.throws(() => decodeLearningCourses({ schemaVersion: 1, courses: [{ courseRef: 'course:8', projectRef: 'project:4' }] }))
 })
