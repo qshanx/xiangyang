@@ -67,7 +67,7 @@
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds?, roundId?, expectedRoundVersion?, coachIntent? }`；三个 round 字段要么全有要么全无 | 仅认证学生本人。round-aware 非流 Ask 先由服务端 `coach-action.v1` policy 校验；普通讲解/提示/再教才返回 V1 助手消息并附 action，其余只返回 action，不写消息或推进 round |
 | POST | `/chat-sessions/:id/messages/stream` | 普通流保持兼容；round coaching 严格接受 `roundId/expectedRoundVersion/coachIntent` 并要求 `Idempotency-Key` | 普通流为旧 start/text/done/error；round 流为带持久 event id 的 text/done/error，可用 `Last-Event-ID` 续播 |
 | GET | `/learning-entry` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
-| GET | `/learning-courses` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回稳定 `courseRef` 的安全课程列表，不暴露 `projectRef` 或数字主键 |
+| GET | `/learning-courses?limit=&cursor=&status=&subjectRef=&keyword=` | query 仅可选 `limit`（1–50，默认 20）、不透明 `cursor`、`not_started \| in_progress \| completed`、规范 `subject:<id>` 和 trim 后 1–50 字符的 `keyword`；无 body | 仅 `activeRole=student`；经同一 `LearnerCourseJourney.read({ view: 'courses' })` 返回 `{ schemaVersion, asOf, browseVersion, items, nextCursor }`。items 只含稳定课程/学科/年级/下一课时引用、进度与安全展示名，不暴露 `projectRef` 或数字主键；cursor 绑定学生和标准化筛选，篡改为 400 `learning_course_cursor_invalid`，授权、目录或进度变化为 409 `learning_course_cursor_stale` |
 | GET | `/learning-courses/:courseRef` | 规范 `course:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
 | GET | `/learning-lessons/:lessonRef` | 规范 `lesson:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度和导航的安全投影 |
 | POST | `/learning-lessons/:lessonRef/complete` | 严格 `{ schemaVersion: 1 }`；可传 `Idempotency-Key` 与追踪头 | 仅 `activeRole=student`；服务端以 15 分钟的当前过渡 policy 调用 `LearnerCourseProgress.complete`，返回安全进度结果；不接受客户端课程或时长，也不暴露证据引用 |
@@ -415,7 +415,7 @@ interface LearnerCourseJourney {
 - 对外只有一个 `read` 行为，用 `view` 区分课程列表、课程详情和课时详情。当前只接受合法安全整数 `student:<id>`；非学生、畸形 actor 或畸形目标引用在进入 Reader 前失败。
 - 公共结果只使用 `courseRef/projectRef/unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。
 - 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权，并拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
-- `GET /student/learning-entry`、`/student/learning-courses`、`/student/learning-courses/:courseRef` 与 `/student/learning-lessons/:lessonRef` 是学生自主学习的 canonical HTTP 边界，只接受 `activeRole=student` 和稳定引用，并白名单输出安全 DTO。`GET /student/courses`、`/student/courses/:id` 和 `/student/lessons/:id` 仍是兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`；未删除，待旧调用观察后另票退役。
+- `GET /student/learning-entry`、`/student/learning-courses`、`/student/learning-courses/:courseRef` 与 `/student/learning-lessons/:lessonRef` 是学生自主学习的 canonical HTTP 边界，只接受 `activeRole=student` 和稳定引用，并白名单输出安全 DTO。课程浏览固定以服务端进度时间、课程引用排序，续页 cursor 绑定学生、筛选、首屏 `asOf` 和 `browseVersion`；它只检测版本变化，不宣称跨请求的数据库快照。`GET /student/courses`、`/student/courses/:id` 和 `/student/lessons/:id` 仍是兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`；未删除，待旧调用观察后另票退役。
 - 这一 Interface 目前不向家长或教师开放学生原始课时内容；三端后续复用必须在角色授权与字段裁剪之后进行，不能绕过 LearningAccess/LearningProjection 边界。
 
 ## 已激活的 LearnerCourseProgress Interface（课时完成写侧）

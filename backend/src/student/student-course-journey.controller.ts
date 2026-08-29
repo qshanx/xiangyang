@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Inject, Param, ParseIntPipe, Query, Req } from '@nestjs/common'
+import { Controller, Get, Header, HttpException, HttpStatus, Inject, Param, ParseIntPipe, Query, Req } from '@nestjs/common'
 import {
   LEARNER_COURSE_JOURNEY,
   LearningCoreError,
@@ -52,23 +52,21 @@ export class StudentCourseJourneyController {
   @Header('Cache-Control', 'private, no-store')
   async getLearningCourses(@Req() req: any, @Query() query?: Record<string, unknown>) {
     try {
-      this.assertCanonicalReadShape(query, req)
-      const result = await this.journey.read({ view: 'courses', actorRef: this.readCanonicalStudentActor(req) })
+      const result = await this.journey.read({
+        view: 'courses',
+        actorRef: this.readCanonicalStudentActor(req),
+        ...this.readCanonicalBrowseQuery(query, req),
+      })
+      if (!result.page) throw new LearningCoreError('dependency_unavailable', '课程浏览暂时不可用')
       return {
-        schemaVersion: 1,
-        courses: result.courses.map(course => ({
-          courseRef: course.courseRef,
-          name: course.name,
-          subject: course.subject,
-          grade: course.grade,
-          totalLessons: course.totalLessons,
-          completedLessons: course.completedLessons,
-          progress: course.progress,
-          ...(course.lastStudy ? { lastStudy: course.lastStudy } : {}),
-        })),
+        schemaVersion: result.page.schemaVersion,
+        asOf: result.page.asOf,
+        browseVersion: result.page.browseVersion,
+        items: result.page.items.map(item => ({ ...item })),
+        nextCursor: result.page.nextCursor,
       }
     } catch (error) {
-      throwLearningCoreHttpException(error)
+      this.throwCanonicalJourneyHttpException(error)
     }
   }
 
@@ -152,13 +150,85 @@ export class StudentCourseJourneyController {
     }
   }
 
-  private requireCanonicalRef(value: string, prefix: 'course' | 'lesson'): string {
+  private readCanonicalBrowseQuery(query: unknown, req: any): {
+    limit: number
+    cursor?: string
+    status?: 'not_started' | 'in_progress' | 'completed'
+    subjectRef?: string
+    keyword?: string
+  } {
+    this.assertCanonicalRequestBody(req)
+    if (query === undefined) return { limit: 20 }
+    if (!query || typeof query !== 'object' || Array.isArray(query)) this.invalidCourseBrowseQuery()
+    const value = query as Record<string, unknown>
+    const allowed = new Set(['limit', 'cursor', 'status', 'subjectRef', 'keyword'])
+    if (Object.keys(value).some(key => !allowed.has(key))) this.invalidCourseBrowseQuery()
+    const limit = value.limit === undefined ? 20 : this.parseLimit(value.limit)
+    if (value.cursor !== undefined && (typeof value.cursor !== 'string' || value.cursor.length < 1 || value.cursor.length > 4096)) {
+      this.invalidCourseBrowseQuery()
+    }
+    if (value.status !== undefined && value.status !== 'not_started' && value.status !== 'in_progress' && value.status !== 'completed') {
+      this.invalidCourseBrowseQuery()
+    }
+    if (value.subjectRef !== undefined && (!this.isCanonicalRef(value.subjectRef, 'subject'))) this.invalidCourseBrowseQuery()
+    if (value.keyword !== undefined && (typeof value.keyword !== 'string' || value.keyword.trim().length < 1 || value.keyword.trim().length > 50)) {
+      this.invalidCourseBrowseQuery()
+    }
+    const keyword = typeof value.keyword === 'string' ? value.keyword.trim() : undefined
+    return {
+      limit,
+      ...(value.cursor !== undefined ? { cursor: value.cursor as string } : {}),
+      ...(value.status !== undefined ? { status: value.status as 'not_started' | 'in_progress' | 'completed' } : {}),
+      ...(value.subjectRef !== undefined ? { subjectRef: value.subjectRef as string } : {}),
+      ...(keyword !== undefined ? { keyword } : {}),
+    }
+  }
+
+  private parseLimit(value: unknown): number {
+    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) this.invalidCourseBrowseQuery()
+    const limit = Number(value)
+    if (!Number.isSafeInteger(limit) || limit > 50) this.invalidCourseBrowseQuery()
+    return limit
+  }
+
+  private invalidCourseBrowseQuery(): never {
+    throw new LearningCoreError('invalid_command', '课程浏览筛选条件无效', {
+      errorCode: 'learning_course_filter_invalid',
+    })
+  }
+
+  private assertCanonicalRequestBody(req: any): void {
+    const headers = req?.headers
+    if (headers?.['transfer-encoding'] !== undefined || (headers?.['content-length'] !== undefined && headers['content-length'] !== '0')) {
+      throw new LearningCoreError('invalid_command', '课程导航请求不能包含正文')
+    }
+  }
+
+  private throwCanonicalJourneyHttpException(error: unknown): never {
+    if (error instanceof LearningCoreError && typeof error.details?.errorCode === 'string') {
+      throw new HttpException({
+        code: error.code,
+        errorCode: error.details.errorCode,
+        message: error.message,
+      }, error.code === 'invalid_state' ? HttpStatus.CONFLICT : HttpStatus.BAD_REQUEST)
+    }
+    throwLearningCoreHttpException(error)
+  }
+
+  private requireCanonicalRef(value: string, prefix: 'course' | 'lesson' | 'subject'): string {
     const match = typeof value === 'string' ? new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value) : null
     const id = Number(match?.[1])
     if (!match || !Number.isSafeInteger(id) || `${prefix}:${id}` !== value) {
       throw new LearningCoreError('invalid_command', '课程引用格式错误')
     }
     return value
+  }
+
+  private isCanonicalRef(value: unknown, prefix: 'course' | 'lesson' | 'subject'): value is string {
+    if (typeof value !== 'string') return false
+    const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value)
+    const id = Number(match?.[1])
+    return Boolean(match) && Number.isSafeInteger(id) && `${prefix}:${id}` === value
   }
 
   private toCanonicalCourseDetail(course: LearnerCourseDetail) {

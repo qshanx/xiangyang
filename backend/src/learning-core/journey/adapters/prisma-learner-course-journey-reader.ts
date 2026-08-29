@@ -132,8 +132,9 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
             id: true,
             name: true,
             status: true,
-            grade: { select: { name: true } },
-            subject: { select: { name: true } },
+            updatedAt: true,
+            grade: { select: { id: true, name: true } },
+            subject: { select: { id: true, name: true } },
           },
           orderBy: { sortOrder: 'asc' },
         })
@@ -147,7 +148,17 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
     )))
     const lessons = await this.store.chapter.findMany({
       where: { type: 'lesson', courseId: { in: courseIds } },
-      select: { id: true, courseId: true },
+      orderBy: [{ courseId: 'asc' }, { parentId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        courseId: true,
+        parentId: true,
+        sortOrder: true,
+        title: true,
+        content: true,
+        lessonContent: true,
+        updatedAt: true,
+      },
     })
     const totals = new Map<number, number>()
     const completed = new Map<number, number>()
@@ -158,17 +169,23 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       }
     }
     const recentRecords = await this.store.studyRecord.findMany({
-      where: { userId },
-      orderBy: { recordDate: 'desc' },
-      take: 10,
+      where: {
+        userId,
+        activityType: 'lesson_complete',
+        contentType: 'lesson',
+        contentId: { in: lessons.map(lesson => lesson.id) },
+      },
+      orderBy: [{ recordDate: 'desc' }, { id: 'desc' }],
       select: { contentId: true, recordDate: true },
     })
     const lessonById = new Map(lessons.map(lesson => [lesson.id, lesson]))
     const lastStudyByCourse = new Map<number, string>()
+    const lastCompletedAtByCourse = new Map<number, string>()
     for (const record of recentRecords) {
       const lesson = record.contentId === null ? undefined : lessonById.get(record.contentId)
       if (lesson && record.recordDate && !lastStudyByCourse.has(lesson.courseId)) {
         lastStudyByCourse.set(lesson.courseId, record.recordDate.toISOString().slice(0, 10))
+        lastCompletedAtByCourse.set(lesson.courseId, record.recordDate.toISOString())
       }
     }
 
@@ -185,12 +202,40 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
           name: course.name,
           subject: course.subject?.name ?? '',
           grade: course.grade?.name ?? '',
+          subjectRef: `subject:${course.subject?.id}`,
+          gradeRef: course.grade?.id ? `grade:${course.grade.id}` : undefined,
           totalLessons,
           completedLessons,
           progress: totalLessons > 0 ? Math.round(completedLessons / totalLessons * 100) : 0,
           ...(lastStudyByCourse.has(course.id)
             ? { lastStudy: lastStudyByCourse.get(course.id) }
             : {}),
+          ...(lastCompletedAtByCourse.has(course.id)
+            ? { lastCompletedAt: lastCompletedAtByCourse.get(course.id) }
+            : {}),
+          catalogVersion: this.createVersion({
+            course: { id: course.id, status: course.status, updatedAt: this.toIso(course.updatedAt) },
+            lessons: lessons
+              .filter(lesson => lesson.courseId === course.id)
+              .map(lesson => ({
+                id: lesson.id,
+                parentId: lesson.parentId,
+                sortOrder: lesson.sortOrder,
+                title: lesson.title,
+                content: lesson.content,
+                lessonContent: lesson.lessonContent,
+                updatedAt: this.toIso(lesson.updatedAt),
+              })),
+          }),
+          ...(() => {
+            const nextLesson = lessons.find(lesson => lesson.courseId === course.id
+              && !completedLessonIds.has(lesson.id)
+              && this.hasLessonContent(lesson.content, lesson.lessonContent))
+            return nextLesson ? {
+              nextLessonRef: `lesson:${nextLesson.id}`,
+              nextLessonTitle: nextLesson.title,
+            } : {}
+          })(),
           ...(receivedAtByProject.has(entry.projectId)
             ? { receivedAt: receivedAtByProject.get(entry.projectId) }
             : {}),
