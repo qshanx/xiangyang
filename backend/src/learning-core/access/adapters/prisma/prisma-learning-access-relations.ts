@@ -7,7 +7,9 @@ import type {
   LearningAccessLearnerListState,
   LearningAccessRelations,
   LearningAccessRelationState,
+  LearningAccessTeachingReviewRosterState,
 } from '../../implementation/learning-access-relations'
+import type { TeachingReviewRosterRelations } from '../../implementation/teaching-review-roster-source'
 
 type UserAccessRow = {
   id: number
@@ -35,6 +37,15 @@ type AuthorizedClassRow = {
   class?: { name: string; _count: { students: number } }
 }
 
+type TeachingReviewRosterRow = {
+  classId: number
+  role: string
+  teacher: { id: number; status: number }
+  class?: {
+    students: Array<{ student: { id: number } }>
+  }
+}
+
 type LearningAccessStore = {
   user: {
     findMany(args: unknown): Promise<UserAccessRow[]>
@@ -56,7 +67,7 @@ type LearningAccessStore = {
 
 const actorRoles = new Set<ActorContext['role']>(['student', 'parent', 'teacher', 'admin'])
 
-export class PrismaLearningAccessRelations implements LearningAccessRelations {
+export class PrismaLearningAccessRelations implements LearningAccessRelations, TeachingReviewRosterRelations {
   constructor(private readonly store: LearningAccessStore) {}
 
   async inspect(actorRef: string, learnerRef: string): Promise<LearningAccessRelationState> {
@@ -235,6 +246,46 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations {
         learnerCount: row.class._count.students,
         assignmentRole: 'head_teacher' as const,
       }] : []),
+    }
+  }
+
+  async captureAuthorizedClassRoster(actorRef: string, classRef: string): Promise<LearningAccessTeachingReviewRosterState> {
+    const actor = this.readRef(actorRef, 'teacher')
+    const classId = readCanonicalNumericLearningRef(classRef, 'class')
+    if (!actor || classId === null) return { actorActive: false, actorRoles: [], classActive: false, assignmentRole: null, learnerRefs: [] }
+    const rows = await this.store.classTeacher.findMany({
+      where: {
+        teacherId: actor.id,
+        classId,
+        role: 'head_teacher',
+        teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } },
+        class: { status: 1 },
+      },
+      select: {
+        classId: true,
+        role: true,
+        teacher: { select: { id: true, status: true } },
+        class: {
+          select: {
+            students: {
+              where: { status: 1, student: { status: 1, roles: { some: { role: { name: 'student' } } } } },
+              select: { student: { select: { id: true } } },
+              orderBy: { studentId: 'asc' },
+            },
+          },
+        },
+      },
+    }) as TeachingReviewRosterRow[]
+    const row = rows[0]
+    if (!row || row.role !== 'head_teacher' || row.teacher.id !== actor.id || row.teacher.status !== 1 || !row.class) {
+      return { actorActive: false, actorRoles: [], classActive: false, assignmentRole: null, learnerRefs: [] }
+    }
+    return {
+      actorActive: true,
+      actorRoles: ['teacher'],
+      classActive: true,
+      assignmentRole: 'head_teacher',
+      learnerRefs: row.class.students.map(item => `student:${item.student.id}`),
     }
   }
 

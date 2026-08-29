@@ -46,6 +46,8 @@ import {
 } from './adapters/prisma/prisma-parent-task-summary-readers'
 import { PrismaParentTeacherFeedbackNotificationReader } from './adapters/prisma/prisma-parent-teacher-feedback-notification-reader'
 import { PARENT_TEACHER_FEEDBACK_NOTIFICATION_READER } from './implementation/parent-teacher-feedback-notification-reader'
+import { PrismaTeachingReviewSnapshotSource } from './adapters/prisma/prisma-teaching-review-snapshot-source'
+import { TEACHING_REVIEW_SNAPSHOT_SOURCE } from './implementation/teaching-review-snapshot-source'
 
 const unavailableFollowUpEvaluation = {
   assessment: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务测评依赖暂不可用') },
@@ -110,7 +112,11 @@ const unavailableFollowUpEvaluation = {
     provide: PARENT_TEACHER_FEEDBACK_NOTIFICATION_READER,
     useFactory: (prisma: PrismaClient) => new PrismaParentTeacherFeedbackNotificationReader(prisma),
     inject: ['PRISMA'],
+  }, {
+    provide: TEACHING_REVIEW_SNAPSHOT_SOURCE,
+    useFactory: (prisma: PrismaClient) => new PrismaTeachingReviewSnapshotSource(prisma),
+    inject: ['PRISMA'],
   }],
-  exports: [INTERVENTION, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER, PARENT_TASK_CALENDAR_READER, PARENT_TEACHER_FEEDBACK_NOTIFICATION_READER],
+  exports: [INTERVENTION, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER, PARENT_TASK_CALENDAR_READER, PARENT_TEACHER_FEEDBACK_NOTIFICATION_READER, TEACHING_REVIEW_SNAPSHOT_SOURCE],
 })
 export class InterventionNestModule {}

@@ -45,6 +45,14 @@ export type LearningAccessClassListState = {
   }>
 }
 
+export type LearningAccessTeachingReviewRosterState = {
+  actorActive: boolean
+  actorRoles: ActorContext['role'][]
+  classActive: boolean
+  assignmentRole: 'head_teacher' | null
+  learnerRefs: string[]
+}
+
 export type LearningAccessBoundLearnerListState = {
   actorActive: boolean
   actorRoles: ActorContext['role'][]

@@ -6,6 +6,7 @@ import { PrismaGuardianRelationChanges } from './adapters/prisma/prisma-guardian
 import type { GuardianRelationChanges } from './implementation/guardian-relation-changes'
 import type { LearningAccessAudit } from './implementation/learning-access-audit'
 import { LearningAccessHandler } from './implementation/learning-access-handler'
+import { LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, TeachingReviewRosterCaptureHandler, type TeachingReviewRosterRelations } from './implementation/teaching-review-roster-source'
 import type { LearningAccessRelations } from './implementation/learning-access-relations'
 import { LEARNING_ACCESS } from './public/v1'
 
@@ -39,7 +40,12 @@ const GUARDIAN_RELATION_CHANGES = Symbol('GUARDIAN_RELATION_CHANGES')
       ) => new LearningAccessHandler(relations, audit, relationChanges),
       inject: [LEARNING_ACCESS_RELATIONS, LEARNING_ACCESS_AUDIT, GUARDIAN_RELATION_CHANGES],
     },
+    {
+      provide: LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE,
+      useFactory: (relations: TeachingReviewRosterRelations, audit: LearningAccessAudit) => new TeachingReviewRosterCaptureHandler(relations, audit),
+      inject: [LEARNING_ACCESS_RELATIONS, LEARNING_ACCESS_AUDIT],
+    },
   ],
-  exports: [LEARNING_ACCESS],
+  exports: [LEARNING_ACCESS, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE],
 })
 export class LearningAccessNestModule {}
