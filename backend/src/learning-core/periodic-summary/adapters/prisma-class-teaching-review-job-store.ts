@@ -12,25 +12,46 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
   async createJob(value: ClassTeachingReviewJob) {
     await this.prisma.classTeachingReviewJob.create({ data: { jobRef: value.jobRef, teacherId: id(value.teacherRef, 'teacher'), classId: id(value.roster.classRef, 'class'), idempotencyKey: value.idempotencyKey, requestFingerprint: value.fingerprint, rosterPayload: value.roster, localStart: value.localStart, localEnd: value.localEnd, timezone: value.timezone, timezoneSource: value.timezoneSource, calendarPolicyVersion: value.calendarPolicyVersion, authorizationContext: value.authorizationContext, occurredFrom: new Date(value.occurredFrom), occurredBefore: new Date(value.occurredBefore), status: value.status, attempts: value.attempts } })
   }
-  async claim(jobRef: string) {
+  async claim(input: { jobRef: string; owner: string }) {
     return this.prisma.$transaction(async (tx: any) => {
-      const claimed = await tx.classTeachingReviewJob.updateMany({ where: { jobRef, status: 'pending' }, data: { status: 'processing', attempts: { increment: 1 } } })
+      const now = await trustedNow(tx)
+      await tx.classTeachingReviewJob.updateMany({ where: { jobRef: input.jobRef, status: 'processing', attempts: { gte: 3 }, leaseExpiresAt: { lte: now } }, data: { status: 'failed', leaseOwner: null, leaseExpiresAt: null } })
+      const candidates = { jobRef: input.jobRef, attempts: { lt: 3 }, OR: [{ status: 'pending', nextAttemptAt: { lte: now } }, { status: 'processing', leaseExpiresAt: { lte: now } }] }
+      const claimed = await tx.classTeachingReviewJob.updateMany({ where: candidates, data: { status: 'processing', leaseOwner: input.owner, leaseExpiresAt: leaseExpiresAt(now), nextAttemptAt: now, attempts: { increment: 1 } } })
       if (claimed.count !== 1) return null
-      const row = await tx.classTeachingReviewJob.findUnique({ where: { jobRef }, include: { review: true } })
+      const row = await tx.classTeachingReviewJob.findUnique({ where: { jobRef: input.jobRef }, include: { review: true } })
+      return row ? job(row) : null
+    })
+  }
+  async renew(jobValue: ClassTeachingReviewJob) {
+    return this.prisma.$transaction(async (tx: any) => {
+      const now = await trustedNow(tx)
+      const renewed = await tx.classTeachingReviewJob.updateMany({ where: lease(jobValue, now), data: { leaseExpiresAt: leaseExpiresAt(now) } })
+      if (renewed.count !== 1) return null
+      const row = await tx.classTeachingReviewJob.findUnique({ where: { jobRef: jobValue.jobRef }, include: { review: true } })
       return row ? job(row) : null
     })
   }
   async saveCheckpoint(jobValue: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint) {
-    const saved = await this.prisma.classTeachingReviewJob.updateMany({ where: { jobRef: jobValue.jobRef, status: 'processing', attempts: jobValue.attempts, inputCheckpoint: null }, data: { inputCheckpoint: checkpoint } })
-    if (saved.count !== 1) throw new Error('class_teaching_review_checkpoint_conflict')
-    const row = await this.prisma.classTeachingReviewJob.findUnique({ where: { jobRef: jobValue.jobRef }, include: { review: true } })
-    if (!row) throw new Error('class_teaching_review_missing_job')
-    return job(row)
+    return this.prisma.$transaction(async (tx: any) => {
+      const now = await trustedNow(tx)
+      const current = await tx.classTeachingReviewJob.findUnique({ where: { jobRef: jobValue.jobRef }, include: { review: true } })
+      if (!current || !hasLease(current, jobValue, now)) throw new Error('class_teaching_review_stale_lease')
+      if (current.inputCheckpoint) {
+        if (!sameCheckpoint(current.inputCheckpoint, checkpoint)) throw new Error('class_teaching_review_checkpoint_conflict')
+        return job(current)
+      }
+      const saved = await tx.classTeachingReviewJob.updateMany({ where: { ...lease(jobValue, now), inputCheckpoint: null }, data: { inputCheckpoint: checkpoint } })
+      if (saved.count !== 1) throw new Error('class_teaching_review_stale_lease')
+      return job({ ...current, inputCheckpoint: checkpoint })
+    })
   }
   async finalize(input: { job: ClassTeachingReviewJob; checkpoint: ClassTeachingReviewCheckpoint }) {
     return this.prisma.$transaction(async (tx: any) => {
+      const now = await trustedNow(tx)
       const row = await tx.classTeachingReviewJob.findUnique({ where: { jobRef: input.job.jobRef } })
-      if (!row || row.status !== 'processing' || row.attempts !== input.job.attempts) throw new Error('class_teaching_review_stale_claim')
+      if (!row || !hasLease(row, input.job, now)) throw new Error('class_teaching_review_stale_lease')
+      if (row.inputCheckpoint && !sameCheckpoint(row.inputCheckpoint, input.checkpoint)) throw new Error('class_teaching_review_checkpoint_conflict')
       const range = await tx.classTeachingReviewRange.upsert({ where: { classId_localStart_localEnd_timezone: { classId: row.classId, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone } }, create: { classId: row.classId, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone }, update: {} })
       await tx.$executeRawUnsafe?.('SELECT id FROM class_teaching_review_ranges WHERE id = $1 FOR UPDATE', range.id)
       const current = await tx.classTeachingReviewRange.findUnique({ where: { id: range.id }, include: { latestReview: true } })
@@ -41,12 +62,12 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
         const advanced = await tx.classTeachingReviewRange.updateMany({ where: { id: range.id, latestRevision: current.latestRevision, latestReviewId: current.latestReviewId }, data: { latestReviewId: saved.id, latestRevision: saved.revision } })
         if (advanced.count !== 1) throw new Error('class_teaching_review_stale_revision')
       }
-      const completed = await tx.classTeachingReviewJob.updateMany({ where: { id: row.id, status: 'processing', attempts: input.job.attempts }, data: { status: 'completed', reviewId: saved.id } })
+      const completed = await tx.classTeachingReviewJob.updateMany({ where: { ...lease(input.job, now), id: row.id }, data: { status: 'completed', reviewId: saved.id, leaseOwner: null, leaseExpiresAt: null } })
       if (completed.count !== 1) throw new Error('class_teaching_review_stale_claim')
       return review(saved)
     }) as Promise<ImmutableClassTeachingReview>
   }
-  async fail(value: ClassTeachingReviewJob) { await this.prisma.classTeachingReviewJob.updateMany({ where: { jobRef: value.jobRef, status: 'processing', attempts: value.attempts }, data: { status: 'failed' } }) }
+  async fail(value: ClassTeachingReviewJob, disposition: 'retry' | 'permanent') { return this.prisma.$transaction(async (tx: any) => { const now = await trustedNow(tx); const terminal = disposition === 'permanent' || value.attempts >= 3; await tx.classTeachingReviewJob.updateMany({ where: lease(value, now), data: terminal ? { status: 'failed', leaseOwner: null, leaseExpiresAt: null } : { status: 'pending', leaseOwner: null, leaseExpiresAt: null, nextAttemptAt: retryAt(now, value.attempts) } }) }) }
   async latestForClass(classRef: string) {
     const row = await this.prisma.classTeachingReview.findFirst({ where: { range: { classId: id(classRef, 'class') }, latestForRange: { some: {} } }, orderBy: { createdAt: 'desc' } })
     return row ? review(row) : null
@@ -58,5 +79,11 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
 }
 
 function id(value: string, kind: 'teacher' | 'class') { const result = readCanonicalNumericLearningRef(value, kind); if (!result) throw new Error('invalid_class_teaching_review_ref'); return result }
-function job(row: any): ClassTeachingReviewJob { return { jobRef: row.jobRef, teacherRef: `teacher:${row.teacherId}`, fingerprint: row.requestFingerprint, idempotencyKey: row.idempotencyKey, roster: row.rosterPayload, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, timezoneSource: row.timezoneSource, calendarPolicyVersion: row.calendarPolicyVersion, authorizationContext: row.authorizationContext, occurredFrom: new Date(row.occurredFrom).toISOString(), occurredBefore: new Date(row.occurredBefore).toISOString(), status: row.status, attempts: row.attempts, ...(row.inputCheckpoint ? { checkpoint: row.inputCheckpoint } : {}), ...(row.review?.reviewRef ? { reviewRef: row.review.reviewRef } : {}) } }
+function job(row: any): ClassTeachingReviewJob { return { jobRef: row.jobRef, teacherRef: `teacher:${row.teacherId}`, fingerprint: row.requestFingerprint, idempotencyKey: row.idempotencyKey, roster: row.rosterPayload, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, timezoneSource: row.timezoneSource, calendarPolicyVersion: row.calendarPolicyVersion, authorizationContext: row.authorizationContext, occurredFrom: new Date(row.occurredFrom).toISOString(), occurredBefore: new Date(row.occurredBefore).toISOString(), status: row.status, attempts: row.attempts, ...(row.leaseOwner ? { leaseOwner: row.leaseOwner } : {}), ...(row.leaseExpiresAt ? { leaseExpiresAt: new Date(row.leaseExpiresAt).toISOString() } : {}), ...(row.nextAttemptAt ? { nextAttemptAt: new Date(row.nextAttemptAt).toISOString() } : {}), ...(row.inputCheckpoint ? { checkpoint: row.inputCheckpoint } : {}), ...(row.review?.reviewRef ? { reviewRef: row.review.reviewRef } : {}) } }
+async function trustedNow(tx: any): Promise<Date> { const rows = await tx.$queryRawUnsafe('SELECT transaction_timestamp() AS now') as Array<{ now: Date }>; const now = rows?.[0]?.now; if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('class_teaching_review_clock_invalid'); return now }
+function leaseExpiresAt(now: Date) { return new Date(now.getTime() + 30_000) }
+function retryAt(now: Date, attempts: number) { return new Date(now.getTime() + 1_000 * 2 ** (attempts - 1)) }
+function lease(job: ClassTeachingReviewJob, now: Date) { return { jobRef: job.jobRef, status: 'processing', attempts: job.attempts, leaseOwner: job.leaseOwner, leaseExpiresAt: { gt: now } } }
+function hasLease(row: any, jobValue: ClassTeachingReviewJob, now: Date) { return row.status === 'processing' && row.attempts === jobValue.attempts && row.leaseOwner === jobValue.leaseOwner && row.leaseExpiresAt instanceof Date && row.leaseExpiresAt > now }
+function sameCheckpoint(left: unknown, right: unknown) { return JSON.stringify(left) === JSON.stringify(right) }
 function review(row: any): ImmutableClassTeachingReview { return row.payload }

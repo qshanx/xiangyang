@@ -31,6 +31,9 @@ export type ClassTeachingReviewJob = {
   checkpoint?: ClassTeachingReviewCheckpoint
   status: 'pending' | 'processing' | 'completed' | 'failed'
   attempts: number
+  leaseOwner?: string
+  leaseExpiresAt?: string
+  nextAttemptAt?: string
   reviewRef?: string
 }
 
@@ -63,10 +66,11 @@ export type ImmutableClassTeachingReview = {
 export interface ClassTeachingReviewJobStore {
   findJob(teacherRef: string, idempotencyKey: string): Promise<ClassTeachingReviewJob | null>
   createJob(job: ClassTeachingReviewJob): Promise<void>
-  claim(jobRef: string): Promise<ClassTeachingReviewJob | null>
+  claim(input: { jobRef: string; owner: string }): Promise<ClassTeachingReviewJob | null>
+  renew(job: ClassTeachingReviewJob): Promise<ClassTeachingReviewJob | null>
   saveCheckpoint(job: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint): Promise<ClassTeachingReviewJob>
   finalize(input: { job: ClassTeachingReviewJob; checkpoint: ClassTeachingReviewCheckpoint }): Promise<ImmutableClassTeachingReview>
-  fail(job: ClassTeachingReviewJob): Promise<void>
+  fail(job: ClassTeachingReviewJob, disposition: 'retry' | 'permanent'): Promise<void>
   latestForClass(classRef: string): Promise<ImmutableClassTeachingReview | null>
   history(classRef: string): Promise<ImmutableClassTeachingReview[]>
 }
@@ -111,23 +115,39 @@ export class ClassTeachingReviewJobHandler {
     }
   }
 
-  async process(jobRef: string): Promise<void> {
-    const job = await this.store.claim(jobRef)
+  async process(jobRef: string, owner = `class-teaching-review-worker:${randomUUID()}`): Promise<void> {
+    let job = await this.store.claim({ jobRef, owner })
     if (!job) return
     try {
       // Re-authorize before any input owner is read; retain the dispatch-time roster.
       await this.rosterSource.captureAuthorizedClassRoster({ actor: { actorId: job.teacherRef, role: 'teacher' }, classRef: job.roster.classRef, context: job.authorizationContext })
-      const checkpoint = job.checkpoint ?? await this.captureCheckpoint(job)
-      const checkpointed = job.checkpoint ? job : await this.store.saveCheckpoint(job, checkpoint)
-      await this.store.finalize({ job: checkpointed, checkpoint: checkpointed.checkpoint ?? checkpoint })
-    } catch {
-      await this.store.fail(job)
+      job = await this.renew(job)
+      let checkpoint = job.checkpoint
+      if (!checkpoint) {
+        job = await this.renew(job)
+        const learnerInput = await this.learnerInput.capture({ roster: job.roster, occurredFrom: job.occurredFrom, occurredBefore: job.occurredBefore })
+        job = await this.renew(job)
+        job = await this.renew(job)
+        const taskInput = await this.taskInput.read({ classRef: job.roster.classRef, learnerRefs: job.roster.learnerRefs, rosterRevision: job.roster.rosterRevision, localStart: job.localStart, localEnd: job.localEnd, timezone: job.timezone })
+        job = await this.renew(job)
+        checkpoint = this.checkpoint(job, learnerInput, taskInput)
+        job = await this.store.saveCheckpoint(job, checkpoint)
+        job = await this.renew(job)
+      }
+      job = await this.renew(job)
+      await this.store.finalize({ job, checkpoint })
+    } catch (error) {
+      await this.store.fail(job, permanentFailure(error) ? 'permanent' : 'retry')
     }
   }
 
-  private async captureCheckpoint(job: ClassTeachingReviewJob): Promise<ClassTeachingReviewCheckpoint> {
-    const learnerInput = await this.learnerInput.capture({ roster: job.roster, occurredFrom: job.occurredFrom, occurredBefore: job.occurredBefore })
-    const taskInput = await this.taskInput.read({ classRef: job.roster.classRef, learnerRefs: job.roster.learnerRefs, rosterRevision: job.roster.rosterRevision, localStart: job.localStart, localEnd: job.localEnd, timezone: job.timezone })
+  private async renew(job: ClassTeachingReviewJob): Promise<ClassTeachingReviewJob> {
+    const renewed = await this.store.renew(job)
+    if (!renewed) throw new Error('class_teaching_review_stale_lease')
+    return renewed
+  }
+
+  private checkpoint(job: ClassTeachingReviewJob, learnerInput: ClassTeachingReviewLearnerInputManifest, taskInput: TeachingReviewTaskSnapshot): ClassTeachingReviewCheckpoint {
     return { rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, learnerInput, taskInput, summary: reduceClassTeachingReview({ learnerInput, taskInput }), inputSetHash: digest({ v: 1, reducerVersion: CLASS_TEACHING_REVIEW_REDUCER_VERSION, classRef: job.roster.classRef, utcStart: job.occurredFrom, utcEndExclusive: job.occurredBefore, timezone: job.timezone, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, learnerFence: learnerInput.sourceFenceVersion, learnerHash: learnerInput.inputSetHash, taskVersion: taskInput.snapshotVersion, taskAggregate: taskInput }) }
   }
 
@@ -139,3 +159,4 @@ export class ClassTeachingReviewJobHandler {
 function digest(value: unknown): string { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
 function isDate(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) }
 function isUtc(value: unknown): boolean { return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value }
+function permanentFailure(error: unknown): boolean { const code = (error as { code?: unknown })?.code; return code === 'forbidden' || code === 'access_revoked' || code === 'authorization_revoked' }
