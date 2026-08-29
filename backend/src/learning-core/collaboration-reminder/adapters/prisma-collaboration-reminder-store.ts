@@ -34,10 +34,14 @@ export class PrismaCollaborationReminderStore implements CollaborationReminderSt
       return { record: this.record(row), replayed: true }
     }
   }
-  async list(input: { learnerRef: string; senderRef?: string; senderKind?: 'parent' | 'head_teacher'; after?: ReminderCursor; take: number }) {
+  async list(input: { learnerRef: string; senderRef?: string; senderKind?: 'parent' | 'head_teacher'; after?: ReminderCursor; take: number; receipt?: 'pending' | 'replied' }) {
     const learnerId = readCanonicalNumericLearningRef(input.learnerRef, 'student')!; const senderId = input.senderRef ? readCanonicalNumericLearningRef(input.senderRef, input.senderRef.startsWith('parent:') ? 'parent' : 'teacher') : null
-    const rows = await this.prisma.collaborationReminder.findMany({ where: { learnerId, ...(senderId ? { senderId } : {}), ...(input.senderKind ? { senderKind: input.senderKind } : {}), ...(input.after ? { OR: [{ sentAt: { lt: new Date(input.after.sentAt) } }, { sentAt: new Date(input.after.sentAt), id: { lt: input.after.reminderId } }] } : {}) }, orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: input.take })
+    const rows = await this.prisma.collaborationReminder.findMany({ where: { learnerId, ...(senderId ? { senderId } : {}), ...(input.senderKind ? { senderKind: input.senderKind } : {}), ...(input.receipt ? { receipt: input.receipt === 'pending' ? null : { not: null } } : {}), ...(input.after ? { OR: [{ sentAt: { lt: new Date(input.after.sentAt) } }, { sentAt: new Date(input.after.sentAt), id: { lt: input.after.reminderId } }] } : {}) }, orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: input.take })
     return rows.map((row: any) => this.record(row))
+  }
+  async count(input: { learnerRef: string; receipt: 'pending' | 'replied' }) {
+    const learnerId = readCanonicalNumericLearningRef(input.learnerRef, 'student')!
+    return this.prisma.collaborationReminder.count({ where: { learnerId, receipt: input.receipt === 'pending' ? null : { not: null } } })
   }
   async reply(input: Parameters<CollaborationReminderStore['reply']>[0]) {
     const learnerId = readCanonicalNumericLearningRef(input.learnerRef, 'student')!; const id = readCanonicalNumericLearningRef(input.reminderRef, 'collaboration-reminder')!

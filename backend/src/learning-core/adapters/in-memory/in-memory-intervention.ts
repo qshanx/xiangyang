@@ -282,6 +282,18 @@ class InMemoryParentSupportProcessor implements ParentSupportProcessor {
     return this.list(item => item.learnerRef === learnerRef)
   }
 
+  async listForLearnerPage(input: { learnerRef: string; after?: { sentAt: string; supportId: number }; take: number; status?: 'requires_response' | 'resolved' }): Promise<ParentSupportReminder[]> {
+    return this.list(item => item.learnerRef === input.learnerRef)
+      .filter(item => !input.after || item.sentAt < input.after.sentAt || (item.sentAt === input.after.sentAt && Number(item.supportRef.slice('learning-reminder:'.length)) > input.after.supportId))
+      .filter(item => !input.status || (input.status === 'requires_response' ? item.status === 'sent' : item.status === 'replied'))
+      .slice(0, input.take)
+  }
+
+  async countForLearner(learnerRef: string): Promise<{ requiresResponse: number; resolved: number }> {
+    const items = await this.listForLearner(learnerRef)
+    return { requiresResponse: items.filter(item => item.status === 'sent').length, resolved: items.filter(item => item.status === 'replied').length }
+  }
+
   async listForParent(parentRef: string, learnerRefs: string[]): Promise<ParentSupportReminder[]> {
     const allowedLearners = new Set(learnerRefs)
     return this.list(item => item.parentRef === parentRef && allowedLearners.has(item.learnerRef))

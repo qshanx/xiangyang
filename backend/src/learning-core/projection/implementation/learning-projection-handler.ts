@@ -31,6 +31,10 @@ import type { LearnerStudyAnalysisSource } from './learner-study-analysis-source
 import type { LearnerPracticeSource } from './learner-practice-source'
 import type { LearnerSyncPracticeSource } from './learner-sync-practice-source'
 import type { PeriodicLearningSummarySource, PeriodicSummaryAudience } from './periodic-learning-summary-source'
+import type { LearningPlan } from '../../plan/public/v1'
+import type { CollaborationReminder } from '../../collaboration-reminder/public/v1'
+import type { PeriodicSummaryStudentNotifications } from '../../periodic-summary/public/v1/student-periodic-summary-notification.interface'
+import type { Intervention } from '../../public/v1/intervention.interface'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -44,12 +48,17 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly learnerSyncPractice?: LearnerSyncPracticeSource,
     private readonly guardianWrongQuestionSummary?: GuardianWrongQuestionSummarySource,
     private readonly periodicSummary?: PeriodicLearningSummarySource,
+    private readonly learningPlan?: LearningPlan,
+    private readonly collaboration?: CollaborationReminder,
+    private readonly periodicNotifications?: PeriodicSummaryStudentNotifications,
+    private readonly intervention?: Intervention,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
     if (query.view === 'periodic_learning_summary_history') return this.readPeriodicHistory(query)
     if (query.view === 'periodic_learning_summary_detail') return this.readPeriodicDetail(query)
     if (query.view === 'periodic_learning_summary_revisions') return this.readPeriodicRevisions(query)
+    if (query.view === 'learner_attention_center') return this.readLearnerAttentionCenter(query)
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
@@ -58,6 +67,49 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'learner_practice') return this.readLearnerPractice(query)
     if (query.view === 'learner_sync_practice') return this.readLearnerSyncPractice(query)
     return this.readLearnerInsight(query)
+  }
+
+  private async readLearnerAttentionCenter(query: Extract<LearningProjectionQuery, { view: 'learner_attention_center' }>) {
+    const limit = query.limit ?? 20
+    if (query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['requires_response', 'unread', 'resolved'].includes(query.tab) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || (query.source && !this.attentionSourceAllowed(query.tab, query.source)) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生待办查询无效')
+    let decision: AuthorizationDecision
+    try { decision = await this.access.authorize({ actor: query.actor, learnerRef: query.learnerRef, capability: 'parent_support.reply', context: query.context }) }
+    catch { throw new LearningCoreError('dependency_unavailable', '学生待办授权暂时不可用') }
+    if (decision.decision !== 'allow' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生待办未获授权')
+    const plan = this.requireAttentionDependency(this.learningPlan, '家庭约定')
+    const collaboration = this.requireAttentionDependency(this.collaboration, '协作提醒')
+    const periodic = this.requireAttentionDependency(this.periodicNotifications, '周期报告')
+    const intervention = this.requireAttentionDependency(this.intervention, '家庭支持')
+    const [agreements, collaborationInbox, collaborationCount, reports, unreadCount, support] = await Promise.all([
+      plan.read({ view: 'learner_family_agreements', actor: query.actor, ...(query.source === 'family_agreements' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context }),
+      collaboration.listInbox({ actor: query.actor, learnerRef: query.learnerRef as `student:${number}`, ...(query.source === 'collaboration' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context }),
+      collaboration.countInbox({ actor: query.actor, learnerRef: query.learnerRef as `student:${number}`, context: query.context }),
+      periodic.list({ learnerRef: query.learnerRef, ...(query.source === 'periodic_reports' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? { readState: 'unread' } : {}), limit }),
+      periodic.unreadCount({ learnerRef: query.learnerRef }),
+      intervention.progress({ view: 'learner_support_inbox_page', actor: query.actor, ...(query.source === 'parent_support' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context }),
+    ])
+    if (support.view !== 'learner_support_inbox_page') throw new LearningCoreError('dependency_unavailable', '家庭支持提醒返回无效')
+    const source = (items: import('../public/v1').LearnerAttentionItem[], nextCursor: string | null, count: number) => ({ items, nextCursor, count, partial: false })
+    const family = agreements.agreements.map(item => ({ source: 'family_agreement' as const, itemRef: item.agreementRef, occurredAt: item.statusChangedAt ?? item.proposedAt, status: item.status === 'proposed' ? 'requires_response' as const : 'resolved' as const, title: '家庭学习约定' }))
+    const collab = collaborationInbox.items.map(item => ({ source: 'collaboration_reminder' as const, itemRef: item.reminderRef, occurredAt: item.repliedAt ?? item.sentAt, status: item.receipt === null ? 'requires_response' as const : 'resolved' as const, title: '协作学习提醒' }))
+    const report = query.tab === 'unread' ? reports.items.map(item => ({ source: 'periodic_summary' as const, itemRef: item.notificationRef, occurredAt: item.generatedAt, status: 'unread' as const, title: item.type === 'week' ? '周学习报告' : '月学习报告' })) : []
+    const parentSupport = support.reminders.map(item => ({ source: 'parent_support' as const, itemRef: item.supportRef, occurredAt: item.repliedAt ?? item.sentAt, status: item.status === 'sent' ? 'requires_response' as const : 'resolved' as const, title: '家庭支持提醒' }))
+    const empty = source([], null, 0)
+    return { view: 'learner_attention_center' as const, scope: 'learner_full' as const, learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, tab: query.tab, sources: {
+      familyAgreements: query.tab === 'unread' ? empty : source(family, agreements.nextCursor, query.tab === 'requires_response' ? agreements.count.requiresResponse : agreements.count.resolved),
+      collaboration: query.tab === 'unread' ? empty : source(collab, collaborationInbox.nextCursor, query.tab === 'requires_response' ? collaborationCount.requiresResponse : collaborationCount.resolved),
+      periodicReports: query.tab === 'unread' ? source(report, reports.nextCursor, unreadCount) : empty,
+      parentSupport: query.tab === 'unread' ? empty : source(parentSupport, support.nextCursor, query.tab === 'requires_response' ? support.count.requiresResponse : support.count.resolved),
+    } }
+  }
+
+  private attentionSourceAllowed(tab: 'requires_response' | 'unread' | 'resolved', source: 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'): boolean {
+    return tab === 'unread' ? source === 'periodic_reports' : source !== 'periodic_reports'
+  }
+
+  private requireAttentionDependency<T>(value: T | undefined, label: string): T {
+    if (!value) throw new LearningCoreError('dependency_unavailable', `${label}模块暂时不可用`)
+    return value
   }
 
   private async readPeriodicHistory(query: Extract<LearningProjectionQuery, { view: 'periodic_learning_summary_history' }>) {

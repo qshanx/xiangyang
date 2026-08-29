@@ -204,6 +204,18 @@ export class InMemoryLearningPlanStore implements LearningPlanStore {
       .sort((left, right) => left.agreementRef.localeCompare(right.agreementRef))
   }
 
+  async listAgreementsPage(request: { learnerRef: string; afterId?: number; take: number; status?: 'requires_response' | 'resolved' }): Promise<StoredFamilyAgreement[]> {
+    return (await this.listAgreements(request.learnerRef))
+      .filter(item => !request.afterId || Number(item.agreementRef.slice('family-agreement:'.length)) > request.afterId)
+      .filter(item => !request.status || (request.status === 'requires_response' ? item.status === 'proposed' : item.status !== 'proposed'))
+      .slice(0, request.take)
+  }
+
+  async countAgreements(learnerRef: string): Promise<{ requiresResponse: number; resolved: number }> {
+    const agreements = await this.listAgreements(learnerRef)
+    return { requiresResponse: agreements.filter(item => item.status === 'proposed').length, resolved: agreements.filter(item => item.status !== 'proposed').length }
+  }
+
   async transitionAgreement(
     request: RespondFamilyAgreementTransition,
   ): Promise<StoredFamilyAgreement | null> {

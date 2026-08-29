@@ -20,12 +20,15 @@ export class InMemoryCollaborationReminderStore implements CollaborationReminder
     this.reminders.set(reminderId, record)
     return { record: this.copy(record), replayed: false }
   }
-  async list(input: { learnerRef: string; senderRef?: string; senderKind?: 'parent' | 'head_teacher'; after?: ReminderCursor; take: number }) {
+  async list(input: { learnerRef: string; senderRef?: string; senderKind?: 'parent' | 'head_teacher'; after?: ReminderCursor; take: number; receipt?: 'pending' | 'replied' }) {
     return [...this.reminders.values()]
-      .filter(item => item.learnerRef === input.learnerRef && (!input.senderRef || item.senderRef === input.senderRef) && (!input.senderKind || item.senderKind === input.senderKind))
+      .filter(item => item.learnerRef === input.learnerRef && (!input.senderRef || item.senderRef === input.senderRef) && (!input.senderKind || item.senderKind === input.senderKind) && (!input.receipt || (input.receipt === 'pending' ? item.receipt === null : item.receipt !== null)))
       .sort((a, b) => b.sentAt.localeCompare(a.sentAt) || b.reminderId - a.reminderId)
       .filter(item => !input.after || item.sentAt < input.after.sentAt || (item.sentAt === input.after.sentAt && item.reminderId < input.after.reminderId))
       .slice(0, input.take).map(value => this.copy(value))
+  }
+  async count(input: { learnerRef: string; receipt: 'pending' | 'replied' }) {
+    return [...this.reminders.values()].filter(item => item.learnerRef === input.learnerRef && (input.receipt === 'pending' ? item.receipt === null : item.receipt !== null)).length
   }
   async reply(input: Parameters<CollaborationReminderStore['reply']>[0]) {
     const id = Number(input.reminderRef.slice('collaboration-reminder:'.length))

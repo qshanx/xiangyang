@@ -60,6 +60,7 @@ type ParentSupportTransaction = {
       data: Record<string, unknown>
     }): Promise<{ count: number }>
     findMany(args: unknown): Promise<StoredReminder[]>
+    count(args: unknown): Promise<number>
   }
 }
 
@@ -193,6 +194,40 @@ export class PrismaParentSupportProcessor implements ParentSupportProcessor {
   async listForLearner(learnerRef: string): Promise<ParentSupportReminder[]> {
     const childId = requireCanonicalNumericLearningRef(learnerRef, 'student')
     return this.list({ childId })
+  }
+
+  async listForLearnerPage(input: { learnerRef: string; after?: { sentAt: string; supportId: number }; take: number; status?: 'requires_response' | 'resolved' }): Promise<ParentSupportReminder[]> {
+    const childId = requireCanonicalNumericLearningRef(input.learnerRef, 'student')
+    try {
+      const rows = await this.store.learningReminder.findMany({
+        where: {
+          childId,
+          ...(input.status ? { status: input.status === 'requires_response' ? 'sent' : 'replied' } : {}),
+          ...(input.after ? { OR: [
+            { sentAt: { lt: new Date(input.after.sentAt) } },
+            { sentAt: new Date(input.after.sentAt), id: { gt: input.after.supportId } },
+          ] } : {}),
+        },
+        include: { dailyTask: { select: { id: true, title: true } } },
+        orderBy: [{ sentAt: 'desc' }, { id: 'asc' }], take: input.take,
+      })
+      return rows.map(row => this.toReminder(row))
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '家庭支持记录暂时无法读取')
+    }
+  }
+
+  async countForLearner(learnerRef: string): Promise<{ requiresResponse: number; resolved: number }> {
+    const childId = requireCanonicalNumericLearningRef(learnerRef, 'student')
+    try {
+      const [requiresResponse, resolved] = await Promise.all([
+        this.store.learningReminder.count({ where: { childId, status: 'sent' } }),
+        this.store.learningReminder.count({ where: { childId, status: 'replied' } }),
+      ])
+      return { requiresResponse, resolved }
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '家庭支持记录暂时无法读取')
+    }
   }
 
   async listForParent(parentRef: string, learnerRefs: string[]): Promise<ParentSupportReminder[]> {

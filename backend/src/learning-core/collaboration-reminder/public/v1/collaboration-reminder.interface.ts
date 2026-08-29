@@ -29,7 +29,8 @@ export type CollaborationReminderTimelineItem = {
 /** The only cross-module API for private reminders and safe collaboration projections. */
 export interface CollaborationReminder {
   send(input: { actor: ActorContext; learnerRef: `student:${number}`; taskRef: `daily-task:${number}`; reminderType: CollaborationReminderType; body: string; context: CommandContext }): Promise<CollaborationReminderRecord & { replayed: boolean }>
-  listInbox(input: { actor: ActorContext; learnerRef: `student:${number}`; cursor?: string; context: CollaborationReminderContext }): Promise<{ items: CollaborationReminderRecord[]; nextCursor: string | null }>
+  listInbox(input: { actor: ActorContext; learnerRef: `student:${number}`; cursor?: string; status?: 'requires_response' | 'resolved'; limit?: number; context: CollaborationReminderContext }): Promise<{ items: CollaborationReminderRecord[]; nextCursor: string | null }>
+  countInbox(input: { actor: ActorContext; learnerRef: `student:${number}`; context: CollaborationReminderContext }): Promise<{ requiresResponse: number; resolved: number }>
   reply(input: { actor: ActorContext; learnerRef: `student:${number}`; reminderRef: `collaboration-reminder:${number}`; receipt: CollaborationReminderReceipt; context: CommandContext }): Promise<{ reminderRef: string; receipt: CollaborationReminderReceipt; repliedAt: string; replayed: boolean }>
   listOwnOutbox(input: { actor: ActorContext; learnerRef: `student:${number}`; cursor?: string; context: CollaborationReminderContext }): Promise<{ items: CollaborationReminderRecord[]; nextCursor: string | null }>
   listTimeline(input: { actor: ActorContext; learnerRef: `student:${number}`; cursor?: string; context: CollaborationReminderContext }): Promise<{ items: CollaborationReminderTimelineItem[]; nextCursor: string | null }>

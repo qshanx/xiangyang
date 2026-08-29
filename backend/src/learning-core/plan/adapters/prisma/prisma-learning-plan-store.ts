@@ -126,6 +126,7 @@ type PlanStore = {
     findFirst(args: unknown): Promise<StoredAgreementRow | null>
     findUnique(args: unknown): Promise<StoredAgreementRow | null>
     findMany(args: unknown): Promise<StoredAgreementRow[]>
+    count(args: unknown): Promise<number>
     updateMany(args: unknown): Promise<{ count: number }>
     update(args: unknown): Promise<StoredAgreementRow>
   }
@@ -425,6 +426,23 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       select: AGREEMENT_SELECT,
     })
     return rows.map(row => this.toStoredAgreement(row))
+  }
+
+  async listAgreementsPage(request: { learnerRef: string; afterId?: number; take: number; status?: 'requires_response' | 'resolved' }): Promise<StoredFamilyAgreement[]> {
+    const rows = await this.store.familyAgreement.findMany({
+      where: { learnerId: this.learnerId(request.learnerRef), ...(request.afterId ? { id: { gt: request.afterId } } : {}), ...(request.status === 'requires_response' ? { status: 'proposed' } : request.status === 'resolved' ? { status: { in: ['confirmed', 'rejected', 'invalidated'] } } : {}) },
+      orderBy: { id: 'asc' }, take: request.take, select: AGREEMENT_SELECT,
+    })
+    return rows.map(row => this.toStoredAgreement(row))
+  }
+
+  async countAgreements(learnerRef: string): Promise<{ requiresResponse: number; resolved: number }> {
+    const learnerId = this.learnerId(learnerRef)
+    const [requiresResponse, resolved] = await Promise.all([
+      this.store.familyAgreement.count({ where: { learnerId, status: 'proposed' } }),
+      this.store.familyAgreement.count({ where: { learnerId, status: { in: ['confirmed', 'rejected', 'invalidated'] } } }),
+    ])
+    return { requiresResponse, resolved }
   }
 
   /**

@@ -84,6 +84,8 @@ export interface ParentSupportProcessor {
   send(request: ParentSupportRequest): Promise<ParentSupportResult>
   reply(request: ParentSupportReplyRequest): Promise<ParentSupportResult>
   listForLearner(learnerRef: string): Promise<ParentSupportReminder[]>
+  listForLearnerPage(input: { learnerRef: string; after?: { sentAt: string; supportId: number }; take: number; status?: 'requires_response' | 'resolved' }): Promise<ParentSupportReminder[]>
+  countForLearner(learnerRef: string): Promise<{ requiresResponse: number; resolved: number }>
   listForParent(parentRef: string, learnerRefs: string[]): Promise<ParentSupportReminder[]>
 }
 

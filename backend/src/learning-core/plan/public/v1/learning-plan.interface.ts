@@ -74,6 +74,9 @@ export type GuardianActionCandidatesQuery = {
 export type LearnerFamilyAgreementsQuery = {
   view: 'learner_family_agreements'
   actor: ActorContext
+  cursor?: string
+  status?: 'requires_response' | 'resolved'
+  limit?: number
   context: LearningAccessContext
 }
 
@@ -151,6 +154,8 @@ export type LearnerFamilyAgreementsProjection = {
   view: 'learner_family_agreements'
   learnerRef: string
   agreements: FamilyAgreementView[]
+  nextCursor: string | null
+  count: { requiresResponse: number; resolved: number }
 }
 
 export type LearnerChoiceCandidatesProjection = {

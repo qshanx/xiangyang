@@ -272,6 +272,15 @@ export type LearnerSupportInboxQuery = {
   context: Omit<CommandContext, 'idempotencyKey'>
 }
 
+export type LearnerSupportInboxPageQuery = {
+  view: 'learner_support_inbox_page'
+  actor: ActorContext
+  cursor?: string
+  status?: 'requires_response' | 'resolved'
+  limit?: number
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
 export type ParentSupportOutboxQuery = {
   view: 'parent_support_outbox'
   actor: ActorContext
@@ -352,6 +361,7 @@ export type AuthorizedTeacherTaskHistoryDetailQuery = {
 
 export type InterventionProgressQuery =
   | LearnerSupportInboxQuery
+  | LearnerSupportInboxPageQuery
   | ParentSupportOutboxQuery
   | LearnerTodayTasksQuery
   | TeacherTaskWorklistQuery
@@ -365,6 +375,14 @@ export type LearnerSupportInboxProgress = {
   view: 'learner_support_inbox'
   learnerRef: string
   reminders: ParentSupportReminder[]
+}
+
+export type LearnerSupportInboxPageProgress = {
+  view: 'learner_support_inbox_page'
+  learnerRef: string
+  reminders: ParentSupportReminder[]
+  nextCursor: string | null
+  count: { requiresResponse: number; resolved: number }
 }
 
 export type ParentSupportOutboxProgress = {
@@ -523,6 +541,7 @@ export type AuthorizedTeacherTaskHistoryDetailProgress = {
 
 export type InterventionProgress =
   | LearnerSupportInboxProgress
+  | LearnerSupportInboxPageProgress
   | ParentSupportOutboxProgress
   | LearnerTodayTasksProgress
   | TeacherTaskWorklistProgress
