@@ -7,6 +7,8 @@ import {
   SelfAccountError,
 } from '../src/identity-self-account/identity-self-account.service'
 import { ParentSelfAccountController } from '../src/parent/parent-self-account.controller'
+import { StudentSelfAccountController } from '../src/student/student-self-account.controller'
+import { StudentController } from '../src/student/student.controller'
 
 const actor = { userId: 7, activeRole: 'parent' as const }
 const audit = { ipAddress: '127.0.0.1' }
@@ -151,6 +153,72 @@ test('password change increments only password/tokenVersion and emits the exact 
     ipAddress: '127.0.0.1',
     isSuspicious: 0,
   }])
+})
+
+test('student password change uses the same secure write semantics and rejects non-student actors', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+  const studentActor = { userId: 7, activeRole: 'student' as const }
+
+  assert.deepEqual(await service.changeStudentPassword(studentActor, { schemaVersion: 1, oldPassword: 'Current123', newPassword: 'NewPassword123' }, audit), { changed: true })
+  assert.equal(typeof prisma.writes[0].password, 'string')
+  assert.deepEqual(prisma.writes[0].tokenVersion, { increment: 1 })
+  assert.deepEqual(prisma.audits[0].afterValue, { passwordChanged: true })
+  await assert.rejects(
+    service.changeStudentPassword({ userId: 7, activeRole: 'parent' } as any, { schemaVersion: 1, oldPassword: 'Current123', newPassword: 'NewPassword123' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_forbidden',
+  )
+})
+
+test('student password change rejects an invalid old password without updating tokenVersion', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+
+  await assert.rejects(
+    service.changeStudentPassword({ userId: 7, activeRole: 'student' }, { schemaVersion: 1, oldPassword: 'Wrong1234', newPassword: 'NewPassword123' }, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_invalid_credentials',
+  )
+  assert.deepEqual(prisma.writes, [])
+  assert.deepEqual(prisma.audits.map(item => item.afterValue), [{ reasonCode: 'invalid_credentials' }])
+})
+
+test('canonical and legacy student password routes delegate to the same Identity writer', async () => {
+  const calls: Array<{ actor: unknown; payload: unknown; audit: unknown }> = []
+  const accounts = {
+    changeStudentPassword: async (actor: unknown, payload: unknown, audit: unknown) => {
+      calls.push({ actor, payload, audit })
+      return { changed: true }
+    },
+  }
+  const req = { user: { id: 7 }, ip: '127.0.0.1', headers: {} }
+  const headers: Array<[string, string]> = []
+  const canonical = new StudentSelfAccountController(accounts as any)
+  const legacy = new StudentController({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, undefined, undefined, undefined, accounts as any)
+
+  assert.equal(await canonical.password(req, {}, { schemaVersion: 1, oldPassword: 'Current123', newPassword: 'NewPassword123' }, { setHeader: (name, value) => headers.push([name, value]) }), undefined)
+  assert.deepEqual(await legacy.changePassword({ oldPassword: 'Current123', newPassword: 'NewPassword123' }, req), { message: '密码修改成功' })
+  assert.deepEqual(calls, [
+    { actor: { userId: 7, activeRole: 'student' }, payload: { schemaVersion: 1, oldPassword: 'Current123', newPassword: 'NewPassword123' }, audit: { ipAddress: '127.0.0.1' } },
+    { actor: { userId: 7, activeRole: 'student' }, payload: { schemaVersion: 1, oldPassword: 'Current123', newPassword: 'NewPassword123' }, audit: { ipAddress: '127.0.0.1' } },
+  ])
+  assert.deepEqual(headers, [['Cache-Control', 'private, no-store']])
+})
+
+test('student password routes map an invalid old password to the legacy-stable 400 error', async () => {
+  const accounts = {
+    changeStudentPassword: async () => { throw new SelfAccountError('account_invalid_credentials', 'invalid_credentials') },
+  }
+  const req = { user: { id: 7 }, ip: '127.0.0.1', headers: {} }
+  const canonical = new StudentSelfAccountController(accounts as any)
+  const legacy = new StudentController({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, undefined, undefined, undefined, accounts as any)
+  const assertCurrentPasswordInvalid = (error: unknown) => {
+    assert.equal((error as any).getStatus(), 400)
+    assert.deepEqual((error as any).getResponse(), { code: 'current_password_invalid', message: '原密码错误' })
+    return true
+  }
+
+  await assert.rejects(canonical.password(req, {}, { schemaVersion: 1, oldPassword: 'Wrong1234', newPassword: 'NewPassword123' }, { setHeader: () => undefined }), assertCurrentPasswordInvalid)
+  await assert.rejects(legacy.changePassword({ oldPassword: 'Wrong1234', newPassword: 'NewPassword123' }, req), assertCurrentPasswordInvalid)
 })
 
 test('invalid old password commits exactly one redacted rejection audit without writing User', async () => {

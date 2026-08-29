@@ -38,6 +38,8 @@ import type {
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 import { learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
+import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type StudentSelfAccountActor } from '../identity-self-account/identity-self-account'
+import { SelfAccountError } from '../identity-self-account/identity-self-account.service'
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
@@ -74,6 +76,7 @@ export class StudentController {
     @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
     private readonly chatSessions?: StudentChatSessionService,
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
+    @Inject(IDENTITY_SELF_ACCOUNT) private readonly accounts?: IdentitySelfAccount,
   ) {}
 
   @Get('available-ai-models')
@@ -379,8 +382,31 @@ export class StudentController {
   }
 
   @Post('change-password')
-  changePassword(@Body() body: { oldPassword: string; newPassword: string }, @Req() req: any) {
-    return this.service.changePassword(req.user.id, body.oldPassword, body.newPassword)
+  async changePassword(@Body() payload: unknown, @Req() req: any) {
+    await this.callAccountPassword(req, this.toStudentPasswordV1(payload))
+    return { message: '密码修改成功' }
+  }
+
+  private toStudentPasswordV1(payload: unknown): unknown {
+    if (!payload || Array.isArray(payload) || typeof payload !== 'object' || Object.getPrototypeOf(payload) !== Object.prototype) return payload
+    return { schemaVersion: 1, ...payload }
+  }
+
+  private async callAccountPassword(req: any, payload: unknown) {
+    if (!this.accounts) throw new Error('IdentitySelfAccount is not configured')
+    try {
+      await this.accounts.changeStudentPassword(
+        { userId: req.user.id, activeRole: 'student' } satisfies StudentSelfAccountActor,
+        payload,
+        { ipAddress: typeof req?.ip === 'string' ? req.ip : null },
+      )
+    } catch (error) {
+      if (!(error instanceof SelfAccountError)) throw error
+      if (error.code === 'account_invalid_credentials') throw new HttpException({ code: 'current_password_invalid', message: '原密码错误' }, 400)
+      const status = error.code === 'account_invalid_request' ? 400 : error.code === 'account_forbidden' ? 403 : 503
+      const message = error.code === 'account_invalid_request' ? '账户资料请求无效' : error.code === 'account_forbidden' ? '当前角色无权管理账户' : '账户服务暂不可用'
+      throw new HttpException({ code: error.code, message }, status)
+    }
   }
 
   @Get('smart-practice')
