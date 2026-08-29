@@ -1,5 +1,5 @@
 import { LearningCoreError } from '../public/v1/errors'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
 import type { ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef } from './reviewed-whole-paper-state'
 
 export type ReviewedWholePaperTeacherActor = {
@@ -24,6 +24,15 @@ export type ReviewedWholePaperSubmitRevisionInput = {
   items: ReviewedWholePaperItemState[]
 }
 
+export type ReviewedWholePaperReservePublicationInput = {
+  actor: ReviewedWholePaperTeacherActor
+  attemptRef: string
+  revision: number
+  expectedAttemptVersion: number
+  idempotencyKey: string
+  commandFingerprint: string
+}
+
 /** Private #110 use-case owner. It is deliberately not a root public/v1 API. */
 export class ReviewedWholePaperHandler {
   constructor(private readonly store: ReviewedWholePaperStore) {}
@@ -43,6 +52,19 @@ export class ReviewedWholePaperHandler {
     })
     if (saved.privacyOwnerRef !== privacyOwnerRef) throw this.notFound()
     return saved
+  }
+
+  async reservePublication(input: ReviewedWholePaperReservePublicationInput): Promise<ReviewedWholePaperPublicationReservation> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    await this.ownedDraft(input.attemptRef, privacyOwnerRef)
+    return this.store.reservePublication({
+      attemptRef: input.attemptRef,
+      revision: input.revision,
+      expectedAttemptVersion: input.expectedAttemptVersion,
+      idempotencyKey: input.idempotencyKey,
+      commandFingerprint: input.commandFingerprint,
+      privacyOwnerRef,
+    })
   }
 
   private async ownedDraft(attemptRef: string, privacyOwnerRef: ReviewedWholePaperTeacherRef): Promise<ReviewedWholePaperAggregate> {
