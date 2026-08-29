@@ -17,6 +17,8 @@ import type {
   PreparePaperAssessmentCommand,
   SelectReviewedPaperAssessmentCommand,
   SubmitMicroAssessmentCommand,
+  SubmitLearningRoundMicroAssessmentCommand,
+  SubmitLearningRoundTeachbackCommand,
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
   SubmitSpacedRetestCommand,
@@ -72,6 +74,10 @@ export class RoutedLearningUnit implements LearningUnit {
       execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
       execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
       execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
+      prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundMicroAssessmentExecution>
+      completeMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand, outcome: MicroAssessmentOutcome): Promise<void>
+      prepareTeachback(command: SubmitLearningRoundTeachbackCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundTeachbackExecution>
+      completeTeachback(command: SubmitLearningRoundTeachbackCommand, outcome: TeachbackOutcome): Promise<void>
     },
   ) {}
 
@@ -103,6 +109,8 @@ export class RoutedLearningUnit implements LearningUnit {
 
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitLearningRoundTeachbackCommand): Promise<TeachbackOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
@@ -117,7 +125,7 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
   ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
@@ -130,6 +138,28 @@ export class RoutedLearningUnit implements LearningUnit {
     if (command.type === 'resume_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.execute(command)
+    }
+    if (command.type === 'submit_learning_round_micro_assessment') {
+      if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      const execution = await this.learningRound.prepareMicroAssessment(command)
+      if (execution.replay) return execution.replay
+      const outcome = await this.microAssessment.executeWithGrader(
+        execution.command,
+        { grade: async () => execution.grade },
+        { trustedGradingSnapshot: () => execution.gradingSnapshot },
+      )
+      await this.learningRound.completeMicroAssessment(command, outcome)
+      return outcome
+    }
+    if (command.type === 'submit_learning_round_teachback') {
+      if (!this.learningRound || !this.teachback) throw new LearningCoreError('dependency_unavailable', '费曼阐述评估服务暂不可用')
+      const execution = await this.learningRound.prepareTeachback(command)
+      if (execution.replay) return execution.replay
+      const outcome = await this.teachback.execute(execution.command, {
+        trustedQuestionSnapshot: execution.trustedQuestionSnapshot,
+      })
+      await this.learningRound.completeTeachback(command, outcome)
+      return outcome
     }
     if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment' || command.type === 'select_reviewed_paper_assessment' || command.type === 'confirm_reviewed_paper_assessment' || command.type === 'review_paper_assessment_candidate') {
       if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')

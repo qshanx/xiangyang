@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common'
+import { Body, Controller, Get, Header, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { LEARNING_UNIT, type LearningUnit } from '../learning-core/public/v1'
@@ -7,6 +7,8 @@ import {
   OptionalPositiveIntegerPipe,
   PositiveIntegerPipe,
   StartLearningRoundDto,
+  SubmitLearningRoundMicroAssessmentDto,
+  SubmitLearningRoundTeachbackDto,
 } from './dto/learning-round.dto'
 
 /** HTTP compatibility edge only; LearningUnit owns all round state and policy. */
@@ -16,6 +18,7 @@ export class StudentLearningRoundController {
   constructor(@Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit) {}
 
   @Get('lessons/:lessonId/learning-round-preview')
+  @Header('Cache-Control', 'private, no-store')
   async preview(
     @Param('lessonId', PositiveIntegerPipe) lessonId: number,
     @Query('knowledgePointId', OptionalPositiveIntegerPipe) knowledgePointId: number | undefined,
@@ -33,6 +36,7 @@ export class StudentLearningRoundController {
   }
 
   @Get('learning-rounds/current')
+  @Header('Cache-Control', 'private, no-store')
   async current(@Req() req: any) {
     try {
       return await this.learningUnit.read({
@@ -44,6 +48,7 @@ export class StudentLearningRoundController {
   }
 
   @Get('learning-rounds/:roundId')
+  @Header('Cache-Control', 'private, no-store')
   async read(@Param('roundId', PositiveIntegerPipe) roundId: number, @Req() req: any) {
     try {
       return await this.learningUnit.read({
@@ -113,6 +118,45 @@ export class StudentLearningRoundController {
             expectedRoundVersion: body.confirmSwitch.expectedRoundVersion,
           },
         } : {}),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-rounds/:roundId/micro-assessment')
+  @Header('Cache-Control', 'private, no-store')
+  async submitMicroAssessment(
+    @Param('roundId', PositiveIntegerPipe) roundId: number,
+    @Body() body: SubmitLearningRoundMicroAssessmentDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'submit_learning_round_micro_assessment',
+        actor: this.actor(req),
+        context: requiredLearningCoreCommandHttpContext(req),
+        roundRef: `learning-round:${roundId}`,
+        expectedRoundVersion: body.expectedRoundVersion,
+        selectionRef: body.selectionRef,
+        answers: body.answers,
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-rounds/:roundId/teachback')
+  @Header('Cache-Control', 'private, no-store')
+  async submitTeachback(
+    @Param('roundId', PositiveIntegerPipe) roundId: number,
+    @Body() body: SubmitLearningRoundTeachbackDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'submit_learning_round_teachback',
+        actor: this.actor(req),
+        context: requiredLearningCoreCommandHttpContext(req),
+        roundRef: `learning-round:${roundId}`,
+        expectedRoundVersion: body.expectedRoundVersion,
+        explanation: body.explanation,
       })
     } catch (error) { throwLearningCoreHttpException(error) }
   }

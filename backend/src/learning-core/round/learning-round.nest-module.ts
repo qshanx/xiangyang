@@ -4,6 +4,7 @@ import { CoursesAdminLearningRoundOwnerNestModule } from '../../courses-admin/co
 import { TEACHING_LEARNING_ROUND_GOAL_CATALOG, type TeachingLearningRoundGoalCatalog } from '../../courses-admin/learning-round-goal-catalog'
 import { ContentSupplyNestModule } from '../content/content-supply.nest-module'
 import { LEARNING_ROUND_CONTENT, type LearningRoundContentSupply } from '../content/implementation/learning-round-content'
+import { LEARNING_ROUND_QUESTION_SELECTION_OWNER, type LearningRoundQuestionSelectionOwner } from '../content/implementation/learning-round-question-selection-owner'
 import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journey.nest-module'
 import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../journey/implementation/learner-course-goal-source'
 import { PrismaLearningRoundStore } from './adapters/prisma-learning-round-store'
@@ -24,11 +25,13 @@ import { LearningRoundHandler } from './implementation/learning-round-handler'
         lessonSource: LearnerCourseGoalSource,
         content: LearningRoundContentSupply,
         catalog: TeachingLearningRoundGoalCatalog,
+        questions: LearningRoundQuestionSelectionOwner,
       ) => new LearningRoundHandler({
         store,
         lessonSource,
         content,
         catalog,
+        questions,
         isEnabled: () => process.env.AI_LEARNING_ROUND_ENABLED === 'true',
       }),
       inject: [
@@ -36,6 +39,7 @@ import { LearningRoundHandler } from './implementation/learning-round-handler'
         LEARNER_COURSE_GOAL_SOURCE,
         LEARNING_ROUND_CONTENT,
         TEACHING_LEARNING_ROUND_GOAL_CATALOG,
+        LEARNING_ROUND_QUESTION_SELECTION_OWNER,
       ],
     },
   ],

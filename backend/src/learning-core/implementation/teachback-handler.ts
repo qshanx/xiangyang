@@ -27,7 +27,10 @@ export class TeachbackHandler {
     private readonly taskScheduler?: LearningTaskScheduler,
   ) {}
 
-  async execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome> {
+  async execute(
+    command: ExplainReasoningCommand,
+    options?: { trustedQuestionSnapshot?: NonNullable<Parameters<TeachbackEvaluator['evaluate']>[0]['trustedQuestionSnapshot']> },
+  ): Promise<TeachbackOutcome> {
     this.validate(command)
     const microAssessment = await this.assertPerfectMicroAssessment(command)
     validateDependencyRefs(
@@ -43,6 +46,10 @@ export class TeachbackHandler {
     const knowledgePointRefs = microAssessment.knowledgePointRefs.length
       ? microAssessment.knowledgePointRefs
       : command.knowledgePointRefs
+    const trustedQuestionSnapshot = options?.trustedQuestionSnapshot
+    if (trustedQuestionSnapshot) {
+      this.assertTrustedQuestionSnapshot(trustedQuestionSnapshot, microAssessment.evidence?.refs || [])
+    }
     let persisted = await this.findTeachbackReplay(
       command,
       microAssessment,
@@ -61,6 +68,7 @@ export class TeachbackHandler {
           ...(command.followUpQuestion ? { followUpQuestion: command.followUpQuestion } : {}),
           ...(command.followUpAnswer ? { followUpAnswer: command.followUpAnswer } : {}),
           ...(command.modelRef ? { modelRef: command.modelRef } : {}),
+          ...(trustedQuestionSnapshot ? { trustedQuestionSnapshot } : {}),
         })
         this.assertValidEvaluation(evaluation)
       } catch (error) {
@@ -183,6 +191,22 @@ export class TeachbackHandler {
       evaluation.logicalSteps,
       evaluation.followUpHandled,
     ].filter(Boolean).length * 25
+  }
+
+  private assertTrustedQuestionSnapshot(
+    snapshot: NonNullable<Parameters<TeachbackEvaluator['evaluate']>[0]['trustedQuestionSnapshot']>,
+    evidenceRefs: string[],
+  ) {
+    if (snapshot.length !== 3 || evidenceRefs.length !== 3
+      || new Set(snapshot.map(item => item.questionRef)).size !== 3
+      || new Set(evidenceRefs).size !== 3
+      || snapshot.some(item => !isCanonicalNumericLearningRef(item.questionRef, 'question')
+        || typeof item.stem !== 'string' || !item.stem.trim()
+        || typeof item.correctAnswer !== 'string' || !item.correctAnswer.trim()
+        || (item.analysis !== undefined && item.analysis !== null && typeof item.analysis !== 'string'))
+      || snapshot.some(item => !evidenceRefs.includes(item.questionRef))) {
+      throw new LearningCoreError('invalid_state', '学习轮次阐述快照与微测证据不一致')
+    }
   }
 
   private assertValidEvaluation(evaluation: TeachbackEvaluation): void {

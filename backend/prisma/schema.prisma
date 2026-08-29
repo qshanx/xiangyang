@@ -2395,7 +2395,11 @@ model LearningRound {
   knowledgePointId    Int      @map("knowledge_point_id")
   goalVersion         String   @map("goal_version") @db.VarChar(64)
   state               String   @db.VarChar(20) // active / paused / completed
-  phase               String   @db.VarChar(30) // 首版仅 explanation
+  phase               String   @db.VarChar(30) // explanation / micro_assessment / teachback / completed
+  microAssessmentSelectionRef String? @map("micro_assessment_selection_ref") @db.VarChar(80)
+  microAssessmentSnapshot     Json?   @map("micro_assessment_snapshot")
+  pendingMicroAssessment      Json?   @map("pending_micro_assessment")
+  pendingTeachback            Json?   @map("pending_teachback")
   roundVersion        Int      @default(1) @map("round_version")
   createdAt           DateTime @default(now()) @map("created_at")
   updatedAt           DateTime @updatedAt @map("updated_at")

@@ -61,12 +61,20 @@ export class LlmTeachbackEvaluator implements TeachbackEvaluator {
     const knowledgePointIds = request.knowledgePointRefs.map(ref => (
       requireCanonicalNumericLearningRef(ref, 'knowledge-point')
     ))
+    const trustedQuestions = request.trustedQuestionSnapshot?.map(question => ({
+      id: requireCanonicalNumericLearningRef(question.questionRef, 'question'),
+      title: question.stem,
+      correctAnswer: question.correctAnswer,
+      analysis: question.analysis,
+    }))
     const [model, questions, knowledgePoints] = await Promise.all([
       this.findModel(request.modelRef),
-      this.store.question.findMany({
-        where: { id: { in: questionIds }, chapterId: lessonId, status: 1 },
-        select: { id: true, title: true, correctAnswer: true, analysis: true },
-      }),
+      trustedQuestions
+        ? Promise.resolve(trustedQuestions)
+        : this.store.question.findMany({
+            where: { id: { in: questionIds }, chapterId: lessonId, status: 1 },
+            select: { id: true, title: true, correctAnswer: true, analysis: true },
+          }),
       this.store.knowledgePoint.findMany({
         where: { id: { in: knowledgePointIds }, chapterId: lessonId },
         select: { id: true, name: true, description: true },

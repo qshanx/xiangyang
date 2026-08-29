@@ -285,6 +285,13 @@ export interface TeachbackEvaluator {
     followUpQuestion?: string
     followUpAnswer?: string
     modelRef?: string
+    /** Internal-only frozen source for a server-owned round; never an HTTP field. */
+    trustedQuestionSnapshot?: Array<{
+      questionRef: string
+      stem: string
+      correctAnswer: string
+      analysis?: string | null
+    }>
   }): Promise<TeachbackEvaluation>
 }
 
