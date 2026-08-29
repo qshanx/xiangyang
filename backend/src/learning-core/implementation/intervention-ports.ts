@@ -22,6 +22,8 @@ import type {
   SendTeacherTaskFeedbackCommand,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
+  ScheduleSpacedRetestCommand,
+  SpacedRetestScheduleOutcome,
 } from '../public/v1'
 import type { LearningTaskType } from '../evidence/public/v1'
 
@@ -132,4 +134,9 @@ export type PlanItemMaterializationResult = {
 
 export interface PlanItemMaterializationProcessor {
   materialize(request: PlanItemMaterializationRequest): Promise<PlanItemMaterializationResult>
+}
+
+/** Intervention is the only task-state owner for accepted spaced-retest cycles. */
+export interface SpacedRetestSchedulerProcessor {
+  schedule(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
 }

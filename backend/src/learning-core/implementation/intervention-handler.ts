@@ -20,6 +20,7 @@ import type {
   LearnerSupportInboxCountQuery,
   LearnerSupportInboxQuery,
   MaterializePlanItemCommand,
+  ScheduleSpacedRetestCommand,
   ParentSupportOutboxProgress,
   ParentSupportOutboxQuery,
   ParentSharedFeedbackDeliveriesProgress,
@@ -40,6 +41,7 @@ import type {
   TeacherTaskV2Outcome,
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
+  SpacedRetestScheduleOutcome,
 } from '../public/v1'
 import { LearningCoreError } from '../public/v1'
 import type { LearningAccess } from '../access/public/v1'
@@ -47,6 +49,7 @@ import type {
   ParentSupportProcessor,
   LearnerTaskReader,
   PlanItemMaterializationProcessor,
+  SpacedRetestSchedulerProcessor,
   TaskCompletionProcessor,
   TeacherTaskProcessor,
   TeacherTaskV2Processor,
@@ -64,6 +67,7 @@ export class InterventionHandler implements Intervention {
     private readonly teacherTasks?: TeacherTaskProcessor,
     private readonly planMaterialization?: PlanItemMaterializationProcessor,
     private readonly teacherTasksV2?: TeacherTaskV2Processor,
+    private readonly spacedRetestScheduler?: SpacedRetestSchedulerProcessor,
   ) {}
 
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
@@ -76,6 +80,7 @@ export class InterventionHandler implements Intervention {
   async dispatch(command: AddTeacherTaskPrivateNoteCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_private_note_added' }>>
   async dispatch(command: AdvanceTeacherTaskFollowUpCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
+  async dispatch(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     if (command.type === 'assign') return this.assignTask(command)
@@ -91,6 +96,7 @@ export class InterventionHandler implements Intervention {
     if (command.type === 'send_parent_support') return this.sendParentSupport(command)
     if (command.type === 'reply_parent_support' || command.type === 'reply_parent_support_by_ref') return this.replyParentSupport(command)
     if (command.type === 'materialize_plan_item') return this.materializePlanItem(command)
+    if (command.type === 'schedule_spaced_retest') return this.scheduleSpacedRetest(command)
     if (command.type === 'complete_task') return this.completeTask(command)
     throw new LearningCoreError('invalid_command', '不支持的干预命令')
   }
@@ -247,6 +253,27 @@ export class InterventionHandler implements Intervention {
       created: result.created,
       replayed: !result.created,
     }
+  }
+
+  private async scheduleSpacedRetest(
+    command: ScheduleSpacedRetestCommand,
+  ): Promise<SpacedRetestScheduleOutcome> {
+    if (
+      command.actor.role !== 'student'
+      || command.actor.actorId !== command.learnerRef
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+      || !isCanonicalNumericLearningRef(command.lessonRef, 'lesson')
+      || !isCanonicalNumericLearningRef(command.microAssessmentRef, 'learning-evidence')
+      || !isCanonicalNumericLearningRef(command.teachbackRef, 'learning-evidence')
+      || command.microAssessmentRef === command.teachbackRef
+      || command.knowledgePointRefs.length === 0
+      || new Set(command.knowledgePointRefs).size !== command.knowledgePointRefs.length
+      || !command.knowledgePointRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-point'))
+    ) {
+      throw new LearningCoreError('invalid_command', '间隔复测调度命令无效')
+    }
+    this.validateCommandContext(command.context)
+    return this.requireSpacedRetestScheduler().schedule(command)
   }
 
   private async sendTeacherTaskFeedback(
@@ -481,6 +508,13 @@ export class InterventionHandler implements Intervention {
       throw new LearningCoreError('dependency_unavailable', '计划项物化模块暂时不可用')
     }
     return this.planMaterialization
+  }
+
+  private requireSpacedRetestScheduler(): SpacedRetestSchedulerProcessor {
+    if (!this.spacedRetestScheduler) {
+      throw new LearningCoreError('dependency_unavailable', '间隔复测调度模块暂时不可用')
+    }
+    return this.spacedRetestScheduler
   }
 
   private utcDayStart(occurredAt: string): string {

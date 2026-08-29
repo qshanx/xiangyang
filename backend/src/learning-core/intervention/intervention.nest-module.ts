@@ -48,6 +48,7 @@ import { PrismaParentTeacherFeedbackNotificationReader } from './adapters/prisma
 import { PARENT_TEACHER_FEEDBACK_NOTIFICATION_READER } from './implementation/parent-teacher-feedback-notification-reader'
 import { PrismaTeachingReviewSnapshotSource } from './adapters/prisma/prisma-teaching-review-snapshot-source'
 import { TEACHING_REVIEW_SNAPSHOT_SOURCE } from './implementation/teaching-review-snapshot-source'
+import { PrismaSpacedRetestSchedulerProcessor } from './adapters/prisma/prisma-spaced-retest-scheduler-processor'
 
 const unavailableFollowUpEvaluation = {
   assessment: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务测评依赖暂不可用') },
@@ -93,6 +94,12 @@ const unavailableFollowUpEvaluation = {
         undefined,
         new PrismaTeacherTaskFollowUpCommandAdapter(prisma as any, unavailableFollowUpEvaluation),
         access,
+      ),
+      new PrismaSpacedRetestSchedulerProcessor(
+        prisma as any,
+        evidence,
+        transaction => evidence.inTransaction(transaction),
+        calendarPolicy,
       ))
     ),
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS, LEARNING_CALENDAR_POLICY, CONTENT_CATALOG],

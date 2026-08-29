@@ -10,7 +10,7 @@ import { LearningCoreNestModule } from '../learning-core/learning-core.nest-modu
 import { LegacyTutorLearningUnit } from '../learning-core/adapters/legacy/legacy-tutor-learning-unit'
 import { PrismaMicroAssessmentGrader } from '../learning-core/adapters/prisma/prisma-micro-assessment-grader'
 import { PrismaMicroAssessmentRecorder } from '../learning-core/adapters/prisma/prisma-micro-assessment-recorder'
-import { PrismaLearningTaskScheduler } from '../learning-core/adapters/prisma/prisma-learning-task-scheduler'
+import { InterventionLearningTaskScheduler } from '../learning-core/intervention/adapters/learning-task-scheduler-to-intervention'
 import { LlmTeachbackEvaluator } from '../learning-core/adapters/llm/llm-teachback-evaluator'
 import {
   TEACHBACK_CHAT_GATEWAY_ROUTING,
@@ -51,7 +51,7 @@ import { LearningRoundHandler } from '../learning-core/round/implementation/lear
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
-import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreError, QUESTION_SUPPLY, type Intervention, type LearningCalendarPolicy, type QuestionSupply } from '../learning-core/public/v1'
+import { INTERVENTION, LEARNING_UNIT, LearningCoreError, QUESTION_SUPPLY, type Intervention, type QuestionSupply } from '../learning-core/public/v1'
 
 @Global()
 @Module({
@@ -85,7 +85,6 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
         chatCompletion: ChatCompletionPort,
         teachbackGatewayRouting: ChatGatewayRouting,
         learningRound: LearningRoundHandler,
-        calendarPolicy: LearningCalendarPolicy,
         questionSupply: QuestionSupply,
         paperQuestionSelection: PaperQuestionSelectionOwner,
         questionSelectionGrader: QuestionSelectionGrader,
@@ -113,7 +112,7 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
           new TeachbackHandler(
             new LlmTeachbackEvaluator(prisma, llm, chatCompletion, teachbackGatewayRouting),
             evidence,
-            new PrismaLearningTaskScheduler(prisma, calendarPolicy),
+            new InterventionLearningTaskScheduler(intervention, evidence),
           ),
           new CorrectionHandler(new PrismaCorrectionAttemptProcessor(
             prisma as any,
@@ -203,7 +202,6 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
         CHAT_COMPLETION_PORT,
         TEACHBACK_CHAT_GATEWAY_ROUTING,
         LearningRoundHandler,
-        LEARNING_CALENDAR_POLICY,
         QUESTION_SUPPLY,
         PAPER_QUESTION_SELECTION_OWNER,
         QUESTION_SELECTION_GRADER,

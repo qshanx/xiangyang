@@ -22,6 +22,8 @@ import type {
   MaterializePlanItemCommand,
   PlanItemMaterializationOutcome,
   TaskCompletionOutcome,
+  ScheduleSpacedRetestCommand,
+  SpacedRetestScheduleOutcome,
   TeacherTaskPublication,
   SendTeacherTaskFeedbackCommand,
   TeacherTaskFeedbackOutcome,
@@ -45,6 +47,7 @@ import type {
   TaskCompletionResult,
   LearnerTaskReader,
   LearnerTodayTasksRequest,
+  SpacedRetestSchedulerProcessor,
 } from '../../implementation/intervention-ports'
 
 export type InMemoryLearningTask = {
@@ -66,6 +69,7 @@ export type InMemoryGuardianBinding = {
 
 export type InMemoryInterventionOptions = {
   guardianBindings?: InMemoryGuardianBinding[]
+  spacedRetestScheduler?: SpacedRetestSchedulerProcessor
 }
 
 type Completion = {
@@ -448,6 +452,8 @@ export class InMemoryIntervention implements Intervention {
       new InMemoryLearnerTaskReader(taskMap),
       undefined,
       new InMemoryPlanItemMaterializationProcessor(taskMap),
+      undefined,
+      options.spacedRetestScheduler,
     )
   }
 
@@ -461,6 +467,7 @@ export class InMemoryIntervention implements Intervention {
   async dispatch(command: import('../../public/v1').AddTeacherTaskPrivateNoteCommand): Promise<Extract<import('../../public/v1').TeacherTaskV2Outcome, { kind: 'teacher_task_private_note_added' }>>
   async dispatch(command: import('../../public/v1').AdvanceTeacherTaskFollowUpCommand): Promise<Extract<import('../../public/v1').TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
+  async dispatch(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     return this.handler.dispatch(command)
