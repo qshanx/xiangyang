@@ -28,6 +28,7 @@ export type StudentPeriodicSummaryNotificationState =
 export type StudentPeriodicSummaryNotificationResource = {
   state: DeepReadonly<Ref<StudentPeriodicSummaryNotificationState>>
   refresh(): void
+  markRead(notificationRef: string): void
   markLatestRead(): void
   dispose(): void
 }
@@ -56,15 +57,22 @@ export function createStudentPeriodicSummaryNotificationResource(
     if (state.value.status !== 'loaded' || state.value.markingRef) return
     const latest = state.value.items.find(item => item.readAt === null)
     if (!latest) return
+    markRead(latest.notificationRef)
+  }
+
+  function markRead(notificationRef: string) {
+    if (state.value.status !== 'loaded' || state.value.markingRef) return
+    const notification = state.value.items.find(item => item.notificationRef === notificationRef && item.readAt === null)
+    if (!notification) return
     const current = ++run
     const epoch = captureSessionEpoch()
     const items = state.value.items
-    state.value = { status: 'loaded', items, markingRef: latest.notificationRef, actionError: false }
-    void api.markRead(latest.notificationRef).then(() => {
+    state.value = { status: 'loaded', items, markingRef: notification.notificationRef, actionError: false }
+    void api.markRead(notification.notificationRef).then(() => {
       if (current !== run || !isSessionEpochCurrent(epoch)) return
       state.value = {
         status: 'loaded',
-        items: items.map(item => item.notificationRef === latest.notificationRef
+        items: items.map(item => item.notificationRef === notification.notificationRef
           ? { ...item, readAt: new Date().toISOString() }
           : item),
         markingRef: null,
@@ -82,7 +90,7 @@ export function createStudentPeriodicSummaryNotificationResource(
   }
 
   const unsubscribe = subscribeSessionEpoch(invalidate)
-  return { state: readonly(state), refresh, markLatestRead, dispose: unsubscribe }
+  return { state: readonly(state), refresh, markRead, markLatestRead, dispose: unsubscribe }
 }
 
 export function latestUnreadNotification(

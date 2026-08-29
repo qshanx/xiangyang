@@ -164,7 +164,7 @@ export function changePassword(data: { oldPassword: string; newPassword: string 
 }
 
 export function getPeriodicSummaryNotifications() {
-  return request.get('/student/periodic-summary-notifications')
+  return request.get('/student/periodic-summary-notifications').then((response: any) => response.data)
 }
 
 export function markPeriodicSummaryNotificationRead(notificationRef: string) {
