@@ -39,8 +39,8 @@ export class StudentPeriodicLearningSummaryController {
   @Get('learning-summaries')
   async history(@Query('type') type: string | undefined, @Query('cursor') cursor: string | undefined, @Query('limit') rawLimit: string | undefined, @Req() req: any) {
     try {
-      if (type !== 'stage' || (rawLimit !== undefined && !/^[1-9]\d*$/.test(rawLimit))) throw new LearningCoreError('invalid_command', '阶段总结历史查询无效')
-      const result = await this.projection.read({ view: 'periodic_learning_summary_history', actor: this.actor(req), learnerRef: this.actor(req).actorId, ...(cursor ? { cursor } : {}), ...(rawLimit ? { limit: Number(rawLimit) } : {}), context: learningCoreHttpContext(req) })
+      if (!['stage', 'week', 'month'].includes(type || '') || (rawLimit !== undefined && !/^[1-9]\d*$/.test(rawLimit))) throw new LearningCoreError('invalid_command', '阶段总结历史查询无效')
+      const result = await this.projection.read({ view: 'periodic_learning_summary_history', actor: this.actor(req), learnerRef: this.actor(req).actorId, type: type as 'stage' | 'week' | 'month', ...(cursor ? { cursor } : {}), ...(rawLimit ? { limit: Number(rawLimit) } : {}), context: learningCoreHttpContext(req) })
       if (result.view !== 'periodic_learning_summary_history') throw new LearningCoreError('dependency_unavailable', '阶段总结历史返回无效')
       return { items: result.items, nextCursor: result.nextCursor }
     } catch (error) { throwLearningCoreHttpException(error) }

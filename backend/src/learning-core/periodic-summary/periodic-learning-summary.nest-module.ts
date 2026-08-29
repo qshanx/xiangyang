@@ -1,21 +1,28 @@
 import { Module } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
+import { PERIODIC_SUMMARY_COMMITTED_EVIDENCE_FENCE, type PeriodicSummaryCommittedEvidenceFence } from '../evidence/implementation/periodic-summary-committed-evidence-fence'
 import { LEARNING_EVIDENCE, type LearningEvidence } from '../evidence/public/v1'
+import { LearningEventsNestModule } from '../events/learning-events.nest-module'
+import { LEARNING_EVENTS, type LearningEvents } from '../events/public/v1'
 import { LearningCalendarPolicyNestModule } from '../plan/learning-calendar-policy.nest-module'
 import { LEARNING_CALENDAR_POLICY, type LearningCalendarPolicy } from '../plan/public/v1'
 import { PeriodicLearningSummaryPump } from './adapters/nest/periodic-learning-summary-pump'
+import { PeriodicSummaryEvidenceRefreshSubscriber } from './adapters/nest/periodic-summary-evidence-refresh-subscriber'
 import { PrismaPeriodicSummaryStore } from './adapters/prisma-periodic-summary-store'
+import { PrismaLearnerAutomationEligibilitySource } from './adapters/prisma-learner-automation-eligibility-source'
 import { PeriodicLearningSummaryHandler } from './implementation/periodic-learning-summary-handler'
 import { PERIODIC_LEARNING_SUMMARY } from './public/v1/tokens'
 
 @Module({
-  imports: [LearningEvidenceNestModule, LearningCalendarPolicyNestModule],
+  imports: [LearningEvidenceNestModule, LearningCalendarPolicyNestModule, LearningEventsNestModule],
   providers: [
-    { provide: PrismaPeriodicSummaryStore, useFactory: (prisma: PrismaClient) => new PrismaPeriodicSummaryStore(prisma as any), inject: ['PRISMA'] },
-    { provide: PeriodicLearningSummaryHandler, useFactory: (calendar: LearningCalendarPolicy, evidence: LearningEvidence, store: PrismaPeriodicSummaryStore) => new PeriodicLearningSummaryHandler(calendar, evidence, store), inject: [LEARNING_CALENDAR_POLICY, LEARNING_EVIDENCE, PrismaPeriodicSummaryStore] },
+    { provide: PrismaLearnerAutomationEligibilitySource, useFactory: (prisma: PrismaClient) => new PrismaLearnerAutomationEligibilitySource(prisma as any), inject: ['PRISMA'] },
+    { provide: PrismaPeriodicSummaryStore, useFactory: (prisma: PrismaClient, fence: PeriodicSummaryCommittedEvidenceFence, eligibility: PrismaLearnerAutomationEligibilitySource) => new PrismaPeriodicSummaryStore(prisma as any, fence, eligibility), inject: ['PRISMA', PERIODIC_SUMMARY_COMMITTED_EVIDENCE_FENCE, PrismaLearnerAutomationEligibilitySource] },
+    { provide: PeriodicLearningSummaryHandler, useFactory: (calendar: LearningCalendarPolicy, evidence: LearningEvidence, store: PrismaPeriodicSummaryStore, eligibility: PrismaLearnerAutomationEligibilitySource) => new PeriodicLearningSummaryHandler(calendar, evidence, store, eligibility), inject: [LEARNING_CALENDAR_POLICY, LEARNING_EVIDENCE, PrismaPeriodicSummaryStore, PrismaLearnerAutomationEligibilitySource] },
     { provide: PERIODIC_LEARNING_SUMMARY, useExisting: PeriodicLearningSummaryHandler },
     PeriodicLearningSummaryPump,
+    { provide: PeriodicSummaryEvidenceRefreshSubscriber, useFactory: (events: LearningEvents, summary: PeriodicLearningSummaryHandler) => new PeriodicSummaryEvidenceRefreshSubscriber(events, summary), inject: [LEARNING_EVENTS, PeriodicLearningSummaryHandler] },
   ],
   exports: [PERIODIC_LEARNING_SUMMARY],
 })

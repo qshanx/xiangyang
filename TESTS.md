@@ -1,5 +1,9 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+## #28 PeriodicLearningSummary 自动化
+
+`TEST-PERIODIC-SUMMARY-003` 覆盖自动/late-evidence job 的稳定 business key、同 generation 重放、next generation 新 job、Event inbox 去重、committed Evidence fence 的私有锁序，以及 generated event 无消费者安全停放。测试只经 PeriodicLearningSummary、其私有 automation/refresh handler、Prisma store observable transaction seam 与一个既有 Nest Pump；不引入 HTTP、提醒或数据库连接。
+
 ## #23 教师任务 V2（后端实跑证据）
 
 Sol 已在隔离 worktree 运行 #23 定向契约集，覆盖授权 capability、mode/allowlist、scope receipt、V2 processor、家长历史、完成事件、follow-up/replay/reconcile、生产 command adapter 与 #11 兼容边界，共 58/58 通过。可复现最小命令：

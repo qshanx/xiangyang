@@ -6,7 +6,7 @@ import {
   localDateRangeBoundsUtc,
   normalizeLearningCalendarPeriod,
 } from '../../calendar/learning-calendar-policy'
-import type { LearningCalendarPeriodSelector } from '../public/v1'
+import type { LearningCalendarPeriodSelector, NextClosedLearningPeriodInput } from '../public/v1'
 
 type CalendarRevisionStore = {
   readCalendarRevision(learnerRef: `student:${number}`): Promise<number | null>
@@ -80,6 +80,36 @@ export class LearningCalendarPolicyHandler {
     }
   }
 
+  async nextClosedPeriod(input: NextClosedLearningPeriodInput) {
+    try {
+      if (!input || typeof input !== 'object' || Array.isArray(input)
+        || !['week', 'month'].includes(input.type) || Object.keys(input).some(key => key !== 'type' && key !== 'after')
+        || !this.iso(input.after)) throw new LearningCalendarInputError()
+      const timezone = resolveLearningTimezone()
+      const now = this.trustedNow()
+      const marker = new Date(input.after)
+      const local = localDateInTimezone(marker, timezone)
+      let selector: LearningCalendarPeriodSelector = input.type === 'week'
+        ? { type: 'week', anchorDate: local }
+        : { type: 'month', yearMonth: local.slice(0, 7) }
+      let bounds = normalizeLearningCalendarPeriod(selector, timezone)
+      // A marker inside a closed period remains on that period; the exact end
+      // is the only cursor value that advances to the following period.
+      if (input.after === bounds.periodEnd) {
+        selector = input.type === 'week'
+          ? { type: 'week', anchorDate: nextLocalAnchor(bounds.localEnd, 1) }
+          : { type: 'month', yearMonth: nextLocalAnchor(bounds.localEnd, 1).slice(0, 7) }
+        bounds = normalizeLearningCalendarPeriod(selector, timezone)
+      }
+      if (Date.parse(bounds.periodEnd) > now.getTime()) return null
+      return { type: input.type, timezone, timezoneSource: 'system_default' as const, ...bounds, policyVersion: 1 }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof LearningCalendarInputError) throw new LearningCoreError('invalid_command', '学习周期无效')
+      throw new LearningCoreError('dependency_unavailable', '学习日历时钟暂时不可用')
+    }
+  }
+
   private assert(input: { learnerRef: string; occurredAt: string }): void {
     if (!isCanonicalNumericLearningRef(input.learnerRef, 'student') || !this.iso(input.occurredAt)) throw new LearningCoreError('invalid_command', '学习日历范围无效')
   }
@@ -96,4 +126,10 @@ export class LearningCalendarPolicyHandler {
     return now
   }
   private iso(value: string): boolean { return Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value }
+}
+
+function nextLocalAnchor(localDate: string, days: number): string {
+  const date = new Date(`${localDate}T00:00:00.000Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
 }

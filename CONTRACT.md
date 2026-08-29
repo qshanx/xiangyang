@@ -640,6 +640,8 @@ interface LearningProjection {
 - 旧 `GET /api/student/report` 保持既有响应；本票只增加无身份、无正文的结构化访问计量，`StudyReport` 仅可由运维聚合审计，不回填或展示为新 Summary。
 - 部署顺序固定为 expand → compatible Evidence Writer → contract migration → Summary worker/HTTP；应用回退仅可回到 compatible Writer，新增表与已生成总结/快照必须保留。
 
+- #28 扩展只增加自动化 cursor、refresh intent/inbox 与 job `trigger/businessKey`。首期固定 `system_default/Asia/Shanghai`；自动和迟到修订不接受客户端幂等键。相同 automatic period 或 refresh generation 重放复用同一 job，下一 generation 才创建新 late-evidence job。Evidence committed fence 仅供 Summary 私有最终事务使用，不成为根公共契约；无 generated-event subscriber 时既有安全停放语义不变。
+
 - `GET /api/student/learning-insight` 只接受认证上下文中带有 `student` 角色的当前用户，并据此构造同一个 `student:<id>` actor/learner 引用；客户端不能传入另一名学生或自行声明角色。
 - `GET /api/student/dashboard` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_dashboard' })`，Controller 不读取 Prisma 或重算指标；返回既有 Dashboard JSON 形状。看板的 `learningIndex` 前端标签为“学习活跃度”，只由练习正确率与连续学习等活跃事实组成，不能解释为知识掌握；掌握阶段继续只读 `learner_insight`。自 P6 起 Dashboard 投影不再携带 `todayPlan`：今日学习单唯一来源是 `GET /api/student/today-learning`（LearningPlan），前端不得再从 Dashboard 聚合推导「今天学什么」。
 - `GET /api/student/study-analysis` 以同一认证学生构造 `LearningProjection.read({ view: 'learner_study_analysis' })`，Controller 不读取 Prisma 或重算指标；返回既有 `stats/accuracyTrend/courseProgress/weakKnowledge/suggestions` JSON 形状。`weakKnowledge` 仅表示 `wrongCount > 0` 的待订正题目按学科聚合，不表达掌握。

@@ -124,6 +124,7 @@ export class LearningPlanHandler implements LearningPlan {
   async normalizeClosedPeriod(input: Parameters<LearningCalendarPolicyHandler['normalizeClosedPeriod']>[0]) {
     return this.calendarPolicy.normalizeClosedPeriod(input)
   }
+  async nextClosedPeriod(input: Parameters<LearningCalendarPolicyHandler['nextClosedPeriod']>[0]) { return this.calendarPolicy.nextClosedPeriod(input) }
 
   /**
    * 事件驱动的幂等重排：主项完成或新教师任务到来时生成带原因的下一版本；

@@ -99,7 +99,7 @@ export type PeriodicLearningSummaryGeneratedEvent = {
     schemaVersion: 1
     summaryRef: string
     learnerRef: string
-    type: 'stage'
+    type: 'stage' | 'week' | 'month'
     periodStart: string
     periodEnd: string
     timezone: string

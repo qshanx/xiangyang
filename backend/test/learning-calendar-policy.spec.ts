@@ -183,6 +183,14 @@ test('closed periods use only the injected trusted clock and fail closed at the 
   )
 })
 
+test('next closed period returns null when the next natural period is not closed', async () => {
+  const policy = new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date('2026-08-29T00:00:00.000Z') },
+  )
+  assert.equal(await policy.nextClosedPeriod({ type: 'week', after: '2026-08-24T16:00:00.000Z' }), null)
+})
+
 test('closed period rejects malformed selectors while Plan implementations delegate the same result', async () => {
   const policy = new LearningCalendarPolicyHandler(
     { readCalendarRevision: async () => 1 },

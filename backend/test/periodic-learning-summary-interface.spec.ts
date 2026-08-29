@@ -55,7 +55,7 @@ test('无证据生成不可变三端 snapshots，家长快照不泄漏内容或�
   await handler.process(receipt.jobRef, now)
   const complete = await handler.readJob({ actor: command().actor, jobRef: receipt.jobRef, context: { requestId: 'request:2', correlationId: 'correlation:2', occurredAt: now } })
   assert.equal(complete.status, 'completed')
-  const summary = await store.latest('student:1', range)
+  const summary = await store.latest('student:1', 'stage', range)
   assert.equal(summary?.snapshots.length, 3)
   assert.equal(summary?.snapshots[0].status, 'insufficient_data')
   assert.equal('contentRefs' in (summary?.snapshots[1].payload ?? {}), false)

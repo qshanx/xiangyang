@@ -1,6 +1,6 @@
 import type { ActorContext, CommandContext } from '../../../public/v1/learning-unit.interface'
 
-export type SummaryGenerationStatus = 'pending' | 'processing' | 'completed' | 'failed'
+export type SummaryGenerationStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled_ineligible'
 
 export type RequestStageSummaryCommand = {
   type: 'request_stage_summary'
