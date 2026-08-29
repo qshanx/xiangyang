@@ -9,6 +9,7 @@ export type LearningRoundQuestionSelectionOwner = {
     lessonRef: string
     knowledgePointRef: string
     selectionBusinessKey: string
+    excludeQuestionRefs?: string[]
   }): Promise<{
     selectionRef: string
     items: ReviewedQuestionPresentation[]

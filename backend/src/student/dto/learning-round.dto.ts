@@ -81,6 +81,34 @@ export class SubmitLearningRoundTeachbackDto {
   explanation!: string
 }
 
+export class SubmitLearningRoundCorrectionDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRoundVersion!: number
+
+  @IsString()
+  @MaxLength(20000)
+  answer!: string
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  durationSeconds?: number
+}
+
+export class SubmitLearningRoundVariantPracticeDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRoundVersion!: number
+
+  @IsString()
+  @MaxLength(20000)
+  answer!: string
+}
+
 @Injectable()
 export class PositiveIntegerPipe implements PipeTransform<unknown, number> {
   transform(value: unknown): number {

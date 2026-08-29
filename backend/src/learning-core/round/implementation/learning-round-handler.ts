@@ -19,7 +19,12 @@ import {
   type ResumeLearningRoundCommand,
   type StartLearningRoundCommand,
   type SubmitLearningRoundMicroAssessmentCommand,
+  type SubmitLearningRoundCorrectionCommand,
+  type SubmitLearningRoundVariantPracticeCommand,
   type SubmitLearningRoundTeachbackCommand,
+  type CorrectionOutcome,
+  type VariantPracticeOutcome,
+  type VariantPracticeQuestion,
   type SubmitMicroAssessmentCommand,
   type TeachbackOutcome,
 } from '../../public/v1'
@@ -74,10 +79,17 @@ export type StoredLearningRound = {
   knowledgePointRef: string
   goalVersion: string
   state: 'active' | 'paused' | 'completed'
-  phase: 'explanation' | 'micro_assessment' | 'teachback' | 'completed'
+  phase: 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'completed'
   microAssessment?: RoundMicroAssessmentSnapshot
   pendingMicroAssessment?: { idempotencyKey: string; fingerprint: string }
+  pendingCorrection?: { idempotencyKey: string; fingerprint: string }
+  pendingVariantPractice?: { idempotencyKey: string; fingerprint: string }
   pendingTeachback?: { idempotencyKey: string; fingerprint: string }
+  lowScoreRecovery?: {
+    corrections: Array<{ wrongQuestionRef: string; questionRef: string }>
+    correctionIndex: number
+    variantPractice?: VariantPracticeQuestion
+  }
   roundVersion: number
   createdAt: string
   updatedAt: string
@@ -96,6 +108,8 @@ type StoredReceipt = {
   }
   result: LearningRoundResult
   microOutcome?: MicroAssessmentOutcome
+  correctionOutcome?: CorrectionOutcome
+  variantPracticeOutcome?: VariantPracticeOutcome
   teachbackOutcome?: TeachbackOutcome
 }
 
@@ -116,6 +130,16 @@ export type LearningRoundMicroAssessmentExecution = {
   gradingSnapshot: Array<{ questionRef: string; correctAnswer: string }>
   grade: MicroAssessmentGrade
   replay?: MicroAssessmentOutcome
+}
+
+export type LearningRoundCorrectionExecution = {
+  command: import('../../public/v1').SubmitCorrectionCommand
+  replay?: CorrectionOutcome
+}
+
+export type LearningRoundVariantPracticeExecution = {
+  command: import('../../public/v1').SubmitVariantPracticeCommand
+  replay?: VariantPracticeOutcome
 }
 
 export type LearningRoundTeachbackExecution = {
@@ -277,7 +301,7 @@ export class LearningRoundHandler {
         }
         throw this.invalidRound(round.lessonRef)
       }
-      if (round.phase !== 'explanation' || round.roundVersion !== command.expectedRoundVersion) {
+      if (!['explanation', 'micro_assessment'].includes(round.phase) || round.roundVersion !== command.expectedRoundVersion) {
         throw this.invalidRound(round.lessonRef)
       }
       const claimed = await transaction.updateRound({
@@ -313,10 +337,18 @@ export class LearningRoundHandler {
         throw this.invalidRound(round.lessonRef)
       }
       const goal = await this.validateStoredRound(learnerRef, round)
+      const lowScoreRecovery = outcome.nextAction === 'correction'
+        ? this.lowScoreRecoveryFrom(round, outcome)
+        : undefined
       const next = await transaction.updateRound({
         ...round,
-        phase: outcome.nextAction === 'explain_reasoning' ? 'teachback' : 'explanation',
+        phase: outcome.nextAction === 'explain_reasoning'
+          ? 'teachback'
+          : lowScoreRecovery
+            ? 'correction'
+            : 'explanation',
         pendingMicroAssessment: undefined,
+        lowScoreRecovery,
         roundVersion: round.roundVersion + 1,
         updatedAt: command.context.occurredAt,
       })
@@ -324,6 +356,153 @@ export class LearningRoundHandler {
       await transaction.writeReceipt({
         ...this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, result),
         microOutcome: outcome,
+      })
+    })
+  }
+
+  async prepareCorrection(command: SubmitLearningRoundCorrectionCommand): Promise<LearningRoundCorrectionExecution> {
+    this.assertEnabled()
+    const learnerRef = this.assertStudent(command.actor)
+    this.assertCommandContext(command.context)
+    this.assertRoundCorrectionCommand(command)
+    await this.validateStoredRound(learnerRef, await this.requireRound(learnerRef, command.roundRef))
+    const fingerprint = this.fingerprintCorrection(command)
+    return this.dependencies.store.transaction(learnerRef, async transaction => {
+      const receipt = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint || !receipt.correctionOutcome || receipt.roundRef !== command.roundRef) {
+          throw new LearningCoreError('idempotency_conflict', '学习轮次幂等键与已有命令冲突')
+        }
+        return { command: this.correctionCommand(command, await this.requireTransactionRound(transaction, command.roundRef)), replay: receipt.correctionOutcome }
+      }
+      const round = await this.requireTransactionRound(transaction, command.roundRef)
+      if (round.state !== 'active' || round.phase !== 'correction' || round.roundVersion !== command.expectedRoundVersion) {
+        throw this.invalidRound(round.lessonRef)
+      }
+      if (round.pendingCorrection) {
+        if (round.pendingCorrection.idempotencyKey === command.context.idempotencyKey && round.pendingCorrection.fingerprint === fingerprint) {
+          return { command: this.correctionCommand(command, round) }
+        }
+        throw this.invalidRound(round.lessonRef)
+      }
+      const claimed = await transaction.updateRound({
+        ...round,
+        pendingCorrection: { idempotencyKey: command.context.idempotencyKey, fingerprint },
+        roundVersion: round.roundVersion + 1,
+        updatedAt: command.context.occurredAt,
+      })
+      return { command: this.correctionCommand(command, claimed) }
+    })
+  }
+
+  async completeCorrection(command: SubmitLearningRoundCorrectionCommand, outcome: CorrectionOutcome): Promise<void> {
+    const learnerRef = this.assertStudent(command.actor)
+    const fingerprint = this.fingerprintCorrection(command)
+    await this.dependencies.store.transaction(learnerRef, async transaction => {
+      const receipt = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint || !receipt.correctionOutcome) throw new LearningCoreError('idempotency_conflict', '学习轮次幂等键与已有命令冲突')
+        return
+      }
+      const round = await this.requireTransactionRound(transaction, command.roundRef)
+      const current = this.currentRecovery(round)
+      if (round.state !== 'active' || round.phase !== 'correction'
+        || round.pendingCorrection?.idempotencyKey !== command.context.idempotencyKey
+        || round.pendingCorrection.fingerprint !== fingerprint
+        || outcome.correction.wrongQuestionRef !== current.wrongQuestionRef) {
+        throw this.invalidRound(round.lessonRef)
+      }
+      const goal = await this.validateStoredRound(learnerRef, round)
+      const next = await transaction.updateRound({
+        ...round,
+        phase: outcome.correction.resolved && outcome.variantPractice ? 'variant_practice' : 'correction',
+        pendingCorrection: undefined,
+        lowScoreRecovery: {
+          ...round.lowScoreRecovery!,
+          ...(outcome.correction.resolved && outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
+        },
+        roundVersion: round.roundVersion + 1,
+        updatedAt: command.context.occurredAt,
+      })
+      await transaction.writeReceipt({
+        ...this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, this.toResult(next, goal, command.context.correlationId)),
+        correctionOutcome: outcome,
+      })
+    })
+  }
+
+  async prepareVariantPractice(command: SubmitLearningRoundVariantPracticeCommand): Promise<LearningRoundVariantPracticeExecution> {
+    this.assertEnabled()
+    const learnerRef = this.assertStudent(command.actor)
+    this.assertCommandContext(command.context)
+    this.assertRoundVariantPracticeCommand(command)
+    await this.validateStoredRound(learnerRef, await this.requireRound(learnerRef, command.roundRef))
+    const fingerprint = this.fingerprintVariantPractice(command)
+    return this.dependencies.store.transaction(learnerRef, async transaction => {
+      const receipt = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint || !receipt.variantPracticeOutcome || receipt.roundRef !== command.roundRef) {
+          throw new LearningCoreError('idempotency_conflict', '学习轮次幂等键与已有命令冲突')
+        }
+        return { command: this.variantPracticeCommand(command, await this.requireTransactionRound(transaction, command.roundRef)), replay: receipt.variantPracticeOutcome }
+      }
+      const round = await this.requireTransactionRound(transaction, command.roundRef)
+      if (round.state !== 'active' || round.phase !== 'variant_practice' || round.roundVersion !== command.expectedRoundVersion) {
+        throw this.invalidRound(round.lessonRef)
+      }
+      if (round.pendingVariantPractice) {
+        if (round.pendingVariantPractice.idempotencyKey === command.context.idempotencyKey && round.pendingVariantPractice.fingerprint === fingerprint) {
+          return { command: this.variantPracticeCommand(command, round) }
+        }
+        throw this.invalidRound(round.lessonRef)
+      }
+      const claimed = await transaction.updateRound({
+        ...round,
+        pendingVariantPractice: { idempotencyKey: command.context.idempotencyKey, fingerprint },
+        roundVersion: round.roundVersion + 1,
+        updatedAt: command.context.occurredAt,
+      })
+      return { command: this.variantPracticeCommand(command, claimed) }
+    })
+  }
+
+  async completeVariantPractice(command: SubmitLearningRoundVariantPracticeCommand, outcome: VariantPracticeOutcome): Promise<void> {
+    const learnerRef = this.assertStudent(command.actor)
+    const fingerprint = this.fingerprintVariantPractice(command)
+    await this.dependencies.store.transaction(learnerRef, async transaction => {
+      const receipt = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint || !receipt.variantPracticeOutcome) throw new LearningCoreError('idempotency_conflict', '学习轮次幂等键与已有命令冲突')
+        return
+      }
+      const round = await this.requireTransactionRound(transaction, command.roundRef)
+      const current = this.currentRecovery(round)
+      const variant = round.lowScoreRecovery?.variantPractice
+      if (round.state !== 'active' || round.phase !== 'variant_practice'
+        || round.pendingVariantPractice?.idempotencyKey !== command.context.idempotencyKey
+        || round.pendingVariantPractice.fingerprint !== fingerprint
+        || !variant || outcome.variantPractice.wrongQuestionRef !== current.wrongQuestionRef
+        || outcome.variantPractice.questionRef !== variant.questionRef) {
+        throw this.invalidRound(round.lessonRef)
+      }
+      const goal = await this.validateStoredRound(learnerRef, round)
+      const nextIndex = outcome.variantPractice.correct ? round.lowScoreRecovery!.correctionIndex + 1 : round.lowScoreRecovery!.correctionIndex
+      const resolvedAll = outcome.variantPractice.correct && nextIndex === round.lowScoreRecovery!.corrections.length
+      const nextMicro = resolvedAll ? await this.selectMicroAssessment(learnerRef, goal, this.previousQuestionRefs(round)) : round.microAssessment
+      const next = await transaction.updateRound({
+        ...round,
+        phase: resolvedAll ? 'micro_assessment' : outcome.variantPractice.correct ? 'correction' : 'variant_practice',
+        microAssessment: nextMicro,
+        pendingVariantPractice: undefined,
+        lowScoreRecovery: resolvedAll
+          ? undefined
+          : { ...round.lowScoreRecovery!, correctionIndex: nextIndex, ...(outcome.variantPractice.correct ? { variantPractice: undefined } : {}) },
+        roundVersion: round.roundVersion + 1,
+        updatedAt: command.context.occurredAt,
+      })
+      await transaction.writeReceipt({
+        ...this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, this.toResult(next, goal, command.context.correlationId)),
+        variantPracticeOutcome: outcome,
       })
     })
   }
@@ -442,6 +621,10 @@ export class LearningRoundHandler {
               phase: 'explanation',
               microAssessment: selection,
               pendingMicroAssessment: undefined,
+              pendingCorrection: undefined,
+              pendingVariantPractice: undefined,
+              pendingTeachback: undefined,
+              lowScoreRecovery: undefined,
               goalVersion: goal.goalVersion,
               roundVersion: existing.roundVersion + 1,
               updatedAt: command.context.occurredAt,
@@ -645,7 +828,11 @@ export class LearningRoundHandler {
     }
   }
 
-  private async selectMicroAssessment(learnerRef: string, goal: RoundGoal): Promise<RoundMicroAssessmentSnapshot> {
+  private async selectMicroAssessment(
+    learnerRef: string,
+    goal: RoundGoal,
+    excludeQuestionRefs: string[] = [],
+  ): Promise<RoundMicroAssessmentSnapshot> {
     if (!this.dependencies.questions) {
       throw new LearningCoreError('dependency_unavailable', '学习轮次题目供给暂时不可用')
     }
@@ -653,7 +840,8 @@ export class LearningRoundHandler {
       learnerRef,
       lessonRef: goal.target.lessonRef,
       knowledgePointRef: goal.target.knowledgePointRef,
-      selectionBusinessKey: `learning-round:${learnerRef}:${goal.target.lessonRef}:${goal.target.knowledgePointRef}:${goal.goalVersion}`,
+      selectionBusinessKey: `learning-round:${learnerRef}:${goal.target.lessonRef}:${goal.target.knowledgePointRef}:${goal.goalVersion}:${excludeQuestionRefs.join(',') || 'initial'}`,
+      ...(excludeQuestionRefs.length ? { excludeQuestionRefs } : {}),
     })
     const snapshot: RoundMicroAssessmentSnapshot = {
       selectionRef: selected.selectionRef,
@@ -668,6 +856,62 @@ export class LearningRoundHandler {
     }
     this.assertMicroAssessmentSnapshot(snapshot)
     return snapshot
+  }
+
+  private lowScoreRecoveryFrom(round: StoredLearningRound, outcome: MicroAssessmentOutcome): NonNullable<StoredLearningRound['lowScoreRecovery']> {
+    const wrongItems = outcome.assessment.items.filter(item => item.correct === false)
+    if (wrongItems.length === 0 || wrongItems.length !== outcome.wrongQuestionRefs.length
+      || wrongItems.some(item => !isCanonicalNumericLearningRef(item.questionRef, 'question'))
+      || outcome.wrongQuestionRefs.some(ref => !isCanonicalNumericLearningRef(ref, 'wrong-question'))) {
+      throw new LearningCoreError('dependency_unavailable', '学习轮次错题恢复结果无效')
+    }
+    return {
+      corrections: outcome.wrongQuestionRefs.map((wrongQuestionRef, index) => ({
+        wrongQuestionRef,
+        questionRef: wrongItems[index].questionRef!,
+      })),
+      correctionIndex: 0,
+    }
+  }
+
+  private currentRecovery(round: StoredLearningRound) {
+    const recovery = round.lowScoreRecovery
+    if (!recovery || !Number.isSafeInteger(recovery.correctionIndex)
+      || recovery.correctionIndex < 0 || recovery.correctionIndex >= recovery.corrections.length) {
+      throw this.invalidRound(round.lessonRef)
+    }
+    const current = recovery.corrections[recovery.correctionIndex]
+    if (!isCanonicalNumericLearningRef(current.wrongQuestionRef, 'wrong-question')
+      || !isCanonicalNumericLearningRef(current.questionRef, 'question')) {
+      throw this.invalidRound(round.lessonRef)
+    }
+    return current
+  }
+
+  private correctionCommand(command: SubmitLearningRoundCorrectionCommand, round: StoredLearningRound): import('../../public/v1').SubmitCorrectionCommand {
+    const current = this.currentRecovery(round)
+    return {
+      type: 'submit_correction', actor: command.actor, context: command.context,
+      wrongQuestionRef: current.wrongQuestionRef, answer: command.answer,
+      ...(command.durationSeconds === undefined ? {} : { durationSeconds: command.durationSeconds }),
+    }
+  }
+
+  private variantPracticeCommand(command: SubmitLearningRoundVariantPracticeCommand, round: StoredLearningRound): import('../../public/v1').SubmitVariantPracticeCommand {
+    const current = this.currentRecovery(round)
+    const variant = round.lowScoreRecovery?.variantPractice
+    if (!variant || !isCanonicalNumericLearningRef(variant.questionRef, 'question')) throw this.invalidRound(round.lessonRef)
+    return {
+      type: 'submit_variant_practice', actor: command.actor, context: command.context,
+      unitRef: round.lessonRef, wrongQuestionRef: current.wrongQuestionRef,
+      questionRef: variant.questionRef, answer: command.answer,
+    }
+  }
+
+  private previousQuestionRefs(round: StoredLearningRound): string[] {
+    const previous = round.microAssessment?.items.map(item => item.questionRef) || []
+    const variant = round.lowScoreRecovery?.variantPractice?.questionRef
+    return [...new Set([...previous, ...(variant ? [variant] : [])])]
   }
 
   private microExecution(
@@ -747,6 +991,10 @@ export class LearningRoundHandler {
           })),
         },
       } : {}),
+      ...(round.lowScoreRecovery?.variantPractice ? {
+        variantPractice: (({ questionRef: _questionRef, ...safe }) => safe)(round.lowScoreRecovery.variantPractice),
+      } : {}),
+      ...(round.phase === 'correction' ? { correction: this.correctionProjection(round) } : {}),
       primaryAction: { code: this.primaryAction(round) },
       recoveryAction: { code: 'return_to_lesson', lessonRef: round.lessonRef },
       correlationId,
@@ -757,8 +1005,24 @@ export class LearningRoundHandler {
     if (round.state === 'paused') return 'resume_learning'
     if (round.state === 'completed' || round.phase === 'completed') return 'view_spaced_retest'
     if (round.phase === 'teachback') return 'explain_reasoning'
+    if (round.phase === 'variant_practice') return 'submit_variant_practice'
+    if (round.phase === 'correction') return 'submit_correction'
     if (round.phase === 'micro_assessment') return 'submit_micro_assessment'
     return 'continue_explanation'
+  }
+
+  private correctionProjection(round: StoredLearningRound): NonNullable<LearningRoundResult['correction']> {
+    const current = this.currentRecovery(round)
+    const snapshot = round.microAssessment
+    const index = snapshot?.items.findIndex(item => item.questionRef === current.questionRef) ?? -1
+    if (!snapshot || index < 0) throw this.invalidRound(round.lessonRef)
+    const item = snapshot.items[index]
+    return {
+      ordinal: index + 1,
+      type: item.type,
+      stem: item.stem,
+      options: item.options.map(option => ({ ...option })),
+    }
   }
 
   private async replayReceipt(
@@ -920,7 +1184,7 @@ export class LearningRoundHandler {
   }
 
   private hasPendingClaim(round: StoredLearningRound): boolean {
-    return Boolean(round.pendingMicroAssessment || round.pendingTeachback)
+    return Boolean(round.pendingMicroAssessment || round.pendingCorrection || round.pendingVariantPractice || round.pendingTeachback)
   }
 
   private assertNoPendingClaim(round: StoredLearningRound): void {
@@ -1014,6 +1278,23 @@ export class LearningRoundHandler {
     }
   }
 
+  private assertRoundCorrectionCommand(command: SubmitLearningRoundCorrectionCommand) {
+    if (!isCanonicalNumericLearningRef(command.roundRef, 'learning-round')
+      || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1
+      || typeof command.answer !== 'string' || command.answer.trim().length === 0 || command.answer.length > 20000
+      || (command.durationSeconds !== undefined && (!Number.isSafeInteger(command.durationSeconds) || command.durationSeconds < 0))) {
+      throw new LearningCoreError('invalid_command', '学习轮次订正命令无效')
+    }
+  }
+
+  private assertRoundVariantPracticeCommand(command: SubmitLearningRoundVariantPracticeCommand) {
+    if (!isCanonicalNumericLearningRef(command.roundRef, 'learning-round')
+      || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1
+      || typeof command.answer !== 'string' || command.answer.trim().length === 0 || command.answer.length > 20000) {
+      throw new LearningCoreError('invalid_command', '学习轮次变式命令无效')
+    }
+  }
+
   private assertCoachingAsk(command: CoachLearningCommand) {
     const coaching = command.coaching
     if (!coaching
@@ -1062,6 +1343,16 @@ export class LearningRoundHandler {
       expectedRoundVersion: command.expectedRoundVersion,
       explanation: command.explanation.trim(),
     })
+  }
+
+  private fingerprintCorrection(command: SubmitLearningRoundCorrectionCommand) {
+    return this.hash({ type: command.type, roundRef: command.roundRef, expectedRoundVersion: command.expectedRoundVersion,
+      answer: command.answer.trim().toUpperCase(), durationSeconds: command.durationSeconds ?? null })
+  }
+
+  private fingerprintVariantPractice(command: SubmitLearningRoundVariantPracticeCommand) {
+    return this.hash({ type: command.type, roundRef: command.roundRef, expectedRoundVersion: command.expectedRoundVersion,
+      answer: command.answer.trim().toUpperCase() })
   }
 
   private assertConfirmSwitch(value: unknown) {

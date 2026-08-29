@@ -85,6 +85,27 @@ export type SubmitLearningRoundTeachbackCommand = {
   explanation: string
 }
 
+/** The round restores the wrong-question identity; the client submits only its answer. */
+export type SubmitLearningRoundCorrectionCommand = {
+  type: 'submit_learning_round_correction'
+  actor: ActorContext
+  context: CommandContext
+  roundRef: string
+  expectedRoundVersion: number
+  answer: string
+  durationSeconds?: number
+}
+
+/** The round restores the fixed variant identity; the client submits only its answer. */
+export type SubmitLearningRoundVariantPracticeCommand = {
+  type: 'submit_learning_round_variant_practice'
+  actor: ActorContext
+  context: CommandContext
+  roundRef: string
+  expectedRoundVersion: number
+  answer: string
+}
+
 export type SubmitMicroAssessmentCommand = {
   type: 'submit_micro_assessment'
   actor: ActorContext
@@ -302,13 +323,13 @@ export type ReinforcementPracticeOutcome = {
  * 或客户端状态机；当前只允许自主课时来源。
  */
 export type LearningRoundState = 'active' | 'paused' | 'completed'
-export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'teachback' | 'completed'
+export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'completed'
 export type LearningRoundRecoveryAction = {
   code: 'return_to_lesson'
   lessonRef: string
 }
 export type LearningRoundPrimaryAction = {
-  code: 'start_learning' | 'pause_learning' | 'resume_learning' | 'continue_explanation' | 'submit_micro_assessment' | 'explain_reasoning' | 'view_spaced_retest'
+  code: 'start_learning' | 'pause_learning' | 'resume_learning' | 'continue_explanation' | 'submit_micro_assessment' | 'submit_correction' | 'submit_variant_practice' | 'explain_reasoning' | 'view_spaced_retest'
 }
 export type LearningRoundTarget = {
   contract: 'goal-contract.v1'
@@ -337,6 +358,15 @@ export type LearningRoundResult = {
       stem: string
       options: Array<{ label: string; content: string }>
     }>
+  }
+  /** Safe fixed variant projection; its question identity stays private to the round. */
+  variantPractice?: Omit<VariantPracticeQuestion, 'questionRef'>
+  /** Present only while the server-owned low-score recovery is awaiting correction. */
+  correction?: {
+    ordinal: number
+    type: string
+    stem: string
+    options: Array<{ label: string; content: string }>
   }
   primaryAction: LearningRoundPrimaryAction
   recoveryAction: LearningRoundRecoveryAction
@@ -637,6 +667,8 @@ export interface LearningUnit {
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundTeachbackCommand): Promise<TeachbackOutcome>
+  execute(command: SubmitLearningRoundCorrectionCommand): Promise<CorrectionOutcome>
+  execute(command: SubmitLearningRoundVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>

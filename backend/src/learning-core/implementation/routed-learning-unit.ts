@@ -20,6 +20,8 @@ import type {
   SelectReviewedPaperAssessmentCommand,
   SubmitMicroAssessmentCommand,
   SubmitLearningRoundMicroAssessmentCommand,
+  SubmitLearningRoundCorrectionCommand,
+  SubmitLearningRoundVariantPracticeCommand,
   SubmitLearningRoundTeachbackCommand,
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
@@ -78,6 +80,10 @@ export class RoutedLearningUnit implements LearningUnit {
       execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
       prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundMicroAssessmentExecution>
       completeMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand, outcome: MicroAssessmentOutcome): Promise<void>
+      prepareCorrection(command: SubmitLearningRoundCorrectionCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundCorrectionExecution>
+      completeCorrection(command: SubmitLearningRoundCorrectionCommand, outcome: CorrectionOutcome): Promise<void>
+      prepareVariantPractice(command: SubmitLearningRoundVariantPracticeCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundVariantPracticeExecution>
+      completeVariantPractice(command: SubmitLearningRoundVariantPracticeCommand, outcome: VariantPracticeOutcome): Promise<void>
       prepareTeachback(command: SubmitLearningRoundTeachbackCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundTeachbackExecution>
       completeTeachback(command: SubmitLearningRoundTeachbackCommand, outcome: TeachbackOutcome): Promise<void>
       proposeCoachingAction(command: CoachLearningCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundCoachingDecision>
@@ -114,6 +120,8 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitLearningRoundCorrectionCommand): Promise<CorrectionOutcome>
+  execute(command: SubmitLearningRoundVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: SubmitLearningRoundTeachbackCommand): Promise<TeachbackOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
@@ -129,7 +137,7 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | CoachLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+    command: AskLearningCommand | CoachLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
   ): Promise<LearningOutcome | CoachActionProposal | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
@@ -163,6 +171,22 @@ export class RoutedLearningUnit implements LearningUnit {
         trustedQuestionSnapshot: execution.trustedQuestionSnapshot,
       })
       await this.learningRound.completeTeachback(command, outcome)
+      return outcome
+    }
+    if (command.type === 'submit_learning_round_correction') {
+      if (!this.learningRound || !this.correction) throw new LearningCoreError('dependency_unavailable', '学习轮次订正服务暂不可用')
+      const execution = await this.learningRound.prepareCorrection(command)
+      if (execution.replay) return execution.replay
+      const outcome = await this.correction.execute(execution.command)
+      await this.learningRound.completeCorrection(command, outcome)
+      return outcome
+    }
+    if (command.type === 'submit_learning_round_variant_practice') {
+      if (!this.learningRound || !this.variantPractice) throw new LearningCoreError('dependency_unavailable', '学习轮次变式服务暂不可用')
+      const execution = await this.learningRound.prepareVariantPractice(command)
+      if (execution.replay) return execution.replay
+      const outcome = await this.variantPractice.execute(execution.command)
+      await this.learningRound.completeVariantPractice(command, outcome)
       return outcome
     }
     if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment' || command.type === 'select_reviewed_paper_assessment' || command.type === 'confirm_reviewed_paper_assessment' || command.type === 'review_paper_assessment_candidate') {
