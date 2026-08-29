@@ -54,6 +54,8 @@ import type {
   TutorConversationCloseOutcome,
   TutorConversationCreateOutcome,
   TutorConversationModelOutcome,
+  TutorConversationModelsProjection,
+  TutorConversationModelsQuery,
   TutorConversationMessagesProjection,
   TutorConversationMessagesQuery,
   TutorConversationsProjection,
@@ -119,6 +121,7 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly tutorConversation?: {
       create(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
       setModel(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome>
+      listModels(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
       rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
       close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
       list(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
@@ -134,7 +137,12 @@ export class RoutedLearningUnit implements LearningUnit {
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   async read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
   async read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
-  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | TutorConversationsQuery | TutorConversationMessagesQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | TutorConversationsProjection | TutorConversationMessagesProjection> {
+  async read(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | TutorConversationsQuery | TutorConversationMessagesQuery | TutorConversationModelsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | TutorConversationsProjection | TutorConversationMessagesProjection | TutorConversationModelsProjection> {
+    if (query.view === 'tutor_conversation_models') {
+      if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.tutorConversation.listModels(query)
+    }
     if (query.view === 'tutor_conversations') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
       return this.tutorConversation.list(query)

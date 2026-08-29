@@ -10,6 +10,8 @@ import type {
   TutorConversationMessagesProjection,
   TutorConversationMessagesQuery,
   TutorConversationModelOutcome,
+  TutorConversationModelsProjection,
+  TutorConversationModelsQuery,
   TutorConversationsProjection,
   TutorConversationsQuery,
   TutorConversationRenameOutcome,
@@ -69,6 +71,13 @@ type TutorConversationMessageRow = {
   createdAt: Date
 }
 
+type TutorConversationModelRow = {
+  id: number
+  name: string
+  displayName: string | null
+  usageTag: string | null
+}
+
 type TutorConversationStore = {
   $transaction?<T>(work: (transaction: TutorConversationTransaction) => Promise<T>): Promise<T>
   chatSession: TutorConversationTransaction['chatSession'] & {
@@ -80,6 +89,7 @@ type TutorConversationStore = {
   }
   aiModel?: {
     findFirst(args: unknown): Promise<{ id: number } | null>
+    findMany?(args: unknown): Promise<TutorConversationModelRow[]>
   }
 }
 
@@ -141,6 +151,17 @@ export class TutorConversationHandler {
       throw new LearningCoreError('invalid_state', '会话模型状态无效')
     }
     return { conversationRef: command.conversationRef, modelRef: command.modelRef }
+  }
+
+  async listModels(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection> {
+    this.requireModelsQuery(query)
+    if (!this.store.aiModel?.findMany) throw new LearningCoreError('dependency_unavailable', '会话模型服务暂不可用')
+    const rows = await this.store.aiModel.findMany({
+      where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+      orderBy: { sortOrder: 'asc' },
+      select: { id: true, name: true, displayName: true, usageTag: true },
+    })
+    return { view: 'tutor_conversation_models', models: rows.map(row => this.toAvailableModel(row)) }
   }
 
   async rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome> {
@@ -282,6 +303,15 @@ export class TutorConversationHandler {
     }
   }
 
+  private requireModelsQuery(query: TutorConversationModelsQuery): void {
+    if (query.view !== 'tutor_conversation_models'
+      || query.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+      || !this.hasReadContext(query.context)) {
+      throw new LearningCoreError('invalid_command', '会话模型读取请求无效')
+    }
+  }
+
   private requireConversationCommand(command: Pick<RenameTutorConversationCommand, 'actor' | 'context' | 'conversationRef'>): void {
     if (
       !isCanonicalNumericLearningRef(command.conversationRef, 'student-v1')) {
@@ -376,6 +406,22 @@ export class TutorConversationHandler {
       select: { id: true },
     })
     return model?.id ?? null
+  }
+
+  private toAvailableModel(row: TutorConversationModelRow): TutorConversationModelsProjection['models'][number] {
+    if (!Number.isSafeInteger(row.id) || row.id < 1
+      || typeof row.name !== 'string'
+      || (row.displayName !== null && typeof row.displayName !== 'string')
+      || (row.usageTag !== null && typeof row.usageTag !== 'string')) {
+      throw new LearningCoreError('invalid_state', '会话模型状态无效')
+    }
+    const displayName = row.displayName || row.name
+    return {
+      modelRef: `model:${row.id}`,
+      displayName,
+      usageTag: row.usageTag || null,
+      label: row.usageTag ? `${displayName} - ${row.usageTag}` : displayName,
+    }
   }
 
   private toMessage(row: TutorConversationMessageRow): TutorConversationMessagesProjection['messages'][number] {
