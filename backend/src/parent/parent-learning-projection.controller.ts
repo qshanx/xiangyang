@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Param, ParseIntPipe, Req } from '@nestjs/common'
+import { Controller, Get, Header, Inject, Param, ParseIntPipe, Query, Req } from '@nestjs/common'
 import {
   LEARNING_ACCESS,
   LEARNING_PROJECTION,
@@ -96,6 +96,131 @@ export class ParentLearningProjectionController {
     } catch (error) {
       throwLearningCoreHttpException(error)
     }
+  }
+
+  @Get('children/:childId/learning-summaries')
+  @Header('Cache-Control', 'private, no-store')
+  async getChildPeriodicLearningSummaryHistory(
+    @Param('childId') childId: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: any,
+  ) {
+    this.noStore(req)
+    try {
+      const { type, cursor, limit } = this.periodicHistoryQuery(query)
+      const learnerRef = this.learnerRef(childId)
+      const result = await this.projection.read({
+        view: 'periodic_learning_summary_history',
+        actor: this.parentActor(req),
+        learnerRef,
+        type,
+        ...(cursor === undefined ? {} : { cursor }),
+        ...(limit === undefined ? {} : { limit }),
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'periodic_learning_summary_history' || result.scope !== 'guardian_summary' || result.learnerRef !== learnerRef) {
+        throw new LearningCoreError('dependency_unavailable', '阶段总结历史返回无效')
+      }
+      return { items: result.items, nextCursor: result.nextCursor }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('children/:childId/learning-summaries/:summaryRef')
+  @Header('Cache-Control', 'private, no-store')
+  async getChildPeriodicLearningSummaryDetail(
+    @Param('childId') childId: string,
+    @Param('summaryRef') summaryRef: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: any,
+  ) {
+    this.noStore(req)
+    try {
+      this.emptyQuery(query)
+      const learnerRef = this.learnerRef(childId)
+      const result = await this.projection.read({
+        view: 'periodic_learning_summary_detail',
+        actor: this.parentActor(req),
+        learnerRef,
+        summaryRef,
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'periodic_learning_summary_detail' || result.scope !== 'guardian_summary' || result.learnerRef !== learnerRef) {
+        throw new LearningCoreError('dependency_unavailable', '阶段总结详情返回无效')
+      }
+      return result.summary
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('children/:childId/learning-summaries/:summaryRef/revisions')
+  @Header('Cache-Control', 'private, no-store')
+  async getChildPeriodicLearningSummaryRevisions(
+    @Param('childId') childId: string,
+    @Param('summaryRef') summaryRef: string,
+    @Query() query: Record<string, unknown>,
+    @Req() req: any,
+  ) {
+    this.noStore(req)
+    try {
+      this.emptyQuery(query)
+      const learnerRef = this.learnerRef(childId)
+      const result = await this.projection.read({
+        view: 'periodic_learning_summary_revisions',
+        actor: this.parentActor(req),
+        learnerRef,
+        summaryRef,
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'periodic_learning_summary_revisions' || result.scope !== 'guardian_summary' || result.learnerRef !== learnerRef) {
+        throw new LearningCoreError('dependency_unavailable', '阶段总结修订返回无效')
+      }
+      return { revisions: result.revisions }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private parentActor(req: any): { actorId: `parent:${number}`; role: 'parent' } {
+    if (req?.user?.activeRole !== 'parent') throw new LearningCoreError('forbidden', '仅家长可读取孩子阶段总结')
+    if (!Number.isSafeInteger(req.user.id) || req.user.id <= 0) throw new LearningCoreError('invalid_command', '家长阶段总结身份无效')
+    return { actorId: `parent:${req.user.id}`, role: 'parent' }
+  }
+
+  private learnerRef(childId: string): `student:${number}` {
+    if (!/^[1-9]\d*$/.test(childId) || !Number.isSafeInteger(Number(childId))) throw new LearningCoreError('invalid_command', '孩子阶段总结标识无效')
+    return `student:${Number(childId)}`
+  }
+
+  private periodicHistoryQuery(query: unknown): { type: 'stage'; cursor?: string; limit?: number } {
+    if (!query || typeof query !== 'object' || Array.isArray(query)) throw new LearningCoreError('invalid_command', '阶段总结历史查询无效')
+    const input = query as Record<string, unknown>
+    const allowed = new Set(['type', 'cursor', 'limit'])
+    if (Object.keys(input).some(key => !allowed.has(key) || Array.isArray(input[key]) || typeof input[key] !== 'string' || !(input[key] as string).trim()) || input.type !== 'stage') {
+      throw new LearningCoreError('invalid_command', '阶段总结历史查询无效')
+    }
+    const cursor = input.cursor as string | undefined
+    const rawLimit = input.limit as string | undefined
+    if (rawLimit !== undefined && (!/^[1-9]\d*$/.test(rawLimit) || !Number.isSafeInteger(Number(rawLimit)))) {
+      throw new LearningCoreError('invalid_command', '阶段总结历史查询无效')
+    }
+    return {
+      type: 'stage',
+      ...(cursor === undefined ? {} : { cursor }),
+      ...(rawLimit === undefined ? {} : { limit: Number(rawLimit) }),
+    }
+  }
+
+  private emptyQuery(query: unknown) {
+    if (!query || typeof query !== 'object' || Array.isArray(query) || Object.keys(query).length) {
+      throw new LearningCoreError('invalid_command', '阶段总结查询无效')
+    }
+  }
+
+  private noStore(req: any) {
+    req.res?.setHeader?.('Cache-Control', 'private, no-store')
   }
 
 }
