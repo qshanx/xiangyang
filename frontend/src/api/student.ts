@@ -164,9 +164,17 @@ export function changePassword(data: { oldPassword: string; newPassword: string 
 }
 
 export function getPeriodicSummaryNotifications() {
-  return request.get('/student/periodic-summary-notifications').then((response: any) => response.data)
+  return request.get('/student/periodic-summary-notifications').then(responseData)
 }
 
 export function markPeriodicSummaryNotificationRead(notificationRef: string) {
   return request.post(`/student/periodic-summary-notifications/${notificationRef}/read`)
+}
+
+export function getStudentCollaborationReminderInbox() {
+  return request.get('/student/collaboration-reminders/inbox').then(responseData)
+}
+
+function responseData(response: any) {
+  return response.data
 }
