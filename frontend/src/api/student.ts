@@ -120,6 +120,9 @@ export const learningRoundApi = {
       params: knowledgePointRef === undefined ? {} : { knowledgePointRef: requireLearningRoundRef(knowledgePointRef, 'knowledge-point') },
     })
   },
+  previewTask(taskRef: string, signal: AbortSignal) {
+    return request.get(`/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(taskRef))}/learning-round-preview`, { signal })
+  },
   start(input: { lessonRef: string; knowledgePointRef?: string; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
     const { confirmSwitch, ...start } = input
     const canonicalLessonRef = requireLearningRef(start.lessonRef, 'lesson')
@@ -137,6 +140,12 @@ export const learningRoundApi = {
       signal,
       headers: { 'Idempotency-Key': idempotencyKey },
     })
+  },
+  startTask(input: { taskRef: string; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
+    return request.post(`/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(input.taskRef))}/learning-round`, {
+      expectedGoalVersion: input.expectedGoalVersion,
+      ...(input.confirmSwitch ? { confirmSwitch: { confirmed: true, activeRoundRef: requireLearningRoundRef(input.confirmSwitch.activeRoundRef, 'learning-round'), expectedRoundVersion: input.confirmSwitch.expectedRoundVersion } } : {}),
+    }, { signal, headers: { 'Idempotency-Key': idempotencyKey } })
   },
   pause(roundId: number, expectedRoundVersion: number, idempotencyKey: string, signal: AbortSignal) {
     return request.patch(`/student/learning-rounds/${roundId}/pause`, { expectedRoundVersion }, {
@@ -290,4 +299,9 @@ function requestHeaders(requestId: string) {
     'x-correlation-id': requestId,
     'idempotency-key': requestId,
   }
+}
+
+function requireLearningRoundTaskRef(value: unknown): string {
+  if (typeof value !== 'string' || !/^daily-task:[1-9]\d*$/.test(value)) throw new Error('learning_round_invalid_task_ref')
+  return value
 }

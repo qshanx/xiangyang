@@ -4,7 +4,7 @@ import { HttpException, ValidationPipe } from '@nestjs/common'
 import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 import { StudentLearningRoundController } from '../src/student/student-learning-round.controller'
 import { LearningCoreError, type LearningUnit } from '../src/learning-core/public/v1'
-import { StartLearningRoundForLessonRefDto } from '../src/student/dto/learning-round.dto'
+import { StartLearningRoundForLessonRefDto, StartLearningRoundForTaskRefDto } from '../src/student/dto/learning-round.dto'
 
 const request = {
   user: { id: 8, roles: ['student'], activeRole: 'student' },
@@ -89,6 +89,29 @@ test('canonical lesson round endpoints delegate the same stable preview/start re
   )
   assert.equal(calls[4].view, 'learning_round')
   assert.equal(calls[4].lessonRef, 'lesson:21')
+})
+
+test('canonical task round endpoints pass only the stable task ref and never accept a client-built goal', async () => {
+  const calls: any[] = []
+  const controller = new StudentLearningRoundController({
+    read: async (query: any) => { calls.push(query); return { view: query.view, round: null } },
+    execute: async (command: any) => { calls.push(command); return { roundRef: 'learning-round:6', state: 'active' } },
+  } as unknown as LearningUnit)
+  const goalVersion = 'd'.repeat(64)
+  await controller.previewForCanonicalTask('daily-task:44', {}, request)
+  await controller.startForCanonicalTask('daily-task:44', { expectedGoalVersion: goalVersion }, request)
+  assert.deepEqual({ ...calls[0], context: undefined }, {
+    view: 'learning_round_preview', taskRef: 'daily-task:44', actor: { actorId: 'student:8', role: 'student' },
+  })
+  assert.deepEqual({ ...calls[1], context: undefined }, {
+    type: 'start_learning_round', taskRef: 'daily-task:44', expectedGoalVersion: goalVersion,
+    actor: { actorId: 'student:8', role: 'student' },
+  })
+  const validation = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
+  await assert.rejects(() => validation.transform(
+    { expectedGoalVersion: goalVersion, lessonRef: 'lesson:10' },
+    { type: 'body', metatype: StartLearningRoundForTaskRefDto },
+  ), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
 })
 
 test('canonical lesson round adapter rejects numeric refs and malformed read or start input', async () => {

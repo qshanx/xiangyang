@@ -357,7 +357,8 @@ export type ReinforcementRecheckOutcome = { taskRef: string; retestTaskRef: stri
 
 /**
  * AI 教练首版的结构化轮次。它是 LearningUnit 的公开用例，而不是聊天会话
- * 或客户端状态机；当前只允许自主课时来源。
+ * 或客户端状态机。task 来源只接受稳定 taskRef；其真实子类、课时和知识点
+ * 均由 LearningUnit 在服务端重新解析，调用方不得拼装目标。
  */
 export type LearningRoundState = 'active' | 'paused' | 'completed'
 export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'completed'
@@ -425,8 +426,9 @@ export type LearningRoundPreviewQuery = {
   view: 'learning_round_preview'
   actor: ActorContext
   context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
-  lessonRef: string
+  lessonRef?: string
   knowledgePointRef?: string
+  taskRef?: string
 }
 export type LearningRoundPreview = {
   view: 'learning_round_preview'
@@ -452,8 +454,9 @@ export type StartLearningRoundCommand = {
   type: 'start_learning_round'
   actor: ActorContext
   context: CommandContext
-  lessonRef: string
+  lessonRef?: string
   knowledgePointRef?: string
+  taskRef?: string
   expectedGoalVersion: string
   confirmSwitch?: LearningRoundConfirmSwitchAction
 }

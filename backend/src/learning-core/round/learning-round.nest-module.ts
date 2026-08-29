@@ -6,13 +6,15 @@ import { ContentSupplyNestModule } from '../content/content-supply.nest-module'
 import { LEARNING_ROUND_CONTENT, type LearningRoundContentSupply } from '../content/implementation/learning-round-content'
 import { LEARNING_ROUND_QUESTION_SELECTION_OWNER, type LearningRoundQuestionSelectionOwner } from '../content/implementation/learning-round-question-selection-owner'
 import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journey.nest-module'
+import { InterventionNestModule } from '../intervention/intervention.nest-module'
+import { INTERVENTION_LEARNING_ROUND_TASK_SOURCE, type InterventionLearningRoundTaskSource } from '../intervention/implementation/task-learning-round-source'
 import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../journey/implementation/learner-course-goal-source'
 import { PrismaLearningRoundStore } from './adapters/prisma-learning-round-store'
 import { LearningRoundHandler } from './implementation/learning-round-handler'
 import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant } from './implementation/learning-round-stream-participant'
 
 @Module({
-  imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule],
+  imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule, InterventionNestModule],
   providers: [
     { provide: LEARNING_ROUND_STREAM_PARTICIPANT, useFactory: () => new PrismaLearningRoundStreamParticipant() },
     {
@@ -24,12 +26,14 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
       provide: LearningRoundHandler,
       useFactory: (
         store: PrismaLearningRoundStore,
+        taskSource: InterventionLearningRoundTaskSource,
         lessonSource: LearnerCourseGoalSource,
         content: LearningRoundContentSupply,
         catalog: TeachingLearningRoundGoalCatalog,
         questions: LearningRoundQuestionSelectionOwner,
       ) => new LearningRoundHandler({
         store,
+        taskSource,
         lessonSource,
         content,
         catalog,
@@ -38,6 +42,7 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
       }),
       inject: [
         PrismaLearningRoundStore,
+        INTERVENTION_LEARNING_ROUND_TASK_SOURCE,
         LEARNER_COURSE_GOAL_SOURCE,
         LEARNING_ROUND_CONTENT,
         TEACHING_LEARNING_ROUND_GOAL_CATALOG,

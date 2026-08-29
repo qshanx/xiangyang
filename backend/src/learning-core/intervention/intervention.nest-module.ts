@@ -50,6 +50,8 @@ import { PrismaTeachingReviewSnapshotSource } from './adapters/prisma/prisma-tea
 import { TEACHING_REVIEW_SNAPSHOT_SOURCE } from './implementation/teaching-review-snapshot-source'
 import { PrismaSpacedRetestSchedulerProcessor } from './adapters/prisma/prisma-spaced-retest-scheduler-processor'
 import { PrismaReinforcementCycleSchedulerProcessor } from './adapters/prisma/prisma-reinforcement-cycle-scheduler-processor'
+import { PrismaLearningRoundTaskSourceResolver } from './adapters/prisma/prisma-learning-round-task-source-resolver'
+import { INTERVENTION_LEARNING_ROUND_TASK_SOURCE } from './implementation/task-learning-round-source'
 
 const unavailableFollowUpEvaluation = {
   assessment: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务测评依赖暂不可用') },
@@ -107,6 +109,10 @@ const unavailableFollowUpEvaluation = {
     ),
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS, LEARNING_CALENDAR_POLICY, CONTENT_CATALOG],
   }, {
+    provide: INTERVENTION_LEARNING_ROUND_TASK_SOURCE,
+    useFactory: (prisma: PrismaClient) => new PrismaLearningRoundTaskSourceResolver(prisma as any),
+    inject: ['PRISMA'],
+  }, {
     provide: PARENT_TASK_SUMMARY_REMINDER_READER,
     useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryReminderReader(prisma),
     inject: ['PRISMA'],
@@ -127,6 +133,6 @@ const unavailableFollowUpEvaluation = {
     useFactory: (prisma: PrismaClient) => new PrismaTeachingReviewSnapshotSource(prisma),
     inject: ['PRISMA'],
   }],
-  exports: [INTERVENTION, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER, PARENT_TASK_CALENDAR_READER, PARENT_TEACHER_FEEDBACK_NOTIFICATION_READER, TEACHING_REVIEW_SNAPSHOT_SOURCE],
+  exports: [INTERVENTION, INTERVENTION_LEARNING_ROUND_TASK_SOURCE, PARENT_TASK_SUMMARY_REMINDER_READER, PARENT_TASK_SUMMARY_TASK_READER, PARENT_TASK_CALENDAR_READER, PARENT_TEACHER_FEEDBACK_NOTIFICATION_READER, TEACHING_REVIEW_SNAPSHOT_SOURCE],
 })
 export class InterventionNestModule {}

@@ -29,6 +29,7 @@ import {
   type TeachbackOutcome,
 } from '../../public/v1'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import type { InterventionLearningRoundTaskSource } from '../../intervention/implementation/task-learning-round-source'
 import type { LearningRoundQuestionSelectionOwner } from '../../content/implementation/learning-round-question-selection-owner'
 import { DeterministicCoachingPolicy, type CoachingDecision } from './coaching-policy'
 
@@ -193,6 +194,7 @@ export class LearningRoundHandler {
     content: LearningRoundGoalContent
     catalog: LearningRoundGoalCatalog
     questions?: LearningRoundQuestionSelectionOwner
+    taskSource?: InterventionLearningRoundTaskSource
     isEnabled: () => boolean
   }) {}
 
@@ -203,7 +205,7 @@ export class LearningRoundHandler {
     const learnerRef = this.assertStudent(query.actor)
     this.assertReadContext(query.context)
     if (query.view === 'learning_round_preview') {
-      const goal = await this.buildGoal(learnerRef, query.lessonRef, query.knowledgePointRef)
+      const goal = await this.buildGoalFromPreview(learnerRef, query)
       const selected = goal.target.knowledgePointRef
       return {
         view: 'learning_round_preview',
@@ -212,7 +214,7 @@ export class LearningRoundHandler {
         recommendedKnowledgePointRef: selected,
         knowledgePointCandidates: goal.candidates,
         primaryAction: { code: 'start_learning' },
-        recoveryAction: { code: 'return_to_lesson', lessonRef: query.lessonRef },
+        recoveryAction: { code: 'return_to_lesson', lessonRef: goal.target.lessonRef },
       }
     }
     if (query.roundRef !== undefined && !isCanonicalNumericLearningRef(query.roundRef, 'learning-round')) {
@@ -592,8 +594,8 @@ export class LearningRoundHandler {
       const replay = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
       if (replay) return this.replayReceipt(transaction, learnerRef, replay, fingerprint)
 
-      const goal = await this.buildGoal(learnerRef, command.lessonRef, command.knowledgePointRef)
-      if (command.expectedGoalVersion !== goal.goalVersion) throw this.invalidGoal(command.lessonRef)
+      const goal = await this.buildGoalFromStart(learnerRef, command)
+      if (command.expectedGoalVersion !== goal.goalVersion) throw this.invalidGoal(goal.target.lessonRef)
       const active = await transaction.readActive(learnerRef)
       const existing = await transaction.readByTarget({
         learnerRef,
@@ -782,6 +784,59 @@ export class LearningRoundHandler {
     const source = await this.dependencies.lessonSource.readGoalSource({ actorRef: learnerRef, lessonRef })
     this.assertGoalSource(source, lessonRef)
     return this.buildGoalFromSource(learnerRef, source, requestedKnowledgePointRef)
+  }
+
+  private async buildGoalFromPreview(learnerRef: string, query: LearningRoundPreviewQuery): Promise<RoundGoal> {
+    if (query.taskRef !== undefined) {
+      if (query.lessonRef !== undefined || query.knowledgePointRef !== undefined) {
+        throw new LearningCoreError('invalid_command', '任务学习预览不能拼装课时或知识点目标')
+      }
+      return this.buildGoalFromTask(learnerRef, query.taskRef, query.context.occurredAt)
+    }
+    if (query.lessonRef === undefined) {
+      throw new LearningCoreError('invalid_command', '学习轮次预览缺少来源引用')
+    }
+    return this.buildGoal(learnerRef, query.lessonRef, query.knowledgePointRef)
+  }
+
+  private async buildGoalFromStart(learnerRef: string, command: StartLearningRoundCommand): Promise<RoundGoal> {
+    if (command.taskRef !== undefined) {
+      if (command.lessonRef !== undefined || command.knowledgePointRef !== undefined) {
+        throw new LearningCoreError('invalid_command', '任务学习开始不能拼装课时或知识点目标')
+      }
+      return this.buildGoalFromTask(learnerRef, command.taskRef, command.context.occurredAt)
+    }
+    if (command.lessonRef === undefined) {
+      throw new LearningCoreError('invalid_command', '学习轮次开始缺少来源引用')
+    }
+    return this.buildGoal(learnerRef, command.lessonRef, command.knowledgePointRef)
+  }
+
+  private async buildGoalFromTask(learnerRef: string, taskRef: string, occurredAt: string): Promise<RoundGoal> {
+    if (!isCanonicalNumericLearningRef(taskRef, 'daily-task')) {
+      throw new LearningCoreError('invalid_command', '无效的任务引用')
+    }
+    if (!this.dependencies.taskSource) {
+      throw new LearningCoreError('dependency_unavailable', '任务学习来源暂时不可用')
+    }
+    const source = await this.dependencies.taskSource.resolveTaskGoalSource({ actorRef: learnerRef, taskRef, occurredAt })
+    if (source.taskRef !== taskRef
+      || !['teacher_task', 'spaced_retest_task'].includes(source.sourceKind)
+      || !isCanonicalNumericLearningRef(source.lessonRef, 'lesson')
+      || !isCanonicalNumericLearningRef(source.knowledgePointRef, 'knowledge-point')
+      || !this.isHash(source.sourceVersion)) {
+      throw new LearningCoreError('invalid_state', '任务学习来源返回无效')
+    }
+    const goal = await this.buildGoal(learnerRef, source.lessonRef, source.knowledgePointRef)
+    return {
+      ...goal,
+      goalVersion: this.hash({
+        baseGoalVersion: goal.goalVersion,
+        taskRef: source.taskRef,
+        sourceKind: source.sourceKind,
+        sourceVersion: source.sourceVersion,
+      }),
+    }
   }
 
   private async buildGoalFromSource(
@@ -1159,8 +1214,9 @@ export class LearningRoundHandler {
     if (command.type === 'start_learning_round') {
       return this.hash({
         type: command.type,
-        lessonRef: command.lessonRef,
+        lessonRef: command.lessonRef ?? null,
         knowledgePointRef: command.knowledgePointRef ?? null,
+        taskRef: command.taskRef ?? null,
         expectedGoalVersion: command.expectedGoalVersion,
         confirmSwitch,
       })
@@ -1245,8 +1301,13 @@ export class LearningRoundHandler {
   /** Validate every public command field before calculating a fingerprint or reading a receipt. */
   private assertRoundCommand(command: RoundCommand) {
     if (command.type === 'start_learning_round') {
-      if (!isCanonicalNumericLearningRef(command.lessonRef, 'lesson')
-        || (command.knowledgePointRef !== undefined && !isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point'))
+      const isLessonSource = command.taskRef === undefined
+        && isCanonicalNumericLearningRef(command.lessonRef, 'lesson')
+        && (command.knowledgePointRef === undefined || isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point'))
+      const isTaskSource = command.lessonRef === undefined
+        && command.knowledgePointRef === undefined
+        && isCanonicalNumericLearningRef(command.taskRef, 'daily-task')
+      if ((!isLessonSource && !isTaskSource)
         || !this.isHash(command.expectedGoalVersion)) {
         throw new LearningCoreError('invalid_command', '学习轮次开始命令无效')
       }

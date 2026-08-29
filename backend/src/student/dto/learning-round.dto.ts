@@ -72,6 +72,18 @@ export class StartLearningRoundForLessonRefDto {
   confirmSwitch?: ConfirmLearningRoundSwitchRefDto
 }
 
+/** Task handoff intentionally carries no lesson, knowledge point, or task subtype. */
+export class StartLearningRoundForTaskRefDto {
+  @IsString()
+  @Matches(SHA256)
+  expectedGoalVersion!: string
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ConfirmLearningRoundSwitchRefDto)
+  confirmSwitch?: ConfirmLearningRoundSwitchRefDto
+}
+
 export class ChangeLearningRoundDto {
   @Type(() => Number)
   @IsInt()

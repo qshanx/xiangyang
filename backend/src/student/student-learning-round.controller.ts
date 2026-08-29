@@ -8,6 +8,7 @@ import {
   PositiveIntegerPipe,
   StartLearningRoundDto,
   StartLearningRoundForLessonRefDto,
+  StartLearningRoundForTaskRefDto,
   SubmitLearningRoundMicroAssessmentDto,
   SubmitLearningRoundCorrectionDto,
   SubmitLearningRoundVariantPracticeDto,
@@ -54,6 +55,19 @@ export class StudentLearningRoundController {
         context: learningCoreHttpContext(req),
         lessonRef: this.requireCanonicalRef(lessonRef, 'lesson'),
         ...(query.knowledgePointRef === undefined ? {} : { knowledgePointRef: this.requireCanonicalRef(query.knowledgePointRef, 'knowledge-point') }),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  /** Task kind, scope and canonical goal remain server-owned; HTTP receives only taskRef. */
+  @Get('learning-tasks/:taskRef/learning-round-preview')
+  @Header('Cache-Control', 'private, no-store')
+  async previewForCanonicalTask(@Param('taskRef') taskRef: string, @Query() query: Record<string, unknown>, @Req() req: any) {
+    try {
+      this.assertCanonicalReadShape(query, req)
+      return await this.learningUnit.read({
+        view: 'learning_round_preview', actor: this.actor(req), context: learningCoreHttpContext(req),
+        taskRef: this.requireCanonicalRef(taskRef, 'daily-task'),
       })
     } catch (error) { throwLearningCoreHttpException(error) }
   }
@@ -137,6 +151,28 @@ export class StudentLearningRoundController {
         lessonRef: this.requireCanonicalRef(lessonRef, 'lesson'),
         ...(body.knowledgePointRef === undefined ? {} : { knowledgePointRef: this.requireCanonicalRef(body.knowledgePointRef, 'knowledge-point') }),
         expectedGoalVersion: body.expectedGoalVersion,
+        ...(body.confirmSwitch?.confirmed === true ? {
+          confirmSwitch: {
+            code: 'confirm_switch' as const,
+            activeRoundRef: this.requireCanonicalRef(body.confirmSwitch.activeRoundRef, 'learning-round'),
+            expectedRoundVersion: body.confirmSwitch.expectedRoundVersion,
+          },
+        } : {}),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-tasks/:taskRef/learning-round')
+  @Header('Cache-Control', 'private, no-store')
+  async startForCanonicalTask(
+    @Param('taskRef') taskRef: string,
+    @Body() body: StartLearningRoundForTaskRefDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'start_learning_round', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req),
+        taskRef: this.requireCanonicalRef(taskRef, 'daily-task'), expectedGoalVersion: body.expectedGoalVersion,
         ...(body.confirmSwitch?.confirmed === true ? {
           confirmSwitch: {
             code: 'confirm_switch' as const,
