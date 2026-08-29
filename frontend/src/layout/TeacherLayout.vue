@@ -49,6 +49,9 @@
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/tasks') }" @click="goTo('/teacher/tasks')">
           <span class="nav-icon">✅</span><span class="nav-label">班级任务</span>
         </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/reviews') }" @click="goTo('/teacher/reviews')">
+          <span class="nav-icon">🗂️</span><span class="nav-label">教学复盘</span>
+        </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/analytics') }" @click="goTo('/teacher/analytics')">
           <span class="nav-icon">📊</span><span class="nav-label">学情分析</span>
         </a>
