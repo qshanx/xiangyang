@@ -75,6 +75,14 @@ export class LearnerActivityTimelineSource {
     const reference = this.openDetailRef(input.activityRef, input.learnerRef)
     const result = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, idempotencyKey: reference.idempotencyKey, limit: 1 })
     if (!Array.isArray(result.records) || result.records.length !== 1) throw new LearningCoreError('not_found', '学习足迹记录不存在')
+    if (!this.nonBlank(result.sourceVersion, 2048)) throw new LearningCoreError('dependency_unavailable', '学习足迹事实版本无效')
+    try {
+      if (await this.evidence.compareSourceVersions({ learnerRef: input.learnerRef, candidate: result.sourceVersion, reference: result.sourceVersion }) !== 'same') {
+        throw new Error('invalid_source_fence')
+      }
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '学习足迹事实版本无效')
+    }
     const record = result.records[0]
     if (record.evidenceRef !== reference.evidenceRef || record.learnerRef !== input.learnerRef || record.occurredAt !== reference.occurredAt) throw new LearningCoreError('not_found', '学习足迹记录不存在')
     const day = await this.calendar.localDate({ learnerRef: input.learnerRef, occurredAt: record.occurredAt })
