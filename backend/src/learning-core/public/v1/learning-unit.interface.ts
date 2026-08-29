@@ -70,14 +70,14 @@ export type RenameTutorConversationCommand = {
   title: string
 }
 
-/** V1 compatibility command; title and knowledge-base context change atomically when both are present. */
+/** V1 compatibility command; omitted fields remain unchanged, including a legacy empty PATCH. */
 export type UpdateTutorConversationContextCommand = {
   type: 'update_tutor_conversation_context'
   actor: ActorContext
   context: CommandContext
   conversationRef: string
   title?: string
-  knowledgeBaseRefs: string[]
+  knowledgeBaseRefs?: string[]
 }
 
 /** Safe V1 compatibility projection; it is not a Prisma ChatSession row. */
