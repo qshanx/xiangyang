@@ -26,6 +26,12 @@ export type TeachingReviewTaskSnapshot = {
   skippedTaskCount: number
   cohortAtClose: TeachingReviewTaskCohortAtClose
   effectAtClose: TeachingReviewEffectAtClose
+  /**
+   * Frozen target-level facts for a class review.  This is intentionally
+   * aggregate-only: learner, task, attempt, Evidence and lifecycle refs never
+   * leave Intervention.
+   */
+  effectAtCloseByKnowledgePoint?: TeachingReviewKnowledgePointEffectAtClose[]
   snapshotVersion: string
 }
 
@@ -57,7 +63,15 @@ export type TeachingReviewEffectAtClose = {
   temporarilyUnavailable: number
 }
 
+export type TeachingReviewKnowledgePointEffectAtClose = {
+  knowledgePointRef: `knowledge-point:${number}`
+  displayNameSnapshot: string
+  effectAtClose: TeachingReviewEffectAtClose
+}
+
 export type TeachingReviewEffectAtCloseFact = {
+  knowledgePointRef?: `knowledge-point:${number}`
+  displayNameSnapshot?: string
   createdAt: string
   lifecycle?: Array<{ attemptNumber: number; stateVersion: number; occurredAt: string; effect: TeacherTaskEffect }>
   baselineEffect?: TeacherTaskEffect
@@ -157,6 +171,38 @@ export function classifyTeachingReviewEffectAtClose(
   return counts
 }
 
+/**
+ * Target names are read only from Intervention's publication-time snapshot.
+ * Missing legacy snapshots remain absent from this additive detail breakdown;
+ * the class-wide effect aggregate remains available without fabricating a
+ * current KnowledgePoint name.
+ */
+export function classifyTeachingReviewEffectAtCloseByKnowledgePoint(
+  query: TeachingReviewTaskSnapshotQuery,
+  facts: TeachingReviewEffectAtCloseFact[],
+): TeachingReviewKnowledgePointEffectAtClose[] {
+  const grouped = new Map<string, { knowledgePointRef: `knowledge-point:${number}`; displayNameSnapshot: string; facts: TeachingReviewEffectAtCloseFact[] }>()
+  for (const fact of facts) {
+    if (fact.knowledgePointRef === undefined && fact.displayNameSnapshot === undefined) continue
+    if (!isCanonicalNumericLearningRef(fact.knowledgePointRef, 'knowledge-point') || !safeDisplayName(fact.displayNameSnapshot)) {
+      throw new LearningCoreError('dependency_unavailable', '班级复盘知识点快照不完整')
+    }
+    const current = grouped.get(fact.knowledgePointRef)
+    if (current && current.displayNameSnapshot !== fact.displayNameSnapshot) {
+      throw new LearningCoreError('dependency_unavailable', '班级复盘知识点展示快照冲突')
+    }
+    if (current) current.facts.push(fact)
+    else grouped.set(fact.knowledgePointRef, { knowledgePointRef: fact.knowledgePointRef, displayNameSnapshot: fact.displayNameSnapshot, facts: [fact] })
+  }
+  return [...grouped.values()]
+    .sort((left, right) => left.knowledgePointRef.localeCompare(right.knowledgePointRef))
+    .map(group => ({
+      knowledgePointRef: group.knowledgePointRef,
+      displayNameSnapshot: group.displayNameSnapshot,
+      effectAtClose: classifyTeachingReviewEffectAtClose(query, group.facts),
+    }))
+}
+
 export function teachingReviewTaskSnapshotVersion(
   query: TeachingReviewTaskSnapshotQuery,
   counts: Omit<TeachingReviewTaskSnapshot, 'snapshotVersion'>,
@@ -183,6 +229,10 @@ function isUtc(value: unknown): value is string {
 
 function isCanonicalEffect(value: unknown): value is TeacherTaskEffect {
   return value === 'not_measurable' || value === 'pending' || value === 'in_progress' || value === 'needs_reinforcement' || value === 'verified_effective' || value === 'incomplete_follow_up' || value === 'not_applicable' || value === 'temporarily_unavailable'
+}
+
+function safeDisplayName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 200
 }
 
 function effectKey(effect: TeacherTaskEffect): Exclude<keyof TeachingReviewEffectAtClose, 'denominator'> {

@@ -20,6 +20,7 @@
 - 手动阶段总结生成成功后三端自动通知。通知失败不得回滚已提交总结，需按稳定事件或 Outbox 独立重试。
 - 迟到、回补或纠正证据产生关联原总结的新修订版。默认读取最新修订并标记 `revised`，同时保留原版和完整修订链。
 - 班级教学复盘同属本 Module 的独立 class-scoped 历史语义：它只消费 LearningAccess 已审计 roster capture、Intervention 私有任务 aggregate 与 Summary 私有 learner-input manifest，在一个 owner 事务内保存 immutable payload、input hash、Job completion 与 revision chain；不把任务或 Evidence 的内部表纳入 Summary 外键，也不发布无消费者 Outbox。
+- 班级复盘的知识点目标明细同样只来自 Intervention 正式任务创建时的 `knowledgePointRef + knowledgePointDisplayNameSnapshot` 与期末 canonical 效果桶。Summary 将该按知识点聚合的 8 桶/分母冻结进新 revision；详情和 revision 链在每次班主任授权后可读取该安全快照并据此形成确定性候选。它不读取当前知识点名称，不保存或返回 learner、答案、Evidence、任务/attempt ref、hash 或备注；latest/history 继续只有安全 aggregate。
 - 旧 `StudyReport` 冻结，不承载新语义；先审计存量数据，再通过独立迁移工单决定回填或退役。旧 `/student/report` 保持兼容，直至新读链完成验收后切换。
 
 ## 后果

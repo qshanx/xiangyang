@@ -4,6 +4,7 @@ import { readCanonicalNumericLearningRef } from '../../../implementation/canonic
 import {
   assertTeachingReviewTaskSnapshotQuery,
   classifyTeachingReviewEffectAtClose,
+  classifyTeachingReviewEffectAtCloseByKnowledgePoint,
   classifyTeachingReviewTaskCohort,
   teachingReviewTaskSnapshotVersion,
   type TeachingReviewSnapshotSource,
@@ -26,7 +27,7 @@ export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapsho
     if (learnerIds.some((id): id is null => id === null)) {
       throw new LearningCoreError('invalid_command', '班级复盘任务名单无效')
     }
-    if (learnerIds.length === 0) return this.snapshot(query, { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 }, effectAtClose: emptyEffectAtClose() })
+    if (learnerIds.length === 0) return this.snapshot(query, { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 }, effectAtClose: emptyEffectAtClose(), effectAtCloseByKnowledgePoint: [] })
     try {
       const rows = await (this.store.studyTasksDaily as any).groupBy({
         by: ['status'],
@@ -70,9 +71,9 @@ export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapsho
       }))
       const effectRows = await (this.store.teacherTaskKnowledgeTarget as any).findMany({
         where: { createdAt: { lt: new Date(query.occurredBefore) }, target: { learnerId: { in: learnerIds as number[] }, publication: { classId } } },
-        select: { knowledgePointRef: true, createdAt: true, target: { select: { targetRef: true, followUpProjections: { select: { knowledgePointRef: true, effect: true, updatedAt: true } } } } },
-      }) as Array<{ knowledgePointRef: string; createdAt: Date; target: { targetRef: string; followUpProjections: Array<{ knowledgePointRef: string; effect: string; updatedAt: Date }> } }>
-      const scoped = new Map<string, { createdAt: string; lifecycle: Array<{ attemptNumber: number; stateVersion: number; occurredAt: string; effect: any }>; baselineEffect?: any; baselineUpdatedAt?: string }>()
+        select: { knowledgePointRef: true, knowledgePointDisplayNameSnapshot: true, createdAt: true, target: { select: { targetRef: true, followUpProjections: { select: { knowledgePointRef: true, effect: true, updatedAt: true } } } } },
+      }) as Array<{ knowledgePointRef: string; knowledgePointDisplayNameSnapshot: string; createdAt: Date; target: { targetRef: string; followUpProjections: Array<{ knowledgePointRef: string; effect: string; updatedAt: Date }> } }>
+      const scoped = new Map<string, { knowledgePointRef: `knowledge-point:${number}`; displayNameSnapshot: string; createdAt: string; lifecycle: Array<{ attemptNumber: number; stateVersion: number; occurredAt: string; effect: any }>; baselineEffect?: any; baselineUpdatedAt?: string }>()
       const scopedTargets = new Set<string>()
       for (const row of effectRows) {
         const key = `${row.target.targetRef}\u0000${row.knowledgePointRef}`
@@ -81,6 +82,8 @@ export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapsho
         if (projections.length > 1) throw new LearningCoreError('dependency_unavailable', '班级复盘效果投影不一致')
         const projection = projections[0]
         scoped.set(key, {
+          knowledgePointRef: row.knowledgePointRef as `knowledge-point:${number}`,
+          displayNameSnapshot: row.knowledgePointDisplayNameSnapshot,
           createdAt: row.createdAt.toISOString(), lifecycle: [],
           ...(projection ? { baselineEffect: projection.effect, baselineUpdatedAt: projection.updatedAt.toISOString() } : {}),
         })
@@ -108,8 +111,10 @@ export class PrismaTeachingReviewSnapshotSource implements TeachingReviewSnapsho
           fact.lifecycle.push({ attemptNumber: payload.attemptNumber, stateVersion: row.stateVersion, occurredAt: row.occurredAt.toISOString(), effect: payload.verdict })
         }
       }
-      const effectAtClose = classifyTeachingReviewEffectAtClose(query, [...scoped.values()])
-      return this.snapshot(query, { ...counts, cohortAtClose, effectAtClose })
+      const effectFacts = [...scoped.values()]
+      const effectAtClose = classifyTeachingReviewEffectAtClose(query, effectFacts)
+      const effectAtCloseByKnowledgePoint = classifyTeachingReviewEffectAtCloseByKnowledgePoint(query, effectFacts)
+      return this.snapshot(query, { ...counts, cohortAtClose, effectAtClose, effectAtCloseByKnowledgePoint })
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '班级复盘任务快照暂时不可用')
