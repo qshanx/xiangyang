@@ -19,7 +19,9 @@ test('teacher review HTTP is strict and private no-store', () => {
   const job = readFileSync('src/learning-core/periodic-summary/implementation/class-teaching-review-job.ts', 'utf8')
   assert.match(controller, /requiredLearningCoreCommandHttpContext/)
   assert.match(controller, /Cache-Control', 'private, no-store'/)
-  assert.match(controller, /Object\.keys\(body\)\.length !== 2/)
+  assert.match(controller, /sameKeys\(body, \['type', 'anchorDate'\]\)/)
+  assert.match(controller, /body\.type === 'week'/)
+  assert.match(controller, /body\.type === 'month'/)
   assert.match(controller, /@ActiveRole\('teacher'\)/)
   assert.match(controller, /activeRole !== 'teacher'/)
   assert.match(job, /reducerVersion: CLASS_TEACHING_REVIEW_REDUCER_VERSION/)
@@ -30,6 +32,17 @@ test('teacher review HTTP rejects teacher membership when another role is active
   for (const activeRole of ['parent', 'student']) for (const call of [() => controller.generate(9, { startDate: '2026-08-01', endDate: '2026-08-07' }, { user: { id: 7, roles: ['teacher', 'parent', 'student'], activeRole }, headers: {} }), () => controller.latest(9, {}, { user: { id: 7, roles: ['teacher', 'parent', 'student'], activeRole }, headers: {} }), () => controller.history(9, {}, { user: { id: 7, roles: ['teacher', 'parent', 'student'], activeRole }, headers: {} })]) {
     await assert.rejects(call, (error: any) => error?.getStatus?.() === 403)
   }
+})
+
+test('teacher review HTTP strictly decodes top-level selectors and forwards only the canonical selector', async () => {
+  const commands: any[] = []
+  const controller = new TeacherClassTeachingReviewController({ async generate(input: any) { commands.push(input); return { jobRef: 'class-teaching-review-job:1', status: 'pending' } }, async latest() { return null }, async history() { return [] } } as any)
+  const request = { user: { id: 7, roles: ['teacher'], activeRole: 'teacher' }, headers: { 'idempotency-key': 'selector-key', 'x-request-id': 'request:selector', 'x-correlation-id': 'correlation:selector' } }
+  await controller.generate(9, { type: 'week', anchorDate: '2026-08-05' }, request)
+  await controller.generate(9, { type: 'month', yearMonth: '2026-07' }, { ...request, headers: { ...request.headers, 'idempotency-key': 'month-key' } })
+  await controller.generate(9, { type: 'stage', startDate: '2026-08-01', endDate: '2026-08-07' }, { ...request, headers: { ...request.headers, 'idempotency-key': 'stage-key' } })
+  assert.deepEqual(commands.map(command => command.selector), [{ type: 'week', anchorDate: '2026-08-05' }, { type: 'month', yearMonth: '2026-07' }, { type: 'stage', startDate: '2026-08-01', endDate: '2026-08-07' }])
+  await assert.rejects(() => controller.generate(9, { type: 'week', anchorDate: '2026-08-05', yearMonth: '2026-08' }, request), (error: any) => error?.getStatus?.() === 400)
 })
 
 test('class review API re-authorizes history before returning a persisted safe view', async () => {
