@@ -272,6 +272,7 @@ test('三端画像 HTTP Adapter 通过同一 Interface 选择角色路径并解�
       classRef: 'class:5',
       displayName: '五年级一班',
       learnerCount: 1,
+      accessScope: { role: 'head_teacher', coverage: 'class_summary' },
     }],
     auditRef: 'learning-access-audit:52',
   })
@@ -575,12 +576,20 @@ test('画像 HTTP Adapter 拒绝畸形投影和授权清单', async () => {
   )
 
   const malformedClassList = createLearningInsightHttpAdapter(async () => ({
-    data: { classes: [{ classRef: 'class:5', displayName: '五年级一班', learnerCount: -1 }], auditRef: 'learning-access-audit:53' },
+    data: { classes: [{ classRef: 'class:5', displayName: '五年级一班', learnerCount: 1, accessScope: { role: 'assistant', coverage: 'class_summary' } }], auditRef: 'learning-access-audit:53' },
   }))
   await assert.rejects(
     () => malformedClassList.listAuthorizedClasses(),
     /learning_insight_invalid_response/,
   )
+
+  const classesWithAllowedScope = createLearningInsightHttpAdapter(async () => ({
+    data: { classes: [{ classRef: 'class:5', displayName: '五年级一班', learnerCount: 1, accessScope: { role: 'head_teacher', coverage: 'class_summary' } }], auditRef: 'learning-access-audit:54' },
+  }))
+  assert.deepEqual(await classesWithAllowedScope.listAuthorizedClasses(), {
+    classes: [{ classRef: 'class:5', displayName: '五年级一班', learnerCount: 1, accessScope: { role: 'head_teacher', coverage: 'class_summary' } }],
+    auditRef: 'learning-access-audit:54',
+  })
 
   const malformedBoundLearner = createLearningInsightHttpAdapter(async () => ({
     data: {
@@ -615,10 +624,10 @@ test('教师学情页通过工作清单 Module 呈现班级优先级，而不在
 
   assert.match(source, /createTeacherWorklistResource/)
   assert.match(source, /learningInsightHttpAdapter\.readTeacherWorklist/)
-  assert.match(source, /learningInsightHttpAdapter\.listAuthorizedClasses/)
-  assert.match(source, /classRoster/)
+  assert.match(source, /createTeacherWorkspaceContextResource/)
   assert.match(source, /rosterKeyword/)
   assert.match(source, /studentId: String\(learnerId\)/)
+  assert.doesNotMatch(source, /createAuthorizedLearningLearnerListResource|createAuthorizedTeachingClassListResource|assignments|classRoster/)
   assert.doesNotMatch(source, /knowledgePoints\.filter/)
 })
 

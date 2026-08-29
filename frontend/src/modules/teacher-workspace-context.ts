@@ -104,7 +104,15 @@ export function createTeacherWorkspaceContextResource(loaders: TeacherWorkspaceC
       const classIds = new Set<number>()
       classes = classResult.value.classes.flatMap(item => {
         const id = refId(item.classRef, 'class')
-        if (id === null || classIds.has(id) || !item.displayName.trim() || !Number.isSafeInteger(item.learnerCount) || item.learnerCount < 0) return []
+        if (
+          id === null
+          || classIds.has(id)
+          || !item.displayName.trim()
+          || !Number.isSafeInteger(item.learnerCount)
+          || item.learnerCount < 0
+          || item.accessScope.role !== 'head_teacher'
+          || item.accessScope.coverage !== 'class_summary'
+        ) return []
         classIds.add(id)
         return [{ id, displayName: item.displayName, learnerCount: item.learnerCount }]
       })

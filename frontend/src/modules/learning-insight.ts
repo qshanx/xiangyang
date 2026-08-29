@@ -30,6 +30,12 @@ export type AuthorizedTeachingClass = {
   classRef: string
   displayName: string
   learnerCount: number
+  accessScope: AuthorizedTeachingClassAccessScope
+}
+
+export type AuthorizedTeachingClassAccessScope = {
+  role: 'head_teacher'
+  coverage: 'class_summary'
 }
 
 export type AuthorizedTeachingClassList = {
@@ -518,6 +524,10 @@ function decodeAuthorizedTeachingClassList(value: unknown): AuthorizedTeachingCl
       classRef: item.classRef,
       displayName: item.displayName.trim(),
       learnerCount: item.learnerCount,
+      accessScope: {
+        role: 'head_teacher' as const,
+        coverage: 'class_summary' as const,
+      },
     }
   })
   return { classes, auditRef: value.auditRef }
