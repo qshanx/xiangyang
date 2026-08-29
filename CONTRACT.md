@@ -66,10 +66,10 @@
 | GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds? }` | 返回 V1 助手消息结果 |
 | POST | `/chat-sessions/:id/messages/stream` | 同上 | SSE 文本块 + done/error 事件 |
-| GET | `/learning-entry` | 无 body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
-| GET | `/learning-courses` | 无 body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回稳定 `courseRef` 的安全课程列表，不暴露 `projectRef` 或数字主键 |
-| GET | `/learning-courses/:courseRef` | 规范 `course:<id>` | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
-| GET | `/learning-lessons/:lessonRef` | 规范 `lesson:<id>` | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度和导航的安全投影 |
+| GET | `/learning-entry` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
+| GET | `/learning-courses` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回稳定 `courseRef` 的安全课程列表，不暴露 `projectRef` 或数字主键 |
+| GET | `/learning-courses/:courseRef` | 规范 `course:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
+| GET | `/learning-lessons/:lessonRef` | 规范 `lesson:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度和导航的安全投影 |
 | POST | `/learning-lessons/:lessonRef/complete` | 严格 `{ schemaVersion: 1 }`；可传 `Idempotency-Key` 与追踪头 | 仅 `activeRole=student`；服务端以 15 分钟的当前过渡 policy 调用 `LearnerCourseProgress.complete`，返回安全进度结果；不接受客户端课程或时长，也不暴露证据引用 |
 | GET | `/courses` | 无 body | 仅认证学生本人；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回旧课程列表 JSON |
 | GET | `/courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |

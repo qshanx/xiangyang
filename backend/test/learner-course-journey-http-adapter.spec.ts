@@ -178,6 +178,10 @@ test('canonical course routes keep stable refs and require the server active stu
   await assert.rejects(() => controller.getCanonicalLessonDetail('21', request), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.getCanonicalCourseDetail('course:03', request), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.getCanonicalLessonDetail('lesson:9007199254740992', request), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.getLearningEntry(request, { view: 'courses' }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.getLearningCourses(request, { cursor: 'untrusted' }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.getCanonicalCourseDetail('course:3', { ...request, headers: { 'content-length': '1' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.getCanonicalLessonDetail('lesson:21', { ...request, headers: { 'transfer-encoding': 'chunked' } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.getLearningCourses({ user: { id: 8, activeRole: 'parent', roles: ['student'] } }), (error: unknown) => error instanceof HttpException && error.getStatus() === 403)
   assert.equal(requests.length, 4)
   for (const method of ['getLearningEntry', 'getLearningCourses', 'getCanonicalCourseDetail', 'getCanonicalLessonDetail'] as const) {

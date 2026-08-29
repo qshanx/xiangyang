@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Inject, Param, ParseIntPipe, Req } from '@nestjs/common'
+import { Controller, Get, Header, Inject, Param, ParseIntPipe, Query, Req } from '@nestjs/common'
 import {
   LEARNER_COURSE_JOURNEY,
   LearningCoreError,
@@ -31,8 +31,9 @@ export class StudentCourseJourneyController {
   /** Canonical self-directed entry: a safe capability, not a second course owner. */
   @Get('learning-entry')
   @Header('Cache-Control', 'private, no-store')
-  async getLearningEntry(@Req() req: any) {
+  async getLearningEntry(@Req() req: any, @Query() query?: Record<string, unknown>) {
     try {
+      this.assertCanonicalReadShape(query, req)
       const actorRef = this.readCanonicalStudentActor(req)
       const result = await this.journey.read({ view: 'courses', actorRef })
       return {
@@ -47,8 +48,9 @@ export class StudentCourseJourneyController {
 
   @Get('learning-courses')
   @Header('Cache-Control', 'private, no-store')
-  async getLearningCourses(@Req() req: any) {
+  async getLearningCourses(@Req() req: any, @Query() query?: Record<string, unknown>) {
     try {
+      this.assertCanonicalReadShape(query, req)
       const result = await this.journey.read({ view: 'courses', actorRef: this.readCanonicalStudentActor(req) })
       return {
         schemaVersion: 1,
@@ -70,8 +72,9 @@ export class StudentCourseJourneyController {
 
   @Get('learning-courses/:courseRef')
   @Header('Cache-Control', 'private, no-store')
-  async getCanonicalCourseDetail(@Param('courseRef') courseRef: string, @Req() req: any) {
+  async getCanonicalCourseDetail(@Param('courseRef') courseRef: string, @Req() req: any, @Query() query?: Record<string, unknown>) {
     try {
+      this.assertCanonicalReadShape(query, req)
       const canonicalCourseRef = this.requireCanonicalRef(courseRef, 'course')
       const result = await this.journey.read({ view: 'course', actorRef: this.readCanonicalStudentActor(req), courseRef: canonicalCourseRef })
       return { schemaVersion: 1, course: this.toCanonicalCourseDetail(result.course) }
@@ -82,8 +85,9 @@ export class StudentCourseJourneyController {
 
   @Get('learning-lessons/:lessonRef')
   @Header('Cache-Control', 'private, no-store')
-  async getCanonicalLessonDetail(@Param('lessonRef') lessonRef: string, @Req() req: any) {
+  async getCanonicalLessonDetail(@Param('lessonRef') lessonRef: string, @Req() req: any, @Query() query?: Record<string, unknown>) {
     try {
+      this.assertCanonicalReadShape(query, req)
       const canonicalLessonRef = this.requireCanonicalRef(lessonRef, 'lesson')
       const result = await this.journey.read({ view: 'lesson', actorRef: this.readCanonicalStudentActor(req), lessonRef: canonicalLessonRef })
       return { schemaVersion: 1, lesson: this.toCanonicalLessonDetail(result.lesson) }
@@ -134,6 +138,16 @@ export class StudentCourseJourneyController {
       throw new LearningCoreError('forbidden', '仅学生可读取本人课程旅程')
     }
     return `student:${req.user.id}`
+  }
+
+  private assertCanonicalReadShape(query: unknown, req: any): void {
+    if (query !== undefined && (!query || typeof query !== 'object' || Array.isArray(query) || Object.keys(query).length !== 0)) {
+      throw new LearningCoreError('invalid_command', '课程导航查询格式错误')
+    }
+    const headers = req?.headers
+    if (headers?.['transfer-encoding'] !== undefined || (headers?.['content-length'] !== undefined && headers['content-length'] !== '0')) {
+      throw new LearningCoreError('invalid_command', '课程导航请求不能包含正文')
+    }
   }
 
   private requireCanonicalRef(value: string, prefix: 'course' | 'lesson'): string {
