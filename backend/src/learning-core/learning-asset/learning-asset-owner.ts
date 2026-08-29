@@ -6,12 +6,15 @@ import type { PaperIntakeAssetOwner } from './paper-intake-asset-owner'
 
 const scopeMarker = Symbol('learning-asset-private-scope')
 export type TrustedStudentActor = { role: 'student', actorId: string }
+export type TrustedTeacherActor = { role: 'teacher', actorId: string }
 export type LearningAssetPrivateTransactionScope = { readonly [scopeMarker]: true }
 type Scope = LearningAssetPrivateTransactionScope & { tx: any, closed: boolean }
 export type AssetReceipt = { assetRef: string, expiresAt: string, replayed: boolean }
 export type TrustedAssetDescriptor = { assetRef: string, displayName: string, detectedMime: string, sizeBytes: number, sha256: string }
 export type UsageRevocationCapability = { readonly token: symbol }
 export type PaperIntakeOcrCapability = { readonly token: symbol }
+export type ReviewedWholePaperIntakeAdmission = { assetRef: string, replayed: boolean }
+export type ReviewedWholePaperIntakeCommandContext = { requestId: string, correlationId: string, occurredAt: string }
 
 /** #49B's only private participant seam; it cannot open a nested Prisma transaction. */
 export interface TutorConversationTransactionParticipant {
@@ -22,6 +25,10 @@ export interface TutorConversationTransactionParticipant {
 const parseOwner = (actor: TrustedStudentActor) => {
   if (actor?.role !== 'student' || !/^student:[1-9]\d*$/.test(actor.actorId)) throw new Error('learning_asset_forbidden')
   const ownerId = Number(actor.actorId.slice(8)); if (!Number.isSafeInteger(ownerId)) throw new Error('learning_asset_forbidden'); return ownerId
+}
+const parseTeacher = (actor: TrustedTeacherActor) => {
+  if (actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(actor.actorId)) throw new Error('learning_asset_forbidden')
+  return actor.actorId
 }
 const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const retention = (now: Date, days: number) => new Date(now.getTime() + days * 86400_000)
@@ -127,6 +134,61 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
       return this.revokeUsage(scope, { capability })
     })
   }
+  /**
+   * Reserves a learner-owned paper asset for one reviewed whole-paper attempt.
+   * Authorization of teacher/class/content scope belongs to the caller's owner;
+   * this owner only proves the asset is live, unchanged, and singly claimed.
+   */
+  async admitReviewedWholePaperIntake(input: {
+    actor: TrustedTeacherActor
+    learnerRef: string
+    attemptRef: string
+    assetRef: string
+    expectedContentHash: string
+    context: ReviewedWholePaperIntakeCommandContext
+  }): Promise<ReviewedWholePaperIntakeAdmission> {
+    parseTeacher(input.actor)
+    const ownerId = parseOwner({ role: 'student', actorId: input.learnerRef })
+    const usageRef = this.reviewedWholePaperUsageRef(input.attemptRef)
+    if (!/^[a-f0-9]{64}$/.test(input.expectedContentHash) || !this.trace(input.context)) throw new Error('learning_asset_invalid_command')
+    return this.withOwnerTransaction(async scope => {
+      await scope.tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `reviewed-whole-paper-intake:${usageRef}`)
+      const existing = await scope.tx.learningAssetUsage.findFirst({ where: { usageRef } })
+      if (existing && existing.ownerId !== ownerId) throw new Error('idempotency_conflict')
+      await this.store.requireStudent(scope.tx, ownerId)
+      if (existing) {
+        if (existing.status !== 'active') throw new Error('learning_asset_invalid_state')
+        const asset = await scope.tx.learningAsset.findFirst({ where: { id: existing.assetId, ownerId, purpose: 'paper_intake', status: 'claimed' } })
+        if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
+        if (asset.publicRef !== input.assetRef || asset.sha256 !== input.expectedContentHash) throw new Error('idempotency_conflict')
+        return { assetRef: asset.publicRef, replayed: true }
+      }
+      const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, purpose: 'paper_intake', status: 'staged' } })
+      if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey) || asset.sha256 !== input.expectedContentHash) {
+        throw new Error('learning_asset_not_found')
+      }
+      await scope.tx.learningAssetUsage.create({ data: { assetId: asset.id, ownerId, usageRef, status: 'active' } })
+      const claimed = await scope.tx.learningAsset.updateMany({ where: { id: asset.id, ownerId, status: 'staged' }, data: { status: 'claimed' } })
+      if (claimed.count !== 1) throw new Error('learning_asset_invalid_state')
+      return { assetRef: asset.publicRef, replayed: false }
+    })
+  }
+  async revokeReviewedWholePaperIntake(input: {
+    actor: TrustedTeacherActor
+    learnerRef: string
+    attemptRef: string
+    reason: string
+    context: ReviewedWholePaperIntakeCommandContext
+  }) {
+    parseTeacher(input.actor)
+    if (!this.trace(input.context)) throw new Error('learning_asset_invalid_command')
+    const actor = { role: 'student' as const, actorId: input.learnerRef }
+    const usageRef = this.reviewedWholePaperUsageRef(input.attemptRef)
+    return this.withOwnerTransaction(async scope => {
+      const capability = await this.authorizeUsageRevocation(scope, { actor, usageRefs: [usageRef], reason: input.reason })
+      return this.revokeUsage(scope, { capability })
+    })
+  }
   async readStaged(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, assetRef: string }): Promise<TrustedAssetDescriptor> {
     const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor); await this.store.requireStudent(scope.tx, ownerId)
     const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, status: { in: ['staged', 'claimed'] } } })
@@ -174,5 +236,15 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
   private paperUsageRef(attemptRef: string) {
     if (!/^paper-assessment:[1-9]\d*$/.test(attemptRef)) throw new Error('learning_asset_invalid_command')
     return attemptRef
+  }
+  private reviewedWholePaperUsageRef(attemptRef: string) {
+    if (!/^reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(attemptRef)) throw new Error('learning_asset_invalid_command')
+    return attemptRef
+  }
+  private trace(value: ReviewedWholePaperIntakeCommandContext) {
+    return !!value && typeof value.requestId === 'string' && value.requestId.length > 0 && value.requestId.length <= 160
+      && typeof value.correlationId === 'string' && value.correlationId.length > 0 && value.correlationId.length <= 160
+      && typeof value.occurredAt === 'string' && Number.isFinite(Date.parse(value.occurredAt))
+      && new Date(value.occurredAt).toISOString() === value.occurredAt
   }
 }

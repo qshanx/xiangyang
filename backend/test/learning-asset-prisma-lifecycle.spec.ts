@@ -56,7 +56,7 @@ else test('issue #49A PostgreSQL lifecycle: owner FK, locks, leases and crash re
   const role = await prisma.role.upsert({ where: { name: 'student' }, update: {}, create: { name: 'student', displayName: '学生', isSystem: 1 } })
   const user = (name: string) => prisma.user.create({ data: { username: `${tag}-${name}`, password: 'test', name, roles: { create: { roleId: role.id } } } })
   const [one, two] = await Promise.all([user('one'), user('two')]); const actor = (id: number) => ({ role: 'student' as const, actorId: `student:${id}` })
-  const asset = (ownerId: number, key = `asset-${randomUUID()}`) => prisma.learningAsset.create({ data: { publicRef: randomUUID(), ownerId, originalName: 'test.txt', detectedType: 'text', detectedMime: 'text/plain', sizeBytes: 1, sha256: 'a'.repeat(64), privateObjectKey: key, status: 'staged', expiresAt: new Date(Date.now() + 86_400_000) } })
+  const asset = (ownerId: number, key = `asset-${randomUUID()}`, purpose = 'tutor_attachment') => prisma.learningAsset.create({ data: { publicRef: randomUUID(), ownerId, purpose, originalName: 'test.txt', detectedType: 'text', detectedMime: 'text/plain', sizeBytes: 1, sha256: 'a'.repeat(64), privateObjectKey: key, status: 'staged', expiresAt: new Date(Date.now() + 86_400_000) } })
   try {
     // receipt→asset, usage→asset, cleanup→asset/receipt each use the same owner in their composite FK; every edge is Restrict.
     const direct = await asset(one.id, `${tag}-direct`)
@@ -75,6 +75,18 @@ else test('issue #49A PostgreSQL lifecycle: owner FK, locks, leases and crash re
     await owner.withOwnerTransaction(scope => owner.claimUsage(scope, { actor: actor(one.id), assetRef: staged.assetRef, usageRef: `${tag}-usage` }))
     await assert.rejects(owner.withOwnerTransaction(scope => owner.claimUsage(scope, { actor: actor(one.id), assetRef: staged.assetRef, usageRef: `${tag}-usage-2` })), /invalid_state|P2002/)
     await assert.rejects(owner.withOwnerTransaction(scope => owner.readStaged(scope, { actor: actor(two.id), assetRef: staged.assetRef })), /not_found|forbidden/)
+
+    const reviewedAsset = await asset(one.id, `${tag}-reviewed`, 'paper_intake'); await writeFile(join(storageRoot, reviewedAsset.privateObjectKey), 'reviewed')
+    const reviewedAttemptRef = `reviewed-whole-paper:${randomUUID()}`
+    const reviewedIntake = { actor: { role: 'teacher' as const, actorId: `teacher:${one.id}` }, learnerRef: `student:${one.id}`, attemptRef: reviewedAttemptRef, assetRef: reviewedAsset.publicRef, expectedContentHash: 'a'.repeat(64), context: { requestId: `${tag}-request`, correlationId: `${tag}-correlation`, occurredAt: new Date().toISOString() } }
+    assert.deepEqual(await owner.admitReviewedWholePaperIntake(reviewedIntake), { assetRef: reviewedAsset.publicRef, replayed: false })
+    assert.deepEqual(await owner.admitReviewedWholePaperIntake(reviewedIntake), { assetRef: reviewedAsset.publicRef, replayed: true })
+    await assert.rejects(owner.admitReviewedWholePaperIntake({ ...reviewedIntake, expectedContentHash: 'b'.repeat(64) }), /idempotency_conflict/)
+    const otherReviewedAsset = await asset(two.id, `${tag}-reviewed-other`, 'paper_intake'); await writeFile(join(storageRoot, otherReviewedAsset.privateObjectKey), 'reviewed other')
+    await assert.rejects(owner.admitReviewedWholePaperIntake({ ...reviewedIntake, learnerRef: `student:${two.id}`, assetRef: otherReviewedAsset.publicRef, actor: { role: 'teacher', actorId: `teacher:${two.id}` } }), /idempotency_conflict/)
+    assert.equal(await prisma.learningAssetUsage.count({ where: { usageRef: reviewedAttemptRef } }), 1)
+    await owner.revokeReviewedWholePaperIntake({ actor: reviewedIntake.actor, learnerRef: `student:${one.id}`, attemptRef: reviewedAttemptRef, reason: 'reviewed_whole_paper_cancelled', context: reviewedIntake.context })
+    await assert.rejects(owner.admitReviewedWholePaperIntake(reviewedIntake), /learning_asset_invalid_state/)
 
     const refs = await Promise.all(['a', 'b'].map(async name => { const source = join(ingressRoot, `race-${name}`); await writeFile(source, name); return ingress.receive(source) }))
     const stagedRace = await Promise.allSettled(refs.map(ref => owner.withOwnerTransaction(scope => owner.stage(scope, { actor: actor(two.id), idempotencyKey: `${tag}-race`, displayName: 'race.txt', declaredMimeType: 'text/plain', ingressRef: ref }))))
