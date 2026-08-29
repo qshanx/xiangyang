@@ -137,6 +137,30 @@ test('Prisma paper confirmation finalizes only its matching claim', async () => 
   assert.equal(persisted.confirmationState, 'claimed')
 })
 
+test('Prisma confirmed paper rows fail closed when their confirmation receipt is incomplete', async () => {
+  const persisted = Object.assign(row(), {
+    state: 'confirmed',
+    confirmationIdempotencyKey: 'claim-a',
+    confirmationPayloadHash: 'a'.repeat(64),
+    confirmationState: 'claimed',
+    confirmedByRef: 'student:8',
+    confirmationOutcome: null,
+  })
+  const store = new PrismaPaperAssessmentAttemptStore({
+    paperAssessmentAttempt: {
+      findUnique: async () => ({ ...persisted }),
+      create: async () => persisted,
+      update: async () => persisted,
+      updateMany: async () => ({ count: 0 }),
+    },
+  })
+
+  await assert.rejects(
+    () => store.find('paper-assessment:1'),
+    (error: any) => error?.code === 'invalid_state' && error?.message === '试卷确认回执不完整',
+  )
+})
+
 test('Prisma paper confirmation maps a uniqueness race to a stable conflict', async () => {
   const persisted = row()
   const store = new PrismaPaperAssessmentAttemptStore({
