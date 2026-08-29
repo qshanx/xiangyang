@@ -231,6 +231,38 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
     }
   }
 
+  /**
+   * The only enumerable goal-source capability. It derives its range from the
+   * Journey owner's existing authorized course reads, then reuses the same
+   * per-lesson authorization fence; it never scans the catalogue globally.
+   */
+  async listGoalSources(request: { actorRef: string }) {
+    if (!isCanonicalNumericLearningRef(request.actorRef, 'student')) {
+      throw new LearningCoreError('forbidden', '仅学生可读取本人课程旅程')
+    }
+    try {
+      const courses = await this.reader.read({ view: 'courses', actorRef: request.actorRef })
+      if (courses.view !== 'courses') throw new Error('invalid_goal_source_range')
+      const result: Array<LearnerCourseGoalSourceSnapshot & { courseIndex: number; lessonIndex: number }> = []
+      for (const [courseIndex, course] of courses.courses.entries()) {
+        const detail = await this.reader.read({ view: 'course', actorRef: request.actorRef, courseRef: course.courseRef })
+        if (detail.view !== 'course') throw new Error('invalid_goal_source_course')
+        let lessonIndex = 0
+        for (const unit of detail.course.units) {
+          for (const lesson of unit.lessons) {
+            const source = await this.readGoalSource({ actorRef: request.actorRef, lessonRef: lesson.lessonRef })
+            result.push({ ...source, contentRefs: [...source.contentRefs], courseIndex, lessonIndex: lessonIndex++ })
+          }
+        }
+      }
+      return result
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof LearnerCourseJourneyNotFound) throw new LearningCoreError('dependency_unavailable', '课程旅程暂时不可用')
+      throw new LearningCoreError('dependency_unavailable', '课程旅程暂时不可用')
+    }
+  }
+
   async checkBoundSource(request: { actorRef: string; binding: { lessonRef: string; courseRef: string } }) {
     if (!isCanonicalNumericLearningRef(request.actorRef, 'student')
       || !isCanonicalNumericLearningRef(request.binding.lessonRef, 'lesson')

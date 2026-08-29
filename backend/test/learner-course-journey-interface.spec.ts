@@ -330,6 +330,21 @@ test('the private learning-goal source fails closed for an unavailable, revoked,
   )
 })
 
+test('the private learning-goal range enumerates only Journey-authorized lessons in directory order', async () => {
+  const journey = new LearnerCourseJourneyHandler({
+    read: async (query: any) => query.view === 'courses'
+      ? { view: 'courses', courses: [{ courseRef: 'course:3' }, { courseRef: 'course:4' }] }
+      : { view: 'course', course: { units: [{ lessons: [{ lessonRef: query.courseRef === 'course:3' ? 'lesson:21' : 'lesson:22' }] }] } },
+    readGoalSource: async ({ lessonRef }: any) => ({ lessonRef, courseRef: lessonRef === 'lesson:21' ? 'course:3' : 'course:4', lessonTitle: lessonRef, contentRefs: ['knowledge-base:4'], lessonEligibilityRevision: `revision-${lessonRef}` }),
+  } as any)
+
+  const sources = await journey.listGoalSources({ actorRef: 'student:8' })
+
+  assert.deepEqual(sources.map(item => [item.lessonRef, item.courseRef, item.courseIndex, item.lessonIndex]), [
+    ['lesson:21', 'course:3', 0, 0], ['lesson:22', 'course:4', 1, 0],
+  ])
+})
+
 test('the learner course journey rejects malformed dependency output', async () => {
   const baseCourse = {
     courseRef: 'course:3',
