@@ -1,14 +1,23 @@
 import type { TeachingReviewRosterSource } from '../../access/implementation/teaching-review-roster-source'
 import { LearningCoreError } from '../../public/v1/errors'
-import type { ClassTeachingReviewAggregateSuggestionCandidate, ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewKnowledgePointSuggestionCandidate, ClassTeachingReviewKnowledgePointTargetView, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../public/v1/class-teaching-review-api.interface'
+import type { ClassTeachingReviewAggregateSuggestionCandidate, ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewKnowledgePointSuggestionCandidate, ClassTeachingReviewKnowledgePointTargetView, ClassTeachingReviewPeriodReadQuery, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSelector, ClassTeachingReviewSummaryView } from '../public/v1/class-teaching-review-api.interface'
 import type { ClassTeachingReviewJob, ClassTeachingReviewJobHandler, ClassTeachingReviewJobStore, ImmutableClassTeachingReview } from './class-teaching-review-job'
 import { requireClassTeachingReviewMode } from './class-teaching-review-mode'
+import type { PeriodicSummaryCalendarPolicy } from './periodic-summary-ports'
 
 export class ClassTeachingReviewApiHandler implements ClassTeachingReviewApi {
-  constructor(private readonly jobs: ClassTeachingReviewJobHandler, private readonly roster: TeachingReviewRosterSource, private readonly store: ClassTeachingReviewJobStore) {}
+  constructor(private readonly jobs: ClassTeachingReviewJobHandler, private readonly roster: TeachingReviewRosterSource, private readonly store: ClassTeachingReviewJobStore, private readonly calendar?: PeriodicSummaryCalendarPolicy) {}
   async generate(command: ClassTeachingReviewGenerateCommand) { this.requireEnabled(command.actor.actorId); return receipt(await this.jobs.dispatch(command)) }
   async latest(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { this.requireEnabled(input.actor.actorId); await this.authorize(input); const review = await this.store.latestForClass(input.classRef); return review ? view(review) : null }
   async history(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { this.requireEnabled(input.actor.actorId); await this.authorize(input); return (await this.store.history(input.classRef)).map(view) }
+  async readPeriod(input: ClassTeachingReviewPeriodReadQuery) {
+    this.requireEnabled(input.actor.actorId)
+    if (!this.calendar || !validPeriodSelector(input.selector)) throw new LearningCoreError('invalid_command', '班级复盘周期查询无效')
+    const range = await this.calendar.normalizeClosedPeriod({ selector: input.selector })
+    await this.authorize(input)
+    const review = await this.store.latestForPeriod({ classRef: input.classRef, localStart: range.localStart, localEnd: range.localEnd, timezone: range.timezone })
+    return review ? view(review) : null
+  }
   async readJob(input: ClassTeachingReviewReadJobQuery) {
     this.requireEnabled(input.actor.actorId)
     const job = await this.store.findJobByRef(input.jobRef)
@@ -95,3 +104,9 @@ function emptyEffect() { return { denominator: 0, notMeasurable: 0, pending: 0, 
 function addEffect(left: ReturnType<typeof emptyEffect>, right: Parameters<typeof validEffectBucket>[0]) { return { denominator: left.denominator + right.denominator, notMeasurable: left.notMeasurable + right.notMeasurable, pending: left.pending + right.pending, inProgress: left.inProgress + right.inProgress, needsReinforcement: left.needsReinforcement + right.needsReinforcement, verifiedEffective: left.verifiedEffective + right.verifiedEffective, incompleteFollowUp: left.incompleteFollowUp + right.incompleteFollowUp, notApplicable: left.notApplicable + right.notApplicable, temporarilyUnavailable: left.temporarilyUnavailable + right.temporarilyUnavailable } }
 function sameEffect(left: ReturnType<typeof emptyEffect>, right: Parameters<typeof validEffectBucket>[0] | undefined) { return !!right && left.denominator === right.denominator && left.notMeasurable === right.notMeasurable && left.pending === right.pending && left.inProgress === right.inProgress && left.needsReinforcement === right.needsReinforcement && left.verifiedEffective === right.verifiedEffective && left.incompleteFollowUp === right.incompleteFollowUp && left.notApplicable === right.notApplicable && left.temporarilyUnavailable === right.temporarilyUnavailable }
 function hidden() { return new LearningCoreError('not_found', '班级教学复盘不存在') }
+function validPeriodSelector(value: unknown): value is Extract<ClassTeachingReviewSelector, { type: 'week' | 'month' }> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const selector = value as Record<string, unknown>
+  return (selector.type === 'week' && Object.keys(selector).length === 2 && typeof selector.anchorDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(selector.anchorDate))
+    || (selector.type === 'month' && Object.keys(selector).length === 2 && typeof selector.yearMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(selector.yearMonth))
+}

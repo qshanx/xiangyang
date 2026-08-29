@@ -21,11 +21,13 @@ export type ClassTeachingReviewSuggestionCandidate = ClassTeachingReviewAggregat
 export type ClassTeachingReviewDetailView = ClassTeachingReviewSummaryView & { metadata: { generatedAt: string; inputCompleteness: { rosterCount: number; coveredLearnerCount: number; insufficientDataCount: number }; knowledgePointTargets: ClassTeachingReviewKnowledgePointTargetView[]; suggestionCandidates: ClassTeachingReviewSuggestionCandidate[] } }
 export type ClassTeachingReviewReadJobQuery = { actor: { actorId: string; role: 'teacher' }; jobRef: string; context: LearningAccessContext }
 export type ClassTeachingReviewDetailQuery = { actor: { actorId: string; role: 'teacher' }; classRef: string; reviewRef: string; context: LearningAccessContext }
+export type ClassTeachingReviewPeriodReadQuery = { actor: { actorId: string; role: 'teacher' }; classRef: string; selector: Extract<ClassTeachingReviewSelector, { type: 'week' | 'month' }>; context: LearningAccessContext }
 
 export interface ClassTeachingReviewApi {
   generate(command: ClassTeachingReviewGenerateCommand): Promise<ClassTeachingReviewJobReceipt>
   latest(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: LearningAccessContext }): Promise<ClassTeachingReviewSummaryView | null>
   history(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: LearningAccessContext }): Promise<ClassTeachingReviewSummaryView[]>
+  readPeriod(input: ClassTeachingReviewPeriodReadQuery): Promise<ClassTeachingReviewSummaryView | null>
   readJob(input: ClassTeachingReviewReadJobQuery): Promise<ClassTeachingReviewJobReceipt>
   readReview(input: ClassTeachingReviewDetailQuery): Promise<ClassTeachingReviewDetailView>
   readRevisions(input: ClassTeachingReviewDetailQuery): Promise<ClassTeachingReviewDetailView[]>

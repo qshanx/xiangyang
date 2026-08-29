@@ -86,6 +86,10 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
     const rows = await this.prisma.classTeachingReview.findMany({ where: { range: { classId: id(classRef, 'class') } }, orderBy: [{ revision: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] })
     return rows.map(review)
   }
+  async latestForPeriod(input: { classRef: string; localStart: string; localEnd: string; timezone: string }) {
+    const row = await this.prisma.classTeachingReview.findFirst({ where: { range: { classId: id(input.classRef, 'class'), localStart: input.localStart, localEnd: input.localEnd, timezone: input.timezone }, latestForRange: { some: {} } } })
+    return row ? review(row) : null
+  }
   async findJobByRef(jobRef: string) {
     const row = await this.prisma.classTeachingReviewJob.findUnique({ where: { jobRef }, include: { review: true } })
     return row ? job(row) : null

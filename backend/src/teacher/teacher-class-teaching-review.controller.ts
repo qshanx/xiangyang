@@ -44,6 +44,15 @@ export class TeacherClassTeachingReviewController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Get('period')
+  @Header('Cache-Control', 'private, no-store')
+  async period(@Param('classId', ParseIntPipe) classId: number, @Query() query: unknown, @Req() req: any) {
+    try {
+      this.teacher(req)
+      return await this.reviews.readPeriod({ actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, classRef: `class:${classId}`, selector: this.periodQuery(query), context: learningCoreHttpContext(req) })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get(':reviewId')
   @Header('Cache-Control', 'private, no-store')
   async detail(@Param('classId', ParseIntPipe) classId: number, @Param('reviewId') reviewId: string, @Query() query: unknown, @Req() req: any) {
@@ -66,7 +75,7 @@ export class TeacherClassTeachingReviewController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
-  private teacher(req: any) { if (!req.user?.roles?.includes('teacher') || req.user?.activeRole !== 'teacher') throw new LearningCoreError('forbidden', '仅当前教师身份可读取班级教学复盘') }
+  private teacher(req: any) { if (req?.user?.activeRole !== 'teacher' || !Number.isSafeInteger(req.user.id) || req.user.id < 1) throw new LearningCoreError('forbidden', '仅当前教师身份可读取班级教学复盘') }
   private body(value: unknown): { selector: { type: 'week'; anchorDate: string } | { type: 'month'; yearMonth: string } | { type: 'stage'; startDate: string; endDate: string } } {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_command', '班级复盘请求无效')
     const body = value as Record<string, unknown>
@@ -76,6 +85,13 @@ export class TeacherClassTeachingReviewController {
     throw new LearningCoreError('invalid_command', '班级复盘请求无效')
   }
   private emptyQuery(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value as object).length !== 0) throw new LearningCoreError('invalid_command', '班级复盘查询无效') }
+  private periodQuery(value: unknown): { type: 'week'; anchorDate: string } | { type: 'month'; yearMonth: string } {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_command', '班级复盘周期查询无效')
+    const query = value as Record<string, unknown>
+    if (sameKeys(query, ['type', 'anchorDate']) && query.type === 'week' && date(query.anchorDate)) return { type: 'week', anchorDate: query.anchorDate }
+    if (sameKeys(query, ['type', 'yearMonth']) && query.type === 'month' && typeof query.yearMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(query.yearMonth)) return { type: 'month', yearMonth: query.yearMonth }
+    throw new LearningCoreError('invalid_command', '班级复盘周期查询无效')
+  }
 }
 function date(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) }
 function sameKeys(value: Record<string, unknown>, keys: string[]) { return Object.keys(value).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key)) }
