@@ -19,6 +19,7 @@ const user = {
   tokenVersion: 3,
   status: 1,
   createdAt: new Date('2026-08-01T00:00:00.000Z'),
+  updatedAt: new Date('2026-08-01T00:00:00.000Z'),
 }
 
 function createPrisma(options: { authorized?: boolean; password?: string; status?: number; auditFailure?: boolean } = {}) {
@@ -211,6 +212,76 @@ test('disabled parent read commits one redacted account_forbidden audit', async 
     (error: unknown) => error instanceof SelfAccountError && error.code === 'account_forbidden',
   )
   assert.deepEqual(prisma.audits.map(item => item.afterValue), [{ reasonCode: 'account_forbidden' }])
+})
+
+test('student account projection exposes only canonical enrollment refs, versions, and fixed capabilities', async () => {
+  const profile = {
+    id: 11,
+    gradeId: 8,
+    schoolName: '向阳中学',
+    enrollmentDate: new Date('2025-09-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-08-02T00:00:00.000Z'),
+    grade: { id: 8, code: 'grade_8', name: '初二', sortOrder: 8, isActive: 1, createdAt: new Date('2025-01-01T00:00:00.000Z') },
+  }
+  const tx = {
+    $executeRawUnsafe: async () => 0,
+    $queryRawUnsafe: async (query: string) => query.includes('user_roles') ? [{ id: 4 }] : [{ id: user.id }],
+    user: { findUnique: async () => ({ ...user, studentProfile: profile }) },
+    auditLog: { create: async () => ({ id: 1 }) },
+  }
+  const service = new IdentitySelfAccountService({ $transaction: async (callback: (inner: typeof tx) => unknown) => callback(tx) } as any)
+
+  const result = await service.readStudentSelfAccount({ userId: 7, activeRole: 'student' }, audit)
+
+  assert.equal(result.enrollment.status, 'available')
+  if (result.enrollment.status !== 'available') assert.fail('expected available enrollment')
+  assert.deepEqual(result.enrollment, {
+    status: 'available', gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: '2025-09-01T00:00:00.000Z', viewVersion: result.enrollment.viewVersion,
+  })
+  assert.match(result.accountStateVersion, /^[A-Za-z0-9_-]{43}$/)
+  assert.match(result.enrollment.viewVersion, /^[A-Za-z0-9_-]{43}$/)
+  assert.deepEqual(result.capabilities, { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false })
+})
+
+test('student account projection fails closed for an inactive grade reference', async () => {
+  const tx = {
+    $executeRawUnsafe: async () => 0,
+    $queryRawUnsafe: async (query: string) => query.includes('user_roles') ? [{ id: 4 }] : [{ id: user.id }],
+    user: { findUnique: async () => ({ ...user, studentProfile: { id: 11, gradeId: 8, schoolName: '向阳中学', enrollmentDate: null, updatedAt: user.updatedAt, grade: { id: 8, code: 'grade_8', name: '初二', sortOrder: 8, isActive: 0, createdAt: user.createdAt } } }) },
+    auditLog: { create: async () => ({ id: 1 }) },
+  }
+  const service = new IdentitySelfAccountService({ $transaction: async (callback: (inner: typeof tx) => unknown) => callback(tx) } as any)
+
+  const result = await service.readStudentSelfAccount({ userId: 7, activeRole: 'student' }, audit)
+
+  assert.deepEqual(result.enrollment, {
+    status: 'unavailable', reasonCode: 'grade_reference_invalid', messageCode: 'student_enrollment_temporarily_unavailable', viewVersion: null,
+  })
+})
+
+test('student account projection does not invent a grade when the profile has none', async () => {
+  const tx = {
+    $executeRawUnsafe: async () => 0,
+    $queryRawUnsafe: async (query: string) => query.includes('user_roles') ? [{ id: 4 }] : [{ id: user.id }],
+    user: { findUnique: async () => ({ ...user, studentProfile: { id: 11, gradeId: null, schoolName: null, enrollmentDate: null, updatedAt: user.updatedAt, grade: null } }) },
+    auditLog: { create: async () => ({ id: 1 }) },
+  }
+  const service = new IdentitySelfAccountService({ $transaction: async (callback: (inner: typeof tx) => unknown) => callback(tx) } as any)
+
+  const result = await service.readStudentSelfAccount({ userId: 7, activeRole: 'student' }, audit)
+
+  assert.equal(result.enrollment.status, 'available')
+  if (result.enrollment.status !== 'available') assert.fail('expected available enrollment')
+  assert.equal(result.enrollment.gradeRef, null)
+  assert.equal(result.enrollment.gradeName, null)
+})
+
+test('student account projection rejects a forged non-student active role before reading data', async () => {
+  const service = new IdentitySelfAccountService({ $transaction: async () => assert.fail('must not query') } as any)
+  await assert.rejects(
+    service.readStudentSelfAccount({ userId: 7, activeRole: 'parent' } as any, audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_forbidden',
+  )
 })
 
 test('HTTP boundary refuses target-account references before the self-account module is called', () => {

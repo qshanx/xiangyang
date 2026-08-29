@@ -11,9 +11,17 @@ export type StudentSelfAccountView = Readonly<{
   username: string
   name: string
   maskedPhone: string | null
+  accountStateVersion: string
+  capabilities: Readonly<{
+    canEditDisplayName: true
+    canChangePassword: true
+    canEditPhone: false
+    canEditEnrollment: false
+  }>
   enrollment: Readonly<
-    | { status: 'available'; gradeName: string | null; schoolName: string | null }
-    | { status: 'missing' }
+    | { status: 'available'; gradeRef: string | null; gradeName: string | null; schoolName: string | null; enrollmentDate: string | null; viewVersion: string }
+    | { status: 'missing'; messageCode: 'student_profile_not_created'; viewVersion: string }
+    | { status: 'unavailable'; reasonCode: 'grade_reference_invalid'; messageCode: 'student_enrollment_temporarily_unavailable'; viewVersion: string | null }
   >
 }>
 export type PasswordChanged = Readonly<{ changed: true }>
