@@ -24,7 +24,7 @@ LearningProjection 的 `guardian_wrong_question_summary` 在 LearningAccess 授�
 
 认证会话现在绑定一个服务端确认的 `activeRole`。access/refresh Token 分别固定为 `type=access`/`type=refresh`，每请求 `JwtStrategy` 只接受 access；角色端全局 Guard 与前端启动恢复共同保证当前请求只有一个角色及其权限。切换开始进入前端 session transition：Axios 请求拦截器在本地拒绝所有普通 HTTP 请求，不附带旧 Token；当前 Token 只允许完成 `/auth/active-role` 切换请求。仅对应切换响应能原子写入新双 Token、解除 transition 并推进新 epoch。401、登出或切换失败才清空会话，旧请求不得回填凭据或角色页面数据；`availableRoles` 只用于发起切换，不能替代当前授权。普通学生注册在一个用户上写入 `student + parent` 两条角色，默认以学生角色登录；切换角色必须调用 `/auth/active-role` 重新签发双 Token。共享账号的家长视角由 LearningAccess 识别同一用户的 `parent:<id> → student:<id>`，返回 `accessMode=shared_self` 且只给 `guardian_summary`，完全不创建或读取亲子关系记录；前端只显示本人摘要，不显示选择或绑定孩子控件。既有独立家长仍以 `accessMode=guardian_binding` 使用有效关系和多孩清单。详见 ADR-0012。
 
-根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程列表、课程详情和课时详情的授权、目录、进度、内容与跨章导航；Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。两者公共结果只使用稳定引用和 canonical 值；旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 只停留在学生 HTTP Adapter。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
+根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程列表、课程详情和课时详情的授权、目录、进度、内容与跨章导航；Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。学生自主学习已由 `/api/student/learning-entry`、`learning-courses`、`learning-lessons` 及完成命令使用稳定引用与 `activeRole=student` 接入两者；当前 canonical 完成 body 不含客户端时长，Adapter 仅按服务端 15 分钟过渡 policy 调用核心。旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 仍停留在旧学生 HTTP Adapter，未删除，待兼容调用观察后另票退役。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
 
 `ContentSupply` 现也由 `LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`；它的 RAG 依赖由 `RagModule` 内部显式组装，不依赖 AppModule 的装配顺序。学生 V2 和未来 Module 只依赖根公共入口与核心 Nest Module，不知道内容模块的物理路径。
 
@@ -223,7 +223,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    STUDENT["学生"] --> HTTP["GET courses / course / lesson\n历史 HTTP Adapter"]
+    STUDENT["学生"] --> HTTP["GET learning-courses / learning-lessons\ncanonical HTTP Adapter"]
     HTTP --> JOURNEY["LearnerCourseJourney.read\none Interface"]
     JOURNEY --> ACCESS["直接项目 + 班级项目\n本人授权"]
     ACCESS --> CATALOG["Course + Chapter\n目录/内容/跨章导航"]
@@ -231,16 +231,16 @@ flowchart LR
     CATALOG --> STABLE["稳定 refs + boolean + ISO"]
     RECORDS --> STABLE
     STABLE --> HTTP
-    HTTP --> LEGACY["数字 ID + 0|1 isFree\n旧 JSON 兼容"]
+    HTTP --> CANONICAL["稳定 refs + 白名单安全 DTO"]
 ```
 
-`read` 以 `view: courses | course | lesson` 表达三种读取，公共边界只接受 `student:<id>` 和稳定课程/课时引用。Prisma Reader 内部统一直接项目与活跃班级项目授权，组装目录、进度、课时内容和前后导航。缺失与越权详情都映射为 `not_found`，不暴露课程存在性。学生 HTTP Adapter 只负责认证身份与旧 JSON 转换；家长和教师不直接获取原始课时内容。
+`read` 以 `view: courses | course | lesson` 表达三种读取，公共边界只接受 `student:<id>` 和稳定课程/课时引用。Prisma Reader 内部统一直接项目与活跃班级项目授权，组装目录、进度、课时内容和前后导航。缺失与越权详情都映射为 `not_found`，不暴露课程存在性。自主学习 canonical Adapter 只接受 `activeRole=student`、稳定引用并白名单输出；数字 ID 的旧 `/student/courses*`、`/student/lessons/:id` 继续兼容，家长和教师不直接获取原始课时内容。
 
 ### 课时完成写侧
 
 ```mermaid
 flowchart LR
-    STUDENT["学生"] --> HTTP["POST /student/study-records\n历史 HTTP Adapter"]
+    STUDENT["学生"] --> HTTP["POST /student/learning-lessons/:lessonRef/complete\ncanonical HTTP Adapter"]
     HTTP --> PROGRESS["LearnerCourseProgress.complete\none Interface"]
     PROGRESS --> AUTH["课时反查课程\n直接 + 活跃班级项目授权"]
     AUTH --> LOCK["student + lesson\ntransaction advisory lock"]
@@ -249,10 +249,10 @@ flowchart LR
     RECORD --> RESULT["进度 + 下一课时 + evidenceRefs"]
     EVIDENCE --> RESULT
     RESULT --> HTTP
-    HTTP --> LEGACY["旧 message/existing/progress/nextLessonId JSON"]
+    HTTP --> CANONICAL["安全进度 DTO\n不含 evidenceRefs"]
 ```
 
-公共命令只接收受信任学生 actor、追踪上下文、`lessonRef` 和正整数分钟；核心从课时反查课程，不信任旧 HTTP 的 `courseId`。相同幂等键与相同业务输入重放原结果，追踪 ID 和重试时间可变；同键不同业务输入冲突。不同幂等键的同课时并发通过事务级锁串行，课时记录、学习证据与 Outbox 同进同退。
+公共命令只接收受信任学生 actor、追踪上下文、`lessonRef` 和正整数分钟；核心从课时反查课程，不信任旧 HTTP 的 `courseId`。canonical Adapter 的 body 严格为 `{ schemaVersion: 1 }`，以服务端 15 分钟过渡 policy 补齐核心需要的时长；它不自行推导课程、进度或证据。相同幂等键与相同业务输入重放原结果，追踪 ID 和重试时间可变；同键不同业务输入冲突。不同幂等键的同课时并发通过事务级锁串行，课时记录、学习证据与 Outbox 同进同退。
 
 ### 错题本读取与订正
 

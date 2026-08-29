@@ -28,13 +28,13 @@
         </div>
 
         <div class="course-grid">
-          <article v-for="course in featuredCourses" :key="course.id" class="course-card">
+          <article v-for="course in featuredCourses" :key="course.courseRef" class="course-card">
             <div>
               <p class="course-subject">{{ course.grade }} · {{ course.subject }}</p>
               <h3>{{ course.name }}</h3>
               <p class="course-progress">已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课</p>
             </div>
-            <button class="primary-button" type="button" @click="openCourse(course.id)">进入课程</button>
+            <button class="primary-button" type="button" @click="openCourse(course.courseRef)">进入课程</button>
           </article>
         </div>
       </section>
@@ -46,19 +46,19 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
-import { getStudentCourses } from '@/api/student'
-import { decodeSelfDirectedCourses, type SelfDirectedCourse } from '@/modules/self-directed-courses'
+import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
+import { decodeLearningCourses, decodeLearningEntry, type LearningCourse } from '@/modules/learner-course-journey'
 
 const router = useRouter()
 const state = ref<'loading' | 'loaded' | 'failed'>('loading')
-const courses = ref<readonly SelfDirectedCourse[]>([])
+const courses = ref<readonly LearningCourse[]>([])
 const featuredCourses = computed(() => courses.value.slice(0, 3))
 
 async function loadCourses() {
   state.value = 'loading'
   try {
-    const response = await getStudentCourses() as { data?: unknown }
-    courses.value = decodeSelfDirectedCourses(response.data)
+    decodeLearningEntry(await learnerCourseJourneyApi.entry())
+    courses.value = decodeLearningCourses(await learnerCourseJourneyApi.courses())
     state.value = 'loaded'
   } catch {
     courses.value = []
@@ -66,8 +66,8 @@ async function loadCourses() {
   }
 }
 
-function openCourse(courseId: number) { void router.push({ name: 'StudentCourseDetail', params: { id: String(courseId) } }) }
-function viewAllCourses() { void router.push({ name: 'StudentCourses' }) }
+function openCourse(courseRef: string) { void router.push({ name: 'StudentLearningCourseDetail', params: { courseRef } }) }
+function viewAllCourses() { void router.push({ name: 'StudentLearningCourses' }) }
 
 onMounted(loadCourses)
 </script>

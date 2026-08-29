@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Param, ParseIntPipe, Req } from '@nestjs/common'
+import { Controller, Get, Header, Inject, Param, ParseIntPipe, Req } from '@nestjs/common'
 import {
   LEARNER_COURSE_JOURNEY,
   LearningCoreError,
@@ -23,6 +23,70 @@ export class StudentCourseJourneyController {
       const actorRef = this.readStudentActor(req)
       const result = await this.journey.read({ view: 'courses', actorRef })
       return result.courses.map(course => this.toLegacyCourseSummary(course))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  /** Canonical self-directed entry: a safe capability, not a second course owner. */
+  @Get('learning-entry')
+  @Header('Cache-Control', 'private, no-store')
+  async getLearningEntry(@Req() req: any) {
+    try {
+      const actorRef = this.readCanonicalStudentActor(req)
+      const result = await this.journey.read({ view: 'courses', actorRef })
+      return {
+        schemaVersion: 1,
+        courseBrowser: result.courses.length > 0 ? 'enabled' : 'unavailable',
+        destination: { kind: 'course_browser' },
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('learning-courses')
+  @Header('Cache-Control', 'private, no-store')
+  async getLearningCourses(@Req() req: any) {
+    try {
+      const result = await this.journey.read({ view: 'courses', actorRef: this.readCanonicalStudentActor(req) })
+      return {
+        schemaVersion: 1,
+        courses: result.courses.map(course => ({
+          courseRef: course.courseRef,
+          name: course.name,
+          subject: course.subject,
+          grade: course.grade,
+          totalLessons: course.totalLessons,
+          completedLessons: course.completedLessons,
+          progress: course.progress,
+          ...(course.lastStudy ? { lastStudy: course.lastStudy } : {}),
+        })),
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('learning-courses/:courseRef')
+  @Header('Cache-Control', 'private, no-store')
+  async getCanonicalCourseDetail(@Param('courseRef') courseRef: string, @Req() req: any) {
+    try {
+      const canonicalCourseRef = this.requireCanonicalRef(courseRef, 'course')
+      const result = await this.journey.read({ view: 'course', actorRef: this.readCanonicalStudentActor(req), courseRef: canonicalCourseRef })
+      return { schemaVersion: 1, course: this.toCanonicalCourseDetail(result.course) }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('learning-lessons/:lessonRef')
+  @Header('Cache-Control', 'private, no-store')
+  async getCanonicalLessonDetail(@Param('lessonRef') lessonRef: string, @Req() req: any) {
+    try {
+      const canonicalLessonRef = this.requireCanonicalRef(lessonRef, 'lesson')
+      const result = await this.journey.read({ view: 'lesson', actorRef: this.readCanonicalStudentActor(req), lessonRef: canonicalLessonRef })
+      return { schemaVersion: 1, lesson: this.toCanonicalLessonDetail(result.lesson) }
     } catch (error) {
       throwLearningCoreHttpException(error)
     }
@@ -63,6 +127,71 @@ export class StudentCourseJourneyController {
       throw new LearningCoreError('forbidden', '仅学生可读取本人课程旅程')
     }
     return `student:${req.user.id}`
+  }
+
+  private readCanonicalStudentActor(req: any): string {
+    if (req?.user?.activeRole !== 'student' || !Number.isSafeInteger(req.user.id) || req.user.id < 1) {
+      throw new LearningCoreError('forbidden', '仅学生可读取本人课程旅程')
+    }
+    return `student:${req.user.id}`
+  }
+
+  private requireCanonicalRef(value: string, prefix: 'course' | 'lesson'): string {
+    const match = typeof value === 'string' ? new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value) : null
+    const id = Number(match?.[1])
+    if (!match || !Number.isSafeInteger(id) || `${prefix}:${id}` !== value) {
+      throw new LearningCoreError('invalid_command', '课程引用格式错误')
+    }
+    return value
+  }
+
+  private toCanonicalCourseDetail(course: LearnerCourseDetail) {
+    return {
+      courseRef: course.courseRef,
+      name: course.name,
+      subject: course.subject,
+      grade: course.grade,
+      totalLessons: course.totalLessons,
+      completedLessons: course.completedLessons,
+      progress: course.progress,
+      units: course.units.map(unit => ({
+        unitRef: unit.unitRef,
+        title: unit.title,
+        type: unit.type,
+        durationMinutes: unit.durationMinutes,
+        isFree: unit.isFree,
+        lessons: unit.lessons.map(lesson => ({
+          lessonRef: lesson.lessonRef,
+          title: lesson.title,
+          type: lesson.type,
+          durationMinutes: lesson.durationMinutes,
+          isFree: lesson.isFree,
+          completed: lesson.completed,
+          hasContent: lesson.hasContent,
+        })),
+      })),
+    }
+  }
+
+  private toCanonicalLessonDetail(lesson: LearnerLessonDetail) {
+    return {
+      lessonRef: lesson.lessonRef,
+      courseRef: lesson.courseRef,
+      title: lesson.title,
+      content: lesson.content,
+      durationMinutes: lesson.durationMinutes,
+      courseName: lesson.courseName,
+      chapterTitle: lesson.chapterTitle,
+      completed: lesson.completed,
+      progress: {
+        totalLessons: lesson.progress.totalLessons,
+        completedLessons: lesson.progress.completedLessons,
+        percent: lesson.progress.percent,
+      },
+      ...(lesson.nextLesson
+        ? { nextLesson: { lessonRef: lesson.nextLesson.lessonRef, title: lesson.nextLesson.title, index: lesson.nextLesson.index } }
+        : {}),
+    }
   }
 
   private toLegacyCourseSummary(course: LearnerCourseSummary) {

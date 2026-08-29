@@ -66,6 +66,11 @@
 | GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds? }` | 返回 V1 助手消息结果 |
 | POST | `/chat-sessions/:id/messages/stream` | 同上 | SSE 文本块 + done/error 事件 |
+| GET | `/learning-entry` | 无 body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
+| GET | `/learning-courses` | 无 body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回稳定 `courseRef` 的安全课程列表，不暴露 `projectRef` 或数字主键 |
+| GET | `/learning-courses/:courseRef` | 规范 `course:<id>` | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
+| GET | `/learning-lessons/:lessonRef` | 规范 `lesson:<id>` | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度和导航的安全投影 |
+| POST | `/learning-lessons/:lessonRef/complete` | 严格 `{ schemaVersion: 1 }`；可传 `Idempotency-Key` 与追踪头 | 仅 `activeRole=student`；服务端以 15 分钟的当前过渡 policy 调用 `LearnerCourseProgress.complete`，返回安全进度结果；不接受客户端课程或时长，也不暴露证据引用 |
 | GET | `/courses` | 无 body | 仅认证学生本人；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回旧课程列表 JSON |
 | GET | `/courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |
 | GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
@@ -373,7 +378,7 @@ interface LearnerCourseJourney {
 - 对外只有一个 `read` 行为，用 `view` 区分课程列表、课程详情和课时详情。当前只接受合法安全整数 `student:<id>`；非学生、畸形 actor 或畸形目标引用在进入 Reader 前失败。
 - 公共结果只使用 `courseRef/projectRef/unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。
 - 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权，并拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
-- `GET /student/courses`、`GET /student/courses/:id` 和 `GET /student/lessons/:id` 只是 HTTP 兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`。`StudentService` 中对应三段读实现和内容展示辅助函数已删除。
+- `GET /student/learning-entry`、`/student/learning-courses`、`/student/learning-courses/:courseRef` 与 `/student/learning-lessons/:lessonRef` 是学生自主学习的 canonical HTTP 边界，只接受 `activeRole=student` 和稳定引用，并白名单输出安全 DTO。`GET /student/courses`、`/student/courses/:id` 和 `/student/lessons/:id` 仍是兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`；未删除，待旧调用观察后另票退役。
 - 这一 Interface 目前不向家长或教师开放学生原始课时内容；三端后续复用必须在角色授权与字段裁剪之后进行，不能绕过 LearningAccess/LearningProjection 边界。
 
 ## 已激活的 LearnerCourseProgress Interface（课时完成写侧）
@@ -396,7 +401,7 @@ interface LearnerCourseProgress {
 - 同一学生/课时在 Prisma 事务内获取 advisory lock；`StudyRecord` 新建或更新、`lesson_completed` 学习证据和 `learning-evidence.recorded.v1` Outbox 同事务提交。证据失败、幂等冲突或结果不可解释时不保留半成品记录。
 - 幂等指纹只由学生、课时和学习时长组成；同键同输入可使用新 request/correlation/重试时间重放原结果，不二次进事务；同键不同业务输入返回 `idempotency_conflict`。
 - 结果使用 `learnerRef/courseRef/lessonRef`、`created | updated`、进度、可选 `nextLessonRef`、标准时间与 `evidenceRefs`。Handler 对不可能的零课时进度、非安全引用或空证据失败关闭。
-- `POST /student/study-records` 只是旧 HTTP Adapter：将数字 `lessonId` 转为稳定引用，将结果转回原 `message/existing/progress/nextLessonId` 形状，不向旧客户端暴露证据字段。`StudentService.createStudyRecord` 与其进度计算已删除。
+- `POST /student/learning-lessons/:lessonRef/complete` 是学生自主学习的 canonical HTTP 边界：严格只接受 `{ schemaVersion: 1 }`，由服务端当前过渡 policy 固定计入 15 分钟，不接受客户端课程或时长，且不向客户端暴露证据字段。它保留核心原有幂等/授权/事务语义；未来的 source-version 语义需随核心命令一并演进，不能在 Adapter 臆造。`POST /student/study-records` 仍是旧 HTTP Adapter：将数字 `lessonId` 转为稳定引用，将结果转回原 `message/existing/progress/nextLessonId` 形状，不向旧客户端暴露证据字段。`StudentService.createStudyRecord` 与其进度计算已删除。
 
 ## 已激活的 Intervention Interface（P2-C/P5）
 
