@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
 import {
+  createReviewedWholePaperAttempt,
   decodeReviewedWholePaperAttempt,
   decodeReviewedWholePaperItem,
   decodeReviewedWholePaperPublicationReceipt,
   decodeReviewedWholePaperRevision,
+  sameReviewedWholePaperAttemptCreation,
   type ReviewedWholePaperAttemptState,
   type ReviewedWholePaperItemState,
   type ReviewedWholePaperRevisionState,
@@ -44,6 +46,23 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
     }
     this.assertEntry(entry)
     this.entries.set(attempt.attemptRef, this.clone(entry))
+  }
+
+  async createAttempt(input: Parameters<ReviewedWholePaperStore['createAttempt']>[0]): Promise<ReviewedWholePaperCreateAttemptResult> {
+    const created = createReviewedWholePaperAttempt(input)
+    return this.serial(async () => {
+      const existing = this.entries.get(created.attemptRef)
+      if (existing) {
+        this.assertEntry(existing)
+        if (!sameReviewedWholePaperAttemptCreation(existing.attempt, created)) {
+          throw new LearningCoreError('idempotency_conflict', '整卷批改创建引用已被其他请求使用')
+        }
+        return { attempt: this.aggregate(existing), replayed: true }
+      }
+      const entry = { attempt: created, items: [], revisions: [], receipts: [] }
+      this.entries.set(created.attemptRef, this.clone(entry))
+      return { attempt: this.aggregate(entry), replayed: false }
+    })
   }
 
   async findAttempt({ attemptRef, privacyOwnerRef }: Parameters<ReviewedWholePaperStore['findAttempt']>[0]) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { InMemoryReviewedWholePaperStore } from '../src/learning-core/adapters/in-memory/in-memory-reviewed-whole-paper-store'
-import type { ReviewedWholePaperItemState, ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
+import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
 const UUID = '11111111-1111-1111-1111-111111111111'
@@ -43,6 +43,26 @@ function store(state: 'review_required' | 'confirmed' = 'review_required') {
     assetRef: UUID, assetContentHash: 'b'.repeat(64), state, attemptVersion: 1, activeRevision: 0,
   }, items: [], revisions: [] }])
 }
+
+function creation(overrides: Partial<ReviewedWholePaperAttemptCreation> = {}): ReviewedWholePaperAttemptCreation {
+  return {
+    attemptRef, operatorRef: 'teacher:1', privacyOwnerRef: 'teacher:1', learnerRef: 'student:2',
+    classRef: 'class:3', bindingRef: `course-content-binding:${UUID}`, courseRef: 'course:4',
+    assetRef: UUID, assetContentHash: 'b'.repeat(64), ...overrides,
+  }
+}
+
+test('createAttempt 固定 created 初态，并按完整创建 fingerprint 重放或冲突', async () => {
+  const owner = new InMemoryReviewedWholePaperStore()
+  const input = creation()
+  const created = await owner.createAttempt(input)
+  assert.equal(created.replayed, false)
+  assert.equal(created.attempt.state, 'created')
+  assert.equal(created.attempt.attemptVersion, 1)
+  assert.equal(created.attempt.activeRevision, 0)
+  assert.equal((await owner.createAttempt(input)).replayed, true)
+  await assert.rejects(() => owner.createAttempt(creation({ assetContentHash: 'c'.repeat(64) })), /创建引用已被其他请求使用/)
+})
 
 test('appendRevision CAS 固定题目总分并保留不可变 revision', async () => {
   const owner = store()

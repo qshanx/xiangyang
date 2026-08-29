@@ -14,6 +14,7 @@ function aggregate(): ReviewedWholePaperAggregate {
 test('教师只能读取自己的整卷批改草稿', async () => {
   let received: unknown
   const store: ReviewedWholePaperStore = {
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async input => { received = input; return aggregate() },
     appendRevision: async () => aggregate(),
     reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1', state: 'pending', replayed: false }),
@@ -26,6 +27,7 @@ test('教师只能读取自己的整卷批改草稿', async () => {
 
 test('错误 owner 与未知 attempt 都以 not_found 失败关闭', async () => {
   const store: ReviewedWholePaperStore = {
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async input => input.attemptRef === attemptRef && input.privacyOwnerRef === 'teacher:1' ? aggregate() : undefined,
     appendRevision: async () => aggregate(),
     reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1', state: 'pending', replayed: false }),
@@ -45,6 +47,7 @@ test('错误 owner 与未知 attempt 都以 not_found 失败关闭', async () =>
 test('提交时由教师 actor 覆盖客户端伪造的 privacy owner', async () => {
   let submitted: Parameters<ReviewedWholePaperStore['appendRevision']>[0] | undefined
   const store: ReviewedWholePaperStore = {
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async () => aggregate(),
     appendRevision: async input => {
       submitted = input
@@ -68,6 +71,7 @@ test('发布预留先校验 owner，并将幂等语义留给 Store', async () =>
   const events: string[] = []
   const reservations: Parameters<ReviewedWholePaperStore['reservePublication']>[0][] = []
   const store: ReviewedWholePaperStore = {
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async input => {
       events.push(`read:${input.privacyOwnerRef}`)
       return input.privacyOwnerRef === 'teacher:1' ? aggregate() : undefined
@@ -84,7 +88,7 @@ test('发布预留先校验 owner，并将幂等语义留给 Store', async () =>
     },
   }
   const handler = new ReviewedWholePaperHandler(store)
-  const command = {
+  const command: Parameters<ReviewedWholePaperHandler['reservePublication']>[0] = {
     actor: { actorId: 'teacher:1', role: 'teacher' as const }, attemptRef, revision: 1,
     expectedAttemptVersion: 2, idempotencyKey: 'publish-1', commandFingerprint: 'a'.repeat(64),
   }
@@ -100,4 +104,32 @@ test('发布预留先校验 owner，并将幂等语义留给 Store', async () =>
     error => error instanceof LearningCoreError && error.code === 'not_found',
   )
   assert.equal(reservations.length, 2)
+})
+
+test('创建 attempt 只从教师 actor 注入 owner，并复用上游 server-owned canonical ref', async () => {
+  let created: Parameters<ReviewedWholePaperStore['createAttempt']>[0] | undefined
+  let calls = 0
+  const store: ReviewedWholePaperStore = {
+    createAttempt: async input => {
+      created = input
+      calls += 1
+      return { attempt: { ...aggregate(), attemptRef: input.attemptRef, state: 'created' }, replayed: calls > 1 }
+    },
+    findAttempt: async () => aggregate(),
+    appendRevision: async () => aggregate(),
+    reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1', state: 'pending', replayed: false }),
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  const command: Parameters<ReviewedWholePaperHandler['createAttempt']>[0] = {
+    actor: { actorId: 'teacher:1', role: 'teacher' as const }, attemptRef,
+    learnerRef: 'student:2', classRef: 'class:3',
+    bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111', courseRef: 'course:4',
+    assetRef: '11111111-1111-1111-1111-111111111111', assetContentHash: 'b'.repeat(64),
+  }
+  const result = await handler.createAttempt(command)
+  assert.equal((await handler.createAttempt(command)).replayed, true)
+  assert.equal(created?.attemptRef, attemptRef)
+  assert.equal(created?.operatorRef, 'teacher:1')
+  assert.equal(created?.privacyOwnerRef, 'teacher:1')
+  assert.equal(result.attempt.state, 'created')
 })

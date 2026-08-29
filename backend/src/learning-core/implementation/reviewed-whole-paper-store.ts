@@ -1,4 +1,5 @@
 import type {
+  ReviewedWholePaperAttemptCreation,
   ReviewedWholePaperItemState,
   ReviewedWholePaperRevisionState,
   ReviewedWholePaperState,
@@ -11,6 +12,7 @@ import type {
  * owner; no external caller receives rows, Prisma models, or private snapshots.
  */
 export interface ReviewedWholePaperStore {
+  createAttempt(input: ReviewedWholePaperAttemptCreation): Promise<ReviewedWholePaperCreateAttemptResult>
   findAttempt(input: { attemptRef: string, privacyOwnerRef: ReviewedWholePaperTeacherRef }): Promise<ReviewedWholePaperAggregate | undefined>
   appendRevision(input: {
     attemptRef: string
@@ -36,6 +38,11 @@ export type ReviewedWholePaperAggregate = {
   activeRevision: number
   items: ReviewedWholePaperItemState[]
   revisions: ReviewedWholePaperRevisionState[]
+}
+
+export type ReviewedWholePaperCreateAttemptResult = {
+  attempt: ReviewedWholePaperAggregate
+  replayed: boolean
 }
 
 export type ReviewedWholePaperPublicationReservation = {
