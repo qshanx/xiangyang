@@ -127,6 +127,7 @@ const futureCalendar = createParentFutureCalendarResource(
   ({ learnerId, signal }) => getParentLearningCalendarFuture(learnerId, signal),
   ({ learnerId, localDate, futureScope, cursor, signal }) => getParentLearningCalendarFutureDay(learnerId, localDate!, futureScope, cursor, signal),
   ({ learnerId, futureScope, cursor, signal }) => getParentLearningCalendarFutureOverdue(learnerId, futureScope, cursor, signal),
+  { onAccessRevoked: () => childResource.clear() },
 )
 const futureOverview = computed(() => futureCalendar.overview.value)
 const notificationResource = createParentNotificationResource((cursor, signal) => getParentNotifications(selectedChildId.value!, cursor, signal))
