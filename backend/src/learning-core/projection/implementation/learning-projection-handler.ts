@@ -27,6 +27,8 @@ import type {
   TeacherWorklistLearnerProjection,
   TeacherWorklistProjection,
   TeacherWorklistProjectionQuery,
+  TeacherClassCourseProgressProjection,
+  TeacherClassCourseProgressProjectionQuery,
 } from '../public/v1'
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -37,6 +39,10 @@ import type { LearnerStudyAnalysisSource } from './learner-study-analysis-source
 import type { LearnerPracticeSource } from './learner-practice-source'
 import type { LearnerSyncPracticeSource } from './learner-sync-practice-source'
 import type { LearnerActivityTimelineSource } from './learner-activity-timeline-source'
+import {
+  TeacherClassCourseProgressInvalidStateError,
+  type TeacherClassCourseProgressSource,
+} from './teacher-class-course-progress-source'
 import type { PeriodicLearningSummarySource, PeriodicSummaryAudience } from './periodic-learning-summary-source'
 import type { LearningPlan } from '../../plan/public/v1'
 import type { CollaborationReminder } from '../../collaboration-reminder/public/v1'
@@ -62,6 +68,7 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly intervention?: Intervention,
     private readonly learnerActivity?: LearnerActivityTimelineSource,
     private readonly attentionCursor = new AttentionCenterCursorCodec(),
+    private readonly teacherClassCourseProgress?: TeacherClassCourseProgressSource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
@@ -71,6 +78,7 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'learner_attention_center') return this.readLearnerAttentionCenter(query)
     if (query.view === 'learner_attention_summary') return this.readLearnerAttentionSummary(query)
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
+    if (query.view === 'teacher_class_course_progress') return this.readTeacherClassCourseProgress(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
     if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
@@ -615,6 +623,52 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private async readTeacherClassCourseProgress(
+    query: TeacherClassCourseProgressProjectionQuery,
+  ): Promise<TeacherClassCourseProgressProjection> {
+    this.assertValidTeacherClassCourseProgressQuery(query)
+    let authorized
+    try {
+      authorized = await this.access.listAuthorizedClasses({
+        actor: query.actor,
+        capability: 'teacher_class_context.read',
+        context: query.context,
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '班级课程进度授权暂时不可用')
+    }
+    const classes = authorized.classes.filter(item => item.classRef === query.classRef)
+    if (classes.length === 0) throw new LearningCoreError('forbidden', '教师未获授权读取该班级课程进度')
+    if (classes.length !== 1 || !this.nonBlank(classes[0].displayName) || !this.nonBlank(authorized.auditRef)) {
+      throw new LearningCoreError('invalid_state', '班级课程进度授权结果无效')
+    }
+    try {
+      const snapshot = await this.requireTeacherClassCourseProgress().read({ classRef: query.classRef })
+      const courses = snapshot.courses.map(course => this.safeTeacherClassCourseProgress(course))
+      if (new Set(courses.map(course => course.courseRef)).size !== courses.length) {
+        throw new TeacherClassCourseProgressInvalidStateError('duplicate_course')
+      }
+      if (courses.some(course => course.learnerCount !== classes[0].learnerCount)) {
+        throw new TeacherClassCourseProgressInvalidStateError('roster_count_mismatch')
+      }
+      return {
+        view: 'teacher_class_course_progress',
+        scope: 'instructor_summary',
+        classRef: query.classRef,
+        className: classes[0].displayName.trim(),
+        accessAuditRef: authorized.auditRef,
+        courses,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof TeacherClassCourseProgressInvalidStateError) {
+        throw new LearningCoreError('invalid_state', '班级课程进度数据无效')
+      }
+      throw new LearningCoreError('dependency_unavailable', '班级课程进度暂时不可用')
+    }
+  }
+
   private async readAuthorizedLearners(query: TeacherWorklistProjectionQuery) {
     try {
       const roster = await this.access.listAuthorizedLearners({
@@ -767,6 +821,20 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private assertValidTeacherClassCourseProgressQuery(
+    query: TeacherClassCourseProgressProjectionQuery,
+  ): void {
+    if (
+      query.view !== 'teacher_class_course_progress'
+      || query.actor.role !== 'teacher'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
+      || !isCanonicalNumericLearningRef(query.classRef, 'class')
+      || !query.context.requestId.trim()
+      || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)
+    ) throw new LearningCoreError('invalid_command', '班级课程进度查询无效')
+  }
+
   private assertValidDecision(
     query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | LearnerActivityCalendarProjectionQuery | LearnerActivityDetailProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
@@ -866,6 +934,50 @@ export class LearningProjectionHandler implements LearningProjection {
   private requireLearnerActivity(): LearnerActivityTimelineSource {
     if (!this.learnerActivity) throw new LearningCoreError('dependency_unavailable', '学生学习足迹模块暂时不可用')
     return this.learnerActivity
+  }
+
+  private requireTeacherClassCourseProgress(): TeacherClassCourseProgressSource {
+    if (!this.teacherClassCourseProgress) {
+      throw new LearningCoreError('dependency_unavailable', '班级课程进度模块暂时不可用')
+    }
+    return this.teacherClassCourseProgress
+  }
+
+  private safeTeacherClassCourseProgress(course: {
+    courseRef: string
+    courseTitle: string
+    learnerCount: number
+    totalLessons: number
+    totalLessonSlots: number
+    completedLessonSlots: number
+    completionRate: number
+  }) {
+    const values = [
+      course.learnerCount,
+      course.totalLessons,
+      course.totalLessonSlots,
+      course.completedLessonSlots,
+      course.completionRate,
+    ]
+    if (
+      !isCanonicalNumericLearningRef(course.courseRef, 'course')
+      || !this.nonBlank(course.courseTitle)
+      || !values.every(value => Number.isSafeInteger(value) && value >= 0)
+      || course.totalLessonSlots !== course.learnerCount * course.totalLessons
+      || course.completedLessonSlots > course.totalLessonSlots
+      || course.completionRate !== (course.totalLessonSlots === 0
+        ? 0
+        : Math.round(course.completedLessonSlots / course.totalLessonSlots * 100))
+    ) throw new TeacherClassCourseProgressInvalidStateError('invalid_course_aggregate')
+    return {
+      courseRef: course.courseRef,
+      courseTitle: course.courseTitle.trim(),
+      learnerCount: course.learnerCount,
+      totalLessons: course.totalLessons,
+      totalLessonSlots: course.totalLessonSlots,
+      completedLessonSlots: course.completedLessonSlots,
+      completionRate: course.completionRate,
+    }
   }
 
   private toTeacherWorklistLearner(
