@@ -9,6 +9,9 @@ import type {
 } from '../public/v1'
 import { evidenceSetHash, reducePeriodicSummary } from './periodic-summary-reducer'
 import { periodicSummaryGeneratedEvent } from './periodic-summary-generated-event'
+import { classTeachingReviewAutomationMode, classTeachingReviewAutomationShadowAllowlist, classTeachingReviewMode, classTeachingReviewShadowAllowlist } from './class-teaching-review-mode'
+import type { ClassReviewAutomationEligibilitySource } from '../../access/implementation/class-review-automation-eligibility-source'
+import type { ClassTeachingReviewAutomationCursorStore } from './class-teaching-review-automation-cursor-store'
 import type {
   PeriodicSummaryCalendarPolicy,
   PeriodicSummaryEvidenceReader,
@@ -20,6 +23,8 @@ import type {
 
 const MAX_ATTEMPTS = 3
 const LEASE_MS = 30_000
+const CLASS_ELIGIBILITY_PAGE_LIMIT = 50
+const MAX_CLASS_ELIGIBILITY_PAGES = 20
 
 export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
   constructor(
@@ -27,6 +32,8 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
     private readonly evidence: PeriodicSummaryEvidenceReader,
     private readonly store: PeriodicSummaryStore,
     private readonly eligibility?: LearnerAutomationEligibilitySource,
+    private readonly classEligibility?: ClassReviewAutomationEligibilitySource,
+    private readonly classAutomationCursors?: ClassTeachingReviewAutomationCursorStore,
   ) {}
 
   async dispatch(command: RequestStageSummaryCommand): Promise<SummaryGenerationReceipt> {
@@ -149,7 +156,9 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
 
   /** The sole Pump calls this bounded private sweep before recoverable jobs. */
   async tick(now: string): Promise<void> {
-    if (!this.eligibility || !isCanonicalIso(now)) return
+    if (!isCanonicalIso(now)) return
+    await this.syncClassReviewAutomationCursors(now)
+    if (!this.eligibility) return
     const learners: string[] = []
     let afterLearnerRef: string | undefined
     do {
@@ -167,6 +176,40 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
       await this.scheduleAutomaticPeriod({ learnerRef: cursor.learnerRef, range, type: cursor.type, correlationId: `periodic-summary-automation:${cursor.learnerRef}:${cursor.type}:${range.localStart}`, automationCursor: cursor })
     } finally {
       await this.store.releaseAutomation(cursor)
+    }
+  }
+
+  /** Synchronizes cursors only; class-review period claims remain intentionally dark. */
+  private async syncClassReviewAutomationCursors(observedAt: string): Promise<void> {
+    const reviewMode = classTeachingReviewMode()
+    const automationMode = classTeachingReviewAutomationMode()
+    if (reviewMode === 'off' || automationMode === 'off' || !this.classEligibility || !this.classAutomationCursors) return
+    try {
+      const classRefs: Array<`class:${number}`> = []
+      const seen = new Set<string>()
+      const reviewShadowAllowlist = reviewMode === 'shadow' ? classTeachingReviewShadowAllowlist() : undefined
+      const shadowAllowlist = automationMode === 'shadow' ? classTeachingReviewAutomationShadowAllowlist() : undefined
+      let cursor: string | undefined
+      let sourceVersion: string | undefined
+      for (let pageCount = 0; pageCount < MAX_CLASS_ELIGIBILITY_PAGES; pageCount += 1) {
+        const page = await this.classEligibility.list(cursor ? { cursor, limit: CLASS_ELIGIBILITY_PAGE_LIMIT } : { limit: CLASS_ELIGIBILITY_PAGE_LIMIT })
+        if (!validClassEligibilityPage(page, sourceVersion)) return
+        sourceVersion ??= page.sourceVersion
+        for (const item of page.items) {
+          if (seen.has(item.classRef)) return
+          seen.add(item.classRef)
+          const reviewAllowed = reviewMode === 'enabled' || item.authorizedHeadTeacherRefs.some(ref => reviewShadowAllowlist!.has(ref))
+          const automationAllowed = automationMode === 'enabled' || shadowAllowlist!.has(item.classRef)
+          if (reviewAllowed && automationAllowed) classRefs.push(item.classRef)
+        }
+        if (page.nextCursor === null) {
+          await this.classAutomationCursors.reconcileCompleteEligibilitySweep({ complete: true, observedAt, timezone: 'Asia/Shanghai', eligibleClassRefs: classRefs })
+          return
+        }
+        cursor = page.nextCursor
+      }
+    } catch {
+      // An unavailable, changed, or over-budget source must not turn absence into a pause.
     }
   }
 
@@ -226,4 +269,21 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
 
 function isCanonicalIso(value: string): boolean {
   return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value
+}
+
+function validClassEligibilityPage(page: unknown, expectedSourceVersion?: string): page is {
+  items: Array<{ classRef: `class:${number}`; eligibility: true; authorizedHeadTeacherRefs: Array<`teacher:${number}`>; sourceVersion: string }>
+  nextCursor: string | null
+  sourceVersion: string
+} {
+  if (!page || typeof page !== 'object' || !Array.isArray((page as any).items)
+    || (page as any).nextCursor !== null && (typeof (page as any).nextCursor !== 'string' || !(page as any).nextCursor)
+    || typeof (page as any).sourceVersion !== 'string' || !/^[a-f0-9]{64}$/.test((page as any).sourceVersion)
+    || expectedSourceVersion !== undefined && (page as any).sourceVersion !== expectedSourceVersion) return false
+  return (page as any).items.every((item: any) => item?.eligibility === true
+    && isCanonicalNumericLearningRef(item.classRef, 'class')
+    && Array.isArray(item.authorizedHeadTeacherRefs) && item.authorizedHeadTeacherRefs.length > 0
+    && item.authorizedHeadTeacherRefs.every((ref: unknown) => isCanonicalNumericLearningRef(ref, 'teacher'))
+    && new Set(item.authorizedHeadTeacherRefs).size === item.authorizedHeadTeacherRefs.length
+    && item.sourceVersion === (page as any).sourceVersion)
 }

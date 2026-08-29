@@ -7,6 +7,16 @@ export function classTeachingReviewMode(value = process.env.CLASS_TEACHING_REVIE
   return value === 'shadow' || value === 'enabled' ? value : 'off'
 }
 
+/** Automation is separately dark by default from teacher-facing class review. */
+export function classTeachingReviewAutomationMode(value = process.env.CLASS_TEACHING_REVIEW_AUTOMATION_MODE): ClassTeachingReviewMode {
+  return value === 'shadow' || value === 'enabled' ? value : 'off'
+}
+
+export function classTeachingReviewAutomationShadowAllowlist(value = process.env.CLASS_TEACHING_REVIEW_AUTOMATION_SHADOW_ALLOWLIST): Set<`class:${number}`> {
+  if (typeof value !== 'string') return new Set()
+  return new Set(value.split(',').map(item => item.trim()).filter((item): item is `class:${number}` => /^class:[1-9]\d*$/.test(item)))
+}
+
 export function requireClassTeachingReviewMode(actorRef?: string): ClassTeachingReviewMode {
   const mode = classTeachingReviewMode()
   if (mode === 'off' || (mode === 'shadow' && !classTeachingReviewShadowAllowlist().has(actorRef ?? ''))) {
@@ -21,7 +31,7 @@ export function canProcessClassTeachingReviewJob(teacherRef?: string): boolean {
   return mode === 'enabled' || (mode === 'shadow' && classTeachingReviewShadowAllowlist().has(teacherRef ?? ''))
 }
 
-function classTeachingReviewShadowAllowlist(value = process.env.CLASS_TEACHING_REVIEW_SHADOW_ALLOWLIST): Set<string> {
+export function classTeachingReviewShadowAllowlist(value = process.env.CLASS_TEACHING_REVIEW_SHADOW_ALLOWLIST): ReadonlySet<string> {
   if (typeof value !== 'string') return new Set()
   return new Set(value.split(',').map(item => item.trim()).filter(item => /^teacher:[1-9]\d*$/.test(item)))
 }
