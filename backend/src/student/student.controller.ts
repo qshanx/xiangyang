@@ -275,7 +275,12 @@ export class StudentController {
     if (this.isCoachActionProposal(outcome)) return outcome
     const legacyResponse = readLegacyV1Response(outcome)
     if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
-    return outcome.coachAction ? { ...legacyResponse, coachAction: outcome.coachAction } : legacyResponse
+    if (!outcome.coachAction && !outcome.goalSuggestion) return legacyResponse
+    return {
+      ...legacyResponse,
+      ...(outcome.coachAction ? { coachAction: outcome.coachAction } : {}),
+      ...(outcome.goalSuggestion ? { goalSuggestion: outcome.goalSuggestion } : {}),
+    }
   }
 
   private buildLearningCommand(id: number, dto: SendMessageDto, req: any): AskLearningCommand {
@@ -467,7 +472,10 @@ export class StudentController {
         const legacyResponse = readLegacyV1Response(event.outcome)
         const sources = legacyResponse?.sources
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
-        res.write('event: done\ndata: ' + JSON.stringify({ sources }) + '\n\n')
+        res.write('event: done\ndata: ' + JSON.stringify({
+          sources,
+          ...(event.outcome.goalSuggestion ? { goalSuggestion: event.outcome.goalSuggestion } : {}),
+        }) + '\n\n')
         res.end()
         return
       }

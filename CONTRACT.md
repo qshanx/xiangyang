@@ -64,8 +64,8 @@
 | DELETE | `/chat-sessions` | — | 硬删当前用户全部 V1 会话及消息，返回 `{ message, deletedCount }`；在 stream participant 的物理清理接入前，存在已绑定 round stream 时稳定返回 409 `ROUND_STREAM_HARD_DELETE_NOT_AVAILABLE`，事务不删除消息或会话 |
 | PUT | `/chat-sessions/:id/model` | `{ modelId }` | 保存会话级模型，返回 `{ id, selectedModelId }` |
 | GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
-| POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds?, roundId?, expectedRoundVersion?, coachIntent? }`；三个 round 字段要么全有要么全无 | 仅认证学生本人。round-aware 非流 Ask 先由服务端 `coach-action.v1` policy 校验；普通讲解/提示/再教才返回 V1 助手消息并附 action，其余只返回 action，不写消息或推进 round |
-| POST | `/chat-sessions/:id/messages/stream` | 普通流保持兼容；round coaching 严格接受 `roundId/expectedRoundVersion/coachIntent` 并要求 `Idempotency-Key` | 普通流为旧 start/text/done/error；round 流为带持久 event id 的 text/done/error，可用 `Last-Event-ID` 续播 |
+| POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds?, roundId?, expectedRoundVersion?, coachIntent? }`；三个 round 字段要么全有要么全无 | 仅认证学生本人。round-aware 非流 Ask 先由服务端 `coach-action.v1` policy 校验；普通讲解/提示/再教才返回 V1 助手消息并附 action，其余只返回 action，不写消息或推进 round。普通 V1 学习意图命中且服务端有授权候选时，只在既有 legacy JSON 原子追加可选 `goalSuggestion`；无候选时 JSON 完全不变 |
+| POST | `/chat-sessions/:id/messages/stream` | 普通流保持兼容；round coaching 严格接受 `roundId/expectedRoundVersion/coachIntent` 并要求 `Idempotency-Key` | 普通流为旧 start/text/done/error，terminal `done` 仅可选追加同一 server-derived `goalSuggestion`；round 流为带持久 event id 的 text/done/error，可用 `Last-Event-ID` 续播，且不追加该字段 |
 | GET | `/learning-entry` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
 | GET | `/learning-courses?limit=&cursor=&status=&subjectRef=&keyword=` | query 仅可选 `limit`（1–50，默认 20）、不透明 `cursor`、`not_started \| in_progress \| completed`、规范 `subject:<id>` 和 trim 后 1–50 字符的 `keyword`；无 body | 仅 `activeRole=student`；经同一 `LearnerCourseJourney.read({ view: 'courses' })` 返回 `{ schemaVersion, asOf, browseVersion, items, nextCursor }`。items 只含稳定课程/学科/年级/下一课时引用、进度与安全展示名，不暴露 `projectRef` 或数字主键；cursor 绑定学生和标准化筛选，篡改为 400 `learning_course_cursor_invalid`，授权、目录或进度变化为 409 `learning_course_cursor_stale` |
 | GET | `/learning-courses/:courseRef` | 规范 `course:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
@@ -242,7 +242,7 @@ V1 SSE 帧：
 data: {"t":"<text chunk>"}
 
 event: done
-data: {"sources":[...]}
+data: {"sources":[...],"goalSuggestion"?:{"contract":"goal-suggestion.v1","action":"preview_goal","candidates":[{"lessonRef":"lesson:<id>","lessonTitle":"<title>","knowledgePointRef":"knowledge-point:<id>","title":"<title>","reasonCode":"exact_name|contained_name|bigram_overlap|section_heading","versionFence":"<server-fence>"}]}}
 
 event: error
 data: {"errorCode":"<stable-code>","message":"<message>"}
@@ -254,6 +254,7 @@ V1 必须保留的特殊语义：
 - 发送时传入的 `kbIds` 与会话上下文不一致时，返回 HTTP 409 + `KB_CONTEXT_MISMATCH`。
 - 流式请求找不到或无权访问会话时，返回 `event: error` + `CHAT_SESSION_NOT_FOUND`；已写出 SSE 头后的业务异常也以同一 `{ errorCode, message }` 形状发送。客户端可据此显示提示或走既有非流式降级，不能依赖错误文案判断。
 - 当前实现先持久化用户消息，再产生与持久化助手消息；这是现状，不是未来的事务目标。
+- 普通 V1 非流响应和普通 SSE `done` 只有在 LearningUnit 已从当前学生授权范围与正式 membership 选出候选时才带 `goalSuggestion`；它始终由服务端生成，客户端、模型或请求体不能传入 lesson、知识点或 fence。没有建议时不新增字段；V2 与 round-aware SSE 不使用此字段。
 
 `GET /api/teacher/authorized-classes` 只接受认证教师，并通过 `LearningAccess.listAuthorizedClasses({ capability: 'teacher_class_context.read' })` 返回稳定排序的 `{ classRef, displayName, learnerCount, accessScope }`。仅有效班主任可读，零学生班级是合法结果；学科教师、助教、停用账号、畸形请求或审计失败均失败关闭。允许与拒绝审计分别只记录最终授权的 `classRefs` 或空数组。
 

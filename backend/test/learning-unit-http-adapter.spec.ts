@@ -4,7 +4,9 @@ import * as assert from 'node:assert/strict'
 import { StudentV2Controller } from '../src/student-v2/student-v2.controller'
 import { StudentController } from '../src/student/student.controller'
 import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
+import { RoutedLearningUnit } from '../src/learning-core/implementation/routed-learning-unit'
 import type { AskLearningCommand, LearningUnit } from '../src/learning-core/public/v1'
+import { attachLegacyV1Response } from '../src/learning-core/adapters/http/v1-legacy-response'
 
 test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its response contract', async () => {
   const receivedCommands: AskLearningCommand[] = []
@@ -262,6 +264,41 @@ test('TEST-TUTOR-012: V1 HTTP Adapter calls LearningUnit without changing attach
   assert.equal(result, legacyResponse)
 })
 
+test('TEST-TUTOR-012: V1 HTTP Adapter appends a server-derived goal suggestion without losing legacy fields', async () => {
+  const outcome: any = {
+    unitId: 'student-v1:41', correlationId: 'cycle-v1', stateVersion: 2, state: 'learning',
+    answer: { content: '先理解分数的意义。', sources: [] }, evidenceRefs: [], nextAction: 'continue',
+    goalSuggestion: {
+      contract: 'goal-suggestion.v1', action: 'preview_goal',
+      candidates: [{ lessonRef: 'lesson:4', lessonTitle: '分数', knowledgePointRef: 'knowledge-point:9', title: '分数意义', reasonCode: 'exact_name', versionFence: 'server-fence' }],
+    },
+  }
+  attachLegacyV1Response(outcome, {
+    role: 'assistant', content: '先理解分数的意义。', sources: [], modelName: 'Seven老师',
+    debug: { llmCalled: true, selectedModelId: 7 },
+  })
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any,
+    { execute: async () => outcome, async *stream() {} } as unknown as LearningUnit,
+    {} as any,
+  )
+
+  const result = await controller.sendMessage(
+    41,
+    { content: '请讲解分数' },
+    { user: { id: 8, name: '小满' }, headers: {} },
+  )
+
+  assert.deepEqual(result, {
+    role: 'assistant', content: '先理解分数的意义。', sources: [], modelName: 'Seven老师',
+    debug: { llmCalled: true, selectedModelId: 7 },
+    goalSuggestion: {
+      contract: 'goal-suggestion.v1', action: 'preview_goal',
+      candidates: [{ lessonRef: 'lesson:4', lessonTitle: '分数', knowledgePointRef: 'knowledge-point:9', title: '分数意义', reasonCode: 'exact_name', versionFence: 'server-fence' }],
+    },
+  })
+})
+
 test('TEST-TUTOR-012: student teachback HTTP Adapter forwards the public reasoning command unchanged', async () => {
   const commands: any[] = []
   const learningUnit = {
@@ -415,6 +452,46 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
   assert.equal(commands[0].context.correlationId, 'cycle-sse')
   assert.equal(commands[0].taskRef, 'daily-task:77')
   assert.equal(commands[0].attachments?.[0].fileName, '数学题.pdf')
+  assert.equal(ended, true)
+})
+
+test('TEST-TUTOR-010: V1 SSE terminal appends a goal suggestion while retaining legacy sources', async () => {
+  const outcome: any = {
+    unitId: 'student-v1:41', correlationId: 'cycle-sse', stateVersion: 2, state: 'learning',
+    answer: { content: '先理解分数的意义。', sources: [] }, evidenceRefs: [], nextAction: 'continue',
+  }
+  attachLegacyV1Response(outcome, {
+    content: '先理解分数的意义。',
+    sources: [{ citationLabel: 'S1', documentId: 9, snippet: '分数表示整体的一部分' }],
+  })
+  const legacyLearningUnit = {
+    execute: async () => assert.fail('V1 SSE must use the streaming Interface'),
+    async *stream() {
+      yield { type: 'completed', outcome }
+    },
+  }
+  const learningUnit = new RoutedLearningUnit(
+    legacyLearningUnit as any,
+    {} as any,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined,
+    { suggest: async () => [{ lessonRef: 'lesson:4', lessonTitle: '分数', knowledgePointRef: 'knowledge-point:9', title: '分数意义', reasonCode: 'exact_name', versionFence: 'server-fence' }] } as any,
+  ) as unknown as LearningUnit
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+  const writes: string[] = []
+  let ended = false
+
+  await controller.sendMessageStream(
+    41,
+    { content: '请讲解分数' },
+    { user: { id: 8, name: '小满' }, headers: {} },
+    { setHeader: () => {}, write: (chunk: string) => writes.push(chunk), end: () => { ended = true } } as any,
+  )
+
+  assert.deepEqual(writes, [
+    'event: start\ndata: {}\n\n',
+    'event: done\ndata: {"sources":[{"citationLabel":"S1","documentId":9,"snippet":"分数表示整体的一部分"}],"goalSuggestion":{"contract":"goal-suggestion.v1","action":"preview_goal","candidates":[{"lessonRef":"lesson:4","lessonTitle":"分数","knowledgePointRef":"knowledge-point:9","title":"分数意义","reasonCode":"exact_name","versionFence":"server-fence"}]}}\n\n',
+  ])
   assert.equal(ended, true)
 })
 
