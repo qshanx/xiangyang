@@ -129,7 +129,7 @@
         <div class="sc-header"><span class="sc-icon">🔗</span><span class="sc-title">快速跳转</span></div>
         <div class="sc-body sc-links">
           <router-link to="/student/wrong-book" class="sc-link">📕 错题本</router-link>
-          <router-link to="/student/practice-history" class="sc-link">📋 练习历史</router-link>
+          <router-link to="/student/study-records?tab=practice" class="sc-link">📋 练习历史</router-link>
           <router-link to="/student/study-analysis" class="sc-link">📊 学习分析</router-link>
         </div>
       </div>
@@ -227,19 +227,6 @@ async function loadData() {
       }
     } catch {
       // 推荐接口失败不影响主功能
-    }
-
-    // 最近一次练习时间
-    try {
-      const histRes: any = await request.get('/student/practice-history')
-      const hd = histRes.data || histRes
-      const list = Array.isArray(hd) ? hd : (hd.list || [])
-      if (list.length > 0 && list[0].submitTime) {
-        const d = new Date(list[0].submitTime)
-        todayStats.value.lastPracticeTime = `${d.getMonth()+1}月${d.getDate()}日 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
-      }
-    } catch {
-      // practice-history 非关键
     }
 
   } catch {

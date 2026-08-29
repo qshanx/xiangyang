@@ -82,9 +82,9 @@ const routes: RouteRecordRaw[] = [
       { path: 'profile', name: 'StudentProfile', component: () => import('@/views/student/Profile.vue'), meta: { title: '个人中心' } },
       // 学习统计（待开发）
       { path: 'study-records', name: 'StudentStudyRecords', component: () => import('@/views/student/StudyRecords.vue'), meta: { title: '学习记录' } },
-      { path: 'practice-history', name: 'StudentPracticeHistory', component: () => import('@/views/student/PracticeHistory.vue'), meta: { title: '练习历史' } },
+      { path: 'practice-history', name: 'StudentPracticeHistory', redirect: { name: 'StudentStudyRecords', query: { tab: 'practice' } }, meta: { title: '练习历史' } },
       { path: 'study-analysis', name: 'StudentStudyAnalysis', component: () => import('@/views/student/StudyAnalysis.vue'), meta: { title: '学习分析' } },
-      { path: 'study-calendar', name: 'StudentStudyCalendar', component: () => import('@/views/student/StudyCalendar.vue'), meta: { title: '学习日历' } },
+      { path: 'study-calendar', name: 'StudentStudyCalendar', redirect: { name: 'StudentStudyRecords', query: { tab: 'calendar' } }, meta: { title: '学习日历' } },
     ],
   },
 
