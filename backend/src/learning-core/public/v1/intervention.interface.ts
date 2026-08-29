@@ -201,6 +201,29 @@ export type ScheduleSpacedRetestCommand = {
   teachbackRef: string
 }
 
+/** Private-cycle bridges: Intervention remains the only StudyTasksDaily writer. */
+export type ScheduleReinforcementPracticeCommand = {
+  type: 'schedule_reinforcement_practice'
+  actor: ActorContext
+  context: CommandContext
+  learnerRef: string
+  lessonRef: string
+  knowledgePointRef: string
+  selectionRef: string
+}
+export type ScheduleReinforcementRetestCommand = {
+  type: 'schedule_reinforcement_retest'
+  actor: ActorContext
+  context: CommandContext
+  learnerRef: string
+  lessonRef: string
+  knowledgePointRef: string
+  practiceTaskRef: string
+  selectionRef: string
+  practiceEvidenceRef: string
+}
+export type ReinforcementCycleScheduleOutcome = { taskRef: string; earliestAt?: string; latestAt?: string }
+
 export type InterventionCommand =
   | CompleteTaskCommand
   | SendParentSupportCommand
@@ -211,6 +234,8 @@ export type InterventionCommand =
   | TeacherTaskV2Command
   | MaterializePlanItemCommand
   | ScheduleSpacedRetestCommand
+  | ScheduleReinforcementPracticeCommand
+  | ScheduleReinforcementRetestCommand
 
 export type TaskCompletionOutcome = {
   taskRef: string
@@ -266,7 +291,7 @@ export type TeacherTaskFeedbackOutcome = TeacherTaskFeedback & {
   replayed: boolean
 }
 
-export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome | TeacherTaskV2Outcome | PlanItemMaterializationOutcome | SpacedRetestScheduleOutcome
+export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome | TeacherTaskV2Outcome | PlanItemMaterializationOutcome | SpacedRetestScheduleOutcome | ReinforcementCycleScheduleOutcome
 
 export type PlanItemMaterializationOutcome = {
   kind: 'plan_item_materialization'
@@ -614,6 +639,8 @@ export interface Intervention {
   dispatch(command: AdvanceTeacherTaskFollowUpCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   dispatch(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
+  dispatch(command: ScheduleReinforcementPracticeCommand): Promise<ReinforcementCycleScheduleOutcome>
+  dispatch(command: ScheduleReinforcementRetestCommand): Promise<ReinforcementCycleScheduleOutcome>
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: LearnerSupportInboxCountQuery): Promise<LearnerSupportInboxCountProgress>

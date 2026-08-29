@@ -1,6 +1,7 @@
 export type LearningEvidenceBehaviorType =
   | 'tutor_answered'
   | 'practice_submitted'
+  | 'reinforcement_practice_submitted'
   | 'correction_completed'
   | 'lesson_completed'
   | 'task_completed'
@@ -13,7 +14,7 @@ export type LearningEvidenceBehaviorType =
   | 'legacy_imported'
 
 export type LearningEvidenceSource = {
-  type: 'learning_unit' | 'practice' | 'wrong_question' | 'lesson' | 'task' | 'plan_item' | 'teacher_task' | 'teachback' | 'legacy_import'
+  type: 'learning_unit' | 'practice' | 'reinforcement_cycle' | 'wrong_question' | 'lesson' | 'task' | 'plan_item' | 'teacher_task' | 'teachback' | 'legacy_import'
   ref: string
 }
 
@@ -132,6 +133,11 @@ export type LearningEvidenceFact = LearningEvidenceFactBase & (
   | {
       behaviorType: 'practice_submitted'
       source: LearningEvidenceSource & { type: 'practice' }
+      result: AssessedEvidenceResult
+    }
+  | {
+      behaviorType: 'reinforcement_practice_submitted'
+      source: LearningEvidenceSource & { type: 'reinforcement_cycle' }
       result: AssessedEvidenceResult
     }
   | {

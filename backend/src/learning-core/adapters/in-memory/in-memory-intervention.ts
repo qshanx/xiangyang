@@ -24,6 +24,9 @@ import type {
   TaskCompletionOutcome,
   ScheduleSpacedRetestCommand,
   SpacedRetestScheduleOutcome,
+  ReinforcementCycleScheduleOutcome,
+  ScheduleReinforcementPracticeCommand,
+  ScheduleReinforcementRetestCommand,
   TeacherTaskPublication,
   SendTeacherTaskFeedbackCommand,
   TeacherTaskFeedbackOutcome,
@@ -468,6 +471,8 @@ export class InMemoryIntervention implements Intervention {
   async dispatch(command: import('../../public/v1').AdvanceTeacherTaskFollowUpCommand): Promise<Extract<import('../../public/v1').TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   async dispatch(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
+  async dispatch(command: ScheduleReinforcementPracticeCommand): Promise<ReinforcementCycleScheduleOutcome>
+  async dispatch(command: ScheduleReinforcementRetestCommand): Promise<ReinforcementCycleScheduleOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     return this.handler.dispatch(command)

@@ -21,6 +21,8 @@ import type {
   LearnerSupportInboxQuery,
   MaterializePlanItemCommand,
   ScheduleSpacedRetestCommand,
+  ScheduleReinforcementPracticeCommand,
+  ScheduleReinforcementRetestCommand,
   ParentSupportOutboxProgress,
   ParentSupportOutboxQuery,
   ParentSharedFeedbackDeliveriesProgress,
@@ -42,6 +44,7 @@ import type {
   TeacherTaskWorklistProgress,
   TeacherTaskWorklistQuery,
   SpacedRetestScheduleOutcome,
+  ReinforcementCycleScheduleOutcome,
 } from '../public/v1'
 import { LearningCoreError } from '../public/v1'
 import type { LearningAccess } from '../access/public/v1'
@@ -50,6 +53,7 @@ import type {
   LearnerTaskReader,
   PlanItemMaterializationProcessor,
   SpacedRetestSchedulerProcessor,
+  ReinforcementCycleSchedulerProcessor,
   TaskCompletionProcessor,
   TeacherTaskProcessor,
   TeacherTaskV2Processor,
@@ -68,6 +72,7 @@ export class InterventionHandler implements Intervention {
     private readonly planMaterialization?: PlanItemMaterializationProcessor,
     private readonly teacherTasksV2?: TeacherTaskV2Processor,
     private readonly spacedRetestScheduler?: SpacedRetestSchedulerProcessor,
+    private readonly reinforcementCycleScheduler?: ReinforcementCycleSchedulerProcessor,
   ) {}
 
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
@@ -81,6 +86,8 @@ export class InterventionHandler implements Intervention {
   async dispatch(command: AdvanceTeacherTaskFollowUpCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   async dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   async dispatch(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
+  async dispatch(command: ScheduleReinforcementPracticeCommand): Promise<ReinforcementCycleScheduleOutcome>
+  async dispatch(command: ScheduleReinforcementRetestCommand): Promise<ReinforcementCycleScheduleOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   async dispatch(command: InterventionCommand): Promise<InterventionOutcome> {
     if (command.type === 'assign') return this.assignTask(command)
@@ -97,6 +104,8 @@ export class InterventionHandler implements Intervention {
     if (command.type === 'reply_parent_support' || command.type === 'reply_parent_support_by_ref') return this.replyParentSupport(command)
     if (command.type === 'materialize_plan_item') return this.materializePlanItem(command)
     if (command.type === 'schedule_spaced_retest') return this.scheduleSpacedRetest(command)
+    if (command.type === 'schedule_reinforcement_practice') return this.scheduleReinforcementPractice(command)
+    if (command.type === 'schedule_reinforcement_retest') return this.scheduleReinforcementRetest(command)
     if (command.type === 'complete_task') return this.completeTask(command)
     throw new LearningCoreError('invalid_command', '不支持的干预命令')
   }
@@ -274,6 +283,30 @@ export class InterventionHandler implements Intervention {
     }
     this.validateCommandContext(command.context)
     return this.requireSpacedRetestScheduler().schedule(command)
+  }
+
+  private async scheduleReinforcementPractice(command: ScheduleReinforcementPracticeCommand): Promise<ReinforcementCycleScheduleOutcome> {
+    this.validateReinforcement(command)
+    return this.requireReinforcementCycleScheduler().schedulePractice(command)
+  }
+
+  private async scheduleReinforcementRetest(command: ScheduleReinforcementRetestCommand): Promise<ReinforcementCycleScheduleOutcome> {
+    this.validateReinforcement(command)
+    if (!isCanonicalNumericLearningRef(command.practiceTaskRef, 'daily-task') || !isCanonicalNumericLearningRef(command.practiceEvidenceRef, 'learning-evidence')) {
+      throw new LearningCoreError('invalid_command', '强化复测调度命令无效')
+    }
+    return this.requireReinforcementCycleScheduler().scheduleRetest(command)
+  }
+
+  private validateReinforcement(command: ScheduleReinforcementPracticeCommand | ScheduleReinforcementRetestCommand): void {
+    if (command.actor.role !== 'student' || command.actor.actorId !== command.learnerRef
+      || !isCanonicalNumericLearningRef(command.learnerRef, 'student')
+      || !isCanonicalNumericLearningRef(command.lessonRef, 'lesson')
+      || !isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point')
+      || !/^question-selection:[a-f0-9]{40}$/.test(command.selectionRef)) {
+      throw new LearningCoreError('invalid_command', '强化周期调度命令无效')
+    }
+    this.validateCommandContext(command.context)
   }
 
   private async sendTeacherTaskFeedback(
@@ -515,6 +548,11 @@ export class InterventionHandler implements Intervention {
       throw new LearningCoreError('dependency_unavailable', '间隔复测调度模块暂时不可用')
     }
     return this.spacedRetestScheduler
+  }
+
+  private requireReinforcementCycleScheduler(): ReinforcementCycleSchedulerProcessor {
+    if (!this.reinforcementCycleScheduler) throw new LearningCoreError('dependency_unavailable', '强化周期任务服务暂不可用')
+    return this.reinforcementCycleScheduler
   }
 
   private utcDayStart(occurredAt: string): string {

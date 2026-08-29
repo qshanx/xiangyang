@@ -315,6 +315,43 @@ export type ReinforcementPracticeOutcome = {
   nextAction: 'continue'
 }
 
+/** #31 的五题强化周期；旧的三题计划强化保持原样。 */
+export type StartReinforcementCycleCommand = {
+  type: 'start_reinforcement_cycle'
+  actor: ActorContext
+  context: CommandContext
+  lessonRef: string
+  chapterRef: string
+  knowledgePointRef: string
+  selectionBusinessKey: string
+}
+export type SubmitReinforcementCycleCommand = {
+  type: 'submit_reinforcement_cycle'
+  actor: ActorContext
+  context: CommandContext
+  lessonRef: string
+  chapterRef: string
+  knowledgePointRef: string
+  taskRef: string
+  selectionBusinessKey: string
+  responses: MicroAssessmentResponse[]
+}
+export type ReinforcementCycleProjection = {
+  taskRef: string
+  selectionRef: string
+  questions: SpacedRetestQuestionsProjection['questions']
+}
+export type ReinforcementCycleOutcome = {
+  taskRef: string
+  selectionRef: string
+  correct: 5
+  total: 5
+  retestTaskRef: string
+  earliestAt: string
+  latestAt: string
+  evidenceRefs: string[]
+}
+
 /**
  * AI 教练首版的结构化轮次。它是 LearningUnit 的公开用例，而不是聊天会话
  * 或客户端状态机；当前只允许自主课时来源。
@@ -674,6 +711,8 @@ export interface LearningUnit {
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
   execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
+  execute(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>
+  execute(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
