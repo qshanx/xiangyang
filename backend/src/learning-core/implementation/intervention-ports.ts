@@ -65,6 +65,7 @@ export type ParentSupportReplyRequest = {
   learnerRef: string
   supportRef: string
   reply: ParentSupportReply
+  expectedStateVersion?: number
   context: CommandContext
 }
 

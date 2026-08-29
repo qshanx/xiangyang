@@ -257,6 +257,7 @@ class InMemoryParentSupportProcessor implements ParentSupportProcessor {
       learnerRef: request.learnerRef,
       supportRef: request.supportRef,
       reply: request.reply,
+      ...(request.expectedStateVersion === undefined ? {} : { expectedStateVersion: request.expectedStateVersion }),
     })
     const replayRef = this.byReplyIdempotencyKey.get(request.context.idempotencyKey)
     if (replayRef) return this.replayReply(replayRef, inputKey)
@@ -267,9 +268,7 @@ class InMemoryParentSupportProcessor implements ParentSupportProcessor {
     if (support.status !== 'sent') {
       throw new LearningCoreError('invalid_state', '该家庭支持提醒已经回复')
     }
-    if (support.correlationId !== request.context.correlationId) {
-      throw new LearningCoreError('invalid_state', '家庭支持回复必须关联原学习周期')
-    }
+    if (request.expectedStateVersion !== undefined && support.stateVersion !== request.expectedStateVersion) throw new LearningCoreError('invalid_state', '家庭支持提醒版本已变化')
     support.status = 'replied'
     support.reply = request.reply
     support.repliedAt = request.context.occurredAt
@@ -455,6 +454,7 @@ export class InMemoryIntervention implements Intervention {
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
   async dispatch(command: import('../../public/v1').SendParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: import('../../public/v1').ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: import('../../public/v1').ReplyParentSupportByRefCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   async dispatch(command: import('../../public/v1').CancelTeacherTaskPublicationCommand): Promise<Extract<import('../../public/v1').TeacherTaskV2Outcome, { kind: 'teacher_task_publication_cancelled' }>>
