@@ -49,10 +49,12 @@ import type {
   ReinforcementRecheckOutcome,
   TeachbackOutcome,
   CloseTutorConversationCommand,
+  CloseAllTutorConversationsCommand,
   CreateTutorConversationCommand,
   SetTutorConversationModelCommand,
   UpdateTutorConversationContextCommand,
   TutorConversationCloseOutcome,
+  TutorConversationCloseAllOutcome,
   TutorConversationCreateOutcome,
   TutorConversationModelOutcome,
   TutorConversationModelsProjection,
@@ -126,6 +128,7 @@ export class RoutedLearningUnit implements LearningUnit {
       listModels(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
       rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
       close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
+      closeAll(command: CloseAllTutorConversationsCommand): Promise<TutorConversationCloseAllOutcome>
       list(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
       listMessages(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
     },
@@ -179,6 +182,7 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
   execute(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome>
   execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
+  execute(command: CloseAllTutorConversationsCommand): Promise<TutorConversationCloseAllOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundCorrectionCommand): Promise<CorrectionOutcome>
@@ -201,8 +205,8 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
-  ): Promise<LearningOutcome | CoachActionProposal | TutorConversationCreateOutcome | TutorConversationModelOutcome | TutorConversationRenameOutcome | TutorConversationCloseOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
+    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | CloseAllTutorConversationsCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | CoachActionProposal | TutorConversationCreateOutcome | TutorConversationModelOutcome | TutorConversationRenameOutcome | TutorConversationCloseOutcome | TutorConversationCloseAllOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
     if (command.type === 'create_tutor_conversation') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
       return this.tutorConversation.create(command)
@@ -222,6 +226,10 @@ export class RoutedLearningUnit implements LearningUnit {
     if (command.type === 'close_tutor_conversation') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
       return this.tutorConversation.close(command)
+    }
+    if (command.type === 'close_all_tutor_conversations') {
+      if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.tutorConversation.closeAll(command)
     }
     if (command.type === 'start_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')

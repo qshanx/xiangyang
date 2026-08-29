@@ -2,11 +2,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { LearningCoreError } from '../public/v1/errors'
 import type {
   CloseTutorConversationCommand,
+  CloseAllTutorConversationsCommand,
   CreateTutorConversationCommand,
   RenameTutorConversationCommand,
   SetTutorConversationModelCommand,
   UpdateTutorConversationContextCommand,
   TutorConversationCloseOutcome,
+  TutorConversationCloseAllOutcome,
   TutorConversationCreateOutcome,
   TutorConversationMessagesProjection,
   TutorConversationMessagesQuery,
@@ -46,6 +48,12 @@ type TutorConversationTransaction = {
   }
   learningRoundStreamAttempt: {
     updateMany(args: unknown): Promise<{ count: number }>
+  }
+}
+
+type TutorConversationClearAllTransaction = TutorConversationTransaction & {
+  chatSession: TutorConversationTransaction['chatSession'] & {
+    findMany(args: unknown): Promise<Array<{ id: number }>>
   }
 }
 
@@ -240,6 +248,36 @@ export class TutorConversationHandler {
     return { conversationRef: command.conversationRef, message: '删除成功' }
   }
 
+  async closeAll(command: CloseAllTutorConversationsCommand): Promise<TutorConversationCloseAllOutcome> {
+    this.requireCloseAllCommand(command)
+    if (!this.store.$transaction || !this.streamParticipant) {
+      throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+    }
+    const learnerId = Number(command.actor.actorId.slice('student:'.length))
+    let closedCount = 0
+    await this.store.$transaction(async transaction => {
+      const clearAllTransaction = transaction as TutorConversationClearAllTransaction
+      const activeSessions = await clearAllTransaction.chatSession.findMany({
+        where: { userId: learnerId, status: 1 },
+        select: { id: true },
+      })
+      for (const session of activeSessions) {
+        if (!Number.isSafeInteger(session.id) || session.id < 1) {
+          throw new LearningCoreError('invalid_state', '会话状态无效')
+        }
+        // Match single-close lock order; stream attempts are invalidated before the session becomes inactive.
+        await clearAllTransaction.chatSession.update({ where: { id: session.id }, data: { updatedAt: new Date() } })
+        await this.streamParticipant!.invalidateConversation(clearAllTransaction as any, {
+          chatSessionId: session.id,
+          conversationRef: `student-v1:${session.id}`,
+        })
+        await clearAllTransaction.chatSession.update({ where: { id: session.id }, data: { status: 0 } })
+      }
+      closedCount = activeSessions.length
+    })
+    return { closedCount }
+  }
+
   async list(query: TutorConversationsQuery): Promise<TutorConversationsProjection> {
     this.requireListQuery(query)
     const chatSession = this.store.chatSession
@@ -334,6 +372,13 @@ export class TutorConversationHandler {
       throw new LearningCoreError('invalid_command', '会话关闭命令无效')
     }
     this.requireConversationCommand(command)
+  }
+
+  private requireCloseAllCommand(command: CloseAllTutorConversationsCommand): void {
+    if (command.type !== 'close_all_tutor_conversations') {
+      throw new LearningCoreError('invalid_command', '会话关闭命令无效')
+    }
+    this.requireActorCommandContext(command)
   }
 
   private requireListQuery(query: TutorConversationsQuery): void {

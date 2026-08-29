@@ -241,8 +241,19 @@ export class StudentController {
   }
 
   @Delete('chat-sessions')
-  clearAllSessions(@Req() req: any) {
-    return this.chatSessions!.clearAll(req.user.id)
+  async clearAllSessions(@Req() req: any) {
+    try {
+      const outcome = await this.learningUnit.execute({
+        type: 'close_all_tutor_conversations',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreCommandHttpContext(req),
+      })
+      return outcome.closedCount === 0
+        ? { message: '当前没有对话记录', deletedCount: 0 }
+        : { message: `已关闭所有AI会话，共关闭 ${outcome.closedCount} 条会话`, deletedCount: outcome.closedCount }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Put('chat-sessions/:id/model')
