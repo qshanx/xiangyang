@@ -38,8 +38,9 @@ export function getParentTaskSummaries(childId: number, cursor?: string, signal?
   })
 }
 
-export function getParentNotifications(childId: number, signal?: AbortSignal) {
-  return request.get(`/parent/children/${childId}/notifications`, { signal })
+export function getParentNotifications(childId: number, cursorOrSignal?: string | AbortSignal, signal?: AbortSignal) {
+  const cursor = typeof cursorOrSignal === 'string' ? cursorOrSignal : undefined
+  return request.get(`/parent/children/${childId}/notifications`, { params: cursor ? { cursor } : undefined, signal: cursorOrSignal instanceof AbortSignal ? cursorOrSignal : signal })
 }
 
 export function getParentTaskSummaryChildren(signal?: AbortSignal) {
