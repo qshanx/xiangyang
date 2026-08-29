@@ -68,6 +68,9 @@ model User {
   // 题库关联
   createdQuestionBanks QuestionBank[]
   createdQuestions     Question[]
+  reviewedQuestions    Question[] @relation("QuestionReviewer")
+  questionReviewEvents QuestionReviewEvent[] @relation("QuestionReviewEventActor")
+  questionSelectionDecisions QuestionSelectionDecision[] @relation("QuestionSelectionLearner")
 
   // AI 会话（旧版）
   chatSessions ChatSession[]
@@ -1616,6 +1619,14 @@ model Question {
   difficulty     Int      @default(1)
   score          Decimal? @default(1.0) @db.Decimal(5, 1)
   status         Int      @default(0)
+  origin         String   @default("manual") @db.VarChar(30)
+  sourceRef      String?  @map("source_ref") @db.VarChar(200)
+  sourceLabel    String?  @map("source_label") @db.VarChar(200)
+  reviewStatus   String   @default("pending_review") @map("review_status") @db.VarChar(30)
+  reviewedById   Int?     @map("reviewed_by_id")
+  reviewedAt     DateTime? @map("reviewed_at")
+  reviewVersion  Int      @default(0) @map("review_version")
+  contentHash    String?  @map("content_hash") @db.Char(64)
   sortOrder      Int      @default(0) @map("sort_order")
   createdById    Int      @map("created_by_id")
 
@@ -1637,13 +1648,55 @@ model Question {
   knowledgePoints QuestionKnowledgePoint[]
   options         QuestionOption[]
   wrongQuestions  WrongQuestion[]
+  reviewEvents    QuestionReviewEvent[]
+  reviewedBy      User? @relation("QuestionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([questionBankId])
   @@index([type])
   @@index([difficulty])
   @@index([chapterId])
+  @@index([reviewStatus, knowledgePointId, chapterId, difficulty, id])
   @@index([gradeId, subjectId])
   @@map("questions")
+}
+
+model QuestionReviewEvent {
+  id             Int      @id @default(autoincrement())
+  questionId     Int      @map("question_id")
+  fromStatus     String   @map("from_status") @db.VarChar(30)
+  toStatus       String   @map("to_status") @db.VarChar(30)
+  contentHash    String   @map("content_hash") @db.Char(64)
+  reviewVersion  Int      @map("review_version")
+  adminRef       String   @map("admin_ref") @db.VarChar(50)
+  adminId        Int      @map("admin_id")
+  reason         String?  @db.VarChar(500)
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(160)
+  commandHash    String   @map("command_hash") @db.Char(64)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  admin    User     @relation("QuestionReviewEventActor", fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@unique([adminRef, idempotencyKey])
+  @@index([questionId, reviewVersion])
+  @@map("question_review_events")
+}
+
+model QuestionSelectionDecision {
+  id          Int      @id @default(autoincrement())
+  learnerId   Int      @map("learner_id")
+  businessKey String   @map("business_key") @db.VarChar(160)
+  fingerprint String   @db.Char(64)
+  selectionRef String  @unique @map("selection_ref") @db.VarChar(80)
+  policyVersion String @map("policy_version") @db.VarChar(50)
+  snapshot    Json
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  learner User @relation("QuestionSelectionLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@unique([learnerId, businessKey])
+  @@index([learnerId, createdAt])
+  @@map("question_selection_decisions")
 }
 
 /// 试题-知识点 关联

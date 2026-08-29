@@ -1,0 +1,232 @@
+import { createHash } from 'node:crypto'
+import { LearningCoreError } from '../../public/v1/errors'
+import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import { type QuestionSelectionGrader } from '../implementation/question-selection-grader'
+import type { QuestionReviewOutcome, QuestionReviewOwner, ReviewQuestionCommand } from '../implementation/question-review-owner'
+import type {
+  QuestionSupply,
+  ReviewedQuestionPresentation,
+  ReviewedQuestionSelection,
+  ReviewedQuestionSelectionRequest,
+  ReviewedQuestionSupplyResult,
+} from '../public/v1/question-supply.interface'
+
+type QuestionRow = {
+  id: number
+  type: string
+  title: string
+  correctAnswer: string
+  analysis: string | null
+  difficulty: number
+  chapterId: number | null
+  knowledgePointId: number | null
+  origin: string
+  sourceLabel: string | null
+  reviewStatus: string
+  reviewVersion: number
+  contentHash: string | null
+  status: number
+  options: Array<{ label: string; content: string; isCorrect: number }>
+  knowledgePoints: Array<{ knowledgePointId: number }>
+}
+
+type QuestionSupplyStore = {
+  $transaction<T>(work: (tx: QuestionSupplyStore) => Promise<T>): Promise<T>
+  question: {
+    findMany(args: unknown): Promise<QuestionRow[]>
+    findUnique(args: unknown): Promise<QuestionRow | null>
+    updateMany(args: unknown): Promise<{ count: number }>
+  }
+  questionReviewEvent: {
+    create(args: unknown): Promise<unknown>
+    findUnique(args: unknown): Promise<{ questionId: number; commandHash: string; toStatus: string; reviewVersion: number; contentHash: string } | null>
+  }
+  questionSelectionDecision: {
+    findUnique(args: unknown): Promise<{ id: number; fingerprint: string; selectionRef: string; snapshot: unknown } | null>
+    create(args: unknown): Promise<{ id: number; fingerprint: string; selectionRef: string; snapshot: unknown }>
+  }
+  user: { findUnique(args: unknown): Promise<{ id: number; status: number; roles: Array<{ role: { name: string } }> } | null> }
+}
+
+type StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1'; items: ReviewedQuestionPresentation[]; grades: Array<{ questionRef: string; answer: string }> }
+
+/**
+ * Production content owner for approved objective questions.  The persisted
+ * decision is the immutable selection boundary; the safe projection never
+ * includes the grading snapshot held by the question rows.
+ */
+export class PrismaQuestionSupply implements QuestionSupply {
+  constructor(private readonly store: QuestionSupplyStore) {}
+
+  async select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult> {
+    const ids = this.validateSelect(request)
+    const fingerprint = this.hash({ ...request, excludeQuestionRefs: [...new Set(request.excludeQuestionRefs || [])].sort() })
+    try {
+      return await this.store.$transaction(async tx => {
+        const existing = await tx.questionSelectionDecision.findUnique({ where: { learnerId_businessKey: { learnerId: ids.learnerId, businessKey: request.selectionBusinessKey } } })
+        if (existing) return this.readStored(existing, fingerprint)
+        const excluded = (request.excludeQuestionRefs || []).map(ref => readCanonicalNumericLearningRef(ref, 'question')).filter((id): id is number => id !== null)
+        const candidates = await tx.question.findMany({
+          where: {
+            reviewStatus: 'approved', status: 1, chapterId: ids.chapterId, knowledgePointId: ids.knowledgePointId,
+            contentHash: { not: null }, sourceLabel: { not: null }, id: { notIn: excluded },
+            type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
+          },
+          select: {
+            id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+            origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, status: true,
+            options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+            knowledgePoints: { select: { knowledgePointId: true } },
+          },
+        })
+        const usable = candidates.filter(item => this.isUsable(item, ids))
+          .sort((left, right) => Math.abs(left.difficulty - request.targetDifficulty) - Math.abs(right.difficulty - request.targetDifficulty) || left.id - right.id)
+        if (usable.length < request.count) return { status: 'insufficient', required: request.count, available: usable.length }
+        const items = usable.slice(0, request.count).map(item => this.presentation(item))
+        const snapshot: StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1', items, grades: usable.slice(0, request.count).map(item => ({ questionRef: `question:${item.id}`, answer: item.correctAnswer })) }
+        const selectionRef = `question-selection:${this.hash({ learnerRef: request.learnerRef, businessKey: request.selectionBusinessKey }).slice(0, 40)}`
+        const created = await tx.questionSelectionDecision.create({ data: {
+          learnerId: ids.learnerId, businessKey: request.selectionBusinessKey, fingerprint, selectionRef, policyVersion: snapshot.policyVersion, snapshot,
+        } })
+        return this.readStored(created, fingerprint)
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if ((error as { code?: unknown })?.code === 'P2002') {
+        const existing = await this.store.questionSelectionDecision.findUnique({ where: { learnerId_businessKey: { learnerId: ids.learnerId, businessKey: request.selectionBusinessKey } } })
+        if (existing) return this.readStored(existing, fingerprint)
+      }
+      throw new LearningCoreError('dependency_unavailable', '题目供给暂时不可用')
+    }
+  }
+
+  async reviewInternal(command: ReviewQuestionCommand): Promise<QuestionReviewOutcome> {
+    const actorId = readCanonicalNumericLearningRef(command.actorRef, 'admin')
+    const questionId = readCanonicalNumericLearningRef(command.questionRef, 'question')
+    if (actorId === null || questionId === null || !Number.isSafeInteger(command.expectedReviewVersion) || command.expectedReviewVersion < 0 || !['approve', 'reject', 'retire'].includes(command.decision) || !this.bounded(command.idempotencyKey, 160) || (command.reason !== undefined && !this.bounded(command.reason, 500))) {
+      throw new LearningCoreError('invalid_command', '题目审核请求格式错误')
+    }
+    const commandHash = this.hash({ questionRef: command.questionRef, decision: command.decision, expectedReviewVersion: command.expectedReviewVersion, reason: command.reason?.trim() || null })
+    try {
+      return await this.store.$transaction(async tx => {
+        const reviewer = await tx.user.findUnique({ where: { id: actorId }, select: { id: true, status: true, roles: { select: { role: { select: { name: true } } } } } })
+        if (!reviewer || reviewer.status !== 1 || !reviewer.roles.some(item => item.role.name === 'admin_super')) throw new LearningCoreError('forbidden', '无权审核题目')
+        const receipt = await tx.questionReviewEvent.findUnique({ where: { adminRef_idempotencyKey: { adminRef: command.actorRef, idempotencyKey: command.idempotencyKey } } })
+        if (receipt) {
+          if (receipt.commandHash !== commandHash) throw new LearningCoreError('idempotency_conflict', '题目审核幂等键与已有请求冲突')
+          return { questionRef: `question:${receipt.questionId}`, reviewStatus: receipt.toStatus as QuestionReviewOutcome['reviewStatus'], reviewVersion: receipt.reviewVersion, contentHash: receipt.contentHash }
+        }
+        const current = await tx.question.findUnique({ where: { id: questionId }, select: {
+          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true,
+          sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, status: true,
+          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } },
+        } })
+        if (!current) throw new LearningCoreError('not_found', '题目不存在')
+        if (current.reviewVersion !== command.expectedReviewVersion) throw new LearningCoreError('invalid_state', '题目审核版本已变化')
+        const contentHash = this.contentHash(current)
+        const status = command.decision === 'approve' ? 'approved' : command.decision === 'reject' ? 'rejected' : 'retired'
+        if (status === 'approved' && !this.isUsable({ ...current, reviewStatus: 'approved', contentHash }, { chapterId: current.chapterId, knowledgePointId: current.knowledgePointId })) {
+          throw new LearningCoreError('invalid_state', '题目不完整，无法审核通过')
+        }
+        const updated = await tx.question.updateMany({ where: { id: questionId, reviewVersion: command.expectedReviewVersion }, data: { reviewStatus: status, reviewedById: actorId, reviewedAt: new Date(), reviewVersion: { increment: 1 }, contentHash } })
+        if (updated.count !== 1) throw new LearningCoreError('invalid_state', '题目审核版本已变化')
+        const reviewVersion = command.expectedReviewVersion + 1
+        await tx.questionReviewEvent.create({ data: { questionId, fromStatus: current.reviewStatus, toStatus: status, contentHash, reviewVersion, adminId: actorId, adminRef: command.actorRef, reason: command.reason?.trim() || null, idempotencyKey: command.idempotencyKey, commandHash } })
+        return { questionRef: command.questionRef, reviewStatus: status, reviewVersion, contentHash }
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '题目审核暂时不可用')
+    }
+  }
+
+  private readStored(row: { fingerprint: string; selectionRef: string; snapshot: unknown }, fingerprint: string): ReviewedQuestionSelection {
+    if (row.fingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '题目选择幂等键与已有请求冲突')
+    if (!/^question-selection:[a-f0-9]{40}$/.test(row.selectionRef)) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    const snapshot = this.decodeSnapshot(row.snapshot)
+    return { status: 'ready', selectionRef: row.selectionRef, policyVersion: snapshot.policyVersion, items: snapshot.items }
+  }
+
+  private validateSelect(request: ReviewedQuestionSelectionRequest) {
+    const excluded = request.excludeQuestionRefs ?? []
+    const requesterStudentId = readCanonicalNumericLearningRef(request.requesterRef, 'student')
+    const learnerId = readCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const chapterId = readCanonicalNumericLearningRef(request.chapterRef, 'chapter')
+    const knowledgePointId = readCanonicalNumericLearningRef(request.knowledgePointRef, 'knowledge-point')
+    if (requesterStudentId === null || requesterStudentId !== learnerId
+      || learnerId === null || chapterId === null || knowledgePointId === null
+      || ![1, 2, 3].includes(request.targetDifficulty) || !Number.isSafeInteger(request.count) || request.count < 1 || request.count > 8
+      || !['targeted_practice', 'paper_assessment'].includes(request.purpose) || !this.bounded(request.selectionBusinessKey, 160) || !Array.isArray(excluded) || excluded.some(ref => readCanonicalNumericLearningRef(ref, 'question') === null)) throw new LearningCoreError('invalid_command', '题目选择请求格式错误')
+    return { learnerId, chapterId, knowledgePointId }
+  }
+
+  private isUsable(question: QuestionRow, scope: { chapterId: number | null; knowledgePointId: number | null }) {
+    const objective = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
+    const hasPrimary = question.knowledgePointId !== null && question.knowledgePointId === scope.knowledgePointId && question.knowledgePoints.some(item => item.knowledgePointId === question.knowledgePointId)
+    const hasOptions = question.type === 'fill_blank'
+      ? question.options.length === 0
+      : question.options.length >= 2
+        && question.options.every(option => option.label.trim() && option.content.trim())
+        && question.options.some(option => option.isCorrect === 1 && (option.label === question.correctAnswer || option.content === question.correctAnswer))
+    return question.reviewStatus === 'approved' && question.status === 1 && objective && question.chapterId === scope.chapterId && hasPrimary
+      && [1, 2, 3].includes(question.difficulty) && Boolean(question.title.trim() && question.correctAnswer.trim() && question.analysis?.trim() && question.origin.trim() && question.sourceLabel?.trim() && question.contentHash)
+      && question.contentHash === this.contentHash(question) && hasOptions
+  }
+
+  private presentation(question: QuestionRow): ReviewedQuestionPresentation {
+    return { questionRef: `question:${question.id}`, snapshotRef: `question-snapshot:${question.id}:${question.reviewVersion}`, snapshotHash: question.contentHash!, chapterRef: `chapter:${question.chapterId}`, primaryKnowledgePointRef: `knowledge-point:${question.knowledgePointId}`, sourceLabel: question.sourceLabel!, type: question.type, difficulty: question.difficulty as 1 | 2 | 3, stem: question.title, options: question.options.map(option => ({ label: option.label, content: option.content })) }
+  }
+  private contentHash(question: Pick<QuestionRow, 'type' | 'title' | 'correctAnswer' | 'analysis' | 'difficulty' | 'chapterId' | 'knowledgePointId' | 'origin' | 'sourceLabel' | 'options'>) { return this.hash({ type: question.type, title: question.title, correctAnswer: question.correctAnswer, analysis: question.analysis, difficulty: question.difficulty, chapterId: question.chapterId, knowledgePointId: question.knowledgePointId, origin: question.origin, sourceLabel: question.sourceLabel, options: question.options }) }
+  private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
+  private bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
+  private decodeSnapshot(value: unknown): { policyVersion: 'reviewed-question-selection.v1'; items: ReviewedQuestionPresentation[]; grades: Array<{ questionRef: string; answer: string }> } {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    const snapshot = value as Record<string, unknown>
+    if (Object.keys(snapshot).some(key => !['policyVersion', 'items', 'grades'].includes(key)) || snapshot.policyVersion !== 'reviewed-question-selection.v1' || !Array.isArray(snapshot.items) || !Array.isArray(snapshot.grades) || snapshot.items.length === 0 || snapshot.items.length !== snapshot.grades.length) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    const items = snapshot.items.map(item => this.decodeItem(item))
+    const grades = snapshot.grades.map(item => this.decodeGrade(item))
+    if (new Set(items.map(item => item.questionRef)).size !== items.length || new Set(grades.map(item => item.questionRef)).size !== grades.length || items.some((item, index) => item.questionRef !== grades[index].questionRef)) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    return { policyVersion: 'reviewed-question-selection.v1', items, grades }
+  }
+  private decodeItem(value: unknown): ReviewedQuestionPresentation {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    const item = value as Record<string, unknown>
+    const allowed = ['questionRef', 'snapshotRef', 'snapshotHash', 'chapterRef', 'primaryKnowledgePointRef', 'sourceLabel', 'type', 'difficulty', 'stem', 'options']
+    if (Object.keys(item).some(key => !allowed.includes(key)) || !this.canonical(item.questionRef, 'question') || !/^question-snapshot:[1-9]\d*:[1-9]\d*$/.test(String(item.snapshotRef)) || !/^[a-f0-9]{64}$/.test(String(item.snapshotHash)) || !this.canonical(item.chapterRef, 'chapter') || !this.canonical(item.primaryKnowledgePointRef, 'knowledge-point') || !this.bounded(item.sourceLabel, 200) || !['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(String(item.type)) || typeof item.difficulty !== 'number' || ![1, 2, 3].includes(item.difficulty) || !this.bounded(item.stem, 20000) || !Array.isArray(item.options)) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    const options = item.options.map(option => this.decodeOption(option))
+    if (String(item.type) === 'fill_blank' ? options.length !== 0 : options.length < 2) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    const questionId = readCanonicalNumericLearningRef(item.questionRef, 'question')
+    if (questionId === null || item.snapshotRef !== `question-snapshot:${questionId}:${String(item.snapshotRef).split(':')[2]}`) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
+    return { questionRef: item.questionRef as string, snapshotRef: item.snapshotRef as string, snapshotHash: item.snapshotHash as string, chapterRef: item.chapterRef as string, primaryKnowledgePointRef: item.primaryKnowledgePointRef as string, sourceLabel: item.sourceLabel as string, type: item.type as string, difficulty: item.difficulty as 1 | 2 | 3, stem: item.stem as string, options }
+  }
+  private decodeOption(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_state', '题目选择快照损坏'); const option = value as Record<string, unknown>; if (Object.keys(option).some(key => key !== 'label' && key !== 'content') || !this.bounded(option.label, 10) || !this.bounded(option.content, 20000)) throw new LearningCoreError('invalid_state', '题目选择快照损坏'); return { label: option.label as string, content: option.content as string } }
+  private decodeGrade(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_state', '题目选择快照损坏'); const grade = value as Record<string, unknown>; if (Object.keys(grade).some(key => key !== 'questionRef' && key !== 'answer') || !this.canonical(grade.questionRef, 'question') || !this.bounded(grade.answer, 20000)) throw new LearningCoreError('invalid_state', '题目选择快照损坏'); return { questionRef: grade.questionRef as string, answer: grade.answer as string } }
+  private canonical(value: unknown, prefix: string) { return readCanonicalNumericLearningRef(value, prefix) !== null }
+}
+
+/** Internal adapter: the only review write path performs a live admin-role check. */
+export class PrismaQuestionReviewOwner implements QuestionReviewOwner {
+  constructor(private readonly supply: PrismaQuestionSupply) {}
+  review(command: ReviewQuestionCommand) { return this.supply.reviewInternal(command) }
+}
+
+/** Only LearningUnit-internal handlers receive this provider. */
+export class PrismaQuestionSelectionGrader implements QuestionSelectionGrader {
+  constructor(private readonly store: Pick<QuestionSupplyStore, 'questionSelectionDecision'>) {}
+
+  async grade(request: Parameters<QuestionSelectionGrader['grade']>[0]) {
+    if (!/^question-selection:[a-f0-9]{40}$/.test(request.selectionRef) || !Array.isArray(request.responses)) throw new LearningCoreError('invalid_command', '题目判分请求格式错误')
+    const decision = await this.store.questionSelectionDecision.findUnique({ where: { selectionRef: request.selectionRef } })
+    if (!decision) throw new LearningCoreError('not_found', '题目选择不存在')
+    const snapshot = decision.snapshot as StoredSnapshot
+    if (!Array.isArray(snapshot?.grades) || snapshot.grades.length === 0 || request.responses.length !== snapshot.grades.length || new Set(request.responses.map(item => item.questionRef)).size !== request.responses.length) {
+      throw new LearningCoreError('invalid_command', '题目判分输入不完整')
+    }
+    const answers = new Map(snapshot.grades.map(item => [item.questionRef, item.answer]))
+    return request.responses.map(item => {
+      const expected = answers.get(item.questionRef)
+      if (expected === undefined || typeof item.answer !== 'string') throw new LearningCoreError('invalid_command', '题目判分输入不匹配')
+      return { questionRef: item.questionRef, correct: item.answer.trim() === expected.trim() }
+    })
+  }
+}

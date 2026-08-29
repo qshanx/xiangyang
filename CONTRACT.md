@@ -690,6 +690,12 @@ interface ContentSupply {
 
 ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、Embedding、存储或 ORM 细节变成公共契约；这些实现可以替换而不要求调用 Module 修改。
 
+## #31 Reviewed QuestionSupply 内部契约
+
+- `QUESTION_SUPPLY.select` 当前只接受学生本人、稳定 chapter/primary knowledge-point 引用、目标难度、用途、排除集和业务幂等键；教师选择必须等待具备 learner/course 授权证明的后续内部用例，不能凭 teacher ref 放行。
+- 生产选择只使用 approved、启用、来源/主知识点/章节/难度/答案/讲解完整且具备可判分客观结构的题目。选择决定按 learner + business key 持久化，重放返回同一安全快照；同键异输入为 `idempotency_conflict`。
+- 公开 selection 只含题面、选项、stable question/snapshot refs 与 snapshot hash，不含 correctAnswer、analysis 或私有判分材料；持久快照按字段白名单重建并拒绝任何额外敏感字段。`QuestionSelectionGrader` 与审核 `QuestionReviewOwner` 均仅为 LearningUnit/管理端内部注入，绝不从根 `public/v1` 导出；审核会重验在用 `admin_super` 身份、expected review version 与 `(adminRef, idempotencyKey)` 收据。
+
 ## #23 教师任务 V2 HTTP 登记（后端已实现，默认关闭）
 
 以下 14 条是冻结并已注册的 V2 路由面；数字 ID 只在 Adapter 转为稳定 ref，命令必须带 request/idempotency/correlation，查询必须带 request/correlation。它们不是“生产已启用”的声明：全部 V2 路由均受 `TEACHER_INTERVENTION_V2_MODE` 门禁，默认/非法值 `off` 返回 `feature_disabled`（HTTP 404）；`shadow` 只允许服务端 `TEACHER_INTERVENTION_V2_SHADOW_ALLOWLIST` 内 actor，`enabled` 才允许所有已授权 actor。

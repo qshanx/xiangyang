@@ -10,12 +10,15 @@ import { PrismaTeacherAssignableContentSource } from './adapters/prisma-teacher-
 import { PrismaTeacherTaskScopeResolver } from './adapters/prisma-teacher-task-scope-resolver'
 import { TeacherAssignableCursorCodec } from './implementation/teacher-assignable-cursor'
 import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
+import { PrismaQuestionReviewOwner, PrismaQuestionSelectionGrader, PrismaQuestionSupply } from './adapters/prisma-question-supply'
+import { QUESTION_SELECTION_GRADER } from './implementation/question-selection-grader'
+import { QUESTION_REVIEW_OWNER } from './implementation/question-review-owner'
 import { CONTENT_ACCESS, type ContentAccess } from './implementation/content-access'
 import {
   LEARNING_ROUND_CONTENT,
   PrismaLearningRoundContentSupply,
 } from './implementation/learning-round-content'
-import { CONTENT_CATALOG, CONTENT_SUPPLY } from './public/v1'
+import { CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY } from './public/v1'
 import { LearningAccessNestModule } from '../access/learning-access.nest-module'
 import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
 
@@ -61,12 +64,15 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
       ),
       inject: ['PRISMA', CONTENT_ACCESS, LEARNING_ACCESS],
     },
+    { provide: QUESTION_SUPPLY, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
+    { provide: QUESTION_SELECTION_GRADER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSelectionGrader(prisma as any), inject: ['PRISMA'] },
+    { provide: QUESTION_REVIEW_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionReviewOwner(new PrismaQuestionSupply(prisma as any)), inject: ['PRISMA'] },
     {
       provide: LEARNING_ROUND_CONTENT,
       useFactory: (prisma: PrismaClient, access: ContentAccess) => new PrismaLearningRoundContentSupply(prisma as any, access),
       inject: ['PRISMA', CONTENT_ACCESS],
     },
   ],
-  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, LEARNING_ROUND_CONTENT],
+  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY, QUESTION_SELECTION_GRADER, QUESTION_REVIEW_OWNER, LEARNING_ROUND_CONTENT],
 })
 export class ContentSupplyNestModule {}

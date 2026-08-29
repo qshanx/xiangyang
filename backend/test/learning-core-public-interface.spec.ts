@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
   CONTENT_CATALOG,
   CONTENT_SUPPLY,
+  QUESTION_SUPPLY,
   INTERVENTION,
   LEARNING_ACCESS,
   LEARNING_EVIDENCE_READER,
@@ -18,6 +19,7 @@ import {
   WRONG_QUESTION_BOOK,
   type ContentCatalog,
   type ContentSupply,
+  type QuestionSupply,
   type Intervention,
   type LearningAccess,
   type LearningEvidenceReader,
@@ -38,6 +40,7 @@ test('future Modules consume all reusable learning capabilities through one publ
     LEARNING_ACCESS,
     CONTENT_CATALOG,
     CONTENT_SUPPLY,
+    QUESTION_SUPPLY,
     LEARNING_EVIDENCE_READER,
     LEARNING_EVENTS,
     LEARNING_CALENDAR_POLICY,
@@ -48,12 +51,12 @@ test('future Modules consume all reusable learning capabilities through one publ
     WRONG_QUESTION_BOOK,
   ]
   const interfaces: Array<
-    LearningUnit | Intervention | LearningAccess | ContentCatalog | ContentSupply | LearningEvidenceReader
+    LearningUnit | Intervention | LearningAccess | ContentCatalog | ContentSupply | QuestionSupply | LearningEvidenceReader
       | LearningEvents | LearningProjection | WrongQuestionBook
       | LearnerCourseJourney | LearnerCourseProgress | LearningPlan | LearningCalendarPolicy
   > = []
 
-  assert.equal(tokens.length, 13)
+  assert.equal(tokens.length, 14)
   assert.deepEqual(interfaces, [])
 })
 
@@ -240,6 +243,13 @@ test('the public LearningUnit Interface does not expose implementation ports', (
   ]) {
     assert.doesNotMatch(source, new RegExp(`interface ${internalPort}`))
   }
+})
+
+test('QuestionSupply keeps its grading capability out of the root public Interface', () => {
+  const source = readFileSync(join(process.cwd(), 'src/learning-core/content/public/v1/question-supply.interface.ts'), 'utf8')
+  const root = readFileSync(join(process.cwd(), 'src/learning-core/public/v1/index.ts'), 'utf8')
+  assert.doesNotMatch(source, /correctAnswer|grader|grade\(|review\(/i)
+  assert.doesNotMatch(root, /QUESTION_SELECTION_GRADER|QuestionSelectionGrader|QUESTION_REVIEW_OWNER|QuestionReviewOwner/)
 })
 
 test('learning rounds consume owner facts through narrow internal ports only', () => {
