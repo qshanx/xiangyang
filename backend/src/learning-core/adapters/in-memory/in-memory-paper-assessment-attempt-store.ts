@@ -116,6 +116,7 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
       throw new LearningCoreError('invalid_state', '试卷三题选择已失效，请重新选择')
     }
     if (attempt.confirmation) {
+      if (attempt.reviewedRecovery?.phase === 'terminal_failed') throw new LearningCoreError('invalid_state', '试卷安全确认恢复已终止，请重新选择后提交')
       if (attempt.confirmation.idempotencyKey !== request.idempotencyKey || attempt.confirmation.payloadHash !== request.payloadHash
         || attempt.confirmation.confirmedByRef !== request.confirmedByRef) {
         throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
@@ -123,13 +124,91 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
       return this.copy(attempt)
     }
     attempt.confirmation = { state: 'claimed', idempotencyKey: request.idempotencyKey, payloadHash: request.payloadHash, confirmedByRef: request.confirmedByRef, outcome: undefined as any }
+    attempt.reviewedRecovery = {
+      phase: 'validated', attempts: 0, retryAt: new Date(Date.parse(request.claimedAt) + 30_000).toISOString(),
+      context: { ...request.context },
+    }
     return this.copy(attempt)
   }
 
   async finalizeConfirmation(request: Parameters<PaperAssessmentAttemptStore['finalizeConfirmation']>[0]) {
     const attempt = this.require(request.attemptRef)
     if (!attempt.confirmation || attempt.confirmation.idempotencyKey !== request.idempotencyKey || attempt.confirmation.payloadHash !== request.payloadHash) throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
+    if (attempt.reviewedRecovery && attempt.reviewedRecovery.phase !== 'micro_assessment_committed') throw new LearningCoreError('invalid_state', '试卷安全确认尚未提交')
     attempt.confirmation = { ...attempt.confirmation, state: 'confirmed', outcome: request.outcome }
+    if (attempt.reviewedRecovery) attempt.reviewedRecovery = { ...attempt.reviewedRecovery, lease: undefined }
+    return this.copy(attempt)
+  }
+
+  async listRecoverableReviewedConfirmations(request: Parameters<PaperAssessmentAttemptStore['listRecoverableReviewedConfirmations']>[0]) {
+    return [...this.attempts.values()]
+      .filter(attempt => this.recoverable(attempt, request.now))
+      .slice(0, request.limit)
+      .map(attempt => this.copy(attempt))
+  }
+
+  async claimReviewedRecoveryLease(request: Parameters<PaperAssessmentAttemptStore['claimReviewedRecoveryLease']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    if (!this.recoverable(attempt, request.now)) return undefined
+    const recovery = attempt.reviewedRecovery!
+    attempt.reviewedRecovery = {
+      ...recovery,
+      attempts: recovery.attempts + 1,
+      lease: { workerRef: request.workerRef, leaseUntil: request.leaseUntil },
+    }
+    return this.copy(attempt)
+  }
+
+  async renewReviewedRecoveryLease(request: Parameters<PaperAssessmentAttemptStore['renewReviewedRecoveryLease']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    if (!this.ownsLiveLease(attempt, request.workerRef, request.leaseUntil, request.now)) return undefined
+    attempt.reviewedRecovery = { ...attempt.reviewedRecovery!, lease: { workerRef: request.workerRef, leaseUntil: request.renewedLeaseUntil } }
+    return this.copy(attempt)
+  }
+
+  async commitReviewedMicroAssessment(request: Parameters<PaperAssessmentAttemptStore['commitReviewedMicroAssessment']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    const recovery = attempt.reviewedRecovery
+    if (!recovery || recovery.phase !== 'validated' || attempt.confirmation?.state !== 'claimed'
+      || attempt.confirmation.idempotencyKey !== request.idempotencyKey || attempt.confirmation.payloadHash !== request.payloadHash
+      || (recovery.lease && (!request.workerRef || !request.leaseUntil || !this.ownsLiveLease(attempt, request.workerRef, request.leaseUntil, request.now)))) {
+      throw new LearningCoreError('invalid_state', '试卷确认恢复状态已变化')
+    }
+    attempt.reviewedRecovery = {
+      ...recovery,
+      phase: 'micro_assessment_committed',
+      microAssessment: { outcome: request.outcome, outcomeHash: request.outcomeHash, ...(request.outcomeRef ? { outcomeRef: request.outcomeRef } : {}) },
+    }
+    return this.copy(attempt)
+  }
+
+  async releaseReviewedPreCommit(request: Parameters<PaperAssessmentAttemptStore['releaseReviewedPreCommit']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    if (!attempt.reviewedRecovery || attempt.reviewedRecovery.phase !== 'validated'
+      || !this.ownsLiveLease(attempt, request.workerRef, request.leaseUntil, request.now)) return
+    delete attempt.confirmation
+    delete attempt.reviewedRecovery
+  }
+
+  async retryReviewedRecovery(request: Parameters<PaperAssessmentAttemptStore['retryReviewedRecovery']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    if (!this.ownsLiveLease(attempt, request.workerRef, request.leaseUntil, request.now)) return
+    const recovery = attempt.reviewedRecovery!
+    attempt.reviewedRecovery = request.terminal || recovery.attempts >= request.maxAttempts
+      ? { ...recovery, phase: 'terminal_failed', lease: undefined }
+      : { ...recovery, retryAt: request.retryAt, lease: undefined }
+  }
+
+  async finalizeReviewedRecovery(request: Parameters<PaperAssessmentAttemptStore['finalizeReviewedRecovery']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    if (!this.ownsLiveLease(attempt, request.workerRef, request.leaseUntil, request.now)
+      || attempt.confirmation?.idempotencyKey !== request.idempotencyKey
+      || attempt.confirmation.payloadHash !== request.payloadHash
+      || attempt.reviewedRecovery?.phase !== 'micro_assessment_committed') {
+      throw new LearningCoreError('invalid_state', '试卷确认恢复租约已失效')
+    }
+    attempt.confirmation = { ...attempt.confirmation, state: 'confirmed', outcome: attempt.reviewedRecovery.microAssessment!.outcome }
+    attempt.reviewedRecovery = { ...attempt.reviewedRecovery!, lease: undefined }
     return this.copy(attempt)
   }
 
@@ -141,5 +220,23 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
 
   private copy(attempt: PaperAssessmentAttempt): PaperAssessmentAttempt {
     return JSON.parse(JSON.stringify(attempt)) as PaperAssessmentAttempt
+  }
+
+  private recoverable(attempt: PaperAssessmentAttempt, now: string): boolean {
+    const recovery = attempt.reviewedRecovery
+    return attempt.confirmation?.state === 'claimed'
+      && Boolean(attempt.reviewedSelection)
+      && Boolean(recovery)
+      && recovery!.phase !== 'terminal_failed'
+      && recovery!.retryAt <= now
+      && (!recovery!.lease || recovery!.lease.leaseUntil <= now)
+  }
+
+  private ownsLiveLease(attempt: PaperAssessmentAttempt, workerRef: string, leaseUntil: string, now: string): boolean {
+    const recovery = attempt.reviewedRecovery
+    return attempt.confirmation?.state === 'claimed'
+      && recovery?.lease?.workerRef === workerRef
+      && recovery.lease.leaseUntil === leaseUntil
+      && now < leaseUntil
   }
 }

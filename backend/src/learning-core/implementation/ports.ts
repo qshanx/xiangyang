@@ -71,6 +71,19 @@ export type PaperAssessmentAttempt = {
     confirmedByRef: string
     outcome?: import('../public/v1').MicroAssessmentOutcome
   }
+  /** Private durable recovery receipt for a reviewed confirmation that has already been claimed. */
+  reviewedRecovery?: {
+    phase: 'validated' | 'micro_assessment_committed' | 'terminal_failed'
+    attempts: number
+    retryAt: string
+    context: CommandContext
+    microAssessment?: {
+      outcome: import('../public/v1').MicroAssessmentOutcome
+      outcomeHash: string
+      outcomeRef?: string
+    }
+    lease?: { workerRef: string; leaseUntil: string }
+  }
 }
 
 export interface PaperAssessmentAttemptStore {
@@ -115,8 +128,23 @@ export interface PaperAssessmentAttemptStore {
     idempotencyKey: string
     payloadHash: string
     confirmedByRef: string
+    context: CommandContext
+    claimedAt: string
   }): Promise<PaperAssessmentAttempt>
   finalizeConfirmation(request: { attemptRef: string; idempotencyKey: string; payloadHash: string; outcome: import('../public/v1').MicroAssessmentOutcome }): Promise<PaperAssessmentAttempt>
+  /** Private worker operations; no role HTTP adapter may call these. */
+  listRecoverableReviewedConfirmations(request: { now: string; limit: number }): Promise<PaperAssessmentAttempt[]>
+  claimReviewedRecoveryLease(request: { attemptRef: string; workerRef: string; now: string; leaseUntil: string }): Promise<PaperAssessmentAttempt | undefined>
+  renewReviewedRecoveryLease(request: { attemptRef: string; workerRef: string; now: string; leaseUntil: string; renewedLeaseUntil: string }): Promise<PaperAssessmentAttempt | undefined>
+  commitReviewedMicroAssessment(request: { attemptRef: string; idempotencyKey: string; payloadHash: string; outcome: import('../public/v1').MicroAssessmentOutcome; outcomeHash: string; outcomeRef?: string; workerRef?: string; leaseUntil?: string; now: string }): Promise<PaperAssessmentAttempt>
+  releaseReviewedPreCommit(request: { attemptRef: string; workerRef: string; leaseUntil: string; now: string }): Promise<void>
+  retryReviewedRecovery(request: { attemptRef: string; workerRef: string; leaseUntil: string; now: string; retryAt: string; maxAttempts: number; terminal: boolean }): Promise<void>
+  finalizeReviewedRecovery(request: { attemptRef: string; idempotencyKey: string; payloadHash: string; workerRef: string; leaseUntil: string; now: string }): Promise<PaperAssessmentAttempt>
+}
+
+/** Private evidence receipt reader. It is deliberately not part of root public/v1. */
+export interface PaperAssessmentConfirmationReceiptReader {
+  findReviewedConfirmation(input: { learnerRef: string; unitRef: string; attemptRef: string; idempotencyKey: string }): Promise<{ outcome: import('../public/v1').MicroAssessmentOutcome; outcomeRef?: string } | undefined>
 }
 
 export type CorrectionAttemptRequest = {

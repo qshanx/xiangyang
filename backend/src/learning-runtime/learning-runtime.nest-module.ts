@@ -33,6 +33,9 @@ import { createPrismaSpacedRetestQuestionSource } from '../learning-core/adapter
 import { createPrismaReinforcementPracticeSource } from '../learning-core/adapters/prisma/prisma-reinforcement-practice-source'
 import { ReinforcementPracticeHandler } from '../learning-core/implementation/reinforcement-practice-handler'
 import { PaperAssessmentHandler } from '../learning-core/implementation/paper-assessment-handler'
+import { PaperAssessmentRecoveryPump } from '../learning-core/implementation/paper-assessment-recovery-pump'
+import { PaperAssessmentConfirmationEvidenceReader } from '../learning-core/implementation/paper-assessment-confirmation-receipt-reader'
+import { PaperAssessmentRecoveryNestPump } from '../learning-core/adapters/nest/paper-assessment-recovery-pump'
 import { PrismaPaperAssessmentAttemptStore } from '../learning-core/adapters/prisma/prisma-paper-assessment-attempt-store'
 import { PrismaPaperAssessmentAccess } from '../learning-core/adapters/prisma/prisma-paper-assessment-access'
 import { UnavailablePaperAssessmentOcr } from '../learning-core/adapters/ocr/unavailable-paper-assessment-ocr'
@@ -54,6 +57,22 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
 @Module({
   imports: [StudentModule, StudentV2Module, LearningCoreNestModule, RagModule],
   providers: [
+    {
+      provide: PaperAssessmentRecoveryPump,
+      useFactory: (
+        evidence: PrismaLearningEvidenceAdapter,
+        prisma: PrismaClient,
+      ) => {
+        const attempts = new PrismaPaperAssessmentAttemptStore(prisma as any)
+        return new PaperAssessmentRecoveryPump(attempts, new PaperAssessmentConfirmationEvidenceReader(evidence))
+      },
+      inject: [LEARNING_EVIDENCE, 'PRISMA'],
+    },
+    {
+      provide: PaperAssessmentRecoveryNestPump,
+      useFactory: (recovery: PaperAssessmentRecoveryPump) => new PaperAssessmentRecoveryNestPump(recovery),
+      inject: [PaperAssessmentRecoveryPump],
+    },
     {
       provide: LEARNING_UNIT,
       useFactory: (

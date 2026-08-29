@@ -117,6 +117,7 @@ test('Prisma reviewed claim CAS binds selection_ready and the exact candidate sn
     state: 'selection_ready',
     ocrCandidates: { candidates: [{ candidateRef: 'ocr-candidate:1', text: '题目' }], candidateVersion: 2, candidateReviewReceipts: [], reviewedSelection: selection },
   })
+  const originalSnapshot = structuredClone(persisted.ocrCandidates)
   let capturedWhere: any
   const store = new PrismaPaperAssessmentAttemptStore({
     paperAssessmentAttempt: {
@@ -129,9 +130,46 @@ test('Prisma reviewed claim CAS binds selection_ready and the exact candidate sn
   await store.claimReviewedConfirmation({
     attemptRef: 'paper-assessment:1', expectedCandidateVersion: 2, expectedReviewedSelection: selection,
     idempotencyKey: 'reviewed-claim', payloadHash: 'a'.repeat(64), confirmedByRef: 'student:8',
+    context: { requestId: 'reviewed-claim', idempotencyKey: 'reviewed-claim', correlationId: 'paper', occurredAt: '2026-08-29T00:00:00.000Z' }, claimedAt: '2026-08-29T00:00:00.000Z',
   })
   assert.deepEqual(capturedWhere, {
     id: 1, state: 'selection_ready', confirmationIdempotencyKey: null,
-    ocrCandidates: { equals: persisted.ocrCandidates },
+    ocrCandidates: { equals: originalSnapshot },
+  })
+})
+
+test('Prisma reviewed recovery lease CAS binds the exact claimed snapshot', async () => {
+  const selection = {
+    selectionRef: `question-selection:${'b'.repeat(40)}`,
+    responses: [{ candidateRef: 'ocr-candidate:1', questionRef: 'question:1', answer: 'A' }],
+    knowledgePointRefs: ['knowledge-point:3'], candidateVersion: 1,
+  }
+  const context = { requestId: 'recover', idempotencyKey: 'recover', correlationId: 'paper', occurredAt: '2026-08-29T00:00:00.000Z' }
+  const persisted = Object.assign(row(), {
+    state: 'selection_ready',
+    confirmationIdempotencyKey: 'reviewed-confirm', confirmationPayloadHash: 'c'.repeat(64), confirmationState: 'claimed', confirmedByRef: 'student:8',
+    ocrCandidates: {
+      candidates: [{ candidateRef: 'ocr-candidate:1', text: '题目' }], candidateVersion: 1, candidateReviewReceipts: [], reviewedSelection: selection,
+      reviewedRecovery: { phase: 'validated', attempts: 0, retryAt: '2026-08-29T00:00:30.000Z', context },
+    },
+  })
+  const originalSnapshot = structuredClone(persisted.ocrCandidates)
+  let capturedWhere: any
+  const store = new PrismaPaperAssessmentAttemptStore({
+    paperAssessmentAttempt: {
+      findUnique: async () => ({ ...persisted }),
+      create: async () => persisted,
+      update: async () => persisted,
+      updateMany: async ({ where, data }: any) => { capturedWhere = where; Object.assign(persisted, data); return { count: 1 } },
+    },
+  })
+  const leased = await store.claimReviewedRecoveryLease({
+    attemptRef: 'paper-assessment:1', workerRef: 'worker:a', now: '2026-08-29T00:00:30.000Z', leaseUntil: '2026-08-29T00:01:00.000Z',
+  })
+  assert.equal(leased!.reviewedRecovery!.lease!.workerRef, 'worker:a')
+  assert.deepEqual(capturedWhere, {
+    id: 1, state: 'selection_ready', confirmationState: 'claimed',
+    confirmationIdempotencyKey: 'reviewed-confirm', confirmationPayloadHash: 'c'.repeat(64),
+    ocrCandidates: { equals: originalSnapshot },
   })
 })
