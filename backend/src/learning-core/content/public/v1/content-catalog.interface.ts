@@ -24,6 +24,10 @@ export type LearnerMaterialCatalogQuery = {
 }
 
 export type LearnerMaterialCatalog = {
+  subjects: Array<{
+    subjectRef: string
+    name: string
+  }>
   materials: Array<{
     contentRef: string
     title: string
