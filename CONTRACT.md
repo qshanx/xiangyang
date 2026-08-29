@@ -142,7 +142,7 @@
 - 审计只允许三种 exact schema：资料成功 `self_account_profile_updated/{ changedFields }`，改密成功 `self_account_password_changed/{ passwordChanged: true }`，Module 拒绝 `self_account_request_rejected/{ reasonCode }`；固定 actor/target 为本人、`auditType=identity_self_account`、`targetType=user_account`，合法 IPv4/IPv6 才写 IP。姓名、手机号、密码、hash、tokenVersion、未知字段、原始 body 和 request/correlation metadata 一律省略。
 - 失败 envelope 的稳定语义为：认证无效 401 `auth_session_invalid`；认证依赖不可用 503 `auth_unavailable`；非 parent activeRole 403 `active_role_forbidden`；Module 请求无效 400 `account_invalid_request`；旧密码无效 401 `account_invalid_credentials`；角色/账号复核失败 403 `account_forbidden`；账户依赖或审计不可用 503 `account_unavailable`。稳定 message 分别为“登录状态已失效，请重新登录 / 认证服务暂不可用 / 当前角色无权访问 / 账户资料请求无效 / 账户凭据无效 / 当前角色无权管理账户 / 账户服务暂不可用”。
 
-### 当前学生本人账户读取契约：`GET /api/student/account`
+### 当前学生本人账户契约：`/api/student/account`
 
 仅接受 access Token 已确认 `activeRole=student` 的当前本人；无 body、无 query 或目标用户标识，响应 `Cache-Control: private, no-store`。`data` 严格为 `{ username, name, maskedPhone, accountStateVersion, capabilities, enrollment }`：`capabilities` 固定为显示名/改密可用、手机号/学籍不可编辑；`accountStateVersion` 为不透明版本串。`enrollment` 只可能是：
 
@@ -151,6 +151,13 @@
 - `unavailable`：仅 `grade_reference_invalid` / `student_enrollment_temporarily_unavailable`，不回传旧年级字段或猜测值。
 
 服务端每次同时复核启用账号、student 角色和 trusted activeRole；不得返回裸 gradeId、User ID、角色、tokenVersion、完整手机号或 StudentProfile 原行。
+
+| Method | Path | 请求 | `data` payload / 语义 |
+|---|---|---|---|
+| GET | `/account` | 无 body、空 query | 当前学生的安全账户投影，响应 `Cache-Control: private, no-store`。 |
+| PATCH | `/account` | 严格 `{ schemaVersion: 1, displayName, expectedAccountStateVersion }`，必须传 1–100 字符 `Idempotency-Key` | 仅修改当前学生的 `User.name`。显示姓名 NFC 归一化并 trim 后为 1–100 个 Unicode 字符，且不含控制字符；不能修改 phone、grade、school、learningGoal 或其他资料。成功仅返回 `{ accountStateVersion }` 并 `private, no-store`。同 key 同输入重放持久结果，异输入为 409 `idempotency_conflict`；首次请求的账户版本陈旧为 409 `account_version_conflict`。无变化也持久化 replay 结果。|
+
+学生显示姓名写入按 `User → student UserRole` 锁序，在同一事务中先检查当前用户的幂等回执，再校验 `expectedAccountStateVersion`，只在有变化时更新 User 和写入脱敏 `self_account_profile_updated/{ changedFields:['name'] }` 审计；回执不保存姓名或原始 body，仅保存命令种类、指纹、处置、结果版本和 30 天过期时间。此 CAS/幂等保证只覆盖学生 canonical 写端；既有 parent 资料写端尚未升级到相同协议。
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|

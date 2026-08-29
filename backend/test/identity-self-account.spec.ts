@@ -27,6 +27,7 @@ const user = {
 function createPrisma(options: { authorized?: boolean; password?: string; status?: number; auditFailure?: boolean } = {}) {
   const audits: any[] = []
   const writes: any[] = []
+  const receipts: any[] = []
   const operations: string[] = []
   const currentUser = { ...user, password: options.password ?? user.password, status: options.status ?? user.status }
   const tx = {
@@ -39,8 +40,17 @@ function createPrisma(options: { authorized?: boolean; password?: string; status
       findUnique: async () => ({ ...currentUser }),
       update: async (args: any) => {
         writes.push(args.data)
+        if (typeof args.data.name === 'string') {
+          currentUser.name = args.data.name
+          currentUser.updatedAt = new Date('2026-08-03T00:00:00.000Z')
+        }
         return { ...currentUser, ...args.data }
       },
+    },
+    identityAccountMutationReceipt: {
+      findUnique: async ({ where }: any) => receipts.find(receipt => receipt.userId === where.userId_idempotencyKey.userId && receipt.idempotencyKey === where.userId_idempotencyKey.idempotencyKey) ?? null,
+      create: async ({ data }: any) => { receipts.push({ id: receipts.length + 1, createdAt: new Date('2026-08-02T00:00:00.000Z'), ...data }); return receipts[receipts.length - 1] },
+      delete: async ({ where }: any) => { const index = receipts.findIndex(receipt => receipt.userId === where.userId_idempotencyKey.userId && receipt.idempotencyKey === where.userId_idempotencyKey.idempotencyKey); if (index >= 0) receipts.splice(index, 1) },
     },
     auditLog: { create: async (args: any) => {
       if (options.auditFailure) throw new Error('audit unavailable')
@@ -51,13 +61,20 @@ function createPrisma(options: { authorized?: boolean; password?: string; status
   return {
     audits,
     writes,
+    receipts,
     operations,
     $transaction: async (callback: (inner: typeof tx) => unknown) => {
       const writeCount = writes.length
       const auditCount = audits.length
+      const receiptCount = receipts.length
+      const name = currentUser.name
+      const updatedAt = currentUser.updatedAt
       try { return await callback(tx) } catch (error) {
         writes.length = writeCount
         audits.length = auditCount
+        receipts.length = receiptCount
+        currentUser.name = name
+        currentUser.updatedAt = updatedAt
         throw error
       }
     },
@@ -180,6 +197,61 @@ test('student password change rejects an invalid old password without updating t
   )
   assert.deepEqual(prisma.writes, [])
   assert.deepEqual(prisma.audits.map(item => item.afterValue), [{ reasonCode: 'invalid_credentials' }])
+})
+
+test('student display-name canonical write normalizes, CASes, and replays its non-PII receipt', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+  const studentActor = { userId: 7, activeRole: 'student' as const }
+  const initial = await service.readStudentSelfAccount(studentActor, audit)
+  const payload = { schemaVersion: 1, displayName: '  e\u0301  ', expectedAccountStateVersion: initial.accountStateVersion }
+
+  const first = await service.updateStudentDisplayName(studentActor, payload, 'display-name-1', audit)
+  const replay = await service.updateStudentDisplayName(studentActor, payload, 'display-name-1', audit)
+
+  assert.equal(prisma.writes.length, 1)
+  assert.deepEqual(prisma.writes[0], { name: 'é' })
+  assert.equal(prisma.receipts.length, 1)
+  assert.equal(prisma.receipts[0].disposition, 'updated')
+  assert.equal(prisma.receipts[0].resultStateVersion, first.accountStateVersion)
+  assert.deepEqual(replay, first)
+  assert.equal(prisma.receipts[0].fingerprint.includes('é'), false)
+  await assert.rejects(
+    service.updateStudentDisplayName(studentActor, { ...payload, displayName: '另一个名字' }, 'display-name-1', audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'idempotency_conflict',
+  )
+  await assert.rejects(
+    service.updateStudentDisplayName(studentActor, { ...payload, displayName: '陈旧版本' }, 'display-name-2', audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_version_conflict',
+  )
+})
+
+test('student display-name no-op persists a replay result without writing User or audit data', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+  const studentActor = { userId: 7, activeRole: 'student' as const }
+  const initial = await service.readStudentSelfAccount(studentActor, audit)
+
+  const result = await service.updateStudentDisplayName(studentActor, { schemaVersion: 1, displayName: '  原姓名 ', expectedAccountStateVersion: initial.accountStateVersion }, 'display-name-noop', audit)
+
+  assert.deepEqual(prisma.writes, [])
+  assert.deepEqual(prisma.audits, [])
+  assert.equal(prisma.receipts.length, 1)
+  assert.equal(prisma.receipts[0].disposition, 'noop')
+  assert.equal(result.accountStateVersion, initial.accountStateVersion)
+})
+
+test('student display-name controller requires idempotency and maps canonical conflicts', async () => {
+  const request = { user: { id: 7 }, ip: '127.0.0.1', headers: {} }
+  const controller = new StudentSelfAccountController({
+    updateStudentDisplayName: async () => { throw new SelfAccountError('account_version_conflict') },
+  } as any)
+
+  await assert.rejects(controller.updateDisplayName(request, {}, undefined, { schemaVersion: 1 }, { setHeader: () => undefined }))
+  await assert.rejects(
+    controller.updateDisplayName(request, {}, 'display-name-3', { schemaVersion: 1, displayName: '新姓名', expectedAccountStateVersion: 'A'.repeat(43) }, { setHeader: () => undefined }),
+    (error: unknown) => error instanceof Error && (error as any).getStatus() === 409 && (error as any).getResponse().code === 'account_version_conflict',
+  )
 })
 
 test('canonical and legacy student password routes delegate to the same Identity writer', async () => {
