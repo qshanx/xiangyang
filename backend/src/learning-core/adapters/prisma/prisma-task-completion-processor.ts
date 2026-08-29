@@ -329,6 +329,13 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
       limit: 2,
     })
     if (schedules.records.length === 0) {
+      if (task.sourceType === 'reinforcement_practice') {
+        if (!request.context.causationId) throw new LearningCoreError('invalid_state', '强化任务缺少三题复测因果引用')
+        const rechecks = await evidence.query({ learnerRef: request.learnerRef, evidenceRefs: [request.context.causationId], behaviorTypes: ['reinforcement_recheck_submitted'], limit: 1 })
+        const recheck = rechecks.records.find(record => record.behaviorType === 'reinforcement_recheck_submitted' && record.evidenceRef === request.context.causationId && record.correlationId === request.context.correlationId && (record.evidence?.refs || []).includes(request.taskRef))
+        const schedules = recheck ? await evidence.query({ learnerRef: request.learnerRef, behaviorTypes: ['retest_scheduled'], sourceRef: recheck.source.ref, limit: 2 }) : { records: [] }
+        if (!recheck || schedules.records.length !== 1 || !(schedules.records[0].evidence?.refs || []).includes(request.taskRef) || (schedules.records[0].evidence?.refs || [])[1] !== recheck.evidence?.refs?.[0]) throw new LearningCoreError('invalid_state', '强化任务必须由同一周期三题复测事实完成')
+      }
       if (task.sourceType === 'spaced_retest') {
         throw new LearningCoreError('invalid_state', '复测任务尚未完成可信周期绑定')
       }
@@ -347,6 +354,16 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
         || schedule.causationId !== expectedInitialMasteryRef
         || !(schedule.evidence?.refs || []).includes(expectedInitialMasteryRef))) {
       throw new LearningCoreError('invalid_state', '复测任务与初步掌握周期不一致')
+    }
+    if (task.sourceType === 'reinforcement_retest') {
+      if (!request.context.causationId) throw new LearningCoreError('invalid_state', '强化复测任务缺少提交因果引用')
+      const rechecks = await evidence.query({ learnerRef: request.learnerRef, evidenceRefs: [request.context.causationId], behaviorTypes: ['reinforcement_recheck_submitted'], sourceRef: request.taskRef, limit: 1 })
+      const recheck = rechecks.records.find(record => record.behaviorType === 'reinforcement_recheck_submitted'
+        && record.evidenceRef === request.context.causationId
+        && record.correlationId === request.context.correlationId)
+      if (!recheck) throw new LearningCoreError('invalid_state', '强化复测任务必须由三题复测事实完成')
+      if ((schedule.evidence?.refs || [])[1] !== recheck.evidence?.refs?.[0] || (schedule.evidence?.refs || [])[2] !== recheck.evidence?.refs?.[1]) throw new LearningCoreError('invalid_state', '强化复测与题目周期不一致')
+      return schedule
     }
     const submissions = await evidence.query({
       learnerRef: request.learnerRef,

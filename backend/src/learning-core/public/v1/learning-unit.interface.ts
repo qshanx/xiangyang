@@ -351,6 +351,8 @@ export type ReinforcementCycleOutcome = {
   latestAt: string
   evidenceRefs: string[]
 }
+export type SubmitReinforcementRecheckCommand = SubmitReinforcementCycleCommand & { type: 'submit_reinforcement_recheck'; retestTaskRef: string }
+export type ReinforcementRecheckOutcome = { taskRef: string; retestTaskRef: string; selectionRef: string; correct: number; state: 'awaiting_teachback' | 'needs_reinforcement'; evidenceRefs: string[] }
 
 /**
  * AI 教练首版的结构化轮次。它是 LearningUnit 的公开用例，而不是聊天会话
@@ -713,6 +715,7 @@ export interface LearningUnit {
   execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome>
   execute(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>
   execute(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>
+  execute(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome>
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
