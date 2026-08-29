@@ -2,25 +2,29 @@ import type { TeachingReviewRosterSource } from '../../access/implementation/tea
 import { LearningCoreError } from '../../public/v1/errors'
 import type { ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewGenerateCommand, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../public/v1/class-teaching-review-api.interface'
 import type { ClassTeachingReviewJob, ClassTeachingReviewJobHandler, ClassTeachingReviewJobStore, ImmutableClassTeachingReview } from './class-teaching-review-job'
+import { requireClassTeachingReviewMode } from './class-teaching-review-mode'
 
 export class ClassTeachingReviewApiHandler implements ClassTeachingReviewApi {
   constructor(private readonly jobs: ClassTeachingReviewJobHandler, private readonly roster: TeachingReviewRosterSource, private readonly store: ClassTeachingReviewJobStore) {}
-  async generate(command: ClassTeachingReviewGenerateCommand) { return receipt(await this.jobs.dispatch(command)) }
-  async latest(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { await this.authorize(input); const review = await this.store.latestForClass(input.classRef); return review ? view(review) : null }
-  async history(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { await this.authorize(input); return (await this.store.history(input.classRef)).map(view) }
+  async generate(command: ClassTeachingReviewGenerateCommand) { this.requireEnabled(command.actor.actorId); return receipt(await this.jobs.dispatch(command)) }
+  async latest(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { this.requireEnabled(input.actor.actorId); await this.authorize(input); const review = await this.store.latestForClass(input.classRef); return review ? view(review) : null }
+  async history(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { this.requireEnabled(input.actor.actorId); await this.authorize(input); return (await this.store.history(input.classRef)).map(view) }
   async readJob(input: ClassTeachingReviewReadJobQuery) {
+    this.requireEnabled(input.actor.actorId)
     const job = await this.store.findJobByRef(input.jobRef)
     if (!job) throw hidden()
     await this.authorizeHidden({ actor: input.actor, classRef: job.roster.classRef, context: input.context })
     return receipt(job)
   }
   async readReview(input: ClassTeachingReviewDetailQuery) {
+    this.requireEnabled(input.actor.actorId)
     const review = await this.store.findReview(input.classRef, input.reviewRef)
     if (!review) throw hidden()
     await this.authorizeHidden(input)
     return view(review)
   }
   async readRevisions(input: ClassTeachingReviewDetailQuery) {
+    this.requireEnabled(input.actor.actorId)
     const review = await this.store.findReview(input.classRef, input.reviewRef)
     if (!review) throw hidden()
     await this.authorizeHidden(input)
@@ -28,6 +32,7 @@ export class ClassTeachingReviewApiHandler implements ClassTeachingReviewApi {
     if (!revisions.length) throw hidden()
     return revisions.map(view)
   }
+  private requireEnabled(actorRef: string) { requireClassTeachingReviewMode(actorRef) }
   private async authorize(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { await this.roster.captureAuthorizedClassRoster(input) }
   private async authorizeHidden(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) {
     try { await this.authorize(input) } catch (error: any) {

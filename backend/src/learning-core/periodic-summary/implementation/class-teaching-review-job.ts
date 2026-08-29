@@ -7,6 +7,7 @@ import type { PeriodicSummaryCalendarPolicy } from './periodic-summary-ports'
 import type { LearningCalendarPeriodSelector } from '../../plan/public/v1'
 import type { ClassTeachingReviewSelector } from '../public/v1/class-teaching-review-api.interface'
 import { CLASS_TEACHING_REVIEW_REDUCER_VERSION, reduceClassTeachingReview } from './class-teaching-review-reducer'
+import { canProcessClassTeachingReviewJob } from './class-teaching-review-mode'
 
 export type ClassTeachingReviewJobCommand = {
   actor: { actorId: string; role: 'teacher' }
@@ -120,6 +121,8 @@ export class ClassTeachingReviewJobHandler {
   }
 
   async process(jobRef: string, owner = `class-teaching-review-worker:${randomUUID()}`): Promise<void> {
+    const pending = await this.store.findJobByRef(jobRef)
+    if (!pending || !canProcessClassTeachingReviewJob(pending.teacherRef)) return
     let job = await this.store.claim({ jobRef, owner })
     if (!job) return
     try {

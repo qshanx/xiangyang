@@ -1,10 +1,17 @@
 import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import { ClassTeachingReviewApiHandler } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-api'
 import { reduceClassTeachingReview } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-reducer'
 import { TeacherClassTeachingReviewController } from '../src/teacher/teacher-class-teaching-review.controller'
 import { TeacherTeachingReviewJobController } from '../src/teacher/teacher-teaching-review-job.controller'
+
+const previousClassTeachingReviewMode = process.env.CLASS_TEACHING_REVIEW_MODE
+before(() => { process.env.CLASS_TEACHING_REVIEW_MODE = 'enabled' })
+after(() => {
+  if (previousClassTeachingReviewMode === undefined) delete process.env.CLASS_TEACHING_REVIEW_MODE
+  else process.env.CLASS_TEACHING_REVIEW_MODE = previousClassTeachingReviewMode
+})
 
 const cohortAtClose = { denominator: 4, completedEarly: 1, completedOnTime: 1, completedLateInPeriod: 0, pendingAtClose: 1, skipped: 1 }
 const effectAtClose = { denominator: 4, notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 1, verifiedEffective: 2, incompleteFollowUp: 1, notApplicable: 0, temporarilyUnavailable: 0 }
