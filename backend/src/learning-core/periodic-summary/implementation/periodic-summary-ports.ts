@@ -1,4 +1,5 @@
 import type { LearningEvidenceRecord } from '../../public/v1'
+import type { LearningCalendarPolicy } from '../../plan/public/v1'
 import type { SummaryGenerationStatus } from '../public/v1'
 
 export type PeriodicSummaryCalendarRange = {
@@ -9,10 +10,7 @@ export type PeriodicSummaryCalendarRange = {
   periodEnd: string
   localDayCount: number
 }
-
-export interface PeriodicSummaryCalendarPolicy {
-  range(input: { startDate: string; endDate: string }): Promise<PeriodicSummaryCalendarRange>
-}
+export type PeriodicSummaryCalendarPolicy = Pick<LearningCalendarPolicy, 'normalizeClosedPeriod'>
 
 export type EvidenceSnapshotPage = {
   records: LearningEvidenceRecord[]

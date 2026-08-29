@@ -23,6 +23,48 @@ export type LocalDateRangeBounds = {
   localDayCount: number
 }
 
+type LearningCalendarPeriodSelectorInput =
+  | { type: 'week'; anchorDate: string }
+  | { type: 'month'; yearMonth: string }
+  | { type: 'range'; startDate: string; endDate: string }
+
+/**
+ * Normalizes calendar-only selectors through the same strict Gregorian and
+ * local-midnight algorithm used by explicit date ranges. Closing a period is
+ * deliberately left to the policy handler, which owns the trusted clock.
+ */
+export function normalizeLearningCalendarPeriod(
+  selector: LearningCalendarPeriodSelectorInput,
+  timezone: string,
+): LocalDateRangeBounds {
+  if (!selector || typeof selector !== 'object' || Array.isArray(selector)) throw new LearningCalendarInputError()
+  if (selector.type === 'week' && hasOnlyKeys(selector, ['anchorDate', 'type']) && typeof selector.anchorDate === 'string') {
+    const anchor = parseLocalDate(selector.anchorDate)
+    const mondayOffset = (new Date(anchor.utc).getUTCDay() + 6) % 7
+    return localDateRangeBoundsUtc({
+      startDate: formatUtcDate(anchor.utc - mondayOffset * 24 * 60 * 60 * 1000),
+      endDate: formatUtcDate(anchor.utc + (6 - mondayOffset) * 24 * 60 * 60 * 1000),
+      timezone,
+    })
+  }
+  if (selector.type === 'month' && hasOnlyKeys(selector, ['type', 'yearMonth']) && typeof selector.yearMonth === 'string') {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(selector.yearMonth)
+    if (!match) throw new LearningCalendarInputError()
+    const first = parseLocalDate(`${selector.yearMonth}-01`)
+    const endUtc = Date.UTC(first.year, first.month, 0)
+    return localDateRangeBoundsUtc({
+      startDate: `${selector.yearMonth}-01`,
+      endDate: formatUtcDate(endUtc),
+      timezone,
+    })
+  }
+  if (selector.type === 'range' && hasOnlyKeys(selector, ['endDate', 'startDate', 'type'])
+    && typeof selector.startDate === 'string' && typeof selector.endDate === 'string') {
+    return localDateRangeBoundsUtc({ startDate: selector.startDate, endDate: selector.endDate, timezone })
+  }
+  throw new LearningCalendarInputError()
+}
+
 /**
  * Converts an inclusive pair of business-local dates to a half-open UTC period.
  * The end is the next local midnight, rather than a fixed number of hours later.
@@ -83,6 +125,16 @@ function partsFromUtcDate(date: Date): { year: number; month: number; day: numbe
   const month = date.getUTCMonth() + 1
   const day = date.getUTCDate()
   return { year, month, day, utc: date.getTime() }
+}
+
+function formatUtcDate(utc: number): string {
+  const date = new Date(utc)
+  return `${String(date.getUTCFullYear()).padStart(4, '0')}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`
+}
+
+function hasOnlyKeys(value: object, keys: string[]): boolean {
+  const actual = Object.keys(value).sort()
+  return actual.length === keys.length && actual.every((key, index) => key === keys[index])
 }
 
 function localMidnightUtc(local: { year: number; month: number; day: number }, timezone: string): Date {

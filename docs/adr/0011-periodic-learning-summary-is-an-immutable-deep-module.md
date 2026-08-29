@@ -11,8 +11,8 @@
 
 ## 决策
 
-- 新建深 Module `PeriodicLearningSummary`，独立拥有总结生成、证据高水位、周期边界、版本、修订关系、三端角色快照和生成幂等；它不并入 `LearnerInsight` 或 `LearningProjection`。
-- 自动周总结采用学生学习时区内的自然周（周一至周日），月总结采用自然月；周期关闭后异步生成。学生可按明确起止日期手动生成阶段总结。
+- 新建深 Module `PeriodicLearningSummary`，独立拥有总结生成、证据高水位、周期边界的业务使用、版本、修订关系、三端角色快照和生成幂等；它不并入 `LearnerInsight` 或 `LearningProjection`。通用 ISO 周、自然月/显式范围的 Gregorian/timezone 归一化与“已关闭”判定由 `LearningCalendarPolicy.normalizeClosedPeriod()` 独占，且只使用其内部受信任时钟；Summary 不接收调用方 `asOf` 或重复解析时间边界。
+- 自动周总结采用学生学习时区内的自然周（周一至周日），月总结采用自然月；周期关闭后异步生成。学生可按明确起止日期手动生成阶段总结。Summary 仍负责允许生成的类型、366 天上限、授权与幂等，Calendar 不拥有这些业务规则。
 - 每次生成固定学习者、总结类型、`periodStart`、`periodEnd`、学习时区、`generatedAt`、证据高水位 `sourceVersion` 和 `revisionOf`。相同业务键和证据版本必须幂等重放。
 - 即使证据不足也保存 `insufficient_data` 总结与三端快照，不生成能力结论。
 - 一份总结生成学生学习报告、家长支持报告、教师教学复盘三份不可变快照。三份快照共享总结与计算口径，但字段、建议和可见范围不同。

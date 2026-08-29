@@ -95,3 +95,125 @@ test('both LearningPlan implementations delegate range to the neutral policy and
     )
   }
 })
+
+test('public calendar policy normalizes closed ISO weeks, Gregorian months, and explicit ranges', async () => {
+  const policy = new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date('2026-09-01T00:00:00.000Z') },
+  )
+  assert.deepEqual(await policy.normalizeClosedPeriod({ selector: { type: 'week', anchorDate: '2026-08-26' } }), {
+    type: 'week', timezone: 'Asia/Shanghai', timezoneSource: 'system_default',
+    localStart: '2026-08-24', localEnd: '2026-08-30',
+    periodStart: '2026-08-23T16:00:00.000Z', periodEnd: '2026-08-30T16:00:00.000Z',
+    localDayCount: 7, policyVersion: 1,
+  })
+  for (const anchorDate of ['2026-08-24', '2026-08-30']) {
+    assert.deepEqual(
+      (await policy.normalizeClosedPeriod({ selector: { type: 'week', anchorDate } })).localStart,
+      '2026-08-24',
+    )
+  }
+  assert.deepEqual(
+    await policy.normalizeClosedPeriod({ selector: { type: 'week', anchorDate: '2025-12-31' } }),
+    {
+      type: 'week', timezone: 'Asia/Shanghai', timezoneSource: 'system_default',
+      localStart: '2025-12-29', localEnd: '2026-01-04',
+      periodStart: '2025-12-28T16:00:00.000Z', periodEnd: '2026-01-04T16:00:00.000Z',
+      localDayCount: 7, policyVersion: 1,
+    },
+  )
+  assert.deepEqual(await policy.normalizeClosedPeriod({ selector: { type: 'month', yearMonth: '2024-02' } }), {
+    type: 'month', timezone: 'Asia/Shanghai', timezoneSource: 'system_default',
+    localStart: '2024-02-01', localEnd: '2024-02-29',
+    periodStart: '2024-01-31T16:00:00.000Z', periodEnd: '2024-02-29T16:00:00.000Z',
+    localDayCount: 29, policyVersion: 1,
+  })
+  assert.equal(
+    (await policy.normalizeClosedPeriod({ selector: { type: 'month', yearMonth: '2025-12' } })).localEnd,
+    '2025-12-31',
+  )
+  assert.equal(
+    (await policy.normalizeClosedPeriod({ selector: { type: 'month', yearMonth: '2026-04' } })).localEnd,
+    '2026-04-30',
+  )
+  assert.deepEqual(await policy.normalizeClosedPeriod({ selector: { type: 'range', startDate: '2026-08-28', endDate: '2026-08-29' } }), {
+    type: 'range', timezone: 'Asia/Shanghai', timezoneSource: 'system_default',
+    localStart: '2026-08-28', localEnd: '2026-08-29',
+    periodStart: '2026-08-27T16:00:00.000Z', periodEnd: '2026-08-29T16:00:00.000Z',
+    localDayCount: 2, policyVersion: 1,
+  })
+})
+
+test('closed periods use only the injected trusted clock and fail closed at the boundary', async () => {
+  const before = new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date('2026-08-29T15:59:59.999Z') },
+  )
+  const atBoundary = new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date('2026-08-29T16:00:00.000Z') },
+  )
+  const afterBoundary = new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date('2026-08-30T00:00:00.000Z') },
+  )
+  const selector = { type: 'range' as const, startDate: '2026-08-28', endDate: '2026-08-29' }
+  await assert.rejects(before.normalizeClosedPeriod({ selector }), { code: 'invalid_command' })
+  assert.equal((await atBoundary.normalizeClosedPeriod({ selector })).periodEnd, '2026-08-29T16:00:00.000Z')
+  assert.equal((await afterBoundary.normalizeClosedPeriod({ selector })).localEnd, '2026-08-29')
+  await assert.rejects(
+    new LearningCalendarPolicyHandler({ readCalendarRevision: async () => 1 }, {} as any)
+      .normalizeClosedPeriod({ selector }),
+    { code: 'dependency_unavailable' },
+  )
+  await assert.rejects(
+    atBoundary.normalizeClosedPeriod({ selector: { type: 'month', yearMonth: '2026-09' } }),
+    { code: 'invalid_command' },
+  )
+  for (const currentSelector of [
+    { type: 'week' as const, anchorDate: '2026-09-01' },
+    { type: 'month' as const, yearMonth: '2026-09' },
+  ]) {
+    await assert.rejects(policyAt('2026-09-01T00:00:00.000Z').normalizeClosedPeriod({ selector: currentSelector }), { code: 'invalid_command' })
+  }
+  await assert.rejects(
+    new LearningCalendarPolicyHandler({ readCalendarRevision: async () => 1 }, { now: () => new Date('invalid') })
+      .normalizeClosedPeriod({ selector }),
+    { code: 'dependency_unavailable' },
+  )
+})
+
+test('closed period rejects malformed selectors while Plan implementations delegate the same result', async () => {
+  const policy = new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date('2026-09-01T00:00:00.000Z') },
+  )
+  for (const selector of [
+    { type: 'month', yearMonth: '2024-2' },
+    { type: 'month', yearMonth: '2024-13' },
+    { type: 'month', yearMonth: 'year-month' },
+    { type: 'month', yearMonth: '2024-02', extra: true },
+    { type: 'week', anchorDate: '2026-02-30' },
+    { type: 'range', startDate: '2026-08-30', endDate: '2026-08-29' },
+    { type: 'week', anchorDate: '2026-08-26', extra: true },
+  ]) {
+    await assert.rejects(policy.normalizeClosedPeriod({ selector } as any), { code: 'invalid_command' })
+  }
+  const handler = new LearningPlanHandler({ readCalendarRevision: async () => 1 } as any, [])
+  const inMemory = new InMemoryLearningPlan()
+  for (const selector of [
+    { type: 'week' as const, anchorDate: '2026-08-12' },
+    { type: 'month' as const, yearMonth: '2026-07' },
+    { type: 'range' as const, startDate: '2026-08-01', endDate: '2026-08-02' },
+  ]) {
+    const expected = await handler.normalizeClosedPeriod({ selector })
+    assert.deepEqual(await inMemory.normalizeClosedPeriod({ selector }), expected)
+  }
+})
+
+function policyAt(now: string): LearningCalendarPolicyHandler {
+  return new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date(now) },
+  )
+}

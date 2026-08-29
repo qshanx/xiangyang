@@ -28,8 +28,8 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
 
   async dispatch(command: RequestStageSummaryCommand): Promise<SummaryGenerationReceipt> {
     this.validateCommand(command)
-    const range = await this.calendar.range({ startDate: command.startDate, endDate: command.endDate })
-    if (range.localDayCount > 366 || Date.parse(range.periodEnd) > Date.parse(command.context.occurredAt)) {
+    const range = await this.calendar.normalizeClosedPeriod({ selector: { type: 'range', startDate: command.startDate, endDate: command.endDate } })
+    if (range.localDayCount > 366) {
       throw new LearningCoreError('invalid_command', '阶段范围必须已经结束且不超过 366 天')
     }
     const fingerprint = this.fingerprint(command, range.timezone)
