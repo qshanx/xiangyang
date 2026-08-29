@@ -122,7 +122,7 @@
             <div class="section-actions"><el-button plain size="small" @click="toggleCalendar">{{ calendar.open ? '返回待办' : '查看历史完成' }}</el-button><el-button v-if="!calendar.open" plain size="small" @click="openAgreementDialog">和孩子约定一个时间</el-button></div>
           </div>
 
-          <section v-if="calendar.open" class="calendar-panel" aria-label="历史学习完成日历">
+          <section v-if="calendar.open" class="calendar-panel" aria-label="家长学习日历">
             <div v-if="calendarChildren.state.value === 'loading'" class="inline-empty">正在读取可查看的孩子…</div>
             <div v-else-if="calendarChildren.state.value === 'failed'" class="inline-empty">孩子授权暂不可用，请重新打开。</div>
             <div v-else-if="!calendarChildren.children.value.length" class="inline-empty">当前没有可查看的孩子。</div>
@@ -130,15 +130,32 @@
               <el-select :model-value="calendarChildId" placeholder="选择要查看的孩子" @update:model-value="selectCalendarChild"><el-option v-for="child in calendarChildren.children.value" :key="child.id" :label="child.name" :value="child.id" /></el-select>
               <div v-if="!calendarChildId" class="inline-empty">请选择要查看的孩子。</div>
               <template v-else>
-                <div class="calendar-controls"><el-input v-model="calendar.month" maxlength="7" placeholder="输入月份，如 2026-08" @input="calendarMonthChanged" /><el-button plain size="small" @click="openCalendar">读取月份</el-button></div>
-                <div v-if="calendar.loading" class="inline-empty">正在读取历史完成情况…</div>
-                <div v-else-if="calendar.failed" class="inline-empty">历史完成情况暂不可用，请重新打开。</div>
-                <div v-else-if="calendar.days.length" class="calendar-days"><button v-for="day in calendar.days" :key="day.localDate" type="button" class="calendar-day" @click="openCalendarDay(day.localDate)"><strong>{{ day.localDate.slice(-2) }}</strong><span>计划 {{ day.planned }} · 完成 {{ day.completed }} · 待完成 {{ day.pending }} · 已跳过 {{ day.skipped }}</span></button></div>
-                <div v-else class="inline-empty">本月没有学习任务。</div>
-                <div v-if="calendar.dayLoading" class="inline-empty">正在读取当天任务…</div>
-                <ul v-else-if="calendar.day && calendar.items.length" class="calendar-items"><li v-for="(item, index) in calendar.items" :key="index">{{ item.safeTitle }} · {{ item.status === 'completed' ? '已完成' : item.status === 'skipped' ? '已跳过' : '待完成' }}</li></ul>
-                <div v-else-if="calendar.day" class="inline-empty">当天没有学习任务。</div>
-                <el-button v-if="calendar.nextCursor && !calendar.dayLoading" plain size="small" @click="loadMoreCalendarDay">加载更多</el-button>
+                <div class="calendar-tabs" role="tablist" aria-label="学习日历视图"><el-button :type="calendar.view === 'history' ? 'primary' : 'default'" plain size="small" @click="selectCalendarView('history')">历史完成</el-button><el-button :type="calendar.view === 'future' ? 'primary' : 'default'" plain size="small" @click="selectCalendarView('future')">未来安排</el-button></div>
+                <template v-if="calendar.view === 'history'">
+                  <div class="calendar-controls"><el-input v-model="calendar.month" maxlength="7" placeholder="输入月份，如 2026-08" @input="calendarMonthChanged" /><el-button plain size="small" @click="openCalendar">读取月份</el-button></div>
+                  <div v-if="calendar.loading" class="inline-empty">正在读取历史完成情况…</div>
+                  <div v-else-if="calendar.failed" class="inline-empty">历史完成情况暂不可用，请重新打开。</div>
+                  <div v-else-if="calendar.days.length" class="calendar-days"><button v-for="day in calendar.days" :key="day.localDate" type="button" class="calendar-day" @click="openCalendarDay(day.localDate)"><strong>{{ day.localDate.slice(-2) }}</strong><span>计划 {{ day.planned }} · 完成 {{ day.completed }} · 待完成 {{ day.pending }} · 已跳过 {{ day.skipped }}</span></button></div>
+                  <div v-else class="inline-empty">本月没有学习任务。</div>
+                  <div v-if="calendar.dayLoading" class="inline-empty">正在读取当天任务…</div>
+                  <ul v-else-if="calendar.day && calendar.items.length" class="calendar-items"><li v-for="(item, index) in calendar.items" :key="index">{{ item.safeTitle }} · {{ item.status === 'completed' ? '已完成' : item.status === 'skipped' ? '已跳过' : '待完成' }}</li></ul>
+                  <div v-else-if="calendar.day" class="inline-empty">当天没有学习任务。</div>
+                  <el-button v-if="calendar.nextCursor && !calendar.dayLoading" plain size="small" @click="loadMoreCalendarDay">加载更多</el-button>
+                </template>
+                <template v-else>
+                  <div v-if="futureCalendar.loading.value" class="inline-empty">正在读取未来安排…</div>
+                  <div v-else-if="futureCalendar.failed.value" class="inline-empty">未来安排暂不可用，请切换后重试。</div>
+                  <template v-else-if="futureCalendar.overview.value">
+                    <button type="button" class="future-overdue" @click="openFutureOverdue">待处理逾期 {{ futureCalendar.overview.value.overdue.pending }} 项</button>
+                    <div class="calendar-days future-days"><button v-for="day in futureCalendar.overview.value.days" :key="day.localDate" type="button" class="calendar-day" @click="openFutureDay(day.localDate)"><strong>{{ day.localDate.slice(-2) }}<small v-if="day.localDate === futureCalendar.overview.value.todayLocalDate">今天</small></strong><span>待完成 {{ day.pending }}</span></button></div>
+                    <div v-if="futureCalendar.detailLoading.value" class="inline-empty">正在读取待处理事项…</div>
+                    <div v-else-if="futureCalendar.detailFailed.value" class="inline-empty">该日期的未来安排暂不可用。</div>
+                    <ul v-else-if="futureCalendar.detail.value?.items.length" class="calendar-items"><li v-for="(item, index) in futureCalendar.detail.value.items" :key="index">{{ item.localDate ? `${item.localDate} · ` : '' }}{{ item.safeTitle }} · 待完成</li></ul>
+                    <div v-else-if="futureCalendar.detail.value" class="inline-empty">当前没有待处理事项。</div>
+                    <el-button v-if="futureCalendar.detail.value?.nextCursor && !futureCalendar.detailLoading.value" plain size="small" @click="loadMoreFutureItems">加载更多</el-button>
+                  </template>
+                  <div v-else class="inline-empty">切换到未来安排后读取服务端的 7 天计划。</div>
+                </template>
               </template>
             </template>
           </section>
@@ -241,7 +258,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getChildLearningOverview, getParentChildren, getParentLearningCalendar, getParentLearningCalendarDay, getParentNotifications, getParentTaskSummaryChildren, sendTaskReminder } from '@/api/parent'
+import { getChildLearningOverview, getParentChildren, getParentLearningCalendar, getParentLearningCalendarDay, getParentLearningCalendarFuture, getParentLearningCalendarFutureDay, getParentLearningCalendarFutureOverdue, getParentNotifications, getParentTaskSummaryChildren, sendTaskReminder } from '@/api/parent'
 import { learningPlanHttpAdapter, newIdempotencyKey } from '@/api/learning-plan'
 import { guardianFamilyAgreementLoadFailedState, type GuardianActionCandidate, type GuardianFamilyAgreementItem } from '@/modules/learning-plan'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
@@ -251,6 +268,7 @@ import {
   type LearningAccessMode,
 } from '@/modules/learning-insight'
 import { createParentTaskCalendarResource, type CalendarDay, type CalendarItem } from '@/modules/parent-task-calendar'
+import { createParentFutureCalendarResource } from '@/modules/parent-task-calendar-future'
 import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
 import { useAuthStore } from '@/stores'
 
@@ -272,7 +290,12 @@ const calendarResource = createParentTaskCalendarResource(
   input => getParentLearningCalendar(input.learnerId, input.month, input.signal),
   input => getParentLearningCalendarDay(input.learnerId, input.localDate, input.calendarScope, input.cursor, input.signal),
 )
-const calendar = reactive({ open: false, month: '', day: '', loading: false, failed: false, dayLoading: false, days: [] as CalendarDay[], items: [] as CalendarItem[], scope: '', nextCursor: null as string | null })
+const futureCalendar = createParentFutureCalendarResource(
+  input => getParentLearningCalendarFuture(input.learnerId, input.signal),
+  input => getParentLearningCalendarFutureDay(input.learnerId, input.localDate!, input.futureScope, input.cursor, input.signal),
+  input => getParentLearningCalendarFutureOverdue(input.learnerId, input.futureScope, input.cursor, input.signal),
+)
+const calendar = reactive({ open: false, view: 'history' as 'history' | 'future', month: '', day: '', loading: false, failed: false, dayLoading: false, days: [] as CalendarDay[], items: [] as CalendarItem[], scope: '', nextCursor: null as string | null })
 const overview = ref<any>(null)
 const reminderVisible = ref(false)
 const activeTask = ref<any>(null)
@@ -404,13 +427,41 @@ function clearCalendarState(close = false) {
 }
 
 function toggleCalendar() {
-  if (calendar.open) { clearCalendarState(true); calendarChildren.clear(); return }
-  if (auth.activeRole !== 'parent') { clearCalendarState(true); calendarChildren.clear(); return }
+  if (calendar.open) { clearCalendarState(true); futureCalendar.clear(); calendarChildren.clear(); return }
+  if (auth.activeRole !== 'parent') { clearCalendarState(true); futureCalendar.clear(); calendarChildren.clear(); return }
   calendar.open = true
+  calendar.view = 'history'
   void calendarChildren.refresh()
 }
-function selectCalendarChild(value: number | null) { calendarChildren.select(value); clearCalendarState() }
+function selectCalendarChild(value: number | null) { calendarChildren.select(value); clearCalendarState(); futureCalendar.clear() }
 function calendarMonthChanged() { clearCalendarState() }
+function selectCalendarView(view: 'history' | 'future') {
+  if (calendar.view === view) return
+  calendar.view = view
+  if (view === 'history') { futureCalendar.clear(); return }
+  void loadFutureCalendar()
+}
+
+async function loadFutureCalendar() {
+  if (!calendar.open || calendar.view !== 'future' || !calendarChildId.value) return
+  await futureCalendar.loadOverview({ activeRole: auth.activeRole, learnerId: calendarChildId.value })
+}
+async function openFutureDay(localDate: string) {
+  if (!calendarChildId.value) return
+  await futureCalendar.loadDay({ activeRole: auth.activeRole, learnerId: calendarChildId.value }, localDate)
+}
+async function openFutureOverdue() {
+  if (!calendarChildId.value) return
+  await futureCalendar.loadOverdue({ activeRole: auth.activeRole, learnerId: calendarChildId.value })
+}
+async function loadMoreFutureItems() {
+  if (!calendarChildId.value || !futureCalendar.detail.value?.nextCursor) return
+  const detail = futureCalendar.detail.value
+  const cursor = detail.nextCursor
+  if (!cursor) return
+  if (detail.kind === 'day' && detail.localDate) await futureCalendar.loadDay({ activeRole: auth.activeRole, learnerId: calendarChildId.value }, detail.localDate, cursor)
+  if (detail.kind === 'overdue') await futureCalendar.loadOverdue({ activeRole: auth.activeRole, learnerId: calendarChildId.value }, cursor)
+}
 
 async function openCalendar() {
   if (!calendarChildId.value || !/^\d{4}-(0[1-9]|1[0-2])$/.test(calendar.month)) { clearCalendarState(); calendar.failed = true; return }
@@ -453,6 +504,7 @@ function syncCalendarDay() { calendar.dayLoading = calendarResource.dayLoading.v
 async function loadOverview(expectedDashboardRun = dashboardRun, expectedSessionEpoch = captureSessionEpoch()) {
   if (!selectedChildId.value) return
   clearCalendarState(true)
+  futureCalendar.clear()
   calendarChildren.clear()
   const run = ++overviewRun
   const childId = selectedChildId.value
@@ -634,13 +686,15 @@ const unsubscribeSessionEpoch = subscribeSessionEpoch(() => {
   familyAgreements.value = guardianFamilyAgreementLoadFailedState()
   clearParentNotifications()
   clearCalendarState(true)
+  futureCalendar.clear()
   calendarChildren.clear()
 })
 
-watch(() => auth.activeRole, role => { if (role !== 'parent') { clearParentNotifications(); clearCalendarState(true); calendarChildren.clear() } })
+watch(calendarChildId, childId => { if (calendar.open && calendar.view === 'future' && childId) void loadFutureCalendar() })
+watch(() => auth.activeRole, role => { if (role !== 'parent') { clearParentNotifications(); clearCalendarState(true); futureCalendar.clear(); calendarChildren.clear() } })
 
 onMounted(load)
-onBeforeUnmount(() => { unsubscribeSessionEpoch(); clearParentNotifications(); calendarResource.dispose(); calendarChildren.dispose() })
+onBeforeUnmount(() => { unsubscribeSessionEpoch(); clearParentNotifications(); futureCalendar.dispose(); calendarResource.dispose(); calendarChildren.dispose() })
 </script>
 
 <style scoped>
@@ -731,9 +785,12 @@ onBeforeUnmount(() => { unsubscribeSessionEpoch(); clearParentNotifications(); c
 .agreement-more { margin-top: 14px; }
 .section-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .calendar-panel { margin-top: 16px; border-top: 1px solid var(--color-border-light); padding-top: 14px; }
+.calendar-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; }
 .calendar-day { min-width: 0; text-align: left; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg-page); padding: 8px; color: var(--color-text-primary); cursor: pointer; }.calendar-day strong,.calendar-day span { display:block; }.calendar-day span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--color-text-secondary); }
 .calendar-items { margin: 12px 0 0; padding-left: 18px; display:grid; gap:6px; font-size:13px; }
+.future-overdue { width: 100%; margin: 14px 0; padding: 11px 12px; border: 1px solid #F4C879; border-radius: 9px; background: #FFF8E7; color: #915A00; font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.future-days small { display: block; margin-top: 3px; color: var(--color-primary-dark); font-size: 10px; }
 
 @media (max-width: 900px) {
   .content-grid { grid-template-columns: 1fr; }
