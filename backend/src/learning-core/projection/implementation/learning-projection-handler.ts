@@ -9,6 +9,8 @@ import type {
   IndividualProjectionQuery,
   LearnerDashboardProjection,
   LearnerDashboardProjectionQuery,
+  LearnerActivityTimelineProjection,
+  LearnerActivityTimelineProjectionQuery,
   LearnerStudyAnalysisProjection,
   LearnerStudyAnalysisProjectionQuery,
   LearnerPracticeProjection,
@@ -30,6 +32,7 @@ import type { LearnerDashboardSource } from './learner-dashboard-source'
 import type { LearnerStudyAnalysisSource } from './learner-study-analysis-source'
 import type { LearnerPracticeSource } from './learner-practice-source'
 import type { LearnerSyncPracticeSource } from './learner-sync-practice-source'
+import type { LearnerActivityTimelineSource } from './learner-activity-timeline-source'
 import type { PeriodicLearningSummarySource, PeriodicSummaryAudience } from './periodic-learning-summary-source'
 import type { LearningPlan } from '../../plan/public/v1'
 import type { CollaborationReminder } from '../../collaboration-reminder/public/v1'
@@ -52,6 +55,7 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly collaboration?: CollaborationReminder,
     private readonly periodicNotifications?: PeriodicSummaryStudentNotifications,
     private readonly intervention?: Intervention,
+    private readonly learnerActivity?: LearnerActivityTimelineSource,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
@@ -66,7 +70,35 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'learner_study_analysis') return this.readLearnerStudyAnalysis(query)
     if (query.view === 'learner_practice') return this.readLearnerPractice(query)
     if (query.view === 'learner_sync_practice') return this.readLearnerSyncPractice(query)
+    if (query.view === 'learner_activity_timeline') return this.readLearnerActivityTimeline(query)
     return this.readLearnerInsight(query)
+  }
+
+  private async readLearnerActivityTimeline(query: LearnerActivityTimelineProjectionQuery): Promise<LearnerActivityTimelineProjection> {
+    this.assertValidActivityTimelineQuery(query)
+    const decision = await this.authorize(query)
+    this.assertValidDecision(query, decision)
+    if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生学习足迹未获授权')
+    try {
+      const timeline = await this.requireLearnerActivity().read({
+        learnerRef: query.learnerRef as `student:${number}`,
+        occurredAt: query.context.occurredAt,
+        filter: query.filter,
+        limit: query.limit ?? 20,
+      })
+      return {
+        view: 'learner_activity_timeline',
+        scope: 'learner_full',
+        learnerRef: query.learnerRef,
+        accessAuditRef: decision.auditRef,
+        timezone: timeline.timezone,
+        freshness: 'current',
+        items: timeline.items.map(item => ({ ...item })),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '学生学习足迹暂时不可用')
+    }
   }
 
   private async readLearnerAttentionCenter(query: Extract<LearningProjectionQuery, { view: 'learner_attention_center' }>) {
@@ -503,7 +535,7 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
-  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | GuardianLearningOverviewProjectionQuery) {
+  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | GuardianLearningOverviewProjectionQuery) {
     try {
       return await this.access.authorize({
         actor: query.actor,
@@ -580,6 +612,14 @@ export class LearningProjectionHandler implements LearningProjection {
     ) throw new LearningCoreError('invalid_command', '学生同步练习查询无效')
   }
 
+  private assertValidActivityTimelineQuery(query: LearnerActivityTimelineProjectionQuery): void {
+    const limit = query.limit ?? 20
+    if (query.view !== 'learner_activity_timeline' || query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef) {
+      throw new LearningCoreError('forbidden', '学习足迹仅限学生本人读取')
+    }
+    if (!isCanonicalNumericLearningRef(query.actor.actorId, 'student') || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['all', 'practice'].includes(query.filter) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生学习足迹查询无效')
+  }
+
   private assertValidGuardianOverviewQuery(query: GuardianLearningOverviewProjectionQuery): void {
     if (
       query.view !== 'guardian_learning_overview'
@@ -618,7 +658,7 @@ export class LearningProjectionHandler implements LearningProjection {
   }
 
   private assertValidDecision(
-    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | GuardianLearningOverviewProjectionQuery,
+    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
   ): void {
     const unsupportedSubjectOnlyProjection = decision.decision === 'allow'
@@ -711,6 +751,11 @@ export class LearningProjectionHandler implements LearningProjection {
   private requireLearnerSyncPractice(): LearnerSyncPracticeSource {
     if (!this.learnerSyncPractice) throw new LearningCoreError('dependency_unavailable', '学生同步练习模块暂时不可用')
     return this.learnerSyncPractice
+  }
+
+  private requireLearnerActivity(): LearnerActivityTimelineSource {
+    if (!this.learnerActivity) throw new LearningCoreError('dependency_unavailable', '学生学习足迹模块暂时不可用')
+    return this.learnerActivity
   }
 
   private toTeacherWorklistLearner(
