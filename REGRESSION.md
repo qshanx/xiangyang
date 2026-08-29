@@ -11,7 +11,7 @@
 
 | 变更区 | 已确认的直接下游 | 最少回归 | 关键 TEST-ID |
 |---|---|---|---|
-| `backend/src/student/` V1 对话 | `frontend/src/api/student.ts`、`AiTeacher.vue`、V1 来源文件访问 | V1 学生相关 spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-003、TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-010、TEST-TUTOR-011 |
+| `backend/src/student/` V1 对话 | `frontend/src/api/student.ts`、`AiTeacher.vue`、V1 来源文件访问 | V1 学生相关 spec + 前端 test/build；普通学习意图建议改动额外选测 `goal-topic-matcher.spec.ts` 与 `learning-unit-http-adapter.spec.ts`，确认 legacy JSON、SSE terminal 与无建议兼容 | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-003、TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-010、TEST-TUTOR-011、TEST-GOAL-SUGGESTION-001 |
 | `backend/src/student-v2/` | `AiTeacherV2.vue`、V2 反馈与原始教材查询 | V2 messages/feedback/query/section spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-004、TEST-TUTOR-005、TEST-TUTOR-007、TEST-TUTOR-008、TEST-TUTOR-009 |
 | `backend/src/learning-core/` Interface / Adapter | V1/V2 Ask、V1 SSE、新旧微测入口、费曼阐述、间隔复测安全读题、错题订正、变式题与旧 HTTP 兼容 | LearningUnit public read/execute 纯度 + 当前 cycle 三题无答案投影/Prisma task-evidence-question 链 + HTTP/SSE/练习兼容转换 + 微测/复测/订正/变式题事务与幂等 + 后端全量/build | TEST-TUTOR-002、TEST-TUTOR-010、TEST-TUTOR-011、TEST-TUTOR-012、TEST-RETEST-001、TEST-AI-GATEWAY-005、TEST-CORRECTION-001、TEST-CONTRACT-001 |
 | `backend/src/learning-core/round/`、Journey/Content/Teaching 私有轮次 Port、`LearningRound*` migration、学生轮次 HTTP、`frontend/src/modules/learning-round.ts` | 自主课时目标 preview、显式 start、active/specific read、pause/resume 和确认切换；#73 fixed-three 微测/阐述 claim；V1 AI 教练课时入口 | 默认关闭的 owner/DB 零调用；只允许本人课时及一个正式知识点；已持久化 round/receipt replay 的绑定来源缺失/撤权/目标版本按 `not_found`/`forbidden`/`invalid_state` 失败关闭；pending claim 不允许 pause/resume/restart/switch 改写；固定快照判分与阐述不读实时题目；per-learner advisory lock、active partial unique、receipt 重放；生产 Nest 实装；HTTP activeRole/no-store。后续统一验证仅运行 `cd backend && node --test --require ts-node/register test/learning-round-interface.spec.ts test/learning-round-prisma.spec.ts test/learning-round-http-adapter.spec.ts test/learning-cycle-teachback.spec.ts && npx prisma validate && npx tsc --noEmit && npm run build` | TEST-ROUND-001、TEST-JOURNEY-001、TEST-CONTENT-001、TEST-AUTH-ROLE-001、TEST-CONTRACT-001 |
@@ -52,6 +52,16 @@
 | `prototypes/ai-gateway-prototype/`、`.github/`、`deploy/` | 国内业务服务的 AI 调用和发布链 | gateway test + `ai-boundary.spec.ts` + repository safety + pre-release CI | TEST-AI-BOUNDARY-001 |
 
 ## 快速选测
+
+### #75 V1 goalSuggestion transport
+
+改动普通 V1 Ask 的 suggestion matcher、Legacy compatibility response 或 SSE terminal 时，选测以下两个定向源码；本次按任务约束未执行：
+
+```bash
+cd backend && node --test --require ts-node/register \
+  test/goal-topic-matcher.spec.ts \
+  test/learning-unit-http-adapter.spec.ts
+```
 
 ### #23 教师任务 V2（后端已实现，默认关闭）
 

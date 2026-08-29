@@ -55,6 +55,7 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 | TEST-TUTOR-010 | V1 SSE 与非流式的答案、来源、错误语义兼容 | `tutor-compatibility.spec.ts` 锁定问候、来源与缺失会话；`learning-unit-http-adapter.spec.ts` 锁定 LearningUnit 到 start/delta/done/error 帧、附件和中途失败；`student-v1-sse-gateway-pilot.spec.ts` 锁定持久化顺序 | 已覆盖 |
 | TEST-TUTOR-011 | V1 附件类型、字段和上传后问答路径在 Tutor Adapter 下保持兼容 | `tutor-compatibility.spec.ts` + `learning-unit-http-adapter.spec.ts` 覆盖解析、存储和 HTTP 转发 | 已覆盖 |
 | TEST-TUTOR-012 | 同一套 Tutor 内核分别经 V1/V2 Adapter 后，对外路由、字段、状态码、删除与持久化语义不变 | `learning-unit-interface.spec.ts`、`learning-unit-http-adapter.spec.ts`、`tutor-compatibility.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` 已覆盖 V1/V2 当前公开路径、V1 SSE 与差异语义 | 已覆盖 |
+| TEST-GOAL-SUGGESTION-001 | 普通 V1 学习意图的服务端授权候选在不丢失不可枚举 compatibility response 的前提下追加 `goalSuggestion`；无建议保持旧 JSON，普通 SSE 只在 terminal `done` 追加，V2 与 round stream 不进入该路径 | `goal-topic-matcher.spec.ts`、`learning-unit-http-adapter.spec.ts` | 本切片新增定向源码；按 #75 约束未实际运行 |
 | TEST-CONTRACT-001 | `CONTRACT.md` 的路由/核心 Schema 能由机器校验，不只靠人工目测 | 当前仅有 DTO 和消费端代码 | 缺口 |
 | TEST-AI-BOUNDARY-001 | 国内业务服务不新增模型提供商密钥、解密或直连路径 | `ai-boundary.spec.ts` 对照显式遗留清单扫描；`prototypes/ai-gateway-prototype/verify.mjs` 覆盖网关凭据替换 | 已覆盖（遗留路径尚未迁出） |
 | TEST-AI-GATEWAY-001 | V2 非流式与 V1 SSE Chat 可按业务 alias 走 Gateway，Port 不接受供应商凭据；Gateway 失败不回国内直连 | `chat-completion-port.spec.ts`、`student-v2-gateway-pilot.spec.ts`、`student-v1-sse-gateway-pilot.spec.ts` | 已覆盖（试点默认关闭） |

@@ -265,13 +265,8 @@ export class RoutedLearningUnit implements LearningUnit {
         return outcome
       }
       const outcome = await this.askUnit.execute(bound)
-      if (!this.goalTopicMatcher || !bound.conversationRef.startsWith('student-v1:') || !this.hasGoalIntent(bound.content)) return outcome
-      try {
-        const candidates = await this.goalTopicMatcher.suggest(bound.actor.actorId, bound.content)
-        return candidates.length ? { ...outcome, goalSuggestion: { contract: 'goal-suggestion.v1' as const, action: 'preview_goal' as const, candidates } } : outcome
-      } catch {
-        return outcome
-      }
+      await this.attachGoalSuggestion(bound, outcome)
+      return outcome
     }
     if (command.type === 'submit_micro_assessment') return this.microAssessment.execute(command)
     if (command.type === 'submit_correction') {
@@ -366,6 +361,9 @@ export class RoutedLearningUnit implements LearningUnit {
       return
     }
     for await (const event of this.askUnit.stream(bound)) {
+      if (event.type === 'completed' && event.outcome) {
+        await this.attachGoalSuggestion(bound, event.outcome)
+      }
       yield event
     }
   }
@@ -429,6 +427,22 @@ export class RoutedLearningUnit implements LearningUnit {
 
   private hasGoalIntent(content: string): boolean {
     return /(?:\blearn\b|\breview\b|\bpractice\b|\bexplain\b|学习|复习|预习|练习|讲解|学会)/iu.test(content)
+  }
+
+  private async attachGoalSuggestion(command: AskLearningCommand, outcome: LearningOutcome): Promise<void> {
+    if (!this.goalTopicMatcher || !command.conversationRef.startsWith('student-v1:') || !this.hasGoalIntent(command.content)) return
+    try {
+      const candidates = await this.goalTopicMatcher.suggest(command.actor.actorId, command.content)
+      if (candidates.length) {
+        outcome.goalSuggestion = {
+          contract: 'goal-suggestion.v1',
+          action: 'preview_goal',
+          candidates,
+        }
+      }
+    } catch {
+      // Goal suggestions are optional; retain the completed tutor outcome on matcher failure.
+    }
   }
 
   private sameContentScope(left: AskLearningCommand['contentScope'], right: AskLearningCommand['contentScope']): boolean {
