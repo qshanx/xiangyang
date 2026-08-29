@@ -5,6 +5,7 @@ import type { LearnerStudyAnalysisData } from './learner-study-analysis-projecti
 import type { LearnerPracticeItem, LearnerPracticeKind } from './learner-practice-projection'
 import type { LearnerSyncPracticeCourse } from './learner-sync-practice-projection'
 import type { GuardianWrongQuestionSummary } from './guardian-wrong-question-summary-projection'
+import type { ClassTeachingReviewDetailView, ClassTeachingReviewJobReceipt, ClassTeachingReviewSummaryView } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
 
 export type PeriodicSummaryProjectionAudience = 'student' | 'guardian' | 'teacher'
 export type PeriodicSummaryType = 'stage' | 'week' | 'month'
@@ -141,6 +142,38 @@ export type TeacherPreparationWorkspaceProjectionQuery = {
   context: LearningAccessContext
 }
 
+type TeacherClassTeachingReviewProjectionBase = {
+  actor: { actorId: string; role: 'teacher' }
+  context: LearningAccessContext
+}
+
+export type TeacherClassTeachingReviewLatestProjectionQuery = TeacherClassTeachingReviewProjectionBase & {
+  view: 'teacher_class_teaching_review_latest'
+  classRef: string
+}
+
+export type TeacherClassTeachingReviewHistoryProjectionQuery = TeacherClassTeachingReviewProjectionBase & {
+  view: 'teacher_class_teaching_review_history'
+  classRef: string
+}
+
+export type TeacherClassTeachingReviewDetailProjectionQuery = TeacherClassTeachingReviewProjectionBase & {
+  view: 'teacher_class_teaching_review_detail'
+  classRef: string
+  reviewRef: string
+}
+
+export type TeacherClassTeachingReviewRevisionsProjectionQuery = TeacherClassTeachingReviewProjectionBase & {
+  view: 'teacher_class_teaching_review_revisions'
+  classRef: string
+  reviewRef: string
+}
+
+export type TeacherClassTeachingReviewJobProjectionQuery = TeacherClassTeachingReviewProjectionBase & {
+  view: 'teacher_class_teaching_review_job'
+  jobRef: string
+}
+
 export type LearnerAttentionTab = 'requires_response' | 'unread' | 'resolved'
 export type LearnerAttentionSource = 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'
 export type LearnerAttentionCenterProjectionQuery = {
@@ -175,6 +208,11 @@ export type LearningProjectionQuery =
   | TeacherWorklistProjectionQuery
   | TeacherClassCourseProgressProjectionQuery
   | TeacherPreparationWorkspaceProjectionQuery
+  | TeacherClassTeachingReviewLatestProjectionQuery
+  | TeacherClassTeachingReviewHistoryProjectionQuery
+  | TeacherClassTeachingReviewDetailProjectionQuery
+  | TeacherClassTeachingReviewRevisionsProjectionQuery
+  | TeacherClassTeachingReviewJobProjectionQuery
   | LearnerAttentionCenterProjectionQuery
   | LearnerAttentionSummaryProjectionQuery
   | PeriodicSummaryHistoryProjectionQuery
@@ -393,6 +431,45 @@ export type TeacherPreparationWorkspaceProjection = {
   }>
 }
 
+export type TeacherClassTeachingReviewLatestProjection = {
+  view: 'teacher_class_teaching_review_latest'
+  scope: 'instructor_summary'
+  classRef: string
+  accessAuditRef: string
+  review: ClassTeachingReviewSummaryView | null
+}
+
+export type TeacherClassTeachingReviewHistoryProjection = {
+  view: 'teacher_class_teaching_review_history'
+  scope: 'instructor_summary'
+  classRef: string
+  accessAuditRef: string
+  reviews: ClassTeachingReviewSummaryView[]
+}
+
+export type TeacherClassTeachingReviewDetailProjection = {
+  view: 'teacher_class_teaching_review_detail'
+  scope: 'instructor_summary'
+  classRef: string
+  accessAuditRef: string
+  review: ClassTeachingReviewDetailView
+}
+
+export type TeacherClassTeachingReviewRevisionsProjection = {
+  view: 'teacher_class_teaching_review_revisions'
+  scope: 'instructor_summary'
+  classRef: string
+  accessAuditRef: string
+  reviews: ClassTeachingReviewDetailView[]
+}
+
+export type TeacherClassTeachingReviewJobProjection = {
+  view: 'teacher_class_teaching_review_job'
+  scope: 'instructor_summary'
+  accessAuditRef: string
+  job: ClassTeachingReviewJobReceipt
+}
+
 export type GuardianLearningOverviewProjection = {
   view: 'guardian_learning_overview'
   scope: 'guardian_summary'
@@ -449,6 +526,11 @@ export type LearningProjectionResult =
   | TeacherWorklistProjection
   | TeacherClassCourseProgressProjection
   | TeacherPreparationWorkspaceProjection
+  | TeacherClassTeachingReviewLatestProjection
+  | TeacherClassTeachingReviewHistoryProjection
+  | TeacherClassTeachingReviewDetailProjection
+  | TeacherClassTeachingReviewRevisionsProjection
+  | TeacherClassTeachingReviewJobProjection
   | PeriodicSummaryHistoryProjection
   | PeriodicSummaryDetailProjection
   | PeriodicSummaryRevisionsProjection

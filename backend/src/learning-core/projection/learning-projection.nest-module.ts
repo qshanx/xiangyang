@@ -24,7 +24,7 @@ import { LEARNING_PLAN, type LearningPlan } from '../plan/public/v1'
 import { CollaborationReminderNestModule } from '../collaboration-reminder/collaboration-reminder.nest-module'
 import { COLLABORATION_REMINDER, type CollaborationReminder } from '../collaboration-reminder/public/v1'
 import { PeriodicLearningSummaryNestModule } from '../periodic-summary/periodic-learning-summary.nest-module'
-import { PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, type PeriodicSummaryStudentNotifications } from '../periodic-summary/public/v1'
+import { CLASS_TEACHING_REVIEW_API, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, type ClassTeachingReviewApi, type PeriodicSummaryStudentNotifications } from '../periodic-summary/public/v1'
 import { InterventionNestModule } from '../intervention/intervention.nest-module'
 import { INTERVENTION, QUESTION_SUPPLY, type Intervention, type QuestionSupply } from '../public/v1'
 import { LearningEvidenceNestModule } from '../evidence/learning-evidence.nest-module'
@@ -113,7 +113,8 @@ import {
         activity: LearnerActivityTimelineSource,
         attentionCursor: AttentionCenterCursorCodec,
         courseProgress: PrismaTeacherClassCourseProgressSource,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor, courseProgress),
+        classTeachingReviews: ClassTeachingReviewApi,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor, courseProgress, classTeachingReviews),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -132,6 +133,7 @@ import {
         LearnerActivityTimelineSource,
         AttentionCenterCursorCodec,
         PrismaTeacherClassCourseProgressSource,
+        CLASS_TEACHING_REVIEW_API,
       ],
     },
     {

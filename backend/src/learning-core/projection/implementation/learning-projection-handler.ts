@@ -31,6 +31,16 @@ import type {
   TeacherClassCourseProgressProjectionQuery,
   TeacherPreparationWorkspaceProjection,
   TeacherPreparationWorkspaceProjectionQuery,
+  TeacherClassTeachingReviewDetailProjection,
+  TeacherClassTeachingReviewDetailProjectionQuery,
+  TeacherClassTeachingReviewHistoryProjection,
+  TeacherClassTeachingReviewHistoryProjectionQuery,
+  TeacherClassTeachingReviewJobProjection,
+  TeacherClassTeachingReviewJobProjectionQuery,
+  TeacherClassTeachingReviewLatestProjection,
+  TeacherClassTeachingReviewLatestProjectionQuery,
+  TeacherClassTeachingReviewRevisionsProjection,
+  TeacherClassTeachingReviewRevisionsProjectionQuery,
 } from '../public/v1'
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -51,6 +61,7 @@ import type { CollaborationReminder } from '../../collaboration-reminder/public/
 import type { PeriodicSummaryStudentNotifications } from '../../periodic-summary/public/v1/student-periodic-summary-notification.interface'
 import type { Intervention } from '../../public/v1/intervention.interface'
 import { AttentionCenterCursorCodec } from './attention-center-cursor'
+import type { ClassTeachingReviewApi } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -71,6 +82,7 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly learnerActivity?: LearnerActivityTimelineSource,
     private readonly attentionCursor = new AttentionCenterCursorCodec(),
     private readonly teacherClassCourseProgress?: TeacherClassCourseProgressSource,
+    private readonly classTeachingReviews?: ClassTeachingReviewApi,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
@@ -82,6 +94,11 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'teacher_class_course_progress') return this.readTeacherClassCourseProgress(query)
     if (query.view === 'teacher_preparation_workspace') return this.readTeacherPreparationWorkspace(query)
+    if (query.view === 'teacher_class_teaching_review_latest') return this.readTeacherClassTeachingReviewLatest(query)
+    if (query.view === 'teacher_class_teaching_review_history') return this.readTeacherClassTeachingReviewHistory(query)
+    if (query.view === 'teacher_class_teaching_review_detail') return this.readTeacherClassTeachingReviewDetail(query)
+    if (query.view === 'teacher_class_teaching_review_revisions') return this.readTeacherClassTeachingReviewRevisions(query)
+    if (query.view === 'teacher_class_teaching_review_job') return this.readTeacherClassTeachingReviewJob(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
     if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
@@ -703,6 +720,63 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
+  private async readTeacherClassTeachingReviewLatest(
+    query: TeacherClassTeachingReviewLatestProjectionQuery,
+  ): Promise<TeacherClassTeachingReviewLatestProjection> {
+    this.assertValidTeacherClassTeachingReviewQuery(query)
+    const authorized = await this.authorizedTeacherClassTeachingReview(query)
+    try {
+      const review = await this.requireClassTeachingReviews().latest({ actor: query.actor, classRef: query.classRef, context: query.context })
+      return { view: query.view, scope: 'instructor_summary', classRef: query.classRef, accessAuditRef: authorized.auditRef, review }
+    } catch (error) { this.throwClassTeachingReviewReadError(error) }
+  }
+
+  private async readTeacherClassTeachingReviewHistory(
+    query: TeacherClassTeachingReviewHistoryProjectionQuery,
+  ): Promise<TeacherClassTeachingReviewHistoryProjection> {
+    this.assertValidTeacherClassTeachingReviewQuery(query)
+    const authorized = await this.authorizedTeacherClassTeachingReview(query)
+    try {
+      const reviews = await this.requireClassTeachingReviews().history({ actor: query.actor, classRef: query.classRef, context: query.context })
+      return { view: query.view, scope: 'instructor_summary', classRef: query.classRef, accessAuditRef: authorized.auditRef, reviews }
+    } catch (error) { this.throwClassTeachingReviewReadError(error) }
+  }
+
+  private async readTeacherClassTeachingReviewDetail(
+    query: TeacherClassTeachingReviewDetailProjectionQuery,
+  ): Promise<TeacherClassTeachingReviewDetailProjection> {
+    this.assertValidTeacherClassTeachingReviewQuery(query)
+    if (!this.isClassTeachingReviewRef(query.reviewRef)) throw new LearningCoreError('invalid_command', '班级教学复盘标识无效')
+    const authorized = await this.authorizedTeacherClassTeachingReview(query)
+    try {
+      const review = await this.requireClassTeachingReviews().readReview({ actor: query.actor, classRef: query.classRef, reviewRef: query.reviewRef, context: query.context })
+      return { view: query.view, scope: 'instructor_summary', classRef: query.classRef, accessAuditRef: authorized.auditRef, review }
+    } catch (error) { this.throwClassTeachingReviewReadError(error) }
+  }
+
+  private async readTeacherClassTeachingReviewRevisions(
+    query: TeacherClassTeachingReviewRevisionsProjectionQuery,
+  ): Promise<TeacherClassTeachingReviewRevisionsProjection> {
+    this.assertValidTeacherClassTeachingReviewQuery(query)
+    if (!this.isClassTeachingReviewRef(query.reviewRef)) throw new LearningCoreError('invalid_command', '班级教学复盘标识无效')
+    const authorized = await this.authorizedTeacherClassTeachingReview(query)
+    try {
+      const reviews = await this.requireClassTeachingReviews().readRevisions({ actor: query.actor, classRef: query.classRef, reviewRef: query.reviewRef, context: query.context })
+      return { view: query.view, scope: 'instructor_summary', classRef: query.classRef, accessAuditRef: authorized.auditRef, reviews }
+    } catch (error) { this.throwClassTeachingReviewReadError(error) }
+  }
+
+  private async readTeacherClassTeachingReviewJob(
+    query: TeacherClassTeachingReviewJobProjectionQuery,
+  ): Promise<TeacherClassTeachingReviewJobProjection> {
+    this.assertValidTeacherClassTeachingReviewJobQuery(query)
+    const authorized = await this.authorizedTeacherClassTeachingReviewJob(query)
+    try {
+      const job = await this.requireClassTeachingReviews().readJob({ actor: query.actor, jobRef: query.jobRef, context: query.context })
+      return { view: query.view, scope: 'instructor_summary', accessAuditRef: authorized.auditRef, job }
+    } catch (error) { this.throwClassTeachingReviewReadError(error) }
+  }
+
   private async authorizedTeacherClass(query: TeacherPreparationWorkspaceProjectionQuery): Promise<{ className: string; learnerCount: number; auditRef: string }> {
     let authorized
     try {
@@ -887,6 +961,54 @@ export class LearningProjectionHandler implements LearningProjection {
 
   private assertValidTeacherPreparationWorkspaceQuery(query: TeacherPreparationWorkspaceProjectionQuery): void {
     if (query.view !== 'teacher_preparation_workspace' || query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !isCanonicalNumericLearningRef(query.classRef, 'class') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '备课工作区查询无效')
+  }
+
+  private assertValidTeacherClassTeachingReviewQuery(query: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: import('../../access/public/v1').LearningAccessContext }): void {
+    if (query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !isCanonicalNumericLearningRef(query.classRef, 'class') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级教学复盘查询无效')
+  }
+
+  private assertValidTeacherClassTeachingReviewJobQuery(query: TeacherClassTeachingReviewJobProjectionQuery): void {
+    if (query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !/^class-teaching-review-job:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.jobRef) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级教学复盘任务查询无效')
+  }
+
+  private async authorizedTeacherClassTeachingReview(query: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: import('../../access/public/v1').LearningAccessContext }): Promise<{ auditRef: string }> {
+    let authorized
+    try {
+      authorized = await this.access.listAuthorizedClasses({ actor: query.actor, capability: 'teacher_class_context.read', context: query.context })
+    } catch (error) { this.throwClassTeachingReviewReadError(error) }
+    const classes = authorized.classes.filter(item => item.classRef === query.classRef)
+    if (classes.length === 0) throw this.hiddenClassTeachingReview()
+    if (classes.length !== 1 || !this.nonBlank(authorized.auditRef)) throw new LearningCoreError('invalid_state', '班级教学复盘授权结果无效')
+    return { auditRef: authorized.auditRef }
+  }
+
+  private async authorizedTeacherClassTeachingReviewJob(query: TeacherClassTeachingReviewJobProjectionQuery): Promise<{ auditRef: string }> {
+    let authorized
+    try {
+      authorized = await this.access.listAuthorizedClasses({ actor: query.actor, capability: 'teacher_class_context.read', context: query.context })
+    } catch (error) { this.throwClassTeachingReviewReadError(error) }
+    if (!authorized.classes.length) throw this.hiddenClassTeachingReview()
+    if (!this.nonBlank(authorized.auditRef)) throw new LearningCoreError('invalid_state', '班级教学复盘授权结果无效')
+    return { auditRef: authorized.auditRef }
+  }
+
+  private requireClassTeachingReviews(): ClassTeachingReviewApi {
+    if (!this.classTeachingReviews) throw new LearningCoreError('dependency_unavailable', '班级教学复盘模块暂时不可用')
+    return this.classTeachingReviews
+  }
+
+  private isClassTeachingReviewRef(value: string): boolean {
+    return /^class-teaching-review:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  }
+
+  private throwClassTeachingReviewReadError(error: unknown): never {
+    const code = (error as { code?: unknown })?.code
+    if (code === 'forbidden' || code === 'access_revoked' || code === 'authorization_revoked' || code === 'not_found') throw this.hiddenClassTeachingReview()
+    throw error
+  }
+
+  private hiddenClassTeachingReview(): LearningCoreError {
+    return new LearningCoreError('not_found', '班级教学复盘不存在')
   }
 
   private assertValidDecision(
