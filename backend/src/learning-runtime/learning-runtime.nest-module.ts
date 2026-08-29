@@ -44,6 +44,8 @@ import {
   LocalPaperAssessmentOcr,
 } from '../learning-core/adapters/ocr/local-paper-assessment-ocr'
 import { PrivatePaperAssessmentUpload } from '../learning-core/adapters/upload/private-paper-assessment-upload'
+import { PAPER_INTAKE_ASSET_OWNER } from '../learning-core/learning-asset/learning-asset.nest-module'
+import type { PaperIntakeAssetOwner } from '../learning-core/learning-asset/paper-intake-asset-owner'
 import { QUESTION_SELECTION_GRADER, type QuestionSelectionGrader } from '../learning-core/content/implementation/question-selection-grader'
 import { PAPER_QUESTION_SELECTION_OWNER, type PaperQuestionSelectionOwner } from '../learning-core/content/implementation/paper-question-selection-owner'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
@@ -88,6 +90,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, QUESTION_SUPPLY, type I
         questionSupply: QuestionSupply,
         paperQuestionSelection: PaperQuestionSelectionOwner,
         questionSelectionGrader: QuestionSelectionGrader,
+        paperIntakeAssets: PaperIntakeAssetOwner,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -104,8 +107,8 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, QUESTION_SUPPLY, type I
           ),
         )
         const paperAssessmentOcr = isLocalPaperAssessmentOcrEnabled(process.env.OCR_SERVICE_URL)
-          ? new LocalPaperAssessmentOcr()
-          : new UnavailablePaperAssessmentOcr()
+          ? new LocalPaperAssessmentOcr({}, paperIntakeAssets)
+          : new UnavailablePaperAssessmentOcr(paperIntakeAssets)
         return new RoutedLearningUnit(
           ask,
           microAssessment,
@@ -205,6 +208,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, QUESTION_SUPPLY, type I
         QUESTION_SUPPLY,
         PAPER_QUESTION_SELECTION_OWNER,
         QUESTION_SELECTION_GRADER,
+        PAPER_INTAKE_ASSET_OWNER,
       ],
     },
   ],

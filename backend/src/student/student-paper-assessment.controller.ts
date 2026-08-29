@@ -4,28 +4,47 @@ import { LEARNING_UNIT, LearningCoreError, type LearningUnit } from '../learning
 import { learningCoreCommandHttpContext, learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { PaperAssessmentConfirmDto } from '../learning-core/adapters/http/paper-assessment-confirm.dto'
-import { paperAssessmentContentHash, paperAssessmentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
+import { paperAssessmentStudentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { PaperAssessmentReviewedSelectionDto } from '../learning-core/adapters/http/paper-assessment-reviewed-selection.dto'
 import { PaperAssessmentCandidateReviewDto } from '../learning-core/adapters/http/paper-assessment-candidate-review.dto'
+import { PrivateLearningAssetIngress } from '../learning-core/learning-asset/private-learning-asset-blob-store'
+import { PAPER_INTAKE_ASSET_OWNER } from '../learning-core/learning-asset/learning-asset.nest-module'
+import type { PaperIntakeAssetOwner } from '../learning-core/learning-asset/paper-intake-asset-owner'
 
 type NoStoreResponse = { setHeader(name: string, value: string): void }
-
-// This directory is deliberately outside Nest's public /uploads static root.
 
 @ActiveRole('student')
 @Controller('student')
 export class StudentPaperAssessmentController {
-  constructor(@Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit) {}
+  constructor(
+    @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
+    private readonly assetIngress: PrivateLearningAssetIngress,
+    @Inject(PAPER_INTAKE_ASSET_OWNER) private readonly paperIntakeAssets: PaperIntakeAssetOwner,
+  ) {}
 
-  @Post('lessons/:lessonId/paper-assessments') @UseGuards(StudentPaperUploadGuard) @UseInterceptors(FileInterceptor('file', paperAssessmentUploadOptions))
+  @Post('lessons/:lessonId/paper-assessments') @UseGuards(StudentPaperUploadGuard) @UseInterceptors(FileInterceptor('file', paperAssessmentStudentUploadOptions))
   async upload(@Param('lessonId', ParseIntPipe) lessonId: number, @UploadedFile() file: Express.Multer.File, @Req() req: any, @Res({ passthrough: true }) response: NoStoreResponse) {
+    let transferred = false
     try {
       if (!file) throw new BadRequestException('仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 试卷')
-      const result = await this.learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: `student:${req.user.id}`, role: 'student' }, learnerRef: `student:${req.user.id}`, context: learningCoreCommandHttpContext(req), unitRef: `lesson:${lessonId}`, upload: { storageKey: file.filename, fileName: file.originalname, mimeType: file.mimetype, contentHash: await paperAssessmentContentHash(file) }, source: 'student_self_upload' })
+      if (!Number.isSafeInteger(req.user?.id) || req.user.id < 1 || !req.user?.roles?.includes('student')) {
+        throw new LearningCoreError('forbidden', '仅学生本人可上传试卷')
+      }
+      const actor = { actorId: `student:${req.user.id}`, role: 'student' as const }
+      const context = requiredLearningCoreCommandHttpContext(req)
+      const ingressRef = await this.assetIngress.receive(file.path)
+      transferred = true
+      const staged = await this.paperIntakeAssets.stagePaperIntake({
+        actor, idempotencyKey: context.idempotencyKey, displayName: file.originalname, declaredMimeType: file.mimetype, ingressRef,
+      })
+      const result = await this.learningUnit.execute({ type: 'prepare_paper_assessment', actor, learnerRef: actor.actorId, context, unitRef: `lesson:${lessonId}`, upload: { assetRef: staged.assetRef }, source: 'student_self_upload' })
       response.setHeader('Cache-Control', 'private, no-store')
       return result
-    } catch (error) { throwLearningCoreHttpException(error) }
+    } catch (error) {
+      if (!transferred && file?.path) await this.assetIngress.discard(file.path).catch(() => undefined)
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Get('paper-assessments/:attemptId')

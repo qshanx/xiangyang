@@ -128,13 +128,8 @@ export type PreparePaperAssessmentCommand = {
   learnerRef: string
   context: CommandContext
   unitRef: string
-  /** Opaque key allocated by the role HTTP adapter after it accepts the file. */
-  upload: {
-    storageKey: string
-    fileName: string
-    mimeType: string
-    contentHash: string
-  }
+  /** Student uploads carry only an opaque LearningAsset identity. The legacy teacher shape remains a temporary compatibility input. */
+  upload: { assetRef: string } | { storageKey: string; fileName: string; mimeType: string; contentHash: string }
   source: 'student_self_upload' | 'teacher_collected_upload'
 }
 

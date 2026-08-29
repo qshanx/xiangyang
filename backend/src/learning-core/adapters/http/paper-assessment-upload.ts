@@ -14,6 +14,19 @@ export const paperAssessmentUploadOptions = {
   limits: { files: 1, fileSize: 10 * 1024 * 1024 },
 }
 
+/** Student multipart files may exist only briefly beneath the owner-controlled ingress root. */
+export const paperAssessmentStudentUploadOptions = {
+  storage: diskStorage({
+    destination: (_req, _file, callback) => {
+      const ingressRoot = process.env.LEARNING_ASSET_INGRESS_ROOT
+      callback(ingressRoot ? null : new Error('LEARNING_ASSET_INGRESS_ROOT is required'), ingressRoot || '')
+    },
+    filename: (_req, file, callback) => callback(null, `${randomUUID()}${extname(file.originalname)}`),
+  }),
+  fileFilter: (_req: any, file: Express.Multer.File, callback: (error: Error | null, accept: boolean) => void) => callback(null, mimeTypes.has(file.mimetype)),
+  limits: { files: 1, fileSize: 10 * 1024 * 1024 },
+}
+
 export async function paperAssessmentContentHash(file: Express.Multer.File): Promise<string> {
   try {
     const bytes = file.buffer || await readFile(file.path)

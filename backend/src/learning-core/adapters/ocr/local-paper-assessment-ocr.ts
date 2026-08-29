@@ -1,6 +1,7 @@
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { PaperAssessmentOcrPort } from '../../implementation/ports'
+import type { PaperIntakeAssetOwner } from '../../learning-asset/paper-intake-asset-owner'
 
 export const LOCAL_PAPER_ASSESSMENT_OCR_URL = 'http://localhost:3090/ocr'
 
@@ -25,24 +26,27 @@ export class LocalPaperAssessmentOcr implements PaperAssessmentOcrPort {
   private readonly timeoutMs: number
   private readonly fetchImpl: typeof fetch
 
-  constructor(options: Options = {}) {
+  constructor(options: Options = {}, private readonly paperIntakeAssets?: PaperIntakeAssetOwner) {
     this.uploadDirectory = options.uploadDirectory ?? join(process.cwd(), '.private/paper-assessments')
     this.timeoutMs = options.timeoutMs ?? 60_000
     this.fetchImpl = options.fetchImpl ?? fetch
   }
 
   async recognize(request: Parameters<PaperAssessmentOcrPort['recognize']>[0]) {
-    const extension = MIME_EXTENSIONS[request.mimeType]
-    if (!extension) return { status: 'failed' as const }
-
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs)
+    let completed = false
     try {
-      const bytes = await this.readPrivateUpload(request.storageKey)
+      const input = request.kind === 'paper_intake_asset'
+        ? await this.readPaperIntake(request)
+        : { mimeType: request.mimeType, bytes: await this.readPrivateUpload(request.storageKey) }
+      const extension = MIME_EXTENSIONS[input.mimeType]
+      if (!extension) return { status: 'failed' as const }
+      const bytes = input.bytes
       if (bytes.length === 0 || bytes.length > MAX_UPLOAD_BYTES) return { status: 'failed' as const }
 
       const form = new FormData()
-      form.set('file', new Blob([new Uint8Array(bytes)], { type: request.mimeType }), `paper.${extension}`)
+      form.set('file', new Blob([new Uint8Array(bytes)], { type: input.mimeType }), `paper.${extension}`)
       const response = await this.fetchImpl(LOCAL_PAPER_ASSESSMENT_OCR_URL, {
         method: 'POST',
         body: form,
@@ -62,14 +66,29 @@ export class LocalPaperAssessmentOcr implements PaperAssessmentOcrPort {
       const payload = JSON.parse(new TextDecoder().decode(responseBytes)) as { success?: unknown; text?: unknown }
       if (payload.success !== true || typeof payload.text !== 'string') return { status: 'failed' as const }
       const candidates = candidatesFromText(payload.text)
-      return candidates.length > 0
-        ? { status: 'completed' as const, candidates }
-        : { status: 'failed' as const }
+      if (!candidates.length) return { status: 'failed' as const }
+      completed = true
+      return { status: 'completed' as const, candidates }
     } catch {
       return { status: 'failed' as const }
     } finally {
       clearTimeout(timeout)
+      if (request.kind === 'paper_intake_asset' && this.paperIntakeAssets) {
+        await this.paperIntakeAssets.revokePaperIntake({
+          actor: { actorId: request.learnerRef, role: 'student' },
+          attemptRef: request.attemptRef,
+          reason: completed ? 'paper_ocr_completed' : 'paper_ocr_failed',
+        }).catch(() => undefined)
+      }
     }
+  }
+
+  private async readPaperIntake(request: Extract<Parameters<PaperAssessmentOcrPort['recognize']>[0], { kind: 'paper_intake_asset' }>) {
+    if (!this.paperIntakeAssets) throw new Error('paper_intake_asset_owner_unavailable')
+    const capability = await this.paperIntakeAssets.claimPaperIntakeForOcr({
+      actor: { actorId: request.learnerRef, role: 'student' }, assetRef: request.assetRef, attemptRef: request.attemptRef,
+    })
+    return this.paperIntakeAssets.readPaperIntakeOnce({ capability })
   }
 
   private async readPrivateUpload(storageKey: string): Promise<Buffer> {

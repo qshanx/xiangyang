@@ -45,13 +45,14 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     if (!input.idempotencyKey || input.idempotencyKey.length > 100 || !input.displayName || input.displayName.length > 500) throw new Error('learning_asset_invalid_command')
     await this.store.requireStudent(scope.tx, ownerId)
     const purpose = input.purpose || 'tutor_attachment'
+    const stagingKey = await this.ingress.keyFor(input.ingressRef); const inspected = await this.blobs.inspect(stagingKey, input.declaredMimeType)
+    const commandFingerprint = fingerprint({ displayName: input.displayName, declaredMimeType: input.declaredMimeType, purpose, sha256: inspected.sha256, sizeBytes: inspected.sizeBytes })
     let receipt = await this.store.receipt(scope.tx, ownerId, input.idempotencyKey)
     if (receipt?.phase === 'committed' && receipt.asset) {
       if (receipt.asset.purpose !== purpose) throw new Error('idempotency_conflict')
+      if (receipt.fingerprint !== commandFingerprint) throw new Error('idempotency_conflict')
       return { assetRef: receipt.asset.publicRef, expiresAt: receipt.asset.expiresAt.toISOString(), replayed: true }
     }
-    const stagingKey = await this.ingress.keyFor(input.ingressRef); const inspected = await this.blobs.inspect(stagingKey, input.declaredMimeType)
-    const commandFingerprint = fingerprint({ displayName: input.displayName, declaredMimeType: input.declaredMimeType, purpose, sha256: inspected.sha256, sizeBytes: inspected.sizeBytes })
     if (receipt) {
       if (receipt.fingerprint !== commandFingerprint) throw new Error('idempotency_conflict')
       if (receipt.stagingKey !== stagingKey) throw new Error('learning_asset_invalid_state')
@@ -78,7 +79,15 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
   }
   /** A private, PaperAssessment-only staging entry point. HTTP can only receive its opaque assetRef. */
   async stagePaperIntake(input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef }): Promise<AssetReceipt> {
-    return this.withOwnerTransaction(scope => this.stage(scope, { ...input, purpose: 'paper_intake' }))
+    try {
+      const receipt = await this.withOwnerTransaction(scope => this.stage(scope, { ...input, purpose: 'paper_intake' }))
+      if (receipt.replayed) await this.ingress.discardReceipt(input.ingressRef)
+      else await this.ingress.acknowledge(input.ingressRef)
+      return receipt
+    } catch (error) {
+      await this.ingress.discardReceipt(input.ingressRef).catch(() => undefined)
+      throw error
+    }
   }
   /** Bind the single paper attempt before any OCR consumer can receive bytes. */
   async claimPaperIntakeForOcr(input: { actor: TrustedStudentActor, assetRef: string, attemptRef: string }): Promise<PaperIntakeOcrCapability> {
