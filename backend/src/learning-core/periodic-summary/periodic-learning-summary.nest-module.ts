@@ -23,11 +23,12 @@ import { PrismaPeriodicSummaryStore } from './adapters/prisma-periodic-summary-s
 import { PrismaPeriodicSummaryStudentNotificationStore } from './adapters/prisma-periodic-summary-student-notification-store'
 import { ClassTeachingReviewHandler } from './implementation/class-teaching-review-handler'
 import { ClassTeachingReviewJobHandler, type ClassTeachingReviewJobStore } from './implementation/class-teaching-review-job'
+import { ClassTeachingReviewApiHandler } from './implementation/class-teaching-review-api'
 import { CLASS_TEACHING_REVIEW_LEARNER_INPUT_SOURCE, PeriodicSummaryClassTeachingReviewLearnerInputSource } from './implementation/class-teaching-review-learner-input-source'
 import { PeriodicLearningSummaryHandler } from './implementation/periodic-learning-summary-handler'
 import { PeriodicSummaryParentNotificationReaderHandler } from './implementation/periodic-summary-parent-notification-reader'
 import { PeriodicSummaryStudentNotificationHandler } from './implementation/periodic-summary-student-notifications'
-import { CLASS_TEACHING_REVIEW, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from './public/v1/tokens'
+import { CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from './public/v1/tokens'
 
 @Module({
   imports: [LearningAccessNestModule, LearningEvidenceNestModule, LearningCalendarPolicyNestModule, LearningEventsNestModule, InterventionNestModule],
@@ -40,6 +41,8 @@ import { CLASS_TEACHING_REVIEW, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_PARE
     { provide: CLASS_TEACHING_REVIEW_LEARNER_INPUT_SOURCE, useExisting: PeriodicSummaryClassTeachingReviewLearnerInputSource },
     { provide: PrismaClassTeachingReviewJobStore, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewJobStore(prisma), inject: ['PRISMA'] },
     { provide: ClassTeachingReviewJobHandler, useFactory: (calendar: LearningCalendarPolicy, roster: TeachingReviewRosterSource, learnerInput: PeriodicSummaryClassTeachingReviewLearnerInputSource, taskInput: TeachingReviewSnapshotSource, store: ClassTeachingReviewJobStore) => new ClassTeachingReviewJobHandler(calendar, roster, learnerInput, taskInput, store), inject: [LEARNING_CALENDAR_POLICY, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, PeriodicSummaryClassTeachingReviewLearnerInputSource, TEACHING_REVIEW_SNAPSHOT_SOURCE, PrismaClassTeachingReviewJobStore] },
+    { provide: ClassTeachingReviewApiHandler, useFactory: (jobs: ClassTeachingReviewJobHandler, roster: TeachingReviewRosterSource, store: ClassTeachingReviewJobStore) => new ClassTeachingReviewApiHandler(jobs, roster, store), inject: [ClassTeachingReviewJobHandler, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, PrismaClassTeachingReviewJobStore] },
+    { provide: CLASS_TEACHING_REVIEW_API, useExisting: ClassTeachingReviewApiHandler },
     { provide: PrismaClassTeachingReviewSource, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewSource(prisma as any), inject: ['PRISMA'] },
     { provide: ClassTeachingReviewHandler, useFactory: (calendar: LearningCalendarPolicy, access: LearningAccess, source: PrismaClassTeachingReviewSource) => new ClassTeachingReviewHandler(calendar, access, source), inject: [LEARNING_CALENDAR_POLICY, LEARNING_ACCESS, PrismaClassTeachingReviewSource] },
     { provide: CLASS_TEACHING_REVIEW, useExisting: ClassTeachingReviewHandler },
@@ -53,6 +56,6 @@ import { CLASS_TEACHING_REVIEW, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_PARE
     { provide: PeriodicSummaryEvidenceRefreshSubscriber, useFactory: (events: LearningEvents, summary: PeriodicLearningSummaryHandler) => new PeriodicSummaryEvidenceRefreshSubscriber(events, summary), inject: [LEARNING_EVENTS, PeriodicLearningSummaryHandler] },
     { provide: PeriodicSummaryStudentNotificationSubscriber, useFactory: (events: LearningEvents, notifications: PeriodicSummaryStudentNotificationHandler) => new PeriodicSummaryStudentNotificationSubscriber(events, notifications), inject: [LEARNING_EVENTS, PeriodicSummaryStudentNotificationHandler] },
   ],
-  exports: [PERIODIC_LEARNING_SUMMARY, CLASS_TEACHING_REVIEW, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER],
+  exports: [PERIODIC_LEARNING_SUMMARY, CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER],
 })
 export class PeriodicLearningSummaryNestModule {}
