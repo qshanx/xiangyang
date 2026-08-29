@@ -9,10 +9,12 @@ import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journe
 import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../journey/implementation/learner-course-goal-source'
 import { PrismaLearningRoundStore } from './adapters/prisma-learning-round-store'
 import { LearningRoundHandler } from './implementation/learning-round-handler'
+import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant } from './implementation/learning-round-stream-participant'
 
 @Module({
   imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule],
   providers: [
+    { provide: LEARNING_ROUND_STREAM_PARTICIPANT, useFactory: () => new PrismaLearningRoundStreamParticipant() },
     {
       provide: PrismaLearningRoundStore,
       useFactory: (prisma: PrismaClient) => new PrismaLearningRoundStore(prisma as any),
@@ -43,6 +45,6 @@ import { LearningRoundHandler } from './implementation/learning-round-handler'
       ],
     },
   ],
-  exports: [LearningRoundHandler],
+  exports: [LearningRoundHandler, LEARNING_ROUND_STREAM_PARTICIPANT],
 })
 export class LearningRoundNestModule {}

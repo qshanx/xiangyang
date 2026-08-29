@@ -60,8 +60,8 @@
 | GET | `/chat-sessions?subject=` | 可选学科 | 未删除会话，按 `updatedAt` 降序 |
 | POST | `/chat-sessions` | `{ subject, grade, title?, kbIds?, modelId? }` | 创建 V1 会话；多知识库；会话级模型 |
 | PATCH | `/chat-sessions/:id` | `{ title?, kbIds? }` | 更名或在首条消息前更改知识库 |
-| DELETE | `/chat-sessions/:id` | — | 单会话软删除，返回 `{ message }` |
-| DELETE | `/chat-sessions` | — | 硬删当前用户全部 V1 会话及消息，返回 `{ message, deletedCount }` |
+| DELETE | `/chat-sessions/:id` | — | 单会话软删除；同一 transaction 使关联 round stream receipt 失效，返回 `{ message }` |
+| DELETE | `/chat-sessions` | — | 硬删当前用户全部 V1 会话及消息，返回 `{ message, deletedCount }`；在 stream participant 的物理清理接入前，存在已绑定 round stream 时稳定返回 409 `ROUND_STREAM_HARD_DELETE_NOT_AVAILABLE`，事务不删除消息或会话 |
 | PUT | `/chat-sessions/:id/model` | `{ modelId }` | 保存会话级模型，返回 `{ id, selectedModelId }` |
 | GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds?, roundId?, expectedRoundVersion?, coachIntent? }`；三个 round 字段要么全有要么全无 | 仅认证学生本人。round-aware 非流 Ask 先由服务端 `coach-action.v1` policy 校验；普通讲解/提示/再教才返回 V1 助手消息并附 action，其余只返回 action，不写消息或推进 round |
@@ -502,7 +502,7 @@ interface LearningPlan {
 - 开启后，V1 SSE 仅读取模型的 `provider/modelCode/maxTokensLimit` 与业务启用状态，不读取 `encryptedApiKey`；流式失败可在同一 Gateway alias 上做非流式回退，但不得改走国内供应商直连。
 - 普通对外 SSE 仍为 `event: start` → 零个或多个 `data: {"t":...}` → `event: done`。round-aware SSE 不输出非持久 start；每个 text/done/error 帧带持久 `id:`，业务失败后不再输出 done。
 - `completed` 事件只在助手消息与会话计数已持久化后发出；来源字段、附件命令映射、路由和 SSE 帧形状保持 V1 兼容。
-- round-aware SSE 使用 additive `LearningRoundStreamAttempt` 与 `LearningRoundStreamJournal`；回滚应用时保留表与安全重放记录，普通 V1 SSE 兼容路径不依赖该 journal。
+- round-aware SSE 使用 additive `LearningRoundStreamAttempt` 与 `LearningRoundStreamJournal`；attempt 固化 `student-v1:<sessionId>` conversation ref、session FK 和 `replayable | invalidated` 状态，journal 必须以 attempt FK 写入。单会话软删先在同一 Prisma transaction 标记 receipt invalidated，live claim 同时转为 failed，之后 replay/append/settle 失败关闭；普通 V1 SSE 兼容路径不依赖该 journal。clearAll 的物理 journal/attempt participant 尚未接入，遇到绑定流记录时在删除消息前稳定 409，避免半删与孤儿。
 
 ## P1-E Embedding Gateway 契约
 

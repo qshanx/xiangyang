@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { ConflictException } from '@nestjs/common'
 import { StudentService } from '../src/student/student.service'
 import { StudentChatSessionService } from '../src/student/student-chat-session.service'
 import { StudentV2Service } from '../src/student-v2/student-v2.service'
@@ -17,7 +18,7 @@ function createV1Service(prisma: any, aiRouter: any = {}) {
 }
 
 function createV1ChatSessions(prisma: any) {
-  return new StudentChatSessionService(prisma)
+  return new StudentChatSessionService(prisma, { invalidateConversation: async () => {}, assertClearAllSupported: async () => {} })
 }
 
 function createV2Service(prisma: any) {
@@ -59,21 +60,50 @@ function createV1ConversationPrisma() {
 }
 
 test('TEST-TUTOR-002: V1 keeps soft-delete semantics for one conversation', async () => {
-  let update: any = null
+  let invalidated: any = null
+  const updates: any[] = []
   const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
     chatSession: {
       findFirst: async () => ({ id: 31, userId: 8 }),
       update: async (args: any) => {
-        update = args
+        updates.push(args)
         return {}
       },
     },
   }
 
-  const result = await createV1ChatSessions(prisma).delete(31, 8)
+  const result = await new StudentChatSessionService(prisma, {
+    invalidateConversation: async (_tx: unknown, input: unknown) => { invalidated = input },
+    assertClearAllSupported: async () => {},
+  }).delete(31, 8)
 
   assert.deepEqual(result, { message: '删除成功' })
-  assert.deepEqual(update, { where: { id: 31 }, data: { status: 0 } })
+  assert.deepEqual(invalidated, { chatSessionId: 31, conversationRef: 'student-v1:31' })
+  assert.deepEqual(updates[updates.length - 1], { where: { id: 31 }, data: { status: 0 } })
+})
+
+test('TEST-TUTOR-002: V1 clearAll rejects a bound round stream before deleting messages', async () => {
+  let messagesDeleted = false
+  const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
+    chatSession: {
+      findMany: async () => [{ id: 31 }],
+      deleteMany: async () => ({}),
+    },
+    chatMessage: { deleteMany: async () => { messagesDeleted = true } },
+  }
+
+  await assert.rejects(
+    () => new StudentChatSessionService(prisma, {
+      invalidateConversation: async () => {},
+      assertClearAllSupported: async () => {
+        throw new ConflictException({ code: 'ROUND_STREAM_HARD_DELETE_NOT_AVAILABLE', message: '包含学习教练流记录的会话暂不支持清空' })
+      },
+    }).clearAll(8),
+    (error: unknown) => error instanceof ConflictException && error.getStatus() === 409,
+  )
+  assert.equal(messagesDeleted, false)
 })
 
 test('TEST-TUTOR-002: V2 keeps hard-delete semantics for one conversation', async () => {

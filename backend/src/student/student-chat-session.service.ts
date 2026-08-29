@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { PrismaClient } from '@prisma/client'
 import { CreateChatSessionDto, UpdateChatSessionDto } from './dto/chat-session.dto'
 import { getStudentAccessibleKbIds } from './student-kb-access'
+import { LEARNING_ROUND_STREAM_PARTICIPANT, type LearningRoundStreamParticipant } from '../learning-core/round/implementation/learning-round-stream-participant'
 
 /**
  * Student V1 会话生命周期的私有深模块。
@@ -13,7 +14,10 @@ import { getStudentAccessibleKbIds } from './student-kb-access'
 export class StudentChatSessionService {
   private readonly logger = new Logger(StudentChatSessionService.name)
 
-  constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
+  constructor(
+    @Inject('PRISMA') private readonly prisma: PrismaClient,
+    @Inject(LEARNING_ROUND_STREAM_PARTICIPANT) private readonly streamParticipant: LearningRoundStreamParticipant,
+  ) {}
 
   async list(userId: number, subject?: string) {
     const where: any = { userId, status: 1 }
@@ -84,21 +88,33 @@ export class StudentChatSessionService {
   }
 
   async delete(id: number, userId: number) {
-    const session = await this.prisma.chatSession.findFirst({ where: { id, userId } })
-    if (!session) throw new NotFoundException('对话不存在')
-    await this.prisma.chatSession.update({ where: { id }, data: { status: 0 } })
+    await this.prisma.$transaction(async transaction => {
+      const session = await transaction.chatSession.findFirst({ where: { id, userId } })
+      if (!session) throw new NotFoundException('对话不存在')
+      // Lock order is ChatSession → stream attempt → journal, matching claim.
+      await transaction.chatSession.update({ where: { id }, data: { updatedAt: new Date() } })
+      await this.streamParticipant.invalidateConversation(transaction as any, {
+        chatSessionId: id, conversationRef: `student-v1:${id}`,
+      })
+      await transaction.chatSession.update({ where: { id }, data: { status: 0 } })
+    })
     return { message: '删除成功' }
   }
 
   async clearAll(userId: number) {
-    const sessions = await this.prisma.chatSession.findMany({ where: { userId }, select: { id: true } })
-    const sessionIds = sessions.map(session => session.id)
-    if (sessionIds.length === 0) return { message: '当前没有对话记录', deletedCount: 0 }
-
-    await this.prisma.chatMessage.deleteMany({ where: { sessionId: { in: sessionIds } } })
-    await this.prisma.chatSession.deleteMany({ where: { id: { in: sessionIds } } })
-    this.logger.log(`用户 ${userId} 已清空所有AI会话记录，共 ${sessionIds.length} 条会话`)
-    return { message: `已清空所有AI历史对话，共清除 ${sessionIds.length} 条会话`, deletedCount: sessionIds.length }
+    let deletedCount = 0
+    await this.prisma.$transaction(async transaction => {
+      const sessions = await transaction.chatSession.findMany({ where: { userId }, select: { id: true } })
+      const sessionIds = sessions.map(session => session.id)
+      if (sessionIds.length === 0) return
+      await this.streamParticipant.assertClearAllSupported(transaction as any, { chatSessionIds: sessionIds })
+      await transaction.chatMessage.deleteMany({ where: { sessionId: { in: sessionIds } } })
+      await transaction.chatSession.deleteMany({ where: { id: { in: sessionIds }, userId } })
+      deletedCount = sessionIds.length
+    })
+    if (deletedCount === 0) return { message: '当前没有对话记录', deletedCount: 0 }
+    this.logger.log(`用户 ${userId} 已清空所有AI会话记录，共 ${deletedCount} 条会话`)
+    return { message: `已清空所有AI历史对话，共清除 ${deletedCount} 条会话`, deletedCount }
   }
 
   async setModel(sessionId: number, userId: number, modelId: number) {

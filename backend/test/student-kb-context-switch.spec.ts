@@ -21,7 +21,7 @@ function createService(prisma: any) {
 }
 
 function createChatSessions(prisma: any) {
-  return new StudentChatSessionService(prisma)
+  return new StudentChatSessionService(prisma, { invalidateConversation: async () => {}, assertClearAllSupported: async () => {} })
 }
 
 test('a conversation with messages cannot switch knowledge bases in place', async () => {

@@ -1486,6 +1486,7 @@ model ChatSession {
 
   messages     ChatMessage[]
   studyRecords StudyRecord[]
+  roundStreamAttempts LearningRoundStreamAttempt[] @relation("ChatSessionRoundStreamAttempts")
 
   @@index([userId])
   @@index([createdAt])
@@ -2419,6 +2420,7 @@ model LearningRound {
 model LearningRoundStreamJournal {
   id            Int      @id @default(autoincrement())
   roundId       Int      @map("round_id")
+  attemptId     Int      @map("attempt_id")
   idempotencyKey String  @map("idempotency_key") @db.VarChar(100)
   eventId       Int      @map("event_id")
   roundVersion  Int      @map("round_version")
@@ -2427,6 +2429,7 @@ model LearningRoundStreamJournal {
   safeText      String?  @map("safe_text") @db.Text
   createdAt     DateTime @default(now()) @map("created_at")
   round         LearningRound @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  attempt       LearningRoundStreamAttempt @relation(fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([roundId, eventId])
   @@index([roundId, idempotencyKey, eventId])
@@ -2437,17 +2440,23 @@ model LearningRoundStreamJournal {
 model LearningRoundStreamAttempt {
   id             Int      @id @default(autoincrement())
   roundId        Int      @map("round_id")
+  conversationRef String  @map("conversation_ref") @db.VarChar(100)
+  chatSessionId  Int?     @map("chat_session_id")
   idempotencyKey String   @map("idempotency_key") @db.VarChar(100)
   requestFingerprint String @map("request_fingerprint") @db.Char(64)
   roundVersion   Int      @map("round_version")
   correlationId  String   @map("correlation_id") @db.VarChar(100)
   state          String   @db.VarChar(20)
+  replayStatus   String   @default("replayable") @map("replay_status") @db.VarChar(20)
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
   round          LearningRound @relation(fields: [roundId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  chatSession    ChatSession? @relation("ChatSessionRoundStreamAttempts", fields: [chatSessionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  journal        LearningRoundStreamJournal[]
 
   @@unique([roundId, idempotencyKey])
   @@index([roundId, state])
+  @@index([chatSessionId, replayStatus])
   @@map("learning_round_stream_attempts")
 }
 
