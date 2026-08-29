@@ -1,9 +1,11 @@
 import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
 import {
   LEARNING_ACCESS,
+  CLASS_TEACHING_REVIEW,
   LEARNING_PROJECTION,
   LearningCoreError,
   type LearningAccess,
+  type ClassTeachingReviewReader,
   type LearningProjection,
   INTERVENTION,
   type Intervention,
@@ -21,6 +23,7 @@ export class TeacherLearningProjectionController {
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
     @Inject(INTERVENTION) private readonly intervention: Intervention,
+    @Inject(CLASS_TEACHING_REVIEW) private readonly classTeachingReview?: ClassTeachingReviewReader,
   ) {}
 
   @Get('learning-students')
@@ -88,6 +91,46 @@ export class TeacherLearningProjectionController {
         view: 'teacher_worklist',
         actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
         classRef: `class:${classId}`,
+        context: learningCoreHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('classes/:classId/teaching-review')
+  async triggerClassTeachingReview(
+    @Param('classId', ParseIntPipe) classId: number,
+    @Body() body: { startDate?: string; endDate?: string },
+    @Req() req: any,
+  ) {
+    try {
+      this.requireTeacher(req)
+      return await this.requireClassTeachingReview().trigger({
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        classRef: `class:${classId}`,
+        startDate: body?.startDate ?? '',
+        endDate: body?.endDate ?? '',
+        context: learningCoreHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('classes/:classId/teaching-review')
+  async getClassTeachingReview(
+    @Param('classId', ParseIntPipe) classId: number,
+    @Query() query: { startDate?: string; endDate?: string },
+    @Req() req: any,
+  ) {
+    try {
+      this.requireTeacher(req)
+      return await this.requireClassTeachingReview().read({
+        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+        classRef: `class:${classId}`,
+        startDate: query?.startDate ?? '',
+        endDate: query?.endDate ?? '',
         context: learningCoreHttpContext(req),
       })
     } catch (error) {
@@ -180,6 +223,11 @@ export class TeacherLearningProjectionController {
     if (!req.user?.roles?.includes('teacher')) {
       throw new LearningCoreError('forbidden', '仅教师可管理班级学习任务')
     }
+  }
+
+  private requireClassTeachingReview(): ClassTeachingReviewReader {
+    if (!this.classTeachingReview) throw new LearningCoreError('dependency_unavailable', '班级教学复盘暂时不可用')
+    return this.classTeachingReview
   }
 
   private readTeacherTaskWorklistQuery(query: unknown): { contractVersion?: 2; bucket?: 'active' | 'needs_action' | 'ended'; cursor?: string; limit?: number } {
