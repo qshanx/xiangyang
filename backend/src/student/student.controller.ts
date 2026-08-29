@@ -34,10 +34,12 @@ import type {
   SubmitReinforcementPracticeCommand,
   ReinforcementPracticeQuestionsQuery,
   TutorConversationRenameOutcome,
+  TutorConversationMessagesProjection,
   TutorConversationsProjection,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 import { learningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { LearningCoreError } from '../learning-core/public/v1/errors'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type StudentSelfAccountActor } from '../identity-self-account/identity-self-account'
 import { LEGACY_STUDENT_PROFILE_COMPATIBILITY, type LegacyStudentProfileCompatibility } from '../identity-self-account/legacy-student-profile-compatibility'
@@ -194,8 +196,73 @@ export class StudentController {
   }
 
   @Get('chat-sessions/:id/messages')
-  getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.chatSessions!.listMessages(id, req.user.id)
+  async getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query() rawQuery: unknown) {
+    try {
+      const query = this.readMessageQuery(rawQuery)
+      const base = {
+        view: 'tutor_conversation_messages' as const,
+        actor: { actorId: `student:${req.user.id}`, role: 'student' as const },
+        context: learningCoreHttpContext(req),
+        conversationRef: `student-v1:${id}`,
+      }
+      if (query.paginated) {
+        const page = await this.learningUnit.read({ ...base, limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) })
+        return { items: page.messages.map(message => this.toLegacyMessage(id, message)), nextCursor: page.nextCursor }
+      }
+      const messages: ReturnType<StudentController['toLegacyMessage']>[] = []
+      const seen = new Set<string>()
+      let cursor: string | undefined
+      do {
+        const page = await this.learningUnit.read({ ...base, limit: 100, ...(cursor ? { cursor } : {}) })
+        messages.push(...page.messages.map(message => this.toLegacyMessage(id, message)))
+        if (!page.nextCursor) return messages
+        if (seen.has(page.nextCursor)) throw new LearningCoreError('dependency_unavailable', '会话消息分页不可用')
+        seen.add(page.nextCursor)
+        cursor = page.nextCursor
+      } while (true)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private readMessageQuery(raw: unknown): { paginated: false } | { paginated: true; limit: number; cursor?: string } {
+    if (raw === undefined) return { paginated: false }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) this.invalidMessageQuery()
+    const query = raw as Record<string, unknown>
+    const keys = Object.keys(query)
+    if (keys.length === 0) return { paginated: false }
+    if (keys.some(key => key !== 'cursor' && key !== 'limit')) this.invalidMessageQuery()
+    if (query.cursor !== undefined && (typeof query.cursor !== 'string' || query.cursor.length < 1 || query.cursor.length > 4096)) this.invalidMessageQuery()
+    const limit = query.limit === undefined ? 30 : this.readMessageLimit(query.limit)
+    return { paginated: true, limit, ...(typeof query.cursor === 'string' ? { cursor: query.cursor } : {}) }
+  }
+
+  private readMessageLimit(value: unknown): number {
+    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) this.invalidMessageQuery()
+    const limit = Number(value)
+    if (!Number.isSafeInteger(limit) || limit > 100) this.invalidMessageQuery()
+    return limit
+  }
+
+  private invalidMessageQuery(): never {
+    throw new LearningCoreError('invalid_command', '会话消息查询无效')
+  }
+
+  private toLegacyMessage(sessionId: number, message: TutorConversationMessagesProjection['messages'][number]) {
+    return {
+      id: Number(message.messageRef.slice('student-v1-message:'.length)),
+      sessionId,
+      role: message.role,
+      content: message.content,
+      attachments: message.attachments,
+      sources: message.sources,
+      contentType: message.contentType,
+      inputTokens: message.inputTokens,
+      outputTokens: message.outputTokens,
+      latencyMs: message.latencyMs,
+      sequence: message.sequence,
+      createdAt: message.createdAt,
+    }
   }
 
   @Post('chat-sessions/:id/messages')
