@@ -7,7 +7,7 @@ import { LearningCoreError } from '../src/learning-core/public/v1'
 test('learner activity timeline uses canonical evidence, calendar policy, and safe summaries only', async () => {
   const source = new LearnerActivityTimelineSource({
     query: async () => ({ records: [] }),
-    querySnapshot: async () => ({ records: [
+    querySnapshot: async () => ({ sourceVersion: 'learning-evidence-source.v1.timeline', records: [
       { evidenceRef: 'learning-evidence:9', learnerRef: 'student:8', behaviorType: 'lesson_completed', source: { type: 'lesson', ref: 'lesson:2' }, result: { status: 'completed', completion: 'created', durationMinutes: 15, completedLessons: 1, totalLessons: 2 }, contentRefs: ['lesson:2'], knowledgePointRefs: [], idempotencyKey: 'hidden', occurredAt: '2026-08-29T01:00:00.000Z', correlationId: 'hidden' },
       { evidenceRef: 'learning-evidence:10', learnerRef: 'student:8', behaviorType: 'practice_submitted', source: { type: 'practice', ref: 'assessment:3' }, result: { status: 'completed', score: 100, correct: true }, contentRefs: [], knowledgePointRefs: [], idempotencyKey: 'hidden', occurredAt: '2026-08-29T02:00:00.000Z', correlationId: 'hidden' },
     ] }),
@@ -23,6 +23,27 @@ test('learner activity timeline uses canonical evidence, calendar policy, and sa
       { kind: 'practice', occurredAt: '2026-08-29T02:00:00.000Z', localDate: '2026-08-29', title: '完成一次练习', summary: '已提交练习结果', detailStatus: 'summary_only' },
     ],
   })
+})
+
+test('activity timeline fails closed when its evidence snapshot has no usable source fence', async () => {
+  const source = new LearnerActivityTimelineSource({
+    query: async () => ({ records: [] }),
+    querySnapshot: async () => ({ records: [], sourceVersion: '  ' }),
+    compareSourceVersions: async () => 'same',
+  } as any, {
+    localDate: async () => ({ localDate: '2026-08-29', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-28T16:00:00.000Z' }),
+  } as any)
+
+  await assert.rejects(
+    () => activityProjection(source).read({
+      view: 'learner_activity_timeline',
+      actor: { actorId: 'student:8', role: 'student' },
+      learnerRef: 'student:8',
+      filter: 'all',
+      context: { requestId: 'request:activity-fence', correlationId: 'correlation:activity-fence', occurredAt: '2026-08-29T03:00:00.000Z' },
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+  )
 })
 
 test('activity projection authorizes the self-only reader before calling its evidence source', async () => {
@@ -113,4 +134,13 @@ test('activity calendar pins a non-empty evidence fence across every source page
 
 function monthFixture() {
   return { timezone: 'Asia/Shanghai', localStart: '2026-08-01', localEnd: '2026-08-31', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-31T16:00:00.000Z', localDayCount: 31, policyVersion: 1, localDates: Array.from({ length: 31 }, (_, index) => `2026-08-${String(index + 1).padStart(2, '0')}`) }
+}
+
+function activityProjection(source: LearnerActivityTimelineSource) {
+  return new LearningProjectionHandler(
+    { authorize: async (query: any) => ({ decision: 'allow', reason: 'self', capability: query.capability, learnerRef: query.learnerRef, projectionScope: 'learner_full', auditRef: 'learning-access-audit:1' }) } as any,
+    {} as any, {} as any,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    source,
+  )
 }
