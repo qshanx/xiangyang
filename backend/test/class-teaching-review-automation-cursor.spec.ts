@@ -24,3 +24,13 @@ test('a completed class eligibility sweep pauses absent cursors and resumes each
   )
   assert.deepEqual(store.snapshot(), snapshot)
 })
+
+test('class automation claims the earliest cursorAfter with a deterministic class-period tie break', async () => {
+  const store = new InMemoryClassTeachingReviewAutomationCursorStore()
+  await store.reconcileCompleteEligibilitySweep({ complete: true, observedAt: '2026-08-30T00:00:00.000Z', timezone: 'Asia/Shanghai', eligibleClassRefs: ['class:9'] })
+  const month = await store.claimActiveCursor({ now: '2026-08-30T00:00:00.000Z', leaseUntil: '2026-08-30T00:00:30.000Z', timezone: 'Asia/Shanghai' })
+  assert.equal(month?.type, 'month')
+  await store.advanceClaim({ cursor: month!, cursorAfter: '2026-09-01T00:00:00.000Z' })
+  const week = await store.claimActiveCursor({ now: '2026-08-30T00:00:00.000Z', leaseUntil: '2026-08-30T00:00:30.000Z', timezone: 'Asia/Shanghai' })
+  assert.equal(week?.type, 'week')
+})

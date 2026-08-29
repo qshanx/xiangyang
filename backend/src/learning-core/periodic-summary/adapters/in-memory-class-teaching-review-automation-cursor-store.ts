@@ -1,4 +1,4 @@
-import type { ClassTeachingReviewAutomationCursor, ClassTeachingReviewAutomationCursorStore } from '../implementation/class-teaching-review-automation-cursor-store'
+import type { ClaimedClassTeachingReviewAutomationCursor, ClassTeachingReviewAutomationCursor, ClassTeachingReviewAutomationCursorStore } from '../implementation/class-teaching-review-automation-cursor-store'
 
 type StoredCursor = ClassTeachingReviewAutomationCursor & { key: string }
 
@@ -34,6 +34,29 @@ export class InMemoryClassTeachingReviewAutomationCursorStore implements ClassTe
     }
   }
 
+  async claimActiveCursor(input: { now: string; leaseUntil: string; timezone: string }): Promise<ClaimedClassTeachingReviewAutomationCursor | null> {
+    if (!isUtc(input.now) || !isUtc(input.leaseUntil) || input.leaseUntil <= input.now || !input.timezone.trim() || input.timezone.length > 100) throw new Error('class_teaching_review_automation_claim_invalid')
+    const cursor = [...this.cursors.values()]
+      .filter(item => item.timezone === input.timezone && item.status === 'active' && (!item.leaseUntil || item.leaseUntil <= input.now))
+      .sort((left, right) => left.cursorAfter.localeCompare(right.cursorAfter) || classId(left.classRef) - classId(right.classRef) || left.type.localeCompare(right.type) || left.timezone.localeCompare(right.timezone))[0]
+    if (!cursor) return null
+    cursor.leaseUntil = input.leaseUntil
+    return structuredClone(cursor) as ClaimedClassTeachingReviewAutomationCursor
+  }
+
+  async advanceClaim(input: { cursor: ClaimedClassTeachingReviewAutomationCursor; cursorAfter: string }): Promise<void> {
+    if (!isUtc(input.cursorAfter) || input.cursorAfter <= input.cursor.cursorAfter) throw new Error('class_teaching_review_automation_cursor_non_advancing')
+    const cursor = this.cursors.get(`${input.cursor.classRef}:${input.cursor.type}:${input.cursor.timezone}`)
+    if (!cursor || cursor.status !== 'active' || cursor.cursorAfter !== input.cursor.cursorAfter || cursor.leaseUntil !== input.cursor.leaseUntil) throw new Error('class_teaching_review_automation_claim_stale')
+    cursor.cursorAfter = input.cursorAfter
+    cursor.leaseUntil = undefined
+  }
+
+  async releaseClaim(input: ClaimedClassTeachingReviewAutomationCursor): Promise<void> {
+    const cursor = this.cursors.get(`${input.classRef}:${input.type}:${input.timezone}`)
+    if (cursor?.status === 'active' && cursor.cursorAfter === input.cursorAfter && cursor.leaseUntil === input.leaseUntil) cursor.leaseUntil = undefined
+  }
+
   snapshot(): ClassTeachingReviewAutomationCursor[] {
     return [...this.cursors.values()].map(({ key: _key, ...cursor }) => structuredClone(cursor)).sort((left, right) => `${left.classRef}:${left.type}`.localeCompare(`${right.classRef}:${right.type}`))
   }
@@ -43,3 +66,5 @@ function isUtc(value: string): boolean {
   const date = new Date(value)
   return Number.isFinite(date.getTime()) && date.toISOString() === value
 }
+
+function classId(value: `class:${number}`): number { return Number(value.slice('class:'.length)) }
