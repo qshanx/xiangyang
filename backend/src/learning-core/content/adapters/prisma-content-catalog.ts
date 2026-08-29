@@ -214,6 +214,7 @@ export class PrismaContentCatalog implements ContentCatalog {
       throw new LearningCoreError('dependency_unavailable', 'Learner material catalogue is unavailable')
     }
 
+    const subjects = new Map<string, LearnerMaterialCatalog['subjects'][number]>()
     const materials: LearnerMaterialCatalog['materials'] = []
     for (const candidate of candidates) {
       if (!candidate.subject || candidate._count.documents === 0) continue
@@ -228,11 +229,13 @@ export class PrismaContentCatalog implements ContentCatalog {
         throw new LearningCoreError('dependency_unavailable', 'Learner material catalogue is unavailable')
       }
       if (!allowed) continue
+      const subjectRef = `subject:${candidate.subject.id}`
+      subjects.set(subjectRef, { subjectRef, name: candidate.subject.name })
       materials.push({
         contentRef: `knowledge-base:${candidate.id}`,
         title: candidate.name,
         description: candidate.description,
-        subjectRef: `subject:${candidate.subject.id}`,
+        subjectRef,
         subject: candidate.subject.name,
         grade: candidate.grade?.name ?? null,
         textbook: candidate.textbook?.name ?? null,
@@ -240,7 +243,7 @@ export class PrismaContentCatalog implements ContentCatalog {
         availableDocumentCount: candidate._count.documents,
       })
     }
-    return { materials }
+    return { subjects: [...subjects.values()], materials }
   }
 
   async readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]> {

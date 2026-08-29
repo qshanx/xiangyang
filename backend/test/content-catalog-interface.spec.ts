@@ -70,7 +70,7 @@ test('canonical learner material catalogue uses ContentAccess for every ready ca
   const catalog = new PrismaContentCatalog({
     knowledgeBase: {
       findMany: async () => [
-        { id: 47, name: '未授权教材', description: null, version: null, sortOrder: 1, subject: { id: 2, name: '数学', sortOrder: 1 }, grade: null, textbook: null, _count: { documents: 2 } },
+        { id: 47, name: '未授权教材', description: null, version: null, sortOrder: 1, subject: { id: 3, name: '物理', sortOrder: 1 }, grade: null, textbook: null, _count: { documents: 2 } },
         { id: 46, name: '五年级数学下册', description: '人教版教材资料', version: '2026.1', sortOrder: 2, subject: { id: 2, name: '数学', sortOrder: 1 }, grade: { name: '五年级' }, textbook: { name: '人教版五年级下册' }, _count: { documents: 3 } },
       ],
     },
@@ -82,6 +82,7 @@ test('canonical learner material catalogue uses ContentAccess for every ready ca
   })
 
   assert.deepEqual(await catalog.listAvailableForLearner({ requesterRef: 'student:8' }), {
+    subjects: [{ subjectRef: 'subject:2', name: '数学' }],
     materials: [{ contentRef: 'knowledge-base:46', title: '五年级数学下册', description: '人教版教材资料', subjectRef: 'subject:2', subject: '数学', grade: '五年级', textbook: '人教版五年级下册', version: '2026.1', availableDocumentCount: 3 }],
   })
   assert.deepEqual(calls, [
