@@ -2,8 +2,10 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { LearningCoreError } from '../public/v1/errors'
 import type {
   CloseTutorConversationCommand,
+  CreateTutorConversationCommand,
   RenameTutorConversationCommand,
   TutorConversationCloseOutcome,
+  TutorConversationCreateOutcome,
   TutorConversationMessagesProjection,
   TutorConversationMessagesQuery,
   TutorConversationsProjection,
@@ -12,6 +14,7 @@ import type {
 } from '../public/v1/learning-unit.interface'
 import type { LearningRoundStreamParticipant } from '../round/implementation/learning-round-stream-participant'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
+import type { TutorConversationKnowledgeBaseAccess } from './tutor-conversation-knowledge-base-access'
 
 type TutorConversationRow = {
   id: number
@@ -46,6 +49,10 @@ type TutorConversationListRow = TutorConversationRow & {
   selectedModel: { id: number; name: string; displayName: string | null; usageTag: string | null } | null
 }
 
+type TutorConversationCreateRow = TutorConversationRow & {
+  selectedModel: TutorConversationListRow['selectedModel']
+}
+
 type TutorConversationMessageRow = {
   id: number
   role: string
@@ -64,9 +71,13 @@ type TutorConversationStore = {
   $transaction?<T>(work: (transaction: TutorConversationTransaction) => Promise<T>): Promise<T>
   chatSession: TutorConversationTransaction['chatSession'] & {
     findMany?(args: unknown): Promise<TutorConversationListRow[]>
+    create?(args: unknown): Promise<TutorConversationCreateRow>
   }
   chatMessage?: {
     findMany(args: unknown): Promise<TutorConversationMessageRow[]>
+  }
+  aiModel?: {
+    findFirst(args: unknown): Promise<{ id: number } | null>
   }
 }
 
@@ -76,7 +87,38 @@ export class TutorConversationHandler {
     private readonly store: TutorConversationStore,
     private readonly streamParticipant?: LearningRoundStreamParticipant,
     private readonly messageCursorSecret = process.env.TUTOR_CONVERSATION_MESSAGE_CURSOR_SECRET,
+    private readonly knowledgeBaseAccess?: TutorConversationKnowledgeBaseAccess,
   ) {}
+
+  async create(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome> {
+    this.requireCreateCommand(command)
+    if (!this.store.chatSession.create || !this.store.aiModel || !this.knowledgeBaseAccess) {
+      throw new LearningCoreError('dependency_unavailable', '会话创建服务暂不可用')
+    }
+    const learnerId = Number(command.actor.actorId.slice('student:'.length))
+    const requestedModelId = command.modelRef ? Number(command.modelRef.slice('model:'.length)) : null
+    let modelId = requestedModelId && await this.isModelAvailable(requestedModelId) ? requestedModelId : null
+    if (!modelId) modelId = await this.firstAvailableModel()
+    const requestedKnowledgeBases = [...new Set(command.knowledgeBaseRefs || [])] as Array<`knowledge-base:${number}`>
+    const availableKnowledgeBases = requestedKnowledgeBases.length > 0
+      ? await this.knowledgeBaseAccess.filterActiveAccessible({ actorRef: command.actor.actorId as `student:${number}`, knowledgeBaseRefs: requestedKnowledgeBases })
+      : []
+    const data = {
+      userId: learnerId,
+      title: command.title || `关于${command.subject}的对话`,
+      subject: command.subject,
+      grade: command.grade,
+      selectedModelId: modelId,
+      ...(availableKnowledgeBases.length > 0 ? {
+        selectedKbIds: JSON.stringify(availableKnowledgeBases.map(ref => Number(ref.slice('knowledge-base:'.length)))),
+      } : {}),
+    }
+    const created = await this.store.chatSession.create({
+      data,
+      include: { selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } } },
+    })
+    return { ...this.toOutcome(created), selectedModel: this.toSelectedModel(created.selectedModel) }
+  }
 
   async rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome> {
     this.requireCommand(command)
@@ -170,6 +212,17 @@ export class TutorConversationHandler {
     this.requireConversationCommand(command)
   }
 
+  private requireCreateCommand(command: CreateTutorConversationCommand): void {
+    if (command.type !== 'create_tutor_conversation'
+      || typeof command.subject !== 'string' || typeof command.grade !== 'string'
+      || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length > 200))
+      || (command.modelRef !== undefined && !isCanonicalNumericLearningRef(command.modelRef, 'model'))
+      || (command.knowledgeBaseRefs !== undefined && (!Array.isArray(command.knowledgeBaseRefs) || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))))) {
+      throw new LearningCoreError('invalid_command', '会话创建命令无效')
+    }
+    this.requireActorCommandContext(command)
+  }
+
   private requireCloseCommand(command: CloseTutorConversationCommand): void {
     if (command.type !== 'close_tutor_conversation') {
       throw new LearningCoreError('invalid_command', '会话关闭命令无效')
@@ -201,12 +254,16 @@ export class TutorConversationHandler {
 
   private requireConversationCommand(command: Pick<RenameTutorConversationCommand, 'actor' | 'context' | 'conversationRef'>): void {
     if (
-      command.actor.role !== 'student'
-      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
-      || !isCanonicalNumericLearningRef(command.conversationRef, 'student-v1')
-      || !this.hasCommandContext(command.context)) {
+      !isCanonicalNumericLearningRef(command.conversationRef, 'student-v1')) {
       throw new LearningCoreError('invalid_command', '会话命令无效')
     }
+    this.requireActorCommandContext(command)
+  }
+
+  private requireActorCommandContext(command: Pick<RenameTutorConversationCommand, 'actor' | 'context'>): void {
+    if (command.actor.role !== 'student'
+      || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+      || !this.hasCommandContext(command.context)) throw new LearningCoreError('invalid_command', '会话命令无效')
   }
 
   private hasCommandContext(context: RenameTutorConversationCommand['context']): boolean {
@@ -260,14 +317,35 @@ export class TutorConversationHandler {
     }
     return {
       ...this.toOutcome(row),
-      selectedModel: row.selectedModel ? {
-        id: row.selectedModel.id,
-        name: row.selectedModel.name,
-        displayName: row.selectedModel.displayName,
-        usageTag: row.selectedModel.usageTag,
-      } : null,
+      selectedModel: this.toSelectedModel(row.selectedModel),
       messageCount: row._count.messages,
     }
+  }
+
+  private toSelectedModel(model: TutorConversationListRow['selectedModel']) {
+    if (model !== null && (!Number.isSafeInteger(model.id) || model.id < 1
+      || typeof model.name !== 'string'
+      || (model.displayName !== null && typeof model.displayName !== 'string')
+      || (model.usageTag !== null && typeof model.usageTag !== 'string'))) {
+      throw new LearningCoreError('invalid_state', '会话状态无效')
+    }
+    return model ? { id: model.id, name: model.name, displayName: model.displayName, usageTag: model.usageTag } : null
+  }
+
+  private async isModelAvailable(modelId: number): Promise<boolean> {
+    const model = await this.store.aiModel!.findFirst({
+      where: { id: modelId, isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+    })
+    return model !== null
+  }
+
+  private async firstAvailableModel(): Promise<number | null> {
+    const model = await this.store.aiModel!.findFirst({
+      where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+      orderBy: { sortOrder: 'asc' },
+      select: { id: true },
+    })
+    return model?.id ?? null
   }
 
   private toMessage(row: TutorConversationMessageRow): TutorConversationMessagesProjection['messages'][number] {

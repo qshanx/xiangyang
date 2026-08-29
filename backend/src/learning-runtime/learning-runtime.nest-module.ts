@@ -33,6 +33,7 @@ import { SpacedRetestQuestionHandler } from '../learning-core/implementation/spa
 import { createPrismaSpacedRetestQuestionSource } from '../learning-core/adapters/prisma/prisma-spaced-retest-question-source'
 import { ReinforcementCycleHandler } from '../learning-core/implementation/reinforcement-cycle-handler'
 import { TutorConversationHandler } from '../learning-core/implementation/tutor-conversation-handler'
+import { PrismaTutorConversationKnowledgeBaseAccess } from '../learning-core/adapters/prisma/prisma-tutor-conversation-knowledge-base-access'
 import { GoalTopicMatcher } from '../learning-core/round/implementation/goal-topic-matcher'
 import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../learning-core/journey/implementation/learner-course-goal-source'
 import { TEACHING_LEARNING_ROUND_GOAL_CATALOG, type TeachingLearningRoundGoalCatalog } from '../courses-admin/learning-round-goal-catalog'
@@ -166,7 +167,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
           learningRound,
           new PrismaLearningRoundStreamJournal(prisma as any),
           new ReinforcementCycleHandler(questionSupply, questionSelectionGrader, evidence, intervention),
-          new TutorConversationHandler(prisma as any, streamParticipant),
+          new TutorConversationHandler(prisma as any, streamParticipant, undefined, new PrismaTutorConversationKnowledgeBaseAccess(prisma as any)),
           new GoalTopicMatcher(lessonSource, goalCatalog),
         )
       },
