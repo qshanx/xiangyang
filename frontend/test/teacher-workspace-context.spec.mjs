@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createTeacherWorkspaceContextResource } from '../src/modules/teacher-workspace-context.ts'
 
-const classes = { classes: [{ classRef: 'class:2', displayName: '二年级一班', learnerCount: 1 }], auditRef: 'audit:classes' }
+const classes = { classes: [{ classRef: 'class:2', displayName: '二年级一班', learnerCount: 1, accessScope: { role: 'head_teacher', coverage: 'class_summary' } }], auditRef: 'audit:classes' }
 const learners = { learners: [{ learnerRef: 'student:8', displayName: '小明', assignments: [{ classRef: 'class:2', className: '过期班名' }] }], auditRef: 'audit:learners' }
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
@@ -26,6 +26,32 @@ test('失权或过期请求立即清空，晚到结果不能回填', async () =>
   resource.dispose()
 })
 
+test('班级 accessScope 不允许时失败关闭', async () => {
+  const resource = createTeacherWorkspaceContextResource({
+    loadAuthorizedClasses: async () => ({ ...classes, classes: [{ ...classes.classes[0], accessScope: { role: 'assistant', coverage: 'class_summary' } }] }),
+    loadAuthorizedLearners: async () => learners,
+  })
+  resource.refresh('2'); await tick()
+  assert.deepEqual(resource.state.value, { status: 'failed' })
+  resource.dispose()
+})
+
+test('学生清单失败时只保留班级上下文并标记部分结果', async () => {
+  const resource = createTeacherWorkspaceContextResource({
+    loadAuthorizedClasses: async () => classes,
+    loadAuthorizedLearners: async () => { throw new Error('roster unavailable') },
+  })
+  resource.refresh('2'); await tick()
+  assert.deepEqual(resource.state.value, {
+    status: 'partial',
+    classes: [{ id: 2, displayName: '二年级一班', learnerCount: 1 }],
+    selectedClass: { id: 2, displayName: '二年级一班', learnerCount: 1 },
+    learners: [],
+    notice: 'roster_unavailable',
+  })
+  resource.dispose()
+})
+
 test('学生名册仅消费共享上下文，入口和路由只面向教师', () => {
   const students = readFileSync(new URL('../src/views/teacher/Students.vue', import.meta.url), 'utf8')
   const layout = readFileSync(new URL('../src/layout/TeacherLayout.vue', import.meta.url), 'utf8')
@@ -35,4 +61,14 @@ test('学生名册仅消费共享上下文，入口和路由只面向教师', ()
   assert.match(layout, /学生名册/)
   assert.match(layout, /authStore\.activeRole === 'teacher'/)
   assert.match(router, /beforeEnter: teacherOnly/)
+})
+
+test('学情分析复用共享上下文，不在页面拼接班级和学生', () => {
+  const analytics = readFileSync(new URL('../src/views/teacher/Analytics.vue', import.meta.url), 'utf8')
+  assert.match(analytics, /createTeacherWorkspaceContextResource/)
+  assert.match(analytics, /workspace\.dispose\(\)/)
+  assert.match(analytics, /workspace\.invalidate\(\)/)
+  assert.match(analytics, /workspace\.refresh\(routeClassId\(\)\)/)
+  assert.match(analytics, /query: \{ \.\.\.route\.query, classId: String\(current\.selectedClass\.id\) \}/)
+  assert.doesNotMatch(analytics, /createAuthorizedLearningLearnerListResource|createAuthorizedTeachingClassListResource|assignments|classRoster/)
 })

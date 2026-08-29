@@ -1,19 +1,19 @@
 <template>
-  <div class="teacher-analytics-page">
+  <main class="teacher-analytics-page">
     <PageHeader title="学情分析" description="查看授权范围内学生的证据化学习画像" />
 
-    <section v-if="rosterState === 'loading' || classState === 'loading'" class="roster-state">
+    <section v-if="workspaceState.status === 'loading'" class="roster-state">
       <el-skeleton :rows="3" animated />
     </section>
 
-    <section v-else-if="rosterState === 'failed' || classState === 'failed'" class="roster-state">
+    <section v-else-if="workspaceState.status === 'failed'" class="roster-state">
       <div class="guide-icon">⚠️</div>
       <h2>授权名册暂时无法加载</h2>
       <p>页面不会尝试读取未经确认的学生画像。</p>
-      <el-button type="primary" @click="loadRosterAndClasses">重新加载清单</el-button>
+      <el-button type="primary" @click="refreshWorkspace">重新加载清单</el-button>
     </section>
 
-    <section v-else-if="classOptions.length === 0" class="roster-state">
+    <section v-else-if="workspaceState.status === 'empty'" class="roster-state">
       <div class="guide-icon">👥</div>
       <h2>暂无可查看的班级</h2>
       <p>只有当前受权的在职班主任班级会出现在这里。</p>
@@ -24,49 +24,37 @@
         <div class="roster-heading">
           <div>
             <span class="context-label">只读学生名册</span>
-            <h2>{{ selectedClass?.displayName ?? '选择班级' }}</h2>
-            <p>学生清单由班级授权和学生授权归属的交集生成。</p>
+            <h2>{{ workspaceState.selectedClass.displayName }}</h2>
+            <p>学生清单由已授权班级与学生的共享上下文生成。</p>
           </div>
           <el-select
-            :model-value="selectedClass === null ? undefined : classIdOf(selectedClass.classRef)"
+            :model-value="workspaceState.selectedClass.id"
             placeholder="选择班级"
             @change="selectClass"
           >
             <el-option
-              v-for="item in classOptions"
-              :key="item.classRef"
+              v-for="item in workspaceState.classes"
+              :key="item.id"
               :label="`${item.displayName} · ${item.learnerCount} 人`"
-              :value="classIdOf(item.classRef)"
+              :value="item.id"
             />
           </el-select>
         </div>
 
-        <template v-if="selectedClass !== null">
-          <el-input
-            v-model="rosterKeyword"
-            aria-label="按学生姓名筛选"
-            clearable
-            placeholder="输入学生姓名筛选"
-          />
-          <p class="roster-count">显示 {{ filteredRoster.length }} / {{ classRoster.length }} 名授权学生</p>
-          <section v-if="classRoster.length === 0" class="roster-list-state">
-            当前班级没有同时出现在授权学生清单中的学生。
-          </section>
-          <section v-else-if="filteredRoster.length === 0" class="roster-list-state">
-            没有匹配姓名的学生。
-          </section>
-          <section v-else class="roster-list" aria-label="授权学生名册">
-            <article v-for="learner in filteredRoster" :key="learner.learnerRef" class="roster-item">
-              <div>
-                <strong>{{ learner.displayName }}</strong>
-                <small>{{ assignmentNames(learner) }}</small>
-              </div>
-              <el-button type="primary" plain @click="selectLearner(learnerIdOf(learner.learnerRef))">
-                查看学情
-              </el-button>
-            </article>
-          </section>
-        </template>
+        <p v-if="workspaceState.notice === 'class_changed'" class="notice">原班级已不可用，已为你切换到当前可查看班级。</p>
+        <p v-else-if="workspaceState.notice === 'roster_unavailable'" class="notice">学生名册暂时无法加载，不能选择学生查看画像。</p>
+        <p v-else-if="workspaceState.notice === 'count_changed'" class="notice">名单刚刚发生变化，当前展示 {{ workspaceState.learners.length }} 人。</p>
+        <el-input v-model="rosterKeyword" aria-label="按学生姓名筛选" clearable placeholder="输入学生姓名筛选" />
+        <p v-if="workspaceState.notice !== 'roster_unavailable'" class="roster-count">显示 {{ filteredRoster.length }} / {{ workspaceState.learners.length }} 名授权学生</p>
+        <section v-if="workspaceState.notice === 'roster_unavailable'" class="roster-list-state">学生名册暂时无法加载。</section>
+        <section v-else-if="workspaceState.selectedClass.learnerCount === 0" class="roster-list-state">当前班级暂无在班学生。</section>
+        <section v-else-if="filteredRoster.length === 0" class="roster-list-state">没有匹配姓名的学生。</section>
+        <section v-else class="roster-list" aria-label="授权学生名册">
+          <article v-for="learner in filteredRoster" :key="learner.id" class="roster-item">
+            <div><strong>{{ learner.displayName }}</strong><small>在班</small></div>
+            <el-button type="primary" plain @click="selectLearner(learner.id)">查看学情</el-button>
+          </article>
+        </section>
       </section>
 
       <section class="worklist-panel">
@@ -78,10 +66,7 @@
           </div>
         </div>
 
-        <section v-if="selectedClass === null" class="worklist-state">
-          该班级不在当前授权范围内，系统未读取学习工作清单。
-        </section>
-        <section v-else-if="worklistState === 'loading'" class="worklist-state">
+        <section v-if="worklistState === 'loading'" class="worklist-state">
           <el-skeleton :rows="2" animated />
         </section>
         <section v-else-if="worklistState === 'failed'" class="worklist-state">
@@ -126,7 +111,7 @@
         <div>
           <span class="context-label">当前学生</span>
           <h2>{{ selectedLearner.displayName }}</h2>
-          <p>{{ assignmentNames(selectedLearner) }}</p>
+          <p>当前授权班级：{{ workspaceState.selectedClass.displayName }}</p>
         </div>
       </section>
 
@@ -139,162 +124,92 @@
       </p>
       </template>
     </template>
-  </div>
+  </main>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
-import {
-  createAuthorizedLearningLearnerListResource,
-  createAuthorizedTeachingClassListResource,
-  createLearningInsightPageResource,
-  createTeacherWorklistResource,
-} from '@/modules/learning-insight'
-
-type LearnerOption = {
-  readonly learnerRef: string
-  readonly displayName: string
-  readonly assignments: readonly { readonly classRef: string; readonly className: string }[]
-}
+import { createLearningInsightPageResource, createTeacherWorklistResource } from '@/modules/learning-insight'
+import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
-const {
-  state: rosterResourceState,
-  refresh: loadRoster,
-} = createAuthorizedLearningLearnerListResource(
-  () => learningInsightHttpAdapter.listAuthorizedLearners(),
-)
-const rosterState = computed(() => rosterResourceState.value.status)
-const learners = computed(() => rosterResourceState.value.status === 'loaded'
-  ? rosterResourceState.value.result.learners
-  : [])
-const {
-  state: classResourceState,
-  refresh: loadClasses,
-} = createAuthorizedTeachingClassListResource(
-  () => learningInsightHttpAdapter.listAuthorizedClasses(),
-)
-const classState = computed(() => classResourceState.value.status)
-const classOptions = computed(() => classResourceState.value.status === 'loaded'
-  ? classResourceState.value.result.classes
-  : [])
-
-const requestedClassId = computed(() => {
-  const raw = Array.isArray(route.query.classId)
-    ? route.query.classId[0]
-    : route.query.classId
-  const value = Number(raw)
-  return Number.isSafeInteger(value) && value > 0 ? value : null
+const auth = useAuthStore()
+const workspace = createTeacherWorkspaceContextResource({
+  loadAuthorizedClasses: signal => learningInsightHttpAdapter.listAuthorizedClasses({ signal }),
+  loadAuthorizedLearners: signal => learningInsightHttpAdapter.listAuthorizedLearners({ signal }),
 })
-const selectedClass = computed(() => {
-  if (requestedClassId.value === null) return classOptions.value[0] ?? null
-  return classOptions.value.find(item => classIdOf(item.classRef) === requestedClassId.value) ?? null
-})
+const workspaceState = computed(() => workspace.state.value)
 const rosterKeyword = ref('')
-const classRoster = computed(() => selectedClass.value === null
-  ? []
-  : learners.value.filter(learner => learner.assignments.some(
-    assignment => assignment.classRef === selectedClass.value?.classRef,
-  )))
+const routeClassId = () => Array.isArray(route.query.classId) ? route.query.classId[0] : route.query.classId
+const currentWorkspace = () => {
+  const current = workspaceState.value
+  return current.status === 'ready' || current.status === 'partial' ? current : null
+}
+const currentClassId = computed(() => currentWorkspace()?.selectedClass.id ?? null)
 const filteredRoster = computed(() => {
+  const current = currentWorkspace()
+  if (current === null) return []
   const keyword = rosterKeyword.value.trim().toLocaleLowerCase('zh-Hans-CN')
-  if (!keyword) return classRoster.value
-  return classRoster.value.filter(learner => learner.displayName.toLocaleLowerCase('zh-Hans-CN').includes(keyword))
+  return keyword ? current.learners.filter(learner => learner.displayName.toLocaleLowerCase('zh-Hans-CN').includes(keyword)) : current.learners
 })
-const {
-  state: worklistResourceState,
-  refresh: refreshWorklist,
-} = createTeacherWorklistResource(() => {
-  const currentClass = selectedClass.value
-  if (currentClass === null) return Promise.reject(new Error('missing authorized class'))
-  const classId = classIdOf(currentClass.classRef)
-  if (classId === null) return Promise.reject(new Error('invalid authorized class'))
-  return learningInsightHttpAdapter.readTeacherWorklist(classId)
+const studentId = computed(() => numericRouteId(Array.isArray(route.query.studentId) ? route.query.studentId[0] : route.query.studentId))
+const selectedLearner = computed(() => {
+  const current = currentWorkspace()
+  return current === null || studentId.value === null ? null : current.learners.find(learner => learner.id === studentId.value) ?? null
+})
+const { state: worklistResourceState, refresh: refreshWorklist } = createTeacherWorklistResource(() => {
+  const classId = currentClassId.value
+  return classId === null ? Promise.reject(new Error('missing_authorized_class')) : learningInsightHttpAdapter.readTeacherWorklist(classId)
 })
 const worklistState = computed(() => worklistResourceState.value.status)
-const worklistResult = computed(() => worklistResourceState.value.status === 'loaded'
-  ? worklistResourceState.value.result
-  : null)
-
-const studentId = computed(() => {
-  const raw = Array.isArray(route.query.studentId)
-    ? route.query.studentId[0]
-    : route.query.studentId
-  const value = Number(raw)
-  return Number.isSafeInteger(value) && value > 0 ? value : null
-})
-
-const selectedLearner = computed(() => studentId.value === null
-  ? null
-  : classRoster.value.find(learner => learner.learnerRef === `student:${studentId.value}`) ?? null)
-
-const {
-  state: insightState,
-  refresh: refreshInsight,
-} = createLearningInsightPageResource(() => {
+const worklistResult = computed(() => worklistResourceState.value.status === 'loaded' ? worklistResourceState.value.result : null)
+const { state: insightState, refresh: refreshInsight } = createLearningInsightPageResource(() => {
   const learner = selectedLearner.value
-  if (learner === null) {
-    return Promise.reject(new Error('missing student'))
-  }
-  const learnerId = learnerIdOf(learner.learnerRef)
-  return learningInsightHttpAdapter.read({ role: 'teacher', learnerId })
+  return learner === null ? Promise.reject(new Error('missing_authorized_student')) : learningInsightHttpAdapter.read({ role: 'teacher', learnerId: learner.id })
 })
 
-watch(selectedLearner, learner => {
-  if (learner !== null) refreshInsight()
-}, { immediate: true })
-
-watch(selectedClass, currentClass => {
-  if (currentClass !== null) refreshWorklist()
-}, { immediate: true })
-
-onMounted(loadRosterAndClasses)
-
-function loadRosterAndClasses() {
-  loadRoster()
-  loadClasses()
+function refreshWorkspace() { workspace.refresh(routeClassId()) }
+function syncClassRoute() {
+  const current = currentWorkspace()
+  if (current === null || routeClassId() === String(current.selectedClass.id)) return
+  void router.replace({ name: 'TeacherAnalytics', query: { ...route.query, classId: String(current.selectedClass.id) } })
 }
-
-function selectLearner(learnerId: number) {
-  const { studentName: _ignoredStudentName, ...query } = route.query
-  void router.replace({
-    name: 'TeacherAnalytics',
-    query: { ...query, studentId: String(learnerId) },
-  })
-}
-
 function selectClass(classId: number) {
   const { studentId: _ignoredStudentId, studentName: _ignoredStudentName, ...query } = route.query
-  void router.replace({
-    name: 'TeacherAnalytics',
-    query: { ...query, classId: String(classId) },
-  })
+  void router.replace({ name: 'TeacherAnalytics', query: { ...query, classId: String(classId) } })
 }
-
-function learnerIdOf(learnerRef: string): number {
-  return Number(learnerRef.slice('student:'.length))
+function selectLearner(learnerId: number) {
+  const { studentName: _ignoredStudentName, ...query } = route.query
+  void router.replace({ name: 'TeacherAnalytics', query: { ...query, studentId: String(learnerId) } })
 }
-
-function classIdOf(classRef: string): number | null {
-  const value = Number(classRef.slice('class:'.length))
-  return classRef === `class:${value}` && Number.isSafeInteger(value) && value > 0 ? value : null
+function numericRouteId(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) ? id : null
 }
-
-function assignmentNames(learner: LearnerOption): string {
-  return [...new Set(learner.assignments.map(item => item.className))].join('、')
-}
-
+function learnerIdOf(learnerRef: string): number { return Number(learnerRef.slice('student:'.length)) }
 function attentionLabel(attention: 'needs_reinforcement' | 'awaiting_teachback' | 'insufficient_data' | 'none'): string {
   if (attention === 'needs_reinforcement') return '需要强化'
   if (attention === 'awaiting_teachback') return '等待思路阐述'
   if (attention === 'insufficient_data') return '证据积累中'
   return '当前无需优先跟进'
 }
+
+watch(() => route.query.classId, value => {
+  if (currentWorkspace() !== null) { workspace.selectClass(Array.isArray(value) ? value[0] : value); syncClassRoute() }
+})
+watch(workspaceState, syncClassRoute)
+watch(currentClassId, classId => { if (classId !== null) refreshWorklist() }, { immediate: true })
+watch(selectedLearner, learner => { if (learner !== null) refreshInsight() }, { immediate: true })
+watch(() => auth.activeRole, role => { if (role !== 'teacher') workspace.invalidate() })
+onMounted(refreshWorkspace)
+onBeforeUnmount(() => workspace.dispose())
 </script>
 
 <style scoped>
