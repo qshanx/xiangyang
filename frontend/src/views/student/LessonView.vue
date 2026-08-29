@@ -29,6 +29,7 @@
           <h3>✏️ 课后练习</h3>
           <p>完成学习后，通过练习巩固本课时知识点。</p>
           <button class="practice-btn" @click="goToPractice">开始练习 →</button>
+          <button class="paper-btn" @click="goToPaperAssessment">上传试卷识别</button>
         </div>
 
         <div class="lesson-nav">
@@ -265,6 +266,10 @@ function goToPractice() {
   router.push('/student/lesson/' + lesson.id + '/practice')
 }
 
+function goToPaperAssessment() {
+  router.push('/student/lesson/' + lesson.id + '/paper-assessment')
+}
+
 function scrollToSection(index: number) {
   const el = document.getElementById('sec-' + index)
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -389,6 +394,7 @@ onUnmounted(() => { stopTimer() })
 .lesson-practice-card { border: 1px dashed #FF9500; background: #FFF6E0; }
 .lesson-practice-card p { font-size: 13px; color: var(--color-text-secondary); margin-bottom: 12px; }
 .practice-btn { padding: 8px 24px; background: #FF9500; color: #fff; border: none; border-radius: 8px; font-size: 13px; cursor: pointer; transition: all 0.15s; }
+.paper-btn { margin-left: 10px; padding: 8px 16px; background: #fff; color: #9A6200; border: 1px solid #FFB400; border-radius: 8px; font-size: 13px; cursor: pointer; }
 .practice-btn:hover { background: #FF7A00; transform: translateY(-1px); }
 
 /* ─── 导航 ─── */
@@ -433,6 +439,7 @@ onUnmounted(() => { stopTimer() })
 .lesson-practice-card { border: 1px dashed var(--color-primary); }
 .lesson-practice-card p { font-size: var(--font-size-sm); color: var(--color-text-secondary); margin-bottom: var(--space-md); }
 .practice-btn { padding: 8px 24px; background: var(--color-primary); color: #fff; border: none; border-radius: var(--radius-button); font-size: var(--font-size-sm); cursor: pointer; transition: all var(--transition-fast); }
+.paper-btn { margin-left: var(--space-sm); padding: 8px 16px; background: var(--color-bg-card); color: var(--color-primary-dark); border: 1px solid var(--color-primary); border-radius: var(--radius-button); font-size: var(--font-size-sm); cursor: pointer; }
 .practice-btn:hover { background: var(--color-primary-dark); transform: translateY(-1px); }
 
 .lesson-progress-bar { background: var(--color-bg-card); border-radius: var(--radius-md); padding: 12px 16px; margin-bottom: var(--space-md); box-shadow: var(--shadow-sm); }
