@@ -202,6 +202,7 @@ test('a future learning entry reads only the authorized textbook outline with st
       findMany: async () => [{
         id: 382,
         fileName: '五年级数学下册.pdf',
+        fileHash: 'a'.repeat(64),
         outlines: [{
           id: 101,
           chapterLabel: '第四单元',
@@ -221,6 +222,7 @@ test('a future learning entry reads only the authorized textbook outline with st
     contentRef: 'knowledge-base:46',
   }), [{
     documentRef: 'document:382',
+    revisionRef: `sha256:${'a'.repeat(64)}`,
     title: '五年级数学下册.pdf',
     chapters: [{
       chapterRef: 'document-outline:101',
@@ -236,6 +238,12 @@ test('a future learning entry reads only the authorized textbook outline with st
       }],
     }],
   }])
+
+  const malformedRevision = new PrismaContentCatalog({
+    knowledgeBase: { findUnique: async () => ({ id: 46, isActive: 1, parseStatus: 2, embeddingStatus: 2 }) },
+    knowledgeDocument: { findMany: async () => [{ id: 382, fileName: '五年级数学下册.pdf', fileHash: 'not-a-revision', outlines: [] }] },
+  } as any, { canAccess: async () => true })
+  assert.deepEqual(await malformedRevision.readOutline({ requesterRef: 'student:8', contentRef: 'knowledge-base:46' }), [])
 })
 
 test('V1 and V2 question adapters carry one selected textbook scope into LearningUnit', async () => {

@@ -32,14 +32,14 @@ test('student material outline uses only the active student and a canonical cont
   const controller = new StudentLearningMaterialCatalogController({
     readOutline: async (query: unknown) => {
       calls.push(query)
-      return [{ documentRef: 'document:46', title: '五年级数学下册.pdf', chapters: [] }]
+      return [{ documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}`, title: '五年级数学下册.pdf', chapters: [] }]
     },
   } as any)
   const headers: Record<string, string> = {}
 
   assert.deepEqual(
     await controller.outline({ contentRef: 'knowledge-base:12' }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader(name, value) { headers[name] = value } }),
-    [{ documentRef: 'document:46', title: '五年级数学下册.pdf', chapters: [] }],
+    [{ documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}`, title: '五年级数学下册.pdf', chapters: [] }],
   )
   assert.deepEqual(calls, [{ requesterRef: 'student:8', contentRef: 'knowledge-base:12' }])
   assert.equal(headers['Cache-Control'], 'private, no-store')
