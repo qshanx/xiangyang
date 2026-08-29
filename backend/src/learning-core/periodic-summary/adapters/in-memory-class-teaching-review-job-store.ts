@@ -17,7 +17,6 @@ export class InMemoryClassTeachingReviewJobStore implements ClassTeachingReviewJ
   async listRecoverable(limit: number) {
     const now = this.now()
     return [...this.jobs.values()]
-      .filter(job => job.requester?.kind !== 'system')
       .filter(job => (job.status === 'pending' && (!job.nextAttemptAt || job.nextAttemptAt <= now)) || (job.status === 'processing' && !!job.leaseExpiresAt && job.leaseExpiresAt <= now))
       .sort((left, right) => (left.nextAttemptAt || '').localeCompare(right.nextAttemptAt || '') || left.jobRef.localeCompare(right.jobRef))
       .slice(0, limit)

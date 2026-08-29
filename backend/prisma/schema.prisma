@@ -2988,6 +2988,25 @@ model ClassTeachingReviewJob {
   @@map("class_teaching_review_jobs")
 }
 
+/// LearningAccess-private system eligibility receipt.  It intentionally has no
+/// user foreign key and never persists teacher or learner identities.
+model SystemClassRosterEligibilityReceipt {
+  id             Int      @id @default(autoincrement())
+  auditRef       String   @unique @map("audit_ref") @db.VarChar(100)
+  actorRef       String   @map("actor_ref") @db.VarChar(50)
+  classId        Int      @map("class_id")
+  rosterRevision String   @map("roster_revision") @db.Char(64)
+  decision       String   @db.VarChar(10)
+  reasonCode     String   @map("reason_code") @db.VarChar(40)
+  requestId      String   @map("request_id") @db.VarChar(100)
+  correlationId  String   @map("correlation_id") @db.VarChar(100)
+  occurredAt     DateTime @map("occurred_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([classId, createdAt])
+  @@map("system_class_roster_eligibility_receipts")
+}
+
 /// Private cursor for the one PeriodicSummary class-review automation owner.
 /// It never contains a teacher identity or a learner roster.
 model ClassTeachingReviewAutomationCursor {

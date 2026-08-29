@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { LearningCoreError } from '../../public/v1/errors'
 import type { TeachingReviewRosterCapture, TeachingReviewRosterSource } from '../../access/implementation/teaching-review-roster-source'
+import type { SystemTeachingReviewRosterEligibility } from '../../access/implementation/system-teaching-review-roster-eligibility'
 import type { TeachingReviewSnapshotSource, TeachingReviewTaskSnapshot } from '../../intervention/implementation/teaching-review-snapshot-source'
 import type { ClassTeachingReviewLearnerInputManifest, ClassTeachingReviewLearnerInputSource } from './class-teaching-review-learner-input-source'
 import type { PeriodicSummaryCalendarPolicy } from './periodic-summary-ports'
@@ -106,6 +107,7 @@ export class ClassTeachingReviewJobHandler {
     private readonly learnerInput: ClassTeachingReviewLearnerInputSource,
     private readonly taskInput: TeachingReviewSnapshotSource,
     private readonly store: ClassTeachingReviewJobStore,
+    private readonly systemRoster?: SystemTeachingReviewRosterEligibility,
   ) {}
 
   async dispatch(command: ClassTeachingReviewJobCommand): Promise<ClassTeachingReviewJob> {
@@ -186,16 +188,21 @@ export class ClassTeachingReviewJobHandler {
     const pending = await this.store.findJobByRef(jobRef)
     if (!pending) return
     const requester = requesterOf(pending)
-    // System jobs are persisted here but require the later eligibility source
-    // at finalization; this A0 foundation must not reconstruct a teacher actor.
-    if (requester.kind !== 'teacher' || !canProcessClassTeachingReviewJob(requester.teacherRef)) return
+    if (!canProcessClassTeachingReviewJob(requester.kind === 'teacher' ? requester.teacherRef : undefined)) return
     let job = await this.store.claim({ jobRef, owner })
     if (!job) return
     try {
       // Re-authorize before any input owner is read; retain the dispatch-time roster.
       const jobRequester = requesterOf(job)
-      if (jobRequester.kind !== 'teacher') throw new Error('class_teaching_review_system_job_not_ready')
-      await this.rosterSource.captureAuthorizedClassRoster({ actor: { actorId: jobRequester.teacherRef, role: 'teacher' }, classRef: job.roster.classRef, context: job.authorizationContext })
+      if (jobRequester.kind === 'teacher') {
+        await this.rosterSource.captureAuthorizedClassRoster({ actor: { actorId: jobRequester.teacherRef, role: 'teacher' }, classRef: job.roster.classRef, context: job.authorizationContext })
+      } else {
+        if (!this.systemRoster) throw new LearningCoreError('dependency_unavailable', '系统班级复盘名单暂时不可用')
+        const roster = await this.systemRoster.revalidateSystemEligibleClassRoster({ classRef: job.roster.classRef, context: job.authorizationContext })
+        if (roster.rosterRevision !== job.roster.rosterRevision) {
+          throw new LearningCoreError('access_revoked', '系统班级复盘名单已变化')
+        }
+      }
       job = await this.renew(job)
       let checkpoint = job.checkpoint
       if (!checkpoint) {

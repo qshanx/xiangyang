@@ -7,6 +7,8 @@ import type { GuardianRelationChanges } from './implementation/guardian-relation
 import type { LearningAccessAudit } from './implementation/learning-access-audit'
 import { LearningAccessHandler } from './implementation/learning-access-handler'
 import { LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, TeachingReviewRosterCaptureHandler, type TeachingReviewRosterRelations } from './implementation/teaching-review-roster-source'
+import { LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY } from './implementation/system-teaching-review-roster-eligibility'
+import { PrismaSystemTeachingReviewRosterEligibility } from './adapters/prisma/prisma-system-teaching-review-roster-eligibility'
 import type { LearningAccessRelations } from './implementation/learning-access-relations'
 import { LEARNING_ACCESS } from './public/v1'
 
@@ -45,7 +47,12 @@ const GUARDIAN_RELATION_CHANGES = Symbol('GUARDIAN_RELATION_CHANGES')
       useFactory: (relations: TeachingReviewRosterRelations, audit: LearningAccessAudit) => new TeachingReviewRosterCaptureHandler(relations, audit),
       inject: [LEARNING_ACCESS_RELATIONS, LEARNING_ACCESS_AUDIT],
     },
+    {
+      provide: LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY,
+      useFactory: (prisma: PrismaClient) => new PrismaSystemTeachingReviewRosterEligibility(prisma),
+      inject: ['PRISMA'],
+    },
   ],
-  exports: [LEARNING_ACCESS, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE],
+  exports: [LEARNING_ACCESS, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY],
 })
 export class LearningAccessNestModule {}

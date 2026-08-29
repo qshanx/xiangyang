@@ -27,7 +27,7 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
     return this.prisma.$transaction(async (tx: any) => {
       const now = await trustedNow(tx)
       const rows = await tx.classTeachingReviewJob.findMany({
-        where: { requestedByKind: 'teacher', OR: [{ status: 'pending', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] }, { status: 'processing', leaseExpiresAt: { lte: now } }] },
+        where: { OR: [{ status: 'pending', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] }, { status: 'processing', leaseExpiresAt: { lte: now } }] },
         orderBy: [{ nextAttemptAt: 'asc' }, { jobRef: 'asc' }], take: limit, select: { jobRef: true },
       })
       return rows.map((row: { jobRef: string }) => row.jobRef)
