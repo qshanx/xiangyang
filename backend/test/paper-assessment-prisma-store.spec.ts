@@ -62,6 +62,53 @@ test('Prisma paper confirmation lets only one different concurrent claim proceed
   assert.equal(rejected.reason.code, 'idempotency_conflict')
 })
 
+test('Prisma legacy paper confirmation claims only an unselected OCR-completed attempt', async () => {
+  const persisted = row()
+  let capturedWhere: any
+  const store = new PrismaPaperAssessmentAttemptStore({
+    paperAssessmentAttempt: {
+      findUnique: async () => ({ ...persisted }),
+      create: async () => persisted,
+      update: async () => persisted,
+      updateMany: async ({ where, data }: any) => {
+        capturedWhere = where
+        Object.assign(persisted, data)
+        return { count: 1 }
+      },
+    },
+  })
+
+  await store.claimConfirmation({ attemptRef: 'paper-assessment:1', idempotencyKey: 'claim-a', payloadHash: 'a'.repeat(64), confirmedByRef: 'student:8' })
+  assert.deepEqual(capturedWhere, { id: 1, state: 'ocr_completed', confirmationIdempotencyKey: null })
+})
+
+test('Prisma legacy paper confirmation rejects a reviewed selection before writing a claim', async () => {
+  const persisted = Object.assign(row(), {
+    state: 'selection_ready',
+    ocrCandidates: {
+      candidates: [], candidateVersion: 1, candidateReviewReceipts: [],
+      reviewedSelection: {
+        selectionRef: `question-selection:${'a'.repeat(40)}`,
+        responses: [{ candidateRef: 'ocr-candidate:1', questionRef: 'question:1', answer: 'A' }],
+        knowledgePointRefs: ['knowledge-point:3'], candidateVersion: 1,
+      },
+    },
+  })
+  const store = new PrismaPaperAssessmentAttemptStore({
+    paperAssessmentAttempt: {
+      findUnique: async () => ({ ...persisted }),
+      create: async () => persisted,
+      update: async () => persisted,
+      updateMany: async () => { throw new Error('legacy claim must not write') },
+    },
+  })
+
+  await assert.rejects(
+    () => store.claimConfirmation({ attemptRef: 'paper-assessment:1', idempotencyKey: 'claim-a', payloadHash: 'a'.repeat(64), confirmedByRef: 'student:8' }),
+    { message: '已选择安全三题的试卷只能使用安全确认入口' },
+  )
+})
+
 test('Prisma paper confirmation finalizes only its matching claim', async () => {
   const persisted = Object.assign(row(), {
     confirmationIdempotencyKey: 'claim-a',

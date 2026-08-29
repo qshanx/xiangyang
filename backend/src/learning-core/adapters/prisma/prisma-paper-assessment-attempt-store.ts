@@ -167,12 +167,13 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
     const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
     const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
     if (!existing) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    this.assertLegacyClaimable(existing)
     if (existing.confirmationIdempotencyKey) {
       return this.matchingClaim(existing, request)
     }
     try {
       await this.store.paperAssessmentAttempt.updateMany({
-        where: { id, confirmationIdempotencyKey: null },
+        where: { id, state: 'ocr_completed', confirmationIdempotencyKey: null },
         data: {
           confirmationState: 'claimed', confirmationIdempotencyKey: request.idempotencyKey,
           confirmationPayloadHash: request.payloadHash, confirmedByRef: request.confirmedByRef,
@@ -182,10 +183,9 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       if (error?.code === 'P2002') throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
       throw new LearningCoreError('dependency_unavailable', '试卷确认暂时无法保存')
     }
-    return this.matchingClaim(
-      await this.store.paperAssessmentAttempt.findUnique({ where: { id } }),
-      request,
-    )
+    const saved = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    this.assertLegacyClaimable(saved)
+    return this.matchingClaim(saved, request)
   }
 
   async claimReviewedConfirmation(request: Parameters<PaperAssessmentAttemptStore['claimReviewedConfirmation']>[0]) {
@@ -411,6 +411,14 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
     }
     return this.toAttempt(row)
+  }
+
+  private assertLegacyClaimable(row: any): void {
+    if (!row) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    if (this.toAttempt(row).reviewedSelection || row.state === 'selection_ready') {
+      throw new LearningCoreError('invalid_state', '已选择安全三题的试卷只能使用安全确认入口')
+    }
+    if (row.state !== 'ocr_completed') throw new LearningCoreError('invalid_state', '试卷识别失败，无法确认提交')
   }
 
   private assertReviewedSnapshot(row: any, request: Parameters<PaperAssessmentAttemptStore['claimReviewedConfirmation']>[0]) {

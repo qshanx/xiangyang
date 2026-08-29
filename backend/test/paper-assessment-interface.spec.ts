@@ -138,6 +138,49 @@ test('concurrent confirmation preserves one paper evidence fact', async () => {
   assert.equal((await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef })).records.length, 1)
 })
 
+test('legacy confirmation cannot claim after a reviewed selection wins the claim race', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const base = new InMemoryPaperAssessmentAttemptStore()
+  const attempts: PaperAssessmentAttemptStore = {
+    begin: request => base.begin(request), completeOcr: request => base.completeOcr(request), failOcr: request => base.failOcr(request), find: ref => base.find(ref), reviewCandidate: request => base.reviewCandidate(request), recordReviewedSelection: request => base.recordReviewedSelection(request),
+    claimConfirmation: async request => {
+      await base.recordReviewedSelection({
+        attemptRef: request.attemptRef,
+        selectionRef: `question-selection:${'a'.repeat(40)}`,
+        responses: [1, 2, 3].map(id => ({ candidateRef: `ocr-candidate:${id}`, questionRef: `question:${id}`, answer: 'A' })),
+        knowledgePointRefs: ['knowledge-point:3'],
+        candidateVersion: 1,
+      })
+      return base.claimConfirmation(request)
+    },
+    claimReviewedConfirmation: request => base.claimReviewedConfirmation(request), finalizeConfirmation: request => base.finalizeConfirmation(request),
+    listRecoverableReviewedConfirmations: request => base.listRecoverableReviewedConfirmations(request),
+    claimReviewedRecoveryLease: request => base.claimReviewedRecoveryLease(request), renewReviewedRecoveryLease: request => base.renewReviewedRecoveryLease(request),
+    commitReviewedMicroAssessment: request => base.commitReviewedMicroAssessment(request), releaseReviewedPreCommit: request => base.releaseReviewedPreCommit(request), retryReviewedRecovery: request => base.retryReviewedRecovery(request), finalizeReviewedRecovery: request => base.finalizeReviewedRecovery(request),
+  }
+  const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
+    paperAssessmentAttempts: attempts,
+    paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [] }),
+    evidence,
+    microAssessmentGrader: { grade: async request => ({ items: request.responses.map(response => ({ ...response, correct: true })) }) },
+  })
+  const prepared = await learningUnit.execute({
+    type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8',
+    context: { ...context, idempotencyKey: 'upload-selection-race' }, unitRef: 'lesson:41',
+    upload: { ...upload, storageKey: 'selection-race.png', contentHash: 'd'.repeat(64) }, source: 'student_self_upload',
+  })
+
+  await assert.rejects(
+    () => learningUnit.execute({
+      type: 'confirm_paper_assessment', actor: { actorId: 'student:8', role: 'student' },
+      context: { ...context, idempotencyKey: 'legacy-selection-race' }, attemptRef: prepared.attemptRef,
+      responses: [1, 2, 3].map(id => ({ questionRef: `question:${id}`, answer: 'A' })),
+    }),
+    { message: '已选择安全三题的试卷只能使用安全确认入口' },
+  )
+  assert.deepEqual(await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef }), { records: [] })
+})
+
 test('a finalize failure resumes the claimed confirmation without a second evidence fact', async () => {
   const evidence = new InMemoryLearningEvidence()
   const base = new InMemoryPaperAssessmentAttemptStore()
