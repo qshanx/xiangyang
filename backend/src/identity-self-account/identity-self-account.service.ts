@@ -8,6 +8,8 @@ import type {
   SelfAccountActor,
   SelfAccountAuditContext,
   SelfAccountView,
+  StudentSelfAccountActor,
+  StudentSelfAccountView,
 } from './identity-self-account'
 
 type RejectionReason =
@@ -39,6 +41,25 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
           return { kind: 'forbidden' as const }
         }
         return { kind: 'ok' as const, value: this.toView(user) }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      return result.value
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
+  async readStudentSelfAccount(actor: StudentSelfAccountActor, audit: SelfAccountAuditContext): Promise<StudentSelfAccountView> {
+    this.requireStudentActor(actor)
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedStudent(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        return { kind: 'ok' as const, value: this.toStudentView(user) }
       })
       if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
       return result.value
@@ -175,6 +196,25 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     return user
   }
 
+  private async lockAuthorizedStudent(tx: any, actor: StudentSelfAccountActor): Promise<any | null> {
+    await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '1500ms'")
+    const users = await tx.$queryRawUnsafe('SELECT id FROM users WHERE id = $1 FOR UPDATE', actor.userId)
+    if (!Array.isArray(users) || users.length !== 1) return null
+    const roleRows = await tx.$queryRawUnsafe("SELECT ur.id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 AND r.name = 'student' FOR UPDATE OF ur", actor.userId)
+    const user = await tx.user.findUnique({
+      where: { id: actor.userId },
+      select: {
+        username: true,
+        name: true,
+        phone: true,
+        status: true,
+        studentProfile: { select: { schoolName: true, grade: { select: { name: true } } } },
+      },
+    })
+    if (!user || user.status !== 1 || !Array.isArray(roleRows) || roleRows.length !== 1) return null
+    return user
+  }
+
   private async writeAudit(tx: any, actorId: number, audit: SelfAccountAuditContext, action: string, afterValue: object) {
     await tx.auditLog.create({
       data: {
@@ -195,8 +235,26 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     return { username: user.username, name: user.name, phone: user.phone, createdAt: user.createdAt.toISOString() }
   }
 
+  private toStudentView(user: {
+    username: string
+    name: string
+    phone: string | null
+    studentProfile: { schoolName: string | null; grade: { name: string } | null } | null
+  }): StudentSelfAccountView {
+    const enrollment = user.studentProfile
+      ? { status: 'available' as const, gradeName: user.studentProfile.grade?.name ?? null, schoolName: user.studentProfile.schoolName }
+      : { status: 'missing' as const }
+    return { username: user.username, name: user.name, maskedPhone: this.maskPhone(user.phone), enrollment }
+  }
+
   private requireActor(actor: SelfAccountActor) {
     if (!actor || actor.activeRole !== 'parent' || !Number.isSafeInteger(actor.userId) || actor.userId <= 0) throw new SelfAccountError('account_forbidden', 'account_forbidden')
+  }
+  private requireStudentActor(actor: StudentSelfAccountActor) {
+    if (!actor || actor.activeRole !== 'student' || !Number.isSafeInteger(actor.userId) || actor.userId <= 0) throw new SelfAccountError('account_forbidden', 'account_forbidden')
+  }
+  private maskPhone(phone: string | null): string | null {
+    return typeof phone === 'string' && /^1[3-9]\d{9}$/.test(phone) ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : null
   }
   private safeIp(ipAddress: string | null): string | null { return typeof ipAddress === 'string' && ipAddress.length <= 45 && isIP(ipAddress) !== 0 ? ipAddress : null }
   private isValidPassword(value: string) { return value.length >= 8 && value.length <= 100 && /[A-Za-z]/.test(value) && /\d/.test(value) }

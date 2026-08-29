@@ -22,6 +22,8 @@ import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { StudentLearningRoundController } from './student-learning-round.controller'
 import { StudentTeacherTaskFollowUpController } from './student-teacher-task-follow-up.controller'
 import { StudentCollaborationReminderController } from './student-collaboration-reminder.controller'
+import { StudentSelfAccountController } from './student-self-account.controller'
+import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMastery,
@@ -43,6 +45,7 @@ import {
     StudentLearningRoundController,
     StudentTeacherTaskFollowUpController,
     StudentCollaborationReminderController,
+    StudentSelfAccountController,
   ],
   providers: [
     StudentService,
@@ -59,6 +62,6 @@ import {
     },
   ],
   exports: [StudentService],
-  imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule],
+  imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule],
 })
 export class StudentModule {}
