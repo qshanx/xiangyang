@@ -25,6 +25,7 @@ export type StudentSelfAccountView = Readonly<{
   >
 }>
 export type PasswordChanged = Readonly<{ changed: true }>
+export type StudentDisplayNameChanged = Readonly<{ accountStateVersion: string }>
 
 export interface IdentitySelfAccount {
   readSelfAccount(actor: SelfAccountActor, audit: SelfAccountAuditContext): Promise<SelfAccountView>
@@ -32,6 +33,7 @@ export interface IdentitySelfAccount {
   updateSelfProfile(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<SelfAccountView>
   changeSelfPassword(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<PasswordChanged>
   changeStudentPassword(actor: StudentSelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<PasswordChanged>
+  updateStudentDisplayName(actor: StudentSelfAccountActor, payload: unknown, idempotencyKey: string, audit: SelfAccountAuditContext): Promise<StudentDisplayNameChanged>
 }
 
 export const IDENTITY_SELF_ACCOUNT = Symbol('IDENTITY_SELF_ACCOUNT')

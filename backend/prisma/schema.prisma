@@ -34,6 +34,7 @@ model User {
   studentProfile StudentProfile?
   parentProfile  ParentProfile?
   teacherProfile TeacherProfile?
+  identityAccountMutationReceipts IdentityAccountMutationReceipt[]
 
   // 角色关联
   roles     UserRole[]
@@ -141,6 +142,24 @@ model StudentProfile {
   grade Grade? @relation(fields: [gradeId], references: [id])
 
   @@map("student_profiles")
+}
+
+model IdentityAccountMutationReceipt {
+  id                 Int      @id @default(autoincrement())
+  userId             Int      @map("user_id")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(100)
+  commandType        String   @map("command_type") @db.VarChar(50)
+  fingerprint        String   @db.Char(64)
+  disposition        String   @db.VarChar(20)
+  resultStateVersion String   @map("result_state_version") @db.VarChar(64)
+  createdAt          DateTime @default(now()) @map("created_at")
+  expiresAt          DateTime @map("expires_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, idempotencyKey])
+  @@index([expiresAt])
+  @@map("identity_account_mutation_receipts")
 }
 
 /// 家长档案 — 1:1

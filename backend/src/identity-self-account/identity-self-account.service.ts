@@ -10,6 +10,7 @@ import type {
   SelfAccountAuditContext,
   SelfAccountView,
   StudentSelfAccountActor,
+  StudentDisplayNameChanged,
   StudentSelfAccountView,
 } from './identity-self-account'
 
@@ -18,10 +19,11 @@ type RejectionReason =
   | 'invalid_phone' | 'invalid_password' | 'invalid_credentials' | 'account_forbidden'
 type ProfileCommand = { name?: string; phone?: string }
 type PasswordCommand = { oldPassword: string; newPassword: string }
+type StudentDisplayNameCommand = { displayName: string; expectedAccountStateVersion: string }
 
 export class SelfAccountError extends Error {
   constructor(
-    readonly code: 'account_invalid_request' | 'account_invalid_credentials' | 'account_forbidden' | 'account_unavailable',
+    readonly code: 'account_invalid_request' | 'account_invalid_credentials' | 'account_forbidden' | 'account_unavailable' | 'account_version_conflict' | 'idempotency_conflict',
     readonly reason?: RejectionReason,
   ) {
     super(code)
@@ -164,6 +166,58 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     }
   }
 
+  async updateStudentDisplayName(actor: StudentSelfAccountActor, payload: unknown, idempotencyKey: string, audit: SelfAccountAuditContext): Promise<StudentDisplayNameChanged> {
+    this.requireStudentActor(actor)
+    this.requireIdempotencyKey(idempotencyKey)
+    const command = await this.decodeWithRejectionAudit<StudentDisplayNameCommand>(actor, payload, audit, this.decodeStudentDisplayName.bind(this), tx => this.lockAuthorizedStudent(tx, actor))
+    const fingerprint = this.studentDisplayNameFingerprint(command)
+    const now = new Date()
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedStudent(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        const existing = await tx.identityAccountMutationReceipt.findUnique({
+          where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } },
+        })
+        if (existing && existing.expiresAt > now) {
+          if (existing.commandType !== 'student_display_name_v1' || existing.fingerprint !== fingerprint) return { kind: 'idempotency_conflict' as const }
+          return { kind: 'ok' as const, accountStateVersion: existing.resultStateVersion }
+        }
+        if (existing) await tx.identityAccountMutationReceipt.delete({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } })
+        const currentStateVersion = this.studentAccountStateVersion(user.id, user.updatedAt)
+        if (command.expectedAccountStateVersion !== currentStateVersion) return { kind: 'account_version_conflict' as const }
+        const changed = command.displayName !== user.name
+        const updated = changed
+          ? await tx.user.update({ where: { id: actor.userId }, data: { name: command.displayName }, select: { id: true, updatedAt: true } })
+          : { id: user.id, updatedAt: user.updatedAt }
+        const accountStateVersion = this.studentAccountStateVersion(updated.id, updated.updatedAt)
+        if (changed) await this.writeAudit(tx, actor.userId, audit, 'self_account_profile_updated', { changedFields: ['name'] })
+        await tx.identityAccountMutationReceipt.create({
+          data: {
+            userId: actor.userId,
+            idempotencyKey,
+            commandType: 'student_display_name_v1',
+            fingerprint,
+            disposition: changed ? 'updated' : 'noop',
+            resultStateVersion: accountStateVersion,
+            expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+          },
+        })
+        return { kind: 'ok' as const, accountStateVersion }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      if (result.kind === 'account_version_conflict') throw new SelfAccountError('account_version_conflict')
+      if (result.kind === 'idempotency_conflict') throw new SelfAccountError('idempotency_conflict')
+      return { accountStateVersion: result.accountStateVersion }
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
   private async decodeWithRejectionAudit<T>(
     actor: SelfAccountActor | StudentSelfAccountActor,
     payload: unknown,
@@ -228,6 +282,17 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     if (typeof record.oldPassword !== 'string' || typeof record.newPassword !== 'string') this.reject('invalid_password')
     if (!this.isValidPassword(record.newPassword)) this.reject('invalid_password')
     return { oldPassword: record.oldPassword, newPassword: record.newPassword }
+  }
+
+  private decodeStudentDisplayName(payload: unknown): StudentDisplayNameCommand {
+    const record = this.exactRecord(payload)
+    const keys = Object.keys(record)
+    if (keys.some(key => key !== 'schemaVersion' && key !== 'displayName' && key !== 'expectedAccountStateVersion')) this.reject('unknown_field')
+    if (keys.length !== 3 || record.schemaVersion !== 1 || typeof record.displayName !== 'string' || typeof record.expectedAccountStateVersion !== 'string') this.reject('invalid_payload')
+    const displayName = record.displayName.normalize('NFC').trim()
+    if (!displayName || Array.from(displayName).length > 100 || /[\p{Cc}]/u.test(displayName)) this.reject('invalid_name')
+    if (!/^[A-Za-z0-9_-]{43}$/.test(record.expectedAccountStateVersion)) this.reject('invalid_payload')
+    return { displayName, expectedAccountStateVersion: record.expectedAccountStateVersion }
   }
 
   private exactRecord(payload: unknown): Record<string, unknown> {
@@ -358,12 +423,20 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       .update(`student-account:v1\0${userId}\0${updatedAt.toISOString()}`, 'utf8')
       .digest('base64url')
   }
+  private studentDisplayNameFingerprint(command: StudentDisplayNameCommand): string {
+    return createHash('sha256')
+      .update(`student-display-name:v1\0${command.displayName}\0${command.expectedAccountStateVersion}`, 'utf8')
+      .digest('hex')
+  }
 
   private requireActor(actor: SelfAccountActor) {
     if (!actor || actor.activeRole !== 'parent' || !Number.isSafeInteger(actor.userId) || actor.userId <= 0) throw new SelfAccountError('account_forbidden', 'account_forbidden')
   }
   private requireStudentActor(actor: StudentSelfAccountActor) {
     if (!actor || actor.activeRole !== 'student' || !Number.isSafeInteger(actor.userId) || actor.userId <= 0) throw new SelfAccountError('account_forbidden', 'account_forbidden')
+  }
+  private requireIdempotencyKey(value: string) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 100) throw new SelfAccountError('account_invalid_request', 'invalid_payload')
   }
   private maskPhone(phone: string | null): string | null {
     return typeof phone === 'string' && /^1[3-9]\d{9}$/.test(phone) ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : null
