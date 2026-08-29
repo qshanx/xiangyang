@@ -21,6 +21,7 @@ import { StudentPaperAssessmentController } from './student-paper-assessment.con
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { StudentLearningRoundController } from './student-learning-round.controller'
 import { StudentTeacherTaskFollowUpController } from './student-teacher-task-follow-up.controller'
+import { StudentCollaborationReminderController } from './student-collaboration-reminder.controller'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMastery,
@@ -41,6 +42,7 @@ import {
     StudentPaperAssessmentController,
     StudentLearningRoundController,
     StudentTeacherTaskFollowUpController,
+    StudentCollaborationReminderController,
   ],
   providers: [
     StudentService,

@@ -297,6 +297,8 @@ export class LearningAccessHandler implements LearningAccess {
         'parent_task_summary.read',
         'family_agreement.read',
         'periodic_learning_summary.read',
+        'collaboration_reminder.send',
+        'collaboration_reminder.read',
         'teacher_task.cancel',
         'teacher_task.feedback.write',
         'teacher_task.note.write',
@@ -473,6 +475,7 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'teacher_task.follow_up.self'
         || query.capability === 'teacher_task.history.self'
         || query.capability === 'periodic_learning_summary.read'
+        || query.capability === 'collaboration_reminder.read'
       )
     ) {
       return {
@@ -497,6 +500,8 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'family_agreement.read'
         || query.capability === 'teacher_task.history.guardian'
         || query.capability === 'periodic_learning_summary.read'
+        || query.capability === 'collaboration_reminder.send'
+        || query.capability === 'collaboration_reminder.read'
       )
     ) {
       return {
@@ -540,8 +545,14 @@ export class LearningAccessHandler implements LearningAccess {
         || query.capability === 'teacher_task.note.write'
         || query.capability === 'teacher_task.recovery.read'
         || query.capability === 'periodic_learning_summary.read'
+        || query.capability === 'collaboration_reminder.send'
+        || query.capability === 'collaboration_reminder.read'
       )
       && teachingAssignments.length > 0
+      && (
+        (query.capability !== 'collaboration_reminder.send' && query.capability !== 'collaboration_reminder.read')
+        || teachingAssignments.some(assignment => assignment.coverage === 'class_summary')
+      )
     ) {
       return {
         decision: 'allow',

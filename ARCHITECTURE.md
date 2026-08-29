@@ -4,6 +4,8 @@
 
 ## 1. 架构摘要
 
+`CollaborationReminder` 是独立深 Module，拥有协作提醒、固定回执、幂等、CAS 与私密/安全读模型；不复用 `LearningReminder`、Intervention、统一通知或角色 HTTP。根 `learning-core/public/v1` 只导出 `COLLABORATION_REMINDER` 与窄 Interface。发送在 Prisma 单事务内重新证明当前有效 guardian/shared-self 或当前班主任（学科教师、助教拒绝），并重验 canonical `StudyTasksDaily` 归属后写入；提醒正文仅进学生 inbox 与同 senderKind 的发送者 outbox。协作时间线是独立白名单 DTO，仅含类型、时间、受限 task destination 和固定回执，绝不含内部 ref、正文或学习私密数据。四个视图 cursor 为绑定 actor/role/learner/view 的 AES-GCM+HMAC 私有 token，未配置 `COLLABORATION_REMINDER_CURSOR_SECRET` 即失败关闭。Schema/migration 已加入，但尚未执行真实 migration/PG 或前端验收。
+
 LearningUnit 现已接管间隔复测命令和受限读题：`spaced_retest_questions` 只接受学生 actor、课时/任务/cycle 稳定引用与追踪上下文，沿 `retest_scheduled → teachback_submitted → practice_submitted` 因果链读取当前 cycle 恰好 3 题的安全投影。Prisma source 复核 pending `spaced_retest` task 的 learner/sourceId，并只选择题干、类型与选项，绝不输出答案、解析或 option 正确位。复测作答、错题和证据由 LearningUnit 内部事务拥有，`StudyTasksDaily` 完成与 `task_completed` 仍只由 Intervention 写入，LearningUnit 通过公共 Interface 委托它，不形成第二个任务状态写者。
 
 学生本人上传和授权班主任代收的试卷现在共用 `LearningUnit.prepare_paper_assessment / confirm_paper_assessment`。`PaperAssessmentAttempt` 是 OCR intake 的唯一持久状态，保存操作人、学习者、来源、班级授权范围、内容哈希、确认者、候选与幂等凭据；它不是 LearningEvidence。OCR Port 只返回 `candidateRef + text` 的待确认候选或稳定失败，只有确认命令才经 claim/resume/finalize 交给既有三题微测 Handler 写入作答、错题、订正链和追加式证据；同一 attempt 固定下游幂等键。原始二进制只存在私有临时目录，OCR 结束或失败后由 Upload Port 清理。生产只在 `OCR_SERVICE_URL` 精确等于 `http://localhost:3090/ocr` 时启用本机 OCR Adapter；请求禁止重定向，目录逃逸、符号链接、超限输入/响应和其他目标全部失败关闭，且不记录原文。不得把未确认候选或原始试卷正文写入证据、画像或 AI 网关。

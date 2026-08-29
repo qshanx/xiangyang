@@ -1,5 +1,9 @@
 # TESTS.md —— 关键特征与契约测试目录
 
+| TEST-ID | 目标 | 文件 | 当前证据 |
+| --- | --- | --- | --- |
+| TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
+
 ## #28 PeriodicLearningSummary 自动化
 
 `TEST-PERIODIC-SUMMARY-003` 覆盖自动/late-evidence job 的稳定 business key、同 generation 重放、next generation 新 job、Event inbox 去重、committed Evidence fence 的私有锁序，以及 generated event 无消费者安全停放。测试只经 PeriodicLearningSummary、其私有 automation/refresh handler、Prisma store observable transaction seam 与一个既有 Nest Pump；不引入 HTTP、提醒或数据库连接。

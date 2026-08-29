@@ -4,6 +4,11 @@
 
 ## 模块到下游
 
+### #12 CollaborationReminder（后端）
+
+改动协作提醒核心、授权、Prisma 或三端 HTTP 时运行：
+`cd backend && node --test --require ts-node/register test/collaboration-reminder-core.spec.ts test/collaboration-reminder-http.spec.ts test/learning-access-interface.spec.ts && npx prisma validate && npx tsc --noEmit && npm run build`。本票不执行真实 migration 或 PostgreSQL；生产必须配置至少 32 字节 `COLLABORATION_REMINDER_CURSOR_SECRET`。
+
 | 变更区 | 已确认的直接下游 | 最少回归 | 关键 TEST-ID |
 |---|---|---|---|
 | `backend/src/student/` V1 对话 | `frontend/src/api/student.ts`、`AiTeacher.vue`、V1 来源文件访问 | V1 学生相关 spec + 前端 test/build | TEST-TUTOR-001、TEST-TUTOR-002、TEST-TUTOR-003、TEST-TUTOR-004、TEST-TUTOR-006、TEST-TUTOR-010、TEST-TUTOR-011 |

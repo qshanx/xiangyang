@@ -6,9 +6,10 @@ import { ParentSelfAccountController } from './parent-self-account.controller'
 import { ParentGuardianRelationManagementController } from './parent-guardian-relation-management.controller'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 import { ParentTeacherTaskHistoryController } from './parent-teacher-task-history.controller'
+import { ParentCollaborationReminderController } from './parent-collaboration-reminder.controller'
 
 @Module({
   imports: [LearningCoreNestModule, IdentitySelfAccountNestModule],
-  controllers: [ParentLearningProjectionController, ParentTaskSummaryController, ParentSelfAccountController, ParentGuardianRelationManagementController, ParentTeacherTaskHistoryController],
+  controllers: [ParentLearningProjectionController, ParentTaskSummaryController, ParentSelfAccountController, ParentGuardianRelationManagementController, ParentTeacherTaskHistoryController, ParentCollaborationReminderController],
 })
 export class ParentLearningProjectionNestModule {}

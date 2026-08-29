@@ -111,6 +111,8 @@ model User {
   childParents              ParentChild[]      @relation("ChildParentRelation")
   sentLearningReminders     LearningReminder[] @relation("LearningReminderParent")
   receivedLearningReminders LearningReminder[] @relation("LearningReminderChild")
+  collaborationReminderSenders CollaborationReminder[] @relation("CollaborationReminderSender")
+  collaborationReminderLearners CollaborationReminder[] @relation("CollaborationReminderLearner")
 
   @@index([status])
   @@index([phone])
@@ -1772,6 +1774,7 @@ model StudyTasksDaily {
 
   user     User              @relation(fields: [userId], references: [id])
   reminder LearningReminder?
+  collaborationReminders CollaborationReminder[]
   teacherTaskFeedbacks TeacherTaskFeedback[]
   teacherTaskTargets   TeacherTaskTarget[]
 
@@ -1831,6 +1834,37 @@ model LearningReminder {
   @@index([parentId, sentAt])
   @@index([childId, sentAt])
   @@map("learning_reminders")
+}
+
+/// 独立协作提醒事实。正文只供学生 inbox 与原发送者 outbox 使用，不能复用旧 LearningReminder。
+model CollaborationReminder {
+  id                 Int       @id @default(autoincrement())
+  senderId           Int       @map("sender_id")
+  senderKind         String    @map("sender_kind") @db.VarChar(20)
+  learnerId          Int       @map("learner_id")
+  dailyTaskId        Int       @map("daily_task_id")
+  taskType           String    @map("task_type") @db.VarChar(20)
+  safeTaskTitle      String    @map("safe_task_title") @db.VarChar(100)
+  reminderType       String    @map("reminder_type") @db.VarChar(20)
+  body               String    @db.VarChar(300)
+  sentAt             DateTime  @map("sent_at")
+  receipt            String?   @db.VarChar(30)
+  repliedAt          DateTime? @map("replied_at")
+  stateVersion       Int       @default(1) @map("state_version")
+  idempotencyKey     String    @map("idempotency_key") @db.VarChar(120)
+  commandFingerprint String    @map("command_fingerprint") @db.Char(64)
+  replyIdempotencyKey String?  @map("reply_idempotency_key") @db.VarChar(120)
+  replyFingerprint   String?   @map("reply_fingerprint") @db.Char(64)
+
+  sender User @relation("CollaborationReminderSender", fields: [senderId], references: [id], onDelete: Restrict)
+  learner User @relation("CollaborationReminderLearner", fields: [learnerId], references: [id], onDelete: Cascade)
+  dailyTask StudyTasksDaily @relation(fields: [dailyTaskId], references: [id], onDelete: Restrict)
+
+  @@unique([senderKind, senderId, idempotencyKey])
+  @@index([learnerId, sentAt, id])
+  @@index([senderId, learnerId, sentAt, id])
+  @@index([senderKind, senderId, learnerId, sentAt, id])
+  @@map("collaboration_reminders")
 }
 
 /// 教师向班级发布学习任务的批次真相；每名学生的可完成任务仍落在 StudyTasksDaily。
