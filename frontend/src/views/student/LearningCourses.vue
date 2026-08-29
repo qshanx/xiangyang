@@ -6,7 +6,7 @@
     <section v-else-if="courses.length === 0" class="state"><p>暂时没有可学习的课程。</p><button type="button" @click="router.push({ name: 'StudentSelfDirectedLearning' })">返回自主学习</button></section>
     <section v-else class="list">
       <article v-for="course in courses" :key="course.courseRef" class="card">
-        <div><p>{{ course.grade }} · {{ course.subject }}</p><h2>{{ course.name }}</h2><span>已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课 · {{ course.progress }}%</span></div>
+        <div><p>{{ course.safeGradeName || '未设置年级' }} · {{ course.safeSubjectName }}</p><h2>{{ course.safeTitle }}</h2><span>已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课 · {{ course.progressPercent }}%</span></div>
         <button type="button" @click="router.push({ name: 'StudentLearningCourseDetail', params: { courseRef: course.courseRef } })">查看课程</button>
       </article>
     </section>
@@ -18,12 +18,12 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
-import { decodeLearningCourses, type LearningCourse } from '@/modules/learner-course-journey'
+import { decodeLearningCourseBrowsePage, type LearningCourseBrowseItem } from '@/modules/learner-course-journey'
 
 const router = useRouter()
 const state = ref<'loading' | 'loaded' | 'failed'>('loading')
-const courses = ref<readonly LearningCourse[]>([])
-async function load() { state.value = 'loading'; try { courses.value = decodeLearningCourses(await learnerCourseJourneyApi.courses()); state.value = 'loaded' } catch { courses.value = []; state.value = 'failed' } }
+const courses = ref<readonly LearningCourseBrowseItem[]>([])
+async function load() { state.value = 'loading'; try { courses.value = decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses()).items; state.value = 'loaded' } catch { courses.value = []; state.value = 'failed' } }
 onMounted(load)
 </script>
 

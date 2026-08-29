@@ -35,8 +35,8 @@
         <div class="course-grid">
           <article v-for="course in featuredCourses" :key="course.courseRef" class="course-card">
             <div>
-              <p class="course-subject">{{ course.grade }} · {{ course.subject }}</p>
-              <h3>{{ course.name }}</h3>
+              <p class="course-subject">{{ course.safeGradeName || '未设置年级' }} · {{ course.safeSubjectName }}</p>
+              <h3>{{ course.safeTitle }}</h3>
               <p class="course-progress">已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课</p>
             </div>
             <button class="primary-button" type="button" @click="openCourse(course.courseRef)">进入课程</button>
@@ -52,12 +52,12 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHeader from '@/components/PageHeader.vue'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
-import { decodeLearningCourses, decodeLearningEntry, type LearningCourse } from '@/modules/learner-course-journey'
+import { decodeLearningCourseBrowsePage, decodeLearningEntry, type LearningCourseBrowseItem } from '@/modules/learner-course-journey'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 
 const router = useRouter()
 const state = ref<'loading' | 'loaded' | 'failed'>('loading')
-const courses = ref<readonly LearningCourse[]>([])
+const courses = ref<readonly LearningCourseBrowseItem[]>([])
 const courseBrowser = ref<'enabled' | 'unavailable'>('unavailable')
 const featuredCourses = computed(() => courses.value.slice(0, 3))
 let controller: AbortController | undefined
@@ -69,7 +69,7 @@ async function loadCourses() {
   try {
     const entry = decodeLearningEntry(await learnerCourseJourneyApi.entry(controller.signal))
     const loadedCourses = entry.courseBrowser === 'enabled'
-      ? decodeLearningCourses(await learnerCourseJourneyApi.courses(controller.signal))
+      ? decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses({ limit: 3 }, controller.signal)).items
       : []
     if (current !== run || !isSessionEpochCurrent(epoch)) return
     courseBrowser.value = entry.courseBrowser
