@@ -1,0 +1,66 @@
+import { LearningCoreError } from '../public/v1/errors'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
+import type { ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef } from './reviewed-whole-paper-state'
+
+export type ReviewedWholePaperTeacherActor = {
+  actorId: string
+  role: 'teacher'
+}
+
+export type ReviewedWholePaperReadDraftInput = {
+  actor: ReviewedWholePaperTeacherActor
+  attemptRef: string
+}
+
+/**
+ * The owner is derived from the trusted teacher actor. Callers cannot choose
+ * an operator or privacy owner for a revision.
+ */
+export type ReviewedWholePaperSubmitRevisionInput = {
+  actor: ReviewedWholePaperTeacherActor
+  attemptRef: string
+  expectedAttemptVersion: number
+  revision: Omit<ReviewedWholePaperRevisionState, 'privacyOwnerRef'>
+  items: ReviewedWholePaperItemState[]
+}
+
+/** Private #110 use-case owner. It is deliberately not a root public/v1 API. */
+export class ReviewedWholePaperHandler {
+  constructor(private readonly store: ReviewedWholePaperStore) {}
+
+  async readDraft(input: ReviewedWholePaperReadDraftInput): Promise<ReviewedWholePaperAggregate> {
+    return this.ownedDraft(input.attemptRef, this.ownerOf(input.actor))
+  }
+
+  async submitRevision(input: ReviewedWholePaperSubmitRevisionInput): Promise<ReviewedWholePaperAggregate> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    await this.ownedDraft(input.attemptRef, privacyOwnerRef)
+    const saved = await this.store.appendRevision({
+      attemptRef: input.attemptRef,
+      expectedAttemptVersion: input.expectedAttemptVersion,
+      revision: { ...input.revision, privacyOwnerRef },
+      items: input.items,
+    })
+    if (saved.privacyOwnerRef !== privacyOwnerRef) throw this.notFound()
+    return saved
+  }
+
+  private async ownedDraft(attemptRef: string, privacyOwnerRef: ReviewedWholePaperTeacherRef): Promise<ReviewedWholePaperAggregate> {
+    const draft = await this.store.findAttempt({ attemptRef, privacyOwnerRef })
+    if (!draft || draft.privacyOwnerRef !== privacyOwnerRef) throw this.notFound()
+    return draft
+  }
+
+  private ownerOf(actor: unknown): ReviewedWholePaperTeacherRef {
+    if (!actor || typeof actor !== 'object' || (actor as { role?: unknown }).role !== 'teacher'
+      || typeof (actor as { actorId?: unknown }).actorId !== 'string'
+      || !/^teacher:[1-9]\d*$/.test((actor as { actorId: string }).actorId)) {
+      throw this.notFound()
+    }
+    return (actor as { actorId: ReviewedWholePaperTeacherRef }).actorId
+  }
+
+  private notFound() {
+    return new LearningCoreError('not_found', '整卷批改不存在')
+  }
+}
