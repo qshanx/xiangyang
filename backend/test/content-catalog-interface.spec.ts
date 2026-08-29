@@ -65,10 +65,36 @@ test('a future learning entry lists only ready, authorized textbooks through sta
   }])
 })
 
+test('canonical learner material catalogue uses ContentAccess for every ready candidate and exposes no administrative ids', async () => {
+  const calls: any[] = []
+  const catalog = new PrismaContentCatalog({
+    knowledgeBase: {
+      findMany: async () => [
+        { id: 47, name: '未授权教材', description: null, version: null, sortOrder: 1, subject: { id: 2, name: '数学', sortOrder: 1 }, grade: null, textbook: null, _count: { documents: 2 } },
+        { id: 46, name: '五年级数学下册', description: '人教版教材资料', version: '2026.1', sortOrder: 2, subject: { id: 2, name: '数学', sortOrder: 1 }, grade: { name: '五年级' }, textbook: { name: '人教版五年级下册' }, _count: { documents: 3 } },
+      ],
+    },
+  } as any, {
+    canAccess: async (request: any) => {
+      calls.push(request)
+      return request.targetRef === 'knowledge-base:46'
+    },
+  })
+
+  assert.deepEqual(await catalog.listAvailableForLearner({ requesterRef: 'student:8' }), {
+    materials: [{ contentRef: 'knowledge-base:46', title: '五年级数学下册', description: '人教版教材资料', subjectRef: 'subject:2', subject: '数学', grade: '五年级', textbook: '人教版五年级下册', version: '2026.1', availableDocumentCount: 3 }],
+  })
+  assert.deepEqual(calls, [
+    { actorRef: 'student:8', action: 'content.read', targetRef: 'knowledge-base:47' },
+    { actorRef: 'student:8', action: 'content.read', targetRef: 'knowledge-base:46' },
+  ])
+})
+
 test('student V1 and V2 adapters both use the shared catalog and keep their response shapes', async () => {
   const queries: any[] = []
   const outlineQueries: any[] = []
   const catalog = {
+    listAvailableForLearner: async () => assert.fail('legacy student adapters must not read the canonical learner catalogue'),
     listAvailable: async (query: any) => {
       queries.push(query)
       return [{

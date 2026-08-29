@@ -14,6 +14,29 @@ export type ContentCatalogQuery = {
   subject: string
 }
 
+/**
+ * The student-facing catalogue is deliberately separate from the legacy
+ * subject-name lookup: callers receive stable references and never need to
+ * infer access from an administrative subject id.
+ */
+export type LearnerMaterialCatalogQuery = {
+  requesterRef: string
+}
+
+export type LearnerMaterialCatalog = {
+  materials: Array<{
+    contentRef: string
+    title: string
+    description: string | null
+    subjectRef: string
+    subject: string
+    grade: string | null
+    textbook: string | null
+    version: string | null
+    availableDocumentCount: number
+  }>
+}
+
 export type ContentOutlineQuery = {
   requesterRef: string
   contentRef: string
@@ -117,6 +140,7 @@ export type ClaimTeacherTaskScopeResolutionCommand = {
 }
 
 export interface ContentCatalog {
+  listAvailableForLearner(query: LearnerMaterialCatalogQuery): Promise<LearnerMaterialCatalog>
   listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]>
   readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]>
   listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>>

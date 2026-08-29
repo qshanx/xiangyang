@@ -1,0 +1,28 @@
+import { HttpException } from '@nestjs/common'
+import { test } from 'node:test'
+import * as assert from 'node:assert/strict'
+import { StudentLearningMaterialCatalogController } from '../src/student/student-learning-material-catalog.controller'
+
+test('student material catalogue binds the active student, returns only the canonical projection, and is no-store', async () => {
+  const calls: unknown[] = []
+  const controller = new StudentLearningMaterialCatalogController({
+    listAvailableForLearner: async (query: unknown) => {
+      calls.push(query)
+      return { materials: [{ contentRef: 'knowledge-base:46', title: '五年级数学下册', description: null, subjectRef: 'subject:2', subject: '数学', grade: '五年级', textbook: null, version: '2026.1', availableDocumentCount: 3 }] }
+    },
+  } as any)
+  const headers: Record<string, string> = {}
+  const value = await controller.list({}, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader(name, value) { headers[name] = value } })
+
+  assert.deepEqual(calls, [{ requesterRef: 'student:8' }])
+  assert.deepEqual(value, { materials: [{ contentRef: 'knowledge-base:46', title: '五年级数学下册', description: null, subjectRef: 'subject:2', subject: '数学', grade: '五年级', textbook: null, version: '2026.1', availableDocumentCount: 3 }] })
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+})
+
+test('student material catalogue rejects non-students, query parameters, and a request body before reading ContentCatalog', async () => {
+  const controller = new StudentLearningMaterialCatalogController({ listAvailableForLearner: async () => assert.fail('must not read') } as any)
+  const response = { setHeader() {} }
+  await assert.rejects(() => controller.list({}, { user: { id: 8, roles: ['parent'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 403)
+  await assert.rejects(() => controller.list({ subject: '数学' }, { user: { id: 8, roles: ['student'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.list({}, { user: { id: 8, roles: ['student'] }, headers: { 'content-length': '1' } }, response), error => error instanceof HttpException && error.getStatus() === 400)
+})
