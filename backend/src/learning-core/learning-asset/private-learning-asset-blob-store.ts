@@ -29,11 +29,28 @@ export class PrivateLearningAssetIngress {
     await writeFile(join(storage, receipt), JSON.stringify({ key }), { mode: 0o600, flag: 'wx' })
     return { receipt }
   }
+  /** Removes an unclaimed multipart candidate after staging fails; path validation matches receive. */
+  async discard(candidatePath: string) {
+    const { ingress } = await this.initialize(); const candidate = resolve(candidatePath)
+    try {
+      const stat = await lstat(candidate); if (!stat.isFile() || stat.isSymbolicLink()) return
+      const resolved = await realpath(candidate); if (!inside(ingress, resolved)) throw new Error('learning_asset_ingress_forbidden')
+      await rm(resolved, { force: true })
+    } catch (error: any) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+  }
   async keyFor(ref: PrivateLearningAssetIngressRef) {
     if (!safeKey(ref?.receipt || '') || !ref.receipt.startsWith('ingress-receipt-')) throw new Error('learning_asset_ingress_unknown')
     const { storage } = await this.initialize(); const row = JSON.parse(await readFile(join(storage, ref.receipt), 'utf8'))
     if (!row || typeof row.key !== 'string' || !safeKey(row.key) || !row.key.startsWith('ingress-')) throw new Error('learning_asset_ingress_unknown')
     return row.key as string
+  }
+  /** Disposes a newly received duplicate before it can become an unreferenced private blob. */
+  async discardReceipt(ref: PrivateLearningAssetIngressRef) {
+    const key = await this.keyFor(ref); const { storage } = await this.initialize()
+    await rm(join(storage, key), { force: true })
+    await this.acknowledge(ref)
   }
   /** Legacy internal test helper; unlike the former Map it reads the durable private receipt. */
   take(ref: PrivateLearningAssetIngressRef) {

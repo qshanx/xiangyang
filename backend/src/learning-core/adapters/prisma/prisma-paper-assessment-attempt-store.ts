@@ -33,10 +33,7 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
           lessonId: requireCanonicalNumericLearningRef(request.unitRef, 'lesson'),
           source: request.source,
           authorizationScope: request.authorizationScope,
-          uploadKey: request.upload.storageKey,
-          uploadFileName: request.upload.fileName,
-          uploadMimeType: request.upload.mimeType,
-          contentHash: request.upload.contentHash,
+          ...this.persistedUpload(request.upload),
           state: 'ocr_pending',
           ocrCandidates: [],
           idempotencyKey: request.idempotencyKey,
@@ -435,7 +432,7 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       attemptRef: `paper-assessment:${row.id}`, operatorRef: `${row.operatorRole}:${row.operatorId}`,
       learnerRef: `student:${row.learnerId}`, unitRef: `lesson:${row.lessonId}`,
       source: row.source, authorizationScope: row.authorizationScope,
-      upload: { storageKey: row.uploadKey, fileName: row.uploadFileName, mimeType: row.uploadMimeType, contentHash: row.contentHash },
+      upload: this.readUpload(row),
       ocr: {
         status: row.state === 'ocr_pending'
           ? 'pending'
@@ -450,6 +447,24 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       ...(ocr.reviewedRecovery ? { reviewedRecovery: ocr.reviewedRecovery } : {}),
       ...(row.confirmationIdempotencyKey ? { confirmation: { state: row.confirmationState, idempotencyKey: row.confirmationIdempotencyKey, payloadHash: row.confirmationPayloadHash, confirmedByRef: row.confirmedByRef, ...(row.confirmationOutcome ? { outcome: row.confirmationOutcome } : {}) } } : {}),
     }
+  }
+
+  private persistedUpload(upload: PaperAssessmentAttempt['upload']) {
+    if ('assetRef' in upload) {
+      // Existing columns retain the opaque ref without a schema migration. These fixed markers are not client-visible metadata.
+      return { uploadKey: upload.assetRef, uploadFileName: 'paper-intake-asset', uploadMimeType: 'application/octet-stream', contentHash: '0'.repeat(64) }
+    }
+    return { uploadKey: upload.storageKey, uploadFileName: upload.fileName, uploadMimeType: upload.mimeType, contentHash: upload.contentHash }
+  }
+
+  private readUpload(row: any): PaperAssessmentAttempt['upload'] {
+    if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(row.uploadKey)
+      && row.uploadFileName === 'paper-intake-asset'
+      && row.uploadMimeType === 'application/octet-stream'
+      && row.contentHash === '0'.repeat(64)) {
+      return { assetRef: row.uploadKey }
+    }
+    return { storageKey: row.uploadKey, fileName: row.uploadFileName, mimeType: row.uploadMimeType, contentHash: row.contentHash }
   }
 
   private readOcrCandidates(value: unknown): {

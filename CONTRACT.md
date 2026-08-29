@@ -90,7 +90,7 @@
 学生入口与面板默认隐藏。只有前端 **构建/启动环境**的 `VITE_AI_LEARNING_ROUND_SURFACE` 恰为字符串 `true` 才显示；缺失、`false`、大小写变体或其他值都关闭。该变量只控制可见性，不能代替后端 feature gate、学生角色校验、owner 授权或轮次状态校验；后端仍是唯一权威。
 | POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
-| POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；返回候选安全摘要、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
+| POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；multipart 临时文件只进入私有 LearningAsset ingress，学习命令与 attempt 仅保存 opaque `assetRef`，OCR 读取前绑定 attempt usage；返回候选安全摘要、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
 | GET | `/paper-assessments/:attemptId` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅当前认证学生本人；经 `LearningUnit.read({ view:'paper_assessment' })` 重新授权并返回 OCR 状态、候选文字、清晰度、页码及当前 lesson 的 reviewed-question 安全建议；reviewed-confirm 中断时最多额外返回安全的 `{ recovery: { state: pending|processing|failed, retryAt? } }`，不返回 raw confidence、题库数字 ID/题目引用、正确答案、解析、提交 token、worker、内部错误或 private selection/grading 引用；响应 `Cache-Control: private, no-store`。该读侧不创建 selection，也不能用于提交确认。 |
 | POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 确认后复用微测判分、错题和证据闭环 |
 | POST | `/paper-assessments/:attemptId/reviewed-selection` | `{ choices: [{ candidateRef, suggestionRef, answer }] }`，固定 3 项，必传 `Idempotency-Key` | 仅学生本人；候选与建议必须属于同一 private OCR attempt。服务端从固定 OCR 文字解析 approved lesson-safe 三题并返回 opaque `selectionRef`；请求没有且不能携带 `questionId`。响应 `Cache-Control: private, no-store`。 |
@@ -580,7 +580,7 @@ binding 输出只可含 `bindingRef/lessonRef/documentVersionRef/outlineVersionR
 
 `backend/src/learning-core/learning-asset/` 只向同一 Learning Core 的受信任实现暴露 `LearningAssetOwner`；根 `public/v1`、角色 HTTP、前端和客户端 DTO 均不导出。稳定用例为 `withOwnerTransaction`、`stage`、`readStaged`、`claimUsage`、`authorizeUsageRevocation`、`revokeUsage` 与 `reconcile`。
 
-`PaperIntakeAssetOwner` 是同目录私有组合 Port：`stagePaperIntake` 只接收已由私有 ingress 收到的文件并返回 opaque assetRef；`claimPaperIntakeForOcr` 只把该 asset 绑定到规范 `paper-assessment:<id>` usage；`readPaperIntakeOnce` 仅接受前一步进程内 capability，在重验 student、purpose、有效 usage、期限与私有对象后向受信 OCR adapter 返回一次内存字节。它不返回路径、storage key、grant 或 URL；完成、失败与放弃以 `revokePaperIntake` 复用既有 revoke/cleanup intent，不新建 Blob 或删除管线。该 capability 已就绪但 PaperAssessment/HTTP 尚未接线。
+`PaperIntakeAssetOwner` 是同目录私有组合 Port：`stagePaperIntake` 只接收已由私有 ingress 收到的文件并返回 opaque assetRef；`claimPaperIntakeForOcr` 只把该 asset 绑定到规范 `paper-assessment:<id>` usage；`readPaperIntakeOnce` 仅接受前一步进程内 capability，在重验 student、purpose、有效 usage、期限与私有对象后向受信 OCR adapter 返回一次内存字节。它不返回路径、storage key、grant 或 URL；学生 HTTP 已完成 ingress→assetRef→OCR 接线，OCR 完成或失败以 `revokePaperIntake` 复用既有 revoke/cleanup intent。已有 attempt 与教师收集上传保留只读兼容边界，不新建 Blob 或删除管线。
 
 - actor 固定为数据库复核后的 canonical `student:<safe-positive-id>`；错 owner、禁用用户或失去 student 角色失败关闭。
 - ingress receipt、asset ref、usage ref 与 revocation capability 均不透明；公开结果不含 URL、路径、对象 key、Prisma row 或内部数字 ID。内容 type/MIME、size 与 SHA-256 由私有 ingress 实测，声明 MIME 不能替代检测；单对象上限 10MB。

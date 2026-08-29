@@ -18,14 +18,19 @@ import type {
 } from '../public/v1'
 
 export interface PaperAssessmentOcrPort {
-  recognize(request: {
-    storageKey: string
-    fileName: string
-    mimeType: string
-  }): Promise<{
+  recognize(request:
+    | { kind: 'paper_intake_asset'; learnerRef: string; assetRef: string; attemptRef: string }
+    | { kind?: 'legacy_private_upload'; storageKey: string; fileName: string; mimeType: string }
+  ): Promise<{
     status: 'completed' | 'failed'
     candidates?: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>
   }>
+}
+
+/** Kept only for the teacher-collected compatibility route while it migrates to LearningAsset. */
+export interface PaperAssessmentUploadPort {
+  verify(request: { storageKey: string; contentHash: string }): Promise<boolean>
+  cleanup(request: { storageKey: string }): Promise<void>
 }
 
 export interface PaperAssessmentAccess {
@@ -36,11 +41,6 @@ export interface PaperAssessmentAccess {
   authorizeStudent(request: { actorRef: string; learnerRef: string; unitRef: string }): Promise<'self' | undefined>
 }
 
-export interface PaperAssessmentUploadPort {
-  verify(request: { storageKey: string; contentHash: string }): Promise<boolean>
-  cleanup(request: { storageKey: string }): Promise<void>
-}
-
 export type PaperAssessmentAttempt = {
   attemptRef: string
   operatorRef: string
@@ -48,10 +48,8 @@ export type PaperAssessmentAttempt = {
   unitRef: string
   source: 'student_self_upload' | 'teacher_collected_upload'
   authorizationScope: 'self' | 'teacher_class'
-  upload: {
-    storageKey: string
-    fileName: string; mimeType: string; contentHash: string
-  }
+  /** New attempts persist only an opaque LearningAsset ref; old rows remain read-only compatibility data. */
+  upload: { assetRef: string } | { storageKey: string; fileName: string; mimeType: string; contentHash: string }
   ocr: {
     status: 'pending' | 'completed' | 'failed'
     candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number; options?: Array<{ label: string; content: string }>; answer?: string }>

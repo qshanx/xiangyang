@@ -38,6 +38,7 @@ class LearningAssetLifecycle implements OnApplicationBootstrap, OnApplicationShu
     { provide: LearningAssetCleanupWorker, useFactory: (store: PrismaLearningAssetStore, blobs: PrivateLearningAssetBlobStore) => new LearningAssetCleanupWorker(store, blobs), inject: [PrismaLearningAssetStore, PrivateLearningAssetBlobStore] },
     LearningAssetLifecycle,
   ],
-  exports: [LearningAssetOwner, LEARNING_ASSET_OWNER, PAPER_INTAKE_ASSET_OWNER],
+  // The ingress is still module-private: only trusted backend composition may inject it.
+  exports: [LearningAssetOwner, LEARNING_ASSET_OWNER, PAPER_INTAKE_ASSET_OWNER, PrivateLearningAssetIngress],
 })
 export class LearningAssetNestModule {}

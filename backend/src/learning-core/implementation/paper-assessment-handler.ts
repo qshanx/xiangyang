@@ -44,7 +44,7 @@ export class PaperAssessmentHandler {
     try {
       this.validatePrepare(command)
       const authorizationScope = await this.authorize(command.actor, command.learnerRef, command.unitRef)
-      if (!await this.uploads?.verify({ storageKey: command.upload.storageKey, contentHash: command.upload.contentHash })) throw new LearningCoreError('invalid_command', '试卷文件校验失败')
+      if (this.isLegacyUpload(command.upload) && !await this.uploads?.verify({ storageKey: command.upload.storageKey, contentHash: command.upload.contentHash })) throw new LearningCoreError('invalid_command', '试卷文件校验失败')
       const started = await this.attempts.begin({
         operatorRef: command.actor.actorId,
         learnerRef: command.learnerRef,
@@ -53,11 +53,13 @@ export class PaperAssessmentHandler {
         authorizationScope,
         upload: command.upload,
         idempotencyKey: command.context.idempotencyKey,
-        payloadHash: this.hash({ learnerRef: command.learnerRef, unitRef: command.unitRef, source: command.source, contentHash: command.upload.contentHash }),
+        payloadHash: this.hash({ learnerRef: command.learnerRef, unitRef: command.unitRef, source: command.source, upload: command.upload }),
       })
       if (started.replayed || started.attempt.ocr.status !== 'pending') return this.toPreparation(started.attempt)
       try {
-        const recognized = await this.ocr.recognize(command.upload)
+        const recognized = await this.ocr.recognize(this.isLegacyUpload(command.upload)
+          ? { kind: 'legacy_private_upload', storageKey: command.upload.storageKey, fileName: command.upload.fileName, mimeType: command.upload.mimeType }
+          : { kind: 'paper_intake_asset', learnerRef: command.learnerRef, assetRef: command.upload.assetRef, attemptRef: started.attempt.attemptRef })
         const attempt = recognized.status === 'completed'
           ? await this.attempts.completeOcr({ attemptRef: started.attempt.attemptRef, candidates: this.validCandidates(recognized.candidates || []) })
           : await this.attempts.failOcr({ attemptRef: started.attempt.attemptRef })
@@ -66,7 +68,7 @@ export class PaperAssessmentHandler {
         return this.toPreparation(await this.attempts.failOcr({ attemptRef: started.attempt.attemptRef }))
       }
     } finally {
-      if (this.uploads) await this.uploads.cleanup({ storageKey: command.upload.storageKey }).catch(() => undefined)
+      if (this.isLegacyUpload(command.upload) && this.uploads) await this.uploads.cleanup({ storageKey: command.upload.storageKey }).catch(() => undefined)
     }
   }
 
@@ -307,14 +309,14 @@ export class PaperAssessmentHandler {
 
   private validatePrepare(command: PreparePaperAssessmentCommand): void {
     if (!isCanonicalNumericLearningRef(command.learnerRef, 'student') || !isCanonicalNumericLearningRef(command.unitRef, 'lesson')
-      || !command.upload.storageKey.trim() || !command.upload.fileName.trim() || !command.upload.mimeType.trim() || !/^[a-f0-9]{64}$/.test(command.upload.contentHash) || !command.context.idempotencyKey.trim()) {
+      || !this.validUpload(command.upload) || !command.context.idempotencyKey.trim()) {
       throw new LearningCoreError('invalid_command', '试卷上传请求格式错误')
     }
     if (command.actor.role === 'student') {
-      if (command.actor.actorId !== command.learnerRef || command.source !== 'student_self_upload') throw new LearningCoreError('forbidden', '学生只能上传自己的试卷')
+      if (command.actor.actorId !== command.learnerRef || command.source !== 'student_self_upload' || this.isLegacyUpload(command.upload)) throw new LearningCoreError('forbidden', '学生只能上传自己的试卷')
       return
     }
-    if (command.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(command.actor.actorId, 'teacher') || command.source !== 'teacher_collected_upload') {
+    if (command.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(command.actor.actorId, 'teacher') || command.source !== 'teacher_collected_upload' || !this.isLegacyUpload(command.upload)) {
       throw new LearningCoreError('forbidden', '仅学生本人或授权教师可上传试卷')
     }
   }
@@ -402,6 +404,16 @@ export class PaperAssessmentHandler {
 
   private hash(value: unknown): string {
     return createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  }
+
+  private isLegacyUpload(upload: PreparePaperAssessmentCommand['upload']): upload is { storageKey: string; fileName: string; mimeType: string; contentHash: string } {
+    return 'storageKey' in upload
+  }
+
+  private validUpload(upload: PreparePaperAssessmentCommand['upload']) {
+    return this.isLegacyUpload(upload)
+      ? Boolean(upload.storageKey.trim() && upload.fileName.trim() && upload.mimeType.trim() && /^[a-f0-9]{64}$/.test(upload.contentHash))
+      : /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(upload.assetRef)
   }
 
   private clarity(confidence: number | undefined): 'clear' | 'needs_review' {
