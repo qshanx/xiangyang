@@ -2843,6 +2843,9 @@ model ClassTeachingReviewJob {
   inputCheckpoint    Json?                 @map("input_checkpoint")
   status             String                @db.VarChar(20)
   attempts           Int                   @default(0)
+  leaseOwner         String?               @map("lease_owner") @db.VarChar(100)
+  leaseExpiresAt     DateTime?             @map("lease_expires_at")
+  nextAttemptAt      DateTime              @default(now()) @map("next_attempt_at")
   reviewId           Int?                  @map("review_id")
   createdAt          DateTime              @default(now()) @map("created_at")
   updatedAt          DateTime              @updatedAt @map("updated_at")
@@ -2850,6 +2853,7 @@ model ClassTeachingReviewJob {
 
   @@unique([teacherId, idempotencyKey])
   @@index([status, id])
+  @@index([status, nextAttemptAt, id])
   @@map("class_teaching_review_jobs")
 }
 

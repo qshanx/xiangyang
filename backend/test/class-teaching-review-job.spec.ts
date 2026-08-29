@@ -45,7 +45,7 @@ test('class review job failure leaves no review half-product', async () => {
     { async read() { throw new Error('must not read after failed learner cut') } }, store,
   )
   const job = await handler.dispatch(command('failure')); await handler.process(job.jobRef)
-  assert.equal((await store.findJob('teacher:7', 'failure'))?.status, 'failed')
+  assert.equal((await store.findJob('teacher:7', 'failure'))?.status, 'pending')
   assert.equal(store.reviewHistory().length, 0)
 })
 
@@ -58,15 +58,15 @@ test('class review Job claim is a single pending-state receipt and a completed r
     { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, snapshotVersion: 'e'.repeat(64) } } }, store,
   )
   const dispatched = await handler.dispatch(command('claim'))
-  const [first, second] = await Promise.all([store.claim(dispatched.jobRef), store.claim(dispatched.jobRef)])
+  const [first, second] = await Promise.all([store.claim({ jobRef: dispatched.jobRef, owner: 'worker:1' }), store.claim({ jobRef: dispatched.jobRef, owner: 'worker:2' })])
   assert.equal(Boolean(first) !== Boolean(second), true)
-  await store.fail(first!)
+  await store.fail(first!, 'retry')
   const retry = await handler.dispatch(command('completed')); await handler.process(retry.jobRef)
   const replay = await handler.dispatch(command('completed'))
   assert.equal(replay.reviewRef, (await store.findJob('teacher:7', 'completed'))?.reviewRef)
 })
 
-test('class review re-checks authorization before reading a frozen owner input', async () => {
+test('class review re-checks authorization before reading a frozen owner input and permanently fails revoked access', async () => {
   let captures = 0
   let learnerReads = 0
   const store = new InMemoryClassTeachingReviewJobStore()
@@ -83,10 +83,22 @@ test('class review re-checks authorization before reading a frozen owner input',
 
 test('class review migration keeps additive identity FKs and state constraints', () => {
   const migration = readFileSync('prisma/migrations/20260829230000_add_class_teaching_review_jobs/migration.sql', 'utf8')
+  const recoveryMigration = readFileSync('prisma/migrations/20260829233000_add_class_teaching_review_job_leases/migration.sql', 'utf8')
   assert.match(migration, /teacher_id_fkey.*"users"/)
   assert.match(migration, /class_id_fkey.*"classes"/)
   assert.match(migration, /status.*'pending'.*'processing'.*'completed'.*'failed'/)
   assert.match(migration, /revision" > 0/)
+  assert.match(recoveryMigration, /status_next_attempt_at_id_idx/)
+  assert.doesNotMatch(recoveryMigration, /DROP INDEX/)
+})
+
+test('Prisma review leases own their clock inside each transaction', () => {
+  const source = readFileSync('src/learning-core/periodic-summary/adapters/prisma-class-teaching-review-job-store.ts', 'utf8')
+  assert.match(source, /SELECT transaction_timestamp\(\) AS now/)
+  assert.match(source, /async claim\(input: \{ jobRef: string; owner: string \}\)/)
+  assert.match(source, /async renew\(jobValue: ClassTeachingReviewJob\)/)
+  assert.match(source, /async saveCheckpoint\(jobValue: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint\)/)
+  assert.doesNotMatch(source, /input\.now|leaseExpiresAt: new Date\(input/)
 })
 
 test('class review P2002 create race re-reads the canonical idempotency receipt', async () => {
@@ -101,4 +113,49 @@ test('class review P2002 create race re-reads the canonical idempotency receipt'
   )
   const receipt = await handler.dispatch(command('p2002'))
   assert.equal(receipt.jobRef, (await store.findJob('teacher:7', 'p2002'))?.jobRef)
+})
+
+test('class review leases reject a live second worker, reclaim expiry, and prevent stale writes', async () => {
+  let now = new Date('2026-08-29T00:00:00.000Z')
+  const store = new InMemoryClassTeachingReviewJobStore(() => now)
+  const job: any = { jobRef: 'class-teaching-review-job:lease', teacherRef: 'teacher:7', fingerprint: 'a'.repeat(64), idempotencyKey: 'lease', roster: { classRef: 'class:9', learnerRefs: [], rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' }, localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai', timezoneSource: 'system_default', calendarPolicyVersion: 1, authorizationContext: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' }, occurredFrom: '2026-07-31T16:00:00.000Z', occurredBefore: '2026-08-07T16:00:00.000Z', status: 'pending', attempts: 0 }
+  await store.createJob(job)
+  const first = await store.claim({ jobRef: job.jobRef, owner: 'worker:one' })
+  now = new Date('2026-08-29T00:00:01.000Z')
+  const renewed = await store.renew(first!)
+  assert.equal(renewed?.leaseExpiresAt, '2026-08-29T00:00:31.000Z')
+  assert.equal(await store.claim({ jobRef: job.jobRef, owner: 'worker:two' }), null)
+  now = new Date('2026-08-29T00:00:32.000Z')
+  const reclaimed = await store.claim({ jobRef: job.jobRef, owner: 'worker:two' })
+  assert.equal(reclaimed?.leaseOwner, 'worker:two')
+  await assert.rejects(store.saveCheckpoint(first!, {} as any), /stale_lease/)
+  const checkpoint: any = { inputSetHash: 'c'.repeat(64) }
+  const checkpointed = await store.saveCheckpoint(reclaimed!, checkpoint)
+  await store.saveCheckpoint(checkpointed, checkpoint)
+  await assert.rejects(store.saveCheckpoint(checkpointed, { inputSetHash: 'd'.repeat(64) } as any), /checkpoint_conflict/)
+  await store.fail(checkpointed, 'retry')
+  now = new Date('2026-08-29T00:00:34.000Z')
+  const finalAttempt = await store.claim({ jobRef: job.jobRef, owner: 'worker:three' })
+  await store.fail(finalAttempt!, 'retry')
+  assert.equal((await store.findJob('teacher:7', 'lease'))?.status, 'failed')
+  now = new Date('2026-08-29T00:01:00.000Z')
+  assert.equal(await store.claim({ jobRef: job.jobRef, owner: 'worker:four' }), null)
+})
+
+test('class review retry reuses a persisted checkpoint and stops after maximum attempts', async () => {
+  class FlakyStore extends InMemoryClassTeachingReviewJobStore { private failed = false; override async finalize(input: any) { if (!this.failed) { this.failed = true; throw new Error('crash after checkpoint') } return super.finalize(input) } }
+  let now = new Date('2026-08-29T00:00:00.000Z')
+  const store = new FlakyStore(() => now); let reads = 0
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod() { return normalizedClosedRange() } },
+    { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { reads += 1; return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
+    { async read() { reads += 1; return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, snapshotVersion: 'e'.repeat(64) } } }, store,
+  )
+  const dispatched = await handler.dispatch(command('checkpoint-retry'))
+  await handler.process(dispatched.jobRef, 'worker:one')
+  now = new Date('2026-08-29T00:00:02.000Z')
+  await handler.process(dispatched.jobRef, 'worker:two')
+  assert.equal(reads, 2)
+  assert.equal((await store.findJob('teacher:7', 'checkpoint-retry'))?.status, 'completed')
 })
