@@ -147,6 +147,62 @@ test('the Prisma journey Adapter includes courses assigned through an active cla
   })
 })
 
+test('the Prisma journey Adapter exposes one authorized continuation with progress and opaque versions', async () => {
+  let lessonContent = '数轴内容 v1'
+  let completedLessonIds = [21]
+  const prisma: any = {
+    projectStudent: { findMany: async () => [{ projectId: 5, assignedAt: null }] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: { findMany: async () => [{ projectId: 5, courseId: 3 }, { projectId: 5, courseId: 4 }] },
+    course: {
+      findMany: async () => [
+        { id: 4, status: 1, sortOrder: 1 },
+        { id: 3, status: 1, sortOrder: 2 },
+      ],
+    },
+    chapter: {
+      findMany: async () => [
+        { id: 21, courseId: 3, parentId: 10, sortOrder: 1, type: 'lesson', title: '有理数', content: '有理数内容', lessonContent: null, durationMinutes: 15, updatedAt: new Date('2026-08-20T00:00:00.000Z') },
+        { id: 22, courseId: 3, parentId: 10, sortOrder: 2, type: 'lesson', title: '数轴', content: lessonContent, lessonContent: null, durationMinutes: 15, updatedAt: new Date('2026-08-20T00:00:00.000Z') },
+        { id: 41, courseId: 4, parentId: 40, sortOrder: 1, type: 'lesson', title: '机械运动', content: '机械运动内容', lessonContent: null, durationMinutes: 15, updatedAt: new Date('2026-08-20T00:00:00.000Z') },
+      ],
+    },
+    studyRecord: {
+      findMany: async () => completedLessonIds.map(contentId => ({
+        contentId,
+        recordDate: new Date('2026-08-24T08:30:00.000Z'),
+      })),
+    },
+  }
+  const journey = new LearnerCourseJourneyHandler(new PrismaLearnerCourseJourneyReader(prisma))
+
+  const recent = await journey.read({ view: 'continuation', actorRef: 'student:8' })
+  assert.equal(recent.view, 'continuation')
+  assert.deepEqual(recent.continuation?.progress, {
+    totalLessons: 2,
+    completedLessons: 1,
+    percent: 50,
+  })
+  assert.equal(recent.continuation?.courseRef, 'course:3')
+  assert.equal(recent.continuation?.lessonRef, 'lesson:22')
+  assert.match(recent.continuation?.lessonSourceVersion || '', /^[a-f0-9]{64}$/)
+  assert.match(recent.continuation?.continuationVersion || '', /^[a-f0-9]{64}$/)
+  assert.equal('courses' in (recent.continuation || {}), false)
+
+  const originalLessonSourceVersion = recent.continuation?.lessonSourceVersion
+  lessonContent = '数轴内容 v2'
+  const contentChanged = await journey.read({ view: 'continuation', actorRef: 'student:8' })
+  assert.notEqual(contentChanged.continuation?.lessonSourceVersion, originalLessonSourceVersion)
+  assert.notEqual(contentChanged.continuation?.continuationVersion, recent.continuation?.continuationVersion)
+
+  completedLessonIds = []
+  const firstAuthorized = await journey.read({ view: 'continuation', actorRef: 'student:8' })
+  assert.equal(firstAuthorized.view, 'continuation')
+  assert.equal(firstAuthorized.continuation?.courseRef, 'course:4')
+  assert.equal(firstAuthorized.continuation?.lessonRef, 'lesson:41')
+})
+
 test('the Prisma journey Adapter assembles authorized course and lesson detail', async () => {
   const prisma: any = {
     projectStudent: {

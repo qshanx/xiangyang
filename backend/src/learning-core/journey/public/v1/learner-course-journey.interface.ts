@@ -81,10 +81,16 @@ export type LearnerLessonQuery = {
   lessonRef: string
 }
 
+export type LearnerCourseContinuationQuery = {
+  view: 'continuation'
+  actorRef: string
+}
+
 export type LearnerCourseJourneyQuery =
   | LearnerCoursesQuery
   | LearnerCourseQuery
   | LearnerLessonQuery
+  | LearnerCourseContinuationQuery
 
 export type LearnerCoursesResult = {
   view: 'courses'
@@ -101,13 +107,30 @@ export type LearnerLessonResult = {
   lesson: LearnerLessonDetail
 }
 
+export type LearnerCourseContinuationResult = {
+  view: 'continuation'
+  continuation: {
+    courseRef: string
+    lessonRef: string
+    progress: {
+      totalLessons: number
+      completedLessons: number
+      percent: number
+    }
+    lessonSourceVersion: string
+    continuationVersion: string
+  } | null
+}
+
 export type LearnerCourseJourneyResult =
   | LearnerCoursesResult
   | LearnerCourseResult
   | LearnerLessonResult
+  | LearnerCourseContinuationResult
 
 export interface LearnerCourseJourney {
   read(query: LearnerCoursesQuery): Promise<LearnerCoursesResult>
   read(query: LearnerCourseQuery): Promise<LearnerCourseResult>
   read(query: LearnerLessonQuery): Promise<LearnerLessonResult>
+  read(query: LearnerCourseContinuationQuery): Promise<LearnerCourseContinuationResult>
 }

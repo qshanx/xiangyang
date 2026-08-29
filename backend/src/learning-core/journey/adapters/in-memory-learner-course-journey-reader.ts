@@ -20,6 +20,10 @@ type LearnerCourseJourneyFixtures = Record<
       string,
       Extract<LearnerCourseJourneyResult, { view: 'lesson' }>['lesson']
     >
+    continuation?: Extract<
+      LearnerCourseJourneyResult,
+      { view: 'continuation' }
+    >['continuation']
     goalSourcesByRef?: Record<string, LearnerCourseGoalSourceSnapshot>
     boundSourceStatesByRef?: Record<string, 'authorized' | 'revoked' | 'missing'>
   }
@@ -48,6 +52,17 @@ export class InMemoryLearnerCourseJourneyReader implements LearnerCourseJourneyR
             lessons: unit.lessons.map(lesson => ({ ...lesson })),
           })),
         },
+      }
+    }
+    if (query.view === 'continuation') {
+      return {
+        view: 'continuation',
+        continuation: fixture?.continuation
+          ? {
+              ...fixture.continuation,
+              progress: { ...fixture.continuation.progress },
+            }
+          : null,
       }
     }
     const lesson = fixture?.lessonsByRef?.[query.lessonRef]
