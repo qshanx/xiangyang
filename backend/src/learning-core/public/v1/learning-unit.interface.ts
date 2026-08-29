@@ -89,6 +89,23 @@ export type TutorConversationRenameOutcome = {
   updatedAt: string
 }
 
+/** V1 compatibility command; the adapter converts only validated numeric HTTP fields to stable refs. */
+export type CreateTutorConversationCommand = {
+  type: 'create_tutor_conversation'
+  actor: ActorContext
+  context: CommandContext
+  title?: string
+  subject: string
+  grade: string
+  knowledgeBaseRefs?: string[]
+  modelRef?: string
+}
+
+/** Safe V1 compatibility projection; numeric identity is restored by the HTTP adapter only. */
+export type TutorConversationCreateOutcome = TutorConversationRenameOutcome & {
+  selectedModel: { id: number; name: string; displayName: string | null; usageTag: string | null } | null
+}
+
 /** V1 compatibility command; closing retains the conversation and its history. */
 export type CloseTutorConversationCommand = {
   type: 'close_tutor_conversation'
@@ -799,6 +816,7 @@ export interface LearningUnit {
   read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
   execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentController } from '../src/student/student.controller'
 import { TutorConversationHandler } from '../src/learning-core/implementation/tutor-conversation-handler'
+import { PrismaTutorConversationKnowledgeBaseAccess } from '../src/learning-core/adapters/prisma/prisma-tutor-conversation-knowledge-base-access'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
 const command = {
@@ -410,4 +411,106 @@ test('the V1 message GET adapter aggregates the legacy array and exposes explici
   })
   assert.equal(reads[2].limit, 2)
   assert.equal(reads[2].cursor, 'next-page')
+})
+
+test('TutorConversation creation-time KB access preserves active admin and ordinary-student compatibility rules', async () => {
+  const admin = new PrismaTutorConversationKnowledgeBaseAccess({
+    userRole: { findMany: async () => [{ roleId: 3, role: { name: 'admin_regular' } }] },
+    knowledgeBase: { findMany: async () => [{ id: 7 }] },
+    knowledgeBasePermission: { findMany: async () => assert.fail('admin must not require a direct grant') },
+    projectStudent: { findMany: async () => assert.fail('admin must not require a project') },
+    classStudent: { findMany: async () => assert.fail('admin must not require a class') },
+    projectClass: { findMany: async () => assert.fail('admin must not require a class') },
+    projectKnowledgeBase: { findMany: async () => assert.fail('admin must not require a project binding') },
+  } as any)
+  assert.deepEqual(await admin.filterActiveAccessible({ actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:9'] }), ['knowledge-base:7'])
+
+  const student = new PrismaTutorConversationKnowledgeBaseAccess({
+    userRole: { findMany: async () => [{ roleId: 4, role: { name: 'student' } }] },
+    knowledgeBase: { findMany: async () => [{ id: 7 }, { id: 8 }] },
+    knowledgeBasePermission: { findMany: async () => [{ knowledgeBaseId: 7 }] },
+    projectStudent: { findMany: async () => [{ projectId: 11 }] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => assert.fail('no class membership must not query project classes') },
+    projectKnowledgeBase: { findMany: async () => [{ knowledgeBaseId: 8 }] },
+  } as any)
+  assert.deepEqual(await student.filterActiveAccessible({ actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:8', 'knowledge-base:9'] }), ['knowledge-base:7', 'knowledge-base:8'])
+})
+
+test('TutorConversation owns V1 creation defaults and initial authorized KB context', async () => {
+  const modelQueries: any[] = []
+  let createArgs: any = null
+  let accessInput: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => assert.fail('create must not read an existing conversation'),
+      update: async () => assert.fail('create must not update a conversation'),
+      create: async (args: any) => {
+        createArgs = args
+        return {
+          ...row('关于数学的对话'), id: 51, selectedKbIds: '[7]', selectedModelId: 4,
+          selectedModel: { id: 4, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' },
+        }
+      },
+    },
+    aiModel: { findFirst: async (args: any) => { modelQueries.push(args); return modelQueries.length === 1 ? null : { id: 4 } } },
+  }, undefined, undefined, {
+    filterActiveAccessible: async (input: any) => { accessInput = input; return ['knowledge-base:7'] },
+  })
+
+  const outcome = await handler.create({
+    type: 'create_tutor_conversation', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'create-1', idempotencyKey: 'create-1', correlationId: 'create-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+    subject: '数学', grade: '七年级', modelRef: 'model:9', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:9', 'knowledge-base:7'],
+  })
+
+  assert.deepEqual(modelQueries, [
+    { where: { id: 9, isActive: 1, allowStudentSelect: 1, connectionStatus: 1 } },
+    { where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 }, orderBy: { sortOrder: 'asc' }, select: { id: true } },
+  ])
+  assert.deepEqual(accessInput, { actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:9'] })
+  assert.deepEqual(createArgs, {
+    data: { userId: 8, title: '关于数学的对话', subject: '数学', grade: '七年级', selectedModelId: 4, selectedKbIds: '[7]' },
+    include: { selectedModel: { select: { id: true, name: true, displayName: true, usageTag: true } } },
+  })
+  assert.equal(outcome.conversationRef, 'student-v1:51')
+  assert.deepEqual(outcome.selectedModel, { id: 4, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' })
+})
+
+test('the V1 POST adapter routes creation through LearningUnit and restores the legacy JSON', async () => {
+  const commands: any[] = []
+  const learningUnit: any = {
+    execute: async (command: any) => {
+      commands.push(command)
+      return {
+        conversationRef: 'student-v1:51', projectId: null, title: '关于数学的对话', subjectId: null,
+        subject: '数学', grade: '七年级', selectedKbIds: '[7]', selectedModelId: 4,
+        totalMessages: 0, totalTokens: 0, status: 1,
+        startedAt: '2026-08-30T00:00:00.000Z', endedAt: null,
+        createdAt: '2026-08-30T00:00:00.000Z', updatedAt: '2026-08-30T00:00:00.000Z',
+        selectedModel: { id: 4, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' },
+      }
+    },
+    async *stream() {},
+  }
+  const legacySessions = { create: async () => assert.fail('creation must not reach StudentChatSessionService') }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any, undefined, legacySessions as any)
+  const result = await controller.createSession({ subject: '数学', grade: '七年级', kbIds: [7, -1, 7], modelId: 0 }, {
+    user: { id: 8 }, headers: { 'x-request-id': 'create-2', 'idempotency-key': 'create-2', 'x-correlation-id': 'create-2' },
+  })
+
+  assert.deepEqual(commands[0], {
+    type: 'create_tutor_conversation', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'create-2', idempotencyKey: 'create-2', correlationId: 'create-2', occurredAt: commands[0].context.occurredAt },
+    subject: '数学', grade: '七年级', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:7'],
+  })
+  assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
+  assert.deepEqual(result, {
+    id: 51, userId: 8, projectId: null, title: '关于数学的对话', subjectId: null,
+    subject: '数学', grade: '七年级', selectedKbIds: '[7]', selectedModelId: 4,
+    totalMessages: 0, totalTokens: 0, status: 1,
+    startedAt: '2026-08-30T00:00:00.000Z', endedAt: null,
+    createdAt: '2026-08-30T00:00:00.000Z', updatedAt: '2026-08-30T00:00:00.000Z',
+    selectedModel: { id: 4, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' },
+  })
 })

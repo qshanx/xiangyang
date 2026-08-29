@@ -34,6 +34,7 @@ import type {
   SubmitReinforcementPracticeCommand,
   ReinforcementPracticeQuestionsQuery,
   TutorConversationRenameOutcome,
+  TutorConversationCreateOutcome,
   TutorConversationMessagesProjection,
   TutorConversationsProjection,
 } from '../learning-core/public/v1'
@@ -105,8 +106,29 @@ export class StudentController {
   }
 
   @Post('chat-sessions')
-  createSession(@Body() dto: CreateChatSessionDto, @Req() req: any) {
-    return this.chatSessions!.create(req.user.id, dto)
+  async createSession(@Body() dto: CreateChatSessionDto, @Req() req: any) {
+    try {
+      const outcome = await this.learningUnit.execute({
+        type: 'create_tutor_conversation',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreCommandHttpContext(req),
+        ...(dto.title !== undefined ? { title: dto.title } : {}),
+        subject: dto.subject,
+        grade: dto.grade,
+        ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.filter(id => id > 0).map(id => `knowledge-base:${id}`) } : {}),
+        ...(dto.modelId && dto.modelId > 0 ? { modelRef: `model:${dto.modelId}` } : {}),
+      })
+      return this.toLegacyCreatedSession(req.user.id, outcome)
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private toLegacyCreatedSession(userId: number, outcome: TutorConversationCreateOutcome) {
+    return {
+      ...this.toLegacyRenamedSession(Number(outcome.conversationRef.slice('student-v1:'.length)), userId, outcome),
+      selectedModel: outcome.selectedModel,
+    }
   }
 
   @Patch('chat-sessions/:id')
