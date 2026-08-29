@@ -83,6 +83,7 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
   const query = {
     classRef: 'class:9', learnerRefs: ['student:2', 'student:3'] as Array<`student:${number}`>, rosterRevision: 'a'.repeat(64),
     localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai',
+    occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z',
   }
   const inMemory = new InMemoryTeachingReviewSnapshotSource([
     { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', localDate: '2026-08-02', timezone: 'Asia/Shanghai', status: 'completed' },
@@ -92,25 +93,64 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
     { learnerRef: 'student:99', teacherPublicationClassRef: 'class:9', localDate: '2026-08-03', timezone: 'Asia/Shanghai', status: 'completed' },
   ])
   const snapshot = await inMemory.read(query)
-  assert.deepEqual(snapshot, { completedTaskCount: 1, pendingTaskCount: 1, skippedTaskCount: 0, snapshotVersion: snapshot.snapshotVersion })
+  assert.deepEqual(snapshot, {
+    completedTaskCount: 1, pendingTaskCount: 1, skippedTaskCount: 0,
+    cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 },
+    snapshotVersion: snapshot.snapshotVersion,
+  })
   assert.match(snapshot.snapshotVersion, /^[a-f0-9]{64}$/)
   assert.equal(JSON.stringify(snapshot).includes('student:'), false)
 
   let prismaQuery: any
+  let cohortQuery: any
   const prisma = new PrismaTeachingReviewSnapshotSource({
     studyTasksDaily: {
       async groupBy(input: unknown) { prismaQuery = input; return [{ status: 'completed', _count: { _all: 2 } }, { status: 'skipped', _count: { _all: 1 } }] },
+      async findMany(input: unknown) { cohortQuery = input; return [] },
     },
   } as any)
   const prismaSnapshot = await prisma.read(query)
   assert.deepEqual(prismaSnapshot, {
     completedTaskCount: 2, pendingTaskCount: 0, skippedTaskCount: 1,
+    cohortAtClose: { denominator: 0, completedEarly: 0, completedOnTime: 0, completedLateInPeriod: 0, pendingAtClose: 0, skipped: 0 },
     snapshotVersion: prismaSnapshot.snapshotVersion,
   })
   assert.deepEqual(prismaQuery.where.teacherTaskTargets, { some: { publication: { classId: 9 } } })
+  assert.deepEqual(cohortQuery.where.teacherTaskTargets.some.publication.OR, [
+    { dueAt: { gte: new Date(query.occurredFrom), lt: new Date(query.occurredBefore) } },
+    { dueAt: null, scheduledFor: { gte: new Date(query.occurredFrom), lt: new Date(query.occurredBefore) } },
+  ])
+  assert.deepEqual(cohortQuery.select, {
+    status: true,
+    completedAt: true,
+    teacherTaskTargets: { where: { publication: { classId: 9 } }, select: { publication: { select: { dueAt: true, scheduledFor: true } } } },
+  })
   await assert.rejects(
     prisma.read({ ...query, learnerRefs: ['student:2', 'student:2'] }),
     (error: any) => error?.code === 'invalid_command',
+  )
+})
+
+test('Intervention task cohort freezes outcomes at the half-open period end', async () => {
+  const snapshot = await new InMemoryTeachingReviewSnapshotSource([
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', localDate: '2026-08-02', timezone: 'Asia/Shanghai', status: 'completed', scheduledFor: '2026-08-02T00:00:00.000Z', completedAt: '2026-07-31T23:00:00.000Z' },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', localDate: '2026-08-03', timezone: 'Asia/Shanghai', status: 'completed', dueAt: '2026-08-04T00:00:00.000Z', scheduledFor: '2026-08-02T00:00:00.000Z', completedAt: '2026-08-03T00:00:00.000Z' },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', localDate: '2026-08-03', timezone: 'Asia/Shanghai', status: 'completed', scheduledFor: '2026-08-02T00:00:00.000Z', completedAt: '2026-08-04T00:00:00.000Z' },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', localDate: '2026-08-04', timezone: 'Asia/Shanghai', status: 'pending', scheduledFor: '2026-08-04T00:00:00.000Z' },
+    { learnerRef: 'student:3', teacherPublicationClassRef: 'class:9', localDate: '2026-08-04', timezone: 'Asia/Shanghai', status: 'completed', scheduledFor: '2026-08-04T00:00:00.000Z', completedAt: '2026-08-08T00:00:00.000Z' },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', localDate: '2026-08-05', timezone: 'Asia/Shanghai', status: 'skipped', scheduledFor: '2026-08-05T00:00:00.000Z' },
+    { learnerRef: 'student:2', teacherPublicationClassRef: 'class:9', localDate: '2026-08-07', timezone: 'Asia/Shanghai', status: 'completed', scheduledFor: '2026-08-08T00:00:00.000Z', completedAt: '2026-08-07T00:00:00.000Z' },
+  ]).read({
+    classRef: 'class:9', learnerRefs: ['student:2', 'student:3'], rosterRevision: 'a'.repeat(64), localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai',
+    occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z',
+  })
+
+  assert.deepEqual(snapshot.cohortAtClose, {
+    denominator: 6, completedEarly: 1, completedOnTime: 1, completedLateInPeriod: 1, pendingAtClose: 2, skipped: 1,
+  })
+  assert.equal(
+    snapshot.cohortAtClose.completedEarly + snapshot.cohortAtClose.completedOnTime + snapshot.cohortAtClose.completedLateInPeriod + snapshot.cohortAtClose.pendingAtClose + snapshot.cohortAtClose.skipped,
+    snapshot.cohortAtClose.denominator,
   )
 })
 
