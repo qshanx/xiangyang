@@ -5,6 +5,7 @@ import type {
   CreateTutorConversationCommand,
   RenameTutorConversationCommand,
   SetTutorConversationModelCommand,
+  UpdateTutorConversationContextCommand,
   TutorConversationCloseOutcome,
   TutorConversationCreateOutcome,
   TutorConversationMessagesProjection,
@@ -57,6 +58,10 @@ type TutorConversationCreateRow = TutorConversationRow & {
   selectedModel: TutorConversationListRow['selectedModel']
 }
 
+type TutorConversationContextRow = TutorConversationRow & {
+  _count: { messages: number }
+}
+
 type TutorConversationMessageRow = {
   id: number
   role: string
@@ -83,6 +88,7 @@ type TutorConversationStore = {
   chatSession: TutorConversationTransaction['chatSession'] & {
     findMany?(args: unknown): Promise<TutorConversationListRow[]>
     create?(args: unknown): Promise<TutorConversationCreateRow>
+    updateMany?(args: unknown): Promise<{ count: number }>
   }
   chatMessage?: {
     findMany(args: unknown): Promise<TutorConversationMessageRow[]>
@@ -172,6 +178,45 @@ export class TutorConversationHandler {
     if (!existing) throw new LearningCoreError('not_found', '对话不存在')
     const updated = await this.store.chatSession.update({ where: { id: conversationId }, data: { title: command.title } })
     return this.toOutcome(updated)
+  }
+
+  async updateContext(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome> {
+    this.requireUpdateContextCommand(command)
+    const learnerId = Number(command.actor.actorId.slice('student:'.length))
+    const conversationId = Number(command.conversationRef.slice('student-v1:'.length))
+    const session = await this.store.chatSession.findFirst({
+      where: { id: conversationId, userId: learnerId },
+      include: { _count: { select: { messages: true } } },
+    }) as TutorConversationContextRow | null
+    if (!session) throw new LearningCoreError('not_found', '对话不存在')
+    this.toOutcome(session)
+    if (!Number.isSafeInteger(session._count.messages) || session._count.messages < 0) {
+      throw new LearningCoreError('invalid_state', '会话状态无效')
+    }
+    const requestedKnowledgeBases = this.normalizeKnowledgeBaseRefs(command.knowledgeBaseRefs)
+    const availableKnowledgeBases = requestedKnowledgeBases.length > 0
+      ? this.normalizeKnowledgeBaseRefs(await this.requireKnowledgeBaseAccess().filterActiveAccessible({
+        actorRef: command.actor.actorId as `student:${number}`,
+        knowledgeBaseRefs: requestedKnowledgeBases,
+      }))
+      : []
+    const currentKnowledgeBases = this.parseKnowledgeBaseRefs(session.selectedKbIds)
+    const scopeChanged = !this.sameKnowledgeBaseRefs(currentKnowledgeBases, availableKnowledgeBases)
+    if (scopeChanged && (session.totalMessages > 0 || session._count.messages > 0)) this.kbContextSwitchRequiresNewSession()
+    const data = {
+      ...(command.title !== undefined ? { title: command.title } : {}),
+      selectedKbIds: JSON.stringify(availableKnowledgeBases.map(ref => Number(ref.slice('knowledge-base:'.length)))),
+    }
+    if (!scopeChanged) return this.toOutcome(await this.store.chatSession.update({ where: { id: conversationId }, data }))
+    if (!this.store.chatSession.updateMany) throw new LearningCoreError('dependency_unavailable', '会话知识库服务暂不可用')
+    const updated = await this.store.chatSession.updateMany({
+      where: { id: conversationId, userId: learnerId, totalMessages: 0, selectedKbIds: session.selectedKbIds, messages: { none: {} } },
+      data,
+    })
+    if (updated.count !== 1) this.kbContextSwitchRequiresNewSession()
+    const refreshed = await this.store.chatSession.findFirst({ where: { id: conversationId, userId: learnerId } })
+    if (!refreshed) throw new LearningCoreError('not_found', '对话不存在')
+    return this.toOutcome(refreshed)
   }
 
   async close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome> {
@@ -270,6 +315,16 @@ export class TutorConversationHandler {
   private requireSetModelCommand(command: SetTutorConversationModelCommand): void {
     if (command.type !== 'set_tutor_conversation_model') {
       throw new LearningCoreError('invalid_command', '会话模型命令无效')
+    }
+    this.requireConversationCommand(command)
+  }
+
+  private requireUpdateContextCommand(command: UpdateTutorConversationContextCommand): void {
+    if (command.type !== 'update_tutor_conversation_context'
+      || !Array.isArray(command.knowledgeBaseRefs)
+      || !command.knowledgeBaseRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base'))
+      || (command.title !== undefined && (typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200))) {
+      throw new LearningCoreError('invalid_command', '会话知识库更新命令无效')
     }
     this.requireConversationCommand(command)
   }
@@ -406,6 +461,39 @@ export class TutorConversationHandler {
       select: { id: true },
     })
     return model?.id ?? null
+  }
+
+  private requireKnowledgeBaseAccess(): TutorConversationKnowledgeBaseAccess {
+    if (!this.knowledgeBaseAccess) throw new LearningCoreError('dependency_unavailable', '会话知识库服务暂不可用')
+    return this.knowledgeBaseAccess
+  }
+
+  private normalizeKnowledgeBaseRefs(refs: string[]): Array<`knowledge-base:${number}`> {
+    return [...new Set(refs.filter(ref => isCanonicalNumericLearningRef(ref, 'knowledge-base')))]
+      .sort((left, right) => Number(left.slice('knowledge-base:'.length)) - Number(right.slice('knowledge-base:'.length))) as Array<`knowledge-base:${number}`>
+  }
+
+  private parseKnowledgeBaseRefs(value: string | null): Array<`knowledge-base:${number}`> {
+    try {
+      const parsed = value ? JSON.parse(value) : []
+      return Array.isArray(parsed)
+        ? this.normalizeKnowledgeBaseRefs(parsed
+          .filter(item => Number.isSafeInteger(item) && (item as number) > 0)
+          .map(item => `knowledge-base:${item}`))
+        : []
+    } catch {
+      return []
+    }
+  }
+
+  private sameKnowledgeBaseRefs(left: Array<`knowledge-base:${number}`>, right: Array<`knowledge-base:${number}`>): boolean {
+    return left.length === right.length && left.every((ref, index) => ref === right[index])
+  }
+
+  private kbContextSwitchRequiresNewSession(): never {
+    throw new LearningCoreError('invalid_state', '切换知识库需要新建对话，旧对话记录将保留', {
+      compatibilityCode: 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION',
+    })
   }
 
   private toAvailableModel(row: TutorConversationModelRow): TutorConversationModelsProjection['models'][number] {
