@@ -135,10 +135,12 @@ export type LearningInsightAudience =
   | { role: 'parent'; learnerId: number }
   | { role: 'teacher'; learnerId: number }
 
+export type LearningInsightRequestOptions = { signal?: AbortSignal }
+
 export type LearningInsightHttpAdapter = {
-  read(audience: LearningInsightAudience): Promise<LearningInsightProjection>
-  listAuthorizedLearners(): Promise<AuthorizedLearningLearnerList>
-  listAuthorizedClasses(): Promise<AuthorizedTeachingClassList>
+  read(audience: LearningInsightAudience, options?: LearningInsightRequestOptions): Promise<LearningInsightProjection>
+  listAuthorizedLearners(options?: LearningInsightRequestOptions): Promise<AuthorizedLearningLearnerList>
+  listAuthorizedClasses(options?: LearningInsightRequestOptions): Promise<AuthorizedTeachingClassList>
   listBoundLearners(): Promise<BoundLearningLearnerList>
   readTeacherWorklist(classId: number): Promise<TeacherWorklist>
   readGuardianWrongQuestionSummary(childId: number, expectedDisplayName: string): Promise<GuardianWrongQuestionSummary>
@@ -194,16 +196,16 @@ const visibleStages = [
 const learningInsightStages = new Set<LearningInsightStage>(visibleStages.map(item => item.stage))
 
 export function createLearningInsightHttpAdapter(
-  request: (path: string) => Promise<{ data: unknown }>,
+  request: (path: string, options?: LearningInsightRequestOptions) => Promise<{ data: unknown }>,
 ): LearningInsightHttpAdapter {
   return {
-    async read(audience) {
+    async read(audience, options) {
       const path = audience.role === 'student'
         ? '/student/learning-insight'
         : audience.role === 'parent'
           ? `/parent/children/${audience.learnerId}/learning-insight`
           : `/teacher/students/${audience.learnerId}/learning-insight`
-      const projection = decodeLearningInsightProjection((await request(path)).data)
+      const projection = decodeLearningInsightProjection((await request(path, options)).data)
       if (
         audience.role !== 'student'
         && projection.learnerRef !== `student:${audience.learnerId}`
@@ -212,14 +214,14 @@ export function createLearningInsightHttpAdapter(
       }
       return projection
     },
-    async listAuthorizedLearners() {
+    async listAuthorizedLearners(options) {
       return decodeAuthorizedLearningLearnerList(
-        (await request('/teacher/learning-students')).data,
+        (await request('/teacher/learning-students', options)).data,
       )
     },
-    async listAuthorizedClasses() {
+    async listAuthorizedClasses(options) {
       return decodeAuthorizedTeachingClassList(
-        (await request('/teacher/authorized-classes')).data,
+        (await request('/teacher/authorized-classes', options)).data,
       )
     },
     async listBoundLearners() {

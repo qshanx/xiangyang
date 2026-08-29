@@ -43,6 +43,9 @@
 
       <div v-if="canViewLearningInsight" class="nav-section">
         <p class="nav-section-title">学生 · STUDENTS</p>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/students') }" @click="goTo('/teacher/students')">
+          <span class="nav-icon">👥</span><span class="nav-label">学生名册</span>
+        </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/analytics') }" @click="goTo('/teacher/analytics')">
           <span class="nav-icon">📊</span><span class="nav-label">学情分析</span>
         </a>
@@ -154,7 +157,7 @@ const userRoles = ref<string[]>([])
 const isAdmin = computed(() =>
   userRoles.value.some(r => ['admin_super', 'admin_authorized', 'admin_regular'].includes(r))
 )
-const canViewLearningInsight = computed(() => authStore.selectedRole === 'teacher')
+const canViewLearningInsight = computed(() => authStore.activeRole === 'teacher')
 
 const userDisplayName = computed(() => {
   if (userRoles.value.includes('admin_super')) return '超级管理员'
