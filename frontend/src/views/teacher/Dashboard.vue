@@ -63,6 +63,23 @@
     <button class="btn btn-green" @click="goAnalytics()">查看班级学情 →</button>
   </section>
 
+  <section v-if="selectedClass !== null" class="card teaching-review-card">
+    <div>
+      <span class="current-class-label">班级教学复盘</span>
+      <h2>{{ reviewPeriod.startDate }} 至 {{ reviewPeriod.endDate }}</h2>
+      <p v-if="teachingReviewState.status === 'idle'">生成当前班级最近一个已结束周期的聚合复盘，不展示学生正文。</p>
+      <p v-else-if="teachingReviewState.status === 'failed'">复盘暂时无法生成，请稍后重试。</p>
+      <p v-else-if="teachingReviewState.status === 'loaded'">
+        覆盖 {{ teachingReviewState.result.coveredLearnerCount }} / {{ teachingReviewState.result.rosterCount }} 名学生 ·
+        {{ teachingReviewState.result.insufficientDataCount }} 名证据待积累 ·
+        {{ teachingReviewState.result.activityCount }} 条学习活动
+      </p>
+    </div>
+    <button class="btn btn-sun" :disabled="teachingReviewState.status === 'loading'" @click="generateTeachingReview">
+      {{ teachingReviewState.status === 'loading' ? '生成中…' : teachingReviewState.status === 'loaded' ? '重新生成复盘' : '生成班级复盘' }}
+    </button>
+  </section>
+
   <!-- ═══ 教学建议（原型 .advice，真实 worklist 数据推导） ═══ -->
   <template v-if="worklistLoaded">
     <div class="sec-title">
@@ -175,6 +192,17 @@ type WorklistLearner = {
   readonly attention: 'needs_reinforcement' | 'awaiting_teachback' | 'insufficient_data' | 'none'
   readonly stages: Readonly<Record<StageKey, number>>
 }
+type TeachingReview = {
+  readonly rosterCount: number
+  readonly coveredLearnerCount: number
+  readonly insufficientDataCount: number
+  readonly activityCount: number
+}
+type TeachingReviewState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'loaded'; result: TeachingReview }
+  | { status: 'failed' }
 
 const { state: rosterState, refresh: loadRoster } = createAuthorizedLearningLearnerListResource(
   () => learningInsightHttpAdapter.listAuthorizedLearners(),
@@ -204,6 +232,8 @@ const currentClassLearnerCount = computed(() => {
     assignment => assignment.classRef === `class:${current.id}`,
   )).length
 })
+const reviewPeriod = computed(() => completedSevenDayPeriod())
+const teachingReviewState = ref<TeachingReviewState>({ status: 'idle' })
 
 const { state: worklistState, refresh: refreshWorklist } = createTeacherWorklistResource(() => {
   const current = selectedClass.value
@@ -219,7 +249,10 @@ const worklistFailed = computed(() =>
 
 const worklistLearners = computed<readonly WorklistLearner[]>(() => worklist.value?.learners ?? [])
 
-watch(selectedClass, current => { if (current !== null) refreshWorklist() }, { immediate: true })
+watch(selectedClass, current => {
+  teachingReviewState.value = { status: 'idle' }
+  if (current !== null) refreshWorklist()
+}, { immediate: true })
 
 // ─── 统计推导 ───
 const attentionCounts = computed(() => ({
@@ -316,6 +349,76 @@ function classIdOf(classRef: string): number | null {
   return classRef === `class:${value}` && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
+async function generateTeachingReview() {
+  const current = selectedClass.value
+  if (current === null) return
+  teachingReviewState.value = { status: 'loading' }
+  try {
+    const response = await request.post(`/teacher/classes/${current.id}/teaching-review`, reviewPeriod.value)
+    const result = decodeTeachingReview(
+      isRecord(response) ? response.data : undefined,
+      current.id,
+      reviewPeriod.value,
+    )
+    teachingReviewState.value = { status: 'loaded', result }
+  } catch {
+    teachingReviewState.value = { status: 'failed' }
+  }
+}
+
+function completedSevenDayPeriod() {
+  const end = new Date()
+  end.setDate(end.getDate() - 1)
+  const start = new Date(end)
+  start.setDate(start.getDate() - 6)
+  return { startDate: localDate(start), endDate: localDate(end) }
+}
+
+function localDate(value: Date) {
+  const year = value.getFullYear()
+  const month = String(value.getMonth() + 1).padStart(2, '0')
+  const day = String(value.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function decodeTeachingReview(value: unknown, classId: number, period: { startDate: string; endDate: string }): TeachingReview {
+  if (
+    !isRecord(value)
+    || value.classRef !== `class:${classId}`
+    || value.localStart !== period.startDate
+    || value.localEnd !== period.endDate
+    || value.status !== 'completed'
+    || typeof value.className !== 'string'
+    || !value.className.trim()
+    || typeof value.timezone !== 'string'
+    || !value.timezone.trim()
+    || typeof value.reviewRef !== 'string'
+    || !value.reviewRef.trim()
+    || typeof value.accessAuditRef !== 'string'
+    || !value.accessAuditRef.trim()
+    || !isCount(value.rosterCount)
+    || !isCount(value.coveredLearnerCount)
+    || value.coveredLearnerCount > value.rosterCount
+    || !isCount(value.insufficientDataCount)
+    || value.insufficientDataCount !== value.rosterCount - value.coveredLearnerCount
+    || !isCount(value.activityCount)
+  ) throw new Error('invalid_teaching_review_response')
+  return {
+    rosterCount: value.rosterCount,
+    coveredLearnerCount: value.coveredLearnerCount,
+    insufficientDataCount: value.insufficientDataCount,
+    activityCount: value.activityCount,
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 async function loadUserInfo() {
   try {
     const res = await request.get('/auth/me')
@@ -393,9 +496,10 @@ onMounted(() => {
 /* ─── 卡片与按钮（原型 .card / .btn） ─── */
 .card { background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .current-class-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-top: 22px; padding: 20px 24px; }
+.teaching-review-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-top: var(--space-md); padding: 20px 24px; }
 .current-class-label { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
-.current-class-card h2 { margin: 3px 0 0; color: var(--color-brand-ink); font-size: var(--font-size-xl); }
-.current-class-card p { margin: 5px 0 0; color: var(--color-text-regular); font-size: var(--font-size-sm); }
+.current-class-card h2, .teaching-review-card h2 { margin: 3px 0 0; color: var(--color-brand-ink); font-size: var(--font-size-xl); }
+.current-class-card p, .teaching-review-card p { margin: 5px 0 0; color: var(--color-text-regular); font-size: var(--font-size-sm); }
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-button); padding: 9px 18px; font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); cursor: pointer; font-family: inherit; transition: all var(--transition-fast); }
 .btn-green { background: var(--gradient-green); color: #fff; box-shadow: 0 8px 20px rgba(124,181,24,.3); }
 .btn-green:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(124,181,24,.36); }
@@ -441,7 +545,7 @@ onMounted(() => {
 }
 @media (max-width: 768px) {
   .t-hi h1 { font-size: var(--font-size-2xl); }
-  .current-class-card { align-items: flex-start; flex-direction: column; }
+  .current-class-card, .teaching-review-card { align-items: flex-start; flex-direction: column; }
   .advice-item { flex-direction: column; }
   .advice-item .ops { margin-left: 0; padding-top: 0; }
 }
