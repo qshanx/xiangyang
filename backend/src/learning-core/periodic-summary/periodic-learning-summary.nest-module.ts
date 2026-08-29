@@ -18,6 +18,7 @@ import { PeriodicSummaryEvidenceRefreshSubscriber } from './adapters/nest/period
 import { PeriodicSummaryStudentNotificationSubscriber } from './adapters/nest/periodic-summary-student-notification-subscriber'
 import { PrismaClassTeachingReviewSource } from './adapters/prisma-class-teaching-review-source'
 import { PrismaClassTeachingReviewJobStore } from './adapters/prisma-class-teaching-review-job-store'
+import { PrismaClassTeachingReviewAutomationCursorStore } from './adapters/prisma-class-teaching-review-automation-cursor-store'
 import { PrismaLearnerAutomationEligibilitySource } from './adapters/prisma-learner-automation-eligibility-source'
 import { PrismaPeriodicSummaryParentNotificationSource } from './adapters/prisma-periodic-summary-parent-notification-source'
 import { PrismaPeriodicSummaryStore } from './adapters/prisma-periodic-summary-store'
@@ -40,6 +41,7 @@ import { CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, PERIODIC_LEARNING_SUM
     { provide: PERIODIC_LEARNING_SUMMARY, useExisting: PeriodicLearningSummaryHandler },
     { provide: PeriodicSummaryClassTeachingReviewLearnerInputSource, useFactory: (evidence: LearningEvidence) => new PeriodicSummaryClassTeachingReviewLearnerInputSource(evidence), inject: [LEARNING_EVIDENCE] },
     { provide: CLASS_TEACHING_REVIEW_LEARNER_INPUT_SOURCE, useExisting: PeriodicSummaryClassTeachingReviewLearnerInputSource },
+    { provide: PrismaClassTeachingReviewAutomationCursorStore, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewAutomationCursorStore(prisma as any), inject: ['PRISMA'] },
     { provide: PrismaClassTeachingReviewJobStore, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewJobStore(prisma), inject: ['PRISMA'] },
     { provide: ClassTeachingReviewJobHandler, useFactory: (calendar: LearningCalendarPolicy, roster: TeachingReviewRosterSource, learnerInput: PeriodicSummaryClassTeachingReviewLearnerInputSource, taskInput: TeachingReviewSnapshotSource, store: ClassTeachingReviewJobStore, systemRoster: SystemTeachingReviewRosterEligibility) => new ClassTeachingReviewJobHandler(calendar, roster, learnerInput, taskInput, store, systemRoster), inject: [LEARNING_CALENDAR_POLICY, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, PeriodicSummaryClassTeachingReviewLearnerInputSource, TEACHING_REVIEW_SNAPSHOT_SOURCE, PrismaClassTeachingReviewJobStore, LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY] },
     { provide: ClassTeachingReviewApiHandler, useFactory: (jobs: ClassTeachingReviewJobHandler, roster: TeachingReviewRosterSource, store: ClassTeachingReviewJobStore, calendar: LearningCalendarPolicy) => new ClassTeachingReviewApiHandler(jobs, roster, store, calendar), inject: [ClassTeachingReviewJobHandler, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, PrismaClassTeachingReviewJobStore, LEARNING_CALENDAR_POLICY] },
