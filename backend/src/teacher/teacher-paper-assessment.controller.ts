@@ -74,7 +74,7 @@ export class TeacherPaperAssessmentController {
         attemptRef: `paper-assessment:${attemptId}`,
       })
       response.setHeader('Cache-Control', 'private, no-store')
-      return result
+      return { attemptRef: result.attemptRef, state: 'confirmed' as const, nextAction: 'view_learning_insight' as const }
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 

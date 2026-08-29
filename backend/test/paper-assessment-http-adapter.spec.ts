@@ -41,7 +41,16 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
   const projection = { view: 'paper_assessment' as const, attemptRef: 'paper-assessment:11', unitRef: 'lesson:41', candidateVersion: 1, state: 'review_required' as const, candidates: [] }
   const controller = new TeacherPaperAssessmentController({
     read: async query => { received.push(query); return projection },
-    execute: async command => { received.push(command); return { attemptRef: 'paper-assessment:11' } as any },
+    execute: async command => {
+      received.push(command)
+      return command.type === 'confirm_reviewed_paper_assessment'
+        ? {
+            attemptRef: 'paper-assessment:11', score: 100, operatorRef: 'teacher:7', confirmedByRef: 'teacher:7',
+            assessment: { items: [{ questionRef: 'question:1', correct: true, correctAnswer: 'A' }] },
+            wrongQuestionRefs: ['wrong-question:1'], evidenceRefs: ['evidence:1'],
+          } as any
+        : { attemptRef: 'paper-assessment:11' } as any
+    },
     async *stream() {},
   } as unknown as LearningUnit)
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
@@ -68,11 +77,13 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
     candidateRef: 'ocr-candidate:1', expectedCandidateVersion: 1, text: '核对后的题面', answer: 'A',
     context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[2].context.occurredAt },
   })
-  await controller.confirmReviewed(11, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
+  const confirmation = await controller.confirmReviewed(11, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
   assert.deepEqual(received[3], {
     type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: 'paper-assessment:11',
     context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[3].context.occurredAt },
   })
+  assert.deepEqual(confirmation, { attemptRef: 'paper-assessment:11', state: 'confirmed', nextAction: 'view_learning_insight' })
+  assert.equal(JSON.stringify(confirmation).match(/score|assessment|question|answer|wrong|evidence|operator|confirmedBy/i), null)
   assert.equal(JSON.stringify(received).match(/question(Id|Ref)|correctAnswer/), null)
   await assert.rejects(() => controller.confirmReviewed(11, { user: { id: 7, roles: ['teacher'], activeRole: 'student' }, headers: {} }, { setHeader() {} }), { message: '仅当前教师身份可代收或确认试卷' })
 })
