@@ -121,6 +121,24 @@ export type TutorConversationModelOutcome = {
   modelRef: string
 }
 
+/** V1 compatibility read; model eligibility and safe projection remain owned by TutorConversation. */
+export type TutorConversationModelsQuery = {
+  view: 'tutor_conversation_models'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+}
+
+/** Deliberately excludes provider, modelCode, credentials, endpoints, weights, and management metadata. */
+export type TutorConversationModelsProjection = {
+  view: 'tutor_conversation_models'
+  models: Array<{
+    modelRef: string
+    displayName: string
+    usageTag: string | null
+    label: string
+  }>
+}
+
 /** V1 compatibility command; closing retains the conversation and its history. */
 export type CloseTutorConversationCommand = {
   type: 'close_tutor_conversation'
@@ -829,6 +847,7 @@ export interface LearningUnit {
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
   read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
+  read(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>

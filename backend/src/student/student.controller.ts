@@ -86,8 +86,22 @@ export class StudentController {
   ) {}
 
   @Get('available-ai-models')
-  getAvailableModels(@Req() req: any) {
-    return this.service.getAvailableModels()
+  async getAvailableModels(@Req() req: any) {
+    try {
+      const projection = await this.learningUnit.read({
+        view: 'tutor_conversation_models',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreHttpContext(req),
+      })
+      return projection.models.map(model => ({
+        id: Number(model.modelRef.slice('model:'.length)),
+        displayName: model.displayName,
+        usageTag: model.usageTag,
+        label: model.label,
+      }))
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Get('chat-sessions')

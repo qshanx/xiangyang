@@ -540,6 +540,62 @@ test('TutorConversation changes a model only for the owning student and an eligi
   assert.deepEqual(outcome, { conversationRef: 'student-v1:41', modelRef: 'model:7' })
 })
 
+test('TutorConversation lists only the V1-safe eligible model projection in legacy order', async () => {
+  let modelQuery: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: { findFirst: async () => assert.fail('model catalog must not query a conversation'), update: async () => assert.fail('model catalog must not update a conversation') },
+    aiModel: {
+      findFirst: async () => assert.fail('model catalog must not select one model'),
+      findMany: async (args: any) => {
+        modelQuery = args
+        return [{
+          id: 7, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐',
+          provider: 'openai', modelCode: 'gpt-5', apiKey: 'secret', endpoint: 'https://provider.invalid', sortOrder: 1, adminNote: 'internal',
+        }]
+      },
+    },
+  } as any)
+
+  const projection = await handler.listModels({
+    view: 'tutor_conversation_models', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'models-1', correlationId: 'models-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+  })
+
+  assert.deepEqual(modelQuery, {
+    where: { isActive: 1, allowStudentSelect: 1, connectionStatus: 1 },
+    orderBy: { sortOrder: 'asc' },
+    select: { id: true, name: true, displayName: true, usageTag: true },
+  })
+  assert.deepEqual(projection, {
+    view: 'tutor_conversation_models',
+    models: [{ modelRef: 'model:7', displayName: 'GPT-5', usageTag: '推荐', label: 'GPT-5 - 推荐' }],
+  })
+  assert.deepEqual(Object.keys(projection.models[0]).sort(), ['displayName', 'label', 'modelRef', 'usageTag'])
+})
+
+test('the V1 available model adapter reads the safe catalog through LearningUnit', async () => {
+  const reads: any[] = []
+  const learningUnit: any = {
+    read: async (query: any) => {
+      reads.push(query)
+      return { view: 'tutor_conversation_models', models: [{ modelRef: 'model:7', displayName: 'GPT-5', usageTag: '推荐', label: 'GPT-5 - 推荐' }] }
+    },
+    async *stream() {},
+  }
+  const legacyService = { getAvailableModels: async () => assert.fail('model catalog must not reach StudentService') }
+  const controller = new StudentController(legacyService as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+  const result = await controller.getAvailableModels({
+    user: { id: 8 }, headers: { 'x-request-id': 'models-2', 'x-correlation-id': 'models-2' },
+  })
+
+  assert.deepEqual(reads[0], {
+    view: 'tutor_conversation_models', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'models-2', correlationId: 'models-2', occurredAt: reads[0].context.occurredAt },
+  })
+  assert.equal(new Date(reads[0].context.occurredAt).toISOString(), reads[0].context.occurredAt)
+  assert.deepEqual(result, [{ id: 7, displayName: 'GPT-5', usageTag: '推荐', label: 'GPT-5 - 推荐' }])
+})
+
 test('TutorConversation rejects an ineligible model without mutating the conversation', async () => {
   const handler = new TutorConversationHandler({
     chatSession: {
