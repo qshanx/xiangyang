@@ -157,10 +157,22 @@ export type CloseTutorConversationCommand = {
   conversationRef: string
 }
 
+/** V1 compatibility command; it closes every active conversation owned by the student without deleting history. */
+export type CloseAllTutorConversationsCommand = {
+  type: 'close_all_tutor_conversations'
+  actor: ActorContext
+  context: CommandContext
+}
+
 /** Legacy DELETE response, deliberately distinct from a physical deletion result. */
 export type TutorConversationCloseOutcome = {
   conversationRef: string
   message: '删除成功'
+}
+
+/** HTTP restores its legacy field name while the owner reports the actual soft-close count. */
+export type TutorConversationCloseAllOutcome = {
+  closedCount: number
 }
 
 /** V1 compatibility read; the actor may only list their active conversations. */
@@ -865,6 +877,7 @@ export interface LearningUnit {
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
   execute(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome>
   execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
+  execute(command: CloseAllTutorConversationsCommand): Promise<TutorConversationCloseAllOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>

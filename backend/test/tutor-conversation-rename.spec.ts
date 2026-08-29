@@ -195,6 +195,65 @@ test('the V1 DELETE adapter closes through LearningUnit and preserves its legacy
   assert.deepEqual(result, { message: '删除成功' })
 })
 
+test('TutorConversation soft-closes only the current student\'s active V1 conversations and invalidates their streams', async () => {
+  const updates: any[] = []
+  const invalidations: any[] = []
+  let findManyArgs: any = null
+  const transaction: any = {
+    chatSession: {
+      findFirst: async () => assert.fail('clear-all must not read one conversation'),
+      findMany: async (args: any) => { findManyArgs = args; return [{ id: 41 }, { id: 42 }] },
+      update: async (args: any) => { updates.push(args); return row() },
+    },
+    learningRoundStreamAttempt: { updateMany: async () => ({ count: 0 }) },
+  }
+  const handler = new TutorConversationHandler({
+    $transaction: async (work: any) => work(transaction),
+    chatSession: transaction.chatSession,
+  }, {
+    invalidateConversation: async (_transaction: any, input: any) => { invalidations.push(input) },
+    assertClearAllSupported: async () => assert.fail('soft close must not reject bound round streams'),
+  })
+
+  const outcome = await handler.closeAll({
+    type: 'close_all_tutor_conversations', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'clear-1', idempotencyKey: 'clear-1', correlationId: 'clear-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+  })
+
+  assert.deepEqual(findManyArgs, { where: { userId: 8, status: 1 }, select: { id: true } })
+  assert.deepEqual(invalidations, [
+    { chatSessionId: 41, conversationRef: 'student-v1:41' },
+    { chatSessionId: 42, conversationRef: 'student-v1:42' },
+  ])
+  assert.deepEqual(updates.map(update => update.data), [
+    { updatedAt: updates[0].data.updatedAt }, { status: 0 },
+    { updatedAt: updates[2].data.updatedAt }, { status: 0 },
+  ])
+  assert.ok(updates[0].data.updatedAt instanceof Date)
+  assert.ok(updates[2].data.updatedAt instanceof Date)
+  assert.deepEqual(outcome, { closedCount: 2 })
+})
+
+test('the V1 clear-all adapter routes through LearningUnit without physically deleting history', async () => {
+  const commands: any[] = []
+  const learningUnit: any = {
+    execute: async (command: any) => { commands.push(command); return { closedCount: 2 } },
+    async *stream() {},
+  }
+  const legacySessions = { clearAll: async () => assert.fail('clear-all must not reach StudentChatSessionService') }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any, undefined, legacySessions as any)
+  const result = await controller.clearAllSessions({
+    user: { id: 8 }, headers: { 'x-request-id': 'clear-2', 'idempotency-key': 'clear-2', 'x-correlation-id': 'clear-2' },
+  })
+
+  assert.deepEqual(commands[0], {
+    type: 'close_all_tutor_conversations', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'clear-2', idempotencyKey: 'clear-2', correlationId: 'clear-2', occurredAt: commands[0].context.occurredAt },
+  })
+  assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
+  assert.deepEqual(result, { message: '已关闭所有AI会话，共关闭 2 条会话', deletedCount: 2 })
+})
+
 test('LearningUnit private TutorConversation lists only the current student\'s active conversations', async () => {
   let findManyArgs: any = null
   const handler = new TutorConversationHandler({
