@@ -282,7 +282,7 @@ test('a finalize failure resumes the claimed confirmation without a second evide
   assert.equal((await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef })).records.length, 1)
 })
 
-test('reviewed confirmation finalizes its persisted outcome without grading again after a finalize retry', async () => {
+test('reviewed confirmation finalizes its persisted outcome after a finalize retry without a grader', async () => {
   const persistedOutcome = {
     unitId: 'lesson:41', correlationId: context.correlationId, stateVersion: 1, state: 'checking' as const,
     assessment: { assessmentRef: 'paper-assessment:1', total: 3, correct: 3, score: 100, items: [1, 2, 3].map(id => ({ questionRef: `question:${id}`, correct: true })) },
@@ -306,7 +306,6 @@ test('reviewed confirmation finalizes its persisted outcome without grading agai
       microAssessment: { outcome: persistedOutcome, outcomeHash: 'c'.repeat(64), outcomeRef: 'learning-evidence:1' },
     },
   }
-  let gradingCalls = 0
   let finalized: any
   const handler = new PaperAssessmentHandler({
     find: async () => claimed,
@@ -317,18 +316,42 @@ test('reviewed confirmation finalizes its persisted outcome without grading agai
     },
   } as any, {} as any, {} as any, {
     authorizeStudent: async () => 'self',
-  } as any, undefined, undefined, undefined, {
-    grade: async () => { gradingCalls++; return [] },
-  })
+  } as any)
 
   const outcome = await handler.confirmReviewed({
     type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: claimed.attemptRef,
     context: { ...context, idempotencyKey: 'reviewed-finalize-retry' },
   })
 
-  assert.equal(gradingCalls, 0)
   assert.equal(finalized.outcome, persistedOutcome)
   assert.equal(outcome.assessment.score, 100)
+})
+
+test('first reviewed confirmation requires a grader before claiming durable state', async () => {
+  const selection = {
+    selectionRef: `question-selection:${'a'.repeat(40)}`,
+    responses: [1, 2, 3].map(id => ({ candidateRef: `ocr-candidate:${id}`, questionRef: `question:${id}`, answer: 'A' })),
+    knowledgePointRefs: ['knowledge-point:3'], candidateVersion: 1,
+  }
+  const attempt: any = {
+    attemptRef: 'paper-assessment:1', operatorRef: 'student:8', learnerRef: 'student:8', unitRef: 'lesson:41',
+    source: 'student_self_upload', authorizationScope: 'self', upload, ocr: { status: 'completed', candidates: [] }, candidateVersion: 1,
+    reviewedSelection: selection,
+  }
+  let claimCalls = 0
+  const handler = new PaperAssessmentHandler({
+    find: async () => attempt,
+    claimReviewedConfirmation: async () => { claimCalls++; return attempt },
+  } as any, {} as any, {} as any, { authorizeStudent: async () => 'self' } as any)
+
+  await assert.rejects(
+    () => handler.confirmReviewed({
+      type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: attempt.attemptRef,
+      context: { ...context, idempotencyKey: 'reviewed-missing-grader' },
+    }),
+    { message: '试卷题目判分服务暂不可用' },
+  )
+  assert.equal(claimCalls, 0)
 })
 
 test('reviewed selection fixes three server-owned questions and safe confirmation replays one fact', async () => {
