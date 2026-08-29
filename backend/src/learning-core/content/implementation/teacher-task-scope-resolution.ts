@@ -73,6 +73,7 @@ export class TeacherTaskScopeResolutionService implements TeacherTaskScopeResolv
     const existing = await this.store.findByIdempotencyKey(command.idempotencyKey)
     if (existing) {
       if (existing.requestFingerprintV2 !== command.requestFingerprintV2) throw conflict()
+      await this.assertActiveBindings(existing.targets)
       if (existing.claimedAt || Date.parse(existing.expiresAt) > this.now().getTime()) return publicRecord(existing)
       const refreshed = { ...existing, resolvedAt: iso(this.now()), expiresAt: iso(new Date(this.now().getTime() + 15 * 60_000)) }
       await this.store.save(refreshed)
@@ -108,17 +109,21 @@ export class TeacherTaskScopeResolutionService implements TeacherTaskScopeResolv
     const record = await this.store.findByResolutionRef(command.resolutionRef)
     if (!record) throw new LearningCoreError('not_found', 'Teacher task scope resolution is unavailable')
     if (record.idempotencyKey !== command.idempotencyKey || record.requestFingerprintV2 !== command.requestFingerprintV2) throw conflict()
+    await this.assertActiveBindings(record.targets)
     if (record.claimedAt) return publicRecord(record)
     if (Date.parse(record.expiresAt) <= this.now().getTime()) throw new LearningCoreError('invalid_state', 'Teacher task scope resolution has expired')
-    for (const target of record.targets) {
+    const claimed = { ...record, status: 'claimed' as const, claimedAt: iso(this.now()), claimFingerprint: command.requestFingerprintV2 }
+    await this.store.save(claimed)
+    return publicRecord(claimed)
+  }
+
+  private async assertActiveBindings(targets: ResolvedTeacherTaskScope['targets']) {
+    for (const target of targets) {
       const binding = await this.store.findBinding(target.bindingRef)
       if (!binding || binding.status !== 'active' || binding.bindingVersion !== target.bindingVersion) {
         throw new LearningCoreError('invalid_state', 'Teacher task scope binding is no longer active')
       }
     }
-    const claimed = { ...record, status: 'claimed' as const, claimedAt: iso(this.now()), claimFingerprint: command.requestFingerprintV2 }
-    await this.store.save(claimed)
-    return publicRecord(claimed)
   }
 
   private async content(command: ReturnType<TeacherTaskScopeResolutionService['command']>) {
