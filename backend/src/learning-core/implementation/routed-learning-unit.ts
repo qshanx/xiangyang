@@ -94,7 +94,7 @@ export class RoutedLearningUnit implements LearningUnit {
       replay(input: { roundRef: string; idempotencyKey: string; afterEventId?: number }): Promise<LearningRoundStreamJournalEvent[]>
       latestEventId(input: { roundRef: string }): Promise<number>
       append(input: LearningRoundStreamJournalEvent): Promise<void>
-      claim(input: { roundRef: string; idempotencyKey: string; requestFingerprint: string; roundVersion: number; correlationId: string; replayOnly?: boolean }): Promise<'new' | 'replay' | 'busy' | 'missing'>
+      claim(input: { roundRef: string; conversationRef: string; actorRef: string; idempotencyKey: string; requestFingerprint: string; roundVersion: number; correlationId: string; replayOnly?: boolean }): Promise<'new' | 'replay' | 'busy' | 'missing'>
       settle(input: { roundRef: string; idempotencyKey: string; state: 'completed' | 'failed' }): Promise<void>
     },
   ) {}
@@ -268,7 +268,7 @@ export class RoutedLearningUnit implements LearningUnit {
       }
       const requestFingerprint = this.streamRequestFingerprint(bound)
       const claim = await this.roundStreamJournal.claim({
-        roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey,
+        roundRef: current.round.roundRef, conversationRef: bound.conversationRef, actorRef: bound.actor.actorId, idempotencyKey: bound.context.idempotencyKey,
         requestFingerprint, roundVersion: current.round.roundVersion, correlationId: bound.context.correlationId,
         ...(bound.streamAfterEventId === undefined ? {} : { replayOnly: true }),
       })
