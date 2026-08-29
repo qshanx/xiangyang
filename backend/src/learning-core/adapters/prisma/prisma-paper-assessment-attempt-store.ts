@@ -8,6 +8,7 @@ type Store = {
     create(args: any): Promise<any>
     update(args: any): Promise<any>
     updateMany(args: any): Promise<{ count: number }>
+    findMany?(args: any): Promise<any[]>
   }
 }
 
@@ -192,7 +193,17 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
     const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
     if (!existing) throw new LearningCoreError('not_found', '试卷尝试不存在')
     this.assertReviewedSnapshot(existing, request)
-    if (existing.confirmationIdempotencyKey) return this.matchingClaim(existing, request)
+    if (existing.confirmationIdempotencyKey) {
+      if (this.toAttempt(existing).reviewedRecovery?.phase === 'terminal_failed') throw new LearningCoreError('invalid_state', '试卷安全确认恢复已终止，请重新选择后提交')
+      return this.matchingClaim(existing, request)
+    }
+    const current = this.toAttempt(existing)
+    const recovery = {
+      phase: 'validated' as const,
+      attempts: 0,
+      retryAt: new Date(Date.parse(request.claimedAt) + 30_000).toISOString(),
+      context: request.context,
+    }
     try {
       await this.store.paperAssessmentAttempt.updateMany({
         where: {
@@ -204,6 +215,7 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
         data: {
           confirmationState: 'claimed', confirmationIdempotencyKey: request.idempotencyKey,
           confirmationPayloadHash: request.payloadHash, confirmedByRef: request.confirmedByRef,
+          ocrCandidates: this.ocrPayload(current, recovery),
         },
       })
     } catch (error: any) {
@@ -218,6 +230,12 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
 
   async finalizeConfirmation(request: Parameters<PaperAssessmentAttemptStore['finalizeConfirmation']>[0]) {
     const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    const current = this.toAttempt(existing)
+    if (current.reviewedRecovery && current.reviewedRecovery.phase !== 'micro_assessment_committed') {
+      throw new LearningCoreError('invalid_state', '试卷安全确认尚未提交')
+    }
     try {
       await this.store.paperAssessmentAttempt.updateMany({
         where: {
@@ -225,8 +243,12 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
           confirmationState: 'claimed',
           confirmationIdempotencyKey: request.idempotencyKey,
           confirmationPayloadHash: request.payloadHash,
+          ...(current.reviewedRecovery ? { ocrCandidates: { equals: existing.ocrCandidates } } : {}),
         },
-        data: { state: 'confirmed', confirmationState: 'confirmed', confirmationOutcome: request.outcome, confirmedAt: new Date() },
+        data: {
+          state: 'confirmed', confirmationState: 'confirmed', confirmationOutcome: request.outcome, confirmedAt: new Date(),
+          ...(current.reviewedRecovery ? { ocrCandidates: this.ocrPayload(current, { ...current.reviewedRecovery, lease: undefined }) } : {}),
+        },
       })
     } catch {
       throw new LearningCoreError('dependency_unavailable', '试卷确认暂时无法完成')
@@ -238,6 +260,147 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
     }
     if (row.confirmationState !== 'confirmed') throw new LearningCoreError('invalid_state', '试卷确认状态不完整')
     return this.toAttempt(row)
+  }
+
+  async listRecoverableReviewedConfirmations(request: Parameters<PaperAssessmentAttemptStore['listRecoverableReviewedConfirmations']>[0]) {
+    if (!this.store.paperAssessmentAttempt.findMany) return []
+    const rows = await this.store.paperAssessmentAttempt.findMany({
+      where: { state: 'selection_ready', confirmationState: 'claimed' },
+      orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+      take: request.limit,
+    })
+    return rows.map(row => this.toAttempt(row)).filter(attempt => this.recoverable(attempt, request.now))
+  }
+
+  async claimReviewedRecoveryLease(request: Parameters<PaperAssessmentAttemptStore['claimReviewedRecoveryLease']>[0]) {
+    const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    const current = this.toAttempt(existing)
+    if (!this.recoverable(current, request.now)) return undefined
+    const recovery = current.reviewedRecovery!
+    const nextRecovery = {
+      ...recovery,
+      attempts: recovery.attempts + 1,
+      lease: { workerRef: request.workerRef, leaseUntil: request.leaseUntil },
+    }
+    const updated = await this.store.paperAssessmentAttempt.updateMany({
+      where: {
+        id, state: 'selection_ready', confirmationState: 'claimed',
+        confirmationIdempotencyKey: current.confirmation!.idempotencyKey,
+        confirmationPayloadHash: current.confirmation!.payloadHash,
+        ocrCandidates: { equals: existing.ocrCandidates },
+      },
+      data: { ocrCandidates: this.ocrPayload(current, nextRecovery) },
+    })
+    if (updated.count !== 1) return undefined
+    const saved = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    return saved ? this.toAttempt(saved) : undefined
+  }
+
+  async renewReviewedRecoveryLease(request: Parameters<PaperAssessmentAttemptStore['renewReviewedRecoveryLease']>[0]) {
+    const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) return undefined
+    const current = this.toAttempt(existing)
+    if (!this.ownsLiveLease(current, request.workerRef, request.leaseUntil, request.now)) return undefined
+    const updated = await this.store.paperAssessmentAttempt.updateMany({
+      where: { id, state: 'selection_ready', confirmationState: 'claimed', ocrCandidates: { equals: existing.ocrCandidates } },
+      data: { ocrCandidates: this.ocrPayload(current, { ...current.reviewedRecovery!, lease: { workerRef: request.workerRef, leaseUntil: request.renewedLeaseUntil } }) },
+    })
+    if (updated.count !== 1) return undefined
+    const saved = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    return saved ? this.toAttempt(saved) : undefined
+  }
+
+  async commitReviewedMicroAssessment(request: Parameters<PaperAssessmentAttemptStore['commitReviewedMicroAssessment']>[0]) {
+    const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    const current = this.toAttempt(existing)
+    const recovery = current.reviewedRecovery
+    const leaseMatches = !recovery?.lease
+      || Boolean(request.workerRef && request.leaseUntil && this.ownsLiveLease(current, request.workerRef, request.leaseUntil, request.now))
+    if (!recovery || recovery.phase !== 'validated' || !leaseMatches
+      || current.confirmation?.state !== 'claimed' || current.confirmation.idempotencyKey !== request.idempotencyKey
+      || current.confirmation.payloadHash !== request.payloadHash) {
+      throw new LearningCoreError('invalid_state', '试卷确认恢复状态已变化')
+    }
+    const nextRecovery = {
+      ...recovery,
+      phase: 'micro_assessment_committed' as const,
+      microAssessment: { outcome: request.outcome, outcomeHash: request.outcomeHash, ...(request.outcomeRef ? { outcomeRef: request.outcomeRef } : {}) },
+    }
+    const updated = await this.store.paperAssessmentAttempt.updateMany({
+      where: { id, state: 'selection_ready', confirmationState: 'claimed', confirmationIdempotencyKey: request.idempotencyKey, confirmationPayloadHash: request.payloadHash, ocrCandidates: { equals: existing.ocrCandidates } },
+      data: { ocrCandidates: this.ocrPayload(current, nextRecovery) },
+    })
+    if (updated.count !== 1) throw new LearningCoreError('invalid_state', '试卷确认恢复状态已变化')
+    const saved = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!saved) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    return this.toAttempt(saved)
+  }
+
+  async releaseReviewedPreCommit(request: Parameters<PaperAssessmentAttemptStore['releaseReviewedPreCommit']>[0]) {
+    const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) return
+    const current = this.toAttempt(existing)
+    if (current.reviewedRecovery?.phase !== 'validated' || !this.ownsLiveLease(current, request.workerRef, request.leaseUntil, request.now)) return
+    await this.store.paperAssessmentAttempt.updateMany({
+      where: { id, state: 'selection_ready', confirmationState: 'claimed', ocrCandidates: { equals: existing.ocrCandidates } },
+      data: { confirmationState: null, confirmationIdempotencyKey: null, confirmationPayloadHash: null, confirmedByRef: null, ocrCandidates: this.ocrPayload(current) },
+    })
+  }
+
+  async retryReviewedRecovery(request: Parameters<PaperAssessmentAttemptStore['retryReviewedRecovery']>[0]) {
+    const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) return
+    const current = this.toAttempt(existing)
+    if (!this.ownsLiveLease(current, request.workerRef, request.leaseUntil, request.now)) return
+    const recovery = current.reviewedRecovery!
+    const nextRecovery = request.terminal || recovery.attempts >= request.maxAttempts
+      ? { ...recovery, phase: 'terminal_failed' as const, lease: undefined }
+      : { ...recovery, retryAt: request.retryAt, lease: undefined }
+    await this.store.paperAssessmentAttempt.updateMany({
+      where: {
+        id, state: 'selection_ready', confirmationState: 'claimed',
+        confirmationIdempotencyKey: current.confirmation!.idempotencyKey,
+        confirmationPayloadHash: current.confirmation!.payloadHash,
+        ocrCandidates: { equals: existing.ocrCandidates },
+      },
+      data: { ocrCandidates: this.ocrPayload(current, nextRecovery) },
+    })
+  }
+
+  async finalizeReviewedRecovery(request: Parameters<PaperAssessmentAttemptStore['finalizeReviewedRecovery']>[0]) {
+    const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    const current = this.toAttempt(existing)
+    if (!this.ownsLiveLease(current, request.workerRef, request.leaseUntil, request.now)
+      || current.confirmation?.idempotencyKey !== request.idempotencyKey
+      || current.confirmation.payloadHash !== request.payloadHash
+      || current.reviewedRecovery?.phase !== 'micro_assessment_committed') {
+      throw new LearningCoreError('invalid_state', '试卷确认恢复租约已失效')
+    }
+    const updated = await this.store.paperAssessmentAttempt.updateMany({
+      where: {
+        id, state: 'selection_ready', confirmationState: 'claimed',
+        confirmationIdempotencyKey: request.idempotencyKey,
+        confirmationPayloadHash: request.payloadHash,
+        ocrCandidates: { equals: existing.ocrCandidates },
+      },
+      data: {
+        state: 'confirmed', confirmationState: 'confirmed', confirmationOutcome: current.reviewedRecovery.microAssessment!.outcome, confirmedAt: new Date(),
+        ocrCandidates: this.ocrPayload(current, { ...current.reviewedRecovery!, lease: undefined }),
+      },
+    })
+    if (updated.count !== 1) throw new LearningCoreError('invalid_state', '试卷确认恢复租约已失效')
+    const saved = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!saved) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    return this.toAttempt(saved)
   }
 
   private matchingClaim(row: any, request: Parameters<PaperAssessmentAttemptStore['claimConfirmation']>[0]) {
@@ -276,6 +439,7 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       candidateVersion: ocr.candidateVersion,
       ...(ocr.candidateReviewReceipts.length ? { candidateReviewReceipts: ocr.candidateReviewReceipts } : {}),
       ...(ocr.reviewedSelection ? { reviewedSelection: ocr.reviewedSelection } : {}),
+      ...(ocr.reviewedRecovery ? { reviewedRecovery: ocr.reviewedRecovery } : {}),
       ...(row.confirmationIdempotencyKey ? { confirmation: { state: row.confirmationState, idempotencyKey: row.confirmationIdempotencyKey, payloadHash: row.confirmationPayloadHash, confirmedByRef: row.confirmedByRef, ...(row.confirmationOutcome ? { outcome: row.confirmationOutcome } : {}) } } : {}),
     }
   }
@@ -285,10 +449,12 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
     candidateVersion: number
     candidateReviewReceipts: NonNullable<PaperAssessmentAttempt['candidateReviewReceipts']>
     reviewedSelection?: NonNullable<PaperAssessmentAttempt['reviewedSelection']>
+    reviewedRecovery?: NonNullable<PaperAssessmentAttempt['reviewedRecovery']>
   } {
     if (Array.isArray(value)) return { candidates: value, candidateVersion: 1, candidateReviewReceipts: [] }
     if (!value || typeof value !== 'object' || !Array.isArray((value as any).candidates)) return { candidates: [], candidateVersion: 1, candidateReviewReceipts: [] }
     const reviewedSelection = (value as any).reviewedSelection
+    const reviewedRecovery = (value as any).reviewedRecovery
     return {
       candidates: (value as any).candidates,
       candidateVersion: Number.isSafeInteger((value as any).candidateVersion) && (value as any).candidateVersion > 0 ? (value as any).candidateVersion : 1,
@@ -299,6 +465,44 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
         && Array.isArray(reviewedSelection.knowledgePointRefs)
         ? { reviewedSelection }
         : {}),
+      ...(reviewedRecovery && typeof reviewedRecovery === 'object'
+        && ['validated', 'micro_assessment_committed', 'terminal_failed'].includes(reviewedRecovery.phase)
+        && Number.isSafeInteger(reviewedRecovery.attempts)
+        && typeof reviewedRecovery.retryAt === 'string'
+        && reviewedRecovery.context && typeof reviewedRecovery.context.requestId === 'string'
+        && typeof reviewedRecovery.context.idempotencyKey === 'string'
+        && typeof reviewedRecovery.context.correlationId === 'string'
+        && typeof reviewedRecovery.context.occurredAt === 'string'
+        ? { reviewedRecovery }
+        : {}),
     }
+  }
+
+  private ocrPayload(attempt: PaperAssessmentAttempt, reviewedRecovery?: PaperAssessmentAttempt['reviewedRecovery']) {
+    return {
+      candidates: attempt.ocr.candidates,
+      candidateVersion: attempt.candidateVersion,
+      candidateReviewReceipts: attempt.candidateReviewReceipts || [],
+      ...(attempt.reviewedSelection ? { reviewedSelection: attempt.reviewedSelection } : {}),
+      ...(reviewedRecovery ? { reviewedRecovery } : {}),
+    }
+  }
+
+  private recoverable(attempt: PaperAssessmentAttempt, now: string): boolean {
+    const recovery = attempt.reviewedRecovery
+    return attempt.confirmation?.state === 'claimed'
+      && Boolean(attempt.reviewedSelection)
+      && Boolean(recovery)
+      && recovery!.phase !== 'terminal_failed'
+      && recovery!.retryAt <= now
+      && (!recovery!.lease || recovery!.lease.leaseUntil <= now)
+  }
+
+  private ownsLiveLease(attempt: PaperAssessmentAttempt, workerRef: string, leaseUntil: string, now: string): boolean {
+    const recovery = attempt.reviewedRecovery
+    return attempt.confirmation?.state === 'claimed'
+      && recovery?.lease?.workerRef === workerRef
+      && recovery.lease.leaseUntil === leaseUntil
+      && now < leaseUntil
   }
 }

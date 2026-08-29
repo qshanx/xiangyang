@@ -113,6 +113,8 @@ export type PaperAssessmentProjection = {
   unitRef: string
   candidateVersion: number
   state: 'ocr_pending' | 'review_required' | 'ocr_failed' | 'confirmed'
+  /** Safe status for a claimed reviewed confirmation. It never exposes worker or failure details. */
+  recovery?: { state: 'pending' | 'processing' | 'failed'; retryAt?: string }
   candidates: Array<{
     candidateRef: string
     text: string

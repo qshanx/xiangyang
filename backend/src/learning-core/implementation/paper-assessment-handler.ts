@@ -37,6 +37,7 @@ export class PaperAssessmentHandler {
     private readonly questionSuggestions?: PaperQuestionSuggestionResolver,
     private readonly questionSelection?: PaperQuestionSelectionResolver,
     private readonly selectionGrader?: PaperSelectionGrader,
+    private readonly clock: () => string = () => new Date().toISOString(),
   ) {}
 
   async prepare(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation> {
@@ -161,6 +162,8 @@ export class PaperAssessmentHandler {
       idempotencyKey: command.context.idempotencyKey,
       payloadHash,
       confirmedByRef: command.actor.actorId,
+      context: command.context,
+      claimedAt: this.clock(),
     })
     if (claimed.confirmation?.idempotencyKey !== command.context.idempotencyKey
       || claimed.confirmation.payloadHash !== payloadHash
@@ -171,11 +174,35 @@ export class PaperAssessmentHandler {
       if (!claimed.confirmation.outcome) throw new LearningCoreError('invalid_state', '试卷确认状态不完整')
       return this.toOutcome(claimed, claimed.confirmation.outcome)
     }
+    if (claimed.reviewedRecovery?.phase === 'terminal_failed') {
+      throw new LearningCoreError('invalid_state', '试卷安全确认恢复已终止，请重新选择后提交')
+    }
+    const outcome = await this.executeClaimedReviewedConfirmation(claimed, command.context)
+    const committed = await this.attempts.commitReviewedMicroAssessment({
+      attemptRef: attempt.attemptRef,
+      idempotencyKey: command.context.idempotencyKey,
+      payloadHash,
+      outcome,
+      outcomeHash: this.hash(outcome),
+      ...(outcome.evidenceRefs[0] ? { outcomeRef: outcome.evidenceRefs[0] } : {}),
+      now: this.clock(),
+    })
+    return this.toOutcome(await this.attempts.finalizeConfirmation({
+      attemptRef: attempt.attemptRef,
+      idempotencyKey: command.context.idempotencyKey,
+      payloadHash,
+      outcome: committed.reviewedRecovery!.microAssessment!.outcome,
+    }), committed.reviewedRecovery!.microAssessment!.outcome)
+  }
+
+  private async executeClaimedReviewedConfirmation(attempt: PaperAssessmentAttempt, context: ConfirmReviewedPaperAssessmentCommand['context']): Promise<MicroAssessmentOutcome> {
+    const selection = attempt.reviewedSelection
+    if (!selection || !this.selectionGrader) throw new LearningCoreError('dependency_unavailable', '试卷题目判分服务暂不可用')
     let trustedGradingSnapshot: Array<{ questionRef: string; correctAnswer: string }> | undefined
     const outcome = await this.microAssessment.executeWithGrader({
       type: 'submit_micro_assessment',
       actor: { actorId: attempt.learnerRef, role: 'student' },
-      context: { ...command.context, idempotencyKey: `paper-assessment-reviewed:${attempt.attemptRef}` },
+      context: { ...context, idempotencyKey: `paper-assessment-reviewed:${attempt.attemptRef}` },
       unitRef: attempt.unitRef,
       assessmentRef: attempt.attemptRef,
       contentRefs: [attempt.unitRef],
@@ -196,12 +223,7 @@ export class PaperAssessmentHandler {
     }, {
       trustedGradingSnapshot: () => trustedGradingSnapshot || [],
     })
-    return this.toOutcome(await this.attempts.finalizeConfirmation({
-      attemptRef: attempt.attemptRef,
-      idempotencyKey: command.context.idempotencyKey,
-      payloadHash,
-      outcome,
-    }), outcome)
+    return outcome
   }
 
   async reviewCandidate(command: ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentCandidateReview> {
@@ -257,7 +279,17 @@ export class PaperAssessmentHandler {
           ? 'ocr_pending'
           : attempt.ocr.status === 'failed'
             ? 'ocr_failed'
-            : 'review_required',
+          : 'review_required',
+      ...(attempt.confirmation?.state === 'claimed' && attempt.reviewedRecovery
+        ? { recovery: {
+          state: attempt.reviewedRecovery.lease
+            ? 'processing' as const
+            : attempt.reviewedRecovery.phase === 'terminal_failed'
+              ? 'failed' as const
+              : 'pending' as const,
+          ...(!attempt.reviewedRecovery.lease && attempt.reviewedRecovery.phase !== 'terminal_failed' ? { retryAt: attempt.reviewedRecovery.retryAt } : {}),
+        } }
+        : {}),
       candidates,
     }
   }

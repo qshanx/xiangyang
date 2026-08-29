@@ -145,6 +145,13 @@ test('a finalize failure resumes the claimed confirmation without a second evide
   const attempts: PaperAssessmentAttemptStore = {
     begin: request => base.begin(request), completeOcr: request => base.completeOcr(request), failOcr: request => base.failOcr(request), find: ref => base.find(ref), reviewCandidate: request => base.reviewCandidate(request), recordReviewedSelection: request => base.recordReviewedSelection(request), claimConfirmation: request => base.claimConfirmation(request), claimReviewedConfirmation: request => base.claimReviewedConfirmation(request),
     finalizeConfirmation: async request => { if (failFinalize) { failFinalize = false; throw new Error('transient_finalize_failure') }; return base.finalizeConfirmation(request) },
+    listRecoverableReviewedConfirmations: request => base.listRecoverableReviewedConfirmations(request),
+    claimReviewedRecoveryLease: request => base.claimReviewedRecoveryLease(request),
+    renewReviewedRecoveryLease: request => base.renewReviewedRecoveryLease(request),
+    commitReviewedMicroAssessment: request => base.commitReviewedMicroAssessment(request),
+    releaseReviewedPreCommit: request => base.releaseReviewedPreCommit(request),
+    retryReviewedRecovery: request => base.retryReviewedRecovery(request),
+    finalizeReviewedRecovery: request => base.finalizeReviewedRecovery(request),
   }
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, { paperAssessmentAttempts: attempts, paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [] }), evidence, microAssessmentGrader: { grade: async request => ({ items: request.responses.map(response => ({ ...response, correct: true })) }) } })
   const prepared = await learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context: { ...context, idempotencyKey: 'upload-finalize' }, unitRef: 'lesson:41', upload: { ...upload, storageKey: 'finalize.png', contentHash: 'c'.repeat(64) }, source: 'student_self_upload' })
@@ -246,14 +253,14 @@ test('reviewed confirmation claim is mutually exclusive with candidate edits', a
   const first = await start(editWins, 'interleave-edit')
   await editWins.reviewCandidate({ attemptRef: first.attemptRef, candidateRef: 'ocr-candidate:1', expectedCandidateVersion: 1, text: '修订题面', answer: 'A', idempotencyKey: 'edit-wins', payloadHash: 'd'.repeat(64) })
   await assert.rejects(
-    () => editWins.claimReviewedConfirmation({ attemptRef: first.attemptRef, expectedCandidateVersion: 1, expectedReviewedSelection: first.selection, idempotencyKey: 'confirm-late', payloadHash: 'e'.repeat(64), confirmedByRef: 'student:8' }),
+    () => editWins.claimReviewedConfirmation({ attemptRef: first.attemptRef, expectedCandidateVersion: 1, expectedReviewedSelection: first.selection, idempotencyKey: 'confirm-late', payloadHash: 'e'.repeat(64), confirmedByRef: 'student:8', context, claimedAt: context.occurredAt }),
     { message: '试卷三题选择已失效，请重新选择' },
   )
   assert.equal((await editWins.find(first.attemptRef))!.confirmation, undefined)
 
   const confirmWins = new InMemoryPaperAssessmentAttemptStore()
   const second = await start(confirmWins, 'interleave-confirm')
-  await confirmWins.claimReviewedConfirmation({ attemptRef: second.attemptRef, expectedCandidateVersion: 1, expectedReviewedSelection: second.selection, idempotencyKey: 'confirm-wins', payloadHash: 'f'.repeat(64), confirmedByRef: 'student:8' })
+  await confirmWins.claimReviewedConfirmation({ attemptRef: second.attemptRef, expectedCandidateVersion: 1, expectedReviewedSelection: second.selection, idempotencyKey: 'confirm-wins', payloadHash: 'f'.repeat(64), confirmedByRef: 'student:8', context, claimedAt: context.occurredAt })
   await assert.rejects(
     () => confirmWins.reviewCandidate({ attemptRef: second.attemptRef, candidateRef: 'ocr-candidate:1', expectedCandidateVersion: 1, text: '不应写入', answer: 'A', idempotencyKey: 'edit-late', payloadHash: '1'.repeat(64) }),
     { message: '试卷当前不能核对候选' },
