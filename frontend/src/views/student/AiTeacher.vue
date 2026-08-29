@@ -359,6 +359,11 @@ const roundLessonRef = computed(() => {
   if (typeof canonical === 'string' && /^lesson:[1-9]\d*$/.test(canonical)) return canonical
   return undefined
 })
+const roundTaskRef = computed(() => {
+  const canonical = route.query.taskRef
+  return typeof canonical === 'string' && /^daily-task:[1-9]\d*$/.test(canonical) ? canonical : undefined
+})
+const activeTaskId = computed(() => roundTaskRef.value ? Number(roundTaskRef.value.slice('daily-task:'.length)) : null)
 const learningRound = createLearningRoundResource(learningRoundApi)
 const roundState = learningRound.state
 const selectedRoundKnowledgePoint = ref<string | undefined>()
@@ -367,7 +372,7 @@ const correctionAnswer = ref('')
 const variantPracticeAnswer = ref('')
 const teachbackExplanation = ref('')
 const roundResultNotice = ref('')
-const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundState.value.round))
+const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundState.value.round))
 const learningRoundPanel = ref<HTMLElement | null>(null)
 const switchDialog = ref<HTMLElement | null>(null)
 const confirmSwitchButton = ref<HTMLButtonElement | null>(null)
@@ -420,6 +425,12 @@ function roundPhaseText(phase: string) {
 }
 
 async function initializeLearningRound() {
+  const taskRef = roundTaskRef.value
+  if (taskRef) {
+    await learningRound.loadCurrent()
+    if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
+    return
+  }
   const lessonRef = roundLessonRef.value
   if (!lessonRef) return
   await learningRound.loadCurrent(lessonRef)
@@ -427,6 +438,12 @@ async function initializeLearningRound() {
 }
 
 async function refreshLearningRoundPreview() {
+  const taskRef = roundTaskRef.value
+  if (taskRef) {
+    await learningRound.loadTaskPreview(taskRef)
+    if (roundState.value.preview) selectedRoundKnowledgePoint.value = roundState.value.preview.recommendedKnowledgePointRef
+    return
+  }
   const lessonRef = roundLessonRef.value
   if (!lessonRef) return
   const selected = selectedRoundKnowledgePoint.value
@@ -444,9 +461,14 @@ function captureSwitchTrigger(event?: Event) {
 async function startLearningRound(event?: Event) {
   captureSwitchTrigger(event)
   const preview = roundState.value.preview
+  const taskRef = roundTaskRef.value
   const lessonRef = roundLessonRef.value
-  if (!preview || !lessonRef) return
+  if (!preview || (!lessonRef && !taskRef)) return
   pendingResume.value = null
+  if (taskRef) {
+    await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion })
+    return
+  }
   await learningRound.start({
     lessonRef,
     ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
@@ -516,8 +538,13 @@ async function confirmLearningRoundSwitch() {
     return
   }
   const preview = roundState.value.preview
+  const taskRef = roundTaskRef.value
   const lessonRef = roundLessonRef.value
-  if (!preview || !lessonRef) return
+  if (!preview || (!lessonRef && !taskRef)) return
+  if (taskRef) {
+    await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion, confirmSwitch: confirmation.action })
+    return
+  }
   await learningRound.start({
     lessonRef,
     ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
@@ -588,8 +615,8 @@ watch(
   },
 )
 
-watch(roundLessonRef, (next, previous) => {
-  if (next === previous) return
+watch(() => [roundLessonRef.value, roundTaskRef.value], (next, previous) => {
+  if (next[0] === previous[0] && next[1] === previous[1]) return
   selectedRoundKnowledgePoint.value = undefined
   learningRound.reset()
   if (isLearningRoundReleased && next) void initializeLearningRound()

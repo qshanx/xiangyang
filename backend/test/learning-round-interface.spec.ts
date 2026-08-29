@@ -8,6 +8,7 @@ import {
   type LearningRoundGoalContent,
   type LearningRoundLessonSource,
 } from '../src/learning-core/round/implementation/learning-round-handler'
+import type { InterventionLearningRoundTaskSource } from '../src/learning-core/intervention/implementation/task-learning-round-source'
 
 const context = (key: string) => ({
   requestId: `request-${key}`,
@@ -21,7 +22,7 @@ function asRound(result: LearningRoundCommandResult): LearningRoundResult {
   return result
 }
 
-function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' | 'revoked' | 'missing' } = {}) {
+function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' | 'revoked' | 'missing'; taskSource?: InterventionLearningRoundTaskSource } = {}) {
   let sourceCalls = 0
   let sourceReads = 0
   let catalogReads = 0
@@ -85,10 +86,38 @@ function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' 
       lessonSource: source,
       content,
       catalog,
+      ...(options.taskSource ? { taskSource: options.taskSource } : {}),
       isEnabled: () => options.enabled !== false,
     }),
   }
 }
+
+test('task preview and explicit start re-resolve only the stable task ref and bind its source version into the goal', async () => {
+  let sourceVersion = 'a'.repeat(64)
+  let calls = 0
+  const taskSource: InterventionLearningRoundTaskSource = {
+    async resolveTaskGoalSource({ actorRef, taskRef }) {
+      calls += 1
+      assert.equal(actorRef, 'student:1')
+      assert.equal(taskRef, 'daily-task:44')
+      return { taskRef, sourceKind: 'teacher_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', sourceVersion }
+    },
+  }
+  const { handler, store } = createHandler({ taskSource })
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await handler.read({ view: 'learning_round_preview', actor, context: context('task-preview'), taskRef: 'daily-task:44' })
+  assert.equal(store.writeCount, 0)
+  sourceVersion = 'b'.repeat(64)
+  await assert.rejects(
+    handler.execute({ type: 'start_learning_round', actor, context: context('task-stale-start'), taskRef: 'daily-task:44', expectedGoalVersion: preview.goalVersion }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
+  const current = await handler.read({ view: 'learning_round_preview', actor, context: context('task-current-preview'), taskRef: 'daily-task:44' })
+  const started = asRound(await handler.execute({ type: 'start_learning_round', actor, context: context('task-start'), taskRef: 'daily-task:44', expectedGoalVersion: current.goalVersion }))
+  assert.equal(started.target.lessonRef, 'lesson:10')
+  assert.equal(started.target.knowledgePointRef, 'knowledge-point:7')
+  assert.equal(calls, 3)
+})
 
 test('round feature is closed by default before every owner or store call', async () => {
   const fixture = createHandler({ enabled: false })

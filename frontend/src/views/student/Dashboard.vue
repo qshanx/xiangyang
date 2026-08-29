@@ -311,16 +311,11 @@ async function choosePlanItem(item: TodayPlanItem) {
 
 function enterPlanTarget(target: TodayPlanItem['action']['target'], planTaskRef?: string) {
   if (target.kind === 'teacher_task') {
-    const taskId = target.taskRef.replace(/^daily-task:/, '')
-    router.push(`/student/ai-teacher?taskId=${taskId}`)
+    router.push({ path: '/student/ai-teacher', query: { taskRef: target.taskRef } })
     return
   }
   if (target.kind === 'spaced_retest') {
-    const lessonId = target.lessonRef.replace(/^lesson:/, '')
-    router.push({
-      path: `/student/lesson/${lessonId}/practice`,
-      query: { retestTaskRef: target.taskRef, retestCycleRef: target.cycleRef },
-    })
+    router.push({ path: '/student/ai-teacher', query: { taskRef: target.taskRef } })
     return
   }
   if (target.kind === 'reinforcement_practice') {

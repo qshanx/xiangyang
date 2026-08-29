@@ -92,12 +92,15 @@ export type LearningRoundStartInput = {
   expectedGoalVersion: string
   confirmSwitch?: LearningRoundConfirmSwitch
 }
+export type LearningRoundTaskStartInput = Omit<LearningRoundStartInput, 'lessonRef' | 'knowledgePointRef'> & { taskRef: string }
 
 export type LearningRoundApi = {
   current(lessonRef: string | undefined, signal: AbortSignal): Promise<unknown>
   read?(roundId: number, signal: AbortSignal): Promise<unknown>
   preview(lessonRef: string, knowledgePointRef: string | undefined, signal: AbortSignal): Promise<unknown>
+  previewTask?(taskRef: string, signal: AbortSignal): Promise<unknown>
   start(input: LearningRoundStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
+  startTask?(input: LearningRoundTaskStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   pause(roundId: number, expectedRoundVersion: number, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   resume(roundId: number, expectedRoundVersion: number, confirmSwitch: LearningRoundConfirmSwitch | undefined, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   submitMicroAssessment(roundId: number, expectedRoundVersion: number, selectionRef: string, answers: readonly string[], idempotencyKey: string, signal: AbortSignal): Promise<unknown>
@@ -180,6 +183,12 @@ export function createLearningRoundResource(api: LearningRoundApi) {
       state.value = { ...state.value, status: 'ready', preview: decodePreview(value), confirmation: null, recoveryAction: null }
     },
   )
+  const loadTaskPreview = (taskRef: string) => {
+    if (!api.previewTask) return Promise.resolve(undefined)
+    return perform(signal => api.previewTask!(taskRef, signal), value => {
+      state.value = { ...state.value, status: 'ready', preview: decodePreview(value), confirmation: null, recoveryAction: null }
+    })
+  }
   const load = (roundId: number) => {
     if (!api.read) return Promise.resolve(undefined)
     return perform(
@@ -202,6 +211,13 @@ export function createLearningRoundResource(api: LearningRoundApi) {
       (idempotencyKey, signal) => api.start(input, idempotencyKey, signal),
       value => applyCommandResult(value, state.value.preview),
     )
+  }
+  const startTask = (input: LearningRoundTaskStartInput) => {
+    if (!api.startTask) return Promise.resolve(undefined)
+    const fingerprint = `start-task:${stableJson(input)}`
+    clearOtherCommandKeys('start-task:', fingerprint)
+    return command(fingerprint, (idempotencyKey, signal) => api.startTask!(input, idempotencyKey, signal),
+      value => applyCommandResult(value, state.value.preview))
   }
   const pause = (roundId: number, expectedRoundVersion: number) => {
     const fingerprint = `pause:${roundId}:${expectedRoundVersion}`
@@ -271,7 +287,9 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     loadCurrent,
     load,
     loadPreview,
+    loadTaskPreview,
     start,
+    startTask,
     pause,
     resume,
     submitMicroAssessment,
