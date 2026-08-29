@@ -20,13 +20,29 @@ export class StudentLearningMaterialCatalogController {
     if (Object.keys(query ?? {}).length > 0 || this.hasBody(req)) {
       throw new BadRequestException({ code: 'invalid_command', message: '教材目录请求无效' })
     }
-    const studentId = req.user?.id
-    if (!req.user?.roles?.includes('student') || typeof studentId !== 'number' || !Number.isSafeInteger(studentId) || studentId < 1) {
-      throwLearningCoreHttpException(new LearningCoreError('forbidden', '仅学生可读取教材目录'))
-    }
+    const requesterRef = this.requesterRef(req)
     try {
-      const result = await this.catalog.listAvailableForLearner({ requesterRef: `student:${studentId}` })
+      const result = await this.catalog.listAvailableForLearner({ requesterRef })
       response.setHeader('Cache-Control', 'private, no-store')
+      return result
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('outline')
+  async outline(
+    @Query() query: Record<string, unknown>,
+    @Req() req: { user?: { id?: number; roles?: string[] }; headers?: Record<string, unknown> },
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    const contentRef = this.contentRef(query)
+    if (this.hasBody(req)) this.invalidCommand()
+    const requesterRef = this.requesterRef(req)
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const result = await this.catalog.readOutline({ requesterRef, contentRef })
+      if (!result.length) throw new LearningCoreError('not_found', '教材目录不存在或无权访问')
       return result
     } catch (error) {
       throwLearningCoreHttpException(error)
@@ -37,4 +53,16 @@ export class StudentLearningMaterialCatalogController {
     const contentLength = req.headers?.['content-length']
     return req.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')
   }
+  private requesterRef(req: { user?: { id?: number; roles?: string[] } }) {
+    const studentId = req.user?.id
+    if (!req.user?.roles?.includes('student') || typeof studentId !== 'number' || !Number.isSafeInteger(studentId) || studentId < 1) {
+      throwLearningCoreHttpException(new LearningCoreError('forbidden', '仅学生可读取教材目录'))
+    }
+    return `student:${studentId}`
+  }
+  private contentRef(query: Record<string, unknown>) {
+    if (!query || Object.keys(query).length !== 1 || typeof query.contentRef !== 'string' || !/^knowledge-base:[1-9]\d*$/.test(query.contentRef)) this.invalidCommand()
+    return query.contentRef
+  }
+  private invalidCommand(): never { throw new BadRequestException({ code: 'invalid_command', message: '教材目录请求无效' }) }
 }

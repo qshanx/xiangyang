@@ -26,3 +26,29 @@ test('student material catalogue rejects non-students, query parameters, and a r
   await assert.rejects(() => controller.list({ subject: '数学' }, { user: { id: 8, roles: ['student'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.list({}, { user: { id: 8, roles: ['student'] }, headers: { 'content-length': '1' } }, response), error => error instanceof HttpException && error.getStatus() === 400)
 })
+
+test('student material outline uses only the active student and a canonical contentRef', async () => {
+  const calls: unknown[] = []
+  const controller = new StudentLearningMaterialCatalogController({
+    readOutline: async (query: unknown) => {
+      calls.push(query)
+      return [{ documentRef: 'document:46', title: '五年级数学下册.pdf', chapters: [] }]
+    },
+  } as any)
+  const headers: Record<string, string> = {}
+
+  assert.deepEqual(
+    await controller.outline({ contentRef: 'knowledge-base:12' }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader(name, value) { headers[name] = value } }),
+    [{ documentRef: 'document:46', title: '五年级数学下册.pdf', chapters: [] }],
+  )
+  assert.deepEqual(calls, [{ requesterRef: 'student:8', contentRef: 'knowledge-base:12' }])
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+})
+
+test('student material outline rejects malformed or target-expanding queries before ContentCatalog', async () => {
+  const controller = new StudentLearningMaterialCatalogController({ readOutline: async () => assert.fail('must not read') } as any)
+  const response = { setHeader() {} }
+
+  await assert.rejects(() => controller.outline({ contentRef: 'knowledge-base:0' }, { user: { id: 8, roles: ['student'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 400)
+  await assert.rejects(() => controller.outline({ contentRef: 'knowledge-base:12', documentRef: 'document:9' }, { user: { id: 8, roles: ['student'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 400)
+})
