@@ -164,7 +164,7 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
     } else if (event.eventType === 'periodic-learning-summary.generated.v1') {
       const payload = event.payload as any
       if (!payload || payload.schemaVersion !== 1 || !isRef(payload.summaryRef, 'periodic-learning-summary')
-        || !isRef(payload.learnerRef, 'student') || payload.type !== 'stage'
+        || !isRef(payload.learnerRef, 'student') || !['stage', 'week', 'month'].includes(payload.type)
         || typeof payload.timezone !== 'string' || !payload.timezone
         || typeof payload.sourceVersion !== 'string' || !payload.sourceVersion
         || !Number.isSafeInteger(payload.revision) || payload.revision < 1

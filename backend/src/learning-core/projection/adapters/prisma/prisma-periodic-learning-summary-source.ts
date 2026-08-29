@@ -1,15 +1,15 @@
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
-import type { PeriodicLearningSummarySource, PeriodicSummaryAudience, PeriodicSummaryHistoryItem } from '../../implementation/periodic-learning-summary-source'
+import type { PeriodicLearningSummarySource, PeriodicSummaryAudience, PeriodicSummaryHistoryItem, PeriodicSummaryType } from '../../implementation/periodic-learning-summary-source'
 
 type Store = { periodicLearningSummary: { findMany(args: unknown): Promise<any[]>; findFirst(args: unknown): Promise<any | null> } }
 
 export class PrismaPeriodicLearningSummarySource implements PeriodicLearningSummarySource {
   constructor(private readonly store: Store) {}
-  async history(input: { learnerRef: string; audience: PeriodicSummaryAudience; cursor?: string; limit: number }) {
+  async history(input: { learnerRef: string; audience: PeriodicSummaryAudience; type: PeriodicSummaryType; cursor?: string; limit: number }) {
     const learnerId = this.id(input.learnerRef)
     const cursor = input.cursor ? this.cursor(input.cursor) : undefined
     const rows = await this.store.periodicLearningSummary.findMany({
-      where: { learnerId, latestForRanges: { some: {} }, ...(cursor ? { OR: [{ generatedAt: { lt: new Date(cursor.generatedAt) } }, { generatedAt: new Date(cursor.generatedAt), id: { lt: cursor.id } }] } : {}) },
+      where: { learnerId, type: input.type, latestForRanges: { some: {} }, ...(cursor ? { OR: [{ generatedAt: { lt: new Date(cursor.generatedAt) } }, { generatedAt: new Date(cursor.generatedAt), id: { lt: cursor.id } }] } : {}) },
       include: { range: true, snapshots: { where: { audience: input.audience } } },
       orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }], take: input.limit + 1,
     })
@@ -27,7 +27,7 @@ export class PrismaPeriodicLearningSummarySource implements PeriodicLearningSumm
     const rows = await this.store.periodicLearningSummary.findMany({ where: { learnerId: this.id(input.learnerRef), rangeId: current.rangeId }, include: { range: true, snapshots: { where: { audience: input.audience } } }, orderBy: { revision: 'asc' } })
     return rows.map(row => {
       const item = this.item(row, input.audience)
-      return { summaryRef: item.summaryRef, generatedAt: item.generatedAt, revision: item.revision, status: item.status, localStart: item.localStart, localEnd: item.localEnd, timezone: item.timezone, revised: item.revised, revisionCount: item.revisionCount }
+      return { summaryRef: item.summaryRef, generatedAt: item.generatedAt, revision: item.revision, type: item.type, status: item.status, localStart: item.localStart, localEnd: item.localEnd, timezone: item.timezone, revised: item.revised, revisionCount: item.revisionCount }
     })
   }
   private id(ref: string) { const id = readCanonicalNumericLearningRef(ref, 'student'); if (!id) throw new Error('invalid_periodic_summary_learner'); return id }
@@ -36,7 +36,7 @@ export class PrismaPeriodicLearningSummarySource implements PeriodicLearningSumm
     if (!snapshot || !validSnapshot(audience, snapshot.status, snapshot.payload)) throw new Error('invalid_periodic_summary_snapshot')
     const revisionCount = row.range?.latestRevision
     if (!Number.isSafeInteger(revisionCount) || revisionCount < row.revision) throw new Error('invalid_periodic_summary_revision')
-    return { summaryRef: row.summaryRef, generatedAt: new Date(row.generatedAt).toISOString(), revision: row.revision, status: snapshot.status, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, revised: revisionCount > 1, revisionCount, payload: snapshot.payload }
+    return { summaryRef: row.summaryRef, generatedAt: new Date(row.generatedAt).toISOString(), revision: row.revision, type: summaryType(row.type), status: snapshot.status, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, revised: revisionCount > 1, revisionCount, payload: snapshot.payload }
   }
   private encodeCursor(row: any) { return Buffer.from(JSON.stringify({ generatedAt: new Date(row.generatedAt).toISOString(), id: row.id })).toString('base64url') }
   private cursor(value: string) { try { const payload = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')); if (!payload || typeof payload.generatedAt !== 'string' || !Number.isSafeInteger(payload.id) || new Date(payload.generatedAt).toISOString() !== payload.generatedAt) throw new Error('invalid'); return payload } catch { throw new Error('invalid_periodic_summary_cursor') } }
@@ -55,6 +55,10 @@ function validSnapshot(audience: PeriodicSummaryAudience, status: unknown, paylo
   if (audience !== 'teacher' && (!Number.isSafeInteger(value.activeDateCount) || (value.activeDateCount as number) < 0)) return false
   if (audience !== 'guardian' && (!refs(value.contentRefs) || !refs(value.knowledgePointRefs))) return false
   return isCountMap(value.activityByLocalDate)
+}
+function summaryType(value: unknown): PeriodicSummaryType {
+  if (value === 'stage' || value === 'week' || value === 'month') return value
+  throw new Error('invalid_periodic_summary_type')
 }
 function refs(value: unknown) { return Array.isArray(value) && value.every(item => typeof item === 'string' && item.length > 0) }
 function isCountMap(value: unknown) { return !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value as Record<string, unknown>).every(item => Number.isSafeInteger(item) && (item as number) >= 0) }

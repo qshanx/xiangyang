@@ -40,6 +40,8 @@
 
 ## P1 关注项
 
+- #28 正在实现学生自然周/月自动总结与迟到证据 revision 的后端私有链：Schema/migration 仅 additive；自动 cursor、refresh intent/inbox、job trigger/business key、Evidence committed-fence 与唯一 Summary Pump 均不扩张角色 HTTP、提醒或前端。真实 PostgreSQL migration、shadow student 与部署仍是合并后的 rollout gate，尚未执行。
+
 - #23 教师干预 V2 后端已收口：ContentCatalog scope resolution/claim、Intervention V2 processor、14 路角色 HTTP、完成事件、follow-up 生命周期、replay/reconcile 与 additive migration 已接入；默认/非法 mode 失败关闭，`shadow` 仅服务端 allowlist actor 可用，#11 发布/反馈兼容不受影响。Sol 定向 58/58、Prisma validate/generate、tsc、backend build 通过；专用 PostgreSQL 已从 `origin/main` schema 建基线并验证本票 migration 及三个关键唯一约束。前端和 #24/#20 仍属后续票，生产未切流或发布。
 - #43 已实现为默认关闭的教师班级任务批次 V2 读侧：班主任每页重新授权，Prisma Store 在 read-only repeatable-read snapshot 内以数据库 as-of、source fence、keyset 和集合读取返回全班历史批次；V1 worklist 保持兼容字段。显式 V2 仅 enabled；shadow allowlist 仅对省略-contract 的 V1 内部比较并记录脱敏差异。缺 fixed target（包括历史 publication）时 denominator/unknown 为 null、completeness unavailable，历史 display snapshot 为 NULL 时同样不补写；未切生产。上线顺序为 additive migration → 兼容二进制/mode off → 按需 enabled，回滚先 mode off 再回退二进制，保留新增列/索引。
 

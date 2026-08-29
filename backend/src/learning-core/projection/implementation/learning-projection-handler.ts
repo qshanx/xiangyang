@@ -64,7 +64,7 @@ export class LearningProjectionHandler implements LearningProjection {
     const { decision, audience, scope } = await this.authorizePeriodic(query)
     const limit = query.limit ?? 20
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new LearningCoreError('invalid_command', '阶段总结分页参数无效')
-    const result = await this.requirePeriodicSummary().history({ learnerRef: query.learnerRef, audience, ...(query.cursor ? { cursor: query.cursor } : {}), limit })
+    const result = await this.requirePeriodicSummary().history({ learnerRef: query.learnerRef, audience, type: query.type, ...(query.cursor ? { cursor: query.cursor } : {}), limit })
     return { view: 'periodic_learning_summary_history' as const, scope, learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, items: result.items, nextCursor: result.nextCursor }
   }
 
@@ -83,7 +83,7 @@ export class LearningProjectionHandler implements LearningProjection {
   }
 
   private async authorizePeriodic(query: Extract<LearningProjectionQuery, { view: 'periodic_learning_summary_history' | 'periodic_learning_summary_detail' | 'periodic_learning_summary_revisions' }>) {
-    if (!['student', 'parent', 'teacher'].includes(query.actor.role) || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role) || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt) || (query.view !== 'periodic_learning_summary_history' && !/^periodic-learning-summary:[A-Za-z0-9-][A-Za-z0-9:_-]{0,158}$/.test(query.summaryRef))) throw new LearningCoreError('invalid_command', '阶段总结查询无效')
+    if (!['student', 'parent', 'teacher'].includes(query.actor.role) || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role) || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt) || (query.view === 'periodic_learning_summary_history' && !['stage', 'week', 'month'].includes(query.type)) || (query.view !== 'periodic_learning_summary_history' && !/^periodic-learning-summary:[A-Za-z0-9-][A-Za-z0-9:_-]{0,158}$/.test(query.summaryRef))) throw new LearningCoreError('invalid_command', '阶段总结查询无效')
     let decision: AuthorizationDecision
     try { decision = await this.access.authorize({ actor: query.actor, capability: 'periodic_learning_summary.read', learnerRef: query.learnerRef, context: query.context }) } catch { throw new LearningCoreError('dependency_unavailable', '阶段总结授权暂时不可用') }
     if (decision.decision === 'deny' || decision.capability !== 'periodic_learning_summary.read' || decision.learnerRef !== query.learnerRef || !decision.auditRef.trim()) throw new LearningCoreError('forbidden', '阶段总结未获授权')

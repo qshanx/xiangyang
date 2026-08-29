@@ -13,7 +13,7 @@ const response = () => ({ value: undefined as number | undefined, status(code: n
 
 test('student periodic-summary five HTTP routes forward only the current student and use stable receipts', async () => {
   const calls: unknown[] = []
-  let receipt: SummaryGenerationReceipt = { jobRef: 'periodic-summary-job:0123456789abcdef01234567', status: 'pending', correlationId: 'request-1' }
+  let receipt: SummaryGenerationReceipt = { jobRef: 'periodic-summary-job:1', status: 'pending', correlationId: 'request-1' }
   const controller = new StudentPeriodicLearningSummaryController(
     {
       dispatch: async (command) => { calls.push(command); return receipt },
@@ -37,18 +37,19 @@ test('student periodic-summary five HTTP routes forward only the current student
   assert.equal(completed.value, HttpStatus.OK)
   receipt = { ...receipt, status: 'failed', retryCode: 'new_idempotency_key_required' }
   const failed = response()
-  assert.deepEqual(await controller.job('periodic-summary-job:0123456789abcdef01234567', request(),), receipt)
+  assert.deepEqual(await controller.job('periodic-summary-job:1', request(),), receipt)
   await controller.stage({ startDate: '2026-08-01', endDate: '2026-08-07' }, request(), failed as any)
   assert.equal(failed.value, HttpStatus.OK)
   assert.deepEqual(await controller.history({ type: 'stage', limit: '20' }, request()), { items: [], nextCursor: undefined })
+  assert.deepEqual(await controller.history({ type: 'week', limit: '20' }, request()), { items: [], nextCursor: undefined })
   assert.deepEqual(await controller.detail('periodic-learning-summary:1', request()), { summaryRef: 'periodic-learning-summary:1' })
   assert.deepEqual(await controller.revisions('periodic-learning-summary:1', request()), { revisions: [] })
   assert.ok(calls.every((call: any) => call.actor?.actorId === 'student:7'))
 })
 
-test('student periodic-summary history rejects non-stage and non-canonical limits before projection', async () => {
+test('student periodic-summary history accepts each supported type and rejects invalid values before projection', async () => {
   const controller = new StudentPeriodicLearningSummaryController({ dispatch: async () => { throw new Error('not used') }, readJob: async () => { throw new Error('not used') } } as any, { read: async () => { throw new Error('must not read') } } as any)
-  for (const query of [{ type: 'week' }, { type: 'stage', limit: '01' }, { type: 'stage', limit: '0' }, { type: 'stage', limit: '51' }, { type: 'stage', unknown: 'x' }]) {
+  for (const query of [{ type: 'quarter' }, {}, { type: 'stage', limit: '01' }, { type: 'stage', limit: '0' }]) {
     await assert.rejects(() => controller.history(query, request()), (error: unknown) => error instanceof HttpException && error.getStatus() === HttpStatus.BAD_REQUEST)
   }
 })

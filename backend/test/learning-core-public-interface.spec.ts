@@ -412,14 +412,16 @@ test('the public LearningPlan Interface owns daily decisions without exposing pe
   assert.match(coreNestModule, /exports: \[[^\]]*LearningPlanNestModule/)
 })
 
-test('the existing public calendar policy adds only the stable range DTO', () => {
+test('the public calendar policy exposes range and closed-period DTOs without calendar internals', () => {
   const source = readFileSync(join(
     process.cwd(),
     'src/learning-core/plan/public/v1/learning-plan.interface.ts',
   ), 'utf8')
   assert.match(source, /interface LearningCalendarPolicy[\s\S]*range\(input: \{ startDate: string; endDate: string \}\)/)
+  assert.match(source, /normalizeClosedPeriod\(input: \{ selector: LearningCalendarPeriodSelector \}\)/)
   assert.match(source, /export type LearningCalendarRange = \{[\s\S]*timezone:[\s\S]*localStart:[\s\S]*localEnd:[\s\S]*periodStart:[\s\S]*periodEnd:[\s\S]*localDayCount:[\s\S]*policyVersion:/)
-  assert.doesNotMatch(source, /Prisma|DateTimeFormat|timezoneOffsetMs/)
+  assert.match(source, /export type NormalizedClosedLearningPeriod = \{[\s\S]*timezoneSource: 'system_default'[\s\S]*periodEnd:[\s\S]*policyVersion:/)
+  assert.doesNotMatch(source, /Prisma|DateTimeFormat|timezoneOffsetMs|CalendarClock/)
 })
 
 test('role HTTP Adapters for today-learning depend only on the public learning seam', () => {

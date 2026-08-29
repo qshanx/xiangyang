@@ -72,7 +72,6 @@ export class StudentPeriodicLearningSummaryController {
     if (!req.user?.roles?.includes('student')) throw new LearningCoreError('forbidden', '仅学生可访问本人阶段总结')
     return { actorId: `student:${req.user.id}`, role: 'student' as const }
   }
-
   private stageInput(body: unknown) {
     if (!body || typeof body !== 'object' || Array.isArray(body) || !sameKeys(body, ['startDate', 'endDate'])) {
       throw new LearningCoreError('invalid_command', '阶段总结请求无效')
@@ -87,14 +86,14 @@ export class StudentPeriodicLearningSummaryController {
       throw new LearningCoreError('invalid_command', '阶段总结历史查询无效')
     }
     const { type, cursor, limit } = query as Record<string, unknown>
-    if (type !== 'stage' || (cursor !== undefined && (typeof cursor !== 'string' || !cursor)) || (limit !== undefined && (typeof limit !== 'string' || !/^[1-9]\d*$/.test(limit) || Number(limit) > 50))) {
+    if (!['stage', 'week', 'month'].includes(type as string) || (cursor !== undefined && (typeof cursor !== 'string' || !cursor)) || (limit !== undefined && (typeof limit !== 'string' || !/^[1-9]\d*$/.test(limit) || Number(limit) > 50))) {
       throw new LearningCoreError('invalid_command', '阶段总结历史查询无效')
     }
-    return { ...(typeof cursor === 'string' ? { cursor } : {}), ...(typeof limit === 'string' ? { limit: Number(limit) } : {}) }
+    return { type: type as 'stage' | 'week' | 'month', ...(typeof cursor === 'string' ? { cursor } : {}), ...(typeof limit === 'string' ? { limit: Number(limit) } : {}) }
   }
 
   private jobRef(value: unknown) {
-    if (typeof value !== 'string' || !/^periodic-summary-job:[a-f0-9]{24}$/.test(value)) throw new LearningCoreError('invalid_command', '阶段总结任务标识无效')
+    if (typeof value !== 'string' || !/^periodic-summary-job:[A-Za-z0-9-][A-Za-z0-9:_-]{0,158}$/.test(value)) throw new LearningCoreError('invalid_command', '阶段总结任务标识无效')
     return value
   }
 

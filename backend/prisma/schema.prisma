@@ -83,6 +83,8 @@ model User {
   periodicLearningSummaryRanges PeriodicLearningSummaryRange[]
   periodicLearningSummaryJobs PeriodicLearningSummaryJob[]
   periodicLearningSummaries PeriodicLearningSummary[]
+  periodicSummaryStudentNotifications PeriodicSummaryStudentNotification[]
+  periodicSummaryAutomationCursors PeriodicSummaryAutomationCursor[]
   paperAssessmentAttemptsOperated PaperAssessmentAttempt[] @relation("PaperAssessmentOperator")
   paperAssessmentAttemptsForLearner PaperAssessmentAttempt[] @relation("PaperAssessmentLearner")
   learningAssets              LearningAsset[] @relation("LearningAssetOwner")
@@ -2541,6 +2543,7 @@ model PeriodicLearningSummaryRange {
   learner       User                       @relation(fields: [learnerId], references: [id], onDelete: Restrict)
   latestSummary PeriodicLearningSummary?   @relation("PeriodicSummaryLatest", fields: [latestSummaryId], references: [id], onDelete: Restrict)
   summaries     PeriodicLearningSummary[]  @relation("PeriodicSummaryRange")
+  refreshIntent PeriodicSummaryRefreshIntent?
 
   @@unique([learnerId, type, localStart, localEnd, timezone])
   @@map("periodic_learning_summary_ranges")
@@ -2552,6 +2555,8 @@ model PeriodicLearningSummaryJob {
   jobRef          String    @unique @map("job_ref") @db.VarChar(100)
   learnerId       Int       @map("learner_id")
   idempotencyKey  String    @map("idempotency_key") @db.VarChar(200)
+  trigger         String    @default("student_request") @db.VarChar(30)
+  businessKey     String?   @map("business_key") @db.VarChar(500)
   requestFingerprint String @map("request_fingerprint") @db.Char(64)
   type            String    @db.VarChar(30)
   periodStart     DateTime  @map("period_start")
@@ -2575,9 +2580,74 @@ model PeriodicLearningSummaryJob {
   summary PeriodicLearningSummary? @relation(fields: [summaryId], references: [id], onDelete: Restrict)
 
   @@unique([learnerId, idempotencyKey])
+  @@unique([trigger, businessKey])
   @@index([status, availableAt, id])
   @@index([learnerId, localStart, localEnd, timezone])
   @@map("periodic_learning_summary_jobs")
+}
+
+/// Deployment-wide activation marker. The first observed eligible learner never
+/// causes the automation to backfill periods before this point.
+model PeriodicSummaryAutomationState {
+  id                    Int      @id @default(1)
+  automationActivatedAt DateTime @map("automation_activated_at")
+  policyVersion         Int      @map("policy_version")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("periodic_summary_automation_state")
+}
+
+/// Per eligible learner and closed-period kind cursor; no personal timezone is stored.
+model PeriodicSummaryAutomationCursor {
+  id                     Int       @id @default(autoincrement())
+  learnerId              Int       @map("learner_id")
+  periodType             String    @map("period_type") @db.VarChar(10)
+  timezone               String    @db.VarChar(100)
+  status                 String    @db.VarChar(20)
+  firstObservedEligibleAt DateTime @map("first_observed_eligible_at")
+  /// Canonical UTC marker only for Calendar.nextClosedPeriod(), never a local-date calculation input.
+  cursorAfter            DateTime @map("cursor_after")
+  nextLocalStart         String?   @map("next_local_start") @db.VarChar(10)
+  nextLocalEnd           String?   @map("next_local_end") @db.VarChar(10)
+  leaseUntil             DateTime? @map("lease_until")
+  attempts               Int       @default(0)
+  lastError              String?   @map("last_error") @db.VarChar(200)
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@unique([learnerId, periodType, timezone])
+  @@index([status, leaseUntil, id])
+  @@map("periodic_summary_automation_cursors")
+}
+
+/// One coalescing refresh intent per closed range. Generations make replay deterministic.
+model PeriodicSummaryRefreshIntent {
+  id                  Int       @id @default(autoincrement())
+  rangeId             Int       @unique @map("range_id")
+  requestedGeneration Int       @default(0) @map("requested_generation")
+  appliedGeneration   Int       @default(0) @map("applied_generation")
+  claimedGeneration   Int?      @map("claimed_generation")
+  leaseUntil          DateTime? @map("lease_until")
+  attempts            Int       @default(0)
+  lastError           String?   @map("last_error") @db.VarChar(200)
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  range PeriodicLearningSummaryRange @relation(fields: [rangeId], references: [id], onDelete: Restrict)
+
+  @@index([appliedGeneration, requestedGeneration, leaseUntil, id])
+  @@map("periodic_summary_refresh_intents")
+}
+
+/// Inbox receipt: event replay never increases a refresh generation twice.
+model PeriodicSummaryRefreshEventInbox {
+  eventId     String   @id @map("event_id") @db.VarChar(200)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("periodic_summary_refresh_event_inbox")
 }
 
 /// Immutable generated summary. New Evidence creates a successor revision rather than an update.
@@ -2631,6 +2701,26 @@ model PeriodicLearningRoleSnapshot {
 
   @@unique([summaryId, audience])
   @@map("periodic_learning_role_snapshots")
+}
+
+/// Student-private inbox entry for an immutable generated week/month summary.
+/// It deliberately stores no summary payload; reads re-check the immutable student snapshot.
+model PeriodicSummaryStudentNotification {
+  id              Int       @id @default(autoincrement())
+  notificationRef String    @unique @map("notification_ref") @db.VarChar(100)
+  learnerId       Int       @map("learner_id")
+  summaryRef      String    @unique @map("summary_ref") @db.VarChar(100)
+  type            String    @db.VarChar(10)
+  localStart      String    @map("local_start") @db.VarChar(10)
+  localEnd        String    @map("local_end") @db.VarChar(10)
+  generatedAt     DateTime  @map("generated_at")
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@index([learnerId, generatedAt, notificationRef])
+  @@map("periodic_summary_student_notifications")
 }
 
 /// OCR intake only. It is intentionally separate from append-only LearningEvidence;

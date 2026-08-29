@@ -19,3 +19,10 @@ test('LearningCoreNestModule imports and re-exports the periodic summary product
   assert.match(source, /imports: \[[\s\S]*PeriodicLearningSummaryNestModule/)
   assert.match(source, /exports: \[[\s\S]*PeriodicLearningSummaryNestModule/)
 })
+test('periodic summary Nest assembly consumes the root closed calendar capability', () => {
+  const moduleSource = readFileSync(join(process.cwd(), 'src/learning-core/periodic-summary/periodic-learning-summary.nest-module.ts'), 'utf8')
+  const portSource = readFileSync(join(process.cwd(), 'src/learning-core/periodic-summary/implementation/periodic-summary-ports.ts'), 'utf8')
+  assert.match(moduleSource, /LearningCalendarPolicy/)
+  assert.match(portSource, /Pick<LearningCalendarPolicy, 'normalizeClosedPeriod'>/)
+  assert.doesNotMatch(portSource, /range\(input/)
+})
