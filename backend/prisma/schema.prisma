@@ -83,6 +83,7 @@ model User {
   periodicLearningSummaryRanges PeriodicLearningSummaryRange[]
   periodicLearningSummaryJobs PeriodicLearningSummaryJob[]
   periodicLearningSummaries PeriodicLearningSummary[]
+  periodicSummaryStudentNotifications PeriodicSummaryStudentNotification[]
   periodicSummaryAutomationCursors PeriodicSummaryAutomationCursor[]
   paperAssessmentAttemptsOperated PaperAssessmentAttempt[] @relation("PaperAssessmentOperator")
   paperAssessmentAttemptsForLearner PaperAssessmentAttempt[] @relation("PaperAssessmentLearner")
@@ -2700,6 +2701,26 @@ model PeriodicLearningRoleSnapshot {
 
   @@unique([summaryId, audience])
   @@map("periodic_learning_role_snapshots")
+}
+
+/// Student-private inbox entry for an immutable generated week/month summary.
+/// It deliberately stores no summary payload; reads re-check the immutable student snapshot.
+model PeriodicSummaryStudentNotification {
+  id              Int       @id @default(autoincrement())
+  notificationRef String    @unique @map("notification_ref") @db.VarChar(100)
+  learnerId       Int       @map("learner_id")
+  summaryRef      String    @unique @map("summary_ref") @db.VarChar(100)
+  type            String    @db.VarChar(10)
+  localStart      String    @map("local_start") @db.VarChar(10)
+  localEnd        String    @map("local_end") @db.VarChar(10)
+  generatedAt     DateTime  @map("generated_at")
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  learner User @relation(fields: [learnerId], references: [id], onDelete: Restrict)
+
+  @@index([learnerId, generatedAt, notificationRef])
+  @@map("periodic_summary_student_notifications")
 }
 
 /// OCR intake only. It is intentionally separate from append-only LearningEvidence;
