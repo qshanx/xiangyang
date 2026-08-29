@@ -222,7 +222,7 @@ export type ScheduleReinforcementRetestCommand = {
   selectionRef: string
   practiceEvidenceRef: string
 }
-export type ReinforcementCycleScheduleOutcome = { taskRef: string; earliestAt?: string; latestAt?: string }
+export type ReinforcementCycleScheduleOutcome = { taskRef: string; replayed: boolean; earliestAt?: string; latestAt?: string }
 
 export type InterventionCommand =
   | CompleteTaskCommand

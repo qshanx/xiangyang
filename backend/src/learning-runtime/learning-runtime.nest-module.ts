@@ -30,8 +30,6 @@ import { VariantPracticeHandler } from '../learning-core/implementation/variant-
 import { SpacedRetestHandler } from '../learning-core/implementation/spaced-retest-handler'
 import { SpacedRetestQuestionHandler } from '../learning-core/implementation/spaced-retest-question-handler'
 import { createPrismaSpacedRetestQuestionSource } from '../learning-core/adapters/prisma/prisma-spaced-retest-question-source'
-import { createPrismaReinforcementPracticeSource } from '../learning-core/adapters/prisma/prisma-reinforcement-practice-source'
-import { ReinforcementPracticeHandler } from '../learning-core/implementation/reinforcement-practice-handler'
 import { ReinforcementCycleHandler } from '../learning-core/implementation/reinforcement-cycle-handler'
 import { PaperAssessmentHandler } from '../learning-core/implementation/paper-assessment-handler'
 import { PaperAssessmentRecoveryPump } from '../learning-core/implementation/paper-assessment-recovery-pump'
@@ -55,7 +53,7 @@ import { PrismaLearningRoundStreamJournal } from '../learning-core/round/impleme
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
-import { INTERVENTION, LEARNING_UNIT, LearningCoreError, QUESTION_SUPPLY, type Intervention, type QuestionSupply } from '../learning-core/public/v1'
+import { INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Intervention, type QuestionSupply } from '../learning-core/public/v1'
 
 @Global()
 @Module({
@@ -153,46 +151,6 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, QUESTION_SUPPLY, type I
           new SpacedRetestQuestionHandler(
             evidence,
             createPrismaSpacedRetestQuestionSource(prisma),
-          ),
-          new ReinforcementPracticeHandler(
-            createPrismaReinforcementPracticeSource(prisma),
-            new PrismaMicroAssessmentGrader(prisma),
-            new PrismaMicroAssessmentRecorder(
-              prisma as any,
-              transaction => evidence.inTransaction(transaction),
-            ),
-            intervention,
-            {
-              findReplay: async ({ learnerRef, taskRef, idempotencyKey, inputHash }) => {
-                const records = await evidence.query({ learnerRef, idempotencyKey, limit: 2 })
-                const record = records.records.find(item => item.behaviorType === 'practice_submitted'
-                  && item.source.ref === taskRef)
-                if (!record) return undefined
-                if (record.evidence?.inputHash !== inputHash) {
-                  throw new LearningCoreError('idempotency_conflict', '强化练习幂等键与已有提交不一致')
-                }
-                const assessment = record.evidence?.assessment
-                const result = record.result
-                if (!assessment || !('score' in result) || !('correct' in result)
-                  || typeof result.score !== 'number' || typeof result.correct !== 'boolean') {
-                  throw new LearningCoreError('dependency_unavailable', '强化练习重放记录不完整')
-                }
-                const correct = assessment.items.filter(item => item.correct).length
-                if (assessment.items.length !== 3 || result.score !== Math.round(correct / 3 * 100)
-                  || result.correct !== (correct === 3)) {
-                  throw new LearningCoreError('dependency_unavailable', '强化练习重放记录不一致')
-                }
-                return {
-                  stateVersion: result.stateVersion || 1,
-                  correlationId: record.correlationId,
-                  grade: { items: assessment.items, knowledgePointRefs: record.knowledgePointRefs },
-                  score: result.score,
-                  allCorrect: result.correct,
-                  wrongQuestionRefs: (record.evidence?.refs || []).filter(ref => /^wrong-question:[1-9]\\d*$/.test(ref)),
-                  evidenceRefs: [record.evidenceRef],
-                }
-              },
-            },
           ),
           learningRound,
           new PrismaLearningRoundStreamJournal(prisma as any),

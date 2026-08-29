@@ -6,7 +6,7 @@ import type {
   PlanItemAction,
   PlanItemSourceType,
 } from '../../public/v1'
-import { isPlanItemAction } from '../../public/v1/plan-item-action'
+import { decodePlanItemAction } from '../../public/v1/plan-item-action'
 import type {
   CreateFamilyAgreementRequest,
   CreateGuardianFamilyAgreementSnapshotRequest,
@@ -651,7 +651,8 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
 
   private toStoredItem(row: StoredItemRow): StoredPlanItem {
     const taskId = row.materializedTaskId ?? row.existingTaskId
-    if (!isPlanItemAction(row.action)) {
+    const action = decodePlanItemAction(row.action)
+    if (!action) {
       throw new LearningCoreError('dependency_unavailable', '学习计划动作快照无效')
     }
     return {
@@ -661,7 +662,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
       sourceSnapshot: row.sourceSnapshot,
       title: row.title,
       description: row.description,
-      action: row.action,
+      action,
       priorityTier: row.priorityTier,
       rank: row.rank,
       role: row.role === 'main' ? 'main' : 'optional',
@@ -675,12 +676,17 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
   }
 
   private toStoredAgreement(row: StoredAgreementRow): StoredFamilyAgreement {
+    const snapshot = row.candidateSnapshot as FamilyAgreementSnapshot
+    const action = decodePlanItemAction(snapshot?.action)
+    if (!action) {
+      throw new LearningCoreError('dependency_unavailable', '家庭约定动作快照无效')
+    }
     return {
       agreementRef: `family-agreement:${row.id}`,
       parentRef: `parent:${row.parentId}`,
       learnerRef: `student:${row.learnerId}`,
       candidateKey: row.candidateKey,
-      snapshot: row.candidateSnapshot as FamilyAgreementSnapshot,
+      snapshot: { ...snapshot, action },
       proposedFor: row.proposedFor.toISOString(),
       confirmedFor: row.confirmedFor ? row.confirmedFor.toISOString() : null,
       proposedAt: row.proposedAt.toISOString(),

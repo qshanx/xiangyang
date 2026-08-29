@@ -18,10 +18,10 @@ export class PrismaReinforcementCycleSchedulerProcessor implements Reinforcement
     return this.store.$transaction(async tx => {
       const selectionId = await this.selectionId(tx, command.selectionRef)
       const existing = await tx.studyTasksDaily.findFirst({ where: { userId: Number(command.learnerRef.slice(8)), sourceType: 'reinforcement_practice', sourceId: selectionId } })
-      if (existing) return { taskRef: `daily-task:${existing.id}` }
+      if (existing) return { taskRef: `daily-task:${existing.id}`, replayed: true }
       const local = await this.calendar.localDate({ learnerRef: command.learnerRef, occurredAt: command.context.occurredAt })
       const task = await tx.studyTasksDaily.create({ data: { userId: Number(command.learnerRef.slice(8)), taskType: 'practice', sourceType: 'reinforcement_practice', sourceId: selectionId, title: '五题强化练习', description: '完成五道强化题后将安排独立复测。', status: 'pending', taskDate: new Date(command.context.occurredAt), learningLocalDate: local.localDate, learningTimezone: local.timezone } })
-      return { taskRef: `daily-task:${task.id}` }
+      return { taskRef: `daily-task:${task.id}`, replayed: false }
     })
   }
 
@@ -50,7 +50,7 @@ export class PrismaReinforcementCycleSchedulerProcessor implements Reinforcement
         result: { status: 'completed', stateVersion: 1, earliestAt: earliest.toISOString(), latestAt: latest.toISOString() }, evidence: { refs: [command.practiceEvidenceRef, command.selectionRef, command.practiceTaskRef], summary: '五题强化完成，已安排独立复测' },
       }], { requestId: command.context.requestId, correlationId: command.context.correlationId, causationId: command.practiceEvidenceRef })
       if (receipt.results[0].status === 'conflict') throw new LearningCoreError('idempotency_conflict', '强化复测调度幂等键冲突')
-      return { taskRef: `daily-task:${task.id}`, earliestAt: earliest.toISOString(), latestAt: latest.toISOString() }
+      return { taskRef: `daily-task:${task.id}`, replayed: Boolean(existing), earliestAt: earliest.toISOString(), latestAt: latest.toISOString() }
     })
   }
   private async selectionId(store: Store, selectionRef: string) { const row = await store.questionSelectionDecision.findUnique({ where: { selectionRef }, select: { id: true } }); if (!row) throw new LearningCoreError('invalid_state', '强化题目快照不存在'); return row.id }

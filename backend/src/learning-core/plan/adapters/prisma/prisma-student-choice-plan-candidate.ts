@@ -2,7 +2,7 @@ import type { PlanCandidateRequest, PlanCandidateSource } from '../../implementa
 import type { PlanCandidate } from '../../implementation/plan-priority'
 import { requireCanonicalNumericLearningRef } from '../../../implementation/require-command-learning-ref'
 import { isCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
-import { isPlanItemAction } from '../../public/v1/plan-item-action'
+import { decodePlanItemAction } from '../../public/v1/plan-item-action'
 
 type ChoiceRow = { id: number; candidateKey: string; candidateSnapshot: unknown }
 type ChoiceStore = { studentPlanChoice: { findMany(args: unknown): Promise<ChoiceRow[]> } }
@@ -16,9 +16,10 @@ export class PrismaStudentChoiceCandidateSource implements PlanCandidateSource {
     }, orderBy: { id: 'asc' }, select: { id: true, candidateKey: true, candidateSnapshot: true } })
     return rows.map(row => {
       const snapshot = row.candidateSnapshot as Record<string, unknown> | null
+      const action = decodePlanItemAction(snapshot?.action)
       if (!snapshot || typeof snapshot.title !== 'string'
         || !(snapshot.description === null || typeof snapshot.description === 'string')
-        || !isSelectableSourceType(snapshot.sourceType) || !isPlanItemAction(snapshot.action)
+        || !isSelectableSourceType(snapshot.sourceType) || !action
         || !(snapshot.existingTaskRef === undefined || (typeof snapshot.existingTaskRef === 'string'
           && isCanonicalNumericLearningRef(snapshot.existingTaskRef, 'daily-task')))
         || !Object.keys(snapshot).every(key => ['sourceType', 'title', 'description', 'action', 'existingTaskRef'].includes(key))) {
@@ -28,7 +29,7 @@ export class PrismaStudentChoiceCandidateSource implements PlanCandidateSource {
         sourceSnapshot: { choiceRef: `student-choice:${row.id}`, selectedCandidateKey: row.candidateKey },
         title: snapshot.title, description: snapshot.description, scheduledFor: null, dueAt: null,
         ...(snapshot.existingTaskRef ? { existingTaskRef: snapshot.existingTaskRef } : {}),
-        action: snapshot.action }
+        action }
     })
   }
 }

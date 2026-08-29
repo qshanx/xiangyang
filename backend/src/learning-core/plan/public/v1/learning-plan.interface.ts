@@ -36,9 +36,11 @@ export type PlanItemTarget =
   | {
       kind: 'reinforcement_practice'
       lessonRef: string
+      chapterRef: string
       knowledgePointRef: string
-      questionRefs: [string, string, string]
     }
+  /** 存量三题 target 只可读为已退役，绝不能再物化旧练习任务。 */
+  | { kind: 'reinforcement_practice_retired'; lessonRef: string; knowledgePointRef: string }
 
 export type PlanItemAction =
   | { kind: 'enter_task'; target: PlanItemTarget }

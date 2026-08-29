@@ -338,6 +338,7 @@ export type SubmitReinforcementCycleCommand = {
 }
 export type ReinforcementCycleProjection = {
   taskRef: string
+  replayed: boolean
   selectionRef: string
   questions: SpacedRetestQuestionsProjection['questions']
 }

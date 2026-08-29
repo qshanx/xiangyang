@@ -33,7 +33,7 @@ function candidate(overrides: Partial<PlanCandidate> & { candidateKey: string })
 }
 
 function reinforcementTarget() {
-  return { kind: 'reinforcement_practice' as const, lessonRef: 'lesson:12', knowledgePointRef: 'knowledge-point:5', questionRefs: ['question:31', 'question:32', 'question:33'] as [string, string, string] }
+  return { kind: 'reinforcement_practice' as const, lessonRef: 'lesson:12', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:5' }
 }
 
 async function readToday(plan: InMemoryLearningPlan) {
@@ -86,15 +86,22 @@ test('教师任务与到期复测已是正式任务：commit 直接返回既有 
   assert.equal(tasks.tasks.length, 0)
 })
 
-test('普通候选只有 commit 后才物化为一条正式任务，并回写到计划项', async () => {
+test('未掌握计划项 commit 只以 plan item 业务键启动既有五题周期，不走旧物化 writer', async () => {
   const intervention = new InMemoryIntervention()
+  const starts: any[] = []
   const plan = new InMemoryLearningPlan([
     candidate({
       candidateKey: 'unmastered:knowledge-point:5',
       sourceType: 'unmastered_reinforcement',
       title: '巩固练习：分数乘法',
     }),
-  ], { intervention })
+  ], {
+    intervention,
+    learningUnit: { execute: async (command: any) => {
+      starts.push(command)
+      return { taskRef: 'daily-task:81', selectionRef: 'question-selection:41', questions: [] }
+    } } as any,
+  })
 
   const before = await intervention.progress({
     view: 'learner_today_tasks',
@@ -109,25 +116,27 @@ test('普通候选只有 commit 后才物化为一条正式任务，并回写到
     actor: student,
     context: commandContext('commit-unmastered'),
     itemRef: today.mainItem!.itemRef,
-    // 显式约定到当日 UTC 零点，与 learner_today_tasks 读侧口径一致
-    scheduledFor: '2026-08-26T00:00:00.000Z',
   })
   assert.equal(outcome.kind, 'commit_plan_item')
   assert.equal(outcome.replayed, false)
-  assert.match(outcome.taskRef, /^daily-task:9\d{5}$/)
+  assert.equal(outcome.taskRef, 'daily-task:81')
+  assert.deepEqual(starts, [{
+    type: 'start_reinforcement_cycle', actor: student, context: commandContext('commit-unmastered'),
+    lessonRef: 'lesson:12', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:5',
+    selectionBusinessKey: today.mainItem!.itemRef,
+  }])
 
   const after = await intervention.progress({
     view: 'learner_today_tasks',
     actor: student,
     context: queryContext(),
   })
-  assert.equal(after.tasks.length, 1)
-  assert.equal(after.tasks[0].taskRef, outcome.taskRef)
-  assert.equal(after.tasks[0].title, '巩固练习：分数乘法')
+  assert.equal(after.tasks.length, 0)
 })
 
-test('旧 itemRef 在物化后重排或回写失败时可用同键重试恢复原任务和新版本', async () => {
+test('五题周期已创建但计划回写失败时，重放返回原任务且标记 replayed', async () => {
   const intervention = new InMemoryIntervention()
+  let starts = 0
   const plan = new InMemoryLearningPlan([
     candidate({
       candidateKey: 'unmastered:knowledge-point:recover',
@@ -135,7 +144,9 @@ test('旧 itemRef 在物化后重排或回写失败时可用同键重试恢复�
       title: '可恢复的巩固练习',
       action: { kind: 'commit_plan_item', target: reinforcementTarget() },
     }),
-  ], { intervention })
+  ], { intervention, learningUnit: { execute: async () => ({
+    taskRef: 'daily-task:81', selectionRef: 'question-selection:41', questions: [], replayed: starts++ > 0,
+  }) } as any })
   const before = await readToday(plan)
   const itemRef = before.mainItem!.itemRef
   const originalMark = plan.store.markItemMaterialized.bind(plan.store)
@@ -209,6 +220,7 @@ test('物化后重排：同一 candidateKey 携带既有 taskRef 进入新版本
       candidateKey: 'unmastered:knowledge-point:5',
       sourceType: 'unmastered_reinforcement',
       title: '巩固练习：分数乘法',
+      action: { kind: 'commit_plan_item', target: { kind: 'course_lesson', lessonRef: 'lesson:12' } },
     }),
   ], { intervention })
   const today = await readToday(plan)
@@ -226,7 +238,7 @@ test('物化后重排：同一 candidateKey 携带既有 taskRef 进入新版本
       sourceType: 'unmastered_reinforcement',
       title: '巩固练习：分数乘法',
       existingTaskRef: outcome.taskRef,
-      action: { kind: 'enter_task', target: reinforcementTarget() },
+      action: { kind: 'enter_task', target: { kind: 'course_lesson', lessonRef: 'lesson:12' } },
     }),
   ])
   // 触发一次重排（生产中由事件订阅驱动），让新候选集合进入下一版本

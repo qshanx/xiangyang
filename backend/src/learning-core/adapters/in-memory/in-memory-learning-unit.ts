@@ -71,7 +71,6 @@ import type {
   PaperAssessmentOcrPort,
   PaperSelectionGrader,
   SpacedRetestQuestionReader,
-  ReinforcementPracticeReader,
 } from '../../implementation/ports'
 import { SpacedRetestHandler } from '../../implementation/spaced-retest-handler'
 import { PaperAssessmentHandler } from '../../implementation/paper-assessment-handler'
@@ -100,7 +99,6 @@ type InMemoryLearningUnitOptions = {
   paperQuestionSelection?: import('../../implementation/ports').PaperQuestionSelectionResolver
   paperSelectionGrader?: PaperSelectionGrader
   spacedRetestQuestions?: SpacedRetestQuestionReader
-  reinforcementPractice?: ReinforcementPracticeReader & { execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome> }
   reinforcementCycle?: { start(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>; submit(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>; recheck(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome> }
   learningRound?: {
     read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
@@ -157,8 +155,7 @@ export class InMemoryLearningUnit implements LearningUnit {
       return this.options.learningRound.read(query)
     }
     if (query.view === 'reinforcement_practice_questions') {
-      if (!this.options.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
-      return this.options.reinforcementPractice.read(query)
+      throw new LearningCoreError('dependency_unavailable', '旧三题强化练习已退役，请使用五题强化周期')
     }
     if (!this.options.spacedRetestQuestions) {
       throw new LearningCoreError('dependency_unavailable', '间隔复测题目服务暂不可用')
@@ -312,8 +309,7 @@ export class InMemoryLearningUnit implements LearningUnit {
       ).execute(command)
     }
     if (command.type === 'submit_reinforcement_practice') {
-      if (!this.options.reinforcementPractice) throw new LearningCoreError('dependency_unavailable', '强化练习服务暂不可用')
-      return this.options.reinforcementPractice.execute(command)
+      throw new LearningCoreError('dependency_unavailable', '旧三题强化练习已退役，请使用五题强化周期')
     }
     if (command.type === 'start_reinforcement_cycle' || command.type === 'submit_reinforcement_cycle' || command.type === 'submit_reinforcement_recheck') {
       if (!this.options.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '五题强化服务暂不可用')
