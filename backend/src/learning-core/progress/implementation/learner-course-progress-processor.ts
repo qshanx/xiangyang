@@ -4,7 +4,9 @@ export type LearnerLessonCompletionRequest = {
   learnerRef: string
   context: CommandContext
   lessonRef: string
-  durationMinutes: number
+  durationMinutes?: number
+  expectedLessonSourceVersion?: string
+  expectedProgressVersion?: string
 }
 
 export type LearnerLessonCompletionResult = {
@@ -13,9 +15,11 @@ export type LearnerLessonCompletionResult = {
   lessonRef: string
   correlationId: string
   stateVersion: number
-  completion: 'created' | 'updated'
+  completion: 'created' | 'updated' | 'already_completed'
   completedAt: string
   durationMinutes: number
+  lessonSourceVersion: string
+  progressVersion: string
   completedLessons: number
   totalLessons: number
   nextLessonRef?: string

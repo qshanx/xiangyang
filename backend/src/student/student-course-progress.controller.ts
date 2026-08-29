@@ -60,8 +60,8 @@ export class StudentCourseProgressController {
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
         context: requiredLearningCoreCommandHttpContext(req),
         lessonRef: canonicalLessonRef,
-        // Canonical clients never supply elapsed time; this is the current server policy default.
-        durationMinutes: 15,
+        expectedLessonSourceVersion: body.expectedLessonSourceVersion,
+        expectedProgressVersion: body.expectedProgressVersion,
       })
       return {
         schemaVersion: 1,
@@ -71,6 +71,8 @@ export class StudentCourseProgressController {
         completion: outcome.completion,
         completedAt: outcome.completedAt,
         creditedDurationMinutes: outcome.durationMinutes,
+        lessonSourceVersion: outcome.lessonSourceVersion,
+        progressVersion: outcome.progressVersion,
         progress: outcome.progress,
         ...(outcome.nextLessonRef ? { nextLessonRef: outcome.nextLessonRef } : {}),
       }
@@ -96,9 +98,17 @@ export class StudentCourseProgressController {
     return Array.isArray(value) ? value[0] : value
   }
 
-  private isCanonicalBody(value: unknown): value is { schemaVersion: 1 } {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-      && Object.keys(value).length === 1 && (value as Record<string, unknown>).schemaVersion === 1
+  private isCanonicalBody(value: unknown): value is {
+    schemaVersion: 1
+    expectedLessonSourceVersion: string
+    expectedProgressVersion: string
+  } {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    const body = value as Record<string, unknown>
+    return Object.keys(body).length === 3
+      && body.schemaVersion === 1
+      && this.isVersion(body.expectedLessonSourceVersion)
+      && this.isVersion(body.expectedProgressVersion)
   }
 
   private parseCanonicalLessonRef(value: string): string {
@@ -116,5 +126,9 @@ export class StudentCourseProgressController {
       throw new LearningCoreError('dependency_unavailable', '课时完成返回了无效引用')
     }
     return Number(match[1])
+  }
+
+  private isVersion(value: unknown): value is string {
+    return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
   }
 }

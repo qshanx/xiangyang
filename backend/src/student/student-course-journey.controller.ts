@@ -266,6 +266,8 @@ export class StudentCourseJourneyController {
       title: lesson.title,
       content: lesson.content,
       durationMinutes: lesson.durationMinutes,
+      lessonSourceVersion: lesson.lessonSourceVersion,
+      progressVersion: lesson.progressVersion,
       courseName: lesson.courseName,
       chapterTitle: lesson.chapterTitle,
       completed: lesson.completed,

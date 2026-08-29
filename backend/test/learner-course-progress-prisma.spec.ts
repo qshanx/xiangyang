@@ -88,6 +88,8 @@ test('the Prisma progress Adapter atomically creates an authorized lesson comple
     completion: 'created',
     completedAt: '2026-08-25T08:00:00.000Z',
     durationMinutes: 12,
+    lessonSourceVersion: outcome.lessonSourceVersion,
+    progressVersion: outcome.progressVersion,
     progress: { completedLessons: 1, totalLessons: 2, percent: 50 },
     nextLessonRef: 'lesson:22',
     evidenceRefs: ['learning-evidence:1'],
@@ -121,6 +123,8 @@ test('the Prisma progress Adapter atomically creates an authorized lesson comple
       stateVersion: 1,
       completion: 'created',
       durationMinutes: 12,
+      lessonSourceVersion: outcome.lessonSourceVersion,
+      progressVersion: outcome.progressVersion,
       completedLessons: 1,
       totalLessons: 2,
       nextLessonRef: 'lesson:22',
@@ -128,7 +132,7 @@ test('the Prisma progress Adapter atomically creates an authorized lesson comple
   }])
 })
 
-test('the Prisma progress Adapter replays the same completion without a second transaction and rejects conflicting input', async () => {
+test('the Prisma progress Adapter reauthorizes before replaying the same completion and rejects conflicting input', async () => {
   let transactionCount = 0
   let createCount = 0
   const prisma: any = {
@@ -189,13 +193,13 @@ test('the Prisma progress Adapter replays the same completion without a second t
   })
 
   assert.deepEqual(replay, first)
-  assert.equal(transactionCount, 1)
+  assert.equal(transactionCount, 2)
   assert.equal(createCount, 1)
   await assert.rejects(
     progress.complete({ ...command, durationMinutes: 13 }),
     (error: any) => error?.code === 'idempotency_conflict',
   )
-  assert.equal(transactionCount, 1)
+  assert.equal(transactionCount, 3)
   assert.equal(createCount, 1)
 })
 
@@ -237,7 +241,11 @@ test('the Prisma progress Adapter updates an existing completion authorized thro
     },
     projectCourse: { findFirst: async () => ({ courseId: 3 }) },
     studyRecord: {
-      findFirst: async () => ({ id: 91 }),
+      findFirst: async () => ({
+        id: 91,
+        durationMinutes: 12,
+        recordDate: new Date('2026-08-25T08:00:00.000Z'),
+      }),
       findMany: async () => [{ contentId: 21 }],
       create: async () => { throw new Error('must not create') },
       update: async (input: any) => { updates.push(input) },

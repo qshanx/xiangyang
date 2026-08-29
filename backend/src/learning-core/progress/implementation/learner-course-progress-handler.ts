@@ -20,7 +20,9 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
         learnerRef: command.actor.actorId,
         context: command.context,
         lessonRef: command.lessonRef,
-        durationMinutes: command.durationMinutes,
+        ...(command.durationMinutes === undefined ? {} : { durationMinutes: command.durationMinutes }),
+        ...(command.expectedLessonSourceVersion === undefined ? {} : { expectedLessonSourceVersion: command.expectedLessonSourceVersion }),
+        ...(command.expectedProgressVersion === undefined ? {} : { expectedProgressVersion: command.expectedProgressVersion }),
       })
       this.validateResult(command, result)
       return {
@@ -33,6 +35,8 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
         completion: result.completion,
         completedAt: result.completedAt,
         durationMinutes: result.durationMinutes,
+        lessonSourceVersion: result.lessonSourceVersion,
+        progressVersion: result.progressVersion,
         progress: {
           completedLessons: result.completedLessons,
           totalLessons: result.totalLessons,
@@ -55,8 +59,13 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
     if (!isCanonicalNumericLearningRef(command.lessonRef, 'lesson')) {
       throw new LearningCoreError('invalid_command', '课时引用格式错误')
     }
-    if (!Number.isInteger(command.durationMinutes) || command.durationMinutes <= 0) {
+    if (command.durationMinutes !== undefined && (!Number.isInteger(command.durationMinutes) || command.durationMinutes <= 0)) {
       throw new LearningCoreError('invalid_command', '学习时长必须是正整数分钟')
+    }
+    if ((command.expectedLessonSourceVersion === undefined) !== (command.expectedProgressVersion === undefined)
+      || (command.expectedLessonSourceVersion !== undefined && !this.isVersion(command.expectedLessonSourceVersion))
+      || (command.expectedProgressVersion !== undefined && !this.isVersion(command.expectedProgressVersion))) {
+      throw new LearningCoreError('invalid_command', '课时版本无效')
     }
     const context = command.context
     if (!context.requestId.trim()
@@ -77,13 +86,16 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
       || !isCanonicalNumericLearningRef(result.courseRef, 'course')
       || !Number.isInteger(result.stateVersion)
       || result.stateVersion <= 0
-      || (result.completion !== 'created' && result.completion !== 'updated')
+      || !['created', 'updated', 'already_completed'].includes(result.completion)
       || !this.isCanonicalIsoDate(result.completedAt)
-      || result.durationMinutes !== command.durationMinutes
+      || !Number.isInteger(result.durationMinutes) || result.durationMinutes <= 0
+      || (command.durationMinutes !== undefined && result.completion !== 'already_completed' && result.durationMinutes !== command.durationMinutes)
+      || !this.isVersion(result.lessonSourceVersion)
+      || !this.isVersion(result.progressVersion)
       || !this.isProgress(result.completedLessons, result.totalLessons)
       || (result.nextLessonRef !== undefined
         && !isCanonicalNumericLearningRef(result.nextLessonRef, 'lesson'))
-      || result.evidenceRefs.length === 0
+      || (result.completion !== 'already_completed' && result.evidenceRefs.length === 0)
       || !result.evidenceRefs.every(ref => (
         isCanonicalNumericLearningRef(ref, 'learning-evidence')
       ))) {
@@ -106,5 +118,9 @@ export class LearnerCourseProgressHandler implements LearnerCourseProgress {
   private isCanonicalIsoDate(value: string): boolean {
     const date = new Date(value)
     return !Number.isNaN(date.valueOf()) && date.toISOString() === value
+  }
+
+  private isVersion(value: string): boolean {
+    return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
   }
 }

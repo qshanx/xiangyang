@@ -11,6 +11,7 @@ import {
 } from '../implementation/learner-course-journey-reader'
 import { readLearnerCourseProjectAccess } from '../../implementation/learner-course-project-access'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import { createLessonProgressVersion, createLessonSourceVersion } from '../../implementation/lesson-source-version'
 
 type LearnerCourseJourneyStore = Pick<
   PrismaClient,
@@ -477,12 +478,16 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       select: {
         id: true,
         courseId: true,
+        parentId: true,
+        sortOrder: true,
+        type: true,
         title: true,
         content: true,
         lessonContent: true,
         durationMinutes: true,
+        updatedAt: true,
         parent: { select: { title: true } },
-        course: { select: { id: true, name: true, subjectId: true, gradeId: true } },
+        course: { select: { id: true, name: true, subjectId: true, gradeId: true, status: true } },
       },
     })
     if (!lesson) throw new LearnerCourseJourneyNotFound('lesson')
@@ -493,7 +498,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
 
     const allLessons = await this.store.chapter.findMany({
       where: { courseId: lesson.courseId, type: 'lesson' },
-      orderBy: [{ parentId: 'asc' }, { sortOrder: 'asc' }],
+      orderBy: [{ parentId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: { id: true, courseId: true, title: true },
     })
     const currentIndex = allLessons.findIndex(item => item.id === lessonId)
@@ -511,7 +516,10 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       select: { contentId: true },
     })
     const totalLessons = allLessons.length
-    const completedLessons = completedRecords.length
+    const completedLessonRefs = [...new Set(completedRecords.flatMap(record => (
+      record.contentId === null ? [] : [`lesson:${record.contentId}`]
+    )))]
+    const completedLessons = completedLessonRefs.length
     const previous = currentIndex > 0 ? allLessons[currentIndex - 1] : undefined
     const next = currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : undefined
 
@@ -525,6 +533,26 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
           ? this.buildLessonDisplayContent(lesson.lessonContent)
           : (lesson.content ?? ''),
         durationMinutes: lesson.durationMinutes || 15,
+        lessonSourceVersion: createLessonSourceVersion({
+          courseId: lesson.courseId,
+          courseStatus: lesson.course?.status ?? null,
+          lessonId: lesson.id,
+          lessonCourseId: lesson.courseId,
+          parentId: lesson.parentId,
+          sortOrder: lesson.sortOrder,
+          type: lesson.type,
+          title: lesson.title,
+          content: lesson.content,
+          lessonContent: lesson.lessonContent,
+          durationMinutes: lesson.durationMinutes,
+          updatedAt: lesson.updatedAt,
+        }),
+        progressVersion: createLessonProgressVersion({
+          learnerRef: actorRef,
+          courseRef: `course:${lesson.courseId}`,
+          lessonRefs: allLessons.map(item => `lesson:${item.id}`),
+          completedLessonRefs,
+        }),
         courseName: lesson.course?.name ?? '',
         chapterTitle: lesson.parent?.title ?? '',
         completed: Boolean(record),

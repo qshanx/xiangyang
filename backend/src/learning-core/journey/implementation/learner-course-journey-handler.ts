@@ -332,6 +332,8 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
       && typeof lesson.content === 'string'
       && Number.isInteger(lesson.durationMinutes)
       && lesson.durationMinutes > 0
+      && this.isVersion(lesson.lessonSourceVersion)
+      && this.isVersion(lesson.progressVersion)
       && this.isString(lesson.courseName)
       && this.isString(lesson.chapterTitle)
       && typeof lesson.completed === 'boolean'

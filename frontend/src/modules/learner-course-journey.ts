@@ -74,6 +74,8 @@ export type LearningLesson = Readonly<{
   title: string
   content: string
   durationMinutes: number
+  lessonSourceVersion: string
+  progressVersion: string
   courseName: string
   chapterTitle: string
   completed: boolean
@@ -159,10 +161,10 @@ export function decodeLearningCourse(value: unknown): LearningCourseDetail {
 export function decodeLearningLesson(value: unknown): LearningLesson {
   if (!record(value) || !exact(value, ['schemaVersion', 'lesson']) || value.schemaVersion !== 1 || !record(value.lesson)) throw new Error('learning_lesson_invalid')
   const lesson = value.lesson
-  const allowed = ['lessonRef', 'courseRef', 'title', 'content', 'durationMinutes', 'courseName', 'chapterTitle', 'completed', 'completedAt', 'progress', 'previousLesson', 'nextLesson']
-  if (Object.keys(lesson).some(key => !allowed.includes(key)) || !lessonRef(lesson.lessonRef) || !courseRef(lesson.courseRef) || !text(lesson.title) || typeof lesson.content !== 'string' || !positive(lesson.durationMinutes) || !text(lesson.courseName) || typeof lesson.chapterTitle !== 'string' || typeof lesson.completed !== 'boolean' || !record(lesson.progress) || !lessonProgress(lesson.progress)) throw new Error('learning_lesson_invalid')
+  const allowed = ['lessonRef', 'courseRef', 'title', 'content', 'durationMinutes', 'lessonSourceVersion', 'progressVersion', 'courseName', 'chapterTitle', 'completed', 'completedAt', 'progress', 'previousLesson', 'nextLesson']
+  if (Object.keys(lesson).some(key => !allowed.includes(key)) || !lessonRef(lesson.lessonRef) || !courseRef(lesson.courseRef) || !text(lesson.title) || typeof lesson.content !== 'string' || !positive(lesson.durationMinutes) || !version(lesson.lessonSourceVersion) || !version(lesson.progressVersion) || !text(lesson.courseName) || typeof lesson.chapterTitle !== 'string' || typeof lesson.completed !== 'boolean' || !record(lesson.progress) || !lessonProgress(lesson.progress)) throw new Error('learning_lesson_invalid')
   const next = lesson.nextLesson === undefined ? undefined : decodeNavigation(lesson.nextLesson)
-  return { lessonRef: lesson.lessonRef, courseRef: lesson.courseRef, title: lesson.title, content: lesson.content, durationMinutes: lesson.durationMinutes, courseName: lesson.courseName, chapterTitle: lesson.chapterTitle, completed: lesson.completed, progress: { totalLessons: lesson.progress.totalLessons, completedLessons: lesson.progress.completedLessons, percent: lesson.progress.percent }, ...(next ? { nextLesson: next } : {}) }
+  return { lessonRef: lesson.lessonRef, courseRef: lesson.courseRef, title: lesson.title, content: lesson.content, durationMinutes: lesson.durationMinutes, lessonSourceVersion: lesson.lessonSourceVersion, progressVersion: lesson.progressVersion, courseName: lesson.courseName, chapterTitle: lesson.chapterTitle, completed: lesson.completed, progress: { totalLessons: lesson.progress.totalLessons, completedLessons: lesson.progress.completedLessons, percent: lesson.progress.percent }, ...(next ? { nextLesson: next } : {}) }
 }
 
 function decodeCourseBrowseItem(value: unknown): LearningCourseBrowseItem {

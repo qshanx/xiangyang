@@ -1,5 +1,5 @@
 import request from './request'
-import { requireLearningRef, unwrapLearnerCourseJourneyEnvelope } from '@/modules/learner-course-journey'
+import { requireLearningRef, unwrapLearnerCourseJourneyEnvelope, type LearningLesson } from '@/modules/learner-course-journey'
 
 export type LearningCourseBrowseQuery = Readonly<{
   limit?: number
@@ -25,14 +25,21 @@ export const learnerCourseJourneyApi = {
     const canonicalLessonRef = requireLearningRef(lessonRef, 'lesson')
     return unwrapLearnerCourseJourneyEnvelope(await request.get(`/student/learning-lessons/${encodeURIComponent(canonicalLessonRef)}`, { signal }))
   },
-  async complete(lessonRef: string, idempotencyKey: string, signal?: AbortSignal) {
-    const canonicalLessonRef = requireLearningRef(lessonRef, 'lesson')
-    return unwrapLearnerCourseJourneyEnvelope(await request.post(`/student/learning-lessons/${encodeURIComponent(canonicalLessonRef)}/complete`, { schemaVersion: 1 }, {
+  async complete(lesson: Pick<LearningLesson, 'lessonRef' | 'lessonSourceVersion' | 'progressVersion'>, idempotencyKey: string, signal?: AbortSignal) {
+    const canonicalLessonRef = requireLearningRef(lesson.lessonRef, 'lesson')
+    if (!isVersion(lesson.lessonSourceVersion) || !isVersion(lesson.progressVersion)) throw new Error('learning_lesson_version_invalid')
+    return unwrapLearnerCourseJourneyEnvelope(await request.post(`/student/learning-lessons/${encodeURIComponent(canonicalLessonRef)}/complete`, {
+      schemaVersion: 1,
+      expectedLessonSourceVersion: lesson.lessonSourceVersion,
+      expectedProgressVersion: lesson.progressVersion,
+    }, {
       signal,
       headers: { 'Idempotency-Key': idempotencyKey },
     }))
   },
 }
+
+function isVersion(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 
 function normalizeBrowseQuery(query: LearningCourseBrowseQuery): Record<string, string | number> {
   const limit = query.limit ?? 20

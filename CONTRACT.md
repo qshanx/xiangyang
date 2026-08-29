@@ -69,8 +69,8 @@
 | GET | `/learning-entry` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
 | GET | `/learning-courses?limit=&cursor=&status=&subjectRef=&keyword=` | query 仅可选 `limit`（1–50，默认 20）、不透明 `cursor`、`not_started \| in_progress \| completed`、规范 `subject:<id>` 和 trim 后 1–50 字符的 `keyword`；无 body | 仅 `activeRole=student`；经同一 `LearnerCourseJourney.read({ view: 'courses' })` 返回 `{ schemaVersion, asOf, browseVersion, items, nextCursor }`。items 只含稳定课程/学科/年级/下一课时引用、进度与安全展示名，不暴露 `projectRef` 或数字主键；cursor 绑定学生和标准化筛选，篡改为 400 `learning_course_cursor_invalid`，授权、目录或进度变化为 409 `learning_course_cursor_stale` |
 | GET | `/learning-courses/:courseRef` | 规范 `course:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
-| GET | `/learning-lessons/:lessonRef` | 规范 `lesson:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度和导航的安全投影 |
-| POST | `/learning-lessons/:lessonRef/complete` | 严格 `{ schemaVersion: 1 }`；可传 `Idempotency-Key` 与追踪头 | 仅 `activeRole=student`；服务端以 15 分钟的当前过渡 policy 调用 `LearnerCourseProgress.complete`，返回安全进度结果；不接受客户端课程或时长，也不暴露证据引用 |
+| GET | `/learning-lessons/:lessonRef` | 规范 `lesson:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回课时、进度、导航，以及完成命令所需的 `lessonSourceVersion`/`progressVersion` 安全投影 |
+| POST | `/learning-lessons/:lessonRef/complete` | 严格 `{ schemaVersion: 1, expectedLessonSourceVersion, expectedProgressVersion }`，两版本均为 64 位小写 hex；必须传 `Idempotency-Key` | 仅 `activeRole=student`；服务端按课时 owner 时长 policy 完成。来源或进度版本冲突为 409；首次完成唯一，同键重放与已完成快照稳定；不接受客户端课程、项目或时长，也不暴露证据引用 |
 | GET | `/courses` | 无 body | 仅认证学生本人；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回旧课程列表 JSON |
 | GET | `/courses/:id` | 正整数课程 ID | 经 `LearnerCourseJourney.read({ view: 'course' })` 返回旧课程/章节 JSON；缺失与越权统一不暴露存在性 |
 | GET | `/lessons/:id` | 正整数课时 ID | 经 `LearnerCourseJourney.read({ view: 'lesson' })` 返回旧课时、进度和前后导航 JSON |
