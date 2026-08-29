@@ -4,11 +4,44 @@ export type LearnerCourseSummary = {
   name: string
   subject: string
   grade: string
+  /** Present on production reads; older compatibility fixtures may omit it. */
+  subjectRef?: string
+  gradeRef?: string
   totalLessons: number
   completedLessons: number
   progress: number
   lastStudy?: string
+  lastCompletedAt?: string
+  nextLessonRef?: string
+  nextLessonTitle?: string
+  /** Opaque Journey-owned catalog fence used only while building a browse version. */
+  catalogVersion?: string
   receivedAt?: string
+}
+
+export type LearnerCourseBrowseStatus = 'not_started' | 'in_progress' | 'completed'
+
+export type LearnerCourseBrowseItem = {
+  courseRef: string
+  safeTitle: string
+  subjectRef: string
+  safeSubjectName: string
+  gradeRef: string | null
+  safeGradeName: string | null
+  completedLessons: number
+  totalLessons: number
+  progressPercent: number
+  lastCompletedAt: string | null
+  nextLessonRef: string | null
+  nextLessonTitle: string | null
+}
+
+export type LearnerCoursePage = {
+  schemaVersion: 1
+  asOf: string
+  browseVersion: string
+  items: LearnerCourseBrowseItem[]
+  nextCursor: string | null
 }
 
 export type LearnerCourseUnit = {
@@ -67,6 +100,12 @@ export type LearnerLessonDetail = {
 export type LearnerCoursesQuery = {
   view: 'courses'
   actorRef: string
+  /** Omitted by legacy readers; canonical callers receive a bounded page. */
+  limit?: number
+  cursor?: string
+  status?: LearnerCourseBrowseStatus
+  subjectRef?: string
+  keyword?: string
 }
 
 export type LearnerCourseQuery = {
@@ -95,6 +134,8 @@ export type LearnerCourseJourneyQuery =
 export type LearnerCoursesResult = {
   view: 'courses'
   courses: LearnerCourseSummary[]
+  /** Bounded canonical browse data. Legacy callers continue to use `courses`. */
+  page?: LearnerCoursePage
 }
 
 export type LearnerCourseResult = {

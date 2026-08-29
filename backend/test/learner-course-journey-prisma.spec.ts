@@ -56,8 +56,8 @@ test('the Prisma journey Adapter hides assignments, catalog joins and learner pr
           id: 3,
           name: '七年级数学',
           status: 1,
-          grade: { name: '七年级' },
-          subject: { name: '数学' },
+          grade: { id: 2, name: '七年级' },
+          subject: { id: 1, name: '数学' },
         }]
       },
     },
@@ -84,21 +84,23 @@ test('the Prisma journey Adapter hides assignments, catalog joins and learner pr
 
   const result = await journey.read({ view: 'courses', actorRef: 'student:8' })
 
-  assert.deepEqual(result, {
-    view: 'courses',
-    courses: [{
+  assert.equal(result.view, 'courses')
+  assert.match(result.courses[0].catalogVersion || '', /^[a-f0-9]{64}$/)
+  assert.deepEqual(result.courses.map(({ catalogVersion: _catalogVersion, ...course }) => course), [{
       courseRef: 'course:3',
       projectRef: 'project:5',
       name: '七年级数学',
       subject: '数学',
       grade: '七年级',
+      subjectRef: 'subject:1',
+      gradeRef: 'grade:2',
       totalLessons: 2,
       completedLessons: 1,
       progress: 50,
       lastStudy: '2026-08-24',
+      lastCompletedAt: '2026-08-24T08:30:00.000Z',
       receivedAt: '2026-08-20T00:00:00.000Z',
-    }],
-  })
+  }])
   assert.equal(queries.some(entry => entry.model === 'projectStudent'), true)
   assert.equal(queries.some(entry => entry.model === 'projectCourse'), true)
   assert.equal(queries.some(entry => entry.model === 'studyRecord'), true)
@@ -120,8 +122,8 @@ test('the Prisma journey Adapter includes courses assigned through an active cla
         id: 4,
         name: '八年级物理',
         status: 1,
-        grade: { name: '八年级' },
-        subject: { name: '物理' },
+        grade: { id: 3, name: '八年级' },
+        subject: { id: 2, name: '物理' },
       }],
     },
     studyRecord: { findMany: async () => [] },
@@ -131,20 +133,21 @@ test('the Prisma journey Adapter includes courses assigned through an active cla
 
   const result = await journey.read({ view: 'courses', actorRef: 'student:8' })
 
-  assert.deepEqual(result, {
-    view: 'courses',
-    courses: [{
+  assert.equal(result.view, 'courses')
+  assert.match(result.courses[0].catalogVersion || '', /^[a-f0-9]{64}$/)
+  assert.deepEqual(result.courses.map(({ catalogVersion: _catalogVersion, ...course }) => course), [{
       courseRef: 'course:4',
       projectRef: 'project:6',
       name: '八年级物理',
       subject: '物理',
       grade: '八年级',
+      subjectRef: 'subject:2',
+      gradeRef: 'grade:3',
       totalLessons: 1,
       completedLessons: 0,
       progress: 0,
       receivedAt: '2026-08-21T00:00:00.000Z',
-    }],
-  })
+  }])
 })
 
 test('the Prisma journey Adapter exposes one authorized continuation with progress and opaque versions', async () => {

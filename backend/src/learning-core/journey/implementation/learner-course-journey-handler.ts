@@ -1,4 +1,6 @@
 import type {
+  LearnerCourseBrowseItem,
+  LearnerCourseBrowseStatus,
   LearnerCourseJourney,
   LearnerCourseContinuationQuery,
   LearnerCourseContinuationResult,
@@ -11,6 +13,7 @@ import type {
   LearnerLessonQuery,
   LearnerLessonResult,
 } from '../public/v1'
+import { createHash } from 'node:crypto'
 import {
   LearnerCourseJourneyNotFound,
   type LearnerCourseJourneyReader,
@@ -19,9 +22,22 @@ import {
 import { LearningCoreError } from '../../public/v1/errors'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { LearnerCourseGoalSource } from './learner-course-goal-source'
+import { LearnerCourseBrowseCursor } from './learner-course-browse-cursor'
+
+type NormalizedBrowse = {
+  limit: number
+  cursor?: string
+  status: LearnerCourseBrowseStatus | null
+  subjectRef: string | null
+  keyword: string | null
+}
 
 export class LearnerCourseJourneyHandler implements LearnerCourseJourney, LearnerCourseGoalSource {
-  constructor(private readonly reader: LearnerCourseJourneyReader) {}
+  constructor(
+    private readonly reader: LearnerCourseJourneyReader,
+    private readonly browseCursor = new LearnerCourseBrowseCursor(process.env.LEARNER_COURSE_BROWSE_CURSOR_SECRET),
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   read(query: LearnerCoursesQuery): Promise<LearnerCoursesResult>
   read(query: LearnerCourseQuery): Promise<LearnerCourseResult>
@@ -39,9 +55,13 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
       && !isCanonicalNumericLearningRef(query.lessonRef, 'lesson')) {
       throw new LearningCoreError('invalid_command', '无效的课时引用')
     }
+    const browse = query.view === 'courses' ? this.normalizeBrowse(query) : null
     try {
-      const result = await this.reader.read(query)
+      const result = await this.reader.read(browse ? { view: 'courses', actorRef: query.actorRef } : query)
       if (!this.isValidResult(query, result)) throw new Error('invalid journey result')
+      if (browse && result.view === 'courses') {
+        return { ...result, page: this.toBrowsePage(query.actorRef, result.courses, browse) }
+      }
       return result
     } catch (error) {
       if (error instanceof LearnerCourseJourneyNotFound) {
@@ -50,8 +70,144 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
           error.resource === 'course' ? '课程不存在' : '课时不存在',
         )
       }
+      if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '课程旅程暂时不可用')
     }
+  }
+
+  private normalizeBrowse(query: LearnerCoursesQuery): NormalizedBrowse | null {
+    const requested = query.limit !== undefined
+      || query.cursor !== undefined
+      || query.status !== undefined
+      || query.subjectRef !== undefined
+      || query.keyword !== undefined
+    if (!requested) return null
+    const limit = query.limit ?? 20
+    const status = query.status ?? null
+    const subjectRef = query.subjectRef ?? null
+    const keyword = query.keyword === undefined ? null : query.keyword.trim()
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50
+      || (status !== null && !['not_started', 'in_progress', 'completed'].includes(status))
+      || (subjectRef !== null && !isCanonicalNumericLearningRef(subjectRef, 'subject'))
+      || (keyword !== null && (keyword.length < 1 || keyword.length > 50))
+      || (query.cursor !== undefined && (typeof query.cursor !== 'string' || query.cursor.length < 1 || query.cursor.length > 4096))) {
+      throw new LearningCoreError('invalid_command', '课程浏览筛选条件无效', {
+        errorCode: 'learning_course_filter_invalid',
+      })
+    }
+    return { limit, ...(query.cursor ? { cursor: query.cursor } : {}), status, subjectRef, keyword }
+  }
+
+  private toBrowsePage(
+    actorRef: string,
+    courses: LearnerCoursesResult['courses'],
+    browse: NormalizedBrowse,
+  ) {
+    const binding = {
+      actorRef,
+      limit: browse.limit,
+      status: browse.status,
+      subjectRef: browse.subjectRef,
+      keyword: browse.keyword,
+    }
+    const cursor = browse.cursor ? this.browseCursor.open(browse.cursor, binding) : undefined
+    const distinct = new Map<string, LearnerCourseBrowseItem>()
+    for (const course of courses) {
+      if (!course.subjectRef || !isCanonicalNumericLearningRef(course.subjectRef, 'subject')) {
+        throw new Error('missing_course_subject_ref')
+      }
+      if (course.gradeRef !== undefined && !isCanonicalNumericLearningRef(course.gradeRef, 'grade')) {
+        throw new Error('invalid_course_grade_ref')
+      }
+      if (course.nextLessonRef !== undefined && !isCanonicalNumericLearningRef(course.nextLessonRef, 'lesson')) {
+        throw new Error('invalid_course_next_lesson_ref')
+      }
+      if ((course.nextLessonRef === undefined) !== (course.nextLessonTitle === undefined)) {
+        throw new Error('invalid_course_next_lesson')
+      }
+      if (!distinct.has(course.courseRef)) {
+        distinct.set(course.courseRef, {
+          courseRef: course.courseRef,
+          safeTitle: course.name,
+          subjectRef: course.subjectRef,
+          safeSubjectName: course.subject,
+          gradeRef: course.gradeRef ?? null,
+          safeGradeName: course.grade || null,
+          completedLessons: course.completedLessons,
+          totalLessons: course.totalLessons,
+          progressPercent: course.progress,
+          lastCompletedAt: course.lastCompletedAt ?? null,
+          nextLessonRef: course.nextLessonRef ?? null,
+          nextLessonTitle: course.nextLessonTitle ?? null,
+        })
+      }
+    }
+    const normalizedKeyword = browse.keyword?.normalize('NFKC').toLocaleLowerCase('zh-CN')
+    const items = [...distinct.values()]
+      .filter(item => browse.status === null || this.matchesStatus(item, browse.status))
+      .filter(item => browse.subjectRef === null || item.subjectRef === browse.subjectRef)
+      .filter(item => normalizedKeyword === undefined || this.matchesKeyword(item, normalizedKeyword))
+      .sort((left, right) => {
+        if (left.lastCompletedAt !== right.lastCompletedAt) {
+          if (left.lastCompletedAt === null) return 1
+          if (right.lastCompletedAt === null) return -1
+          return right.lastCompletedAt.localeCompare(left.lastCompletedAt)
+        }
+        return left.courseRef.localeCompare(right.courseRef)
+      })
+    const browseVersion = this.createBrowseVersion(binding, items, courses)
+    if (cursor && cursor.browseVersion !== browseVersion) {
+      throw new LearningCoreError('invalid_state', '课程浏览版本已变化，请刷新列表', {
+        errorCode: 'learning_course_cursor_stale',
+      })
+    }
+    const position = cursor?.position ?? 0
+    if (position > items.length) {
+      throw new LearningCoreError('invalid_command', '课程浏览游标无效', {
+        errorCode: 'learning_course_cursor_invalid',
+      })
+    }
+    const pageItems = items.slice(position, position + browse.limit)
+    const nextPosition = position + pageItems.length
+    const asOf = cursor?.asOf ?? this.now().toISOString()
+    return {
+      schemaVersion: 1 as const,
+      asOf,
+      browseVersion,
+      items: pageItems,
+      nextCursor: nextPosition < items.length
+        ? this.browseCursor.seal({ schemaVersion: 1, ...binding, asOf, browseVersion, position: nextPosition })
+        : null,
+    }
+  }
+
+  private matchesStatus(item: LearnerCourseBrowseItem, status: LearnerCourseBrowseStatus): boolean {
+    if (status === 'not_started') return item.completedLessons === 0 && item.totalLessons > 0
+    if (status === 'in_progress') return item.completedLessons > 0 && item.completedLessons < item.totalLessons
+    return item.totalLessons > 0 && item.completedLessons === item.totalLessons
+  }
+
+  private matchesKeyword(item: LearnerCourseBrowseItem, keyword: string): boolean {
+    return item.safeTitle.normalize('NFKC').toLocaleLowerCase('zh-CN').includes(keyword)
+      || item.safeSubjectName.normalize('NFKC').toLocaleLowerCase('zh-CN').includes(keyword)
+  }
+
+  private createBrowseVersion(binding: {
+    actorRef: string
+    limit: number
+    status: LearnerCourseBrowseStatus | null
+    subjectRef: string | null
+    keyword: string | null
+  }, items: LearnerCourseBrowseItem[], courses: LearnerCoursesResult['courses']): string {
+    const sources = courses
+      .map(course => ({
+        courseRef: course.courseRef,
+        projectRef: course.projectRef,
+        receivedAt: course.receivedAt ?? null,
+        catalogVersion: course.catalogVersion ?? null,
+      }))
+      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    return createHash('sha256').update(JSON.stringify({ schemaVersion: 1, binding, items, sources })).digest('hex')
   }
 
   async readGoalSource(request: { actorRef: string; lessonRef: string }): Promise<LearnerCourseGoalSourceSnapshot> {
@@ -109,7 +265,17 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
             course.completedLessons,
             course.progress,
           )
+          && (course.subjectRef === undefined
+            || isCanonicalNumericLearningRef(course.subjectRef, 'subject'))
+          && (course.gradeRef === undefined
+            || isCanonicalNumericLearningRef(course.gradeRef, 'grade'))
           && (course.lastStudy === undefined || this.isDateOnly(course.lastStudy))
+          && (course.lastCompletedAt === undefined || this.isCanonicalIsoDate(course.lastCompletedAt))
+          && (course.nextLessonRef === undefined
+            || isCanonicalNumericLearningRef(course.nextLessonRef, 'lesson'))
+          && ((course.nextLessonRef === undefined) === (course.nextLessonTitle === undefined))
+          && (course.nextLessonTitle === undefined || this.isText(course.nextLessonTitle))
+          && (course.catalogVersion === undefined || this.isVersion(course.catalogVersion))
           && (course.receivedAt === undefined || this.isCanonicalIsoDate(course.receivedAt))
         ))
     }

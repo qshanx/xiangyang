@@ -30,7 +30,7 @@ LearningProjection 的 `guardian_wrong_question_summary` 在 LearningAccess 授�
 
 认证会话现在绑定一个服务端确认的 `activeRole`。access/refresh Token 分别固定为 `type=access`/`type=refresh`，每请求 `JwtStrategy` 只接受 access；角色端全局 Guard 与前端启动恢复共同保证当前请求只有一个角色及其权限。切换开始进入前端 session transition：Axios 请求拦截器在本地拒绝所有普通 HTTP 请求，不附带旧 Token；当前 Token 只允许完成 `/auth/active-role` 切换请求。仅对应切换响应能原子写入新双 Token、解除 transition 并推进新 epoch。401、登出或切换失败才清空会话，旧请求不得回填凭据或角色页面数据；`availableRoles` 只用于发起切换，不能替代当前授权。普通学生注册在一个用户上写入 `student + parent` 两条角色，默认以学生角色登录；切换角色必须调用 `/auth/active-role` 重新签发双 Token。共享账号的家长视角由 LearningAccess 识别同一用户的 `parent:<id> → student:<id>`，返回 `accessMode=shared_self` 且只给 `guardian_summary`，完全不创建或读取亲子关系记录；前端只显示本人摘要，不显示选择或绑定孩子控件。既有独立家长仍以 `accessMode=guardian_binding` 使用有效关系和多孩清单。详见 ADR-0012。
 
-根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程列表、课程详情和课时详情的授权、目录、进度、内容与跨章导航；Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。学生自主学习已由 `/api/student/learning-entry`、`learning-courses`、`learning-lessons` 及完成命令使用稳定引用与 `activeRole=student` 接入两者；当前 canonical 完成 body 不含客户端时长，Adapter 仅按服务端 15 分钟过渡 policy 调用核心。旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 仍停留在旧学生 HTTP Adapter，未删除，待兼容调用观察后另票退役。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
+根 `public/v1` 同时导出 LearnerCourseJourney、LearnerCourseProgress 及 token。Journey 已接管学生本人课程浏览、课程详情和课时详情的授权、目录、进度、内容与跨章导航：canonical 课程浏览由同一 `read({ view: 'courses' })` 在 Handler 内去重、过滤、按最近完成时间和课程引用排序，并用绑定学生/筛选/版本的 opaque cursor 有界续页；Prisma 的项目、班级、课程与学习记录关系仍不出 Module。Progress 通过一个 `complete` 行为接管课时完成、本人授权、并发串行、幂等、进度与 `lesson_completed` 证据事务。学生自主学习已由 `/api/student/learning-entry`、`learning-courses`、`learning-lessons` 及完成命令使用稳定引用与 `activeRole=student` 接入两者；当前 canonical 完成 body 不含客户端时长，Adapter 仅按服务端 15 分钟过渡 policy 调用核心。旧数字 ID、`courseId` 兼容入参与 `0 | 1 isFree` 仍停留在旧学生 HTTP Adapter，未删除，待兼容调用观察后另票退役。两个 Module 均由 `LearningCoreNestModule` 直接装配，未来 Module 不经角色 HTTP 即可调用。
 
 `ContentSupply` 现也由 `LearningCoreNestModule` 直接导出 `CONTENT_SUPPLY`；它的 RAG 依赖由 `RagModule` 内部显式组装，不依赖 AppModule 的装配顺序。学生 V2 和未来 Module 只依赖根公共入口与核心 Nest Module，不知道内容模块的物理路径。
 
@@ -243,7 +243,7 @@ flowchart LR
     HTTP --> CANONICAL["稳定 refs + 白名单安全 DTO"]
 ```
 
-`read` 以 `view: courses | course | lesson` 表达三种读取，公共边界只接受 `student:<id>` 和稳定课程/课时引用。Prisma Reader 内部统一直接项目与活跃班级项目授权，组装目录、进度、课时内容和前后导航。缺失与越权详情都映射为 `not_found`，不暴露课程存在性。自主学习 canonical Adapter 只接受 `activeRole=student`、稳定引用并白名单输出；数字 ID 的旧 `/student/courses*`、`/student/lessons/:id` 继续兼容，家长和教师不直接获取原始课时内容。
+`read` 以 `view: courses | course | lesson | continuation` 表达读取；课程浏览的可选 `limit/cursor/status/subjectRef/keyword` 仍是同一个 Journey 用例，不形成第二个课程 Repository。公共边界只接受 `student:<id>` 和稳定课程/课时引用。Prisma Reader 内部统一直接项目与活跃班级项目授权，组装目录、进度、课时内容和前后导航。课程浏览的 cursor 只由 Journey 签发，绑定学生、标准化筛选、首屏 `asOf`、版本与续位；续页重新读取当前授权和版本，变化失败关闭为 stale，撤权课程静默排除。缺失与越权详情都映射为 `not_found`，不暴露课程存在性。自主学习 canonical Adapter 只接受 `activeRole=student`、稳定引用并白名单输出；数字 ID 的旧 `/student/courses*`、`/student/lessons/:id` 继续兼容，家长和教师不直接获取原始课时内容。
 
 ### 课时完成写侧
 

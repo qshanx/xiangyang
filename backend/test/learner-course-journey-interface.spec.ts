@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { InMemoryLearnerCourseJourneyReader } from '../src/learning-core/journey/adapters/in-memory-learner-course-journey-reader'
 import { LearnerCourseJourneyHandler } from '../src/learning-core/journey/implementation/learner-course-journey-handler'
+import { LearnerCourseBrowseCursor } from '../src/learning-core/journey/implementation/learner-course-browse-cursor'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
 test('a future Module reads one learner course journey through stable references', async () => {
@@ -65,6 +66,99 @@ test('the learner course journey rejects non-student and malformed actors before
     )
   }
   assert.equal(reads, 0)
+})
+
+test('the course browse cursor fails closed without a configured 32-byte secret and round-trips with one', () => {
+  const payload = {
+    schemaVersion: 1 as const,
+    actorRef: 'student:8',
+    limit: 20,
+    status: null,
+    subjectRef: null,
+    keyword: null,
+    asOf: '2026-08-30T00:00:00.000Z',
+    browseVersion: 'a'.repeat(64),
+    position: 20,
+  }
+  const binding = {
+    actorRef: payload.actorRef,
+    limit: payload.limit,
+    status: payload.status,
+    subjectRef: payload.subjectRef,
+    keyword: payload.keyword,
+  }
+  for (const cursor of [
+    new LearnerCourseBrowseCursor(undefined),
+    new LearnerCourseBrowseCursor('too-short'),
+  ]) {
+    assert.throws(
+      () => cursor.seal(payload),
+      (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+    )
+    assert.throws(
+      () => cursor.open('not-a-cursor', binding),
+      (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
+    )
+  }
+  const stable = new LearnerCourseBrowseCursor('x'.repeat(32))
+  assert.deepEqual(stable.open(stable.seal(payload), binding), payload)
+})
+
+test('the course browser binds a stable bounded cursor to one learner and detected source version', async () => {
+  let courses = [
+    {
+      courseRef: 'course:2', projectRef: 'project:5', name: '数学基础', subject: '数学', grade: '七年级', subjectRef: 'subject:1', gradeRef: 'grade:2',
+      totalLessons: 2, completedLessons: 0, progress: 0, nextLessonRef: 'lesson:21', nextLessonTitle: '整数',
+    },
+    {
+      courseRef: 'course:3', projectRef: 'project:5', name: '数学进阶', subject: '数学', grade: '七年级', subjectRef: 'subject:1', gradeRef: 'grade:2',
+      totalLessons: 2, completedLessons: 1, progress: 50, lastCompletedAt: '2026-08-29T08:00:00.000Z', nextLessonRef: 'lesson:31', nextLessonTitle: '方程',
+    },
+    {
+      courseRef: 'course:3', projectRef: 'project:6', name: '数学进阶', subject: '数学', grade: '七年级', subjectRef: 'subject:1', gradeRef: 'grade:2',
+      totalLessons: 2, completedLessons: 1, progress: 50, lastCompletedAt: '2026-08-29T08:00:00.000Z', nextLessonRef: 'lesson:31', nextLessonTitle: '方程',
+    },
+  ]
+  const journey = new LearnerCourseJourneyHandler({
+    read: async () => ({ view: 'courses', courses }),
+  }, new LearnerCourseBrowseCursor('x'.repeat(32)), () => new Date('2026-08-30T00:00:00.000Z'))
+
+  const first = await journey.read({
+    view: 'courses', actorRef: 'student:8', limit: 1, subjectRef: 'subject:1', keyword: ' 数学 ',
+  })
+  assert.equal(first.page?.items.length, 1)
+  assert.equal(first.page?.items[0].courseRef, 'course:3')
+  assert.equal(first.page?.nextCursor === null, false)
+  assert.equal(first.page?.asOf, '2026-08-30T00:00:00.000Z')
+  const cursor = first.page?.nextCursor
+  if (typeof cursor !== 'string') throw new Error('expected next cursor')
+
+  const second = await journey.read({
+    view: 'courses', actorRef: 'student:8', limit: 1, subjectRef: 'subject:1', keyword: '数学', cursor,
+  })
+  assert.equal(second.page?.items[0].courseRef, 'course:2')
+  assert.equal(second.page?.nextCursor, null)
+
+  await assert.rejects(
+    () => journey.read({
+      view: 'courses', actorRef: 'student:8', limit: 1, subjectRef: 'subject:1', cursor: `${cursor}x`,
+    }),
+    (error: unknown) => error instanceof LearningCoreError
+      && error.code === 'invalid_command'
+      && error.details?.errorCode === 'learning_course_cursor_invalid',
+  )
+
+  courses = courses.map(course => course.courseRef === 'course:2'
+    ? { ...course, completedLessons: 1, progress: 50, lastCompletedAt: '2026-08-30T09:00:00.000Z' }
+    : course)
+  await assert.rejects(
+    () => journey.read({
+      view: 'courses', actorRef: 'student:8', limit: 1, subjectRef: 'subject:1', keyword: '数学', cursor,
+    }),
+    (error: unknown) => error instanceof LearningCoreError
+      && error.code === 'invalid_state'
+      && error.details?.errorCode === 'learning_course_cursor_stale',
+  )
 })
 
 test('the learner course journey closes dependency failures behind one stable error', async () => {
