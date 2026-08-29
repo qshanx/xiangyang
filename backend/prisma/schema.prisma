@@ -2294,6 +2294,21 @@ model GuardianFamilyAgreementPageSnapshotItem {
   @@map("guardian_family_agreement_page_snapshot_items")
 }
 
+/// GuardianGuidance 私有缓存：只保存严格三键建议，不持久化投影、提示词或原始学习事实。
+model GuardianGuidanceCache {
+  id                  Int      @id @default(autoincrement())
+  guardianId          Int      @map("guardian_id")
+  learnerId           Int      @map("learner_id")
+  inputVersion        String   @map("input_version") @db.Char(64)
+  focus               String   @db.VarChar(200)
+  supportAction       String   @map("support_action") @db.VarChar(200)
+  communicationScript String?  @map("communication_script") @db.VarChar(300)
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@unique([guardianId, learnerId, inputVersion], map: "guardian_guidance_cache_input_version_key")
+  @@map("guardian_guidance_cache")
+}
+
 /// 学生只能从当日已验证行动候选中选择；快照保留原领域 target，禁止自由文本目标。
 model StudentPlanChoice {
   id                 Int      @id @default(autoincrement())
