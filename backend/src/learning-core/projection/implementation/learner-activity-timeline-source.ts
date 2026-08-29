@@ -45,8 +45,14 @@ export class LearnerActivityTimelineSource {
     return { timezone: requestDay.timezone, items }
   }
 
-  async readCalendar(input: { learnerRef: `student:${number}`; month: string }) {
+  async readCalendar(input: { learnerRef: `student:${number}`; month: string; occurredAt?: string }) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) throw new LearningCoreError('invalid_command', '学习足迹月份无效')
+    const occurredAt = input.occurredAt ?? this.now()
+    if (!this.instant(occurredAt)) throw new LearningCoreError('invalid_command', '学习足迹查询时间无效')
+    const currentDay = await this.calendar.localDate({ learnerRef: input.learnerRef, occurredAt })
+    if (!this.localDate(currentDay.localDate) || !this.timezone(currentDay.timezone)) throw new LearningCoreError('dependency_unavailable', '学习足迹日期策略无效')
+    const monthDistance = this.monthIndex(currentDay.localDate.slice(0, 7)) - this.monthIndex(input.month)
+    if (monthDistance < 0 || monthDistance > 24) throw new LearningCoreError('invalid_command', '学习足迹月份超出范围')
     const range = await this.calendar.month({ yearMonth: input.month })
     if (!this.timezone(range.timezone) || !this.instant(range.periodStart) || !this.instant(range.periodEnd) || !this.localDate(range.localStart) || !this.localDate(range.localEnd) || range.localStart.slice(0, 7) !== input.month || range.localEnd.slice(0, 7) !== input.month || !Number.isSafeInteger(range.localDayCount) || range.localDayCount < 28 || range.localDayCount > 31 || !Array.isArray(range.localDates) || range.localDates.length !== range.localDayCount || range.localDates.some((localDate, index) => !this.localDate(localDate) || localDate.slice(0, 7) !== input.month || (index > 0 && range.localDates[index - 1] >= localDate))) {
       throw new LearningCoreError('dependency_unavailable', '学习足迹月份策略无效')
@@ -189,6 +195,7 @@ export class LearnerActivityTimelineSource {
 
   private instant(value: unknown): value is string { const time = typeof value === 'string' ? Date.parse(value) : NaN; return Number.isFinite(time) && new Date(time).toISOString() === value }
   private localDate(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(value) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value }
+  private monthIndex(value: string): number { return Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1 }
   private timezone(value: unknown): value is string { return typeof value === 'string' && value.length > 0 && value.length <= 100 }
   private canonicalReference(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
   private nonBlank(value: unknown, max: number): value is string { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
