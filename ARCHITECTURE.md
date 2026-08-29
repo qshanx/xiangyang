@@ -44,12 +44,13 @@ Learning Core 内部的数字稳定引用统一由纯 `canonical-learning-ref` M
 
 ### 已实现：AI 教练结构化学习轮次（#70）
 
-`LearningUnit` 内部的 `LearningRoundHandler` 已拥有自主课时轮次、目标版本和命令收据；它只组合三个私有窄 capability：`LearnerCourseJourney` 的本人课时资格/撤权复核、`ContentSupply` 的教材修订引用，以及 Teaching Administration 的正式知识点目录。轮次不读取角色 HTTP、不复制课程/教材/任务状态，也不写聊天消息、`LearningEvidence`、Outbox 或 `StudyTasksDaily`。
+`LearningUnit` 内部的 `LearningRoundHandler` 已拥有自主课时轮次、目标版本、固定三题快照与命令收据；它只组合四个私有窄 capability：`LearnerCourseJourney` 的本人课时资格/撤权复核、`ContentSupply` 的教材修订引用、Teaching Administration 的正式知识点目录，以及 Content 内部的 round-only 题目选择。round 只保存私有题面/判分快照和 claim，不读取角色 HTTP、不复制课程/教材/任务状态，也不直接写聊天消息、`LearningEvidence`、Outbox 或 `StudyTasksDaily`；既有 MicroAssessment 和 Intervention 仍是各自唯一 writer。
 
-- 只读 preview 不写库；学生带 preview 的 `goalVersion` 明确 `start` 后才创建/恢复 `active` 轮次。状态仅为 `active | paused | completed`，当前实现阶段固定 `explanation`，完整后续路径仅作为不可变目标契约 `explanation → micro_assessment → teachback → spaced_retest` 返回。
+- 只读 preview 不写库；学生带 preview 的 `goalVersion` 明确 `start` 后才创建/恢复 `active` 轮次。状态为 `active | paused | completed`；阶段为 `explanation | micro_assessment | teachback | completed`，路径固定为 `explanation → micro_assessment → teachback → spaced_retest`。开始时 Content 私有 selection owner 返回三题，LearningRound 将安全题面与私有判分快照同 round 保存；学生只读取安全题面、提交 opaque selection 和固定顺序答案。
 - `learning_rounds` 与 `learning_round_command_receipts` 为追加 migration；按 learner 的 PostgreSQL advisory lock、部分唯一 active index、目标唯一键和 `(learner,idempotencyKey)` 收据共同保证同一学生至多一个 active、同键重放或稳定冲突。开始/暂停/恢复均先复核授权和目标/round version；切换或恢复另一轮必须显式 `confirmSwitch`，旧 active 只会被暂停。
-- 轮次目标只允许当前学生的已授权课时和一个既有正式知识点。已持久化轮次（包括 receipt replay）每次都先复核绑定：绑定课时来源已缺失为 `not_found`，撤权为不泄露 owner 细节的 `forbidden`；已绑定课时的教材、目录成员、正式知识点或任一目标版本事实消失/修订为 `invalid_state`；三者都只附白名单 `return_to_lesson` recovery action。首次查找不存在或不属于本人的 round 同样是 `not_found`，但不能据此推断 owner 内部细节。
+- 轮次目标只允许当前学生的已授权课时和一个既有正式知识点。已持久化轮次（包括 receipt replay）每次都先复核绑定：绑定课时来源已缺失为 `not_found`，撤权为不泄露 owner 细节的 `forbidden`；已绑定课时的教材、目录成员、正式知识点或任一目标版本事实消失/修订为 `invalid_state`；三者都只附白名单 `return_to_lesson` recovery action。微测与阐述都先在 round transaction 内 claim，再由 RoutedLearningUnit 从 immutable snapshot 恢复普通三题微测或费曼阐述命令；进程中断只能以同键重试，不能由不同 key 进入或由题库实时状态改变历史判分。微测 3/3 才进入 `teachback`；阐述通过后才将 round 标记 `completed`，而现有 Teachback/Intervention writer 仍单独生成间隔复测任务。首次查找不存在或不属于本人的 round 同样是 `not_found`，但不能据此推断 owner 内部细节。
 - 默认 `AI_LEARNING_ROUND_ENABLED !== 'true'` 时 handler 在任何 owner 或数据库调用前返回 `feature_disabled`，外层 HTTP 固定为 404。生产 `LearningRuntimeNestModule` 仅把该深 handler 装入既有 `RoutedLearningUnit`；根 `public/v1` 只增加轮次 read/execute 类型，不导出 Journey/Content/Teaching 的私有 Port。
+- 本 PR 是 Partial #73：只交付 fixed-three 微测/阐述协调及 round 级恢复 claim。`CoachingPolicy`、低分的 correction→variant→新三题、round Ask/SSE journal、Intervention scheduler 收口、#49 participant 绑定和前端恢复均未实现；Issue #73 保持开启。
 - 学生 HTTP 只转换本人稳定引用、追踪与幂等上下文；前端从既有课时页面进入 V1 AI 教练，资源层以 session epoch、AbortController 和 run key 丢弃旧响应，并把 active 或 preview-only 的服务端 `completionPath` 显示为可读学习路线。切换由服务端返回带 active round ref/version 的 `confirm_switch` action；前端 dialog 以 `Teleport` 隔离背景、打开时聚焦确认按钮、Tab/Shift+Tab 限于 dialog、Esc 取消并恢复触发按钮焦点；成功后若触发按钮已卸载则聚焦稳定的轮次面板。失败响应只严格解码白名单 recovery action：有 action 时唯一操作是“返回课时”，没有 action 才显示“重试”；不向 V1 聊天写入任何轮次状态。
 
 教师授权班级读取现由 `LearningAccess.listAuthorizedClasses` 统一拥有：`GET /api/teacher/authorized-classes` 只返回班主任可管理的活跃班级、活跃学生数与固定范围，保留零学生班级；它不从学生清单反推班级，也不暴露学生明细或通用班级 CRUD。

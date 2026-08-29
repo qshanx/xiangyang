@@ -14,6 +14,7 @@ import { PrismaQuestionReviewOwner, PrismaQuestionSelectionGrader, PrismaQuestio
 import { QUESTION_SELECTION_GRADER } from './implementation/question-selection-grader'
 import { QUESTION_REVIEW_OWNER } from './implementation/question-review-owner'
 import { PAPER_QUESTION_SELECTION_OWNER } from './implementation/paper-question-selection-owner'
+import { LEARNING_ROUND_QUESTION_SELECTION_OWNER } from './implementation/learning-round-question-selection-owner'
 import { CONTENT_ACCESS, type ContentAccess } from './implementation/content-access'
 import {
   LEARNING_ROUND_CONTENT,
@@ -67,6 +68,7 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
     },
     { provide: QUESTION_SUPPLY, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
     { provide: PAPER_QUESTION_SELECTION_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
+    { provide: LEARNING_ROUND_QUESTION_SELECTION_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
     { provide: QUESTION_SELECTION_GRADER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSelectionGrader(prisma as any), inject: ['PRISMA'] },
     { provide: QUESTION_REVIEW_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionReviewOwner(new PrismaQuestionSupply(prisma as any)), inject: ['PRISMA'] },
     {
@@ -75,6 +77,6 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
       inject: ['PRISMA', CONTENT_ACCESS],
     },
   ],
-  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY, PAPER_QUESTION_SELECTION_OWNER, QUESTION_SELECTION_GRADER, QUESTION_REVIEW_OWNER, LEARNING_ROUND_CONTENT],
+  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY, PAPER_QUESTION_SELECTION_OWNER, LEARNING_ROUND_QUESTION_SELECTION_OWNER, QUESTION_SELECTION_GRADER, QUESTION_REVIEW_OWNER, LEARNING_ROUND_CONTENT],
 })
 export class ContentSupplyNestModule {}

@@ -14,6 +14,7 @@ import type {
   ReviewedQuestionSupplyResult,
 } from '../public/v1/question-supply.interface'
 import type { FixPaperQuestionSelectionRequest, FixedPaperQuestionSelection, PaperQuestionSelectionOwner } from '../implementation/paper-question-selection-owner'
+import type { LearningRoundQuestionSelectionOwner } from '../implementation/learning-round-question-selection-owner'
 
 type QuestionRow = {
   id: number
@@ -59,7 +60,7 @@ type StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1'; items: 
  * decision is the immutable selection boundary; the safe projection never
  * includes the grading snapshot held by the question rows.
  */
-export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner {
+export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, LearningRoundQuestionSelectionOwner {
   constructor(private readonly store: QuestionSupplyStore) {}
 
   async select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult> {
@@ -101,6 +102,51 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
         if (existing) return this.readStored(existing, fingerprint)
       }
       throw new LearningCoreError('dependency_unavailable', '题目供给暂时不可用')
+    }
+  }
+
+  /** Private round composition: selection is persisted by LearningRound, not QuestionSupply. */
+  async selectForLearningRound(request: Parameters<LearningRoundQuestionSelectionOwner['selectForLearningRound']>[0]) {
+    const learnerId = readCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const lessonId = readCanonicalNumericLearningRef(request.lessonRef, 'lesson')
+    const knowledgePointId = readCanonicalNumericLearningRef(request.knowledgePointRef, 'knowledge-point')
+    if (learnerId === null || lessonId === null || knowledgePointId === null || !this.bounded(request.selectionBusinessKey, 160)) {
+      throw new LearningCoreError('invalid_command', '学习轮次题目选择请求无效')
+    }
+    try {
+      const candidates = await this.store.question.findMany({
+        where: {
+          reviewStatus: 'approved', status: 1, chapterId: lessonId, knowledgePointId,
+          contentHash: { not: null }, sourceLabel: { not: null },
+          type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
+        },
+        select: {
+          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, status: true,
+          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+          knowledgePoints: { select: { knowledgePointId: true } },
+        },
+      })
+      const selected = candidates
+        .filter(item => this.isUsable(item, { chapterId: lessonId, knowledgePointId }))
+        .sort((left, right) => Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2) || left.id - right.id)
+        .slice(0, 3)
+      if (selected.length !== 3) {
+        throw new LearningCoreError('dependency_unavailable', '题库暂不足以生成本轮三题微测')
+      }
+      const fingerprint = this.hash({
+        learnerRef: request.learnerRef,
+        selectionBusinessKey: request.selectionBusinessKey,
+        questions: selected.map(item => [item.id, item.reviewVersion, item.contentHash]),
+      })
+      return {
+        selectionRef: `learning-round-selection:${fingerprint.slice(0, 40)}`,
+        items: selected.map(item => this.presentation(item)),
+        gradingSnapshot: selected.map(item => ({ questionRef: `question:${item.id}`, correctAnswer: item.correctAnswer })),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '学习轮次题目供给暂时不可用')
     }
   }
 

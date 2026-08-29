@@ -54,6 +54,27 @@ export type MicroAssessmentResponse = {
   answer: string
 }
 
+/** A round owns question identity and grading; the student answers in fixed order only. */
+export type SubmitLearningRoundMicroAssessmentCommand = {
+  type: 'submit_learning_round_micro_assessment'
+  actor: ActorContext
+  context: CommandContext
+  roundRef: string
+  expectedRoundVersion: number
+  selectionRef: string
+  answers: string[]
+}
+
+/** Round-owned teachback restores every assessment binding on the server. */
+export type SubmitLearningRoundTeachbackCommand = {
+  type: 'submit_learning_round_teachback'
+  actor: ActorContext
+  context: CommandContext
+  roundRef: string
+  expectedRoundVersion: number
+  explanation: string
+}
+
 export type SubmitMicroAssessmentCommand = {
   type: 'submit_micro_assessment'
   actor: ActorContext
@@ -268,16 +289,16 @@ export type ReinforcementPracticeOutcome = {
 
 /**
  * AI 教练首版的结构化轮次。它是 LearningUnit 的公开用例，而不是聊天会话
- * 或客户端状态机；本票只允许自主课时来源和 explanation 阶段。
+ * 或客户端状态机；当前只允许自主课时来源。
  */
 export type LearningRoundState = 'active' | 'paused' | 'completed'
-export type LearningRoundPhase = 'explanation'
+export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'teachback' | 'completed'
 export type LearningRoundRecoveryAction = {
   code: 'return_to_lesson'
   lessonRef: string
 }
 export type LearningRoundPrimaryAction = {
-  code: 'start_learning' | 'pause_learning' | 'resume_learning'
+  code: 'start_learning' | 'pause_learning' | 'resume_learning' | 'continue_explanation' | 'submit_micro_assessment' | 'explain_reasoning' | 'view_spaced_retest'
 }
 export type LearningRoundTarget = {
   contract: 'goal-contract.v1'
@@ -297,6 +318,16 @@ export type LearningRoundResult = {
   roundVersion: number
   state: LearningRoundState
   phase: LearningRoundPhase
+  /** Safe immutable prompt projection; grading data stays private to LearningUnit. */
+  microAssessment?: {
+    selectionRef: string
+    questions: Array<{
+      ordinal: number
+      type: string
+      stem: string
+      options: Array<{ label: string; content: string }>
+    }>
+  }
   primaryAction: LearningRoundPrimaryAction
   recoveryAction: LearningRoundRecoveryAction
   correlationId: string
@@ -583,6 +614,8 @@ export interface LearningUnit {
   execute(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentCandidateReview>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitLearningRoundTeachbackCommand): Promise<TeachbackOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>

@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, type PipeTransform } from '@nestjs/common'
 import { Type } from 'class-transformer'
-import { IsBoolean, IsInt, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator'
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator'
 
 const SHA256 = /^[a-f0-9]{64}$/
 
@@ -51,6 +51,34 @@ export class ChangeLearningRoundDto {
   @ValidateNested()
   @Type(() => ConfirmLearningRoundSwitchDto)
   confirmSwitch?: ConfirmLearningRoundSwitchDto
+}
+
+export class SubmitLearningRoundMicroAssessmentDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRoundVersion!: number
+
+  @IsString()
+  @Matches(/^learning-round-selection:[a-f0-9]{40}$/)
+  selectionRef!: string
+
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(3)
+  @IsString({ each: true })
+  answers!: string[]
+}
+
+export class SubmitLearningRoundTeachbackDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRoundVersion!: number
+
+  @IsString()
+  @MaxLength(12000)
+  explanation!: string
 }
 
 @Injectable()
