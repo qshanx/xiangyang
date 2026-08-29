@@ -1955,19 +1955,6 @@ if (content && content.length > 0) {
     return result
   }
 
-  async changePassword(userId: number, oldPassword: string, newPassword: string) {
-    const bcrypt = require('bcryptjs')
-    const user = await this.prisma.user.findUnique({ where: { id: userId } })
-    if (!user) throw new NotFoundException('用户不存在')
-    const valid = bcrypt.compareSync(oldPassword, user.password)
-    if (!valid) throw new BadRequestException('原密码错误')
-    const hashed = bcrypt.hashSync(newPassword, 10)
-    // tokenVersion+1 使旧token失效，用户需重新登录
-    await this.prisma.user.update({ where: { id: userId }, data: { password: hashed, tokenVersion: { increment: 1 } } })
-    this.logger.log(`✅ 密码修改成功: userId=${userId} tokenVersion=${user.tokenVersion + 1}`)
-    return { message: '密码修改成功' }
-  }
-
   // ═══ Phase24-G.2E: SSE 流式输出 ═══
   // ═══ Phase26: 支持 attachments（图片/文档/表格） ═══
   async *streamMessage(

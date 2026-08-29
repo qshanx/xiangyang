@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, HttpException, Inject, Query, Req, Res } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, HttpCode, HttpException, Inject, Post, Query, Req, Res } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type StudentSelfAccountActor } from '../identity-self-account/identity-self-account'
 import { SelfAccountError } from '../identity-self-account/identity-self-account.service'
@@ -11,9 +11,17 @@ export class StudentSelfAccountController {
   @Get()
   async read(@Req() req: any, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void }) {
     if (!query || Object.keys(query).length || this.hasBody(req)) this.invalidRequest()
-    const result = await this.call(() => this.accounts.readStudentSelfAccount(this.actor(req), this.audit(req)))
+    const result = await this.call(() => this.accounts.readStudentSelfAccount(this.actor(req), this.audit(req)), 'view')
     response.setHeader('Cache-Control', 'private, no-store')
     return result
+  }
+
+  @Post('password')
+  @HttpCode(204)
+  async password(@Req() req: any, @Query() query: Record<string, unknown>, @Body() payload: unknown, @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void }) {
+    if (!query || Object.keys(query).length) this.invalidRequest()
+    await this.call(() => this.accounts.changeStudentPassword(this.actor(req), payload, this.audit(req)))
+    response.setHeader('Cache-Control', 'private, no-store')
   }
 
   private actor(req: any): StudentSelfAccountActor { return { userId: req.user.id, activeRole: 'student' } }
@@ -23,11 +31,12 @@ export class StudentSelfAccountController {
     return req?.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')
   }
   private invalidRequest(): never { throw new BadRequestException({ code: 'account_invalid_request', message: '账户资料请求无效' }) }
-  private async call<T>(fn: () => Promise<T>): Promise<T> {
+  private async call<T>(fn: () => Promise<T>, operation: 'view' | 'manage' = 'manage'): Promise<T> {
     try { return await fn() } catch (error) {
       if (!(error instanceof SelfAccountError)) throw error
-      const status = error.code === 'account_forbidden' ? 403 : error.code === 'account_unavailable' ? 503 : 400
-      const message = error.code === 'account_forbidden' ? '当前角色无权查看账户' : error.code === 'account_unavailable' ? '账户服务暂不可用' : '账户资料请求无效'
+      if (error.code === 'account_invalid_credentials') throw new HttpException({ code: 'current_password_invalid', message: '原密码错误' }, 400)
+      const status = error.code === 'account_invalid_request' ? 400 : error.code === 'account_forbidden' ? 403 : 503
+      const message = error.code === 'account_invalid_request' ? '账户资料请求无效' : error.code === 'account_forbidden' ? operation === 'view' ? '当前角色无权查看账户' : '当前角色无权管理账户' : '账户服务暂不可用'
       throw new HttpException({ code: error.code, message }, status)
     }
   }

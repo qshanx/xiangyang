@@ -72,7 +72,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
 
   async updateSelfProfile(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<SelfAccountView> {
     this.requireActor(actor)
-    const command = await this.decodeWithRejectionAudit<ProfileCommand>(actor, payload, audit, this.decodeProfile.bind(this))
+    const command = await this.decodeWithRejectionAudit<ProfileCommand>(actor, payload, audit, this.decodeProfile.bind(this), tx => this.lockAuthorizedUser(tx, actor))
     try {
       const result = await this.prisma.$transaction(async (tx: any) => {
         const user = await this.lockAuthorizedUser(tx, actor)
@@ -102,7 +102,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
 
   async changeSelfPassword(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<PasswordChanged> {
     this.requireActor(actor)
-    const command = await this.decodeWithRejectionAudit<PasswordCommand>(actor, payload, audit, this.decodePassword.bind(this))
+    const command = await this.decodeWithRejectionAudit<PasswordCommand>(actor, payload, audit, this.decodePassword.bind(this), tx => this.lockAuthorizedUser(tx, actor))
     try {
       const result = await this.prisma.$transaction(async (tx: any) => {
         const user = await this.lockAuthorizedUser(tx, actor)
@@ -132,7 +132,45 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     }
   }
 
-  private async decodeWithRejectionAudit<T>(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext, decode: (value: unknown) => T): Promise<T> {
+  async changeStudentPassword(actor: StudentSelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<PasswordChanged> {
+    this.requireStudentActor(actor)
+    const command = await this.decodeWithRejectionAudit<PasswordCommand>(actor, payload, audit, this.decodeStudentPassword.bind(this), tx => this.lockAuthorizedStudent(tx, actor))
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedStudent(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        if (!this.isStoredPasswordHash(user.password)) throw new Error('invalid stored password hash')
+        if (!bcrypt.compareSync(command.oldPassword, user.password)) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'invalid_credentials' })
+          return { kind: 'invalid_credentials' as const }
+        }
+        const password = bcrypt.hashSync(command.newPassword, 10)
+        await tx.user.update({
+          where: { id: actor.userId },
+          data: { password, tokenVersion: { increment: 1 } },
+        })
+        await this.writeAudit(tx, actor.userId, audit, 'self_account_password_changed', { passwordChanged: true })
+        return { kind: 'ok' as const }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      if (result.kind === 'invalid_credentials') throw new SelfAccountError('account_invalid_credentials', 'invalid_credentials')
+      return { changed: true }
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
+  private async decodeWithRejectionAudit<T>(
+    actor: SelfAccountActor | StudentSelfAccountActor,
+    payload: unknown,
+    audit: SelfAccountAuditContext,
+    decode: (value: unknown) => T,
+    lockAuthorized: (tx: any) => Promise<any | null>,
+  ): Promise<T> {
     try {
       return decode(payload)
     } catch (error) {
@@ -140,7 +178,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       let reason: RejectionReason
       try {
         reason = await this.prisma.$transaction(async (tx: any) => {
-          const user = await this.lockAuthorizedUser(tx, actor)
+          const user = await lockAuthorized(tx)
           const reasonCode = user ? error.reason! : 'account_forbidden'
           await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode })
           return reasonCode
@@ -182,6 +220,16 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     return { oldPassword: record.oldPassword, newPassword: record.newPassword }
   }
 
+  private decodeStudentPassword(payload: unknown): PasswordCommand {
+    const record = this.exactRecord(payload)
+    const keys = Object.keys(record)
+    if (keys.some(key => key !== 'schemaVersion' && key !== 'oldPassword' && key !== 'newPassword')) this.reject('unknown_field')
+    if (keys.length !== 3 || record.schemaVersion !== 1 || !('oldPassword' in record) || !('newPassword' in record)) this.reject('invalid_payload')
+    if (typeof record.oldPassword !== 'string' || typeof record.newPassword !== 'string') this.reject('invalid_password')
+    if (!this.isValidPassword(record.newPassword)) this.reject('invalid_password')
+    return { oldPassword: record.oldPassword, newPassword: record.newPassword }
+  }
+
   private exactRecord(payload: unknown): Record<string, unknown> {
     if (!payload || Array.isArray(payload) || Object.getPrototypeOf(payload) !== Object.prototype) this.reject('invalid_payload')
     return payload as Record<string, unknown>
@@ -209,6 +257,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
         username: true,
         name: true,
         phone: true,
+        password: true,
         status: true,
         updatedAt: true,
         studentProfile: {
