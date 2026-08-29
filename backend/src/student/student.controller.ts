@@ -835,8 +835,14 @@ export class StudentController {
     return this.wrongQuestionAiAnalysis.analyze(id, req.user.id, body)
   }
 
+  /**
+   * Legacy compatibility read. New student surfaces use today-learning;
+   * this route remains read-only until its production retirement gate passes.
+   */
   @Get('daily-tasks')
+  @Header('Cache-Control', 'private, no-store')
   async getDailyTasks(@Req() req: any) {
+    this.assertLegacyDailyTaskRequest(req)
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
     try {
       const result = await this.intervention.progress({
@@ -869,8 +875,11 @@ export class StudentController {
     }
   }
 
+  /** Legacy ordinary-task completion adapter; Intervention remains the only writer. */
   @Patch('daily-tasks/:id/complete')
+  @Header('Cache-Control', 'private, no-store')
   async completeDailyTask(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    this.assertLegacyDailyTaskRequest(req)
     const requestId = this.readLearningHeader(req, 'x-request-id') || randomUUID()
     const command: CompleteTaskCommand = {
       type: 'complete_task',
@@ -895,8 +904,14 @@ export class StudentController {
     }
   }
 
+  /**
+   * Legacy no-op compatibility endpoint. It accepts no client data and remains
+   * registered only while the external zero-traffic retirement gate is pending.
+   */
   @Post('task-feedback')
+  @Header('Cache-Control', 'private, no-store')
   createTaskFeedback(@Body() body: any, @Req() req: any) {
+    this.assertLegacyDailyTaskRequest(req, body)
     return this.service.createTaskFeedback(req.user.id, body)
   }
 
@@ -1008,6 +1023,17 @@ export class StudentController {
     const payload = await this.sourceTickets.verify(ticket, documentId)
     const file = await this.service.getSourceFileDocument(payload.userId, documentId, payload.fileHash)
     return this.sendSourceFile(res, file)
+  }
+
+  private assertLegacyDailyTaskRequest(req: any, body: unknown = undefined) {
+    if (req?.query !== undefined && (typeof req.query !== 'object' || req.query === null || Object.keys(req.query).length > 0)) {
+      throw new BadRequestException({ code: 'invalid_command', message: '旧每日任务兼容请求无效' })
+    }
+    const requestBody = body === undefined ? req?.body : body
+    const contentLength = req?.headers?.['content-length']
+    if (requestBody !== undefined || req?.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0' && contentLength !== 0)) {
+      throw new BadRequestException({ code: 'invalid_command', message: '旧每日任务兼容请求无效' })
+    }
   }
 
   private async sendSourceFile(
