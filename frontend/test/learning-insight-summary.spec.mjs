@@ -633,7 +633,23 @@ test('教师工作台把当前授权班级作为只读名册与学情入口', ()
   assert.match(source, /assignment\.classRef === `class:\$\{current\.id\}`/)
   assert.match(source, /查看班级学情/)
   assert.match(source, /`\/teacher\/analytics\?classId=\$\{c\.id\}`/)
-  assert.doesNotMatch(source, /\/teaching-review/)
+})
+
+test('教师工作台只展示班级教学复盘的安全聚合计数和已结束周期', () => {
+  const source = readFileSync(
+    new URL('../src/views/teacher/Dashboard.vue', import.meta.url),
+    'utf8',
+  )
+
+  assert.match(source, /class="card teaching-review-card"/)
+  assert.match(source, /completedSevenDayPeriod/)
+  assert.match(source, /\/teacher\/classes\/\$\{current\.id\}\/teaching-review/)
+  assert.match(source, /const response = await request\.post\(`\/teacher\/classes\/\$\{current\.id\}\/teaching-review`, reviewPeriod\.value\)/)
+  assert.match(source, /isRecord\(response\) \? response\.data : undefined/)
+  assert.match(source, /coveredLearnerCount/)
+  assert.match(source, /insufficientDataCount/)
+  assert.match(source, /activityCount/)
+  assert.doesNotMatch(source, /teachingReviewState\.result\.(?:displayName|learnerRef|learner|student)/)
 })
 
 test('教师工作台用已授权班级工作清单提供只读备课概览', () => {
