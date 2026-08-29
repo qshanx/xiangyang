@@ -93,8 +93,16 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
   }
 
   async query(query: LearningEvidenceQuery) {
+    return this.read(query, false)
+  }
+
+  async querySnapshot(query: LearningEvidenceQuery) {
+    return this.read(query, true)
+  }
+
+  private async read(query: LearningEvidenceQuery, forceSnapshot: boolean) {
     const learnerId = this.readLearnerId(query.learnerRef)
-    const snapshotRequested = query.occurredFrom !== undefined
+    const snapshotRequested = forceSnapshot || query.occurredFrom !== undefined
       || query.occurredBefore !== undefined
       || query.throughSourceVersion !== undefined
     const occurredFrom = this.readInstant(query.occurredFrom)
@@ -148,10 +156,6 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
         ? { nextCursor: `learning-evidence:${selected[selected.length - 1].id}` }
         : {}),
     }
-  }
-
-  async querySnapshot(query: LearningEvidenceQuery) {
-    return this.query(query)
   }
 
   async compareSourceVersions(input: { learnerRef: string; candidate: string; reference: string }) {

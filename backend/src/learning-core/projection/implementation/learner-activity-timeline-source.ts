@@ -25,8 +25,15 @@ export class LearnerActivityTimelineSource {
   async read(input: { learnerRef: `student:${number}`; occurredAt: string; filter: 'all' | 'practice'; limit: number }) {
     const behaviorTypes = input.filter === 'practice' ? PRACTICE_BEHAVIOR_TYPES : DISPLAYED_BEHAVIOR_TYPES
     const result = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, behaviorTypes: [...behaviorTypes], limit: input.limit })
-    if (!Array.isArray(result.records) || result.records.length > input.limit) {
+    if (!Array.isArray(result.records) || result.records.length > input.limit || !this.nonBlank(result.sourceVersion, 2048)) {
       throw new LearningCoreError('dependency_unavailable', '学习足迹事实数量无效')
+    }
+    try {
+      if (await this.evidence.compareSourceVersions({ learnerRef: input.learnerRef, candidate: result.sourceVersion, reference: result.sourceVersion }) !== 'same') {
+        throw new Error('invalid_source_fence')
+      }
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '学习足迹事实版本无效')
     }
     const requestDay = await this.calendar.localDate({ learnerRef: input.learnerRef, occurredAt: input.occurredAt })
     if (!this.localDate(requestDay.localDate) || !this.timezone(requestDay.timezone)) throw new LearningCoreError('dependency_unavailable', '学习足迹日期策略无效')

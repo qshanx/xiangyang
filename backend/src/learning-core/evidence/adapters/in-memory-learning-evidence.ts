@@ -55,8 +55,16 @@ export class InMemoryLearningEvidence implements LearningEvidence {
   }
 
   async query(query: LearningEvidenceQuery) {
+    return this.read(query, false)
+  }
+
+  async querySnapshot(query: LearningEvidenceQuery) {
+    return this.read(query, true)
+  }
+
+  private async read(query: LearningEvidenceQuery, forceSnapshot: boolean) {
     const learnerId = requireCanonicalNumericLearningRef(query.learnerRef, 'student')
-    const snapshotRequested = query.occurredFrom !== undefined
+    const snapshotRequested = forceSnapshot || query.occurredFrom !== undefined
       || query.occurredBefore !== undefined
       || query.throughSourceVersion !== undefined
     const throughSequence = query.throughSourceVersion
@@ -99,10 +107,6 @@ export class InMemoryLearningEvidence implements LearningEvidence {
         ? { nextCursor: records[records.length - 1].evidenceRef }
         : {}),
     }
-  }
-
-  async querySnapshot(query: LearningEvidenceQuery) {
-    return this.query(query)
   }
 
   async compareSourceVersions(input: { learnerRef: string; candidate: string; reference: string }) {
