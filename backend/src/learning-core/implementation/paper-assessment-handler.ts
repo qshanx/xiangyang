@@ -180,6 +180,16 @@ export class PaperAssessmentHandler {
     if (claimed.reviewedRecovery?.phase === 'terminal_failed') {
       throw new LearningCoreError('invalid_state', '试卷安全确认恢复已终止，请重新选择后提交')
     }
+    if (claimed.reviewedRecovery?.phase === 'micro_assessment_committed') {
+      const outcome = claimed.reviewedRecovery.microAssessment?.outcome
+      if (!outcome) throw new LearningCoreError('invalid_state', '试卷安全确认恢复结果不完整')
+      return this.toOutcome(await this.attempts.finalizeConfirmation({
+        attemptRef: attempt.attemptRef,
+        idempotencyKey: command.context.idempotencyKey,
+        payloadHash,
+        outcome,
+      }), outcome)
+    }
     const outcome = await this.executeClaimedReviewedConfirmation(claimed, command.context)
     const committed = await this.attempts.commitReviewedMicroAssessment({
       attemptRef: attempt.attemptRef,
