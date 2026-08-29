@@ -1,15 +1,15 @@
 <template>
   <div class="notifications-page">
-    <PageHeader title="报告通知" description="查看最近生成的周报和月报。" />
+    <PageHeader title="通知" description="查看最近的报告和学习协作提醒。" />
 
-    <section v-if="state.status === 'loading'" class="notification-state" aria-busy="true">
+    <section v-if="periodicState.status === 'loading'" class="notification-state" aria-busy="true">
       <span class="skeleton-line skeleton-title"></span>
       <span class="skeleton-line"></span>
     </section>
 
-    <section v-else-if="state.status === 'failed'" class="notification-state" role="status">
+    <section v-else-if="periodicState.status === 'failed'" class="notification-state" role="status">
       <p>报告通知暂时无法加载。</p>
-      <button class="retry-button" type="button" @click="notifications.refresh">重新加载</button>
+      <button class="retry-button" type="button" @click="periodicNotifications.refresh">重新加载</button>
     </section>
 
     <template v-else>
@@ -20,7 +20,7 @@
         </div>
         <p v-if="unreadItems.length === 0" class="empty-state">暂时没有新的报告通知。</p>
         <div v-else class="notification-grid">
-          <article v-for="item in unreadItems" :key="item.notificationRef" class="notification-card" :aria-busy="state.markingRef === item.notificationRef">
+          <article v-for="item in unreadItems" :key="item.notificationRef" class="notification-card" :aria-busy="periodicState.markingRef === item.notificationRef">
             <div>
               <p class="notification-type">{{ reportType(item.type) }}</p>
               <h3>{{ periodLabel(item.localStart, item.localEnd) }}</h3>
@@ -29,12 +29,12 @@
             <button
               class="read-button"
               type="button"
-              :disabled="state.markingRef !== null"
-              @click="notifications.markRead(item.notificationRef)"
-            >{{ state.markingRef === item.notificationRef ? '处理中' : '确认已读' }}</button>
+              :disabled="periodicState.markingRef !== null"
+              @click="periodicNotifications.markRead(item.notificationRef)"
+            >{{ periodicState.markingRef === item.notificationRef ? '处理中' : '确认已读' }}</button>
           </article>
         </div>
-        <p v-if="state.actionError" class="action-error" role="status">确认未完成，请重试。</p>
+        <p v-if="periodicState.actionError" class="action-error" role="status">确认未完成，请重试。</p>
       </section>
 
       <section class="notification-section read-section" aria-labelledby="read-title">
@@ -54,29 +54,63 @@
         </div>
       </section>
     </template>
+
+    <section class="notification-section collaboration-section" aria-labelledby="collaboration-title">
+      <div class="section-heading">
+        <h2 id="collaboration-title">协作提醒</h2>
+        <span v-if="collaborationState.status === 'loaded'">{{ collaborationState.items.length }} 条</span>
+      </div>
+      <p v-if="collaborationState.status === 'loading'" class="empty-state" aria-busy="true">正在加载协作提醒。</p>
+      <div v-else-if="collaborationState.status === 'loaded'">
+        <p v-if="collaborationState.items.length === 0" class="empty-state">暂时没有协作提醒。</p>
+        <div v-else class="notification-grid">
+          <article v-for="item in collaborationState.items" :key="`${item.sentAt}-${item.taskTitle}`" class="notification-card collaboration-card">
+            <div>
+              <p class="notification-type">{{ senderLabel(item.senderKind) }} · {{ reminderType(item.reminderType) }}</p>
+              <h3>{{ item.taskTitle }}</h3>
+              <p class="notification-copy">{{ item.body }}</p>
+              <p class="notification-time">发送于 {{ formatDateTime(item.sentAt) }}</p>
+            </div>
+            <p class="receipt-status">{{ item.receiptStatus === 'replied' ? '已回复' : '等待回复' }}</p>
+          </article>
+        </div>
+      </div>
+      <p v-else class="empty-state" role="status">协作提醒暂时无法加载。</p>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { getPeriodicSummaryNotifications, markPeriodicSummaryNotificationRead } from '@/api/student'
+import { getPeriodicSummaryNotifications, getStudentCollaborationReminderInbox, markPeriodicSummaryNotificationRead } from '@/api/student'
+import { createStudentCollaborationReminderInboxResource } from '@/modules/student-collaboration-reminder-inbox'
 import { createStudentPeriodicSummaryNotificationResource } from '@/modules/student-periodic-summary-notifications'
 
-const notifications = createStudentPeriodicSummaryNotificationResource({
+const periodicNotifications = createStudentPeriodicSummaryNotificationResource({
   list: getPeriodicSummaryNotifications,
   markRead: markPeriodicSummaryNotificationRead,
 })
-const state = computed(() => notifications.state.value)
-const unreadItems = computed(() => state.value.status === 'loaded' ? state.value.items.filter(item => item.readAt === null) : [])
-const readItems = computed(() => state.value.status === 'loaded' ? state.value.items.filter(item => item.readAt !== null) : [])
+const collaborationReminders = createStudentCollaborationReminderInboxResource(getStudentCollaborationReminderInbox)
+const periodicState = computed(() => periodicNotifications.state.value)
+const collaborationState = computed(() => collaborationReminders.state.value)
+const unreadItems = computed(() => periodicState.value.status === 'loaded' ? periodicState.value.items.filter(item => item.readAt === null) : [])
+const readItems = computed(() => periodicState.value.status === 'loaded' ? periodicState.value.items.filter(item => item.readAt !== null) : [])
 
 function reportType(type: 'week' | 'month') { return type === 'week' ? '周报' : '月报' }
+function senderLabel(senderKind: 'parent' | 'head_teacher') { return senderKind === 'parent' ? '家长' : '班主任' }
+function reminderType(type: 'start' | 'complete' | 'need_help') { return type === 'start' ? '开始提醒' : type === 'complete' ? '完成提醒' : '需要帮助' }
 function periodLabel(start: string, end: string) { return `${start} 至 ${end}` }
 function formatDateTime(value: string) { return new Date(value).toLocaleString('zh-CN', { hour12: false }) }
 
-onMounted(() => notifications.refresh())
-onUnmounted(() => notifications.dispose())
+onMounted(() => {
+  periodicNotifications.refresh()
+  collaborationReminders.refresh()
+})
+onUnmounted(() => {
+  periodicNotifications.dispose()
+  collaborationReminders.dispose()
+})
 </script>
 
 <style scoped>
@@ -103,6 +137,10 @@ onUnmounted(() => notifications.dispose())
 .notification-card-read .notification-type { color: var(--color-text-secondary); }
 .notification-card h3 { color: var(--color-text-primary); font-size: var(--font-size-base); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
 .notification-time { margin: var(--space-sm) 0 0; }
+.collaboration-section { margin-top: var(--space-lg); }
+.collaboration-card { background: var(--color-secondary-bg); }
+.notification-copy { color: var(--color-text-regular); line-height: 1.6; margin: var(--space-sm) 0 0; overflow-wrap: anywhere; }
+.receipt-status { color: var(--color-text-secondary); font-size: var(--font-size-sm); margin: 0; }
 .action-error { color: var(--color-danger); font-size: var(--font-size-sm); margin: var(--space-md) 0 0; }
 @media (max-width: 640px) {
   .notification-section, .notification-state { padding: var(--space-md); }
