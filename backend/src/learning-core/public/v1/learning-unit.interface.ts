@@ -106,6 +106,21 @@ export type TutorConversationCreateOutcome = TutorConversationRenameOutcome & {
   selectedModel: { id: number; name: string; displayName: string | null; usageTag: string | null } | null
 }
 
+/** V1 compatibility command; model eligibility remains owned by TutorConversation. */
+export type SetTutorConversationModelCommand = {
+  type: 'set_tutor_conversation_model'
+  actor: ActorContext
+  context: CommandContext
+  conversationRef: string
+  modelRef: string
+}
+
+/** Safe outcome; the HTTP adapter restores the legacy numeric session/model fields. */
+export type TutorConversationModelOutcome = {
+  conversationRef: string
+  modelRef: string
+}
+
 /** V1 compatibility command; closing retains the conversation and its history. */
 export type CloseTutorConversationCommand = {
   type: 'close_tutor_conversation'
@@ -817,6 +832,7 @@ export interface LearningUnit {
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
+  execute(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome>
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
   execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>

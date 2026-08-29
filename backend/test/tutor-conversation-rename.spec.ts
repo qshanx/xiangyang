@@ -514,3 +514,67 @@ test('the V1 POST adapter routes creation through LearningUnit and restores the 
     selectedModel: { id: 4, name: 'gpt-5', displayName: 'GPT-5', usageTag: '推荐' },
   })
 })
+
+test('TutorConversation changes a model only for the owning student and an eligible model', async () => {
+  let sessionQuery: any = null
+  let modelQuery: any = null
+  let updateQuery: any = null
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async (args: any) => { sessionQuery = args; return row() },
+      update: async (args: any) => { updateQuery = args; return { ...row(), selectedModelId: 7 } },
+    },
+    aiModel: { findFirst: async (args: any) => { modelQuery = args; return { id: 7 } } },
+  })
+  const outcome = await handler.setModel({
+    type: 'set_tutor_conversation_model', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'model-1', idempotencyKey: 'model-1', correlationId: 'model-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+    conversationRef: 'student-v1:41', modelRef: 'model:7',
+  })
+
+  assert.deepEqual(sessionQuery, { where: { id: 41, userId: 8 } })
+  assert.deepEqual(modelQuery, { where: { id: 7, isActive: 1, allowStudentSelect: 1, connectionStatus: 1 } })
+  assert.deepEqual(updateQuery, {
+    where: { id: 41 }, data: { selectedModelId: 7 }, select: { id: true, selectedModelId: true },
+  })
+  assert.deepEqual(outcome, { conversationRef: 'student-v1:41', modelRef: 'model:7' })
+})
+
+test('TutorConversation rejects an ineligible model without mutating the conversation', async () => {
+  const handler = new TutorConversationHandler({
+    chatSession: {
+      findFirst: async () => row(),
+      update: async () => assert.fail('ineligible model must not update the conversation'),
+    },
+    aiModel: { findFirst: async () => null },
+  })
+  await assert.rejects(
+    () => handler.setModel({
+      type: 'set_tutor_conversation_model', actor: { actorId: 'student:8', role: 'student' },
+      context: { requestId: 'model-2', idempotencyKey: 'model-2', correlationId: 'model-2', occurredAt: '2026-08-30T00:00:00.000Z' },
+      conversationRef: 'student-v1:41', modelRef: 'model:7',
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+})
+
+test('the V1 PUT model adapter routes through LearningUnit and preserves the legacy response', async () => {
+  const commands: any[] = []
+  const learningUnit: any = {
+    execute: async (command: any) => { commands.push(command); return { conversationRef: 'student-v1:41', modelRef: 'model:7' } },
+    async *stream() {},
+  }
+  const legacySessions = { setModel: async () => assert.fail('model selection must not reach StudentChatSessionService') }
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any, undefined, legacySessions as any)
+  const result = await controller.setSessionModel(41, { modelId: 7 }, {
+    user: { id: 8 }, headers: { 'x-request-id': 'model-3', 'idempotency-key': 'model-3', 'x-correlation-id': 'model-3' },
+  })
+
+  assert.deepEqual(commands[0], {
+    type: 'set_tutor_conversation_model', actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'model-3', idempotencyKey: 'model-3', correlationId: 'model-3', occurredAt: commands[0].context.occurredAt },
+    conversationRef: 'student-v1:41', modelRef: 'model:7',
+  })
+  assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
+  assert.deepEqual(result, { id: 41, selectedModelId: 7 })
+})

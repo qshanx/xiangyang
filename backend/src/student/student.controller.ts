@@ -213,8 +213,22 @@ export class StudentController {
   }
 
   @Put('chat-sessions/:id/model')
-  setSessionModel(@Param('id', ParseIntPipe) id: number, @Body() dto: SetSessionModelDto, @Req() req: any) {
-    return this.chatSessions!.setModel(id, req.user.id, dto.modelId)
+  async setSessionModel(@Param('id', ParseIntPipe) id: number, @Body() dto: SetSessionModelDto, @Req() req: any) {
+    try {
+      const outcome = await this.learningUnit.execute({
+        type: 'set_tutor_conversation_model',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreCommandHttpContext(req),
+        conversationRef: `student-v1:${id}`,
+        modelRef: `model:${dto.modelId}`,
+      })
+      return {
+        id: Number(outcome.conversationRef.slice('student-v1:'.length)),
+        selectedModelId: Number(outcome.modelRef.slice('model:'.length)),
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Get('chat-sessions/:id/messages')
