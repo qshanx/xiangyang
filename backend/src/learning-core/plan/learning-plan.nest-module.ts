@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import { ModuleRef } from '@nestjs/core'
 import type { PrismaClient } from '@prisma/client'
 import { LearningAccessNestModule } from '../access/learning-access.nest-module'
 import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
@@ -7,7 +8,7 @@ import { LEARNING_EVENTS, type LearningEvents } from '../events/public/v1'
 import { LearnerInsightNestModule } from '../insight/learner-insight.nest-module'
 import { LEARNER_INSIGHT_READER, type LearnerInsightReader } from '../insight/public/v1'
 import { InterventionNestModule } from '../intervention/intervention.nest-module'
-import { INTERVENTION, type Intervention } from '../public/v1'
+import { INTERVENTION, LEARNING_UNIT, type Intervention, type LearningUnit } from '../public/v1'
 import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journey.nest-module'
 import { LEARNER_COURSE_JOURNEY, type LearnerCourseJourney } from '../journey/public/v1'
 import { LearningPlanEvidenceSubscriber } from './adapters/nest/learning-plan-evidence-subscriber'
@@ -43,6 +44,7 @@ import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nes
         intervention: Intervention,
         insight: LearnerInsightReader,
         journey: LearnerCourseJourney,
+        moduleRef: ModuleRef,
       ) => new LearningPlanHandler(
         createPrismaLearningPlanStore(prisma),
         [
@@ -57,6 +59,14 @@ import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nes
         ],
         intervention,
         access,
+        undefined,
+        () => {
+          try {
+            return moduleRef.get<LearningUnit>(LEARNING_UNIT, { strict: false })
+          } catch {
+            return undefined
+          }
+        },
       ),
       inject: [
         'PRISMA',
@@ -64,6 +74,7 @@ import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nes
         INTERVENTION,
         LEARNER_INSIGHT_READER,
         LEARNER_COURSE_JOURNEY,
+        ModuleRef,
       ],
     },
     {

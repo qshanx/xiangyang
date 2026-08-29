@@ -37,7 +37,7 @@ function candidate(overrides: Partial<PlanCandidate> & { candidateKey: string })
 }
 
 function reinforcementTarget() {
-  return { kind: 'reinforcement_practice' as const, lessonRef: 'lesson:12', knowledgePointRef: 'knowledge-point:5', questionRefs: ['question:31', 'question:32', 'question:33'] as [string, string, string] }
+  return { kind: 'reinforcement_practice' as const, lessonRef: 'lesson:12', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:5' }
 }
 
 async function readToday(plan: InMemoryLearningPlan, occurredAt = NOW) {
@@ -235,7 +235,8 @@ test('复测到期在首次读取当日计划时生成 retest_due 版本，重�
 
 test('学生承诺已物化而重排失败时，重放补齐唯一 student_commit 版本', async () => {
   const plan = new InMemoryLearningPlan([
-    candidate({ candidateKey: 'choice:1', sourceType: 'student_choice' }),
+    candidate({ candidateKey: 'choice:1', sourceType: 'student_choice',
+      action: { kind: 'commit_plan_item', target: { kind: 'course_lesson', lessonRef: 'lesson:12' } } }),
   ], { intervention: new InMemoryIntervention() })
   const first = await readToday(plan)
   const originalCollect = plan.candidateSource.collect.bind(plan.candidateSource)

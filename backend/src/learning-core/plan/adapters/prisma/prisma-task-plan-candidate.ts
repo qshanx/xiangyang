@@ -5,7 +5,7 @@ import type {
 import type { PlanCandidate } from '../../implementation/plan-priority'
 import type { PlanItemAction } from '../../public/v1'
 import { requireCanonicalNumericLearningRef } from '../../../implementation/require-command-learning-ref'
-import { isPlanItemAction } from '../../public/v1/plan-item-action'
+import { decodePlanItemAction } from '../../public/v1/plan-item-action'
 
 /**
  * 正式任务候选源：今日及之前仍未完成的 StudyTasksDaily。
@@ -57,6 +57,8 @@ type RetestScheduleRow = {
   contentRefs: string[]
 }
 
+type ReinforcementSelectionRow = { id: number; learnerId: number; businessKey: string }
+
 type TaskCandidateStore = {
   studyTasksDaily: {
     findMany(args: unknown): Promise<DailyTaskRow[]>
@@ -72,6 +74,9 @@ type TaskCandidateStore = {
   }
   learningEvidenceRecord: {
     findMany(args: unknown): Promise<RetestScheduleRow[]>
+  }
+  questionSelectionDecision: {
+    findMany(args: unknown): Promise<ReinforcementSelectionRow[]>
   }
 }
 
@@ -90,6 +95,7 @@ export class PrismaTaskPlanCandidateSource implements PlanCandidateSource {
           'spaced_retest',
           'learning_plan_item',
           'family_agreement',
+          'reinforcement_practice',
         ] },
       },
       orderBy: { id: 'asc' },
@@ -99,11 +105,12 @@ export class PrismaTaskPlanCandidateSource implements PlanCandidateSource {
     const publicationIds = uniqueIds(tasks, 'teacher_assignment')
     const planItemIds = uniqueIds(tasks, 'learning_plan_item')
     const agreementIds = uniqueIds(tasks, 'family_agreement')
+    const reinforcementSelectionIds = uniqueIds(tasks, 'reinforcement_practice')
 
     const retestTaskRefs = tasks
       .filter(task => task.sourceType === 'spaced_retest')
       .map(task => `daily-task:${task.id}`)
-    const [publications, planItems, agreements, retestSchedules] = await Promise.all([
+    const [publications, initialPlanItems, agreements, retestSchedules, reinforcementSelections] = await Promise.all([
       publicationIds.length
         ? this.store.teacherTaskPublication.findMany({ where: { id: { in: publicationIds } } })
         : Promise.resolve([] as PublicationRow[]),
@@ -122,10 +129,23 @@ export class PrismaTaskPlanCandidateSource implements PlanCandidateSource {
             select: { sourceRef: true, contentRefs: true },
           })
         : Promise.resolve([] as RetestScheduleRow[]),
+      reinforcementSelectionIds.length
+        ? this.store.questionSelectionDecision.findMany({
+            where: { id: { in: reinforcementSelectionIds }, learnerId },
+            select: { id: true, learnerId: true, businessKey: true },
+          })
+        : Promise.resolve([] as ReinforcementSelectionRow[]),
     ])
+    const reinforcementPlanItemIds = reinforcementSelections
+      .map(selection => planItemIdFromBusinessKey(selection.businessKey))
+      .filter((id): id is number => id !== null)
+    const reinforcementPlanItems = reinforcementPlanItemIds.length
+      ? await this.store.learningPlanItem.findMany({ where: { id: { in: reinforcementPlanItemIds } } })
+      : []
     const publicationById = new Map(publications.map(row => [row.id, row]))
-    const planItemById = new Map(planItems.map(row => [row.id, row]))
+    const planItemById = new Map([...initialPlanItems, ...reinforcementPlanItems].map(row => [row.id, row]))
     const agreementById = new Map(agreements.map(row => [row.id, row]))
+    const reinforcementSelectionById = new Map(reinforcementSelections.map(row => [row.id, row]))
     const retestLessonByTaskRef = new Map(retestSchedules.map(row => [
       row.sourceRef,
       row.contentRefs.find(ref => /^lesson:[1-9]\d*$/.test(ref)),
@@ -206,6 +226,25 @@ export class PrismaTaskPlanCandidateSource implements PlanCandidateSource {
         })
         continue
       }
+      if (task.sourceType === 'reinforcement_practice' && task.sourceId) {
+        const selection = reinforcementSelectionById.get(task.sourceId)
+        const planItem = selection
+          ? planItemById.get(planItemIdFromBusinessKey(selection.businessKey) || -1)
+          : undefined
+        if (!planItem) continue
+        candidates.push({
+          candidateKey: planItem.candidateKey,
+          sourceType: planItem.sourceType as PlanCandidate['sourceType'],
+          sourceSnapshot: { planItemRef: `plan-item:${planItem.id}`, taskRef },
+          title: planItem.title,
+          description: planItem.description,
+          scheduledFor: planItem.scheduledFor ? planItem.scheduledFor.toISOString() : task.taskDate.toISOString(),
+          dueAt: null,
+          existingTaskRef: taskRef,
+          action: enterMaterializedTarget(planItem.action, planItem.sourceType, taskRef),
+        })
+        continue
+      }
       if (task.sourceType === 'family_agreement' && task.sourceId) {
         const agreement = agreementById.get(task.sourceId)
         if (!agreement) continue
@@ -245,8 +284,15 @@ function enterMaterializedTarget(
   sourceType: string,
   taskRef: string,
 ): PlanItemAction {
-  if (isPlanItemAction(action)) return { kind: 'enter_task', target: action.target }
+  const decoded = decodePlanItemAction(action)
+  if (decoded) return { kind: 'enter_task', target: decoded.target }
   throw new Error(`learning_plan_missing_materialized_target:${sourceType}:${taskRef}`)
+}
+
+function planItemIdFromBusinessKey(value: string): number | null {
+  const matched = /^plan-item:([1-9]\d*)$/.exec(value)
+  const id = Number(matched?.[1])
+  return Number.isSafeInteger(id) ? id : null
 }
 
 function endOfUtcDay(date: Date): string {

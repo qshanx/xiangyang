@@ -20,6 +20,7 @@ import type {
   LearningPlanOutcome,
   LearningPlanProjection,
   LearningPlanQuery,
+  LearningUnit,
   ProposeFamilyAgreementCommand,
   RespondFamilyAgreementCommand,
   SelectPlanCandidateCommand,
@@ -80,6 +81,7 @@ export class LearningPlanHandler implements LearningPlan {
     private readonly guardianCursor = new GuardianFamilyAgreementCursorCodec(
       process.env.GUARDIAN_FAMILY_AGREEMENT_CURSOR_SECRET,
     ),
+    private readonly learningUnit?: LearningUnit | (() => LearningUnit | undefined),
   ) { this.calendarPolicy = new LearningCalendarPolicyHandler(store) }
 
   async read(query: LearnerTodayPlanQuery): Promise<LearnerTodayPlanProjection>
@@ -486,29 +488,24 @@ export class LearningPlanHandler implements LearningPlan {
         replayed: true,
       }
     }
-    const intervention = this.requireIntervention()
-    const outcome = await intervention.dispatch({
-      type: 'materialize_plan_item',
-      actor: command.actor,
-      context: command.context,
-      learnerRef,
-      planSourceRef: command.itemRef,
-      taskType: taskTypeForSource(item.sourceType),
-      title: item.title,
-      ...(item.description !== null ? { description: item.description } : {}),
-      scheduledFor: command.scheduledFor || day.dayStartAt,
-    })
-    await this.store.markItemMaterialized(command.itemRef, outcome.taskRef)
-    await this.consumeStudentChoice(item, outcome.taskRef, command.context.occurredAt)
+    const target = this.requirePlanTarget(item)
+    if (target.kind === 'reinforcement_practice_retired') {
+      throw new LearningCoreError('dependency_unavailable', '旧三题强化计划已退役，无法继续创建任务')
+    }
+    const materialized = target.kind === 'reinforcement_practice'
+      ? await this.startReinforcementCycle(command, item, target)
+      : await this.materializePlanItem(command, learnerRef, item, day)
+    await this.store.markItemMaterialized(command.itemRef, materialized.taskRef)
+    await this.consumeStudentChoice(item, materialized.taskRef, command.context.occurredAt)
     const next = await this.replan(learnerRef, day, 'student_commit')
     return {
       kind: 'commit_plan_item',
       itemRef: command.itemRef,
-      taskRef: outcome.taskRef,
+      taskRef: materialized.taskRef,
       planRef: (next || current).planRef,
       version: (next || current).version,
       correlationId: command.context.correlationId,
-      replayed: !outcome.created,
+      replayed: !materialized.created,
     }
   }
 
@@ -631,6 +628,12 @@ export class LearningPlanHandler implements LearningPlan {
         agreement.snapshot.existingTaskRef,
       )
       return agreement.snapshot.existingTaskRef
+    }
+    if (agreement.snapshot.action.target.kind === 'reinforcement_practice_retired') {
+      throw new LearningCoreError('dependency_unavailable', '旧三题强化计划已退役，无法确认约定')
+    }
+    if (agreement.snapshot.action.target.kind === 'reinforcement_practice') {
+      throw new LearningCoreError('dependency_unavailable', '强化计划项暂不支持家庭约定排期，避免创建第二任务')
     }
     const intervention = this.requireIntervention()
     const timezone = resolveLearningTimezone()
@@ -918,6 +921,56 @@ export class LearningPlanHandler implements LearningPlan {
       throw new LearningCoreError('dependency_unavailable', '任务物化模块暂时不可用')
     }
     return this.intervention
+  }
+
+  private requireLearningUnit(): LearningUnit {
+    const learningUnit = typeof this.learningUnit === 'function'
+      ? this.learningUnit()
+      : this.learningUnit
+    if (!learningUnit) {
+      throw new LearningCoreError('dependency_unavailable', '强化周期学习服务暂时不可用')
+    }
+    return learningUnit
+  }
+
+  /**
+   * 计划项 business key 是本次固定 5+3 selection 的唯一来源；LearningUnit 会
+   * 通过 Intervention 创建或重放唯一初始任务，LearningPlan 不再二次物化。
+   */
+  private async startReinforcementCycle(
+    command: CommitPlanItemCommand,
+    item: StoredPlanItem,
+    target: Extract<PlanItemTarget, { kind: 'reinforcement_practice' }>,
+  ): Promise<{ taskRef: string; created: boolean }> {
+    const cycle = await this.requireLearningUnit().execute({
+      type: 'start_reinforcement_cycle',
+      actor: command.actor,
+      context: command.context,
+      lessonRef: target.lessonRef,
+      chapterRef: target.chapterRef,
+      knowledgePointRef: target.knowledgePointRef,
+      selectionBusinessKey: item.itemRef,
+    })
+    return { taskRef: cycle.taskRef, created: !cycle.replayed }
+  }
+
+  private async materializePlanItem(
+    command: CommitPlanItemCommand,
+    learnerRef: string,
+    item: StoredPlanItem,
+    day: DayContext,
+  ) {
+    return this.requireIntervention().dispatch({
+      type: 'materialize_plan_item',
+      actor: command.actor,
+      context: command.context,
+      learnerRef,
+      planSourceRef: command.itemRef,
+      taskType: taskTypeForSource(item.sourceType),
+      title: item.title,
+      ...(item.description !== null ? { description: item.description } : {}),
+      scheduledFor: command.scheduledFor || day.dayStartAt,
+    })
   }
 
   private requirePlanTarget(item: StoredPlanItem): PlanItemTarget {

@@ -41,7 +41,7 @@ export class InsightPlanCandidateSource implements PlanCandidateSource {
         evidenceCount: point.evidenceCount,
         lastObservedAt: point.lastObservedAt,
         lessonRef: scope.lessonRef,
-        questionRefs: scope.questionRefs,
+        chapterRef: scope.chapterRef,
       },
       title: `巩固练习：${names.get(point.knowledgePointRef) || point.knowledgePointRef}`,
       description: '该知识点仍需巩固，建议先完成一组针对性练习。',
@@ -52,8 +52,8 @@ export class InsightPlanCandidateSource implements PlanCandidateSource {
         target: {
           kind: 'reinforcement_practice' as const,
           lessonRef: scope.lessonRef,
+          chapterRef: scope.chapterRef,
           knowledgePointRef: point.knowledgePointRef,
-          questionRefs: scope.questionRefs,
         },
       },
     }))
@@ -67,12 +67,12 @@ export type KnowledgePointNameReader = {
 export type ReinforcementScope = {
   knowledgePointRef: string
   lessonRef: string
-  questionRefs: [string, string, string]
+  chapterRef: string
 }
 
 /**
- * 只从该学习者已经留下的练习事实中恢复课时，再按该知识点挑出可作答的三题。
- * 没有事实链或题目不足时返回空，候选层绝不猜测一个通用练习入口。
+ * 只从该学习者已经留下的学习事实恢复课时，并从知识点权威归属恢复实际章节。
+ * 候选层不选题；5+3 的八题冻结只由 LearningUnit 的 QuestionSupply 边界完成。
  */
 export type ReinforcementScopeReader = {
   resolve(request: { learnerRef: string; knowledgePointRefs: string[] }): Promise<ReinforcementScope[]>
@@ -84,11 +84,11 @@ type ReinforcementEvidenceRow = {
   occurredAt: Date
 }
 
-type ReinforcementQuestionRow = { id: number; chapterId: number | null }
+type ReinforcementKnowledgePointRow = { id: number; chapterId: number }
 
 type ReinforcementScopeStore = {
   learningEvidenceRecord: { findMany(args: unknown): Promise<ReinforcementEvidenceRow[]> }
-  question: { findMany(args: unknown): Promise<ReinforcementQuestionRow[]> }
+  knowledgePoint: { findMany(args: unknown): Promise<ReinforcementKnowledgePointRow[]> }
 }
 
 export class PrismaReinforcementScopeReader implements ReinforcementScopeReader {
@@ -110,32 +110,23 @@ export class PrismaReinforcementScopeReader implements ReinforcementScopeReader 
       orderBy: [{ occurredAt: 'desc' }],
       take: 200,
     })
+    const points = await this.store.knowledgePoint.findMany({
+      where: { id: { in: knowledgePointIds } },
+      select: { id: true, chapterId: true },
+    })
+    const chapterByKnowledgePoint = new Map(points.map(point => [point.id, point.chapterId]))
     const resolved: ReinforcementScope[] = []
     for (const knowledgePointId of knowledgePointIds) {
       const knowledgePointRef = `knowledge-point:${knowledgePointId}`
       const evidence = facts.find(row => row.knowledgePointRefs.includes(knowledgePointRef)
         && row.contentRefs.some(ref => /^lesson:[1-9]\d*$/.test(ref)))
       const lessonRef = evidence?.contentRefs.find(ref => /^lesson:[1-9]\d*$/.test(ref))
-      if (!lessonRef) continue
-      const lessonId = Number(lessonRef.slice('lesson:'.length))
-      const questions = await this.store.question.findMany({
-        where: {
-          chapterId: lessonId,
-          status: 1,
-          OR: [
-            { knowledgePointId },
-            { knowledgePoints: { some: { knowledgePointId } } },
-          ],
-        },
-        select: { id: true, chapterId: true },
-        orderBy: [{ id: 'asc' }],
-        take: 3,
-      })
-      if (questions.length !== 3 || questions.some(question => question.chapterId !== lessonId)) continue
+      const chapterId = chapterByKnowledgePoint.get(knowledgePointId)
+      if (!lessonRef || !chapterId) continue
       resolved.push({
         knowledgePointRef,
         lessonRef,
-        questionRefs: questions.map(question => `question:${question.id}`) as [string, string, string],
+        chapterRef: `chapter:${chapterId}`,
       })
     }
     return resolved

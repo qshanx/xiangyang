@@ -7,6 +7,7 @@ import {
 } from '../src/learning-core/plan/implementation/local-learning-date'
 import { PrismaLearningPlanStore } from '../src/learning-core/plan/adapters/prisma/prisma-learning-plan-store'
 import { PrismaStudentChoiceCandidateSource } from '../src/learning-core/plan/adapters/prisma/prisma-student-choice-plan-candidate'
+import { PrismaTaskPlanCandidateSource } from '../src/learning-core/plan/adapters/prisma/prisma-task-plan-candidate'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
 /**
@@ -226,7 +227,7 @@ function newItem(overrides: Record<string, unknown> = {}) {
 }
 
 function reinforcementTarget() {
-  return { kind: 'reinforcement_practice' as const, lessonRef: 'lesson:12', knowledgePointRef: 'knowledge-point:5', questionRefs: ['question:31', 'question:32', 'question:33'] as [string, string, string] }
+  return { kind: 'reinforcement_practice' as const, lessonRef: 'lesson:12', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:5' }
 }
 
 function newChoice(overrides: Record<string, unknown> = {}) {
@@ -585,4 +586,27 @@ test('生产 choice candidate source 对畸形快照失败关闭，只投影未�
   const candidates = await valid.collect(candidateRequest)
   assert.equal(candidates.length, 1)
   assert.equal(candidates[0].candidateKey, 'student-choice:2')
+})
+
+test('五题强化任务只经 selection business key 恢复原计划项，不能构造第二个候选', async () => {
+  const source = new PrismaTaskPlanCandidateSource({
+    studyTasksDaily: { findMany: async () => [{
+      id: 81, taskType: 'practice', sourceType: 'reinforcement_practice', sourceId: 41,
+      title: '五题强化练习', description: null, status: 'pending', taskDate: new Date('2026-08-26T00:00:00.000Z'),
+    }] },
+    questionSelectionDecision: { findMany: async () => [{ id: 41, learnerId: 8, businessKey: 'plan-item:17' }] },
+    learningPlanItem: { findMany: async () => [{
+      id: 17, candidateKey: 'unmastered:knowledge-point:5', sourceType: 'unmastered_reinforcement',
+      title: '巩固练习：分数乘法', description: null, scheduledFor: null,
+      action: { kind: 'commit_plan_item', target: reinforcementTarget() },
+    }] },
+  } as any)
+  const candidates = await source.collect(candidateRequest)
+  assert.deepEqual(candidates, [{
+    candidateKey: 'unmastered:knowledge-point:5', sourceType: 'unmastered_reinforcement',
+    sourceSnapshot: { planItemRef: 'plan-item:17', taskRef: 'daily-task:81' },
+    title: '巩固练习：分数乘法', description: null, scheduledFor: '2026-08-26T00:00:00.000Z', dueAt: null,
+    existingTaskRef: 'daily-task:81',
+    action: { kind: 'enter_task', target: reinforcementTarget() },
+  }])
 })

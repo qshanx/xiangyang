@@ -27,7 +27,7 @@ export class ReinforcementCycleHandler {
       learnerRef: command.actor.actorId, lessonRef: command.lessonRef, knowledgePointRef: command.knowledgePointRef,
       selectionRef: selection.selectionRef,
     })
-    return { taskRef: task.taskRef, selectionRef: selection.selectionRef, questions: selection.items.slice(0, 5).map(({ questionRef, type, stem, options }) => ({ questionRef, type, stem, options })) }
+    return { taskRef: task.taskRef, replayed: task.replayed, selectionRef: selection.selectionRef, questions: selection.items.slice(0, 5).map(({ questionRef, type, stem, options }) => ({ questionRef, type, stem, options })) }
   }
 
   async submit(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome> {

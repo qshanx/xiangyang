@@ -33,7 +33,7 @@ function candidate(overrides: Partial<PlanCandidate> & { candidateKey: string })
 }
 
 function reinforcementTarget() {
-  return { kind: 'reinforcement_practice' as const, lessonRef: 'lesson:12', knowledgePointRef: 'knowledge-point:5', questionRefs: ['question:31', 'question:32', 'question:33'] as [string, string, string] }
+  return { kind: 'course_lesson' as const, lessonRef: 'lesson:12' }
 }
 
 function setup(candidates: PlanCandidate[] = [candidate({ candidateKey: 'unmastered:knowledge-point:5' })]) {

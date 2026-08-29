@@ -50,6 +50,7 @@ import type {
   TaskCompletionResult,
   LearnerTaskReader,
   LearnerTodayTasksRequest,
+  ReinforcementCycleSchedulerProcessor,
   SpacedRetestSchedulerProcessor,
 } from '../../implementation/intervention-ports'
 
@@ -73,6 +74,7 @@ export type InMemoryGuardianBinding = {
 export type InMemoryInterventionOptions = {
   guardianBindings?: InMemoryGuardianBinding[]
   spacedRetestScheduler?: SpacedRetestSchedulerProcessor
+  reinforcementCycleScheduler?: ReinforcementCycleSchedulerProcessor
 }
 
 type Completion = {
@@ -457,6 +459,7 @@ export class InMemoryIntervention implements Intervention {
       new InMemoryPlanItemMaterializationProcessor(taskMap),
       undefined,
       options.spacedRetestScheduler,
+      options.reinforcementCycleScheduler,
     )
   }
 

@@ -465,6 +465,7 @@ export type InMemoryLearningPlanOptions = {
   guardianBindings?: Array<{ parentRef: string; learnerRef: string }>
   intervention?: Intervention
   access?: LearningAccess
+  learningUnit?: import('../../../public/v1').LearningUnit
 }
 
 export class InMemoryLearningPlan implements LearningPlan {
@@ -486,6 +487,8 @@ export class InMemoryLearningPlan implements LearningPlan {
       [this.candidateSource, new ConfirmedAgreementCandidateSource(this.store), new StudentChoiceCandidateSource(this.store)],
       options.intervention,
       options.access || inMemoryPlanAccess(options.guardianBindings || []),
+      undefined,
+      options.learningUnit,
     )
   }
 
