@@ -2,33 +2,25 @@
   <div class="courses-page">
     <PageHeader title="我的课程" description="查看已发布给你的课程" />
 
-    <div class="courses-toolbar">
-      <!-- 搜索框 -->
-      <el-input v-model="searchKeyword" placeholder="搜索课程名称" clearable prefix-icon="Search" style="width:220px" size="small" @input="onSearchInput" />
-      <!-- 学科筛选 -->
-      <el-select v-model="filterSubject" clearable placeholder="全部学科" size="small" style="width:120px" @change="onFilterChange">
-        <el-option v-for="s in subjectOptions" :key="s" :label="s" :value="s" />
-      </el-select>
-      <!-- 排序 -->
-      <el-select v-model="sortBy" size="small" style="width:150px" @change="onSortChange">
-        <el-option label="默认排序" value="default" />
-        <el-option label="完成度高→低" value="progress_desc" />
-        <el-option label="完成度低→高" value="progress_asc" />
-        <el-option label="课程名称" value="name" />
+    <div class="courses-toolbar" aria-label="课程筛选">
+      <el-input v-model="searchKeyword" maxlength="50" placeholder="搜索课程名称或学科" clearable prefix-icon="Search" style="width:220px" size="small" @input="onSearchInput" />
+      <el-select v-model="filterSubject" clearable placeholder="全部学科" size="small" style="width:140px" @change="onFilterChange">
+        <el-option v-for="subject in subjectOptions" :key="subject.ref" :label="subject.name" :value="subject.ref" />
       </el-select>
     </div>
 
     <div class="section-tabs">
-      <span class="tab" :class="{ active: tab === 'in_progress' }" @click="tab = 'in_progress'">学习中（{{ inProgressCount }}）</span>
-      <span class="tab" :class="{ active: tab === 'not_started' }" @click="tab = 'not_started'">未开始（{{ notStartedCount }}）</span>
-      <span class="tab" :class="{ active: tab === 'done' }" @click="tab = 'done'">已完成（{{ doneCount }}）</span>
-      <span class="tab" :class="{ active: tab === 'all' }" @click="tab = 'all'">全部（{{ allCount }}）</span>
+      <button class="tab" :class="{ active: tab === 'all' }" type="button" @click="selectTab('all')">全部</button>
+      <button class="tab" :class="{ active: tab === 'in_progress' }" type="button" @click="selectTab('in_progress')">学习中</button>
+      <button class="tab" :class="{ active: tab === 'not_started' }" type="button" @click="selectTab('not_started')">未开始</button>
+      <button class="tab" :class="{ active: tab === 'completed' }" type="button" @click="selectTab('completed')">已完成</button>
     </div>
 
     <div v-if="loading" class="loading-state"><p>加载中...</p></div>
+    <div v-else-if="failed" class="empty-state"><p class="empty-text">课程暂时无法加载</p><button class="more-button" type="button" @click="reload">重新加载</button></div>
 
     <template v-else>
-      <div v-if="displayCourses.length === 0 && !searchKeyword && !filterSubject" class="empty-state">
+      <div v-if="displayCourses.length === 0 && !searchKeyword && !filterSubject && tab === 'all'" class="empty-state">
         <svg viewBox="0 0 80 80" width="60" height="60"><rect x="10" y="20" width="60" height="45" rx="4" fill="#EAF4DA"/><rect x="10" y="20" width="60" height="8" rx="2" fill="#E6E0D8"/><rect x="16" y="34" width="30" height="3" rx="1.5" fill="#A3B894"/><rect x="16" y="40" width="22" height="3" rx="1.5" fill="#A3B894"/><rect x="16" y="46" width="26" height="3" rx="1.5" fill="#A3B894"/></svg>
         <p class="empty-text">暂无课程，请等待老师发布课程</p>
       </div>
@@ -40,52 +32,48 @@
       </div>
 
       <div v-else class="course-list">
-        <div class="course-card" v-for="course in displayCourses" :key="course.projectId ? course.id + '_' + course.projectId : course.id">
+        <div class="course-card" v-for="course in displayCourses" :key="course.courseRef">
           <div class="course-left" @click="goToDetail(course)">
-            <div class="course-cover" :style="{ background: sc(course.subject) + '20' }">
-              <div class="course-subject-icon" :style="{ background: sc(course.subject) }">{{ course.subject[0] }}</div>
+            <div class="course-cover" :style="{ background: sc(course.safeSubjectName) + '20' }">
+              <div class="course-subject-icon" :style="{ background: sc(course.safeSubjectName) }">{{ course.safeSubjectName[0] }}</div>
             </div>
           </div>
           <div class="course-info" @click="goToDetail(course)">
             <div class="ci-top">
-              <h3 class="course-name">{{ course.name }}</h3>
+              <h3 class="course-name">{{ course.safeTitle }}</h3>
               <span class="course-status-tag" :class="statusClass(course)">{{ statusLabel(course) }}</span>
             </div>
-            <p class="course-meta">{{ course.grade }} · {{ course.subject }}</p>
-            <p class="course-received" v-if="course.receivedAt">接收：{{ formatTime(course.receivedAt) }}</p>
+            <p class="course-meta">{{ course.safeGradeName || '未设置年级' }} · {{ course.safeSubjectName }}</p>
+            <p class="course-received" v-if="course.lastCompletedAt">最近完成：{{ formatTime(course.lastCompletedAt) }}</p>
 
             <div class="course-progress">
-              <div class="progress-bar"><div class="progress-fill" :style="{ width: course.progress+'%', background: sc(course.subject) }"></div></div>
-              <span class="progress-text">{{ course.progress }}%</span>
+              <div class="progress-bar"><div class="progress-fill" :style="{ width: course.progressPercent+'%', background: sc(course.safeSubjectName) }"></div></div>
+              <span class="progress-text">{{ course.progressPercent }}%</span>
             </div>
 
             <div class="course-stats">
               <span class="cs-item">已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课</span>
-              <span class="cs-item" v-if="course.totalLessons > 0">共 {{ course.totalLessons }} 课</span>
-              <span class="cs-item" v-if="course.practicedQuestions > 0">练习 {{ course.practicedQuestions }} 题</span>
-              <span class="cs-item" v-if="course.courseAccuracy > 0">正确率 {{ course.courseAccuracy }}%</span>
-              <span class="cs-item" v-if="course.wrongCount > 0">错题 {{ course.wrongCount }} 道</span>
             </div>
 
             <div class="course-next">
               <template v-if="course.completedLessons === 0">
                 <span class="next-label">从第一课开始学习</span>
               </template>
-              <template v-else-if="course.progress >= 100">
+              <template v-else-if="course.progressPercent >= 100">
                 <span class="next-label done-label">课程已完成</span>
               </template>
               <template v-else-if="course.nextLessonTitle">
-                <span class="next-label">下一课：{{ removePrefix(course.nextLessonTitle) }}</span>
-                <span class="next-remaining">预计剩余 {{ formatRemaining(course) }}</span>
+                <span class="next-label">下一课：{{ course.nextLessonTitle }}</span>
               </template>
             </div>
           </div>
           <div class="course-action">
-            <button class="course-btn" :style="{ background: sc(course.subject), color: '#fff' }" @click.stop="goToLearning(course)">
-              {{ course.completedLessons === 0 ? '开始学习' : (course.progress >= 100 ? '查看课程' : '继续学习') }}
+            <button class="course-btn" :style="{ background: sc(course.safeSubjectName), color: '#fff' }" @click.stop="goToLearning(course)">
+              {{ course.completedLessons === 0 ? '开始学习' : (course.progressPercent >= 100 ? '查看课程' : '继续学习') }}
             </button>
           </div>
         </div>
+        <button v-if="nextCursor" class="more-button" type="button" :disabled="loadingMore" @click="loadNextPage">{{ loadingMore ? '加载中...' : '加载更多课程' }}</button>
       </div>
     </template>
   </div>
@@ -93,81 +81,46 @@
 
 <script setup lang="ts">
 import PageHeader from '@/components/PageHeader.vue'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getStudentCourses } from '@/api/student'
 import { subjectColor as sc } from '@/config/subjectColors'
-import { ElMessage } from 'element-plus'
+import { learnerCourseJourneyApi, type LearningCourseBrowseQuery } from '@/api/learner-course-journey'
+import { decodeLearningCourseBrowsePage, shouldRefreshLearningCourseBrowseContinuation, type LearningCourseBrowseItem, type LearningCourseBrowseStatus } from '@/modules/learner-course-journey'
+import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 
 const router = useRouter()
 
+const PAGE_SIZE = 20
 const loading = ref(true)
-const allCourses = ref<any[]>([])
-const tab = ref<'all' | 'not_started' | 'in_progress' | 'done'>('in_progress')
+const loadingMore = ref(false)
+const failed = ref(false)
+const allCourses = ref<readonly LearningCourseBrowseItem[]>([])
+const nextCursor = ref<string | null>(null)
+const tab = ref<LearningCourseBrowseStatus | 'all'>('all')
 const searchKeyword = ref('')
 const filterSubject = ref('')
-const sortBy = ref('default')
+const subjectOptions = ref<readonly { ref: string, name: string }[]>([])
+let controller: AbortController | undefined
+let run = 0
+let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 // ─── 学科列表（从课程数据提取） ───
-const subjectOptions = computed(() => {
-  const set = new Set(allCourses.value.map((c: any) => c.subject))
-  return [...set].filter(Boolean) as string[]
-})
-
-// ─── 分类统计 ───
-const notStartedCourses = computed(() => allCourses.value.filter((c: any) => c.progress <= 0))
-const inProgressCourses = computed(() => allCourses.value.filter((c: any) => c.progress > 0 && c.progress < 100))
-const doneCourses = computed(() => allCourses.value.filter((c: any) => c.progress >= 100))
-
-const allCount = computed(() => allCourses.value.length)
-const notStartedCount = computed(() => notStartedCourses.value.length)
-const inProgressCount = computed(() => inProgressCourses.value.length)
-const doneCount = computed(() => doneCourses.value.length)
-
 const tabLabel = computed(() => {
-  const map: Record<string, string> = { all: '', not_started: '未开始', in_progress: '学习中', done: '已完成' }
+  const map: Record<string, string> = { all: '', not_started: '未开始', in_progress: '学习中', completed: '已完成' }
   return map[tab.value]
 })
 
-// ─── 展示列表（过滤 + 搜索 + 排序 + 分类） ───
-const displayCourses = computed(() => {
-  let list = allCourses.value
-
-  // 分类
-  if (tab.value === 'not_started') list = notStartedCourses.value
-  else if (tab.value === 'in_progress') list = inProgressCourses.value
-  else if (tab.value === 'done') list = doneCourses.value
-
-  // 搜索
-  if (searchKeyword.value) {
-    const kw = searchKeyword.value.toLowerCase()
-    list = list.filter((c: any) => c.name.toLowerCase().includes(kw) || (c.subject || '').toLowerCase().includes(kw))
-  }
-
-  // 学科筛选
-  if (filterSubject.value) {
-    list = list.filter((c: any) => c.subject === filterSubject.value)
-  }
-
-  // 排序
-  const sorted = [...list]
-  if (sortBy.value === 'progress_desc') sorted.sort((a, b) => b.progress - a.progress)
-  else if (sortBy.value === 'progress_asc') sorted.sort((a, b) => a.progress - b.progress)
-  else if (sortBy.value === 'name') sorted.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
-  // default: 保持 API 返回顺序
-
-  return sorted
-})
+const displayCourses = computed(() => allCourses.value)
 
 // ─── 状态标签 ───
-function statusLabel(c: any): string {
-  if (c.progress <= 0) return '未开始'
-  if (c.progress < 100) return '学习中'
+function statusLabel(c: LearningCourseBrowseItem): string {
+  if (c.completedLessons === 0) return '未开始'
+  if (c.completedLessons < c.totalLessons) return '学习中'
   return '已完成'
 }
-function statusClass(c: any): string {
-  if (c.progress <= 0) return 'status-not-started'
-  if (c.progress < 100) return 'status-in-progress'
+function statusClass(c: LearningCourseBrowseItem): string {
+  if (c.completedLessons === 0) return 'status-not-started'
+  if (c.completedLessons < c.totalLessons) return 'status-in-progress'
   return 'status-done'
 }
 
@@ -183,56 +136,70 @@ function formatTime(iso: string): string {
   return month + '-' + day + ' ' + hh + ':' + mm
 }
 
-function removePrefix(title: string): string {
-  return title.replace(/^第[一二三四五六七八九十\d]+[课节]\s*/, '')
-}
-
-function formatRemaining(c: any): string {
-  const unfinished = c.totalLessons - c.completedLessons
-  const mins = unfinished * 15
-  if (mins <= 0) return ''
-  if (mins < 60) return mins + ' 分钟'
-  return (mins / 60).toFixed(1) + ' 小时'
-}
-
 // ─── 跳转 ───
-function goToDetail(course: any) {
-  const path = '/student/courses/' + course.id + (course.projectId ? '?projectId=' + course.projectId : '')
-  router.push(path)
+function goToDetail(course: LearningCourseBrowseItem) {
+  void router.push({ name: 'StudentLearningCourseDetail', params: { courseRef: course.courseRef } })
 }
 
-function goToLearning(course: any) {
-  if (course.completedLessons === 0 || course.progress >= 100) {
-    // 未开始或已完成 → 进详情页
-    goToDetail(course)
-    return
-  }
-  // 有下一课 → 直接进课时
-  if (course.nextLessonId) {
-    router.push('/student/lesson/' + course.nextLessonId)
-    return
-  }
-  // 回退到详情页
+function goToLearning(course: LearningCourseBrowseItem) {
   goToDetail(course)
 }
 
-function onSearchInput() { /* computed 自动响应 */ }
-function onFilterChange() { /* computed 自动响应 */ }
-function onSortChange() { /* computed 自动响应 */ }
-
-async function loadCourses() {
-  loading.value = true
-  try {
-    const res = await getStudentCourses()
-    allCourses.value = res.data || []
-  } catch {
-    ElMessage.error('加载课程失败')
-    allCourses.value = []
+function query(cursor?: string): LearningCourseBrowseQuery {
+  const keyword = searchKeyword.value.trim()
+  return {
+    limit: PAGE_SIZE,
+    ...(cursor ? { cursor } : {}),
+    ...(tab.value === 'all' ? {} : { status: tab.value }),
+    ...(filterSubject.value ? { subjectRef: filterSubject.value } : {}),
+    ...(keyword ? { keyword } : {}),
   }
-  loading.value = false
 }
 
-onMounted(() => { loadCourses() })
+async function loadCourses(cursor?: string) {
+  controller?.abort()
+  controller = new AbortController()
+  const current = ++run
+  const epoch = captureSessionEpoch()
+  const continuation = cursor !== undefined
+  if (continuation) loadingMore.value = true
+  else { loading.value = true; failed.value = false; allCourses.value = []; nextCursor.value = null }
+  try {
+    const page = decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses(query(cursor), controller.signal))
+    if (current !== run || !isSessionEpochCurrent(epoch)) return
+    allCourses.value = continuation ? Object.freeze([...allCourses.value, ...page.items]) : page.items
+    nextCursor.value = page.nextCursor
+    updateSubjects(page.items)
+  } catch (error) {
+    if (current !== run || !isSessionEpochCurrent(epoch) || isAbort(error)) return
+    if (continuation && shouldRefreshLearningCourseBrowseContinuation(error)) {
+      allCourses.value = []
+      nextCursor.value = null
+      loadingMore.value = false
+      await loadCourses()
+      return
+    }
+    if (!continuation) { allCourses.value = []; failed.value = true }
+  } finally {
+    if (current === run && isSessionEpochCurrent(epoch)) { loading.value = false; loadingMore.value = false }
+  }
+}
+
+function updateSubjects(items: readonly LearningCourseBrowseItem[]) {
+  const known = new Map(subjectOptions.value.map(subject => [subject.ref, subject.name]))
+  for (const item of items) known.set(item.subjectRef, item.safeSubjectName)
+  subjectOptions.value = [...known].map(([ref, name]) => ({ ref, name }))
+}
+
+function reload() { void loadCourses() }
+function loadNextPage() { if (nextCursor.value && !loadingMore.value) void loadCourses(nextCursor.value) }
+function selectTab(value: LearningCourseBrowseStatus | 'all') { if (tab.value !== value) { tab.value = value; reload() } }
+function onSearchInput() { if (searchTimer) clearTimeout(searchTimer); searchTimer = setTimeout(reload, 250) }
+function onFilterChange() { reload() }
+function isAbort(error: unknown) { return typeof error === 'object' && error !== null && ((error as { code?: unknown }).code === 'ERR_CANCELED' || (error as { name?: unknown }).name === 'AbortError') }
+const unsubscribe = subscribeSessionEpoch(() => { ++run; controller?.abort(); allCourses.value = []; nextCursor.value = null; subjectOptions.value = []; loadingMore.value = false; failed.value = false; loading.value = true })
+onMounted(reload)
+onUnmounted(() => { ++run; controller?.abort(); if (searchTimer) clearTimeout(searchTimer); unsubscribe() })
 </script>
 
 <style scoped>
@@ -243,7 +210,7 @@ onMounted(() => { loadCourses() })
 
 /* ─── Tabs ─── */
 .section-tabs { display: flex; gap: 0; margin-bottom: var(--space-xl); background: var(--color-bg-card); border-radius: var(--radius-lg); padding: 4px; box-shadow: var(--shadow-sm); }
-.tab { flex: 1; text-align: center; padding: 10px 20px; border-radius: var(--radius-md); cursor: pointer; font-size: var(--font-size-sm); color: var(--color-text-secondary); transition: all var(--transition-fast); white-space: nowrap; }
+.tab { flex: 1; border: 0; text-align: center; padding: 10px 20px; border-radius: var(--radius-md); background: transparent; cursor: pointer; font-size: var(--font-size-sm); color: var(--color-text-secondary); transition: all var(--transition-fast); white-space: nowrap; }
 .tab.active { background: var(--color-primary); color: #fff; font-weight: var(--font-weight-medium); }
 
 /* ─── 课程卡片 ─── */
@@ -281,6 +248,8 @@ onMounted(() => { loadCourses() })
 .course-action { flex-shrink: 0; display: flex; align-items: center; padding-top: 4px; }
 .course-btn { padding: 8px 20px; border: none; border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; transition: all var(--transition-fast); white-space: nowrap; }
 .course-btn:hover { opacity: 0.85; transform: scale(1.05); }
+.more-button { justify-self: center; min-height: 38px; border: 1px solid var(--color-border-light); border-radius: var(--radius-button); padding: 8px 14px; background: var(--color-bg-card); color: var(--color-primary-dark); font: inherit; font-weight: var(--font-weight-semibold); cursor: pointer; }
+.more-button:disabled { cursor: wait; opacity: .65; }
 
 /* ─── 空状态 ─── */
 .empty-state { text-align: center; padding: var(--space-3xl); color: var(--color-text-secondary); }
@@ -293,5 +262,6 @@ onMounted(() => { loadCourses() })
   .course-action { align-self: flex-end; }
   .courses-toolbar { flex-direction: column; align-items: stretch; }
   .courses-toolbar > * { width: 100% !important; }
+  .more-button { width: 100%; }
 }
 </style>
