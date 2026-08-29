@@ -1,7 +1,7 @@
 import { Injectable, Inject, Logger, NotFoundException, ForbiddenException, BadRequestException, ConflictException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
-import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, MESSAGE_FEEDBACK_CATEGORIES, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
+import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto } from './dto/student-v2.dto'
 import { getStudentAccessibleKbIds } from '../student/student-kb-access'
 import { RetrievalService, type ChunkResult } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
@@ -930,71 +930,6 @@ export class StudentV2Service {
       ...message,
       feedback: feedbacks[0] || null,
     }))
-  }
-
-  /** 保存可复现的回答快照；同一用户对同一回答重复提交时更新原记录。 */
-  async submitMessageFeedback(messageId: number, userId: number, dto: SubmitMessageFeedbackV2Dto) {
-    const message = await this.prisma.chatMessageV2.findUnique({
-      where: { id: messageId },
-      select: {
-        id: true,
-        sessionId: true,
-        role: true,
-        content: true,
-        sources: true,
-        sequence: true,
-        session: { select: { userId: true, subject: true, knowledgeBaseId: true } },
-      },
-    })
-    if (!message) throw new NotFoundException('AI 回答不存在')
-    if (message.session.userId !== userId) throw new ForbiddenException('无权反馈该回答')
-    if (message.role !== 'assistant') throw new BadRequestException('只能对 AI 回答提交反馈')
-    if (dto.rating === 'NOT_HELPFUL' && !MESSAGE_FEEDBACK_CATEGORIES.includes(dto.category as any)) {
-      throw new BadRequestException('请选择不满意的原因')
-    }
-
-    const question = await this.prisma.chatMessageV2.findFirst({
-      where: { sessionId: message.sessionId, role: 'user', sequence: { lt: message.sequence } },
-      orderBy: { sequence: 'desc' },
-      select: { id: true, content: true },
-    })
-    const isNegative = dto.rating === 'NOT_HELPFUL'
-    const category = isNegative ? dto.category! : null
-    const detail = isNegative ? dto.detail?.trim() || null : null
-    const correction = isNegative ? dto.correction?.trim() || null : null
-    const snapshot = {
-      questionMessageId: question?.id || null,
-      rating: dto.rating,
-      category,
-      detail,
-      correction,
-      questionSnapshot: question?.content || '',
-      answerSnapshot: message.content,
-      sourcesSnapshot: message.sources as any,
-      subject: message.session.subject,
-      knowledgeBaseId: message.session.knowledgeBaseId,
-      reviewStatus: isNegative ? 'PENDING' : 'NOT_REQUIRED',
-    }
-
-    return this.prisma.chatMessageFeedbackV2.upsert({
-      where: { messageId_userId: { messageId, userId } },
-      create: {
-        messageId,
-        userId,
-        sessionId: message.sessionId,
-        ...snapshot,
-      },
-      update: snapshot,
-      select: {
-        id: true,
-        rating: true,
-        category: true,
-        detail: true,
-        correction: true,
-        reviewStatus: true,
-        updatedAt: true,
-      },
-    })
   }
 
   /** 发送消息：统一语义检索、模型回答与可持续来源快照。 */
