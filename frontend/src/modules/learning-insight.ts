@@ -26,6 +26,17 @@ export type AuthorizedLearningLearnerList = {
   auditRef: string
 }
 
+export type AuthorizedTeachingClass = {
+  classRef: string
+  displayName: string
+  learnerCount: number
+}
+
+export type AuthorizedTeachingClassList = {
+  classes: AuthorizedTeachingClass[]
+  auditRef: string
+}
+
 export type LearningAccessMode = 'shared_self' | 'guardian_binding'
 
 export type BoundLearningLearner = {
@@ -89,6 +100,16 @@ export type AuthorizedLearningLearnerListResource = {
   refresh(): void
 }
 
+export type AuthorizedTeachingClassListViewState =
+  | { status: 'loading' }
+  | { status: 'loaded'; result: AuthorizedTeachingClassList }
+  | { status: 'failed' }
+
+export type AuthorizedTeachingClassListResource = {
+  state: DeepReadonly<Ref<AuthorizedTeachingClassListViewState>>
+  refresh(): void
+}
+
 export type BoundLearningLearnerListViewState =
   | { status: 'loading' }
   | { status: 'loaded'; result: BoundLearningLearnerList }
@@ -117,6 +138,7 @@ export type LearningInsightAudience =
 export type LearningInsightHttpAdapter = {
   read(audience: LearningInsightAudience): Promise<LearningInsightProjection>
   listAuthorizedLearners(): Promise<AuthorizedLearningLearnerList>
+  listAuthorizedClasses(): Promise<AuthorizedTeachingClassList>
   listBoundLearners(): Promise<BoundLearningLearnerList>
   readTeacherWorklist(classId: number): Promise<TeacherWorklist>
   readGuardianWrongQuestionSummary(childId: number, expectedDisplayName: string): Promise<GuardianWrongQuestionSummary>
@@ -195,6 +217,11 @@ export function createLearningInsightHttpAdapter(
         (await request('/teacher/learning-students')).data,
       )
     },
+    async listAuthorizedClasses() {
+      return decodeAuthorizedTeachingClassList(
+        (await request('/teacher/authorized-classes')).data,
+      )
+    },
     async listBoundLearners() {
       return decodeBoundLearningLearnerList(
         (await request('/parent/learning-children')).data,
@@ -252,6 +279,35 @@ export function createAuthorizedLearningLearnerListResource(
     state.value = { status: 'loading' }
     try {
       void loadLearners()
+        .then(result => {
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
+          state.value = { status: 'loaded', result }
+        })
+        .catch(() => {
+          if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
+          state.value = { status: 'failed' }
+        })
+    } catch {
+      if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
+      state.value = { status: 'failed' }
+    }
+  }
+
+  return { state: readonly(state), refresh }
+}
+
+export function createAuthorizedTeachingClassListResource(
+  loadClasses: () => Promise<AuthorizedTeachingClassList>,
+): AuthorizedTeachingClassListResource {
+  const state = ref<AuthorizedTeachingClassListViewState>({ status: 'loading' })
+  let loadRun = 0
+
+  function refresh() {
+    const currentRun = ++loadRun
+    const sessionEpoch = captureSessionEpoch()
+    state.value = { status: 'loading' }
+    try {
+      void loadClasses()
         .then(result => {
           if (currentRun !== loadRun || !isSessionEpochCurrent(sessionEpoch)) return
           state.value = { status: 'loaded', result }
@@ -432,6 +488,37 @@ function decodeAuthorizedLearningLearnerList(value: unknown): AuthorizedLearning
     }
   })
   return { learners, auditRef: value.auditRef }
+}
+
+function decodeAuthorizedTeachingClassList(value: unknown): AuthorizedTeachingClassList {
+  if (
+    !isRecord(value)
+    || !Array.isArray(value.classes)
+    || typeof value.auditRef !== 'string'
+    || !value.auditRef.trim()
+  ) {
+    throw new Error('learning_insight_invalid_response')
+  }
+  const classes = value.classes.map(item => {
+    if (
+      !isRecord(item)
+      || !isCanonicalRef(item.classRef, 'class')
+      || typeof item.displayName !== 'string'
+      || !item.displayName.trim()
+      || !isCount(item.learnerCount)
+      || !isRecord(item.accessScope)
+      || item.accessScope.role !== 'head_teacher'
+      || item.accessScope.coverage !== 'class_summary'
+    ) {
+      throw new Error('learning_insight_invalid_response')
+    }
+    return {
+      classRef: item.classRef,
+      displayName: item.displayName.trim(),
+      learnerCount: item.learnerCount,
+    }
+  })
+  return { classes, auditRef: value.auditRef }
 }
 
 function decodeBoundLearningLearnerList(value: unknown): BoundLearningLearnerList {
