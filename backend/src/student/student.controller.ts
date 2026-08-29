@@ -675,11 +675,13 @@ export class StudentController {
   @Get('lessons/:id/reinforcement-practice')
   async readReinforcementPracticeQuestions(
     @Param('id') lessonId: string,
-    @Query('taskId') taskId: string,
-    @Query('knowledgePointId') knowledgePointId: string,
+    @Query() rawQuery: Record<string, unknown>,
     @Req() req: any,
+    @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
     const lesson = this.requireCanonicalId(lessonId)
+    const { taskId, knowledgePointId } = this.reinforcementPracticeQuery(rawQuery)
+    if (this.hasRequestBody(req)) throw new BadRequestException('巩固练习读取不接受请求体')
     const task = this.requireCanonicalId(taskId)
     const knowledgePoint = this.requireCanonicalId(knowledgePointId)
     const query: ReinforcementPracticeQuestionsQuery = {
@@ -690,6 +692,7 @@ export class StudentController {
       taskRef: `daily-task:${task}`,
       knowledgePointRef: `knowledge-point:${knowledgePoint}`,
     }
+    response.setHeader('Cache-Control', 'private, no-store')
     try {
       return await this.learningUnit.read(query)
     } catch (error) {
@@ -705,6 +708,16 @@ export class StudentController {
   private requireCanonicalId(value: string): number {
     if (!/^[1-9]\d*$/.test(value)) throw new BadRequestException('引用必须是规范正整数')
     return Number(value)
+  }
+  private reinforcementPracticeQuery(query: Record<string, unknown>) {
+    if (!query || Object.keys(query).length !== 2 || typeof query.taskId !== 'string' || typeof query.knowledgePointId !== 'string') {
+      throw new BadRequestException('巩固练习读取参数无效')
+    }
+    return { taskId: query.taskId, knowledgePointId: query.knowledgePointId }
+  }
+  private hasRequestBody(req: { headers?: Record<string, unknown> }) {
+    const contentLength = req.headers?.['content-length']
+    return req.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')
   }
 
   @Post('wrong-questions/:id/review')
