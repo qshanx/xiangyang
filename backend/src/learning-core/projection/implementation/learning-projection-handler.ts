@@ -116,7 +116,7 @@ export class LearningProjectionHandler implements LearningProjection {
     this.assertValidDecision(query, decision)
     if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生学习足迹未获授权')
     try {
-      const calendar = await this.requireLearnerActivity().readCalendar({ learnerRef: query.learnerRef as `student:${number}`, month: query.month })
+      const calendar = await this.requireLearnerActivity().readCalendar({ learnerRef: query.learnerRef as `student:${number}`, month: query.month, occurredAt: query.context.occurredAt })
       return { view: 'learner_activity_calendar', scope: 'learner_full', learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, timezone: calendar.timezone, freshness: 'current', month: query.month, monthActiveDays: calendar.monthActiveDays, days: calendar.days.map(day => ({ localDate: day.localDate, activities: day.activities.map(item => ({ ...item })) })) }
     } catch (error) {
       if (error instanceof LearningCoreError) throw error

@@ -81,6 +81,8 @@ test('activity calendar uses the policy month and an opaque ref for a safe singl
     const calendar = await source.readCalendar({ learnerRef: 'student:8', month: '2026-08' })
     assert.equal(calendar.days.length, 31)
     assert.equal(calendar.monthActiveDays, 1)
+    await assert.rejects(() => source.readCalendar({ learnerRef: 'student:8', month: '2026-09' }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command')
+    await assert.rejects(() => source.readCalendar({ learnerRef: 'student:8', month: '2024-07' }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command')
     const activity = calendar.days[28].activities[0]
     assert.equal(activity.kind, 'practice')
     assert.equal(activity.activityRef.includes('learning-evidence'), false)
