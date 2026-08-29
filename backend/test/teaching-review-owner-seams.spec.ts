@@ -6,8 +6,10 @@ import { PrismaLearningAccessRelations } from '../src/learning-core/access/adapt
 import { TeachingReviewRosterCaptureHandler } from '../src/learning-core/access/implementation/teaching-review-roster-source'
 import { InMemoryTeachingReviewSnapshotSource } from '../src/learning-core/intervention/adapters/in-memory/in-memory-teaching-review-snapshot-source'
 import { PrismaTeachingReviewSnapshotSource } from '../src/learning-core/intervention/adapters/prisma/prisma-teaching-review-snapshot-source'
+import { PeriodicSummaryClassTeachingReviewLearnerInputSource } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-learner-input-source'
 
 const context = { requestId: 'request:24', correlationId: 'correlation:24', occurredAt: '2026-08-29T00:00:00.000Z' }
+const capturedRoster = (learnerRefs: Array<`student:${number}`>, classRef = 'class:9') => ({ classRef, learnerRefs, rosterRevision: 'a'.repeat(64), accessAuditRef: 'learning-access-audit:24' })
 
 test('class review captures one authorized teacher roster with stable revision and matching audit', async () => {
   const audit = new InMemoryLearningAccessAudit()
@@ -110,4 +112,78 @@ test('Intervention teaching-review snapshot returns only checked aggregate task 
     prisma.read({ ...query, learnerRefs: ['student:2', 'student:2'] }),
     (error: any) => error?.code === 'invalid_command',
   )
+})
+
+test('class review learner inputs bind the captured roster to stable per-learner evidence fences without exposing references', async () => {
+  const calls: any[] = []
+  const source = new PeriodicSummaryClassTeachingReviewLearnerInputSource({
+    async querySnapshot(query: any) {
+      calls.push(query)
+      if (query.learnerRef === 'student:2' && !query.cursor) return {
+        sourceVersion: 'evidence-stream:2:7', nextCursor: 'cursor:2', records: [{ evidenceRef: 'learning-evidence:20', learnerRef: 'student:2', behaviorType: 'lesson_completed', contentRefs: ['content:1'], knowledgePointRefs: ['knowledge-point:1'], occurredAt: '2026-08-02T00:00:00.000Z' }],
+      } as any
+      if (query.learnerRef === 'student:2') return {
+        sourceVersion: 'evidence-stream:2:7', records: [{ evidenceRef: 'learning-evidence:21', learnerRef: 'student:2', behaviorType: 'practice_submitted', contentRefs: ['content:1'], knowledgePointRefs: ['knowledge-point:2'], occurredAt: '2026-08-03T00:00:00.000Z' }],
+      } as any
+      return { sourceVersion: 'evidence-stream:3:4', records: [] } as any
+    },
+  })
+
+  const manifest = await source.capture({
+    roster: capturedRoster(['student:2', 'student:3']),
+    occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z',
+  })
+
+  assert.deepEqual(manifest, {
+    schemaVersion: 1, rosterRevision: 'a'.repeat(64), sourceFenceVersion: manifest.sourceFenceVersion, inputSetHash: manifest.inputSetHash,
+    learnerCount: 2, coveredLearnerCount: 1, insufficientDataCount: 1, activityCount: 2,
+    behaviorCounts: { lesson_completed: 1, practice_submitted: 1 }, contentCoverageCount: 1, knowledgePointCoverageCount: 2,
+  })
+  assert.match(manifest.sourceFenceVersion, /^[a-f0-9]{64}$/)
+  assert.match(manifest.inputSetHash, /^[a-f0-9]{64}$/)
+  assert.deepEqual(calls[1], {
+    learnerRef: 'student:2', occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z', throughSourceVersion: 'evidence-stream:2:7', cursor: 'cursor:2',
+  })
+  assert.equal(JSON.stringify(manifest).includes('student:'), false)
+  assert.equal(JSON.stringify(manifest).includes('learning-evidence:'), false)
+})
+
+test('class review learner inputs fail closed when an evidence page changes its frozen source fence', async () => {
+  const source = new PeriodicSummaryClassTeachingReviewLearnerInputSource({
+    async querySnapshot(query: any) {
+      return query.cursor
+        ? { sourceVersion: 'evidence-stream:2:8', records: [] }
+        : { sourceVersion: 'evidence-stream:2:7', nextCursor: 'cursor:2', records: [] }
+    },
+  })
+  await assert.rejects(
+    source.capture({ roster: capturedRoster(['student:2']), occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z' }),
+    (error: any) => error?.code === 'dependency_unavailable',
+  )
+})
+
+test('class review learner inputs reject cross-learner, cross-window, and looping Evidence pages', async () => {
+  const invalid = async (record: any, nextCursor?: string) => {
+    const source = new PeriodicSummaryClassTeachingReviewLearnerInputSource({
+      async querySnapshot() { return { sourceVersion: 'evidence-stream:2:7', ...(nextCursor ? { nextCursor } : {}), records: record ? [record] : [] } as any },
+    })
+    await assert.rejects(
+      source.capture({ roster: capturedRoster(['student:2']), occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z' }),
+      (error: any) => error?.code === 'dependency_unavailable',
+    )
+  }
+  await invalid({ evidenceRef: 'learning-evidence:20', learnerRef: 'student:3', behaviorType: 'lesson_completed', contentRefs: [], knowledgePointRefs: [], occurredAt: '2026-08-02T00:00:00.000Z' })
+  await invalid({ evidenceRef: 'learning-evidence:20', learnerRef: 'student:2', behaviorType: 'lesson_completed', contentRefs: [], knowledgePointRefs: [], occurredAt: '2026-08-08T00:00:00.000Z' })
+  await invalid(null, 'cursor:loop')
+})
+
+test('class review learner input hashes bind the capture class and half-open range, including an empty roster', async () => {
+  const source = new PeriodicSummaryClassTeachingReviewLearnerInputSource({ async querySnapshot() { throw new Error('empty roster must not query evidence') } })
+  const start = await source.capture({ roster: capturedRoster([]), occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z' })
+  const shifted = await source.capture({ roster: capturedRoster([]), occurredFrom: '2026-08-08T00:00:00.000Z', occurredBefore: '2026-08-15T00:00:00.000Z' })
+  const otherClass = await source.capture({ roster: capturedRoster([], 'class:10'), occurredFrom: '2026-08-01T00:00:00.000Z', occurredBefore: '2026-08-08T00:00:00.000Z' })
+  assert.equal(start.learnerCount, 0)
+  assert.equal(start.inputSetHash === shifted.inputSetHash, false)
+  assert.equal(start.inputSetHash === otherClass.inputSetHash, false)
+  assert.equal(start.sourceFenceVersion === shifted.sourceFenceVersion, true)
 })
