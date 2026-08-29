@@ -18,6 +18,7 @@ import { PrismaPeriodicSummaryParentNotificationSource } from './adapters/prisma
 import { PrismaPeriodicSummaryStore } from './adapters/prisma-periodic-summary-store'
 import { PrismaPeriodicSummaryStudentNotificationStore } from './adapters/prisma-periodic-summary-student-notification-store'
 import { ClassTeachingReviewHandler } from './implementation/class-teaching-review-handler'
+import { CLASS_TEACHING_REVIEW_LEARNER_INPUT_SOURCE, PeriodicSummaryClassTeachingReviewLearnerInputSource } from './implementation/class-teaching-review-learner-input-source'
 import { PeriodicLearningSummaryHandler } from './implementation/periodic-learning-summary-handler'
 import { PeriodicSummaryParentNotificationReaderHandler } from './implementation/periodic-summary-parent-notification-reader'
 import { PeriodicSummaryStudentNotificationHandler } from './implementation/periodic-summary-student-notifications'
@@ -30,6 +31,8 @@ import { CLASS_TEACHING_REVIEW, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_PARE
     { provide: PrismaPeriodicSummaryStore, useFactory: (prisma: PrismaClient, fence: PeriodicSummaryCommittedEvidenceFence, eligibility: PrismaLearnerAutomationEligibilitySource) => new PrismaPeriodicSummaryStore(prisma as any, fence, eligibility), inject: ['PRISMA', PERIODIC_SUMMARY_COMMITTED_EVIDENCE_FENCE, PrismaLearnerAutomationEligibilitySource] },
     { provide: PeriodicLearningSummaryHandler, useFactory: (calendar: LearningCalendarPolicy, evidence: LearningEvidence, store: PrismaPeriodicSummaryStore, eligibility: PrismaLearnerAutomationEligibilitySource) => new PeriodicLearningSummaryHandler(calendar, evidence, store, eligibility), inject: [LEARNING_CALENDAR_POLICY, LEARNING_EVIDENCE, PrismaPeriodicSummaryStore, PrismaLearnerAutomationEligibilitySource] },
     { provide: PERIODIC_LEARNING_SUMMARY, useExisting: PeriodicLearningSummaryHandler },
+    { provide: PeriodicSummaryClassTeachingReviewLearnerInputSource, useFactory: (evidence: LearningEvidence) => new PeriodicSummaryClassTeachingReviewLearnerInputSource(evidence), inject: [LEARNING_EVIDENCE] },
+    { provide: CLASS_TEACHING_REVIEW_LEARNER_INPUT_SOURCE, useExisting: PeriodicSummaryClassTeachingReviewLearnerInputSource },
     { provide: PrismaClassTeachingReviewSource, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewSource(prisma as any), inject: ['PRISMA'] },
     { provide: ClassTeachingReviewHandler, useFactory: (calendar: LearningCalendarPolicy, access: LearningAccess, source: PrismaClassTeachingReviewSource) => new ClassTeachingReviewHandler(calendar, access, source), inject: [LEARNING_CALENDAR_POLICY, LEARNING_ACCESS, PrismaClassTeachingReviewSource] },
     { provide: CLASS_TEACHING_REVIEW, useExisting: ClassTeachingReviewHandler },
