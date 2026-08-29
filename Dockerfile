@@ -5,6 +5,8 @@
 
 FROM node:24-alpine AS frontend-build
 WORKDIR /app/frontend
+ARG VITE_STUDENT_AI_ENTRY_MODE=dual
+ENV VITE_STUDENT_AI_ENTRY_MODE=$VITE_STUDENT_AI_ENTRY_MODE
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./

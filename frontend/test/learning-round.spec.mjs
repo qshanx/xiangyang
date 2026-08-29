@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createLearningRoundResource } from '../src/modules/learning-round.ts'
 import { isExplicitLearningRoundSurface } from '../src/config/learning-round-release.ts'
+import { parseStudentAiEntryMode } from '../src/config/student-ai-entry-mode.ts'
 
 const target = {
   contract: 'goal-contract.v1', source: 'self_lesson', lessonRef: 'lesson:21', courseRef: 'course:3',
@@ -233,6 +234,27 @@ test('轮次失败时 recovery 操作与重试互斥，preview-only 仍显示服
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   assert.match(teacher, /v-if="!roundState\.recoveryAction"[^>]*@click="initializeLearningRound"/)
   assert.match(teacher, /v-else-if="roundState\.preview"[\s\S]*roundState\.preview\.target\.completionPath/)
+})
+
+test('AI 学习教练只以 canonical lessonRef 接收轮次上下文，入口模式控制导航兼容面', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  const layout = readFileSync(new URL('../src/layout/StudentLayout.vue', import.meta.url), 'utf8')
+  const v2 = readFileSync(new URL('../src/views/student/AiTeacherV2.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /route\.query\.lessonRef/)
+  assert.doesNotMatch(teacher, /route\.query\.lessonId/)
+  assert.doesNotMatch(teacher, /route\.query\.taskId/)
+  assert.equal(parseStudentAiEntryMode(undefined), 'dual')
+  assert.equal(parseStudentAiEntryMode(''), 'dual')
+  assert.equal(parseStudentAiEntryMode('invalid'), 'dual')
+  assert.equal(parseStudentAiEntryMode('dual'), 'dual')
+  assert.equal(parseStudentAiEntryMode('v1'), 'v1')
+  assert.match(layout, /AI 学习教练/)
+  assert.match(layout, /isStudentAiV1EntryMode/)
+  assert.match(layout, /AI对话新版/)
+  assert.match(v2, /openCanonicalCoach/)
+  assert.match(v2, /router\.push\(\{ name: 'StudentAiTeacher' \}\)/)
+  assert.match(v2, /handleNewChat/)
+  assert.match(v2, /deleteSession/)
 })
 
 function tick() { return new Promise(resolve => setImmediate(resolve)) }
