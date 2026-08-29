@@ -110,13 +110,15 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
     const learnerId = readCanonicalNumericLearningRef(request.learnerRef, 'student')
     const lessonId = readCanonicalNumericLearningRef(request.lessonRef, 'lesson')
     const knowledgePointId = readCanonicalNumericLearningRef(request.knowledgePointRef, 'knowledge-point')
-    if (learnerId === null || lessonId === null || knowledgePointId === null || !this.bounded(request.selectionBusinessKey, 160)) {
+    if (learnerId === null || lessonId === null || knowledgePointId === null || !this.bounded(request.selectionBusinessKey, 160)
+      || (request.excludeQuestionRefs !== undefined && request.excludeQuestionRefs.some(ref => readCanonicalNumericLearningRef(ref, 'question') === null))) {
       throw new LearningCoreError('invalid_command', '学习轮次题目选择请求无效')
     }
     try {
+      const excluded = [...new Set(request.excludeQuestionRefs || [])].map(ref => readCanonicalNumericLearningRef(ref, 'question')!)
       const candidates = await this.store.question.findMany({
         where: {
-          reviewStatus: 'approved', status: 1, chapterId: lessonId, knowledgePointId,
+          reviewStatus: 'approved', status: 1, chapterId: lessonId, knowledgePointId, id: { notIn: excluded },
           contentHash: { not: null }, sourceLabel: { not: null },
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
@@ -137,6 +139,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
       const fingerprint = this.hash({
         learnerRef: request.learnerRef,
         selectionBusinessKey: request.selectionBusinessKey,
+        excluded,
         questions: selected.map(item => [item.id, item.reviewVersion, item.contentHash]),
       })
       return {

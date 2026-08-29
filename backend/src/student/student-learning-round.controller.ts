@@ -8,6 +8,8 @@ import {
   PositiveIntegerPipe,
   StartLearningRoundDto,
   SubmitLearningRoundMicroAssessmentDto,
+  SubmitLearningRoundCorrectionDto,
+  SubmitLearningRoundVariantPracticeDto,
   SubmitLearningRoundTeachbackDto,
 } from './dto/learning-round.dto'
 
@@ -138,6 +140,39 @@ export class StudentLearningRoundController {
         expectedRoundVersion: body.expectedRoundVersion,
         selectionRef: body.selectionRef,
         answers: body.answers,
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-rounds/:roundId/correction')
+  @Header('Cache-Control', 'private, no-store')
+  async submitCorrection(
+    @Param('roundId', PositiveIntegerPipe) roundId: number,
+    @Body() body: SubmitLearningRoundCorrectionDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'submit_learning_round_correction', actor: this.actor(req),
+        context: requiredLearningCoreCommandHttpContext(req), roundRef: `learning-round:${roundId}`,
+        expectedRoundVersion: body.expectedRoundVersion, answer: body.answer,
+        ...(body.durationSeconds === undefined ? {} : { durationSeconds: body.durationSeconds }),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-rounds/:roundId/variant-practice')
+  @Header('Cache-Control', 'private, no-store')
+  async submitVariantPractice(
+    @Param('roundId', PositiveIntegerPipe) roundId: number,
+    @Body() body: SubmitLearningRoundVariantPracticeDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'submit_learning_round_variant_practice', actor: this.actor(req),
+        context: requiredLearningCoreCommandHttpContext(req), roundRef: `learning-round:${roundId}`,
+        expectedRoundVersion: body.expectedRoundVersion, answer: body.answer,
       })
     } catch (error) { throwLearningCoreHttpException(error) }
   }

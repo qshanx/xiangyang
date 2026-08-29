@@ -20,6 +20,8 @@ import type {
   MicroAssessmentOutcome,
   SubmitMicroAssessmentCommand,
   SubmitLearningRoundMicroAssessmentCommand,
+  SubmitLearningRoundCorrectionCommand,
+  SubmitLearningRoundVariantPracticeCommand,
   SubmitLearningRoundTeachbackCommand,
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
@@ -101,6 +103,10 @@ type InMemoryLearningUnitOptions = {
     execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
     prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundMicroAssessmentExecution>
     completeMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand, outcome: MicroAssessmentOutcome): Promise<void>
+    prepareCorrection(command: SubmitLearningRoundCorrectionCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundCorrectionExecution>
+    completeCorrection(command: SubmitLearningRoundCorrectionCommand, outcome: CorrectionOutcome): Promise<void>
+    prepareVariantPractice(command: SubmitLearningRoundVariantPracticeCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundVariantPracticeExecution>
+    completeVariantPractice(command: SubmitLearningRoundVariantPracticeCommand, outcome: VariantPracticeOutcome): Promise<void>
     prepareTeachback(command: SubmitLearningRoundTeachbackCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundTeachbackExecution>
     completeTeachback(command: SubmitLearningRoundTeachbackCommand, outcome: TeachbackOutcome): Promise<void>
   }
@@ -161,6 +167,8 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentCandidateReview>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitLearningRoundMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
+  execute(command: SubmitLearningRoundCorrectionCommand): Promise<CorrectionOutcome>
+  execute(command: SubmitLearningRoundVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: SubmitLearningRoundTeachbackCommand): Promise<TeachbackOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
@@ -171,7 +179,7 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
   ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
@@ -209,6 +217,22 @@ export class InMemoryLearningUnit implements LearningUnit {
         trustedQuestionSnapshot: execution.trustedQuestionSnapshot,
       })
       await this.options.learningRound.completeTeachback(command, outcome)
+      return outcome
+    }
+    if (command.type === 'submit_learning_round_correction') {
+      if (!this.options.learningRound || !this.options.correctionAttemptProcessor) throw new LearningCoreError('dependency_unavailable', '学习轮次订正服务暂不可用')
+      const execution = await this.options.learningRound.prepareCorrection(command)
+      if (execution.replay) return execution.replay
+      const outcome = await new CorrectionHandler(this.options.correctionAttemptProcessor).execute(execution.command)
+      await this.options.learningRound.completeCorrection(command, outcome)
+      return outcome
+    }
+    if (command.type === 'submit_learning_round_variant_practice') {
+      if (!this.options.learningRound || !this.options.variantPracticeAttemptProcessor) throw new LearningCoreError('dependency_unavailable', '学习轮次变式服务暂不可用')
+      const execution = await this.options.learningRound.prepareVariantPractice(command)
+      if (execution.replay) return execution.replay
+      const outcome = await new VariantPracticeHandler(this.options.variantPracticeAttemptProcessor).execute(execution.command)
+      await this.options.learningRound.completeVariantPractice(command, outcome)
       return outcome
     }
     if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment' || command.type === 'select_reviewed_paper_assessment' || command.type === 'confirm_reviewed_paper_assessment' || command.type === 'review_paper_assessment_candidate') {
