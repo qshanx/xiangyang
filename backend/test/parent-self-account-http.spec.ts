@@ -65,6 +65,10 @@ test('parent self-account HTTP rejects GET bodies and target-account identifiers
       accountCalls += 1
       return accountView
     },
+    readStudentSelfAccount: async () => {
+      accountCalls += 1
+      return { username: 'student2', name: '测试学生', maskedPhone: null, enrollment: { status: 'missing' as const } }
+    },
     updateSelfProfile: async (_actor, payload) => {
       accountCalls += 1
       receivedPayloads.push(payload)

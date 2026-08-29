@@ -141,6 +141,10 @@ export function getWrongQuestions() {
 }
 
 // ─── Profile ───
+export function getStudentAccount() {
+  return request.get('/student/account')
+}
+
 export function getStudentProfile() {
   return request.get('/student/profile')
 }
