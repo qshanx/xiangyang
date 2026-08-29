@@ -73,6 +73,19 @@ export function getStudentLessonDetail(id: number) {
   return request.get(`/student/lessons/${id}`)
 }
 
+export function uploadStudentPaperAssessment(lessonId: number, file: File, requestId: string) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request.post(`/student/lessons/${lessonId}/paper-assessments`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+      'x-request-id': requestId,
+      'x-correlation-id': requestId,
+      'idempotency-key': requestId,
+    },
+  }).then(responseData)
+}
+
 // ─── AI 学习教练轮次（服务端拥有状态、版本与切换确认） ───
 export const learningRoundApi = {
   current(signal: AbortSignal) {
