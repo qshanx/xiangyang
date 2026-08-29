@@ -3,15 +3,16 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { InMemoryClassTeachingReviewJobStore } from '../src/learning-core/periodic-summary/adapters/in-memory-class-teaching-review-job-store'
 import { ClassTeachingReviewJobHandler } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-job'
+import type { NormalizedClosedLearningPeriod } from '../src/learning-core/plan/public/v1/learning-plan.interface'
 
-const range = { timezone: 'Asia/Shanghai', localStart: '2026-08-01', localEnd: '2026-08-07', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-07T16:00:00.000Z', localDayCount: 7 }
+const normalizedClosedRange = (): NormalizedClosedLearningPeriod => ({ type: 'range', timezone: 'Asia/Shanghai', timezoneSource: 'system_default', policyVersion: 1, localStart: '2026-08-01', localEnd: '2026-08-07', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-07T16:00:00.000Z', localDayCount: 7 })
 const command = (key: string) => ({ actor: { actorId: 'teacher:7', role: 'teacher' as const }, classRef: 'class:9', startDate: '2026-08-01', endDate: '2026-08-07', context: { requestId: `request:${key}`, correlationId: `correlation:${key}`, idempotencyKey: key, occurredAt: '2026-08-29T00:00:00.000Z' } })
 
 test('class review job persists one immutable input cut, replays same input, and appends a changed revision', async () => {
   let learnerHash = 'a'.repeat(64)
   const store = new InMemoryClassTeachingReviewJobStore()
   const handler = new ClassTeachingReviewJobHandler(
-    { async normalizeClosedPeriod() { return range } },
+    { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: ['student:2'] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: learnerHash, learnerCount: 1, coveredLearnerCount: 1, insufficientDataCount: 0, activityCount: 3, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
     { async read() { return { completedTaskCount: 1, pendingTaskCount: 0, skippedTaskCount: 0, snapshotVersion: 'd'.repeat(64) } } },
@@ -37,7 +38,7 @@ test('class review job persists one immutable input cut, replays same input, and
 test('class review job failure leaves no review half-product', async () => {
   const store = new InMemoryClassTeachingReviewJobStore()
   const handler = new ClassTeachingReviewJobHandler(
-    { async normalizeClosedPeriod() { return range } },
+    { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { throw new Error('dependency failure') } },
     { async read() { throw new Error('must not read after failed learner cut') } }, store,
@@ -50,7 +51,7 @@ test('class review job failure leaves no review half-product', async () => {
 test('class review Job claim is a single pending-state receipt and a completed replay carries its review reference', async () => {
   const store = new InMemoryClassTeachingReviewJobStore()
   const handler = new ClassTeachingReviewJobHandler(
-    { async normalizeClosedPeriod() { return range } },
+    { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
     { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, snapshotVersion: 'e'.repeat(64) } } }, store,
@@ -69,7 +70,7 @@ test('class review re-checks authorization before reading a frozen owner input',
   let learnerReads = 0
   const store = new InMemoryClassTeachingReviewJobStore()
   const handler = new ClassTeachingReviewJobHandler(
-    { async normalizeClosedPeriod() { return range } },
+    { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { captures += 1; if (captures > 1) throw Object.assign(new Error('revoked'), { code: 'forbidden' }); return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { learnerReads += 1; throw new Error('must not read') } },
     { async read() { throw new Error('must not read') } }, store,
@@ -93,7 +94,7 @@ test('class review P2002 create race re-reads the canonical idempotency receipt'
   }
   const store = new P2002AfterInsertStore()
   const handler = new ClassTeachingReviewJobHandler(
-    { async normalizeClosedPeriod() { return range } },
+    { async normalizeClosedPeriod() { return normalizedClosedRange() } },
     { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
     { async capture() { throw new Error('not reached') } }, { async read() { throw new Error('not reached') } }, store,
   )
