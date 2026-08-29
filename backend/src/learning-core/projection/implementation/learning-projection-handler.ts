@@ -69,6 +69,7 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'periodic_learning_summary_detail') return this.readPeriodicDetail(query)
     if (query.view === 'periodic_learning_summary_revisions') return this.readPeriodicRevisions(query)
     if (query.view === 'learner_attention_center') return this.readLearnerAttentionCenter(query)
+    if (query.view === 'learner_attention_summary') return this.readLearnerAttentionSummary(query)
     if (query.view === 'teacher_worklist') return this.readTeacherWorklist(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
@@ -183,6 +184,46 @@ export class LearningProjectionHandler implements LearningProjection {
       periodicReports: report,
       parentSupport: query.tab === 'unread' ? source('parent_support', [], null, 0) : parentSupport,
     } }
+  }
+
+  private async readLearnerAttentionSummary(query: Extract<LearningProjectionQuery, { view: 'learner_attention_summary' }>) {
+    if (query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生待办摘要查询无效')
+    let decision: AuthorizationDecision
+    try { decision = await this.access.authorize({ actor: query.actor, learnerRef: query.learnerRef, capability: 'learner_attention.read', context: query.context }) }
+    catch { throw new LearningCoreError('dependency_unavailable', '学生待办授权暂时不可用') }
+    if (decision.decision !== 'allow' || decision.capability !== 'learner_attention.read' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生待办摘要未获授权')
+    const [agreements, collaboration, reports, support] = await Promise.all([
+      this.readAttentionSource(() => this.requireAttentionDependency(this.learningPlan, '家庭约定').countLearnerFamilyAgreements({ actor: query.actor, context: query.context })),
+      this.readAttentionSource(() => this.requireAttentionDependency(this.collaboration, '协作提醒').countInbox({ actor: query.actor, learnerRef: query.learnerRef as `student:${number}`, context: query.context })),
+      this.readAttentionSource(() => this.requireAttentionDependency(this.periodicNotifications, '周期报告').unreadCount({ learnerRef: query.learnerRef })),
+      this.readAttentionSource(async () => {
+        const result = await this.requireAttentionDependency(this.intervention, '家庭支持').progress({ view: 'learner_support_inbox_count', actor: query.actor, context: query.context })
+        if (result.view !== 'learner_support_inbox_count' || result.learnerRef !== query.learnerRef) throw new LearningCoreError('dependency_unavailable', '家庭支持提醒返回无效')
+        return result.count
+      }),
+    ])
+    if ([agreements, collaboration, reports, support].every(result => result.partial)) throw new LearningCoreError('dependency_unavailable', '学生待办摘要暂时不可用')
+    const unavailableSources: import('../public/v1').LearnerAttentionSource[] = []
+    if (agreements.partial) unavailableSources.push('family_agreements')
+    if (collaboration.partial) unavailableSources.push('collaboration')
+    if (reports.partial) unavailableSources.push('periodic_reports')
+    if (support.partial) unavailableSources.push('parent_support')
+    const requiresResponseCount = agreements.partial || collaboration.partial || support.partial
+      ? null
+      : agreements.value.requiresResponse + collaboration.value.requiresResponse + support.value.requiresResponse
+    const unreadNotificationCount = reports.partial ? null : reports.value
+    return {
+      view: 'learner_attention_summary' as const,
+      scope: 'learner_full' as const,
+      learnerRef: query.learnerRef,
+      accessAuditRef: decision.auditRef,
+      countStatus: unavailableSources.length === 0 ? 'complete' as const : 'partial' as const,
+      requiresResponseCount,
+      unreadNotificationCount,
+      totalAttentionCount: requiresResponseCount === null || unreadNotificationCount === null ? null : requiresResponseCount + unreadNotificationCount,
+      unavailableSources,
+      asOf: query.context.occurredAt,
+    }
   }
 
   private async readAttentionSource<T>(read: () => Promise<T>): Promise<{ partial: false; value: T } | { partial: true }> {

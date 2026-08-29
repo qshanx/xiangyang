@@ -97,6 +97,11 @@ export class LearningPlanHandler implements LearningPlan {
     return this.readFamilyAgreements(query)
   }
 
+  async countLearnerFamilyAgreements(input: { actor: ActorContext; context: LearningAccessContext }): Promise<import('../public/v1').LearnerFamilyAgreementCounts> {
+    this.validateQueryContext(input.context)
+    return this.store.countAgreements(this.requireStudentActor(input.actor))
+  }
+
   async dispatch(command: CommitPlanItemCommand): Promise<CommitPlanItemOutcome>
   async dispatch(command: ProposeFamilyAgreementCommand): Promise<FamilyAgreementOutcome>
   async dispatch(command: RespondFamilyAgreementCommand): Promise<FamilyAgreementOutcome>

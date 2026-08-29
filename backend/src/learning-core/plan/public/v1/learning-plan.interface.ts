@@ -158,6 +158,8 @@ export type LearnerFamilyAgreementsProjection = {
   count: { requiresResponse: number; resolved: number }
 }
 
+export type LearnerFamilyAgreementCounts = { requiresResponse: number; resolved: number }
+
 export type LearnerChoiceCandidatesProjection = {
   view: 'learner_choice_candidates'
   learnerRef: string
@@ -337,6 +339,7 @@ export interface LearningPlan extends LearningCalendarPolicy {
   read(query: LearnerChoiceCandidatesQuery): Promise<LearnerChoiceCandidatesProjection>
   read(query: GuardianFamilyAgreementsQuery): Promise<GuardianFamilyAgreementsProjection>
   read(query: LearningPlanQuery): Promise<LearningPlanProjection>
+  countLearnerFamilyAgreements(input: { actor: ActorContext; context: LearningAccessContext }): Promise<LearnerFamilyAgreementCounts>
   dispatch(command: CommitPlanItemCommand): Promise<CommitPlanItemOutcome>
   dispatch(command: ProposeFamilyAgreementCommand): Promise<FamilyAgreementOutcome>
   dispatch(command: RespondFamilyAgreementCommand): Promise<FamilyAgreementOutcome>

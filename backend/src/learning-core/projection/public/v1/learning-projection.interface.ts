@@ -137,6 +137,13 @@ export type LearnerAttentionCenterProjectionQuery = {
   context: LearningAccessContext
 }
 
+export type LearnerAttentionSummaryProjectionQuery = {
+  view: 'learner_attention_summary'
+  actor: ActorContext
+  learnerRef: string
+  context: LearningAccessContext
+}
+
 export type LearningProjectionQuery =
   | IndividualProjectionQuery
   | LearnerDashboardProjectionQuery
@@ -150,6 +157,7 @@ export type LearningProjectionQuery =
   | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
   | LearnerAttentionCenterProjectionQuery
+  | LearnerAttentionSummaryProjectionQuery
   | PeriodicSummaryHistoryProjectionQuery
   | PeriodicSummaryDetailProjectionQuery
   | PeriodicSummaryRevisionsProjectionQuery
@@ -378,6 +386,7 @@ export type LearningProjectionResult =
   | PeriodicSummaryDetailProjection
   | PeriodicSummaryRevisionsProjection
   | LearnerAttentionCenterProjection
+  | LearnerAttentionSummaryProjection
 
 export type PeriodicSummaryCard = {
   summaryRef: string
@@ -409,6 +418,19 @@ export type LearnerAttentionCenterProjection = {
   accessAuditRef: string
   tab: LearnerAttentionTab
   sources: Record<'familyAgreements' | 'collaboration' | 'periodicReports' | 'parentSupport', LearnerAttentionSourcePage>
+}
+
+export type LearnerAttentionSummaryProjection = {
+  view: 'learner_attention_summary'
+  scope: 'learner_full'
+  learnerRef: string
+  accessAuditRef: string
+  countStatus: 'complete' | 'partial'
+  requiresResponseCount: number | null
+  unreadNotificationCount: number | null
+  totalAttentionCount: number | null
+  unavailableSources: LearnerAttentionSource[]
+  asOf: string
 }
 
 export interface LearningProjection {

@@ -281,6 +281,12 @@ export type LearnerSupportInboxPageQuery = {
   context: Omit<CommandContext, 'idempotencyKey'>
 }
 
+export type LearnerSupportInboxCountQuery = {
+  view: 'learner_support_inbox_count'
+  actor: ActorContext
+  context: Omit<CommandContext, 'idempotencyKey'>
+}
+
 export type ParentSupportOutboxQuery = {
   view: 'parent_support_outbox'
   actor: ActorContext
@@ -362,6 +368,7 @@ export type AuthorizedTeacherTaskHistoryDetailQuery = {
 export type InterventionProgressQuery =
   | LearnerSupportInboxQuery
   | LearnerSupportInboxPageQuery
+  | LearnerSupportInboxCountQuery
   | ParentSupportOutboxQuery
   | LearnerTodayTasksQuery
   | TeacherTaskWorklistQuery
@@ -382,6 +389,12 @@ export type LearnerSupportInboxPageProgress = {
   learnerRef: string
   reminders: ParentSupportReminder[]
   nextCursor: string | null
+  count: { requiresResponse: number; resolved: number }
+}
+
+export type LearnerSupportInboxCountProgress = {
+  view: 'learner_support_inbox_count'
+  learnerRef: string
   count: { requiresResponse: number; resolved: number }
 }
 
@@ -542,6 +555,7 @@ export type AuthorizedTeacherTaskHistoryDetailProgress = {
 export type InterventionProgress =
   | LearnerSupportInboxProgress
   | LearnerSupportInboxPageProgress
+  | LearnerSupportInboxCountProgress
   | ParentSupportOutboxProgress
   | LearnerTodayTasksProgress
   | TeacherTaskWorklistProgress
@@ -563,6 +577,7 @@ export interface Intervention {
   dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
+  progress(query: LearnerSupportInboxCountQuery): Promise<LearnerSupportInboxCountProgress>
   progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   progress(query: TeacherTaskWorklistQueryV1): Promise<TeacherTaskWorklistProgressV1>

@@ -6,6 +6,8 @@ import type {
   InterventionProgress,
   InterventionProgressQuery,
   LearnerSupportInboxProgress,
+  LearnerSupportInboxCountProgress,
+  LearnerSupportInboxCountQuery,
   LearnerSupportInboxQuery,
   LearnerTodayTask,
   LearnerTodayTasksProgress,
@@ -465,6 +467,7 @@ export class InMemoryIntervention implements Intervention {
   }
 
   async progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
+  async progress(query: LearnerSupportInboxCountQuery): Promise<LearnerSupportInboxCountProgress>
   async progress(query: ParentSupportOutboxQuery): Promise<ParentSupportOutboxProgress>
   async progress(query: LearnerTodayTasksQuery): Promise<LearnerTodayTasksProgress>
   async progress(query: import('../../public/v1').TeacherTaskWorklistQueryV1): Promise<import('../../public/v1').TeacherTaskWorklistProgressV1>

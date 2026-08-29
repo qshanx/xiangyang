@@ -14,6 +14,83 @@ test('learner attention center composes owner pages and keeps private bodies out
   assert.deepEqual(result.sources.periodicReports, { items: [], nextCursor: null, count: 0, partial: false })
 })
 
+test('learner attention summary combines owner counts without reading owner items', async () => {
+  let pageReads = 0
+  const handler = attentionHandler({
+    plan: {
+      countLearnerFamilyAgreements: async () => ({ requiresResponse: 2, resolved: 4 }),
+      read: async () => { pageReads += 1; throw new Error('summary must not read family agreement items') },
+    },
+    collaboration: {
+      countInbox: async () => ({ requiresResponse: 3, resolved: 7 }),
+      listInbox: async () => { pageReads += 1; throw new Error('summary must not read collaboration items') },
+    },
+    periodic: {
+      unreadCount: async () => 5,
+      list: async () => { pageReads += 1; throw new Error('summary must not read periodic items') },
+    },
+    intervention: {
+      progress: async (input: { view: string }) => {
+        assert.equal(input.view, 'learner_support_inbox_count')
+        return { view: 'learner_support_inbox_count', learnerRef: 'student:8', count: { requiresResponse: 11, resolved: 13 } }
+      },
+    },
+  })
+
+  const result = await handler.read(attentionSummaryQuery())
+  assert.deepEqual(result, {
+    view: 'learner_attention_summary',
+    scope: 'learner_full',
+    learnerRef: 'student:8',
+    accessAuditRef: 'access:1',
+    countStatus: 'complete',
+    requiresResponseCount: 16,
+    unreadNotificationCount: 5,
+    totalAttentionCount: 21,
+    unavailableSources: [],
+    asOf: context.occurredAt,
+  })
+  assert.equal(pageReads, 0)
+})
+
+test('learner attention summary marks only affected counts partial when an owner is unavailable', async () => {
+  const handler = attentionHandler({
+    collaboration: {
+      countInbox: async () => { throw new Error('unavailable') },
+      listInbox: async () => { throw new Error('unavailable') },
+    },
+  })
+  const result = await handler.read(attentionSummaryQuery())
+  assert.deepEqual(result, {
+    view: 'learner_attention_summary',
+    scope: 'learner_full',
+    learnerRef: 'student:8',
+    accessAuditRef: 'access:1',
+    countStatus: 'partial',
+    requiresResponseCount: null,
+    unreadNotificationCount: 0,
+    totalAttentionCount: null,
+    unavailableSources: ['collaboration'],
+    asOf: context.occurredAt,
+  })
+})
+
+test('learner attention summary authorizes before reading any owner count', async () => {
+  let ownerReads = 0
+  const handler = attentionHandler({
+    access: { authorize: async (input: { capability: string; learnerRef: string }) => { assert.equal(input.capability, 'learner_attention.read'); return { decision: 'deny', reason: 'not_authorized', capability: input.capability, learnerRef: input.learnerRef, auditRef: 'access:deny' } } },
+    plan: { countLearnerFamilyAgreements: async () => { ownerReads += 1; return { requiresResponse: 0, resolved: 0 } } },
+    collaboration: { countInbox: async () => { ownerReads += 1; return { requiresResponse: 0, resolved: 0 } } },
+    periodic: { unreadCount: async () => { ownerReads += 1; return 0 }, },
+    intervention: { progress: async () => { ownerReads += 1; return { view: 'learner_support_inbox_count', learnerRef: 'student:8', count: { requiresResponse: 0, resolved: 0 } } } },
+  })
+  await assert.rejects(
+    handler.read(attentionSummaryQuery()),
+    (error: unknown) => (error as { code?: string }).code === 'forbidden',
+  )
+  assert.equal(ownerReads, 0)
+})
+
 test('learner attention center authorizes with its dedicated capability before reading any owner', async () => {
   let ownerReads = 0
   const handler = attentionHandler({
@@ -111,10 +188,10 @@ function attentionHandler(overrides: Record<string, any> = {}) {
   return new LearningProjectionHandler(
     overrides.access || { authorize: async (input: { learnerRef: string }) => ({ decision: 'allow', reason: 'self', capability: 'learner_attention.read', learnerRef: input.learnerRef, projectionScope: 'learner_full', auditRef: 'access:1' }) } as any,
     {} as any, {} as any, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-    overrides.plan || { read: async () => ({ view: 'learner_family_agreements', learnerRef: 'student:8', agreements: [{ agreementRef: 'family-agreement:1', status: 'proposed', proposedAt: context.occurredAt, statusChangedAt: null }], nextCursor: null, count: { requiresResponse: 1, resolved: 0 } }) } as any,
+    overrides.plan || { countLearnerFamilyAgreements: async () => ({ requiresResponse: 1, resolved: 0 }), read: async () => ({ view: 'learner_family_agreements', learnerRef: 'student:8', agreements: [{ agreementRef: 'family-agreement:1', status: 'proposed', proposedAt: context.occurredAt, statusChangedAt: null }], nextCursor: null, count: { requiresResponse: 1, resolved: 0 } }) } as any,
     overrides.collaboration || { listInbox: async () => ({ items: [{ reminderRef: 'collaboration-reminder:1', sentAt: context.occurredAt, repliedAt: null, receipt: null, body: 'private body' }], nextCursor: null }), countInbox: async () => ({ requiresResponse: 1, resolved: 0 }) } as any,
     overrides.periodic || { list: async () => ({ items: [], nextCursor: null }), unreadCount: async () => 0 } as any,
-    overrides.intervention || { progress: async () => ({ view: 'learner_support_inbox_page', reminders: [{ supportRef: 'learning-reminder:1', sentAt: context.occurredAt, repliedAt: null, status: 'sent', message: 'private body' }], nextCursor: null, count: { requiresResponse: 1, resolved: 0 } }) } as any,
+    overrides.intervention || { progress: async (input: { view: string }) => input.view === 'learner_support_inbox_count' ? ({ view: 'learner_support_inbox_count', learnerRef: 'student:8', count: { requiresResponse: 1, resolved: 0 } }) : ({ view: 'learner_support_inbox_page', reminders: [{ supportRef: 'learning-reminder:1', sentAt: context.occurredAt, repliedAt: null, status: 'sent', message: 'private body' }], nextCursor: null, count: { requiresResponse: 1, resolved: 0 } }) } as any,
     undefined,
     cursor,
   )
@@ -126,6 +203,16 @@ function attentionQuery(overrides: Record<string, unknown> = {}) {
     actor: { actorId: 'student:8', role: 'student' as const },
     learnerRef: 'student:8',
     tab: 'requires_response' as const,
+    context,
+    ...overrides,
+  }
+}
+
+function attentionSummaryQuery(overrides: Record<string, unknown> = {}) {
+  return {
+    view: 'learner_attention_summary' as const,
+    actor: { actorId: 'student:8', role: 'student' as const },
+    learnerRef: 'student:8',
     context,
     ...overrides,
   }
