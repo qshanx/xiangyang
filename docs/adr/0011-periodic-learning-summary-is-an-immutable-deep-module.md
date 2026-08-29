@@ -19,6 +19,7 @@
 - 历史读取经 `LearningProjection` 与 `LearningAccess` 重新校验当前授权；投影层读取已生成快照，不拥有总结状态，也不在读取时生成或重算。
 - 手动阶段总结生成成功后三端自动通知。通知失败不得回滚已提交总结，需按稳定事件或 Outbox 独立重试。
 - 迟到、回补或纠正证据产生关联原总结的新修订版。默认读取最新修订并标记 `revised`，同时保留原版和完整修订链。
+- 班级教学复盘同属本 Module 的独立 class-scoped 历史语义：它只消费 LearningAccess 已审计 roster capture、Intervention 私有任务 aggregate 与 Summary 私有 learner-input manifest，在一个 owner 事务内保存 immutable payload、input hash、Job completion 与 revision chain；不把任务或 Evidence 的内部表纳入 Summary 外键，也不发布无消费者 Outbox。
 - 旧 `StudyReport` 冻结，不承载新语义；先审计存量数据，再通过独立迁移工单决定回填或退役。旧 `/student/report` 保持兼容，直至新读链完成验收后切换。
 
 ## 后果
