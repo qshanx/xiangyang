@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { PrivateLearningAssetIngressRef } from './private-learning-asset-blob-store'
 import { PrivateLearningAssetBlobStore, PrivateLearningAssetIngress } from './private-learning-asset-blob-store'
 import { PrismaLearningAssetStore } from './prisma-learning-asset-store'
+import type { PaperIntakeAssetOwner } from './paper-intake-asset-owner'
 
 const scopeMarker = Symbol('learning-asset-private-scope')
 export type TrustedStudentActor = { role: 'student', actorId: string }
@@ -10,6 +11,7 @@ type Scope = LearningAssetPrivateTransactionScope & { tx: any, closed: boolean }
 export type AssetReceipt = { assetRef: string, expiresAt: string, replayed: boolean }
 export type TrustedAssetDescriptor = { assetRef: string, displayName: string, detectedMime: string, sizeBytes: number, sha256: string }
 export type UsageRevocationCapability = { readonly token: symbol }
+export type PaperIntakeOcrCapability = { readonly token: symbol }
 
 /** #49B's only private participant seam; it cannot open a nested Prisma transaction. */
 export interface TutorConversationTransactionParticipant {
@@ -25,8 +27,9 @@ const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringi
 const retention = (now: Date, days: number) => new Date(now.getTime() + days * 86400_000)
 
 /** Internal owner: scopes, keys, paths, rows and cleanup authority never cross this Module boundary. */
-export class LearningAssetOwner {
+export class LearningAssetOwner implements PaperIntakeAssetOwner {
   private readonly capabilities = new WeakMap<object, { scope: Scope, ownerId: number, usageRefs: string[], reason: string }>()
+  private readonly paperReadCapabilities = new WeakMap<object, { ownerId: number, assetRef: string, usageRef: string }>()
   constructor(private readonly store: PrismaLearningAssetStore, private readonly blobs: PrivateLearningAssetBlobStore, private readonly ingress: PrivateLearningAssetIngress, private readonly now: () => Date = () => new Date()) {}
 
   async withOwnerTransaction<T>(callback: (scope: LearningAssetPrivateTransactionScope) => Promise<T>): Promise<T> {
@@ -37,14 +40,18 @@ export class LearningAssetOwner {
   }
   private scope(value: LearningAssetPrivateTransactionScope) { const scope = value as Scope; if (!scope?.[scopeMarker] || scope.closed) throw new Error('learning_asset_scope_invalid'); return scope }
 
-  async stage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef }): Promise<AssetReceipt> {
+  async stage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef, purpose?: 'tutor_attachment' | 'paper_intake' }): Promise<AssetReceipt> {
     const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor)
     if (!input.idempotencyKey || input.idempotencyKey.length > 100 || !input.displayName || input.displayName.length > 500) throw new Error('learning_asset_invalid_command')
     await this.store.requireStudent(scope.tx, ownerId)
+    const purpose = input.purpose || 'tutor_attachment'
     let receipt = await this.store.receipt(scope.tx, ownerId, input.idempotencyKey)
-    if (receipt?.phase === 'committed' && receipt.asset) return { assetRef: receipt.asset.publicRef, expiresAt: receipt.asset.expiresAt.toISOString(), replayed: true }
+    if (receipt?.phase === 'committed' && receipt.asset) {
+      if (receipt.asset.purpose !== purpose) throw new Error('idempotency_conflict')
+      return { assetRef: receipt.asset.publicRef, expiresAt: receipt.asset.expiresAt.toISOString(), replayed: true }
+    }
     const stagingKey = await this.ingress.keyFor(input.ingressRef); const inspected = await this.blobs.inspect(stagingKey, input.declaredMimeType)
-    const commandFingerprint = fingerprint({ displayName: input.displayName, declaredMimeType: input.declaredMimeType, sha256: inspected.sha256, sizeBytes: inspected.sizeBytes })
+    const commandFingerprint = fingerprint({ displayName: input.displayName, declaredMimeType: input.declaredMimeType, purpose, sha256: inspected.sha256, sizeBytes: inspected.sizeBytes })
     if (receipt) {
       if (receipt.fingerprint !== commandFingerprint) throw new Error('idempotency_conflict')
       if (receipt.stagingKey !== stagingKey) throw new Error('learning_asset_invalid_state')
@@ -56,7 +63,7 @@ export class LearningAssetOwner {
         receipt = await scope.tx.learningAssetStageReceipt.update({ where: { id: receipt.id }, data: { phase: 'promoted', stagingKey: null, finalKey, leaseUntil: retention(this.now(), 7) } })
       }
       const expiresAt = retention(this.now(), 1)
-      const asset = await scope.tx.learningAsset.create({ data: { publicRef: randomUUID(), ownerId, purpose: 'tutor_attachment', originalName: input.displayName, detectedType: inspected.type, detectedMime: inspected.mime, sizeBytes: inspected.sizeBytes, sha256: inspected.sha256, privateObjectKey: finalKey, status: 'staged', expiresAt } })
+      const asset = await scope.tx.learningAsset.create({ data: { publicRef: randomUUID(), ownerId, purpose, originalName: input.displayName, detectedType: inspected.type, detectedMime: inspected.mime, sizeBytes: inspected.sizeBytes, sha256: inspected.sha256, privateObjectKey: finalKey, status: 'staged', expiresAt } })
       await scope.tx.learningAssetStageReceipt.update({ where: { id: receipt.id }, data: { phase: 'committed', assetId: asset.id, finalKey, leaseUntil: null } })
       return { assetRef: asset.publicRef, expiresAt: expiresAt.toISOString(), replayed: false }
     } catch (error) {
@@ -68,6 +75,48 @@ export class LearningAssetOwner {
       }
       throw error
     }
+  }
+  /** A private, PaperAssessment-only staging entry point. HTTP can only receive its opaque assetRef. */
+  async stagePaperIntake(input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef }): Promise<AssetReceipt> {
+    return this.withOwnerTransaction(scope => this.stage(scope, { ...input, purpose: 'paper_intake' }))
+  }
+  /** Bind the single paper attempt before any OCR consumer can receive bytes. */
+  async claimPaperIntakeForOcr(input: { actor: TrustedStudentActor, assetRef: string, attemptRef: string }): Promise<PaperIntakeOcrCapability> {
+    const ownerId = parseOwner(input.actor); const usageRef = this.paperUsageRef(input.attemptRef)
+    return this.withOwnerTransaction(async scope => {
+      await this.store.requireStudent(scope.tx, ownerId)
+      const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, purpose: 'paper_intake', status: { in: ['staged', 'claimed'] } } })
+      if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
+      const usage = await scope.tx.learningAssetUsage.findFirst({ where: { assetId: asset.id, ownerId } })
+      if (asset.status === 'staged') {
+        if (usage) throw new Error('learning_asset_invalid_state')
+        await this.claimUsage(scope, { actor: input.actor, assetRef: input.assetRef, usageRef })
+      } else if (!usage || usage.usageRef !== usageRef || usage.status !== 'active') {
+        throw new Error('learning_asset_invalid_state')
+      }
+      const capability: PaperIntakeOcrCapability = { token: Symbol('paper-intake-ocr') }
+      this.paperReadCapabilities.set(capability, { ownerId, assetRef: input.assetRef, usageRef })
+      return capability
+    })
+  }
+  /** Capability is single-use and rechecks the active paper usage before bytes enter a trusted OCR adapter. */
+  async readPaperIntakeOnce(input: { capability: PaperIntakeOcrCapability }): Promise<{ displayName: string, mimeType: string, bytes: Buffer }> {
+    const capability = this.paperReadCapabilities.get(input.capability)
+    if (!capability) throw new Error('learning_asset_capability_invalid')
+    this.paperReadCapabilities.delete(input.capability)
+    return this.withOwnerTransaction(async scope => {
+      const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: capability.assetRef, ownerId: capability.ownerId, purpose: 'paper_intake', status: 'claimed' } })
+      const usage = asset && await scope.tx.learningAssetUsage.findFirst({ where: { assetId: asset.id, ownerId: capability.ownerId, usageRef: capability.usageRef, status: 'active' } })
+      if (!asset || !usage || asset.expiresAt <= this.now()) throw new Error('learning_asset_not_found')
+      return { displayName: asset.originalName, mimeType: asset.detectedMime, bytes: await this.blobs.read(asset.privateObjectKey) }
+    })
+  }
+  /** Completion, OCR failure and abandon all use the existing durable revocation/delete-intent path. */
+  async revokePaperIntake(input: { actor: TrustedStudentActor, attemptRef: string, reason: string }) {
+    return this.withOwnerTransaction(async scope => {
+      const capability = await this.authorizeUsageRevocation(scope, { actor: input.actor, usageRefs: [this.paperUsageRef(input.attemptRef)], reason: input.reason })
+      return this.revokeUsage(scope, { capability })
+    })
   }
   async readStaged(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, assetRef: string }): Promise<TrustedAssetDescriptor> {
     const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor); await this.store.requireStudent(scope.tx, ownerId)
@@ -112,5 +161,9 @@ export class LearningAssetOwner {
       const assets = await tx.learningAsset.findMany({ where: { status: 'staged', expiresAt: { lte: now } } })
       for (const asset of assets) { await tx.learningAsset.update({ where: { id: asset.id }, data: { status: 'delete_pending' } }); await this.store.createCleanupIntent(tx, { ownerId: asset.ownerId, targetKind: 'asset_final', targetKey: asset.privateObjectKey, assetId: asset.id, reason: 'staged_expired', notBefore: now }) }
     })
+  }
+  private paperUsageRef(attemptRef: string) {
+    if (!/^paper-assessment:[1-9]\d*$/.test(attemptRef)) throw new Error('learning_asset_invalid_command')
+    return attemptRef
   }
 }

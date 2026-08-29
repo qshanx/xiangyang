@@ -6,6 +6,8 @@ import { PrivateLearningAssetBlobStore, PrivateLearningAssetIngress } from './pr
 import { PrismaLearningAssetStore } from './prisma-learning-asset-store'
 
 export const LEARNING_ASSET_OWNER = Symbol('LEARNING_ASSET_OWNER')
+/** Private PaperAssessment/OCR composition token; never export it from root public/v1. */
+export const PAPER_INTAKE_ASSET_OWNER = Symbol('PAPER_INTAKE_ASSET_OWNER')
 const requiredRoot = (name: 'LEARNING_ASSET_STORAGE_ROOT' | 'LEARNING_ASSET_INGRESS_ROOT') => {
   const root = process.env[name]
   if (!root) throw new Error(`${name}_required`)
@@ -32,9 +34,10 @@ class LearningAssetLifecycle implements OnApplicationBootstrap, OnApplicationShu
     { provide: PrivateLearningAssetIngress, useFactory: () => new PrivateLearningAssetIngress(requiredRoot('LEARNING_ASSET_INGRESS_ROOT'), requiredRoot('LEARNING_ASSET_STORAGE_ROOT')) },
     { provide: LearningAssetOwner, useFactory: (store: PrismaLearningAssetStore, blobs: PrivateLearningAssetBlobStore, ingress: PrivateLearningAssetIngress) => new LearningAssetOwner(store, blobs, ingress), inject: [PrismaLearningAssetStore, PrivateLearningAssetBlobStore, PrivateLearningAssetIngress] },
     { provide: LEARNING_ASSET_OWNER, useExisting: LearningAssetOwner },
+    { provide: PAPER_INTAKE_ASSET_OWNER, useExisting: LearningAssetOwner },
     { provide: LearningAssetCleanupWorker, useFactory: (store: PrismaLearningAssetStore, blobs: PrivateLearningAssetBlobStore) => new LearningAssetCleanupWorker(store, blobs), inject: [PrismaLearningAssetStore, PrivateLearningAssetBlobStore] },
     LearningAssetLifecycle,
   ],
-  exports: [LearningAssetOwner, LEARNING_ASSET_OWNER],
+  exports: [LearningAssetOwner, LEARNING_ASSET_OWNER, PAPER_INTAKE_ASSET_OWNER],
 })
 export class LearningAssetNestModule {}
