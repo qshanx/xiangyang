@@ -6,6 +6,7 @@ import { TeacherPaperAssessmentController } from './teacher-paper-assessment.con
 import { TeacherPaperUploadGuard } from './teacher-paper-upload.guard'
 import { TeacherTaskV2Controller } from './teacher-task-v2.controller'
 import { TeacherCollaborationReminderController } from './teacher-collaboration-reminder.controller'
+import { TeacherClassTeachingReviewController } from './teacher-class-teaching-review.controller'
 
 @Module({
   imports: [LearningCoreNestModule],
@@ -15,6 +16,7 @@ import { TeacherCollaborationReminderController } from './teacher-collaboration-
     TeacherPaperAssessmentController,
     TeacherTaskV2Controller,
     TeacherCollaborationReminderController,
+    TeacherClassTeachingReviewController,
   ],
   providers: [TeacherPaperUploadGuard],
 })

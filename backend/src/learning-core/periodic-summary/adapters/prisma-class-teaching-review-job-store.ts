@@ -36,7 +36,7 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
       const current = await tx.classTeachingReviewRange.findUnique({ where: { id: range.id }, include: { latestReview: true } })
       let saved = await tx.classTeachingReview.findUnique({ where: { rangeId_inputSetHash: { rangeId: range.id, inputSetHash: input.checkpoint.inputSetHash } } })
       if (!saved) {
-        const draft = { reviewRef: `class-teaching-review:${randomUUID()}`, classRef: `class:${row.classId}`, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, revision: current.latestRevision + 1, ...(current.latestReview ? { revisionOfRef: current.latestReview.reviewRef } : {}), inputSetHash: input.checkpoint.inputSetHash, rosterRevision: (row.rosterPayload as any).rosterRevision, learnerInput: input.checkpoint.learnerInput, taskInput: input.checkpoint.taskInput }
+        const draft = { reviewRef: `class-teaching-review:${randomUUID()}`, classRef: `class:${row.classId}`, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, revision: current.latestRevision + 1, ...(current.latestReview ? { revisionOfRef: current.latestReview.reviewRef } : {}), inputSetHash: input.checkpoint.inputSetHash, rosterRevision: (row.rosterPayload as any).rosterRevision, learnerInput: input.checkpoint.learnerInput, taskInput: input.checkpoint.taskInput, summary: input.checkpoint.summary }
         saved = await tx.classTeachingReview.create({ data: { reviewRef: draft.reviewRef, rangeId: range.id, revision: draft.revision, ...(current.latestReview ? { revisionOfId: current.latestReview.id } : {}), inputSetHash: draft.inputSetHash, rosterRevision: draft.rosterRevision, payload: draft } })
         const advanced = await tx.classTeachingReviewRange.updateMany({ where: { id: range.id, latestRevision: current.latestRevision, latestReviewId: current.latestReviewId }, data: { latestReviewId: saved.id, latestRevision: saved.revision } })
         if (advanced.count !== 1) throw new Error('class_teaching_review_stale_revision')
@@ -47,6 +47,14 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
     }) as Promise<ImmutableClassTeachingReview>
   }
   async fail(value: ClassTeachingReviewJob) { await this.prisma.classTeachingReviewJob.updateMany({ where: { jobRef: value.jobRef, status: 'processing', attempts: value.attempts }, data: { status: 'failed' } }) }
+  async latestForClass(classRef: string) {
+    const row = await this.prisma.classTeachingReview.findFirst({ where: { range: { classId: id(classRef, 'class') }, latestForRange: { some: {} } }, orderBy: { createdAt: 'desc' } })
+    return row ? review(row) : null
+  }
+  async history(classRef: string) {
+    const rows = await this.prisma.classTeachingReview.findMany({ where: { range: { classId: id(classRef, 'class') } }, orderBy: [{ revision: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] })
+    return rows.map(review)
+  }
 }
 
 function id(value: string, kind: 'teacher' | 'class') { const result = readCanonicalNumericLearningRef(value, kind); if (!result) throw new Error('invalid_class_teaching_review_ref'); return result }

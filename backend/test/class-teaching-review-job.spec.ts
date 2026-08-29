@@ -33,6 +33,7 @@ test('class review job persists one immutable input cut, replays same input, and
   const historicalReplay = await handler.dispatch(command('four')); await handler.process(historicalReplay.jobRef)
   assert.equal(store.reviewHistory().length, 2)
   assert.equal((await store.findJob('teacher:7', 'four'))?.reviewRef, original.reviewRef)
+  assert.deepEqual((await store.history('class:9')).map(item => item.revision), [2, 1])
 })
 
 test('class review job failure leaves no review half-product', async () => {

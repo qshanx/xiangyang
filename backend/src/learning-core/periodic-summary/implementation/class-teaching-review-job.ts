@@ -4,6 +4,7 @@ import type { TeachingReviewRosterCapture, TeachingReviewRosterSource } from '..
 import type { TeachingReviewSnapshotSource, TeachingReviewTaskSnapshot } from '../../intervention/implementation/teaching-review-snapshot-source'
 import type { ClassTeachingReviewLearnerInputManifest, ClassTeachingReviewLearnerInputSource } from './class-teaching-review-learner-input-source'
 import type { PeriodicSummaryCalendarPolicy } from './periodic-summary-ports'
+import { CLASS_TEACHING_REVIEW_REDUCER_VERSION, reduceClassTeachingReview } from './class-teaching-review-reducer'
 
 export type ClassTeachingReviewJobCommand = {
   actor: { actorId: string; role: 'teacher' }
@@ -41,6 +42,7 @@ export type ClassTeachingReviewCheckpoint = {
   calendarPolicyVersion: number
   learnerInput: ClassTeachingReviewLearnerInputManifest
   taskInput: TeachingReviewTaskSnapshot
+  summary: ReturnType<typeof reduceClassTeachingReview>
 }
 
 export type ImmutableClassTeachingReview = {
@@ -55,6 +57,7 @@ export type ImmutableClassTeachingReview = {
   rosterRevision: string
   learnerInput: ClassTeachingReviewLearnerInputManifest
   taskInput: TeachingReviewTaskSnapshot
+  summary: ReturnType<typeof reduceClassTeachingReview>
 }
 
 export interface ClassTeachingReviewJobStore {
@@ -64,6 +67,8 @@ export interface ClassTeachingReviewJobStore {
   saveCheckpoint(job: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint): Promise<ClassTeachingReviewJob>
   finalize(input: { job: ClassTeachingReviewJob; checkpoint: ClassTeachingReviewCheckpoint }): Promise<ImmutableClassTeachingReview>
   fail(job: ClassTeachingReviewJob): Promise<void>
+  latestForClass(classRef: string): Promise<ImmutableClassTeachingReview | null>
+  history(classRef: string): Promise<ImmutableClassTeachingReview[]>
 }
 
 /** PeriodicSummary-private Job: it owns only immutable class-review history. */
@@ -123,7 +128,7 @@ export class ClassTeachingReviewJobHandler {
   private async captureCheckpoint(job: ClassTeachingReviewJob): Promise<ClassTeachingReviewCheckpoint> {
     const learnerInput = await this.learnerInput.capture({ roster: job.roster, occurredFrom: job.occurredFrom, occurredBefore: job.occurredBefore })
     const taskInput = await this.taskInput.read({ classRef: job.roster.classRef, learnerRefs: job.roster.learnerRefs, rosterRevision: job.roster.rosterRevision, localStart: job.localStart, localEnd: job.localEnd, timezone: job.timezone })
-    return { rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, learnerInput, taskInput, inputSetHash: digest({ v: 1, classRef: job.roster.classRef, utcStart: job.occurredFrom, utcEndExclusive: job.occurredBefore, timezone: job.timezone, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, learnerFence: learnerInput.sourceFenceVersion, learnerHash: learnerInput.inputSetHash, taskVersion: taskInput.snapshotVersion, taskAggregate: taskInput }) }
+    return { rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, learnerInput, taskInput, summary: reduceClassTeachingReview({ learnerInput, taskInput }), inputSetHash: digest({ v: 1, reducerVersion: CLASS_TEACHING_REVIEW_REDUCER_VERSION, classRef: job.roster.classRef, utcStart: job.occurredFrom, utcEndExclusive: job.occurredBefore, timezone: job.timezone, timezoneSource: job.timezoneSource, calendarPolicyVersion: job.calendarPolicyVersion, rosterRevision: job.roster.rosterRevision, accessAuditRef: job.roster.accessAuditRef, learnerFence: learnerInput.sourceFenceVersion, learnerHash: learnerInput.inputSetHash, taskVersion: taskInput.snapshotVersion, taskAggregate: taskInput }) }
   }
 
   private validate(command: ClassTeachingReviewJobCommand): void {
