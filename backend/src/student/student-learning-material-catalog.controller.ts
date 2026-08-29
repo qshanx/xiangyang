@@ -66,3 +66,44 @@ export class StudentLearningMaterialCatalogController {
   }
   private invalidCommand(): never { throw new BadRequestException({ code: 'invalid_command', message: '教材目录请求无效' }) }
 }
+
+/**
+ * The source body/file route remains closed until #49 removes unsafe storage
+ * exposure. This canonical route only reports authorized stable metadata.
+ */
+@ActiveRole('student')
+@Controller('student/learning-sources')
+export class StudentLearningSourceAvailabilityController {
+  constructor(@Inject(CONTENT_CATALOG) private readonly catalog: ContentCatalog) {}
+
+  @Get('availability')
+  async read(
+    @Query() query: Record<string, unknown>,
+    @Req() req: { user?: { id?: number; roles?: string[] }; headers?: Record<string, unknown> },
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    if (this.hasBody(req) || !query || Object.keys(query).length !== 1 || typeof query.documentRef !== 'string' || !/^document:[1-9]\d*$/.test(query.documentRef)) {
+      throw new BadRequestException({ code: 'invalid_command', message: '教材来源请求无效' })
+    }
+    const requesterRef = this.requesterRef(req)
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      return await this.catalog.readSourceAvailability({ requesterRef, documentRef: query.documentRef })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private hasBody(req: { headers?: Record<string, unknown> }) {
+    const contentLength = req.headers?.['content-length']
+    return req.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')
+  }
+
+  private requesterRef(req: { user?: { id?: number; roles?: string[] } }) {
+    const studentId = req.user?.id
+    if (!req.user?.roles?.includes('student') || typeof studentId !== 'number' || !Number.isSafeInteger(studentId) || studentId < 1) {
+      throwLearningCoreHttpException(new LearningCoreError('forbidden', '仅学生可读取教材来源'))
+    }
+    return `student:${studentId}`
+  }
+}
