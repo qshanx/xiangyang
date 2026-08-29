@@ -5,7 +5,11 @@
         <p class="nav-section-title">学习 · STUDY</p>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/dashboard') }" @click="goTo('/student/dashboard')">
           <span class="nav-icon">🏠</span>
-          <span class="nav-label">学习中心</span>
+          <span class="nav-label">今日学习</span>
+        </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/learn') }" @click="goTo('/student/learn')">
+          <span class="nav-icon">📚</span>
+          <span class="nav-label">自主学习</span>
         </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/ai-teacher') }" @click="goTo('/student/ai-teacher')">
           <span class="nav-icon">🤖</span>
