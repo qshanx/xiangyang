@@ -100,4 +100,4 @@ function retryAt(now: Date, attempts: number) { return new Date(now.getTime() + 
 function lease(job: ClassTeachingReviewJob, now: Date) { return { jobRef: job.jobRef, status: 'processing', attempts: job.attempts, leaseOwner: job.leaseOwner, leaseExpiresAt: { gt: now } } }
 function hasLease(row: any, jobValue: ClassTeachingReviewJob, now: Date) { return row.status === 'processing' && row.attempts === jobValue.attempts && row.leaseOwner === jobValue.leaseOwner && row.leaseExpiresAt instanceof Date && row.leaseExpiresAt > now }
 function sameCheckpoint(left: unknown, right: unknown) { return JSON.stringify(left) === JSON.stringify(right) }
-function review(row: any): ImmutableClassTeachingReview { return row.payload }
+function review(row: any): ImmutableClassTeachingReview { return { ...row.payload, generatedAt: row.createdAt.toISOString() } }
