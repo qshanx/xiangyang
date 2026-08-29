@@ -240,6 +240,19 @@ test('三端画像 HTTP Adapter 通过同一 Interface 选择角色路径并解�
         },
       }
     }
+    if (path === '/teacher/authorized-classes') {
+      return {
+        data: {
+          classes: [{
+            classRef: 'class:5',
+            displayName: '五年级一班',
+            learnerCount: 1,
+            accessScope: { role: 'head_teacher', coverage: 'class_summary' },
+          }],
+          auditRef: 'learning-access-audit:52',
+        },
+      }
+    }
     return { data: projection }
   })
 
@@ -254,11 +267,20 @@ test('三端画像 HTTP Adapter 通过同一 Interface 选择角色路径并解�
     }],
     auditRef: 'learning-access-audit:51',
   })
+  assert.deepEqual(await adapter.listAuthorizedClasses(), {
+    classes: [{
+      classRef: 'class:5',
+      displayName: '五年级一班',
+      learnerCount: 1,
+    }],
+    auditRef: 'learning-access-audit:52',
+  })
   assert.deepEqual(paths, [
     '/student/learning-insight',
     '/parent/children/12/learning-insight',
     '/teacher/students/12/learning-insight',
     '/teacher/learning-students',
+    '/teacher/authorized-classes',
   ])
 })
 
@@ -552,6 +574,14 @@ test('画像 HTTP Adapter 拒绝畸形投影和授权清单', async () => {
     /learning_insight_invalid_response/,
   )
 
+  const malformedClassList = createLearningInsightHttpAdapter(async () => ({
+    data: { classes: [{ classRef: 'class:5', displayName: '五年级一班', learnerCount: -1 }], auditRef: 'learning-access-audit:53' },
+  }))
+  await assert.rejects(
+    () => malformedClassList.listAuthorizedClasses(),
+    /learning_insight_invalid_response/,
+  )
+
   const malformedBoundLearner = createLearningInsightHttpAdapter(async () => ({
     data: {
       learners: [{ learnerRef: 'student:8', displayName: '小林', accessMode: 'unverified' }],
@@ -585,6 +615,10 @@ test('教师学情页通过工作清单 Module 呈现班级优先级，而不在
 
   assert.match(source, /createTeacherWorklistResource/)
   assert.match(source, /learningInsightHttpAdapter\.readTeacherWorklist/)
+  assert.match(source, /learningInsightHttpAdapter\.listAuthorizedClasses/)
+  assert.match(source, /classRoster/)
+  assert.match(source, /rosterKeyword/)
+  assert.match(source, /studentId: String\(learnerId\)/)
   assert.doesNotMatch(source, /knowledgePoints\.filter/)
 })
 
