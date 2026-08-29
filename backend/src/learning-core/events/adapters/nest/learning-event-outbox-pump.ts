@@ -10,6 +10,7 @@ export class LearningEventOutboxPump implements OnModuleInit, OnModuleDestroy {
     private readonly dispatcher: LearningEventOutboxDispatcher,
     private readonly intervalMs = 5_000,
     private readonly batchSize = 100,
+    private readonly restoreParked?: () => Promise<void>,
   ) {}
 
   onModuleInit() {
@@ -26,6 +27,7 @@ export class LearningEventOutboxPump implements OnModuleInit, OnModuleDestroy {
     if (this.running) return
     this.running = true
     try {
+      await this.restoreParked?.()
       const result = await this.dispatcher.dispatchPending({
         now: new Date(),
         limit: this.batchSize,

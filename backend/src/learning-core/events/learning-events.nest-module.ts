@@ -41,10 +41,10 @@ import { LEARNING_EVENTS } from './public/v1'
     },
     {
       provide: LearningEventOutboxPump,
-      useFactory: (dispatcher: LearningEventOutboxDispatcher) => (
-        new LearningEventOutboxPump(dispatcher)
+      useFactory: (dispatcher: LearningEventOutboxDispatcher, events: PersistedLearningEvents) => (
+        new LearningEventOutboxPump(dispatcher, 5_000, 100, () => events.retryParkedRestores())
       ),
-      inject: [LearningEventOutboxDispatcher],
+      inject: [LearningEventOutboxDispatcher, PersistedLearningEvents],
     },
     {
       provide: TeacherTaskFollowUpLifecycleSubscriber,

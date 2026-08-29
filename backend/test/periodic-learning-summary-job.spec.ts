@@ -12,7 +12,7 @@ test('新 key 重试创建新 job，但相同证据集合收敛到同一 immutab
   let broken = true
   const store = new InMemoryPeriodicSummaryStore()
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod() { return range } }, {
-    async query(input) { if (broken) throw new Error('temporary dependency'); return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
+    async querySnapshot(input) { if (broken) throw new Error('temporary dependency'); return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
     async compareSourceVersions() { return 'same' as const },
   }, store)
   const failed = await handler.dispatch(command('first'))
@@ -31,7 +31,7 @@ test('较旧 fence 的 worker 只能收敛到最新 revision，不能覆盖它',
   const store = new InMemoryPeriodicSummaryStore()
   let version = 'fence:2'
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod() { return range } }, {
-    async query(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? version } },
+    async querySnapshot(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? version } },
     async compareSourceVersions({ candidate, reference }) { return candidate === reference ? 'same' as const : candidate > reference ? 'newer' as const : 'older' as const },
   }, store)
   const newJob = await handler.dispatch(command('new')); await handler.process(newJob.jobRef, now)
@@ -47,7 +47,7 @@ test('同一迟到 Evidence event 只推进一次 generation，下一 event 才�
   let version = 'fence:1'
   let records = [fact]
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod() { return range } }, {
-    async query(input) { return { records, sourceVersion: input.throughSourceVersion ?? version } },
+    async querySnapshot(input) { return { records, sourceVersion: input.throughSourceVersion ?? version } },
     async compareSourceVersions({ candidate, reference }) { return candidate === reference ? 'same' as const : 'newer' as const },
   }, store)
   const first = await handler.dispatch(command('manual'))
@@ -73,7 +73,7 @@ test('同一迟到 Evidence event 只推进一次 generation，下一 event 才�
 test('迟到 Evidence 未改变快照时，完成 generation 不留下重复 refresh claim', async () => {
   const store = new InMemoryPeriodicSummaryStore()
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod() { return range } }, {
-    async query(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
+    async querySnapshot(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
     async compareSourceVersions() { return 'same' as const },
   }, store)
   const first = await handler.dispatch(command('stable-first'))
@@ -113,7 +113,7 @@ test('automatic cursor atomically advances and then yields to the next untouched
 test('自动周期按 range 与 policy 固定 business key，重放不依赖客户端幂等键', async () => {
   const store = new InMemoryPeriodicSummaryStore()
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod() { return range } }, {
-    async query(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
+    async querySnapshot(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
     async compareSourceVersions() { return 'same' as const },
   }, store)
   const first = await handler.scheduleAutomaticPeriod({ learnerRef: 'student:1', range, type: 'week', correlationId: 'automation:1' })
@@ -126,7 +126,7 @@ test('自动周期按 range 与 policy 固定 business key，重放不依赖客�
 test('automatic week 与 stage 同期分别生成，week 读取不会混入 stage', async () => {
   const store = new InMemoryPeriodicSummaryStore()
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod() { return range } }, {
-    async query(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
+    async querySnapshot(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
     async compareSourceVersions() { return 'same' as const },
   }, store)
   const stage = await handler.dispatch(command('same-period-stage'))
@@ -147,7 +147,7 @@ test('自动 sweep 首次与恢复都不回填暂停前周期，且无已关闭�
   let closedRange = { ...range, localStart: '2026-08-18', localEnd: '2026-08-25', periodEnd: '2026-08-24T16:00:00.000Z' }
   const selectors: unknown[] = []
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod(input) { selectors.push(input.selector); return closedRange }, async nextClosedPeriod(input) { selectors.push(input); return null } }, {
-    async query(input) { return { records: [], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
+    async querySnapshot(input) { return { records: [], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
     async compareSourceVersions() { return 'same' as const },
   }, store, {
     async listEligible() { return { learnerRefs: eligible ? ['student:1'] : [] } },
@@ -167,7 +167,7 @@ test('自动 sweep 首次与恢复都不回填暂停前周期，且无已关闭�
 test('已 claim automatic job 在最终化前失去资格时取消且不写 summary', async () => {
   const store = new InMemoryPeriodicSummaryStore()
   const handler = new PeriodicLearningSummaryHandler({ async normalizeClosedPeriod() { return range } }, {
-    async query(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
+    async querySnapshot(input) { return { records: [fact], sourceVersion: input.throughSourceVersion ?? 'fence:1' } },
     async compareSourceVersions() { return 'same' as const },
   }, store, { async listEligible() { return { learnerRefs: [] } }, async isEligible() { return false } })
   const receipt = await handler.scheduleAutomaticPeriod({ learnerRef: 'student:1', range, type: 'week', correlationId: 'automation:cancel' })

@@ -22,16 +22,22 @@ export class PersistedLearningEvents implements LearningEvents, LearningEventPub
     const stop = this.live.subscribe(eventType, subscriber)
     // A first subscriber makes previously parked events immediately eligible;
     // the pump supplies the actual dispatch clock.
-    void this.restoreParked(eventType)
+    void this.restoreParked(eventType).catch(error => this.rememberRestoreFailure(eventType, error))
     return stop
   }
   publish(event: LearningCoreEvent) { return this.live.publish(event) }
   hasSubscribers(eventType: LearningCoreEventType) { return this.live.hasSubscribers(eventType) }
   replay(query: LearningEventReplayQuery): Promise<LearningEventReplayResult> { return this.outbox.replay(query) }
-  /** The outbox pump / a later subscriber deterministically retries a failed restore. */
-  async retryParkedRestores() { for (const type of this.restoreFailures) await this.restoreParked(type) }
+  /** The outbox pump retries failures; a restore failure deliberately reaches its caller. */
+  async retryParkedRestores() {
+    for (const type of [...this.restoreFailures]) await this.restoreParked(type)
+  }
   private async restoreParked(eventType: LearningCoreEventType) {
-    try { await this.outbox.restoreNoSubscriberEvents(eventType, new Date(0)); this.restoreFailures.delete(eventType) }
-    catch (error) { this.restoreFailures.add(eventType); process.emitWarning(`learning_event_outbox_restore_failed:${eventType}:${error instanceof Error ? error.message : String(error)}`) }
+    await this.outbox.restoreNoSubscriberEvents(eventType, new Date(0))
+    this.restoreFailures.delete(eventType)
+  }
+  private rememberRestoreFailure(eventType: LearningCoreEventType, error: unknown) {
+    this.restoreFailures.add(eventType)
+    process.emitWarning(`learning_event_outbox_restore_failed:${eventType}:${error instanceof Error ? error.message : String(error)}`)
   }
 }

@@ -241,6 +241,12 @@ export interface LearningEvidenceWriter {
 
 export interface LearningEvidenceReader {
   query(query: LearningEvidenceQuery): Promise<LearningEvidenceQueryResult>
+  /**
+   * Reads a range from one committed source-version fence.  Consumers that
+   * materialize durable projections must use this name rather than relying on
+   * an incidental range query.
+   */
+  querySnapshot(query: LearningEvidenceQuery): Promise<LearningEvidenceQueryResult>
   compareSourceVersions(input: {
     learnerRef: string
     candidate: string

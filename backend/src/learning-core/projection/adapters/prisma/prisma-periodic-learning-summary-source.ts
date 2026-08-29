@@ -13,7 +13,7 @@ export class PrismaPeriodicLearningSummarySource implements PeriodicLearningSumm
       include: { range: true, snapshots: { where: { audience: input.audience } } },
       orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }], take: input.limit + 1,
     })
-    const items = rows.slice(0, input.limit).flatMap(row => this.item(row, input.audience) ? [this.item(row, input.audience)!] : [])
+    const items = rows.slice(0, input.limit).map(row => this.item(row, input.audience))
     const last = rows.slice(0, input.limit).at(-1)
     return { items, nextCursor: rows.length > input.limit && last ? this.encodeCursor(last) : null }
   }
@@ -25,10 +25,13 @@ export class PrismaPeriodicLearningSummarySource implements PeriodicLearningSumm
     const current = await this.store.periodicLearningSummary.findFirst({ where: { learnerId: this.id(input.learnerRef), summaryRef: input.summaryRef }, select: { rangeId: true } })
     if (!current) return null
     const rows = await this.store.periodicLearningSummary.findMany({ where: { learnerId: this.id(input.learnerRef), rangeId: current.rangeId }, include: { range: true, snapshots: { where: { audience: input.audience } } }, orderBy: { revision: 'asc' } })
-    return rows.flatMap(row => { const item = this.item(row, input.audience); return item ? [{ summaryRef: item.summaryRef, generatedAt: item.generatedAt, revision: item.revision, type: item.type, status: item.status, localStart: item.localStart, localEnd: item.localEnd, timezone: item.timezone, revised: item.revised, revisionCount: item.revisionCount }] : [] })
+    return rows.map(row => {
+      const item = this.item(row, input.audience)
+      return { summaryRef: item.summaryRef, generatedAt: item.generatedAt, revision: item.revision, type: item.type, status: item.status, localStart: item.localStart, localEnd: item.localEnd, timezone: item.timezone, revised: item.revised, revisionCount: item.revisionCount }
+    })
   }
   private id(ref: string) { const id = readCanonicalNumericLearningRef(ref, 'student'); if (!id) throw new Error('invalid_periodic_summary_learner'); return id }
-  private item(row: any, audience: PeriodicSummaryAudience): PeriodicSummaryHistoryItem | null {
+  private item(row: any, audience: PeriodicSummaryAudience): PeriodicSummaryHistoryItem {
     const snapshot = row.snapshots?.find((item: any) => item.audience === audience)
     if (!snapshot || !validSnapshot(audience, snapshot.status, snapshot.payload)) throw new Error('invalid_periodic_summary_snapshot')
     const revisionCount = row.range?.latestRevision

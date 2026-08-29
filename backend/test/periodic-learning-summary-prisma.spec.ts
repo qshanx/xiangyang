@@ -27,13 +27,13 @@ test('finalization writes one summary, three role snapshots, completed job and o
   const calls: string[] = []
   const tx: any = {
     periodicLearningSummaryJob: {
-      findUnique: async () => ({ jobRef: 'periodic-summary-job:1', status: 'processing', correlationId: 'correlation-1' }),
-      update: async () => { calls.push('job.update') },
+      findUnique: async () => ({ jobRef: 'periodic-summary-job:1', status: 'processing', attempts: 1, correlationId: 'correlation-1' }),
+      updateMany: async () => { calls.push('job.update'); return { count: 1 } },
     },
     periodicLearningSummaryRange: {
       upsert: async () => { calls.push('range.upsert'); return { id: 4 } },
       findUnique: async () => ({ id: 4, latestSummaryId: null, latestRevision: 0, latestSummary: null }),
-      update: async () => { calls.push('range.update') },
+      updateMany: async () => { calls.push('range.update'); return { count: 1 } },
     },
     periodicLearningSummary: {
       create: async (args: any) => { calls.push('summary.create'); assert.equal(args.data.snapshots.create.length, 3); return { id: 9, revision: 1 } },
@@ -46,7 +46,7 @@ test('finalization writes one summary, three role snapshots, completed job and o
   }, { listEligible: async () => ({ learnerRefs: [] }), isEligible: async () => true })
 
   await store.finalize('periodic-summary-job:1', {
-    summaryRef: 'periodic-learning-summary:1', learnerRef: 'student:8', startDate: '2026-08-01', endDate: '2026-08-03', timezone: 'Asia/Shanghai', type: 'stage',
+    summaryRef: 'periodic-learning-summary:1', learnerRef: 'student:8', startDate: '2026-08-01', endDate: '2026-08-03', timezone: 'Asia/Shanghai', type: 'stage', correlationId: 'correlation-1',
     sourceVersion: '8:3', evidenceSetHash: 'a'.repeat(64), revision: 1, generatedAt: '2026-08-04T00:00:00.000Z',
     snapshots: [
       { audience: 'student', status: 'completed', payload: { view: 'student' } },
@@ -56,7 +56,7 @@ test('finalization writes one summary, three role snapshots, completed job and o
   }, {
     type: 'periodic-learning-summary.generated.v1', summaryRef: 'periodic-learning-summary:1', learnerRef: 'student:8', typeName: 'stage',
     periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-03T16:00:00.000Z', timezone: 'Asia/Shanghai', sourceVersion: '8:3', revision: 1, status: 'completed', correlationId: 'correlation-1',
-  })
+  }, 1)
 
   assert.deepEqual(calls, ['transaction', 'evidence.stream.lock', 'range.upsert', 'summary.create', 'range.update', 'job.update', 'outbox.create'])
 })
@@ -105,11 +105,11 @@ test('late-evidence finalization advances only its claimed generation in the sam
   const calls: string[] = []
   const tx: any = {
     periodicLearningSummaryJob: {
-      findUnique: async () => ({ jobRef: 'periodic-summary-job:late', status: 'processing', trigger: 'late_evidence', businessKey: 'periodic-summary-range:4:generation:3' }),
-      update: async () => { calls.push('job.complete') },
+      findUnique: async () => ({ jobRef: 'periodic-summary-job:late', status: 'processing', attempts: 1, correlationId: 'correlation:late', trigger: 'late_evidence', businessKey: 'periodic-summary-range:4:generation:3' }),
+      updateMany: async () => { calls.push('job.complete'); return { count: 1 } },
     },
     periodicLearningSummaryRange: {
-      upsert: async () => ({ id: 4 }), findUnique: async () => ({ id: 4 }), update: async () => { calls.push('range.latest') },
+      upsert: async () => ({ id: 4 }), findUnique: async () => ({ id: 4, latestRevision: 1, latestSummaryId: null, latestSummary: null }), updateMany: async () => { calls.push('range.latest'); return { count: 1 } },
     },
     periodicLearningSummary: { create: async () => ({ id: 9 }) },
     periodicSummaryRefreshIntent: { updateMany: async (args: any) => { calls.push(`intent.applied:${args.data.appliedGeneration}`); return { count: 1 } }, findUnique: async () => null },
@@ -118,7 +118,7 @@ test('late-evidence finalization advances only its claimed generation in the sam
   const store = new PrismaPeriodicSummaryStore({ $transaction: async (run: any) => run(tx) } as any, {
     read: async () => ({ sourceVersion: '8:1' }), isNewer: () => false,
   }, eligibility())
-  await store.finalize('periodic-summary-job:late', summary(), event())
+  await store.finalize('periodic-summary-job:late', summary(), event(), 1)
   assert.deepEqual(calls, ['range.latest', 'job.complete', 'intent.applied:3', 'outbox.create'])
 })
 
@@ -134,7 +134,7 @@ function jobFor(overrides: Record<string, unknown> = {}) {
   return { ...jobRow(), learnerRef: 'student:8', summaryType: 'stage', fingerprint: 'f'.repeat(64), range: { timezone: 'Asia/Shanghai', localStart: '2026-08-01', localEnd: '2026-08-03', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-03T16:00:00.000Z', localDayCount: 3 }, ...overrides } as any
 }
 function summary() {
-  return { summaryRef: 'periodic-learning-summary:late', learnerRef: 'student:8', startDate: '2026-08-01', endDate: '2026-08-03', timezone: 'Asia/Shanghai', type: 'stage', sourceVersion: '8:3', evidenceSetHash: 'a'.repeat(64), revision: 2, generatedAt: '2026-08-04T00:00:00.000Z', snapshots: [{ audience: 'student', status: 'completed', payload: {} }, { audience: 'guardian', status: 'completed', payload: {} }, { audience: 'teacher', status: 'completed', payload: {} }] } as any
+  return { summaryRef: 'periodic-learning-summary:late', learnerRef: 'student:8', startDate: '2026-08-01', endDate: '2026-08-03', timezone: 'Asia/Shanghai', type: 'stage', correlationId: 'correlation:late', sourceVersion: '8:3', evidenceSetHash: 'a'.repeat(64), revision: 2, generatedAt: '2026-08-04T00:00:00.000Z', snapshots: [{ audience: 'student', status: 'completed', payload: {} }, { audience: 'guardian', status: 'completed', payload: {} }, { audience: 'teacher', status: 'completed', payload: {} }] } as any
 }
 function event() {
   return { type: 'periodic-learning-summary.generated.v1', summaryRef: 'periodic-learning-summary:late', learnerRef: 'student:8', typeName: 'stage', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-03T16:00:00.000Z', timezone: 'Asia/Shanghai', sourceVersion: '8:3', revision: 2, status: 'completed', correlationId: 'correlation:late' } as const
