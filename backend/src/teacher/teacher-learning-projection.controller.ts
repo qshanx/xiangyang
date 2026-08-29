@@ -1,9 +1,11 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
+import { Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
 import {
+  CONTENT_CATALOG,
   LEARNING_ACCESS,
   CLASS_TEACHING_REVIEW,
   LEARNING_PROJECTION,
   LearningCoreError,
+  type ContentCatalog,
   type LearningAccess,
   type ClassTeachingReviewReader,
   type LearningProjection,
@@ -13,6 +15,7 @@ import {
 import {
   learningCoreCommandHttpContext,
   learningCoreHttpContext,
+  requiredLearningCoreCommandHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
 import { PublishTeacherTaskDto, SendTeacherTaskFeedbackDto } from './dto/teacher-task.dto'
@@ -24,6 +27,7 @@ export class TeacherLearningProjectionController {
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
     @Inject(INTERVENTION) private readonly intervention: Intervention,
     @Inject(CLASS_TEACHING_REVIEW) private readonly classTeachingReview?: ClassTeachingReviewReader,
+    @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
   ) {}
 
   @Get('learning-students')
@@ -145,13 +149,40 @@ export class TeacherLearningProjectionController {
     @Req() req: any,
   ) {
     try {
-      this.requireTeacher(req)
-      const contentScope = this.readContentScope(dto)
+      if (this.publishTeacherTaskContract(dto) === 'v1') {
+        this.requireTeacher(req)
+        const contentScope = this.readContentScope(dto)
+        return await this.intervention.dispatch({
+          type: 'assign',
+          actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
+          context: learningCoreCommandHttpContext(req),
+          classRef: `class:${classId}`,
+          ...(dto.learnerIds !== undefined ? { learnerRefs: dto.learnerIds.map(id => `student:${id}`) } : {}),
+          title: dto.title,
+          ...(dto.description !== undefined ? { description: dto.description } : {}),
+          taskType: dto.taskType,
+          guidance: { reason: dto.reason, estimatedMinutes: dto.estimatedMinutes, completionCriteria: dto.completionCriteria, nextStep: dto.nextStep },
+          scheduledFor: dto.scheduledFor,
+          ...(dto.dueAt !== undefined ? { dueAt: dto.dueAt } : {}),
+          ...(contentScope ? { contentScope } : {}),
+        })
+      }
+      const actor = this.teacherActor(req)
+      const context = requiredLearningCoreCommandHttpContext(req)
+      const classRef = `class:${classId}`
+      req.res?.setHeader?.('Cache-Control', 'private, no-store')
+      const scope = await this.resolveAssignableScope({
+        actor,
+        classRef,
+        bindingRef: dto.bindingRef!,
+        knowledgePointRef: dto.knowledgePointRef!,
+        context,
+      })
       return await this.intervention.dispatch({
         type: 'assign',
-        actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' },
-        context: learningCoreCommandHttpContext(req),
-        classRef: `class:${classId}`,
+        actor,
+        context,
+        classRef,
         ...(dto.learnerIds !== undefined ? { learnerRefs: dto.learnerIds.map(id => `student:${id}`) } : {}),
         title: dto.title,
         ...(dto.description !== undefined ? { description: dto.description } : {}),
@@ -164,7 +195,15 @@ export class TeacherLearningProjectionController {
         },
         scheduledFor: dto.scheduledFor,
         ...(dto.dueAt !== undefined ? { dueAt: dto.dueAt } : {}),
-        ...(contentScope ? { contentScope } : {}),
+        contractVersion: 2,
+        kind: 'knowledge_targets',
+        contentSelection: {
+          kind: 'versioned',
+          documentVersionRef: scope.documentVersionRef,
+          ...(scope.outlineVersionRef !== undefined ? { outlineVersionRef: scope.outlineVersionRef } : {}),
+          ...(scope.sectionVersionRef !== undefined ? { sectionVersionRef: scope.sectionVersionRef } : {}),
+        },
+        knowledgePointTargets: [{ bindingRef: scope.bindingRef, knowledgePointRef: dto.knowledgePointRef! }],
       })
     } catch (error) {
       throwLearningCoreHttpException(error)
@@ -225,6 +264,79 @@ export class TeacherLearningProjectionController {
     }
   }
 
+  private teacherActor(req: any): { actorId: `teacher:${number}`; role: 'teacher' } {
+    if (req?.user?.activeRole !== 'teacher' || !req.user?.roles?.includes('teacher')
+      || !Number.isSafeInteger(req.user.id) || req.user.id < 1) {
+      throw new LearningCoreError('forbidden', '仅当前教师身份可发布学习任务')
+    }
+    return { actorId: `teacher:${req.user.id}`, role: 'teacher' }
+  }
+
+  private async resolveAssignableScope(input: {
+    actor: { actorId: `teacher:${number}`; role: 'teacher' }
+    classRef: string
+    bindingRef: string
+    knowledgePointRef: string
+    context: { requestId: string; correlationId: string; occurredAt: string }
+  }) {
+    const seen = new Set<string>()
+    let cursor: string | undefined
+    let pages = 0
+    let items = 0
+    for (;;) {
+      if (++pages > 100) throw new LearningCoreError('dependency_unavailable', '教师任务教材范围暂时不可用')
+      const page = await this.requireContentCatalog().listTeacherAssignableScopes({
+        actor: input.actor,
+        classRef: input.classRef,
+        limit: 100,
+        ...(cursor !== undefined ? { cursor } : {}),
+        context: input.context,
+      })
+      if ((items += page.items.length) > 10_000) {
+        throw new LearningCoreError('dependency_unavailable', '教师任务教材范围暂时不可用')
+      }
+      const scope = page.items.find(item => item.bindingRef === input.bindingRef)
+      if (scope) {
+        if (!scope.knowledgePoints.some(point => point.knowledgePointRef === input.knowledgePointRef)) {
+          throw new LearningCoreError('not_found', '教师任务知识点目标不可用')
+        }
+        return scope
+      }
+      if (!page.nextCursor) throw new LearningCoreError('not_found', '教师任务教材范围不可用')
+      if (seen.has(page.nextCursor)) throw new LearningCoreError('dependency_unavailable', '教师任务教材范围暂时不可用')
+      seen.add(page.nextCursor)
+      cursor = page.nextCursor
+    }
+  }
+
+  private requireContentCatalog(): ContentCatalog {
+    if (!this.contentCatalog) throw new LearningCoreError('dependency_unavailable', '教师任务教材范围暂时不可用')
+    return this.contentCatalog
+  }
+
+  private publishTeacherTaskContract(dto: PublishTeacherTaskDto): 'v1' | 'v2' {
+    const hasV2 = dto.bindingRef !== undefined || dto.knowledgePointRef !== undefined
+    const hasV1 = dto.documentId !== undefined || dto.chapterId !== undefined || dto.sectionId !== undefined
+    if (hasV1 && hasV2) throw new LearningCoreError('invalid_command', '教师任务请求不能混用 V1 与 V2 字段')
+    if (hasV2) {
+      if (!dto.bindingRef || !dto.knowledgePointRef) throw new LearningCoreError('invalid_command', '教师任务 V2 范围不完整')
+      return 'v2'
+    }
+    if (dto.documentId === undefined && (dto.chapterId !== undefined || dto.sectionId !== undefined)) {
+      throw new LearningCoreError('invalid_command', '教师任务 V1 教材范围无效')
+    }
+    return 'v1'
+  }
+
+  private readContentScope(dto: PublishTeacherTaskDto) {
+    if (dto.documentId === undefined) return undefined
+    return {
+      documentRef: `document:${dto.documentId}`,
+      ...(dto.chapterId !== undefined ? { chapterRef: `document-outline:${dto.chapterId}` } : {}),
+      ...(dto.sectionId !== undefined ? { sectionRef: `document-section:${dto.sectionId}` } : {}),
+    }
+  }
+
   private requireClassTeachingReview(): ClassTeachingReviewReader {
     if (!this.classTeachingReview) throw new LearningCoreError('dependency_unavailable', '班级教学复盘暂时不可用')
     return this.classTeachingReview
@@ -248,17 +360,4 @@ export class TeacherLearningProjectionController {
     return { contractVersion: 2, ...(input.bucket ? { bucket: input.bucket as 'active' | 'needs_action' | 'ended' } : {}), ...(input.cursor ? { cursor: input.cursor as string } : {}), ...(limit ? { limit } : {}) }
   }
 
-  private readContentScope(dto: PublishTeacherTaskDto) {
-    if (dto.documentId === undefined) {
-      if (dto.chapterId !== undefined || dto.sectionId !== undefined) {
-        throw new BadRequestException('选择章节或小节时必须同时提供教材文档')
-      }
-      return undefined
-    }
-    return {
-      documentRef: `document:${dto.documentId}`,
-      ...(dto.chapterId !== undefined ? { chapterRef: `document-outline:${dto.chapterId}` } : {}),
-      ...(dto.sectionId !== undefined ? { sectionRef: `document-section:${dto.sectionId}` } : {}),
-    }
-  }
 }

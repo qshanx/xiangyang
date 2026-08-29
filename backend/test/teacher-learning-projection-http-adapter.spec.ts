@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { HttpException } from '@nestjs/common'
 import type {
   LearningAccess,
+  ContentCatalog,
   LearningProjection,
   LearningProjectionQuery,
   LearningProjectionResult,
@@ -440,6 +441,52 @@ test('teacher task routes delegate publication and worklist reads to the Interve
     classRef: 'class:5',
     correlationId: 'cycle-teacher-task-1',
   }])
+})
+
+test('teacher task V2 body uses the current-teacher content scope while V1 fields cannot be mixed', async () => {
+  const dispatched: any[] = []
+  const intervention = { dispatch: async (command: any) => { dispatched.push(command); return {} }, progress: async () => ({}) } as unknown as Intervention
+  const catalog = {
+    listTeacherAssignableScopes: async () => ({
+      items: [{
+        bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111',
+        documentVersionRef: 'document-version:382:1',
+        knowledgePoints: [{ knowledgePointRef: 'knowledge-point:7' }],
+      }],
+    }),
+  } as ContentCatalog
+  const controller = new TeacherLearningProjectionController(
+    { read: async () => { throw new Error('not_used') } } as LearningProjection,
+    UNUSED_ACCESS,
+    intervention,
+    undefined,
+    catalog,
+  )
+  const request = {
+    user: { id: 21, roles: ['teacher'], activeRole: 'teacher' },
+    headers: { 'x-request-id': 'request-v2-task', 'x-correlation-id': 'correlation-v2-task', 'idempotency-key': 'publish-v2-task' },
+    res: { setHeader: () => undefined },
+  }
+
+  await controller.publishTeacherTask(5, {
+    bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111',
+    knowledgePointRef: 'knowledge-point:7',
+    title: '完成第一章练习', taskType: 'practice', reason: '巩固第一章基础', estimatedMinutes: 20,
+    completionCriteria: '独立完成并提交', nextStep: '完成后进入微测', scheduledFor: '2026-08-26T00:00:00.000Z',
+  }, request)
+
+  assert.equal(dispatched[0].contractVersion, 2)
+  assert.deepEqual(dispatched[0].knowledgePointTargets, [{
+    bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111', knowledgePointRef: 'knowledge-point:7',
+  }])
+  await assert.rejects(
+    () => controller.publishTeacherTask(5, {
+      bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111', knowledgePointRef: 'knowledge-point:7', documentId: 382,
+      title: '完成第一章练习', taskType: 'practice', reason: '巩固第一章基础', estimatedMinutes: 20,
+      completionCriteria: '独立完成并提交', nextStep: '完成后进入微测', scheduledFor: '2026-08-26T00:00:00.000Z',
+    }, request),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 400 && (error.getResponse() as any).code === 'invalid_command',
+  )
 })
 
 test('teacher task feedback route delegates one student-visible feedback command to Intervention', async () => {

@@ -1,6 +1,12 @@
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsISO8601, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator'
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator'
 
 export class PublishTeacherTaskDto {
+  @IsOptional() @IsString() @Matches(/^course-content-binding:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
+  bindingRef?: string
+
+  @IsOptional() @IsString() @Matches(/^knowledge-point:[1-9]\d*$/)
+  knowledgePointRef?: string
+
   @IsString() @MinLength(1) @MaxLength(200)
   title!: string
 
@@ -28,13 +34,13 @@ export class PublishTeacherTaskDto {
   @IsOptional() @IsISO8601()
   dueAt?: string
 
-  @IsOptional() @IsInt()
+  @IsOptional() @IsInt() @Min(1)
   documentId?: number
 
-  @IsOptional() @IsInt()
+  @IsOptional() @IsInt() @Min(1)
   chapterId?: number
 
-  @IsOptional() @IsInt()
+  @IsOptional() @IsInt() @Min(1)
   sectionId?: number
 
   @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsInt({ each: true }) @Min(1, { each: true })

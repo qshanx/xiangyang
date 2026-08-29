@@ -28,7 +28,7 @@ export class PrismaTeacherTaskScopeResolver implements TeacherTaskScopeResolver 
 }
 
 class PrismaTeacherTaskScopeResolutionStore implements TeacherTaskScopeResolutionStore {
-  constructor(private readonly tx: any, private readonly resolutionOwner?: { teacherId: number; classId: number }) {}
+  constructor(private readonly tx: any, private resolutionOwner?: { teacherId: number; classId: number }) {}
 
   async findByIdempotencyKey(key: string) {
     await this.tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `teacher-task-scope-resolution:v2:${key}`)
@@ -86,14 +86,26 @@ class PrismaTeacherTaskScopeResolutionStore implements TeacherTaskScopeResolutio
   }
 
   async findBinding(ref: string): Promise<TeacherTaskScopeBinding | undefined> {
+    const owner = this.resolutionOwner
+    if (!owner) return undefined
     const row = await this.tx.courseContentScopeBinding.findUnique({ where: { bindingRef: ref }, select: {
       id: true, bindingRef: true, stateVersion: true, status: true,
-      lesson: { select: { id: true, title: true, type: true, knowledgePoints: { select: { id: true, name: true, chapterId: true } } } },
-      documentVersion: { select: { versionRef: true, sourceFileNameSnapshot: true, document: { select: { id: true } } } },
+      lesson: { select: { id: true, courseId: true, title: true, type: true, knowledgePoints: { select: { id: true, name: true, chapterId: true } } } },
+      documentVersion: { select: { versionRef: true, status: true, sourceFileNameSnapshot: true, document: { select: { id: true, knowledgeBaseId: true } } } },
       outlineVersion: { select: { outlineRef: true } }, sectionVersion: { select: { sectionRef: true } },
     } })
-    if (!row || row.lesson.type !== 'lesson') return undefined
+    if (!row || row.lesson.type !== 'lesson' || row.documentVersion.status !== 'ready') return undefined
     await this.tx.$queryRawUnsafe('SELECT id FROM course_content_scope_bindings WHERE id = $1 FOR SHARE', row.id)
+    const permitted = await this.tx.projectCourse.findFirst({ where: {
+      courseId: row.lesson.courseId,
+      course: { status: 1 },
+      project: {
+        status: 1,
+        classes: { some: { classId: owner.classId, status: 1 } },
+        knowledgeBases: { some: { knowledgeBaseId: row.documentVersion.document.knowledgeBaseId, knowledgeBase: { isActive: 1 } } },
+      },
+    }, select: { id: true } })
+    if (!permitted) return undefined
     return {
       bindingRef: row.bindingRef, bindingVersion: row.stateVersion, status: row.status === 'active' ? 'active' : 'retired',
       documentRef: `document:${row.documentVersion.document.id}`, documentVersionRef: row.documentVersion.versionRef, documentTitle: row.documentVersion.sourceFileNameSnapshot,
@@ -106,6 +118,9 @@ class PrismaTeacherTaskScopeResolutionStore implements TeacherTaskScopeResolutio
   private scope(record: TeacherTaskScopeResolutionRecord) { return { kind: record.kind, classRef: record.classRef, contentSnapshot: record.contentSnapshot, targets: record.targets, resolvedAt: record.resolvedAt, expiresAt: record.expiresAt } }
   private record(row: any): TeacherTaskScopeResolutionRecord | undefined {
     if (!row) return undefined
+    if (Number.isSafeInteger(row.teacherId) && row.teacherId > 0 && Number.isSafeInteger(row.classId) && row.classId > 0) {
+      this.resolutionOwner = { teacherId: row.teacherId, classId: row.classId }
+    }
     const scope = row.resolvedScope as any
     if (!scope || typeof scope !== 'object' || !Array.isArray(scope.targets) || typeof scope.classRef !== 'string' || !scope.contentSnapshot) throw new Error('Teacher task scope resolution is invalid')
     return { resolutionRef: row.resolutionRef, idempotencyKey: row.idempotencyKey, requestFingerprintV2: row.requestFingerprintV2, resolvedFingerprint: row.resolvedFingerprint, status: row.status === 'claimed' ? 'claimed' : 'issued', classRef: scope.classRef, kind: scope.kind, contentSnapshot: scope.contentSnapshot, targets: scope.targets, resolvedAt: new Date(row.resolvedAt).toISOString(), expiresAt: new Date(row.expiresAt).toISOString(), contentHash: row.contentHash, ...(row.claimedAt ? { claimedAt: new Date(row.claimedAt).toISOString() } : {}), ...(row.claimFingerprint ? { claimFingerprint: row.claimFingerprint } : {}) }
