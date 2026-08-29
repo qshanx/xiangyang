@@ -41,6 +41,37 @@ export class StartLearningRoundDto {
   confirmSwitch?: ConfirmLearningRoundSwitchDto
 }
 
+/** Canonical lesson handoff never downgrades stable refs to legacy numeric IDs. */
+export class ConfirmLearningRoundSwitchRefDto {
+  @IsBoolean()
+  confirmed!: boolean
+
+  @IsString()
+  @Matches(/^learning-round:[1-9]\d*$/)
+  activeRoundRef!: string
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRoundVersion!: number
+}
+
+export class StartLearningRoundForLessonRefDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^knowledge-point:[1-9]\d*$/)
+  knowledgePointRef?: string
+
+  @IsString()
+  @Matches(SHA256)
+  expectedGoalVersion!: string
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ConfirmLearningRoundSwitchRefDto)
+  confirmSwitch?: ConfirmLearningRoundSwitchRefDto
+}
+
 export class ChangeLearningRoundDto {
   @Type(() => Number)
   @IsInt()

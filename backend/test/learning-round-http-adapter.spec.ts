@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { HttpException } from '@nestjs/common'
+import { HttpException, ValidationPipe } from '@nestjs/common'
 import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 import { StudentLearningRoundController } from '../src/student/student-learning-round.controller'
 import { LearningCoreError, type LearningUnit } from '../src/learning-core/public/v1'
+import { StartLearningRoundForLessonRefDto } from '../src/student/dto/learning-round.dto'
 
 const request = {
-  user: { id: 8, roles: ['student'] },
+  user: { id: 8, roles: ['student'], activeRole: 'student' },
   headers: {
     'x-request-id': 'round-http',
     'idempotency-key': 'round-http-key',
@@ -60,6 +61,64 @@ test('student learning-round HTTP Adapter maps only self refs to LearningUnit pr
       context: { requestId: 'round-http', idempotencyKey: 'round-http-key', correlationId: 'round-cycle', occurredAt: calls[5].context.occurredAt },
     },
   ])
+})
+
+test('canonical lesson round endpoints delegate the same stable preview/start refs as legacy compatibility endpoints', async () => {
+  const calls: any[] = []
+  const controller = new StudentLearningRoundController({
+    read: async (query: any) => { calls.push(query); return { view: query.view, round: null } },
+    execute: async (command: any) => { calls.push(command); return { roundRef: 'learning-round:6', state: 'active' } },
+  } as unknown as LearningUnit)
+  const goalVersion = 'b'.repeat(64)
+
+  await controller.preview(21, 7, request)
+  await controller.previewForCanonicalLesson('lesson:21', { knowledgePointRef: 'knowledge-point:7' }, request)
+  await controller.start({ lessonId: 21, knowledgePointId: 7, expectedGoalVersion: goalVersion }, request)
+  await controller.startForCanonicalLesson('lesson:21', { knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: goalVersion }, request)
+  await controller.currentForCanonicalLesson('lesson:21', {}, request)
+
+  assert.deepEqual(
+    { ...calls[0], context: undefined },
+    { ...calls[1], context: undefined },
+    'preview reaches the same LearningUnit query with stable refs',
+  )
+  assert.deepEqual(
+    { ...calls[2], context: undefined },
+    { ...calls[3], context: undefined },
+    'start reaches the same LearningUnit command with stable refs',
+  )
+  assert.equal(calls[4].view, 'learning_round')
+  assert.equal(calls[4].lessonRef, 'lesson:21')
+})
+
+test('canonical lesson round adapter rejects numeric refs and malformed read or start input', async () => {
+  const controller = new StudentLearningRoundController({
+    read: async () => ({ view: 'learning_round', round: null }),
+    execute: async () => ({ roundRef: 'learning-round:6', state: 'active' }),
+  } as unknown as LearningUnit)
+  const goalVersion = 'c'.repeat(64)
+  const badRequest = (error: unknown) => error instanceof HttpException && error.getStatus() === 400
+
+  await assert.rejects(() => controller.previewForCanonicalLesson('21', {}, request), badRequest)
+  await assert.rejects(() => controller.currentForCanonicalLesson('21', {}, request), badRequest)
+  await assert.rejects(() => controller.startForCanonicalLesson('21', { expectedGoalVersion: goalVersion }, request), badRequest)
+  await assert.rejects(() => controller.previewForCanonicalLesson('lesson:21', { unexpected: 'value' }, request), badRequest)
+  await assert.rejects(
+    () => controller.currentForCanonicalLesson('lesson:21', {}, { ...request, headers: { ...request.headers, 'content-length': '1' } }),
+    badRequest,
+  )
+  await assert.rejects(
+    () => controller.startForCanonicalLesson('lesson:21', { knowledgePointRef: '7', expectedGoalVersion: goalVersion }, request),
+    badRequest,
+  )
+  const validation = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
+  await assert.rejects(
+    () => validation.transform(
+      { expectedGoalVersion: goalVersion, unexpected: 'value' },
+      { type: 'body', metatype: StartLearningRoundForLessonRefDto },
+    ),
+    badRequest,
+  )
 })
 
 test('disabled learning-round feature is surfaced as 404 by the student adapter', async () => {
