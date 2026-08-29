@@ -42,6 +42,7 @@ import type { LearningPlan } from '../../plan/public/v1'
 import type { CollaborationReminder } from '../../collaboration-reminder/public/v1'
 import type { PeriodicSummaryStudentNotifications } from '../../periodic-summary/public/v1/student-periodic-summary-notification.interface'
 import type { Intervention } from '../../public/v1/intervention.interface'
+import { AttentionCenterCursorCodec } from './attention-center-cursor'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -60,6 +61,7 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly periodicNotifications?: PeriodicSummaryStudentNotifications,
     private readonly intervention?: Intervention,
     private readonly learnerActivity?: LearnerActivityTimelineSource,
+    private readonly attentionCursor = new AttentionCenterCursorCodec(),
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
@@ -137,36 +139,59 @@ export class LearningProjectionHandler implements LearningProjection {
 
   private async readLearnerAttentionCenter(query: Extract<LearningProjectionQuery, { view: 'learner_attention_center' }>) {
     const limit = query.limit ?? 20
-    if (query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['requires_response', 'unread', 'resolved'].includes(query.tab) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || (query.source && !this.attentionSourceAllowed(query.tab, query.source)) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生待办查询无效')
+    if (query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['requires_response', 'unread', 'resolved'].includes(query.tab) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || (query.source && !this.attentionSourceAllowed(query.tab, query.source)) || (query.cursor && !query.source) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生待办查询无效')
     let decision: AuthorizationDecision
     try { decision = await this.access.authorize({ actor: query.actor, learnerRef: query.learnerRef, capability: 'parent_support.reply', context: query.context }) }
     catch { throw new LearningCoreError('dependency_unavailable', '学生待办授权暂时不可用') }
     if (decision.decision !== 'allow' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生待办未获授权')
-    const plan = this.requireAttentionDependency(this.learningPlan, '家庭约定')
-    const collaboration = this.requireAttentionDependency(this.collaboration, '协作提醒')
-    const periodic = this.requireAttentionDependency(this.periodicNotifications, '周期报告')
-    const intervention = this.requireAttentionDependency(this.intervention, '家庭支持')
-    const [agreements, collaborationInbox, collaborationCount, reports, unreadCount, support] = await Promise.all([
-      plan.read({ view: 'learner_family_agreements', actor: query.actor, ...(query.source === 'family_agreements' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context }),
-      collaboration.listInbox({ actor: query.actor, learnerRef: query.learnerRef as `student:${number}`, ...(query.source === 'collaboration' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context }),
-      collaboration.countInbox({ actor: query.actor, learnerRef: query.learnerRef as `student:${number}`, context: query.context }),
-      periodic.list({ learnerRef: query.learnerRef, ...(query.source === 'periodic_reports' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? { readState: 'unread' } : {}), limit }),
-      periodic.unreadCount({ learnerRef: query.learnerRef }),
-      intervention.progress({ view: 'learner_support_inbox_page', actor: query.actor, ...(query.source === 'parent_support' && query.cursor ? { cursor: query.cursor } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context }),
+    const ownerCursor = query.cursor ? this.attentionCursor.open(query.cursor, { learnerRef: query.learnerRef, role: 'student', tab: query.tab, source: query.source! }) : undefined
+    const cursorFor = (source: import('../public/v1').LearnerAttentionSource) => query.source === source ? ownerCursor : undefined
+    const [agreements, collaboration, reports, support] = await Promise.all([
+      this.readAttentionSource(() => this.requireAttentionDependency(this.learningPlan, '家庭约定').read({ view: 'learner_family_agreements', actor: query.actor, ...(cursorFor('family_agreements') ? { cursor: cursorFor('family_agreements') } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context })),
+      this.readAttentionSource(async () => {
+        const owner = this.requireAttentionDependency(this.collaboration, '协作提醒')
+        const [inbox, count] = await Promise.all([
+          owner.listInbox({ actor: query.actor, learnerRef: query.learnerRef as `student:${number}`, ...(cursorFor('collaboration') ? { cursor: cursorFor('collaboration') } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context }),
+          owner.countInbox({ actor: query.actor, learnerRef: query.learnerRef as `student:${number}`, context: query.context }),
+        ])
+        return { inbox, count }
+      }),
+      this.readAttentionSource(async () => {
+        const owner = this.requireAttentionDependency(this.periodicNotifications, '周期报告')
+        const [page, count] = await Promise.all([
+          owner.list({ learnerRef: query.learnerRef, ...(cursorFor('periodic_reports') ? { cursor: cursorFor('periodic_reports') } : {}), ...(query.tab === 'unread' ? { readState: 'unread' } : {}), limit }),
+          owner.unreadCount({ learnerRef: query.learnerRef }),
+        ])
+        return { page, count }
+      }),
+      this.readAttentionSource(async () => {
+        const page = await this.requireAttentionDependency(this.intervention, '家庭支持').progress({ view: 'learner_support_inbox_page', actor: query.actor, ...(cursorFor('parent_support') ? { cursor: cursorFor('parent_support') } : {}), ...(query.tab === 'unread' ? {} : { status: query.tab }), limit, context: query.context })
+        if (page.view !== 'learner_support_inbox_page') throw new LearningCoreError('dependency_unavailable', '家庭支持提醒返回无效')
+        return page
+      }),
     ])
-    if (support.view !== 'learner_support_inbox_page') throw new LearningCoreError('dependency_unavailable', '家庭支持提醒返回无效')
-    const source = (items: import('../public/v1').LearnerAttentionItem[], nextCursor: string | null, count: number) => ({ items, nextCursor, count, partial: false })
-    const family = agreements.agreements.map(item => ({ source: 'family_agreement' as const, itemRef: item.agreementRef, occurredAt: item.statusChangedAt ?? item.proposedAt, status: item.status === 'proposed' ? 'requires_response' as const : 'resolved' as const, title: '家庭学习约定' }))
-    const collab = collaborationInbox.items.map(item => ({ source: 'collaboration_reminder' as const, itemRef: item.reminderRef, occurredAt: item.repliedAt ?? item.sentAt, status: item.receipt === null ? 'requires_response' as const : 'resolved' as const, title: '协作学习提醒' }))
-    const report = query.tab === 'unread' ? reports.items.map(item => ({ source: 'periodic_summary' as const, itemRef: item.notificationRef, occurredAt: item.generatedAt, status: 'unread' as const, title: item.type === 'week' ? '周学习报告' : '月学习报告' })) : []
-    const parentSupport = support.reminders.map(item => ({ source: 'parent_support' as const, itemRef: item.supportRef, occurredAt: item.repliedAt ?? item.sentAt, status: item.status === 'sent' ? 'requires_response' as const : 'resolved' as const, title: '家庭支持提醒' }))
-    const empty = source([], null, 0)
+    if ([agreements, collaboration, reports, support].every(result => result.partial)) throw new LearningCoreError('dependency_unavailable', '学生待办暂时不可用')
+    const source = (kind: import('../public/v1').LearnerAttentionSource, items: import('../public/v1').LearnerAttentionItem[], nextCursor: string | null, count: number, partial = false) => ({ items, nextCursor: partial || !nextCursor ? null : this.attentionCursor.seal(nextCursor, { learnerRef: query.learnerRef, role: 'student', tab: query.tab, source: kind }), count, partial })
+    const unavailable = (kind: import('../public/v1').LearnerAttentionSource) => source(kind, [], null, 0, true)
+    const family = agreements.partial ? unavailable('family_agreements') : source('family_agreements', agreements.value.agreements.map(item => ({ source: 'family_agreement' as const, itemRef: item.agreementRef, occurredAt: item.statusChangedAt ?? item.proposedAt, status: item.status === 'proposed' ? 'requires_response' as const : 'resolved' as const, title: '家庭学习约定' })), agreements.value.nextCursor, query.tab === 'requires_response' ? agreements.value.count.requiresResponse : agreements.value.count.resolved)
+    const collab = collaboration.partial ? unavailable('collaboration') : source('collaboration', collaboration.value.inbox.items.map(item => ({ source: 'collaboration_reminder' as const, itemRef: item.reminderRef, occurredAt: item.repliedAt ?? item.sentAt, status: item.receipt === null ? 'requires_response' as const : 'resolved' as const, title: '协作学习提醒' })), collaboration.value.inbox.nextCursor, query.tab === 'requires_response' ? collaboration.value.count.requiresResponse : collaboration.value.count.resolved)
+    const report = reports.partial ? unavailable('periodic_reports') : query.tab === 'unread' ? source('periodic_reports', reports.value.page.items.map(item => ({ source: 'periodic_summary' as const, itemRef: item.notificationRef, occurredAt: item.generatedAt, status: 'unread' as const, title: item.type === 'week' ? '周学习报告' : '月学习报告' })), reports.value.page.nextCursor, reports.value.count) : source('periodic_reports', [], null, 0)
+    const parentSupport = support.partial ? unavailable('parent_support') : source('parent_support', support.value.reminders.map(item => ({ source: 'parent_support' as const, itemRef: item.supportRef, occurredAt: item.repliedAt ?? item.sentAt, status: item.status === 'sent' ? 'requires_response' as const : 'resolved' as const, title: '家庭支持提醒' })), support.value.nextCursor, query.tab === 'requires_response' ? support.value.count.requiresResponse : support.value.count.resolved)
     return { view: 'learner_attention_center' as const, scope: 'learner_full' as const, learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, tab: query.tab, sources: {
-      familyAgreements: query.tab === 'unread' ? empty : source(family, agreements.nextCursor, query.tab === 'requires_response' ? agreements.count.requiresResponse : agreements.count.resolved),
-      collaboration: query.tab === 'unread' ? empty : source(collab, collaborationInbox.nextCursor, query.tab === 'requires_response' ? collaborationCount.requiresResponse : collaborationCount.resolved),
-      periodicReports: query.tab === 'unread' ? source(report, reports.nextCursor, unreadCount) : empty,
-      parentSupport: query.tab === 'unread' ? empty : source(parentSupport, support.nextCursor, query.tab === 'requires_response' ? support.count.requiresResponse : support.count.resolved),
+      familyAgreements: query.tab === 'unread' ? source('family_agreements', [], null, 0) : family,
+      collaboration: query.tab === 'unread' ? source('collaboration', [], null, 0) : collab,
+      periodicReports: report,
+      parentSupport: query.tab === 'unread' ? source('parent_support', [], null, 0) : parentSupport,
     } }
+  }
+
+  private async readAttentionSource<T>(read: () => Promise<T>): Promise<{ partial: false; value: T } | { partial: true }> {
+    try {
+      return { partial: false, value: await read() }
+    } catch (error) {
+      if (error instanceof LearningCoreError && error.code !== 'dependency_unavailable') throw error
+      return { partial: true }
+    }
   }
 
   private attentionSourceAllowed(tab: 'requires_response' | 'unread' | 'resolved', source: 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'): boolean {

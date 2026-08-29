@@ -16,6 +16,7 @@ import { PrismaLearnerPracticeSource } from './adapters/prisma/prisma-learner-pr
 import { PrismaLearnerSyncPracticeSource } from './adapters/prisma/prisma-learner-sync-practice-source'
 import { PrismaPeriodicLearningSummarySource } from './adapters/prisma/prisma-periodic-learning-summary-source'
 import { LearningProjectionHandler } from './implementation/learning-projection-handler'
+import { AttentionCenterCursorCodec } from './implementation/attention-center-cursor'
 import { LEARNING_PROJECTION } from './public/v1'
 import { LearningPlanNestModule } from '../plan/learning-plan.nest-module'
 import { LEARNING_PLAN, type LearningPlan } from '../plan/public/v1'
@@ -97,7 +98,8 @@ import {
         periodicNotifications: PeriodicSummaryStudentNotifications,
         intervention: Intervention,
         activity: LearnerActivityTimelineSource,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity),
+        attentionCursor: AttentionCenterCursorCodec,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -114,7 +116,12 @@ import {
         PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS,
         INTERVENTION,
         LearnerActivityTimelineSource,
+        AttentionCenterCursorCodec,
       ],
+    },
+    {
+      provide: AttentionCenterCursorCodec,
+      useFactory: () => new AttentionCenterCursorCodec(),
     },
     {
       provide: LEARNING_PROJECTION,
