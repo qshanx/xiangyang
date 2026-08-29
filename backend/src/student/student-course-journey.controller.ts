@@ -35,11 +35,13 @@ export class StudentCourseJourneyController {
     try {
       this.assertCanonicalReadShape(query, req)
       const actorRef = this.readCanonicalStudentActor(req)
-      const result = await this.journey.read({ view: 'courses', actorRef })
+      const courses = await this.journey.read({ view: 'courses', actorRef })
+      const continuation = await this.journey.read({ view: 'continuation', actorRef })
       return {
         schemaVersion: 1,
-        courseBrowser: result.courses.length > 0 ? 'enabled' : 'unavailable',
+        courseBrowser: courses.courses.length > 0 ? 'enabled' : 'unavailable',
         destination: { kind: 'course_browser' },
+        continuation: continuation.continuation,
       }
     } catch (error) {
       throwLearningCoreHttpException(error)

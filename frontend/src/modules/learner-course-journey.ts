@@ -2,6 +2,19 @@ export type LearningEntry = Readonly<{
   schemaVersion: 1
   courseBrowser: 'enabled' | 'unavailable'
   destination: Readonly<{ kind: 'course_browser' }>
+  continuation: LearningContinuation | null
+}>
+
+export type LearningContinuation = Readonly<{
+  courseRef: string
+  lessonRef: string
+  progress: Readonly<{
+    totalLessons: number
+    completedLessons: number
+    percent: number
+  }>
+  lessonSourceVersion: string
+  continuationVersion: string
 }>
 
 export type LearningCourse = Readonly<{
@@ -76,10 +89,16 @@ export function requireLearningRef(value: unknown, prefix: 'course' | 'lesson'):
 }
 
 export function decodeLearningEntry(value: unknown): LearningEntry {
-  if (!record(value) || !exact(value, ['schemaVersion', 'courseBrowser', 'destination']) || value.schemaVersion !== 1
+  if (!record(value) || !exact(value, ['schemaVersion', 'courseBrowser', 'destination', 'continuation']) || value.schemaVersion !== 1
     || (value.courseBrowser !== 'enabled' && value.courseBrowser !== 'unavailable') || !record(value.destination)
     || !exact(value.destination, ['kind']) || value.destination.kind !== 'course_browser') throw new Error('learning_entry_invalid')
-  return { schemaVersion: 1, courseBrowser: value.courseBrowser, destination: { kind: 'course_browser' } }
+  const continuation = value.continuation === null ? null : decodeLearningContinuation(value.continuation)
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    courseBrowser: value.courseBrowser,
+    destination: Object.freeze({ kind: 'course_browser' as const }),
+    continuation,
+  })
 }
 
 export function decodeLearningCourses(value: unknown): readonly LearningCourse[] {
@@ -121,6 +140,24 @@ function decodeNavigation(value: unknown) {
   if (!record(value) || !exact(value, ['lessonRef', 'title', 'index']) || !lessonRef(value.lessonRef) || !text(value.title) || !positive(value.index)) throw new Error('learning_lesson_navigation_invalid')
   return { lessonRef: value.lessonRef, title: value.title }
 }
+function decodeLearningContinuation(value: unknown): LearningContinuation {
+  if (!record(value) || !exact(value, ['courseRef', 'lessonRef', 'progress', 'lessonSourceVersion', 'continuationVersion'])
+    || !courseRef(value.courseRef) || !lessonRef(value.lessonRef) || !record(value.progress)
+    || !continuationProgress(value.progress) || !version(value.lessonSourceVersion) || !version(value.continuationVersion)) {
+    throw new Error('learning_entry_invalid')
+  }
+  return Object.freeze({
+    courseRef: value.courseRef,
+    lessonRef: value.lessonRef,
+    progress: Object.freeze({
+      totalLessons: value.progress.totalLessons,
+      completedLessons: value.progress.completedLessons,
+      percent: value.progress.percent,
+    }),
+    lessonSourceVersion: value.lessonSourceVersion,
+    continuationVersion: value.continuationVersion,
+  })
+}
 function record(value: unknown): value is Record<string, any> { return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype }
 function exact(value: Record<string, unknown>, keys: string[]) { const actual = Object.keys(value).sort(); return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]) }
 function text(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 && value.length <= 500 }
@@ -130,3 +167,5 @@ function lessonRef(value: unknown): value is string { return canonicalRef(value,
 function canonicalRef(value: unknown, prefix: 'course' | 'lesson' | 'chapter'): value is string { const match = typeof value === 'string' ? new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value) : null; const id = Number(match?.[1]); return !!match && Number.isSafeInteger(id) && `${prefix}:${id}` === value }
 function courseProgress(value: Record<string, unknown>): boolean { return Number.isSafeInteger(value.totalLessons) && (value.totalLessons as number) >= 0 && Number.isSafeInteger(value.completedLessons) && (value.completedLessons as number) >= 0 && (value.completedLessons as number) <= (value.totalLessons as number) && Number.isSafeInteger(value.progress) && (value.progress as number) >= 0 && (value.progress as number) <= 100 }
 function lessonProgress(value: Record<string, unknown>): boolean { return Number.isSafeInteger(value.totalLessons) && (value.totalLessons as number) >= 0 && Number.isSafeInteger(value.completedLessons) && (value.completedLessons as number) >= 0 && (value.completedLessons as number) <= (value.totalLessons as number) && Number.isSafeInteger(value.percent) && (value.percent as number) >= 0 && (value.percent as number) <= 100 }
+function continuationProgress(value: Record<string, unknown>): boolean { return exact(value, ['totalLessons', 'completedLessons', 'percent']) && Number.isSafeInteger(value.totalLessons) && (value.totalLessons as number) > 0 && Number.isSafeInteger(value.completedLessons) && (value.completedLessons as number) >= 0 && (value.completedLessons as number) < (value.totalLessons as number) && Number.isSafeInteger(value.percent) && value.percent === Math.round((value.completedLessons as number) / (value.totalLessons as number) * 100) }
+function version(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
