@@ -33,6 +33,9 @@ import { SpacedRetestQuestionHandler } from '../learning-core/implementation/spa
 import { createPrismaSpacedRetestQuestionSource } from '../learning-core/adapters/prisma/prisma-spaced-retest-question-source'
 import { ReinforcementCycleHandler } from '../learning-core/implementation/reinforcement-cycle-handler'
 import { TutorConversationHandler } from '../learning-core/implementation/tutor-conversation-handler'
+import { GoalTopicMatcher } from '../learning-core/round/implementation/goal-topic-matcher'
+import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../learning-core/journey/implementation/learner-course-goal-source'
+import { TEACHING_LEARNING_ROUND_GOAL_CATALOG, type TeachingLearningRoundGoalCatalog } from '../courses-admin/learning-round-goal-catalog'
 import { PaperAssessmentHandler } from '../learning-core/implementation/paper-assessment-handler'
 import { PaperAssessmentRecoveryPump } from '../learning-core/implementation/paper-assessment-recovery-pump'
 import { PaperAssessmentConfirmationEvidenceReader } from '../learning-core/implementation/paper-assessment-confirmation-receipt-reader'
@@ -96,6 +99,8 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
         paperIntakeAssets: PaperIntakeAssetOwner,
         contentCatalog: ContentCatalog,
         streamParticipant: LearningRoundStreamParticipant,
+        lessonSource: LearnerCourseGoalSource,
+        goalCatalog: TeachingLearningRoundGoalCatalog,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -162,6 +167,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
           new PrismaLearningRoundStreamJournal(prisma as any),
           new ReinforcementCycleHandler(questionSupply, questionSelectionGrader, evidence, intervention),
           new TutorConversationHandler(prisma as any, streamParticipant),
+          new GoalTopicMatcher(lessonSource, goalCatalog),
         )
       },
       inject: [
@@ -180,6 +186,8 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
         PAPER_INTAKE_ASSET_OWNER,
         CONTENT_CATALOG,
         LEARNING_ROUND_STREAM_PARTICIPANT,
+        LEARNER_COURSE_GOAL_SOURCE,
+        TEACHING_LEARNING_ROUND_GOAL_CATALOG,
       ],
     },
   ],

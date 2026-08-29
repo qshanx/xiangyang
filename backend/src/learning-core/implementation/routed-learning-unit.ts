@@ -68,6 +68,7 @@ import type { ReinforcementCycleHandler } from './reinforcement-cycle-handler'
 import type { TaskLearningContextResolver } from './task-learning-context-resolver'
 import type { LearningRoundStreamJournalEvent } from '../round/implementation/learning-round-stream-journal'
 import { createHash } from 'crypto'
+import type { GoalTopicMatcher } from '../round/implementation/goal-topic-matcher'
 
 type AskUnit = {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
@@ -114,6 +115,7 @@ export class RoutedLearningUnit implements LearningUnit {
       close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
       list(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
     },
+    private readonly goalTopicMatcher?: GoalTopicMatcher,
   ) {}
 
   async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
@@ -255,7 +257,13 @@ export class RoutedLearningUnit implements LearningUnit {
         return outcome
       }
       const outcome = await this.askUnit.execute(bound)
-      return outcome
+      if (!this.goalTopicMatcher || !bound.conversationRef.startsWith('student-v1:') || !this.hasGoalIntent(bound.content)) return outcome
+      try {
+        const candidates = await this.goalTopicMatcher.suggest(bound.actor.actorId, bound.content)
+        return candidates.length ? { ...outcome, goalSuggestion: { contract: 'goal-suggestion.v1' as const, action: 'preview_goal' as const, candidates } } : outcome
+      } catch {
+        return outcome
+      }
     }
     if (command.type === 'submit_micro_assessment') return this.microAssessment.execute(command)
     if (command.type === 'submit_correction') {
@@ -409,6 +417,10 @@ export class RoutedLearningUnit implements LearningUnit {
 
   private isCoachLearningCommand(command: AskLearningCommand): command is CoachLearningCommand {
     return 'coaching' in command
+  }
+
+  private hasGoalIntent(content: string): boolean {
+    return /(?:\blearn\b|\breview\b|\bpractice\b|\bexplain\b|学习|复习|预习|练习|讲解|学会)/iu.test(content)
   }
 
   private sameContentScope(left: AskLearningCommand['contentScope'], right: AskLearningCommand['contentScope']): boolean {

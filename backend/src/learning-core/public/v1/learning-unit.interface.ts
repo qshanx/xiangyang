@@ -617,6 +617,11 @@ export type LearningOutcome = {
   evidenceRefs: string[]
   nextAction: 'continue'
   coachAction?: CoachActionProposal
+  goalSuggestion?: {
+    contract: 'goal-suggestion.v1'
+    action: 'preview_goal'
+    candidates: Array<{ lessonRef: string; knowledgePointRef: string; title: string; reasonCode: 'exact_name' | 'contained_name' | 'bigram_overlap' | 'section_heading'; versionFence: string }>
+  }
 }
 
 /** Server policy output for a round-aware non-streaming Ask. It never advances round state. */
