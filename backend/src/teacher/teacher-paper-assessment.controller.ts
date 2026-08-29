@@ -6,12 +6,14 @@ import { TeacherPaperUploadGuard } from './teacher-paper-upload.guard'
 import { PaperAssessmentConfirmDto } from '../learning-core/adapters/http/paper-assessment-confirm.dto'
 import { paperAssessmentContentHash, paperAssessmentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
 
-// This directory is deliberately outside Nest's public /uploads static root.
-
 @Controller('teacher')
 export class TeacherPaperAssessmentController {
   constructor(@Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit) {}
 
+  /**
+   * Compatibility intake remains live until LearningAsset can issue a teacher
+   * grant and stage bytes for this use case. The new scope seam is internal.
+   */
   @Post('students/:studentId/lessons/:lessonId/paper-assessments') @UseGuards(TeacherPaperUploadGuard) @UseInterceptors(FileInterceptor('file', paperAssessmentUploadOptions))
   async upload(@Param('studentId', ParseIntPipe) studentId: number, @Param('lessonId', ParseIntPipe) lessonId: number, @UploadedFile() file: Express.Multer.File, @Req() req: any) {
     try {

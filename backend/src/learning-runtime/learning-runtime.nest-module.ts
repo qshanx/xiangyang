@@ -54,7 +54,7 @@ import { PrismaLearningRoundStreamJournal } from '../learning-core/round/impleme
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
-import { INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Intervention, type QuestionSupply } from '../learning-core/public/v1'
+import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type ContentCatalog, type Intervention, type QuestionSupply } from '../learning-core/public/v1'
 
 @Global()
 @Module({
@@ -92,6 +92,7 @@ import { INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Intervention, type Q
         paperQuestionSelection: PaperQuestionSelectionOwner,
         questionSelectionGrader: QuestionSelectionGrader,
         paperIntakeAssets: PaperIntakeAssetOwner,
+        contentCatalog: ContentCatalog,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -144,7 +145,7 @@ import { INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Intervention, type Q
             new PrismaPaperAssessmentAttemptStore(prisma as any),
             paperAssessmentOcr,
             microAssessment,
-            new PrismaPaperAssessmentAccess(prisma as any),
+            new PrismaPaperAssessmentAccess(prisma as any, contentCatalog),
             new PrivatePaperAssessmentUpload(),
             questionSupply,
             paperQuestionSelection,
@@ -173,6 +174,7 @@ import { INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Intervention, type Q
         PAPER_QUESTION_SELECTION_OWNER,
         QUESTION_SELECTION_GRADER,
         PAPER_INTAKE_ASSET_OWNER,
+        CONTENT_CATALOG,
       ],
     },
   ],

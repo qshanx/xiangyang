@@ -43,17 +43,18 @@ export class PaperAssessmentHandler {
   async prepare(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation> {
     try {
       this.validatePrepare(command)
-      const authorizationScope = await this.authorize(command.actor, command.learnerRef, command.unitRef)
+      const authorization = await this.authorize(command.actor, command.learnerRef, command.unitRef, command.teacherScope, command.context)
       if (this.isLegacyUpload(command.upload) && !await this.uploads?.verify({ storageKey: command.upload.storageKey, contentHash: command.upload.contentHash })) throw new LearningCoreError('invalid_command', '试卷文件校验失败')
       const started = await this.attempts.begin({
         operatorRef: command.actor.actorId,
         learnerRef: command.learnerRef,
         unitRef: command.unitRef,
         source: command.source,
-        authorizationScope,
+        authorizationScope: authorization.scope,
+        ...(authorization.teacherScope ? { teacherScope: authorization.teacherScope } : {}),
         upload: command.upload,
         idempotencyKey: command.context.idempotencyKey,
-        payloadHash: this.hash({ learnerRef: command.learnerRef, unitRef: command.unitRef, source: command.source, upload: command.upload }),
+        payloadHash: this.hash({ learnerRef: command.learnerRef, unitRef: command.unitRef, source: command.source, upload: command.upload, ...(authorization.teacherScope ? { teacherScope: authorization.teacherScope } : {}) }),
       })
       if (started.replayed || started.attempt.ocr.status !== 'pending') return this.toPreparation(started.attempt)
       try {
@@ -76,7 +77,7 @@ export class PaperAssessmentHandler {
     this.validateConfirm(command)
     const attempt = await this.attempts.find(command.attemptRef)
     if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
-    await this.authorize(command.actor, attempt.learnerRef, attempt.unitRef)
+    await this.authorizeAttempt(command.actor, attempt, command.context)
     if (attempt.reviewedSelection) {
       throw new LearningCoreError('invalid_state', '已选择安全三题的试卷只能使用安全确认入口')
     }
@@ -112,7 +113,7 @@ export class PaperAssessmentHandler {
 
   async selectReviewed(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }> {
     this.validateReviewedSelection(command)
-    const attempt = await this.requireStudentAttempt(command)
+    const attempt = await this.requireAttempt(command)
     if (attempt.ocr.status !== 'completed' || attempt.confirmation) {
       throw new LearningCoreError('invalid_state', '试卷当前不能选择题目')
     }
@@ -152,7 +153,7 @@ export class PaperAssessmentHandler {
 
   async confirmReviewed(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome> {
     this.validateReviewedConfirmation(command)
-    const attempt = await this.requireStudentAttempt(command)
+    const attempt = await this.requireAttempt(command)
     const selection = attempt.reviewedSelection
     if (!selection) throw new LearningCoreError('invalid_state', '请先完成三题选择')
     if (!this.selectionGrader) throw new LearningCoreError('dependency_unavailable', '试卷题目判分服务暂不可用')
@@ -230,7 +231,7 @@ export class PaperAssessmentHandler {
 
   async reviewCandidate(command: ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentCandidateReview> {
     this.validateCandidateReview(command)
-    const attempt = await this.requireStudentAttempt(command)
+    const attempt = await this.requireAttempt(command)
     const text = this.normalizeCandidateText(command.text)
     const options = command.options?.map(option => ({ label: this.normalizeCandidateText(option.label), content: this.normalizeCandidateText(option.content) }))
     const answer = this.normalizeCandidateText(command.answer)
@@ -251,14 +252,13 @@ export class PaperAssessmentHandler {
   }
 
   async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection> {
-    if (query.actor.role !== 'student' || !isCanonicalNumericLearningRef(query.actor.actorId, 'student')
+    if ((query.actor.role !== 'student' && query.actor.role !== 'teacher') || !isCanonicalNumericLearningRef(query.actor.actorId, query.actor.role)
       || !isCanonicalNumericLearningRef(query.attemptRef, 'paper-assessment')) {
       throw new LearningCoreError('forbidden', '仅学生本人可读取试卷识别结果')
     }
     const attempt = await this.attempts.find(query.attemptRef)
     if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
-    if (query.actor.actorId !== attempt.learnerRef) throw new LearningCoreError('forbidden', '无权读取该试卷识别结果')
-    await this.authorize(query.actor, attempt.learnerRef, attempt.unitRef)
+    await this.authorizeAttempt(query.actor, attempt, query.context)
     const candidates = attempt.ocr.status === 'completed'
       ? await Promise.all(attempt.ocr.candidates.map(async candidate => ({
         candidateRef: candidate.candidateRef,
@@ -296,15 +296,20 @@ export class PaperAssessmentHandler {
     }
   }
 
-  private async authorize(actor: PreparePaperAssessmentCommand['actor'], learnerRef: string, unitRef: string): Promise<'self' | 'teacher_class'> {
+  private async authorize(actor: PreparePaperAssessmentCommand['actor'], learnerRef: string, unitRef: string, teacherScope: PreparePaperAssessmentCommand['teacherScope'] | undefined, context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>): Promise<{ scope: 'self' | 'teacher_class'; teacherScope?: NonNullable<PaperAssessmentAttempt['teacherScope']> }> {
     if (actor.role === 'student') {
-      if (await this.access?.authorizeStudent({ actorRef: actor.actorId, learnerRef, unitRef }) === 'self') return 'self'
+      if (await this.access?.authorizeStudent({ actorRef: actor.actorId, learnerRef, unitRef }) === 'self') return { scope: 'self' }
       throw new LearningCoreError('forbidden', '学生无权提交该课时试卷')
     }
     if (actor.role !== 'teacher') throw new LearningCoreError('forbidden', '仅学生本人或授权教师可上传、确认试卷')
-    const scope = await this.access?.authorize({ actorRef: actor.actorId, learnerRef })
-    if (scope !== 'teacher_class') throw new LearningCoreError('forbidden', '无权代学生上传或确认试卷')
-    return scope
+    if (teacherScope) {
+      if (!isCanonicalNumericLearningRef(teacherScope.classRef, 'class')) throw new LearningCoreError('forbidden', '教师试卷班级范围无效')
+      const resolved = await this.access?.authorizeTeacher?.({ actorRef: actor.actorId, learnerRef, unitRef, classRef: teacherScope.classRef, context })
+      if (!resolved) throw new LearningCoreError('forbidden', '无权代学生上传或确认试卷')
+      return { scope: 'teacher_class', teacherScope: resolved }
+    }
+    if (await this.access?.authorize?.({ actorRef: actor.actorId, learnerRef }) === 'teacher_class') return { scope: 'teacher_class' }
+    throw new LearningCoreError('forbidden', '无权代学生上传或确认试卷')
   }
 
   private validatePrepare(command: PreparePaperAssessmentCommand): void {
@@ -316,7 +321,8 @@ export class PaperAssessmentHandler {
       if (command.actor.actorId !== command.learnerRef || command.source !== 'student_self_upload' || this.isLegacyUpload(command.upload)) throw new LearningCoreError('forbidden', '学生只能上传自己的试卷')
       return
     }
-    if (command.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(command.actor.actorId, 'teacher') || command.source !== 'teacher_collected_upload' || !this.isLegacyUpload(command.upload)) {
+    if (command.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(command.actor.actorId, 'teacher') || command.source !== 'teacher_collected_upload'
+      || (!this.isLegacyUpload(command.upload) && !command.teacherScope)) {
       throw new LearningCoreError('forbidden', '仅学生本人或授权教师可上传试卷')
     }
   }
@@ -330,7 +336,7 @@ export class PaperAssessmentHandler {
   }
 
   private validateReviewedSelection(command: SelectReviewedPaperAssessmentCommand): void {
-    if (command.actor.role !== 'student' || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+    if ((command.actor.role !== 'student' && command.actor.role !== 'teacher') || !isCanonicalNumericLearningRef(command.actor.actorId, command.actor.role)
       || !isCanonicalNumericLearningRef(command.attemptRef, 'paper-assessment') || !command.context.idempotencyKey.trim()
       || command.choices.length !== 3 || new Set(command.choices.map(choice => choice.candidateRef)).size !== 3
       || command.choices.some(choice => !/^ocr-candidate:[1-9]\d*$/.test(choice.candidateRef)
@@ -341,14 +347,14 @@ export class PaperAssessmentHandler {
   }
 
   private validateReviewedConfirmation(command: ConfirmReviewedPaperAssessmentCommand): void {
-    if (command.actor.role !== 'student' || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+    if ((command.actor.role !== 'student' && command.actor.role !== 'teacher') || !isCanonicalNumericLearningRef(command.actor.actorId, command.actor.role)
       || !isCanonicalNumericLearningRef(command.attemptRef, 'paper-assessment') || !command.context.idempotencyKey.trim()) {
       throw new LearningCoreError('invalid_command', '试卷安全确认请求格式错误')
     }
   }
 
   private validateCandidateReview(command: ReviewPaperAssessmentCandidateCommand): void {
-    if (command.actor.role !== 'student' || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+    if ((command.actor.role !== 'student' && command.actor.role !== 'teacher') || !isCanonicalNumericLearningRef(command.actor.actorId, command.actor.role)
       || !isCanonicalNumericLearningRef(command.attemptRef, 'paper-assessment')
       || !/^ocr-candidate:[1-9]\d*$/.test(command.candidateRef)
       || !Number.isSafeInteger(command.expectedCandidateVersion) || command.expectedCandidateVersion < 1
@@ -359,12 +365,29 @@ export class PaperAssessmentHandler {
     }
   }
 
-  private async requireStudentAttempt(command: SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentAttempt> {
+  private async requireAttempt(command: SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentAttempt> {
     const attempt = await this.attempts.find(command.attemptRef)
     if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
-    if (attempt.learnerRef !== command.actor.actorId) throw new LearningCoreError('forbidden', '学生只能操作自己的试卷')
-    await this.authorize(command.actor, attempt.learnerRef, attempt.unitRef)
+    await this.authorizeAttempt(command.actor, attempt, command.context)
     return attempt
+  }
+
+  private async authorizeAttempt(actor: PreparePaperAssessmentCommand['actor'], attempt: PaperAssessmentAttempt, context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>) {
+    if (actor.role === 'student') {
+      if (attempt.learnerRef !== actor.actorId) throw new LearningCoreError('forbidden', '学生只能操作自己的试卷')
+      await this.authorize(actor, attempt.learnerRef, attempt.unitRef, undefined, context)
+      return
+    }
+    if (actor.role !== 'teacher') throw new LearningCoreError('forbidden', '仅原代收教师可继续未确认试卷')
+    if (!attempt.teacherScope) {
+      await this.authorize(actor, attempt.learnerRef, attempt.unitRef, undefined, context)
+      return
+    }
+    if (attempt.operatorRef !== actor.actorId) throw new LearningCoreError('forbidden', '仅原代收教师可继续未确认试卷')
+    const current = await this.authorize(actor, attempt.learnerRef, attempt.unitRef, { classRef: attempt.teacherScope.classRef }, context)
+    if (current.scope !== 'teacher_class' || !current.teacherScope || current.teacherScope.teachingScopeRef !== attempt.teacherScope.teachingScopeRef || current.teacherScope.teachingScopeVersion !== attempt.teacherScope.teachingScopeVersion) {
+      throw new LearningCoreError('forbidden', '教师试卷教学范围已失效')
+    }
   }
 
   private validCandidates(candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>) {

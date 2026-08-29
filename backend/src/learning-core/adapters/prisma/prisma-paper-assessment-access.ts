@@ -1,6 +1,7 @@
 import type { PaperAssessmentAccess } from '../../implementation/ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 import { readLearnerCourseProjectAccess } from '../../implementation/learner-course-project-access'
+import type { ContentCatalog } from '../../content/public/v1'
 
 type Store = {
   user: { findMany(args: unknown): Promise<Array<{ id: number; status: number; roles: Array<{ role: { name: string } }> }>> }
@@ -13,9 +14,9 @@ type Store = {
 
 /** Narrow write authorization for teacher-collected papers; no role controller queries class tables. */
 export class PrismaPaperAssessmentAccess implements PaperAssessmentAccess {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: Store, private readonly contentCatalog?: ContentCatalog) {}
 
-  async authorize({ actorRef, learnerRef }: Parameters<PaperAssessmentAccess['authorize']>[0]) {
+  async authorize({ actorRef, learnerRef }: { actorRef: string; learnerRef: string }) {
     const teacherId = requireCanonicalNumericLearningRef(actorRef, 'teacher')
     const learnerId = requireCanonicalNumericLearningRef(learnerRef, 'student')
     const users = await this.store.user.findMany({
@@ -36,6 +37,12 @@ export class PrismaPaperAssessmentAccess implements PaperAssessmentAccess {
       select: { id: true },
     })
     return membership ? 'teacher_class' as const : undefined
+  }
+
+  async authorizeTeacher({ actorRef, learnerRef, unitRef, classRef, context }: Parameters<PaperAssessmentAccess['authorizeTeacher']>[0]) {
+    if (!this.contentCatalog) return undefined
+    const resolved = await this.contentCatalog.resolveTeacherPaperScope({ actor: { actorId: actorRef, role: 'teacher' }, learnerRef, lessonRef: unitRef, classRef, context })
+    return { classRef: resolved.classRef, teachingScopeRef: resolved.teachingScopeRef, teachingScopeVersion: resolved.teachingScopeVersion }
   }
 
   async authorizeStudent({ actorRef, learnerRef, unitRef }: Parameters<PaperAssessmentAccess['authorizeStudent']>[0]) {

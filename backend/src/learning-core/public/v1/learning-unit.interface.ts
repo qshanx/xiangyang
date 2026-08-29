@@ -133,6 +133,8 @@ export type PreparePaperAssessmentCommand = {
   /** Student uploads carry only an opaque LearningAsset identity. The legacy teacher shape remains a temporary compatibility input. */
   upload: { assetRef: string } | { storageKey: string; fileName: string; mimeType: string; contentHash: string }
   source: 'student_self_upload' | 'teacher_collected_upload'
+  /** Teacher input is only the selected class; ContentCatalog resolves the current teaching binding on the server. */
+  teacherScope?: { classRef: string }
 }
 
 export type PaperAssessmentPreparation = {

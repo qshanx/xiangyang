@@ -19,6 +19,7 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
       unitRef: request.unitRef,
       source: request.source,
       authorizationScope: request.authorizationScope,
+      ...(request.teacherScope ? { teacherScope: { ...request.teacherScope } } : {}),
       upload: { ...request.upload },
       ocr: { status: 'pending', candidates: [] },
       candidateVersion: 1,
