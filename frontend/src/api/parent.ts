@@ -17,6 +17,14 @@ export function getParentSelfAccount(signal?: AbortSignal) {
   return request.get('/parent/account', { signal })
 }
 
+export function updateParentSelfAccount(data: { name?: string; phone?: string; expectedAccountStateVersion: string }, idempotencyKey: string, signal?: AbortSignal) {
+  return request.patch('/parent/account', data, { signal, headers: { 'Idempotency-Key': idempotencyKey } })
+}
+
+export function changeParentAccountPassword(data: { oldPassword: string; newPassword: string }, signal?: AbortSignal) {
+  return request.post('/parent/account/password', data, { signal })
+}
+
 export function getParentGuardianRelations(signal?: AbortSignal) {
   return request.get('/parent/guardian-relations', { signal })
 }
