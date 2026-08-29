@@ -12,6 +12,16 @@ export type LearnerCourseGoalSource = {
     contentRefs: string[]
     lessonEligibilityRevision: string
   }>
+  /** Internal-only authorized lesson range for deterministic LearningUnit composition. */
+  listGoalSources(request: { actorRef: string }): Promise<Array<{
+    lessonRef: string
+    courseRef: string
+    lessonTitle: string
+    contentRefs: string[]
+    lessonEligibilityRevision: string
+    courseIndex: number
+    lessonIndex: number
+  }>>
   checkBoundSource(request: {
     actorRef: string
     binding: { lessonRef: string; courseRef: string }
