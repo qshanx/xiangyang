@@ -159,6 +159,10 @@
 
 学生显示姓名写入按 `User → student UserRole` 锁序，在同一事务中先检查当前用户的幂等回执，再校验 `expectedAccountStateVersion`，只在有变化时更新 User 和写入脱敏 `self_account_profile_updated/{ changedFields:['name'] }` 审计；回执不保存姓名或原始 body，仅保存命令种类、指纹、处置、结果版本和 30 天过期时间。家长资料 PATCH 复用同一版本与回执表，但按 `User → parent UserRole` 锁序复核当前 parent 角色；因此共享账户的一端更新后，另一端持旧版本的资料写入必然冲突。
 
+### 旧学生资料兼容契约：`/api/student/profile`
+
+该路由仅保留给存量客户端，学生 HTTP Adapter 只经 Identity 私有 compatibility projection 读取，绝不再由 `StudentService` 直接读写 `User` 或 `StudentProfile`。GET 保持精确旧字段 `{ id, username, name, phone, grade, school, learningGoal, createdAt, roles }`，同时返回 `ETag: <accountStateVersion>` 和 `Cache-Control: private, no-store`；版本只在 header 提供，绝不进入 JSON body。档案缺失、年级引用缺失或失效统一为 503 `legacy_student_profile_unavailable`，不伪造资料。PATCH 只接受顶层唯一字段 `{ name }`，必须同时提供未加引号的原始 `If-Match: <accountStateVersion>` 和 1–100 字符 `Idempotency-Key`；缺 `If-Match` 为 428 `account_version_required`，包含 `gradeId`、`school`、`learningGoal`、`settings` 或任何未知字段立即为 410 `legacy_student_profile_field_retired`。有效写入委托学生 canonical 显示姓名 CAS，同 key/输入重放，陈旧版本为 409 `account_version_conflict`，异输入为 409 `idempotency_conflict`；成功保持旧响应 `{ message: '资料更新成功' }`。
+
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |

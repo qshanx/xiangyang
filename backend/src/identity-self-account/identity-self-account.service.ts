@@ -14,6 +14,7 @@ import type {
   StudentDisplayNameChanged,
   StudentSelfAccountView,
 } from './identity-self-account'
+import type { LegacyStudentProfileCompatibility, LegacyStudentProfileRead, LegacyStudentProfileView } from './legacy-student-profile-compatibility'
 
 type RejectionReason =
   | 'invalid_payload' | 'unknown_field' | 'empty_patch' | 'invalid_name'
@@ -24,7 +25,7 @@ type StudentDisplayNameCommand = { displayName: string; expectedAccountStateVers
 
 export class SelfAccountError extends Error {
   constructor(
-    readonly code: 'account_invalid_request' | 'account_invalid_credentials' | 'account_forbidden' | 'account_unavailable' | 'account_version_conflict' | 'idempotency_conflict',
+    readonly code: 'account_invalid_request' | 'account_invalid_credentials' | 'account_forbidden' | 'account_unavailable' | 'account_version_conflict' | 'idempotency_conflict' | 'legacy_student_profile_unavailable',
     readonly reason?: RejectionReason,
   ) {
     super(code)
@@ -32,7 +33,7 @@ export class SelfAccountError extends Error {
 }
 
 @Injectable()
-export class IdentitySelfAccountService implements IdentitySelfAccount {
+export class IdentitySelfAccountService implements IdentitySelfAccount, LegacyStudentProfileCompatibility {
   constructor(@Inject('PRISMA') private readonly prisma: PrismaClient) {}
 
   async readSelfAccount(actor: SelfAccountActor, audit: SelfAccountAuditContext): Promise<SelfAccountView> {
@@ -71,6 +72,45 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       this.rethrowKnown(error)
       throw new SelfAccountError('account_unavailable')
     }
+  }
+
+  /** @deprecated Legacy `/student/profile` compatibility read. */
+  async read(actor: StudentSelfAccountActor, audit: SelfAccountAuditContext): Promise<LegacyStudentProfileRead> {
+    this.requireStudentActor(actor)
+    try {
+      const result = await this.prisma.$transaction(async (tx: any) => {
+        const user = await this.lockAuthorizedStudent(tx, actor)
+        if (!user) {
+          await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
+          return { kind: 'forbidden' as const }
+        }
+        if (!user.studentProfile || (user.studentProfile.gradeId !== null && (!user.studentProfile.grade || user.studentProfile.grade.isActive !== 1))) {
+          return { kind: 'profile_unavailable' as const }
+        }
+        return {
+          kind: 'ok' as const,
+          value: {
+            accountStateVersion: this.accountStateVersion(user.id, user.updatedAt),
+            profile: this.toLegacyStudentProfile(user),
+          },
+        }
+      })
+      if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
+      if (result.kind === 'profile_unavailable') throw new SelfAccountError('legacy_student_profile_unavailable')
+      return result.value
+    } catch (error) {
+      this.rethrowKnown(error)
+      throw new SelfAccountError('account_unavailable')
+    }
+  }
+
+  /** @deprecated Legacy `/student/profile` compatibility write. */
+  async updateName(actor: StudentSelfAccountActor, input: { name: unknown; expectedAccountStateVersion: string }, idempotencyKey: string, audit: SelfAccountAuditContext): Promise<void> {
+    await this.updateStudentDisplayName(actor, {
+      schemaVersion: 1,
+      displayName: input.name,
+      expectedAccountStateVersion: input.expectedAccountStateVersion,
+    }, idempotencyKey, audit)
   }
 
   async updateSelfProfile(actor: SelfAccountActor, payload: unknown, idempotencyKey: string, audit: SelfAccountAuditContext): Promise<SelfProfileChanged> {
@@ -361,11 +401,13 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
             id: true,
             gradeId: true,
             schoolName: true,
+            learningGoal: true,
             enrollmentDate: true,
             updatedAt: true,
             grade: { select: { id: true, code: true, name: true, sortOrder: true, isActive: true, createdAt: true } },
           },
         },
+        roles: { select: { role: { select: { name: true } } } },
       },
     })
     if (!user || user.status !== 1 || !Array.isArray(roleRows) || roleRows.length !== 1) return null
@@ -442,6 +484,28 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       accountStateVersion: this.accountStateVersion(user.id, user.updatedAt),
       capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
       enrollment,
+    }
+  }
+
+  private toLegacyStudentProfile(user: {
+    id: number
+    username: string
+    name: string
+    phone: string | null
+    createdAt: Date
+    roles: Array<{ role: { name: string } }>
+    studentProfile: { gradeId: number | null; schoolName: string | null; learningGoal: string | null }
+  }): LegacyStudentProfileView {
+    return {
+      id: user.id,
+      username: user.username,
+      name: user.name,
+      phone: user.phone,
+      grade: user.studentProfile.gradeId,
+      school: user.studentProfile.schoolName || '',
+      learningGoal: user.studentProfile.learningGoal || '',
+      createdAt: user.createdAt,
+      roles: user.roles.map(item => item.role.name),
     }
   }
 

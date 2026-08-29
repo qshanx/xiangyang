@@ -2,7 +2,6 @@ import { Injectable, Inject, NotFoundException, BadRequestException, ConflictExc
 import { PrismaClient } from '@prisma/client'
 import { createHash } from 'crypto'
 import { SendMessageDto } from './dto/chat-session.dto'
-import { UpdateProfileDto } from './dto/profile.dto'
 import { ChunkResult, RetrievalService } from '../rag/retrieval.service'
 import { LlmService } from '../rag/llm.service'
 import { EmbeddingService } from '../rag/embedding.service'
@@ -968,36 +967,6 @@ if (content && content.length > 0) {
     this.logger.log('[CONTEXT_HISTORY_DEBUG] historyPreview前1000字: ' + preview)
 
     return capped
-  }
-
-  // ─── Profile ───
-  async getProfile(userId: number) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: { studentProfile: true, roles: { include: { role: true } } },
-    })
-    if (!user) throw new NotFoundException('用户不存在')
-    return {
-      id: user.id, username: user.username, name: user.name, phone: user.phone,
-      grade: user.studentProfile?.gradeId || null, school: user.studentProfile?.schoolName || '',
-      learningGoal: user.studentProfile?.learningGoal || '',
-      createdAt: user.createdAt, roles: user.roles.map(r => r.role.name),
-    }
-  }
-
-  async updateProfile(userId: number, dto: UpdateProfileDto) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } })
-    if (!user) throw new NotFoundException('用户不存在')
-    if (dto.name) await this.prisma.user.update({ where: { id: userId }, data: { name: dto.name } })
-    const profileData: any = {}
-    if (dto.gradeId !== undefined) profileData.gradeId = dto.gradeId
-    if (dto.school !== undefined) profileData.schoolName = dto.school
-    if (dto.learningGoal !== undefined) profileData.learningGoal = dto.learningGoal
-    const existingProfile = await this.prisma.studentProfile.findUnique({ where: { userId } })
-    if (existingProfile && Object.keys(profileData).length > 0) {
-      await this.prisma.studentProfile.update({ where: { userId }, data: profileData })
-    }
-    return { message: '资料更新成功' }
   }
 
   async getActiveSubjects() {
