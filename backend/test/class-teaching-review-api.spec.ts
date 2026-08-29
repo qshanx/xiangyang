@@ -63,6 +63,30 @@ test('class review API re-authorizes history before returning a persisted safe v
   assert.deepEqual(result[0].summary.roster, { count: 4, coveredCount: 2, insufficientDataCount: 2 })
 })
 
+test('class review detail maps only persisted safe metadata without re-reading owner inputs', async () => {
+  let authorizations = 0
+  const review: any = {
+    reviewRef: 'class-teaching-review:123e4567-e89b-12d3-a456-426614174000', generatedAt: '2026-08-29T01:02:03.000Z',
+    classRef: 'class:9', localStart: '2026-08-01', localEnd: '2026-08-07', timezone: 'Asia/Shanghai', revision: 2,
+    inputSetHash: 'a'.repeat(64), rosterRevision: 'b'.repeat(64),
+    learnerInput: { learnerCount: 4, coveredLearnerCount: 3, insufficientDataCount: 1, sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerRefs: ['student:1'] },
+    summary: reduceClassTeachingReview(checkpoint),
+  }
+  const api = new ClassTeachingReviewApiHandler(
+    {} as any,
+    { async captureAuthorizedClassRoster() { authorizations += 1; return {} } } as any,
+    { async findReview() { return review } } as any,
+  )
+  const detail = await api.readReview({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', reviewRef: review.reviewRef, context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } })
+  assert.equal(authorizations, 1)
+  assert.deepEqual(detail.metadata, { generatedAt: '2026-08-29T01:02:03.000Z', inputCompleteness: { rosterCount: 4, coveredLearnerCount: 3, insufficientDataCount: 1 } })
+  const serialized = JSON.stringify(detail)
+  assert.equal(serialized.includes('student:'), false)
+  assert.equal(serialized.includes('sourceFenceVersion'), false)
+  assert.equal(serialized.includes('inputSetHash'), false)
+  assert.equal(serialized.includes('rosterRevision'), false)
+})
+
 test('class review detail routes are private, strictly scoped, and register the job status adapter', () => {
   const controller = readFileSync('src/teacher/teacher-class-teaching-review.controller.ts', 'utf8')
   const jobController = readFileSync('src/teacher/teacher-teaching-review-job.controller.ts', 'utf8')

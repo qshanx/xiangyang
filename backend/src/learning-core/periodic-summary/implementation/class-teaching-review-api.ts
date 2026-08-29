@@ -1,6 +1,6 @@
 import type { TeachingReviewRosterSource } from '../../access/implementation/teaching-review-roster-source'
 import { LearningCoreError } from '../../public/v1/errors'
-import type { ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewGenerateCommand, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../public/v1/class-teaching-review-api.interface'
+import type { ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../public/v1/class-teaching-review-api.interface'
 import type { ClassTeachingReviewJob, ClassTeachingReviewJobHandler, ClassTeachingReviewJobStore, ImmutableClassTeachingReview } from './class-teaching-review-job'
 import { requireClassTeachingReviewMode } from './class-teaching-review-mode'
 
@@ -21,7 +21,7 @@ export class ClassTeachingReviewApiHandler implements ClassTeachingReviewApi {
     const review = await this.store.findReview(input.classRef, input.reviewRef)
     if (!review) throw hidden()
     await this.authorizeHidden(input)
-    return view(review)
+    return detailView(review)
   }
   async readRevisions(input: ClassTeachingReviewDetailQuery) {
     this.requireEnabled(input.actor.actorId)
@@ -30,7 +30,7 @@ export class ClassTeachingReviewApiHandler implements ClassTeachingReviewApi {
     await this.authorizeHidden(input)
     const revisions = await this.store.revisionsForReview(input.classRef, input.reviewRef)
     if (!revisions.length) throw hidden()
-    return revisions.map(view)
+    return revisions.map(detailView)
   }
   private requireEnabled(actorRef: string) { requireClassTeachingReviewMode(actorRef) }
   private async authorize(input: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: any }) { await this.roster.captureAuthorizedClassRoster(input) }
@@ -44,4 +44,5 @@ export class ClassTeachingReviewApiHandler implements ClassTeachingReviewApi {
 }
 function receipt(job: ClassTeachingReviewJob) { return { jobRef: job.jobRef, status: job.status, ...(job.reviewRef ? { reviewRef: job.reviewRef } : {}) } }
 function view(review: ImmutableClassTeachingReview): ClassTeachingReviewSummaryView { return { reviewRef: review.reviewRef, localStart: review.localStart, localEnd: review.localEnd, timezone: review.timezone, revision: review.revision, ...(review.revisionOfRef ? { revisedFromRef: review.revisionOfRef } : {}), summary: review.summary } }
+function detailView(review: ImmutableClassTeachingReview): ClassTeachingReviewDetailView { return { ...view(review), metadata: { generatedAt: review.generatedAt, inputCompleteness: { rosterCount: review.learnerInput.learnerCount, coveredLearnerCount: review.learnerInput.coveredLearnerCount, insufficientDataCount: review.learnerInput.insufficientDataCount } } } }
 function hidden() { return new LearningCoreError('not_found', '班级教学复盘不存在') }

@@ -52,6 +52,7 @@ export type ClassTeachingReviewCheckpoint = {
 
 export type ImmutableClassTeachingReview = {
   reviewRef: string
+  generatedAt: string
   classRef: string
   localStart: string
   localEnd: string
