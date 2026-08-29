@@ -4,6 +4,7 @@ import { InMemoryLearningUnit } from '../src/learning-core/adapters/in-memory/in
 import { PrismaCorrectionAttemptProcessor } from '../src/learning-core/adapters/prisma/prisma-correction-attempt-processor'
 import { PrismaLearningEvidenceAdapter } from '../src/learning-core/evidence/adapters/prisma-learning-evidence'
 import { LearningCoreError } from '../src/learning-core/public/v1'
+import type { WrongQuestionLifecycleWriter } from '../src/learning-core/correction/implementation/wrong-question-lifecycle-writer'
 
 test('LearningUnit atomically updates a correction, review and evidence, then replays it', async () => {
   let insideTransaction = false
@@ -117,10 +118,20 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
+  const lifecycleCalls: any[] = []
+  const lifecycle: WrongQuestionLifecycleWriter = {
+    read: async () => ({ wrongQuestionRef: 'wrong-question:9', status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-23T10:00:00.000Z', title: '私有', action: 'submit_correction' }),
+    recordOccurrence: async () => assert.fail('correction must not record a second occurrence'),
+    recordCorrection: async input => {
+      assert.equal(insideTransaction, false)
+      lifecycleCalls.push(input)
+    },
+  }
   const processor = new PrismaCorrectionAttemptProcessor(
     prisma,
     evidence,
     transaction => evidence.inTransaction(transaction),
+    lifecycle,
   )
   const learningUnit = new InMemoryLearningUnit(
     { content: '未使用' },
@@ -174,6 +185,10 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   assert.equal(wrongQuestion.wrongCount, 0)
   assert.equal(wrongQuestion.isMastered, 1)
   assert.equal(reviews.length, 1)
+  assert.equal(lifecycleCalls.length, 2)
+  assert.equal(lifecycleCalls[0].correct, true)
+  assert.equal(lifecycleCalls[0].expectedStateVersion, 1)
+  assert.equal(lifecycleCalls[0].idempotencyKey, lifecycleCalls[1].idempotencyKey)
   assert.deepEqual(reviews[0], {
     id: 1,
     wrongQuestionId: 9,
@@ -194,4 +209,22 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     'question:2',
     'wrong-question-review:1',
   ])
+
+  const uninitializedLifecycle: WrongQuestionLifecycleWriter = {
+    read: async () => { throw new LearningCoreError('dependency_unavailable', '错题生命周期尚未初始化', { reason: 'lifecycle_uninitialized' }) },
+    recordOccurrence: async () => assert.fail('legacy compatibility correction must skip lifecycle'),
+    recordCorrection: async () => assert.fail('legacy compatibility correction must skip lifecycle'),
+  }
+  const legacyProcessor = new PrismaCorrectionAttemptProcessor(
+    prisma,
+    evidence,
+    transaction => evidence.inTransaction(transaction),
+    uninitializedLifecycle,
+  )
+  const legacyOutcome = await legacyProcessor.submit({
+    learnerRef: 'student:8',
+    context: { ...command.context, requestId: 'request-legacy-stage-a', idempotencyKey: 'legacy-stage-a' },
+    wrongQuestionRef: 'wrong-question:9', answer: 'B',
+  })
+  assert.equal(legacyOutcome.correct, true)
 })

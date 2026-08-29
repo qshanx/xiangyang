@@ -87,8 +87,8 @@ test('the public WrongQuestionBook Interface hides persistence and legacy compat
   ), 'utf8')
 
   assert.match(source, /interface WrongQuestionBook/)
-  assert.match(source, /list\(query: WrongQuestionBookQuery\)/)
-  assert.doesNotMatch(source, /Prisma|userId|questionId|legacy|mastered/i)
+  assert.match(source, /readLifecycle\(query: WrongQuestionLifecycleQuery\)/)
+  assert.doesNotMatch(source, /advanceLifecycle|Prisma|userId|questionId|legacy|mastered|correctAnswer|learnerAnswer/i)
   assert.match(coreNestModule, /exports: \[[^\]]*WrongQuestionBookNestModule/)
 })
 

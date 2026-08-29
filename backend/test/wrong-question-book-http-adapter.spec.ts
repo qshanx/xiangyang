@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { HttpException } from '@nestjs/common'
-import type { WrongQuestionBook } from '../src/learning-core/correction/public/v1'
+import type { WrongQuestionBookHandler } from '../src/learning-core/correction/implementation/wrong-question-book-handler'
 import { StudentWrongQuestionBookController } from '../src/student/student-wrong-question-book.controller'
 
 test('the student HTTP Adapter preserves the wrong-question list while calling the reusable book', async () => {
   const actorRefs: string[] = []
-  const book: WrongQuestionBook = {
-    list: async query => {
-      actorRefs.push(query.actorRef)
+  const book: Pick<WrongQuestionBookHandler, 'listLegacy'> = {
+    listLegacy: async actorRef => {
+      actorRefs.push(actorRef)
       return {
         items: [{
           wrongQuestionRef: 'wrong-question:9',
@@ -65,7 +65,7 @@ test('the student wrong-question Adapter rejects a non-student before reading th
   let reads = 0
   const controller = new StudentWrongQuestionBookController(
     {
-      list: async () => {
+      listLegacy: async () => {
         reads += 1
         return { items: [] }
       },

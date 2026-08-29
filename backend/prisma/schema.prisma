@@ -101,6 +101,7 @@ model User {
   studyReports         StudyReport[]
   wrongQuestions       WrongQuestion[]
   wrongQuestionReviews WrongQuestionReview[]
+  wrongQuestionBookRevision WrongQuestionBookRevision?
   studyPlans           StudyPlan[]
   studyTasks           StudyTask[]
   dailyTasks           StudyTasksDaily[]
@@ -3136,17 +3137,28 @@ model WrongQuestion {
   isMastered        Int       @default(0) @map("is_mastered")
   masteredAt        DateTime? @map("mastered_at")
   lastWrongAt       DateTime? @map("last_wrong_at")
+  /// Canonical lifecycle state. Legacy fields remain compatibility-only.
+  correctionStatus  String?   @map("correction_status") @db.VarChar(20)
+  stateVersion      Int?      @map("state_version")
+  errorOccurrenceCount Int?   @map("error_occurrence_count")
+  lastOccurredAt    DateTime? @map("last_occurred_at")
+  resolvedAt        DateTime? @map("resolved_at")
+  sourceVersion     String?   @map("source_version") @db.Char(64)
+  sourceContextRef  String?   @map("source_context_ref") @db.VarChar(120)
+  sourceContentVersion String? @map("source_content_version") @db.Char(64)
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   user     User     @relation(fields: [userId], references: [id])
   question Question @relation(fields: [questionId], references: [id])
 
-  reviews       WrongQuestionReview[]
-  linkedRecords StudyRecord[]
+  reviews           WrongQuestionReview[]
+  lifecycleReceipts WrongQuestionLifecycleReceipt[]
+  linkedRecords     StudyRecord[]
 
   @@unique([userId, questionId])
   @@index([userId, isMastered, lastWrongAt])
+  @@index([userId, correctionStatus, lastOccurredAt])
   @@index([errorReason])
   @@map("wrong_questions")
 }
@@ -3164,6 +3176,35 @@ model WrongQuestionReview {
 
   @@index([wrongQuestionId])
   @@map("wrong_question_reviews")
+}
+
+/// Immutable replay receipts owned by WrongQuestion's lifecycle writer.
+model WrongQuestionLifecycleReceipt {
+  id                   Int      @id @default(autoincrement())
+  wrongQuestionId      Int      @map("wrong_question_id")
+  idempotencyKey       String   @map("idempotency_key") @db.VarChar(100)
+  inputHash            String   @map("input_hash") @db.Char(64)
+  resultStatus         String   @map("result_status") @db.VarChar(20)
+  resultStateVersion   Int      @map("result_state_version")
+  resultErrorOccurrenceCount Int @map("result_error_occurrence_count")
+  resultLastOccurredAt DateTime @map("result_last_occurred_at")
+  reviewRef            String   @map("review_ref") @db.Char(64)
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
+
+  @@unique([wrongQuestionId, idempotencyKey])
+  @@map("wrong_question_lifecycle_receipts")
+}
+
+model WrongQuestionBookRevision {
+  userId    Int      @id @map("user_id")
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("wrong_question_book_revisions")
 }
 
 // ═════════════════════════════════════════════════════════════════════

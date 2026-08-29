@@ -1,0 +1,65 @@
+import { createHash } from 'node:crypto'
+import type { Prisma, PrismaClient } from '@prisma/client'
+import type { WrongQuestionLifecycleView } from '../public/v1'
+import type { TrustedWrongQuestionLifecycleResult, WrongQuestionLifecycleWriter } from '../implementation/wrong-question-lifecycle-writer'
+import { LearningCoreError } from '../../public/v1/errors'
+import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+
+type Row = { id: number; userId: number; wrongCount: number; correctionStatus: string | null; stateVersion: number | null; errorOccurrenceCount: number | null; lastOccurredAt: Date | null; resolvedAt: Date | null; sourceVersion: string | null; sourceContextRef: string | null; sourceContentVersion: string | null; createdAt: Date; question: { title: string; subject: { name: string } | null } }
+const select = { id: true, userId: true, wrongCount: true, correctionStatus: true, stateVersion: true, errorOccurrenceCount: true, lastOccurredAt: true, resolvedAt: true, sourceVersion: true, sourceContextRef: true, sourceContentVersion: true, createdAt: true, question: { select: { title: true, subject: { select: { name: true } } } } }
+type Tx = { wrongQuestion: { findFirst(args: { where: { id: number; userId: number }; select: typeof select }): Promise<Row | null>; updateMany(args: { where: { id: number; userId: number; stateVersion: number }; data: Record<string, unknown> }): Promise<{ count: number }> }; wrongQuestionLifecycleReceipt: { findUnique(args: { where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: number; idempotencyKey: string } } }): Promise<{ inputHash: string } | null>; create(args: { data: Record<string, unknown> }): Promise<unknown> }; wrongQuestionBookRevision: { upsert(args: { where: { userId: number }; create: Record<string, unknown>; update: Record<string, unknown> }): Promise<unknown> } }
+type Store = Tx & { transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> }
+
+export function createPrismaWrongQuestionLifecycleStore(prisma: PrismaClient): Store {
+  const from = (client: PrismaClient | Prisma.TransactionClient): Tx => ({
+    wrongQuestion: { findFirst: args => client.wrongQuestion.findFirst(args), updateMany: args => client.wrongQuestion.updateMany(args) },
+    wrongQuestionLifecycleReceipt: { findUnique: args => client.wrongQuestionLifecycleReceipt.findUnique(args), create: args => client.wrongQuestionLifecycleReceipt.create(args) },
+    wrongQuestionBookRevision: { upsert: args => client.wrongQuestionBookRevision.upsert(args) },
+  })
+  return { ...from(prisma), transaction: work => prisma.$transaction(tx => work(from(tx))) }
+}
+
+/** Private owner: trusted LearningUnit/graders pass an already-persisted result, never an answer. */
+export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifecycleWriter {
+  constructor(private readonly store: Store) {}
+  async read(input: { actorRef: string; wrongQuestionRef: string }) { const row = await this.find(input.actorRef, input.wrongQuestionRef, this.store); this.requireMigrated(row); return this.view(row, input.wrongQuestionRef) }
+  async recordOccurrence(input: TrustedWrongQuestionLifecycleResult) { await this.record(input, 'pending', true) }
+  async recordCorrection(input: TrustedWrongQuestionLifecycleResult) { await this.record(input, input.correct ? 'resolved' : 'pending', !input.correct) }
+
+  private async record(input: TrustedWrongQuestionLifecycleResult, status: 'pending' | 'resolved', increment: boolean) {
+    this.validateTrusted(input)
+    await this.store.transaction(async tx => {
+      const row = await this.find(input.learnerRef, input.wrongQuestionRef, tx)
+      this.requireMigrated(row)
+      const inputHash = this.hash({ learnerRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef, correct: input.correct, reviewRef: input.reviewRef, idempotencyKey: input.idempotencyKey, occurredAt: input.occurredAt })
+      const existing = await tx.wrongQuestionLifecycleReceipt.findUnique({ where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: row.id, idempotencyKey: input.idempotencyKey } } })
+      if (existing) {
+        if (existing.inputHash !== inputHash) throw new LearningCoreError('idempotency_conflict', '错题生命周期幂等键冲突')
+        return
+      }
+      if (this.sourceVersion(row) !== input.expectedSourceVersion) throw new LearningCoreError('invalid_state', '错题来源已更新，请刷新后重试')
+      if (this.stateVersion(row) !== input.expectedStateVersion) throw new LearningCoreError('invalid_state', '错题状态已更新，请刷新后重试')
+      const occurredAt = new Date(input.occurredAt); const count = this.errorCount(row) + (increment ? 1 : 0); const version = this.stateVersion(row) + 1
+      const sourceVersion = this.hash({ id: row.id, version, status, count, sourceContextRef: row.sourceContextRef, sourceContentVersion: row.sourceContentVersion })
+      const updated = await tx.wrongQuestion.updateMany({ where: { id: row.id, userId: row.userId, stateVersion: this.stateVersion(row) }, data: { correctionStatus: status, stateVersion: version, errorOccurrenceCount: count, lastOccurredAt: occurredAt, resolvedAt: status === 'resolved' ? occurredAt : null, sourceVersion } })
+      if (updated.count !== 1) throw new LearningCoreError('invalid_state', '错题状态已更新，请刷新后重试')
+      await tx.wrongQuestionLifecycleReceipt.create({ data: { wrongQuestionId: row.id, idempotencyKey: input.idempotencyKey, inputHash, resultStatus: status, resultStateVersion: version, resultErrorOccurrenceCount: count, resultLastOccurredAt: occurredAt, reviewRef: input.reviewRef, createdAt: occurredAt } })
+      await tx.wrongQuestionBookRevision.upsert({ where: { userId: row.userId }, create: { userId: row.userId, revision: 1 }, update: { revision: { increment: 1 } } })
+    })
+  }
+
+  private async find(actorRef: string, wrongQuestionRef: string, store: Pick<Tx, 'wrongQuestion'>): Promise<Row> {
+    const userId = requireCanonicalNumericLearningRef(actorRef, 'student'); const id = requireCanonicalNumericLearningRef(wrongQuestionRef, 'wrong-question')
+    const row = await store.wrongQuestion.findFirst({ where: { id, userId }, select }); if (!row) throw new LearningCoreError('not_found', '错题不存在或无权访问'); return row
+  }
+  private view(row: Row, ref: string): WrongQuestionLifecycleView { const status = row.correctionStatus === 'resolved' ? 'resolved' : 'pending'; return { wrongQuestionRef: ref, status, stateVersion: this.stateVersion(row), sourceVersion: this.sourceVersion(row), errorOccurrenceCount: this.errorCount(row), lastOccurredAt: (row.lastOccurredAt ?? row.createdAt).toISOString(), title: row.question.title, ...(row.question.subject?.name ? { subject: row.question.subject.name } : {}), action: status === 'pending' ? 'submit_correction' : 'none' } }
+  private stateVersion(row: Row) { if (!Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1) throw this.uninitialized(); return row.stateVersion }
+  private errorCount(row: Row) { if (!Number.isSafeInteger(row.errorOccurrenceCount) || row.errorOccurrenceCount < 1) throw this.uninitialized(); return row.errorOccurrenceCount }
+  private sourceVersion(row: Row) { if (!this.isHash(row.sourceVersion)) throw this.uninitialized(); return row.sourceVersion }
+  private requireMigrated(row: Row) { if ((row.correctionStatus !== 'pending' && row.correctionStatus !== 'resolved') || !Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1 || !Number.isSafeInteger(row.errorOccurrenceCount) || row.errorOccurrenceCount < 1 || !this.isHash(row.sourceVersion)) throw this.uninitialized() }
+  private uninitialized() { return new LearningCoreError('dependency_unavailable', '错题生命周期尚未初始化', { reason: 'lifecycle_uninitialized' }) }
+  private validateTrusted(input: TrustedWrongQuestionLifecycleResult) { requireCanonicalNumericLearningRef(input.learnerRef, 'student'); requireCanonicalNumericLearningRef(input.wrongQuestionRef, 'wrong-question'); if (!this.isHash(input.expectedSourceVersion) || !Number.isSafeInteger(input.expectedStateVersion) || input.expectedStateVersion < 1 || !this.isHash(input.reviewRef) || typeof input.idempotencyKey !== 'string' || input.idempotencyKey.length < 1 || input.idempotencyKey.length > 100 || !this.isIso(input.occurredAt)) throw new LearningCoreError('invalid_command', '受信任错题生命周期结果无效') }
+  private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
+  private isHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
+  private isIso(value: unknown): value is string { return typeof value === 'string' && new Date(value).toISOString() === value }
+}

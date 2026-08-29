@@ -268,26 +268,16 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    STUDENT --> LISTHTTP["GET /student/wrong-questions"]
-    LISTHTTP --> BOOK["WrongQuestionBook.list\nstable refs + canonical resolved"]
-    BOOK --> BOOKDB["WrongQuestion + Question + Subject\nbulk read"]
-    BOOK --> LISTHTTP
-    STUDENT["学生"] --> HTTP["POST /student/wrong-questions/:id/review"]
-    HTTP --> UNIT["LearningUnit.execute\nsubmit_correction"]
-    UNIT --> HANDLER["CorrectionHandler"]
-    HANDLER --> PROCESSOR["PrismaCorrectionAttemptProcessor"]
-    PROCESSOR --> TX["one Prisma transaction"]
-    TX --> WQ["update WrongQuestion"]
-    TX --> REVIEW["append WrongQuestionReview"]
-    TX --> EVIDENCE["append correction_completed"]
-    UNIT --> VARIANT["同课时 + 共享知识点\n确定性选变式题"]
-    VARIANT --> HTTP
-    HTTP --> SUBMIT["submit_variant_practice"]
-    SUBMIT --> VTX["StudyRecord/错题 + evidence\none transaction"]
-    VTX --> NEXT["通过：repeat_micro_assessment\n未通过：retry_variant_practice"]
+    STUDENT --> HTTP["GET/POST /student/learning-wrong-questions/:wrongQuestionRef"]
+    HTTP --> BOOK["WrongQuestionBook\nsafe lifecycle projection + command"]
+    BOOK --> OWNER["PrismaWrongQuestionLifecycleProcessor"]
+    OWNER --> CAS["WrongQuestion stateVersion CAS"]
+    CAS --> RECEIPT["immutable lifecycle receipt"]
+    LEGACY["旧 /student/wrong-questions"] --> PRIVATE["student private compatibility reader"]
+    PRIVATE --> LEGACYDB["WrongQuestion + Question + Subject"]
 ```
 
-列表读侧已经从 StudentService 迁入 WrongQuestionBook；公共结果只用稳定引用与 canonical `resolved`，Prisma 字段与多表拼装保持私有。Handler 对引用、ISO 时间、计数和状态一致性失败关闭，并把未知读依赖异常收敛为稳定 `dependency_unavailable`。旧 HTTP `isMastered` 由学生角色私有兼容 Adapter 读取；同一私有 Adapter 接住旧 `POST /student/wrong-questions/:id/master`，只校验本人并修改该旧字段与时间，不能修改 `wrongCount` 或 `resolved`，且不穿过根 `public/v1`。订正 Controller 仅把版本化结果转回 HTTP：canonical `resolved` 表示本题订正是否解决，数值型 `isMastered` 只为旧调用方兼容，不代表知识点掌握。相同幂等键与相同输入重放原结果；同键不同答案返回稳定 `idempotency_conflict`，证据写入失败时整个订正事务回滚。
+`WrongQuestion` 只拥有 `pending|resolved`、CAS 版本、单调错误次数和 source fence；变式、复测及其阶段仍由 LearningUnit/Round/Intervention 拥有。`PrismaCorrectionAttemptProcessor` 先在既有短事务内提交 grader 判定、Review 和 Evidence；事务释放后以派生 business key、Review identity 和原 source/state fence 调 private lifecycle writer。writer 只写 canonical 状态、receipt 与 learner revision，不再创建第二 Review；同 key 重放先命中 receipt，来源/状态冲突失败关闭。它绝不接收答案或自行判题。根 `public/v1` 只暴露安全读取投影，且没有 writer token。canonical `/corrections` HTTP 仅以 source fence 委托 LearningUnit 的 round correction；答案、选项、解析、数字 ID 与内部 receipt hash 不跨出该边界。旧列表和数字订正路由仍在兼容窗，但其含答案的多表读取降为 Student 私有 compatibility reader。
 
 ### 初步掌握到稳定掌握
 
@@ -355,7 +345,7 @@ flowchart LR
 | 学习授权 Seam | 根公共入口导出 `LearningAccess` 和 `LEARNING_ACCESS` | 后续 LearningProjection 与其他受信任核心 Module | 生产 Prisma 关系状态/事件 + active 兼容投影 + AuditLog Adapter；测试 In-memory Adapter | 只接受受信任 ActorContext；关系变更幂等、可审计并核对实际角色/账号；待确认不授权、解绑立即失效；教师决策携带可证范围与排除私密内容字段策略；依赖/审计失败则失败关闭 |
 | 三端投影 Seam | 根公共入口导出 `LearningProjection` 和 `LEARNING_PROJECTION` | 当前学生/家长/教师 HTTP Adapter；未来业务 Module | 生产组合 LearningAccess + 内部 LearnerInsight + 私有 Prisma 读取 Source；测试用 In-memory Source/新鲜度 Adapter；外层 `common/learning-core-http.ts` 统一转换 HTTP 错误与追踪上下文 | 必须先授权；`learner_insight` 才可表达掌握阶段，`learner_dashboard` 与 `learner_study_analysis` 只表达活跃度/进度/待订正数，`learner_practice` 只表达历史练习表现与推荐理由，`learner_sync_practice` 内聚有效项目授权、目录与练习进度；教师 `teacher_class_course_progress` 与 `teacher_preparation_workspace` 只在当前班主任班级授权后，以 active roster、active 项目课程和 `lesson_complete` 去重槽位返回聚合；后者的课时题量只能委托 Content owner `QuestionSupply.countAvailableForLessons` 判定，不能返回 learner/题目答案/Evidence 或由角色 Adapter 重算；角色 Adapter 只依赖根 `public/v1`，不 import 核心内部路径 |
 | 内容供给 Seam | 公共入口导出 `ContentSupply`/`CONTENT_SUPPLY` 与 `ContentCatalog`/`CONTENT_CATALOG` | LearningUnit 与未来测评/推荐 Module；当前调用方是 V2 Ask、学生教材目录、来源 availability 与 chunk 原文预览 Adapter | 生产 `PrismaContentSupplyAdapter` 与 `PrismaContentCatalog`；测试 In-memory/窄 Store | 调用方不得读取解析、向量、文件路径或 ORM 字段；目录与来源元数据逐教材经内部 ContentAccess 后只返回 stable ref、文件展示名、类型和 revision ref；canonical outline 的每份 document 同样携带已验证的 `revisionRef`。`/student/learning-materials`、`/student/learning-sources/availability` 与 `/student/learning-sources/preview` 均为 no-store 只读；preview 只以 document/chunk/revision stable refs 返回最多 20,000 Unicode code points 的解析块，读取前后都复核当前 ContentAccess 与 revision，撤权、退役、chunk 不属于 document 或版本漂移均失败关闭，不读取文件系统。受信任 Projection 可通过 `QuestionSupply.countAvailableForLessons` 获取已审核安全题量，但不能读取答案或题目正文；在 #49 移除公开 `/uploads` 和旧 file/ticket 路径前，原文件流固定 unavailable。家长/教师原始内容访问仍须显式授权，三端学习摘要走 LearningProjection |
-| 错题本读侧 Seam | 公共入口导出 `WrongQuestionBook` 和 `WRONG_QUESTION_BOOK` | 当前学生错题列表 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaWrongQuestionBookReader` + 显式窄 Store；测试 `InMemoryWrongQuestionBookReader`，统一经 `WrongQuestionBookHandler` | 只允许合法且安全整数 `student:<id>` 读取本人；公共结果对稳定引用、时间与状态失败关闭，不暴露 Prisma ID/旧字段名；家长/教师只读聚合 LearningProjection，不读取原始答案 |
+| 错题生命周期 Seam | 公共入口导出 `WrongQuestionBook` 和 `WRONG_QUESTION_BOOK` | canonical 学生错题 lifecycle HTTP Adapter；未来受信任学习 Module | 生产 `PrismaWrongQuestionLifecycleProcessor` + `WrongQuestionLifecycleReceipt`；测试窄 Store，统一经 `WrongQuestionBookHandler` | 只允许合法 `student:<id>` 与 `wrong-question:<id>`；公共投影仅含安全状态/动作/版本/计数/展示文案，答案、选项、解析、数字 ID 和 hash 均不出根 Interface；owner 以 `stateVersion` CAS + immutable receipt 保证重放，旧答案列表仅由 Student 私有 compatibility reader 提供且不是 writer |
 | 课程学习旅程 Seam | 公共入口导出 `LearnerCourseJourney` 和 `LEARNER_COURSE_JOURNEY` | 当前学生课程/课时 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearnerCourseJourneyReader`；测试 `InMemoryLearnerCourseJourneyReader`，统一经 `LearnerCourseJourneyHandler` | 只允许合法学生本人；直接/班级项目授权、Prisma 多表关系、数字 ID 和旧 `0 | 1` 字段均不进入公共 Interface；越权详情失败关闭 |
 | 课时完成 Seam | 公共入口导出 `LearnerCourseProgress` 和 `LEARNER_COURSE_PROGRESS` | 当前学生完成课时 HTTP Adapter；未来任务/推荐等受信任 Module | 生产 `PrismaLearnerCourseProgressProcessor` + 显式窄 Store；测试 `InMemoryLearnerCourseProgress`，统一经 Handler | 只信任 `lessonRef` 并反查课程；直接/班级授权、事务锁、StudyRecord、LearningEvidence/Outbox 均私有；重放不二次写，越权失败关闭 |
 | 今日学习计划 Seam | 公共入口导出 `LearningPlan` 和 `LEARNING_PLAN` | 当前学生今日学习/家庭约定、家长行动候选与家长约定状态 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearningPlanStore`（`pg_advisory_xact_lock` 串行 replan；私有约定分页为 PostgreSQL REPEATABLE READ snapshot）+ 候选源 Adapter + `LearningEvents` 订阅；强化项经根 `LearningUnit` 启动既有五题周期；测试 `InMemoryLearningPlan`，统一经 `LearningPlanHandler` | 优先级、本地日期与家庭约定规则只在核心实现；家长状态读取先经 `family_agreement.read`，私有快照仅保存白名单展示字段、按 TTL 级联清理；计划项不表达任务完成状态；普通项只经 Intervention `materialize_plan_item`，强化项不创建第二任务 |

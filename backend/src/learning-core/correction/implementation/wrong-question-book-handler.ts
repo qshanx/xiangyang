@@ -1,31 +1,52 @@
-import type {
-  WrongQuestionBook,
-  WrongQuestionBookQuery,
-  WrongQuestionBookResult,
-} from '../public/v1'
+import type { WrongQuestionBook, WrongQuestionLifecycleQuery, WrongQuestionLifecycleView } from '../public/v1'
+import type { WrongQuestionBookLegacyItem } from './wrong-question-book-legacy'
+import type { WrongQuestionLifecycleReader } from './wrong-question-lifecycle-writer'
 import type { WrongQuestionBookReader } from './wrong-question-book-reader'
 import { LearningCoreError } from '../../public/v1/errors'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 
 export class WrongQuestionBookHandler implements WrongQuestionBook {
-  constructor(private readonly reader: WrongQuestionBookReader) {}
+  constructor(
+    private readonly reader: WrongQuestionBookReader,
+    private readonly lifecycle?: WrongQuestionLifecycleReader,
+  ) {}
 
-  async list(query: WrongQuestionBookQuery): Promise<WrongQuestionBookResult> {
-    if (!isCanonicalNumericLearningRef(query.actorRef, 'student')) {
+  async listLegacy(actorRef: string): Promise<{ items: WrongQuestionBookLegacyItem[] }> {
+    if (!isCanonicalNumericLearningRef(actorRef, 'student')) {
       throw new LearningCoreError('forbidden', '仅学生可读取本人错题本')
     }
     try {
-      const items = await this.reader.list(query.actorRef)
+      const items = await this.reader.list(actorRef)
       if (!Array.isArray(items) || items.some(item => !this.isValidItem(item))) {
         throw new Error('invalid wrong-question item')
       }
       return { items }
-    } catch {
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '错题本暂时不可用')
     }
   }
 
-  private isValidItem(item: unknown): item is WrongQuestionBookResult['items'][number] {
+  async readLifecycle(query: WrongQuestionLifecycleQuery): Promise<WrongQuestionLifecycleView> {
+    this.requireStudent(query.actorRef)
+    try {
+      if (!this.lifecycle) throw new Error('missing lifecycle processor')
+      const view = await this.lifecycle.read(query)
+      if (!this.isValidLifecycleView(view)) throw new Error('invalid lifecycle view')
+      return view
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '错题生命周期暂时不可用')
+    }
+  }
+
+  private requireStudent(actorRef: string): void {
+    if (!isCanonicalNumericLearningRef(actorRef, 'student')) {
+      throw new LearningCoreError('forbidden', '仅学生可访问本人错题生命周期')
+    }
+  }
+
+  private isValidItem(item: unknown): item is WrongQuestionBookLegacyItem {
     if (!item || typeof item !== 'object') return false
     const value = item as Record<string, unknown>
     return isCanonicalNumericLearningRef(value.wrongQuestionRef, 'wrong-question')
@@ -47,6 +68,20 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
       && Number(value.wrongCount) >= 0
       && value.resolved === (value.wrongCount === 0)
       && this.isCanonicalIsoDate(value.createdAt)
+  }
+
+  private isValidLifecycleView(value: unknown): value is WrongQuestionLifecycleView {
+    if (!value || typeof value !== 'object') return false
+    const view = value as Record<string, unknown>
+    return isCanonicalNumericLearningRef(view.wrongQuestionRef, 'wrong-question')
+      && ['pending', 'resolved'].includes(String(view.status))
+      && Number.isSafeInteger(view.stateVersion) && Number(view.stateVersion) > 0
+      && typeof view.sourceVersion === 'string' && /^[a-f0-9]{64}$/.test(view.sourceVersion)
+      && Number.isSafeInteger(view.errorOccurrenceCount) && Number(view.errorOccurrenceCount) > 0
+      && this.isCanonicalIsoDate(view.lastOccurredAt)
+      && typeof view.title === 'string'
+      && this.isOptionalString(view.subject)
+      && ['submit_correction', 'none'].includes(String(view.action))
   }
 
   private isOptionalString(value: unknown): boolean {

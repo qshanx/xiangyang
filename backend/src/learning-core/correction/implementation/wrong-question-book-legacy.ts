@@ -1,0 +1,26 @@
+/**
+ * Private compatibility shape for the old student wrong-question route.
+ * It must not cross learning-core/public/v1 because it contains answer data.
+ */
+export type WrongQuestionBookLegacyItem = {
+  wrongQuestionRef: string
+  questionRef: string
+  subject?: string
+  title: string
+  questionType?: string
+  sourceCourseName?: string
+  sourceLessonTitle?: string
+  knowledgePoints: string[]
+  options: Array<{ label: string; content: string }>
+  learnerAnswer: string
+  correctAnswer: string
+  analysis?: string
+  errorReason: string
+  wrongCount: number
+  resolved: boolean
+  createdAt: string
+}
+
+export interface WrongQuestionBookLegacyReader {
+  list(actorRef: string): Promise<WrongQuestionBookLegacyItem[]>
+}

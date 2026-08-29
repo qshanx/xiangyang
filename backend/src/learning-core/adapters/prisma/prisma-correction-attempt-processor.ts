@@ -8,6 +8,7 @@ import type {
   CorrectionAttemptResult,
 } from '../../implementation/ports'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import type { WrongQuestionLifecycleWriter } from '../../correction/implementation/wrong-question-lifecycle-writer'
 
 type CorrectionTarget = {
   id: number
@@ -55,15 +56,21 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     private readonly store: CorrectionStore,
     private readonly evidence: LearningEvidence,
     private readonly bindEvidenceTransaction: BindEvidenceTransaction,
+    private readonly lifecycle?: WrongQuestionLifecycleWriter,
   ) {}
 
   async submit(request: CorrectionAttemptRequest): Promise<CorrectionAttemptResult> {
     const inputHash = this.inputHash(request)
     const existing = await this.findExisting(request)
-    if (existing) return this.replay(request, inputHash, existing)
+    if (existing) {
+      const replay = await this.replay(request, inputHash, existing)
+      await this.recordLifecycle(request, replay, await this.readLifecycleFence(request))
+      return replay
+    }
+    const lifecycleFence = await this.readLifecycleFence(request)
 
     try {
-      return await this.store.$transaction(async transaction => {
+      const outcome = await this.store.$transaction(async transaction => {
         const target = await this.loadTarget(transaction, request)
         const correct = request.answer === target.question.correctAnswer.trim().toUpperCase()
         const wrongCount = correct
@@ -138,13 +145,57 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
           evidenceRefs: [receipt.results[0].evidenceRef],
         }
       })
+      await this.recordLifecycle(request, outcome, lifecycleFence)
+      return outcome
     } catch (error) {
       if (error instanceof ReplayCorrection || (error as { code?: string }).code === 'P2002') {
         const replay = await this.findExisting(request)
-        if (replay) return this.replay(request, inputHash, replay)
+        if (replay) {
+          const outcome = await this.replay(request, inputHash, replay)
+          await this.recordLifecycle(request, outcome, await this.readLifecycleFence(request))
+          return outcome
+        }
       }
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '订正结果暂时无法保存')
+    }
+  }
+
+  private async recordLifecycle(
+    request: CorrectionAttemptRequest,
+    outcome: CorrectionAttemptResult,
+    fence?: Awaited<ReturnType<WrongQuestionLifecycleWriter['read']>>,
+  ): Promise<void> {
+    if (!this.lifecycle || !fence) return
+    const current = fence
+    await this.lifecycle.recordCorrection({
+      learnerRef: request.learnerRef,
+      wrongQuestionRef: request.wrongQuestionRef,
+      expectedSourceVersion: current.sourceVersion,
+      expectedStateVersion: current.stateVersion,
+      correct: outcome.correct,
+      reviewRef: createHash('sha256').update(JSON.stringify({
+        wrongQuestionRef: request.wrongQuestionRef,
+        reviewStateVersion: outcome.stateVersion,
+        evidenceRefs: outcome.evidenceRefs,
+      })).digest('hex'),
+      idempotencyKey: createHash('sha256').update(JSON.stringify({
+        owner: 'correction.lifecycle.v1', wrongQuestionRef: request.wrongQuestionRef,
+        correctionIdempotencyKey: request.context.idempotencyKey,
+      })).digest('hex'),
+      occurredAt: request.context.occurredAt,
+    })
+  }
+
+  private async readLifecycleFence(request: CorrectionAttemptRequest) {
+    if (!this.lifecycle) return undefined
+    try {
+      return await this.lifecycle.read({ actorRef: request.learnerRef, wrongQuestionRef: request.wrongQuestionRef })
+    } catch (error) {
+      if (error instanceof LearningCoreError && error.code === 'dependency_unavailable' && error.details?.reason === 'lifecycle_uninitialized') {
+        return undefined
+      }
+      throw error
     }
   }
 
