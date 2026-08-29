@@ -120,7 +120,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
   const lifecycleCalls: any[] = []
   const lifecycle: WrongQuestionLifecycleWriter = {
-    read: async () => ({ wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12', 'knowledge-point:13'], status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-23T10:00:00.000Z', title: '私有', action: 'submit_correction' }),
+    read: async () => ({ wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12'], status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-23T10:00:00.000Z', title: '私有', action: 'submit_correction' }),
     recordOccurrence: async () => assert.fail('correction must not record a second occurrence'),
     recordCorrection: async input => {
       assert.equal(insideTransaction, false)
@@ -201,10 +201,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   assert.equal(outboxRows.length, 1)
   assert.equal(evidenceRows[0].behaviorType, 'correction_completed')
   assert.deepEqual(evidenceRows[0].contentRefs, ['lesson:41', 'question:2'])
-  assert.deepEqual(evidenceRows[0].knowledgePointRefs, [
-    'knowledge-point:12',
-    'knowledge-point:13',
-  ])
+  assert.deepEqual(evidenceRows[0].knowledgePointRefs, ['knowledge-point:12'])
   assert.deepEqual(evidenceRows[0].evidence.refs, [
     'question:2',
     'wrong-question-review:1',
@@ -227,4 +224,45 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     wrongQuestionRef: 'wrong-question:9', answer: 'B',
   })
   assert.equal(legacyOutcome.correct, true)
+})
+
+test('a changed lifecycle question source blocks the correction before Review or Evidence is written', async () => {
+  const target: any = {
+    id: 9, userId: 8, questionId: 3, sourceType: 'practice', sourceId: 41, wrongCount: 1,
+    question: { id: 3, chapterId: 41, correctAnswer: 'B', analysis: null, knowledgePointId: 12, knowledgePoints: [] },
+  }
+  let updates = 0
+  let reviews = 0
+  let evidenceWrites = 0
+  const store: any = {
+    $transaction: async (work: any) => work(store),
+    wrongQuestion: {
+      findFirst: async () => target,
+      update: async () => { updates += 1 },
+    },
+    wrongQuestionReview: { create: async () => { reviews += 1; return { id: 1 } } },
+    question: { findFirst: async () => null },
+  }
+  const lifecycle: WrongQuestionLifecycleWriter = {
+    read: async () => ({
+      wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12'], status: 'pending', stateVersion: 1,
+      sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1,
+      lastOccurredAt: '2026-08-30T00:00:00.000Z', title: '私有', action: 'submit_correction',
+    }),
+    recordOccurrence: async () => assert.fail('not reached'),
+    recordCorrection: async () => assert.fail('not reached'),
+  }
+  const evidence: any = {
+    query: async () => ({ records: [] }),
+    inTransaction: () => ({ record: async () => { evidenceWrites += 1; return { results: [{ status: 'created', evidenceRef: 'learning-evidence:1' }] } }),
+  }
+  const processor = new PrismaCorrectionAttemptProcessor(store, evidence, transaction => evidence.inTransaction(transaction), lifecycle)
+
+  await assert.rejects(
+    () => processor.submit({ learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', answer: 'B', context: { requestId: 'request:fence', correlationId: 'correlation:fence', idempotencyKey: 'fence', occurredAt: '2026-08-30T00:01:00.000Z' } }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
+  assert.equal(updates, 0)
+  assert.equal(reviews, 0)
+  assert.equal(evidenceWrites, 0)
 })
