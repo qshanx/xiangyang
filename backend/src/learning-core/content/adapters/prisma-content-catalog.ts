@@ -61,6 +61,7 @@ type ContentCatalogStore = {
     findMany(args: unknown): Promise<Array<{
       id: number
       fileName: string
+      fileHash: string
       outlines: Array<{
         id: number
         chapterLabel: string
@@ -284,6 +285,7 @@ export class PrismaContentCatalog implements ContentCatalog {
         select: {
           id: true,
           fileName: true,
+          fileHash: true,
           outlines: {
             select: {
               id: true,
@@ -301,8 +303,10 @@ export class PrismaContentCatalog implements ContentCatalog {
         },
         orderBy: { id: 'asc' },
       })
+      if (documents.some(document => !/^[a-f0-9]{64}$/.test(document.fileHash))) return []
       return documents.map(document => ({
         documentRef: `document:${document.id}`,
+        revisionRef: `sha256:${document.fileHash}`,
         title: document.fileName,
         chapters: document.outlines.map(chapter => ({
           chapterRef: `document-outline:${chapter.id}`,

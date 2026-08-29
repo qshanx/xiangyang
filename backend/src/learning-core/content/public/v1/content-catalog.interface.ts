@@ -48,6 +48,7 @@ export type ContentOutlineQuery = {
 
 export type LearningMaterialOutline = {
   documentRef: string
+  revisionRef: string
   title: string
   chapters: Array<{
     chapterRef: string
