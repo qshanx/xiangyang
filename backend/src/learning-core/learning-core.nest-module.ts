@@ -19,6 +19,7 @@ import { ParentNotificationFeedNestModule } from './parent-notification-feed/par
 import { FocusSessionNestModule } from './focus/focus-session.nest-module'
 import { TutorQualityFeedbackNestModule } from './tutor-quality/tutor-quality-feedback.nest-module'
 import { ReviewedWholePaperNestModule } from './reviewed-whole-paper.nest-module'
+import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-module'
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { ReviewedWholePaperNestModule } from './reviewed-whole-paper.nest-module
     FocusSessionNestModule,
     TutorQualityFeedbackNestModule,
     ReviewedWholePaperNestModule,
+    PaperAssessmentBatchNestModule,
   ],
   exports: [
     LearningAccessNestModule,
