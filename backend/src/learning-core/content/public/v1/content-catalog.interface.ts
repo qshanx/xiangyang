@@ -182,6 +182,23 @@ export type ClaimTeacherTaskScopeResolutionCommand = {
   requestFingerprintV2: string
 }
 
+/** Server-resolved teaching scope for a single teacher-collected paper intake. */
+export type ResolveTeacherPaperScopeQuery = {
+  actor: { actorId: string; role: 'teacher' }
+  classRef: string
+  learnerRef: string
+  lessonRef: string
+  context: { requestId: string; correlationId: string; occurredAt: string }
+}
+
+export type ResolvedTeacherPaperScope = {
+  classRef: string
+  learnerRef: string
+  lessonRef: string
+  teachingScopeRef: string
+  teachingScopeVersion: number
+}
+
 export interface ContentCatalog {
   listAvailableForLearner(query: LearnerMaterialCatalogQuery): Promise<LearnerMaterialCatalog>
   listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]>
@@ -191,4 +208,5 @@ export interface ContentCatalog {
   listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>>
   resolveTeacherTaskScope(command: ResolveTeacherTaskScopeCommand): Promise<ResolvedTeacherTaskScope>
   claimTeacherTaskScopeResolution(command: ClaimTeacherTaskScopeResolutionCommand): Promise<ResolvedTeacherTaskScope>
+  resolveTeacherPaperScope(query: ResolveTeacherPaperScopeQuery): Promise<ResolvedTeacherPaperScope>
 }

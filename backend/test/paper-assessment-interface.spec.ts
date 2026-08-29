@@ -69,32 +69,28 @@ test('student can safely re-read their OCR candidates and lesson-scoped reviewed
   )
 })
 
-test('teacher needs a class authorization, and an OCR failure has one stable preparation result', async () => {
-  const cleaned: string[] = []
+test('teacher needs a current class/lesson authorization before an opaque asset can start OCR', async () => {
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
     paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'failed' }),
-    paperAssessmentAccess: { authorize: async () => undefined, authorizeStudent: async () => 'self' },
-    paperAssessmentUploads: {
-      verify: async () => true,
-      cleanup: async request => { cleaned.push(request.storageKey) },
-    },
+    paperAssessmentAccess: { authorizeTeacher: async () => undefined, authorizeStudent: async () => 'self' },
   })
   await assert.rejects(
     () => learningUnit.execute({
       type: 'prepare_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, learnerRef: 'student:8', context,
-      unitRef: 'lesson:41', upload, source: 'teacher_collected_upload',
+      unitRef: 'lesson:41', upload: { assetRef: '4a60d9d3-02ac-4e92-b674-adbeebdb57cb' }, source: 'teacher_collected_upload', teacherScope: { classRef: 'class:1' },
     }),
     { message: '无权代学生上传或确认试卷' },
   )
-  assert.deepEqual(cleaned, [upload.storageKey])
 })
 
-test('a teacher-confirmed paper delegates to the normal micro-assessment evidence and replays once', async () => {
+test('teacher safe selection delegates to the normal micro-assessment evidence and never accepts client question refs', async () => {
   const evidence = new InMemoryLearningEvidence()
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
-    paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [] }),
-    paperAssessmentAccess: { authorize: async () => 'teacher_class', authorizeStudent: async () => 'self' },
+    paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [{ candidateRef: 'ocr-candidate:1', text: '1' }, { candidateRef: 'ocr-candidate:2', text: '2' }, { candidateRef: 'ocr-candidate:3', text: '3' }] }),
+    paperAssessmentAccess: { authorizeTeacher: async () => ({ classRef: 'class:1', teachingScopeRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', teachingScopeVersion: 1 }), authorizeStudent: async () => 'self' },
     evidence,
+    paperQuestionSuggestions: new InMemoryQuestionSupply([1, 2, 3].map(id => ({ questionRef: `question:${id}`, chapterRef: 'chapter:41', primaryKnowledgePointRef: 'knowledge-point:3', sourceLabel: '已审核题库', origin: 'manual', analysis: '解析', type: 'choice', difficulty: 1, stem: String(id), options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }], correctAnswer: 'A', reviewStatus: 'approved', reviewVersion: 1 }))),
+    paperQuestionSelection: new InMemoryQuestionSupply([1, 2, 3].map(id => ({ questionRef: `question:${id}`, chapterRef: 'chapter:41', primaryKnowledgePointRef: 'knowledge-point:3', sourceLabel: '已审核题库', origin: 'manual', analysis: '解析', type: 'choice', difficulty: 1, stem: String(id), options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }], correctAnswer: 'A', reviewStatus: 'approved', reviewVersion: 1 }))),
     microAssessmentGrader: {
       grade: async request => ({
         items: request.responses.map(response => ({ ...response, correct: response.answer === 'A', correctAnswer: 'A' })),
@@ -104,14 +100,12 @@ test('a teacher-confirmed paper delegates to the normal micro-assessment evidenc
   })
   const prepared = await learningUnit.execute({
     type: 'prepare_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, learnerRef: 'student:8', context,
-    unitRef: 'lesson:41', upload: { ...upload, storageKey: 'paper-102.png' }, source: 'teacher_collected_upload',
+    unitRef: 'lesson:41', upload: { assetRef: '4a60d9d3-02ac-4e92-b674-adbeebdb57cb' }, source: 'teacher_collected_upload', teacherScope: { classRef: 'class:1' },
   })
   const confirmation = { ...context, requestId: 'paper-confirm-1', idempotencyKey: 'paper-confirm-1' }
-  const command = {
-    type: 'confirm_paper_assessment' as const, actor: { actorId: 'teacher:7', role: 'teacher' as const }, context: confirmation,
-    attemptRef: prepared.attemptRef,
-    responses: [{ questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'B' }, { questionRef: 'question:3', answer: 'A' }],
-  }
+  const projection = await learningUnit.read({ view: 'paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, attemptRef: prepared.attemptRef, context: { requestId: 'paper-read-teacher', correlationId: context.correlationId, occurredAt: context.occurredAt } })
+  await learningUnit.execute({ type: 'select_reviewed_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, context: { ...confirmation, idempotencyKey: 'paper-selection-1' }, attemptRef: prepared.attemptRef, choices: projection.candidates.map(candidate => ({ candidateRef: candidate.candidateRef, suggestionRef: candidate.suggestions[0].suggestionRef, answer: candidate.candidateRef === 'ocr-candidate:2' ? 'B' : 'A' })) })
+  const command = { type: 'confirm_reviewed_paper_assessment' as const, actor: { actorId: 'teacher:7', role: 'teacher' as const }, context: confirmation, attemptRef: prepared.attemptRef }
   const first = await learningUnit.execute(command)
   const replay = await learningUnit.execute(command)
 

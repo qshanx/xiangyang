@@ -122,6 +122,35 @@ export class PrismaContentCatalog implements ContentCatalog {
     return this.teacherTaskScopeResolver.claim(command)
   }
 
+  async resolveTeacherPaperScope(query: Parameters<ContentCatalog['resolveTeacherPaperScope']>[0]) {
+    if (!query || query.actor?.role !== 'teacher' || !this.canonicalRef(query.actor.actorId, 'teacher')
+      || !this.canonicalRef(query.classRef, 'class') || !this.canonicalRef(query.learnerRef, 'student')
+      || !this.canonicalRef(query.lessonRef, 'lesson') || !this.trace(query.context)) {
+      throw new LearningCoreError('invalid_command', 'Teacher paper scope query is invalid')
+    }
+    if (!this.teacherAccess || !this.teacherSource) throw new LearningCoreError('dependency_unavailable', 'Teacher paper scope is unavailable')
+    const [classes, learners] = await Promise.all([
+      this.teacherAccess.listAuthorizedClasses({ actor: query.actor, capability: 'teacher_class_context.read', context: query.context }),
+      this.teacherAccess.listAuthorizedLearners({ actor: query.actor, capability: 'teacher_task.assign', context: query.context }),
+    ])
+    if (!classes.classes.some(item => item.classRef === query.classRef)
+      || !learners.learners.some(item => item.learnerRef === query.learnerRef && item.assignments.some(assignment => assignment.classRef === query.classRef))) {
+      throw new LearningCoreError('forbidden', 'Teacher paper scope is not authorized')
+    }
+    if (this.teacherMode === 'off') throw new LearningCoreError('dependency_unavailable', 'Teacher paper scope is unavailable')
+    if (this.teacherMode === 'shadow') this.requireShadowAllowlist(query.actor.actorId)
+    let scopes: TeacherAssignableScope[]
+    try {
+      // The scope source remains the single owner of class/course/lesson visibility.
+      scopes = await this.teacherSource.list({ classRef: query.classRef, normalizedQuery: '', limit: 100 })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', 'Teacher paper scope is unavailable')
+    }
+    const scope = scopes.find(item => item.lessonRef === query.lessonRef)
+    if (!scope) throw new LearningCoreError('forbidden', 'Teacher paper lesson is not authorized')
+    return { classRef: query.classRef, learnerRef: query.learnerRef, lessonRef: query.lessonRef, teachingScopeRef: scope.bindingRef, teachingScopeVersion: scope.bindingVersion }
+  }
+
   async listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>> {
     const normalized = this.teacherQuery(query)
     if (!this.teacherAccess) throw new LearningCoreError('dependency_unavailable', 'Teacher assignable content is unavailable')

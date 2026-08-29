@@ -3036,6 +3036,7 @@ model PaperAssessmentAttempt {
   lessonId                   Int       @map("lesson_id")
   source                     String    @db.VarChar(40)
   authorizationScope         String    @map("authorization_scope") @db.VarChar(40)
+  teacherScope               Json?     @map("teacher_scope")
   uploadKey                  String    @unique @map("upload_key") @db.VarChar(200)
   uploadFileName             String    @map("upload_file_name") @db.VarChar(500)
   uploadMimeType             String    @map("upload_mime_type") @db.VarChar(120)

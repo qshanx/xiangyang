@@ -33,6 +33,7 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
           lessonId: requireCanonicalNumericLearningRef(request.unitRef, 'lesson'),
           source: request.source,
           authorizationScope: request.authorizationScope,
+          ...(request.teacherScope ? { teacherScope: request.teacherScope } : {}),
           ...this.persistedUpload(request.upload),
           state: 'ocr_pending',
           ocrCandidates: [],
@@ -432,6 +433,7 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       attemptRef: `paper-assessment:${row.id}`, operatorRef: `${row.operatorRole}:${row.operatorId}`,
       learnerRef: `student:${row.learnerId}`, unitRef: `lesson:${row.lessonId}`,
       source: row.source, authorizationScope: row.authorizationScope,
+      ...(this.readTeacherScope(row.teacherScope) ? { teacherScope: this.readTeacherScope(row.teacherScope) } : {}),
       upload: this.readUpload(row),
       ocr: {
         status: row.state === 'ocr_pending'
@@ -465,6 +467,16 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       return { assetRef: row.uploadKey }
     }
     return { storageKey: row.uploadKey, fileName: row.uploadFileName, mimeType: row.uploadMimeType, contentHash: row.contentHash }
+  }
+
+  private readTeacherScope(value: unknown): PaperAssessmentAttempt['teacherScope'] {
+    if (!value || typeof value !== 'object') return undefined
+    const scope = value as Record<string, unknown>
+    return typeof scope.classRef === 'string' && /^class:[1-9]\d*$/.test(scope.classRef)
+      && typeof scope.teachingScopeRef === 'string' && /^course-content-binding:[0-9a-f-]{36}$/i.test(scope.teachingScopeRef)
+      && Number.isSafeInteger(scope.teachingScopeVersion) && scope.teachingScopeVersion > 0
+      ? { classRef: scope.classRef, teachingScopeRef: scope.teachingScopeRef, teachingScopeVersion: scope.teachingScopeVersion }
+      : undefined
   }
 
   private readOcrCandidates(value: unknown): {

@@ -34,10 +34,19 @@ export interface PaperAssessmentUploadPort {
 }
 
 export interface PaperAssessmentAccess {
-  authorize(request: {
+  /** Existing multipart teacher intake compatibility boundary. */
+  authorize?(request: {
     actorRef: string
     learnerRef: string
   }): Promise<'teacher_class' | undefined>
+  /** A0 scope binding; not exposed until LearningAsset can stage teacher bytes. */
+  authorizeTeacher(request: {
+    actorRef: string
+    learnerRef: string
+    unitRef: string
+    classRef: string
+    context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  }): Promise<{ classRef: string; teachingScopeRef: string; teachingScopeVersion: number } | undefined>
   authorizeStudent(request: { actorRef: string; learnerRef: string; unitRef: string }): Promise<'self' | undefined>
 }
 
@@ -48,6 +57,8 @@ export type PaperAssessmentAttempt = {
   unitRef: string
   source: 'student_self_upload' | 'teacher_collected_upload'
   authorizationScope: 'self' | 'teacher_class'
+  /** Teacher-only scope snapshot. It binds later OCR review and confirmation to the original class and teaching scope. */
+  teacherScope?: { classRef: string; teachingScopeRef: string; teachingScopeVersion: number }
   /** New attempts persist only an opaque LearningAsset ref; old rows remain read-only compatibility data. */
   upload: { assetRef: string } | { storageKey: string; fileName: string; mimeType: string; contentHash: string }
   ocr: {
