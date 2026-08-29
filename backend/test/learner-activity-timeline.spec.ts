@@ -39,3 +39,78 @@ test('activity projection authorizes the self-only reader before calling its evi
   await assert.rejects(() => projection.read({ view: 'learner_activity_timeline', actor: { actorId: 'parent:8', role: 'parent' }, learnerRef: 'student:8', filter: 'all', context: { requestId: 'request:activity-parent', correlationId: 'correlation:activity-parent', occurredAt: '2026-08-29T03:00:00.000Z' } } as any), (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden')
   assert.equal(reads, 1)
 })
+
+test('activity calendar uses the policy month and an opaque ref for a safe single-record detail', async () => {
+  const previous = process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET
+  process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = 'test-learning-activity-detail-secret-at-least-32'
+  let now = new Date('2026-08-29T03:00:00.000Z')
+  const record = { evidenceRef: 'learning-evidence:10', learnerRef: 'student:8', behaviorType: 'practice_submitted', source: { type: 'practice', ref: 'assessment:3' }, result: { status: 'completed', score: 100, correct: true }, contentRefs: [], knowledgePointRefs: [], idempotencyKey: 'activity-detail-test', occurredAt: '2026-08-29T02:00:00.000Z', correlationId: 'hidden' }
+  const source = new LearnerActivityTimelineSource({
+    query: async () => ({ records: [] }),
+    querySnapshot: async (query: any) => {
+      if (query.idempotencyKey) return { records: query.idempotencyKey === record.idempotencyKey ? [record] : [] }
+      return { records: [record], sourceVersion: 'learning-evidence-source.v1.test', nextCursor: undefined }
+    },
+    compareSourceVersions: async () => 'same',
+  } as any, {
+    month: async () => ({ timezone: 'Asia/Shanghai', localStart: '2026-08-01', localEnd: '2026-08-31', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-31T16:00:00.000Z', localDayCount: 31, policyVersion: 1, localDates: Array.from({ length: 31 }, (_, index) => `2026-08-${String(index + 1).padStart(2, '0')}`) }),
+    localDate: async () => ({ localDate: '2026-08-29', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-28T16:00:00.000Z' }),
+  } as any, { now: () => now })
+  try {
+    const calendar = await source.readCalendar({ learnerRef: 'student:8', month: '2026-08' })
+    assert.equal(calendar.days.length, 31)
+    assert.equal(calendar.monthActiveDays, 1)
+    const activity = calendar.days[28].activities[0]
+    assert.equal(activity.kind, 'practice')
+    assert.equal(activity.activityRef.includes('learning-evidence'), false)
+    assert.deepEqual(await source.readDetail({ learnerRef: 'student:8', activityRef: activity.activityRef }), {
+      activityRef: activity.activityRef,
+      localDate: '2026-08-29',
+      kind: 'practice',
+      occurredAt: '2026-08-29T02:00:00.000Z',
+      title: '完成一次练习',
+      summary: '已提交练习结果',
+      detailStatus: 'summary_only',
+      detail: 'summary_only',
+    })
+    await assert.rejects(() => source.readDetail({ learnerRef: 'student:9', activityRef: activity.activityRef }), (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found')
+    await assert.rejects(() => source.readDetail({ learnerRef: 'student:8', activityRef: `${activity.activityRef}x` }), (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found')
+    now = new Date('2026-08-29T03:15:00.001Z')
+    await assert.rejects(() => source.readDetail({ learnerRef: 'student:8', activityRef: activity.activityRef }), (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found')
+  } finally {
+    if (previous === undefined) delete process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET
+    else process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = previous
+  }
+})
+
+test('activity calendar pins a non-empty evidence fence across every source page', async () => {
+  const previous = process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET
+  process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = 'test-learning-activity-fence-secret-at-least-32'
+  const calls: any[] = []
+  const records = [
+    { evidenceRef: 'learning-evidence:1', learnerRef: 'student:8', behaviorType: 'practice_submitted', source: { type: 'practice', ref: 'assessment:1' }, result: { status: 'completed', score: 1, correct: true }, contentRefs: [], knowledgePointRefs: [], idempotencyKey: 'fence-1', occurredAt: '2026-08-01T01:00:00.000Z', correlationId: 'hidden' },
+    { evidenceRef: 'learning-evidence:2', learnerRef: 'student:8', behaviorType: 'practice_submitted', source: { type: 'practice', ref: 'assessment:2' }, result: { status: 'completed', score: 1, correct: true }, contentRefs: [], knowledgePointRefs: [], idempotencyKey: 'fence-2', occurredAt: '2026-08-02T01:00:00.000Z', correlationId: 'hidden' },
+  ]
+  const calendar = { month: async () => monthFixture(), localDate: async ({ occurredAt }: any) => ({ localDate: occurredAt.slice(0, 10), timezone: 'Asia/Shanghai', dayStartAt: '2026-07-31T16:00:00.000Z' }) } as any
+  try {
+    const paged = new LearnerActivityTimelineSource({
+    query: async () => ({ records: [] }),
+    querySnapshot: async (query: any) => {
+      calls.push(query)
+      return calls.length === 1 ? { records: [records[0]], sourceVersion: 'fence:1', nextCursor: 'learning-evidence:1' } : { records: [records[1]], sourceVersion: 'fence:1' }
+    },
+    compareSourceVersions: async () => 'same',
+    } as any, calendar)
+    assert.equal((await paged.readCalendar({ learnerRef: 'student:8', month: '2026-08' })).monthActiveDays, 2)
+    assert.equal(calls[1].throughSourceVersion, 'fence:1')
+    const emptyFence = new LearnerActivityTimelineSource({ query: async () => ({ records: [] }), querySnapshot: async () => ({ records: [], sourceVersion: '  ' }), compareSourceVersions: async () => 'same' } as any, calendar)
+    await assert.rejects(() => emptyFence.readCalendar({ learnerRef: 'student:8', month: '2026-08' }), (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
+  } finally {
+    if (previous === undefined) delete process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET
+    else process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = previous
+  }
+})
+
+function monthFixture() {
+  return { timezone: 'Asia/Shanghai', localStart: '2026-08-01', localEnd: '2026-08-31', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-31T16:00:00.000Z', localDayCount: 31, policyVersion: 1, localDates: Array.from({ length: 31 }, (_, index) => `2026-08-${String(index + 1).padStart(2, '0')}`) }
+}

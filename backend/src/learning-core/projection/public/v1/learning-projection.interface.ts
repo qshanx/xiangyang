@@ -75,13 +75,31 @@ export type LearnerSyncPracticeProjectionQuery = {
   context: LearningAccessContext
 }
 
-/** Minimal read-only activity timeline. Identity/detail/calendar wait for the #45 index migration. */
+/** Minimal read-only activity timeline. Persistent identity/indexing waits for the #45 migration. */
 export type LearnerActivityTimelineProjectionQuery = {
   view: 'learner_activity_timeline'
   actor: ActorContext
   learnerRef: string
   filter: 'all' | 'practice'
   limit?: number
+  context: LearningAccessContext
+}
+
+/** Minimal calendar slice; the calendar policy remains the only local-date owner. */
+export type LearnerActivityCalendarProjectionQuery = {
+  view: 'learner_activity_calendar'
+  actor: ActorContext
+  learnerRef: string
+  month: string
+  context: LearningAccessContext
+}
+
+/** The activity reference is an opaque, encrypted short-lived demo continuation, not the #45 UUID identity. */
+export type LearnerActivityDetailProjectionQuery = {
+  view: 'learner_activity_detail'
+  actor: ActorContext
+  learnerRef: string
+  activityRef: string
   context: LearningAccessContext
 }
 
@@ -126,6 +144,8 @@ export type LearningProjectionQuery =
   | LearnerPracticeProjectionQuery
   | LearnerSyncPracticeProjectionQuery
   | LearnerActivityTimelineProjectionQuery
+  | LearnerActivityCalendarProjectionQuery
+  | LearnerActivityDetailProjectionQuery
   | GuardianLearningOverviewProjectionQuery
   | GuardianWrongQuestionSummaryProjectionQuery
   | TeacherWorklistProjectionQuery
@@ -225,6 +245,35 @@ export type LearnerActivityTimelineProjection = {
   items: LearnerActivityTimelineItem[]
 }
 
+export type LearnerActivityCalendarItem = Pick<LearnerActivityTimelineItem,
+  'kind' | 'occurredAt' | 'title' | 'summary' | 'detailStatus'
+> & { activityRef: string }
+
+export type LearnerActivityCalendarDay = {
+  localDate: string
+  activities: LearnerActivityCalendarItem[]
+}
+
+export type LearnerActivityCalendarProjection = {
+  view: 'learner_activity_calendar'
+  scope: 'learner_full'
+  learnerRef: string
+  accessAuditRef: string
+  timezone: string
+  freshness: 'current'
+  month: string
+  monthActiveDays: number
+  days: LearnerActivityCalendarDay[]
+}
+
+export type LearnerActivityDetailProjection = {
+  view: 'learner_activity_detail'
+  scope: 'learner_full'
+  learnerRef: string
+  accessAuditRef: string
+  item: LearnerActivityCalendarItem & { localDate: string; detail: 'summary_only' | 'not_applicable' }
+}
+
 export type GuardianKnowledgePointProjection = Pick<
   LearnerKnowledgePointProjection,
   'knowledgePointRef' | 'stage' | 'lastObservedAt'
@@ -318,6 +367,8 @@ export type LearningProjectionResult =
   | LearnerPracticeProjection
   | LearnerSyncPracticeProjection
   | LearnerActivityTimelineProjection
+  | LearnerActivityCalendarProjection
+  | LearnerActivityDetailProjection
   | GuardianSummaryProjection
   | InstructorSummaryProjection
   | GuardianLearningOverviewProjection

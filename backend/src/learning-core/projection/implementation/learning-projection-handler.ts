@@ -9,6 +9,10 @@ import type {
   IndividualProjectionQuery,
   LearnerDashboardProjection,
   LearnerDashboardProjectionQuery,
+  LearnerActivityCalendarProjection,
+  LearnerActivityCalendarProjectionQuery,
+  LearnerActivityDetailProjection,
+  LearnerActivityDetailProjectionQuery,
   LearnerActivityTimelineProjection,
   LearnerActivityTimelineProjectionQuery,
   LearnerStudyAnalysisProjection,
@@ -71,6 +75,8 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'learner_practice') return this.readLearnerPractice(query)
     if (query.view === 'learner_sync_practice') return this.readLearnerSyncPractice(query)
     if (query.view === 'learner_activity_timeline') return this.readLearnerActivityTimeline(query)
+    if (query.view === 'learner_activity_calendar') return this.readLearnerActivityCalendar(query)
+    if (query.view === 'learner_activity_detail') return this.readLearnerActivityDetail(query)
     return this.readLearnerInsight(query)
   }
 
@@ -98,6 +104,34 @@ export class LearningProjectionHandler implements LearningProjection {
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '学生学习足迹暂时不可用')
+    }
+  }
+
+  private async readLearnerActivityCalendar(query: LearnerActivityCalendarProjectionQuery): Promise<LearnerActivityCalendarProjection> {
+    this.assertValidActivityCalendarQuery(query)
+    const decision = await this.authorize(query)
+    this.assertValidDecision(query, decision)
+    if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生学习足迹未获授权')
+    try {
+      const calendar = await this.requireLearnerActivity().readCalendar({ learnerRef: query.learnerRef as `student:${number}`, month: query.month })
+      return { view: 'learner_activity_calendar', scope: 'learner_full', learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, timezone: calendar.timezone, freshness: 'current', month: query.month, monthActiveDays: calendar.monthActiveDays, days: calendar.days.map(day => ({ localDate: day.localDate, activities: day.activities.map(item => ({ ...item })) })) }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '学生学习日历暂时不可用')
+    }
+  }
+
+  private async readLearnerActivityDetail(query: LearnerActivityDetailProjectionQuery): Promise<LearnerActivityDetailProjection> {
+    this.assertValidActivityDetailQuery(query)
+    const decision = await this.authorize(query)
+    this.assertValidDecision(query, decision)
+    if (decision.decision === 'deny' || decision.projectionScope !== 'learner_full') throw new LearningCoreError('forbidden', '学生学习足迹未获授权')
+    try {
+      const item = await this.requireLearnerActivity().readDetail({ learnerRef: query.learnerRef as `student:${number}`, activityRef: query.activityRef })
+      return { view: 'learner_activity_detail', scope: 'learner_full', learnerRef: query.learnerRef, accessAuditRef: decision.auditRef, item: { ...item } }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '学生学习足迹详情暂时不可用')
     }
   }
 
@@ -535,7 +569,7 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
-  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | GuardianLearningOverviewProjectionQuery) {
+  private async authorize(query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | LearnerActivityCalendarProjectionQuery | LearnerActivityDetailProjectionQuery | GuardianLearningOverviewProjectionQuery) {
     try {
       return await this.access.authorize({
         actor: query.actor,
@@ -620,6 +654,16 @@ export class LearningProjectionHandler implements LearningProjection {
     if (!isCanonicalNumericLearningRef(query.actor.actorId, 'student') || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !['all', 'practice'].includes(query.filter) || !Number.isSafeInteger(limit) || limit < 1 || limit > 20 || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生学习足迹查询无效')
   }
 
+  private assertValidActivityCalendarQuery(query: LearnerActivityCalendarProjectionQuery): void {
+    if (query.view !== 'learner_activity_calendar' || query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef) throw new LearningCoreError('forbidden', '学习足迹仅限学生本人读取')
+    if (!isCanonicalNumericLearningRef(query.actor.actorId, 'student') || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || !/^\d{4}-(0[1-9]|1[0-2])$/.test(query.month) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生学习日历查询无效')
+  }
+
+  private assertValidActivityDetailQuery(query: LearnerActivityDetailProjectionQuery): void {
+    if (query.view !== 'learner_activity_detail' || query.actor.role !== 'student' || query.actor.actorId !== query.learnerRef) throw new LearningCoreError('forbidden', '学习足迹仅限学生本人读取')
+    if (!isCanonicalNumericLearningRef(query.actor.actorId, 'student') || !isCanonicalNumericLearningRef(query.learnerRef, 'student') || typeof query.activityRef !== 'string' || query.activityRef.length < 30 || query.activityRef.length > 2048 || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '学生学习足迹详情查询无效')
+  }
+
   private assertValidGuardianOverviewQuery(query: GuardianLearningOverviewProjectionQuery): void {
     if (
       query.view !== 'guardian_learning_overview'
@@ -658,7 +702,7 @@ export class LearningProjectionHandler implements LearningProjection {
   }
 
   private assertValidDecision(
-    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | GuardianLearningOverviewProjectionQuery,
+    query: IndividualProjectionQuery | LearnerDashboardProjectionQuery | LearnerStudyAnalysisProjectionQuery | LearnerPracticeProjectionQuery | LearnerSyncPracticeProjectionQuery | LearnerActivityTimelineProjectionQuery | LearnerActivityCalendarProjectionQuery | LearnerActivityDetailProjectionQuery | GuardianLearningOverviewProjectionQuery,
     decision: AuthorizationDecision,
   ): void {
     const unsupportedSubjectOnlyProjection = decision.decision === 'allow'

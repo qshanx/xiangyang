@@ -55,6 +55,22 @@ export class LearningCalendarPolicyHandler {
     }
   }
 
+  async month(input: { yearMonth: string }) {
+    try {
+      if (!input || typeof input.yearMonth !== 'string') throw new LearningCalendarInputError()
+      const timezone = resolveLearningTimezone()
+      const currentMonth = localDateInTimezone(this.trustedNow(), timezone).slice(0, 7)
+      const earliestMonth = monthOffset(currentMonth, -24)
+      if (input.yearMonth < earliestMonth || input.yearMonth > currentMonth) throw new LearningCalendarInputError()
+      const bounds = normalizeLearningCalendarPeriod({ type: 'month', yearMonth: input.yearMonth }, timezone)
+      const localDates = Array.from({ length: bounds.localDayCount }, (_, index) => nextLocalAnchor(bounds.localStart, index))
+      return { timezone, ...bounds, policyVersion: 1, localDates }
+    } catch (error) {
+      if (error instanceof LearningCalendarInputError) throw new LearningCoreError('invalid_command', '学习日历月份无效')
+      throw new LearningCoreError('dependency_unavailable', '学习日历依赖暂时不可用')
+    }
+  }
+
   async normalizeClosedPeriod(input: { selector: LearningCalendarPeriodSelector }) {
     let bounds: ReturnType<typeof normalizeLearningCalendarPeriod>
     try {
@@ -132,4 +148,10 @@ function nextLocalAnchor(localDate: string, days: number): string {
   const date = new Date(`${localDate}T00:00:00.000Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)
+}
+
+function monthOffset(yearMonth: string, offset: number): string {
+  const [year, month] = yearMonth.split('-').map(Number)
+  const value = new Date(Date.UTC(year, month - 1 + offset, 1))
+  return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, '0')}`
 }
