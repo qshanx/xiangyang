@@ -107,7 +107,7 @@
 | GET | `/smart-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_practice', kind: 'smart' })` 返回原有数组 JSON。按历史练习正确率推荐薄弱或巩固课时，不表达掌握阶段 |
 | GET | `/special-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_practice', kind: 'special' })` 返回原有数组 JSON，按历史练习正确率从低到高排序，不表达掌握阶段 |
 | GET | `/sync-practice` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人可读；经 `LearningProjection.read({ view: 'learner_sync_practice' })` 返回原有课程/单元/课时数组 JSON。有效直接分配和有效班级项目均可提供课程；目录、题量、练习统计与最近练习时间均由核心聚合 |
-| PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }` |
+| PATCH | `/daily-tasks/:id/complete` | 无 body；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `Intervention.complete_task` 完成当前学生自己的每日任务，返回 `{ message, taskId, completedAt }`；响应 `Cache-Control: private, no-store` |
 | GET | `/today-learning` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.read({ view: 'learner_today_plan' })` 返回今日学习单 `{ planRef, localDate, timezone, version, changeReason, mainItem, optionalItems }`；main 至多 1 条，optional 可为空数组 |
 | POST | `/today-learning/items/:itemId/commit` | `{ scheduledFor? }`；可传 `Idempotency-Key`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningPlan.dispatch({ type: 'commit_plan_item' })` 把计划项物化为正式任务并返回 `{ kind, itemRef, taskRef, planRef, version, correlationId, replayed }` |
 | GET | `/today-learning/choice-candidates` | 无 body | 仅认证学生本人；返回当前已验证、可被自主选择的行动候选，不含自由文本或路由 |
