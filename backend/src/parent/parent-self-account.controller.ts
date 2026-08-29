@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, HttpException, Inject, Patch, Post, Query, Req, Body } from '@nestjs/common'
+import { BadRequestException, Controller, Get, Headers, HttpException, Inject, Patch, Post, Query, Req, Body } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type SelfAccountActor } from '../identity-self-account/identity-self-account'
 import { SelfAccountError } from '../identity-self-account/identity-self-account.service'
@@ -16,10 +16,11 @@ export class ParentSelfAccountController {
   }
 
   @Patch('account')
-  update(@Req() req: any, @Query() query: Record<string, unknown>, @Body() payload: unknown) {
+  update(@Req() req: any, @Query() query: Record<string, unknown>, @Headers('idempotency-key') idempotencyKey: string | undefined, @Body() payload: unknown) {
     this.requireEmptyQuery(query)
+    if (!idempotencyKey) this.invalidRequest()
     this.rejectTargetReference(payload)
-    return this.call(() => this.accounts.updateSelfProfile(this.actor(req), payload, this.audit(req)))
+    return this.call(() => this.accounts.updateSelfProfile(this.actor(req), payload, idempotencyKey, this.audit(req)))
   }
 
   @Post('account/password')
@@ -47,8 +48,8 @@ export class ParentSelfAccountController {
   private async call<T>(fn: () => Promise<T>): Promise<T> {
     try { return await fn() } catch (error) {
       if (!(error instanceof SelfAccountError)) throw error
-      const status = error.code === 'account_invalid_request' ? 400 : error.code === 'account_invalid_credentials' ? 401 : error.code === 'account_forbidden' ? 403 : 503
-      const message = error.code === 'account_invalid_request' ? '账户资料请求无效' : error.code === 'account_invalid_credentials' ? '账户凭据无效' : error.code === 'account_forbidden' ? '当前角色无权管理账户' : '账户服务暂不可用'
+      const status = error.code === 'account_invalid_request' ? 400 : error.code === 'account_invalid_credentials' ? 401 : error.code === 'account_forbidden' ? 403 : error.code === 'account_version_conflict' || error.code === 'idempotency_conflict' ? 409 : 503
+      const message = error.code === 'account_invalid_request' ? '账户资料请求无效' : error.code === 'account_invalid_credentials' ? '账户凭据无效' : error.code === 'account_forbidden' ? '当前角色无权管理账户' : error.code === 'account_version_conflict' ? '账户状态已变更，请刷新后重试' : error.code === 'idempotency_conflict' ? '幂等请求冲突' : '账户服务暂不可用'
       throw new HttpException({ code: error.code, message }, status)
     }
   }
