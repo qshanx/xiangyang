@@ -292,7 +292,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       username: user.username,
       name: user.name,
       maskedPhone: this.maskPhone(user.phone),
-      accountStateVersion: this.version('student-account', user.id, user.updatedAt.toISOString()),
+      accountStateVersion: this.studentAccountStateVersion(user.id, user.updatedAt),
       capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
       enrollment,
     }
@@ -303,6 +303,11 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       .map(value => `${Buffer.byteLength(value, 'utf8')}:${value}`)
       .join('')
     return createHash('sha256').update(payload, 'utf8').digest('base64url')
+  }
+  private studentAccountStateVersion(userId: number, updatedAt: Date): string {
+    return createHash('sha256')
+      .update(`student-account:v1\0${userId}\0${updatedAt.toISOString()}`, 'utf8')
+      .digest('base64url')
   }
 
   private requireActor(actor: SelfAccountActor) {
