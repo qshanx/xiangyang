@@ -8,11 +8,13 @@ import type {
   LearningStreamEvent,
   LearningUnit,
   ConfirmPaperAssessmentCommand,
+  ConfirmReviewedPaperAssessmentCommand,
   PaperAssessmentOutcome,
   PaperAssessmentPreparation,
   PaperAssessmentProjection,
   PaperAssessmentQuery,
   PreparePaperAssessmentCommand,
+  SelectReviewedPaperAssessmentCommand,
   MicroAssessmentOutcome,
   SubmitMicroAssessmentCommand,
   SubmitCorrectionCommand,
@@ -55,6 +57,7 @@ import type {
   PaperAssessmentAttemptStore,
   PaperAssessmentUploadPort,
   PaperAssessmentOcrPort,
+  PaperSelectionGrader,
   SpacedRetestQuestionReader,
   ReinforcementPracticeReader,
 } from '../../implementation/ports'
@@ -82,6 +85,8 @@ type InMemoryLearningUnitOptions = {
   paperAssessmentAttempts?: PaperAssessmentAttemptStore
   paperAssessmentUploads?: PaperAssessmentUploadPort
   paperQuestionSuggestions?: import('../../implementation/ports').PaperQuestionSuggestionResolver
+  paperQuestionSelection?: import('../../implementation/ports').PaperQuestionSelectionResolver
+  paperSelectionGrader?: PaperSelectionGrader
   spacedRetestQuestions?: SpacedRetestQuestionReader
   reinforcementPractice?: ReinforcementPracticeReader & { execute(command: SubmitReinforcementPracticeCommand): Promise<ReinforcementPracticeOutcome> }
   learningRound?: {
@@ -118,6 +123,8 @@ export class InMemoryLearningUnit implements LearningUnit {
         this.options.paperAssessmentAccess || { authorize: async () => undefined, authorizeStudent: async () => 'self' },
         this.options.paperAssessmentUploads || new InMemoryPaperAssessmentUpload(),
         this.options.paperQuestionSuggestions,
+        this.options.paperQuestionSelection,
+        this.options.paperSelectionGrader,
       ).read(query)
     }
     if (query.view === 'learning_round_preview') {
@@ -141,6 +148,8 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
+  execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
+  execute(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
@@ -151,8 +160,8 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
-  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.options.learningRound.execute(command)
@@ -165,7 +174,7 @@ export class InMemoryLearningUnit implements LearningUnit {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.options.learningRound.execute(command)
     }
-    if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment') {
+    if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment' || command.type === 'select_reviewed_paper_assessment' || command.type === 'confirm_reviewed_paper_assessment') {
       if (!this.options.paperAssessmentOcr) {
         throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
       }
@@ -180,10 +189,16 @@ export class InMemoryLearningUnit implements LearningUnit {
         this.options.paperAssessmentAccess || { authorize: async () => undefined, authorizeStudent: async () => 'self' },
         this.options.paperAssessmentUploads || new InMemoryPaperAssessmentUpload(),
         this.options.paperQuestionSuggestions,
+        this.options.paperQuestionSelection,
+        this.options.paperSelectionGrader,
       )
       return command.type === 'prepare_paper_assessment'
         ? paperAssessment.prepare(command)
-        : paperAssessment.confirm(command)
+        : command.type === 'confirm_paper_assessment'
+          ? paperAssessment.confirm(command)
+          : command.type === 'select_reviewed_paper_assessment'
+            ? paperAssessment.selectReviewed(command)
+            : paperAssessment.confirmReviewed(command)
     }
     if (command.type === 'submit_micro_assessment') {
       return this.submitMicroAssessment(command)

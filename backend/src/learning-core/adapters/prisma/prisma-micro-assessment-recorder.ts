@@ -56,7 +56,12 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
     const questionIds = request.responses.map(response => (
       requireCanonicalNumericLearningRef(response.questionRef, 'question')
     ))
-    const questions = await store.question.findMany({
+    const snapshotByRef = new Map((request.trustedGradingSnapshot || []).map(item => [item.questionRef, item]))
+    if (request.trustedGradingSnapshot && (snapshotByRef.size !== request.responses.length
+      || request.responses.some(response => !snapshotByRef.has(response.questionRef)))) {
+      throw new LearningCoreError('invalid_state', '微测固定判分快照不匹配')
+    }
+    const questions = request.trustedGradingSnapshot ? [] : await store.question.findMany({
       where: { id: { in: questionIds }, chapterId: lessonId, status: 1 },
       select: { id: true, correctAnswer: true },
     })
@@ -82,8 +87,8 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
     for (const response of request.responses) {
       if (gradeByRef.get(response.questionRef) !== false) continue
       const questionId = requireCanonicalNumericLearningRef(response.questionRef, 'question')
-      const question = questionById.get(questionId)
-      if (!question) continue
+      const correctAnswer = snapshotByRef.get(response.questionRef)?.correctAnswer || questionById.get(questionId)?.correctAnswer
+      if (!correctAnswer) continue
       const existing = await store.wrongQuestion.findFirst({ where: { userId, questionId } })
       if (existing) {
         await store.wrongQuestion.update({
@@ -91,7 +96,7 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
           data: {
             wrongCount: { increment: 1 },
             userAnswer: response.answer,
-            correctAnswer: question.correctAnswer,
+            correctAnswer,
             errorReason: '微测错误',
             isMastered: 0,
             lastWrongAt: occurredAt,
@@ -106,7 +111,7 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
             sourceType: 'practice',
             sourceId: lessonId,
             userAnswer: response.answer,
-            correctAnswer: question.correctAnswer,
+            correctAnswer,
             errorReason: '微测错误',
             wrongCount: 1,
             isMastered: 0,

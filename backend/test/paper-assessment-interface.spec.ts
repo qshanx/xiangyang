@@ -143,7 +143,7 @@ test('a finalize failure resumes the claimed confirmation without a second evide
   const base = new InMemoryPaperAssessmentAttemptStore()
   let failFinalize = true
   const attempts: PaperAssessmentAttemptStore = {
-    begin: request => base.begin(request), completeOcr: request => base.completeOcr(request), failOcr: request => base.failOcr(request), find: ref => base.find(ref), claimConfirmation: request => base.claimConfirmation(request),
+    begin: request => base.begin(request), completeOcr: request => base.completeOcr(request), failOcr: request => base.failOcr(request), find: ref => base.find(ref), recordReviewedSelection: request => base.recordReviewedSelection(request), claimConfirmation: request => base.claimConfirmation(request),
     finalizeConfirmation: async request => { if (failFinalize) { failFinalize = false; throw new Error('transient_finalize_failure') }; return base.finalizeConfirmation(request) },
   }
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, { paperAssessmentAttempts: attempts, paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [] }), evidence, microAssessmentGrader: { grade: async request => ({ items: request.responses.map(response => ({ ...response, correct: true })) }) } })
@@ -151,5 +151,64 @@ test('a finalize failure resumes the claimed confirmation without a second evide
   const command = { type: 'confirm_paper_assessment' as const, actor: { actorId: 'student:8', role: 'student' as const }, context: { ...context, idempotencyKey: 'confirm-finalize' }, attemptRef: prepared.attemptRef, responses: [{ questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'A' }, { questionRef: 'question:3', answer: 'A' }] }
   await assert.rejects(() => learningUnit.execute(command))
   await learningUnit.execute(command)
+  assert.equal((await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef })).records.length, 1)
+})
+
+test('reviewed selection fixes three server-owned questions and safe confirmation replays one fact', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const questions = [1, 2, 3].map(id => ({
+    questionRef: `question:${id}`, chapterRef: 'chapter:41', primaryKnowledgePointRef: 'knowledge-point:3',
+    sourceLabel: '已审核校本题库', origin: 'manual', analysis: '解析', type: 'choice' as const, difficulty: 1 as const,
+    stem: `题目 ${id}`, options: [{ label: 'A', content: '对' }, { label: 'B', content: '错' }], correctAnswer: 'A', reviewStatus: 'approved' as 'pending_review' | 'approved' | 'rejected' | 'retired', reviewVersion: 1,
+  }))
+  const supply = new InMemoryQuestionSupply(questions)
+  const selectionSnapshotAnswers = new Map(questions.map(question => [question.questionRef, question.correctAnswer]))
+  const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
+    evidence,
+    paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [1, 2, 3].map(id => ({ candidateRef: `ocr-candidate:${id}`, text: `题目 ${id}` })) }),
+    paperQuestionSuggestions: supply,
+    paperQuestionSelection: supply,
+    paperSelectionGrader: { grade: async ({ responses }) => responses.map(response => ({
+      questionRef: response.questionRef,
+      correct: response.answer === selectionSnapshotAnswers.get(response.questionRef),
+      correctAnswer: selectionSnapshotAnswers.get(response.questionRef)!,
+    })) },
+  })
+  const prepared = await learningUnit.execute({
+    type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context: { ...context, idempotencyKey: 'reviewed-upload' },
+    unitRef: 'lesson:41', upload: { ...upload, storageKey: 'reviewed.png', contentHash: 'd'.repeat(64) }, source: 'student_self_upload',
+  })
+  const projection = await learningUnit.read({ view: 'paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: prepared.attemptRef, context: { requestId: 'reviewed-read', correlationId: 'paper-cycle-1', occurredAt: context.occurredAt } })
+  const command = {
+    type: 'select_reviewed_paper_assessment' as const, actor: { actorId: 'student:8', role: 'student' as const }, context: { ...context, idempotencyKey: 'reviewed-selection' }, attemptRef: prepared.attemptRef,
+    choices: projection.candidates.map(candidate => ({ candidateRef: candidate.candidateRef, suggestionRef: candidate.suggestions[0].suggestionRef, answer: 'A' })),
+  }
+  const [firstSelection, replayedSelection] = await Promise.all([learningUnit.execute(command), learningUnit.execute(command)])
+  assert.deepEqual(replayedSelection, firstSelection)
+  assert.match(firstSelection.selectionRef, /^question-selection:/)
+  questions[0].reviewStatus = 'retired'
+  questions[0].correctAnswer = 'B'
+  const legacy = {
+    type: 'confirm_paper_assessment' as const, actor: command.actor, context: { ...context, idempotencyKey: 'legacy-after-selection' }, attemptRef: prepared.attemptRef,
+    responses: [{ questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'A' }, { questionRef: 'question:3', answer: 'A' }],
+  }
+  await assert.rejects(() => learningUnit.execute(legacy), { message: '已选择安全三题的试卷只能使用安全确认入口' })
+  await assert.rejects(
+    () => learningUnit.execute({ ...command, actor: { actorId: 'student:9', role: 'student' }, context: { ...command.context, idempotencyKey: 'other-student' } }),
+    { message: '学生只能操作自己的试卷' },
+  )
+  await assert.rejects(
+    () => learningUnit.execute({ ...command, context: { ...command.context, idempotencyKey: 'tampered-selection' }, choices: [{ ...command.choices[0], suggestionRef: 'paper-question-suggestion:0000000000000000000000000000000000000000' }, ...command.choices.slice(1)] }),
+    { message: '试卷题目选择已变化' },
+  )
+  const confirm = { type: 'confirm_reviewed_paper_assessment' as const, actor: command.actor, context: { ...context, idempotencyKey: 'reviewed-confirm' }, attemptRef: prepared.attemptRef }
+  const concurrent = await Promise.allSettled([learningUnit.execute(confirm), learningUnit.execute(legacy)])
+  assert.equal(concurrent[0].status, 'fulfilled')
+  assert.equal(concurrent[1].status, 'rejected')
+  const first = (concurrent[0] as PromiseFulfilledResult<any>).value
+  const replay = await learningUnit.execute(confirm)
+  assert.deepEqual(replay, first)
+  assert.equal(first.assessment.correct, 3)
+  assert.deepEqual(first.assessment.items.map(item => item.questionRef), ['question:1', 'question:2', 'question:3'])
   assert.equal((await evidence.query({ learnerRef: 'student:8', sourceRef: prepared.attemptRef })).records.length, 1)
 })

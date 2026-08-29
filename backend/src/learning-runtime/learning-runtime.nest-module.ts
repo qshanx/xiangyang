@@ -41,6 +41,8 @@ import {
   LocalPaperAssessmentOcr,
 } from '../learning-core/adapters/ocr/local-paper-assessment-ocr'
 import { PrivatePaperAssessmentUpload } from '../learning-core/adapters/upload/private-paper-assessment-upload'
+import { QUESTION_SELECTION_GRADER, type QuestionSelectionGrader } from '../learning-core/content/implementation/question-selection-grader'
+import { PAPER_QUESTION_SELECTION_OWNER, type PaperQuestionSelectionOwner } from '../learning-core/content/implementation/paper-question-selection-owner'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
 import { LearningRoundHandler } from '../learning-core/round/implementation/learning-round-handler'
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
@@ -66,6 +68,8 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
         learningRound: LearningRoundHandler,
         calendarPolicy: LearningCalendarPolicy,
         questionSupply: QuestionSupply,
+        paperQuestionSelection: PaperQuestionSelectionOwner,
+        questionSelectionGrader: QuestionSelectionGrader,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -120,6 +124,8 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
             new PrismaPaperAssessmentAccess(prisma as any),
             new PrivatePaperAssessmentUpload(),
             questionSupply,
+            paperQuestionSelection,
+            questionSelectionGrader,
           ),
           new SpacedRetestQuestionHandler(
             evidence,
@@ -180,6 +186,8 @@ import { INTERVENTION, LEARNING_UNIT, LEARNING_CALENDAR_POLICY, LearningCoreErro
         LearningRoundHandler,
         LEARNING_CALENDAR_POLICY,
         QUESTION_SUPPLY,
+        PAPER_QUESTION_SELECTION_OWNER,
+        QUESTION_SELECTION_GRADER,
       ],
     },
   ],

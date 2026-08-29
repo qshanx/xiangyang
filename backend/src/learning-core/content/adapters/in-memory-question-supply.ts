@@ -8,6 +8,7 @@ import type {
   ReviewedQuestionSelectionRequest,
   ReviewedQuestionSupplyResult,
 } from '../public/v1/question-supply.interface'
+import type { FixPaperQuestionSelectionRequest, FixedPaperQuestionSelection, PaperQuestionSelectionOwner } from '../implementation/paper-question-selection-owner'
 import type { QuestionReviewOutcome, QuestionReviewOwner, ReviewQuestionCommand } from '../implementation/question-review-owner'
 
 export type InMemoryReviewedQuestion = Omit<ReviewedQuestionPresentation, 'snapshotRef' | 'snapshotHash'> & {
@@ -21,7 +22,7 @@ export type InMemoryReviewedQuestion = Omit<ReviewedQuestionPresentation, 'snaps
 type StoredSelection = { fingerprint: string; result: Extract<ReviewedQuestionSupplyResult, { status: 'ready' }> }
 
 /** Deterministic adapter for contract tests; it intentionally never returns answers. */
-export class InMemoryQuestionSupply implements QuestionSupply {
+export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner {
   private readonly selections = new Map<string, StoredSelection>()
 
   constructor(private readonly questions: InMemoryReviewedQuestion[]) {}
@@ -72,6 +73,29 @@ export class InMemoryQuestionSupply implements QuestionSupply {
       }))
   }
 
+  async fixPaperSelection(request: FixPaperQuestionSelectionRequest): Promise<FixedPaperQuestionSelection> {
+    this.validatePaperSelection(request)
+    const key = `${request.learnerRef}:${request.selectionBusinessKey}`
+    const fingerprint = this.hash(request)
+    const existing = this.selections.get(key)
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '试卷题目选择已变化')
+      if (existing.result.status !== 'ready') throw new LearningCoreError('invalid_state', '试卷题目选择不完整')
+      return { selectionRef: existing.result.selectionRef, items: existing.result.items }
+    }
+    const items = request.choices.map(choice => {
+      const question = this.questions.find(item => this.isUsable(item) && this.id(item.chapterRef) === this.id(request.lessonRef)
+        && this.normalize(item.stem) === this.normalize(choice.recognizedText)
+        && `paper-question-suggestion:${this.hash({ lessonRef: request.lessonRef, candidateRef: choice.candidateRef, questionRef: item.questionRef, reviewVersion: item.reviewVersion }).slice(0, 40)}` === choice.suggestionRef)
+      if (!question) throw new LearningCoreError('invalid_state', '试卷题目建议已失效')
+      return this.presentation(question)
+    })
+    if (new Set(items.map(item => item.questionRef)).size !== 3) throw new LearningCoreError('invalid_command', '试卷题目不能重复')
+    const result = { status: 'ready' as const, selectionRef: `question-selection:${this.hash({ learnerRef: request.learnerRef, businessKey: request.selectionBusinessKey }).slice(0, 40)}`, policyVersion: 'reviewed-question-selection.v1' as const, items }
+    this.selections.set(key, { fingerprint, result })
+    return { selectionRef: result.selectionRef, items }
+  }
+
   private isUsable(question: InMemoryReviewedQuestion) {
     const objective = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
     return question.reviewStatus === 'approved' && objective && [1, 2, 3].includes(question.difficulty)
@@ -99,6 +123,13 @@ export class InMemoryQuestionSupply implements QuestionSupply {
       || !this.bounded(request.recognizedText, 4000) || !Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 5) {
       throw new LearningCoreError('invalid_command', '试卷题目匹配请求格式错误')
     }
+  }
+  private validatePaperSelection(request: FixPaperQuestionSelectionRequest) {
+    const self = /^student:[1-9]\d*$/.test(request.requesterRef) && request.requesterRef === request.learnerRef
+    if (!self || !/^lesson:[1-9]\d*$/.test(request.lessonRef) || !/^paper-assessment:[1-9]\d*$/.test(request.attemptRef)
+      || !this.bounded(request.selectionBusinessKey, 160) || request.choices.length !== 3
+      || new Set(request.choices.map(item => item.candidateRef)).size !== 3
+      || request.choices.some(item => !/^ocr-candidate:[1-9]\d*$/.test(item.candidateRef) || !/^paper-question-suggestion:[a-f0-9]{40}$/.test(item.suggestionRef) || !this.bounded(item.recognizedText, 4000))) throw new LearningCoreError('invalid_command', '试卷题目选择请求格式错误')
   }
 
   private id(ref: string) { return Number(ref.slice(ref.indexOf(':') + 1)) }

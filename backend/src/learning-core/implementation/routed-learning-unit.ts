@@ -2,6 +2,7 @@ import type {
   AskLearningCommand,
   CorrectionOutcome,
   ConfirmPaperAssessmentCommand,
+  ConfirmReviewedPaperAssessmentCommand,
   ExplainReasoningCommand,
   LearningOutcome,
   LearningStreamEvent,
@@ -12,6 +13,7 @@ import type {
   PaperAssessmentProjection,
   PaperAssessmentQuery,
   PreparePaperAssessmentCommand,
+  SelectReviewedPaperAssessmentCommand,
   SubmitMicroAssessmentCommand,
   SubmitCorrectionCommand,
   SubmitVariantPracticeCommand,
@@ -101,6 +103,8 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
+  execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
+  execute(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
@@ -110,8 +114,8 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
-  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
+    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | SubmitMicroAssessmentCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | LearningRoundCommandResult> {
     if (command.type === 'start_learning_round') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.execute(command)
@@ -124,11 +128,15 @@ export class RoutedLearningUnit implements LearningUnit {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.execute(command)
     }
-    if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment') {
+    if (command.type === 'prepare_paper_assessment' || command.type === 'confirm_paper_assessment' || command.type === 'select_reviewed_paper_assessment' || command.type === 'confirm_reviewed_paper_assessment') {
       if (!this.paperAssessment) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
       return command.type === 'prepare_paper_assessment'
         ? this.paperAssessment.prepare(command)
-        : this.paperAssessment.confirm(command)
+        : command.type === 'confirm_paper_assessment'
+          ? this.paperAssessment.confirm(command)
+          : command.type === 'select_reviewed_paper_assessment'
+            ? this.paperAssessment.selectReviewed(command)
+            : this.paperAssessment.confirmReviewed(command)
     }
     if (command.type === 'ask') return this.askUnit.execute(await this.bindTaskContext(command))
     if (command.type === 'submit_micro_assessment') return this.microAssessment.execute(command)

@@ -12,6 +12,7 @@ import type {
   ReviewedQuestionSelectionRequest,
   ReviewedQuestionSupplyResult,
 } from '../public/v1/question-supply.interface'
+import type { FixPaperQuestionSelectionRequest, FixedPaperQuestionSelection, PaperQuestionSelectionOwner } from '../implementation/paper-question-selection-owner'
 
 type QuestionRow = {
   id: number
@@ -57,7 +58,7 @@ type StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1'; items: 
  * decision is the immutable selection boundary; the safe projection never
  * includes the grading snapshot held by the question rows.
  */
-export class PrismaQuestionSupply implements QuestionSupply {
+export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner {
   constructor(private readonly store: QuestionSupplyStore) {}
 
   async select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult> {
@@ -137,6 +138,43 @@ export class PrismaQuestionSupply implements QuestionSupply {
     }
   }
 
+  async fixPaperSelection(request: FixPaperQuestionSelectionRequest): Promise<FixedPaperQuestionSelection> {
+    const ids = this.validatePaperSelection(request)
+    const fingerprint = this.hash(request)
+    try {
+      return await this.store.$transaction(async tx => {
+        const existing = await tx.questionSelectionDecision.findUnique({ where: { learnerId_businessKey: { learnerId: ids.learnerId, businessKey: request.selectionBusinessKey } } })
+        if (existing) {
+          const stored = this.readStored(existing, fingerprint)
+          return { selectionRef: stored.selectionRef, items: stored.items }
+        }
+        const questions = await tx.question.findMany({ where: { reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, contentHash: { not: null }, sourceLabel: { not: null }, type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] } }, select: { id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, status: true, options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } } } })
+        const items = request.choices.map(choice => {
+          const question = questions.find(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: item.knowledgePointId }) && this.normalize(item.title) === this.normalize(choice.recognizedText) && `paper-question-suggestion:${this.hash({ lessonRef: request.lessonRef, candidateRef: choice.candidateRef, questionId: item.id, reviewVersion: item.reviewVersion, contentHash: item.contentHash }).slice(0, 40)}` === choice.suggestionRef)
+          if (!question) throw new LearningCoreError('invalid_state', '试卷题目建议已失效')
+          return question
+        })
+        if (new Set(items.map(item => item.id)).size !== 3) throw new LearningCoreError('invalid_command', '试卷题目不能重复')
+        const presentations = items.map(item => this.presentation(item))
+        const snapshot: StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1', items: presentations, grades: items.map(item => ({ questionRef: `question:${item.id}`, answer: item.correctAnswer })) }
+        const selectionRef = `question-selection:${this.hash({ learnerRef: request.learnerRef, businessKey: request.selectionBusinessKey }).slice(0, 40)}`
+        const created = await tx.questionSelectionDecision.create({ data: { learnerId: ids.learnerId, businessKey: request.selectionBusinessKey, fingerprint, selectionRef, policyVersion: snapshot.policyVersion, snapshot } })
+        const stored = this.readStored(created, fingerprint)
+        return { selectionRef: stored.selectionRef, items: stored.items }
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if ((error as { code?: unknown })?.code === 'P2002') {
+        const existing = await this.store.questionSelectionDecision.findUnique({ where: { learnerId_businessKey: { learnerId: ids.learnerId, businessKey: request.selectionBusinessKey } } })
+        if (existing) {
+          const stored = this.readStored(existing, fingerprint)
+          return { selectionRef: stored.selectionRef, items: stored.items }
+        }
+      }
+      throw new LearningCoreError('dependency_unavailable', '试卷题目选择暂时不可用')
+    }
+  }
+
   async reviewInternal(command: ReviewQuestionCommand): Promise<QuestionReviewOutcome> {
     const actorId = readCanonicalNumericLearningRef(command.actorRef, 'admin')
     const questionId = readCanonicalNumericLearningRef(command.questionRef, 'question')
@@ -208,6 +246,13 @@ export class PrismaQuestionSupply implements QuestionSupply {
     }
     return { lessonId }
   }
+  private validatePaperSelection(request: FixPaperQuestionSelectionRequest) {
+    const learnerId = readCanonicalNumericLearningRef(request.learnerRef, 'student')
+    const requesterId = readCanonicalNumericLearningRef(request.requesterRef, 'student')
+    const lessonId = readCanonicalNumericLearningRef(request.lessonRef, 'lesson')
+    if (learnerId === null || requesterId !== learnerId || lessonId === null || !/^paper-assessment:[1-9]\d*$/.test(request.attemptRef) || !this.bounded(request.selectionBusinessKey, 160) || request.choices.length !== 3 || new Set(request.choices.map(item => item.candidateRef)).size !== 3 || request.choices.some(item => !/^ocr-candidate:[1-9]\d*$/.test(item.candidateRef) || !/^paper-question-suggestion:[a-f0-9]{40}$/.test(item.suggestionRef) || !this.bounded(item.recognizedText, 4000))) throw new LearningCoreError('invalid_command', '试卷题目选择请求格式错误')
+    return { learnerId, lessonId }
+  }
 
   private isUsable(question: QuestionRow, scope: { chapterId: number | null; knowledgePointId: number | null }) {
     const objective = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
@@ -276,7 +321,7 @@ export class PrismaQuestionSelectionGrader implements QuestionSelectionGrader {
     return request.responses.map(item => {
       const expected = answers.get(item.questionRef)
       if (expected === undefined || typeof item.answer !== 'string') throw new LearningCoreError('invalid_command', '题目判分输入不匹配')
-      return { questionRef: item.questionRef, correct: item.answer.trim() === expected.trim() }
+      return { questionRef: item.questionRef, correct: item.answer.trim() === expected.trim(), correctAnswer: expected }
     })
   }
 }

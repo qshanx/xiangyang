@@ -6,9 +6,11 @@ import type {
   TeachbackEvaluation,
   VariantPracticeQuestion,
 } from '../public/v1'
+import type { PaperQuestionSelectionOwner } from '../content/implementation/paper-question-selection-owner'
 
-/** PaperAssessment may only ask this owner capability for read-only suggestions. */
+/** PaperAssessment may only ask this owner capability for paper suggestions and fixed selections. */
 export type PaperQuestionSuggestionResolver = Pick<QuestionSupply, 'suggestForPaperCandidate'>
+export type PaperQuestionSelectionResolver = PaperQuestionSelectionOwner
 import type { SpacedRetestQuestionsProjection, SpacedRetestQuestionsQuery } from '../public/v1'
 import type {
   ReinforcementPracticeQuestionsProjection,
@@ -54,6 +56,11 @@ export type PaperAssessmentAttempt = {
     status: 'pending' | 'completed' | 'failed'
     candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>
   }
+  reviewedSelection?: {
+    selectionRef: string
+    responses: Array<{ candidateRef: string; questionRef: string; answer: string }>
+    knowledgePointRefs: string[]
+  }
   confirmation?: {
     state: 'claimed' | 'confirmed'
     idempotencyKey: string
@@ -74,6 +81,12 @@ export interface PaperAssessmentAttemptStore {
   }): Promise<PaperAssessmentAttempt>
   failOcr(request: { attemptRef: string }): Promise<PaperAssessmentAttempt>
   find(attemptRef: string): Promise<PaperAssessmentAttempt | undefined>
+  recordReviewedSelection(request: {
+    attemptRef: string
+    selectionRef: string
+    responses: Array<{ candidateRef: string; questionRef: string; answer: string }>
+    knowledgePointRefs: string[]
+  }): Promise<PaperAssessmentAttempt>
   claimConfirmation(request: {
     attemptRef: string
     idempotencyKey: string
@@ -137,6 +150,10 @@ export interface MicroAssessmentGrader {
   }): Promise<MicroAssessmentGrade>
 }
 
+export interface PaperSelectionGrader {
+  grade(request: { selectionRef: string; responses: Array<{ questionRef: string; answer: string }> }): Promise<Array<{ questionRef: string; correct: boolean; correctAnswer: string }>>
+}
+
 export interface SpacedRetestQuestionSource {
   assertPendingTask(input: { learnerRef: string; taskRef: string; cycleRef: string }): Promise<void>
   loadQuestions(input: {
@@ -198,6 +215,8 @@ export interface MicroAssessmentRecorder {
     allCorrect: boolean
     summary: string
     inputHash: string
+    /** Owner-held answer snapshot for a fixed paper selection; never a public outcome field. */
+    trustedGradingSnapshot?: Array<{ questionRef: string; correctAnswer: string }>
   }): Promise<{
     wrongQuestionRefs: string[]
     evidenceRefs?: string[]

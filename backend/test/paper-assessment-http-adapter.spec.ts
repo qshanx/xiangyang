@@ -47,3 +47,30 @@ test('teacher adapter uses the same confirmation command and rejects a non-teach
   })
   await assert.rejects(() => controller.confirm(11, { answers: [] }, { user: { id: 7, roles: ['parent'] }, headers: {} }), { message: '仅教师可代收或确认试卷' })
 })
+
+test('student reviewed routes submit only opaque candidate suggestions and use private no-store responses', async () => {
+  const received: any[] = []
+  const controller = new StudentPaperAssessmentController({ execute: async command => { received.push(command); return { attemptRef: 'paper-assessment:11' } as any }, async *stream() {} } as unknown as LearningUnit)
+  const selectionHeaders: Record<string, string> = {}
+  await controller.selectReviewed(11, {
+    choices: [{ candidateRef: 'ocr-candidate:1', suggestionRef: 'paper-question-suggestion:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', answer: 'A' }, { candidateRef: 'ocr-candidate:2', suggestionRef: 'paper-question-suggestion:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', answer: 'B' }, { candidateRef: 'ocr-candidate:3', suggestionRef: 'paper-question-suggestion:cccccccccccccccccccccccccccccccccccccccc', answer: 'C' }],
+  }, request, { setHeader: (name, value) => { selectionHeaders[name] = value } })
+  assert.equal(selectionHeaders['Cache-Control'], 'private, no-store')
+  assert.deepEqual(received[0], {
+    type: 'select_reviewed_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: 'paper-assessment:11',
+    choices: [{ candidateRef: 'ocr-candidate:1', suggestionRef: 'paper-question-suggestion:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', answer: 'A' }, { candidateRef: 'ocr-candidate:2', suggestionRef: 'paper-question-suggestion:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', answer: 'B' }, { candidateRef: 'ocr-candidate:3', suggestionRef: 'paper-question-suggestion:cccccccccccccccccccccccccccccccccccccccc', answer: 'C' }],
+    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[0].context.occurredAt },
+  })
+  const confirmationHeaders: Record<string, string> = {}
+  await controller.confirmReviewed(11, request, { setHeader: (name, value) => { confirmationHeaders[name] = value } })
+  assert.equal(confirmationHeaders['Cache-Control'], 'private, no-store')
+  assert.deepEqual(received[1], {
+    type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: 'paper-assessment:11',
+    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[1].context.occurredAt },
+  })
+  assert.equal(JSON.stringify(received).includes('questionId'), false)
+  await assert.rejects(
+    () => controller.selectReviewed(11, { choices: [] }, { ...request, headers: { 'x-request-id': 'missing-key' } }, { setHeader() {} }),
+    { message: '必须提供有效的 Idempotency-Key' },
+  )
+})
