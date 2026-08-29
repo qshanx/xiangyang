@@ -3125,6 +3125,55 @@ model PaperAssessmentAttempt {
   @@map("paper_assessment_attempts")
 }
 
+/// Private orchestration aggregate for bounded teacher paper intake. It keeps
+/// immutable scope/member refs only; child assessment state remains external.
+model PaperAssessmentBatch {
+  id              Int      @id @default(autoincrement())
+  batchRef        String   @unique @map("batch_ref") @db.VarChar(100)
+  operatorRef     String   @map("operator_ref") @db.VarChar(80)
+  privacyOwnerRef String   @map("privacy_owner_ref") @db.VarChar(100)
+  classRef        String   @map("class_ref") @db.VarChar(100)
+  unitRef         String   @map("unit_ref") @db.VarChar(100)
+  teachingScopeRef String  @map("teaching_scope_ref") @db.VarChar(200)
+  businessKey     String   @unique @map("business_key") @db.VarChar(160)
+  stateVersion    Int      @default(1) @map("state_version")
+  itemCount       Int      @map("item_count")
+  expiresAt       DateTime? @map("expires_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  items PaperAssessmentBatchItem[]
+
+  @@unique([id, privacyOwnerRef])
+  @@index([operatorRef, updatedAt])
+  @@index([expiresAt, id])
+  @@map("paper_assessment_batches")
+}
+
+/// One immutable learner mapping inside a private batch aggregate. It never
+/// stores file names, OCR text, answers, snapshots, scores, or outcomes.
+model PaperAssessmentBatchItem {
+  id                   Int      @id @default(autoincrement())
+  batchId              Int      @map("batch_id")
+  itemRef              String   @unique @map("item_ref") @db.VarChar(120)
+  learnerRef           String   @map("learner_ref") @db.VarChar(100)
+  ordinal              Int
+  orchestrationPhase   String   @map("orchestration_phase") @db.VarChar(30)
+  itemVersion          Int      @default(1) @map("item_version")
+  activeGrantRef       String?  @unique @map("active_grant_ref") @db.VarChar(120)
+  assetRef             String?  @unique @map("asset_ref") @db.Uuid
+  attemptRef           String?  @unique @map("attempt_ref") @db.VarChar(120)
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  batch PaperAssessmentBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+
+  @@unique([batchId, learnerRef])
+  @@unique([batchId, ordinal])
+  @@index([batchId, orchestrationPhase, ordinal])
+  @@map("paper_assessment_batch_items")
+}
+
 /// Private foundation for the teacher-reviewed, whole-paper aggregate. It does not
 /// share the three-question PaperAssessmentAttempt state machine or its OCR JSON.
 /// External owner identities stay as canonical refs until their owners expose a
