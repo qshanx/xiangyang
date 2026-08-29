@@ -2,13 +2,24 @@ import { Module } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { PrismaReviewedWholePaperStore } from './adapters/prisma/prisma-reviewed-whole-paper-store'
 import { ReviewedWholePaperHandler } from './implementation/reviewed-whole-paper-handler'
+import { ReviewedWholePaperIntake } from './implementation/reviewed-whole-paper-intake'
+import { ContentSupplyNestModule } from './content/content-supply.nest-module'
+import { CONTENT_CATALOG, type ContentCatalog } from './content/public/v1'
+import { LearningAssetNestModule, PAPER_INTAKE_ASSET_OWNER } from './learning-asset/learning-asset.nest-module'
+import type { PaperIntakeAssetOwner } from './learning-asset/paper-intake-asset-owner'
 
 /** Internal-only composition for the #110 reviewed whole-paper owner. */
 @Module({
+  imports: [ContentSupplyNestModule, LearningAssetNestModule],
   providers: [
     { provide: PrismaReviewedWholePaperStore, useFactory: (prisma: PrismaClient) => new PrismaReviewedWholePaperStore(prisma as any), inject: ['PRISMA'] },
     { provide: ReviewedWholePaperHandler, useFactory: (store: PrismaReviewedWholePaperStore) => new ReviewedWholePaperHandler(store), inject: [PrismaReviewedWholePaperStore] },
+    {
+      provide: ReviewedWholePaperIntake,
+      useFactory: (content: ContentCatalog, assets: PaperIntakeAssetOwner, attempts: ReviewedWholePaperHandler) => new ReviewedWholePaperIntake(content, assets, attempts),
+      inject: [CONTENT_CATALOG, PAPER_INTAKE_ASSET_OWNER, ReviewedWholePaperHandler],
+    },
   ],
-  exports: [ReviewedWholePaperHandler],
+  exports: [ReviewedWholePaperHandler, ReviewedWholePaperIntake],
 })
 export class ReviewedWholePaperNestModule {}
