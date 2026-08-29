@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Inject, BadRequestException } from '@nestjs/common'
+import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Inject, BadRequestException, ConflictException, GoneException, Header, HttpException } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { StudentV2Service } from './student-v2.service'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
@@ -19,42 +19,62 @@ export class StudentV2Controller {
   ) {}
 
   @Get('models')
-  getAvailableModels() { return this.service.getAvailableModels() }
+  @Header('Cache-Control', 'private, no-store')
+  getAvailableModels(@Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'none')
+    return this.service.getAvailableModels()
+  }
 
   // ─── 会话 ───
 
   @Get('sessions')
-  getSessions(@Req() req: any) { return this.service.getSessions(req.user.id) }
+  @Header('Cache-Control', 'private, no-store')
+  getSessions(@Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'none')
+    return this.service.getSessions(req.user.id)
+  }
 
   @Post('sessions')
-  createSession(@Body() dto: CreateSessionV2Dto, @Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  createSession(@Body() dto: CreateSessionV2Dto, @Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'record', dto)
     return this.service.createSession(req.user.id, dto)
   }
 
   @Patch('sessions/:id')
-  updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSessionV2Dto, @Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  updateSession(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSessionV2Dto, @Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'record', dto)
     return this.service.updateSession(id, req.user.id, dto)
   }
 
   @Delete('sessions/:id')
-  deleteSession(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  deleteSession(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'none')
     return this.service.deleteSession(id, req.user.id)
   }
 
   @Delete('sessions')
-  clearAllSessions(@Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  clearAllSessions(@Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'none')
     return this.service.clearAllSessions(req.user.id)
   }
 
   // ─── 消息 ───
 
   @Get('sessions/:id/messages')
-  getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  getMessages(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'none')
     return this.service.getMessages(id, req.user.id)
   }
 
   @Post('sessions/:id/messages')
-  async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageV2Dto, @Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageV2Dto, @Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'record', dto)
     const requestId = this.readHeader(req, 'x-request-id') || randomUUID()
     const contentScope = this.readContentScope(dto)
     const idempotencyKey = this.readHeader(req, 'idempotency-key') || requestId
@@ -149,11 +169,14 @@ export class StudentV2Controller {
   }
 
   @Post('messages/:messageId/feedback')
+  @Header('Cache-Control', 'private, no-store')
   submitMessageFeedback(
     @Param('messageId', ParseIntPipe) messageId: number,
     @Body() dto: SubmitMessageFeedbackV2Dto,
     @Req() req: any,
+    @Query() query: unknown,
   ) {
+    this.assertLegacyRequest(req, query, 'record', dto)
     return this.service.submitMessageFeedback(messageId, req.user.id, dto)
   }
 
@@ -161,7 +184,9 @@ export class StudentV2Controller {
 
   /** 获取当前学科下可用的知识库列表 */
   @Get('knowledge-bases')
-  async getAvailableKnowledgeBases(@Req() req: any, @Query('subject') subject: string) {
+  @Header('Cache-Control', 'private, no-store')
+  async getAvailableKnowledgeBases(@Req() req: any, @Query('subject') subject: string, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'none', undefined, 'subject')
     if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')
     const materials = await this.contentCatalog.listAvailable({
       requesterRef: `student:${req.user.id}`,
@@ -180,7 +205,9 @@ export class StudentV2Controller {
   }
 
   @Get('knowledge-bases/:id/outline')
-  async getKnowledgeBaseOutline(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+  @Header('Cache-Control', 'private, no-store')
+  async getKnowledgeBaseOutline(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Query() query: unknown) {
+    this.assertLegacyRequest(req, query, 'none')
     if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')
     const documents = await this.contentCatalog.readOutline({
       requesterRef: `student:${req.user.id}`,
@@ -207,21 +234,63 @@ export class StudentV2Controller {
 
   /** 为会话选择知识库 */
   @Patch('sessions/:id/knowledge-base')
+  @Header('Cache-Control', 'private, no-store')
   selectKnowledgeBase(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: SelectKnowledgeBaseV2Dto,
     @Req() req: any,
+    @Query() query: unknown,
   ) {
+    this.assertLegacyRequest(req, query, 'record', dto)
     return this.service.selectKnowledgeBase(id, req.user.id, dto)
   }
 
   /** 查询当前会话知识库（返回原始资料，不调用AI） */
   @Post('sessions/:id/query')
+  @Header('Cache-Control', 'private, no-store')
   queryKnowledgeBase(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: QueryKnowledgeBaseV2Dto,
     @Req() req: any,
+    @Query() query: unknown,
   ) {
+    this.assertLegacyRequest(req, query, 'record', dto)
     return this.service.queryKnowledgeBase(id, req.user.id, dto)
+  }
+
+  private assertLegacyRequest(
+    req: any,
+    query: unknown,
+    body: 'none' | 'record',
+    value?: unknown,
+    allowedQuery?: 'subject',
+  ) {
+    if (!req?.user?.roles?.includes('student') || req.user.activeRole !== 'student' || !Number.isSafeInteger(req.user.id) || req.user.id < 1) {
+      throw new HttpException({ code: 'forbidden', message: '仅当前学生身份可访问 V2 对话兼容接口' }, 403)
+    }
+    if (!query || typeof query !== 'object' || Array.isArray(query)) {
+      throw new BadRequestException({ code: 'invalid_command', message: 'V2 对话兼容接口查询无效' })
+    }
+    const queryKeys = Object.keys(query)
+    if (allowedQuery === 'subject'
+      ? queryKeys.length !== 1 || queryKeys[0] !== 'subject' || typeof (query as Record<string, unknown>).subject !== 'string' || !(query as Record<string, string>).subject.trim()
+      : queryKeys.length !== 0) {
+      throw new BadRequestException({ code: 'invalid_command', message: 'V2 对话兼容接口查询无效' })
+    }
+    const mode = process.env.STUDENT_V2_LEGACY_MODE
+    if (mode === 'off') {
+      throw new GoneException({ code: 'student_v2_gone', message: 'V2 对话接口已停用' })
+    }
+    if (mode === 'read_only' && req.method !== 'GET') {
+      throw new ConflictException({ code: 'v2_archive_read_only', message: 'V2 历史对话仅供查看' })
+    }
+    if (body === 'none') {
+      const contentLength = req?.headers?.['content-length']
+      if (req?.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')) {
+        throw new BadRequestException({ code: 'invalid_command', message: 'V2 对话只读请求不能携带 body' })
+      }
+    } else if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new BadRequestException({ code: 'invalid_command', message: 'V2 对话命令 body 无效' })
+    }
   }
 }
