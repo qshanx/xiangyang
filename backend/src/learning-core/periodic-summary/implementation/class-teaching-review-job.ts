@@ -77,6 +77,7 @@ export interface ClassTeachingReviewJobStore {
   fail(job: ClassTeachingReviewJob, disposition: 'retry' | 'permanent'): Promise<void>
   latestForClass(classRef: string): Promise<ImmutableClassTeachingReview | null>
   history(classRef: string): Promise<ImmutableClassTeachingReview[]>
+  latestForPeriod(input: { classRef: string; localStart: string; localEnd: string; timezone: string }): Promise<ImmutableClassTeachingReview | null>
   findJobByRef(jobRef: string): Promise<ClassTeachingReviewJob | null>
   findReview(classRef: string, reviewRef: string): Promise<ImmutableClassTeachingReview | null>
   revisionsForReview(classRef: string, reviewRef: string): Promise<ImmutableClassTeachingReview[]>

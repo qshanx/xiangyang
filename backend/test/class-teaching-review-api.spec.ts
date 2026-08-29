@@ -34,6 +34,7 @@ test('teacher review HTTP is strict and private no-store', () => {
   assert.match(controller, /body\.type === 'month'/)
   assert.match(controller, /@ActiveRole\('teacher'\)/)
   assert.match(controller, /activeRole !== 'teacher'/)
+  assert.doesNotMatch(controller, /roles\?\.includes\('teacher'\)/)
   assert.match(job, /reducerVersion: CLASS_TEACHING_REVIEW_REDUCER_VERSION/)
 })
 
@@ -53,6 +54,37 @@ test('teacher review HTTP strictly decodes top-level selectors and forwards only
   await controller.generate(9, { type: 'stage', startDate: '2026-08-01', endDate: '2026-08-07' }, { ...request, headers: { ...request.headers, 'idempotency-key': 'stage-key' } })
   assert.deepEqual(commands.map(command => command.selector), [{ type: 'week', anchorDate: '2026-08-05' }, { type: 'month', yearMonth: '2026-07' }, { type: 'stage', startDate: '2026-08-01', endDate: '2026-08-07' }])
   await assert.rejects(() => controller.generate(9, { type: 'week', anchorDate: '2026-08-05', yearMonth: '2026-08' }, request), (error: any) => error?.getStatus?.() === 400)
+})
+
+test('teacher can read one closed natural period without a roles array and the adapter rejects other selectors', async () => {
+  const calls: any[] = []
+  const controller = new TeacherClassTeachingReviewController({ async readPeriod(input: any) { calls.push(input); return { reviewRef: 'class-teaching-review:period', localStart: '2026-08-03', localEnd: '2026-08-09' } } } as any)
+  const request = { user: { id: 7, activeRole: 'teacher' }, headers: { 'x-request-id': 'request:period', 'x-correlation-id': 'correlation:period' } }
+  assert.deepEqual(await controller.period(9, { type: 'week', anchorDate: '2026-08-05' }, request), { reviewRef: 'class-teaching-review:period', localStart: '2026-08-03', localEnd: '2026-08-09' })
+  assert.deepEqual(calls[0].selector, { type: 'week', anchorDate: '2026-08-05' })
+  await controller.period(9, { type: 'month', yearMonth: '2026-08' }, request)
+  assert.deepEqual(calls[1].selector, { type: 'month', yearMonth: '2026-08' })
+  assert.equal(calls[0].actor.actorId, 'teacher:7')
+  await assert.rejects(() => controller.period(9, { type: 'stage', startDate: '2026-08-01', endDate: '2026-08-07' }, request), (error: any) => error?.getStatus?.() === 400)
+  await assert.rejects(() => controller.period(9, { type: 'month', yearMonth: '2026-08', extra: 'nope' }, request), (error: any) => error?.getStatus?.() === 400)
+})
+
+test('class review period read normalizes the selector and reads only that range after roster authorization', async () => {
+  const calls: any[] = []
+  const review: any = { reviewRef: 'class-teaching-review:period', localStart: '2026-08-03', localEnd: '2026-08-09', timezone: 'Asia/Shanghai', revision: 2, summary: reduceClassTeachingReview(checkpoint) }
+  const api = new ClassTeachingReviewApiHandler(
+    {} as any,
+    { async captureAuthorizedClassRoster(input: any) { calls.push(['authorize', input]); return {} } } as any,
+    { async latestForPeriod(input: any) { calls.push(['store', input]); return review } } as any,
+    { async normalizeClosedPeriod(input: any) { calls.push(['calendar', input]); return { localStart: '2026-08-03', localEnd: '2026-08-09', timezone: 'Asia/Shanghai' } } } as any,
+  )
+  const result = await api.readPeriod({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-05' }, context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } })
+  assert.equal(result?.reviewRef, review.reviewRef)
+  assert.deepEqual(calls.map(([kind, input]) => [kind, input.selector ?? input]), [
+    ['calendar', { type: 'week', anchorDate: '2026-08-05' }],
+    ['authorize', { actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } }],
+    ['store', { classRef: 'class:9', localStart: '2026-08-03', localEnd: '2026-08-09', timezone: 'Asia/Shanghai' }],
+  ])
 })
 
 test('class review API re-authorizes history before returning a persisted safe view', async () => {
@@ -104,6 +136,8 @@ test('class review detail routes are private, strictly scoped, and register the 
   const module = readFileSync('src/teacher/teacher-learning-projection.nest-module.ts', 'utf8')
   assert.match(controller, /@Get\(':reviewId'\)/)
   assert.match(controller, /@Get\(':reviewId\/revisions'\)/)
+  assert.match(controller, /@Get\('period'\)/)
+  assert.match(controller, /readPeriod\(/)
   assert.match(controller, /readReview\(/)
   assert.match(controller, /readRevisions\(/)
   assert.match(jobController, /@Controller\('teacher\/teaching-review-jobs'\)/)
