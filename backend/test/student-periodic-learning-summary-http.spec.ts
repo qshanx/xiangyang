@@ -41,14 +41,15 @@ test('student periodic-summary five HTTP routes forward only the current student
   await controller.stage({ startDate: '2026-08-01', endDate: '2026-08-07' }, request(), failed as any)
   assert.equal(failed.value, HttpStatus.OK)
   assert.deepEqual(await controller.history('stage', undefined, '20', request()), { items: [], nextCursor: undefined })
+  assert.deepEqual(await controller.history('week', undefined, '20', request()), { items: [], nextCursor: undefined })
   assert.deepEqual(await controller.detail({ ...request(), params: { summaryRef: 'periodic-summary:1' } }), { summaryRef: 'periodic-summary:1' })
   assert.deepEqual(await controller.revisions({ ...request(), params: { summaryRef: 'periodic-summary:1' } }), { revisions: [] })
   assert.ok(calls.every((call: any) => call.actor?.actorId === 'student:7'))
 })
 
-test('student periodic-summary history rejects non-stage and non-canonical limits before projection', async () => {
+test('student periodic-summary history accepts each supported type and rejects invalid values before projection', async () => {
   const controller = new StudentPeriodicLearningSummaryController({ dispatch: async () => { throw new Error('not used') }, readJob: async () => { throw new Error('not used') } } as any, { read: async () => { throw new Error('must not read') } } as any)
-  for (const args of [['week', undefined], ['stage', '01'], ['stage', '0']]) {
+  for (const args of [['quarter', undefined], [undefined, undefined], ['stage', '01'], ['stage', '0']]) {
     await assert.rejects(() => controller.history(args[0], undefined, args[1], request()), (error: unknown) => error instanceof HttpException && error.getStatus() === HttpStatus.BAD_REQUEST)
   }
 })

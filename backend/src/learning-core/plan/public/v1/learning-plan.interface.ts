@@ -307,11 +307,15 @@ export type NormalizedClosedLearningPeriod = {
   policyVersion: number
 }
 
+export type NextClosedLearningPeriodInput = { type: 'week' | 'month'; after: string }
+
 export interface LearningCalendarPolicy {
   scope(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<LearningCalendarPolicyScope>
   localDate(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<{ localDate: string; timezone: string; dayStartAt: string }>
   range(input: { startDate: string; endDate: string }): Promise<LearningCalendarRange>
   normalizeClosedPeriod(input: { selector: LearningCalendarPeriodSelector }): Promise<NormalizedClosedLearningPeriod>
+  /** null means the next natural period exists but has not closed yet. */
+  nextClosedPeriod(input: NextClosedLearningPeriodInput): Promise<NormalizedClosedLearningPeriod | null>
 }
 
 export interface LearningPlan extends LearningCalendarPolicy {

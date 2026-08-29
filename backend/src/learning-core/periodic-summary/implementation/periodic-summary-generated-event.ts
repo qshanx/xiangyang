@@ -6,7 +6,7 @@ export function periodicSummaryGeneratedEvent(summary: PeriodicSummary): Periodi
     type: 'periodic-learning-summary.generated.v1',
     summaryRef: summary.summaryRef,
     learnerRef: summary.learnerRef,
-    typeName: 'stage',
+    typeName: summary.type,
     periodStart: summary.startDate,
     periodEnd: summary.endDate,
     timezone: summary.timezone,

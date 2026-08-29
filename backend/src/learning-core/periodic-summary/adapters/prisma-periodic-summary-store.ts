@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { learningEventOutboxData } from '../../events/implementation/learning-event-outbox'
+import type { PeriodicSummaryCommittedEvidenceFence } from '../../evidence/implementation/periodic-summary-committed-evidence-fence'
+import type { ClaimedPeriodicSummaryRefresh, LearnerAutomationEligibilitySource, PeriodicSummaryAutomationCursor } from '../implementation/periodic-summary-ports'
 import type {
   PeriodicSummary,
   PeriodicSummaryCalendarRange,
@@ -16,11 +18,15 @@ type Store = {
   periodicLearningSummaryRange: { upsert(args: unknown): Promise<any>; findUnique(args: unknown): Promise<any>; findMany?(args: unknown): Promise<any[]>; update(args: unknown): Promise<any> }
   periodicLearningSummary: { create(args: unknown): Promise<any> }
   learningEventOutbox: { createMany(args: unknown): Promise<{ count: number }> }
+  periodicSummaryRefreshIntent?: any
+  periodicSummaryRefreshEventInbox?: any
+  periodicSummaryAutomationState?: any
+  periodicSummaryAutomationCursor?: any
 }
 
 /** Prisma is private to this adapter. Every successful finalization is one DB transaction. */
 export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: Store, private readonly committedFence: PeriodicSummaryCommittedEvidenceFence, private readonly eligibility: LearnerAutomationEligibilitySource) {}
 
   async findJobByIdempotency(learnerRef: string, idempotencyKey: string) {
     const learnerId = this.learnerId(learnerRef)
@@ -40,7 +46,8 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
     await this.store.periodicLearningSummaryJob.create?.({
       data: {
         jobRef: job.jobRef, learnerId, idempotencyKey: job.idempotencyKey,
-        requestFingerprint: job.fingerprint, type: 'stage', periodStart: new Date(job.range.periodStart), periodEnd: new Date(job.range.periodEnd), localStart: job.range.localStart,
+        trigger: job.trigger || 'student_request', ...(job.businessKey ? { businessKey: job.businessKey } : {}),
+        requestFingerprint: job.fingerprint, type: job.summaryType, periodStart: new Date(job.range.periodStart), periodEnd: new Date(job.range.periodEnd), localStart: job.range.localStart,
         localEnd: job.range.localEnd, localDayCount: job.range.localDayCount, timezone: job.range.timezone, correlationId: job.correlationId, status: job.status,
         attempts: job.attempts, availableAt: new Date(),
       },
@@ -61,9 +68,13 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
   }
 
   async complete(jobRef: string, summary: PeriodicSummary) {
-    await this.store.periodicLearningSummaryJob.update?.({
-      where: { jobRef },
-      data: { status: 'completed', summary: { connect: { summaryRef: summary.summaryRef } }, sourceVersion: summary.sourceVersion, leaseUntil: null },
+    await this.store.$transaction(async tx => {
+      const job = await tx.periodicLearningSummaryJob.findUnique({ where: { jobRef } })
+      await tx.periodicLearningSummaryJob.update?.({
+        where: { jobRef },
+        data: { status: 'completed', summary: { connect: { summaryRef: summary.summaryRef } }, sourceVersion: summary.sourceVersion, leaseUntil: null },
+      })
+      await this.applyRefreshGeneration(tx, job)
     })
   }
 
@@ -71,9 +82,9 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
     await this.store.periodicLearningSummaryJob.update?.({ where: { jobRef }, data: { status: 'failed', leaseUntil: null } })
   }
 
-  async latest(learnerRef: string, range: PeriodicSummaryCalendarRange) {
+  async latest(learnerRef: string, type: 'stage' | 'week' | 'month', range: PeriodicSummaryCalendarRange) {
     const row = await this.store.periodicLearningSummaryRange.findUnique({
-      where: { learnerId_type_localStart_localEnd_timezone: { learnerId: this.learnerId(learnerRef), type: 'stage', localStart: range.localStart, localEnd: range.localEnd, timezone: range.timezone } },
+      where: { learnerId_type_localStart_localEnd_timezone: { learnerId: this.learnerId(learnerRef), type, localStart: range.localStart, localEnd: range.localEnd, timezone: range.timezone } },
       include: { latestSummary: { include: { snapshots: true } } },
     })
     return row?.latestSummary ? this.summary(row.latestSummary) : null
@@ -84,9 +95,17 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
   async finalize(jobRef: string, summary: PeriodicSummary, event: PeriodicSummaryGeneratedEvent) {
     await this.store.$transaction(async tx => {
       const learnerId = this.learnerId(summary.learnerRef)
+      const job = await tx.periodicLearningSummaryJob.findUnique({ where: { jobRef } })
+      if (job?.trigger === 'automatic_period' && !await this.eligibility.isEligible(summary.learnerRef)) {
+        await tx.periodicLearningSummaryJob.update?.({ where: { jobRef }, data: { status: 'cancelled_ineligible', leaseUntil: null } })
+        return
+      }
+      // Lock order is Evidence stream -> Summary range. This closes the committed
+      // Evidence / newly-created-range window without exposing Evidence rows.
+      const committed = await this.committedFence.read(tx, summary.learnerRef)
       const range = await tx.periodicLearningSummaryRange.upsert({
-        where: { learnerId_type_localStart_localEnd_timezone: { learnerId, type: 'stage', localStart: summary.startDate, localEnd: summary.endDate, timezone: summary.timezone } },
-        create: { learnerId, type: 'stage', localStart: summary.startDate, localEnd: summary.endDate, timezone: summary.timezone },
+        where: { learnerId_type_localStart_localEnd_timezone: { learnerId, type: summary.type, localStart: summary.startDate, localEnd: summary.endDate, timezone: summary.timezone } },
+        create: { learnerId, type: summary.type, localStart: summary.startDate, localEnd: summary.endDate, timezone: summary.timezone },
         update: {},
       })
       await tx.$executeRawUnsafe?.(
@@ -98,7 +117,7 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
       await tx.periodicLearningSummaryRange.findUnique({ where: { id: range.id }, include: { latestSummary: true } })
       const created = await tx.periodicLearningSummary.create({
         data: {
-          summaryRef: summary.summaryRef, learnerId, rangeId: range.id, type: 'stage',
+          summaryRef: summary.summaryRef, learnerId, rangeId: range.id, type: summary.type,
           periodStart: new Date(event.periodStart), periodEnd: new Date(event.periodEnd),
           localStart: summary.startDate, localEnd: summary.endDate, timezone: summary.timezone,
           sourceVersion: summary.sourceVersion, evidenceSetHash: summary.evidenceSetHash,
@@ -115,10 +134,22 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
         where: { id: range.id },
         data: { latestSummaryId: created.id, latestSourceVersion: summary.sourceVersion, latestRevision: summary.revision },
       })
+      if (this.committedFence.isNewer(committed.sourceVersion, summary.sourceVersion, summary.learnerRef)) {
+        const intents = (tx as any).periodicSummaryRefreshIntent
+        if (!intents) throw new Error('periodic_summary_refresh_intent_store_missing')
+        const existing = await intents.findUnique({ where: { rangeId: range.id } })
+        if (existing) await intents.update({ where: { rangeId: range.id }, data: { requestedGeneration: { increment: 1 } } })
+        else await intents.create({ data: { rangeId: range.id, requestedGeneration: 1, appliedGeneration: 0 } })
+      }
       await tx.periodicLearningSummaryJob.update?.({
         where: { jobRef },
         data: { status: 'completed', summaryId: created.id, sourceVersion: summary.sourceVersion, leaseUntil: null },
       })
+      // A late-evidence generation becomes applied in this same transaction as
+      // its immutable successor. If another event incremented requestedGeneration
+      // while this job was running, only this claimed generation is advanced and
+      // the newer generation remains pending.
+      await this.applyRefreshGeneration(tx, job)
       const outbox = await tx.learningEventOutbox.createMany({ data: [learningEventOutboxData(toLearningEvent(event, summary))], skipDuplicates: true })
       if (outbox && outbox.count !== 1) throw new Error('periodic_summary_outbox_insert_failed')
     })
@@ -132,14 +163,162 @@ export class PrismaPeriodicSummaryStore implements PeriodicSummaryStore {
     return rows.map(row => this.job(row))
   }
 
-  private learnerId(ref: string) { const id = readCanonicalNumericLearningRef(ref, 'student'); if (!id) throw new Error('invalid_periodic_summary_learner'); return id }
-  private job(row: any): PeriodicSummaryJob {
-    return { jobRef: row.jobRef, learnerRef: `student:${row.learnerId}`, idempotencyKey: row.idempotencyKey, fingerprint: row.requestFingerprint, startDate: row.localStart, endDate: row.localEnd, range: { timezone: row.timezone, localStart: row.localStart, localEnd: row.localEnd, periodStart: new Date(row.periodStart).toISOString(), periodEnd: new Date(row.periodEnd).toISOString(), localDayCount: row.localDayCount }, correlationId: row.correlationId, status: row.status, ...(row.sourceVersion ? { sourceVersion: row.sourceVersion } : {}), attempts: row.attempts, ...(row.leaseUntil ? { leaseUntil: new Date(row.leaseUntil).toISOString() } : {}), ...(row.summary?.summaryRef ? { summaryRef: row.summary.summaryRef } : {}) }
+  async requestRefresh(eventId: string, learnerRef: string, occurredAt: string) {
+    const inbox = this.store.periodicSummaryRefreshEventInbox
+    const intents = this.store.periodicSummaryRefreshIntent
+    if (!inbox || !intents) throw new Error('periodic_summary_refresh_store_missing')
+    await this.store.$transaction(async tx => {
+      const inserted = await (tx as any).periodicSummaryRefreshEventInbox.createMany({ data: [{ eventId }], skipDuplicates: true })
+      if (inserted.count !== 1) return
+      const learnerId = this.learnerId(learnerRef)
+      const ranges = await (tx as any).periodicLearningSummaryRange.findMany({
+        where: { learnerId, summaries: { some: { periodStart: { lte: new Date(occurredAt) }, periodEnd: { gt: new Date(occurredAt) } } } },
+      })
+      for (const range of ranges) {
+        const current = await (tx as any).periodicSummaryRefreshIntent.findUnique({ where: { rangeId: range.id } })
+        if (current) await (tx as any).periodicSummaryRefreshIntent.update({ where: { rangeId: range.id }, data: { requestedGeneration: { increment: 1 } } })
+        else await (tx as any).periodicSummaryRefreshIntent.create({ data: { rangeId: range.id, requestedGeneration: 1, appliedGeneration: 0 } })
+      }
+    })
   }
-  private summary(row: any): PeriodicSummary { return { summaryRef: row.summaryRef, learnerRef: `student:${row.learnerId}`, startDate: row.localStart, endDate: row.localEnd, timezone: row.timezone, sourceVersion: row.sourceVersion, evidenceSetHash: row.evidenceSetHash, revision: row.revision, ...(row.revisionOf?.summaryRef ? { revisionOfRef: row.revisionOf.summaryRef } : {}), generatedAt: new Date(row.generatedAt).toISOString(), correlationId: row.jobs?.[0]?.correlationId || '', snapshots: (row.snapshots || []).map((item: any) => ({ audience: item.audience, status: item.status, payload: item.payload })) } }
+
+  async claimRefresh(now: string, leaseUntil: string, correlationId: string): Promise<ClaimedPeriodicSummaryRefresh | null> {
+    return this.store.$transaction(async tx => {
+      // Prisma cannot compare two fields in this predicate on every supported
+      // client version. Pick deterministic candidates then perform the guarded
+      // lease CAS below inside the same transaction.
+      const candidates = await (tx as any).periodicSummaryRefreshIntent.findMany({
+        where: { OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date(now) } }] },
+        include: { range: { include: { latestSummary: true } } }, orderBy: { id: 'asc' }, take: 32,
+      })
+      const row = candidates.find((item: any) => item.requestedGeneration > item.appliedGeneration)
+      if (!row) return null
+      const leased = await (tx as any).periodicSummaryRefreshIntent.updateMany({
+        where: { id: row.id, OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date(now) } }] },
+        data: { claimedGeneration: row.requestedGeneration, leaseUntil: new Date(leaseUntil), attempts: { increment: 1 } },
+      })
+      if (leased.count !== 1) return null
+      const latest = row.range?.latestSummary
+      if (!latest) throw new Error('periodic_summary_refresh_range_missing_latest_summary')
+      const range = {
+        timezone: row.range.timezone, localStart: row.range.localStart, localEnd: row.range.localEnd,
+        periodStart: new Date(latest.periodStart).toISOString(), periodEnd: new Date(latest.periodEnd).toISOString(),
+        localDayCount: localDayCount(row.range.localStart, row.range.localEnd),
+      }
+      const intent = { rangeRef: `periodic-summary-range:${row.rangeId}`, learnerRef: `student:${row.range.learnerId}`, type: summaryType(latest.type), range, requestedGeneration: row.requestedGeneration, appliedGeneration: row.appliedGeneration, claimedGeneration: row.requestedGeneration }
+      const businessKey = `${intent.rangeRef}:generation:${intent.claimedGeneration}`
+      let job = await (tx as any).periodicLearningSummaryJob.findUnique({ where: { trigger_businessKey: { trigger: 'late_evidence', businessKey } } })
+      if (!job) {
+        const jobRef = `periodic-summary-job:${randomUUID()}`
+        job = await (tx as any).periodicLearningSummaryJob.create({ data: {
+          jobRef, learnerId: row.range.learnerId, idempotencyKey: businessKey, trigger: 'late_evidence', businessKey,
+          requestFingerprint: digest({ trigger: 'late_evidence', businessKey }), type: latest.type, periodStart: new Date(range.periodStart), periodEnd: new Date(range.periodEnd),
+          localStart: range.localStart, localEnd: range.localEnd, localDayCount: range.localDayCount, timezone: range.timezone,
+          correlationId, status: 'pending', attempts: 0, availableAt: new Date(now),
+        } })
+      }
+      return { intent, job: this.job(job) }
+    })
+  }
+
+  async cancelIneligible(jobRef: string) {
+    await this.store.periodicLearningSummaryJob.update?.({ where: { jobRef }, data: { status: 'cancelled_ineligible', leaseUntil: null } })
+  }
+
+  async reconcileAutomation(input: { now: string; timezone: string; policyVersion: number; eligibleLearnerRefs: string[] }) {
+    const state = this.store.periodicSummaryAutomationState
+    const cursors = this.store.periodicSummaryAutomationCursor
+    if (!state || !cursors) throw new Error('periodic_summary_automation_store_missing')
+    await this.store.$transaction(async tx => {
+      await (tx as any).periodicSummaryAutomationState.upsert({ where: { id: 1 }, create: { id: 1, automationActivatedAt: new Date(input.now), policyVersion: input.policyVersion }, update: {} })
+      const ids = input.eligibleLearnerRefs.map(ref => this.learnerId(ref))
+      await (tx as any).periodicSummaryAutomationCursor.updateMany({ where: { status: 'active', ...(ids.length ? { learnerId: { notIn: ids } } : {}) }, data: { status: 'paused', leaseUntil: null } })
+      for (const learnerId of ids) for (const periodType of ['week', 'month']) {
+        const existing = await (tx as any).periodicSummaryAutomationCursor.findUnique({ where: { learnerId_periodType_timezone: { learnerId, periodType, timezone: input.timezone } } })
+        if (!existing) {
+          const stateRow = await (tx as any).periodicSummaryAutomationState.findUnique({ where: { id: 1 } })
+          const activatedAt = new Date(stateRow?.automationActivatedAt ?? input.now)
+          const observedAt = new Date(input.now)
+          const cursorAfter = activatedAt.getTime() > observedAt.getTime() ? activatedAt : observedAt
+          await (tx as any).periodicSummaryAutomationCursor.create({ data: { learnerId, periodType, timezone: input.timezone, status: 'active', firstObservedEligibleAt: observedAt, cursorAfter } })
+        } else if (existing.status === 'paused') {
+          const resumedObservedAt = new Date(input.now)
+          await (tx as any).periodicSummaryAutomationCursor.update({ where: { id: existing.id }, data: { status: 'active', firstObservedEligibleAt: resumedObservedAt, cursorAfter: resumedObservedAt, leaseUntil: null } })
+        }
+      }
+    })
+  }
+
+  async claimAutomation(now: string, leaseUntil: string) {
+    return this.store.$transaction(async tx => {
+      const row = await (tx as any).periodicSummaryAutomationCursor.findFirst({ where: { status: 'active', OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date(now) } }] }, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }] })
+      if (!row) return null
+      const claimed = await (tx as any).periodicSummaryAutomationCursor.updateMany({ where: { id: row.id, status: 'active', OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date(now) } }] }, data: { leaseUntil: new Date(leaseUntil), attempts: { increment: 1 } } })
+      if (claimed.count !== 1) return null
+      return { learnerRef: `student:${row.learnerId}`, type: row.periodType as 'week' | 'month', timezone: row.timezone, cursorAfter: new Date(row.cursorAfter).toISOString(), leaseUntil }
+    })
+  }
+
+  async releaseAutomation(input: PeriodicSummaryAutomationCursor) {
+    const cursors = this.store.periodicSummaryAutomationCursor
+    if (!cursors) throw new Error('periodic_summary_automation_store_missing')
+    await cursors.updateMany({ where: { learnerId: this.learnerId(input.learnerRef), periodType: input.type, timezone: input.timezone, cursorAfter: new Date(input.cursorAfter), leaseUntil: new Date(input.leaseUntil) }, data: { leaseUntil: null } })
+  }
+
+  async createAutomaticPeriodJob(input: { cursor: PeriodicSummaryAutomationCursor; job: PeriodicSummaryJob }): Promise<PeriodicSummaryJob> {
+    return this.store.$transaction(async tx => {
+      const learnerId = this.learnerId(input.cursor.learnerRef)
+      const cursor = await (tx as any).periodicSummaryAutomationCursor.findUnique({ where: { learnerId_periodType_timezone: { learnerId, periodType: input.cursor.type, timezone: input.cursor.timezone } } })
+      if (!cursor || cursor.status !== 'active' || new Date(cursor.cursorAfter).toISOString() !== input.cursor.cursorAfter || !cursor.leaseUntil || new Date(cursor.leaseUntil).toISOString() !== input.cursor.leaseUntil) {
+        throw new Error('periodic_summary_automation_cursor_stale')
+      }
+      let job = await (tx as any).periodicLearningSummaryJob.findUnique({ where: { learnerId_idempotencyKey: { learnerId, idempotencyKey: input.job.idempotencyKey } } })
+      if (!job) {
+        job = await (tx as any).periodicLearningSummaryJob.create({ data: {
+          jobRef: input.job.jobRef, learnerId, idempotencyKey: input.job.idempotencyKey, trigger: 'automatic_period', businessKey: input.job.businessKey,
+          requestFingerprint: input.job.fingerprint, type: input.job.summaryType, periodStart: new Date(input.job.range.periodStart), periodEnd: new Date(input.job.range.periodEnd),
+          localStart: input.job.range.localStart, localEnd: input.job.range.localEnd, localDayCount: input.job.range.localDayCount, timezone: input.job.range.timezone,
+          correlationId: input.job.correlationId, status: 'pending', attempts: 0, availableAt: new Date(),
+        } })
+      }
+      await (tx as any).periodicSummaryAutomationCursor.update({ where: { id: cursor.id }, data: { cursorAfter: new Date(input.job.range.periodEnd), nextLocalStart: input.job.range.localStart, nextLocalEnd: input.job.range.localEnd, leaseUntil: null } })
+      return this.job(job)
+    })
+  }
+
+  private learnerId(ref: string) { const id = readCanonicalNumericLearningRef(ref, 'student'); if (!id) throw new Error('invalid_periodic_summary_learner'); return id }
+  private async applyRefreshGeneration(tx: Store, job: any): Promise<void> {
+    if (job?.trigger !== 'late_evidence' || !job.businessKey) return
+    const refresh = parseRefreshBusinessKey(job.businessKey)
+    if (!refresh) throw new Error('periodic_summary_refresh_business_key_invalid')
+    const applied = await (tx as any).periodicSummaryRefreshIntent?.updateMany({
+      where: { rangeId: refresh.rangeId, claimedGeneration: refresh.generation },
+      data: { appliedGeneration: refresh.generation, claimedGeneration: null, leaseUntil: null },
+    })
+    if (!applied || applied.count !== 1) throw new Error('periodic_summary_refresh_claim_lost')
+  }
+  private job(row: any): PeriodicSummaryJob {
+    return { jobRef: row.jobRef, learnerRef: `student:${row.learnerId}`, idempotencyKey: row.idempotencyKey, fingerprint: row.requestFingerprint, summaryType: summaryType(row.type), ...(row.trigger ? { trigger: row.trigger } : {}), ...(row.businessKey ? { businessKey: row.businessKey } : {}), startDate: row.localStart, endDate: row.localEnd, range: { timezone: row.timezone, localStart: row.localStart, localEnd: row.localEnd, periodStart: new Date(row.periodStart).toISOString(), periodEnd: new Date(row.periodEnd).toISOString(), localDayCount: row.localDayCount }, correlationId: row.correlationId, status: row.status, ...(row.sourceVersion ? { sourceVersion: row.sourceVersion } : {}), attempts: row.attempts, ...(row.leaseUntil ? { leaseUntil: new Date(row.leaseUntil).toISOString() } : {}), ...(row.summary?.summaryRef ? { summaryRef: row.summary.summaryRef } : {}) }
+  }
+  private summary(row: any): PeriodicSummary { return { summaryRef: row.summaryRef, learnerRef: `student:${row.learnerId}`, startDate: row.localStart, endDate: row.localEnd, timezone: row.timezone, type: summaryType(row.type), sourceVersion: row.sourceVersion, evidenceSetHash: row.evidenceSetHash, revision: row.revision, ...(row.revisionOf?.summaryRef ? { revisionOfRef: row.revisionOf.summaryRef } : {}), generatedAt: new Date(row.generatedAt).toISOString(), correlationId: row.jobs?.[0]?.correlationId || '', snapshots: (row.snapshots || []).map((item: any) => ({ audience: item.audience, status: item.status, payload: item.payload })) } }
 }
 
 function digest(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
+function parseRefreshBusinessKey(value: string): { rangeId: number; generation: number } | null {
+  const match = /^periodic-summary-range:(\d+):generation:(\d+)$/.exec(value)
+  if (!match) return null
+  return { rangeId: Number(match[1]), generation: Number(match[2]) }
+}
+function localDayCount(start: string, end: string): number {
+  const from = Date.parse(`${start}T00:00:00.000Z`)
+  const through = Date.parse(`${end}T00:00:00.000Z`)
+  if (!Number.isFinite(from) || !Number.isFinite(through) || through < from) throw new Error('periodic_summary_refresh_range_invalid')
+  return Math.floor((through - from) / 86_400_000) + 1
+}
+function summaryType(value: unknown): 'stage' | 'week' | 'month' {
+  if (value === 'stage' || value === 'week' || value === 'month') return value
+  throw new Error('invalid_periodic_summary_type')
+}
 function toLearningEvent(event: PeriodicSummaryGeneratedEvent, summary: PeriodicSummary) {
   return { eventId: `periodic-learning-summary-generated:${summary.summaryRef}`, eventType: event.type, aggregateRef: summary.summaryRef, stateVersion: summary.revision, correlationId: event.correlationId, occurredAt: summary.generatedAt, payload: { schemaVersion: 1, summaryRef: event.summaryRef, learnerRef: event.learnerRef, type: event.typeName, periodStart: event.periodStart, periodEnd: event.periodEnd, timezone: event.timezone, sourceVersion: event.sourceVersion, revision: event.revision, status: event.status } } as const
 }

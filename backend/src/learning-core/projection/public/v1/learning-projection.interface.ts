@@ -7,10 +7,12 @@ import type { LearnerSyncPracticeCourse } from './learner-sync-practice-projecti
 import type { GuardianWrongQuestionSummary } from './guardian-wrong-question-summary-projection'
 
 export type PeriodicSummaryProjectionAudience = 'student' | 'guardian' | 'teacher'
+export type PeriodicSummaryType = 'stage' | 'week' | 'month'
 export type PeriodicSummaryHistoryProjectionQuery = {
   view: 'periodic_learning_summary_history'
   actor: ActorContext
   learnerRef: string
+  type: PeriodicSummaryType
   cursor?: string
   limit?: number
   context: LearningAccessContext
@@ -284,6 +286,7 @@ export type PeriodicSummaryCard = {
   summaryRef: string
   generatedAt: string
   revision: number
+  type: PeriodicSummaryType
   status: 'completed' | 'insufficient_data'
   localStart: string
   localEnd: string
