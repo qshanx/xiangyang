@@ -185,6 +185,22 @@ export type MaterializePlanItemCommand = {
   scheduledFor: string
 }
 
+/**
+ * A trusted LearningUnit-side adapter may request the one retest task for an
+ * already accepted 3/3 micro-assessment and teachback cycle.  Scheduling
+ * policy, task state and the receipt remain owned by Intervention.
+ */
+export type ScheduleSpacedRetestCommand = {
+  type: 'schedule_spaced_retest'
+  actor: ActorContext
+  context: CommandContext
+  learnerRef: string
+  lessonRef: string
+  knowledgePointRefs: string[]
+  microAssessmentRef: string
+  teachbackRef: string
+}
+
 export type InterventionCommand =
   | CompleteTaskCommand
   | SendParentSupportCommand
@@ -194,6 +210,7 @@ export type InterventionCommand =
   | SendTeacherTaskFeedbackCommand
   | TeacherTaskV2Command
   | MaterializePlanItemCommand
+  | ScheduleSpacedRetestCommand
 
 export type TaskCompletionOutcome = {
   taskRef: string
@@ -249,7 +266,7 @@ export type TeacherTaskFeedbackOutcome = TeacherTaskFeedback & {
   replayed: boolean
 }
 
-export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome | TeacherTaskV2Outcome | PlanItemMaterializationOutcome
+export type InterventionOutcome = TaskCompletionOutcome | ParentSupportOutcome | TeacherTaskPublication | TeacherTaskFeedbackOutcome | TeacherTaskV2Outcome | PlanItemMaterializationOutcome | SpacedRetestScheduleOutcome
 
 export type PlanItemMaterializationOutcome = {
   kind: 'plan_item_materialization'
@@ -259,6 +276,16 @@ export type PlanItemMaterializationOutcome = {
   stateVersion: number
   created: boolean
   replayed: boolean
+}
+
+export type SpacedRetestScheduleOutcome = {
+  kind: 'spaced_retest_scheduled'
+  taskRef: string
+  cycleRef: string
+  earliestAt: string
+  latestAt: string
+  created: boolean
+  recovered: boolean
 }
 
 export type ParentSupportReminder = {
@@ -586,6 +613,7 @@ export interface Intervention {
   dispatch(command: AddTeacherTaskPrivateNoteCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_private_note_added' }>>
   dispatch(command: AdvanceTeacherTaskFollowUpCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_follow_up_advanced' }>>
   dispatch(command: MaterializePlanItemCommand): Promise<PlanItemMaterializationOutcome>
+  dispatch(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome>
   dispatch(command: InterventionCommand): Promise<InterventionOutcome>
   progress(query: LearnerSupportInboxQuery): Promise<LearnerSupportInboxProgress>
   progress(query: LearnerSupportInboxCountQuery): Promise<LearnerSupportInboxCountProgress>
