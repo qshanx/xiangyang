@@ -1,6 +1,6 @@
 import type { TeachingReviewRosterSource } from '../../access/implementation/teaching-review-roster-source'
 import { LearningCoreError } from '../../public/v1/errors'
-import type { ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../public/v1/class-teaching-review-api.interface'
+import type { ClassTeachingReviewAggregateSuggestionCandidate, ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../public/v1/class-teaching-review-api.interface'
 import type { ClassTeachingReviewJob, ClassTeachingReviewJobHandler, ClassTeachingReviewJobStore, ImmutableClassTeachingReview } from './class-teaching-review-job'
 import { requireClassTeachingReviewMode } from './class-teaching-review-mode'
 
@@ -44,5 +44,18 @@ export class ClassTeachingReviewApiHandler implements ClassTeachingReviewApi {
 }
 function receipt(job: ClassTeachingReviewJob) { return { jobRef: job.jobRef, status: job.status, ...(job.reviewRef ? { reviewRef: job.reviewRef } : {}) } }
 function view(review: ImmutableClassTeachingReview): ClassTeachingReviewSummaryView { return { reviewRef: review.reviewRef, localStart: review.localStart, localEnd: review.localEnd, timezone: review.timezone, revision: review.revision, ...(review.revisionOfRef ? { revisedFromRef: review.revisionOfRef } : {}), summary: review.summary } }
-function detailView(review: ImmutableClassTeachingReview): ClassTeachingReviewDetailView { return { ...view(review), metadata: { generatedAt: review.generatedAt, inputCompleteness: { rosterCount: review.learnerInput.learnerCount, coveredLearnerCount: review.learnerInput.coveredLearnerCount, insufficientDataCount: review.learnerInput.insufficientDataCount } } } }
+function detailView(review: ImmutableClassTeachingReview): ClassTeachingReviewDetailView { return { ...view(review), metadata: { generatedAt: review.generatedAt, inputCompleteness: { rosterCount: review.learnerInput.learnerCount, coveredLearnerCount: review.learnerInput.coveredLearnerCount, insufficientDataCount: review.learnerInput.insufficientDataCount }, suggestionCandidates: aggregateSuggestionCandidates(review) } } }
+function aggregateSuggestionCandidates(review: ImmutableClassTeachingReview): ClassTeachingReviewAggregateSuggestionCandidate[] {
+  const effect = review.summary.tasks.effectAtClose
+  if (!effect || !validEffectBucket(effect)) return []
+  return [
+    candidate('needs_reinforcement', effect.needsReinforcement, effect.denominator),
+    candidate('incomplete_follow_up', effect.incompleteFollowUp, effect.denominator),
+  ].filter((value): value is ClassTeachingReviewAggregateSuggestionCandidate => value !== null)
+}
+function candidate(actionType: ClassTeachingReviewAggregateSuggestionCandidate['actionType'], numerator: number, denominator: number): ClassTeachingReviewAggregateSuggestionCandidate | null { return numerator > 0 ? { actionType, evidence: { numerator, denominator } } : null }
+function validEffectBucket(value: { denominator: number; notMeasurable: number; pending: number; inProgress: number; needsReinforcement: number; verifiedEffective: number; incompleteFollowUp: number; notApplicable: number; temporarilyUnavailable: number }) {
+  const counts = [value.notMeasurable, value.pending, value.inProgress, value.needsReinforcement, value.verifiedEffective, value.incompleteFollowUp, value.notApplicable, value.temporarilyUnavailable]
+  return Number.isSafeInteger(value.denominator) && value.denominator > 0 && counts.every(count => Number.isSafeInteger(count) && count >= 0) && counts.reduce((total, count) => total + count, 0) === value.denominator
+}
 function hidden() { return new LearningCoreError('not_found', '班级教学复盘不存在') }

@@ -79,12 +79,23 @@ test('class review detail maps only persisted safe metadata without re-reading o
   )
   const detail = await api.readReview({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', reviewRef: review.reviewRef, context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } })
   assert.equal(authorizations, 1)
-  assert.deepEqual(detail.metadata, { generatedAt: '2026-08-29T01:02:03.000Z', inputCompleteness: { rosterCount: 4, coveredLearnerCount: 3, insufficientDataCount: 1 } })
+  assert.deepEqual(detail.metadata, {
+    generatedAt: '2026-08-29T01:02:03.000Z', inputCompleteness: { rosterCount: 4, coveredLearnerCount: 3, insufficientDataCount: 1 },
+    suggestionCandidates: [
+      { actionType: 'needs_reinforcement', evidence: { numerator: 1, denominator: 4 } },
+      { actionType: 'incomplete_follow_up', evidence: { numerator: 1, denominator: 4 } },
+    ],
+  })
   const serialized = JSON.stringify(detail)
   assert.equal(serialized.includes('student:'), false)
   assert.equal(serialized.includes('sourceFenceVersion'), false)
   assert.equal(serialized.includes('inputSetHash'), false)
   assert.equal(serialized.includes('rosterRevision'), false)
+  assert.equal(serialized.includes('knowledgePointRef'), false)
+
+  const withoutEffect = { ...review, summary: { ...review.summary, tasks: { ...review.summary.tasks, effectAtClose: undefined } } }
+  const noCandidates = new ClassTeachingReviewApiHandler({} as any, { async captureAuthorizedClassRoster() { return {} } } as any, { async findReview() { return withoutEffect } } as any)
+  assert.deepEqual((await noCandidates.readReview({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:9', reviewRef: review.reviewRef, context: { requestId: 'r', correlationId: 'c', occurredAt: '2026-08-29T00:00:00.000Z' } })).metadata.suggestionCandidates, [])
 })
 
 test('class review detail routes are private, strictly scoped, and register the job status adapter', () => {
