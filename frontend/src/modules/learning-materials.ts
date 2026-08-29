@@ -34,17 +34,30 @@ export type LearningSourceAvailability = {
   fileType: 'pdf' | 'doc' | 'docx' | 'txt' | 'md' | 'xls' | 'xlsx' | 'csv' | 'unknown'
   bodyAvailability: 'unavailable'
 }
+export type LearningSourcePreview = {
+  documentRef: string
+  chunkRef: string
+  revisionRef: string
+  documentName: string
+  fileType: LearningSourceAvailability['fileType']
+  pageStart?: number
+  pageEnd?: number
+  content: string
+  truncated: boolean
+}
 
 export type LearningMaterialsHttpAdapter = {
   list(signal?: AbortSignal): Promise<LearningMaterialCatalog>
   outline(contentRef: string, signal?: AbortSignal): Promise<LearningMaterialOutline[]>
   availability(documentRef: string, signal?: AbortSignal): Promise<LearningSourceAvailability>
+  preview(documentRef: string, chunkRef: string, revisionRef: string, signal?: AbortSignal): Promise<LearningSourcePreview>
 }
 
 type RawLearningMaterialsHttp = {
   list(signal?: AbortSignal): Promise<unknown>
   outline(contentRef: string, signal?: AbortSignal): Promise<unknown>
   availability(documentRef: string, signal?: AbortSignal): Promise<unknown>
+  preview(documentRef: string, chunkRef: string, revisionRef: string, signal?: AbortSignal): Promise<unknown>
 }
 
 export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHttp): LearningMaterialsHttpAdapter {
@@ -57,6 +70,12 @@ export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHtt
     availability: (documentRef, signal) => {
       if (!documentRefPattern.test(documentRef)) return Promise.reject(new Error('learning_materials_invalid_document_ref'))
       return http.availability(documentRef, signal).then(decodeLearningSourceAvailability)
+    },
+    preview: (documentRef, chunkRef, revisionRef, signal) => {
+      if (!documentRefPattern.test(documentRef) || !chunkRefPattern.test(chunkRef) || !revisionRefPattern.test(revisionRef)) {
+        return Promise.reject(new Error('learning_materials_invalid_source_ref'))
+      }
+      return http.preview(documentRef, chunkRef, revisionRef, signal).then(decodeLearningSourcePreview)
     },
   }
 }
@@ -141,9 +160,20 @@ export function decodeLearningSourceAvailability(value: unknown): LearningSource
   return value as LearningSourceAvailability
 }
 
+export function decodeLearningSourcePreview(value: unknown): LearningSourcePreview {
+  if (!record(value) || !exactKeys(value, ['documentRef', 'chunkRef', 'revisionRef', 'documentName', 'fileType', 'content', 'truncated'], ['pageStart', 'pageEnd'])
+    || !documentRefPattern.test(string(value.documentRef)) || !chunkRefPattern.test(string(value.chunkRef))
+    || !revisionRefPattern.test(string(value.revisionRef)) || !text(value.documentName)
+    || !fileTypes.has(string(value.fileType) as LearningSourceAvailability['fileType']) || !text(value.content, 20_000)
+    || typeof value.truncated !== 'boolean' || !optionalPage(value.pageStart) || !optionalPage(value.pageEnd)
+    || (value.pageStart !== undefined && value.pageEnd !== undefined && value.pageStart > value.pageEnd)) invalid()
+  return value as LearningSourcePreview
+}
+
 const subjectRefPattern = /^subject:[1-9]\d*$/
 const contentRefPattern = /^knowledge-base:[1-9]\d*$/
 const documentRefPattern = /^document:[1-9]\d*$/
+const chunkRefPattern = /^chunk:[1-9]\d*$/
 const revisionRefPattern = /^sha256:[a-f0-9]{64}$/
 const chapterRefPattern = /^document-outline:[1-9]\d*$/
 const sectionRefPattern = /^document-section:[1-9]\d*$/
@@ -194,10 +224,15 @@ function decodeSection(value: unknown): LearningMaterialOutline['chapters'][numb
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
-function exactKeys(value: Record<string, unknown>, keys: string[]) { const actual = Object.keys(value).sort(); const expected = [...keys].sort(); return actual.length === expected.length && actual.every((key, index) => key === expected[index]) }
+function exactKeys(value: Record<string, unknown>, required: string[], optional: string[] = []) {
+  const actual = Object.keys(value)
+  return required.every(key => actual.includes(key))
+    && actual.every(key => required.includes(key) || optional.includes(key))
+}
 function string(value: unknown) { return typeof value === 'string' ? value : '' }
-function text(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 && value.length <= 1_000 }
+function text(value: unknown, maximum = 1_000): value is string { return typeof value === 'string' && value.trim().length > 0 && Array.from(value).length <= maximum }
 function nullableText(value: unknown): value is string | null { return value === null || text(value) }
 function positiveCount(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
 function nullablePage(value: unknown): value is number | null { return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) }
+function optionalPage(value: unknown): value is number | undefined { return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) }
 function invalid(): never { throw new Error('learning_materials_invalid_response') }

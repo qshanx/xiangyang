@@ -8,6 +8,8 @@ import type {
   LearningMaterialOutline,
   LearningSourceAvailability,
   LearningSourceAvailabilityQuery,
+  LearningSourcePreview,
+  LearningSourcePreviewQuery,
   CursorPage,
   TeacherAssignableScope,
   TeacherAssignableScopeQuery,
@@ -50,6 +52,7 @@ type ContentCatalogStore = {
       fileType: string
       fileHash: string
       qualityStatus: number
+      chunkStatus: number
       knowledgeBase: {
         id: number
         isActive: number
@@ -76,6 +79,14 @@ type ContentCatalogStore = {
         }>
       }>
     }>>
+  }
+  knowledgeChunk: {
+    findFirst(args: unknown): Promise<{
+      id: number
+      documentId: number
+      content: string
+      metadata: unknown
+    } | null>
   }
 }
 
@@ -342,6 +353,7 @@ export class PrismaContentCatalog implements ContentCatalog {
           fileType: true,
           fileHash: true,
           qualityStatus: true,
+          chunkStatus: true,
           knowledgeBase: { select: { id: true, isActive: true, parseStatus: true, embeddingStatus: true, totalChunks: true } },
         },
       })
@@ -372,6 +384,132 @@ export class PrismaContentCatalog implements ContentCatalog {
       fileType: this.safeFileType(document.fileType),
       bodyAvailability: 'unavailable',
     }
+  }
+
+  async readSourcePreview(query: LearningSourcePreviewQuery): Promise<LearningSourcePreview> {
+    if (!isCanonicalContentRequesterRef(query?.requesterRef)
+      || this.readDocumentId(query?.documentRef) === null
+      || this.readChunkId(query?.chunkRef) === null
+      || !this.isRevisionRef(query?.revisionRef)) {
+      throw new LearningCoreError('invalid_command', 'Learning source preview query is invalid')
+    }
+    const documentId = this.readDocumentId(query.documentRef)!
+    const chunkId = this.readChunkId(query.chunkRef)!
+    const document = await this.readPreviewableDocument(documentId)
+    await this.requireSourceAccess(query.requesterRef, document.knowledgeBase.id)
+    this.requireRevision(query.revisionRef, document.fileHash)
+
+    let chunk: Awaited<ReturnType<ContentCatalogStore['knowledgeChunk']['findFirst']>>
+    try {
+      chunk = await this.store.knowledgeChunk.findFirst({
+        where: { id: chunkId, documentId },
+        select: { id: true, documentId: true, content: true, metadata: true },
+      })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
+    }
+    if (!chunk) {
+      throw new LearningCoreError('not_found', 'Learning source is not available')
+    }
+    if (!chunk.content.trim()) {
+      throw new LearningCoreError('source_preview_unavailable', 'Learning source preview is unavailable')
+    }
+
+    // Do not reuse the earlier authorization/document snapshot after content read.
+    const current = await this.readPreviewableDocument(documentId)
+    await this.requireSourceAccess(query.requesterRef, current.knowledgeBase.id)
+    this.requireRevision(query.revisionRef, current.fileHash)
+    if (current.knowledgeBase.id !== document.knowledgeBase.id) {
+      throw new LearningCoreError('not_found', 'Learning source is not available')
+    }
+
+    const bounded = this.truncateCodePoints(chunk.content, 20_000)
+    const pageStart = this.readMetadataPage(chunk.metadata, 'pageStart') ?? this.readMetadataPage(chunk.metadata, 'page')
+    const pageEnd = this.readMetadataPage(chunk.metadata, 'pageEnd')
+    return {
+      documentRef: query.documentRef,
+      chunkRef: query.chunkRef,
+      revisionRef: query.revisionRef,
+      documentName: this.safeDocumentName(current.fileName),
+      fileType: this.safeFileType(current.fileType),
+      ...(pageStart ? { pageStart } : {}),
+      ...(pageEnd && (!pageStart || pageEnd >= pageStart) ? { pageEnd } : {}),
+      content: bounded.content,
+      truncated: bounded.truncated,
+    }
+  }
+
+  private async readPreviewableDocument(documentId: number) {
+    let document: Awaited<ReturnType<ContentCatalogStore['knowledgeDocument']['findUnique']>>
+    try {
+      document = await this.store.knowledgeDocument.findUnique({
+        where: { id: documentId },
+        select: {
+          id: true,
+          fileName: true,
+          fileType: true,
+          fileHash: true,
+          qualityStatus: true,
+          chunkStatus: true,
+          knowledgeBase: { select: { id: true, isActive: true, parseStatus: true, embeddingStatus: true, totalChunks: true } },
+        },
+      })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
+    }
+    if (!this.isPreviewableDocument(document)) {
+      throw new LearningCoreError('not_found', 'Learning source is not available')
+    }
+    if (!/^[a-f0-9]{64}$/.test(document.fileHash)) {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
+    }
+    return document
+  }
+
+  private async requireSourceAccess(requesterRef: string, knowledgeBaseId: number) {
+    try {
+      const allowed = await this.access.canAccess({
+        actorRef: requesterRef,
+        action: 'content.read',
+        targetRef: `knowledge-base:${knowledgeBaseId}`,
+      })
+      if (!allowed) throw new LearningCoreError('not_found', 'Learning source is not available')
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
+    }
+  }
+
+  private isPreviewableDocument(document: Awaited<ReturnType<ContentCatalogStore['knowledgeDocument']['findUnique']>>): document is NonNullable<Awaited<ReturnType<ContentCatalogStore['knowledgeDocument']['findUnique']>>> {
+    return Boolean(document && document.qualityStatus !== 3 && document.chunkStatus === 2
+      && document.knowledgeBase.isActive === 1 && document.knowledgeBase.parseStatus === 2
+      && document.knowledgeBase.embeddingStatus === 2 && document.knowledgeBase.totalChunks > 0)
+  }
+
+  private requireRevision(revisionRef: string, fileHash: string) {
+    if (revisionRef !== `sha256:${fileHash}`) {
+      throw new LearningCoreError('source_version_changed', 'Learning source version changed')
+    }
+  }
+
+  private isRevisionRef(value: unknown): value is string { return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value) }
+  private readChunkId(ref: unknown): number | null {
+    if (typeof ref !== 'string') return null
+    const match = /^chunk:([1-9]\d*)$/.exec(ref)
+    if (!match) return null
+    const id = Number(match[1])
+    return Number.isSafeInteger(id) ? id : null
+  }
+  private readMetadataPage(value: unknown, field: string): number | undefined {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+    const page = (value as Record<string, unknown>)[field]
+    return Number.isSafeInteger(page) && page > 0 ? page : undefined
+  }
+  private truncateCodePoints(value: string, maximum: number) {
+    const codePoints = Array.from(value)
+    return codePoints.length > maximum
+      ? { content: codePoints.slice(0, maximum).join(''), truncated: true }
+      : { content: value, truncated: false }
   }
 
   private readContentId(ref: string): number | null {

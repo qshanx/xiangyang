@@ -454,7 +454,7 @@ test('teacher task V2 body uses the current-teacher content scope while V1 field
         knowledgePoints: [{ knowledgePointRef: 'knowledge-point:7' }],
       }],
     }),
-  } as ContentCatalog
+  } as unknown as ContentCatalog
   const controller = new TeacherLearningProjectionController(
     { read: async () => { throw new Error('not_used') } } as LearningProjection,
     UNUSED_ACCESS,

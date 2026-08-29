@@ -1,7 +1,7 @@
 import { HttpException } from '@nestjs/common'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
-import { StudentLearningMaterialCatalogController } from '../src/student/student-learning-material-catalog.controller'
+import { StudentLearningMaterialCatalogController, StudentLearningSourceAvailabilityController } from '../src/student/student-learning-material-catalog.controller'
 
 test('student material catalogue binds the active student, returns only the canonical projection, and is no-store', async () => {
   const calls: unknown[] = []
@@ -51,4 +51,21 @@ test('student material outline rejects malformed or target-expanding queries bef
 
   await assert.rejects(() => controller.outline({ contentRef: 'knowledge-base:0' }, { user: { id: 8, roles: ['student'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.outline({ contentRef: 'knowledge-base:12', documentRef: 'document:9' }, { user: { id: 8, roles: ['student'] }, headers: {} }, response), error => error instanceof HttpException && error.getStatus() === 400)
+})
+
+test('student source preview delegates only canonical refs from the current student and never accepts a ticket', async () => {
+  const calls: unknown[] = []
+  const controller = new StudentLearningSourceAvailabilityController({
+    readSourcePreview: async (query: unknown) => {
+      calls.push(query)
+      return { documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${'a'.repeat(64)}`, documentName: '教材.pdf', fileType: 'pdf', content: '原文', truncated: false }
+    },
+  } as any)
+  const headers: Record<string, string> = {}
+  const value = await controller.preview({ documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${'a'.repeat(64)}` }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader(name, value) { headers[name] = value } })
+
+  assert.deepEqual(calls, [{ requesterRef: 'student:8', documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${'a'.repeat(64)}` }])
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.equal(value.content, '原文')
+  await assert.rejects(() => controller.preview({ documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${'a'.repeat(64)}`, ticket: 'forbidden' }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader() {} }), error => error instanceof HttpException && error.getStatus() === 400)
 })

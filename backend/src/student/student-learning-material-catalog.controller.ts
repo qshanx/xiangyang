@@ -94,6 +94,32 @@ export class StudentLearningSourceAvailabilityController {
     }
   }
 
+  @Get('preview')
+  async preview(
+    @Query() query: Record<string, unknown>,
+    @Req() req: { user?: { id?: number; roles?: string[] }; headers?: Record<string, unknown> },
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    if (this.hasBody(req) || !query || Object.keys(query).length !== 3
+      || typeof query.documentRef !== 'string' || !/^document:[1-9]\d*$/.test(query.documentRef)
+      || typeof query.chunkRef !== 'string' || !/^chunk:[1-9]\d*$/.test(query.chunkRef)
+      || typeof query.revisionRef !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(query.revisionRef)) {
+      throw new BadRequestException({ code: 'invalid_command', message: '教材来源请求无效' })
+    }
+    const requesterRef = this.requesterRef(req)
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      return await this.catalog.readSourcePreview({
+        requesterRef,
+        documentRef: query.documentRef,
+        chunkRef: query.chunkRef,
+        revisionRef: query.revisionRef,
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   private hasBody(req: { headers?: Record<string, unknown> }) {
     const contentLength = req.headers?.['content-length']
     return req.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')

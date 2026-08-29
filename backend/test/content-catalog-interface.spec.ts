@@ -65,6 +65,57 @@ test('a future learning entry lists only ready, authorized textbooks through sta
   }])
 })
 
+test('authorized source preview rechecks access and revision, then returns a bounded canonical chunk only', async () => {
+  const accessCalls: any[] = []
+  const document = {
+    id: 382,
+    fileName: '五年级数学下册.pdf',
+    fileType: 'pdf',
+    fileHash: 'a'.repeat(64),
+    qualityStatus: 1,
+    chunkStatus: 2,
+    knowledgeBase: { id: 46, isActive: 1, parseStatus: 2, embeddingStatus: 2, totalChunks: 1 },
+  }
+  const catalog = new PrismaContentCatalog({
+    knowledgeDocument: { findUnique: async () => document },
+    knowledgeChunk: {
+      findFirst: async () => ({ id: 91, documentId: 382, content: '😀'.repeat(20_001), metadata: { pageStart: 42, pageEnd: 43 } }),
+    },
+  } as any, {
+    canAccess: async (request: any) => { accessCalls.push(request); return true },
+  })
+
+  const preview = await catalog.readSourcePreview({
+    requesterRef: 'student:8',
+    documentRef: 'document:382',
+    chunkRef: 'chunk:91',
+    revisionRef: `sha256:${'a'.repeat(64)}`,
+  })
+
+  assert.deepEqual({ ...preview, content: undefined }, {
+    documentRef: 'document:382',
+    chunkRef: 'chunk:91',
+    revisionRef: `sha256:${'a'.repeat(64)}`,
+    documentName: '五年级数学下册.pdf',
+    fileType: 'pdf',
+    pageStart: 42,
+    pageEnd: 43,
+    content: undefined,
+    truncated: true,
+  })
+  assert.equal(Array.from(preview.content).length, 20_000)
+  assert.deepEqual(accessCalls, [
+    { actorRef: 'student:8', action: 'content.read', targetRef: 'knowledge-base:46' },
+    { actorRef: 'student:8', action: 'content.read', targetRef: 'knowledge-base:46' },
+  ])
+  await assert.rejects(() => catalog.readSourcePreview({
+    requesterRef: 'student:8',
+    documentRef: 'document:382',
+    chunkRef: 'chunk:91',
+    revisionRef: `sha256:${'b'.repeat(64)}`,
+  }), (error: any) => error instanceof LearningCoreError && error.code === 'source_version_changed')
+})
+
 test('canonical learner material catalogue uses ContentAccess for every ready candidate and exposes no administrative ids', async () => {
   const calls: any[] = []
   const catalog = new PrismaContentCatalog({
