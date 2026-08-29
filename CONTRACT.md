@@ -118,6 +118,16 @@
 - 审计只允许三种 exact schema：资料成功 `self_account_profile_updated/{ changedFields }`，改密成功 `self_account_password_changed/{ passwordChanged: true }`，Module 拒绝 `self_account_request_rejected/{ reasonCode }`；固定 actor/target 为本人、`auditType=identity_self_account`、`targetType=user_account`，合法 IPv4/IPv6 才写 IP。姓名、手机号、密码、hash、tokenVersion、未知字段、原始 body 和 request/correlation metadata 一律省略。
 - 失败 envelope 的稳定语义为：认证无效 401 `auth_session_invalid`；认证依赖不可用 503 `auth_unavailable`；非 parent activeRole 403 `active_role_forbidden`；Module 请求无效 400 `account_invalid_request`；旧密码无效 401 `account_invalid_credentials`；角色/账号复核失败 403 `account_forbidden`；账户依赖或审计不可用 503 `account_unavailable`。稳定 message 分别为“登录状态已失效，请重新登录 / 认证服务暂不可用 / 当前角色无权访问 / 账户资料请求无效 / 账户凭据无效 / 当前角色无权管理账户 / 账户服务暂不可用”。
 
+### 当前学生本人账户读取契约：`GET /api/student/account`
+
+仅接受 access Token 已确认 `activeRole=student` 的当前本人；无 body、无 query 或目标用户标识，响应 `Cache-Control: private, no-store`。`data` 严格为 `{ username, name, maskedPhone, accountStateVersion, capabilities, enrollment }`：`capabilities` 固定为显示名/改密可用、手机号/学籍不可编辑；`accountStateVersion` 为不透明版本串。`enrollment` 只可能是：
+
+- `available`：`gradeRef: "grade:<positive-id>" | null`、`gradeName`、`schoolName`、`enrollmentDate` 和不透明 `viewVersion`。档案存在但未分配年级时两个年级字段均为 null，不以默认年级代替。
+- `missing`：`student_profile_not_created` 与不透明 `viewVersion`。
+- `unavailable`：仅 `grade_reference_invalid` / `student_enrollment_temporarily_unavailable`，不回传旧年级字段或猜测值。
+
+服务端每次同时复核启用账号、student 角色和 trusted activeRole；不得返回裸 gradeId、User ID、角色、tokenVersion、完整手机号或 StudentProfile 原行。
+
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
 | GET | `/children` | 无 body | `learning-overview` Dashboard 兼容入口；仅 `activeRole=parent` 可请求，内部经 `LearningAccess.listBoundLearners` 返回 `{ id, name, avatar, relation, gradeName, accessMode }[]`。共享账号只返回同 ID 本人，独立家长返回有效绑定多孩；`avatar/relation/gradeName` 当前为兼容字段 |

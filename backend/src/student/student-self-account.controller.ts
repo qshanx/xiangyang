@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, HttpException, Inject, Query, Req } from '@nestjs/common'
+import { BadRequestException, Controller, Get, HttpException, Inject, Query, Req, Res } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type StudentSelfAccountActor } from '../identity-self-account/identity-self-account'
 import { SelfAccountError } from '../identity-self-account/identity-self-account.service'
@@ -9,9 +9,11 @@ export class StudentSelfAccountController {
   constructor(@Inject(IDENTITY_SELF_ACCOUNT) private readonly accounts: IdentitySelfAccount) {}
 
   @Get()
-  read(@Req() req: any, @Query() query: Record<string, unknown>) {
+  async read(@Req() req: any, @Query() query: Record<string, unknown>, @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void }) {
     if (!query || Object.keys(query).length || this.hasBody(req)) this.invalidRequest()
-    return this.call(() => this.accounts.readStudentSelfAccount(this.actor(req), this.audit(req)))
+    const result = await this.call(() => this.accounts.readStudentSelfAccount(this.actor(req), this.audit(req)))
+    response.setHeader('Cache-Control', 'private, no-store')
+    return result
   }
 
   private actor(req: any): StudentSelfAccountActor { return { userId: req.user.id, activeRole: 'student' } }

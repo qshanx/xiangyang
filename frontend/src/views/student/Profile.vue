@@ -34,6 +34,7 @@
               <div class="form-group"><span class="field-label">学校</span><div class="form-readonly">{{ schoolText }}</div></div>
             </div>
             <p v-if="profile.enrollment.status === 'missing'" class="form-hint">学籍资料尚未建立，请联系老师或管理员。</p>
+            <p v-else-if="profile.enrollment.status === 'unavailable'" class="form-hint">学籍资料暂时不可用，请稍后重试。</p>
             <p v-else class="form-hint">学籍资料由学校或管理员维护。</p>
           </template>
           <div v-else class="account-state account-error">资料加载失败，请稍后重试。</div>
@@ -55,8 +56,8 @@ const profile = reactive({
   enrollment: { status: 'missing' as const } as ReturnType<typeof decodeStudentAccount>['enrollment'],
 })
 const accountStatus = ref<'loading' | 'loaded' | 'failed'>('loading')
-const gradeText = computed(() => profile.enrollment.status === 'available' ? profile.enrollment.gradeName || '未分配年级' : '学籍资料缺失')
-const schoolText = computed(() => profile.enrollment.status === 'available' ? profile.enrollment.schoolName || '暂未登记' : '学籍资料缺失')
+const gradeText = computed(() => profile.enrollment.status === 'available' ? profile.enrollment.gradeName || '未分配年级' : profile.enrollment.status === 'missing' ? '学籍资料缺失' : '暂时不可用')
+const schoolText = computed(() => profile.enrollment.status === 'available' ? profile.enrollment.schoolName || '暂未登记' : profile.enrollment.status === 'missing' ? '学籍资料缺失' : '暂时不可用')
 
 // 三项学习统计分别来自后端权威投影：学习天数=Dashboard summary、完成课时=学习分析 stats、待复习=错题本未订正数。
 // 任一来源失败或响应形状不合法时保持 '—'，不用假数据兜底（失败关闭）。

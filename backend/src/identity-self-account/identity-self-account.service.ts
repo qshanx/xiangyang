@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import * as bcrypt from 'bcryptjs'
 import { isIP } from 'node:net'
+import { createHash } from 'node:crypto'
 import type {
   IdentitySelfAccount,
   PasswordChanged,
@@ -204,11 +205,22 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     const user = await tx.user.findUnique({
       where: { id: actor.userId },
       select: {
+        id: true,
         username: true,
         name: true,
         phone: true,
         status: true,
-        studentProfile: { select: { schoolName: true, grade: { select: { name: true } } } },
+        updatedAt: true,
+        studentProfile: {
+          select: {
+            id: true,
+            gradeId: true,
+            schoolName: true,
+            enrollmentDate: true,
+            updatedAt: true,
+            grade: { select: { id: true, code: true, name: true, sortOrder: true, isActive: true, createdAt: true } },
+          },
+        },
       },
     })
     if (!user || user.status !== 1 || !Array.isArray(roleRows) || roleRows.length !== 1) return null
@@ -236,15 +248,61 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
   }
 
   private toStudentView(user: {
+    id: number
     username: string
     name: string
     phone: string | null
-    studentProfile: { schoolName: string | null; grade: { name: string } | null } | null
+    updatedAt: Date
+    studentProfile: {
+      id: number
+      gradeId: number | null
+      schoolName: string | null
+      enrollmentDate: Date | null
+      updatedAt: Date
+      grade: { id: number; code: string; name: string; sortOrder: number; isActive: number; createdAt: Date } | null
+    } | null
   }): StudentSelfAccountView {
-    const enrollment = user.studentProfile
-      ? { status: 'available' as const, gradeName: user.studentProfile.grade?.name ?? null, schoolName: user.studentProfile.schoolName }
-      : { status: 'missing' as const }
-    return { username: user.username, name: user.name, maskedPhone: this.maskPhone(user.phone), enrollment }
+    const profile = user.studentProfile
+    const enrollment = !profile
+      ? { status: 'missing' as const, messageCode: 'student_profile_not_created' as const, viewVersion: this.version('student-enrollment:missing', user.id) }
+      : profile.gradeId !== null && (!profile.grade || profile.grade.isActive !== 1)
+        ? { status: 'unavailable' as const, reasonCode: 'grade_reference_invalid' as const, messageCode: 'student_enrollment_temporarily_unavailable' as const, viewVersion: null }
+        : {
+            status: 'available' as const,
+            gradeRef: profile.grade ? `grade:${profile.grade.id}` : null,
+            gradeName: profile.grade?.name ?? null,
+            schoolName: profile.schoolName,
+            enrollmentDate: profile.enrollmentDate?.toISOString() ?? null,
+            viewVersion: this.version(
+              'student-enrollment:available',
+              profile.id,
+              profile.updatedAt.toISOString(),
+              profile.gradeId,
+              profile.schoolName,
+              profile.enrollmentDate?.toISOString() ?? null,
+              profile.grade?.id ?? null,
+              profile.grade?.code ?? null,
+              profile.grade?.name ?? null,
+              profile.grade?.sortOrder ?? null,
+              profile.grade?.isActive ?? null,
+              profile.grade?.createdAt.toISOString() ?? null,
+            ),
+          }
+    return {
+      username: user.username,
+      name: user.name,
+      maskedPhone: this.maskPhone(user.phone),
+      accountStateVersion: this.version('student-account', user.id, user.updatedAt.toISOString()),
+      capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
+      enrollment,
+    }
+  }
+
+  private version(scope: string, ...parts: Array<string | number | null>): string {
+    const payload = [scope, ...parts.map(value => value === null ? '<null>' : String(value))]
+      .map(value => `${Buffer.byteLength(value, 'utf8')}:${value}`)
+      .join('')
+    return createHash('sha256').update(payload, 'utf8').digest('base64url')
   }
 
   private requireActor(actor: SelfAccountActor) {
