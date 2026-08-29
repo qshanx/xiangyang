@@ -13,9 +13,9 @@
         </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/ai-teacher') }" @click="goTo('/student/ai-teacher')">
           <span class="nav-icon">🤖</span>
-          <span class="nav-label">老师对话</span>
+          <span class="nav-label">AI 学习教练</span>
         </a>
-        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/ai-teacher-v2') }" @click="goTo('/student/ai-teacher-v2')">
+        <a v-if="!isStudentAiV1EntryMode" class="nav-item" :class="{ 'router-link-active': isActive('/student/ai-teacher-v2') }" @click="goTo('/student/ai-teacher-v2')">
           <span class="nav-icon">✨</span>
           <span class="nav-label">AI对话新版</span>
         </a>
@@ -57,6 +57,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import AppMainLayout from './AppMainLayout.vue'
 import { useNavigationReset } from '@/composables/useNavigationReset'
+import { isStudentAiV1EntryMode } from '@/config/student-ai-entry-mode'
 
 const route = useRoute()
 const { navigateTo } = useNavigationReset()

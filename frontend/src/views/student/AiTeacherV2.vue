@@ -1,6 +1,10 @@
 <template>
 <div class="ai-teacher-v2-page" :data-active-session-id="activeSessionId || undefined">
-  <PageHeader title="AI对话 · 新版" description="全新的AI学习对话体验" />
+  <PageHeader title="AI对话 · 新版" description="兼容入口：历史对话、发送和反馈保持原有语义。" />
+  <div class="v2-compatibility-notice" role="status">
+    <span>新的学习教练入口已统一到 AI 学习教练；此处的历史会话不会自动合并。</span>
+    <button type="button" @click="openCanonicalCoach">进入 AI 学习教练</button>
+  </div>
 
   <div class="ai-teacher-layout">
     <!-- ─── 左侧：对话列表 ─── -->
@@ -310,6 +314,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import MarkdownIt from 'markdown-it'
 import 'katex/dist/katex.min.css'
@@ -318,6 +323,11 @@ import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
 import { extractMathExpressions, restoreMathExpressions } from '@/utils/mathMarkdown'
 
 const API_BASE = '/api/student-v2'
+const router = useRouter()
+
+function openCanonicalCoach() {
+  void router.push({ name: 'StudentAiTeacher' })
+}
 
 interface SessionV2 {
   id: number; title: string; subject: string

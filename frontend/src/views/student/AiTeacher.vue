@@ -1,6 +1,6 @@
 <template>
 <div class="ai-teacher-page" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
-  <PageHeader title="老师对话" description="与AI老师进行学习交流" />
+  <PageHeader title="AI 学习教练" description="与 AI 老师进行学习交流" />
   <div class="ai-teacher-layout">
     <div class="conversation-sidebar">
       <div class="sidebar-header">
@@ -353,17 +353,11 @@ import { isLearningRoundReleased } from '@/config/learning-round-release'
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 const route = useRoute()
 const router = useRouter()
-const activeTaskId = computed(() => {
-  const value = Number(route.query.taskId)
-  return Number.isSafeInteger(value) && value > 0 ? value : undefined
-})
-
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
 const roundLessonRef = computed(() => {
   const canonical = route.query.lessonRef
   if (typeof canonical === 'string' && /^lesson:[1-9]\d*$/.test(canonical)) return canonical
-  const value = Number(route.query.lessonId)
-  return Number.isSafeInteger(value) && value > 0 ? `lesson:${value}` : undefined
+  return undefined
 })
 const learningRound = createLearningRoundResource(learningRoundApi)
 const roundState = learningRound.state
@@ -1313,7 +1307,7 @@ async function sendMessage(skipUserPush?: boolean) {
       method: 'POST',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds, ...(activeTaskId.value ? { taskId: activeTaskId.value } : {}) }),
+      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds }),
     });
 
     if (!response.ok || !response.body) {
@@ -1378,7 +1372,6 @@ async function sendMessage(skipUserPush?: boolean) {
         content,
         attachments,
         kbIds: sendingKbIds,
-        ...(activeTaskId.value ? { taskId: activeTaskId.value } : {}),
       });
       const msg = (res as any).data || {};
       sendingMessages[msgIdx].content = msg.content || '';
