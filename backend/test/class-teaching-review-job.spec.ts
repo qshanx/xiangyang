@@ -2,6 +2,7 @@ import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, before, test } from 'node:test'
 import { InMemoryClassTeachingReviewJobStore } from '../src/learning-core/periodic-summary/adapters/in-memory-class-teaching-review-job-store'
+import { PeriodicLearningSummaryPump } from '../src/learning-core/periodic-summary/adapters/nest/periodic-learning-summary-pump'
 import { ClassTeachingReviewJobHandler } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-job'
 import type { NormalizedClosedLearningPeriod } from '../src/learning-core/plan/public/v1/learning-plan.interface'
 
@@ -63,6 +64,31 @@ test('class review job persists one immutable input cut, replays same input, and
   assert.deepEqual((await store.history('class:9')).map(item => item.revision), [2, 1])
 })
 
+test('the sole PeriodicSummary pump drains a bounded set of pending class-review jobs', async () => {
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod() { return normalizedClosedRange() } },
+    { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { return { schemaVersion: 1 as const, rosterRevision: 'b'.repeat(64), sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
+    { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, effectAtClose: emptyEffectAtClose, snapshotVersion: 'e'.repeat(64) } } }, store,
+  )
+  const first = await handler.dispatch(command('pump-one'))
+  const second = await handler.dispatch(command('pump-two'))
+  await handler.recover(1)
+  assert.equal([await store.findJob('teacher:7', 'pump-one'), await store.findJob('teacher:7', 'pump-two')].filter(job => job?.status === 'completed').length, 1)
+  await handler.recover(1)
+  assert.equal((await store.findJob('teacher:7', 'pump-one'))?.status, 'completed')
+  assert.equal((await store.findJob('teacher:7', 'pump-two'))?.status, 'completed')
+  assert.notEqual(first.jobRef, second.jobRef)
+
+  await handler.dispatch(command('pump-three'))
+  const calls: string[] = []
+  const pump = new PeriodicLearningSummaryPump({ async recover() { calls.push('learner') } } as any, handler)
+  await (pump as any).drain()
+  assert.deepEqual(calls, ['learner'])
+  assert.equal((await store.findJob('teacher:7', 'pump-three'))?.status, 'completed')
+})
+
 test('class review job failure leaves no review half-product', async () => {
   const store = new InMemoryClassTeachingReviewJobStore()
   const handler = new ClassTeachingReviewJobHandler(
@@ -122,6 +148,7 @@ test('class review migration keeps additive identity FKs and state constraints',
 test('Prisma review leases own their clock inside each transaction', () => {
   const source = readFileSync('src/learning-core/periodic-summary/adapters/prisma-class-teaching-review-job-store.ts', 'utf8')
   assert.match(source, /SELECT transaction_timestamp\(\) AS now/)
+  assert.match(source, /status: 'pending', OR: \[\{ nextAttemptAt: null \}, \{ nextAttemptAt: \{ lte: now \} \}\]/)
   assert.match(source, /async claim\(input: \{ jobRef: string; owner: string \}\)/)
   assert.match(source, /async renew\(jobValue: ClassTeachingReviewJob\)/)
   assert.match(source, /async saveCheckpoint\(jobValue: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint\)/)

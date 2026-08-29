@@ -69,6 +69,7 @@ export type ImmutableClassTeachingReview = {
 export interface ClassTeachingReviewJobStore {
   findJob(teacherRef: string, idempotencyKey: string): Promise<ClassTeachingReviewJob | null>
   createJob(job: ClassTeachingReviewJob): Promise<void>
+  listRecoverable(limit: number): Promise<string[]>
   claim(input: { jobRef: string; owner: string }): Promise<ClassTeachingReviewJob | null>
   renew(job: ClassTeachingReviewJob): Promise<ClassTeachingReviewJob | null>
   saveCheckpoint(job: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint): Promise<ClassTeachingReviewJob>
@@ -147,6 +148,11 @@ export class ClassTeachingReviewJobHandler {
     } catch (error) {
       await this.store.fail(job, permanentFailure(error) ? 'permanent' : 'retry')
     }
+  }
+
+  /** Called only by the existing PeriodicSummary Pump; it never creates a second scheduler. */
+  async recover(limit = 20): Promise<void> {
+    for (const jobRef of await this.store.listRecoverable(limit)) await this.process(jobRef)
   }
 
   private async renew(job: ClassTeachingReviewJob): Promise<ClassTeachingReviewJob> {
