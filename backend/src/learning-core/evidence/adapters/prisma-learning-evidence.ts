@@ -142,6 +142,7 @@ export class PrismaLearningEvidenceAdapter implements LearningEvidence {
           ],
         } : {}),
         ...(query.idempotencyKey ? { idempotencyKey: query.idempotencyKey } : {}),
+        ...(query.evidenceRefs ? { id: { in: query.evidenceRefs.map(ref => this.readEvidenceId(ref)) } } : {}),
         ...(query.behaviorTypes ? { behaviorType: { in: query.behaviorTypes } } : {}),
         ...(query.sourceRef ? { sourceRef: query.sourceRef } : {}),
       },
