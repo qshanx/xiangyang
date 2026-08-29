@@ -133,18 +133,18 @@
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|
-| GET | `/account` | 无 body、空 query | 精确 `{ username, name, phone: string \| null, createdAt }`；存量非空不规范手机号照实只读 |
-| PATCH | `/account` | exact partial `{ name?: string, phone?: string }` | `name` trim 后为 1–100 字符；phone 必须为大陆 11 位；未知字段、空对象、数组/null 或畸形值拒绝。成功返回同一精确投影；有效 no-op 不写 User、不更新时间、不写成功审计 |
+| GET | `/account` | 无 body、空 query | 精确 `{ username, name, phone: string \| null, createdAt, accountStateVersion }`；存量非空不规范手机号照实只读 |
+| PATCH | `/account` | exact `{ name?: string, phone?: string, expectedAccountStateVersion }`，且至少提供一个资料字段与 1–100 字符 `Idempotency-Key` | `name` trim 后为 1–100 字符；phone 必须为大陆 11 位；未知字段、空对象、数组/null 或畸形值拒绝。仅更新当前 User 的变更字段，成功只返回 `{ accountStateVersion }`；有效 no-op 不写 User 或成功审计，但仍保存可重放回执 |
 | POST | `/account/password` | exact `{ oldPassword, newPassword }` | 新密码为 8–100 字符且至少包含字母、数字；成功只返回精确 `{ changed: true }`，不签发 Token |
 
-- PATCH 与改密的公开写边界均为 `unknown`，只有 `IdentitySelfAccount` 可运行时解码；Controller 不预读字段或使用 DTO transform。含 `id`、`userId` 或 `targetUserId` 的请求在 HTTP 边界拒绝且不调用 Module。
+- PATCH 与改密的公开写边界均为 `unknown`，只有 `IdentitySelfAccount` 可运行时解码；Controller 不预读字段或使用 DTO transform。含 `id`、`userId` 或 `targetUserId` 的请求在 HTTP 边界拒绝且不调用 Module。PATCH 和学生显示姓名使用同一不透明 `accountStateVersion`、`IdentityAccountMutationReceipt`、User 行锁顺序与审计事务；相同 key/输入重放持久结果，异输入或跨角色复用 key 为 409 `idempotency_conflict`，陈旧版本为 409 `account_version_conflict`。
 - Module 在短 PostgreSQL 事务内按 `User → parent UserRole` 锁序执行，且任一业务行锁前 `SET LOCAL lock_timeout = '1500ms'`。锁、死锁、序列化、密码/hash、User 或审计依赖故障不重试，返回 503 `account_unavailable`，不得留下部分 User/UserRole/AuditLog 写入。
 - 审计只允许三种 exact schema：资料成功 `self_account_profile_updated/{ changedFields }`，改密成功 `self_account_password_changed/{ passwordChanged: true }`，Module 拒绝 `self_account_request_rejected/{ reasonCode }`；固定 actor/target 为本人、`auditType=identity_self_account`、`targetType=user_account`，合法 IPv4/IPv6 才写 IP。姓名、手机号、密码、hash、tokenVersion、未知字段、原始 body 和 request/correlation metadata 一律省略。
 - 失败 envelope 的稳定语义为：认证无效 401 `auth_session_invalid`；认证依赖不可用 503 `auth_unavailable`；非 parent activeRole 403 `active_role_forbidden`；Module 请求无效 400 `account_invalid_request`；旧密码无效 401 `account_invalid_credentials`；角色/账号复核失败 403 `account_forbidden`；账户依赖或审计不可用 503 `account_unavailable`。稳定 message 分别为“登录状态已失效，请重新登录 / 认证服务暂不可用 / 当前角色无权访问 / 账户资料请求无效 / 账户凭据无效 / 当前角色无权管理账户 / 账户服务暂不可用”。
 
 ### 当前学生本人账户契约：`/api/student/account`
 
-仅接受 access Token 已确认 `activeRole=student` 的当前本人；无 body、无 query 或目标用户标识，响应 `Cache-Control: private, no-store`。`data` 严格为 `{ username, name, maskedPhone, accountStateVersion, capabilities, enrollment }`：`capabilities` 固定为显示名/改密可用、手机号/学籍不可编辑；`accountStateVersion` 为不透明版本串。`enrollment` 只可能是：
+仅接受 access Token 已确认 `activeRole=student` 的当前本人；无 body、无 query 或目标用户标识，响应 `Cache-Control: private, no-store`。`data` 严格为 `{ username, name, maskedPhone, createdAt, accountStateVersion, capabilities, enrollment }`：`createdAt` 是当前 User 注册时间的 ISO 字符串；`capabilities` 固定为显示名/改密可用、手机号/学籍不可编辑；`accountStateVersion` 为不透明版本串。`enrollment` 只可能是：
 
 - `available`：`gradeRef: "grade:<positive-id>" | null`、`gradeName`、`schoolName`、`enrollmentDate` 和不透明 `viewVersion`。档案存在但未分配年级时两个年级字段均为 null，不以默认年级代替。
 - `missing`：`student_profile_not_created` 与不透明 `viewVersion`。
@@ -157,7 +157,7 @@
 | GET | `/account` | 无 body、空 query | 当前学生的安全账户投影，响应 `Cache-Control: private, no-store`。 |
 | PATCH | `/account` | 严格 `{ schemaVersion: 1, displayName, expectedAccountStateVersion }`，必须传 1–100 字符 `Idempotency-Key` | 仅修改当前学生的 `User.name`。显示姓名 NFC 归一化并 trim 后为 1–100 个 Unicode 字符，且不含控制字符；不能修改 phone、grade、school、learningGoal 或其他资料。成功仅返回 `{ accountStateVersion }` 并 `private, no-store`。同 key 同输入重放持久结果，异输入为 409 `idempotency_conflict`；首次请求的账户版本陈旧为 409 `account_version_conflict`。无变化也持久化 replay 结果。|
 
-学生显示姓名写入按 `User → student UserRole` 锁序，在同一事务中先检查当前用户的幂等回执，再校验 `expectedAccountStateVersion`，只在有变化时更新 User 和写入脱敏 `self_account_profile_updated/{ changedFields:['name'] }` 审计；回执不保存姓名或原始 body，仅保存命令种类、指纹、处置、结果版本和 30 天过期时间。此 CAS/幂等保证只覆盖学生 canonical 写端；既有 parent 资料写端尚未升级到相同协议。
+学生显示姓名写入按 `User → student UserRole` 锁序，在同一事务中先检查当前用户的幂等回执，再校验 `expectedAccountStateVersion`，只在有变化时更新 User 和写入脱敏 `self_account_profile_updated/{ changedFields:['name'] }` 审计；回执不保存姓名或原始 body，仅保存命令种类、指纹、处置、结果版本和 30 天过期时间。家长资料 PATCH 复用同一版本与回执表，但按 `User → parent UserRole` 锁序复核当前 parent 角色；因此共享账户的一端更新后，另一端持旧版本的资料写入必然冲突。
 
 | Method | Path | 请求 | `data` payload / 语义 |
 |---|---|---|---|

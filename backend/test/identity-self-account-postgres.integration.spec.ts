@@ -68,6 +68,7 @@ async function createParentAccount(prisma: PrismaClient, suffix: string): Promis
 
 async function deleteParentAccount(prisma: PrismaClient, account: TestAccount) {
   await prisma.auditLog.deleteMany({ where: { OR: [{ userId: account.userId }, { userId: account.operatorId }] } })
+  await prisma.identityAccountMutationReceipt.deleteMany({ where: { userId: account.userId } })
   await prisma.userRole.deleteMany({ where: { userId: account.userId } })
   await prisma.parentProfile.deleteMany({ where: { userId: account.userId } })
   await prisma.user.deleteMany({ where: { id: { in: [account.userId, account.operatorId] } } })
@@ -96,6 +97,7 @@ function prismaWithAuditGate(prisma: PrismaClient, started: ReturnType<typeof de
       $executeRawUnsafe: tx.$executeRawUnsafe.bind(tx),
       $queryRawUnsafe: tx.$queryRawUnsafe.bind(tx),
       user: tx.user,
+      identityAccountMutationReceipt: tx.identityAccountMutationReceipt,
       auditLog: {
         create: async (args: any) => {
           started.resolve()
@@ -114,9 +116,20 @@ function prismaWithFailingAudit(prisma: PrismaClient) {
       $executeRawUnsafe: tx.$executeRawUnsafe.bind(tx),
       $queryRawUnsafe: tx.$queryRawUnsafe.bind(tx),
       user: tx.user,
+      identityAccountMutationReceipt: tx.identityAccountMutationReceipt,
       auditLog: { create: async () => { throw new Error('audit unavailable') } },
     })),
   }
+}
+
+async function updateParentProfile(
+  service: IdentitySelfAccountService,
+  actor: { userId: number; activeRole: 'parent' },
+  fields: Record<string, unknown>,
+  idempotencyKey: string,
+) {
+  const account = await service.readSelfAccount(actor, { ipAddress: '127.0.0.1' })
+  return service.updateSelfProfile(actor, { ...fields, expectedAccountStateVersion: account.accountStateVersion }, idempotencyKey, { ipAddress: '127.0.0.1' })
 }
 
 function assertUnavailable(error: unknown, source: 'self' | 'roles') {
@@ -136,6 +149,9 @@ async function assertLockTimeout(
   target: LockTarget,
   source: 'profile' | 'password' | 'roles',
 ) {
+  const service = new IdentitySelfAccountService(prisma)
+  const actor = { userId: account.userId, activeRole: 'parent' as const }
+  const accountView = await service.readSelfAccount(actor, { ipAddress: '127.0.0.1' })
   const locker = await holdRowLock(lockPrisma, target, account.userId)
   const before = await prisma.user.findUniqueOrThrow({ where: { id: account.userId } })
   const auditCount = await prisma.auditLog.count({ where: { OR: [{ userId: account.userId }, { userId: account.operatorId }] } })
@@ -144,9 +160,10 @@ async function assertLockTimeout(
     let result: unknown
     try {
       if (source === 'profile') {
-        result = await settleWithin(new IdentitySelfAccountService(prisma).updateSelfProfile(
-          { userId: account.userId, activeRole: 'parent' },
-          { name: '不应写入' },
+        result = await settleWithin(service.updateSelfProfile(
+          actor,
+          { name: '不应写入', expectedAccountStateVersion: accountView.accountStateVersion },
+          `profile-lock-${target}`,
           { ipAddress: '127.0.0.1' },
         ))
       } else if (source === 'password') {
@@ -224,7 +241,7 @@ test('opt-in dedicated PostgreSQL rejects an account command after committed par
     await prisma.userRole.deleteMany({ where: { userId: account.userId } })
     await assert.rejects(
       new IdentitySelfAccountService(prisma).updateSelfProfile(
-        { userId: account.userId, activeRole: 'parent' }, { name: '不应写入' }, { ipAddress: '127.0.0.1' },
+        { userId: account.userId, activeRole: 'parent' }, { name: '不应写入', expectedAccountStateVersion: 'A'.repeat(43) }, 'revoked-parent-profile', { ipAddress: '127.0.0.1' },
       ),
       (error: unknown) => error instanceof SelfAccountError && error.code === 'account_forbidden',
     )
@@ -251,6 +268,7 @@ test('opt-in dedicated PostgreSQL lets an account command holding User and UserR
       $executeRawUnsafe: tx.$executeRawUnsafe.bind(tx),
       $queryRawUnsafe: tx.$queryRawUnsafe.bind(tx),
       user: tx.user,
+      identityAccountMutationReceipt: tx.identityAccountMutationReceipt,
       auditLog: {
         create: async (args: any) => {
           auditStarted.resolve()
@@ -261,8 +279,10 @@ test('opt-in dedicated PostgreSQL lets an account command holding User and UserR
     })),
   }
   try {
+    const actor = { userId: account.userId, activeRole: 'parent' as const }
+    const expected = await new IdentitySelfAccountService(prisma).readSelfAccount(actor, { ipAddress: '127.0.0.1' })
     const command = new IdentitySelfAccountService(instrumentedPrisma as any).updateSelfProfile(
-      { userId: account.userId, activeRole: 'parent' }, { name: '先完成' }, { ipAddress: '127.0.0.1' },
+      actor, { name: '先完成', expectedAccountStateVersion: expected.accountStateVersion }, 'role-revocation-profile', { ipAddress: '127.0.0.1' },
     )
     await auditStarted.promise
     let revocationSettled = false
@@ -304,21 +324,21 @@ test('opt-in dedicated PostgreSQL serializes same-field, cross-field and profile
 
   try {
     await runWithFirstAuditHeld(
-      held => held.updateSelfProfile(actor, { name: '同字段先写' }, audit),
-      () => service.updateSelfProfile(actor, { name: '同字段后写' }, audit),
+      held => updateParentProfile(held, actor, { name: '同字段先写' }, 'same-field-first'),
+      () => updateParentProfile(service, actor, { name: '同字段后写' }, 'same-field-second'),
     )
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: account.userId } })).name, '同字段后写')
 
     await runWithFirstAuditHeld(
-      held => held.updateSelfProfile(actor, { name: '跨字段姓名' }, audit),
-      () => service.updateSelfProfile(actor, { phone: '13900139000' }, audit),
+      held => updateParentProfile(held, actor, { name: '跨字段姓名' }, 'cross-field-name'),
+      () => updateParentProfile(service, actor, { phone: '13900139000' }, 'cross-field-phone'),
     )
     const crossField = await prisma.user.findUniqueOrThrow({ where: { id: account.userId } })
     assert.equal(crossField.name, '跨字段姓名')
     assert.equal(crossField.phone, '13900139000')
 
     await runWithFirstAuditHeld(
-      held => held.updateSelfProfile(actor, { name: '资料改密并行' }, audit),
+      held => updateParentProfile(held, actor, { name: '资料改密并行' }, 'profile-password'),
       () => service.changeSelfPassword(actor, { oldPassword: 'Current123', newPassword: 'Changed123' }, audit),
     )
     const profileAndPassword = await prisma.user.findUniqueOrThrow({ where: { id: account.userId } })
@@ -339,8 +359,8 @@ test('opt-in dedicated PostgreSQL rolls back successful writes when audit fails 
   const audit = { ipAddress: '127.0.0.1' }
   try {
     for (const command of [
-      () => service.updateSelfProfile(actor, { name: '不得提交' }, audit),
-      () => service.updateSelfProfile(actor, { unexpected: 'secret' }, audit),
+      () => updateParentProfile(service, actor, { name: '不得提交' }, 'audit-failure-profile'),
+      () => service.updateSelfProfile(actor, { unexpected: 'secret' }, 'audit-failure-invalid', audit),
     ]) {
       await assert.rejects(
         command(),
@@ -361,11 +381,7 @@ test('opt-in dedicated PostgreSQL keeps two parent actors isolated while a share
   const second = await createParentAccount(prisma, `${process.pid}-${Date.now()}-b`)
   const service = new IdentitySelfAccountService(prisma)
   try {
-    await service.updateSelfProfile(
-      { userId: first.userId, activeRole: 'parent' },
-      { name: '只改第一账号' },
-      { ipAddress: '127.0.0.1' },
-    )
+    await updateParentProfile(service, { userId: first.userId, activeRole: 'parent' }, { name: '只改第一账号' }, 'isolated-parent-profile')
     const firstView = await service.readSelfAccount(
       { userId: first.userId, activeRole: 'parent' },
       { ipAddress: '127.0.0.1' },

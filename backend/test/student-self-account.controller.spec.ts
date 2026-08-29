@@ -7,6 +7,7 @@ test('student account GET returns the student-only safe self projection', async 
     username: 'student1',
     name: '小明',
     maskedPhone: '138****8000',
+    createdAt: '2026-08-01T00:00:00.000Z',
     accountStateVersion: 'A'.repeat(43),
     capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
     enrollment: { status: 'available' as const, gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: null, viewVersion: 'B'.repeat(43) },

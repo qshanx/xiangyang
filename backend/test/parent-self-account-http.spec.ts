@@ -18,7 +18,7 @@ import { ParentTaskSummaryController } from '../src/parent/parent-task-summary.c
 
 type HttpResult = { status: number; body: Record<string, any> }
 
-function requestJson(url: string, options: { method?: string; token?: string; body?: unknown } = {}): Promise<HttpResult> {
+function requestJson(url: string, options: { method?: string; token?: string; idempotencyKey?: string; body?: unknown } = {}): Promise<HttpResult> {
   const target = new URL(url)
   const serialized = options.body === undefined ? undefined : JSON.stringify(options.body)
   return new Promise((resolve, reject) => {
@@ -29,6 +29,7 @@ function requestJson(url: string, options: { method?: string; token?: string; bo
       method: options.method ?? 'GET',
       headers: {
         ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+        ...(options.idempotencyKey ? { 'idempotency-key': options.idempotencyKey } : {}),
         ...(serialized === undefined ? {} : {
           'content-type': 'application/json',
           'content-length': Buffer.byteLength(serialized),
@@ -59,7 +60,7 @@ test('parent self-account HTTP rejects GET bodies and target-account identifiers
   let accountCalls = 0
   let legacyRouteCalls = 0
   const receivedPayloads: unknown[] = []
-  const accountView = { username: 'parent1', name: '家长', phone: null, createdAt: '2026-08-28T00:00:00.000Z' }
+  const accountView = { username: 'parent1', name: '家长', phone: null, createdAt: '2026-08-28T00:00:00.000Z', accountStateVersion: 'A'.repeat(43) }
   const accounts: IdentitySelfAccount = {
     readSelfAccount: async () => {
       accountCalls += 1
@@ -67,15 +68,33 @@ test('parent self-account HTTP rejects GET bodies and target-account identifiers
     },
     readStudentSelfAccount: async () => {
       accountCalls += 1
-      return { username: 'student2', name: '测试学生', maskedPhone: null, enrollment: { status: 'missing' as const } }
+      return {
+        username: 'student2',
+        name: '测试学生',
+        maskedPhone: null,
+        createdAt: '2026-08-28T00:00:00.000Z',
+        accountStateVersion: 'C'.repeat(43),
+        capabilities: {
+          canEditDisplayName: true,
+          canChangePassword: true,
+          canEditPhone: false,
+          canEditEnrollment: false,
+        },
+        enrollment: {
+          status: 'missing' as const,
+          messageCode: 'student_profile_not_created' as const,
+          viewVersion: 'D'.repeat(43),
+        },
+      }
     },
-    updateSelfProfile: async (_actor, payload) => {
+    updateSelfProfile: async (_actor, payload, idempotencyKey) => {
       accountCalls += 1
       receivedPayloads.push(payload)
+      assert.equal(idempotencyKey, 'parent-update-1')
       if (payload && typeof payload === 'object' && Object.prototype.hasOwnProperty.call(payload, 'nickname')) {
         throw new SelfAccountError('account_invalid_request', 'unknown_field')
       }
-      return accountView
+      return { accountStateVersion: 'B'.repeat(43) }
     },
     changeSelfPassword: async () => {
       accountCalls += 1
@@ -166,18 +185,18 @@ test('parent self-account HTTP rejects GET bodies and target-account identifiers
     assert.deepEqual(successfulRead.body.data, accountView)
 
     const successfulUpdate = await requestJson(`${root}/parent/account`, {
-      method: 'PATCH', token: parentToken, body: { name: '新家长' },
+      method: 'PATCH', token: parentToken, idempotencyKey: 'parent-update-1', body: { name: '新家长', expectedAccountStateVersion: 'A'.repeat(43) },
     })
     assert.equal(successfulUpdate.status, 200)
-    assert.deepEqual(successfulUpdate.body.data, accountView)
-    assert.deepEqual(receivedPayloads.at(-1), { name: '新家长' })
+    assert.deepEqual(successfulUpdate.body.data, { accountStateVersion: 'B'.repeat(43) })
+    assert.deepEqual(receivedPayloads.at(-1), { name: '新家长', expectedAccountStateVersion: 'A'.repeat(43) })
 
     const unknownField = await requestJson(`${root}/parent/account`, {
-      method: 'PATCH', token: parentToken, body: { nickname: '普通未知字段' },
+      method: 'PATCH', token: parentToken, idempotencyKey: 'parent-update-1', body: { nickname: '普通未知字段', expectedAccountStateVersion: 'A'.repeat(43) },
     })
     assert.equal(unknownField.status, 400)
     assert.equal(unknownField.body.errorCode, 'account_invalid_request')
-    assert.deepEqual(receivedPayloads.at(-1), { nickname: '普通未知字段' })
+    assert.deepEqual(receivedPayloads.at(-1), { nickname: '普通未知字段', expectedAccountStateVersion: 'A'.repeat(43) })
 
     const callsBeforeGuards = accountCalls
     const unauthorized = await requestJson(`${root}/parent/account`)

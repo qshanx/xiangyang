@@ -82,12 +82,17 @@ function createPrisma(options: { authorized?: boolean; password?: string; status
   }
 }
 
+async function parentProfilePayload(service: IdentitySelfAccountService, fields: Record<string, unknown>) {
+  const account = await service.readSelfAccount(actor, audit)
+  return { ...fields, expectedAccountStateVersion: account.accountStateVersion }
+}
+
 test('IdentitySelfAccount exposes unknown write boundaries and audits a rejected exact-record payload without values', async () => {
   const prisma = createPrisma()
   const service = new IdentitySelfAccountService(prisma as any)
 
   await assert.rejects(
-    service.updateSelfProfile(actor, { name: '新姓名', unexpected: 'secret' }, audit),
+    service.updateSelfProfile(actor, { name: '新姓名', unexpected: 'secret' }, 'parent-invalid-unknown', audit),
     (error: unknown) => error instanceof SelfAccountError && error.code === 'account_invalid_request',
   )
 
@@ -112,7 +117,7 @@ test('revoked parent payload rejection is audited as account_forbidden after the
   const service = new IdentitySelfAccountService(prisma as any)
 
   await assert.rejects(
-    service.updateSelfProfile(actor, { unexpected: 'secret' }, audit),
+    service.updateSelfProfile(actor, { unexpected: 'secret' }, 'parent-revoked-invalid', audit),
     (error: unknown) => error instanceof SelfAccountError && error.code === 'account_forbidden',
   )
 
@@ -125,7 +130,7 @@ test('profile update writes only changed safe fields and emits the exact redacte
   const prisma = createPrisma()
   const service = new IdentitySelfAccountService(prisma as any)
 
-  const result = await service.updateSelfProfile(actor, { name: '  新姓名  ', phone: '13800138000' }, audit)
+  const result = await service.updateSelfProfile(actor, await parentProfilePayload(service, { name: '  新姓名  ', phone: '13800138000' }), 'parent-profile-update', audit)
 
   assert.deepEqual(prisma.writes, [{ name: '新姓名', phone: '13800138000' }])
   assert.deepEqual(prisma.audits, [{
@@ -139,17 +144,51 @@ test('profile update writes only changed safe fields and emits the exact redacte
     ipAddress: '127.0.0.1',
     isSuspicious: 0,
   }])
-  assert.deepEqual(result, { username: 'shared-user', name: '新姓名', phone: '13800138000', createdAt: '2026-08-01T00:00:00.000Z' })
+  assert.match(result.accountStateVersion, /^[A-Za-z0-9_-]{43}$/)
+  assert.equal(prisma.receipts.length, 1)
+  assert.equal(prisma.receipts[0].commandType, 'parent_profile_v1')
+  assert.equal(prisma.receipts[0].fingerprint.includes('新姓名'), false)
 })
 
 test('valid profile no-op does not write User or fabricate a successful audit', async () => {
   const prisma = createPrisma()
   const service = new IdentitySelfAccountService(prisma as any)
 
-  await service.updateSelfProfile(actor, { name: '原姓名' }, audit)
+  const payload = await parentProfilePayload(service, { name: '原姓名' })
+  const result = await service.updateSelfProfile(actor, payload, 'parent-profile-noop', audit)
+  const replay = await service.updateSelfProfile(actor, payload, 'parent-profile-noop', audit)
 
   assert.deepEqual(prisma.writes, [])
   assert.deepEqual(prisma.audits, [])
+  assert.equal(prisma.receipts.length, 1)
+  assert.deepEqual(replay, result)
+})
+
+test('parent profile writes share the student account version and receipt conflict boundary', async () => {
+  const prisma = createPrisma()
+  const service = new IdentitySelfAccountService(prisma as any)
+  const initial = await service.readSelfAccount(actor, audit)
+  const parentPayload = { name: '家长已更新', expectedAccountStateVersion: initial.accountStateVersion }
+
+  const outcome = await service.updateSelfProfile(actor, parentPayload, 'shared-account-parent-update', audit)
+
+  await assert.rejects(
+    service.updateSelfProfile(actor, { phone: '13900139000', expectedAccountStateVersion: initial.accountStateVersion }, 'shared-account-parent-update', audit),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'idempotency_conflict',
+  )
+  await assert.rejects(
+    service.updateStudentDisplayName(
+      { userId: actor.userId, activeRole: 'student' },
+      { schemaVersion: 1, displayName: '学生陈旧提交', expectedAccountStateVersion: initial.accountStateVersion },
+      'shared-account-student-update',
+      audit,
+    ),
+    (error: unknown) => error instanceof SelfAccountError && error.code === 'account_version_conflict',
+  )
+
+  assert.notEqual(outcome.accountStateVersion, initial.accountStateVersion)
+  assert.equal(prisma.receipts.length, 1)
+  assert.equal(prisma.receipts[0].commandType, 'parent_profile_v1')
 })
 
 test('password change increments only password/tokenVersion and emits the exact redacted audit schema', async () => {
@@ -254,6 +293,19 @@ test('student display-name controller requires idempotency and maps canonical co
   )
 })
 
+test('parent profile controller requires idempotency and maps shared CAS conflicts', async () => {
+  const request = { user: { id: actor.userId }, ip: '127.0.0.1' }
+  const controller = new ParentSelfAccountController({
+    updateSelfProfile: async () => { throw new SelfAccountError('account_version_conflict') },
+  } as any)
+
+  assert.throws(() => controller.update(request, {}, undefined, { name: '新姓名', expectedAccountStateVersion: 'A'.repeat(43) }))
+  await assert.rejects(
+    controller.update(request, {}, 'parent-controller-cas', { name: '新姓名', expectedAccountStateVersion: 'A'.repeat(43) }),
+    (error: unknown) => error instanceof Error && (error as any).getStatus() === 409 && (error as any).getResponse().code === 'account_version_conflict',
+  )
+})
+
 test('canonical and legacy student password routes delegate to the same Identity writer', async () => {
   const calls: Array<{ actor: unknown; payload: unknown; audit: unknown }> = []
   const accounts = {
@@ -324,7 +376,7 @@ test('successful profile data rolls back when its audit cannot commit', async ()
   const service = new IdentitySelfAccountService(prisma as any)
 
   await assert.rejects(
-    service.updateSelfProfile(actor, { name: '不得部分提交' }, audit),
+    service.updateSelfProfile(actor, await parentProfilePayload(service, { name: '不得部分提交' }), 'parent-audit-failure', audit),
     (error: unknown) => error instanceof SelfAccountError && error.code === 'account_unavailable',
   )
   assert.deepEqual(prisma.writes, [])
@@ -336,7 +388,7 @@ test('rejection audit failure maps to account_unavailable instead of returning a
   const service = new IdentitySelfAccountService(prisma as any)
 
   await assert.rejects(
-    service.updateSelfProfile(actor, { unexpected: 'secret' }, audit),
+    service.updateSelfProfile(actor, { unexpected: 'secret' }, 'parent-rejection-audit-failure', audit),
     (error: unknown) => error instanceof SelfAccountError && error.code === 'account_unavailable',
   )
   assert.deepEqual(prisma.writes, [])
@@ -378,6 +430,7 @@ test('student account projection exposes only canonical enrollment refs, version
   assert.deepEqual(result.enrollment, {
     status: 'available', gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: '2025-09-01T00:00:00.000Z', viewVersion: result.enrollment.viewVersion,
   })
+  assert.equal(result.createdAt, '2026-08-01T00:00:00.000Z')
   assert.equal(result.accountStateVersion, 'H748L8H7xuSYbZg8ixqDBQAtcFStJjbJOt4Q_7ciHlE')
   assert.match(result.enrollment.viewVersion, /^[A-Za-z0-9_-]{43}$/)
   assert.deepEqual(result.capabilities, { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false })
@@ -433,7 +486,7 @@ test('HTTP boundary refuses target-account references before the self-account mo
   } as any)
   const req = { user: { id: actor.userId }, ip: '127.0.0.1' }
 
-  assert.throws(() => controller.update(req, {}, { userId: 8 }))
+  assert.throws(() => controller.update(req, {}, 'target-reject', { userId: 8 }))
   assert.throws(() => controller.password(req, { id: '8' }, { oldPassword: 'Test1234', newPassword: 'Test12345' }))
   assert.equal(calls, 0)
 })

@@ -235,27 +235,17 @@ export function getWrongQuestions() {
   return request.get('/student/wrong-questions')
 }
 
-// ─── Profile ───
-export function getStudentAccount() {
-  return request.get('/student/account')
+// ─── Canonical self account ───
+export function getStudentAccount(signal?: AbortSignal) {
+  return request.get('/student/account', { signal })
 }
 
-export function getStudentProfile() {
-  return request.get('/student/profile')
+export function updateStudentDisplayName(input: { schemaVersion: 1; displayName: string; expectedAccountStateVersion: string }, idempotencyKey: string, signal: AbortSignal) {
+  return request.patch('/student/account', input, { signal, headers: { 'Idempotency-Key': idempotencyKey } })
 }
 
-export function updateStudentProfile(data: any) {
-  return request.patch('/student/profile', data)
-}
-
-// ─── Grades ───
-export function getGrades() {
-  return request.get('/student/grades')
-}
-
-// ─── Change Password ───
-export function changePassword(data: { oldPassword: string; newPassword: string }) {
-  return request.post('/student/change-password', data)
+export function changeStudentAccountPassword(input: { schemaVersion: 1; oldPassword: string; newPassword: string }, signal: AbortSignal) {
+  return request.post('/student/account/password', input, { signal })
 }
 
 export function getPeriodicSummaryNotifications() {

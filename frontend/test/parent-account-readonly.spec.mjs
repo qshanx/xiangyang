@@ -3,15 +3,16 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createParentSelfAccountResource, decodeParentSelfAccount } from '../src/modules/parent-self-account.ts'
 
-const account = { username: 'guardian_account', name: '王家长', phone: '13800138000', createdAt: '2026-08-01T08:00:00.000Z' }
+const account = { username: 'guardian_account', name: '王家长', phone: '13800138000', createdAt: '2026-08-01T08:00:00.000Z', accountStateVersion: 'A'.repeat(43) }
 
 test('家长账户仅解码本人安全账户投影', async () => {
-  assert.deepEqual(decodeParentSelfAccount({ data: account }), { name: account.name, phone: account.phone, createdAt: account.createdAt })
+  assert.deepEqual(decodeParentSelfAccount({ data: account }), { name: account.name, phone: account.phone, createdAt: account.createdAt, accountStateVersion: account.accountStateVersion })
   assert.throws(() => decodeParentSelfAccount({ data: { ...account, userId: 8 } }))
   assert.throws(() => decodeParentSelfAccount({ data: { ...account, createdAt: '2026-08-01' } }))
+  assert.throws(() => decodeParentSelfAccount({ data: { ...account, accountStateVersion: 'invalid' } }))
   const resource = createParentSelfAccountResource(async () => ({ data: account }))
   resource.refresh(); await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(resource.state.value, { status: 'loaded', account: { name: account.name, phone: account.phone, createdAt: account.createdAt } })
+  assert.deepEqual(resource.state.value, { status: 'loaded', account: { name: account.name, phone: account.phone, createdAt: account.createdAt, accountStateVersion: account.accountStateVersion } })
   resource.dispose()
 })
 

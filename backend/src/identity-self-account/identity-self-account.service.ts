@@ -8,6 +8,7 @@ import type {
   PasswordChanged,
   SelfAccountActor,
   SelfAccountAuditContext,
+  SelfProfileChanged,
   SelfAccountView,
   StudentSelfAccountActor,
   StudentDisplayNameChanged,
@@ -17,7 +18,7 @@ import type {
 type RejectionReason =
   | 'invalid_payload' | 'unknown_field' | 'empty_patch' | 'invalid_name'
   | 'invalid_phone' | 'invalid_password' | 'invalid_credentials' | 'account_forbidden'
-type ProfileCommand = { name?: string; phone?: string }
+type ProfileCommand = { name?: string; phone?: string; expectedAccountStateVersion: string }
 type PasswordCommand = { oldPassword: string; newPassword: string }
 type StudentDisplayNameCommand = { displayName: string; expectedAccountStateVersion: string }
 
@@ -72,9 +73,12 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     }
   }
 
-  async updateSelfProfile(actor: SelfAccountActor, payload: unknown, audit: SelfAccountAuditContext): Promise<SelfAccountView> {
+  async updateSelfProfile(actor: SelfAccountActor, payload: unknown, idempotencyKey: string, audit: SelfAccountAuditContext): Promise<SelfProfileChanged> {
     this.requireActor(actor)
+    this.requireIdempotencyKey(idempotencyKey)
     const command = await this.decodeWithRejectionAudit<ProfileCommand>(actor, payload, audit, this.decodeProfile.bind(this), tx => this.lockAuthorizedUser(tx, actor))
+    const fingerprint = this.parentProfileFingerprint(command)
+    const now = new Date()
     try {
       const result = await this.prisma.$transaction(async (tx: any) => {
         const user = await this.lockAuthorizedUser(tx, actor)
@@ -82,20 +86,45 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
           await this.writeAudit(tx, actor.userId, audit, 'self_account_request_rejected', { reasonCode: 'account_forbidden' })
           return { kind: 'forbidden' as const }
         }
-        const data: ProfileCommand = {}
+        const existing = await tx.identityAccountMutationReceipt.findUnique({
+          where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } },
+        })
+        if (existing && existing.expiresAt > now) {
+          if (existing.commandType !== 'parent_profile_v1' || existing.fingerprint !== fingerprint) return { kind: 'idempotency_conflict' as const }
+          return { kind: 'ok' as const, accountStateVersion: existing.resultStateVersion }
+        }
+        if (existing) await tx.identityAccountMutationReceipt.delete({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } })
+        const currentStateVersion = this.accountStateVersion(user.id, user.updatedAt)
+        if (command.expectedAccountStateVersion !== currentStateVersion) return { kind: 'account_version_conflict' as const }
+        const data: Pick<ProfileCommand, 'name' | 'phone'> = {}
         if (command.name !== undefined && command.name !== user.name) data.name = command.name
         if (command.phone !== undefined && command.phone !== user.phone) data.phone = command.phone
-        if (!Object.keys(data).length) return { kind: 'ok' as const, value: this.toView(user) }
-        const updated = await tx.user.update({
-          where: { id: actor.userId },
-          data,
-          select: { username: true, name: true, phone: true, createdAt: true },
+        const updated = Object.keys(data).length
+          ? await tx.user.update({
+              where: { id: actor.userId },
+              data,
+              select: { id: true, updatedAt: true },
+            })
+          : { id: user.id, updatedAt: user.updatedAt }
+        const accountStateVersion = this.accountStateVersion(updated.id, updated.updatedAt)
+        if (Object.keys(data).length) await this.writeAudit(tx, actor.userId, audit, 'self_account_profile_updated', { changedFields: ['name', 'phone'].filter(field => field in data) })
+        await tx.identityAccountMutationReceipt.create({
+          data: {
+            userId: actor.userId,
+            idempotencyKey,
+            commandType: 'parent_profile_v1',
+            fingerprint,
+            disposition: Object.keys(data).length ? 'updated' : 'noop',
+            resultStateVersion: accountStateVersion,
+            expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+          },
         })
-        await this.writeAudit(tx, actor.userId, audit, 'self_account_profile_updated', { changedFields: ['name', 'phone'].filter(field => field in data) })
-        return { kind: 'ok' as const, value: this.toView(updated) }
+        return { kind: 'ok' as const, accountStateVersion }
       })
       if (result.kind === 'forbidden') throw new SelfAccountError('account_forbidden', 'account_forbidden')
-      return result.value
+      if (result.kind === 'account_version_conflict') throw new SelfAccountError('account_version_conflict')
+      if (result.kind === 'idempotency_conflict') throw new SelfAccountError('idempotency_conflict')
+      return { accountStateVersion: result.accountStateVersion }
     } catch (error) {
       this.rethrowKnown(error)
       throw new SelfAccountError('account_unavailable')
@@ -187,13 +216,13 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
           return { kind: 'ok' as const, accountStateVersion: existing.resultStateVersion }
         }
         if (existing) await tx.identityAccountMutationReceipt.delete({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } })
-        const currentStateVersion = this.studentAccountStateVersion(user.id, user.updatedAt)
+        const currentStateVersion = this.accountStateVersion(user.id, user.updatedAt)
         if (command.expectedAccountStateVersion !== currentStateVersion) return { kind: 'account_version_conflict' as const }
         const changed = command.displayName !== user.name
         const updated = changed
           ? await tx.user.update({ where: { id: actor.userId }, data: { name: command.displayName }, select: { id: true, updatedAt: true } })
           : { id: user.id, updatedAt: user.updatedAt }
-        const accountStateVersion = this.studentAccountStateVersion(updated.id, updated.updatedAt)
+        const accountStateVersion = this.accountStateVersion(updated.id, updated.updatedAt)
         if (changed) await this.writeAudit(tx, actor.userId, audit, 'self_account_profile_updated', { changedFields: ['name'] })
         await tx.identityAccountMutationReceipt.create({
           data: {
@@ -248,9 +277,10 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
   private decodeProfile(payload: unknown): ProfileCommand {
     const record = this.exactRecord(payload)
     const keys = Object.keys(record)
-    if (keys.some(key => key !== 'name' && key !== 'phone')) this.reject('unknown_field')
-    if (!keys.length) this.reject('empty_patch')
-    const command: ProfileCommand = {}
+    if (keys.some(key => key !== 'name' && key !== 'phone' && key !== 'expectedAccountStateVersion')) this.reject('unknown_field')
+    if (!('expectedAccountStateVersion' in record) || typeof record.expectedAccountStateVersion !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(record.expectedAccountStateVersion)) this.reject('invalid_payload')
+    if (keys.length === 1) this.reject('empty_patch')
+    const command: ProfileCommand = { expectedAccountStateVersion: record.expectedAccountStateVersion }
     if ('name' in record) {
       if (typeof record.name !== 'string') this.reject('invalid_name')
       const name = record.name.trim()
@@ -324,6 +354,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
         phone: true,
         password: true,
         status: true,
+        createdAt: true,
         updatedAt: true,
         studentProfile: {
           select: {
@@ -357,8 +388,8 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     })
   }
 
-  private toView(user: { username: string; name: string; phone: string | null; createdAt: Date }): SelfAccountView {
-    return { username: user.username, name: user.name, phone: user.phone, createdAt: user.createdAt.toISOString() }
+  private toView(user: { id: number; username: string; name: string; phone: string | null; createdAt: Date; updatedAt: Date }): SelfAccountView {
+    return { username: user.username, name: user.name, phone: user.phone, createdAt: user.createdAt.toISOString(), accountStateVersion: this.accountStateVersion(user.id, user.updatedAt) }
   }
 
   private toStudentView(user: {
@@ -366,6 +397,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
     username: string
     name: string
     phone: string | null
+    createdAt: Date
     updatedAt: Date
     studentProfile: {
       id: number
@@ -406,7 +438,8 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       username: user.username,
       name: user.name,
       maskedPhone: this.maskPhone(user.phone),
-      accountStateVersion: this.studentAccountStateVersion(user.id, user.updatedAt),
+      createdAt: user.createdAt.toISOString(),
+      accountStateVersion: this.accountStateVersion(user.id, user.updatedAt),
       capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
       enrollment,
     }
@@ -418,7 +451,7 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
       .join('')
     return createHash('sha256').update(payload, 'utf8').digest('base64url')
   }
-  private studentAccountStateVersion(userId: number, updatedAt: Date): string {
+  private accountStateVersion(userId: number, updatedAt: Date): string {
     return createHash('sha256')
       .update(`student-account:v1\0${userId}\0${updatedAt.toISOString()}`, 'utf8')
       .digest('base64url')
@@ -426,6 +459,20 @@ export class IdentitySelfAccountService implements IdentitySelfAccount {
   private studentDisplayNameFingerprint(command: StudentDisplayNameCommand): string {
     return createHash('sha256')
       .update(`student-display-name:v1\0${command.displayName}\0${command.expectedAccountStateVersion}`, 'utf8')
+      .digest('hex')
+  }
+  private parentProfileFingerprint(command: ProfileCommand): string {
+    const parts = [
+      'parent-profile:v1',
+      'active-role', 'parent',
+      'expected-account-state-version', command.expectedAccountStateVersion,
+      'has-name', command.name === undefined ? '0' : '1',
+      'name', command.name ?? '',
+      'has-phone', command.phone === undefined ? '0' : '1',
+      'phone', command.phone ?? '',
+    ]
+    return createHash('sha256')
+      .update(parts.map(part => `${Buffer.byteLength(part, 'utf8')}:${part}`).join(''), 'utf8')
       .digest('hex')
   }
 
