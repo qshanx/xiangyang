@@ -50,6 +50,7 @@ import { QUESTION_SELECTION_GRADER, type QuestionSelectionGrader } from '../lear
 import { PAPER_QUESTION_SELECTION_OWNER, type PaperQuestionSelectionOwner } from '../learning-core/content/implementation/paper-question-selection-owner'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
 import { LearningRoundHandler } from '../learning-core/round/implementation/learning-round-handler'
+import { PrismaLearningRoundStreamJournal } from '../learning-core/round/implementation/learning-round-stream-journal'
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
@@ -193,6 +194,7 @@ import { INTERVENTION, LEARNING_UNIT, LearningCoreError, QUESTION_SUPPLY, type I
             },
           ),
           learningRound,
+          new PrismaLearningRoundStreamJournal(prisma as any),
         )
       },
       inject: [

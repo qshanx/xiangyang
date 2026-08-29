@@ -54,6 +54,8 @@ import type { SpacedRetestHandler } from './spaced-retest-handler'
 import type { SpacedRetestQuestionReader } from './ports'
 import type { ReinforcementPracticeHandler } from './reinforcement-practice-handler'
 import type { TaskLearningContextResolver } from './task-learning-context-resolver'
+import type { LearningRoundStreamJournalEvent } from '../round/implementation/learning-round-stream-journal'
+import { createHash } from 'crypto'
 
 type AskUnit = {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
@@ -87,6 +89,13 @@ export class RoutedLearningUnit implements LearningUnit {
       prepareTeachback(command: SubmitLearningRoundTeachbackCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundTeachbackExecution>
       completeTeachback(command: SubmitLearningRoundTeachbackCommand, outcome: TeachbackOutcome): Promise<void>
       proposeCoachingAction(command: CoachLearningCommand): Promise<import('../round/implementation/learning-round-handler').LearningRoundCoachingDecision>
+    },
+    private readonly roundStreamJournal?: {
+      replay(input: { roundRef: string; idempotencyKey: string; afterEventId?: number }): Promise<LearningRoundStreamJournalEvent[]>
+      latestEventId(input: { roundRef: string }): Promise<number>
+      append(input: LearningRoundStreamJournalEvent): Promise<void>
+      claim(input: { roundRef: string; idempotencyKey: string; requestFingerprint: string; roundVersion: number; correlationId: string; replayOnly?: boolean }): Promise<'new' | 'replay' | 'busy' | 'missing'>
+      settle(input: { roundRef: string; idempotencyKey: string; state: 'completed' | 'failed' }): Promise<void>
     },
   ) {}
 
@@ -244,12 +253,97 @@ export class RoutedLearningUnit implements LearningUnit {
   }
 
   async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
-    if (this.isCoachLearningCommand(command)) {
-      throw new LearningCoreError('invalid_command', '学习教练轮次仅支持非流式问答')
+    const bound = await this.bindTaskContext(command)
+    if (this.isCoachLearningCommand(bound)) {
+      if (!this.learningRound || !this.roundStreamJournal) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      const policy = await this.learningRound.proposeCoachingAction(bound)
+      if (!policy.allowAsk) throw new LearningCoreError('invalid_state', '当前学习轮次不能继续流式讲解')
+      const current = await this.learningRound.read({
+        view: 'learning_round', actor: bound.actor,
+        context: { requestId: bound.context.requestId, correlationId: bound.context.correlationId, occurredAt: bound.context.occurredAt },
+        roundRef: bound.coaching.roundRef,
+      })
+      if (!current.round || current.round.roundVersion !== bound.coaching.expectedRoundVersion) {
+        throw new LearningCoreError('invalid_state', '学习轮次已变化，请重新读取')
+      }
+      const requestFingerprint = this.streamRequestFingerprint(bound)
+      const claim = await this.roundStreamJournal.claim({
+        roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey,
+        requestFingerprint, roundVersion: current.round.roundVersion, correlationId: bound.context.correlationId,
+        ...(bound.streamAfterEventId === undefined ? {} : { replayOnly: true }),
+      })
+      if (claim === 'missing') throw new LearningCoreError('invalid_state', '未找到可续播的流式学习请求')
+      if (claim !== 'new') {
+        const replay = await this.roundStreamJournal.replay({
+          roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, afterEventId: bound.streamAfterEventId,
+        })
+        for (const event of replay) yield this.toJournalStreamEvent(event)
+        if (claim === 'busy') throw new LearningCoreError('dependency_unavailable', '同一学习轮次的流式讲解仍在生成中，请使用相同请求标识续播')
+        return
+      }
+      let eventId = (await this.roundStreamJournal.latestEventId({ roundRef: current.round.roundRef })) + 1
+      try {
+        for await (const event of this.askUnit.stream(bound)) {
+          if (event.type === 'text_delta') {
+            await this.roundStreamJournal.append({ eventId, roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, roundVersion: current.round.roundVersion, correlationId: bound.context.correlationId, type: 'text_delta', text: event.text })
+            yield { ...event, eventId: eventId++ }
+            continue
+          }
+          if (event.type === 'completed') {
+            await this.roundStreamJournal.append({ eventId, roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, roundVersion: current.round.roundVersion, correlationId: bound.context.correlationId, type: 'completed' })
+            await this.roundStreamJournal.settle({ roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, state: 'completed' })
+            yield { ...event, eventId: eventId++ }
+            return
+          }
+          await this.roundStreamJournal.append({ eventId, roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, roundVersion: current.round.roundVersion, correlationId: bound.context.correlationId, type: 'failed', text: '流式讲解未完成' })
+          await this.roundStreamJournal.settle({ roundRef: current.round.roundRef, idempotencyKey: bound.context.idempotencyKey, state: 'failed' })
+          yield { ...event, message: '流式讲解未完成', eventId: eventId++ }
+          return
+        }
+        const failureId = await this.appendStreamFailure(current.round.roundRef, current.round.roundVersion, bound.context, eventId, '流式响应未完成')
+        if (failureId !== null) yield { type: 'failed', code: 'dependency_unavailable', message: '流式响应未完成', eventId: failureId }
+      } catch (error) {
+        const failureId = await this.appendStreamFailure(current.round.roundRef, current.round.roundVersion, bound.context, eventId, '流式讲解暂不可用')
+        if (failureId !== null) {
+          yield { type: 'failed', code: 'dependency_unavailable', message: '流式讲解暂不可用', eventId: failureId }
+          return
+        }
+        throw error
+      }
+      return
     }
-    for await (const event of this.askUnit.stream(await this.bindTaskContext(command))) {
+    for await (const event of this.askUnit.stream(bound)) {
       yield event
     }
+  }
+
+  private toJournalStreamEvent(event: LearningRoundStreamJournalEvent): LearningStreamEvent {
+    if (event.type === 'text_delta') return { type: 'text_delta', text: event.text || '', eventId: event.eventId }
+    if (event.type === 'failed') return { type: 'failed', code: 'dependency_unavailable', message: event.text || '流式请求失败', eventId: event.eventId }
+    return { type: 'completed', eventId: event.eventId }
+  }
+
+  private async appendStreamFailure(roundRef: string, roundVersion: number, context: AskLearningCommand['context'], eventId: number, message: string): Promise<number | null> {
+    if (!this.roundStreamJournal) return null
+    try {
+      await this.roundStreamJournal.append({ eventId, roundRef, idempotencyKey: context.idempotencyKey, roundVersion, correlationId: context.correlationId, type: 'failed', text: message })
+      await this.roundStreamJournal.settle({ roundRef, idempotencyKey: context.idempotencyKey, state: 'failed' })
+      return eventId
+    } catch {
+      // The claim remains fail-closed if the receipt cannot be durably settled.
+      return null
+    }
+  }
+
+  private streamRequestFingerprint(command: CoachLearningCommand): string {
+    const scope = command.contentScope
+    const attachments = (command.attachments || []).map(item => ({ type: item.type, fileName: item.fileName, mimeType: item.mimeType, url: item.url, size: item.size }))
+    return createHash('sha256').update(JSON.stringify({
+      actor: command.actor, conversationRef: command.conversationRef, content: command.content,
+      modelRef: command.modelRef || null, knowledgeBaseRefs: [...(command.knowledgeBaseRefs || [])].sort(),
+      contentScope: scope ? { documentRef: scope.documentRef, chapterRef: scope.chapterRef || null, sectionRef: scope.sectionRef || null } : null,
+      taskRef: command.taskRef || null, attachments, coaching: command.coaching,
+    })).digest('hex')
   }
 
   private async bindTaskContext<T extends AskLearningCommand>(command: T): Promise<T> {

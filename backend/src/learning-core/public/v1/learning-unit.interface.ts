@@ -57,6 +57,8 @@ export type CoachLearningCommand = AskLearningCommand & {
     /** Unrecognized values are deliberately mapped to retry_current_step by the private policy. */
     intent: string
   }
+  /** Server-only parsed Last-Event-ID cursor for durable SSE replay. */
+  streamAfterEventId?: number
 }
 
 export type MicroAssessmentResponse = {
@@ -642,9 +644,10 @@ export type LearningRetrievalSummary = {
 }
 
 export type LearningStreamEvent =
-  | { type: 'text_delta'; text: string }
-  | { type: 'completed'; outcome: LearningOutcome }
-  | { type: 'failed'; code: LearningCoreErrorCode; message: string }
+  | { type: 'text_delta'; text: string; eventId?: number }
+  /** `outcome` is absent only for a durable journal replay: the original result was already committed. */
+  | { type: 'completed'; outcome?: LearningOutcome; eventId?: number }
+  | { type: 'failed'; code: LearningCoreErrorCode; message: string; eventId?: number }
 
 export interface LearningUnit {
   read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
@@ -673,4 +676,5 @@ export interface LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
+  stream(command: CoachLearningCommand): AsyncIterable<LearningStreamEvent>
 }

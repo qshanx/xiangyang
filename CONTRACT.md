@@ -65,7 +65,7 @@
 | PUT | `/chat-sessions/:id/model` | `{ modelId }` | 保存会话级模型，返回 `{ id, selectedModelId }` |
 | GET | `/chat-sessions/:id/messages` | — | 按 `sequence` 升序的 V1 消息 |
 | POST | `/chat-sessions/:id/messages` | `{ content, attachments?, kbIds?, roundId?, expectedRoundVersion?, coachIntent? }`；三个 round 字段要么全有要么全无 | 仅认证学生本人。round-aware 非流 Ask 先由服务端 `coach-action.v1` policy 校验；普通讲解/提示/再教才返回 V1 助手消息并附 action，其余只返回 action，不写消息或推进 round |
-| POST | `/chat-sessions/:id/messages/stream` | 不接受 `roundId/expectedRoundVersion/coachIntent` | SSE 文本块 + done/error 事件；round coaching 此阶段失败关闭 |
+| POST | `/chat-sessions/:id/messages/stream` | 普通流保持兼容；round coaching 严格接受 `roundId/expectedRoundVersion/coachIntent` 并要求 `Idempotency-Key` | 普通流为旧 start/text/done/error；round 流为带持久 event id 的 text/done/error，可用 `Last-Event-ID` 续播 |
 | GET | `/learning-entry` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回安全入口 `{ schemaVersion: 1, courseBrowser, destination }`，不含课程事实 |
 | GET | `/learning-courses` | 严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'courses' })` 返回稳定 `courseRef` 的安全课程列表，不暴露 `projectRef` 或数字主键 |
 | GET | `/learning-courses/:courseRef` | 规范 `course:<id>`；严格无 query/body | 仅 `activeRole=student`；经 `LearnerCourseJourney.read({ view: 'course' })` 返回稳定引用课程目录；缺失与越权统一不暴露存在性 |
@@ -350,14 +350,14 @@ interface LearningUnit {
 - 生产 OCR 目标固定为 `http://localhost:3090/ocr`，仅当 `OCR_SERVICE_URL` 精确匹配时启用；不跟随重定向，不发送原文件名，不记录正文，识别完成或失败后删除临时原文件。任何其他目标、目录逃逸、符号链接或超限内容均失败关闭。
 - OCR 结果只是 `candidateRef + text` 待确认候选；prepare/read 对学生只投影 `clarity: clear | needs_review`，不投影 OCR 小数 confidence。`paper_assessment` 安全读侧逐请求重验学生本人和课时访问，返回 attempt 的 `candidateVersion` 与该学生自己已核对的 options/answer，且只返回 QuestionSupply 的同课时已审核建议。candidate review 必须带同 attempt opaque `candidateRef`、`expectedCandidateVersion` 和 `Idempotency-Key`；它不接受题目 ID/ref/正确答案，规范化内容在 attempt JSON 内 receipt-first CAS 保存。编辑使未确认 reviewed selection 失效，任何已 claim/confirmed 确认均拒绝编辑。学生安全 selection 写侧再以 `candidateRef + suggestionRef + answer` 固定 immutable 三题；QuestionSupply 用 learner + attempt business key 持久化题面/私有判分 snapshot，PaperAssessment 仅保存 server-resolved question refs 与答案。安全确认没有 request body，内部 grader 只能按该 selection 判分并经既有微测、错题和追加式证据链写入一次权威事实；selection 或确认的同键重放/并发不得产生第二条事实。legacy `confirm_paper_assessment` 仍明确提交三道题库 `questionRef + answer`，只为兼容保留并与安全入口隔离。
 
-- `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`，并始终精确返回 `LearningOutcome`。独立的 non-stream `CoachLearningCommand` 才附带 `roundRef/expectedRoundVersion/intent`，不含题目、selection、教材或知识点；它才可能返回 `coach-action.v1`，且该建议绝不写 round、消息或学习事实。
+- `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`，并始终精确返回 `LearningOutcome`。独立的 `CoachLearningCommand` 附带 `roundRef/expectedRoundVersion/intent`，不含题目、selection、教材或知识点；非流请求可返回 `coach-action.v1`，round-aware 流请求只在 policy 允许时进入既有 Ask owner。
 - `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。
 - 生产 `LEARNING_UNIT` 仍由 `RoutedLearningUnit` 组合 Legacy Tutor 与既有学习闭环；#73 将真实 `LearningRoundHandler` 注入该组合。轮次持久化是 `LearningRound/LearningRoundCommandReceipt` 的追加 migration，默认 `AI_LEARNING_ROUND_ENABLED` 关闭。测试可绑定 `InMemoryLearningUnit`，未来 Module 只需依赖 `public/v1`。
 - 轮次 `target` 固定为 `goal-contract.v1/self_lesson`、课时/课程/正式知识点和教材稳定引用；`goalVersion` 包含课程资格、教材修订、目录成员与知识点修订，不包含展示文案。round 开始时由 Content 内部私有 selection owner 固定三题题面与私有正确答案快照；公开 `SubmitLearningRoundMicroAssessmentCommand` 只接受 round/version/opaque selection 和按序答案，`SubmitLearningRoundTeachbackCommand` 只接受 round/version 与阐述正文。非满分时 round 固定错题绑定，round-scoped correction/variant 命令只接收 round/version/答案，既有 Correction/Variant owner 仍是错题与证据唯一 writer；变式通过后 Content owner 排除旧题并固定新三题。所有步骤先持久 claim；客户端不提交题目 identity、assessment/content/knowledge-point。
 - 轮次 command 在 receipt 查询前校验 canonical 课时/知识点/round 引用、SHA-256 `expectedGoalVersion`、正整数版本和完整 `confirm_switch`；空字符串不是缺失值，指纹以固定字段规范化。失败 HTTP envelope 只可投影 canonical `{ code:'return_to_lesson', lessonRef }`；前端严格解码后有 action 时只显示“返回课时”，无 action 时才显示“重试”。
-- Partial #73 在 fixed-three 微测/阐述协调外，增加了非流 Ask 的确定性 `coach-action.v1` 提议与内部 `schedule_spaced_retest` 命令。只有 active/explanation 的 `answer | hint | reteach` 能继续既有 Ask owner；开始微测、已进入微测/阐述和未知/越阶段/`start_spaced_retest` 都只返回 action、失败关闭。调度命令只接收受信 learner、课时/知识点与已接受的 micro/teachback evidence refs、追踪上下文，绝不接收 dueAt、任务状态或完成状态；Intervention 重新验证因果链，在同一事务创建/恢复唯一 `spaced_retest` task 与 `retest_scheduled` receipt。低分 correction→variant→新三题、round SSE journal 与 #49 participant 仍未定义，Issue 保持开启。
-- `/student/.../messages`、`/student-v2/.../messages` 的非流式 POST 和 V1 `/messages/stream` 已经调用该 Interface，Controller 只转换 HTTP DTO、SSE 帧与旧响应形状。V1 调试字段和 SSE 来源通过 Legacy Adapter 内部兼容通道返回，不进入公开 Interface。
-- `LearningUnit.stream` 仅输出 `text_delta | completed | failed`；不暴露 Nest、Express、Prisma 或供应商类型。`StudentService.streamMessage` 保持“先持久化用户消息、再流式产生、最后持久化助手消息”的当前顺序；Express 只停留在 HTTP Controller 的 SSE 协议转换层。
+- Partial #73 在 fixed-three 微测/阐述协调外，增加了确定性 `coach-action.v1` 提议与内部 `schedule_spaced_retest` 命令。只有 active/explanation 的 `answer | hint | reteach` 能继续既有 Ask owner；开始微测、已进入 micro/correction/variant/teachback 和未知/越阶段/`start_spaced_retest` 都只返回 action、失败关闭。调度命令只接收受信 learner、课时/知识点与已接受的 micro/teachback evidence refs、追踪上下文，绝不接收 dueAt、任务状态或完成状态；Intervention 重新验证因果链，在同一事务创建/恢复唯一 `spaced_retest` task 与 `retest_scheduled` receipt。低分 correction→variant→新三题与 round SSE journal 已定义；#49 participant 仍待绑定，Issue 保持开启。
+- `/student/.../messages`、`/student-v2/.../messages` 的非流式 POST 和 V1 `/messages/stream` 已经调用该 Interface，Controller 只转换 HTTP DTO、SSE 帧与旧响应形状。V1 round stream 先重验当前 round owner/policy/version，再以 receipt-first claim 防并发重复；安全 journal 只保存文本增量、终态、roundVersion、correlation 与幂等绑定，不保存 prompt、正确答案、私有推理或供应商元数据。
+- `LearningUnit.stream` 仅输出 `text_delta | completed | failed`；round 事件可附带持久 `eventId`，不暴露 Nest、Express、Prisma 或供应商类型。`Last-Event-ID` 必须连同原幂等键续播；不存在相同收据、同键异 payload 或已变化 round 均失败关闭，绝不因此重跑模型。普通非 round SSE 仍保持“先持久化用户消息、再流式产生、最后持久化助手消息”的兼容顺序和 start 帧。
 - AI Gateway 的 `ChatCompletionPort` 同时支持非流式与流式输出；V2 非流式和 V1 SSE 各自通过默认关闭的试点开关接入。Embedding 和其他模型调用仍保持兼容路径。
 - `SubmitCorrectionCommand` 只公开学生、追踪上下文、不透明错题引用、答案和可选用时。正确时逐次减少累积错误次数，降为 0 后进入 `variant_practice`；未解决则返回 `retry_correction`。
 - 生产订正将 `WrongQuestion` 状态、新 `WrongQuestionReview` 和 `correction_completed` 证据放在同一 Prisma 事务。证据包含题目/微测内容引用、知识点、对错、剩余错误次数、是否解决和输入指纹。
@@ -500,9 +500,9 @@ interface LearningPlan {
 
 - `STUDENT_V1_SSE_AI_GATEWAY_ENABLED` 默认是 `false`。关闭时保留 V1 现有模型选择、流式调用和回退语义；开启时用同一 `AI_GATEWAY_MODEL_ALIASES` 解析业务 alias。
 - 开启后，V1 SSE 仅读取模型的 `provider/modelCode/maxTokensLimit` 与业务启用状态，不读取 `encryptedApiKey`；流式失败可在同一 Gateway alias 上做非流式回退，但不得改走国内供应商直连。
-- 对外 SSE 仍为 `event: start` → 零个或多个 `data: {"t":...}` → `event: done`；业务失败或中途上游失败输出 `event: error` + 稳定 `errorCode/message`，失败后不再输出 `done`。
+- 普通对外 SSE 仍为 `event: start` → 零个或多个 `data: {"t":...}` → `event: done`。round-aware SSE 不输出非持久 start；每个 text/done/error 帧带持久 `id:`，业务失败后不再输出 done。
 - `completed` 事件只在助手消息与会话计数已持久化后发出；来源字段、附件命令映射、路由和 SSE 帧形状保持 V1 兼容。
-- 本轮未改数据库 Schema、前端路由或生产开关；回滚方式是关闭 V1 SSE 试点开关，LearningUnit 公开契约不回滚。
+- round-aware SSE 使用 additive `LearningRoundStreamAttempt` 与 `LearningRoundStreamJournal`；回滚应用时保留表与安全重放记录，普通 V1 SSE 兼容路径不依赖该 journal。
 
 ## P1-E Embedding Gateway 契约
 
