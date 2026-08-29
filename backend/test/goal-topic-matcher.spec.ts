@@ -10,7 +10,7 @@ test('goal topic matcher only emits authorized formal knowledge points in stable
     { knowledgePointRef: 'knowledge-point:8', title: '分数意义', revision: 'p8' }, { knowledgePointRef: 'knowledge-point:7', title: '分数', revision: 'p7' },
   ] }) } as any)
   const result = await matcher.suggest('student:9', '我想学：分数！'.replace('我想学：', ''))
-  assert.deepEqual(result.map(item => [item.lessonRef, item.knowledgePointRef, item.reasonCode]), [['lesson:2', 'knowledge-point:7', 'exact_name'], ['lesson:2', 'knowledge-point:8', 'section_heading']])
+  assert.deepEqual(result.map(item => [item.lessonRef, item.lessonTitle, item.knowledgePointRef, item.reasonCode]), [['lesson:2', '分数', 'knowledge-point:7', 'exact_name'], ['lesson:2', '分数', 'knowledge-point:8', 'section_heading']])
   assert.notEqual(result[0].versionFence, result[1].versionFence)
   assert.notEqual(result[0].versionFence, (await matcher.suggest('student:10', '分数'))[0].versionFence)
 })

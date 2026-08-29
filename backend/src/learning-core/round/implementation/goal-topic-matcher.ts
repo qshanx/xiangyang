@@ -4,6 +4,7 @@ import type { LearnerCourseGoalSource } from '../../journey/implementation/learn
 
 export type GoalSuggestionCandidate = {
   lessonRef: string
+  lessonTitle: string
   knowledgePointRef: string
   title: string
   reasonCode: 'exact_name' | 'contained_name' | 'bigram_overlap' | 'section_heading'
@@ -25,7 +26,7 @@ export class GoalTopicMatcher {
         const heading = score(normalized, normalize(lesson.lessonTitle))
         const best = direct.score >= heading.score ? direct : { ...heading, reasonCode: 'section_heading' as const }
         if (best.score < 80) continue
-        matches.push({ lessonRef: lesson.lessonRef, knowledgePointRef: point.knowledgePointRef, title: point.title, reasonCode: best.reasonCode, versionFence: digest({ actorRef, courseRef: lesson.courseRef, lessonRef: lesson.lessonRef, knowledgePointRef: point.knowledgePointRef, contentRefs: [...lesson.contentRefs].sort(), lessonEligibilityRevision: lesson.lessonEligibilityRevision, membershipRevision: catalog.membershipRevision, knowledgePointRevision: point.revision }), score: best.score, courseIndex: lesson.courseIndex, lessonIndex: lesson.lessonIndex })
+        matches.push({ lessonRef: lesson.lessonRef, lessonTitle: lesson.lessonTitle, knowledgePointRef: point.knowledgePointRef, title: point.title, reasonCode: best.reasonCode, versionFence: digest({ actorRef, courseRef: lesson.courseRef, lessonRef: lesson.lessonRef, knowledgePointRef: point.knowledgePointRef, contentRefs: [...lesson.contentRefs].sort(), lessonEligibilityRevision: lesson.lessonEligibilityRevision, membershipRevision: catalog.membershipRevision, knowledgePointRevision: point.revision }), score: best.score, courseIndex: lesson.courseIndex, lessonIndex: lesson.lessonIndex })
       }
     }
     return matches.sort((a, b) => b.score - a.score || a.courseIndex - b.courseIndex || a.lessonIndex - b.lessonIndex || a.knowledgePointRef.localeCompare(b.knowledgePointRef)).slice(0, 3).map(({ score: _score, courseIndex: _course, lessonIndex: _lesson, ...item }) => item)

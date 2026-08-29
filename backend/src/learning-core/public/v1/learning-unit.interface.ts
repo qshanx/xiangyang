@@ -620,7 +620,7 @@ export type LearningOutcome = {
   goalSuggestion?: {
     contract: 'goal-suggestion.v1'
     action: 'preview_goal'
-    candidates: Array<{ lessonRef: string; knowledgePointRef: string; title: string; reasonCode: 'exact_name' | 'contained_name' | 'bigram_overlap' | 'section_heading'; versionFence: string }>
+    candidates: Array<{ lessonRef: string; lessonTitle: string; knowledgePointRef: string; title: string; reasonCode: 'exact_name' | 'contained_name' | 'bigram_overlap' | 'section_heading'; versionFence: string }>
   }
 }
 
