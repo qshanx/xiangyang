@@ -5,7 +5,7 @@ import { StudentV2Controller } from '../src/student-v2/student-v2.controller'
 import { StudentController } from '../src/student/student.controller'
 import { LegacyTutorLearningUnit } from '../src/learning-core/adapters/legacy/legacy-tutor-learning-unit'
 import { RoutedLearningUnit } from '../src/learning-core/implementation/routed-learning-unit'
-import type { AskLearningCommand, LearningUnit } from '../src/learning-core/public/v1'
+import { LearningCoreError, type AskLearningCommand, type LearningUnit } from '../src/learning-core/public/v1'
 import { attachLegacyV1Response } from '../src/learning-core/adapters/http/v1-legacy-response'
 
 test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its response contract', async () => {
@@ -297,6 +297,37 @@ test('TEST-TUTOR-012: V1 HTTP Adapter appends a server-derived goal suggestion w
       candidates: [{ lessonRef: 'lesson:4', lessonTitle: '分数', knowledgePointRef: 'knowledge-point:9', title: '分数意义', reasonCode: 'exact_name', versionFence: 'server-fence' }],
     },
   })
+})
+
+test('TEST-TUTOR-012: V1 non-streaming adapter preserves LearningUnit failure status', async () => {
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any,
+    {
+      execute: async () => {
+        throw new LearningCoreError('invalid_state', '当前对话的知识库状态已变化，请刷新页面或新建对话')
+      },
+      async *stream() {},
+    } as unknown as LearningUnit,
+    {} as any,
+  )
+
+  await assert.rejects(
+    () => controller.sendMessage(
+      41,
+      { content: '请继续讲解' },
+      { user: { id: 8, name: '小满' }, headers: { 'x-request-id': 'request-v1-error', 'idempotency-key': 'ask-v1-error', 'x-correlation-id': 'cycle-v1-error' } },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof Error && 'getStatus' in error)
+      const httpError = error as any
+      assert.equal(httpError.getStatus(), 409)
+      assert.deepEqual(httpError.getResponse(), {
+        code: 'invalid_state',
+        message: '当前对话的知识库状态已变化，请刷新页面或新建对话',
+      })
+      return true
+    },
+  )
 })
 
 test('TEST-TUTOR-012: student teachback HTTP Adapter forwards the public reasoning command unchanged', async () => {

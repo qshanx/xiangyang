@@ -347,19 +347,23 @@ export class StudentController {
 
   @Post('chat-sessions/:id/messages')
   async sendMessage(@Param('id', ParseIntPipe) id: number, @Body() dto: SendMessageDto, @Req() req: any) {
-    const command = this.buildLearningCommand(id, dto, req)
-    const coaching = this.readCoaching(dto, true)
-    const outcome = coaching
-      ? await this.learningUnit.execute({ ...command, coaching })
-      : await this.learningUnit.execute(command)
-    if (this.isCoachActionProposal(outcome)) return outcome
-    const legacyResponse = readLegacyV1Response(outcome)
-    if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
-    if (!outcome.coachAction && !outcome.goalSuggestion) return legacyResponse
-    return {
-      ...legacyResponse,
-      ...(outcome.coachAction ? { coachAction: outcome.coachAction } : {}),
-      ...(outcome.goalSuggestion ? { goalSuggestion: outcome.goalSuggestion } : {}),
+    try {
+      const command = this.buildLearningCommand(id, dto, req)
+      const coaching = this.readCoaching(dto, true)
+      const outcome = coaching
+        ? await this.learningUnit.execute({ ...command, coaching })
+        : await this.learningUnit.execute(command)
+      if (this.isCoachActionProposal(outcome)) return outcome
+      const legacyResponse = readLegacyV1Response(outcome)
+      if (!legacyResponse) throw new Error('LearningUnit did not return V1 compatibility response')
+      if (!outcome.coachAction && !outcome.goalSuggestion) return legacyResponse
+      return {
+        ...legacyResponse,
+        ...(outcome.coachAction ? { coachAction: outcome.coachAction } : {}),
+        ...(outcome.goalSuggestion ? { goalSuggestion: outcome.goalSuggestion } : {}),
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
     }
   }
 
