@@ -153,6 +153,33 @@ export const learningRoundApi = {
       headers: { 'Idempotency-Key': idempotencyKey },
     })
   },
+  submitMicroAssessment(roundId: number, expectedRoundVersion: number, selectionRef: string, answers: readonly string[], idempotencyKey: string, signal: AbortSignal) {
+    return request.post(`/student/learning-rounds/${roundId}/micro-assessment`, {
+      expectedRoundVersion,
+      selectionRef,
+      answers: [...answers],
+    }, {
+      signal,
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        'X-Request-Id': idempotencyKey,
+        'X-Correlation-Id': idempotencyKey,
+      },
+    })
+  },
+  submitTeachback(roundId: number, expectedRoundVersion: number, explanation: string, idempotencyKey: string, signal: AbortSignal) {
+    return request.post(`/student/learning-rounds/${roundId}/teachback`, {
+      expectedRoundVersion,
+      explanation,
+    }, {
+      signal,
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+        'X-Request-Id': idempotencyKey,
+        'X-Correlation-Id': idempotencyKey,
+      },
+    })
+  },
 }
 
 export function createStudyRecord(data: { courseId: number; lessonId: number; durationMinutes: number }) {

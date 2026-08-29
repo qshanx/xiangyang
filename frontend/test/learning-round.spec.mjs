@@ -11,7 +11,7 @@ const target = {
 }
 const round = {
   roundRef: 'learning-round:6', target, goalVersion: 'a'.repeat(64), roundVersion: 2,
-  state: 'active', phase: 'explanation', primaryAction: { code: 'pause_learning' },
+  state: 'active', phase: 'explanation', primaryAction: { code: 'continue_explanation' },
   recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' }, correlationId: 'cycle-1',
 }
 const preview = {
@@ -91,7 +91,7 @@ test('服务端切换确认而非本地 confirm 决定下一步，并携带 acti
 test('轮次资源实际执行知识点切换、暂停、恢复和服务端 recovery，而非推导本地状态', async () => {
   const calls = []
   const paused = { ...round, state: 'paused', roundVersion: 3, primaryAction: { code: 'resume_learning' } }
-  const resumed = { ...round, state: 'active', roundVersion: 4, primaryAction: { code: 'pause_learning' } }
+  const resumed = { ...round, state: 'active', roundVersion: 4, primaryAction: { code: 'continue_explanation' } }
   const recovery = { code: 'invalid_state', details: { recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' } } }
   const resource = createLearningRoundResource({
     current: async () => ({ data: { view: 'learning_round', round } }),
