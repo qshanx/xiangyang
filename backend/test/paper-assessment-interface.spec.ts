@@ -118,6 +118,64 @@ test('teacher safe selection delegates to the normal micro-assessment evidence a
   assert.equal(facts.records[0].behaviorType, 'practice_submitted')
 })
 
+test('confirmed paper reads return only the transition state and never re-project OCR or question suggestions', async () => {
+  let suggestionCalls = 0
+  const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
+    paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'completed', candidates: [
+      { candidateRef: 'ocr-candidate:1', text: '题目一' },
+      { candidateRef: 'ocr-candidate:2', text: '题目二' },
+      { candidateRef: 'ocr-candidate:3', text: '题目三' },
+    ] }),
+    paperQuestionSuggestions: { suggestForPaperCandidate: async () => { suggestionCalls++; return [] } },
+    paperQuestionSelection: {
+      fixPaperSelection: async () => ({
+        selectionRef: `question-selection:${'a'.repeat(40)}`,
+        items: [1, 2, 3].map(id => ({
+          questionRef: `question:${id}`,
+          snapshotRef: `question-snapshot:${id}`,
+          snapshotHash: 'a'.repeat(64),
+          chapterRef: 'lesson:41',
+          primaryKnowledgePointRef: 'knowledge-point:3',
+          sourceLabel: '已审核题库',
+          type: 'choice',
+          difficulty: 1 as const,
+          stem: `题目${id}`,
+          options: [],
+        })),
+      }),
+    },
+    paperSelectionGrader: { grade: async ({ responses }) => responses.map(response => ({ ...response, correct: true, correctAnswer: 'A' })) },
+  })
+  const prepared = await learningUnit.execute({
+    type: 'prepare_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, learnerRef: 'student:8', context,
+    unitRef: 'lesson:41', upload, source: 'student_self_upload',
+  })
+  const selection = await learningUnit.read({
+    view: 'paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: prepared.attemptRef,
+    context: { requestId: 'paper-select-read', correlationId: context.correlationId, occurredAt: context.occurredAt },
+  })
+  await learningUnit.execute({
+    type: 'select_reviewed_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: prepared.attemptRef,
+    context: { ...context, idempotencyKey: 'paper-select-confirmed' },
+    choices: selection.candidates.map(candidate => ({ candidateRef: candidate.candidateRef, suggestionRef: `paper-question-suggestion:${'a'.repeat(40)}`, answer: 'A' })),
+  })
+  await learningUnit.execute({
+    type: 'confirm_reviewed_paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: prepared.attemptRef,
+    context: { ...context, idempotencyKey: 'paper-confirmed-read' },
+  })
+  suggestionCalls = 0
+  const projection = await learningUnit.read({
+    view: 'paper_assessment', actor: { actorId: 'student:8', role: 'student' }, attemptRef: prepared.attemptRef,
+    context: { requestId: 'paper-confirmed-read', correlationId: context.correlationId, occurredAt: context.occurredAt },
+  })
+
+  assert.deepEqual(projection, {
+    view: 'paper_assessment', attemptRef: prepared.attemptRef, unitRef: 'lesson:41', candidateVersion: 1,
+    state: 'confirmed', candidates: [],
+  })
+  assert.equal(suggestionCalls, 0)
+})
+
 test('legacy teacher attempts remain restricted to their original operator before any OCR projection is read', async () => {
   const learningUnit = new InMemoryLearningUnit({ content: 'unused' }, {
     paperAssessmentOcr: new InMemoryPaperAssessmentOcr({ status: 'failed' }),
