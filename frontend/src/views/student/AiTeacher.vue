@@ -114,7 +114,7 @@
           <template v-if="showRoundPreview">
             <label class="round-target-label" for="round-knowledge-point">本轮目标</label>
             <select id="round-knowledge-point" v-model="selectedRoundKnowledgePoint" class="round-target-select" @change="refreshLearningRoundPreview">
-              <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="readRoundRefId(candidate.knowledgePointRef)">{{ candidate.title }}</option>
+              <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="candidate.knowledgePointRef">{{ candidate.title }}</option>
             </select>
             <button v-if="canStartLearningRound" type="button" class="round-button primary" @click="startLearningRound($event)">开始学习</button>
           </template>
@@ -359,19 +359,21 @@ const activeTaskId = computed(() => {
 })
 
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
-const roundLessonId = computed(() => {
+const roundLessonRef = computed(() => {
+  const canonical = route.query.lessonRef
+  if (typeof canonical === 'string' && /^lesson:[1-9]\d*$/.test(canonical)) return canonical
   const value = Number(route.query.lessonId)
-  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+  return Number.isSafeInteger(value) && value > 0 ? `lesson:${value}` : undefined
 })
 const learningRound = createLearningRoundResource(learningRoundApi)
 const roundState = learningRound.state
-const selectedRoundKnowledgePoint = ref<number | undefined>()
+const selectedRoundKnowledgePoint = ref<string | undefined>()
 const microAssessmentAnswers = ref<Record<number, string>>({})
 const correctionAnswer = ref('')
 const variantPracticeAnswer = ref('')
 const teachbackExplanation = ref('')
 const roundResultNotice = ref('')
-const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonId.value || roundState.value.round))
+const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundState.value.round))
 const learningRoundPanel = ref<HTMLElement | null>(null)
 const switchDialog = ref<HTMLElement | null>(null)
 const confirmSwitchButton = ref<HTMLButtonElement | null>(null)
@@ -424,16 +426,19 @@ function roundPhaseText(phase: string) {
 }
 
 async function initializeLearningRound() {
-  await learningRound.loadCurrent()
-  if (roundState.value.status === 'ready' && roundLessonId.value) await refreshLearningRoundPreview()
+  const lessonRef = roundLessonRef.value
+  if (!lessonRef) return
+  await learningRound.loadCurrent(lessonRef)
+  if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
 }
 
 async function refreshLearningRoundPreview() {
-  if (!roundLessonId.value) return
+  const lessonRef = roundLessonRef.value
+  if (!lessonRef) return
   const selected = selectedRoundKnowledgePoint.value
-  await learningRound.loadPreview(roundLessonId.value, selected)
+  await learningRound.loadPreview(lessonRef, selected)
   if (roundState.value.preview && selectedRoundKnowledgePoint.value === undefined) {
-    selectedRoundKnowledgePoint.value = readRoundRefId(roundState.value.preview.recommendedKnowledgePointRef)
+    selectedRoundKnowledgePoint.value = roundState.value.preview.recommendedKnowledgePointRef
   }
 }
 
@@ -445,11 +450,12 @@ function captureSwitchTrigger(event?: Event) {
 async function startLearningRound(event?: Event) {
   captureSwitchTrigger(event)
   const preview = roundState.value.preview
-  if (!preview || !roundLessonId.value) return
+  const lessonRef = roundLessonRef.value
+  if (!preview || !lessonRef) return
   pendingResume.value = null
   await learningRound.start({
-    lessonId: roundLessonId.value,
-    ...(selectedRoundKnowledgePoint.value ? { knowledgePointId: selectedRoundKnowledgePoint.value } : {}),
+    lessonRef,
+    ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
     expectedGoalVersion: preview.goalVersion,
   })
 }
@@ -516,10 +522,11 @@ async function confirmLearningRoundSwitch() {
     return
   }
   const preview = roundState.value.preview
-  if (!preview || !roundLessonId.value) return
+  const lessonRef = roundLessonRef.value
+  if (!preview || !lessonRef) return
   await learningRound.start({
-    lessonId: roundLessonId.value,
-    ...(selectedRoundKnowledgePoint.value ? { knowledgePointId: selectedRoundKnowledgePoint.value } : {}),
+    lessonRef,
+    ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
     expectedGoalVersion: preview.goalVersion,
     confirmSwitch: confirmation.action,
   })
@@ -534,8 +541,7 @@ function cancelLearningRoundSwitch() {
 function returnToLesson() {
   const action = roundState.value.recoveryAction
   if (!action || action.code !== 'return_to_lesson') return
-  const lessonId = readRoundRefId(action.lessonRef)
-  if (lessonId > 0) void router.push(`/student/lesson/${lessonId}`)
+  void router.push({ name: 'StudentLearningLesson', params: { lessonRef: action.lessonRef } })
 }
 
 function onLearningRoundDialogKeydown(event: KeyboardEvent) {
@@ -587,6 +593,13 @@ watch(
     roundResultNotice.value = ''
   },
 )
+
+watch(roundLessonRef, (next, previous) => {
+  if (next === previous) return
+  selectedRoundKnowledgePoint.value = undefined
+  learningRound.reset()
+  if (isLearningRoundReleased && next) void initializeLearningRound()
+})
 
 // ─── Session state ───
 const subjects = ref<string[]>([])

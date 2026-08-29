@@ -62,11 +62,11 @@ test('opt-in browser integration exercises learning-round switch, recovery, and 
         previewRequests,
       }))
 
-      await page.goto(`${baseUrl}/student/ai-teacher?lessonId=21`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+      await page.goto(`${baseUrl}/student/ai-teacher?lessonRef=${encodeURIComponent('lesson:21')}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
       await page.waitForSelector('#round-knowledge-point', { timeout: 15_000 })
-      await page.select('#round-knowledge-point', '7')
+      await page.select('#round-knowledge-point', 'knowledge-point:7')
       await page.waitForSelector('#round-knowledge-point', { timeout: 5_000 })
-      await page.select('#round-knowledge-point', '8')
+      await page.select('#round-knowledge-point', 'knowledge-point:8')
       await focusAndClick(page, '开始学习')
       await page.waitForSelector('[role="dialog"]', { timeout: 5_000 })
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '确认切换')
@@ -83,7 +83,7 @@ test('opt-in browser integration exercises learning-round switch, recovery, and 
       await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === '继续本轮'))
       await focusAndClick(page, '继续本轮')
       await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === '暂停本轮'))
-      assert.equal(previewRequests.includes('7') && previewRequests.includes('8'), true)
+      assert.equal(previewRequests.includes('knowledge-point:7') && previewRequests.includes('knowledge-point:8'), true)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0)
 
       recoveryMode = true
@@ -92,11 +92,11 @@ test('opt-in browser integration exercises learning-round switch, recovery, and 
       assert.equal(await hasButton(page, '重试'), false, 'recovery action replaces retry')
       await maybeScreenshot(page, `${name}-recovery.png`)
       await focusAndClick(page, '返回课时')
-      await page.waitForFunction(() => location.pathname === '/student/lesson/21')
+      await page.waitForFunction(() => decodeURIComponent(location.pathname) === '/student/learning-lessons/lesson:21')
 
       recoveryMode = false
       previewOnly = true
-      await page.goto(`${baseUrl}/student/ai-teacher?lessonId=21`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+      await page.goto(`${baseUrl}/student/ai-teacher?lessonRef=${encodeURIComponent('lesson:21')}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
       await page.waitForFunction(() => document.body.innerText.includes('学习路线：讲解 → 微测 → 费曼讲解 → 间隔复测'))
       await maybeScreenshot(page, `${name}-preview-only.png`)
       assert.deepEqual(unexpectedConsole, [])
@@ -114,7 +114,7 @@ async function mockApi(request, state) {
   const path = url.pathname
   let data = []
   if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
-  else if (path === '/api/student/learning-rounds/current') {
+  else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round') {
     if (state.recoveryMode) {
       return request.respond({
         status: 409,
@@ -123,14 +123,14 @@ async function mockApi(request, state) {
       })
     }
     data = { view: 'learning_round', round: state.previewOnly ? null : active }
-  } else if (path === '/api/student/lessons/21/learning-round-preview') {
-    const id = url.searchParams.get('knowledgePointId')
+  } else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round-preview') {
+    const id = url.searchParams.get('knowledgePointRef')
     state.previewRequests.push(id || 'default')
-    const selected = id === '7'
+    const selected = id === 'knowledge-point:7'
       ? { knowledgePointRef: 'knowledge-point:7', knowledgePointTitle: '分数表示的意义' }
       : { knowledgePointRef: 'knowledge-point:8', knowledgePointTitle: '分子与分母' }
     data = { ...preview, target: { ...target, ...selected }, recommendedKnowledgePointRef: selected.knowledgePointRef }
-  } else if (path === '/api/student/learning-rounds' && request.method() === 'POST') {
+  } else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round' && request.method() === 'POST') {
     const body = JSON.parse(request.postData() || '{}')
     data = body.confirmSwitch
       ? { ...active, target, roundVersion: 3, correlationId: 'browser-switched' }

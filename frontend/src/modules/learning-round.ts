@@ -87,16 +87,16 @@ export type LearningRoundSwitchConfirmation = {
 }
 
 export type LearningRoundStartInput = {
-  lessonId: number
-  knowledgePointId?: number
+  lessonRef: string
+  knowledgePointRef?: string
   expectedGoalVersion: string
   confirmSwitch?: LearningRoundConfirmSwitch
 }
 
 export type LearningRoundApi = {
-  current(signal: AbortSignal): Promise<unknown>
+  current(lessonRef: string | undefined, signal: AbortSignal): Promise<unknown>
   read?(roundId: number, signal: AbortSignal): Promise<unknown>
-  preview(lessonId: number, knowledgePointId: number | undefined, signal: AbortSignal): Promise<unknown>
+  preview(lessonRef: string, knowledgePointRef: string | undefined, signal: AbortSignal): Promise<unknown>
   start(input: LearningRoundStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   pause(roundId: number, expectedRoundVersion: number, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   resume(roundId: number, expectedRoundVersion: number, confirmSwitch: LearningRoundConfirmSwitch | undefined, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
@@ -124,6 +124,7 @@ export function createLearningRoundResource(api: LearningRoundApi) {
   let controller: AbortController | undefined
   let run = 0
   let generatedKey = 0
+  let currentLessonRef: string | undefined
 
   const perform = async <T>(request: (signal: AbortSignal) => Promise<unknown>, apply: (value: T) => void) => {
     controller?.abort()
@@ -163,15 +164,18 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     for (const key of commandKeys.keys()) if (key.startsWith(prefix) && key !== fingerprint) commandKeys.delete(key)
   }
 
-  const loadCurrent = () => perform(
-    signal => api.current(signal),
-    value => {
-      const current = decodeCurrent(value)
-      state.value = { ...state.value, status: 'ready', round: current, confirmation: null, recoveryAction: null }
-    },
-  )
-  const loadPreview = (lessonId: number, knowledgePointId?: number) => perform(
-    signal => api.preview(lessonId, knowledgePointId, signal),
+  const loadCurrent = (lessonRef?: string) => {
+    currentLessonRef = lessonRef
+    return perform(
+      signal => api.current(lessonRef, signal),
+      value => {
+        const current = decodeCurrent(value)
+        state.value = { ...state.value, status: 'ready', round: current, confirmation: null, recoveryAction: null }
+      },
+    )
+  }
+  const loadPreview = (lessonRef: string, knowledgePointRef?: string) => perform(
+    signal => api.preview(lessonRef, knowledgePointRef, signal),
     value => {
       state.value = { ...state.value, status: 'ready', preview: decodePreview(value), confirmation: null, recoveryAction: null }
     },
@@ -221,7 +225,7 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     return command(fingerprint,
       (idempotencyKey, signal) => api.submitMicroAssessment(roundId, expectedRoundVersion, selectionRef, answers, idempotencyKey, signal),
       value => requireCommandResult(value),
-    ).then(result => result === undefined ? undefined : loadCurrent())
+    ).then(result => result === undefined ? undefined : loadCurrent(currentLessonRef))
   }
   const submitCorrection = (roundId: number, expectedRoundVersion: number, answer: string) => {
     const fingerprint = `correction:${roundId}:${expectedRoundVersion}:${stableJson(answer)}`
@@ -229,7 +233,7 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     return command(fingerprint,
       (idempotencyKey, signal) => api.submitCorrection(roundId, expectedRoundVersion, answer, idempotencyKey, signal),
       value => requireCommandResult(value),
-    ).then(result => result === undefined ? undefined : loadCurrent())
+    ).then(result => result === undefined ? undefined : loadCurrent(currentLessonRef))
   }
   const submitVariantPractice = (roundId: number, expectedRoundVersion: number, answer: string) => {
     const fingerprint = `variant-practice:${roundId}:${expectedRoundVersion}:${stableJson(answer)}`
@@ -237,7 +241,7 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     return command(fingerprint,
       (idempotencyKey, signal) => api.submitVariantPractice(roundId, expectedRoundVersion, answer, idempotencyKey, signal),
       value => requireCommandResult(value),
-    ).then(result => result === undefined ? undefined : loadCurrent())
+    ).then(result => result === undefined ? undefined : loadCurrent(currentLessonRef))
   }
   const submitTeachback = (roundId: number, expectedRoundVersion: number, explanation: string) => {
     const fingerprint = `teachback:${roundId}:${expectedRoundVersion}:${stableJson(explanation)}`
@@ -245,17 +249,21 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     return command(fingerprint,
       (idempotencyKey, signal) => api.submitTeachback(roundId, expectedRoundVersion, explanation, idempotencyKey, signal),
       value => requireCommandResult(value),
-    ).then(result => result === undefined ? undefined : loadCurrent())
+    ).then(result => result === undefined ? undefined : loadCurrent(currentLessonRef))
   }
   const dismissConfirmation = () => {
     if (!state.value.confirmation) return
     state.value = { ...state.value, confirmation: null }
   }
-  const unsubscribe = subscribeSessionEpoch(() => {
+  const reset = () => {
     ++run
     controller?.abort()
     commandKeys.clear()
+    currentLessonRef = undefined
     state.value = { status: 'idle', round: null, preview: null, confirmation: null, recoveryAction: null }
+  }
+  const unsubscribe = subscribeSessionEpoch(() => {
+    reset()
   })
 
   return {
@@ -271,7 +279,8 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     submitVariantPractice,
     submitTeachback,
     dismissConfirmation,
-    dispose: () => { ++run; controller?.abort(); commandKeys.clear(); unsubscribe() },
+    reset,
+    dispose: () => { reset(); unsubscribe() },
   }
 }
 
