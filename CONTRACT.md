@@ -682,6 +682,8 @@ interface PeriodicLearningSummary {
 - 旧 `GET /api/student/report` 保持既有响应；本票只增加无身份、无正文的结构化访问计量，`StudyReport` 仅可由运维聚合审计，不回填或展示为新 Summary。
 - 部署顺序固定为 expand → compatible Evidence Writer → contract migration → Summary worker/HTTP；应用回退仅可回到 compatible Writer，新增表与已生成总结/快照必须保留。
 
+- 教师班级复盘 Adapter：`POST /api/teacher/classes/:classId/teaching-reviews` 要求当前 `teacher` activeRole 与 `Idempotency-Key`，请求仅为严格互斥顶层 `{ type: 'week', anchorDate } | { type: 'month', yearMonth } | { type: 'stage', startDate, endDate }`。所有 selector 均只由 `LearningCalendarPolicy.normalizeClosedPeriod` 固定 Asia/Shanghai、policy version 与已结束判定；顶层 selector 与 policy version 绑定 fingerprintVersion 2 的 job receipt。响应及 latest/history 均为 `private, no-store`。
+
 - #28 扩展只增加自动化 cursor、refresh intent/inbox 与 job `trigger/businessKey`。首期固定 `system_default/Asia/Shanghai`；自动和迟到修订不接受客户端幂等键。相同 automatic period 或 refresh generation 重放复用同一 job，下一 generation 才创建新 late-evidence job。Evidence committed fence 仅供 Summary 私有最终事务使用，不成为根公共契约；无 generated-event subscriber 时既有安全停放语义不变。
 
 - #141 学生周期总结提醒是 `PeriodicLearningSummary` 内部的 payload-free inbox，不复用通用通知或家长/教师提醒。仅 `periodic-learning-summary.generated.v1` 的 `week | month` revision 消费时创建一条记录；`stage` 忽略，`summaryRef` 唯一保证至少一次重放不重复。记录只含提醒/总结稳定引用、学生、类型、本地起止日、生成时间与 `readAt`，不复制摘要正文；标记已读前必须再次证明该学生拥有完全匹配的 immutable `student` snapshot。

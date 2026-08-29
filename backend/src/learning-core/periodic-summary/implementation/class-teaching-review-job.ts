@@ -4,13 +4,14 @@ import type { TeachingReviewRosterCapture, TeachingReviewRosterSource } from '..
 import type { TeachingReviewSnapshotSource, TeachingReviewTaskSnapshot } from '../../intervention/implementation/teaching-review-snapshot-source'
 import type { ClassTeachingReviewLearnerInputManifest, ClassTeachingReviewLearnerInputSource } from './class-teaching-review-learner-input-source'
 import type { PeriodicSummaryCalendarPolicy } from './periodic-summary-ports'
+import type { LearningCalendarPeriodSelector } from '../../plan/public/v1'
+import type { ClassTeachingReviewSelector } from '../public/v1/class-teaching-review-api.interface'
 import { CLASS_TEACHING_REVIEW_REDUCER_VERSION, reduceClassTeachingReview } from './class-teaching-review-reducer'
 
 export type ClassTeachingReviewJobCommand = {
   actor: { actorId: string; role: 'teacher' }
   classRef: string
-  startDate: string
-  endDate: string
+  selector: ClassTeachingReviewSelector
   context: { requestId: string; correlationId: string; idempotencyKey: string; occurredAt: string }
 }
 
@@ -87,12 +88,12 @@ export class ClassTeachingReviewJobHandler {
 
   async dispatch(command: ClassTeachingReviewJobCommand): Promise<ClassTeachingReviewJob> {
     this.validate(command)
-    const range = await this.calendar.normalizeClosedPeriod({ selector: { type: 'range', startDate: command.startDate, endDate: command.endDate } })
+    const range = await this.calendar.normalizeClosedPeriod({ selector: calendarSelector(command.selector) })
     if (range.localDayCount > 366) throw new LearningCoreError('invalid_command', '班级复盘范围必须已经结束且不超过 366 天')
     // Authorization and roster are captured before a replay receipt is exposed.
     const roster = await this.rosterSource.captureAuthorizedClassRoster({ actor: command.actor, classRef: command.classRef, context: command.context })
     const policyVersion = range.policyVersion ?? 1
-    const fingerprint = digest({ v: 1, type: 'class_teaching_review', teacherRef: command.actor.actorId, classRef: command.classRef, utcStart: range.periodStart, utcEndExclusive: range.periodEnd, timezone: range.timezone, timezoneSource: 'system_default', calendarPolicyVersion: policyVersion })
+    const fingerprint = digest({ fingerprintVersion: 2, type: 'class_teaching_review', selector: command.selector, teacherRef: command.actor.actorId, classRef: command.classRef, utcStart: range.periodStart, utcEndExclusive: range.periodEnd, timezone: range.timezone, timezoneSource: 'system_default', calendarPolicyVersion: policyVersion })
     const existing = await this.store.findJob(command.actor.actorId, command.context.idempotencyKey)
     if (existing) {
       if (existing.fingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '幂等键已用于不同班级复盘范围')
@@ -152,7 +153,7 @@ export class ClassTeachingReviewJobHandler {
   }
 
   private validate(command: ClassTeachingReviewJobCommand): void {
-    if (command?.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(command.actor.actorId) || !/^class:[1-9]\d*$/.test(command.classRef) || !isDate(command.startDate) || !isDate(command.endDate) || !command.context?.requestId?.trim() || !command.context.correlationId?.trim() || !command.context.idempotencyKey?.trim() || !isUtc(command.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级复盘请求无效')
+    if (command?.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(command.actor.actorId) || !/^class:[1-9]\d*$/.test(command.classRef) || !validSelector(command.selector) || !command.context?.requestId?.trim() || !command.context.correlationId?.trim() || !command.context.idempotencyKey?.trim() || !isUtc(command.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级复盘请求无效')
   }
 }
 
@@ -160,3 +161,14 @@ function digest(value: unknown): string { return createHash('sha256').update(JSO
 function isDate(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) }
 function isUtc(value: unknown): boolean { return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value }
 function permanentFailure(error: unknown): boolean { const code = (error as { code?: unknown })?.code; return code === 'forbidden' || code === 'access_revoked' || code === 'authorization_revoked' }
+function validSelector(value: unknown): value is ClassTeachingReviewSelector {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const selector = value as Record<string, unknown>
+  if (selector.type === 'week') return Object.keys(selector).length === 2 && typeof selector.anchorDate === 'string' && isDate(selector.anchorDate)
+  if (selector.type === 'month') return Object.keys(selector).length === 2 && typeof selector.yearMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(selector.yearMonth)
+  return selector.type === 'stage' && Object.keys(selector).length === 3 && typeof selector.startDate === 'string' && typeof selector.endDate === 'string' && isDate(selector.startDate) && isDate(selector.endDate)
+}
+function calendarSelector(selector: ClassTeachingReviewSelector): LearningCalendarPeriodSelector {
+  if (selector.type === 'stage') return { type: 'range', startDate: selector.startDate, endDate: selector.endDate }
+  return selector
+}

@@ -6,7 +6,25 @@ import { ClassTeachingReviewJobHandler } from '../src/learning-core/periodic-sum
 import type { NormalizedClosedLearningPeriod } from '../src/learning-core/plan/public/v1/learning-plan.interface'
 
 const normalizedClosedRange = (): NormalizedClosedLearningPeriod => ({ type: 'range', timezone: 'Asia/Shanghai', timezoneSource: 'system_default', policyVersion: 1, localStart: '2026-08-01', localEnd: '2026-08-07', periodStart: '2026-07-31T16:00:00.000Z', periodEnd: '2026-08-07T16:00:00.000Z', localDayCount: 7 })
-const command = (key: string) => ({ actor: { actorId: 'teacher:7', role: 'teacher' as const }, classRef: 'class:9', startDate: '2026-08-01', endDate: '2026-08-07', context: { requestId: `request:${key}`, correlationId: `correlation:${key}`, idempotencyKey: key, occurredAt: '2026-08-29T00:00:00.000Z' } })
+const command = (key: string) => ({ actor: { actorId: 'teacher:7', role: 'teacher' as const }, classRef: 'class:9', selector: { type: 'stage' as const, startDate: '2026-08-01', endDate: '2026-08-07' }, context: { requestId: `request:${key}`, correlationId: `correlation:${key}`, idempotencyKey: key, occurredAt: '2026-08-29T00:00:00.000Z' } })
+
+test('class review jobs delegate week and month selectors to the canonical closed-period policy and bind selector plus policy version', async () => {
+  const selectors: unknown[] = []; let policyVersion = 1
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod(input: any) { selectors.push(input.selector); return { ...normalizedClosedRange(), type: input.selector.type === 'stage' ? 'range' : input.selector.type, policyVersion } } },
+    { async captureAuthorizedClassRoster() { return { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' } } },
+    { async capture() { throw new Error('not used') } }, { async read() { throw new Error('not used') } }, new InMemoryClassTeachingReviewJobStore(),
+  )
+  const week = await handler.dispatch({ ...command('week'), selector: { type: 'week', anchorDate: '2026-08-05' } } as any)
+  const stage = await handler.dispatch({ ...command('stage'), selector: { type: 'stage', startDate: '2026-08-01', endDate: '2026-08-07' } } as any)
+  policyVersion = 2
+  const month = await handler.dispatch({ ...command('month'), selector: { type: 'month', yearMonth: '2026-08' } } as any)
+  const weekWithNewPolicy = await handler.dispatch({ ...command('week-v2'), selector: { type: 'week', anchorDate: '2026-08-05' } } as any)
+  assert.deepEqual(selectors, [{ type: 'week', anchorDate: '2026-08-05' }, { type: 'range', startDate: '2026-08-01', endDate: '2026-08-07' }, { type: 'month', yearMonth: '2026-08' }, { type: 'week', anchorDate: '2026-08-05' }])
+  assert.notEqual(week.fingerprint, stage.fingerprint)
+  assert.notEqual(stage.fingerprint, month.fingerprint)
+  assert.notEqual(week.fingerprint, weekWithNewPolicy.fingerprint)
+})
 
 test('class review job persists one immutable input cut, replays same input, and appends a changed revision', async () => {
   let learnerHash = 'a'.repeat(64)

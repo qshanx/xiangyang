@@ -1,10 +1,14 @@
 import type { LearningAccessContext } from '../../../access/public/v1'
 
+export type ClassTeachingReviewSelector =
+  | { type: 'week'; anchorDate: string }
+  | { type: 'month'; yearMonth: string }
+  | { type: 'stage'; startDate: string; endDate: string }
+
 export type ClassTeachingReviewGenerateCommand = {
   actor: { actorId: string; role: 'teacher' }
   classRef: string
-  startDate: string
-  endDate: string
+  selector: ClassTeachingReviewSelector
   context: LearningAccessContext & { idempotencyKey: string }
 }
 
