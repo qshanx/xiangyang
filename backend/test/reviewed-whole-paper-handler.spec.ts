@@ -63,3 +63,41 @@ test('提交时由教师 actor 覆盖客户端伪造的 privacy owner', async ()
   })
   assert.equal(submitted?.revision.privacyOwnerRef, 'teacher:1')
 })
+
+test('发布预留先校验 owner，并将幂等语义留给 Store', async () => {
+  const events: string[] = []
+  const reservations: Parameters<ReviewedWholePaperStore['reservePublication']>[0][] = []
+  const store: ReviewedWholePaperStore = {
+    findAttempt: async input => {
+      events.push(`read:${input.privacyOwnerRef}`)
+      return input.privacyOwnerRef === 'teacher:1' ? aggregate() : undefined
+    },
+    appendRevision: async () => aggregate(),
+    reservePublication: async input => {
+      events.push(`reserve:${input.privacyOwnerRef}`)
+      reservations.push(input)
+      return {
+        receiptRef: '11111111-1111-1111-1111-111111111111',
+        publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1',
+        state: 'pending', replayed: reservations.length > 1,
+      }
+    },
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  const command = {
+    actor: { actorId: 'teacher:1', role: 'teacher' as const }, attemptRef, revision: 1,
+    expectedAttemptVersion: 2, idempotencyKey: 'publish-1', commandFingerprint: 'a'.repeat(64),
+  }
+  assert.equal((await handler.reservePublication(command)).replayed, false)
+  assert.equal((await handler.reservePublication(command)).replayed, true)
+  assert.deepEqual(events, ['read:teacher:1', 'reserve:teacher:1', 'read:teacher:1', 'reserve:teacher:1'])
+  assert.deepEqual(reservations[0], {
+    attemptRef, revision: 1, expectedAttemptVersion: 2,
+    idempotencyKey: 'publish-1', commandFingerprint: 'a'.repeat(64), privacyOwnerRef: 'teacher:1',
+  })
+  await assert.rejects(
+    () => handler.reservePublication({ ...command, actor: { actorId: 'teacher:2', role: 'teacher' } }),
+    error => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+  assert.equal(reservations.length, 2)
+})
