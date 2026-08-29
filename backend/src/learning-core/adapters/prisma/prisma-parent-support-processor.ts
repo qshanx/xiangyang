@@ -45,6 +45,7 @@ type ReminderWhere = {
   replyIdempotencyKey?: string
   childId?: number
   status?: string
+  stateVersion?: number
 }
 
 type ParentSupportTransaction = {
@@ -146,13 +147,11 @@ export class PrismaParentSupportProcessor implements ParentSupportProcessor {
         if (reminder.status !== 'sent') {
           throw new LearningCoreError('invalid_state', '该家庭支持提醒已经回复')
         }
-        if (reminder.correlationId !== request.context.correlationId) {
-          throw new LearningCoreError('invalid_state', '家庭支持回复必须关联原学习周期')
-        }
+        if (request.expectedStateVersion !== undefined && reminder.stateVersion !== request.expectedStateVersion) throw new LearningCoreError('invalid_state', '家庭支持提醒版本已变化')
         const repliedAt = new Date(request.context.occurredAt)
         const nextStateVersion = reminder.stateVersion + 1
         const updated = await transaction.learningReminder.updateMany({
-          where: { id: reminder.id, childId, status: 'sent' },
+          where: { id: reminder.id, childId, status: 'sent', stateVersion: request.expectedStateVersion ?? reminder.stateVersion },
           data: {
             status: 'replied',
             reply: request.reply,
@@ -350,6 +349,7 @@ export class PrismaParentSupportProcessor implements ParentSupportProcessor {
       learnerRef: request.learnerRef,
       supportRef: request.supportRef,
       reply: request.reply,
+      ...(request.expectedStateVersion === undefined ? {} : { expectedStateVersion: request.expectedStateVersion }),
     })
   }
 

@@ -30,6 +30,15 @@ export type ReplyParentSupportCommand = {
   reply: ParentSupportReply
 }
 
+export type ReplyParentSupportByRefCommand = {
+  type: 'reply_parent_support_by_ref'
+  actor: ActorContext
+  context: CommandContext
+  supportRef: string
+  reply: ParentSupportReply
+  expectedStateVersion: number
+}
+
 export type TeacherTaskType = 'practice' | 'review' | 'lesson' | 'daily'
 
 export type TaskGuidance = {
@@ -180,6 +189,7 @@ export type InterventionCommand =
   | CompleteTaskCommand
   | SendParentSupportCommand
   | ReplyParentSupportCommand
+  | ReplyParentSupportByRefCommand
   | AssignTaskCommand
   | SendTeacherTaskFeedbackCommand
   | TeacherTaskV2Command
@@ -569,6 +579,7 @@ export interface Intervention {
   dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
   dispatch(command: SendParentSupportCommand): Promise<ParentSupportOutcome>
   dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  dispatch(command: ReplyParentSupportByRefCommand): Promise<ParentSupportOutcome>
   dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   dispatch(command: CancelTeacherTaskPublicationCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_publication_cancelled' }>>

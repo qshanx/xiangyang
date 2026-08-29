@@ -27,6 +27,7 @@ import type {
   ParentSupportOutcome,
   PlanItemMaterializationOutcome,
   ReplyParentSupportCommand,
+  ReplyParentSupportByRefCommand,
   SendParentSupportCommand,
   SendTeacherTaskFeedbackCommand,
   TaskCompletionOutcome,
@@ -68,6 +69,7 @@ export class InterventionHandler implements Intervention {
   async dispatch(command: CompleteTaskCommand): Promise<TaskCompletionOutcome>
   async dispatch(command: SendParentSupportCommand): Promise<ParentSupportOutcome>
   async dispatch(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome>
+  async dispatch(command: ReplyParentSupportByRefCommand): Promise<ParentSupportOutcome>
   async dispatch(command: AssignTaskCommand): Promise<TeacherTaskPublication>
   async dispatch(command: SendTeacherTaskFeedbackCommand): Promise<TeacherTaskFeedbackOutcome>
   async dispatch(command: CancelTeacherTaskPublicationCommand): Promise<Extract<TeacherTaskV2Outcome, { kind: 'teacher_task_publication_cancelled' }>>
@@ -87,7 +89,7 @@ export class InterventionHandler implements Intervention {
       || command.type === 'restart_teacher_task_follow_up'
     ) return this.dispatchTeacherTaskV2(command)
     if (command.type === 'send_parent_support') return this.sendParentSupport(command)
-    if (command.type === 'reply_parent_support') return this.replyParentSupport(command)
+    if (command.type === 'reply_parent_support' || command.type === 'reply_parent_support_by_ref') return this.replyParentSupport(command)
     if (command.type === 'materialize_plan_item') return this.materializePlanItem(command)
     if (command.type === 'complete_task') return this.completeTask(command)
     throw new LearningCoreError('invalid_command', '不支持的干预命令')
@@ -311,13 +313,14 @@ export class InterventionHandler implements Intervention {
     return { kind: 'parent_support', ...result }
   }
 
-  private async replyParentSupport(command: ReplyParentSupportCommand): Promise<ParentSupportOutcome> {
+  private async replyParentSupport(command: ReplyParentSupportCommand | ReplyParentSupportByRefCommand): Promise<ParentSupportOutcome> {
     this.validateReplyParentSupport(command)
     await this.authorize(command.actor, command.actor.actorId, 'parent_support.reply', command.context)
     const result = await this.requireParentSupport().reply({
       learnerRef: command.actor.actorId,
       supportRef: command.supportRef,
       reply: command.reply,
+      ...(command.type === 'reply_parent_support_by_ref' ? { expectedStateVersion: command.expectedStateVersion } : {}),
       context: command.context,
     })
     return { kind: 'parent_support', ...result }
@@ -356,12 +359,13 @@ export class InterventionHandler implements Intervention {
     this.validateCommandContext(command.context)
   }
 
-  private validateReplyParentSupport(command: ReplyParentSupportCommand): void {
+  private validateReplyParentSupport(command: ReplyParentSupportCommand | ReplyParentSupportByRefCommand): void {
     if (
       command.actor.role !== 'student'
       || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
       || !isCanonicalNumericLearningRef(command.supportRef, 'learning-reminder')
       || !['知道了', '马上开始', '需要帮助'].includes(command.reply)
+      || (command.type === 'reply_parent_support_by_ref' && (!Number.isSafeInteger(command.expectedStateVersion) || command.expectedStateVersion < 1))
     ) {
       throw new LearningCoreError('invalid_command', '家庭支持回复命令无效')
     }

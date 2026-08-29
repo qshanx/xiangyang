@@ -15,10 +15,12 @@ import {
 import {
   learningCoreCommandHttpContext,
   learningCoreHttpContext,
+  requiredLearningCoreCommandHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { GUARDIAN_GUIDANCE, type GuardianGuidance } from '../guardian-guidance/public/v1'
+import { ReplyLegacySupportReminderDto } from './dto/reply-legacy-support-reminder.dto'
 
 @ActiveRole('parent')
 @Controller('parent')
@@ -288,6 +290,28 @@ export class StudentLearningReminderController {
         supportRef: `learning-reminder:${id}`,
         reply: body.reply as ParentSupportReply,
         context: learningCoreCommandHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Patch('legacy-support-reminders/:supportRef/reply')
+  async replyByRef(
+    @Param('supportRef') supportRef: string,
+    @Body() body: ReplyLegacySupportReminderDto,
+    @Req() req: any,
+  ) {
+    try {
+      this.assertRole(req)
+      if (!/^learning-reminder:[1-9]\d*$/.test(supportRef)) throw new LearningCoreError('invalid_command', '家庭支持提醒引用无效')
+      return await this.intervention.dispatch({
+        type: 'reply_parent_support_by_ref',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        supportRef,
+        reply: body.reply,
+        expectedStateVersion: body.expectedStateVersion,
+        context: requiredLearningCoreCommandHttpContext(req),
       })
     } catch (error) {
       throwLearningCoreHttpException(error)
