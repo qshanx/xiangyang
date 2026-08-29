@@ -1,0 +1,254 @@
+import { createHash, randomUUID } from 'crypto'
+import { LearningCoreError } from '../../public/v1'
+import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperPublicationReservation } from '../../implementation/reviewed-whole-paper-store'
+import {
+  decodeReviewedWholePaperAttempt,
+  decodeReviewedWholePaperItem,
+  decodeReviewedWholePaperPublicationReceipt,
+  decodeReviewedWholePaperRevision,
+  type ReviewedWholePaperAttemptState,
+  type ReviewedWholePaperItemState,
+  type ReviewedWholePaperRevisionState,
+} from '../../implementation/reviewed-whole-paper-state'
+
+type AttemptRow = any
+type ItemRow = any
+type RevisionRow = any
+type ReceiptRow = any
+
+type Transaction = {
+  $executeRawUnsafe(query: string, ...values: unknown[]): Promise<unknown>
+  reviewedWholePaperAttempt: { findUnique(args: any): Promise<AttemptRow | null>, updateMany(args: any): Promise<{ count: number }> }
+  reviewedWholePaperItem: { findMany(args: any): Promise<ItemRow[]>, updateMany(args: any): Promise<{ count: number }>, upsert(args: any): Promise<ItemRow> }
+  reviewedWholePaperRevision: { findFirst(args: any): Promise<RevisionRow | null>, findMany(args: any): Promise<RevisionRow[]>, create(args: any): Promise<RevisionRow> }
+  reviewedWholePaperPublicationReceipt: { findFirst(args: any): Promise<ReceiptRow | null>, create(args: any): Promise<ReceiptRow> }
+}
+
+type PrismaStore = Transaction & { $transaction<T>(work: (transaction: Transaction) => Promise<T>): Promise<T> }
+
+/** Prisma implementation for the private #110 owner only. It exposes no rows or snapshots. */
+export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
+  constructor(private readonly prisma: PrismaStore) {}
+
+  async findAttempt({ attemptRef, privacyOwnerRef }: Parameters<ReviewedWholePaperStore['findAttempt']>[0]) {
+    return this.inAttemptTransaction(attemptRef, async (transaction, attempt) => {
+      if (this.toAttempt(attempt).privacyOwnerRef !== privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
+      return this.readAggregate(transaction, attempt)
+    })
+  }
+
+  async appendRevision(input: Parameters<ReviewedWholePaperStore['appendRevision']>[0]) {
+    return this.inAttemptTransaction(input.attemptRef, async (transaction, attempt) => {
+      const aggregate = await this.readAggregate(transaction, attempt)
+      this.assertMutable(aggregate)
+      if (aggregate.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const items = input.items.map(item => decodeReviewedWholePaperItem(item))
+      const revision = decodeReviewedWholePaperRevision(input.revision)
+      this.assertRevision(revision, items, aggregate, this.toAttempt(attempt))
+      const existing = await transaction.reviewedWholePaperRevision.findFirst({ where: { attemptId: attempt.id, revision: revision.revision } })
+      if (existing) throw new LearningCoreError('invalid_state', '整卷批改修订已存在')
+
+      const currentByRef = new Map(aggregate.items.map(item => [item.itemRef, item]))
+      if (aggregate.items.some(item => item.state === 'active' && !items.some(next => next.itemRef === item.itemRef))) {
+        throw new LearningCoreError('invalid_state', '整卷批改不能静默移除既有题目')
+      }
+      for (const item of items) {
+        const current = currentByRef.get(item.itemRef)
+        if (current && (current.state === 'removed' && item.state !== 'removed' || item.itemVersion !== current.itemVersion + 1)) {
+          throw new LearningCoreError('invalid_state', '整卷题目版本已变化')
+        }
+        if (!current && item.itemVersion !== 1) throw new LearningCoreError('invalid_state', '整卷新题目版本无效')
+      }
+
+      // The partial active-ordinal unique index permits a safe reorder only after
+      // the current active set is temporarily retired inside this transaction.
+      await transaction.reviewedWholePaperItem.updateMany({ where: { attemptId: attempt.id, state: 'active' }, data: { state: 'removed' } })
+      for (const item of items) {
+        await transaction.reviewedWholePaperItem.upsert({
+          where: { attemptId_itemRef: { attemptId: attempt.id, itemRef: item.itemRef } },
+          create: this.itemData(attempt.id, item),
+          update: this.itemData(attempt.id, item),
+        })
+      }
+      await transaction.reviewedWholePaperRevision.create({ data: {
+        attemptId: attempt.id,
+        revision: revision.revision,
+        privacyOwnerRef: revision.privacyOwnerRef,
+        itemCount: revision.itemCount,
+        totalMaxPointsCenti: revision.totalMaxPointsCenti,
+        totalEarnedPointsCenti: revision.totalEarnedPointsCenti,
+        followUpItemCount: revision.followUpItemCount,
+        snapshotHash: revision.snapshotHash,
+        privateSnapshot: this.snapshot(items),
+      } })
+      const updated = await transaction.reviewedWholePaperAttempt.updateMany({
+        where: { id: attempt.id, attemptVersion: input.expectedAttemptVersion, state: { notIn: ['confirmed', 'abandoned', 'expired'] } },
+        data: { attemptVersion: input.expectedAttemptVersion + 1, activeRevision: revision.revision },
+      })
+      if (updated.count !== 1) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const saved = await transaction.reviewedWholePaperAttempt.findUnique({ where: { id: attempt.id } })
+      if (!saved) throw new LearningCoreError('not_found', '整卷批改不存在')
+      return this.readAggregate(transaction, saved)
+    })
+  }
+
+  async reservePublication(input: Parameters<ReviewedWholePaperStore['reservePublication']>[0]): Promise<ReviewedWholePaperPublicationReservation> {
+    return this.inAttemptTransaction(input.attemptRef, async (transaction, attempt) => {
+      const aggregate = await this.readAggregate(transaction, attempt)
+      this.assertMutable(aggregate)
+      if (aggregate.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const revision = aggregate.revisions.find(candidate => candidate.revision === input.revision)
+      if (!revision || revision.privacyOwnerRef !== input.privacyOwnerRef || aggregate.activeRevision !== input.revision) {
+        throw new LearningCoreError('invalid_state', '整卷批改修订不可发布')
+      }
+      const publicationKey = `whole-paper:${input.attemptRef}:${input.revision}`
+      const keyed = await transaction.reviewedWholePaperPublicationReceipt.findFirst({ where: { attemptId: attempt.id, idempotencyKey: input.idempotencyKey } })
+      if (keyed) return this.replayReceipt(keyed, input, publicationKey)
+      const published = await transaction.reviewedWholePaperPublicationReceipt.findFirst({ where: { publicationKey } })
+      if (published) {
+        this.toReceipt(published, input.attemptRef, input.revision)
+        throw new LearningCoreError('idempotency_conflict', '整卷批改修订已有发布收据')
+      }
+      const revisionRow = await transaction.reviewedWholePaperRevision.findFirst({ where: { attemptId: attempt.id, revision: input.revision, privacyOwnerRef: input.privacyOwnerRef } })
+      if (!revisionRow) throw new LearningCoreError('invalid_state', '整卷批改修订不可发布')
+      const created = await transaction.reviewedWholePaperPublicationReceipt.create({ data: {
+        receiptRef: randomUUID(), attemptId: attempt.id, revisionId: revisionRow.id,
+        publicationKey, idempotencyKey: input.idempotencyKey, commandFingerprint: input.commandFingerprint,
+        privacyOwnerRef: input.privacyOwnerRef, status: 'pending',
+      } })
+      const receipt = this.toReceipt(created, input.attemptRef, input.revision)
+      return { receiptRef: receipt.receiptRef, publicationKey: receipt.publicationKey, state: receipt.state, replayed: false }
+    })
+  }
+
+  private async inAttemptTransaction<T>(attemptRef: string, work: (transaction: Transaction, attempt: AttemptRow) => Promise<T>) {
+    try {
+      return await this.prisma.$transaction(async transaction => {
+        await transaction.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `reviewed-whole-paper:${attemptRef}`)
+        const attempt = await transaction.reviewedWholePaperAttempt.findUnique({ where: { attemptRef } })
+        if (!attempt) throw new LearningCoreError('not_found', '整卷批改不存在')
+        this.toAttempt(attempt)
+        return work(transaction, attempt)
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw this.unavailable(error, '整卷批改暂时无法保存')
+    }
+  }
+
+  private async readAggregate(transaction: Pick<Transaction, 'reviewedWholePaperItem' | 'reviewedWholePaperRevision'>, attempt: AttemptRow): Promise<ReviewedWholePaperAggregate> {
+    const decodedAttempt = this.toAttempt(attempt)
+    const [itemRows, revisionRows] = await Promise.all([
+      transaction.reviewedWholePaperItem.findMany({ where: { attemptId: attempt.id }, orderBy: [{ itemOrdinal: 'asc' }, { id: 'asc' }] }),
+      transaction.reviewedWholePaperRevision.findMany({ where: { attemptId: attempt.id }, orderBy: { revision: 'asc' } }),
+    ])
+    const items = itemRows.map(row => this.toItem(row))
+    const revisions = revisionRows.map(row => this.toRevision(row, decodedAttempt))
+    if (new Set(items.map(item => item.itemRef)).size !== items.length || new Set(revisions.map(revision => revision.revision)).size !== revisions.length
+      || revisions.some(revision => revision.privacyOwnerRef !== decodedAttempt.privacyOwnerRef)
+      || (decodedAttempt.activeRevision > 0 && !revisions.some(revision => revision.revision === decodedAttempt.activeRevision))) {
+      throw new LearningCoreError('dependency_unavailable', '整卷批改记录损坏')
+    }
+    return { attemptRef: decodedAttempt.attemptRef, privacyOwnerRef: decodedAttempt.privacyOwnerRef, state: decodedAttempt.state, attemptVersion: decodedAttempt.attemptVersion, activeRevision: decodedAttempt.activeRevision, items, revisions }
+  }
+
+  private toAttempt(row: AttemptRow): ReviewedWholePaperAttemptState {
+    return decodeReviewedWholePaperAttempt({
+      attemptRef: row.attemptRef, operatorRef: row.operatorRef, privacyOwnerRef: row.privacyOwnerRef,
+      learnerRef: row.learnerRef, classRef: row.classRef, bindingRef: row.bindingRef, courseRef: row.courseRef,
+      assetRef: row.assetRef, assetContentHash: row.assetContentHash, state: row.state,
+      attemptVersion: row.attemptVersion, activeRevision: row.activeRevision,
+    })
+  }
+
+  private toItem(row: ItemRow): ReviewedWholePaperItemState {
+    const hasBinding = [row.questionSnapshotRef, row.questionSnapshotVersion, row.questionSnapshotHash, row.lessonRef, row.knowledgePointRef].some(value => value !== null && value !== undefined)
+    return decodeReviewedWholePaperItem({
+      itemRef: row.itemRef, ordinal: row.itemOrdinal, state: row.state, itemVersion: row.itemVersion,
+      ...(row.maxPointsCenti === null && row.earnedPointsCenti === null ? {} : { maxPointsCenti: row.maxPointsCenti, earnedPointsCenti: row.earnedPointsCenti }),
+      ...(row.followUpDisposition === null ? {} : { followUpDisposition: row.followUpDisposition }),
+      ...(hasBinding ? { snapshotBinding: { snapshotRef: row.questionSnapshotRef, snapshotVersion: row.questionSnapshotVersion, snapshotHash: row.questionSnapshotHash, lessonRef: row.lessonRef, knowledgePointRef: row.knowledgePointRef } } : {}),
+    })
+  }
+
+  private toRevision(row: RevisionRow, attempt: ReviewedWholePaperAttemptState): ReviewedWholePaperRevisionState {
+    const revision = decodeReviewedWholePaperRevision({
+      revision: row.revision, privacyOwnerRef: row.privacyOwnerRef, itemCount: row.itemCount,
+      totalMaxPointsCenti: row.totalMaxPointsCenti, totalEarnedPointsCenti: row.totalEarnedPointsCenti,
+      followUpItemCount: row.followUpItemCount, snapshotHash: row.snapshotHash, privateSnapshot: row.privateSnapshot,
+    })
+    if (revision.privacyOwnerRef !== attempt.privacyOwnerRef) throw new LearningCoreError('dependency_unavailable', '整卷批改修订归属异常')
+    const items = this.snapshotItems(row.privateSnapshot)
+    this.assertRevision(revision, items, { attemptRef: attempt.attemptRef, state: attempt.state, attemptVersion: attempt.attemptVersion, activeRevision: revision.revision - 1, items, revisions: [] }, attempt)
+    return revision
+  }
+
+  private toReceipt(row: ReceiptRow, attemptRef: string, revision: number) {
+    return decodeReviewedWholePaperPublicationReceipt({
+      receiptRef: row.receiptRef, attemptRef, revision, publicationKey: row.publicationKey,
+      idempotencyKey: row.idempotencyKey, commandFingerprint: row.commandFingerprint,
+      privacyOwnerRef: row.privacyOwnerRef, state: row.status,
+    })
+  }
+
+  private replayReceipt(row: ReceiptRow, input: Parameters<ReviewedWholePaperStore['reservePublication']>[0], publicationKey: string): ReviewedWholePaperPublicationReservation {
+    const receipt = this.toReceipt(row, input.attemptRef, input.revision)
+    if (receipt.commandFingerprint !== input.commandFingerprint || receipt.publicationKey !== publicationKey || receipt.privacyOwnerRef !== input.privacyOwnerRef) {
+      throw new LearningCoreError('idempotency_conflict', '整卷批改发布幂等键冲突')
+    }
+    return { receiptRef: receipt.receiptRef, publicationKey: receipt.publicationKey, state: receipt.state, replayed: true }
+  }
+
+  private assertMutable(aggregate: ReviewedWholePaperAggregate) {
+    if (['confirmed', 'abandoned', 'expired'].includes(aggregate.state)) throw new LearningCoreError('invalid_state', '整卷批改已终结，不能修改')
+  }
+
+  private assertRevision(revision: ReviewedWholePaperRevisionState, items: ReviewedWholePaperItemState[], aggregate: ReviewedWholePaperAggregate, attempt: ReviewedWholePaperAttemptState) {
+    const active = items.filter(item => item.state === 'active')
+    if (revision.privacyOwnerRef !== attempt.privacyOwnerRef
+      || revision.revision !== aggregate.activeRevision + 1
+      || active.length < 1 || active.length > 100
+      || new Set(active.map(item => item.itemRef)).size !== active.length
+      || new Set(active.map(item => item.ordinal)).size !== active.length) {
+      throw new LearningCoreError('invalid_state', '整卷批改修订无效')
+    }
+    const totals = active.reduce((result, item) => ({
+      max: result.max + (item.maxPointsCenti ?? 0), earned: result.earned + (item.earnedPointsCenti ?? 0),
+      followUp: result.followUp + (item.followUpDisposition === 'follow_up' ? 1 : 0),
+      complete: result.complete && item.maxPointsCenti !== undefined && item.earnedPointsCenti !== undefined && item.followUpDisposition !== undefined,
+    }), { max: 0, earned: 0, followUp: 0, complete: true })
+    if (!totals.complete || revision.itemCount !== active.length || revision.totalMaxPointsCenti !== totals.max
+      || revision.totalEarnedPointsCenti !== totals.earned || revision.followUpItemCount !== totals.followUp
+      || revision.snapshotHash !== this.snapshotHash(items)) {
+      throw new LearningCoreError('invalid_state', '整卷批改汇总与题目不一致')
+    }
+  }
+
+  private itemData(attemptId: number, item: ReviewedWholePaperItemState) {
+    return {
+      attemptId, itemRef: item.itemRef, itemOrdinal: item.ordinal, state: item.state, itemVersion: item.itemVersion,
+      maxPointsCenti: item.maxPointsCenti ?? null, earnedPointsCenti: item.earnedPointsCenti ?? null,
+      followUpDisposition: item.followUpDisposition ?? null,
+      questionSnapshotRef: item.snapshotBinding?.snapshotRef ?? null,
+      questionSnapshotVersion: item.snapshotBinding?.snapshotVersion ?? null,
+      questionSnapshotHash: item.snapshotBinding?.snapshotHash ?? null,
+      lessonRef: item.snapshotBinding?.lessonRef ?? null, knowledgePointRef: item.snapshotBinding?.knowledgePointRef ?? null,
+    }
+  }
+
+  private snapshot(items: ReviewedWholePaperItemState[]) { return { schemaVersion: 1, items } }
+  private snapshotHash(items: ReviewedWholePaperItemState[]) { return createHash('sha256').update(JSON.stringify(this.snapshot(items))).digest('hex') }
+
+  private snapshotItems(value: unknown): ReviewedWholePaperItemState[] {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || (value as any).schemaVersion !== 1 || !Array.isArray((value as any).items)) {
+      throw new LearningCoreError('dependency_unavailable', '整卷批改修订快照损坏')
+    }
+    return (value as any).items.map((item: unknown) => decodeReviewedWholePaperItem(item))
+  }
+
+  private unavailable(cause: unknown, message: string) {
+    const error = new LearningCoreError('dependency_unavailable', message) as LearningCoreError & { cause?: unknown }
+    error.cause = cause
+    return error
+  }
+}

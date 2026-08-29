@@ -11,7 +11,7 @@ import type {
  * owner; no external caller receives rows, Prisma models, or private snapshots.
  */
 export interface ReviewedWholePaperStore {
-  findAttempt(input: { attemptRef: string }): Promise<ReviewedWholePaperAggregate | undefined>
+  findAttempt(input: { attemptRef: string, privacyOwnerRef: ReviewedWholePaperTeacherRef }): Promise<ReviewedWholePaperAggregate | undefined>
   appendRevision(input: {
     attemptRef: string
     expectedAttemptVersion: number
@@ -30,6 +30,7 @@ export interface ReviewedWholePaperStore {
 
 export type ReviewedWholePaperAggregate = {
   attemptRef: string
+  privacyOwnerRef: ReviewedWholePaperTeacherRef
   state: ReviewedWholePaperState
   attemptVersion: number
   activeRevision: number

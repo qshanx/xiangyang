@@ -1,0 +1,155 @@
+import { createHash, randomUUID } from 'crypto'
+import { LearningCoreError } from '../../public/v1'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
+import {
+  decodeReviewedWholePaperAttempt,
+  decodeReviewedWholePaperItem,
+  decodeReviewedWholePaperPublicationReceipt,
+  decodeReviewedWholePaperRevision,
+  type ReviewedWholePaperAttemptState,
+  type ReviewedWholePaperItemState,
+  type ReviewedWholePaperRevisionState,
+  type ReviewedWholePaperTeacherRef,
+} from '../../implementation/reviewed-whole-paper-state'
+
+type Entry = {
+  attempt: ReviewedWholePaperAttemptState
+  items: ReviewedWholePaperItemState[]
+  revisions: Array<{ state: ReviewedWholePaperRevisionState, items: ReviewedWholePaperItemState[] }>
+  receipts: Array<ReviewedWholePaperPublicationReservation & { idempotencyKey: string, commandFingerprint: string, privacyOwnerRef: ReviewedWholePaperTeacherRef }>
+}
+
+export type InMemoryReviewedWholePaperSeed = {
+  attempt: ReviewedWholePaperAttemptState
+  items: ReviewedWholePaperItemState[]
+  revisions: ReviewedWholePaperRevisionState[]
+  receipts?: Entry['receipts']
+}
+
+/** Deterministic private adapter used only by focused owner tests. */
+export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore {
+  private entries = new Map<string, Entry>()
+  private tail: Promise<void> = Promise.resolve()
+
+  constructor(seed: InMemoryReviewedWholePaperSeed[] = []) {
+    for (const entry of seed) this.seed(entry)
+  }
+
+  seed(seed: InMemoryReviewedWholePaperSeed) {
+    const attempt = decodeReviewedWholePaperAttempt(seed.attempt)
+    const entry: Entry = {
+      attempt, items: seed.items.map(item => decodeReviewedWholePaperItem(item)),
+      revisions: seed.revisions.map(revision => ({ state: decodeReviewedWholePaperRevision(revision), items: this.clone(seed.items) })),
+      receipts: this.clone(seed.receipts || []),
+    }
+    this.assertEntry(entry)
+    this.entries.set(attempt.attemptRef, this.clone(entry))
+  }
+
+  async findAttempt({ attemptRef, privacyOwnerRef }: Parameters<ReviewedWholePaperStore['findAttempt']>[0]) {
+    return this.serial(async () => {
+      const entry = this.entries.get(attemptRef)
+      if (!entry || entry.attempt.privacyOwnerRef !== privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
+      this.assertEntry(entry)
+      return this.aggregate(entry)
+    })
+  }
+
+  async appendRevision(input: Parameters<ReviewedWholePaperStore['appendRevision']>[0]) {
+    return this.serial(async () => {
+      const entry = this.require(input.attemptRef)
+      this.assertMutable(entry)
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const items = input.items.map(item => decodeReviewedWholePaperItem(item))
+      const revision = decodeReviewedWholePaperRevision(input.revision)
+      this.assertRevision(revision, items, entry)
+      if (entry.revisions.some(currentRevision => currentRevision.state.revision === revision.revision)) throw new LearningCoreError('invalid_state', '整卷批改修订已存在')
+      const current = new Map(entry.items.map(item => [item.itemRef, item]))
+      if (entry.items.some(item => item.state === 'active' && !items.some(next => next.itemRef === item.itemRef))) throw new LearningCoreError('invalid_state', '整卷批改不能静默移除既有题目')
+      for (const item of items) {
+        const previous = current.get(item.itemRef)
+        if (previous && (previous.state === 'removed' && item.state !== 'removed' || item.itemVersion !== previous.itemVersion + 1)) throw new LearningCoreError('invalid_state', '整卷题目版本已变化')
+        if (!previous && item.itemVersion !== 1) throw new LearningCoreError('invalid_state', '整卷新题目版本无效')
+      }
+      entry.items = [...entry.items.filter(item => item.state === 'removed' && !items.some(next => next.itemRef === item.itemRef)), ...items]
+      entry.revisions.push({ state: revision, items: this.clone(items) })
+      entry.attempt = { ...entry.attempt, attemptVersion: entry.attempt.attemptVersion + 1, activeRevision: revision.revision }
+      this.assertEntry(entry)
+      return this.aggregate(entry)
+    })
+  }
+
+  async reservePublication(input: Parameters<ReviewedWholePaperStore['reservePublication']>[0]): Promise<ReviewedWholePaperPublicationReservation> {
+    return this.serial(async () => {
+      const entry = this.require(input.attemptRef)
+      this.assertMutable(entry)
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const revision = entry.revisions.find(item => item.state.revision === input.revision)?.state
+      if (!revision || entry.attempt.activeRevision !== input.revision || revision.privacyOwnerRef !== input.privacyOwnerRef) throw new LearningCoreError('invalid_state', '整卷批改修订不可发布')
+      const publicationKey = `whole-paper:${input.attemptRef}:${input.revision}`
+      const existing = entry.receipts.find(receipt => receipt.idempotencyKey === input.idempotencyKey)
+      if (existing) {
+        if (existing.commandFingerprint !== input.commandFingerprint || existing.publicationKey !== publicationKey || existing.privacyOwnerRef !== input.privacyOwnerRef) throw new LearningCoreError('idempotency_conflict', '整卷批改发布幂等键冲突')
+        return this.clone({ receiptRef: existing.receiptRef, publicationKey: existing.publicationKey, state: existing.state, replayed: true })
+      }
+      if (entry.receipts.some(receipt => receipt.publicationKey === publicationKey)) throw new LearningCoreError('idempotency_conflict', '整卷批改修订已有发布收据')
+      const receipt = { receiptRef: randomUUID(), publicationKey, state: 'pending' as const, replayed: false, idempotencyKey: input.idempotencyKey, commandFingerprint: input.commandFingerprint, privacyOwnerRef: input.privacyOwnerRef }
+      entry.receipts.push(receipt)
+      return this.clone({ receiptRef: receipt.receiptRef, publicationKey, state: receipt.state, replayed: false })
+    })
+  }
+
+  private require(attemptRef: string) {
+    const entry = this.entries.get(attemptRef)
+    if (!entry) throw new LearningCoreError('not_found', '整卷批改不存在')
+    this.assertEntry(entry)
+    return entry
+  }
+
+  private aggregate(entry: Entry): ReviewedWholePaperAggregate {
+    return this.clone({ attemptRef: entry.attempt.attemptRef, privacyOwnerRef: entry.attempt.privacyOwnerRef, state: entry.attempt.state, attemptVersion: entry.attempt.attemptVersion, activeRevision: entry.attempt.activeRevision, items: entry.items, revisions: entry.revisions.map(revision => revision.state) })
+  }
+
+  private assertEntry(entry: Entry) {
+    if (entry.revisions.some(revision => revision.state.privacyOwnerRef !== entry.attempt.privacyOwnerRef)
+      || (entry.attempt.activeRevision > 0 && !entry.revisions.some(revision => revision.state.revision === entry.attempt.activeRevision))) {
+      throw new LearningCoreError('dependency_unavailable', '整卷批改记录损坏')
+    }
+    for (const revision of entry.revisions) this.assertRevision(revision.state, revision.items, { ...entry, attempt: { ...entry.attempt, activeRevision: revision.state.revision - 1 } })
+    for (const receipt of entry.receipts) {
+      const revision = Number(receipt.publicationKey.split(':').pop())
+      decodeReviewedWholePaperPublicationReceipt({ ...receipt, attemptRef: entry.attempt.attemptRef, revision })
+      if (!entry.revisions.some(item => item.state.revision === revision && item.state.privacyOwnerRef === receipt.privacyOwnerRef)) {
+        throw new LearningCoreError('dependency_unavailable', '整卷批改发布收据归属异常')
+      }
+    }
+  }
+
+  private assertMutable(entry: Entry) {
+    if (['confirmed', 'abandoned', 'expired'].includes(entry.attempt.state)) throw new LearningCoreError('invalid_state', '整卷批改已终结，不能修改')
+  }
+
+  private assertRevision(revision: ReviewedWholePaperRevisionState, items: ReviewedWholePaperItemState[], entry: Entry) {
+    const active = items.filter(item => item.state === 'active')
+    if (revision.privacyOwnerRef !== entry.attempt.privacyOwnerRef || revision.revision !== entry.attempt.activeRevision + 1
+      || active.length < 1 || active.length > 100 || new Set(active.map(item => item.itemRef)).size !== active.length || new Set(active.map(item => item.ordinal)).size !== active.length) {
+      throw new LearningCoreError('invalid_state', '整卷批改修订无效')
+    }
+    const totals = active.reduce((result, item) => ({ max: result.max + (item.maxPointsCenti ?? 0), earned: result.earned + (item.earnedPointsCenti ?? 0), followUp: result.followUp + (item.followUpDisposition === 'follow_up' ? 1 : 0), complete: result.complete && item.maxPointsCenti !== undefined && item.earnedPointsCenti !== undefined && item.followUpDisposition !== undefined }), { max: 0, earned: 0, followUp: 0, complete: true })
+    if (!totals.complete || revision.itemCount !== active.length || revision.totalMaxPointsCenti !== totals.max || revision.totalEarnedPointsCenti !== totals.earned || revision.followUpItemCount !== totals.followUp || revision.snapshotHash !== this.snapshotHash(items)) throw new LearningCoreError('invalid_state', '整卷批改汇总与题目不一致')
+  }
+
+  private snapshotHash(items: ReviewedWholePaperItemState[]) { return createHash('sha256').update(JSON.stringify({ schemaVersion: 1, items })).digest('hex') }
+
+  private async serial<T>(work: () => Promise<T>): Promise<T> {
+    const previous = this.tail
+    let release: () => void = () => undefined
+    const current = new Promise<void>(resolve => { release = resolve })
+    this.tail = previous.then(() => current)
+    await previous
+    const snapshot = this.clone([...this.entries.entries()])
+    try { return await work() } catch (error) { this.entries = new Map(snapshot); throw error } finally { release() }
+  }
+
+  private clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T }
+}
