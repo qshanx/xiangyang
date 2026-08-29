@@ -2,7 +2,29 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentV2Service } from '../src/student-v2/student-v2.service'
-import { ForbiddenException } from '@nestjs/common'
+import { HttpException } from '@nestjs/common'
+import { LearningCoreError } from '../src/learning-core/public/v1'
+import { PrismaTutorQualityFeedbackStore } from '../src/learning-core/tutor-quality/adapters/prisma-tutor-quality-feedback-store'
+import { TutorQualityFeedbackHandler } from '../src/learning-core/tutor-quality/implementation/tutor-quality-feedback-handler'
+import type { SubmitTutorQualityFeedbackCommand } from '../src/learning-core/tutor-quality/public/v1/tutor-quality-feedback.interface'
+import { StudentV2Controller } from '../src/student-v2/student-v2.controller'
+
+const feedbackCommand = (overrides: Partial<SubmitTutorQualityFeedbackCommand> = {}): SubmitTutorQualityFeedbackCommand => ({
+  type: 'submit_tutor_quality_feedback' as const,
+  actor: { actorId: 'student:9', role: 'student' as const },
+  context: {
+    requestId: 'request-1',
+    idempotencyKey: 'feedback-1',
+    correlationId: 'feedback-1',
+    occurredAt: '2026-08-30T00:00:00.000Z',
+  },
+  answerRef: 'student-v2-message:22',
+  rating: 'NOT_HELPFUL' as const,
+  category: 'SOURCE_WRONG' as const,
+  detail: '链接打开后不是对应教材页',
+  correction: '正确来源应为第 71 页“周长”小节。',
+  ...overrides,
+})
 
 test('学生可把自己的 AI 回答连同问题和来源快照提交到待审核 benchmark', async () => {
   let upsertArgs: any = null
@@ -34,14 +56,9 @@ test('学生可把自己的 AI 回答连同问题和来源快照提交到待审�
       },
     },
   }
-  const service = new StudentV2Service(prisma, {} as any, {} as any, {} as any, {} as any)
+  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma))
 
-  const result = await service.submitMessageFeedback(22, 9, {
-    rating: 'NOT_HELPFUL',
-    category: 'SOURCE_WRONG',
-    detail: '链接打开后不是对应教材页',
-    correction: '正确来源应为第 71 页“周长”小节。',
-  })
+  const result = await owner.submit(feedbackCommand())
 
   assert.deepEqual(upsertArgs.where, { messageId_userId: { messageId: 22, userId: 9 } })
   assert.deepEqual(upsertArgs.create, {
@@ -63,13 +80,14 @@ test('学生可把自己的 AI 回答连同问题和来源快照提交到待审�
   assert.equal(upsertArgs.update.questionSnapshot, '什么是周长？')
   assert.equal(upsertArgs.update.answerSnapshot, '周长是封闭图形一周的长度。[S1]')
   assert.deepEqual(result, {
-    id: 3,
+    feedbackRef: 'tutor-quality-feedback:3',
+    answerRef: 'student-v2-message:22',
     rating: 'NOT_HELPFUL',
     category: 'SOURCE_WRONG',
     detail: '链接打开后不是对应教材页',
     correction: '正确来源应为第 71 页“周长”小节。',
     reviewStatus: 'PENDING',
-    updatedAt: new Date('2026-07-21T10:00:00.000Z'),
+    updatedAt: '2026-07-21T10:00:00.000Z',
   })
 })
 
@@ -91,13 +109,30 @@ test('不能提交其他用户的 AI 回答', async () => {
       upsert: async () => { writeCount++; return {} },
     },
   }
-  const service = new StudentV2Service(prisma, {} as any, {} as any, {} as any, {} as any)
+  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma))
 
   await assert.rejects(
-    () => service.submitMessageFeedback(22, 9, { rating: 'HELPFUL' }),
-    ForbiddenException,
+    () => owner.submit(feedbackCommand({ rating: 'HELPFUL', category: undefined, detail: undefined, correction: undefined })),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'forbidden',
   )
   assert.equal(writeCount, 0)
+})
+
+test('V2 兼容 Adapter 将核心反馈错误映射为稳定 HTTP 错误', async () => {
+  const controller = new StudentV2Controller(
+    {} as any,
+    {} as any,
+    undefined,
+    { submit: async () => { throw new LearningCoreError('invalid_command', 'AI 回答反馈命令无效') } },
+  )
+  await assert.rejects(
+    () => controller.submitMessageFeedback(22, { rating: 'HELPFUL' } as any, {
+      method: 'POST', headers: {}, user: { id: 9, roles: ['student'], activeRole: 'student' },
+    }, {}),
+    (error: unknown) => error instanceof HttpException
+      && error.getStatus() === 400
+      && (error.getResponse() as { code?: unknown }).code === 'invalid_command',
+  )
 })
 
 test('满意反馈不进入待审核 benchmark', async () => {
@@ -116,16 +151,19 @@ test('满意反馈不进入待审核 benchmark', async () => {
       findFirst: async () => ({ id: 21, content: '问题' }),
     },
     chatMessageFeedbackV2: {
-      upsert: async (args: any) => { upsertArgs = args; return args.create },
+      upsert: async (args: any) => {
+        upsertArgs = args
+        return {
+          id: 3,
+          ...args.create,
+          updatedAt: new Date('2026-07-21T10:00:00.000Z'),
+        }
+      },
     },
   }
-  const service = new StudentV2Service(prisma, {} as any, {} as any, {} as any, {} as any)
+  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma))
 
-  await service.submitMessageFeedback(22, 9, {
-    rating: 'HELPFUL',
-    category: 'OTHER',
-    detail: '不应保存',
-  })
+  await owner.submit(feedbackCommand({ rating: 'HELPFUL', category: 'OTHER', detail: '不应保存', correction: undefined }))
 
   assert.equal(upsertArgs.create.reviewStatus, 'NOT_REQUIRED')
   assert.equal(upsertArgs.create.category, null)

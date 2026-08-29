@@ -29,6 +29,7 @@ export { PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from '../../periodic-summary/p
 export * from '../../collaboration-reminder/public/v1'
 export * from '../../parent-notification-feed/public/v1'
 export * from '../../focus/public/v1'
+export * from '../../tutor-quality/public/v1'
 export type { PeriodicLearningSummary } from '../../periodic-summary/public/v1/periodic-learning-summary.interface'
 export type { ClassTeachingReviewReader, ClassTeachingReview, ClassTeachingReviewQuery } from '../../periodic-summary/public/v1/class-teaching-review.interface'
 export type { ClassTeachingReviewAggregateSuggestionCandidate, ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewJobReceipt, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'

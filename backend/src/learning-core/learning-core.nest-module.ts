@@ -17,6 +17,7 @@ import { PeriodicLearningSummaryNestModule } from './periodic-summary/periodic-l
 import { CollaborationReminderNestModule } from './collaboration-reminder/collaboration-reminder.nest-module'
 import { ParentNotificationFeedNestModule } from './parent-notification-feed/parent-notification-feed.nest-module'
 import { FocusSessionNestModule } from './focus/focus-session.nest-module'
+import { TutorQualityFeedbackNestModule } from './tutor-quality/tutor-quality-feedback.nest-module'
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { FocusSessionNestModule } from './focus/focus-session.nest-module'
     CollaborationReminderNestModule,
     ParentNotificationFeedNestModule,
     FocusSessionNestModule,
+    TutorQualityFeedbackNestModule,
   ],
   exports: [
     LearningAccessNestModule,
@@ -57,6 +59,7 @@ import { FocusSessionNestModule } from './focus/focus-session.nest-module'
     CollaborationReminderNestModule,
     ParentNotificationFeedNestModule,
     FocusSessionNestModule,
+    TutorQualityFeedbackNestModule,
   ],
 })
 export class LearningCoreNestModule {}

@@ -2,9 +2,10 @@ import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Q
 import { randomUUID } from 'crypto'
 import { StudentV2Service } from './student-v2.service'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
-import { CONTENT_CATALOG, LEARNING_UNIT } from '../learning-core/public/v1'
-import type { ContentCatalog, LearningMessage, LearningSourceCitation, LearningUnit } from '../learning-core/public/v1'
+import { CONTENT_CATALOG, LEARNING_UNIT, LearningCoreError, TUTOR_QUALITY_FEEDBACK } from '../learning-core/public/v1'
+import type { ContentCatalog, LearningMessage, LearningSourceCitation, LearningUnit, TutorQualityFeedback } from '../learning-core/public/v1'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
+import { learningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 
 /**
  * 新版AI对话 V2 API — 完全独立于旧版 student controller
@@ -16,6 +17,7 @@ export class StudentV2Controller {
     private readonly service: StudentV2Service,
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
     @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
+    @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
   ) {}
 
   @Get('models')
@@ -170,14 +172,37 @@ export class StudentV2Controller {
 
   @Post('messages/:messageId/feedback')
   @Header('Cache-Control', 'private, no-store')
-  submitMessageFeedback(
+  async submitMessageFeedback(
     @Param('messageId', ParseIntPipe) messageId: number,
     @Body() dto: SubmitMessageFeedbackV2Dto,
     @Req() req: any,
     @Query() query: unknown,
   ) {
     this.assertLegacyRequest(req, query, 'record', dto)
-    return this.service.submitMessageFeedback(messageId, req.user.id, dto)
+    try {
+      if (!this.tutorQualityFeedback) throw new LearningCoreError('dependency_unavailable', 'AI 回答反馈服务暂不可用')
+      const outcome = await this.tutorQualityFeedback.submit({
+        type: 'submit_tutor_quality_feedback',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreCommandHttpContext(req),
+        answerRef: `student-v2-message:${messageId}`,
+        rating: dto.rating,
+        ...(dto.category ? { category: dto.category } : {}),
+        ...(dto.detail !== undefined ? { detail: dto.detail } : {}),
+        ...(dto.correction !== undefined ? { correction: dto.correction } : {}),
+      })
+      return {
+        id: this.readNumericRef(outcome.feedbackRef, 'tutor-quality-feedback'),
+        rating: outcome.rating,
+        category: outcome.category,
+        detail: outcome.detail,
+        correction: outcome.correction,
+        reviewStatus: outcome.reviewStatus,
+        updatedAt: outcome.updatedAt,
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   // ─── 知识库（完全独立，不复用旧版逻辑） ───
