@@ -434,8 +434,20 @@ export class StudentController {
 
   @Public()
   @Get('grades')
-  getGrades() {
+  @Header('Cache-Control', 'private, no-store')
+  getGrades(@Query() query: unknown, @Req() req: any) {
+    if (!query || typeof query !== 'object' || Array.isArray(query) || Object.keys(query).length !== 0 || this.hasLegacyGradeCatalogBody(req)) {
+      throw new HttpException({ code: 'invalid_command', message: '旧年级目录查询无效' }, 400)
+    }
+    if (process.env.STUDENT_LEGACY_GRADE_CATALOG_MODE === 'off') {
+      throw new GoneException({ code: 'legacy_grade_catalog_gone', message: '旧匿名年级目录接口已停用' })
+    }
     return this.service.getGrades()
+  }
+
+  private hasLegacyGradeCatalogBody(req: any) {
+    const contentLength = req?.headers?.['content-length']
+    return req?.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')
   }
 
   @Get('study-records')
