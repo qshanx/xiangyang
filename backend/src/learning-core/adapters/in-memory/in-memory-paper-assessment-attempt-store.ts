@@ -45,6 +45,27 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
     return attempt ? this.copy(attempt) : undefined
   }
 
+  async recordReviewedSelection(request: Parameters<PaperAssessmentAttemptStore['recordReviewedSelection']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    if (attempt.reviewedSelection) {
+      if (JSON.stringify(attempt.reviewedSelection) !== JSON.stringify({
+        selectionRef: request.selectionRef,
+        responses: request.responses,
+        knowledgePointRefs: request.knowledgePointRefs,
+      })) throw new LearningCoreError('idempotency_conflict', '试卷三题选择与已有结果冲突')
+      return this.copy(attempt)
+    }
+    if (attempt.ocr.status !== 'completed' || attempt.confirmation) {
+      throw new LearningCoreError('invalid_state', '试卷当前不能选择题目')
+    }
+    attempt.reviewedSelection = {
+      selectionRef: request.selectionRef,
+      responses: request.responses.map(response => ({ ...response })),
+      knowledgePointRefs: [...request.knowledgePointRefs],
+    }
+    return this.copy(attempt)
+  }
+
   async claimConfirmation(request: Parameters<PaperAssessmentAttemptStore['claimConfirmation']>[0]) {
     const attempt = this.require(request.attemptRef)
     if (attempt.confirmation) {

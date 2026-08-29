@@ -58,14 +58,14 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
   async completeOcr({ attemptRef, candidates }: Parameters<PaperAssessmentAttemptStore['completeOcr']>[0]) {
     return this.toAttempt(await this.store.paperAssessmentAttempt.update({
       where: { id: requireCanonicalNumericLearningRef(attemptRef, 'paper-assessment') },
-      data: { state: 'ocr_completed', ocrCandidates: candidates },
+      data: { state: 'ocr_completed', ocrCandidates: { candidates } },
     }))
   }
 
   async failOcr({ attemptRef }: Parameters<PaperAssessmentAttemptStore['failOcr']>[0]) {
     return this.toAttempt(await this.store.paperAssessmentAttempt.update({
       where: { id: requireCanonicalNumericLearningRef(attemptRef, 'paper-assessment') },
-      data: { state: 'ocr_failed', ocrCandidates: [] },
+      data: { state: 'ocr_failed', ocrCandidates: { candidates: [] } },
     }))
   }
 
@@ -74,6 +74,45 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
       where: { id: requireCanonicalNumericLearningRef(attemptRef, 'paper-assessment') },
     })
     return row ? this.toAttempt(row) : undefined
+  }
+
+  async recordReviewedSelection(request: Parameters<PaperAssessmentAttemptStore['recordReviewedSelection']>[0]) {
+    const id = requireCanonicalNumericLearningRef(request.attemptRef, 'paper-assessment')
+    const existing = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!existing) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    const current = this.toAttempt(existing)
+    const selection = {
+      selectionRef: request.selectionRef,
+      responses: request.responses,
+      knowledgePointRefs: request.knowledgePointRefs,
+    }
+    if (current.reviewedSelection) {
+      if (JSON.stringify(current.reviewedSelection) !== JSON.stringify(selection)) {
+        throw new LearningCoreError('idempotency_conflict', '试卷三题选择与已有结果冲突')
+      }
+      return current
+    }
+    if (current.ocr.status !== 'completed' || current.confirmation) {
+      throw new LearningCoreError('invalid_state', '试卷当前不能选择题目')
+    }
+    try {
+      await this.store.paperAssessmentAttempt.updateMany({
+        where: { id, state: 'ocr_completed', confirmationIdempotencyKey: null },
+        data: {
+          state: 'selection_ready',
+          ocrCandidates: { candidates: current.ocr.candidates, reviewedSelection: selection },
+        },
+      })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '试卷三题选择暂时无法保存')
+    }
+    const saved = await this.store.paperAssessmentAttempt.findUnique({ where: { id } })
+    if (!saved) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    const result = this.toAttempt(saved)
+    if (JSON.stringify(result.reviewedSelection) !== JSON.stringify(selection)) {
+      throw new LearningCoreError('idempotency_conflict', '试卷三题选择与已有结果冲突')
+    }
+    return result
   }
 
   async claimConfirmation(request: Parameters<PaperAssessmentAttemptStore['claimConfirmation']>[0]) {
@@ -136,13 +175,40 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
   }
 
   private toAttempt(row: any): PaperAssessmentAttempt {
+    const ocr = this.readOcrCandidates(row.ocrCandidates)
     return {
       attemptRef: `paper-assessment:${row.id}`, operatorRef: `${row.operatorRole}:${row.operatorId}`,
       learnerRef: `student:${row.learnerId}`, unitRef: `lesson:${row.lessonId}`,
       source: row.source, authorizationScope: row.authorizationScope,
       upload: { storageKey: row.uploadKey, fileName: row.uploadFileName, mimeType: row.uploadMimeType, contentHash: row.contentHash },
-      ocr: { status: row.state === 'ocr_pending' ? 'pending' : row.state === 'ocr_completed' || row.state === 'confirmed' ? 'completed' : 'failed', candidates: Array.isArray(row.ocrCandidates) ? row.ocrCandidates : [] },
+      ocr: {
+        status: row.state === 'ocr_pending'
+          ? 'pending'
+          : row.state === 'ocr_completed' || row.state === 'selection_ready' || row.state === 'confirmed'
+            ? 'completed'
+            : 'failed',
+        candidates: ocr.candidates,
+      },
+      ...(ocr.reviewedSelection ? { reviewedSelection: ocr.reviewedSelection } : {}),
       ...(row.confirmationIdempotencyKey ? { confirmation: { state: row.confirmationState, idempotencyKey: row.confirmationIdempotencyKey, payloadHash: row.confirmationPayloadHash, confirmedByRef: row.confirmedByRef, ...(row.confirmationOutcome ? { outcome: row.confirmationOutcome } : {}) } } : {}),
+    }
+  }
+
+  private readOcrCandidates(value: unknown): {
+    candidates: PaperAssessmentAttempt['ocr']['candidates']
+    reviewedSelection?: NonNullable<PaperAssessmentAttempt['reviewedSelection']>
+  } {
+    if (Array.isArray(value)) return { candidates: value }
+    if (!value || typeof value !== 'object' || !Array.isArray((value as any).candidates)) return { candidates: [] }
+    const reviewedSelection = (value as any).reviewedSelection
+    return {
+      candidates: (value as any).candidates,
+      ...(reviewedSelection && typeof reviewedSelection === 'object'
+        && typeof reviewedSelection.selectionRef === 'string'
+        && Array.isArray(reviewedSelection.responses)
+        && Array.isArray(reviewedSelection.knowledgePointRefs)
+        ? { reviewedSelection }
+        : {}),
     }
   }
 }

@@ -176,3 +176,35 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
     'wrong-question:9',
   ])
 })
+
+test('fixed paper grading snapshots write wrong answers without consulting questions retired after selection', async () => {
+  const wrongQuestions: any[] = []
+  let liveQuestionReads = 0
+  const store: any = {
+    $transaction: async (work: any) => work(store),
+    question: { findMany: async () => { liveQuestionReads += 1; throw new Error('retired questions must not be read') } },
+    studyRecord: { create: async () => ({ id: 1 }) },
+    wrongQuestion: {
+      findFirst: async () => null,
+      create: async ({ data }: any) => { const row = { id: wrongQuestions.length + 1, ...data }; wrongQuestions.push(row); return row },
+      update: async () => { throw new Error('not reached') },
+    },
+  }
+  const recorder = new PrismaMicroAssessmentRecorder(store, () => ({
+    record: async () => ({ results: [{ status: 'created', evidenceRef: 'learning-evidence:1' }] }),
+  } as any))
+
+  const result = await recorder.record({
+    learnerRef: 'student:8',
+    context: { requestId: 'paper-snapshot', idempotencyKey: 'paper-snapshot', correlationId: 'paper-cycle', occurredAt: '2026-08-29T08:00:00.000Z' },
+    unitRef: 'lesson:41', assessmentRef: 'paper-assessment:1', contentRefs: ['lesson:41'], knowledgePointRefs: ['knowledge-point:3'],
+    responses: [{ questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'D' }, { questionRef: 'question:3', answer: 'C' }],
+    grade: { items: [{ questionRef: 'question:1', correct: true }, { questionRef: 'question:2', correct: false }, { questionRef: 'question:3', correct: true }] },
+    score: 67, allCorrect: false, summary: '固定三题', inputHash: 'snapshot-hash',
+    trustedGradingSnapshot: [{ questionRef: 'question:1', correctAnswer: 'A' }, { questionRef: 'question:2', correctAnswer: 'B' }, { questionRef: 'question:3', correctAnswer: 'C' }],
+  })
+
+  assert.equal(liveQuestionReads, 0)
+  assert.equal(wrongQuestions[0].correctAnswer, 'B')
+  assert.deepEqual(result, { wrongQuestionRefs: ['wrong-question:1'], evidenceRefs: ['learning-evidence:1'] })
+})

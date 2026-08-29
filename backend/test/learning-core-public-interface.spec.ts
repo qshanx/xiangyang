@@ -245,11 +245,11 @@ test('the public LearningUnit Interface does not expose implementation ports', (
   }
 })
 
-test('QuestionSupply keeps its grading capability out of the root public Interface', () => {
+test('QuestionSupply keeps grading and PaperAssessment selection ownership out of the root public Interface', () => {
   const source = readFileSync(join(process.cwd(), 'src/learning-core/content/public/v1/question-supply.interface.ts'), 'utf8')
   const root = readFileSync(join(process.cwd(), 'src/learning-core/public/v1/index.ts'), 'utf8')
-  assert.doesNotMatch(source, /correctAnswer|grader|grade\(|review\(/i)
-  assert.doesNotMatch(root, /QUESTION_SELECTION_GRADER|QuestionSelectionGrader|QUESTION_REVIEW_OWNER|QuestionReviewOwner/)
+  assert.doesNotMatch(source, /correctAnswer|grader|grade\(|review\(|fixPaperSelection/i)
+  assert.doesNotMatch(root, /QUESTION_SELECTION_GRADER|QuestionSelectionGrader|QUESTION_REVIEW_OWNER|QuestionReviewOwner|PAPER_QUESTION_SELECTION_OWNER|PaperQuestionSelectionOwner/)
 })
 
 test('learning rounds consume owner facts through narrow internal ports only', () => {

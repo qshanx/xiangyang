@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto'
 import {
   LearningCoreError,
   type ConfirmPaperAssessmentCommand,
+  type ConfirmReviewedPaperAssessmentCommand,
   type MicroAssessmentOutcome,
   type PaperAssessmentOutcome,
   type PaperAssessmentPreparation,
   type PaperAssessmentProjection,
   type PaperAssessmentQuery,
   type PreparePaperAssessmentCommand,
+  type SelectReviewedPaperAssessmentCommand,
 } from '../public/v1'
 import type {
   PaperAssessmentAccess,
@@ -15,7 +17,9 @@ import type {
   PaperAssessmentAttemptStore,
   PaperAssessmentOcrPort,
   PaperQuestionSuggestionResolver,
+  PaperQuestionSelectionResolver,
   PaperAssessmentUploadPort,
+  PaperSelectionGrader,
 } from './ports'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 import type { MicroAssessmentHandler } from './micro-assessment-handler'
@@ -29,6 +33,8 @@ export class PaperAssessmentHandler {
     private readonly access?: PaperAssessmentAccess,
     private readonly uploads?: PaperAssessmentUploadPort,
     private readonly questionSuggestions?: PaperQuestionSuggestionResolver,
+    private readonly questionSelection?: PaperQuestionSelectionResolver,
+    private readonly selectionGrader?: PaperSelectionGrader,
   ) {}
 
   async prepare(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation> {
@@ -66,6 +72,9 @@ export class PaperAssessmentHandler {
     const attempt = await this.attempts.find(command.attemptRef)
     if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
     await this.authorize(command.actor, attempt.learnerRef, attempt.unitRef)
+    if (attempt.reviewedSelection) {
+      throw new LearningCoreError('invalid_state', '已选择安全三题的试卷只能使用安全确认入口')
+    }
     if (attempt.ocr.status !== 'completed') throw new LearningCoreError('invalid_state', '试卷识别失败，无法确认提交')
     const payloadHash = this.hash({ attemptRef: command.attemptRef, responses: command.responses, confirmedByRef: command.actor.actorId })
     const claimed = await this.attempts.claimConfirmation({ attemptRef: attempt.attemptRef, idempotencyKey: command.context.idempotencyKey, payloadHash, confirmedByRef: command.actor.actorId })
@@ -87,6 +96,100 @@ export class PaperAssessmentHandler {
       contentRefs: [attempt.unitRef],
       knowledgePointRefs: [],
       responses: command.responses,
+    })
+    return this.toOutcome(await this.attempts.finalizeConfirmation({
+      attemptRef: attempt.attemptRef,
+      idempotencyKey: command.context.idempotencyKey,
+      payloadHash,
+      outcome,
+    }), outcome)
+  }
+
+  async selectReviewed(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }> {
+    this.validateReviewedSelection(command)
+    const attempt = await this.requireStudentAttempt(command)
+    if (attempt.ocr.status !== 'completed' || attempt.confirmation) {
+      throw new LearningCoreError('invalid_state', '试卷当前不能选择题目')
+    }
+    const candidateByRef = new Map(attempt.ocr.candidates.map(candidate => [candidate.candidateRef, candidate]))
+    if (command.choices.some(choice => !candidateByRef.has(choice.candidateRef))) {
+      throw new LearningCoreError('forbidden', '试卷选择包含不属于当前尝试的识别题')
+    }
+    if (!this.questionSelection) throw new LearningCoreError('dependency_unavailable', '试卷题目选择服务暂不可用')
+    const fixed = await this.questionSelection.fixPaperSelection({
+      requesterRef: attempt.learnerRef,
+      learnerRef: attempt.learnerRef,
+      lessonRef: attempt.unitRef,
+      attemptRef: attempt.attemptRef,
+      selectionBusinessKey: `paper-assessment:${attempt.attemptRef}`,
+      choices: command.choices.map(choice => ({
+        candidateRef: choice.candidateRef,
+        suggestionRef: choice.suggestionRef,
+        recognizedText: candidateByRef.get(choice.candidateRef)!.text,
+      })),
+    })
+    if (fixed.items.length !== 3 || fixed.items.some((item, index) => !item.questionRef || !command.choices[index])) {
+      throw new LearningCoreError('dependency_unavailable', '试卷题目匹配结果不完整')
+    }
+    const saved = await this.attempts.recordReviewedSelection({
+      attemptRef: attempt.attemptRef,
+      selectionRef: fixed.selectionRef,
+      responses: fixed.items.map((item, index) => ({
+        candidateRef: command.choices[index].candidateRef,
+        questionRef: item.questionRef,
+        answer: command.choices[index].answer.trim(),
+      })),
+      knowledgePointRefs: [...new Set(fixed.items.map(item => item.primaryKnowledgePointRef))],
+    })
+    return { attemptRef: saved.attemptRef, selectionRef: saved.reviewedSelection!.selectionRef, selectedCount: 3 }
+  }
+
+  async confirmReviewed(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome> {
+    this.validateReviewedConfirmation(command)
+    const attempt = await this.requireStudentAttempt(command)
+    const selection = attempt.reviewedSelection
+    if (!selection) throw new LearningCoreError('invalid_state', '请先完成三题选择')
+    if (!this.selectionGrader) throw new LearningCoreError('dependency_unavailable', '试卷题目判分服务暂不可用')
+    const payloadHash = this.hash({ attemptRef: attempt.attemptRef, selectionRef: selection.selectionRef, responses: selection.responses, confirmedByRef: command.actor.actorId })
+    const claimed = await this.attempts.claimConfirmation({
+      attemptRef: attempt.attemptRef,
+      idempotencyKey: command.context.idempotencyKey,
+      payloadHash,
+      confirmedByRef: command.actor.actorId,
+    })
+    if (claimed.confirmation?.idempotencyKey !== command.context.idempotencyKey
+      || claimed.confirmation.payloadHash !== payloadHash
+      || claimed.confirmation.confirmedByRef !== command.actor.actorId) {
+      throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
+    }
+    if (claimed.confirmation.state === 'confirmed') {
+      if (!claimed.confirmation.outcome) throw new LearningCoreError('invalid_state', '试卷确认状态不完整')
+      return this.toOutcome(claimed, claimed.confirmation.outcome)
+    }
+    let trustedGradingSnapshot: Array<{ questionRef: string; correctAnswer: string }> | undefined
+    const outcome = await this.microAssessment.executeWithGrader({
+      type: 'submit_micro_assessment',
+      actor: { actorId: attempt.learnerRef, role: 'student' },
+      context: { ...command.context, idempotencyKey: `paper-assessment-reviewed:${attempt.attemptRef}` },
+      unitRef: attempt.unitRef,
+      assessmentRef: attempt.attemptRef,
+      contentRefs: [attempt.unitRef],
+      knowledgePointRefs: selection.knowledgePointRefs,
+      responses: selection.responses.map(response => ({ questionRef: response.questionRef, answer: response.answer })),
+    }, {
+      grade: async ({ responses }) => ({
+        items: (await this.selectionGrader!.grade({
+          selectionRef: selection.selectionRef,
+          responses: responses.map(response => ({ questionRef: response.questionRef, answer: response.answer })),
+        })).map(item => {
+          if (!item.correctAnswer.trim()) throw new LearningCoreError('dependency_unavailable', '试卷固定判分快照不完整')
+          trustedGradingSnapshot = [...(trustedGradingSnapshot || []), { questionRef: item.questionRef, correctAnswer: item.correctAnswer }]
+          return { questionRef: item.questionRef, correct: item.correct }
+        }),
+        knowledgePointRefs: selection.knowledgePointRefs,
+      }),
+    }, {
+      trustedGradingSnapshot: () => trustedGradingSnapshot || [],
     })
     return this.toOutcome(await this.attempts.finalizeConfirmation({
       attemptRef: attempt.attemptRef,
@@ -160,6 +263,32 @@ export class PaperAssessmentHandler {
       || new Set(command.responses.map(response => response.questionRef)).size !== command.responses.length) {
       throw new LearningCoreError('invalid_command', '试卷确认请求格式错误')
     }
+  }
+
+  private validateReviewedSelection(command: SelectReviewedPaperAssessmentCommand): void {
+    if (command.actor.role !== 'student' || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+      || !isCanonicalNumericLearningRef(command.attemptRef, 'paper-assessment') || !command.context.idempotencyKey.trim()
+      || command.choices.length !== 3 || new Set(command.choices.map(choice => choice.candidateRef)).size !== 3
+      || command.choices.some(choice => !/^ocr-candidate:[1-9]\d*$/.test(choice.candidateRef)
+        || !/^paper-question-suggestion:[a-f0-9]{40}$/.test(choice.suggestionRef)
+        || !choice.answer.trim() || this.codePointLength(choice.answer) > 4000)) {
+      throw new LearningCoreError('invalid_command', '试卷三题选择请求格式错误')
+    }
+  }
+
+  private validateReviewedConfirmation(command: ConfirmReviewedPaperAssessmentCommand): void {
+    if (command.actor.role !== 'student' || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
+      || !isCanonicalNumericLearningRef(command.attemptRef, 'paper-assessment') || !command.context.idempotencyKey.trim()) {
+      throw new LearningCoreError('invalid_command', '试卷安全确认请求格式错误')
+    }
+  }
+
+  private async requireStudentAttempt(command: SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentAttempt> {
+    const attempt = await this.attempts.find(command.attemptRef)
+    if (!attempt) throw new LearningCoreError('not_found', '试卷尝试不存在')
+    if (attempt.learnerRef !== command.actor.actorId) throw new LearningCoreError('forbidden', '学生只能操作自己的试卷')
+    await this.authorize(command.actor, attempt.learnerRef, attempt.unitRef)
+    return attempt
   }
 
   private validCandidates(candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>) {

@@ -20,8 +20,17 @@ export class MicroAssessmentHandler {
   ) {}
 
   async execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome> {
+    return this.executeWithGrader(command, this.grader)
+  }
+
+  /** Internal composition seam for owners that have already fixed server-side question selections. */
+  async executeWithGrader(
+    command: SubmitMicroAssessmentCommand,
+    grader: MicroAssessmentGrader,
+    options?: { trustedGradingSnapshot?: () => Array<{ questionRef: string; correctAnswer: string }> },
+  ): Promise<MicroAssessmentOutcome> {
     this.validate(command)
-    const grade = await this.grader.grade({
+    const grade = await grader.grade({
       learnerRef: command.actor.actorId,
       unitRef: command.unitRef,
       assessmentRef: command.assessmentRef,
@@ -69,6 +78,12 @@ export class MicroAssessmentHandler {
           }
 
     const inputHash = this.inputHash(command)
+    const trustedGradingSnapshot = options?.trustedGradingSnapshot?.()
+    if (trustedGradingSnapshot && (trustedGradingSnapshot.length !== command.responses.length
+      || new Set(trustedGradingSnapshot.map(item => item.questionRef)).size !== trustedGradingSnapshot.length
+      || trustedGradingSnapshot.some(item => item.questionRef.length === 0 || item.correctAnswer.trim().length === 0))) {
+      throw new LearningCoreError('dependency_unavailable', '微测固定判分快照不完整')
+    }
     const persistence = this.recorder
       ? await this.recorder.record({
         learnerRef: command.actor.actorId,
@@ -83,6 +98,7 @@ export class MicroAssessmentHandler {
         allCorrect: correct === total,
         summary: decision.summary,
         inputHash,
+        ...(trustedGradingSnapshot ? { trustedGradingSnapshot } : {}),
       })
       : { wrongQuestionRefs: [] }
     validateDependencyRefs(

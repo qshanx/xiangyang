@@ -140,6 +140,21 @@ export type ConfirmPaperAssessmentCommand = {
   responses: MicroAssessmentResponse[]
 }
 
+export type SelectReviewedPaperAssessmentCommand = {
+  type: 'select_reviewed_paper_assessment'
+  actor: ActorContext
+  context: CommandContext
+  attemptRef: string
+  choices: Array<{ candidateRef: string; suggestionRef: string; answer: string }>
+}
+
+export type ConfirmReviewedPaperAssessmentCommand = {
+  type: 'confirm_reviewed_paper_assessment'
+  actor: ActorContext
+  context: CommandContext
+  attemptRef: string
+}
+
 export type PaperAssessmentOutcome = MicroAssessmentOutcome & {
   attemptRef: string
   learnerRef: string
@@ -539,6 +554,8 @@ export interface LearningUnit {
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
+  execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
+  execute(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SubmitMicroAssessmentCommand): Promise<MicroAssessmentOutcome>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
