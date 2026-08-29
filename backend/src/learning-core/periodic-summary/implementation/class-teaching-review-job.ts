@@ -129,7 +129,7 @@ export class ClassTeachingReviewJobHandler {
         const learnerInput = await this.learnerInput.capture({ roster: job.roster, occurredFrom: job.occurredFrom, occurredBefore: job.occurredBefore })
         job = await this.renew(job)
         job = await this.renew(job)
-        const taskInput = await this.taskInput.read({ classRef: job.roster.classRef, learnerRefs: job.roster.learnerRefs, rosterRevision: job.roster.rosterRevision, localStart: job.localStart, localEnd: job.localEnd, timezone: job.timezone })
+        const taskInput = await this.taskInput.read({ classRef: job.roster.classRef, learnerRefs: job.roster.learnerRefs, rosterRevision: job.roster.rosterRevision, localStart: job.localStart, localEnd: job.localEnd, timezone: job.timezone, occurredFrom: job.occurredFrom, occurredBefore: job.occurredBefore })
         job = await this.renew(job)
         checkpoint = this.checkpoint(job, learnerInput, taskInput)
         job = await this.store.saveCheckpoint(job, checkpoint)

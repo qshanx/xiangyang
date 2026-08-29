@@ -23,6 +23,7 @@ export function reduceClassTeachingReview(checkpoint: Pick<ClassTeachingReviewCh
       pendingCount: tasks.pendingTaskCount,
       skippedCount: tasks.skippedTaskCount,
       totalCount: tasks.completedTaskCount + tasks.pendingTaskCount + tasks.skippedTaskCount,
+      cohortAtClose: tasks.cohortAtClose,
     },
   }
 }

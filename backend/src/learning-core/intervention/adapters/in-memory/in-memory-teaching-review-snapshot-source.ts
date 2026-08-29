@@ -1,8 +1,10 @@
 import {
   assertTeachingReviewTaskSnapshotQuery,
+  classifyTeachingReviewTaskCohort,
   teachingReviewTaskSnapshotVersion,
   type TeachingReviewSnapshotSource,
   type TeachingReviewTaskSnapshot,
+  type TeachingReviewTaskCohortFact,
   type TeachingReviewTaskSnapshotQuery,
 } from '../../implementation/teaching-review-snapshot-source'
 
@@ -12,6 +14,9 @@ type TaskFact = {
   localDate: string
   timezone: string
   status: 'completed' | 'pending' | 'skipped'
+  dueAt?: string
+  scheduledFor?: string
+  completedAt?: string
 }
 
 export class InMemoryTeachingReviewSnapshotSource implements TeachingReviewSnapshotSource {
@@ -21,12 +26,18 @@ export class InMemoryTeachingReviewSnapshotSource implements TeachingReviewSnaps
     assertTeachingReviewTaskSnapshotQuery(query)
     const learnerRefs = new Set(query.learnerRefs)
     const counts = { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0 }
+    const cohortFacts: TeachingReviewTaskCohortFact[] = []
     for (const fact of this.facts) {
-      if (!learnerRefs.has(fact.learnerRef) || fact.teacherPublicationClassRef !== query.classRef || fact.timezone !== query.timezone || fact.localDate < query.localStart || fact.localDate > query.localEnd) continue
-      if (fact.status === 'completed') counts.completedTaskCount += 1
-      if (fact.status === 'pending') counts.pendingTaskCount += 1
-      if (fact.status === 'skipped') counts.skippedTaskCount += 1
+      if (!learnerRefs.has(fact.learnerRef) || fact.teacherPublicationClassRef !== query.classRef || fact.timezone !== query.timezone) continue
+      if (fact.localDate >= query.localStart && fact.localDate <= query.localEnd) {
+        if (fact.status === 'completed') counts.completedTaskCount += 1
+        if (fact.status === 'pending') counts.pendingTaskCount += 1
+        if (fact.status === 'skipped') counts.skippedTaskCount += 1
+      }
+      if (fact.scheduledFor) cohortFacts.push({ status: fact.status, dueAt: fact.dueAt, scheduledFor: fact.scheduledFor, completedAt: fact.completedAt })
     }
-    return { ...counts, snapshotVersion: teachingReviewTaskSnapshotVersion(query, counts) }
+    const cohortAtClose = classifyTeachingReviewTaskCohort(query, cohortFacts)
+    const snapshot = { ...counts, cohortAtClose }
+    return { ...snapshot, snapshotVersion: teachingReviewTaskSnapshotVersion(query, snapshot) }
   }
 }
