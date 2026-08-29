@@ -1,8 +1,11 @@
 import { LearningCoreError } from '../public/v1/errors'
 import type {
+  CloseTutorConversationCommand,
   RenameTutorConversationCommand,
+  TutorConversationCloseOutcome,
   TutorConversationRenameOutcome,
 } from '../public/v1/learning-unit.interface'
+import type { LearningRoundStreamParticipant } from '../round/implementation/learning-round-stream-participant'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
 
 type TutorConversationRow = {
@@ -23,16 +26,27 @@ type TutorConversationRow = {
   updatedAt: Date
 }
 
-type TutorConversationStore = {
+type TutorConversationTransaction = {
   chatSession: {
     findFirst(args: unknown): Promise<TutorConversationRow | null>
     update(args: unknown): Promise<TutorConversationRow>
   }
+  learningRoundStreamAttempt: {
+    updateMany(args: unknown): Promise<{ count: number }>
+  }
+}
+
+type TutorConversationStore = {
+  $transaction?<T>(work: (transaction: TutorConversationTransaction) => Promise<T>): Promise<T>
+  chatSession: TutorConversationTransaction['chatSession']
 }
 
 /** Private LearningUnit participant for the V1 conversation aggregate. */
 export class TutorConversationHandler {
-  constructor(private readonly store: TutorConversationStore) {}
+  constructor(
+    private readonly store: TutorConversationStore,
+    private readonly streamParticipant?: LearningRoundStreamParticipant,
+  ) {}
 
   async rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome> {
     this.requireCommand(command)
@@ -44,14 +58,49 @@ export class TutorConversationHandler {
     return this.toOutcome(updated)
   }
 
+  async close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome> {
+    this.requireCloseCommand(command)
+    if (!this.store.$transaction || !this.streamParticipant) {
+      throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+    }
+    const learnerId = Number(command.actor.actorId.slice('student:'.length))
+    const conversationId = Number(command.conversationRef.slice('student-v1:'.length))
+    await this.store.$transaction(async transaction => {
+      const existing = await transaction.chatSession.findFirst({ where: { id: conversationId, userId: learnerId } })
+      if (!existing) throw new LearningCoreError('not_found', '对话不存在')
+      // Keep the V1 close order: session update, durable stream invalidation, then soft close.
+      await transaction.chatSession.update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
+      await this.streamParticipant!.invalidateConversation(transaction as any, {
+        chatSessionId: conversationId,
+        conversationRef: command.conversationRef,
+      })
+      await transaction.chatSession.update({ where: { id: conversationId }, data: { status: 0 } })
+    })
+    return { conversationRef: command.conversationRef, message: '删除成功' }
+  }
+
   private requireCommand(command: RenameTutorConversationCommand): void {
     if (command.type !== 'rename_tutor_conversation'
-      || command.actor.role !== 'student'
+      || typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200) {
+      throw new LearningCoreError('invalid_command', '会话重命名命令无效')
+    }
+    this.requireConversationCommand(command)
+  }
+
+  private requireCloseCommand(command: CloseTutorConversationCommand): void {
+    if (command.type !== 'close_tutor_conversation') {
+      throw new LearningCoreError('invalid_command', '会话关闭命令无效')
+    }
+    this.requireConversationCommand(command)
+  }
+
+  private requireConversationCommand(command: Pick<RenameTutorConversationCommand, 'actor' | 'context' | 'conversationRef'>): void {
+    if (
+      command.actor.role !== 'student'
       || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
       || !isCanonicalNumericLearningRef(command.conversationRef, 'student-v1')
-      || typeof command.title !== 'string' || command.title.length < 1 || command.title.length > 200
       || !this.hasCommandContext(command.context)) {
-      throw new LearningCoreError('invalid_command', '会话重命名命令无效')
+      throw new LearningCoreError('invalid_command', '会话命令无效')
     }
   }
 

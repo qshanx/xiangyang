@@ -52,6 +52,7 @@ import { PAPER_QUESTION_SELECTION_OWNER, type PaperQuestionSelectionOwner } from
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
 import { LearningRoundHandler } from '../learning-core/round/implementation/learning-round-handler'
 import { PrismaLearningRoundStreamJournal } from '../learning-core/round/implementation/learning-round-stream-journal'
+import { LEARNING_ROUND_STREAM_PARTICIPANT, type LearningRoundStreamParticipant } from '../learning-core/round/implementation/learning-round-stream-participant'
 import { PrismaTaskLearningContextResolver } from '../learning-core/teacher-task/adapters/prisma-task-learning-context-resolver'
 import { LEARNING_EVIDENCE } from '../learning-core/evidence/public/v1'
 import { PrismaLearningEvidenceAdapter } from '../learning-core/evidence/adapters/prisma-learning-evidence'
@@ -94,6 +95,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
         questionSelectionGrader: QuestionSelectionGrader,
         paperIntakeAssets: PaperIntakeAssetOwner,
         contentCatalog: ContentCatalog,
+        streamParticipant: LearningRoundStreamParticipant,
       ) => {
         const ask = new LegacyTutorLearningUnit(
           v1Tutor,
@@ -159,7 +161,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
           learningRound,
           new PrismaLearningRoundStreamJournal(prisma as any),
           new ReinforcementCycleHandler(questionSupply, questionSelectionGrader, evidence, intervention),
-          new TutorConversationHandler(prisma as any),
+          new TutorConversationHandler(prisma as any, streamParticipant),
         )
       },
       inject: [
@@ -177,6 +179,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
         QUESTION_SELECTION_GRADER,
         PAPER_INTAKE_ASSET_OWNER,
         CONTENT_CATALOG,
+        LEARNING_ROUND_STREAM_PARTICIPANT,
       ],
     },
   ],

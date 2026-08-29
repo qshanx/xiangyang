@@ -89,6 +89,20 @@ export type TutorConversationRenameOutcome = {
   updatedAt: string
 }
 
+/** V1 compatibility command; closing retains the conversation and its history. */
+export type CloseTutorConversationCommand = {
+  type: 'close_tutor_conversation'
+  actor: ActorContext
+  context: CommandContext
+  conversationRef: string
+}
+
+/** Legacy DELETE response, deliberately distinct from a physical deletion result. */
+export type TutorConversationCloseOutcome = {
+  conversationRef: string
+  message: '删除成功'
+}
+
 export type MicroAssessmentResponse = {
   questionRef: string
   answer: string
@@ -733,6 +747,7 @@ export interface LearningUnit {
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
   execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
+  execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
