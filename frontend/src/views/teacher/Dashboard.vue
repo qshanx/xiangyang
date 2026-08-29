@@ -56,11 +56,14 @@
 
   <section v-if="selectedClass !== null" class="card current-class-card">
     <div>
-      <span class="current-class-label">当前班级</span>
+      <span class="current-class-label">当前班级备课工作区</span>
       <h2>{{ selectedClass.name }}</h2>
       <p>本班有 {{ currentClassLearnerCount }} 名授权学生，可查看只读名册和学习摘要。</p>
+      <p v-if="worklistLoaded" class="preparation-summary">
+        备课聚焦：{{ attentionCounts.reinforcement }} 名待巩固、{{ attentionCounts.teachback }} 名待思路阐述，{{ stageTotals.stableMastery }} 个稳定掌握点次。
+      </p>
     </div>
-    <button class="btn btn-green" @click="goAnalytics()">查看班级学情 →</button>
+    <button class="btn btn-green" @click="goAnalytics()">查看班级学情与备课概览 →</button>
   </section>
 
   <section v-if="selectedClass !== null" class="card teaching-review-card">
@@ -500,6 +503,7 @@ onMounted(() => {
 .current-class-label { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
 .current-class-card h2, .teaching-review-card h2 { margin: 3px 0 0; color: var(--color-brand-ink); font-size: var(--font-size-xl); }
 .current-class-card p, .teaching-review-card p { margin: 5px 0 0; color: var(--color-text-regular); font-size: var(--font-size-sm); }
+.current-class-card .preparation-summary { color: var(--color-secondary-dark); }
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: var(--radius-button); padding: 9px 18px; font-size: var(--font-size-sm); font-weight: var(--font-weight-bold); cursor: pointer; font-family: inherit; transition: all var(--transition-fast); }
 .btn-green { background: var(--gradient-green); color: #fff; box-shadow: 0 8px 20px rgba(124,181,24,.3); }
 .btn-green:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(124,181,24,.36); }
