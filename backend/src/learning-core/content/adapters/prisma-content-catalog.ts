@@ -6,6 +6,8 @@ import type {
   LearnerMaterialCatalog,
   LearnerMaterialCatalogQuery,
   LearningMaterialOutline,
+  LearningSourceAvailability,
+  LearningSourceAvailabilityQuery,
   CursorPage,
   TeacherAssignableScope,
   TeacherAssignableScopeQuery,
@@ -42,6 +44,20 @@ type ContentCatalogStore = {
     } | null>
   }
   knowledgeDocument: {
+    findUnique(args: unknown): Promise<{
+      id: number
+      fileName: string
+      fileType: string
+      fileHash: string
+      qualityStatus: number
+      knowledgeBase: {
+        id: number
+        isActive: number
+        parseStatus: number
+        embeddingStatus: number
+        totalChunks: number
+      }
+    } | null>
     findMany(args: unknown): Promise<Array<{
       id: number
       fileName: string
@@ -307,11 +323,78 @@ export class PrismaContentCatalog implements ContentCatalog {
     }
   }
 
+  async readSourceAvailability(query: LearningSourceAvailabilityQuery): Promise<LearningSourceAvailability> {
+    if (!isCanonicalContentRequesterRef(query?.requesterRef) || this.readDocumentId(query?.documentRef) === null) {
+      throw new LearningCoreError('invalid_command', 'Learning source availability query is invalid')
+    }
+    const documentId = this.readDocumentId(query.documentRef)!
+    let document: Awaited<ReturnType<ContentCatalogStore['knowledgeDocument']['findUnique']>>
+    try {
+      document = await this.store.knowledgeDocument.findUnique({
+        where: { id: documentId },
+        select: {
+          id: true,
+          fileName: true,
+          fileType: true,
+          fileHash: true,
+          qualityStatus: true,
+          knowledgeBase: { select: { id: true, isActive: true, parseStatus: true, embeddingStatus: true, totalChunks: true } },
+        },
+      })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source availability is unavailable')
+    }
+    if (!document || document.qualityStatus === 3 || document.knowledgeBase.isActive !== 1 || document.knowledgeBase.parseStatus !== 2 || document.knowledgeBase.embeddingStatus !== 2 || document.knowledgeBase.totalChunks < 1) {
+      throw new LearningCoreError('not_found', 'Learning source is not available')
+    }
+    let allowed: boolean
+    try {
+      allowed = await this.access.canAccess({
+        actorRef: query.requesterRef,
+        action: 'content.read',
+        targetRef: `knowledge-base:${document.knowledgeBase.id}`,
+      })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source availability is unavailable')
+    }
+    if (!allowed) throw new LearningCoreError('not_found', 'Learning source is not available')
+    if (!/^[a-f0-9]{64}$/.test(document.fileHash)) {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source availability is unavailable')
+    }
+    return {
+      documentRef: query.documentRef,
+      revisionRef: `sha256:${document.fileHash}`,
+      documentName: this.safeDocumentName(document.fileName),
+      fileType: this.safeFileType(document.fileType),
+      bodyAvailability: 'unavailable',
+    }
+  }
+
   private readContentId(ref: string): number | null {
     const match = /^knowledge-base:([1-9]\d*)$/.exec(ref)
     if (!match) return null
     const id = Number(match[1])
     return Number.isSafeInteger(id) ? id : null
+  }
+
+  private readDocumentId(ref: unknown): number | null {
+    if (typeof ref !== 'string') return null
+    const match = /^document:([1-9]\d*)$/.exec(ref)
+    if (!match) return null
+    const id = Number(match[1])
+    return Number.isSafeInteger(id) ? id : null
+  }
+
+  private safeDocumentName(value: string): string {
+    const name = value.replace(/\\/g, '/').split('/').at(-1)?.replace(/[\u0000-\u001F\u007F]/g, '').trim()
+    return name || '教材来源'
+  }
+
+  private safeFileType(value: string): LearningSourceAvailability['fileType'] {
+    const type = value.trim().toLowerCase()
+    return ['pdf', 'doc', 'docx', 'txt', 'md', 'xls', 'xlsx', 'csv'].includes(type)
+      ? type as LearningSourceAvailability['fileType']
+      : 'unknown'
   }
 
   private teacherQuery(query: TeacherAssignableScopeQuery) {

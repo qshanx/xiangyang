@@ -64,6 +64,23 @@ export type LearningMaterialOutline = {
   }>
 }
 
+/**
+ * The original-source byte stream remains unavailable until its storage and
+ * public-route retirement are safe. This is deliberately metadata-only.
+ */
+export type LearningSourceAvailabilityQuery = {
+  requesterRef: string
+  documentRef: string
+}
+
+export type LearningSourceAvailability = {
+  documentRef: string
+  revisionRef: string
+  documentName: string
+  fileType: 'pdf' | 'doc' | 'docx' | 'txt' | 'md' | 'xls' | 'xlsx' | 'csv' | 'unknown'
+  bodyAvailability: 'unavailable'
+}
+
 export type CursorPage<T> = { items: readonly T[]; nextCursor?: string }
 
 export type TeacherAssignableScopeQuery = {
@@ -147,6 +164,7 @@ export interface ContentCatalog {
   listAvailableForLearner(query: LearnerMaterialCatalogQuery): Promise<LearnerMaterialCatalog>
   listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]>
   readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]>
+  readSourceAvailability(query: LearningSourceAvailabilityQuery): Promise<LearningSourceAvailability>
   listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>>
   resolveTeacherTaskScope(command: ResolveTeacherTaskScopeCommand): Promise<ResolvedTeacherTaskScope>
   claimTeacherTaskScopeResolution(command: ClaimTeacherTaskScopeResolutionCommand): Promise<ResolvedTeacherTaskScope>
