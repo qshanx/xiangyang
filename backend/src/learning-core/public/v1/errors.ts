@@ -7,6 +7,7 @@ export type LearningCoreErrorCode =
   | 'not_found'
   | 'source_version_changed'
   | 'source_preview_unavailable'
+  | 'invalid_range'
   | 'invalid_state'
   | 'idempotency_conflict'
   | 'dependency_unavailable'

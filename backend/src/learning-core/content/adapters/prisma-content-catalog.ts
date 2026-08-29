@@ -8,6 +8,8 @@ import type {
   LearningMaterialOutline,
   LearningSourceAvailability,
   LearningSourceAvailabilityQuery,
+  ContentSourceFileQuery,
+  LearningSourceFile,
   LearningSourcePreview,
   LearningSourcePreviewQuery,
   CursorPage,
@@ -21,6 +23,7 @@ import { LearningCoreError } from '../../public/v1/errors'
 import { TeacherAssignableCursorCodec } from '../implementation/teacher-assignable-cursor'
 import { TeacherAssignableContentInvalidStateError, type TeacherAssignableContentSource } from '../implementation/teacher-assignable-content-source'
 import type { TeacherTaskScopeResolver } from '../implementation/teacher-task-scope-resolution'
+import { PrivateSourceFileReader, SourceFileReaderError } from './private-source-file-reader'
 
 type ContentCatalogStore = {
   subject: {
@@ -50,6 +53,8 @@ type ContentCatalogStore = {
       id: number
       fileName: string
       fileType: string
+      filePath: string
+      fileSizeBytes: number
       fileHash: string
       qualityStatus: number
       chunkStatus: number
@@ -101,6 +106,7 @@ export class PrismaContentCatalog implements ContentCatalog {
     private readonly teacherCursor = new TeacherAssignableCursorCodec(process.env.TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET),
     teacherConfig: { mode?: string; shadowAllowlist?: string | undefined } = {},
     private readonly teacherTaskScopeResolver?: TeacherTaskScopeResolver,
+    private readonly sourceFiles = new PrivateSourceFileReader(),
   ) {
     this.teacherMode = teacherConfig.mode === 'enabled' || teacherConfig.mode === 'shadow' ? teacherConfig.mode : 'off'
     const raw = teacherConfig.shadowAllowlist
@@ -468,6 +474,62 @@ export class PrismaContentCatalog implements ContentCatalog {
     }
   }
 
+  async openSourceFile(query: ContentSourceFileQuery): Promise<LearningSourceFile> {
+    if (!isCanonicalContentRequesterRef(query?.requesterRef)
+      || this.readDocumentId(query?.documentRef) === null
+      || !this.isRevisionRef(query?.revisionRef)
+      || !this.isSourceRange(query?.range)) {
+      throw new LearningCoreError('invalid_command', 'Learning source file query is invalid')
+    }
+    const documentId = this.readDocumentId(query.documentRef)!
+    const document = await this.readFileSourceDocument(documentId)
+    const persistedFileType = this.safeFileType(document.fileType)
+    if (persistedFileType === 'unknown') {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source file is unavailable')
+    }
+    await this.requireSourceAccess(query.requesterRef, document.knowledgeBase.id)
+    this.requireRevision(query.revisionRef, document.fileHash)
+    try {
+      const file = await this.sourceFiles.open({
+        locator: document.filePath,
+        expectedHash: document.fileHash,
+        expectedSize: document.fileSizeBytes,
+        expectedFileType: persistedFileType,
+        range: query.range,
+        beforeFirstByte: async () => {
+          const current = await this.readFileSourceDocument(documentId)
+          await this.requireSourceAccess(query.requesterRef, current.knowledgeBase.id)
+          this.requireRevision(query.revisionRef, current.fileHash)
+          if (current.knowledgeBase.id !== document.knowledgeBase.id
+            || current.filePath !== document.filePath
+            || current.fileSizeBytes !== document.fileSizeBytes) {
+            throw new LearningCoreError('source_version_changed', 'Learning source version changed')
+          }
+        },
+      })
+      return {
+        documentRef: query.documentRef,
+        revisionRef: query.revisionRef,
+        documentName: this.safeDocumentName(document.fileName),
+        fileType: file.fileType,
+        mediaType: file.mediaType,
+        sizeBytes: file.sizeBytes,
+        rangeStart: file.rangeStart,
+        rangeEndInclusive: file.rangeEndInclusive,
+        contentLength: file.contentLength,
+        partial: file.partial,
+        bytes: file.bytes,
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      if (error instanceof SourceFileReaderError) {
+        if (error.kind === 'version_changed') throw new LearningCoreError('source_version_changed', 'Learning source version changed')
+        if (error.kind === 'invalid_range') throw new LearningCoreError('invalid_range', 'Learning source range is invalid', { sizeBytes: error.sizeBytes ?? 0 })
+      }
+      throw new LearningCoreError('dependency_unavailable', 'Learning source file is unavailable')
+    }
+  }
+
   private async readPreviewableDocument(documentId: number) {
     let document: Awaited<ReturnType<ContentCatalogStore['knowledgeDocument']['findUnique']>>
     try {
@@ -477,6 +539,8 @@ export class PrismaContentCatalog implements ContentCatalog {
           id: true,
           fileName: true,
           fileType: true,
+          filePath: true,
+          fileSizeBytes: true,
           fileHash: true,
           qualityStatus: true,
           chunkStatus: true,
@@ -515,6 +579,14 @@ export class PrismaContentCatalog implements ContentCatalog {
       && document.knowledgeBase.embeddingStatus === 2 && document.knowledgeBase.totalChunks > 0)
   }
 
+  private async readFileSourceDocument(documentId: number) {
+    const document = await this.readPreviewableDocument(documentId)
+    if (!document.filePath.trim() || !Number.isSafeInteger(document.fileSizeBytes) || document.fileSizeBytes < 0 || this.safeFileType(document.fileType) === 'unknown') {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source file is unavailable')
+    }
+    return document
+  }
+
   private requireRevision(revisionRef: string, fileHash: string) {
     if (revisionRef !== `sha256:${fileHash}`) {
       throw new LearningCoreError('source_version_changed', 'Learning source version changed')
@@ -522,6 +594,15 @@ export class PrismaContentCatalog implements ContentCatalog {
   }
 
   private isRevisionRef(value: unknown): value is string { return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value) }
+  private isSourceRange(value: unknown): value is ContentSourceFileQuery['range'] {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const range = value as Record<string, unknown>
+    if (range.kind === 'full') return Object.keys(range).length === 1
+    if (range.kind === 'suffix') return Object.keys(range).length === 2 && Number.isSafeInteger(range.length) && (range.length as number) > 0
+    return range.kind === 'absolute' && (Object.keys(range).length === 2 || Object.keys(range).length === 3)
+      && Number.isSafeInteger(range.start) && (range.start as number) >= 0
+      && (range.endInclusive === undefined || (Number.isSafeInteger(range.endInclusive) && (range.endInclusive as number) >= (range.start as number)))
+  }
   private readChunkId(ref: unknown): number | null {
     if (typeof ref !== 'string') return null
     const match = /^chunk:([1-9]\d*)$/.exec(ref)

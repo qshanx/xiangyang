@@ -16,6 +16,7 @@ const statusByCode: Record<LearningCoreErrorCode, number> = {
   not_found: HttpStatus.NOT_FOUND,
   source_version_changed: HttpStatus.CONFLICT,
   source_preview_unavailable: HttpStatus.UNPROCESSABLE_ENTITY,
+  invalid_range: HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
   invalid_state: HttpStatus.CONFLICT,
   idempotency_conflict: HttpStatus.CONFLICT,
   dependency_unavailable: HttpStatus.SERVICE_UNAVAILABLE,
