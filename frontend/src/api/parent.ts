@@ -38,6 +38,10 @@ export function getParentTaskSummaries(childId: number, cursor?: string, signal?
   })
 }
 
+export function getParentNotifications(childId: number, signal?: AbortSignal) {
+  return request.get(`/parent/children/${childId}/notifications`, { signal })
+}
+
 export function getParentTaskSummaryChildren(signal?: AbortSignal) {
   return request.get('/parent/task-summary-children', { signal })
 }
