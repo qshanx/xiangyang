@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { ReviewedWholePaperHandler } from '../src/learning-core/implementation/reviewed-whole-paper-handler'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperStore } from '../src/learning-core/implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperItemState, ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
+import { LearningCoreError } from '../src/learning-core/public/v1/errors'
+
+const attemptRef = 'reviewed-whole-paper:11111111-1111-1111-1111-111111111111'
+
+function aggregate(): ReviewedWholePaperAggregate {
+  return { attemptRef, privacyOwnerRef: 'teacher:1', state: 'review_required', attemptVersion: 1, activeRevision: 0, items: [], revisions: [] }
+}
+
+test('教师只能读取自己的整卷批改草稿', async () => {
+  let received: unknown
+  const store: ReviewedWholePaperStore = {
+    findAttempt: async input => { received = input; return aggregate() },
+    appendRevision: async () => aggregate(),
+    reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1', state: 'pending', replayed: false }),
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  const draft = await handler.readDraft({ actor: { actorId: 'teacher:1', role: 'teacher' }, attemptRef })
+  assert.equal(draft.privacyOwnerRef, 'teacher:1')
+  assert.deepEqual(received, { attemptRef, privacyOwnerRef: 'teacher:1' })
+})
+
+test('错误 owner 与未知 attempt 都以 not_found 失败关闭', async () => {
+  const store: ReviewedWholePaperStore = {
+    findAttempt: async input => input.attemptRef === attemptRef && input.privacyOwnerRef === 'teacher:1' ? aggregate() : undefined,
+    appendRevision: async () => aggregate(),
+    reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1', state: 'pending', replayed: false }),
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  for (const input of [
+    { actor: { actorId: 'teacher:2', role: 'teacher' as const }, attemptRef },
+    { actor: { actorId: 'teacher:1', role: 'teacher' as const }, attemptRef: 'reviewed-whole-paper:22222222-2222-2222-2222-222222222222' },
+  ]) {
+    await assert.rejects(
+      () => handler.readDraft(input),
+      error => error instanceof LearningCoreError && error.code === 'not_found',
+    )
+  }
+})
+
+test('提交时由教师 actor 覆盖客户端伪造的 privacy owner', async () => {
+  let submitted: Parameters<ReviewedWholePaperStore['appendRevision']>[0] | undefined
+  const store: ReviewedWholePaperStore = {
+    findAttempt: async () => aggregate(),
+    appendRevision: async input => {
+      submitted = input
+      return { ...aggregate(), attemptVersion: 2, activeRevision: 1, revisions: [input.revision] }
+    },
+    reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1', state: 'pending', replayed: false }),
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  const revision: Omit<ReviewedWholePaperRevisionState, 'privacyOwnerRef'> = {
+    revision: 1, itemCount: 1, totalMaxPointsCenti: 100, totalEarnedPointsCenti: 80, followUpItemCount: 1, snapshotHash: 'a'.repeat(64),
+  }
+  await handler.submitRevision({
+    actor: { actorId: 'teacher:1', role: 'teacher' }, attemptRef, expectedAttemptVersion: 1,
+    revision: { ...revision, privacyOwnerRef: 'teacher:999' } as typeof revision,
+    items: [] as ReviewedWholePaperItemState[],
+  })
+  assert.equal(submitted?.revision.privacyOwnerRef, 'teacher:1')
+})
