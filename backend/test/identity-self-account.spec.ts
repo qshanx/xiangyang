@@ -238,7 +238,7 @@ test('student account projection exposes only canonical enrollment refs, version
   assert.deepEqual(result.enrollment, {
     status: 'available', gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: '2025-09-01T00:00:00.000Z', viewVersion: result.enrollment.viewVersion,
   })
-  assert.match(result.accountStateVersion, /^[A-Za-z0-9_-]{43}$/)
+  assert.equal(result.accountStateVersion, 'H748L8H7xuSYbZg8ixqDBQAtcFStJjbJOt4Q_7ciHlE')
   assert.match(result.enrollment.viewVersion, /^[A-Za-z0-9_-]{43}$/)
   assert.deepEqual(result.capabilities, { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false })
 })
