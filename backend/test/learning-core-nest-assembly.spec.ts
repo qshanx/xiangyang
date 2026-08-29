@@ -141,6 +141,9 @@ const prisma: any = {
     findMany: async () => [],
     update: async () => ({}),
   },
+  periodicLearningSummaryJob: {
+    findMany: async () => [],
+  },
   wrongQuestion: { findMany: async () => [] },
   question: { findMany: async () => [] },
   subject: { findMany: async () => [] },
@@ -384,11 +387,12 @@ test('a future Nest Module reads the learner today plan with the Prisma student 
   }
 })
 
-test('a future Nest Module resolves the existing calendar policy token and range capability', async () => {
+test('a future Nest Module resolves the calendar policy token and closed-period capability', async () => {
   const application = await NestFactory.createApplicationContext(TestApplicationModule, { logger: ['error'], abortOnError: false })
   try {
     const policy = application.get<LearningCalendarPolicy>(FUTURE_MODULE_LEARNING_CALENDAR_POLICY)
     assert.equal((await policy.range({ startDate: '2026-08-28', endDate: '2026-08-28' })).timezone, 'Asia/Shanghai')
+    assert.equal((await policy.normalizeClosedPeriod({ selector: { type: 'week', anchorDate: '2026-08-12' } })).localEnd, '2026-08-16')
   } finally {
     await application.close()
   }

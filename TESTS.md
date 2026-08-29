@@ -320,3 +320,11 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 | 仓库安全 | `bash scripts/repository-safety-check.sh` | 通过。 |
 | 视觉验收 | Chromium 真实渲染学生 Dashboard（mock `/api`） | 已实测 1440×1000、390×844：body 横向 overflow=0，今日学习标题恰 1 次，main/optional/承诺计划均可见，console/page error=0；三张 issue-19 截图已更新。 |
 发布注意：migration 尚未应用生产，必须先执行 `20260826190000_add_learning_plan` 再发布读/写代码；回滚先回退读/写代码，再按依赖逆序 drop `student_plan_choices`、`family_agreement_idempotencies`、`family_agreements`、`learning_plan_items`、`learning_plan_versions`；旧 `/student/daily-tasks` 兼容入口不受影响。
+
+## LearningCalendarPolicy 已关闭周期契约（issue #139）
+
+| 范围 | 测试 | 断言 |
+|---|---|---|
+| Calendar 公共 seam | `learning-calendar-policy.spec.ts` | ISO 周、严格 Gregorian 自然月与含首含尾 range 共享本地零点算法；Shanghai 与 DST/整日跳过回归；内部固定 Clock 在 `periodEnd === now` 关闭，未关闭或畸形 selector 失败关闭。 |
+| 委托与边界 | `learning-core-public-interface.spec.ts`、`learning-core-nest-assembly.spec.ts` | 根 `public/v1` 只导出 selector/结果/token，不暴露 Clock 或日历实现；两个 Plan 实现与生产 Nest token 都委托统一 policy。 |
+| 阶段总结消费 | `periodic-learning-summary-interface.spec.ts`、`periodic-learning-summary-job.spec.ts`、`periodic-learning-summary-nest.spec.ts` | Stage summary 仅把日期映射为 `normalizeClosedPeriod(range)`；Calendar 独占关闭判定，Summary 保留 366 天、授权、幂等与 job/revision 行为。 |

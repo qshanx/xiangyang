@@ -422,7 +422,7 @@ interface LearningPlan {
 }
 ```
 
-既有根 `LEARNING_CALENDAR_POLICY` 的 `LearningCalendarPolicy` 保持 `scope()` 与 `localDate()` 的输入和 DTO 不变，并新增必选窄用例 `range({ startDate, endDate })`。它只返回 `{ timezone, localStart, localEnd, periodStart, periodEnd, localDayCount, policyVersion }`：`startDate/endDate` 必须是严格 Gregorian `YYYY-MM-DD` 且范围含首含尾；`periodStart/periodEnd` 是各自本地零点（结束取 `endDate` 的下一本地日）的 UTC ISO instant，故 DST 可为 23 或 25 小时。生产固定 `Asia/Shanghai`；内部算法可验证显式 IANA 时区。非法日期、反向范围或未知时区在公开命令边界统一为 `invalid_command`，不得回退机器时区、UTC 或当前日期。
+既有根 `LEARNING_CALENDAR_POLICY` 的 `LearningCalendarPolicy` 保持 `scope()`、`localDate()` 与 `range({ startDate, endDate })` 的输入和 DTO 不变。新增必选窄用例 `normalizeClosedPeriod({ selector })`：`week(anchorDate)` 归一化为 ISO 周一至周日，`month(yearMonth)` 归一化为严格 Gregorian 自然月，`range(startDate,endDate)` 复用原有含首含尾范围；三者均返回 `{ type, timezone, timezoneSource: 'system_default', localStart, localEnd, periodStart, periodEnd, localDayCount, policyVersion }`。`periodStart/periodEnd` 是各自本地零点（结束取下一本地日）的 UTC ISO instant，故 DST 可为 23 或 25 小时。只有内部受信任服务器 `CalendarClock` 判定 `periodEnd <= now` 才返回；调用方不能传入时间或时区。生产固定 `Asia/Shanghai`；内部算法可验证显式 IANA 时区。非法 selector/日期/月、反向范围或未关闭周期统一为 `invalid_command`，时钟缺失或非法值失败关闭为 `dependency_unavailable`，不得回退机器时区、UTC、浏览器或调用方时间。
 
 - `guardian_family_agreements` 是只读家长契约：`proposed`/`confirmed` 始终可查；`rejected`/`invalidated` 按 `asOf` 的 `Asia/Shanghai` 本地日保留含当天最近 90 日。`effectiveStatusAt` 对 proposed 为 `proposedAt`，其余终态为权威 `statusChangedAt`；终态缺该时间、快照/签名密钥/迁移不可用均失败关闭。授权 allow 必须返回并由用例采用 canonical `parentRef + learnerRef`；首页在同一个 REPEATABLE READ 中取得 PostgreSQL transaction timestamp、投影并写入 module-private TTL snapshot，续页在一个 REPEATABLE READ 原子读取 snapshot+items 并核对期望页长。快照列是 Prisma UTC-naive `timestamp(3)`，janitor 以 PostgreSQL `transaction_timestamp() AT TIME ZONE 'UTC'` 比较，绝不使用应用机或上海墙钟；cursor 仅签名 `{ snapshotRef, position }`；TTL 默认 15 分钟、配置只能缩短，过期、越界、篡改、跨家长/孩子复用或撤权均不回退动态分页。
 
@@ -634,6 +634,7 @@ interface LearningProjection {
 ### PeriodicLearningSummary 阶段总结
 
 - 根 `public/v1` 新增 `PeriodicLearningSummary` 与 `PERIODIC_LEARNING_SUMMARY`；公开命令仅允许学生本人 `request_stage_summary`，返回持久 job receipt。持久化、lease、Evidence fence、revision、角色 snapshot 和 Outbox 都是 Module 私有实现。
+- 阶段总结把其显式日期无计算地传给根 `LearningCalendarPolicy.normalizeClosedPeriod({ selector: { type: 'range', ... } })`；Calendar 独占通用 Gregorian/timezone/已关闭判定和受信任时钟。Summary 继续独占 366 天上限、学生授权、总结类型、幂等和生成规则，不接收调用方 `asOf`，也不重复解析 `periodEnd`。
 - `LearningAccess` capability `periodic_learning_summary.read` 使用当前关系：学生本人、有效亲子绑定家长、可证教师教学关系；`LearningProjection` 在 Source 调用前完成授权，按角色只读 student/guardian/teacher snapshot，不动态重裁剪 payload。
 - 学生 Adapter：`POST /api/student/learning-summaries/stage`（活动 job 202、终态复用 200，必须提供 `Idempotency-Key`）；`GET /api/student/learning-summaries/jobs/:jobId`；`GET /api/student/learning-summaries`；`GET /api/student/learning-summaries/:summaryRef`；`GET /api/student/learning-summaries/:summaryRef/revisions`。非本人或不存在统一不泄漏内部 job/error/payload。
 - 旧 `GET /api/student/report` 保持既有响应；本票只增加无身份、无正文的结构化访问计量，`StudyReport` 仅可由运维聚合审计，不回填或展示为新 Summary。
