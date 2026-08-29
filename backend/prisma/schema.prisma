@@ -2947,6 +2947,7 @@ model ClassTeachingReviewRange {
   updatedAt      DateTime               @updatedAt @map("updated_at")
   latestReview   ClassTeachingReview?   @relation("ClassTeachingReviewLatest", fields: [latestReviewId], references: [id], onDelete: Restrict)
   reviews        ClassTeachingReview[]  @relation("ClassTeachingReviewRange")
+  refreshIntent  ClassTeachingReviewRefreshIntent?
 
   @@unique([classId, localStart, localEnd, timezone])
   @@map("class_teaching_review_ranges")
@@ -2955,7 +2956,9 @@ model ClassTeachingReviewRange {
 model ClassTeachingReviewJob {
   id                 Int                   @id @default(autoincrement())
   jobRef             String                @unique @map("job_ref") @db.VarChar(100)
-  teacherId          Int                   @map("teacher_id")
+  teacherId          Int?                  @map("teacher_id")
+  requestedByKind    String                @default("teacher") @map("requested_by_kind") @db.VarChar(20)
+  systemBusinessKey  String?               @unique @map("system_business_key") @db.VarChar(240)
   classId            Int                   @map("class_id")
   idempotencyKey     String                @map("idempotency_key") @db.VarChar(200)
   requestFingerprint String                @map("request_fingerprint") @db.Char(64)
@@ -2983,6 +2986,42 @@ model ClassTeachingReviewJob {
   @@index([status, id])
   @@index([status, nextAttemptAt, id])
   @@map("class_teaching_review_jobs")
+}
+
+/// Private cursor for the one PeriodicSummary class-review automation owner.
+/// It never contains a teacher identity or a learner roster.
+model ClassTeachingReviewAutomationCursor {
+  id          Int       @id @default(autoincrement())
+  classId     Int       @map("class_id")
+  periodType  String    @map("period_type") @db.VarChar(10)
+  timezone    String    @db.VarChar(100)
+  cursorAfter DateTime  @map("cursor_after")
+  status      String    @default("active") @db.VarChar(20)
+  leaseUntil  DateTime? @map("lease_until")
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@unique([classId, periodType, timezone])
+  @@index([status, leaseUntil, id])
+  @@map("class_teaching_review_automation_cursors")
+}
+
+/// Coalesces late input refreshes for one immutable class-review range.
+model ClassTeachingReviewRefreshIntent {
+  id                  Int                    @id @default(autoincrement())
+  rangeId             Int                    @unique @map("range_id")
+  requestedGeneration Int                    @default(0) @map("requested_generation")
+  appliedGeneration   Int                    @default(0) @map("applied_generation")
+  status              String                 @default("pending") @db.VarChar(20)
+  leaseUntil          DateTime?              @map("lease_until")
+  attempts            Int                    @default(0)
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+  range               ClassTeachingReviewRange @relation(fields: [rangeId], references: [id], onDelete: Restrict)
+
+  @@index([status, leaseUntil, id])
+  @@map("class_teaching_review_refresh_intents")
 }
 
 model ClassTeachingReview {

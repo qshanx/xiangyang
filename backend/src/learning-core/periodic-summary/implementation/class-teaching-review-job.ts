@@ -16,9 +16,23 @@ export type ClassTeachingReviewJobCommand = {
   context: { requestId: string; correlationId: string; idempotencyKey: string; occurredAt: string }
 }
 
+/** Private scheduler input.  Its roster is captured by LearningAccess, never HTTP. */
+export type ClassTeachingReviewAutomaticJobCommand = {
+  classRef: string
+  selector: Extract<ClassTeachingReviewSelector, { type: 'week' | 'month' }>
+  roster: TeachingReviewRosterCapture
+  context: Omit<ClassTeachingReviewJobCommand['context'], 'idempotencyKey'>
+}
+
+export type ClassTeachingReviewRequester =
+  | { kind: 'teacher'; teacherRef: string }
+  | { kind: 'system'; businessKey: string }
+
 export type ClassTeachingReviewJob = {
   jobRef: string
-  teacherRef: string
+  /** Legacy teacher field stays populated for teacher-request jobs only. */
+  teacherRef?: string
+  requester?: ClassTeachingReviewRequester
   fingerprint: string
   idempotencyKey: string
   roster: TeachingReviewRosterCapture
@@ -68,6 +82,7 @@ export type ImmutableClassTeachingReview = {
 
 export interface ClassTeachingReviewJobStore {
   findJob(teacherRef: string, idempotencyKey: string): Promise<ClassTeachingReviewJob | null>
+  findSystemJob(businessKey: string): Promise<ClassTeachingReviewJob | null>
   createJob(job: ClassTeachingReviewJob): Promise<void>
   listRecoverable(limit: number): Promise<string[]>
   claim(input: { jobRef: string; owner: string }): Promise<ClassTeachingReviewJob | null>
@@ -108,6 +123,7 @@ export class ClassTeachingReviewJobHandler {
     }
     const job: ClassTeachingReviewJob = {
       jobRef: `class-teaching-review-job:${randomUUID()}`, teacherRef: command.actor.actorId,
+      requester: { kind: 'teacher', teacherRef: command.actor.actorId },
       fingerprint, idempotencyKey: command.context.idempotencyKey, roster,
       localStart: range.localStart, localEnd: range.localEnd, timezone: range.timezone,
       occurredFrom: range.periodStart, occurredBefore: range.periodEnd, status: 'pending', attempts: 0,
@@ -123,14 +139,63 @@ export class ClassTeachingReviewJobHandler {
     }
   }
 
+  /**
+   * The future sole PeriodicSummary tick calls this after LearningAccess has
+   * captured an eligible class roster.  It is intentionally not exported to
+   * role HTTP and does not impersonate one of the class teachers.
+   */
+  async dispatchAutomatic(command: ClassTeachingReviewAutomaticJobCommand): Promise<ClassTeachingReviewJob> {
+    this.validateAutomatic(command)
+    const range = await this.calendar.normalizeClosedPeriod({ selector: command.selector })
+    if (range.localDayCount > 366) throw new LearningCoreError('invalid_command', '班级复盘范围必须已经结束且不超过 366 天')
+    const policyVersion = range.policyVersion ?? 1
+    const businessKey = `automatic_period:${command.classRef}:${command.selector.type}:${range.localStart}:${range.localEnd}:${range.timezone}:${policyVersion}`
+    const fingerprint = digest({ fingerprintVersion: 2, type: 'class_teaching_review', trigger: 'automatic_period', classRef: command.classRef, periodType: command.selector.type, utcStart: range.periodStart, utcEndExclusive: range.periodEnd, timezone: range.timezone, timezoneSource: 'system_default', calendarPolicyVersion: policyVersion, rosterRevision: command.roster.rosterRevision })
+    const existing = await this.store.findSystemJob(businessKey)
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) throw new LearningCoreError('invalid_state', '自动班级复盘任务绑定无效')
+      return existing
+    }
+    const job: ClassTeachingReviewJob = {
+      jobRef: `class-teaching-review-job:${randomUUID()}`,
+      requester: { kind: 'system', businessKey },
+      fingerprint,
+      idempotencyKey: `system:${digest(businessKey)}`,
+      roster: command.roster,
+      localStart: range.localStart,
+      localEnd: range.localEnd,
+      timezone: range.timezone,
+      occurredFrom: range.periodStart,
+      occurredBefore: range.periodEnd,
+      status: 'pending',
+      attempts: 0,
+      timezoneSource: 'system_default',
+      calendarPolicyVersion: policyVersion,
+      authorizationContext: command.context,
+    }
+    try { await this.store.createJob(job); return job } catch (error: any) {
+      if (error?.code !== 'P2002') throw error
+      const raced = await this.store.findSystemJob(businessKey)
+      if (!raced) throw error
+      if (raced.fingerprint !== fingerprint) throw new LearningCoreError('invalid_state', '自动班级复盘任务绑定无效')
+      return raced
+    }
+  }
+
   async process(jobRef: string, owner = `class-teaching-review-worker:${randomUUID()}`): Promise<void> {
     const pending = await this.store.findJobByRef(jobRef)
-    if (!pending || !canProcessClassTeachingReviewJob(pending.teacherRef)) return
+    if (!pending) return
+    const requester = requesterOf(pending)
+    // System jobs are persisted here but require the later eligibility source
+    // at finalization; this A0 foundation must not reconstruct a teacher actor.
+    if (requester.kind !== 'teacher' || !canProcessClassTeachingReviewJob(requester.teacherRef)) return
     let job = await this.store.claim({ jobRef, owner })
     if (!job) return
     try {
       // Re-authorize before any input owner is read; retain the dispatch-time roster.
-      await this.rosterSource.captureAuthorizedClassRoster({ actor: { actorId: job.teacherRef, role: 'teacher' }, classRef: job.roster.classRef, context: job.authorizationContext })
+      const jobRequester = requesterOf(job)
+      if (jobRequester.kind !== 'teacher') throw new Error('class_teaching_review_system_job_not_ready')
+      await this.rosterSource.captureAuthorizedClassRoster({ actor: { actorId: jobRequester.teacherRef, role: 'teacher' }, classRef: job.roster.classRef, context: job.authorizationContext })
       job = await this.renew(job)
       let checkpoint = job.checkpoint
       if (!checkpoint) {
@@ -169,6 +234,20 @@ export class ClassTeachingReviewJobHandler {
   private validate(command: ClassTeachingReviewJobCommand): void {
     if (command?.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(command.actor.actorId) || !/^class:[1-9]\d*$/.test(command.classRef) || !validSelector(command.selector) || !command.context?.requestId?.trim() || !command.context.correlationId?.trim() || !command.context.idempotencyKey?.trim() || !isUtc(command.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级复盘请求无效')
   }
+
+  private validateAutomatic(command: ClassTeachingReviewAutomaticJobCommand): void {
+    const roster = command?.roster
+    if (!/^class:[1-9]\d*$/.test(command?.classRef ?? '')
+      || !validAutomaticSelector(command?.selector)
+      || !roster || roster.classRef !== command.classRef
+      || !Array.isArray(roster.learnerRefs) || new Set(roster.learnerRefs).size !== roster.learnerRefs.length
+      || roster.learnerRefs.some(ref => !/^student:[1-9]\d*$/.test(ref))
+      || !/^[a-f0-9]{64}$/.test(roster.rosterRevision)
+      || typeof roster.accessAuditRef !== 'string' || roster.accessAuditRef.trim().length === 0
+      || !command.context?.requestId?.trim() || !command.context.correlationId?.trim() || !isUtc(command.context.occurredAt)) {
+      throw new LearningCoreError('invalid_command', '自动班级复盘任务无效')
+    }
+  }
 }
 
 function digest(value: unknown): string { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
@@ -181,6 +260,16 @@ function validSelector(value: unknown): value is ClassTeachingReviewSelector {
   if (selector.type === 'week') return Object.keys(selector).length === 2 && typeof selector.anchorDate === 'string' && isDate(selector.anchorDate)
   if (selector.type === 'month') return Object.keys(selector).length === 2 && typeof selector.yearMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(selector.yearMonth)
   return selector.type === 'stage' && Object.keys(selector).length === 3 && typeof selector.startDate === 'string' && typeof selector.endDate === 'string' && isDate(selector.startDate) && isDate(selector.endDate)
+}
+function validAutomaticSelector(value: unknown): value is ClassTeachingReviewAutomaticJobCommand['selector'] {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && ((value as any).type === 'week' && Object.keys(value).length === 2 && isDate((value as any).anchorDate)
+      || (value as any).type === 'month' && Object.keys(value).length === 2 && typeof (value as any).yearMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test((value as any).yearMonth))
+}
+function requesterOf(job: ClassTeachingReviewJob): ClassTeachingReviewRequester {
+  if (job.requester) return job.requester
+  if (typeof job.teacherRef === 'string' && /^teacher:[1-9]\d*$/.test(job.teacherRef)) return { kind: 'teacher', teacherRef: job.teacherRef }
+  throw new Error('class_teaching_review_requester_invalid')
 }
 function calendarSelector(selector: ClassTeachingReviewSelector): LearningCalendarPeriodSelector {
   if (selector.type === 'stage') return { type: 'range', startDate: selector.startDate, endDate: selector.endDate }

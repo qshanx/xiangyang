@@ -36,6 +36,23 @@ test('class review jobs delegate week and month selectors to the canonical close
   assert.notEqual(week.fingerprint, weekWithNewPolicy.fingerprint)
 })
 
+test('automatic class-review jobs bind a server-derived natural period without impersonating a teacher', async () => {
+  const store = new InMemoryClassTeachingReviewJobStore()
+  const handler = new ClassTeachingReviewJobHandler(
+    { async normalizeClosedPeriod(input: any) { return { ...normalizedClosedRange(), type: input.selector.type } } },
+    {} as any, {} as any, {} as any, store,
+  )
+  const roster = { classRef: 'class:9', learnerRefs: [] as Array<`student:${number}`>, rosterRevision: 'b'.repeat(64), accessAuditRef: 'learning-access-audit:1' }
+  const context = { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' }
+  const first = await handler.dispatchAutomatic({ classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-05' }, roster, context })
+  const replay = await handler.dispatchAutomatic({ classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-06' }, roster, context })
+  assert.equal(first.jobRef, replay.jobRef)
+  assert.equal(first.teacherRef, undefined)
+  assert.deepEqual(first.requester, { kind: 'system', businessKey: 'automatic_period:class:9:week:2026-08-01:2026-08-07:Asia/Shanghai:1' })
+  assert.equal((await store.findSystemJob(first.requester!.kind === 'system' ? first.requester.businessKey : ''))?.jobRef, first.jobRef)
+  assert.deepEqual(await store.listRecoverable(10), [])
+})
+
 test('class review job persists one immutable input cut, replays same input, and appends a changed revision', async () => {
   let learnerHash = 'a'.repeat(64)
   const store = new InMemoryClassTeachingReviewJobStore()
@@ -143,6 +160,12 @@ test('class review migration keeps additive identity FKs and state constraints',
   assert.match(migration, /revision" > 0/)
   assert.match(recoveryMigration, /status_next_attempt_at_id_idx/)
   assert.doesNotMatch(recoveryMigration, /DROP INDEX/)
+  const automationMigration = readFileSync('prisma/migrations/20260830130000_add_class_teaching_review_automation_foundation/migration.sql', 'utf8')
+  assert.match(automationMigration, /requested_by_kind[\s\S]*'teacher'[\s\S]*'system'/)
+  assert.match(automationMigration, /ALTER COLUMN "teacher_id" DROP NOT NULL/)
+  assert.match(automationMigration, /system_business_key/)
+  assert.match(automationMigration, /class_teaching_review_automation_cursors/)
+  assert.match(automationMigration, /class_teaching_review_refresh_intents/)
 })
 
 test('Prisma review leases own their clock inside each transaction', () => {
