@@ -81,6 +81,20 @@ test('public calendar policy returns the stable range DTO and maps invalid comma
   )
 })
 
+test('calendar month uses the injected server clock and accepts only current plus the prior 24 months', async () => {
+  const policy = new LearningCalendarPolicyHandler(
+    { readCalendarRevision: async () => 1 },
+    { now: () => new Date('2026-08-29T03:00:00.000Z') },
+  )
+  const current = await policy.month({ yearMonth: '2026-08' })
+  assert.equal(current.localDates.length, 31)
+  assert.equal(current.localDates[0], '2026-08-01')
+  assert.equal((await policy.month({ yearMonth: '2024-08' })).localEnd, '2024-08-31')
+  for (const yearMonth of ['2026-09', '2024-07']) {
+    await assert.rejects(policy.month({ yearMonth }), (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command')
+  }
+})
+
 test('both LearningPlan implementations delegate range to the neutral policy and preserve invalid_command', async () => {
   const input = { startDate: '2026-08-28', endDate: '2026-08-29' }
   const expected = await new LearningCalendarPolicyHandler({ readCalendarRevision: async () => 1 }).range(input)

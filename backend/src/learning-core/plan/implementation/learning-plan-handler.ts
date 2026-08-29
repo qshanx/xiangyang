@@ -121,6 +121,10 @@ export class LearningPlanHandler implements LearningPlan {
     return this.calendarPolicy.range(input)
   }
 
+  async month(input: Parameters<LearningCalendarPolicyHandler['month']>[0]) {
+    return this.calendarPolicy.month(input)
+  }
+
   async normalizeClosedPeriod(input: Parameters<LearningCalendarPolicyHandler['normalizeClosedPeriod']>[0]) {
     return this.calendarPolicy.normalizeClosedPeriod(input)
   }

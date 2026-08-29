@@ -1,21 +1,29 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import type { LearningCalendarPolicy, LearningEvidenceReader, LearningEvidenceRecord } from '../../public/v1'
 import { LearningCoreError } from '../../public/v1'
-import type { LearnerActivityTimelineItem } from '../public/v1'
+import type { LearnerActivityCalendarDay, LearnerActivityCalendarItem, LearnerActivityTimelineItem } from '../public/v1'
+
+const DISPLAYED_BEHAVIOR_TYPES = ['tutor_answered', 'lesson_completed', 'practice_submitted', 'correction_completed', 'teachback_submitted', 'retest_submitted', 'task_completed', 'legacy_imported'] as const
+const PRACTICE_BEHAVIOR_TYPES = ['practice_submitted', 'correction_completed', 'teachback_submitted', 'retest_submitted'] as const
+const DETAIL_REF_PREFIX = 'learning-activity-demo.v1'
+const DETAIL_REF_TTL_MS = 15 * 60 * 1000
+
+export type LearnerActivityClock = { now(): Date }
+const SERVER_CLOCK: LearnerActivityClock = { now: () => new Date() }
 
 /**
  * #45 demo slice: only canonical evidence is read. It deliberately has no
- * activity identity, legacy StudyRecord fallback, detail, or calendar index.
+ * persistent activity identity, legacy StudyRecord fallback, or calendar index.
  */
 export class LearnerActivityTimelineSource {
   constructor(
     private readonly evidence: LearningEvidenceReader,
     private readonly calendar: LearningCalendarPolicy,
+    private readonly clock: LearnerActivityClock = SERVER_CLOCK,
   ) {}
 
   async read(input: { learnerRef: `student:${number}`; occurredAt: string; filter: 'all' | 'practice'; limit: number }) {
-    const behaviorTypes = input.filter === 'practice'
-      ? ['practice_submitted', 'correction_completed', 'teachback_submitted', 'retest_submitted'] as const
-      : ['tutor_answered', 'lesson_completed', 'practice_submitted', 'correction_completed', 'teachback_submitted', 'retest_submitted', 'task_completed', 'legacy_imported'] as const
+    const behaviorTypes = input.filter === 'practice' ? PRACTICE_BEHAVIOR_TYPES : DISPLAYED_BEHAVIOR_TYPES
     const result = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, behaviorTypes: [...behaviorTypes], limit: input.limit })
     if (!Array.isArray(result.records) || result.records.length > input.limit) {
       throw new LearningCoreError('dependency_unavailable', '学习足迹事实数量无效')
@@ -28,6 +36,113 @@ export class LearnerActivityTimelineSource {
       return { ...this.item(record, input.learnerRef), localDate: day.localDate }
     }))
     return { timezone: requestDay.timezone, items }
+  }
+
+  async readCalendar(input: { learnerRef: `student:${number}`; month: string }) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) throw new LearningCoreError('invalid_command', '学习足迹月份无效')
+    const range = await this.calendar.month({ yearMonth: input.month })
+    if (!this.timezone(range.timezone) || !this.instant(range.periodStart) || !this.instant(range.periodEnd) || !this.localDate(range.localStart) || !this.localDate(range.localEnd) || range.localStart.slice(0, 7) !== input.month || range.localEnd.slice(0, 7) !== input.month || !Number.isSafeInteger(range.localDayCount) || range.localDayCount < 28 || range.localDayCount > 31 || !Array.isArray(range.localDates) || range.localDates.length !== range.localDayCount || range.localDates.some((localDate, index) => !this.localDate(localDate) || localDate.slice(0, 7) !== input.month || (index > 0 && range.localDates[index - 1] >= localDate))) {
+      throw new LearningCoreError('dependency_unavailable', '学习足迹月份策略无效')
+    }
+    const records = await this.readRange({ learnerRef: input.learnerRef, occurredFrom: range.periodStart, occurredBefore: range.periodEnd })
+    const days = range.localDates
+    const byDate = new Map(days.map(localDate => [localDate, [] as LearnerActivityCalendarItem[]]))
+    for (const record of records) {
+      const day = await this.calendar.localDate({ learnerRef: input.learnerRef, occurredAt: record.occurredAt })
+      if (day.timezone !== range.timezone || !this.localDate(day.localDate) || !byDate.has(day.localDate)) throw new LearningCoreError('dependency_unavailable', '学习足迹日期策略不一致')
+      const item = this.item(record, input.learnerRef)
+      byDate.get(day.localDate)?.push({
+        activityRef: this.sealDetailRef({ learnerRef: input.learnerRef, evidenceRef: record.evidenceRef, idempotencyKey: record.idempotencyKey, occurredAt: record.occurredAt }),
+        kind: item.kind,
+        occurredAt: item.occurredAt,
+        title: item.title,
+        summary: item.summary,
+        detailStatus: item.detailStatus,
+      })
+    }
+    const output: LearnerActivityCalendarDay[] = days.map(localDate => ({ localDate, activities: byDate.get(localDate) as LearnerActivityCalendarItem[] }))
+    return { timezone: range.timezone, monthActiveDays: output.filter(day => day.activities.length > 0).length, days: output }
+  }
+
+  async readDetail(input: { learnerRef: `student:${number}`; activityRef: string }) {
+    const reference = this.openDetailRef(input.activityRef, input.learnerRef)
+    const result = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, idempotencyKey: reference.idempotencyKey, limit: 1 })
+    if (!Array.isArray(result.records) || result.records.length !== 1) throw new LearningCoreError('not_found', '学习足迹记录不存在')
+    const record = result.records[0]
+    if (record.evidenceRef !== reference.evidenceRef || record.learnerRef !== input.learnerRef || record.occurredAt !== reference.occurredAt) throw new LearningCoreError('not_found', '学习足迹记录不存在')
+    const day = await this.calendar.localDate({ learnerRef: input.learnerRef, occurredAt: record.occurredAt })
+    if (!this.localDate(day.localDate) || !this.timezone(day.timezone)) throw new LearningCoreError('dependency_unavailable', '学习足迹日期策略无效')
+    const item = this.item(record, input.learnerRef)
+    return {
+      activityRef: input.activityRef,
+      localDate: day.localDate,
+      kind: item.kind,
+      occurredAt: item.occurredAt,
+      title: item.title,
+      summary: item.summary,
+      detailStatus: item.detailStatus,
+      detail: item.detailStatus,
+    }
+  }
+
+  private async readRange(input: { learnerRef: `student:${number}`; occurredFrom: string; occurredBefore: string }): Promise<LearningEvidenceRecord[]> {
+    const records: LearningEvidenceRecord[] = []
+    const cursors = new Set<string>()
+    let cursor: string | undefined
+    let sourceVersion: string | undefined
+    do {
+      const page = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, behaviorTypes: [...DISPLAYED_BEHAVIOR_TYPES], occurredFrom: input.occurredFrom, occurredBefore: input.occurredBefore, limit: 50, ...(cursor ? { cursor } : {}), ...(sourceVersion === undefined ? {} : { throughSourceVersion: sourceVersion }) })
+      if (!Array.isArray(page.records) || page.records.length > 50 || !this.nonBlank(page.sourceVersion, 2048) || (sourceVersion !== undefined && page.sourceVersion !== sourceVersion)) throw new LearningCoreError('dependency_unavailable', '学习足迹事实分页无效')
+      sourceVersion = sourceVersion ?? page.sourceVersion
+      records.push(...page.records)
+      cursor = page.nextCursor
+      if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursors.has(cursor))) throw new LearningCoreError('dependency_unavailable', '学习足迹事实游标无效')
+      if (cursor) cursors.add(cursor)
+    } while (cursor)
+    return records
+  }
+
+  private sealDetailRef(input: { learnerRef: string; evidenceRef: string; idempotencyKey: string; occurredAt: string }): string {
+    if (!this.canonicalReference(input.learnerRef, 'student') || !this.canonicalReference(input.evidenceRef, 'learning-evidence') || !this.nonBlank(input.idempotencyKey, 256) || !this.instant(input.occurredAt)) throw new LearningCoreError('dependency_unavailable', '学习足迹详情引用无效')
+    const issuedAt = this.now()
+    const expiresAt = new Date(Date.parse(issuedAt) + DETAIL_REF_TTL_MS).toISOString()
+    const plaintext = JSON.stringify({ v: 1, ...input, issuedAt, expiresAt })
+    const key = this.detailKey()
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', key, iv)
+    const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
+    return `${DETAIL_REF_PREFIX}.${iv.toString('base64url')}.${ciphertext.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}`
+  }
+
+  private openDetailRef(value: unknown, learnerRef: string): { evidenceRef: string; idempotencyKey: string; occurredAt: string } {
+    try {
+      if (typeof value !== 'string' || value.length > 2048) throw new Error()
+      const parts = value.split('.')
+      if (parts.length !== 5) throw new Error()
+      const prefix = `${parts[0]}.${parts[1]}`
+      const [iv, ciphertext, tag] = parts.slice(2)
+      if (prefix !== DETAIL_REF_PREFIX || !iv || !ciphertext || !tag) throw new Error()
+      const decipher = createDecipheriv('aes-256-gcm', this.detailKey(), Buffer.from(iv, 'base64url'))
+      decipher.setAuthTag(Buffer.from(tag, 'base64url'))
+      const parsed = JSON.parse(Buffer.concat([decipher.update(Buffer.from(ciphertext, 'base64url')), decipher.final()]).toString('utf8'))
+      if (!parsed || parsed.v !== 1 || parsed.learnerRef !== learnerRef || !this.canonicalReference(parsed.evidenceRef, 'learning-evidence') || !this.nonBlank(parsed.idempotencyKey, 256) || !this.instant(parsed.occurredAt) || !this.instant(parsed.issuedAt) || !this.instant(parsed.expiresAt) || Date.parse(parsed.expiresAt) - Date.parse(parsed.issuedAt) !== DETAIL_REF_TTL_MS || Date.parse(parsed.issuedAt) > Date.parse(parsed.expiresAt) || Date.parse(parsed.expiresAt) <= Date.parse(this.now())) throw new Error()
+      return { evidenceRef: parsed.evidenceRef, idempotencyKey: parsed.idempotencyKey, occurredAt: parsed.occurredAt }
+    } catch (error) {
+      if (error instanceof LearningCoreError && error.code === 'dependency_unavailable') throw error
+      throw new LearningCoreError('not_found', '学习足迹记录不存在')
+    }
+  }
+
+  private detailKey(): Buffer {
+    const secret = process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET
+    if (!this.nonBlank(secret, 4096) || secret.length < 32) throw new LearningCoreError('dependency_unavailable', '学习足迹详情密钥暂不可用')
+    return createHash('sha256').update(`${DETAIL_REF_PREFIX}\u0000${secret}`).digest()
+  }
+
+  private now(): string {
+    const now = this.clock?.now()
+    if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new LearningCoreError('dependency_unavailable', '学习足迹时钟暂不可用')
+    return now.toISOString()
   }
 
   private item(record: LearningEvidenceRecord, learnerRef: string): Omit<LearnerActivityTimelineItem, 'localDate'> {
@@ -51,4 +166,6 @@ export class LearnerActivityTimelineSource {
   private instant(value: unknown): value is string { const time = typeof value === 'string' ? Date.parse(value) : NaN; return Number.isFinite(time) && new Date(time).toISOString() === value }
   private localDate(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(value) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value }
   private timezone(value: unknown): value is string { return typeof value === 'string' && value.length > 0 && value.length <= 100 }
+  private canonicalReference(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
+  private nonBlank(value: unknown, max: number): value is string { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
 }

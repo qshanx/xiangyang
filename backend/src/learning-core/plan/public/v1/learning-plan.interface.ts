@@ -295,6 +295,11 @@ export type LearningCalendarRange = {
   policyVersion: number
 }
 
+export type LearningCalendarMonth = LearningCalendarRange & {
+  /** Ordered complete local dates, emitted by the calendar owner to prevent consumer date math. */
+  localDates: string[]
+}
+
 export type LearningCalendarPeriodSelector =
   | { type: 'week'; anchorDate: string }
   | { type: 'month'; yearMonth: string }
@@ -318,6 +323,8 @@ export interface LearningCalendarPolicy {
   scope(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<LearningCalendarPolicyScope>
   localDate(input: { learnerRef: `student:${number}`; occurredAt: string }): Promise<{ localDate: string; timezone: string; dayStartAt: string }>
   range(input: { startDate: string; endDate: string }): Promise<LearningCalendarRange>
+  /** Calendar consumers use this instead of reimplementing Gregorian month boundaries. */
+  month(input: { yearMonth: string }): Promise<LearningCalendarMonth>
   normalizeClosedPeriod(input: { selector: LearningCalendarPeriodSelector }): Promise<NormalizedClosedLearningPeriod>
   /** null means the next natural period exists but has not closed yet. */
   nextClosedPeriod(input: NextClosedLearningPeriodInput): Promise<NormalizedClosedLearningPeriod | null>
