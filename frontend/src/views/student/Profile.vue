@@ -7,11 +7,6 @@
           <div class="avatar-circle">👤</div>
           <h2 class="student-name">{{ profile.name }}</h2>
           <span class="student-role">学生</span>
-          <div class="student-stats">
-            <div class="sstat"><span class="sstat-num">{{ streakDays }}</span><span class="sstat-label">学习天数</span></div>
-            <div class="sstat"><span class="sstat-num">{{ completedLessons }}</span><span class="sstat-label">完成课时</span></div>
-            <div class="sstat"><span class="sstat-num">{{ wrongCount }}</span><span class="sstat-label">待复习</span></div>
-          </div>
         </div>
         <div class="account-info">
           <h4>账号信息</h4>
@@ -47,9 +42,8 @@
 <script setup lang="ts">
 import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
-import { getStudentAccount, getStudentDashboard, getStudyAnalysis, getWrongQuestions } from '@/api/student'
+import { getStudentAccount } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
-import { toWrongQuestionView } from '@/modules/wrong-question-correction'
 
 const profile = reactive({
   name: '', username: '', maskedPhone: null as string | null,
@@ -58,46 +52,6 @@ const profile = reactive({
 const accountStatus = ref<'loading' | 'loaded' | 'failed'>('loading')
 const gradeText = computed(() => profile.enrollment.status === 'available' ? profile.enrollment.gradeName || '未分配年级' : profile.enrollment.status === 'missing' ? '学籍资料缺失' : '暂时不可用')
 const schoolText = computed(() => profile.enrollment.status === 'available' ? profile.enrollment.schoolName || '暂未登记' : profile.enrollment.status === 'missing' ? '学籍资料缺失' : '暂时不可用')
-
-// 三项学习统计分别来自后端权威投影：学习天数=Dashboard summary、完成课时=学习分析 stats、待复习=错题本未订正数。
-// 任一来源失败或响应形状不合法时保持 '—'，不用假数据兜底（失败关闭）。
-const stats = reactive<{ streakDays: number | null; completedLessons: number | null; wrongCount: number | null }>({
-  streakDays: null,
-  completedLessons: null,
-  wrongCount: null,
-})
-const streakDays = computed(() => stats.streakDays ?? '—')
-const completedLessons = computed(() => stats.completedLessons ?? '—')
-const wrongCount = computed(() => stats.wrongCount ?? '—')
-
-async function loadStats() {
-  stats.streakDays = null
-  stats.completedLessons = null
-  stats.wrongCount = null
-  const [dashboard, analysis, wrongQuestions] = await Promise.allSettled([
-    getStudentDashboard(),
-    getStudyAnalysis(),
-    getWrongQuestions(),
-  ])
-  if (dashboard.status === 'fulfilled') {
-    const body = dashboard.value as unknown as { summary?: { streakDays?: unknown } }
-    const v = body.summary?.streakDays
-    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) stats.streakDays = v
-  }
-  if (analysis.status === 'fulfilled') {
-    const body = analysis.value as unknown as { stats?: { lessonCount?: unknown } }
-    const v = body.stats?.lessonCount
-    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) stats.completedLessons = v
-  }
-  if (wrongQuestions.status === 'fulfilled') {
-    const items = wrongQuestions.value
-    if (Array.isArray(items)) {
-      try {
-        stats.wrongCount = items.map(toWrongQuestionView).filter(w => !w.isResolved).length
-      } catch { /* 响应形状不合法，保持 '—' */ }
-    }
-  }
-}
 
 async function loadProfile() {
   accountStatus.value = 'loading'
@@ -111,7 +65,7 @@ async function loadProfile() {
   } catch { accountStatus.value = 'failed' }
 }
 
-onMounted(() => { loadProfile(); loadStats() })
+onMounted(loadProfile)
 </script>
 
 <style scoped>
@@ -122,10 +76,6 @@ onMounted(() => { loadProfile(); loadStats() })
 .avatar-circle { width: 80px; height: 80px; border-radius: 50%; background: var(--color-primary-bg); display: flex; align-items: center; justify-content: center; font-size: 36px; margin: 0 auto var(--space-md); }
 .student-name { font-size: var(--font-size-xl); font-weight: var(--font-weight-bold); color: var(--color-text-primary); margin: 0 0 4px; }
 .student-role { font-size: var(--font-size-xs); color: var(--color-text-secondary); background: var(--color-primary-bg); padding: 2px 12px; border-radius: 10px; }
-.student-stats { display: flex; justify-content: center; gap: var(--space-xl); margin-top: var(--space-lg); padding-top: var(--space-lg); border-top: 1px solid var(--color-border-light); }
-.sstat { text-align: center; }
-.sstat-num { display: block; font-size: var(--font-size-lg); font-weight: var(--font-weight-bold); color: var(--color-primary); }
-.sstat-label { font-size: 11px; color: var(--color-text-secondary); }
 .account-info { margin-top: var(--space-lg); }
 .account-info h4 { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); margin-bottom: var(--space-md); }
 .info-row { display: flex; justify-content: space-between; padding: var(--space-sm) 0; font-size: var(--font-size-xs); border-bottom: 1px solid var(--color-border-light); }
@@ -143,7 +93,6 @@ onMounted(() => { loadProfile(); loadStats() })
 @media (max-width: 640px) {
   .profile-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
   .profile-card, .editor-section { padding: var(--space-md); }
-  .student-stats { gap: var(--space-md); }
   .form-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
   .info-row { gap: var(--space-md); }
   .info-value { overflow-wrap: anywhere; text-align: right; }

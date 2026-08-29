@@ -302,7 +302,8 @@ import PageHeader from '@/components/PageHeader.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentProfile, learningRoundApi } from '@/api/student'
+import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
+import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import MarkdownIt from 'markdown-it'
@@ -986,14 +987,10 @@ function renderMarkdown(text: string): string {
 // ─── API calls ───
 async function loadStudentGrade() {
   try {
-    const res = await getStudentProfile()
-    const gradeId = (res as any)?.data?.grade || (res as any)?.grade
-    if (gradeId) {
-      const gradeMap: Record<number, string> = { 1:'三年级', 2:'四年级', 3:'五年级', 5:'六年级', 6:'七年级', 7:'八年级', 8:'九年级' }
-      currentGrade.value = gradeMap[gradeId] || '五年级'
-    }
+    const account = decodeStudentAccount((await getStudentAccount()).data)
+    currentGrade.value = account.enrollment.status === 'available' ? account.enrollment.gradeName || '' : ''
   } catch {
-    if (!currentGrade.value) currentGrade.value = '五年级'
+    currentGrade.value = ''
   }
 }
 async function loadAvailableModels() {
