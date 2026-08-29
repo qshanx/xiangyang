@@ -99,6 +99,9 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
 
   async claimConfirmation(request: Parameters<PaperAssessmentAttemptStore['claimConfirmation']>[0]) {
     const attempt = this.require(request.attemptRef)
+    if (attempt.reviewedSelection) {
+      throw new LearningCoreError('invalid_state', '已选择安全三题的试卷只能使用安全确认入口')
+    }
     if (attempt.confirmation) {
       if (attempt.confirmation.idempotencyKey !== request.idempotencyKey || attempt.confirmation.payloadHash !== request.payloadHash) {
         throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
