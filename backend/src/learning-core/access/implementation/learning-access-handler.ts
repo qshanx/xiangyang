@@ -291,6 +291,7 @@ export class LearningAccessHandler implements LearningAccess {
       ![
         'learner_insight.read',
         'learner_tasks.read',
+        'learner_attention.read',
         'parent_support.send',
         'parent_support.reply',
         'guardian_wrong_question_summary.read',
@@ -471,6 +472,7 @@ export class LearningAccessHandler implements LearningAccess {
       && (
         query.capability === 'learner_insight.read'
         || query.capability === 'learner_tasks.read'
+        || query.capability === 'learner_attention.read'
         || query.capability === 'parent_support.reply'
         || query.capability === 'teacher_task.follow_up.self'
         || query.capability === 'teacher_task.history.self'

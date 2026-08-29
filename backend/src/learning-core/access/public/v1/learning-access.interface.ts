@@ -3,6 +3,7 @@ import type { ActorContext } from '../../../public/v1/learning-unit.interface'
 export type LearningAccessCapability =
   | 'learner_insight.read'
   | 'learner_tasks.read'
+  | 'learner_attention.read'
   | 'parent_support.send'
   | 'parent_support.reply'
   | 'guardian_wrong_question_summary.read'

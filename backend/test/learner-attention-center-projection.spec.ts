@@ -14,6 +14,27 @@ test('learner attention center composes owner pages and keeps private bodies out
   assert.deepEqual(result.sources.periodicReports, { items: [], nextCursor: null, count: 0, partial: false })
 })
 
+test('learner attention center authorizes with its dedicated capability before reading any owner', async () => {
+  let ownerReads = 0
+  const handler = attentionHandler({
+    access: {
+      authorize: async (input: { capability: string; learnerRef: string }) => {
+        assert.equal(input.capability, 'learner_attention.read')
+        return { decision: 'deny', reason: 'not_authorized', capability: input.capability, learnerRef: input.learnerRef, auditRef: 'access:deny' }
+      },
+    },
+    plan: { read: async () => { ownerReads += 1; throw new Error('must not read') } },
+    collaboration: { listInbox: async () => { ownerReads += 1; throw new Error('must not read') }, countInbox: async () => { ownerReads += 1; throw new Error('must not read') } },
+    periodic: { list: async () => { ownerReads += 1; throw new Error('must not read') }, unreadCount: async () => { ownerReads += 1; throw new Error('must not read') } },
+    intervention: { progress: async () => { ownerReads += 1; throw new Error('must not read') } },
+  })
+  await assert.rejects(
+    handler.read(attentionQuery()),
+    (error: unknown) => (error as { code?: string }).code === 'forbidden',
+  )
+  assert.equal(ownerReads, 0)
+})
+
 test('learner attention center seals owner cursors and rejects cross-source or cross-learner reuse', async () => {
   const ownerCursors: string[] = []
   const handler = attentionHandler({
@@ -88,7 +109,7 @@ test('learner attention center fails closed when every owner is unavailable', as
 function attentionHandler(overrides: Record<string, any> = {}) {
   const cursor = overrides.cursor || new AttentionCenterCursorCodec('current-key-012345678901234567890123')
   return new LearningProjectionHandler(
-    { authorize: async (input: { learnerRef: string }) => ({ decision: 'allow', reason: 'self', capability: 'parent_support.reply', learnerRef: input.learnerRef, projectionScope: 'learner_full', auditRef: 'access:1' }) } as any,
+    overrides.access || { authorize: async (input: { learnerRef: string }) => ({ decision: 'allow', reason: 'self', capability: 'learner_attention.read', learnerRef: input.learnerRef, projectionScope: 'learner_full', auditRef: 'access:1' }) } as any,
     {} as any, {} as any, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
     overrides.plan || { read: async () => ({ view: 'learner_family_agreements', learnerRef: 'student:8', agreements: [{ agreementRef: 'family-agreement:1', status: 'proposed', proposedAt: context.occurredAt, statusChangedAt: null }], nextCursor: null, count: { requiresResponse: 1, resolved: 0 } }) } as any,
     overrides.collaboration || { listInbox: async () => ({ items: [{ reminderRef: 'collaboration-reminder:1', sentAt: context.occurredAt, repliedAt: null, receipt: null, body: 'private body' }], nextCursor: null }), countInbox: async () => ({ requiresResponse: 1, resolved: 0 }) } as any,
