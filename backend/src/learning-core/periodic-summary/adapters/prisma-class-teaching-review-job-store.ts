@@ -12,6 +12,16 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
   async createJob(value: ClassTeachingReviewJob) {
     await this.prisma.classTeachingReviewJob.create({ data: { jobRef: value.jobRef, teacherId: id(value.teacherRef, 'teacher'), classId: id(value.roster.classRef, 'class'), idempotencyKey: value.idempotencyKey, requestFingerprint: value.fingerprint, rosterPayload: value.roster, localStart: value.localStart, localEnd: value.localEnd, timezone: value.timezone, timezoneSource: value.timezoneSource, calendarPolicyVersion: value.calendarPolicyVersion, authorizationContext: value.authorizationContext, occurredFrom: new Date(value.occurredFrom), occurredBefore: new Date(value.occurredBefore), status: value.status, attempts: value.attempts } })
   }
+  async listRecoverable(limit: number) {
+    return this.prisma.$transaction(async (tx: any) => {
+      const now = await trustedNow(tx)
+      const rows = await tx.classTeachingReviewJob.findMany({
+        where: { OR: [{ status: 'pending', OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }] }, { status: 'processing', leaseExpiresAt: { lte: now } }] },
+        orderBy: [{ nextAttemptAt: 'asc' }, { jobRef: 'asc' }], take: limit, select: { jobRef: true },
+      })
+      return rows.map((row: { jobRef: string }) => row.jobRef)
+    })
+  }
   async claim(input: { jobRef: string; owner: string }) {
     return this.prisma.$transaction(async (tx: any) => {
       const now = await trustedNow(tx)

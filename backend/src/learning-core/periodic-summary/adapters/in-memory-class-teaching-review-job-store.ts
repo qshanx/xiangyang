@@ -7,6 +7,14 @@ export class InMemoryClassTeachingReviewJobStore implements ClassTeachingReviewJ
   constructor(private readonly clock: () => Date = () => new Date()) {}
   async findJob(teacherRef: string, idempotencyKey: string) { return [...this.jobs.values()].find(job => job.teacherRef === teacherRef && job.idempotencyKey === idempotencyKey) ?? null }
   async createJob(job: ClassTeachingReviewJob) { if (await this.findJob(job.teacherRef, job.idempotencyKey)) throw new Error('class_teaching_review_duplicate_job'); this.jobs.set(job.jobRef, structuredClone(job)) }
+  async listRecoverable(limit: number) {
+    const now = this.now()
+    return [...this.jobs.values()]
+      .filter(job => (job.status === 'pending' && (!job.nextAttemptAt || job.nextAttemptAt <= now)) || (job.status === 'processing' && !!job.leaseExpiresAt && job.leaseExpiresAt <= now))
+      .sort((left, right) => (left.nextAttemptAt || '').localeCompare(right.nextAttemptAt || '') || left.jobRef.localeCompare(right.jobRef))
+      .slice(0, limit)
+      .map(job => job.jobRef)
+  }
   async claim(input: { jobRef: string; owner: string }) { const now = this.now(); const job = this.jobs.get(input.jobRef); const eligible = job?.status === 'pending' && (!job.nextAttemptAt || job.nextAttemptAt <= now) || job?.status === 'processing' && !!job.leaseExpiresAt && job.leaseExpiresAt <= now; if (!job || !eligible) return null; if (job.attempts >= 3) { this.jobs.set(job.jobRef, { ...job, status: 'failed', leaseOwner: undefined, leaseExpiresAt: undefined }); return null } const claimed = { ...job, status: 'processing' as const, attempts: job.attempts + 1, leaseOwner: input.owner, leaseExpiresAt: this.leaseExpiry(now), nextAttemptAt: undefined }; this.jobs.set(job.jobRef, claimed); return structuredClone(claimed) }
   async renew(job: ClassTeachingReviewJob) { const current = this.currentLease(job); if (!current) return null; const renewed = { ...current, leaseExpiresAt: this.leaseExpiry(this.now()) }; this.jobs.set(job.jobRef, renewed); return structuredClone(renewed) }
   async saveCheckpoint(job: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint) { const current = this.currentLease(job); if (!current) throw new Error('class_teaching_review_stale_lease'); if (current.checkpoint) { if (!sameCheckpoint(current.checkpoint, checkpoint)) throw new Error('class_teaching_review_checkpoint_conflict'); return structuredClone(current) } const saved = { ...current, checkpoint: structuredClone(checkpoint) }; this.jobs.set(job.jobRef, saved); return structuredClone(saved) }
