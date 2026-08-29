@@ -108,7 +108,16 @@ export class LearnerActivityTimelineSource {
     do {
       const page = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, behaviorTypes: [...DISPLAYED_BEHAVIOR_TYPES], occurredFrom: input.occurredFrom, occurredBefore: input.occurredBefore, limit: 50, ...(cursor ? { cursor } : {}), ...(sourceVersion === undefined ? {} : { throughSourceVersion: sourceVersion }) })
       if (!Array.isArray(page.records) || page.records.length > 50 || !this.nonBlank(page.sourceVersion, 2048) || (sourceVersion !== undefined && page.sourceVersion !== sourceVersion)) throw new LearningCoreError('dependency_unavailable', '学习足迹事实分页无效')
-      sourceVersion = sourceVersion ?? page.sourceVersion
+      if (sourceVersion === undefined) {
+        sourceVersion = page.sourceVersion
+        try {
+          if (await this.evidence.compareSourceVersions({ learnerRef: input.learnerRef, candidate: sourceVersion, reference: sourceVersion }) !== 'same') {
+            throw new Error('invalid_source_fence')
+          }
+        } catch {
+          throw new LearningCoreError('dependency_unavailable', '学习足迹事实版本无效')
+        }
+      }
       records.push(...page.records)
       cursor = page.nextCursor
       if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursors.has(cursor))) throw new LearningCoreError('dependency_unavailable', '学习足迹事实游标无效')
