@@ -3,6 +3,8 @@ import type {
   ContentCatalog,
   ContentCatalogQuery,
   ContentOutlineQuery,
+  LearnerMaterialCatalog,
+  LearnerMaterialCatalogQuery,
   LearningMaterialOutline,
   CursorPage,
   TeacherAssignableScope,
@@ -28,6 +30,7 @@ type ContentCatalogStore = {
       version: string | null
       sortOrder: number
       grade: { name: string } | null
+      subject: { id: number; name: string; sortOrder: number } | null
       textbook: { name: string } | null
       _count: { documents: number }
     }>>
@@ -178,6 +181,66 @@ export class PrismaContentCatalog implements ContentCatalog {
     } catch {
       return []
     }
+  }
+
+  async listAvailableForLearner(query: LearnerMaterialCatalogQuery): Promise<LearnerMaterialCatalog> {
+    if (!isCanonicalContentRequesterRef(query?.requesterRef)) {
+      throw new LearningCoreError('invalid_command', 'Learner material catalogue query is invalid')
+    }
+    let candidates: Awaited<ReturnType<ContentCatalogStore['knowledgeBase']['findMany']>>
+    try {
+      candidates = await this.store.knowledgeBase.findMany({
+        where: {
+          isActive: 1,
+          parseStatus: 2,
+          embeddingStatus: 2,
+          totalChunks: { gt: 0 },
+          subjectId: { not: null },
+        },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          version: true,
+          sortOrder: true,
+          subject: { select: { id: true, name: true, sortOrder: true } },
+          grade: { select: { name: true } },
+          textbook: { select: { name: true } },
+          _count: { select: { documents: { where: { qualityStatus: { not: 3 } } } } },
+        },
+        orderBy: [{ subject: { sortOrder: 'asc' } }, { subjectId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+      })
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', 'Learner material catalogue is unavailable')
+    }
+
+    const materials: LearnerMaterialCatalog['materials'] = []
+    for (const candidate of candidates) {
+      if (!candidate.subject || candidate._count.documents === 0) continue
+      let allowed: boolean
+      try {
+        allowed = await this.access.canAccess({
+          actorRef: query.requesterRef,
+          action: 'content.read',
+          targetRef: `knowledge-base:${candidate.id}`,
+        })
+      } catch {
+        throw new LearningCoreError('dependency_unavailable', 'Learner material catalogue is unavailable')
+      }
+      if (!allowed) continue
+      materials.push({
+        contentRef: `knowledge-base:${candidate.id}`,
+        title: candidate.name,
+        description: candidate.description,
+        subjectRef: `subject:${candidate.subject.id}`,
+        subject: candidate.subject.name,
+        grade: candidate.grade?.name ?? null,
+        textbook: candidate.textbook?.name ?? null,
+        version: candidate.version,
+        availableDocumentCount: candidate._count.documents,
+      })
+    }
+    return { materials }
   }
 
   async readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]> {
