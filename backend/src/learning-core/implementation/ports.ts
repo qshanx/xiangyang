@@ -54,12 +54,15 @@ export type PaperAssessmentAttempt = {
   }
   ocr: {
     status: 'pending' | 'completed' | 'failed'
-    candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number }>
+    candidates: Array<{ candidateRef: string; text: string; confidence?: number; page?: number; options?: Array<{ label: string; content: string }>; answer?: string }>
   }
+  candidateVersion: number
+  candidateReviewReceipts?: Array<{ idempotencyKey: string; payloadHash: string; candidateRef: string; candidateVersion: number; selectionInvalidated: boolean }>
   reviewedSelection?: {
     selectionRef: string
     responses: Array<{ candidateRef: string; questionRef: string; answer: string }>
     knowledgePointRefs: string[]
+    candidateVersion: number
   }
   confirmation?: {
     state: 'claimed' | 'confirmed'
@@ -71,7 +74,7 @@ export type PaperAssessmentAttempt = {
 }
 
 export interface PaperAssessmentAttemptStore {
-  begin(request: Omit<PaperAssessmentAttempt, 'attemptRef' | 'ocr' | 'confirmation'> & {
+  begin(request: Omit<PaperAssessmentAttempt, 'attemptRef' | 'ocr' | 'candidateVersion' | 'candidateReviewReceipts' | 'reviewedSelection' | 'confirmation'> & {
     idempotencyKey: string
     payloadHash: string
   }): Promise<{ attempt: PaperAssessmentAttempt; replayed: boolean }>
@@ -81,14 +84,34 @@ export interface PaperAssessmentAttemptStore {
   }): Promise<PaperAssessmentAttempt>
   failOcr(request: { attemptRef: string }): Promise<PaperAssessmentAttempt>
   find(attemptRef: string): Promise<PaperAssessmentAttempt | undefined>
+  reviewCandidate(request: {
+    attemptRef: string
+    candidateRef: string
+    expectedCandidateVersion: number
+    text: string
+    options?: Array<{ label: string; content: string }>
+    answer: string
+    idempotencyKey: string
+    payloadHash: string
+  }): Promise<PaperAssessmentAttempt>
   recordReviewedSelection(request: {
     attemptRef: string
     selectionRef: string
     responses: Array<{ candidateRef: string; questionRef: string; answer: string }>
     knowledgePointRefs: string[]
+    candidateVersion: number
   }): Promise<PaperAssessmentAttempt>
   claimConfirmation(request: {
     attemptRef: string
+    idempotencyKey: string
+    payloadHash: string
+    confirmedByRef: string
+  }): Promise<PaperAssessmentAttempt>
+  /** Atomically binds a reviewed confirmation to the exact candidate/selection snapshot read by the handler. */
+  claimReviewedConfirmation(request: {
+    attemptRef: string
+    expectedCandidateVersion: number
+    expectedReviewedSelection: NonNullable<PaperAssessmentAttempt['reviewedSelection']>
     idempotencyKey: string
     payloadHash: string
     confirmedByRef: string

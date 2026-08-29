@@ -91,6 +91,7 @@
 | POST | `/paper-assessments/:attemptId/confirm` | `{ answers: [{ questionId, answer }] }`，固定 3 题 | 确认后复用微测判分、错题和证据闭环 |
 | POST | `/paper-assessments/:attemptId/reviewed-selection` | `{ choices: [{ candidateRef, suggestionRef, answer }] }`，固定 3 项，必传 `Idempotency-Key` | 仅学生本人；候选与建议必须属于同一 private OCR attempt。服务端从固定 OCR 文字解析 approved lesson-safe 三题并返回 opaque `selectionRef`；请求没有且不能携带 `questionId`。响应 `Cache-Control: private, no-store`。 |
 | POST | `/paper-assessments/:attemptId/reviewed-confirm` | 无 body，必传 `Idempotency-Key` | 仅学生本人；只确认既有 server-owned 三题选择，客户端不能指定题目或答案。复用既有微测、错题和证据单写链，重放返回同一结果，响应 `Cache-Control: private, no-store`。 |
+| PATCH | `/paper-assessments/:attemptId/candidates/:candidateRef/review` | `{ expectedCandidateVersion, text, options?: [{ label, content }], answer }`，必传 `Idempotency-Key` | 仅学生本人；`candidateRef` 必须属于该 attempt。服务端规范化并 CAS 保存学生核对后的题面、可选选项和作答，返回新 version；不接收/返回 `questionId`、`questionRef` 或 `correctAnswer`。同 key 同输入重放、异输入冲突，旧 version 为 409；响应 `Cache-Control: private, no-store`。未确认三题 selection 被编辑失效，已确认 attempt 不可编辑。 |
 | POST | `/lessons/:id/spaced-retest` | `{ taskId, answers }`，`answers` 固定 3 题；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 通过 `LearningUnit.submit_spaced_retest` 核对系统调度任务、第 3—7 天窗口、同轮 3/3 微测与费曼阐述；再次 3/3 才返回 `stable_mastery`，任务完成内部委托给 `Intervention.complete_task` |
 | GET | `/lessons/:id/spaced-retest?taskId=&cycleId=` | 三个规范正整数引用；可传 `X-Request-Id`、`X-Correlation-Id` | 仅认证学生本人；经 `LearningUnit.read({ view: 'spaced_retest_questions' })` 核对 learner/pending task/cycle/课时与有效窗口，返回恰好 3 题 `{ questionRef,type,stem,options }`；不返回 `correctAnswer`、`analysis` 或选项正确位。 |
 | GET | `/learning-insight` | 无 body；可传 `X-Request-Id`、`X-Correlation-Id` | 以当前登录学生构造受信任 actor/learner 引用，经 `LearningProjection.read` 返回 `learner_full` 画像；无事实显式返回 `insufficient_data`，派生版本落后返回 `updating` |
@@ -318,6 +319,7 @@ interface LearningUnit {
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome> // legacy compatibility only
   execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
   execute(command: ConfirmReviewedPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
+  execute(command: ReviewPaperAssessmentCandidateCommand): Promise<PaperAssessmentCandidateReview>
   execute(command: SubmitCorrectionCommand): Promise<CorrectionOutcome>
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
@@ -331,7 +333,7 @@ interface LearningUnit {
 
 - `prepare_paper_assessment` 只接受学生本人或经班级范围验证的教师，以及单个不超过 10MB 的 PDF/JPEG/PNG/WebP 私有上传引用和 SHA-256 内容哈希。原始字节不进入公开 Interface、LearningEvidence、画像、投影或 AI 网关。
 - 生产 OCR 目标固定为 `http://localhost:3090/ocr`，仅当 `OCR_SERVICE_URL` 精确匹配时启用；不跟随重定向，不发送原文件名，不记录正文，识别完成或失败后删除临时原文件。任何其他目标、目录逃逸、符号链接或超限内容均失败关闭。
-- OCR 结果只是 `candidateRef + text` 待确认候选；prepare/read 对学生只投影 `clarity: clear | needs_review`，不投影 OCR 小数 confidence。`paper_assessment` 安全读侧逐请求重验学生本人和课时访问，且只返回 QuestionSupply 的同课时已审核建议。建议仅供显示：没有题库 ID、questionRef、正确答案、解析、snapshot 或 selection token。学生安全写侧以同一 OCR attempt 的 `candidateRef + suggestionRef + answer` 固定 immutable 三题 selection；QuestionSupply 用 learner + attempt business key 持久化题面/私有判分 snapshot，PaperAssessment 仅保存 server-resolved question refs 与答案。安全确认没有 request body，内部 grader 只能按该 selection 判分并经既有微测、错题和追加式证据链写入一次权威事实；selection 或确认的同键重放/并发不得产生第二条事实。legacy `confirm_paper_assessment` 仍明确提交三道题库 `questionRef + answer`，只为兼容保留并与安全入口隔离。
+- OCR 结果只是 `candidateRef + text` 待确认候选；prepare/read 对学生只投影 `clarity: clear | needs_review`，不投影 OCR 小数 confidence。`paper_assessment` 安全读侧逐请求重验学生本人和课时访问，返回 attempt 的 `candidateVersion` 与该学生自己已核对的 options/answer，且只返回 QuestionSupply 的同课时已审核建议。candidate review 必须带同 attempt opaque `candidateRef`、`expectedCandidateVersion` 和 `Idempotency-Key`；它不接受题目 ID/ref/正确答案，规范化内容在 attempt JSON 内 receipt-first CAS 保存。编辑使未确认 reviewed selection 失效，任何已 claim/confirmed 确认均拒绝编辑。学生安全 selection 写侧再以 `candidateRef + suggestionRef + answer` 固定 immutable 三题；QuestionSupply 用 learner + attempt business key 持久化题面/私有判分 snapshot，PaperAssessment 仅保存 server-resolved question refs 与答案。安全确认没有 request body，内部 grader 只能按该 selection 判分并经既有微测、错题和追加式证据链写入一次权威事实；selection 或确认的同键重放/并发不得产生第二条事实。legacy `confirm_paper_assessment` 仍明确提交三道题库 `questionRef + answer`，只为兼容保留并与安全入口隔离。
 
 - `AskLearningCommand` 只暴露受信任 actor、不透明 `conversationRef`、内容、模型/知识库引用、V1 附件和 `requestId/idempotencyKey/correlationId`。
 - `LearningOutcome` 返回统一答案、结构化来源、状态版本和关联 ID；V2 需要的消息引用与检索摘要是可选结果。公开类型不 import Nest、Express 或 Prisma。

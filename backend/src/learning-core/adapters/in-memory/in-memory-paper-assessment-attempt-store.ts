@@ -21,6 +21,7 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
       authorizationScope: request.authorizationScope,
       upload: { ...request.upload },
       ocr: { status: 'pending', candidates: [] },
+      candidateVersion: 1,
       payloadHash: request.payloadHash,
       idempotencyKey: request.idempotencyKey,
     }
@@ -45,6 +46,34 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
     return attempt ? this.copy(attempt) : undefined
   }
 
+  async reviewCandidate(request: Parameters<PaperAssessmentAttemptStore['reviewCandidate']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    const receipt = attempt.candidateReviewReceipts?.find(item => item.idempotencyKey === request.idempotencyKey)
+    if (receipt) {
+      if (receipt.payloadHash !== request.payloadHash) throw new LearningCoreError('idempotency_conflict', '试卷候选核对幂等键与已有提交冲突')
+      return this.copy(attempt)
+    }
+    if (attempt.ocr.status !== 'completed' || attempt.confirmation) throw new LearningCoreError('invalid_state', '试卷当前不能核对候选')
+    if (attempt.candidateVersion !== request.expectedCandidateVersion) throw new LearningCoreError('invalid_state', '试卷候选版本已变化，请重新读取')
+    const candidate = attempt.ocr.candidates.find(item => item.candidateRef === request.candidateRef)
+    if (!candidate) throw new LearningCoreError('forbidden', '候选不属于当前试卷')
+    const selectionInvalidated = Boolean(attempt.reviewedSelection)
+    candidate.text = request.text
+    candidate.answer = request.answer
+    if (request.options) candidate.options = request.options.map(option => ({ ...option }))
+    else delete candidate.options
+    delete attempt.reviewedSelection
+    attempt.candidateVersion += 1
+    attempt.candidateReviewReceipts = [...(attempt.candidateReviewReceipts || []), {
+      idempotencyKey: request.idempotencyKey,
+      payloadHash: request.payloadHash,
+      candidateRef: request.candidateRef,
+      candidateVersion: attempt.candidateVersion,
+      selectionInvalidated,
+    }]
+    return this.copy(attempt)
+  }
+
   async recordReviewedSelection(request: Parameters<PaperAssessmentAttemptStore['recordReviewedSelection']>[0]) {
     const attempt = this.require(request.attemptRef)
     if (attempt.reviewedSelection) {
@@ -52,16 +81,18 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
         selectionRef: request.selectionRef,
         responses: request.responses,
         knowledgePointRefs: request.knowledgePointRefs,
+        candidateVersion: request.candidateVersion,
       })) throw new LearningCoreError('idempotency_conflict', '试卷三题选择与已有结果冲突')
       return this.copy(attempt)
     }
-    if (attempt.ocr.status !== 'completed' || attempt.confirmation) {
+    if (attempt.ocr.status !== 'completed' || attempt.confirmation || attempt.candidateVersion !== request.candidateVersion) {
       throw new LearningCoreError('invalid_state', '试卷当前不能选择题目')
     }
     attempt.reviewedSelection = {
       selectionRef: request.selectionRef,
       responses: request.responses.map(response => ({ ...response })),
       knowledgePointRefs: [...request.knowledgePointRefs],
+      candidateVersion: request.candidateVersion,
     }
     return this.copy(attempt)
   }
@@ -70,6 +101,23 @@ export class InMemoryPaperAssessmentAttemptStore implements PaperAssessmentAttem
     const attempt = this.require(request.attemptRef)
     if (attempt.confirmation) {
       if (attempt.confirmation.idempotencyKey !== request.idempotencyKey || attempt.confirmation.payloadHash !== request.payloadHash) {
+        throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
+      }
+      return this.copy(attempt)
+    }
+    attempt.confirmation = { state: 'claimed', idempotencyKey: request.idempotencyKey, payloadHash: request.payloadHash, confirmedByRef: request.confirmedByRef, outcome: undefined as any }
+    return this.copy(attempt)
+  }
+
+  async claimReviewedConfirmation(request: Parameters<PaperAssessmentAttemptStore['claimReviewedConfirmation']>[0]) {
+    const attempt = this.require(request.attemptRef)
+    if (attempt.ocr.status !== 'completed' || attempt.candidateVersion !== request.expectedCandidateVersion
+      || JSON.stringify(attempt.reviewedSelection) !== JSON.stringify(request.expectedReviewedSelection)) {
+      throw new LearningCoreError('invalid_state', '试卷三题选择已失效，请重新选择')
+    }
+    if (attempt.confirmation) {
+      if (attempt.confirmation.idempotencyKey !== request.idempotencyKey || attempt.confirmation.payloadHash !== request.payloadHash
+        || attempt.confirmation.confirmedByRef !== request.confirmedByRef) {
         throw new LearningCoreError('idempotency_conflict', '试卷确认幂等键与已有提交冲突')
       }
       return this.copy(attempt)
