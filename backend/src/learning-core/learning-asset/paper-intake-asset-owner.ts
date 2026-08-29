@@ -2,7 +2,10 @@ import type { PrivateLearningAssetIngressRef } from './private-learning-asset-bl
 import type {
   AssetReceipt,
   PaperIntakeOcrCapability,
+  ReviewedWholePaperIntakeAdmission,
+  ReviewedWholePaperIntakeCommandContext,
   TrustedStudentActor,
+  TrustedTeacherActor,
 } from './learning-asset-owner'
 
 /**
@@ -29,5 +32,20 @@ export interface PaperIntakeAssetOwner {
     actor: TrustedStudentActor
     attemptRef: string
     reason: string
+  }): Promise<unknown>
+  admitReviewedWholePaperIntake(input: {
+    actor: TrustedTeacherActor
+    learnerRef: string
+    attemptRef: string
+    assetRef: string
+    expectedContentHash: string
+    context: ReviewedWholePaperIntakeCommandContext
+  }): Promise<ReviewedWholePaperIntakeAdmission>
+  revokeReviewedWholePaperIntake(input: {
+    actor: TrustedTeacherActor
+    learnerRef: string
+    attemptRef: string
+    reason: string
+    context: ReviewedWholePaperIntakeCommandContext
   }): Promise<unknown>
 }
