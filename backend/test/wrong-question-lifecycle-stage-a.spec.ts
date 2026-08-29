@@ -19,3 +19,34 @@ test('Stage A refuses an uninitialized legacy wrong-question instead of inventin
     (error: unknown) => error instanceof LearningCoreError && error.code === 'dependency_unavailable',
   )
 })
+
+test('Related to #78: lifecycle source fence follows the approved question and formal knowledge-point links', async () => {
+  const row: any = {
+    id: 9, userId: 8, wrongCount: 1, correctionStatus: 'pending', stateVersion: 1,
+    errorOccurrenceCount: 1, lastOccurredAt: new Date('2026-08-30T00:00:00.000Z'), resolvedAt: null,
+    sourceVersion: 'a'.repeat(64), sourceContextRef: 'lesson:41', sourceContentVersion: 'b'.repeat(64),
+    createdAt: new Date('2026-08-30T00:00:00.000Z'),
+    question: {
+      id: 2, chapterId: 41, reviewStatus: 'approved', reviewVersion: 3, contentHash: 'c'.repeat(64),
+      knowledgePointId: 12, knowledgePoints: [{ knowledgePointId: 13 }], title: '新题', subject: null,
+    },
+  }
+  const processor = new PrismaWrongQuestionLifecycleProcessor({
+    wrongQuestion: { findFirst: async () => row },
+    wrongQuestionLifecycleReceipt: { findUnique: async () => null },
+    transaction: async (work: any) => work({ wrongQuestion: { findFirst: async () => row }, wrongQuestionLifecycleReceipt: { findUnique: async () => null } }),
+  } as any)
+
+  const first = await processor.read({ actorRef: 'student:8', wrongQuestionRef: 'wrong-question:9' })
+  assert.equal(first.questionRef, 'question:2')
+  assert.deepEqual(first.contentRefs, ['lesson:41', 'question:2'])
+  assert.deepEqual(first.knowledgePointRefs, ['knowledge-point:12', 'knowledge-point:13'])
+
+  row.question.knowledgePoints.push({ knowledgePointId: 14 })
+  const changed = await processor.read({ actorRef: 'student:8', wrongQuestionRef: 'wrong-question:9' })
+  assert.notEqual(changed.sourceVersion, first.sourceVersion)
+  await assert.rejects(
+    () => processor.recordCorrection({ learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', expectedSourceVersion: first.sourceVersion, expectedStateVersion: 1, correct: true, reviewRef: 'd'.repeat(64), idempotencyKey: 'related-to-78-source-fence', occurredAt: '2026-08-30T00:01:00.000Z' }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
+})

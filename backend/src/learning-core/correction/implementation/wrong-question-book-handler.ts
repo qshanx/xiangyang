@@ -74,6 +74,15 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
     if (!value || typeof value !== 'object') return false
     const view = value as Record<string, unknown>
     return isCanonicalNumericLearningRef(view.wrongQuestionRef, 'wrong-question')
+      && isCanonicalNumericLearningRef(view.questionRef, 'question')
+      && Array.isArray(view.contentRefs)
+      && view.contentRefs.length > 0
+      && view.contentRefs.includes(view.questionRef)
+      && new Set(view.contentRefs).size === view.contentRefs.length
+      && view.contentRefs.every(ref => isCanonicalNumericLearningRef(ref, 'question') || isCanonicalNumericLearningRef(ref, 'lesson'))
+      && Array.isArray(view.knowledgePointRefs)
+      && new Set(view.knowledgePointRefs).size === view.knowledgePointRefs.length
+      && view.knowledgePointRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-point'))
       && ['pending', 'resolved'].includes(String(view.status))
       && Number.isSafeInteger(view.stateVersion) && Number(view.stateVersion) > 0
       && typeof view.sourceVersion === 'string' && /^[a-f0-9]{64}$/.test(view.sourceVersion)

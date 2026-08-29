@@ -5,7 +5,7 @@ import { StudentWrongQuestionLifecycleController } from '../src/student/student-
 
 test('canonical correction validates the source fence then delegates grading to LearningUnit', async () => {
   const calls: unknown[] = []
-  const book: WrongQuestionBook = { readLifecycle: async () => ({ wrongQuestionRef: 'wrong-question:9', status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-30T00:00:00.000Z', title: '题目', action: 'submit_correction' }) }
+  const book: WrongQuestionBook = { readLifecycle: async () => ({ wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12'], status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-30T00:00:00.000Z', title: '题目', action: 'submit_correction' }) }
   const learningUnit: Pick<LearningUnit, 'execute'> = { execute: async command => { calls.push(command); return { state: 'checking' } as any } }
   const controller = new StudentWrongQuestionLifecycleController(book, learningUnit as LearningUnit)
   await controller.correct('wrong-question:9', { schemaVersion: 1, answer: 'A', expectedSourceVersion: 'a'.repeat(64), roundRef: 'learning-round:7', expectedRoundStateVersion: 3 }, { user: { id: 8, activeRole: 'student' }, headers: { 'idempotency-key': 'key' } })

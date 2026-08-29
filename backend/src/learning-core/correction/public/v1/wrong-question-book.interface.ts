@@ -1,5 +1,8 @@
 export type WrongQuestionLifecycleView = {
   wrongQuestionRef: string
+  questionRef: string
+  contentRefs: string[]
+  knowledgePointRefs: string[]
   status: 'pending' | 'resolved'
   stateVersion: number
   sourceVersion: string

@@ -397,7 +397,7 @@ interface LearningUnit {
 
 ```ts
 interface WrongQuestionBook {
-  list(query: { actorRef: string }): Promise<{ items: WrongQuestionBookItem[] }>
+  readLifecycle(query: { actorRef: string; wrongQuestionRef: string }): Promise<WrongQuestionLifecycleView>
 }
 ```
 
@@ -406,6 +406,7 @@ interface WrongQuestionBook {
 - 旧数值型 `isMastered` 不进入根 `public/v1`；学生 HTTP Adapter 通过角色端内部的私有兼容 Reader 回填原值。它不能覆盖 canonical `resolved`，未来业务 Module 也无法从该 Interface 依赖旧掌握位。
 - 生产由 `PrismaWrongQuestionBookReader` 通过显式窄 Store 批量拼装错题、题目、学科、章节与知识点，测试使用 In-memory Reader；两者都经同一 Handler。Handler 拒绝非安全整数引用和畸形条目，未知读依赖异常统一为 `dependency_unavailable`。`StudentService.getWrongQuestions` 已删除。
 - `GET /student/wrong-questions` 路由和旧 JSON 字段保持兼容；角色 Controller 只 import 根 `learning-core/public/v1`。家长和教师未来读取聚合投影，不通过该 Interface 获得学生原始答案。
+- Stage A 的 lifecycle 安全读只返回 stable `wrongQuestionRef/questionRef`、正式 `contentRefs`、正式 `knowledgePointRefs`、`pending|resolved`、版本与安全展示字段；不返回答案、原始 content hash、题目数字 ID 或写入 token。其 `sourceVersion` 必须同时绑定 lifecycle 自身版本、已审核题目的 `reviewVersion/contentHash`、正式课时归属和完整题目→知识点关联；其中任一权威来源缺失或变化均失败关闭或使旧 fence 失效。此为 `Related to #78` 的 A0，尚未创建 round、assessment 或知识点掌握闭环。
 
 该切片只迁移错题本读侧；订正、变式练习继续由 LearningUnit 拥有。旧手工 master 路由仍在兼容窗，但已由学生角色私有兼容 Adapter 独占：它只校验本人并写旧 `isMastered/masteredAt`，不能修改 `wrongCount` 或 canonical `resolved`，也不再经过 `StudentService`。错题 AI 分析由学生角色私有深 Module 承担，其 Gateway/兼容边界见 P1-G。
 
