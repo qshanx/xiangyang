@@ -135,8 +135,18 @@ export class StudentController {
   }
 
   @Delete('chat-sessions/:id')
-  deleteSession(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
-    return this.chatSessions!.delete(id, req.user.id)
+  async deleteSession(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    try {
+      const outcome = await this.learningUnit.execute({
+        type: 'close_tutor_conversation',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreCommandHttpContext(req),
+        conversationRef: `student-v1:${id}`,
+      })
+      return { message: outcome.message }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Delete('chat-sessions')

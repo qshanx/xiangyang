@@ -17,6 +17,18 @@ const command = {
   title: '一元一次方程复习',
 }
 
+const closeCommand = {
+  type: 'close_tutor_conversation' as const,
+  actor: { actorId: 'student:8', role: 'student' as const },
+  context: {
+    requestId: 'close-request',
+    idempotencyKey: 'close-1',
+    correlationId: 'close-1',
+    occurredAt: '2026-08-30T00:00:00.000Z',
+  },
+  conversationRef: 'student-v1:41',
+}
+
 const row = (title = command.title) => ({
   id: 41,
   projectId: null,
@@ -116,4 +128,57 @@ test('TutorConversation does not disclose another student\'s V1 conversation', a
     () => handler.rename(command),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
   )
+})
+
+test('LearningUnit private TutorConversation closes a V1 conversation without deleting its history', async () => {
+  const updates: any[] = []
+  const invalidations: any[] = []
+  let findArgs: any = null
+  const transaction: any = {
+    chatSession: {
+      findFirst: async (args: any) => { findArgs = args; return row() },
+      update: async (args: any) => { updates.push(args); return row() },
+    },
+    learningRoundStreamAttempt: { updateMany: async () => ({ count: 0 }) },
+  }
+  const handler = new TutorConversationHandler({
+    $transaction: async (work: any) => work(transaction),
+    chatSession: transaction.chatSession,
+  }, {
+    invalidateConversation: async (_transaction: any, input: any) => { invalidations.push(input) },
+    assertClearAllSupported: async () => {},
+  })
+
+  const outcome = await handler.close(closeCommand)
+
+  assert.deepEqual(findArgs, { where: { id: 41, userId: 8 } })
+  assert.equal(updates.length, 2)
+  assert.deepEqual(updates[1], { where: { id: 41 }, data: { status: 0 } })
+  assert.deepEqual(invalidations, [{ chatSessionId: 41, conversationRef: 'student-v1:41' }])
+  assert.deepEqual(outcome, { conversationRef: 'student-v1:41', message: '删除成功' })
+})
+
+test('the V1 DELETE adapter closes through LearningUnit and preserves its legacy response', async () => {
+  const commands: any[] = []
+  const legacySessions = { delete: async () => assert.fail('single session close must not reach StudentChatSessionService') }
+  const learningUnit: any = {
+    execute: async (value: any) => { commands.push(value); return { conversationRef: 'student-v1:41', message: '删除成功' } },
+    async *stream() {},
+  }
+  const controller = new StudentController(
+    {} as any, {} as any, {} as any, {} as any, learningUnit, {} as any,
+    undefined, legacySessions as any,
+  )
+
+  const result = await controller.deleteSession(41, {
+    user: { id: 8 },
+    headers: { 'x-request-id': 'close-request', 'idempotency-key': 'close-1', 'x-correlation-id': 'close-1' },
+  })
+
+  assert.deepEqual(commands[0], {
+    ...closeCommand,
+    context: { ...closeCommand.context, occurredAt: commands[0].context.occurredAt },
+  })
+  assert.equal(new Date(commands[0].context.occurredAt).toISOString(), commands[0].context.occurredAt)
+  assert.deepEqual(result, { message: '删除成功' })
 })
