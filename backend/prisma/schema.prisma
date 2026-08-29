@@ -3068,6 +3068,30 @@ model ClassTeachingReview {
   @@map("class_teaching_reviews")
 }
 
+/// PeriodicSummary-private teacher inbox metadata for an immutable class review.
+/// It deliberately has no review payload, learner roster, or teacher note.
+model ClassTeachingReviewTeacherNotification {
+  id              Int       @id @default(autoincrement())
+  notificationRef String    @unique @map("notification_ref") @db.VarChar(100)
+  teacherRef      String    @map("teacher_ref") @db.VarChar(50)
+  reviewRef       String    @map("review_ref") @db.VarChar(100)
+  classRef        String    @map("class_ref") @db.VarChar(50)
+  type            String    @db.VarChar(10)
+  localStart      String    @map("local_start") @db.VarChar(10)
+  localEnd        String    @map("local_end") @db.VarChar(10)
+  timezone        String    @db.VarChar(100)
+  revision        Int
+  changeKind      String    @map("change_kind") @db.VarChar(10)
+  status          String    @default("unread") @db.VarChar(10)
+  generatedAt     DateTime  @map("generated_at")
+  readAt          DateTime? @map("read_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  @@unique([teacherRef, reviewRef])
+  @@index([teacherRef, status, generatedAt, notificationRef])
+  @@map("class_teaching_review_teacher_notifications")
+}
+
 /// Student-private inbox entry for an immutable generated week/month summary.
 /// It deliberately stores no summary payload; reads re-check the immutable student snapshot.
 model PeriodicSummaryStudentNotification {
