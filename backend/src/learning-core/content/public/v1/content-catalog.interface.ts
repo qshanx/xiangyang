@@ -103,6 +103,34 @@ export type LearningSourcePreview = {
   truncated: boolean
 }
 
+/** Parsed by the HTTP adapter; normalized against the opened file by ContentCatalog. */
+export type LearningSourceByteRange =
+  | { kind: 'full' }
+  | { kind: 'absolute'; start: number; endInclusive?: number }
+  | { kind: 'suffix'; length: number }
+
+export type ContentSourceFileQuery = {
+  requesterRef: string
+  documentRef: string
+  revisionRef: string
+  range: LearningSourceByteRange
+}
+
+/** Safe metadata and a single-use byte body; storage paths never leave ContentCatalog. */
+export type LearningSourceFile = {
+  documentRef: string
+  revisionRef: string
+  documentName: string
+  fileType: Exclude<LearningSourceAvailability['fileType'], 'unknown'>
+  mediaType: string
+  sizeBytes: number
+  rangeStart: number
+  rangeEndInclusive: number | null
+  contentLength: number
+  partial: boolean
+  bytes: AsyncIterable<Uint8Array>
+}
+
 export type CursorPage<T> = { items: readonly T[]; nextCursor?: string }
 
 export type TeacherAssignableScopeQuery = {
@@ -205,6 +233,7 @@ export interface ContentCatalog {
   readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]>
   readSourceAvailability(query: LearningSourceAvailabilityQuery): Promise<LearningSourceAvailability>
   readSourcePreview(query: LearningSourcePreviewQuery): Promise<LearningSourcePreview>
+  openSourceFile(query: ContentSourceFileQuery): Promise<LearningSourceFile>
   listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>>
   resolveTeacherTaskScope(command: ResolveTeacherTaskScopeCommand): Promise<ResolvedTeacherTaskScope>
   claimTeacherTaskScopeResolution(command: ClaimTeacherTaskScopeResolutionCommand): Promise<ResolvedTeacherTaskScope>
