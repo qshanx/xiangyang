@@ -71,9 +71,15 @@
               <p class="notification-copy">{{ item.body }}</p>
               <p class="notification-time">发送于 {{ formatDateTime(item.sentAt) }}</p>
             </div>
-            <p class="receipt-status">{{ item.receiptStatus === 'replied' ? '已回复' : '等待回复' }}</p>
+            <div v-if="item.receiptStatus === 'pending'" class="receipt-actions" :aria-busy="collaborationState.replyingRef === item.reminderRef">
+              <button class="receipt-button" type="button" :disabled="collaborationState.replyingRef !== null" @click="collaborationReminders.reply(item.reminderRef, 'acknowledged')">{{ collaborationState.replyingRef === item.reminderRef ? '处理中' : '知道了' }}</button>
+              <button class="receipt-button" type="button" :disabled="collaborationState.replyingRef !== null" @click="collaborationReminders.reply(item.reminderRef, 'starting_now')">现在开始</button>
+              <button class="receipt-button" type="button" :disabled="collaborationState.replyingRef !== null" @click="collaborationReminders.reply(item.reminderRef, 'need_help')">需要帮助</button>
+            </div>
+            <p v-else class="receipt-status">已回复</p>
           </article>
         </div>
+        <p v-if="collaborationState.actionError" class="action-error" role="status">回复未完成，请重试。</p>
       </div>
       <p v-else class="empty-state" role="status">协作提醒暂时无法加载。</p>
     </section>
@@ -83,7 +89,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
-import { getPeriodicSummaryNotifications, getStudentCollaborationReminderInbox, markPeriodicSummaryNotificationRead } from '@/api/student'
+import { getPeriodicSummaryNotifications, getStudentCollaborationReminderInbox, markPeriodicSummaryNotificationRead, replyToStudentCollaborationReminder } from '@/api/student'
 import { createStudentCollaborationReminderInboxResource } from '@/modules/student-collaboration-reminder-inbox'
 import { createStudentPeriodicSummaryNotificationResource } from '@/modules/student-periodic-summary-notifications'
 
@@ -91,7 +97,10 @@ const periodicNotifications = createStudentPeriodicSummaryNotificationResource({
   list: getPeriodicSummaryNotifications,
   markRead: markPeriodicSummaryNotificationRead,
 })
-const collaborationReminders = createStudentCollaborationReminderInboxResource(getStudentCollaborationReminderInbox)
+const collaborationReminders = createStudentCollaborationReminderInboxResource({
+  load: getStudentCollaborationReminderInbox,
+  reply: replyToStudentCollaborationReminder,
+})
 const periodicState = computed(() => periodicNotifications.state.value)
 const collaborationState = computed(() => collaborationReminders.state.value)
 const unreadItems = computed(() => periodicState.value.status === 'loaded' ? periodicState.value.items.filter(item => item.readAt === null) : [])
@@ -140,6 +149,10 @@ onUnmounted(() => {
 .collaboration-section { margin-top: var(--space-lg); }
 .collaboration-card { background: var(--color-secondary-bg); }
 .notification-copy { color: var(--color-text-regular); line-height: 1.6; margin: var(--space-sm) 0 0; overflow-wrap: anywhere; }
+.receipt-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.receipt-button { min-height: 36px; padding: 8px 12px; border: 1px solid var(--color-secondary); border-radius: var(--radius-button); background: var(--color-bg-card); color: var(--color-text-primary); cursor: pointer; font-size: var(--font-size-sm); }
+.receipt-button:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.receipt-button:disabled { cursor: wait; opacity: .62; }
 .receipt-status { color: var(--color-text-secondary); font-size: var(--font-size-sm); margin: 0; }
 .action-error { color: var(--color-danger); font-size: var(--font-size-sm); margin: var(--space-md) 0 0; }
 @media (max-width: 640px) {

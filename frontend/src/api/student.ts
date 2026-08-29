@@ -175,6 +175,22 @@ export function getStudentCollaborationReminderInbox() {
   return request.get('/student/collaboration-reminders/inbox').then(responseData)
 }
 
+export function replyToStudentCollaborationReminder(
+  reminderRef: string,
+  receipt: 'acknowledged' | 'starting_now' | 'need_help',
+) {
+  const reminderId = /^collaboration-reminder:([1-9]\d*)$/.exec(reminderRef)?.[1]
+  if (!reminderId) throw new Error('student_collaboration_reminder_invalid_ref')
+  const requestId = globalThis.crypto?.randomUUID?.() || `collaboration-receipt-${Date.now()}`
+  return request.patch(`/student/collaboration-reminders/${reminderId}/receipt`, { receipt }, {
+    headers: {
+      'x-request-id': requestId,
+      'x-correlation-id': requestId,
+      'idempotency-key': requestId,
+    },
+  }).then(responseData)
+}
+
 function responseData(response: any) {
   return response.data
 }
