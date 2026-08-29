@@ -5,6 +5,8 @@ const publicCodes = new Set<LearningCoreErrorCode>([
   'forbidden',
   'invalid_command',
   'not_found',
+  'source_version_changed',
+  'source_preview_unavailable',
   'invalid_state',
   'idempotency_conflict',
   'dependency_unavailable',

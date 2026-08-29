@@ -67,7 +67,8 @@ export type LearningMaterialOutline = {
 
 /**
  * The original-source byte stream remains unavailable until its storage and
- * public-route retirement are safe. This is deliberately metadata-only.
+ * public-route retirement are safe. Parsed chunk preview is a separate,
+ * version-bound operation below.
  */
 export type LearningSourceAvailabilityQuery = {
   requesterRef: string
@@ -80,6 +81,26 @@ export type LearningSourceAvailability = {
   documentName: string
   fileType: 'pdf' | 'doc' | 'docx' | 'txt' | 'md' | 'xls' | 'xlsx' | 'csv' | 'unknown'
   bodyAvailability: 'unavailable'
+}
+
+/** A bounded, parsed source excerpt. Original-file bytes remain unavailable. */
+export type LearningSourcePreviewQuery = {
+  requesterRef: string
+  documentRef: string
+  chunkRef: string
+  revisionRef: string
+}
+
+export type LearningSourcePreview = {
+  documentRef: string
+  chunkRef: string
+  revisionRef: string
+  documentName: string
+  fileType: LearningSourceAvailability['fileType']
+  pageStart?: number
+  pageEnd?: number
+  content: string
+  truncated: boolean
 }
 
 export type CursorPage<T> = { items: readonly T[]; nextCursor?: string }
@@ -166,6 +187,7 @@ export interface ContentCatalog {
   listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]>
   readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]>
   readSourceAvailability(query: LearningSourceAvailabilityQuery): Promise<LearningSourceAvailability>
+  readSourcePreview(query: LearningSourcePreviewQuery): Promise<LearningSourcePreview>
   listTeacherAssignableScopes(query: TeacherAssignableScopeQuery): Promise<CursorPage<TeacherAssignableScope>>
   resolveTeacherTaskScope(command: ResolveTeacherTaskScopeCommand): Promise<ResolvedTeacherTaskScope>
   claimTeacherTaskScopeResolution(command: ClaimTeacherTaskScopeResolutionCommand): Promise<ResolvedTeacherTaskScope>
