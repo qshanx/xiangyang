@@ -380,6 +380,7 @@ import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionC
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { isLearningRoundReleased } from '@/config/learning-round-release'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
+import { projectLearningSourceReference } from '@/modules/learning-materials'
 
 // ─── Markdown-it instance ───
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -949,13 +950,16 @@ function formatSourcePages(source: any) {
 }
 
 async function openSource(source: any) {
+  const reference = projectLearningSourceReference(source)
+  if (!reference) {
+    ElMessage.error('该来源暂不可查看')
+    return
+  }
   const fileType = String(source.fileType || '').toLowerCase()
-  const documentRef = `document:${source.documentId}`
-  const revisionRef = `sha256:${source.fileHash}`
 
   if (fileType.includes('pdf')) {
     try {
-      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(documentRef, revisionRef))
+      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(reference.documentRef, reference.revisionRef))
       const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
       window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
@@ -971,9 +975,9 @@ async function openSource(source: any) {
   previewContent.value = ''
   try {
     const preview = await learningMaterialsHttpAdapter.preview(
-      documentRef,
-      Number.isSafeInteger(source.chunkId) && source.chunkId > 0 ? `chunk:${source.chunkId}` : undefined,
-      revisionRef,
+      reference.documentRef,
+      reference.chunkRef,
+      reference.revisionRef,
     )
     previewContent.value = preview.content || '该来源暂无可预览的原文块。'
   } catch (error: any) {

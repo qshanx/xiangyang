@@ -322,6 +322,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
 import { extractMathExpressions, restoreMathExpressions } from '@/utils/mathMarkdown'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
+import { projectLearningSourceReference } from '@/modules/learning-materials'
 
 const API_BASE = '/api/student-v2'
 const router = useRouter()
@@ -498,7 +499,8 @@ async function authFetch(url: string, options: RequestInit = {}): Promise<any> {
 }
 
 function sourceKey(source: SourceCitationV2): string {
-  return `${source.documentId}-${source.chunkId}`
+  const reference = projectLearningSourceReference(source)
+  return reference ? `${reference.documentRef}-${reference.chunkRef || ''}-${reference.revisionRef}` : source.citationLabel
 }
 
 function citationNumber(label: string): string {
@@ -552,6 +554,14 @@ function closeSourcePreview() {
 }
 
 async function openSource(source: SourceCitationV2) {
+  const reference = projectLearningSourceReference(source)
+  if (!reference) {
+    selectedSource.value = null
+    sourcePreviewContent.value = ''
+    sourcePreviewError.value = '该来源暂不可查看'
+    ElMessage.error(sourcePreviewError.value)
+    return
+  }
   const key = sourceKey(source)
   if (openingSourceKey.value) return
   openingSourceKey.value = key
@@ -561,15 +571,13 @@ async function openSource(source: SourceCitationV2) {
   sourcePreviewContent.value = source.snippet || ''
   releaseSourceBlob()
   try {
-    const documentRef = `document:${source.documentId}`
-    const revisionRef = `sha256:${source.fileHash}`
     const previewPromise = learningMaterialsHttpAdapter.preview(
-      documentRef,
-      source.chunkId > 0 ? `chunk:${source.chunkId}` : undefined,
-      revisionRef,
+      reference.documentRef,
+      reference.chunkRef,
+      reference.revisionRef,
     )
     const filePromise = source.fileType.toLowerCase() === 'pdf'
-      ? learningMaterialsHttpAdapter.file(documentRef, revisionRef)
+      ? learningMaterialsHttpAdapter.file(reference.documentRef, reference.revisionRef)
       : Promise.resolve(null)
     const [preview, fileAccess] = await Promise.all([previewPromise, filePromise])
     sourcePreviewContent.value = preview.content || source.snippet || ''

@@ -46,6 +46,17 @@ export type LearningSourcePreview = {
   truncated: boolean
 }
 
+/**
+ * A source reference suitable for the canonical source readers. Older tutor
+ * messages persist numeric ids and a file hash; their read-only projection
+ * happens here so views never construct a source URL or infer a file path.
+ */
+export type LearningSourceReference = {
+  documentRef: string
+  chunkRef?: string
+  revisionRef: string
+}
+
 export type LearningMaterialsHttpAdapter = {
   list(signal?: AbortSignal): Promise<LearningMaterialCatalog>
   outline(contentRef: string, signal?: AbortSignal): Promise<LearningMaterialOutline[]>
@@ -188,6 +199,27 @@ const sectionRefPattern = /^document-section:[1-9]\d*$/
 const fileTypes = new Set<LearningSourceAvailability['fileType']>(['pdf', 'doc', 'docx', 'txt', 'md', 'xls', 'xlsx', 'csv', 'unknown'])
 const sourceAvailability = new Set<LearningSourceAvailability['bodyAvailability']>(['available', 'unavailable'])
 
+export function projectLearningSourceReference(value: unknown): LearningSourceReference | null {
+  if (!record(value)) return null
+  const hasCanonicalField = 'documentRef' in value || 'chunkRef' in value || 'revisionRef' in value
+  if (hasCanonicalField) {
+    if (!documentRefPattern.test(string(value.documentRef)) || !revisionRefPattern.test(string(value.revisionRef))
+      || (value.chunkRef !== undefined && !chunkRefPattern.test(string(value.chunkRef)))) return null
+    return {
+      documentRef: string(value.documentRef),
+      ...(value.chunkRef === undefined ? {} : { chunkRef: string(value.chunkRef) }),
+      revisionRef: string(value.revisionRef),
+    }
+  }
+  if (!positiveIdentifier(value.documentId) || !revisionHash(value.fileHash)
+    || (value.chunkId !== undefined && value.chunkId !== 0 && !positiveIdentifier(value.chunkId))) return null
+  return {
+    documentRef: `document:${value.documentId}`,
+    ...(value.chunkId === undefined || value.chunkId === 0 ? {} : { chunkRef: `chunk:${value.chunkId}` }),
+    revisionRef: `sha256:${value.fileHash}`,
+  }
+}
+
 function decodeSubject(value: unknown): LearningMaterialSubject {
   if (!record(value) || !exactKeys(value, ['subjectRef', 'name']) || !subjectRefPattern.test(string(value.subjectRef)) || !text(value.name)) invalid()
   return value as LearningMaterialSubject
@@ -244,4 +276,6 @@ function nullableText(value: unknown): value is string | null { return value ===
 function positiveCount(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
 function nullablePage(value: unknown): value is number | null { return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) }
 function optionalPage(value: unknown): value is number | undefined { return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) }
+function positiveIdentifier(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
+function revisionHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 function invalid(): never { throw new Error('learning_materials_invalid_response') }
