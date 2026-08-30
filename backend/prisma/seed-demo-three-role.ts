@@ -6,6 +6,7 @@
  */
 import { PrismaClient } from '@prisma/client'
 import * as bcrypt from 'bcryptjs'
+import { encrypt } from '../src/common/crypto.util'
 
 const DEMO_DATABASE = 'xiangyang_demo_1900'
 const DEMO_CONFIRMATION = 'three-role-auth-1900'
@@ -13,6 +14,8 @@ const DEMO_USERNAME = 'demo-1900'
 const DEMO_PASSWORD = 'Demo1900!'
 const DEMO_TASK_SOURCE_ID = 1900
 const DEMO_TASK_DATE = new Date('2026-08-30T00:00:00.000Z')
+const DEMO_MODEL_NAME = '本地演示 Gemma 4'
+const DEMO_MODEL_ALIAS = 'ollama:gemma4:latest'
 
 const prisma = new PrismaClient()
 
@@ -34,6 +37,7 @@ function assertDedicatedDemoDatabase(): void {
 
 async function main() {
   assertDedicatedDemoDatabase()
+  const encryptedLocalDemoToken = encrypt('ollama-local-demo-token')
 
   const roles = await Promise.all([
     ['student', '学生'],
@@ -144,8 +148,29 @@ async function main() {
     },
   })
 
+  // AiModel has no natural unique key, so use this dedicated identity for
+  // repeatable demo-seed runs without touching other configured models.
+  const existingDemoModel = await prisma.aiModel.findFirst({
+    where: { name: DEMO_MODEL_NAME, provider: 'ollama', modelCode: 'gemma4:latest' },
+  })
+  const demoModelData = {
+    name: DEMO_MODEL_NAME,
+    displayName: '本地演示 · Gemma 4',
+    provider: 'ollama',
+    modelCode: 'gemma4:latest',
+    encryptedApiKey: encryptedLocalDemoToken,
+    apiEndpoint: null,
+    maxTokensLimit: 2048,
+    isActive: 1,
+    allowStudentSelect: 1,
+    isDefault: 1,
+  }
+  await (existingDemoModel
+    ? prisma.aiModel.update({ where: { id: existingDemoModel.id }, data: demoModelData })
+    : prisma.aiModel.create({ data: demoModelData }))
+
   // This is the ADR-0012 shared-self demonstration: do not create ParentChild.
-  console.log(`Demo ready: ${DEMO_USERNAME} / ${DEMO_PASSWORD} (student, parent, teacher); studentId=${user.id} taskId=${demoTask.id}`)
+  console.log(`Demo ready: ${DEMO_USERNAME} / ${DEMO_PASSWORD} (student, parent, teacher); studentId=${user.id} taskId=${demoTask.id} modelAlias=${DEMO_MODEL_ALIAS}`)
 }
 
 main()
