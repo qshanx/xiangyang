@@ -1,0 +1,28 @@
+import { WholePaperResultAmountPolicy } from '../src/learning-core/implementation/whole-paper-result-amount'
+
+describe('WholePaperResultAmountPolicy', () => {
+  it('encodes bounded hundredth-point amounts and fixed six-place HALF_UP ratios without number arithmetic', () => {
+    const policy = new WholePaperResultAmountPolicy()
+    const earned = policy.amount(1n)
+    const maximum = policy.amount(6n)
+    expect(policy.score(earned, maximum)).toEqual({ earned, maximum, decimal: '0.166667' })
+    expect(policy.score(policy.amount(5n), policy.amount(8n)).decimal).toBe('0.625000')
+    expect(policy.coverage(1, 6)).toEqual({ numeratorCount: 1, denominatorCount: 6, decimal: '0.166667' })
+    expect(policy.coverage(0, 0)).toEqual({ numeratorCount: 0, denominatorCount: 0, decimal: null })
+  })
+
+  it('fails closed for noncanonical amounts, nonpositive score maxima, impossible ratios, and count drift', () => {
+    const policy = new WholePaperResultAmountPolicy()
+    for (const action of [
+      () => policy.amount(-1n),
+      () => policy.amount(1_000_000_000_000n),
+      () => policy.score({ minorUnits: '01', scale: 2 }, policy.amount(1n)),
+      () => policy.score(policy.amount(2n), policy.amount(1n)),
+      () => policy.score(policy.amount(0n), policy.amount(0n)),
+      () => policy.coverage(2, 1),
+      () => policy.coverage(1.5, 2),
+    ]) {
+      expect(action).toThrow('整卷结果分值输入不一致')
+    }
+  })
+})
