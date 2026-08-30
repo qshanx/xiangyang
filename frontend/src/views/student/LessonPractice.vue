@@ -49,10 +49,10 @@
           </div>
           <div class="q-title">{{ q.title }}</div>
 
-          <div v-if="q.options?.length && (q.type === 'choice' || q.type === 'single_choice' || !q.type)" class="q-options">
+          <div v-if="q.options?.length && (q.type === 'choice' || q.type === 'single_choice' || q.type === 'boolean' || !q.type)" class="q-options">
             <label class="q-option" v-for="opt in q.options" :key="opt.label"
-              :class="{ selected: answers[q.id] === opt.label }"
-              @click="selectAnswer(q.id, opt.label)">
+              :class="{ selected: answers[q.id] === (opt.optionRef || opt.label) }"
+              @click="selectAnswer(q.id, opt.optionRef || opt.label)">
               <span class="opt-label">{{ opt.label }}</span>
               <span>{{ opt.content }}</span>
             </label>
@@ -60,8 +60,8 @@
 
           <div v-else-if="q.options?.length && q.type === 'multiple_choice'" class="q-options">
             <label class="q-option q-option-checkbox" v-for="opt in q.options" :key="opt.label"
-              :class="{ selected: (multiAnswers[q.id] || []).includes(opt.label) }"
-              @click="toggleMultiAnswer(q.id, opt.label)">
+              :class="{ selected: (multiAnswers[q.id] || []).includes(opt.optionRef || opt.label) }"
+              @click="toggleMultiAnswer(q.id, opt.optionRef || opt.label)">
               <span class="opt-label opt-checkbox-label">{{ opt.label }}</span>
               <span>{{ opt.content }}</span>
             </label>
@@ -102,7 +102,10 @@
     </template>
 
     <!-- 结果模式 -->
-    <template v-if="!loading && submitted">
+    <template v-if="!loading && submitted && safeWorkspace">
+      <div class="result-header"><h2>已提交微测</h2><p>本次答案已交由学习轮次处理，请返回学习路径继续下一步。</p></div>
+    </template>
+    <template v-if="!loading && submitted && !safeWorkspace">
       <div class="result-header">
         <h2>📊 练习结果</h2>
         <div class="result-summary">
@@ -157,6 +160,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { ElMessage } from 'element-plus'
 import GrowthFeedback from '@/components/GrowthFeedback.vue'
+import { decodeLearningAnswerWorkspace, workspaceAnswers, type LearningAnswerWorkspace } from '@/modules/learning-answer-workspace'
 
 const route = useRoute()
 const router = useRouter()
@@ -194,6 +198,9 @@ const result = ref<any>({ total: 0, correct: 0, accuracy: 0, results: [] })
 const nextLessonId = ref<number | null>(null)
 const optionsCache = ref<Record<number, any[]>>({})
 const showFeedback = ref(false)
+const safeWorkspace = ref<LearningAnswerWorkspace | null>(null)
+const workspaceRoundRef = typeof route.query.roundRef === 'string' && /^learning-round:[1-9]\d*$/.test(route.query.roundRef)
+  ? route.query.roundRef : null
 
 function typeLabel(q: any): string {
   if (q.type === 'multiple_choice') return '多选题'
@@ -279,6 +286,22 @@ function getDisplayAnswer(qid: number): string {
 async function submitAnswers() {
   if (!canSubmit.value) return
   try {
+    if (safeWorkspace.value && workspaceRoundRef) {
+      const values: Record<number, string | readonly string[]> = {}
+      for (const question of safeWorkspace.value.questions) {
+        values[question.ordinal] = question.inputKind === 'multiple_choice'
+          ? [...(multiAnswers.value[question.ordinal] || [])]
+          : question.inputKind === 'fill_blank'
+            ? (fillAnswers.value[question.ordinal] || '')
+            : (answers.value[question.ordinal] || '')
+      }
+      await request.post(`/student/learning-answer-workspaces/micro-assessment/${encodeURIComponent(workspaceRoundRef)}`, {
+        expectedRoundVersion: safeWorkspace.value.ownerVersion,
+        answers: workspaceAnswers(safeWorkspace.value, values),
+      }, { headers: { 'Idempotency-Key': `lesson-practice-${workspaceRoundRef}-${safeWorkspace.value.ownerVersion}` } })
+      submitted.value = true
+      return
+    }
     const ansList = questions.value.map(q => ({
       questionId: q.id,
       answer: getAnswerFor(q.id),
@@ -323,6 +346,17 @@ function goNextLesson() {
 async function loadPractice() {
   loading.value = true
   try {
+    if (workspaceRoundRef) {
+      const response = await request.get(`/student/learning-answer-workspaces/micro-assessment/${encodeURIComponent(workspaceRoundRef)}`)
+      const workspace = decodeLearningAnswerWorkspace(response.data || response)
+      safeWorkspace.value = workspace
+      questions.value = workspace.questions.map(question => ({
+        id: question.ordinal, type: question.inputKind, title: question.prompt,
+        options: 'options' in question ? question.options : [],
+      }))
+      loading.value = false
+      return
+    }
     if (retestTaskRef && (!retestCycleRef || reinforcementMode)) throw new Error('missing_retest_cycle')
     if (reinforcementMode && (!reinforcementTaskRef || !reinforcementKnowledgePointRef)) throw new Error('missing_reinforcement_scope')
     const res = retestTaskRef

@@ -1,0 +1,87 @@
+export type LearningAnswerWorkspace = {
+  locator: { workspaceKind: 'micro_assessment'; ownerRef: string }
+  ownerVersion: number
+  questions: ReadonlyArray<
+    | { ordinal: number; inputKind: 'single_choice' | 'boolean'; prompt: string; options: ReadonlyArray<{ optionRef: string; label: string; content: string }> }
+    | { ordinal: number; inputKind: 'multiple_choice'; prompt: string; options: ReadonlyArray<{ optionRef: string; label: string; content: string }>; minSelections: number; maxSelections: number }
+    | { ordinal: number; inputKind: 'fill_blank'; prompt: string; blanks: ReadonlyArray<{ blankRef: string; label: string; maxLength: number }> }
+  >
+}
+
+export type LearningAnswerWorkspaceAnswer =
+  | { ordinal: number; inputKind: 'single_choice' | 'boolean'; optionRef: string }
+  | { ordinal: number; inputKind: 'multiple_choice'; optionRefs: string[] }
+  | { ordinal: number; inputKind: 'fill_blank'; values: Array<{ blankRef: string; value: string }> }
+
+export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWorkspace {
+  const root = record(unwrap(value))
+  if (!root || !exact(root, ['schemaVersion', 'locator', 'workspaceKind', 'workspaceState', 'ownerVersion', 'title', 'progress', 'questions', 'primaryAction', 'secondaryAction'])
+    || root.schemaVersion !== 1 || root.workspaceKind !== 'micro_assessment' || root.workspaceState !== 'answering'
+    || root.primaryAction === null || !record(root.primaryAction) || (root.primaryAction as Record<string, unknown>).type !== 'submit_micro_assessment') throw invalid()
+  const locator = record(root.locator)
+  const version = record(root.ownerVersion)
+  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || locator.workspaceKind !== 'micro_assessment' || !ref(locator.ownerRef, 'learning-round')
+    || !version || !exact(version, ['kind', 'roundStateVersion']) || version.kind !== 'learning_round' || !positive(version.roundStateVersion)
+    || typeof root.title !== 'string' || !root.title.trim() || !record(root.progress) || !exact(root.progress as Record<string, unknown>, ['current', 'total']) || !positive((root.progress as Record<string, unknown>).current) || !positive((root.progress as Record<string, unknown>).total)
+    || !record(root.secondaryAction) || !exact(root.secondaryAction as Record<string, unknown>, ['type']) || (root.secondaryAction as Record<string, unknown>).type !== 'return_to_learn'
+    || !Array.isArray(root.questions) || root.questions.length < 1 || root.questions.length > 60) throw invalid()
+  const questions = root.questions.map((value, index) => decodeQuestion(value, index + 1))
+  if (new Set(questions.map(question => question.ordinal)).size !== questions.length
+    || (root.progress as Record<string, unknown>).total !== questions.length) throw invalid()
+  return { locator: { workspaceKind: 'micro_assessment', ownerRef: locator.ownerRef }, ownerVersion: version.roundStateVersion as number, questions }
+}
+
+export function workspaceAnswers(workspace: LearningAnswerWorkspace, values: Readonly<Record<number, string | readonly string[]>>): LearningAnswerWorkspaceAnswer[] {
+  return workspace.questions.map(question => {
+    const value = values[question.ordinal]
+    if (question.inputKind === 'fill_blank') {
+      if (typeof value !== 'string' || !value.trim()) throw invalid()
+      return { ordinal: question.ordinal, inputKind: 'fill_blank', values: [{ blankRef: question.blanks[0].blankRef, value }] }
+    }
+    const refs = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
+    if (!refs.length || new Set(refs).size !== refs.length || refs.some(ref => !question.options.some(option => option.optionRef === ref))) throw invalid()
+    if (question.inputKind === 'multiple_choice') {
+      if (refs.length < question.minSelections || refs.length > question.maxSelections) throw invalid()
+      return { ordinal: question.ordinal, inputKind: 'multiple_choice', optionRefs: [...refs] }
+    }
+    if (refs.length !== 1) throw invalid()
+    return { ordinal: question.ordinal, inputKind: question.inputKind, optionRef: refs[0] }
+  })
+}
+
+function decodeQuestion(value: unknown, ordinal: number): LearningAnswerWorkspace['questions'][number] {
+  const question = record(value)
+  if (!question || question.ordinal !== ordinal || typeof question.prompt !== 'string' || !question.prompt.trim() || question.required !== true || typeof question.inputKind !== 'string') throw invalid()
+  if (question.inputKind === 'fill_blank') {
+    if (!exact(question, ['ordinal', 'inputKind', 'prompt', 'blanks', 'required']) || !Array.isArray(question.blanks) || question.blanks.length !== 1) throw invalid()
+    const blank = record(question.blanks[0])
+    if (!blank || !exact(blank, ['blankRef', 'label', 'maxLength']) || !opaque(blank.blankRef, 'answer-blank') || typeof blank.label !== 'string' || !positive(blank.maxLength)) throw invalid()
+    return { ordinal, inputKind: 'fill_blank', prompt: question.prompt, blanks: [{ blankRef: blank.blankRef, label: blank.label, maxLength: blank.maxLength as number }] }
+  }
+  const options = decodeOptions(question.options)
+  if (question.inputKind === 'multiple_choice') {
+    if (!exact(question, ['ordinal', 'inputKind', 'prompt', 'options', 'required', 'minSelections', 'maxSelections']) || !positive(question.minSelections) || !positive(question.maxSelections) || (question.minSelections as number) > (question.maxSelections as number) || (question.maxSelections as number) > options.length) throw invalid()
+    return { ordinal, inputKind: 'multiple_choice', prompt: question.prompt, options, minSelections: question.minSelections as number, maxSelections: question.maxSelections as number }
+  }
+  if ((question.inputKind !== 'single_choice' && question.inputKind !== 'boolean') || !exact(question, ['ordinal', 'inputKind', 'prompt', 'options', 'required']) || (question.inputKind === 'boolean' && options.length !== 2)) throw invalid()
+  return { ordinal, inputKind: question.inputKind, prompt: question.prompt, options }
+}
+
+function decodeOptions(value: unknown) {
+  if (!Array.isArray(value) || value.length < 2) throw invalid()
+  const options = value.map(value => {
+    const option = record(value)
+    if (!option || !exact(option, ['optionRef', 'label', 'content']) || !opaque(option.optionRef, 'answer-option') || typeof option.label !== 'string' || typeof option.content !== 'string' || !option.label.trim() || !option.content.trim()) throw invalid()
+    return { optionRef: option.optionRef, label: option.label, content: option.content }
+  })
+  if (new Set(options.map(option => option.optionRef)).size !== options.length) throw invalid()
+  return options
+}
+
+function unwrap(value: unknown) { return record(value)?.data ?? value }
+function record(value: unknown): Record<string, unknown> | null { return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null }
+function exact(value: Record<string, unknown>, keys: readonly string[]) { const actual = Object.keys(value).sort(); return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]) }
+function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
+function ref(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
+function opaque(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[a-f0-9]{40}$`).test(value) }
+function invalid(): never { throw new Error('learning_answer_workspace_invalid_response') }

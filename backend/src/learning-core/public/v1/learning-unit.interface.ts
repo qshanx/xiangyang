@@ -227,15 +227,54 @@ export type MicroAssessmentResponse = {
 }
 
 /** A round owns question identity and grading; the student answers in fixed order only. */
-export type SubmitLearningRoundMicroAssessmentCommand = {
+export type LearningAnswerWorkspaceLocator = {
+  workspaceKind: 'micro_assessment'
+  ownerRef: string
+}
+
+/** Opaque locators are fixed by LearningRound's persisted selection, never by a database id from the client. */
+export type LearningAnswerWorkspaceAnswer =
+  | { ordinal: number; inputKind: 'single_choice' | 'boolean'; optionRef: string }
+  | { ordinal: number; inputKind: 'multiple_choice'; optionRefs: string[] }
+  | { ordinal: number; inputKind: 'fill_blank'; values: Array<{ blankRef: string; value: string }> }
+
+export type LearningAnswerWorkspacePresentation = {
+  schemaVersion: 1
+  locator: LearningAnswerWorkspaceLocator
+  workspaceKind: 'micro_assessment'
+  workspaceState: 'answering'
+  ownerVersion: { kind: 'learning_round'; roundStateVersion: number }
+  title: string
+  progress: { current: number; total: number }
+  questions: Array<
+    | { ordinal: number; inputKind: 'single_choice'; prompt: string; options: Array<{ optionRef: string; label: string; content: string }>; required: true }
+    | { ordinal: number; inputKind: 'multiple_choice'; prompt: string; options: Array<{ optionRef: string; label: string; content: string }>; required: true; minSelections: number; maxSelections: number }
+    | { ordinal: number; inputKind: 'boolean'; prompt: string; options: [{ optionRef: string; label: string; content: string }, { optionRef: string; label: string; content: string }]; required: true }
+    | { ordinal: number; inputKind: 'fill_blank'; prompt: string; blanks: Array<{ blankRef: string; label: string; maxLength: number }>; required: true }
+  >
+  primaryAction: { type: 'submit_micro_assessment' }
+  secondaryAction: { type: 'return_to_learn' }
+}
+
+export type ReadAnswerWorkspaceQuery = {
+  view: 'learning_answer_workspace'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  locator: LearningAnswerWorkspaceLocator
+}
+
+type SubmitLearningRoundMicroAssessmentBase = {
   type: 'submit_learning_round_micro_assessment'
   actor: ActorContext
   context: CommandContext
   roundRef: string
   expectedRoundVersion: number
-  selectionRef: string
-  answers: string[]
 }
+
+/** Legacy string answers stay confined to the V1 adapter; the workspace uses opaque typed answers. */
+export type SubmitLearningRoundMicroAssessmentCommand =
+  | (SubmitLearningRoundMicroAssessmentBase & { selectionRef: string; answers: string[]; workspaceAnswers?: never })
+  | (SubmitLearningRoundMicroAssessmentBase & { selectionRef?: never; answers?: never; workspaceAnswers: LearningAnswerWorkspaceAnswer[] })
 
 /** Round-owned teachback restores every assessment binding on the server. */
 export type SubmitLearningRoundTeachbackCommand = {
@@ -867,6 +906,7 @@ export interface LearningUnit {
   read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+  read(query: ReadAnswerWorkspaceQuery): Promise<LearningAnswerWorkspacePresentation>
   read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
   read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
   read(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>

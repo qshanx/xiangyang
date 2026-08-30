@@ -12,6 +12,9 @@ import {
   type LearningRoundResult,
   type LearningRoundSwitchConfirmation,
   type LearningRoundTarget,
+  type LearningAnswerWorkspacePresentation,
+  type LearningAnswerWorkspaceAnswer,
+  type ReadAnswerWorkspaceQuery,
   type ExplainReasoningCommand,
   type MicroAssessmentGrade,
   type MicroAssessmentOutcome,
@@ -200,7 +203,8 @@ export class LearningRoundHandler {
 
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
-  async read(query: LearningRoundPreviewQuery | LearningRoundQuery): Promise<LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+  async read(query: ReadAnswerWorkspaceQuery): Promise<LearningAnswerWorkspacePresentation>
+  async read(query: LearningRoundPreviewQuery | LearningRoundQuery | ReadAnswerWorkspaceQuery): Promise<LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | LearningAnswerWorkspacePresentation> {
     this.assertEnabled()
     const learnerRef = this.assertStudent(query.actor)
     this.assertReadContext(query.context)
@@ -216,6 +220,17 @@ export class LearningRoundHandler {
         primaryAction: { code: 'start_learning' },
         recoveryAction: { code: 'return_to_lesson', lessonRef: goal.target.lessonRef },
       }
+    }
+    if (query.view === 'learning_answer_workspace') {
+      if (query.locator.workspaceKind !== 'micro_assessment' || !isCanonicalNumericLearningRef(query.locator.ownerRef, 'learning-round')) {
+        throw new LearningCoreError('invalid_command', '学习答题工作台定位无效')
+      }
+      const round = await this.requireRound(learnerRef, query.locator.ownerRef)
+      await this.validateStoredRound(learnerRef, round)
+      if (round.state !== 'active' || !['explanation', 'micro_assessment'].includes(round.phase) || !round.microAssessment || this.hasPendingClaim(round)) {
+        throw new LearningCoreError('invalid_state', '当前学习轮次不可答题')
+      }
+      return this.answerWorkspace(round)
     }
     if (query.roundRef !== undefined && !isCanonicalNumericLearningRef(query.roundRef, 'learning-round')) {
       throw new LearningCoreError('invalid_command', '无效的学习轮次引用')
@@ -298,7 +313,7 @@ export class LearningRoundHandler {
         return { ...this.microExecution(command, await this.requireTransactionRound(transaction, command.roundRef)), replay: receipt.microOutcome }
       }
       const round = await this.requireTransactionRound(transaction, command.roundRef)
-      if (round.state !== 'active' || round.microAssessment?.selectionRef !== command.selectionRef) {
+      if (round.state !== 'active' || !this.matchesMicroSelection(round, command)) {
         throw this.invalidRound(round.lessonRef)
       }
       if (round.pendingMicroAssessment) {
@@ -339,7 +354,7 @@ export class LearningRoundHandler {
       }
       const round = await this.requireTransactionRound(transaction, command.roundRef)
       if (round.state !== 'active' || round.phase !== 'micro_assessment'
-        || round.microAssessment?.selectionRef !== command.selectionRef
+        || !this.matchesMicroSelection(round, command)
         || round.pendingMicroAssessment?.idempotencyKey !== command.context.idempotencyKey
         || round.pendingMicroAssessment.fingerprint !== fingerprint) {
         throw this.invalidRound(round.lessonRef)
@@ -980,12 +995,13 @@ export class LearningRoundHandler {
     round: StoredLearningRound,
   ): LearningRoundMicroAssessmentExecution {
     const snapshot = round.microAssessment
-    if (!snapshot || snapshot.selectionRef !== command.selectionRef) throw this.invalidRound(round.lessonRef)
+    if (!snapshot || !this.matchesMicroSelection(round, command)) throw this.invalidRound(round.lessonRef)
     this.assertMicroAssessmentSnapshot(snapshot)
-    if (command.answers.length !== snapshot.items.length) {
+    const answers = this.answerValues(snapshot, command)
+    if (answers.length !== snapshot.items.length) {
       throw new LearningCoreError('invalid_command', '本轮微测作答数量不匹配')
     }
-    const responses = snapshot.items.map((item, index) => ({ questionRef: item.questionRef, answer: command.answers[index] }))
+    const responses = snapshot.items.map((item, index) => ({ questionRef: item.questionRef, answer: answers[index] }))
     const items = responses.map(response => {
       const correctAnswer = snapshot.grades.find(item => item.questionRef === response.questionRef)!.correctAnswer
       return { questionRef: response.questionRef, correct: response.answer.trim() === correctAnswer.trim(), userAnswer: response.answer, correctAnswer }
@@ -1329,10 +1345,18 @@ export class LearningRoundHandler {
 
   private assertRoundMicroAssessmentCommand(command: SubmitLearningRoundMicroAssessmentCommand) {
     if (!isCanonicalNumericLearningRef(command.roundRef, 'learning-round')
-      || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1
-      || !/^learning-round-selection:[a-f0-9]{40}$/.test(command.selectionRef)
-      || !Array.isArray(command.answers) || command.answers.length !== 3
-      || command.answers.some(answer => typeof answer !== 'string' || answer.length > 20000)) {
+      || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1) {
+      throw new LearningCoreError('invalid_command', '学习轮次微测命令无效')
+    }
+    if ('answers' in command && command.answers !== undefined) {
+      if (!/^learning-round-selection:[a-f0-9]{40}$/.test(command.selectionRef)
+        || !Array.isArray(command.answers) || command.answers.length !== 3
+        || command.answers.some(answer => typeof answer !== 'string' || answer.length > 20000)) {
+        throw new LearningCoreError('invalid_command', '学习轮次微测命令无效')
+      }
+      return
+    }
+    if (!Array.isArray(command.workspaceAnswers) || command.workspaceAnswers.length < 1 || command.workspaceAnswers.length > 60) {
       throw new LearningCoreError('invalid_command', '学习轮次微测命令无效')
     }
   }
@@ -1393,13 +1417,110 @@ export class LearningRoundHandler {
     }
   }
 
+  private answerWorkspace(round: StoredLearningRound): LearningAnswerWorkspacePresentation {
+    const snapshot = round.microAssessment
+    if (!snapshot) throw this.invalidRound(round.lessonRef)
+    this.assertMicroAssessmentSnapshot(snapshot)
+    return {
+      schemaVersion: 1,
+      locator: { workspaceKind: 'micro_assessment', ownerRef: round.roundRef },
+      workspaceKind: 'micro_assessment',
+      workspaceState: 'answering',
+      ownerVersion: { kind: 'learning_round', roundStateVersion: round.roundVersion },
+      title: '课时微测',
+      progress: { current: 1, total: snapshot.items.length },
+      questions: snapshot.items.map((item, index) => this.workspaceQuestion(snapshot, item, index)),
+      primaryAction: { type: 'submit_micro_assessment' },
+      secondaryAction: { type: 'return_to_learn' },
+    }
+  }
+
+  private workspaceQuestion(snapshot: RoundMicroAssessmentSnapshot, item: RoundMicroAssessmentSnapshot['items'][number], index: number): LearningAnswerWorkspacePresentation['questions'][number] {
+    const ordinal = index + 1
+    const inputKind = this.inputKind(item.type)
+    if (inputKind === 'fill_blank') {
+      return { ordinal, inputKind, prompt: item.stem, blanks: [{ blankRef: this.blankRef(snapshot.selectionRef, ordinal), label: '答案', maxLength: 20000 }], required: true }
+    }
+    const options = item.options.map((option, optionIndex) => ({ optionRef: this.optionRef(snapshot.selectionRef, ordinal, optionIndex), label: option.label, content: option.content }))
+    if (inputKind === 'boolean') {
+      if (options.length !== 2) throw new LearningCoreError('unsupported_assessment_kind', 'question_type_unsupported')
+      return { ordinal, inputKind, prompt: item.stem, options: [options[0], options[1]], required: true }
+    }
+    if (options.length < 2) throw new LearningCoreError('unsupported_assessment_kind', 'question_type_unsupported')
+    return inputKind === 'multiple_choice'
+      ? { ordinal, inputKind, prompt: item.stem, options, required: true, minSelections: 1, maxSelections: options.length }
+      : { ordinal, inputKind, prompt: item.stem, options, required: true }
+  }
+
+  private inputKind(type: string): 'single_choice' | 'multiple_choice' | 'boolean' | 'fill_blank' {
+    if (type === 'choice' || type === 'single_choice') return 'single_choice'
+    if (type === 'multiple_choice') return 'multiple_choice'
+    if (type === 'true_false') return 'boolean'
+    if (type === 'fill_blank') return 'fill_blank'
+    throw new LearningCoreError('unsupported_assessment_kind', 'question_type_unsupported')
+  }
+
+  private answerValues(snapshot: RoundMicroAssessmentSnapshot, command: SubmitLearningRoundMicroAssessmentCommand): string[] {
+    if (this.isLegacyMicroCommand(command)) return command.answers
+    const answers = new Map(command.workspaceAnswers.map(answer => [answer.ordinal, answer]))
+    if (answers.size !== snapshot.items.length || [...answers.keys()].some(ordinal => !Number.isSafeInteger(ordinal) || ordinal < 1 || ordinal > snapshot.items.length)) {
+      throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+    }
+    return snapshot.items.map((item, index) => {
+      const ordinal = index + 1
+      const answer = answers.get(ordinal)!
+      const inputKind = this.inputKind(item.type)
+      if (answer.inputKind !== inputKind) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+      if (inputKind === 'fill_blank') {
+        if (answer.inputKind !== 'fill_blank' || answer.values.length !== 1 || answer.values[0].blankRef !== this.blankRef(snapshot.selectionRef, ordinal)
+          || typeof answer.values[0].value !== 'string' || answer.values[0].value.length > 20000 || answer.values[0].value.trim().length === 0) {
+          throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+        }
+        return answer.values[0].value
+      }
+      const refs = inputKind === 'multiple_choice'
+        ? (answer.inputKind === 'multiple_choice' ? answer.optionRefs : [])
+        : (answer.inputKind === 'single_choice' || answer.inputKind === 'boolean' ? [answer.optionRef] : [])
+      if (!Array.isArray(refs) || refs.length === 0 || new Set(refs).size !== refs.length) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+      const selected = refs.map(ref => {
+        const optionIndex = item.options.findIndex((_option, optionIndex) => ref === this.optionRef(snapshot.selectionRef, ordinal, optionIndex))
+        if (optionIndex < 0) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+        return item.options[optionIndex]
+      })
+      if (inputKind !== 'multiple_choice' && selected.length !== 1) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+      const grade = snapshot.grades[index]
+      const useLabel = item.options.some(option => option.label === grade.correctAnswer)
+      const values = selected.map(option => useLabel ? option.label : option.content)
+      return inputKind === 'multiple_choice'
+        ? item.options.filter(option => values.includes(useLabel ? option.label : option.content)).map(option => useLabel ? option.label : option.content).join(',')
+        : values[0]
+    })
+  }
+
+  private matchesMicroSelection(round: StoredLearningRound, command: SubmitLearningRoundMicroAssessmentCommand) {
+    return Boolean(round.microAssessment && (!this.isLegacyMicroCommand(command) || round.microAssessment.selectionRef === command.selectionRef))
+  }
+
+  private isLegacyMicroCommand(command: SubmitLearningRoundMicroAssessmentCommand): command is Extract<SubmitLearningRoundMicroAssessmentCommand, { answers: string[] }> {
+    return Array.isArray((command as { answers?: unknown }).answers)
+  }
+
+  private optionRef(selectionRef: string, ordinal: number, optionIndex: number) {
+    return `answer-option:${this.hash({ selectionRef, ordinal, optionIndex }).slice(0, 40)}`
+  }
+
+  private blankRef(selectionRef: string, ordinal: number) {
+    return `answer-blank:${this.hash({ selectionRef, ordinal }).slice(0, 40)}`
+  }
+
   private fingerprintMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand) {
     return this.hash({
       type: command.type,
       roundRef: command.roundRef,
       expectedRoundVersion: command.expectedRoundVersion,
-      selectionRef: command.selectionRef,
-      answers: command.answers.map(answer => answer.trim().toUpperCase()),
+      ...(this.isLegacyMicroCommand(command)
+        ? { selectionRef: command.selectionRef, answers: command.answers.map(answer => answer.trim().toUpperCase()) }
+        : { workspaceAnswers: command.workspaceAnswers }),
     })
   }
 
