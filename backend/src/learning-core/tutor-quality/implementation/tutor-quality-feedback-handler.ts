@@ -13,6 +13,8 @@ import { TUTOR_QUALITY_CATEGORIES, TUTOR_QUALITY_RATINGS } from '../public/v1/tu
 export type TutorQualityFeedbackStore = {
   submit(input: {
     learnerId: number
+    answerIdentityId?: number
+    origin: 'v1' | 'v2'
     answerId: number
     rating: TutorQualityRating
     category: TutorQualityCategory | null
@@ -34,14 +36,20 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
       learnerRef: command.actor.actorId,
       answerRef: command.answerRef,
     })
-    if (answer.origin !== 'v2') {
-      throw new LearningCoreError('invalid_state', '该 AI 回答暂不支持反馈')
-    }
     const isNegative = command.rating === 'NOT_HELPFUL'
     const category = isNegative ? command.category! : null
     const detail = isNegative ? command.detail?.trim() || null : null
     const correction = isNegative ? command.correction?.trim() || null : null
-    const outcome = await this.store.submit({ learnerId, answerId: answer.messageId, rating: command.rating, category, detail, correction })
+    const outcome = await this.store.submit({
+      learnerId,
+      answerIdentityId: answer.identityId,
+      origin: answer.origin,
+      answerId: answer.messageId,
+      rating: command.rating,
+      category,
+      detail,
+      correction,
+    })
     return { ...outcome, answerRef: command.answerRef }
   }
 

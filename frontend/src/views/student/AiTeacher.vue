@@ -183,6 +183,14 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
+            <div v-if="msg.role === 'assistant' && msg.answerRef" class="answer-feedback" aria-label="回答反馈">
+              <span v-if="msg.feedbackSubmitted" class="answer-feedback-thanks">已收到你的反馈</span>
+              <template v-else>
+                <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'HELPFUL')">👍 有帮助</button>
+                <button type="button" :disabled="msg.feedbackSubmitting" @click="submitAnswerFeedback(msg, 'NOT_HELPFUL')">👎 不满意</button>
+              </template>
+              <span v-if="msg.feedbackError" class="answer-feedback-error">{{ msg.feedbackError }}</span>
+            </div>
             <section v-if="isLearningRoundReleased && msg.role === 'assistant' && msg.goalSuggestion" class="goal-suggestion-section" aria-label="推荐学习目标">
               <div class="goal-suggestion-title">可以继续学习这些目标</div>
               <button
@@ -734,6 +742,25 @@ const messages = ref<any[]>([])
 const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
+
+async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
+  if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted) return
+  message.feedbackSubmitting = true
+  message.feedbackError = ''
+  try {
+    await request.post('/student/tutor-answers/feedback', {
+      answerRef: message.answerRef,
+      rating,
+      ...(rating === 'NOT_HELPFUL' ? { category: 'OTHER' } : {}),
+    })
+    message.feedbackSubmitted = rating
+    ElMessage.success('感谢你的反馈')
+  } catch (error: any) {
+    message.feedbackError = error?.response?.data?.message || '反馈提交失败，请重试'
+  } finally {
+    message.feedbackSubmitting = false
+  }
+}
 const editingId = ref<number | null>(null)
 const renameTitle = ref('')
 const stopGoalSuggestionSession = subscribeSessionEpoch(() => invalidateGoalSuggestion())
@@ -1474,6 +1501,7 @@ async function sendMessage(skipUserPush?: boolean) {
               const donePayload = JSON.parse(dataMatch[1]);
               if (!isCurrentOperation()) return
               assistantMessage.sources = donePayload.sources || []
+              if (typeof donePayload.answerRef === 'string') assistantMessage.answerRef = donePayload.answerRef
               const suggestion = isLearningRoundReleased
                 ? goalSuggestionResource.decodeCurrent(operation, donePayload.goalSuggestion)
                 : null
@@ -1524,6 +1552,7 @@ async function sendMessage(skipUserPush?: boolean) {
       const msg = (res as any).data || {};
       assistantMessage.content = msg.content || ''
       assistantMessage.sources = msg.sources || []
+      if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
       assistantMessage.debug = msg.debug || null
       const suggestion = isLearningRoundReleased
         ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
@@ -1725,6 +1754,12 @@ onUnmounted(() => {
 .msg-debug { font-size: 11px; margin-top: 6px; padding-top: 4px; border-top: 1px dashed #eee; }
 .source-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
 .source-section-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
+.answer-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.answer-feedback button { border: 0; border-radius: 999px; background: #f3f7ef; color: var(--color-text-secondary); cursor: pointer; font-size: 12px; padding: 4px 9px; }
+.answer-feedback button:hover { background: #e3f0d9; color: var(--color-primary-dark); }
+.answer-feedback button:disabled { cursor: default; opacity: .6; }
+.answer-feedback-thanks { color: var(--color-text-secondary); font-size: 12px; }
+.answer-feedback-error { color: #d14343; font-size: 12px; }
 .source-card { width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border: 1px solid #FFE1A8; border-radius: 9px; background: #FFF6E0; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .source-card:hover { border-color: var(--color-primary); box-shadow: 0 4px 12px rgba(253, 180, 65, .12); transform: translateY(-1px); }
 .goal-suggestion-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }

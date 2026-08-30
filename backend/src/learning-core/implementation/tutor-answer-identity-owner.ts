@@ -25,6 +25,8 @@ export type TutorAnswerIdentityEnsureInput = {
 }
 
 export type TutorAnswerIdentityEnsureResult = {
+  /** Private persistence id; it is never projected to role-facing callers. */
+  identityId?: number
   publicId: string
   learnerId: number
   origin: TutorAnswerOrigin
