@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { HttpException } from '@nestjs/common'
+import { HEADERS_METADATA } from '@nestjs/common/constants'
 import type { WrongQuestionBookHandler } from '../src/learning-core/correction/implementation/wrong-question-book-handler'
 import { StudentWrongQuestionBookController } from '../src/student/student-wrong-question-book.controller'
 
@@ -59,6 +60,10 @@ test('the student HTTP Adapter preserves the wrong-question list while calling t
     isMastered: 1,
     createdAt: '2026-08-25T00:00:00.000Z',
   }])
+  assert.deepEqual(
+    Reflect.getMetadata(HEADERS_METADATA, controller.getWrongQuestions),
+    [{ name: 'Cache-Control', value: 'private, no-store' }],
+  )
 })
 
 test('the student wrong-question Adapter rejects a non-student before reading the book', async () => {

@@ -11,13 +11,13 @@ export class StudentWrongQuestionLifecycleController {
   constructor(@Inject(WRONG_QUESTION_BOOK) private readonly book: WrongQuestionBook, @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit) {}
 
   @Get('learning-wrong-questions/:wrongQuestionRef')
-  @Header('Cache-Control', 'no-store')
+  @Header('Cache-Control', 'private, no-store')
   async read(@Param('wrongQuestionRef') wrongQuestionRef: string, @Req() req: any) {
     try { return { schemaVersion: 1, ...(await this.book.readLifecycle({ actorRef: this.actorRef(req), wrongQuestionRef: this.ref(wrongQuestionRef) })) } } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   @Post('learning-wrong-questions/:wrongQuestionRef/corrections')
-  @Header('Cache-Control', 'no-store')
+  @Header('Cache-Control', 'private, no-store')
   async correct(@Param('wrongQuestionRef') wrongQuestionRef: string, @Body() body: unknown, @Req() req: any) {
     try {
       const actorRef = this.actorRef(req); const canonicalRef = this.ref(wrongQuestionRef)
