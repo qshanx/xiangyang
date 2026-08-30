@@ -354,6 +354,7 @@ test('AI 教练页从课时投影进入，并提供可访问的轮次控制而�
   assert.match(lesson, /lessonRef/)
   assert.match(teacher, /loadCurrent\(lessonRef\)/)
   assert.match(teacher, /loadPreview\(lessonRef/)
+  assert.match(teacher, /if \(!lessonRef\) \{\s*await learningRound\.loadCurrent\(\)\s*return\s*\}/)
   assert.match(teacher, /router\.push\(\{ name: 'StudentLearningLesson', params: \{ lessonRef/)
   assert.match(lesson, /router\.push\(\{ name: 'StudentAiTeacher', query: \{ lessonRef/)
 })
