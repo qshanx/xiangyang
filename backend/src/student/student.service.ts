@@ -300,41 +300,6 @@ export class StudentService {
     return document
   }
 
-  async getSourcePreview(userId: number, documentId: number, chunkId: number, expectedFileHash?: string) {
-    const document = await this.getAuthorizedSourceDocument(userId, documentId, expectedFileHash)
-    const chunk = chunkId > 0
-      ? await this.prisma.knowledgeChunk.findFirst({ where: { id: chunkId, documentId } })
-      : null
-    if (chunkId > 0 && !chunk) throw new NotFoundException('来源不存在')
-
-    const blockIndices = Array.isArray((chunk?.blockIdRange as any)?.blockIndices)
-      ? (chunk?.blockIdRange as any).blockIndices.filter((index: unknown) => Number.isInteger(index))
-      : []
-    const blocks = await this.prisma.documentBlock.findMany({
-      where: {
-        documentId,
-        isPreviewVisible: true,
-        ...(blockIndices.length > 0 ? { blockIndex: { in: blockIndices } } : {}),
-      },
-      orderBy: { blockIndex: 'asc' },
-      take: blockIndices.length > 0 ? blockIndices.length : 20,
-      select: { content: true },
-    })
-    const content = blocks.length > 0
-      ? blocks.map(block => block.content).join('\n\n')
-      : (chunk?.content || '该来源暂无可预览的原文块。')
-    const result: ChunkResult = {
-      chunkId,
-      documentId,
-      fileName: document.fileName,
-      content,
-      score: 1,
-      knowledgeBaseId: document.knowledgeBaseId,
-    }
-    const [citation] = await this.sourceCitations.resolve([result])
-    return { source: citation || null, content }
-  }
-
   async getSourceFileDocument(userId: number, documentId: number, expectedFileHash?: string) {
     const document = await this.getAuthorizedSourceDocument(userId, documentId, expectedFileHash)
     return {
