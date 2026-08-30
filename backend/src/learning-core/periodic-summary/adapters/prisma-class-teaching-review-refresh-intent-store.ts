@@ -1,4 +1,4 @@
-import type { ClaimedClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntentStore } from '../implementation/class-teaching-review-refresh-intent'
+import type { ClaimedClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntentStore, ClassTeachingReviewRefreshTarget } from '../implementation/class-teaching-review-refresh-intent'
 
 /** Sole persistence adapter for the private class-review late-input refresh state. */
 export class PrismaClassTeachingReviewRefreshIntentStore implements ClassTeachingReviewRefreshIntentStore {
@@ -12,6 +12,67 @@ export class PrismaClassTeachingReviewRefreshIntentStore implements ClassTeachin
       update: { requestedGeneration: { increment: 1 } },
     })
     return intent(row)
+  }
+
+  async requestRecordedEvidence(input: { eventId: string; learnerRef: `student:${number}`; occurredAt: string }): Promise<void> {
+    const occurredAt = date(input.occurredAt)
+    await this.prisma.$transaction(async (tx: any) => {
+      const inserted = await tx.classTeachingReviewRefreshEventInbox.createMany({ data: [{ eventId: input.eventId }], skipDuplicates: true })
+      if (inserted.count !== 1) return
+      const jobs = await tx.classTeachingReviewJob.findMany({
+        where: {
+          status: 'completed', reviewId: { not: null }, periodType: { in: ['week', 'month'] },
+          occurredFrom: { lte: occurredAt }, occurredBefore: { gt: occurredAt },
+          rosterPayload: { path: ['learnerRefs'], array_contains: [input.learnerRef] },
+          review: { latestForRange: { some: {} } },
+        },
+        select: { review: { select: { rangeId: true } } },
+      })
+      const rangeIds = [...new Set(jobs.map((job: any) => job.review?.rangeId).filter(naturalRangeId))]
+      for (const rangeId of rangeIds) {
+        await tx.classTeachingReviewRefreshIntent.upsert({
+          where: { rangeId },
+          create: { rangeId, requestedGeneration: 1, appliedGeneration: 0, status: 'pending' },
+          update: { requestedGeneration: { increment: 1 } },
+        })
+      }
+    })
+  }
+
+  async target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null> {
+    const range = await this.prisma.classTeachingReviewRange.findUnique({
+      where: { id: rangeId },
+      include: {
+        latestReview: {
+          include: {
+            jobs: {
+              where: { status: 'completed', periodType: { in: ['week', 'month'] } },
+              orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+            },
+          },
+        },
+      },
+    })
+    const review = range?.latestReview
+    if (!range || !review) return null
+    const job = review.jobs.find((value: any) => value.reviewId === review.id && periodType(value.periodType) && review.payload?.type === value.periodType)
+    const type = job && periodType(job.periodType)
+    if (!job || !type || !sameRange(range, job) || !sameReviewType(review.payload, type)) return null
+    const target: ClassTeachingReviewRefreshTarget = {
+      rangeId,
+      classRef: `class:${range.classId}`,
+      periodType: type,
+      roster: job.rosterPayload,
+      recipientTeacherRefs: job.recipientTeacherRefs,
+      localStart: range.localStart,
+      localEnd: range.localEnd,
+      timezone: range.timezone,
+      occurredFrom: utc(job.occurredFrom),
+      occurredBefore: utc(job.occurredBefore),
+      calendarPolicyVersion: job.calendarPolicyVersion,
+      authorizationContext: job.authorizationContext,
+    }
+    return target
   }
 
   async claim(input: { now: string; leaseUntil: string }): Promise<ClaimedClassTeachingReviewRefreshIntent | null> {
@@ -85,3 +146,8 @@ function intent(row: any): ClassTeachingReviewRefreshIntent {
 function generation(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 function date(value: string): Date { const parsed = new Date(value); if (!Number.isFinite(parsed.getTime()) || parsed.toISOString() !== value) throw new Error('class_teaching_review_refresh_time_invalid'); return parsed }
 function persistedUtc(value: unknown): string | undefined { return value instanceof Date && Number.isFinite(value.getTime()) ? value.toISOString() : undefined }
+function utc(value: unknown): string { const parsed = value instanceof Date ? value : new Date(String(value)); if (!Number.isFinite(parsed.getTime())) throw new Error('class_teaching_review_refresh_target_time_invalid'); return parsed.toISOString() }
+function periodType(value: unknown): 'week' | 'month' | null { return value === 'week' || value === 'month' ? value : null }
+function sameReviewType(payload: unknown, type: 'week' | 'month'): boolean { return !!payload && typeof payload === 'object' && (payload as any).type === type }
+function sameRange(range: any, job: any): boolean { return Number.isSafeInteger(range?.classId) && range.classId > 0 && range.localStart === job?.localStart && range.localEnd === job?.localEnd && range.timezone === job?.timezone }
+function naturalRangeId(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }

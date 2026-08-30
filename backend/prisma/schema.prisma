@@ -3167,6 +3167,16 @@ model ClassTeachingReviewRefreshIntent {
   @@map("class_teaching_review_refresh_intents")
 }
 
+/// Private de-duplication receipt for late Evidence delivery. It intentionally
+/// stores no learner, roster, review, or Evidence payload.
+model ClassTeachingReviewRefreshEventInbox {
+  id        Int      @id @default(autoincrement())
+  eventId   String   @unique @map("event_id") @db.VarChar(200)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("class_teaching_review_refresh_event_inbox")
+}
+
 model ClassTeachingReview {
   id             Int                    @id @default(autoincrement())
   reviewRef      String                 @unique @map("review_ref") @db.VarChar(100)

@@ -30,3 +30,11 @@ export function getTeachingReviewDetail(classId: number, reviewRef: string, sign
 export function getTeachingReviewRevisions(classId: number, reviewRef: string, signal?: AbortSignal) {
   return request.get<unknown, { data: unknown }>(`/teacher/classes/${classId}/teaching-reviews/${reviewRef}/revisions`, { signal })
 }
+
+export function getTeachingReviewNotifications(signal?: AbortSignal) {
+  return request.get<unknown, { data: unknown }>('/teacher/teaching-review-notifications', { signal })
+}
+
+export function markTeachingReviewNotificationRead(notificationRef: string, signal?: AbortSignal) {
+  return request.patch<unknown, { data: unknown }>(`/teacher/teaching-review-notifications/${notificationRef}/read`, undefined, { signal })
+}
