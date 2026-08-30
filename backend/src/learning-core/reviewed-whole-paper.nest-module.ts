@@ -4,6 +4,7 @@ import { PrismaReviewedWholePaperManualRevisionStore } from './adapters/prisma/p
 import { PrismaReviewedWholePaperStore } from './adapters/prisma/prisma-reviewed-whole-paper-store'
 import { ReviewedWholePaperHandler } from './implementation/reviewed-whole-paper-handler'
 import { ReviewedWholePaperIntake } from './implementation/reviewed-whole-paper-intake'
+import { ReviewedWholePaperManualReviewHandler } from './implementation/reviewed-whole-paper-manual-review-handler'
 import { ContentSupplyNestModule } from './content/content-supply.nest-module'
 import { CONTENT_CATALOG, type ContentCatalog } from './content/public/v1'
 import { LearningAssetNestModule, PAPER_INTAKE_ASSET_OWNER } from './learning-asset/learning-asset.nest-module'
@@ -15,6 +16,7 @@ import type { PaperIntakeAssetOwner } from './learning-asset/paper-intake-asset-
   providers: [
     { provide: PrismaReviewedWholePaperStore, useFactory: (prisma: PrismaClient) => new PrismaReviewedWholePaperStore(prisma as any), inject: ['PRISMA'] },
     { provide: PrismaReviewedWholePaperManualRevisionStore, useFactory: (prisma: PrismaClient) => new PrismaReviewedWholePaperManualRevisionStore(prisma as any), inject: ['PRISMA'] },
+    { provide: ReviewedWholePaperManualReviewHandler, useFactory: (store: PrismaReviewedWholePaperManualRevisionStore) => new ReviewedWholePaperManualReviewHandler(store), inject: [PrismaReviewedWholePaperManualRevisionStore] },
     { provide: ReviewedWholePaperHandler, useFactory: (store: PrismaReviewedWholePaperStore) => new ReviewedWholePaperHandler(store), inject: [PrismaReviewedWholePaperStore] },
     {
       provide: ReviewedWholePaperIntake,
@@ -22,6 +24,6 @@ import type { PaperIntakeAssetOwner } from './learning-asset/paper-intake-asset-
       inject: [CONTENT_CATALOG, PAPER_INTAKE_ASSET_OWNER, ReviewedWholePaperHandler],
     },
   ],
-  exports: [ReviewedWholePaperHandler, ReviewedWholePaperIntake],
+  exports: [ReviewedWholePaperHandler, ReviewedWholePaperIntake, ReviewedWholePaperManualReviewHandler],
 })
 export class ReviewedWholePaperNestModule {}

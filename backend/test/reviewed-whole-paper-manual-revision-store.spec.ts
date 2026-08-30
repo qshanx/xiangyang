@@ -48,10 +48,20 @@ function fixture() {
 
 test('manual revision Store 以 attempt lock 的 source hash/version CAS 追加，并稳定重放', async () => {
   const { store, attempt, rows, source, observedGenerations, revision } = fixture()
+  await assert.rejects(
+    () => store.readSource({ attemptRef, privacyOwnerRef: 'teacher:1', sourceRevision: 0, sourceAttemptVersion: 2 }),
+    /来源已变化/,
+  )
+  await assert.rejects(
+    () => store.readSource({ attemptRef, privacyOwnerRef: 'teacher:1', sourceRevision: 0, sourceAttemptVersion: 4 }),
+    /来源已变化/,
+  )
+  assert.equal((await store.readSource({ attemptRef, privacyOwnerRef: 'teacher:1', sourceRevision: 0, sourceAttemptVersion: 3 })).inputHash, source.inputHash)
   assert.equal((await store.append({ privacyOwnerRef: 'teacher:1', revision })).replayed, false)
   assert.equal(attempt.attemptVersion, 4)
   assert.equal(rows.length, 1)
-  assert.deepEqual(observedGenerations, [2])
+  assert.equal((await store.readSource({ attemptRef, privacyOwnerRef: 'teacher:1', sourceRevision: 0, sourceAttemptVersion: 3 })).inputHash, source.inputHash)
+  assert.deepEqual(observedGenerations, [2, 2])
   assert.equal((await store.append({ privacyOwnerRef: 'teacher:1', revision })).replayed, true)
   assert.equal(rows.length, 1)
   const stale = createReviewedWholePaperManualRevision({ source, operations: [{ kind: 'edit', segmentRef: source.pages[0].segmentRefs[0], text: '已变化' }] })

@@ -26,6 +26,36 @@ type PrismaStore = Transaction & { $transaction<T>(work: (transaction: Transacti
 export class PrismaReviewedWholePaperManualRevisionStore implements ReviewedWholePaperManualRevisionStore {
   constructor(private readonly prisma: PrismaStore) {}
 
+  async readSource(input: Parameters<ReviewedWholePaperManualRevisionStore['readSource']>[0]) {
+    if (!Number.isSafeInteger(input.sourceRevision) || input.sourceRevision < 0
+      || !Number.isSafeInteger(input.sourceAttemptVersion) || input.sourceAttemptVersion < 1) {
+      throw new LearningCoreError('invalid_state', '整卷人工复核来源已变化，请重新读取')
+    }
+    return this.inAttemptTransaction(input.attemptRef, async (transaction, attempt) => {
+      const current = this.attempt(attempt)
+      this.assertOwnerAndState(current, input.privacyOwnerRef)
+      if (input.sourceRevision === 0) {
+        if (input.sourceAttemptVersion !== current.attemptVersion) {
+          const firstRevision = await transaction.reviewedWholePaperManualRevision.findFirst({
+            where: {
+              attemptId: attempt.id,
+              privacyOwnerRef: input.privacyOwnerRef,
+              sourceRevision: 0,
+              sourceAttemptVersion: input.sourceAttemptVersion,
+            },
+          })
+          if (!firstRevision) throw new LearningCoreError('invalid_state', '整卷人工复核来源已变化，请重新读取')
+        }
+        return this.ocrSource(transaction, current, input.sourceAttemptVersion)
+      }
+      const row = await transaction.reviewedWholePaperManualRevision.findFirst({
+        where: { attemptId: attempt.id, privacyOwnerRef: input.privacyOwnerRef, revision: input.sourceRevision },
+      })
+      if (!row) throw new LearningCoreError('invalid_state', '整卷人工复核来源已变化，请重新读取')
+      return createReviewedWholePaperManualSourceFromRevision(this.row(row, current))
+    })
+  }
+
   async append(input: Parameters<ReviewedWholePaperManualRevisionStore['append']>[0]): Promise<ReviewedWholePaperManualRevisionAppendResult> {
     const submitted = this.decode(input.revision)
     return this.inAttemptTransaction(submitted.attemptRef, async (transaction, attempt) => {
@@ -94,7 +124,7 @@ export class PrismaReviewedWholePaperManualRevisionStore implements ReviewedWhol
     }
   }
 
-  private async ocrSource(transaction: Transaction, attempt: ReviewedWholePaperAttemptState & { id: number }) {
+  private async ocrSource(transaction: Transaction, attempt: ReviewedWholePaperAttemptState & { id: number }, attemptVersion = attempt.attemptVersion) {
     const rows = await transaction.reviewedWholePaperOcrPageBlock.findMany({
       where: { attemptId: attempt.id, ocrGeneration: attempt.ocrGeneration }, orderBy: { pageNumber: 'asc' },
     })
@@ -105,7 +135,7 @@ export class PrismaReviewedWholePaperManualRevisionStore implements ReviewedWhol
     }))
     return createReviewedWholePaperManualSourceFromOcr({
       attemptRef: attempt.attemptRef, assetRef: attempt.assetRef, assetContentHash: attempt.assetContentHash,
-      attemptVersion: attempt.attemptVersion, blocks,
+      attemptVersion, blocks,
     })
   }
 
