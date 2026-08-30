@@ -131,7 +131,7 @@ export class PrismaLearnerInsightStore implements LearnerInsightStore {
   private async lockLearner(learnerId: number) {
     if (!this.store.$queryRaw) throw new Error('learner_insight_requires_learner_lock')
     await this.store.$queryRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(20260824, ${learnerId})`,
+      Prisma.sql`SELECT 1 AS "locked" FROM (SELECT pg_advisory_xact_lock(20260824::integer, ${learnerId}::integer)) AS "learner_lock"`,
     )
   }
 
