@@ -108,6 +108,28 @@ test('switching active role revalidates membership and replaces both credentials
   await assert.rejects(service.switchActiveRole(user.id, 'teacher'), UnauthorizedException)
 })
 
+test('a local three-role demo identity can log in and switch across student, parent, and teacher', async () => {
+  const threeRoleRows = [...roleRows, {
+    role: { name: 'teacher', permissions: [{ permission: { code: 'teacher.read' } }] },
+  }]
+  const service = new AuthService(createPrisma(threeRoleRows) as any, createJwtService() as any)
+
+  const login = await service.login({
+    username: user.username,
+    password: 'Test1234',
+    role: 'teacher',
+  } as any)
+  assert.equal(login.activeRole, 'teacher')
+  assert.deepEqual(login.availableRoles, ['student', 'parent', 'teacher'])
+  assert.deepEqual(login.permissions, ['teacher.read'])
+
+  for (const role of ['student', 'parent', 'teacher']) {
+    const switched = await service.switchActiveRole(user.id, role)
+    assert.equal(switched.activeRole, role)
+    assert.deepEqual(switched.availableRoles, ['student', 'parent', 'teacher'])
+  }
+})
+
 test('refresh rejects credentials whose bound role is no longer assigned', async () => {
   const service = new AuthService(createPrisma(roleRows.slice(0, 1)) as any, createJwtService() as any)
   const refreshToken = JSON.stringify({
