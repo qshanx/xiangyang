@@ -18,7 +18,7 @@
         </p>
         <div class="hero-cta">
           <router-link to="/student/courses" class="hero-btn-primary">▶ 继续今日闭环</router-link>
-          <router-link to="/student/practice" class="hero-btn-ghost">去练习</router-link>
+          <router-link to="/student/learn" class="hero-btn-ghost">去自主学习</router-link>
         </div>
       </div>
       <div class="score-card">
@@ -153,9 +153,9 @@
         <span class="quick-label">我的课程</span>
         <span class="quick-badge">{{ data.quickEntries.courses.count > 0 ? data.quickEntries.courses.count + '门' : data.quickEntries.courses.badge }}</span>
       </router-link>
-      <router-link to="/student/practice" class="quick-card">
+      <router-link to="/student/learn" class="quick-card">
         <span class="quick-icon quick-icon-practice"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
-        <span class="quick-label">练习中心</span>
+        <span class="quick-label">自主练习</span>
         <span class="quick-badge">{{ data.quickEntries.practice.badge }}</span>
       </router-link>
       <router-link to="/student/ai-teacher" class="quick-card">
