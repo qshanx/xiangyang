@@ -357,6 +357,7 @@ type SourceCitation = {
 ```ts
 interface LearningUnit {
   read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
+  read(query: TaskBoundTargetedPracticeQuery): Promise<TaskBoundTargetedPracticeProjection>
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
@@ -375,12 +376,15 @@ interface LearningUnit {
   execute(command: SubmitVariantPracticeCommand): Promise<VariantPracticeOutcome>
   execute(command: ExplainReasoningCommand): Promise<TeachbackOutcome>
   execute(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome>
+  execute(command: SubmitTaskBoundTargetedPracticeCommand): Promise<ReinforcementCycleOutcome | ReinforcementRecheckOutcome>
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
 }
 ```
+
+- `task_bound_targeted_practice` 只接受学生 actor、canonical `daily-task` 与追踪上下文；调用方不得提交 lesson、chapter、knowledge point、selection business key 或阶段。核心从当前学生的强化 practice/retest task、同 learner selection、canonical plan target 与 Evidence 因果链恢复首五题、等待复测、后三题、完成收口或已完成阶段。公开结果只含固定安全题面、opaque selection/source revision 和阶段，不含 grades、答案、解析、ORM ID；后三题读取和提交都重验 schedule 的第 3—7 天窗口。中断重试继续既有 Evidence 与 Intervention 单写任务完成，不创建第二状态 owner。
 
 - `prepare_paper_assessment` 只接受学生本人或经班级范围验证的教师，以及单个不超过 10MB 的 PDF/JPEG/PNG/WebP 私有上传引用和 SHA-256 内容哈希。原始字节不进入公开 Interface、LearningEvidence、画像、投影或 AI 网关。
 - 生产 OCR 目标固定为 `http://localhost:3090/ocr`，仅当 `OCR_SERVICE_URL` 精确匹配时启用；不跟随重定向，不发送原文件名，不记录正文，识别完成或失败后删除临时原文件。任何其他目标、目录逃逸、符号链接或超限内容均失败关闭。

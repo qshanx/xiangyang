@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { ReinforcementCycleHandler } from '../src/learning-core/implementation/reinforcement-cycle-handler'
 
 test('eight reviewed questions freeze; only the first five are exposed and submitted', async () => {
@@ -29,6 +29,6 @@ test('已有初始任务的 Intervention replay 会透传到五题周期投影',
     status: 'ready', selectionRef: 'question-selection:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', policyVersion: 'reviewed-question-selection.v1',
     items: [1, 2, 3, 4, 5, 6, 7, 8].map(id => ({ questionRef: `question:${id}`, snapshotRef: `question-snapshot:${id}:1`, snapshotHash: 'a'.repeat(64), chapterRef: 'chapter:4', primaryKnowledgePointRef: 'knowledge-point:8', sourceLabel: 'reviewed', type: 'choice', difficulty: 2, stem: `q${id}`, options: [] })),
   }) } as any, {} as any, {} as any, { dispatch: async () => ({ taskRef: 'daily-task:71', replayed: true }) } as any)
-  const projection = await handler.start({ actor: { actorId: 'student:2', role: 'student' }, context: { requestId: 'r', idempotencyKey: 'k', correlationId: 'c', occurredAt: '2026-08-31T10:00:00.000Z' }, lessonRef: 'lesson:3', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:8', selectionBusinessKey: 'plan-item:7' })
+  const projection = await handler.start({ type: 'start_reinforcement_cycle', actor: { actorId: 'student:2', role: 'student' }, context: { requestId: 'r', idempotencyKey: 'k', correlationId: 'c', occurredAt: '2026-08-31T10:00:00.000Z' }, lessonRef: 'lesson:3', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:8', selectionBusinessKey: 'plan-item:7' })
   assert.equal(projection.replayed, true)
 })

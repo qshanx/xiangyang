@@ -14,6 +14,8 @@ import { PrismaQuestionReviewOwner, PrismaQuestionSelectionGrader, PrismaQuestio
 import { PrismaQuestionAuthoringScopeGuard } from './adapters/prisma-question-authoring-scope-guard'
 import { PrismaQuestionAuthoringDraftStore } from './adapters/prisma-question-authoring-draft-store'
 import { QUESTION_SELECTION_GRADER } from './implementation/question-selection-grader'
+import { QUESTION_SELECTION_SNAPSHOT_READER } from './implementation/question-selection-snapshot-reader'
+import { PrismaQuestionSelectionSnapshotReader } from './adapters/prisma-question-selection-snapshot-reader'
 import { QUESTION_REVIEW_OWNER } from './implementation/question-review-owner'
 import { QUESTION_AUTHORING_OWNER, QuestionAuthoringOwner } from './implementation/question-authoring-owner'
 import { PAPER_QUESTION_SELECTION_OWNER } from './implementation/paper-question-selection-owner'
@@ -75,6 +77,7 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
     { provide: LEARNING_ROUND_QUESTION_SELECTION_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
     { provide: REVIEWED_WHOLE_PAPER_QUESTION_SNAPSHOT_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
     { provide: QUESTION_SELECTION_GRADER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSelectionGrader(prisma as any), inject: ['PRISMA'] },
+    { provide: QUESTION_SELECTION_SNAPSHOT_READER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSelectionSnapshotReader(prisma as any), inject: ['PRISMA'] },
     { provide: QUESTION_REVIEW_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionReviewOwner(new PrismaQuestionSupply(prisma as any)), inject: ['PRISMA'] },
     { provide: 'QUESTION_AUTHORING_SCOPE_GUARD', useFactory: (prisma: PrismaClient) => new PrismaQuestionAuthoringScopeGuard(prisma as any), inject: ['PRISMA'] },
     {
@@ -93,6 +96,6 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
     },
   ],
   // Nest-private teacher adapter dependency; it is deliberately absent from content/public/v1.
-  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY, PAPER_QUESTION_SELECTION_OWNER, LEARNING_ROUND_QUESTION_SELECTION_OWNER, REVIEWED_WHOLE_PAPER_QUESTION_SNAPSHOT_OWNER, QUESTION_SELECTION_GRADER, QUESTION_REVIEW_OWNER, QUESTION_AUTHORING_OWNER, LEARNING_ROUND_CONTENT],
+  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY, PAPER_QUESTION_SELECTION_OWNER, LEARNING_ROUND_QUESTION_SELECTION_OWNER, REVIEWED_WHOLE_PAPER_QUESTION_SNAPSHOT_OWNER, QUESTION_SELECTION_GRADER, QUESTION_SELECTION_SNAPSHOT_READER, QUESTION_REVIEW_OWNER, QUESTION_AUTHORING_OWNER, LEARNING_ROUND_CONTENT],
 })
 export class ContentSupplyNestModule {}
