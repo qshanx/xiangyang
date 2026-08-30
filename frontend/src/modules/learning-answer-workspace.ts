@@ -1,4 +1,8 @@
 export type LearningAnswerWorkspaceKind = 'micro_assessment' | 'correction' | 'variant_practice' | 'spaced_retest'
+export type TargetedPracticeWorkspaceKind = 'targeted_practice'
+export type LearningAnswerWorkspaceLocator =
+  | { workspaceKind: LearningAnswerWorkspaceKind; ownerRef: string }
+  | { workspaceKind: TargetedPracticeWorkspaceKind; ownerRef: string }
 
 export type LearningAnswerWorkspace = {
   locator: { workspaceKind: LearningAnswerWorkspaceKind; ownerRef: string }
@@ -11,6 +15,14 @@ export type LearningAnswerWorkspace = {
   >
 }
 
+export type TargetedPracticeWorkspace = {
+  locator: { workspaceKind: TargetedPracticeWorkspaceKind; ownerRef: string }
+  selectionRef: string
+  sourceRevision: string
+  stage: 'first_five' | 'awaiting_recheck' | 'last_three' | 'completion_recovery' | 'completed'
+  questions: ReadonlyArray<{ questionRef: string; type: string; stem: string; options: ReadonlyArray<{ label: string; content: string }> }>
+}
+
 export type LearningAnswerWorkspaceAnswer =
   | { ordinal: number; inputKind: 'single_choice' | 'boolean'; optionRef: string }
   | { ordinal: number; inputKind: 'multiple_choice'; optionRefs: string[] }
@@ -18,20 +30,57 @@ export type LearningAnswerWorkspaceAnswer =
 
 export const LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH = 2000
 
-/** Route params are navigation input only; a canonical round ref remains the only workspace identity. */
-export function decodeLearningAnswerWorkspaceLocator(value: unknown): LearningAnswerWorkspace['locator'] | null {
+/** Route params are navigation input only; each workspace accepts only its own canonical owner identity. */
+export function decodeLearningAnswerWorkspaceLocator(value: unknown): LearningAnswerWorkspaceLocator | null {
   const locator = record(value)
-  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || !isWorkspaceKind(locator.workspaceKind) || !ref(locator.ownerRef, 'learning-round')) return null
+  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef'])) return null
+  if (locator.workspaceKind === 'targeted_practice' && ref(locator.ownerRef, 'daily-task')) {
+    return { workspaceKind: locator.workspaceKind, ownerRef: locator.ownerRef }
+  }
+  if (!isWorkspaceKind(locator.workspaceKind) || !ref(locator.ownerRef, 'learning-round')) return null
   return { workspaceKind: locator.workspaceKind, ownerRef: locator.ownerRef }
 }
 
 /** Canonical routes fail closed; only the retired lesson-practice route may read its compatibility query. */
-export function resolveLearningAnswerWorkspaceLocator(input: { routeName: unknown; params: unknown; query: unknown }): LearningAnswerWorkspace['locator'] | null {
+export function resolveLearningAnswerWorkspaceLocator(input: { routeName: unknown; params: unknown; query: unknown }): LearningAnswerWorkspaceLocator | null {
   if (input.routeName === 'StudentLearningAnswerWorkspace') return decodeLearningAnswerWorkspaceLocator(input.params)
   if (input.routeName !== 'StudentLessonPractice') return null
   const query = record(input.query)
   if (!query || !isWorkspaceKind(query.workspaceKind) || !ref(query.roundRef, 'learning-round')) return null
   return { workspaceKind: query.workspaceKind, ownerRef: query.roundRef }
+}
+
+/** Task-bound reinforcement is a separate safe projection, not a round workspace. */
+export function decodeTargetedPracticeWorkspace(value: unknown): TargetedPracticeWorkspace {
+  const root = record(unwrap(value))
+  if (!root || !exact(root, ['view', 'taskRef', 'selectionRef', 'sourceRevision', 'stage', 'questions'])
+    || root.view !== 'task_bound_targeted_practice' || !ref(root.taskRef, 'daily-task')
+    || !opaque(root.selectionRef, 'question-selection') || !targetedPracticeRevision(root.sourceRevision)
+    || !isTargetedPracticeStage(root.stage) || !Array.isArray(root.questions)) throw invalid()
+  const expectedCount = root.stage === 'first_five' ? 5 : root.stage === 'last_three' ? 3 : 0
+  if (root.questions.length !== expectedCount) throw invalid()
+  const questions = root.questions.map(decodeTargetedPracticeQuestion)
+  if (new Set(questions.map(question => question.questionRef)).size !== questions.length) throw invalid()
+  return {
+    locator: { workspaceKind: 'targeted_practice', ownerRef: root.taskRef },
+    selectionRef: root.selectionRef,
+    sourceRevision: root.sourceRevision,
+    stage: root.stage,
+    questions,
+  }
+}
+
+export function targetedPracticeAnswers(workspace: TargetedPracticeWorkspace, values: Readonly<Record<string, string>>): Array<{ questionRef: string; answer: string }> {
+  if (workspace.stage !== 'first_five' && workspace.stage !== 'last_three') return []
+  return workspace.questions.map(question => {
+    const answer = values[question.questionRef]
+    if (!isTargetedChoiceType(question.type) || typeof answer !== 'string' || !question.options.some(option => option.label === answer)) throw invalid()
+    return { questionRef: question.questionRef, answer }
+  })
+}
+
+export function targetedPracticeSubmissionKey(workspace: Pick<TargetedPracticeWorkspace, 'locator' | 'sourceRevision'>): string {
+  return `targeted-practice-v1:${stableSubmissionDigest(`${workspace.locator.ownerRef}\u0000${workspace.sourceRevision}`)}`
 }
 
 export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWorkspace {
@@ -97,6 +146,22 @@ function decodeQuestion(value: unknown, ordinal: number): LearningAnswerWorkspac
   return { ordinal, inputKind: question.inputKind, prompt: question.prompt, options }
 }
 
+function decodeTargetedPracticeQuestion(value: unknown): TargetedPracticeWorkspace['questions'][number] {
+  const question = record(value)
+  if (!question || !exact(question, ['questionRef', 'type', 'stem', 'options'])
+    || !ref(question.questionRef, 'question') || !safeText(question.type, 80)
+    || !safeText(question.stem, 4000) || !Array.isArray(question.options)) throw invalid()
+  const options = question.options.map(value => {
+    const option = record(value)
+    if (!option || !exact(option, ['label', 'content']) || !safeText(option.label, 40) || !safeText(option.content, 1000)) throw invalid()
+    return { label: option.label, content: option.content }
+  })
+  if (new Set(options.map(option => option.label)).size !== options.length
+    || (isTargetedOptionType(question.type) && options.length < 2)
+    || (question.type === 'fill_blank' && options.length !== 0)) throw invalid()
+  return { questionRef: question.questionRef, type: question.type, stem: question.stem, options }
+}
+
 function decodeOptions(value: unknown) {
   if (!Array.isArray(value) || value.length < 2) throw invalid()
   const options = value.map(value => {
@@ -114,6 +179,17 @@ function exact(value: Record<string, unknown>, keys: readonly string[]) { const 
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
 function safeText(value: unknown, maxLength: number): value is string { return typeof value === 'string' && value.trim().length > 0 && Array.from(value).length <= maxLength }
 function isWorkspaceKind(value: unknown): value is LearningAnswerWorkspaceKind { return value === 'micro_assessment' || value === 'correction' || value === 'variant_practice' || value === 'spaced_retest' }
+function isTargetedPracticeStage(value: unknown): value is TargetedPracticeWorkspace['stage'] { return value === 'first_five' || value === 'awaiting_recheck' || value === 'last_three' || value === 'completion_recovery' || value === 'completed' }
+export function isTargetedChoiceType(value: string): boolean { return value === 'choice' || value === 'single_choice' || value === 'true_false' }
+function isTargetedOptionType(value: string): boolean { return isTargetedChoiceType(value) || value === 'multiple_choice' }
+function targetedPracticeRevision(value: unknown): value is string { return typeof value === 'string' && /^targeted-practice\.v1:[a-f0-9]{64}$/.test(value) }
+function stableSubmissionDigest(value: string) {
+  let hash = 0xcbf29ce484222325n
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash ^ BigInt(value.charCodeAt(index))) * 0x100000001b3n & 0xffffffffffffffffn
+  }
+  return hash.toString(16).padStart(16, '0')
+}
 function ref(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
 function opaque(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[a-f0-9]{40}$`).test(value) }
 function invalid(): never { throw new Error('learning_answer_workspace_invalid_response') }

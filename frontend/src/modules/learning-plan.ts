@@ -19,7 +19,7 @@ export type PlanItemTarget =
   | { kind: 'teacher_task'; taskRef: string }
   | { kind: 'spaced_retest'; taskRef: string; cycleRef: string; lessonRef: string }
   | { kind: 'course_lesson'; lessonRef: string }
-  | { kind: 'reinforcement_practice'; lessonRef: string; knowledgePointRef: string; questionRefs: readonly [string, string, string] }
+  | { kind: 'reinforcement_practice'; lessonRef: string; chapterRef: string; knowledgePointRef: string }
 
 export type PlanItemAction =
   | { kind: 'enter_task'; target: PlanItemTarget }
@@ -573,9 +573,6 @@ function isPlanItemTarget(value: unknown): value is PlanItemTarget {
   return value.kind === 'reinforcement_practice'
     && Object.keys(value).length === 4
     && isCanonicalRef(value.lessonRef, 'lesson')
+    && isCanonicalRef(value.chapterRef, 'chapter')
     && isCanonicalRef(value.knowledgePointRef, 'knowledge-point')
-    && Array.isArray(value.questionRefs)
-    && value.questionRefs.length === 3
-    && value.questionRefs.every(ref => isCanonicalRef(ref, 'question'))
-    && new Set(value.questionRefs).size === 3
 }

@@ -320,14 +320,7 @@ function enterPlanTarget(target: TodayPlanItem['action']['target'], planTaskRef?
   }
   if (target.kind === 'reinforcement_practice') {
     if (!planTaskRef) throw new Error('reinforcement_plan_task_missing')
-    const lessonId = target.lessonRef.replace(/^lesson:/, '')
-    router.push({
-      path: `/student/lesson/${lessonId}/practice`,
-      query: {
-        reinforcementTaskRef: planTaskRef,
-        reinforcementKnowledgePointRef: target.knowledgePointRef,
-      },
-    })
+    router.push({ path: `/student/answer-workspace/targeted_practice/${planTaskRef}` })
     return
   }
   if (target.kind === 'course_lesson') {

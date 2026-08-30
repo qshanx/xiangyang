@@ -19,7 +19,7 @@ const planItem = {
   priorityTier: 2,
   priorityReason: '复测到期或知识点仍需巩固',
   role: 'main',
-  action: { kind: 'commit_plan_item', target: { kind: 'reinforcement_practice', lessonRef: 'lesson:12', knowledgePointRef: 'knowledge-point:5', questionRefs: ['question:31', 'question:32', 'question:33'] } },
+  action: { kind: 'commit_plan_item', target: { kind: 'reinforcement_practice', lessonRef: 'lesson:12', chapterRef: 'chapter:4', knowledgePointRef: 'knowledge-point:5' } },
 }
 
 const taskItem = {
@@ -92,6 +92,11 @@ test('畸形响应一律拒绝，不进入视图', async () => {
     get: { ...todayPlanPayload, optionalItems: [{ ...taskItem, role: 'main' }] },
   }))
   await assert.rejects(optionalMain.readTodayPlan(), /learning_plan_invalid_response/)
+
+  const retiredReinforcementTarget = createLearningPlanHttpAdapter(httpStub({
+    get: { ...todayPlanPayload, mainItem: { ...planItem, action: { kind: 'commit_plan_item', target: { kind: 'reinforcement_practice', lessonRef: 'lesson:12', knowledgePointRef: 'knowledge-point:5', questionRefs: ['question:31', 'question:32', 'question:33'] } } } },
+  }))
+  await assert.rejects(retiredReinforcementTarget.readTodayPlan(), /learning_plan_invalid_response/)
 
   const badTarget = createLearningPlanHttpAdapter(httpStub({
     get: { ...todayPlanPayload, mainItem: {
