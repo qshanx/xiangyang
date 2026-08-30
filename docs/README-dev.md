@@ -86,7 +86,11 @@ npx ts-node --project prisma/tsconfig.json prisma/seed.ts
 # 3. 课程生成 Prompt 模板
 npx ts-node --project prisma/tsconfig.json prisma/seed-course-gen-prompts.ts
 
-# 4. 编译
+# 4. 本地 19:00 三角色演示（仅专用 demo 数据库，且需显式确认）
+# 该 seed 还会配置学生可选的本地 Ollama 模型；选择别名 ollama:gemma4:latest。
+npm run seed:demo-three-role
+
+# 5. 编译
 (cd backend && npm run build)
 (cd frontend && npm run build)
 ```
