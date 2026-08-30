@@ -417,7 +417,7 @@ export class PrismaContentCatalog implements ContentCatalog {
       revisionRef: `sha256:${document.fileHash}`,
       documentName: this.safeDocumentName(document.fileName),
       fileType: this.safeFileType(document.fileType),
-      bodyAvailability: 'unavailable',
+      bodyAvailability: 'available',
     }
   }
 

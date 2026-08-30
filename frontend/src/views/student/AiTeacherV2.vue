@@ -321,6 +321,7 @@ import 'katex/dist/katex.min.css'
 import PageHeader from '@/components/PageHeader.vue'
 import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
 import { extractMathExpressions, restoreMathExpressions } from '@/utils/mathMarkdown'
+import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 
 const API_BASE = '/api/student-v2'
 const router = useRouter()
@@ -537,6 +538,7 @@ const sourceFrameUrl = computed(() => {
 })
 
 function releaseSourceBlob() {
+  if (sourceFileUrl.value) URL.revokeObjectURL(sourceFileUrl.value)
   sourceFileUrl.value = ''
 }
 
@@ -557,18 +559,20 @@ async function openSource(source: SourceCitationV2) {
   sourcePreviewContent.value = source.snippet || ''
   releaseSourceBlob()
   try {
-    const hashQuery = source.fileHash ? `?fileHash=${encodeURIComponent(source.fileHash)}` : ''
-    const previewPromise = source.chunkId > 0
-      ? authFetch(`/api/student/sources/${source.documentId}/chunks/${source.chunkId}${hashQuery}`)
-      : Promise.resolve({ content: source.snippet || '' })
+    const documentRef = `document:${source.documentId}`
+    const revisionRef = `sha256:${source.fileHash}`
+    const previewPromise = learningMaterialsHttpAdapter.preview(
+      documentRef,
+      source.chunkId > 0 ? `chunk:${source.chunkId}` : undefined,
+      revisionRef,
+    )
     const filePromise = source.fileType.toLowerCase() === 'pdf'
-      ? authFetch(`/api/student/sources/${source.documentId}/access-url${hashQuery}`)
+      ? learningMaterialsHttpAdapter.file(documentRef, revisionRef)
       : Promise.resolve(null)
     const [preview, fileAccess] = await Promise.all([previewPromise, filePromise])
-    sourcePreviewContent.value = preview?.content || preview?.source?.snippet || source.snippet || ''
+    sourcePreviewContent.value = preview.content || source.snippet || ''
     if (fileAccess) {
-      if (!fileAccess.url) throw new Error('原文件读取失败')
-      sourceFileUrl.value = fileAccess.url
+      sourceFileUrl.value = URL.createObjectURL(fileAccess)
     }
   } catch (error: any) {
     console.warn('[V2] 来源打开失败:', error)
