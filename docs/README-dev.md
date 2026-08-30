@@ -95,6 +95,21 @@ npm run seed:demo-three-role
 # 2. 切换为学生角色，打开 /student/collaboration-reminders，点击“马上开始”。
 # 3. 切回教师角色，点击“查看回执”，确认学生回执已显示。
 
+# 19:00 教师任务闭环（仅专用 demo 后端进程，不写回 backend/.env）
+# seed 已创建“19:00 演示数学课程 / 加法基础 / 两位数加法”的正式可发布范围。
+# 下列随机值仅用于本地演示环境变量，不是账号或第三方凭据。
+export COLLABORATION_REMINDER_CURSOR_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
+export TEACHER_ASSIGNABLE_CONTENT_MODE=enabled
+export TEACHER_ASSIGNABLE_CONTENT_CURSOR_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
+export TEACHER_INTERVENTION_V2_MODE=enabled
+export TEACHER_TASK_BATCH_WORKLIST_V2_MODE=enabled
+export DEMO_TEACHER_TASK_CURSOR_KEY="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
+export TEACHER_TASK_BATCH_WORKLIST_CURSOR_KEYS="demo:${DEMO_TEACHER_TASK_CURSOR_KEY}"
+
+# 1. 以教师角色打开 /teacher/tasks，选择“19:00 三角色演示班”。
+# 2. 点击“发布任务”，选择“19:00 演示数学课程 / 加法基础”及“两位数加法”，发布给整班。
+# 3. 切换学生角色，在今日任务完成新任务；切回 /teacher/tasks，确认任务卡的“执行”显示已完成 1 人。
+
 # 5. 编译
 (cd backend && npm run build)
 (cd frontend && npm run build)

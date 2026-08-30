@@ -6,6 +6,7 @@
  */
 import { PrismaClient } from '@prisma/client'
 import * as bcrypt from 'bcryptjs'
+import { createHash, randomUUID } from 'node:crypto'
 import { encrypt } from '../src/common/crypto.util'
 import { PrismaGuardianRelationChanges } from '../src/learning-core/access/adapters/prisma/prisma-guardian-relation-changes'
 
@@ -24,6 +25,10 @@ const DEMO_MODEL_ALIAS = 'ollama:gemma4:latest'
 const DEMO_KNOWLEDGE_BASE_NAME = '19:00 演示数学知识库'
 const DEMO_DOCUMENT_HASH = '15a998d88b7352ffb95a7f601d78e21dc14a04ac965104dce5dc9f4bc2b97284'
 const DEMO_CHUNK_CONTENT = '加法基础：2+3=5'
+const DEMO_COURSE_NAME = '19:00 演示数学课程'
+const DEMO_LESSON_TITLE = '加法基础'
+const DEMO_KNOWLEDGE_POINT_NAME = '两位数加法'
+const DEMO_PROJECT_NAME = '19:00 三角色演示项目'
 
 const prisma = new PrismaClient()
 
@@ -226,6 +231,15 @@ async function main() {
     }),
   ])
 
+  const demoCourse = await ensureDemoCourseScope({
+    userId: user.id,
+    gradeId: grade.id,
+    subjectId: subject.id,
+    knowledgeBaseId: demoKnowledgeBase.id,
+    documentId: demoDocument.id,
+    classId: demoClass.id,
+  })
+
   const demoTask = await prisma.studyTasksDaily.upsert({
     where: {
       userId_taskDate_sourceType_sourceId: {
@@ -283,9 +297,108 @@ async function main() {
     : prisma.aiModel.create({ data: demoModelData }))
 
   console.log([
-    `Demo ready: student=${DEMO_USERNAME} / ${DEMO_PASSWORD}; parent=${DEMO_PARENT_USERNAME} / ${DEMO_PARENT_PASSWORD}; studentId=${user.id} taskId=${demoTask.id} modelAlias=${DEMO_MODEL_ALIAS}`,
+    `Demo ready: student=${DEMO_USERNAME} / ${DEMO_PASSWORD}; parent=${DEMO_PARENT_USERNAME} / ${DEMO_PARENT_PASSWORD}; studentId=${user.id} taskId=${demoTask.id} bindingRef=${demoCourse.bindingRef} modelAlias=${DEMO_MODEL_ALIAS}`,
     `Teacher → Student → Teacher: open /teacher/collaboration-reminders, send a start reminder to studentId=${user.id}, taskId=${demoTask.id}; switch to /student/collaboration-reminders and reply “马上开始”; then return to the teacher page and select “查看回执”.`,
   ].join('\n'))
+}
+
+async function ensureDemoCourseScope(input: {
+  userId: number
+  gradeId: number
+  subjectId: number
+  knowledgeBaseId: number
+  documentId: number
+  classId: number
+}) {
+  const courseData = { gradeId: input.gradeId, subjectId: input.subjectId, status: 1, description: '本地 19:00 三角色教师任务演示课程。' }
+  const existingCourse = await prisma.course.findFirst({ where: { name: DEMO_COURSE_NAME, gradeId: input.gradeId, subjectId: input.subjectId } })
+  const course = existingCourse
+    ? await prisma.course.update({ where: { id: existingCourse.id }, data: courseData })
+    : await prisma.course.create({ data: { name: DEMO_COURSE_NAME, ...courseData } })
+
+  const lessonData = { courseId: course.id, gradeId: input.gradeId, subjectId: input.subjectId, title: DEMO_LESSON_TITLE, type: 'lesson', sortOrder: 1, content: DEMO_CHUNK_CONTENT }
+  const existingLesson = await prisma.chapter.findFirst({ where: { courseId: course.id, title: DEMO_LESSON_TITLE, type: 'lesson' } })
+  const lesson = existingLesson
+    ? await prisma.chapter.update({ where: { id: existingLesson.id }, data: lessonData })
+    : await prisma.chapter.create({ data: lessonData })
+
+  const existingKnowledgePoint = await prisma.knowledgePoint.findFirst({ where: { chapterId: lesson.id, name: DEMO_KNOWLEDGE_POINT_NAME } })
+  await (existingKnowledgePoint
+    ? prisma.knowledgePoint.update({ where: { id: existingKnowledgePoint.id }, data: { description: '掌握 2+3=5 的加法基础。', difficulty: 1, sortOrder: 1 } })
+    : prisma.knowledgePoint.create({ data: { chapterId: lesson.id, name: DEMO_KNOWLEDGE_POINT_NAME, description: '掌握 2+3=5 的加法基础。', difficulty: 1, sortOrder: 1 } }))
+
+  const versionRef = `document-version:${input.documentId}:1`
+  const versionData = {
+    documentId: input.documentId,
+    generation: 1,
+    idempotencyKey: `demo-1900-document-version:${input.documentId}`,
+    canonicalInputFingerprint: demoScopeHash(`document-version-input:${input.documentId}`),
+    attemptTokenHash: demoScopeHash(`document-version-attempt:${input.documentId}`),
+    documentKind: 'textbook',
+    retrievalMode: 'lexical',
+    versionPolicyFingerprint: demoScopeHash('document-version-policy:demo-1900'),
+    status: 'ready',
+    sourceFileNameSnapshot: '19-00-demo-math.txt',
+    sourceFileType: 'text/plain',
+    sourceFileSizeBytes: 20,
+    sourceFileHash: DEMO_DOCUMENT_HASH,
+    createdById: input.userId,
+    readyAt: DEMO_TASK_DATE,
+  }
+  const existingVersion = await prisma.knowledgeDocumentVersion.findUnique({ where: { versionRef } })
+  if (existingVersion && existingVersion.documentId !== input.documentId) throw new Error('demo_seed_document_version_conflict')
+  const documentVersion = existingVersion
+    ? await prisma.knowledgeDocumentVersion.update({ where: { id: existingVersion.id }, data: versionData })
+    : await prisma.knowledgeDocumentVersion.create({ data: { versionRef, ...versionData } })
+
+  const scopeFingerprint = demoScopeHash(`course-content-scope:${lesson.id}:${documentVersion.versionRef}`)
+  const existingBinding = await prisma.courseContentScopeBinding.findFirst({ where: { scopeFingerprint, generation: 1 } })
+  const bindingData = {
+    lessonId: lesson.id,
+    documentVersionId: documentVersion.id,
+    outlineVersionId: null,
+    sectionVersionId: null,
+    scopeFingerprint,
+    generation: 1,
+    status: 'active',
+    createdById: input.userId,
+    retiredById: null,
+    retiredAt: null,
+    retireReason: null,
+  }
+  const binding = existingBinding
+    ? await prisma.courseContentScopeBinding.update({ where: { id: existingBinding.id }, data: bindingData })
+    : await prisma.courseContentScopeBinding.create({ data: { bindingRef: `course-content-binding:${randomUUID()}`, ...bindingData } })
+
+  const projectData = { description: '本地 19:00 三角色教师任务演示项目。', gradeId: input.gradeId, subjectId: input.subjectId, status: 1, createdById: input.userId }
+  const existingProject = await prisma.project.findFirst({ where: { name: DEMO_PROJECT_NAME, createdById: input.userId } })
+  const project = existingProject
+    ? await prisma.project.update({ where: { id: existingProject.id }, data: projectData })
+    : await prisma.project.create({ data: { name: DEMO_PROJECT_NAME, ...projectData } })
+
+  await Promise.all([
+    prisma.projectCourse.upsert({
+      where: { projectId_courseId: { projectId: project.id, courseId: course.id } },
+      update: { sortOrder: 1 },
+      create: { projectId: project.id, courseId: course.id, sortOrder: 1 },
+    }),
+    prisma.projectKnowledgeBase.upsert({
+      where: { projectId_knowledgeBaseId: { projectId: project.id, knowledgeBaseId: input.knowledgeBaseId } },
+      update: { isPrimary: 1 },
+      create: { projectId: project.id, knowledgeBaseId: input.knowledgeBaseId, isPrimary: 1 },
+    }),
+    prisma.projectClass.upsert({
+      where: { projectId_classId: { projectId: project.id, classId: input.classId } },
+      update: { status: 1 },
+      create: { projectId: project.id, classId: input.classId, status: 1 },
+    }),
+  ])
+
+  return { bindingRef: binding.bindingRef }
+}
+
+function demoScopeHash(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
 }
 
 async function activateDemoGuardianRelation(parentId: number, studentId: number): Promise<void> {
