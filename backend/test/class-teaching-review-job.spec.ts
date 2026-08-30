@@ -64,7 +64,7 @@ test('system class-review jobs revalidate the dispatch roster before reading inp
     { async capture() { learnerReads += 1; return { schemaVersion: 1 as const, rosterRevision: roster.rosterRevision, sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
     { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, effectAtClose: emptyEffectAtClose, snapshotVersion: 'e'.repeat(64) } } },
     store,
-    { async revalidateSystemEligibleClassRoster(input: any) { eligibilityReads += 1; assert.deepEqual(input, { classRef: 'class:9', context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } }); return { ...roster, auditRef: 'system-roster-eligibility:1' } },
+    { async revalidateSystemEligibleClassRoster(input: any) { eligibilityReads += 1; assert.deepEqual(input, { classRef: 'class:9', context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } }); return { ...roster, auditRef: 'system-roster-eligibility:1' } } },
   )
   const job = await handler.dispatchAutomatic({ classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-05' }, roster, context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } })
   await handler.process(job.jobRef)
@@ -211,7 +211,8 @@ test('class review migration keeps additive identity FKs and state constraints',
 test('Prisma review leases own their clock inside each transaction', () => {
   const source = readFileSync('src/learning-core/periodic-summary/adapters/prisma-class-teaching-review-job-store.ts', 'utf8')
   assert.match(source, /SELECT transaction_timestamp\(\) AS now/)
-  assert.match(source, /status: 'pending', OR: \[\{ nextAttemptAt: null \}, \{ nextAttemptAt: \{ lte: now \} \}\]/)
+  assert.match(source, /status: 'pending', nextAttemptAt: \{ lte: now \}/)
+  assert.doesNotMatch(source, /nextAttemptAt: null/)
   assert.match(source, /async claim\(input: \{ jobRef: string; owner: string \}\)/)
   assert.match(source, /async renew\(jobValue: ClassTeachingReviewJob\)/)
   assert.match(source, /async saveCheckpoint\(jobValue: ClassTeachingReviewJob, checkpoint: ClassTeachingReviewCheckpoint\)/)
