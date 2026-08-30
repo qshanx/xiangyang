@@ -30,6 +30,14 @@
         </div>
       </template>
 
+      <template v-else-if="isQualityReviewer">
+        <div class="nav-section">
+          <a class="nav-item" :class="{ 'router-link-active': isActive('/quality-review') }" @click="goTo('/quality-review')">
+            <span class="nav-icon">🔎</span><span class="nav-label">AI 回答质量复核</span>
+          </a>
+        </div>
+      </template>
+
       <template v-else-if="isManagementWorkspace">
         <div class="nav-section">
           <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/management') }" @click="goTo('/teacher/management')">
@@ -106,12 +114,14 @@ const router = useRouter()
 const { navigateTo } = useNavigationReset()
 
 const isTeachingWorkspace = computed(() => authStore.activeRole === 'teacher')
+const isQualityReviewer = computed(() => authStore.activeRole === 'admin_quality_reviewer')
 const isManagementWorkspace = computed(() => managementRoles.has(authStore.activeRole))
-const workspaceLabel = computed(() => teacherWorkspaceV2Enabled && isManagementWorkspace.value ? '管理工作区' : '教师端 · 班级教学')
+const workspaceLabel = computed(() => isQualityReviewer.value ? '质量复核' : teacherWorkspaceV2Enabled && isManagementWorkspace.value ? '管理工作区' : '教师端 · 班级教学')
 const userDisplayName = computed(() => {
   if (authStore.activeRole === 'admin_super') return '超级管理员'
   if (authStore.activeRole === 'admin_authorized') return '授权管理员'
   if (authStore.activeRole === 'admin_regular') return '普通管理员'
+  if (authStore.activeRole === 'admin_quality_reviewer') return '质量审核员'
   return '老师'
 })
 

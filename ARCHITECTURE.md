@@ -4,6 +4,8 @@
 
 ## 1. 架构摘要
 
+质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
+
 reviewed-confirm 在 claim 后把原始追踪上下文、不可变 selection/grading snapshot 的恢复收据、可信服务器时钟签发的 grace/retryAt 与 lease 私有地写入同一 `PaperAssessmentAttempt` JSON。HTTP 微测成功后先以 CAS 记录 `micro_assessment_committed` 的安全 outcome hash/ref，再最终化；运行时私有 Pump 不会在 `validated`/pre-commit 阶段调用微测或写 Evidence，而是只用私有幂等 receipt reader 查验已存在的 `paper-assessment-reviewed:<attemptRef>` 事实：有回执才提交该 phase 并最终化，无回执则安全释放回 selection-ready 等学生重试。所有 lease 的续租、释放、退避、终态与最终化都要求可信 `now < leaseUntil`；永久领域错误直接 terminal failed，只有依赖/lease 异常退避，最多三次。学生现有 `paper_assessment` 读侧仅在 `private, no-store` 响应投影最小 recovery state/retryAt，不返回 worker、内部错误、selection 或 grading 引用。
 
 `CollaborationReminder` 是独立深 Module，拥有协作提醒、固定回执、幂等、CAS 与私密/安全读模型；不复用 `LearningReminder`、Intervention、统一通知或角色 HTTP。根 `learning-core/public/v1` 只导出 `COLLABORATION_REMINDER` 与窄 Interface。发送在 Prisma 单事务内重新证明当前有效 guardian/shared-self 或当前班主任（学科教师、助教拒绝），并重验 canonical `StudyTasksDaily` 归属后写入；提醒正文仅进学生 inbox 与同 senderKind 的发送者 outbox。协作时间线是独立白名单 DTO，仅含类型、时间、受限 task destination 和固定回执，绝不含内部 ref、正文或学习私密数据。四个视图 cursor 为绑定 actor/role/learner/view 的 AES-GCM+HMAC 私有 token，未配置 `COLLABORATION_REMINDER_CURSOR_SECRET` 即失败关闭。Schema/migration 已加入，但尚未执行真实 migration/PG 或前端验收。

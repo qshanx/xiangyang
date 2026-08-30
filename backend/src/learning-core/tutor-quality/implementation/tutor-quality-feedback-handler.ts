@@ -1,4 +1,5 @@
 import { LearningCoreError } from '../../public/v1/errors'
+import { createHash } from 'node:crypto'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { TutorAnswerIdentityOwner } from '../../implementation/tutor-answer-identity-owner'
 import type { LearningAccessContext } from '../../access/public/v1/learning-access.interface'
@@ -29,7 +30,7 @@ export type TutorQualityFeedbackStore = {
   }): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>>
   listPending(input: { reviewerId: number; requestId: string; limit: number }): Promise<PendingTutorQualityFeedback[]>
   getPending(input: { reviewerId: number; requestId: string; feedbackRef: string }): Promise<PendingTutorQualityFeedback>
-  review(input: { reviewerId: number; requestId: string; feedbackRef: string; revisionRef: string; decision: 'accepted' | 'dismissed'; expectedStateVersion: number }): Promise<TutorQualityFeedbackReviewOutcome>
+  review(input: { reviewerId: number; requestId: string; idempotencyKey: string; fingerprint: string; feedbackRef: string; revisionRef: string; decision: 'accepted' | 'dismissed'; expectedStateVersion: number }): Promise<TutorQualityFeedbackReviewOutcome>
 }
 
 export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
@@ -82,7 +83,8 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
       || !Number.isSafeInteger(command.expectedStateVersion) || command.expectedStateVersion < 1) {
       throw new LearningCoreError('invalid_command', '质量复核决定无效')
     }
-    return this.store.review({ reviewerId, requestId: command.context.requestId, feedbackRef: command.feedbackRef, revisionRef: command.revisionRef, decision: command.decision, expectedStateVersion: command.expectedStateVersion })
+    if (!this.hasValidContext(command.context)) throw new LearningCoreError('invalid_command', '质量复核幂等键无效')
+    return this.store.review({ reviewerId, requestId: command.context.requestId, idempotencyKey: command.context.idempotencyKey, fingerprint: this.reviewFingerprint(command), feedbackRef: command.feedbackRef, revisionRef: command.revisionRef, decision: command.decision, expectedStateVersion: command.expectedStateVersion })
   }
 
   private requireReviewActor(command: ListPendingTutorQualityFeedbackQuery | ReviewTutorQualityFeedbackCommand): number {
@@ -121,6 +123,10 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
     return typeof context?.requestId === 'string' && context.requestId.trim().length > 0
       && typeof context.correlationId === 'string' && context.correlationId.trim().length > 0
       && typeof context.occurredAt === 'string' && Number.isFinite(Date.parse(context.occurredAt))
+  }
+
+  private reviewFingerprint(command: ReviewTutorQualityFeedbackCommand): string {
+    return createHash('sha256').update(JSON.stringify([command.actor.actorId, command.feedbackRef, command.revisionRef, command.decision, command.expectedStateVersion])).digest('hex')
   }
 
   private hasOptionalText(value: unknown, maxLength: number): boolean {

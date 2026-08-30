@@ -36,7 +36,7 @@ const categoryLabel = (value: string) => ({ ANSWER_INCORRECT: '回答不正确',
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
 async function load() {
   loading.value = true
-  try { const response: any = await request.get('/knowledge-admin/tutor-feedback'); items.value = response.items || response.data?.items || [] }
+  try { items.value = decodeFeedbackItems(await request.get<unknown>('/knowledge-admin/tutor-feedback')) }
   catch { ElMessage.error('暂时无法读取待复核反馈') }
   finally { loading.value = false }
 }
@@ -48,6 +48,38 @@ async function review(item: Feedback, decision: 'accepted' | 'dismissed') {
   } catch { ElMessage.error('复核未保存，请刷新后重试') }
 }
 onMounted(load)
+
+function decodeFeedbackItems(value: unknown): Feedback[] {
+  const body = unwrapResponse(value)
+  if (!isRecord(body) || !Array.isArray(body.items)) throw new Error('invalid_tutor_feedback_response')
+  return body.items.map(decodeFeedback)
+}
+
+function unwrapResponse(value: unknown): unknown {
+  if (!isRecord(value)) return value
+  return isRecord(value.data) ? value.data : value
+}
+
+function decodeFeedback(value: unknown): Feedback {
+  if (!isRecord(value)
+    || !isFeedbackRef(value.feedbackRef)
+    || !isRevisionRef(value.revisionRef)
+    || typeof value.category !== 'string'
+    || !optionalString(value.detail)
+    || !optionalString(value.correction)
+    || typeof value.questionSnapshot !== 'string'
+    || typeof value.answerSnapshot !== 'string'
+    || typeof value.hasAttachment !== 'boolean'
+    || typeof value.submittedAt !== 'string' || !Number.isFinite(Date.parse(value.submittedAt))
+    || !positiveInteger(value.stateVersion)) throw new Error('invalid_tutor_feedback_item')
+  return { feedbackRef: value.feedbackRef, revisionRef: value.revisionRef, category: value.category, detail: value.detail, correction: value.correction, questionSnapshot: value.questionSnapshot, answerSnapshot: value.answerSnapshot, hasAttachment: value.hasAttachment, submittedAt: value.submittedAt, stateVersion: value.stateVersion }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
+function optionalString(value: unknown): value is string | null { return value === null || typeof value === 'string' }
+function positiveInteger(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
+function isFeedbackRef(value: unknown): value is string { return typeof value === 'string' && /^tutor-quality-feedback:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }
+function isRevisionRef(value: unknown): value is string { return typeof value === 'string' && /^tutor-quality-feedback-revision:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }
 </script>
 
 <style scoped>

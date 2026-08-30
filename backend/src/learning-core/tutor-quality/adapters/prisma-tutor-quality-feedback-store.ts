@@ -48,6 +48,10 @@ type TutorQualityPrismaStore = {
     findMany(args: unknown): Promise<CanonicalReviewRow[]>
     updateMany(args: unknown): Promise<{ count: number }>
   }
+  tutorResponseFeedbackReviewReceipt: {
+    findUnique(args: unknown): Promise<null | ReviewReceipt>
+    create(args: unknown): Promise<ReviewReceipt>
+  }
   tutorResponseFeedbackRevision: { create(args: unknown): Promise<unknown>; findFirst(args: unknown): Promise<null | { publicId: string }> }
   user: { findUnique(args: unknown): Promise<null | { id: number; status: number; roles: Array<{ role: { name: string; permissions: Array<{ permission: { code: string } }> } }> }> }
   auditLog: { create(args: unknown): Promise<unknown> }
@@ -70,6 +74,18 @@ type CanonicalReviewRow = CanonicalFeedbackRow & {
     questionSnapshot: string | null; answerSnapshot: string | null; sourcesSnapshot: unknown
     hasAttachment: boolean; questionTruncated: boolean; answerTruncated: boolean; sourcesTruncated: boolean; submittedAt: Date
   }
+}
+
+type ReviewReceipt = {
+  reviewerId: number
+  idempotencyKey: string
+  requestFingerprint: string
+  feedbackId: number
+  revisionPublicId: string
+  decision: string
+  reviewStatus: string
+  stateVersion: number
+  reviewedAt: Date
 }
 
 /** The V2 legacy tables remain private implementation detail of the feedback owner. */
@@ -106,17 +122,29 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
     })
   }
 
-  async review(input: { reviewerId: number; requestId: string; feedbackRef: string; revisionRef: string; decision: 'accepted' | 'dismissed'; expectedStateVersion: number }): Promise<TutorQualityFeedbackReviewOutcome> {
+  async review(input: { reviewerId: number; requestId: string; idempotencyKey: string; fingerprint: string; feedbackRef: string; revisionRef: string; decision: 'accepted' | 'dismissed'; expectedStateVersion: number }): Promise<TutorQualityFeedbackReviewOutcome> {
     return this.prisma.$transaction(async tx => {
       await this.requireReviewerAndAudit(tx, input.reviewerId, 'tutor_feedback_review_decide', input.requestId, { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, decision: input.decision })
+      const prior = await tx.tutorResponseFeedbackReviewReceipt.findUnique({ where: { reviewerId_idempotencyKey: { reviewerId: input.reviewerId, idempotencyKey: input.idempotencyKey } } })
+      if (prior) return this.replayReviewReceipt(prior, input)
       const feedbackId = input.feedbackRef.slice('tutor-quality-feedback:'.length)
       const revisionId = input.revisionRef.slice('tutor-quality-feedback-revision:'.length)
       const revision = await tx.tutorResponseFeedbackRevision.findFirst({ where: { publicId: revisionId, feedback: { publicId: feedbackId } }, select: { publicId: true } })
       if (!revision) throw new LearningCoreError('not_found', '待复核反馈不存在')
-      const updated = await tx.tutorResponseFeedback.updateMany({ where: { publicId: feedbackId, reviewStatus: 'pending', stateVersion: input.expectedStateVersion, currentRevision: { publicId: revisionId }, answerIdentity: { availability: 'active' } }, data: { reviewStatus: input.decision, stateVersion: { increment: 1 } } })
+      const feedback = await tx.tutorResponseFeedback.findFirst({ where: { publicId: feedbackId, reviewStatus: 'pending', stateVersion: input.expectedStateVersion, currentRevision: { publicId: revisionId }, answerIdentity: { availability: 'active' } }, select: { id: true } })
+      if (!feedback) throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
+      const reviewedAt = new Date()
+      const reviewStatus = input.decision === 'accepted' ? 'ACCEPTED' : 'DISMISSED'
+      await tx.tutorResponseFeedbackReviewReceipt.create({ data: { reviewerId: input.reviewerId, feedbackId: feedback.id, idempotencyKey: input.idempotencyKey, requestFingerprint: input.fingerprint, revisionPublicId: revisionId, decision: input.decision, reviewStatus, stateVersion: input.expectedStateVersion + 1, reviewedAt } })
+      const updated = await tx.tutorResponseFeedback.updateMany({ where: { id: feedback.id, reviewStatus: 'pending', stateVersion: input.expectedStateVersion }, data: { reviewStatus: input.decision, reviewedById: input.reviewerId, reviewDecision: input.decision, reviewedAt, stateVersion: { increment: 1 } } })
       if (updated.count !== 1) throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
-      return { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, reviewStatus: input.decision === 'accepted' ? 'ACCEPTED' : 'DISMISSED', stateVersion: input.expectedStateVersion + 1, reviewedAt: new Date().toISOString() }
+      return { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, reviewStatus: reviewStatus as TutorQualityFeedbackReviewOutcome['reviewStatus'], stateVersion: input.expectedStateVersion + 1, reviewedAt: reviewedAt.toISOString() }
     })
+  }
+
+  private replayReviewReceipt(receipt: ReviewReceipt, input: { reviewerId: number; idempotencyKey: string; fingerprint: string; feedbackRef: string; revisionRef: string }): TutorQualityFeedbackReviewOutcome {
+    if (receipt.requestFingerprint !== input.fingerprint) throw new LearningCoreError('idempotency_conflict', '质量复核幂等键与已有决定冲突')
+    return { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, reviewStatus: receipt.reviewStatus as TutorQualityFeedbackReviewOutcome['reviewStatus'], stateVersion: receipt.stateVersion, reviewedAt: receipt.reviewedAt.toISOString() }
   }
 
   private async submitV2(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {

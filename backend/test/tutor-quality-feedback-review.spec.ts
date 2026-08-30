@@ -34,7 +34,7 @@ test('非精确质量审核角色不能读取或改变 pending 状态', async ()
     tutorResponseFeedbackRevision: { findFirst: async () => ({ publicId: revisionId }) },
   }
   await assert.rejects(
-    new PrismaTutorQualityFeedbackStore(prisma).review({ reviewerId: 7, requestId: 'request-1', feedbackRef: `tutor-quality-feedback:${publicId}`, revisionRef: `tutor-quality-feedback-revision:${revisionId}`, decision: 'accepted', expectedStateVersion: 4 }),
+    new PrismaTutorQualityFeedbackStore(prisma).review({ reviewerId: 7, requestId: 'request-1', idempotencyKey: 'review-1', fingerprint: 'a'.repeat(64), feedbackRef: `tutor-quality-feedback:${publicId}`, revisionRef: `tutor-quality-feedback-revision:${revisionId}`, decision: 'accepted', expectedStateVersion: 4 }),
     { name: 'LearningCoreError', code: 'forbidden' },
   )
   assert.equal(writeCalled, false)
@@ -47,10 +47,30 @@ test('质量审核员可按当前 revision 和 stateVersion 关闭待复核反�
     user: { findUnique: async () => ({ id: 7, status: 1, roles: [{ role: { name: 'admin_quality_reviewer', permissions: [{ permission: { code: 'tutor_feedback:review' } }] } }] }) },
     auditLog: { create: async () => undefined },
     tutorResponseFeedbackRevision: { findFirst: async () => ({ publicId: revisionId }) },
-    tutorResponseFeedback: { updateMany: async (input: any) => { updateInput = input; return { count: 1 } } },
+    tutorResponseFeedback: { findFirst: async () => ({ id: 3 }), updateMany: async (input: any) => { updateInput = input; return { count: 1 } } },
+    tutorResponseFeedbackReviewReceipt: { findUnique: async () => null, create: async () => ({ reviewerId: 7, idempotencyKey: 'review-1', requestFingerprint: 'a'.repeat(64), feedbackId: 3, revisionPublicId: revisionId, decision: 'dismissed', reviewStatus: 'DISMISSED', stateVersion: 5, reviewedAt: new Date('2026-08-30T00:00:00.000Z') }) },
   }
-  const outcome = await new PrismaTutorQualityFeedbackStore(prisma).review({ reviewerId: 7, requestId: 'request-1', feedbackRef: `tutor-quality-feedback:${publicId}`, revisionRef: `tutor-quality-feedback-revision:${revisionId}`, decision: 'dismissed', expectedStateVersion: 4 })
-  assert.equal(updateInput.where.answerIdentity.availability, 'active')
+  const outcome = await new PrismaTutorQualityFeedbackStore(prisma).review({ reviewerId: 7, requestId: 'request-1', idempotencyKey: 'review-1', fingerprint: 'a'.repeat(64), feedbackRef: `tutor-quality-feedback:${publicId}`, revisionRef: `tutor-quality-feedback-revision:${revisionId}`, decision: 'dismissed', expectedStateVersion: 4 })
+  assert.equal(updateInput.where.id, 3)
   assert.equal(updateInput.data.reviewStatus, 'dismissed')
+  assert.equal(updateInput.data.reviewedById, 7)
+  assert.equal(updateInput.data.reviewDecision, 'dismissed')
   assert.deepEqual({ ...outcome, reviewedAt: 'time' }, { feedbackRef: `tutor-quality-feedback:${publicId}`, revisionRef: `tutor-quality-feedback-revision:${revisionId}`, reviewStatus: 'DISMISSED', stateVersion: 5, reviewedAt: 'time' })
+})
+
+test('同一审核幂等键只重放同一指纹，且不再写状态', async () => {
+  let writes = 0
+  const receipt = { reviewerId: 7, idempotencyKey: 'review-1', requestFingerprint: 'a'.repeat(64), feedbackId: 3, revisionPublicId: revisionId, decision: 'accepted', reviewStatus: 'ACCEPTED', stateVersion: 5, reviewedAt: new Date('2026-08-30T00:00:00.000Z') }
+  const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
+    user: { findUnique: async () => ({ id: 7, status: 1, roles: [{ role: { name: 'admin_quality_reviewer', permissions: [{ permission: { code: 'tutor_feedback:review' } }] } }] }) },
+    auditLog: { create: async () => undefined },
+    tutorResponseFeedbackReviewReceipt: { findUnique: async () => receipt },
+    tutorResponseFeedback: { updateMany: async () => { writes += 1; return { count: 1 } } },
+  }
+  const store = new PrismaTutorQualityFeedbackStore(prisma)
+  const input = { reviewerId: 7, requestId: 'request-1', idempotencyKey: 'review-1', fingerprint: 'a'.repeat(64), feedbackRef: `tutor-quality-feedback:${publicId}`, revisionRef: `tutor-quality-feedback-revision:${revisionId}`, decision: 'accepted' as const, expectedStateVersion: 4 }
+  assert.equal((await store.review(input)).reviewStatus, 'ACCEPTED')
+  await assert.rejects(store.review({ ...input, fingerprint: 'b'.repeat(64) }), { name: 'LearningCoreError', code: 'idempotency_conflict' })
+  assert.equal(writes, 0)
 })
