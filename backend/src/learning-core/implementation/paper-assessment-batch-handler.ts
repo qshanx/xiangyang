@@ -1,7 +1,7 @@
 import { LearningCoreError } from '../public/v1'
 import type { PaperAssessmentBatchScope, PaperAssessmentBatchStore } from './paper-assessment-batch-store'
 import type {
-  PaperAssessmentBatchCreation,
+  Micro3PaperAssessmentBatchCreation,
   PaperAssessmentBatchState,
   PaperAssessmentBatchTeacherRef,
 } from './paper-assessment-batch-state'
@@ -13,7 +13,7 @@ type ItemTarget = { batchRef: string, itemRef: string, expectedBatchVersion: num
  * Trusted input emitted by a future permit-recovery owner. It intentionally
  * carries no operator or privacy-owner field: those are always derived here.
  */
-export type PaperAssessmentBatchPermitRecovery = Omit<PaperAssessmentBatchCreation, 'operatorRef' | 'privacyOwnerRef'>
+export type PaperAssessmentBatchPermitRecovery = Omit<Micro3PaperAssessmentBatchCreation, 'operatorRef' | 'privacyOwnerRef'>
 
 /** Private #93 use-case owner. No role HTTP adapter or public interface imports it. */
 export class PaperAssessmentBatchHandler {

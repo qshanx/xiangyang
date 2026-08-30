@@ -7,36 +7,60 @@ export const PAPER_ASSESSMENT_BATCH_ITEM_PHASES = [
   'abandon_pending', 'abandoned', 'expiry_pending', 'expired',
 ] as const
 
+export const PAPER_ASSESSMENT_BATCH_KINDS = ['micro_3', 'reviewed_whole_paper'] as const
+
 export type PaperAssessmentBatchItemPhase = typeof PAPER_ASSESSMENT_BATCH_ITEM_PHASES[number]
+export type PaperAssessmentBatchKind = typeof PAPER_ASSESSMENT_BATCH_KINDS[number]
 export type PaperAssessmentBatchTeacherRef = `teacher:${number}`
 
 export type PaperAssessmentBatchItemState = {
   itemRef: string
   learnerRef: `student:${number}`
+  assessmentKind: PaperAssessmentBatchKind
   ordinal: number
   phase: PaperAssessmentBatchItemPhase
   itemVersion: number
   activeGrantRef?: string
   assetRef?: string
   attemptRef?: string
+  wholePaperChildRef?: string
 }
 
-export type PaperAssessmentBatchState = {
+type PaperAssessmentBatchShared = {
   batchRef: string
   businessKey: string
   operatorRef: PaperAssessmentBatchTeacherRef
   privacyOwnerRef: PaperAssessmentBatchTeacherRef
   classRef: `class:${number}`
-  unitRef: `lesson:${number}`
   teachingScopeRef: `course-content-binding:${string}`
   stateVersion: number
   expiresAt?: Date
   items: PaperAssessmentBatchItemState[]
 }
 
-export type PaperAssessmentBatchCreation = Omit<PaperAssessmentBatchState, 'stateVersion' | 'items'> & {
-  items: Array<Omit<PaperAssessmentBatchItemState, 'phase' | 'itemVersion' | 'activeGrantRef' | 'assetRef' | 'attemptRef'>>
-}
+export type PaperAssessmentBatchState = PaperAssessmentBatchShared & (
+  | { assessmentKind: 'micro_3', unitRef: `lesson:${number}`, bindingRef?: never, courseRef?: never }
+  | { assessmentKind: 'reviewed_whole_paper', unitRef?: never, bindingRef: `course-content-binding:${string}`, courseRef: `course:${number}` }
+)
+
+export type PaperAssessmentBatchNewItem = Omit<PaperAssessmentBatchItemState, 'assessmentKind' | 'phase' | 'itemVersion' | 'activeGrantRef' | 'assetRef' | 'attemptRef' | 'wholePaperChildRef'>
+type PaperAssessmentBatchCreationShared = Omit<PaperAssessmentBatchShared, 'stateVersion' | 'items'> & { items: PaperAssessmentBatchNewItem[] }
+
+/** Existing permit recovery may omit the sealed kind; it is always the legacy three-question kind. */
+export type Micro3PaperAssessmentBatchCreation = PaperAssessmentBatchCreationShared & { assessmentKind?: 'micro_3', unitRef: `lesson:${number}`, bindingRef?: never, courseRef?: never }
+export type ReviewedWholePaperBatchCreation = PaperAssessmentBatchCreationShared & { assessmentKind: 'reviewed_whole_paper', unitRef?: never, bindingRef: `course-content-binding:${string}`, courseRef: `course:${number}` }
+export type PaperAssessmentBatchCreation = Micro3PaperAssessmentBatchCreation | ReviewedWholePaperBatchCreation
+
+export type PaperAssessmentBatchScope = {
+  batchRef: string
+  privacyOwnerRef: PaperAssessmentBatchTeacherRef
+  classRef: `class:${number}`
+  teachingScopeRef: `course-content-binding:${string}`
+  stateVersion: number
+} & (
+  | { assessmentKind: 'micro_3', unitRef: `lesson:${number}`, bindingRef?: never, courseRef?: never }
+  | { assessmentKind: 'reviewed_whole_paper', unitRef?: never, bindingRef: `course-content-binding:${string}`, courseRef: `course:${number}` }
+)
 
 export type PaperAssessmentBatchItemAdvance = {
   expectedBatchVersion: number
@@ -45,6 +69,7 @@ export type PaperAssessmentBatchItemAdvance = {
   activeGrantRef?: string
   assetRef?: string
   attemptRef?: string
+  wholePaperChildRef?: string
 }
 
 const BATCH_REF = /^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -55,16 +80,20 @@ const STUDENT_REF = /^student:[1-9]\d*$/
 const CLASS_REF = /^class:[1-9]\d*$/
 const UNIT_REF = /^lesson:[1-9]\d*$/
 const TEACHING_SCOPE_REF = /^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const COURSE_REF = /^course:[1-9]\d*$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const GRANT_REF = /^paper-assessment-grant:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ATTEMPT_REF = /^paper-assessment:[1-9]\d*$/
+const WHOLE_PAPER_CHILD_REF = /^reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const TERMINAL_OR_RECOVERY_PHASES = new Set<PaperAssessmentBatchItemPhase>(['abandon_pending', 'abandoned', 'expiry_pending', 'expired'])
 
 export function createPaperAssessmentBatch(value: PaperAssessmentBatchCreation): PaperAssessmentBatchState {
+  const assessmentKind = value.assessmentKind ?? 'micro_3'
   return decodePaperAssessmentBatch({
     ...value,
+    assessmentKind,
     stateVersion: 1,
-    items: value.items.map(item => ({ ...item, phase: 'awaiting_grant', itemVersion: 1 })),
+    items: value.items.map(item => ({ ...item, assessmentKind, phase: 'awaiting_grant', itemVersion: 1 })),
   })
 }
 
@@ -76,8 +105,8 @@ export function decodePaperAssessmentBatch(value: unknown): PaperAssessmentBatch
     || !isString(value.operatorRef, TEACHER_REF)
     || value.privacyOwnerRef !== value.operatorRef
     || !isString(value.classRef, CLASS_REF)
-    || !isString(value.unitRef, UNIT_REF)
     || !isString(value.teachingScopeRef, TEACHING_SCOPE_REF)
+    || typeof value.assessmentKind !== 'string' || !PAPER_ASSESSMENT_BATCH_KINDS.includes(value.assessmentKind as PaperAssessmentBatchKind)
     || !isIntegerIn(value.stateVersion, 1, Number.MAX_SAFE_INTEGER)
     || !Array.isArray(value.items)
     || value.items.length < 2 || value.items.length > 60
@@ -85,27 +114,58 @@ export function decodePaperAssessmentBatch(value: unknown): PaperAssessmentBatch
     throw new Error('paper_assessment_batch_state_invalid')
   }
   const items = value.items.map(decodePaperAssessmentBatchItem)
+  const assessmentKind = value.assessmentKind as PaperAssessmentBatchKind
+  if (!validScope(value, assessmentKind)) throw new Error('paper_assessment_batch_state_invalid')
+  if (items.some(item => item.assessmentKind !== assessmentKind || !validItemKind(item, assessmentKind) || !validPhaseRefs(item, assessmentKind))) {
+    throw new Error('paper_assessment_batch_state_invalid')
+  }
   if (new Set(items.map(item => item.itemRef)).size !== items.length
     || new Set(items.map(item => item.learnerRef)).size !== items.length
     || new Set(items.map(item => item.ordinal)).size !== items.length
     || new Set(items.flatMap(item => item.activeGrantRef ? [item.activeGrantRef] : [])).size !== items.filter(item => item.activeGrantRef).length
     || new Set(items.flatMap(item => item.assetRef ? [item.assetRef] : [])).size !== items.filter(item => item.assetRef).length
     || new Set(items.flatMap(item => item.attemptRef ? [item.attemptRef] : [])).size !== items.filter(item => item.attemptRef).length
+    || new Set(items.flatMap(item => item.wholePaperChildRef ? [item.wholePaperChildRef] : [])).size !== items.filter(item => item.wholePaperChildRef).length
     || items.some(item => item.ordinal > value.items.length)) {
     throw new Error('paper_assessment_batch_state_invalid')
   }
-  return {
+  const shared = {
     batchRef: value.batchRef,
     businessKey: value.businessKey,
     operatorRef: value.operatorRef as PaperAssessmentBatchTeacherRef,
     privacyOwnerRef: value.privacyOwnerRef as PaperAssessmentBatchTeacherRef,
     classRef: value.classRef as `class:${number}`,
-    unitRef: value.unitRef as `lesson:${number}`,
     teachingScopeRef: value.teachingScopeRef as `course-content-binding:${string}`,
     stateVersion: value.stateVersion,
     ...(value.expiresAt ? { expiresAt: value.expiresAt } : {}),
     items,
   }
+  if (assessmentKind === 'micro_3') return { ...shared, assessmentKind, unitRef: value.unitRef as `lesson:${number}` }
+  return { ...shared, assessmentKind, bindingRef: value.bindingRef as `course-content-binding:${string}`, courseRef: value.courseRef as `course:${number}` }
+}
+
+/** Scope-only decoder intentionally omits members and child refs before authorization. */
+export function decodePaperAssessmentBatchScope(value: unknown): PaperAssessmentBatchScope {
+  if (!isRecord(value)
+    || !isString(value.batchRef, BATCH_REF)
+    || !isString(value.privacyOwnerRef, TEACHER_REF)
+    || !isString(value.classRef, CLASS_REF)
+    || !isString(value.teachingScopeRef, TEACHING_SCOPE_REF)
+    || typeof value.assessmentKind !== 'string' || !PAPER_ASSESSMENT_BATCH_KINDS.includes(value.assessmentKind as PaperAssessmentBatchKind)
+    || !isIntegerIn(value.stateVersion, 1, Number.MAX_SAFE_INTEGER)) {
+    throw new Error('paper_assessment_batch_state_invalid')
+  }
+  const assessmentKind = value.assessmentKind as PaperAssessmentBatchKind
+  if (!validScope(value, assessmentKind)) throw new Error('paper_assessment_batch_state_invalid')
+  const shared = {
+    batchRef: value.batchRef,
+    privacyOwnerRef: value.privacyOwnerRef as PaperAssessmentBatchTeacherRef,
+    classRef: value.classRef as `class:${number}`,
+    teachingScopeRef: value.teachingScopeRef as `course-content-binding:${string}`,
+    stateVersion: value.stateVersion,
+  }
+  if (assessmentKind === 'micro_3') return { ...shared, assessmentKind, unitRef: value.unitRef as `lesson:${number}` }
+  return { ...shared, assessmentKind, bindingRef: value.bindingRef as `course-content-binding:${string}`, courseRef: value.courseRef as `course:${number}` }
 }
 
 export function samePaperAssessmentBatchCreation(current: PaperAssessmentBatchState, created: PaperAssessmentBatchState): boolean {
@@ -114,7 +174,10 @@ export function samePaperAssessmentBatchCreation(current: PaperAssessmentBatchSt
     && current.operatorRef === created.operatorRef
     && current.privacyOwnerRef === created.privacyOwnerRef
     && current.classRef === created.classRef
+    && current.assessmentKind === created.assessmentKind
     && current.unitRef === created.unitRef
+    && current.bindingRef === created.bindingRef
+    && current.courseRef === created.courseRef
     && current.teachingScopeRef === created.teachingScopeRef
     && current.expiresAt?.getTime() === created.expiresAt?.getTime()
     && current.items.length === created.items.length
@@ -138,7 +201,8 @@ export function advancePaperAssessmentBatchItem(
     || !PAPER_ASSESSMENT_BATCH_ITEM_PHASES.includes(advance.phase)
     || (advance.activeGrantRef !== undefined && !GRANT_REF.test(advance.activeGrantRef))
     || (advance.assetRef !== undefined && !UUID.test(advance.assetRef))
-    || (advance.attemptRef !== undefined && !ATTEMPT_REF.test(advance.attemptRef))) {
+    || (advance.attemptRef !== undefined && !ATTEMPT_REF.test(advance.attemptRef))
+    || (advance.wholePaperChildRef !== undefined && !WHOLE_PAPER_CHILD_REF.test(advance.wholePaperChildRef))) {
     throw new Error('paper_assessment_batch_transition_invalid')
   }
   if (current.stateVersion !== advance.expectedBatchVersion) throw new Error('paper_assessment_batch_version_conflict')
@@ -152,9 +216,11 @@ export function advancePaperAssessmentBatchItem(
   assertImmutableRef(item.activeGrantRef, advance.activeGrantRef)
   assertImmutableRef(item.assetRef, advance.assetRef)
   assertImmutableRef(item.attemptRef, advance.attemptRef)
+  assertImmutableRef(item.wholePaperChildRef, advance.wholePaperChildRef)
   const activeGrantRef = advance.activeGrantRef ?? item.activeGrantRef
   const assetRef = advance.assetRef ?? item.assetRef
   const attemptRef = advance.attemptRef ?? item.attemptRef
+  const wholePaperChildRef = advance.wholePaperChildRef ?? item.wholePaperChildRef
   const nextItem: PaperAssessmentBatchItemState = {
     ...item,
     phase: advance.phase,
@@ -162,9 +228,15 @@ export function advancePaperAssessmentBatchItem(
     ...(activeGrantRef ? { activeGrantRef } : {}),
     ...(assetRef ? { assetRef } : {}),
     ...(attemptRef ? { attemptRef } : {}),
+    ...(wholePaperChildRef ? { wholePaperChildRef } : {}),
   }
-  assertPhaseRefs(nextItem)
+  if (!validItemKind(nextItem, current.assessmentKind) || !validPhaseRefs(nextItem, current.assessmentKind)) {
+    throw new Error('paper_assessment_batch_transition_invalid')
+  }
   if (nextItem.attemptRef && current.items.some(candidate => candidate.itemRef !== item.itemRef && candidate.attemptRef === nextItem.attemptRef)) {
+    throw new Error('paper_assessment_batch_transition_invalid')
+  }
+  if (nextItem.wholePaperChildRef && current.items.some(candidate => candidate.itemRef !== item.itemRef && candidate.wholePaperChildRef === nextItem.wholePaperChildRef)) {
     throw new Error('paper_assessment_batch_transition_invalid')
   }
   return decodePaperAssessmentBatch({ ...current, stateVersion: current.stateVersion + 1, items: current.items.map((candidate, candidateIndex) => candidateIndex === index ? nextItem : candidate) })
@@ -179,34 +251,49 @@ function decodePaperAssessmentBatchItem(value: unknown): PaperAssessmentBatchIte
     || !isIntegerIn(value.itemVersion, 1, Number.MAX_SAFE_INTEGER)
     || (value.activeGrantRef !== undefined && !isString(value.activeGrantRef, GRANT_REF))
     || (value.assetRef !== undefined && !isString(value.assetRef, UUID))
-    || (value.attemptRef !== undefined && !isString(value.attemptRef, ATTEMPT_REF))) {
+    || (value.attemptRef !== undefined && !isString(value.attemptRef, ATTEMPT_REF))
+    || (value.wholePaperChildRef !== undefined && !isString(value.wholePaperChildRef, WHOLE_PAPER_CHILD_REF))) {
     throw new Error('paper_assessment_batch_state_invalid')
   }
   const item = {
     itemRef: value.itemRef,
     learnerRef: value.learnerRef as `student:${number}`,
+    assessmentKind: value.assessmentKind as PaperAssessmentBatchKind,
     ordinal: value.ordinal,
     phase: value.phase as PaperAssessmentBatchItemPhase,
     itemVersion: value.itemVersion,
     ...(value.activeGrantRef === undefined ? {} : { activeGrantRef: value.activeGrantRef }),
     ...(value.assetRef === undefined ? {} : { assetRef: value.assetRef }),
     ...(value.attemptRef === undefined ? {} : { attemptRef: value.attemptRef }),
+    ...(value.wholePaperChildRef === undefined ? {} : { wholePaperChildRef: value.wholePaperChildRef }),
   }
-  assertPhaseRefs(item)
   return item
 }
 
-function assertPhaseRefs(item: Pick<PaperAssessmentBatchItemState, 'phase' | 'activeGrantRef' | 'assetRef' | 'attemptRef'>): void {
+function validScope(value: Record<string, unknown>, assessmentKind: PaperAssessmentBatchKind): boolean {
+  if (assessmentKind === 'micro_3') {
+    return isString(value.unitRef, UNIT_REF) && value.bindingRef === undefined && value.courseRef === undefined
+  }
+  return value.unitRef === undefined
+    && isString(value.bindingRef, TEACHING_SCOPE_REF)
+    && value.bindingRef === value.teachingScopeRef
+    && isString(value.courseRef, COURSE_REF)
+}
+
+function validItemKind(item: PaperAssessmentBatchItemState, assessmentKind: PaperAssessmentBatchKind): boolean {
+  return item.assessmentKind === assessmentKind
+    && (assessmentKind === 'micro_3' ? item.wholePaperChildRef === undefined : item.attemptRef === undefined)
+}
+
+function validPhaseRefs(item: Pick<PaperAssessmentBatchItemState, 'phase' | 'activeGrantRef' | 'assetRef' | 'attemptRef' | 'wholePaperChildRef'>, assessmentKind: PaperAssessmentBatchKind): boolean {
   const hasGrant = item.activeGrantRef !== undefined
   const hasAsset = item.assetRef !== undefined
-  const hasAttempt = item.attemptRef !== undefined
-  if (item.phase === 'awaiting_grant' && (hasGrant || hasAsset || hasAttempt)
-    || item.phase === 'grant_issued' && (!hasGrant || hasAsset || hasAttempt)
-    || item.phase === 'asset_bound' && (!hasGrant || !hasAsset || hasAttempt)
-    || item.phase === 'attempt_linked' && (!hasGrant || !hasAsset || !hasAttempt)
-    || TERMINAL_OR_RECOVERY_PHASES.has(item.phase) && (hasAsset && !hasGrant || hasAttempt && (!hasGrant || !hasAsset))) {
-    throw new Error('paper_assessment_batch_state_invalid')
-  }
+  const hasChild = assessmentKind === 'micro_3' ? item.attemptRef !== undefined : item.wholePaperChildRef !== undefined
+  return !(item.phase === 'awaiting_grant' && (hasGrant || hasAsset || hasChild)
+    || item.phase === 'grant_issued' && (!hasGrant || hasAsset || hasChild)
+    || item.phase === 'asset_bound' && (!hasGrant || !hasAsset || hasChild)
+    || item.phase === 'attempt_linked' && (!hasGrant || !hasAsset || !hasChild)
+    || TERMINAL_OR_RECOVERY_PHASES.has(item.phase) && (hasAsset && !hasGrant || hasChild && (!hasGrant || !hasAsset)))
 }
 
 function assertImmutableRef(current: string | undefined, next: string | undefined): void {

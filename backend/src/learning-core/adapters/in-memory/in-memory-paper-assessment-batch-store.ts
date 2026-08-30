@@ -38,14 +38,15 @@ export class InMemoryPaperAssessmentBatchStore implements PaperAssessmentBatchSt
   async findScope({ batchRef, privacyOwnerRef }: Parameters<PaperAssessmentBatchStore['findScope']>[0]): Promise<PaperAssessmentBatchScope | undefined> {
     const batch = this.batches.get(batchRef)
     if (!batch || batch.privacyOwnerRef !== privacyOwnerRef) return undefined
-    return {
+    const shared = {
       batchRef: batch.batchRef,
       privacyOwnerRef: batch.privacyOwnerRef,
       classRef: batch.classRef,
-      unitRef: batch.unitRef,
       teachingScopeRef: batch.teachingScopeRef,
       stateVersion: batch.stateVersion,
     }
+    if (batch.assessmentKind === 'micro_3') return { ...shared, assessmentKind: batch.assessmentKind, unitRef: batch.unitRef }
+    return { ...shared, assessmentKind: batch.assessmentKind, bindingRef: batch.bindingRef, courseRef: batch.courseRef }
   }
 
   async advanceItem(input: Parameters<PaperAssessmentBatchStore['advanceItem']>[0]): Promise<PaperAssessmentBatchState> {

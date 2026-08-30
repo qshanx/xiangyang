@@ -31,7 +31,7 @@ describe('PaperAssessmentBatchHandler', () => {
     const handler = await prepared()
     const scope = await handler.readScope(owner, refs.batch)
     expect(scope).toEqual({
-      batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', unitRef: 'lesson:9',
+      batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'micro_3', unitRef: 'lesson:9',
       teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 1,
     })
     expect(scope).not.toHaveProperty('items')

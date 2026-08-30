@@ -3213,7 +3213,10 @@ model PaperAssessmentBatch {
   operatorRef     String   @map("operator_ref") @db.VarChar(80)
   privacyOwnerRef String   @map("privacy_owner_ref") @db.VarChar(100)
   classRef        String   @map("class_ref") @db.VarChar(100)
-  unitRef         String   @map("unit_ref") @db.VarChar(100)
+  assessmentKind  String   @default("micro_3") @map("assessment_kind") @db.VarChar(30)
+  unitRef         String?  @map("unit_ref") @db.VarChar(100)
+  bindingRef      String?  @map("binding_ref") @db.VarChar(200)
+  courseRef       String?  @map("course_ref") @db.VarChar(100)
   teachingScopeRef String  @map("teaching_scope_ref") @db.VarChar(200)
   businessKey     String   @unique @map("business_key") @db.VarChar(160)
   stateVersion    Int      @default(1) @map("state_version")
@@ -3225,6 +3228,7 @@ model PaperAssessmentBatch {
   items PaperAssessmentBatchItem[]
 
   @@unique([id, privacyOwnerRef])
+  @@unique([id, assessmentKind], map: "paper_assessment_batches_id_assessment_kind_key")
   @@index([operatorRef, updatedAt])
   @@index([expiresAt, id])
   @@map("paper_assessment_batches")
@@ -3235,6 +3239,7 @@ model PaperAssessmentBatch {
 model PaperAssessmentBatchItem {
   id                   Int      @id @default(autoincrement())
   batchId              Int      @map("batch_id")
+  assessmentKind       String   @default("micro_3") @map("assessment_kind") @db.VarChar(30)
   itemRef              String   @unique @map("item_ref") @db.VarChar(120)
   learnerRef           String   @map("learner_ref") @db.VarChar(100)
   ordinal              Int
@@ -3243,10 +3248,11 @@ model PaperAssessmentBatchItem {
   activeGrantRef       String?  @unique @map("active_grant_ref") @db.VarChar(120)
   assetRef             String?  @unique @map("asset_ref") @db.Uuid
   attemptRef           String?  @unique @map("attempt_ref") @db.VarChar(120)
+  wholePaperChildRef   String?  @unique @map("whole_paper_child_ref") @db.VarChar(120)
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
-  batch PaperAssessmentBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  batch PaperAssessmentBatch @relation(fields: [batchId, assessmentKind], references: [id, assessmentKind], onDelete: Restrict, onUpdate: Cascade)
 
   @@unique([batchId, learnerRef])
   @@unique([batchId, ordinal])

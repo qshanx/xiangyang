@@ -1,6 +1,7 @@
 import type {
   PaperAssessmentBatchCreation,
   PaperAssessmentBatchItemAdvance,
+  PaperAssessmentBatchScope as BatchScope,
   PaperAssessmentBatchState,
   PaperAssessmentBatchTeacherRef,
 } from './paper-assessment-batch-state'
@@ -19,14 +20,7 @@ export interface PaperAssessmentBatchStore {
 }
 
 /** Authorization-only owner scope; batch members and child refs never cross this read. */
-export type PaperAssessmentBatchScope = {
-  batchRef: string
-  privacyOwnerRef: PaperAssessmentBatchTeacherRef
-  classRef: `class:${number}`
-  unitRef: `lesson:${number}`
-  teachingScopeRef: `course-content-binding:${string}`
-  stateVersion: number
-}
+export type PaperAssessmentBatchScope = BatchScope
 
 export type PaperAssessmentBatchCreateResult = {
   batch: PaperAssessmentBatchState

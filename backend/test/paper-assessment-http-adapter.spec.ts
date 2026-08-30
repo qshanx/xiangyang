@@ -2,11 +2,20 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentPaperAssessmentController } from '../src/student/student-paper-assessment.controller'
 import { TeacherPaperAssessmentController } from '../src/teacher/teacher-paper-assessment.controller'
+import { throwLearningCoreHttpException } from '../src/common/learning-core-http'
 import type { LearningProjection, LearningUnit } from '../src/learning-core/public/v1'
+import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 import type { ReviewedWholePaperHandler } from '../src/learning-core/implementation/reviewed-whole-paper-handler'
 
 const request = { user: { id: 8, roles: ['student'] }, headers: { 'x-request-id': 'paper-http', 'idempotency-key': 'paper-http-key', 'x-correlation-id': 'paper-cycle' } }
 const preparation = { attemptRef: 'paper-assessment:11', learnerRef: 'student:8', unitRef: 'lesson:41', source: 'student_self_upload' as const, authorizationScope: 'self' as const, ocr: { status: 'failed' as const, candidates: [], confirmationRequired: true } }
+
+test('whole-paper batch result rejection maps to the stable HTTP conflict code', () => {
+  assert.throws(
+    () => throwLearningCoreHttpException(new LearningCoreError('unsupported_assessment_kind', 'unsupported')),
+    (error: any) => error?.getStatus?.() === 409 && error?.getResponse?.().code === 'unsupported_assessment_kind',
+  )
+})
 
 test('student upload adapter maps an authenticated file to the single paper-assessment public command', async () => {
   let received: any

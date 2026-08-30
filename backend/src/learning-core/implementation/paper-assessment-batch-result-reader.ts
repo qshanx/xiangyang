@@ -9,6 +9,8 @@ import type { PaperAssessmentBatchItemState } from './paper-assessment-batch-sta
 import type { PaperAssessmentBatchResultAccessPort } from './paper-assessment-batch-result-access'
 import type { PaperAssessmentBatchScope } from './paper-assessment-batch-store'
 
+type Micro3PaperAssessmentBatchScope = Extract<PaperAssessmentBatchScope, { assessmentKind: 'micro_3' }>
+
 type TeacherActor = { actorId: string, role: 'teacher' }
 type CommandContext = { requestId: string, correlationId: string, occurredAt: string }
 type ResultAccessInput = Parameters<PaperAssessmentBatchResultAccessPort['authorizeCurrent']>[0]
@@ -41,6 +43,9 @@ export class PaperAssessmentBatchResultReader {
   async read(input: { actor: TeacherActor, batchRef: string, context: CommandContext }): Promise<PaperAssessmentBatchResult> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const scope = await this.batches.readScope(input.actor, input.batchRef)
+      if (scope.assessmentKind !== 'micro_3') {
+        throw new LearningCoreError('unsupported_assessment_kind', '整卷批次尚不支持三题结果读取')
+      }
       await this.access.authorizeCurrent(this.scopeAccessInput(input, scope))
       const assembled = await this.assemble(input, scope)
       if (!assembled) continue
@@ -51,14 +56,14 @@ export class PaperAssessmentBatchResultReader {
     throw new LearningCoreError('dependency_unavailable', '试卷批次结果授权状态不稳定')
   }
 
-  private async assemble(input: { actor: TeacherActor, batchRef: string, context: CommandContext }, scope: PaperAssessmentBatchScope): Promise<{
+  private async assemble(input: { actor: TeacherActor, batchRef: string, context: CommandContext }, scope: Micro3PaperAssessmentBatchScope): Promise<{
     result: PaperAssessmentBatchResult
     accessInput: ResultAccessInput
     decision: ResultAccessDecision
     readable: Set<`student:${number}`>
   } | undefined> {
     const batch = await this.batches.read(input.actor, input.batchRef)
-    if (batch.batchRef !== scope.batchRef || batch.privacyOwnerRef !== scope.privacyOwnerRef
+    if (batch.assessmentKind !== 'micro_3' || batch.batchRef !== scope.batchRef || batch.privacyOwnerRef !== scope.privacyOwnerRef
       || batch.classRef !== scope.classRef || batch.unitRef !== scope.unitRef || batch.teachingScopeRef !== scope.teachingScopeRef) {
       this.invalid()
     }
@@ -109,7 +114,7 @@ export class PaperAssessmentBatchResultReader {
     }
   }
 
-  private scopeAccessInput(input: { actor: TeacherActor, context: CommandContext }, scope: PaperAssessmentBatchScope): ResultAccessInput {
+  private scopeAccessInput(input: { actor: TeacherActor, context: CommandContext }, scope: Micro3PaperAssessmentBatchScope): ResultAccessInput {
     return {
       actor: input.actor,
       classRef: scope.classRef,
