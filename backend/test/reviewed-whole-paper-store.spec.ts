@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { InMemoryReviewedWholePaperStore } from '../src/learning-core/adapters/in-memory/in-memory-reviewed-whole-paper-store'
-import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
+import { createReviewedWholePaperPageBlocks, type ReviewedWholePaperAttemptCreation, type ReviewedWholePaperItemState, type ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
 const UUID = '11111111-1111-1111-1111-111111111111'
@@ -36,12 +36,15 @@ function revision(number: number, items: ReviewedWholePaperItemState[]): Reviewe
   }
 }
 
-function store(state: 'review_required' | 'confirmed' = 'review_required') {
+function store(
+  state: 'created' | 'confirmed' | 'grading' | 'ready_to_confirm' | 'publishing' = 'created',
+  pageBlocks = [] as ReturnType<typeof createReviewedWholePaperPageBlocks>,
+) {
   return new InMemoryReviewedWholePaperStore([{ attempt: {
     attemptRef, operatorRef: 'teacher:1', privacyOwnerRef: 'teacher:1', learnerRef: 'student:2',
     classRef: 'class:3', bindingRef: `course-content-binding:${UUID}`, courseRef: 'course:4',
-    assetRef: UUID, assetContentHash: 'b'.repeat(64), state, attemptVersion: 1, activeRevision: 0,
-  }, items: [], revisions: [] }])
+    assetRef: UUID, assetContentHash: 'b'.repeat(64), state, attemptVersion: 1, activeRevision: 0, ocrGeneration: pageBlocks.length ? 1 : 0,
+  }, items: [], revisions: [], pageBlocks }])
 }
 
 function creation(overrides: Partial<ReviewedWholePaperAttemptCreation> = {}): ReviewedWholePaperAttemptCreation {
@@ -102,7 +105,50 @@ test('reservePublication 同键重放而同键异载荷冲突', async () => {
 })
 
 test('终态 attempt 禁止追加或保留发布收据', async () => {
-  const owner = store('confirmed')
+  const owner = store('confirmed', createReviewedWholePaperPageBlocks({ assetContentHash: 'b'.repeat(64), ocrGeneration: 1, pages: [{ pageNumber: 1, text: '已识别' }] }))
   const first = item()
   await assert.rejects(() => owner.appendRevision({ attemptRef, expectedAttemptVersion: 1, revision: revision(1, [first]), items: [first] }), /已终结/)
+})
+
+test('识别以 CAS 固定逐页 block，空页保留且同输入可重放', async () => {
+  const owner = store()
+  const recognizing = await owner.beginRecognition({ attemptRef, expectedAttemptVersion: 1, privacyOwnerRef: 'teacher:1' })
+  assert.equal(recognizing.state, 'recognizing')
+  assert.equal(recognizing.ocrGeneration, 1)
+  assert.equal(recognizing.attemptVersion, 2)
+
+  const input = {
+    attemptRef, expectedAttemptVersion: 2, ocrGeneration: 1, privacyOwnerRef: 'teacher:1' as const,
+    pages: [{ pageNumber: 2, text: '第二页\r\n正文' }, { pageNumber: 1, text: '  \r\n  ' }],
+  }
+  const completed = await owner.completeRecognition(input)
+  assert.equal(completed.replayed, false)
+  assert.equal(completed.attempt.state, 'review_required')
+  assert.equal(completed.attempt.attemptVersion, 3)
+  assert.deepEqual(completed.blocks.map(block => [block.pageNumber, block.normalizedText]), [[1, ''], [2, '第二页\n正文']])
+  assert.equal(completed.attempt.items.length, 0)
+  assert.equal(completed.attempt.revisions.length, 0)
+  const replayed = await owner.completeRecognition(input)
+  assert.equal(replayed.replayed, true)
+  assert.deepEqual(replayed.blocks, completed.blocks)
+  await assert.rejects(() => owner.completeRecognition({ ...input, pages: [{ pageNumber: 1, text: '变化' }] }), /识别结果已变化/)
+  await assert.rejects(() => owner.completeRecognition({ ...input, pages: [{ pageNumber: 2, text: '缺第一页' }] }), /state_invalid/)
+})
+
+test('识别失败只允许 recognizing generation 的 CAS 转换', async () => {
+  const owner = store()
+  await owner.beginRecognition({ attemptRef, expectedAttemptVersion: 1, privacyOwnerRef: 'teacher:1' })
+  const failed = await owner.failRecognition({ attemptRef, expectedAttemptVersion: 2, ocrGeneration: 1, privacyOwnerRef: 'teacher:1' })
+  assert.equal(failed.state, 'recognition_failed')
+  assert.equal(failed.attemptVersion, 3)
+  assert.equal(failed.pageBlocks.length, 0)
+  await assert.rejects(() => owner.completeRecognition({ attemptRef, expectedAttemptVersion: 2, ocrGeneration: 1, privacyOwnerRef: 'teacher:1', pages: [{ pageNumber: 1, text: '不会写入' }] }), /无法完成识别/)
+})
+
+test('page blocks 在后续评分状态保留，终结时点仅 abandoned/expired 可为空', async () => {
+  const blocks = createReviewedWholePaperPageBlocks({ assetContentHash: 'b'.repeat(64), ocrGeneration: 1, pages: [{ pageNumber: 1, text: '第一页' }] })
+  for (const state of ['grading', 'ready_to_confirm', 'publishing', 'confirmed'] as const) {
+    assert.equal((await store(state, blocks).findAttempt({ attemptRef, privacyOwnerRef: 'teacher:1' }))?.pageBlocks.length, 1)
+  }
+  assert.throws(() => store('created', blocks), /识别记录损坏/)
 })

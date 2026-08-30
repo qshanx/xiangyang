@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
+  createReviewedWholePaperPageBlocks,
+  sameReviewedWholePaperPageBlocks,
+  assertReviewedWholePaperPageBlocks,
   decodeReviewedWholePaperAttempt,
   decodeReviewedWholePaperItem,
   decodeReviewedWholePaperPublicationReceipt,
@@ -10,6 +13,7 @@ import {
   sameReviewedWholePaperAttemptCreation,
   type ReviewedWholePaperAttemptState,
   type ReviewedWholePaperItemState,
+  type ReviewedWholePaperPageBlockState,
   type ReviewedWholePaperRevisionState,
   type ReviewedWholePaperTeacherRef,
 } from '../../implementation/reviewed-whole-paper-state'
@@ -18,6 +22,7 @@ type Entry = {
   attempt: ReviewedWholePaperAttemptState
   items: ReviewedWholePaperItemState[]
   revisions: Array<{ state: ReviewedWholePaperRevisionState, items: ReviewedWholePaperItemState[] }>
+  pageBlocks: ReviewedWholePaperPageBlockState[]
   receipts: Array<ReviewedWholePaperPublicationReservation & { idempotencyKey: string, commandFingerprint: string, privacyOwnerRef: ReviewedWholePaperTeacherRef }>
 }
 
@@ -26,6 +31,7 @@ export type InMemoryReviewedWholePaperSeed = {
   items: ReviewedWholePaperItemState[]
   revisions: ReviewedWholePaperRevisionState[]
   receipts?: Entry['receipts']
+  pageBlocks?: ReviewedWholePaperPageBlockState[]
 }
 
 /** Deterministic private adapter used only by focused owner tests. */
@@ -42,6 +48,7 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
     const entry: Entry = {
       attempt, items: seed.items.map(item => decodeReviewedWholePaperItem(item)),
       revisions: seed.revisions.map(revision => ({ state: decodeReviewedWholePaperRevision(revision), items: this.clone(seed.items) })),
+      pageBlocks: (seed.pageBlocks || []).map(block => decodeReviewedWholePaperPageBlock(block)),
       receipts: this.clone(seed.receipts || []),
     }
     this.assertEntry(entry)
@@ -59,7 +66,7 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
         }
         return { attempt: this.aggregate(existing), replayed: true }
       }
-      const entry = { attempt: created, items: [], revisions: [], receipts: [] }
+      const entry = { attempt: created, items: [], revisions: [], pageBlocks: [], receipts: [] }
       this.entries.set(created.attemptRef, this.clone(entry))
       return { attempt: this.aggregate(entry), replayed: false }
     })
@@ -118,6 +125,48 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
     })
   }
 
+  async beginRecognition(input: Parameters<ReviewedWholePaperStore['beginRecognition']>[0]) {
+    return this.serial(async () => {
+      const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion || entry.attempt.state !== 'created' || entry.attempt.ocrGeneration !== 0 || entry.pageBlocks.length) {
+        throw new LearningCoreError('invalid_state', '整卷批改无法开始识别')
+      }
+      entry.attempt = { ...entry.attempt, state: 'recognizing', ocrGeneration: 1, attemptVersion: entry.attempt.attemptVersion + 1 }
+      this.assertEntry(entry)
+      return this.aggregate(entry)
+    })
+  }
+
+  async completeRecognition(input: Parameters<ReviewedWholePaperStore['completeRecognition']>[0]): Promise<ReviewedWholePaperRecognitionResult> {
+    return this.serial(async () => {
+      const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
+      const blocks = createReviewedWholePaperPageBlocks({ assetContentHash: entry.attempt.assetContentHash, ocrGeneration: input.ocrGeneration, pages: input.pages })
+      if (entry.attempt.state === 'review_required' && entry.attempt.ocrGeneration === input.ocrGeneration) {
+        if (!sameReviewedWholePaperPageBlocks(entry.pageBlocks, blocks)) throw new LearningCoreError('invalid_state', '整卷批改识别结果已变化')
+        return { attempt: this.aggregate(entry), blocks: this.clone(entry.pageBlocks), replayed: true }
+      }
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion || entry.attempt.state !== 'recognizing' || entry.attempt.ocrGeneration !== input.ocrGeneration || entry.pageBlocks.length) {
+        throw new LearningCoreError('invalid_state', '整卷批改无法完成识别')
+      }
+      entry.pageBlocks = this.clone(blocks)
+      entry.attempt = { ...entry.attempt, state: 'review_required', attemptVersion: entry.attempt.attemptVersion + 1 }
+      this.assertEntry(entry)
+      return { attempt: this.aggregate(entry), blocks: this.clone(blocks), replayed: false }
+    })
+  }
+
+  async failRecognition(input: Parameters<ReviewedWholePaperStore['failRecognition']>[0]) {
+    return this.serial(async () => {
+      const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion || entry.attempt.state !== 'recognizing' || entry.attempt.ocrGeneration !== input.ocrGeneration || entry.pageBlocks.length) {
+        throw new LearningCoreError('invalid_state', '整卷批改无法标记识别失败')
+      }
+      entry.attempt = { ...entry.attempt, state: 'recognition_failed', attemptVersion: entry.attempt.attemptVersion + 1 }
+      this.assertEntry(entry)
+      return this.aggregate(entry)
+    })
+  }
+
   private require(attemptRef: string) {
     const entry = this.entries.get(attemptRef)
     if (!entry) throw new LearningCoreError('not_found', '整卷批改不存在')
@@ -125,14 +174,30 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
     return entry
   }
 
+  private requireOwned(attemptRef: string, privacyOwnerRef: ReviewedWholePaperTeacherRef) {
+    const entry = this.require(attemptRef)
+    if (entry.attempt.privacyOwnerRef !== privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
+    return entry
+  }
+
   private aggregate(entry: Entry): ReviewedWholePaperAggregate {
-    return this.clone({ attemptRef: entry.attempt.attemptRef, privacyOwnerRef: entry.attempt.privacyOwnerRef, state: entry.attempt.state, attemptVersion: entry.attempt.attemptVersion, activeRevision: entry.attempt.activeRevision, items: entry.items, revisions: entry.revisions.map(revision => revision.state) })
+    return this.clone({ attemptRef: entry.attempt.attemptRef, privacyOwnerRef: entry.attempt.privacyOwnerRef, state: entry.attempt.state, attemptVersion: entry.attempt.attemptVersion, activeRevision: entry.attempt.activeRevision, ocrGeneration: entry.attempt.ocrGeneration, items: entry.items, revisions: entry.revisions.map(revision => revision.state), pageBlocks: entry.pageBlocks })
   }
 
   private assertEntry(entry: Entry) {
     if (entry.revisions.some(revision => revision.state.privacyOwnerRef !== entry.attempt.privacyOwnerRef)
       || (entry.attempt.activeRevision > 0 && !entry.revisions.some(revision => revision.state.revision === entry.attempt.activeRevision))) {
       throw new LearningCoreError('dependency_unavailable', '整卷批改记录损坏')
+    }
+    try { assertReviewedWholePaperPageBlocks(entry.attempt.assetContentHash, entry.pageBlocks) } catch { throw new LearningCoreError('dependency_unavailable', '整卷批改识别记录损坏') }
+    if (entry.pageBlocks.some(block => block.ocrGeneration !== entry.attempt.ocrGeneration)
+      || new Set(entry.pageBlocks.map(block => `${block.ocrGeneration}:${block.pageNumber}`)).size !== entry.pageBlocks.length
+      || entry.pageBlocks.some((block, index) => block.pageNumber !== index + 1)
+      || entry.pageBlocks.length > 30
+      || entry.pageBlocks.reduce((total, block) => total + Array.from(block.normalizedText).length, 0) > 200_000
+      || (['review_required', 'grading', 'ready_to_confirm', 'publishing', 'confirmed'].includes(entry.attempt.state) && !entry.pageBlocks.length)
+      || (['created', 'recognizing', 'recognition_failed'].includes(entry.attempt.state) && entry.pageBlocks.length)) {
+      throw new LearningCoreError('dependency_unavailable', '整卷批改识别记录损坏')
     }
     for (const revision of entry.revisions) this.assertRevision(revision.state, revision.items, { ...entry, attempt: { ...entry.attempt, activeRevision: revision.state.revision - 1 } })
     for (const receipt of entry.receipts) {
