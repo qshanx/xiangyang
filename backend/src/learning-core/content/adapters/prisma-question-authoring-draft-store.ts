@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash } from 'node:crypto'
-import type { CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput } from '../implementation/question-authoring-owner'
+import type { CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { QuestionContentAuthoringScopeCommand } from '../implementation/question-authoring-scope'
 import { PrismaQuestionAuthoringScopeGuard } from './prisma-question-authoring-scope-guard'
@@ -81,6 +81,19 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       if (!uniqueConflict(error)) throw dependency(error)
       try {
         return await this.prisma.$transaction(tx => this.createInTransaction(tx, input))
+      } catch (retryError) {
+        throw dependency(retryError)
+      }
+    }
+  }
+
+  async reviseDraft(input: { command: ReviseQuestionDraftCommand; draft: QuestionDraftInput }): Promise<RevisedQuestionDraft> {
+    try {
+      return await this.prisma.$transaction(tx => this.reviseInTransaction(tx, input))
+    } catch (error) {
+      if (!uniqueConflict(error)) throw dependency(error)
+      try {
+        return await this.prisma.$transaction(tx => this.reviseInTransaction(tx, input))
       } catch (retryError) {
         throw dependency(retryError)
       }
@@ -191,6 +204,66 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       createdById: teacherId,
     } })
     return { bankRef: `question-bank:${questionBankId}`, questionRef: `question:${question.id}`, authoringState: 'draft', contentVersion: 1, placementVersion: 0 }
+  }
+
+  private async reviseInTransaction(tx: QuestionAuthoringPrisma, input: { command: ReviseQuestionDraftCommand; draft: QuestionDraftInput }): Promise<RevisedQuestionDraft> {
+    const scope = await this.scopes.authorizeContentScopeInTransaction(tx, input.command)
+    const { teacherId, courseId } = idsForScope(scope, input.command)
+    const questionId = readCanonicalNumericLearningRef(input.command.questionRef, 'question')
+    if (questionId === null) throw new LearningCoreError('invalid_command', '题目草稿修改请求无效')
+    const commandHash = this.reviseCommandHash(input.command)
+    const replay = await this.readReviseDraftReceipt(tx, scope.teacherRef, input.command, questionId, commandHash, courseId, teacherId)
+    if (replay) return replay
+
+    const pointer = await tx.question.findUnique({ where: { id: questionId }, select: { id: true, questionBankId: true } })
+    if (!pointer) throw new LearningCoreError('not_found', '题目不存在')
+    const bank = await tx.questionBank.findUnique({ where: { id: pointer.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('not_found', '题目不存在')
+
+    const current = await tx.question.findUnique({ where: { id: questionId }, select: questionForPublishSelect })
+    if (!current || current.questionBankId !== bank.id || current.createdById !== teacherId || current.origin !== 'manual') {
+      throw new LearningCoreError('not_found', '题目不存在')
+    }
+    if (current.authoringState !== 'draft' || current.reviewStatus !== 'pending_review' || current.contentVersion !== input.command.expectedContentVersion
+      || current.placementVersion !== 0 || current.status !== 0 || current.chapterId !== null || current.knowledgePointId !== null
+      || current.knowledgePoints.length !== 0) {
+      throw new LearningCoreError('invalid_state', '题目草稿状态已变化')
+    }
+
+    await tx.questionAuthoringDraftReceipt.create({ data: {
+      teacherRef: scope.teacherRef,
+      idempotencyKey: input.command.context.idempotencyKey,
+      commandHash,
+      questionId,
+    } })
+    const updated = await tx.question.updateMany({ where: {
+      id: questionId,
+      questionBankId: bank.id,
+      createdById: teacherId,
+      origin: 'manual',
+      authoringState: 'draft',
+      contentVersion: input.command.expectedContentVersion,
+      placementVersion: 0,
+      status: 0,
+      reviewStatus: 'pending_review',
+      reviewVersion: current.reviewVersion,
+    }, data: {
+      type: input.draft.type,
+      title: input.draft.title,
+      content: input.draft.content,
+      analysis: input.draft.analysis ?? null,
+      correctAnswer: input.draft.correctAnswer,
+      difficulty: input.draft.difficulty,
+      sourceLabel: input.draft.sourceLabel ?? null,
+      contentVersion: { increment: 1 },
+    } })
+    if (updated.count !== 1) throw new LearningCoreError('invalid_state', '题目草稿状态已变化')
+    return {
+      questionRef: input.command.questionRef,
+      authoringState: 'draft',
+      contentVersion: input.command.expectedContentVersion + 1,
+      placementVersion: 0,
+    }
   }
 
   private async publishInTransaction(tx: QuestionAuthoringPrisma, command: PublishQuestionDraftCommand): Promise<PublishedQuestionDraft> {
@@ -319,10 +392,46 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     return { bankRef: `question-bank:${bank.id}`, questionRef: `question:${receipt.questionId}`, authoringState: 'draft', contentVersion: 1, placementVersion: 0 }
   }
 
+  private async readReviseDraftReceipt(
+    tx: QuestionAuthoringPrisma,
+    teacherRef: string,
+    command: ReviseQuestionDraftCommand,
+    questionId: number,
+    commandHash: string,
+    courseId: number,
+    teacherId: number,
+  ): Promise<RevisedQuestionDraft | undefined> {
+    const receipt = await tx.questionAuthoringDraftReceipt.findUnique({
+      where: { teacherRef_idempotencyKey: { teacherRef, idempotencyKey: command.context.idempotencyKey } },
+      select: { questionId: true, commandHash: true, question: { select: { questionBankId: true, createdById: true, origin: true } } },
+    })
+    if (!receipt) return undefined
+    if (receipt.commandHash !== commandHash) throw new LearningCoreError('idempotency_conflict', '题目草稿幂等键与已有请求冲突')
+    if (receipt.questionId !== questionId || !receipt.question || receipt.question.createdById !== teacherId || receipt.question.origin !== 'manual') {
+      throw new LearningCoreError('invalid_state', '题目草稿修改收据损坏')
+    }
+    const bank = await tx.questionBank.findUnique({ where: { id: receipt.question.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('invalid_state', '题目草稿修改收据范围损坏')
+    return {
+      questionRef: command.questionRef,
+      authoringState: 'draft',
+      contentVersion: command.expectedContentVersion + 1,
+      placementVersion: 0,
+    }
+  }
+
   private createCommandHash(command: CreateQuestionDraftCommand) {
     return this.hash({
       type: 'create_draft', actorRef: command.actor.actorId, classRef: command.classRef,
       bindingRef: command.bindingRef, courseRef: command.courseRef, draft: command.draft,
+    })
+  }
+
+  private reviseCommandHash(command: ReviseQuestionDraftCommand) {
+    return this.hash({
+      type: 'revise_draft', actorRef: command.actor.actorId, classRef: command.classRef,
+      bindingRef: command.bindingRef, courseRef: command.courseRef,
+      questionRef: command.questionRef, expectedContentVersion: command.expectedContentVersion, draft: command.draft,
     })
   }
 
