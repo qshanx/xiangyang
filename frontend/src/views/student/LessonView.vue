@@ -191,7 +191,7 @@ const planTaskRef = typeof route.query.planTaskRef === 'string'
   : null
 
 const lesson = reactive({
-  id: 0, title: '', content: '', courseId: 0, courseName: '', chapterTitle: '',
+  id: 0, lessonRef: '', title: '', content: '', courseId: 0, courseName: '', chapterTitle: '',
   completed: false, durationMinutes: 15,
   progress: { totalLessons: 0, completedLessons: 0, percent: 0 },
   prevLesson: null as { id: number; title: string; index?: number } | null,
@@ -222,7 +222,11 @@ function getElapsedMinutes(): number {
 }
 
 function enterAiTeacherRound() {
-  router.push({ name: 'StudentAiTeacher', query: { lessonId: String(lesson.id) } })
+  if (!/^lesson:[1-9]\d*$/.test(lesson.lessonRef)) {
+    ElMessage.error('课时学习信息暂不可用，请重新加载')
+    return
+  }
+  router.push({ name: 'StudentAiTeacher', query: { lessonRef: lesson.lessonRef } })
 }
 
 async function markComplete() {
@@ -317,6 +321,7 @@ watch(() => route.params.id, () => {
   stopTimer()
   // 重置学习状态（保留 progress 等已加载信息）
   lesson.id = 0
+  lesson.lessonRef = ''
   lesson.title = ''
   lesson.content = ''
   lesson.courseName = ''
