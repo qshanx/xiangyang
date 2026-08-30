@@ -6,6 +6,7 @@ import {
   confirmTeacherWholePaperAssessment,
   getTeacherPaperAssessment,
   getTeacherWholePaperAssessment,
+  reviseTeacherWholePaperItems,
   reviewTeacherPaperCandidate,
   selectTeacherPaperQuestions,
 } from '@/api/teacher-paper-assessment'
@@ -20,6 +21,8 @@ export type TeacherWholePaperView = {
   state: 'created' | 'recognizing' | 'review_required' | 'grading' | 'ready_to_confirm' | 'publishing' | 'confirmed' | 'abandoned' | 'expired' | 'recognition_failed'
   attemptVersion: number
   activeRevision: number
+  pageBlocks: Array<{ blockRef: string, pageNumber: number, text: string }>
+  items: Array<{ itemRef: string, ordinal: number, state: 'active' | 'removed', itemVersion: number, questionText?: string, studentAnswer?: string, maxPointsCenti?: number, earnedPointsCenti?: number }>
 }
 export type TeacherWholePaperState = { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; view: TeacherWholePaperView }
 
@@ -80,11 +83,12 @@ export function createTeacherWholePaperAssessmentResource(attemptRef: string) {
     }
   }
 
-  const view = (action: 'confirm' | 'abandon') => {
+  const view = (action: 'confirm' | 'abandon' | 'revise') => {
     if (state.value.status !== 'loaded') throw new Error('teacher_whole_paper_not_loaded')
     const current = state.value.view
     if (action === 'confirm' && (current.state !== 'ready_to_confirm' || current.activeRevision < 1)) throw new Error('teacher_whole_paper_not_confirmable')
     if (action === 'abandon' && !['created', 'recognizing', 'recognition_failed', 'review_required', 'grading', 'ready_to_confirm'].includes(current.state)) throw new Error('teacher_whole_paper_not_abandonable')
+    if (action === 'revise' && !['review_required', 'ready_to_confirm'].includes(current.state)) throw new Error('teacher_whole_paper_not_reviewable')
     return current
   }
 
@@ -103,9 +107,16 @@ export function createTeacherWholePaperAssessmentResource(attemptRef: string) {
     await refresh()
   }
 
+  const revise = async (items: Array<{ itemRef?: string, ordinal: number, maxPointsCenti: number, earnedPointsCenti: number, questionText: string, studentAnswer: string }>) => {
+    const current = view('revise')
+    if (!items.length) throw new Error('teacher_whole_paper_items_empty')
+    await reviseTeacherWholePaperItems(attemptRef, { expectedAttemptVersion: current.attemptVersion, items }, key('whole-paper-revise'))
+    await refresh()
+  }
+
   const clear = () => { generation += 1; controller?.abort(); controller = undefined; state.value = { status: 'failed' } }
   const unsubscribe = subscribeSessionEpoch(clear)
-  return { state: readonly(state) as DeepReadonly<Ref<TeacherWholePaperState>>, refresh, confirm, abandon, dispose: () => { clear(); unsubscribe() } }
+  return { state: readonly(state) as DeepReadonly<Ref<TeacherWholePaperState>>, refresh, revise, confirm, abandon, dispose: () => { clear(); unsubscribe() } }
 }
 
 function decode(value: unknown, attemptId: number): TeacherPaperView {
@@ -126,8 +137,25 @@ function decode(value: unknown, attemptId: number): TeacherPaperView {
 function decodeWholePaper(value: unknown, attemptRef: string): TeacherWholePaperView {
   const states = ['created', 'recognizing', 'review_required', 'grading', 'ready_to_confirm', 'publishing', 'confirmed', 'abandoned', 'expired', 'recognition_failed']
   if (!record(value) || value.view !== 'teacher_whole_paper_draft' || value.attemptRef !== `reviewed-whole-paper:${attemptRef}`
-    || !states.includes(String(value.state)) || !positive(value.attemptVersion) || !nonNegative(value.activeRevision)) throw new Error('teacher_whole_paper_invalid_view')
-  return { attemptRef: value.attemptRef, state: value.state as TeacherWholePaperView['state'], attemptVersion: value.attemptVersion, activeRevision: value.activeRevision }
+    || !states.includes(String(value.state)) || !positive(value.attemptVersion) || !nonNegative(value.activeRevision)
+    || !Array.isArray(value.pageBlocks) || !Array.isArray(value.items)) throw new Error('teacher_whole_paper_invalid_view')
+  const pageBlocks = value.pageBlocks.map(block => {
+    if (!record(block) || !/^reviewed-whole-paper-block:[a-f0-9]{64}$/.test(String(block.blockRef)) || !positive(block.pageNumber) || typeof block.text !== 'string') throw new Error('teacher_whole_paper_invalid_page')
+    return { blockRef: String(block.blockRef), pageNumber: block.pageNumber, text: block.text }
+  })
+  if (pageBlocks.some((block, index) => block.pageNumber !== index + 1)) throw new Error('teacher_whole_paper_invalid_page')
+  const items = value.items.map(item => {
+    if (!record(item) || !/^reviewed-whole-paper-item:[0-9a-f-]{36}$/.test(String(item.itemRef)) || !positive(item.ordinal)
+      || !['active', 'removed'].includes(String(item.state)) || !positive(item.itemVersion)
+      || !(item.questionText === undefined || typeof item.questionText === 'string') || !(item.studentAnswer === undefined || typeof item.studentAnswer === 'string')
+      || !(item.maxPointsCenti === undefined || nonNegative(item.maxPointsCenti)) || !(item.earnedPointsCenti === undefined || nonNegative(item.earnedPointsCenti))) throw new Error('teacher_whole_paper_invalid_item')
+    return { itemRef: String(item.itemRef), ordinal: item.ordinal, state: item.state as 'active' | 'removed', itemVersion: item.itemVersion,
+      ...(typeof item.questionText === 'string' ? { questionText: item.questionText } : {}), ...(typeof item.studentAnswer === 'string' ? { studentAnswer: item.studentAnswer } : {}),
+      ...(typeof item.maxPointsCenti === 'number' ? { maxPointsCenti: item.maxPointsCenti } : {}), ...(typeof item.earnedPointsCenti === 'number' ? { earnedPointsCenti: item.earnedPointsCenti } : {}),
+    }
+  })
+  if (new Set(items.map(item => item.itemRef)).size !== items.length) throw new Error('teacher_whole_paper_duplicate_item')
+  return { attemptRef: value.attemptRef, state: value.state as TeacherWholePaperView['state'], attemptVersion: value.attemptVersion, activeRevision: value.activeRevision, pageBlocks, items }
 }
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }

@@ -178,21 +178,30 @@ test('teacher whole-paper batch creation adapter accepts only opaque refs and fo
   const result = await controller.createWholePaperBatch({
     classRef: 'class:8', courseRef: 'course:9', bindingRef: 'course-content-binding:123e4567-e89b-42d3-a456-426614174003', learnerRefs: ['student:10', 'student:11'],
   }, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
-  expect(received).toMatchObject({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:8', courseRef: 'course:9', learnerRefs: ['student:10', 'student:11'], context: { idempotencyKey: 'paper-http-key' } })
-  expect(result).toEqual(expect.objectContaining({ batchRef: batch.batchRef, total: 2, items: [expect.objectContaining({ uploaded: false })] }))
-  expect(headers['Cache-Control']).toBe('private, no-store')
-  await expect(controller.createWholePaperBatch({ classRef: 'class:8', courseRef: 'course:9', bindingRef: 'course-content-binding:123e4567-e89b-42d3-a456-426614174003', learnerRefs: ['student:10'] }, teacherRequest, { setHeader() {} })).rejects.toMatchObject({ message: '整卷试卷批次创建参数无效' })
+  assert.deepEqual((received as any).actor, { actorId: 'teacher:7', role: 'teacher' })
+  assert.equal((received as any).classRef, 'class:8')
+  assert.equal((received as any).courseRef, 'course:9')
+  assert.deepEqual((received as any).learnerRefs, ['student:10', 'student:11'])
+  assert.equal((received as any).context.idempotencyKey, 'paper-http-key')
+  assert.equal((result as any).batchRef, batch.batchRef)
+  assert.equal((result as any).total, 2)
+  assert.equal((result as any).items[0].uploaded, false)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  await assert.rejects(
+    () => controller.createWholePaperBatch({ classRef: 'class:8', courseRef: 'course:9', bindingRef: 'course-content-binding:123e4567-e89b-42d3-a456-426614174003', learnerRefs: ['student:10'] }, teacherRequest, { setHeader() {} }),
+    { message: '整卷试卷批次创建参数无效' },
+  )
 })
 
 test('teacher whole-paper confirmation adapter only submits the trusted actor, opaque UUID CAS fence, and command context', async () => {
-  let received: any
+  const received: any[] = []
   let calls = 0
   const confirmation = { attemptRef: 'reviewed-whole-paper:123e4567-e89b-12d3-a456-426614174000', receiptRef: 'reviewed-whole-paper-publication:1', state: 'confirmed' as const, replayed: false }
   const controller = new TeacherPaperAssessmentController(
     { async *stream() {} } as unknown as LearningUnit,
-    { confirmPublication: async command => { calls += 1; received = command; return confirmation } } as unknown as ReviewedWholePaperHandler,
+    { confirmPublication: async command => { calls += 1; received.push(command); return confirmation } } as unknown as ReviewedWholePaperHandler,
     {} as LearningProjection,
-    {} as ReviewedWholePaperAuthorizedReader,
+    { read: async command => { received.push(command); return {} } } as unknown as ReviewedWholePaperAuthorizedReader,
   )
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
@@ -201,13 +210,18 @@ test('teacher whole-paper confirmation adapter only submits the trusted actor, o
     expectedRevision: 2,
   }, teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), confirmation)
   assert.equal(headers['Cache-Control'], 'private, no-store')
-  assert.deepEqual(received, {
+  assert.deepEqual(received[0], {
+    actor: { actorId: 'teacher:7', role: 'teacher' },
+    attemptRef: 'reviewed-whole-paper:123e4567-e89b-12d3-a456-426614174000',
+    context: { requestId: 'paper-http', correlationId: 'paper-cycle', occurredAt: received[0].context.occurredAt },
+  })
+  assert.deepEqual(received[1], {
     actor: { actorId: 'teacher:7', role: 'teacher' },
     attemptRef: 'reviewed-whole-paper:123e4567-e89b-12d3-a456-426614174000',
     expectedAttemptVersion: 4,
     expectedRevision: 2,
     context: {
-      requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt,
+      requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[1].context.occurredAt,
     },
   })
   await assert.rejects(
@@ -225,6 +239,7 @@ test('teacher whole-paper confirmation adapter only submits the trusted actor, o
     )
   }
   assert.equal(calls, 1)
+  assert.equal(received.length, 2)
 })
 
 test('teacher whole-paper abandonment rechecks the current authorized draft and only forwards an opaque CAS fence', async () => {

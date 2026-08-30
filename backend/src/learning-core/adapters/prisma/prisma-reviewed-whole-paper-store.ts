@@ -190,6 +190,7 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
       }
       const revisionRow = await transaction.reviewedWholePaperRevision.findFirst({ where: { attemptId: attempt.id, revision: input.revision, privacyOwnerRef: input.privacyOwnerRef } })
       if (!revisionRow) throw new LearningCoreError('invalid_state', '整卷批改修订不可发布')
+      if (this.hasLegacySnapshotItems(revisionRow.privateSnapshot)) throw new LearningCoreError('invalid_state', '旧整卷快照需重新人工批改后才能确认')
       const created = await transaction.reviewedWholePaperPublicationReceipt.create({ data: {
         receiptRef: randomUUID(), attemptId: attempt.id, revisionId: revisionRow.id,
         publicationKey, idempotencyKey: input.idempotencyKey, commandFingerprint: input.commandFingerprint,
@@ -381,6 +382,7 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
     })
     if (!revisionRow) throw new LearningCoreError('dependency_unavailable', '整卷批改发布收据归属异常')
     const revision = this.toRevision(revisionRow, current)
+    if (this.hasLegacySnapshotItems(revisionRow.privateSnapshot)) throw new LearningCoreError('invalid_state', '旧整卷快照需重新人工批改后才能确认')
     const revisionItems = this.snapshotItems(revisionRow.privateSnapshot)
     const receipt = this.toReceipt(receiptRow, input.attemptRef, revision.revision)
     if (receipt.state !== 'pending' || receipt.publicationKey !== `whole-paper:${input.attemptRef}:${revision.revision}`
@@ -444,11 +446,17 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
   }
 
   private toItem(row: ItemRow): ReviewedWholePaperItemState {
-    const hasBinding = [row.questionRef, row.questionSnapshotRef, row.questionSnapshotVersion, row.questionSnapshotHash, row.answerRuleHash, row.lessonRef, row.knowledgePointRef, row.answerIsCorrect].some(value => value !== null && value !== undefined)
+    const bindingValues = [row.questionRef, row.questionSnapshotRef, row.questionSnapshotVersion, row.questionSnapshotHash, row.answerRuleHash, row.lessonRef, row.knowledgePointRef, row.answerIsCorrect]
+    const hasBinding = bindingValues.every(value => value !== null && value !== undefined)
+    const isLegacyBinding = !hasBinding
+      && row.questionRef == null && row.answerRuleHash == null && row.answerIsCorrect == null
+      && [row.questionSnapshotRef, row.questionSnapshotVersion, row.questionSnapshotHash, row.lessonRef, row.knowledgePointRef].some(value => value !== null && value !== undefined)
     return decodeReviewedWholePaperItem({
       itemRef: row.itemRef, ordinal: row.itemOrdinal, state: row.state, itemVersion: row.itemVersion,
       ...(row.maxPointsCenti === null && row.earnedPointsCenti === null ? {} : { maxPointsCenti: row.maxPointsCenti, earnedPointsCenti: row.earnedPointsCenti }),
-      ...(row.followUpDisposition === null ? {} : { followUpDisposition: row.followUpDisposition }),
+      // Legacy bindings lack immutable question/answer-rule material. They are
+      // readable as score-only and cannot be used by a new publication.
+      ...(row.followUpDisposition === null ? {} : { followUpDisposition: isLegacyBinding && row.followUpDisposition === 'follow_up' ? 'score_only' : row.followUpDisposition }),
       ...(row.questionText === null && row.studentAnswer === null ? {} : { questionText: row.questionText, studentAnswer: row.studentAnswer }),
       ...(hasBinding ? { snapshotBinding: {
         questionRef: row.questionRef, snapshotRef: row.questionSnapshotRef, snapshotVersion: row.questionSnapshotVersion,
@@ -477,7 +485,8 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
     })
     if (revision.privacyOwnerRef !== attempt.privacyOwnerRef) throw new LearningCoreError('dependency_unavailable', '整卷批改修订归属异常')
     const items = this.snapshotItems(row.privateSnapshot)
-    this.assertRevision(revision, items, { attemptRef: attempt.attemptRef, privacyOwnerRef: attempt.privacyOwnerRef, state: attempt.state, attemptVersion: attempt.attemptVersion, activeRevision: revision.revision - 1, ocrGeneration: attempt.ocrGeneration, items, revisions: [], pageBlocks: [] }, attempt)
+    if (this.hasLegacySnapshotItems(row.privateSnapshot)) this.assertLegacyRevision(revision, items, attempt)
+    else this.assertRevision(revision, items, { attemptRef: attempt.attemptRef, privacyOwnerRef: attempt.privacyOwnerRef, state: attempt.state, attemptVersion: attempt.attemptVersion, activeRevision: revision.revision - 1, ocrGeneration: attempt.ocrGeneration, items, revisions: [], pageBlocks: [] }, attempt)
     return revision
   }
 
@@ -534,6 +543,19 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
     }
   }
 
+  private assertLegacyRevision(revision: ReviewedWholePaperRevisionState, items: ReviewedWholePaperItemState[], attempt: ReviewedWholePaperAttemptState) {
+    const active = items.filter(item => item.state === 'active')
+    const totals = active.reduce((result, item) => ({
+      max: result.max + (item.maxPointsCenti ?? 0), earned: result.earned + (item.earnedPointsCenti ?? 0),
+      complete: result.complete && item.maxPointsCenti !== undefined && item.earnedPointsCenti !== undefined,
+    }), { max: 0, earned: 0, complete: true })
+    if (revision.privacyOwnerRef !== attempt.privacyOwnerRef || active.length < 1 || active.length > 100
+      || !totals.complete || revision.itemCount !== active.length || revision.totalMaxPointsCenti !== totals.max
+      || revision.totalEarnedPointsCenti !== totals.earned) {
+      throw new LearningCoreError('invalid_state', '旧整卷批改修订无效')
+    }
+  }
+
   private itemData(attemptId: number, item: ReviewedWholePaperItemState) {
     return {
       attemptId, itemRef: item.itemRef, itemOrdinal: item.ordinal, state: item.state, itemVersion: item.itemVersion,
@@ -572,7 +594,30 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
     if (!value || typeof value !== 'object' || Array.isArray(value) || (value as any).schemaVersion !== 1 || !Array.isArray((value as any).items)) {
       throw new LearningCoreError('dependency_unavailable', '整卷批改修订快照损坏')
     }
-    return (value as any).items.map((item: unknown) => decodeReviewedWholePaperItem(item))
+    return (value as any).items.map((item: unknown) => {
+      if (!this.isLegacySnapshotItem(item)) return decodeReviewedWholePaperItem(item)
+      const legacy = item as Record<string, unknown>
+      const { snapshotBinding: _snapshotBinding, ...scoreOnly } = legacy
+      return decodeReviewedWholePaperItem({
+        ...scoreOnly,
+        ...(legacy.followUpDisposition === 'follow_up' ? { followUpDisposition: 'score_only' } : {}),
+      })
+    })
+  }
+
+  private hasLegacySnapshotItems(value: unknown) {
+    return !!value && typeof value === 'object' && !Array.isArray(value)
+      && Array.isArray((value as { items?: unknown }).items)
+      && (value as { items: unknown[] }).items.some(item => this.isLegacySnapshotItem(item))
+  }
+
+  private isLegacySnapshotItem(value: unknown) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const binding = (value as { snapshotBinding?: unknown }).snapshotBinding
+    if (!binding || typeof binding !== 'object' || Array.isArray(binding)) return false
+    const legacy = binding as Record<string, unknown>
+    return legacy.questionRef == null && legacy.answerRuleHash == null && legacy.answerIsCorrect == null
+      && [legacy.snapshotRef, legacy.snapshotVersion, legacy.snapshotHash, legacy.lessonRef, legacy.knowledgePointRef].some(item => item != null)
   }
 
   private unavailable(cause: unknown, message: string) {

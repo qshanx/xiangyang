@@ -41,7 +41,9 @@ function pagesFromText(value: string): Array<{ pageNumber: number, text: string 
   const text = value.normalize('NFC').replace(/\r\n?/g, '\n')
   const marker = /^--- 第 (\d+) 页 ---\s*$/gm
   const matches = [...text.matchAll(marker)]
-  if (!matches.length) return text.trim() ? [{ pageNumber: 1, text: text.trim() }] : undefined
+  // The loopback OCR seam has no trustworthy page count unless it emits every
+  // page marker. Do not turn an old, unmarked text blob into a guessed page.
+  if (!matches.length) return undefined
   if (matches.length > 30 || matches.some((match, index) => Number(match[1]) !== index + 1)) return undefined
   return matches.map((match, index) => ({
     pageNumber: index + 1,

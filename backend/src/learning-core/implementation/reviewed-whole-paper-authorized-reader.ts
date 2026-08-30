@@ -41,6 +41,8 @@ export type TeacherWholePaperDraftProjection = {
     ordinal: number
     state: 'active' | 'removed'
     itemVersion: number
+    questionText?: string
+    studentAnswer?: string
     maxPointsCenti?: number
     earnedPointsCenti?: number
     followUpDisposition?: 'no_follow_up' | 'follow_up' | 'score_only'
@@ -133,6 +135,8 @@ export class ReviewedWholePaperAuthorizedReader {
         ordinal: item.ordinal,
         state: item.state,
         itemVersion: item.itemVersion,
+        ...(item.questionText === undefined ? {} : { questionText: item.questionText }),
+        ...(item.studentAnswer === undefined ? {} : { studentAnswer: item.studentAnswer }),
         ...(item.maxPointsCenti === undefined ? {} : { maxPointsCenti: item.maxPointsCenti }),
         ...(item.earnedPointsCenti === undefined ? {} : { earnedPointsCenti: item.earnedPointsCenti }),
         ...(item.followUpDisposition === undefined ? {} : { followUpDisposition: item.followUpDisposition }),

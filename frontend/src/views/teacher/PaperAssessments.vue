@@ -59,6 +59,21 @@
           <p v-else-if="wholePaperState.view.state === 'abandoned'">整卷草稿已放弃，未写入学习结果。</p>
           <template v-else>
             <p class="summary">服务器当前状态：{{ wholePaperState.view.state }}。{{ wholePaperState.view.state === 'ready_to_confirm' ? '整卷已满足确认条件，请核对后记入。' : '整卷仍在整理或批改中，暂不可记入。' }}</p>
+            <template v-if="canReviseWholePaper(wholePaperState.view.state)">
+              <h3>OCR 页面</h3>
+              <article v-for="page in wholePaperState.view.pageBlocks" :key="page.blockRef" class="ocr-page">
+                <strong>第 {{ page.pageNumber }} 页</strong>
+                <pre>{{ page.text || '（本页未识别到文字）' }}</pre>
+              </article>
+              <h3>人工批改题目</h3>
+              <article v-for="item in wholePaperItems" :key="item.itemRef || `new-${item.ordinal}`" class="candidate">
+                <h4>第 {{ item.ordinal }} 题</h4>
+                <label>题面<textarea v-model="item.questionText" maxlength="20000" /></label>
+                <label>学生作答<textarea v-model="item.studentAnswer" maxlength="4000" /></label>
+                <div class="score-fields"><label>满分（分）<input v-model.number="item.maxPoints" type="number" min="0" max="100000" step="0.01" /></label><label>得分（分）<input v-model.number="item.earnedPoints" type="number" min="0" :max="item.maxPoints || 0" step="0.01" /></label></div>
+              </article>
+              <div class="actions"><el-button plain :disabled="running || wholePaperItems.length >= 100" @click="addWholePaperItem">新增题目</el-button><el-button type="primary" :disabled="running || !wholePaperItemsComplete" @click="saveWholePaperItems">保存整卷批改</el-button></div>
+            </template>
             <div class="actions">
               <el-button v-if="canAbandonWholePaper(wholePaperState.view.state)" :disabled="running" @click="abandonWholePaper">放弃整卷草稿</el-button>
               <el-button v-if="wholePaperState.view.state === 'ready_to_confirm'" type="primary" :disabled="running" @click="confirmWholePaper">确认整卷结果</el-button>
@@ -98,11 +113,13 @@ const paperState = computed(() => paper.value?.state.value || { status: 'loading
 const wholePaperState = computed(() => wholePaper.value?.state.value || { status: 'loading' as const })
 const drafts = reactive<Record<string, { text: string; answer: string }>>({})
 const selected = reactive<Record<string, string>>({})
+const wholePaperItems = reactive<Array<{ itemRef?: string, ordinal: number, questionText: string, studentAnswer: string, maxPoints: number, earnedPoints: number }>>([])
 const selectedScope = computed(() => scopes.value.find(item => item.bindingId === scopeId.value) || null)
 const learnerName = computed(() => (workspace.value.status === 'ready' || workspace.value.status === 'partial') ? workspace.value.learners.find(item => item.id === learnerId.value)?.displayName || '' : '')
 const canUpload = computed(() => Boolean(file.value && learnerId.value && selectedScope.value))
 const selectedCount = computed(() => Object.values(selected).filter(Boolean).length)
 const allAnswers = computed(() => Object.entries(selected).every(([candidateRef, suggestionRef]) => Boolean(suggestionRef) && Boolean(drafts[candidateRef]?.answer.trim())))
+const wholePaperItemsComplete = computed(() => wholePaperItems.length > 0 && wholePaperItems.every(item => item.questionText.trim() && item.studentAnswer.trim() && Number.isFinite(item.maxPoints) && Number.isFinite(item.earnedPoints) && item.maxPoints >= 0 && item.earnedPoints >= 0 && item.earnedPoints <= item.maxPoints))
 
 function refreshWorkspace() { context.refresh() }
 function selectClass(id: number) { learnerId.value = null; scopeId.value = null; scopes.value = []; context.selectClass(String(id)) }
@@ -134,6 +151,16 @@ const selectionFixed = ref(false)
 async function fixSelection() { if (!paper.value || selectedCount.value !== 3 || !allAnswers.value) return; await action(async () => { await paper.value!.select(Object.entries(selected).filter(([, suggestionRef]) => Boolean(suggestionRef)).map(([candidateRef, suggestionRef]) => ({ candidateRef, suggestionRef, answer: drafts[candidateRef].answer }))); selectionFixed.value = true }) }
 async function confirm() { if (!paper.value || !selectionFixed.value) return; await action(async () => { await paper.value!.confirm(); selectionFixed.value = false }) }
 function canAbandonWholePaper(state: string) { return ['created', 'recognizing', 'recognition_failed', 'review_required', 'grading', 'ready_to_confirm'].includes(state) }
+function canReviseWholePaper(state: string) { return ['review_required', 'ready_to_confirm'].includes(state) }
+function addWholePaperItem() { wholePaperItems.push({ ordinal: Math.max(0, ...wholePaperItems.map(item => item.ordinal)) + 1, questionText: '', studentAnswer: '', maxPoints: 0, earnedPoints: 0 }) }
+async function saveWholePaperItems() {
+  if (!wholePaper.value || !wholePaperItemsComplete.value) return
+  await action(() => wholePaper.value!.revise(wholePaperItems.map(item => ({
+    ...(item.itemRef ? { itemRef: item.itemRef } : {}), ordinal: item.ordinal,
+    maxPointsCenti: Math.round(item.maxPoints * 100), earnedPointsCenti: Math.round(item.earnedPoints * 100),
+    questionText: item.questionText, studentAnswer: item.studentAnswer,
+  }))))
+}
 async function confirmWholePaper() {
   if (!wholePaper.value || wholePaperState.value.status !== 'loaded' || wholePaperState.value.view.state !== 'ready_to_confirm') return
   if (!window.confirm('确认整卷结果并记入吗？确认后不能直接修改。')) return
@@ -148,10 +175,17 @@ async function action(work: () => Promise<void>) { running.value = true; error.v
 
 watch(workspace, value => { if (value.status === 'ready' || value.status === 'partial') void loadScopes(value.selectedClass.id) })
 watch(paperState, value => { if (value.status !== 'loaded') return; for (const item of value.view.candidates) drafts[item.candidateRef] ||= { text: item.text, answer: item.answer } })
+watch(wholePaperState, value => {
+  if (value.status !== 'loaded') return
+  wholePaperItems.splice(0, wholePaperItems.length, ...value.view.items.filter(item => item.state === 'active').map(item => ({
+    itemRef: item.itemRef, ordinal: item.ordinal, questionText: item.questionText || '', studentAnswer: item.studentAnswer || '',
+    maxPoints: (item.maxPointsCenti || 0) / 100, earnedPoints: (item.earnedPointsCenti || 0) / 100,
+  })))
+})
 onMounted(refreshWorkspace)
 onBeforeUnmount(() => { context.dispose(); paper.value?.dispose(); wholePaper.value?.dispose() })
 </script>
 
 <style scoped>
-.paper-page { max-width: 980px; }.card, .candidate { margin-top: 18px; padding: 22px; border: 1px solid var(--color-border-light); border-radius: 14px; background: var(--color-bg-card); }.tabs, .choices, .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }.tabs button, .choices button { border: 1px solid var(--color-border); background: var(--color-bg-page); border-radius: 8px; padding: 8px 12px; cursor: pointer; }.tabs button.active, .choices button.active { border-color: var(--color-primary); color: var(--color-primary-dark); background: var(--color-primary-bg); }.summary, .muted { color: var(--color-text-secondary); }.candidate { padding: 16px; }.candidate label { display: grid; gap: 6px; margin: 12px 0; }.candidate textarea, .candidate input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; }.candidate textarea { min-height: 84px; }.suggestions label { display: block; padding: 8px; background: var(--color-bg-page); border-radius: 8px; }.error { color: var(--color-danger); } @media (max-width: 640px) { .card { padding: 16px; }.actions :deep(.el-button) { width: 100%; margin: 0; } }
+.paper-page { max-width: 980px; }.card, .candidate, .ocr-page { margin-top: 18px; padding: 22px; border: 1px solid var(--color-border-light); border-radius: 14px; background: var(--color-bg-card); }.tabs, .choices, .actions, .score-fields { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }.tabs button, .choices button { border: 1px solid var(--color-border); background: var(--color-bg-page); border-radius: 8px; padding: 8px 12px; cursor: pointer; }.tabs button.active, .choices button.active { border-color: var(--color-primary); color: var(--color-primary-dark); background: var(--color-primary-bg); }.summary, .muted { color: var(--color-text-secondary); }.candidate { padding: 16px; }.candidate label, .score-fields label { display: grid; gap: 6px; margin: 12px 0; }.candidate textarea, .candidate input { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--color-border); border-radius: 8px; font: inherit; }.candidate textarea { min-height: 84px; }.suggestions label { display: block; padding: 8px; background: var(--color-bg-page); border-radius: 8px; }.ocr-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }.error { color: var(--color-danger); } @media (max-width: 640px) { .card { padding: 16px; }.actions :deep(.el-button) { width: 100%; margin: 0; } }
 </style>

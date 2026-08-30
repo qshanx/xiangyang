@@ -89,11 +89,18 @@ export class TeacherPaperAssessmentController {
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
     try {
+      const actor = this.teacherActor(req)
+      const canonicalAttemptRef = this.reviewedWholePaperAttemptRef(attemptRef)
+      const confirmation = this.reviewedWholePaperConfirmation(body)
+      const context = requiredLearningCoreCommandHttpContext(req)
+      // Confirmation is a publication command, so re-prove the current
+      // class/learner/course/binding authorization immediately before it.
+      await this.reviewedWholePaperReader.read({ actor, attemptRef: canonicalAttemptRef, context: learningCoreHttpContext(req) })
       const result = await this.reviewedWholePaper.confirmPublication({
-        actor: this.teacherActor(req),
-        attemptRef: this.reviewedWholePaperAttemptRef(attemptRef),
-        ...this.reviewedWholePaperConfirmation(body),
-        context: requiredLearningCoreCommandHttpContext(req),
+        actor,
+        attemptRef: canonicalAttemptRef,
+        ...confirmation,
+        context,
       })
       response.setHeader('Cache-Control', 'private, no-store')
       return result

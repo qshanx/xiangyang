@@ -37,6 +37,10 @@ export function abandonTeacherWholePaperAssessment(attemptRef: string, input: { 
   return request.post(`/teacher/whole-paper-assessments/${encodeURIComponent(attemptRef)}/abandon`, input, { headers: headers(requestId) })
 }
 
+export function reviseTeacherWholePaperItems(attemptRef: string, input: { expectedAttemptVersion: number, items: Array<{ itemRef?: string, ordinal: number, state?: 'active' | 'removed', maxPointsCenti: number, earnedPointsCenti: number, questionText: string, studentAnswer: string }> }, requestId: string) {
+  return request.patch(`/teacher/whole-paper-assessments/${encodeURIComponent(attemptRef)}/items`, input, { headers: headers(requestId) })
+}
+
 export function getTeacherPaperAssessment(attemptId: number, signal?: AbortSignal) {
   return request.get(`/teacher/paper-assessments/${attemptId}`, { signal })
 }
