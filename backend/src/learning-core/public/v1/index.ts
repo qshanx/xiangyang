@@ -26,6 +26,7 @@ export { PERIODIC_LEARNING_SUMMARY } from '../../periodic-summary/public/v1/toke
 export { CLASS_TEACHING_REVIEW } from '../../periodic-summary/public/v1/tokens'
 export { CLASS_TEACHING_REVIEW_API } from '../../periodic-summary/public/v1/tokens'
 export { PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from '../../periodic-summary/public/v1/tokens'
+export { CLASS_TEACHING_REVIEW_TEACHER_NOTIFICATIONS } from '../../periodic-summary/public/v1/tokens'
 export * from '../../collaboration-reminder/public/v1'
 export * from '../../parent-notification-feed/public/v1'
 export * from '../../focus/public/v1'
@@ -34,3 +35,4 @@ export type { PeriodicLearningSummary } from '../../periodic-summary/public/v1/p
 export type { ClassTeachingReviewReader, ClassTeachingReview, ClassTeachingReviewQuery } from '../../periodic-summary/public/v1/class-teaching-review.interface'
 export type { ClassTeachingReviewAggregateSuggestionCandidate, ClassTeachingReviewApi, ClassTeachingReviewDetailQuery, ClassTeachingReviewDetailView, ClassTeachingReviewGenerateCommand, ClassTeachingReviewJobReceipt, ClassTeachingReviewPeriodReadQuery, ClassTeachingReviewReadJobQuery, ClassTeachingReviewSummaryView } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
 export type { PeriodicSummaryStudentNotifications, StudentPeriodicSummaryNotification } from '../../periodic-summary/public/v1/student-periodic-summary-notification.interface'
+export type { ClassTeachingReviewTeacherNotifications, TeacherClassTeachingReviewNotification } from '../../periodic-summary/public/v1/class-teaching-review-teacher-notification.interface'

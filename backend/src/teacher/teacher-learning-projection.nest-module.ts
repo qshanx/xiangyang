@@ -10,6 +10,7 @@ import { TeacherClassTeachingReviewController } from './teacher-class-teaching-r
 import { TeacherTeachingReviewJobController } from './teacher-teaching-review-job.controller'
 import { TeacherClassCourseProgressController } from './teacher-class-course-progress.controller'
 import { TeacherPreparationWorkspaceController } from './teacher-preparation-workspace.controller'
+import { TeacherClassTeachingReviewNotificationController } from './teacher-class-teaching-review-notification.controller'
 
 @Module({
   imports: [LearningCoreNestModule],
@@ -23,6 +24,7 @@ import { TeacherPreparationWorkspaceController } from './teacher-preparation-wor
     TeacherTeachingReviewJobController,
     TeacherClassCourseProgressController,
     TeacherPreparationWorkspaceController,
+    TeacherClassTeachingReviewNotificationController,
   ],
   providers: [TeacherPaperUploadGuard],
 })

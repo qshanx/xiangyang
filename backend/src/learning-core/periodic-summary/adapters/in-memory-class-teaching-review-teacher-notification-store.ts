@@ -23,18 +23,22 @@ export class InMemoryClassTeachingReviewTeacherNotificationStore implements Clas
     this.notifications.set(input.notificationRef, { ...input, status: 'unread', readAt: null })
   }
 
-  async listUnread(input: { teacherRef: string; after?: ClassTeachingReviewTeacherNotificationCursor; limit: number }): Promise<ClassTeachingReviewTeacherNotification[]> {
+  async listUnread(input: { teacherRef: string; allowedClassRefs: readonly `class:${number}`[]; after?: ClassTeachingReviewTeacherNotificationCursor; limit: number }): Promise<ClassTeachingReviewTeacherNotification[]> {
     return [...this.notifications.values()]
-      .filter(item => item.teacherRef === input.teacherRef && item.status === 'unread')
+      .filter(item => item.teacherRef === input.teacherRef && input.allowedClassRefs.includes(item.classRef as `class:${number}`) && item.status === 'unread')
       .sort((left, right) => right.generatedAt.localeCompare(left.generatedAt) || right.notificationRef.localeCompare(left.notificationRef))
       .filter(item => !input.after || item.generatedAt < input.after.generatedAt || (item.generatedAt === input.after.generatedAt && item.notificationRef < input.after.notificationRef))
       .slice(0, input.limit)
       .map(item => structuredClone(item))
   }
 
-  async markRead(input: { teacherRef: string; notificationRef: string; readAt: string }): Promise<string | null> {
+  async countUnread(input: { teacherRef: string; allowedClassRefs: readonly `class:${number}`[] }): Promise<number> {
+    return [...this.notifications.values()].filter(item => item.teacherRef === input.teacherRef && input.allowedClassRefs.includes(item.classRef as `class:${number}`) && item.status === 'unread').length
+  }
+
+  async markRead(input: { teacherRef: string; allowedClassRefs: readonly `class:${number}`[]; notificationRef: string; readAt: string }): Promise<string | null> {
     const notification = this.notifications.get(input.notificationRef)
-    if (!notification || notification.teacherRef !== input.teacherRef) return null
+    if (!notification || notification.teacherRef !== input.teacherRef || !input.allowedClassRefs.includes(notification.classRef as `class:${number}`)) return null
     if (input.readAt < notification.generatedAt) throw new Error('class_teaching_review_teacher_notification_read_at_invalid')
     if (notification.status === 'unread') { notification.status = 'read'; notification.readAt = input.readAt }
     return notification.readAt
