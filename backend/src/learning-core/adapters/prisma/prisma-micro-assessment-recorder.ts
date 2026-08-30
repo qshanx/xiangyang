@@ -361,8 +361,8 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
     errorOccurrenceCount: number
   } {
     return (row.correctionStatus === 'pending' || row.correctionStatus === 'resolved')
-      && Number.isSafeInteger(row.stateVersion) && row.stateVersion >= 1
-      && Number.isSafeInteger(row.errorOccurrenceCount) && row.errorOccurrenceCount >= 1
+      && row.stateVersion !== null && Number.isSafeInteger(row.stateVersion) && row.stateVersion >= 1
+      && row.errorOccurrenceCount !== null && Number.isSafeInteger(row.errorOccurrenceCount) && row.errorOccurrenceCount >= 1
   }
 
   private hash(value: unknown): string {
