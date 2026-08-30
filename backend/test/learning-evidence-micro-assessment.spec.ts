@@ -12,12 +12,16 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
   let insideTransaction = false
   const studyRecords: any[] = []
   const wrongQuestions: any[] = []
+  const lifecycleReceipts: any[] = []
+  const bookRevisions: any[] = []
   const evidenceRows: any[] = []
   const outboxRows: any[] = []
   const prisma: any = {
     $transaction: async (work: any) => {
       const studyRecordSnapshot = structuredClone(studyRecords)
       const wrongQuestionSnapshot = structuredClone(wrongQuestions)
+      const lifecycleReceiptSnapshot = structuredClone(lifecycleReceipts)
+      const bookRevisionSnapshot = structuredClone(bookRevisions)
       const evidenceSnapshot = structuredClone(evidenceRows)
       const outboxSnapshot = structuredClone(outboxRows)
       insideTransaction = true
@@ -26,6 +30,8 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
       } catch (error) {
         studyRecords.splice(0, studyRecords.length, ...studyRecordSnapshot)
         wrongQuestions.splice(0, wrongQuestions.length, ...wrongQuestionSnapshot)
+        lifecycleReceipts.splice(0, lifecycleReceipts.length, ...lifecycleReceiptSnapshot)
+        bookRevisions.splice(0, bookRevisions.length, ...bookRevisionSnapshot)
         evidenceRows.splice(0, evidenceRows.length, ...evidenceSnapshot)
         outboxRows.splice(0, outboxRows.length, ...outboxSnapshot)
         throw error
@@ -64,6 +70,39 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
         row.wrongCount += data.wrongCount.increment
         Object.assign(row, data, { wrongCount: row.wrongCount })
         return row
+      },
+      updateMany: async ({ where, data }: any) => {
+        assert.equal(insideTransaction, true)
+        const row = wrongQuestions.find(item => (
+          item.id === where.id && item.userId === where.userId && item.stateVersion === where.stateVersion
+        ))
+        if (!row) return { count: 0 }
+        row.wrongCount += data.wrongCount.increment
+        Object.assign(row, data, { wrongCount: row.wrongCount })
+        return { count: 1 }
+      },
+    },
+    wrongQuestionLifecycleReceipt: {
+      findUnique: async ({ where }: any) => lifecycleReceipts.find(receipt => (
+        receipt.wrongQuestionId === where.wrongQuestionId_idempotencyKey.wrongQuestionId
+        && receipt.idempotencyKey === where.wrongQuestionId_idempotencyKey.idempotencyKey
+      )) || null,
+      create: async ({ data }: any) => {
+        assert.equal(insideTransaction, true)
+        lifecycleReceipts.push({ id: lifecycleReceipts.length + 1, ...data })
+        return lifecycleReceipts[lifecycleReceipts.length - 1]
+      },
+    },
+    wrongQuestionBookRevision: {
+      upsert: async ({ where, create, update }: any) => {
+        assert.equal(insideTransaction, true)
+        const existing = bookRevisions.find(revision => revision.userId === where.userId)
+        if (existing) {
+          existing.revision += update.revision.increment
+          return existing
+        }
+        bookRevisions.push({ ...create })
+        return bookRevisions[bookRevisions.length - 1]
       },
     },
     learningEvidenceRecord: {
@@ -167,6 +206,26 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
   assert.equal(studyRecords.length, 1)
   assert.equal(wrongQuestions.length, 1)
   assert.equal(wrongQuestions[0].wrongCount, 1)
+  assert.deepEqual(
+    {
+      correctionStatus: wrongQuestions[0].correctionStatus,
+      stateVersion: wrongQuestions[0].stateVersion,
+      errorOccurrenceCount: wrongQuestions[0].errorOccurrenceCount,
+      sourceContextRef: wrongQuestions[0].sourceContextRef,
+      sourceVersionLength: wrongQuestions[0].sourceVersion.length,
+      sourceContentVersionLength: wrongQuestions[0].sourceContentVersion.length,
+    },
+    {
+      correctionStatus: 'pending',
+      stateVersion: 1,
+      errorOccurrenceCount: 1,
+      sourceContextRef: 'lesson:41',
+      sourceVersionLength: 64,
+      sourceContentVersionLength: 64,
+    },
+  )
+  assert.equal(lifecycleReceipts.length, 1)
+  assert.deepEqual(bookRevisions, [{ userId: 8, revision: 1 }])
   assert.equal(evidenceRows.length, 1)
   assert.equal(outboxRows.length, 1)
   assert.deepEqual(evidenceRows[0].evidence.refs, [
@@ -175,6 +234,32 @@ test('LearningUnit atomically records a micro-assessment, wrong question and evi
     'question:3',
     'wrong-question:9',
   ])
+
+  Object.assign(wrongQuestions[0], {
+    correctionStatus: 'resolved',
+    stateVersion: 2,
+    errorOccurrenceCount: 1,
+  })
+  await learningUnit.execute({
+    ...command,
+    context: {
+      ...command.context,
+      requestId: 'request-micro-reopen-1',
+      idempotencyKey: 'micro-reopen-1',
+      occurredAt: '2026-08-24T08:10:00.000Z',
+    },
+  })
+  assert.deepEqual(
+    {
+      correctionStatus: wrongQuestions[0].correctionStatus,
+      stateVersion: wrongQuestions[0].stateVersion,
+      errorOccurrenceCount: wrongQuestions[0].errorOccurrenceCount,
+      wrongCount: wrongQuestions[0].wrongCount,
+    },
+    { correctionStatus: 'pending', stateVersion: 3, errorOccurrenceCount: 2, wrongCount: 2 },
+  )
+  assert.equal(lifecycleReceipts.length, 2)
+  assert.deepEqual(bookRevisions, [{ userId: 8, revision: 2 }])
 })
 
 test('fixed paper grading snapshots write wrong answers without consulting questions retired after selection', async () => {
@@ -188,6 +273,14 @@ test('fixed paper grading snapshots write wrong answers without consulting quest
       findFirst: async () => null,
       create: async ({ data }: any) => { const row = { id: wrongQuestions.length + 1, ...data }; wrongQuestions.push(row); return row },
       update: async () => { throw new Error('not reached') },
+      updateMany: async () => ({ count: 0 }),
+    },
+    wrongQuestionLifecycleReceipt: {
+      findUnique: async () => null,
+      create: async () => ({}),
+    },
+    wrongQuestionBookRevision: {
+      upsert: async () => ({}),
     },
   }
   const recorder = new PrismaMicroAssessmentRecorder(store, () => ({
