@@ -3,12 +3,46 @@ import type { QuestionReviewOwner } from './question-review-owner'
 import type { QuestionAuthoringScopeGuard, QuestionContentAuthoringScopeCommand, QuestionPlacementScopeCommand } from './question-authoring-scope'
 import { validateContentScope, validatePlacementScope } from './question-authoring-scope'
 
+/** Restricted management capability. It is intentionally not part of content/public/v1. */
+export const QUESTION_AUTHORING_OWNER = Symbol('QUESTION_AUTHORING_OWNER')
+
+export type QuestionDraftInput = {
+  type: 'choice' | 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank'
+  title: string
+  content: Record<string, unknown>
+  analysis?: string
+  correctAnswer: string
+  difficulty: 1 | 2 | 3
+  sourceLabel?: string
+}
+
+export type CreateQuestionDraftCommand = QuestionContentAuthoringScopeCommand & {
+  draft: QuestionDraftInput
+}
+
+export type CreatedQuestionDraft = {
+  bankRef: string
+  questionRef: string
+  authoringState: 'draft'
+  contentVersion: 1
+  placementVersion: 0
+}
+
+/** Private persistence dependency for the one authoring state machine. */
+export interface QuestionAuthoringDraftStore {
+  createDraft(input: { command: QuestionContentAuthoringScopeCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
+}
+
 /**
  * The sole future authoring owner composes legacy admin review with the new
  * teacher capability fence. No state is advanced until the scope guard passes.
  */
 export class QuestionAuthoringOwner implements QuestionReviewOwner {
-  constructor(private readonly reviews: QuestionReviewOwner, private readonly scopes: QuestionAuthoringScopeGuard) {}
+  constructor(
+    private readonly reviews: QuestionReviewOwner,
+    private readonly scopes: QuestionAuthoringScopeGuard,
+    private readonly drafts: QuestionAuthoringDraftStore,
+  ) {}
 
   review(command: Parameters<QuestionReviewOwner['review']>[0]) { return this.reviews.review(command) }
 
@@ -21,5 +55,51 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
     }
     return scope
   }
+
+  async createDraft(command: CreateQuestionDraftCommand): Promise<CreatedQuestionDraft> {
+    const draft = validateDraft(command.draft)
+    return this.drafts.createDraft({ command: { actor: command.actor, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef }, draft })
+  }
+
   async authorizePlacement(command: QuestionPlacementScopeCommand) { validatePlacementScope(command); const scope = await this.scopes.authorizePlacementScope(command); if (scope.teacherRef !== command.actor.actorId || scope.classRef !== command.classRef || scope.bindingRef !== command.bindingRef || scope.courseRef !== command.courseRef || scope.lessonRef !== command.lessonRef || scope.primaryKnowledgePointRef !== command.primaryKnowledgePointRef) throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化'); return scope }
 }
+
+function validateDraft(value: unknown): QuestionDraftInput {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid()
+  const draft = value as Record<string, unknown>
+  const allowed = ['type', 'title', 'content', 'analysis', 'correctAnswer', 'difficulty', 'sourceLabel']
+  if (Object.keys(draft).some(key => !allowed.includes(key))
+    || !['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(String(draft.type))
+    || !bounded(draft.title, 20_000)
+    || !plainObject(draft.content)
+    || (draft.analysis !== undefined && !bounded(draft.analysis, 20_000))
+    || !bounded(draft.correctAnswer, 20_000)
+    || ![1, 2, 3].includes(draft.difficulty as number)
+    || (draft.sourceLabel !== undefined && !bounded(draft.sourceLabel, 200))) invalid()
+  return {
+    type: draft.type as QuestionDraftInput['type'],
+    title: draft.title as string,
+    content: cloneJson(draft.content as Record<string, unknown>),
+    ...(draft.analysis === undefined ? {} : { analysis: draft.analysis as string }),
+    correctAnswer: draft.correctAnswer as string,
+    difficulty: draft.difficulty as QuestionDraftInput['difficulty'],
+    ...(draft.sourceLabel === undefined ? {} : { sourceLabel: draft.sourceLabel as string }),
+  }
+}
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
+}
+
+function cloneJson(value: Record<string, unknown>): Record<string, unknown> {
+  try {
+    const cloned = JSON.parse(JSON.stringify(value))
+    if (!plainObject(cloned)) invalid()
+    return cloned
+  } catch {
+    invalid()
+  }
+}
+
+function bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
+function invalid(): never { throw new LearningCoreError('invalid_command', '题目草稿内容无效') }

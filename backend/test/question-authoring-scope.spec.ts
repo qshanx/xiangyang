@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict'
 import { QuestionAuthoringOwner } from '../src/learning-core/content/implementation/question-authoring-owner'
 
 test('content publish does not require placement refs', async () => {
-  const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, { authorizeContentScope: async () => ({ teacherRef: 'teacher:7', classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3' }), authorizePlacementScope: async () => assert.fail('not used') })
+  const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, { authorizeContentScope: async () => ({ teacherRef: 'teacher:7', classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3' }), authorizePlacementScope: async () => assert.fail('not used') }, { createDraft: async () => assert.fail('not used') })
   await owner.authorizeContentPublish({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3' })
 })
 
@@ -12,6 +12,30 @@ test('placement rejects a scope proof from another class', async () => {
   const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, {
     authorizeContentScope: async () => assert.fail('not used'),
     authorizePlacementScope: async () => ({ ...command, teacherRef: 'teacher:7', classRef: 'class:9' }),
-  })
+  }, { createDraft: async () => assert.fail('not used') })
   await assert.rejects(() => owner.authorizePlacement(command), (error: any) => error?.code === 'invalid_state')
+})
+
+test('create draft delegates only whitelisted content to its transaction-scoped writer', async () => {
+  const writes: any[] = []
+  const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, {
+    authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
+    authorizePlacementScope: async () => assert.fail('not used'),
+  }, { createDraft: async input => { writes.push(input); return { bankRef: 'question-bank:3', questionRef: 'question:9', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } } })
+  await owner.createDraft({
+    actor: { actorId: 'teacher:7', role: 'teacher' },
+    classRef: 'class:2',
+    bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111',
+    courseRef: 'course:3',
+    draft: { type: 'choice', title: '题干', content: { format: 'rich-text' }, correctAnswer: 'A', difficulty: 2, sourceLabel: '手工题' },
+  })
+  assert.deepEqual(writes, [{ command: { actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3' }, draft: { type: 'choice', title: '题干', content: { format: 'rich-text' }, correctAnswer: 'A', difficulty: 2, sourceLabel: '手工题' } }])
+  await assert.rejects(() => owner.createDraft({
+    actor: { actorId: 'teacher:7', role: 'teacher' },
+    classRef: 'class:2',
+    bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111',
+    courseRef: 'course:3',
+    draft: { type: 'choice', title: '题干', content: {}, correctAnswer: 'A', difficulty: 2, chapterRef: 'lesson:8' } as any,
+  }), (error: any) => error?.code === 'invalid_command')
+  assert.equal(writes.length, 1)
 })

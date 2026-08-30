@@ -12,8 +12,10 @@ import { TeacherAssignableCursorCodec } from './implementation/teacher-assignabl
 import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
 import { PrismaQuestionReviewOwner, PrismaQuestionSelectionGrader, PrismaQuestionSupply } from './adapters/prisma-question-supply'
 import { PrismaQuestionAuthoringScopeGuard } from './adapters/prisma-question-authoring-scope-guard'
+import { PrismaQuestionAuthoringDraftStore } from './adapters/prisma-question-authoring-draft-store'
 import { QUESTION_SELECTION_GRADER } from './implementation/question-selection-grader'
 import { QUESTION_REVIEW_OWNER } from './implementation/question-review-owner'
+import { QUESTION_AUTHORING_OWNER, QuestionAuthoringOwner } from './implementation/question-authoring-owner'
 import { PAPER_QUESTION_SELECTION_OWNER } from './implementation/paper-question-selection-owner'
 import { LEARNING_ROUND_QUESTION_SELECTION_OWNER } from './implementation/learning-round-question-selection-owner'
 import { CONTENT_ACCESS, type ContentAccess } from './implementation/content-access'
@@ -73,6 +75,15 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
     { provide: QUESTION_SELECTION_GRADER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSelectionGrader(prisma as any), inject: ['PRISMA'] },
     { provide: QUESTION_REVIEW_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionReviewOwner(new PrismaQuestionSupply(prisma as any)), inject: ['PRISMA'] },
     { provide: 'QUESTION_AUTHORING_SCOPE_GUARD', useFactory: (prisma: PrismaClient) => new PrismaQuestionAuthoringScopeGuard(prisma as any), inject: ['PRISMA'] },
+    {
+      provide: QUESTION_AUTHORING_OWNER,
+      useFactory: (prisma: PrismaClient, scopes: PrismaQuestionAuthoringScopeGuard) => new QuestionAuthoringOwner(
+        new PrismaQuestionReviewOwner(new PrismaQuestionSupply(prisma as any)),
+        scopes,
+        new PrismaQuestionAuthoringDraftStore(prisma as any, scopes),
+      ),
+      inject: ['PRISMA', 'QUESTION_AUTHORING_SCOPE_GUARD'],
+    },
     {
       provide: LEARNING_ROUND_CONTENT,
       useFactory: (prisma: PrismaClient, access: ContentAccess) => new PrismaLearningRoundContentSupply(prisma as any, access),
