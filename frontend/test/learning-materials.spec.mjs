@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { projectLearningSourceReference } from '../src/modules/learning-materials.ts'
+import { decodeLearningSourceCitations, projectLearningSourceReference } from '../src/modules/learning-materials.ts'
 
 const hash = 'a'.repeat(64)
 const v1 = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
@@ -29,10 +29,25 @@ test('来源快照只把严格 canonical refs 或安全旧数字快照投影为�
   })
 })
 
-test('V1/V2 source cards use the shared safe projection before canonical source reads', () => {
+test('来源显示卡片只保留完整、去重的安全快照', () => {
+  assert.deepEqual(decodeLearningSourceCitations([
+    { citationLabel: 'S1', documentId: 46, chunkId: 8, fileHash: hash, documentName: '教材.pdf', fileType: 'pdf', snippet: '原文' },
+    { citationLabel: 'S1', documentId: 47, chunkId: 9, fileHash: hash, documentName: '重复', fileType: 'pdf', snippet: '原文' },
+    { citationLabel: 'S2', documentRef: 'document:47', revisionRef: `sha256:${hash}`, documentName: '教材二.pdf', fileType: 'pdf', snippet: '' },
+    { citationLabel: 'S3', documentId: 0, fileHash: hash, documentName: '无效', fileType: 'pdf', snippet: '原文' },
+  ]), [
+    { citationLabel: 'S1', documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${hash}`, documentName: '教材.pdf', fileType: 'pdf', snippet: '原文' },
+    { citationLabel: 'S2', documentRef: 'document:47', revisionRef: `sha256:${hash}`, documentName: '教材二.pdf', fileType: 'pdf', snippet: '' },
+  ])
+})
+
+test('V1/V2 source cards only consume shared decoded citations before canonical reads', () => {
   for (const source of [v1, v2]) {
-    assert.match(source, /projectLearningSourceReference\(source\)/)
+    assert.match(source, /decodeLearningSourceCitations/)
     assert.doesNotMatch(source, /`document:\$\{source\.documentId\}`/)
     assert.doesNotMatch(source, /`sha256:\$\{source\.fileHash\}`/)
   }
+  assert.doesNotMatch(v2, /source\.documentId/)
+  assert.doesNotMatch(v2, /source\.chunkId/)
+  assert.doesNotMatch(v2, /source\.fileHash/)
 })
