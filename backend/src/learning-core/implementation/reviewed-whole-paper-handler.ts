@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../public/v1/errors'
 import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
-import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef } from './reviewed-whole-paper-state'
+import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef, TrustedReviewedWholePaperOcrPage } from './reviewed-whole-paper-state'
 
 export type ReviewedWholePaperTeacherActor = {
   actorId: string
@@ -39,6 +39,18 @@ export type ReviewedWholePaperReservePublicationInput = {
   expectedAttemptVersion: number
   idempotencyKey: string
   commandFingerprint: string
+}
+
+export type ReviewedWholePaperRecognitionInput = {
+  actor: ReviewedWholePaperTeacherActor
+  attemptRef: string
+  expectedAttemptVersion: number
+}
+
+/** Trusted OCR output only; no role HTTP DTO can supply pages or generation. */
+export type ReviewedWholePaperCompleteRecognitionInput = ReviewedWholePaperRecognitionInput & {
+  ocrGeneration: number
+  pages: TrustedReviewedWholePaperOcrPage[]
 }
 
 /** Private #110 use-case owner. It is deliberately not a root public/v1 API. */
@@ -86,6 +98,35 @@ export class ReviewedWholePaperHandler {
       expectedAttemptVersion: input.expectedAttemptVersion,
       idempotencyKey: input.idempotencyKey,
       commandFingerprint: input.commandFingerprint,
+      privacyOwnerRef,
+    })
+  }
+
+  async beginRecognition(input: ReviewedWholePaperRecognitionInput): Promise<ReviewedWholePaperAggregate> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    await this.ownedDraft(input.attemptRef, privacyOwnerRef)
+    return this.store.beginRecognition({ attemptRef: input.attemptRef, expectedAttemptVersion: input.expectedAttemptVersion, privacyOwnerRef })
+  }
+
+  async completeRecognition(input: ReviewedWholePaperCompleteRecognitionInput) {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    await this.ownedDraft(input.attemptRef, privacyOwnerRef)
+    return this.store.completeRecognition({
+      attemptRef: input.attemptRef,
+      expectedAttemptVersion: input.expectedAttemptVersion,
+      ocrGeneration: input.ocrGeneration,
+      pages: input.pages,
+      privacyOwnerRef,
+    })
+  }
+
+  async failRecognition(input: ReviewedWholePaperRecognitionInput & { ocrGeneration: number }): Promise<ReviewedWholePaperAggregate> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    await this.ownedDraft(input.attemptRef, privacyOwnerRef)
+    return this.store.failRecognition({
+      attemptRef: input.attemptRef,
+      expectedAttemptVersion: input.expectedAttemptVersion,
+      ocrGeneration: input.ocrGeneration,
       privacyOwnerRef,
     })
   }

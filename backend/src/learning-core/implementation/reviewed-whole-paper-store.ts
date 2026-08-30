@@ -1,9 +1,11 @@
 import type {
   ReviewedWholePaperAttemptCreation,
   ReviewedWholePaperItemState,
+  ReviewedWholePaperPageBlockState,
   ReviewedWholePaperRevisionState,
   ReviewedWholePaperState,
   ReviewedWholePaperTeacherRef,
+  TrustedReviewedWholePaperOcrPage,
 } from './reviewed-whole-paper-state'
 
 /**
@@ -28,6 +30,24 @@ export interface ReviewedWholePaperStore {
     commandFingerprint: string
     privacyOwnerRef: ReviewedWholePaperTeacherRef
   }): Promise<ReviewedWholePaperPublicationReservation>
+  beginRecognition(input: {
+    attemptRef: string
+    expectedAttemptVersion: number
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+  }): Promise<ReviewedWholePaperAggregate>
+  completeRecognition(input: {
+    attemptRef: string
+    expectedAttemptVersion: number
+    ocrGeneration: number
+    pages: TrustedReviewedWholePaperOcrPage[]
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+  }): Promise<ReviewedWholePaperRecognitionResult>
+  failRecognition(input: {
+    attemptRef: string
+    expectedAttemptVersion: number
+    ocrGeneration: number
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+  }): Promise<ReviewedWholePaperAggregate>
 }
 
 export type ReviewedWholePaperAggregate = {
@@ -36,8 +56,10 @@ export type ReviewedWholePaperAggregate = {
   state: ReviewedWholePaperState
   attemptVersion: number
   activeRevision: number
+  ocrGeneration: number
   items: ReviewedWholePaperItemState[]
   revisions: ReviewedWholePaperRevisionState[]
+  pageBlocks: ReviewedWholePaperPageBlockState[]
 }
 
 export type ReviewedWholePaperCreateAttemptResult = {
@@ -49,5 +71,11 @@ export type ReviewedWholePaperPublicationReservation = {
   receiptRef: string
   publicationKey: string
   state: 'pending' | 'published' | 'failed'
+  replayed: boolean
+}
+
+export type ReviewedWholePaperRecognitionResult = {
+  attempt: ReviewedWholePaperAggregate
+  blocks: ReviewedWholePaperPageBlockState[]
   replayed: boolean
 }

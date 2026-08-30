@@ -3216,6 +3216,7 @@ model ReviewedWholePaperAttempt {
   state              String   @db.VarChar(30)
   attemptVersion     Int      @default(1) @map("attempt_version")
   activeRevision     Int      @default(0) @map("active_revision")
+  ocrGeneration      Int      @default(0) @map("ocr_generation")
   expiresAt          DateTime? @map("expires_at")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
@@ -3223,12 +3224,35 @@ model ReviewedWholePaperAttempt {
   items               ReviewedWholePaperItem[]
   revisions           ReviewedWholePaperRevision[]
   publicationReceipts ReviewedWholePaperPublicationReceipt[]
+  ocrPageBlocks       ReviewedWholePaperOcrPageBlock[]
 
   @@unique([id, privacyOwnerRef])
   @@index([operatorRef, state, updatedAt])
   @@index([learnerRef, state, updatedAt])
   @@index([state, expiresAt, id])
   @@map("reviewed_whole_paper_attempts")
+}
+
+/// Private OCR page normalization boundary for whole-paper review. One source
+/// page always creates exactly one block, including an intentionally empty page.
+model ReviewedWholePaperOcrPageBlock {
+  id                    Int      @id @default(autoincrement())
+  attemptId             Int      @map("attempt_id")
+  privacyOwnerRef       String   @map("privacy_owner_ref") @db.VarChar(100)
+  ocrGeneration         Int      @map("ocr_generation")
+  pageNumber            Int      @map("page_number")
+  blockRef              String   @map("block_ref") @db.VarChar(100)
+  normalizedText        String   @map("normalized_text")
+  normalizedTextHash    String   @map("normalized_text_hash") @db.Char(64)
+  segmentationInputHash String   @map("segmentation_input_hash") @db.Char(64)
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  attempt ReviewedWholePaperAttempt @relation(fields: [attemptId, privacyOwnerRef], references: [id, privacyOwnerRef], onDelete: Restrict)
+
+  @@unique([attemptId, ocrGeneration, pageNumber])
+  @@unique([attemptId, ocrGeneration, blockRef])
+  @@index([attemptId, ocrGeneration, pageNumber])
+  @@map("reviewed_whole_paper_ocr_page_blocks")
 }
 
 /// A stable item identity is never reused after removal. Its content and grading

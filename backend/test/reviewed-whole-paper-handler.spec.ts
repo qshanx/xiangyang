@@ -8,12 +8,19 @@ import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 const attemptRef = 'reviewed-whole-paper:11111111-1111-1111-1111-111111111111'
 
 function aggregate(): ReviewedWholePaperAggregate {
-  return { attemptRef, privacyOwnerRef: 'teacher:1', state: 'review_required', attemptVersion: 1, activeRevision: 0, items: [], revisions: [] }
+  return { attemptRef, privacyOwnerRef: 'teacher:1', state: 'review_required', attemptVersion: 1, activeRevision: 0, ocrGeneration: 1, items: [], revisions: [], pageBlocks: [] }
+}
+
+const recognitionStore = {
+  beginRecognition: async () => aggregate(),
+  completeRecognition: async () => ({ attempt: aggregate(), blocks: [], replayed: false }),
+  failRecognition: async () => aggregate(),
 }
 
 test('教师只能读取自己的整卷批改草稿', async () => {
   let received: unknown
   const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
     createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async input => { received = input; return aggregate() },
     appendRevision: async () => aggregate(),
@@ -27,6 +34,7 @@ test('教师只能读取自己的整卷批改草稿', async () => {
 
 test('错误 owner 与未知 attempt 都以 not_found 失败关闭', async () => {
   const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
     createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async input => input.attemptRef === attemptRef && input.privacyOwnerRef === 'teacher:1' ? aggregate() : undefined,
     appendRevision: async () => aggregate(),
@@ -47,6 +55,7 @@ test('错误 owner 与未知 attempt 都以 not_found 失败关闭', async () =>
 test('提交时由教师 actor 覆盖客户端伪造的 privacy owner', async () => {
   let submitted: Parameters<ReviewedWholePaperStore['appendRevision']>[0] | undefined
   const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
     createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async () => aggregate(),
     appendRevision: async input => {
@@ -71,6 +80,7 @@ test('发布预留先校验 owner，并将幂等语义留给 Store', async () =>
   const events: string[] = []
   const reservations: Parameters<ReviewedWholePaperStore['reservePublication']>[0][] = []
   const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
     createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async input => {
       events.push(`read:${input.privacyOwnerRef}`)
@@ -110,6 +120,7 @@ test('创建 attempt 只从教师 actor 注入 owner，并复用上游 server-ow
   let created: Parameters<ReviewedWholePaperStore['createAttempt']>[0] | undefined
   let calls = 0
   const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
     createAttempt: async input => {
       created = input
       calls += 1
@@ -132,4 +143,25 @@ test('创建 attempt 只从教师 actor 注入 owner，并复用上游 server-ow
   assert.equal(created?.operatorRef, 'teacher:1')
   assert.equal(created?.privacyOwnerRef, 'teacher:1')
   assert.equal(result.attempt.state, 'created')
+})
+
+test('识别命令从可信教师 actor 注入 owner，错误 owner 不调用 Store', async () => {
+  const calls: unknown[] = []
+  const store: ReviewedWholePaperStore = {
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
+    findAttempt: async input => input.privacyOwnerRef === 'teacher:1' ? aggregate() : undefined,
+    appendRevision: async () => aggregate(),
+    reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: 'whole-paper:reviewed-whole-paper:11111111-1111-1111-1111-111111111111:1', state: 'pending', replayed: false }),
+    beginRecognition: async input => { calls.push(input); return { ...aggregate(), state: 'recognizing', attemptVersion: 2 } },
+    completeRecognition: async () => ({ attempt: aggregate(), blocks: [], replayed: false }),
+    failRecognition: async () => aggregate(),
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  await handler.beginRecognition({ actor: { actorId: 'teacher:1', role: 'teacher' }, attemptRef, expectedAttemptVersion: 1 })
+  assert.deepEqual(calls, [{ attemptRef, expectedAttemptVersion: 1, privacyOwnerRef: 'teacher:1' }])
+  await assert.rejects(
+    () => handler.beginRecognition({ actor: { actorId: 'teacher:2', role: 'teacher' }, attemptRef, expectedAttemptVersion: 1 }),
+    error => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+  assert.equal(calls.length, 1)
 })
