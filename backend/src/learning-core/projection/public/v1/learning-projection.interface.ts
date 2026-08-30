@@ -5,7 +5,7 @@ import type { LearnerStudyAnalysisData } from './learner-study-analysis-projecti
 import type { LearnerPracticeItem, LearnerPracticeKind } from './learner-practice-projection'
 import type { LearnerSyncPracticeCourse } from './learner-sync-practice-projection'
 import type { GuardianWrongQuestionSummary } from './guardian-wrong-question-summary-projection'
-import type { ClassTeachingReviewDetailView, ClassTeachingReviewJobReceipt, ClassTeachingReviewSummaryView } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
+import type { ClassTeachingReviewDetailView, ClassTeachingReviewJobReceipt, ClassTeachingReviewSummaryView } from '../../../periodic-summary/public/v1/class-teaching-review-api.interface'
 
 export type PeriodicSummaryProjectionAudience = 'student' | 'guardian' | 'teacher'
 export type PeriodicSummaryType = 'stage' | 'week' | 'month'

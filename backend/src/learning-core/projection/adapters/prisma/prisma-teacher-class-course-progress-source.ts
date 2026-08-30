@@ -3,11 +3,12 @@ import {
   type TeacherClassCourseProgressSnapshot,
   type TeacherClassCourseProgressSource,
 } from '../../implementation/teacher-class-course-progress-source'
+import type { PrismaClient } from '@prisma/client'
 import type { QuestionSupply } from '../../../content/public/v1'
 
 export class PrismaTeacherClassCourseProgressSource implements TeacherClassCourseProgressSource {
   constructor(
-    private readonly prisma: any,
+    private readonly prisma: PrismaClient,
     private readonly questions: Pick<QuestionSupply, 'countAvailableForLessons'>,
   ) {}
 
