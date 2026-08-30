@@ -73,7 +73,7 @@ test('Prisma QuestionSupply projects only a safe exact OCR match from the reques
   const row = {
     id: 9, type: 'choice', title: '计算 1 + 1', correctAnswer: 'A', analysis: '解析', difficulty: 1,
     chapterId: 41, knowledgePointId: 3, origin: 'manual', sourceLabel: '已审核校本题库', reviewStatus: 'approved', reviewVersion: 2,
-    contentHash: '', status: 1,
+    contentHash: '', authoringState: null, status: 1,
     options: [{ label: 'A', content: '2', isCorrect: 1 }, { label: 'B', content: '3', isCorrect: 0 }],
     knowledgePoints: [{ knowledgePointId: 3 }],
   }
@@ -95,6 +95,27 @@ test('Prisma QuestionSupply projects only a safe exact OCR match from the reques
   }])
   assert.equal('correctAnswer' in suggestions[0], false)
   assert.equal('questionRef' in suggestions[0], false)
+})
+
+test('Prisma QuestionSupply keeps legacy rows selectable but fences published_unbound authoring rows', async () => {
+  const row = {
+    id: 9, type: 'fill_blank', title: '填空', correctAnswer: '答案', analysis: '解析', difficulty: 1,
+    chapterId: 41, knowledgePointId: 3, origin: 'manual', sourceLabel: '手工题', reviewStatus: 'approved', reviewVersion: 2,
+    authoringState: 'published_unbound' as string | null, status: 1, options: [], knowledgePoints: [{ knowledgePointId: 3 }], contentHash: '',
+  }
+  row.contentHash = createHash('sha256').update(JSON.stringify({
+    type: row.type, title: row.title, correctAnswer: row.correctAnswer, analysis: row.analysis, difficulty: row.difficulty,
+    chapterId: row.chapterId, knowledgePointId: row.knowledgePointId, origin: row.origin, sourceLabel: row.sourceLabel, options: row.options,
+  })).digest('hex')
+  const request = { requesterRef: 'student:5', learnerRef: 'student:5', lessonRef: 'lesson:41', candidateRef: 'ocr-candidate:4', recognizedText: '填空', limit: 5 }
+  let where: any
+  const supply = new PrismaQuestionSupply({ question: { findMany: async (input: any) => { where = input.where; return [row] } } } as never)
+  assert.deepEqual(await supply.suggestForPaperCandidate(request), [])
+  assert.deepEqual(where.OR, [{ authoringState: null }, { authoringState: 'published_ready' }])
+  row.authoringState = 'published_ready'
+  assert.equal((await supply.suggestForPaperCandidate(request)).length, 1)
+  row.authoringState = null
+  assert.equal((await supply.suggestForPaperCandidate(request)).length, 1)
 })
 
 test('QuestionSupply approval requires a complete objective question and advances its review version', async () => {

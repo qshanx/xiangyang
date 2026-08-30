@@ -28,9 +28,29 @@ export type CreatedQuestionDraft = {
   placementVersion: 0
 }
 
+export type PublishQuestionDraftCommand = QuestionContentAuthoringScopeCommand & {
+  questionRef: string
+  expectedContentVersion: number
+  context: {
+    idempotencyKey: string
+    requestId: string
+    correlationId: string
+    occurredAt: string
+  }
+}
+
+export type PublishedQuestionDraft = {
+  questionRef: string
+  authoringState: 'published_unbound'
+  contentVersion: number
+  reviewVersion: number
+  contentHash: string
+}
+
 /** Private persistence dependency for the one authoring state machine. */
 export interface QuestionAuthoringDraftStore {
   createDraft(input: { command: QuestionContentAuthoringScopeCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
+  publishDraft(input: { command: PublishQuestionDraftCommand }): Promise<PublishedQuestionDraft>
 }
 
 /**
@@ -59,6 +79,25 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
   async createDraft(command: CreateQuestionDraftCommand): Promise<CreatedQuestionDraft> {
     const draft = validateDraft(command.draft)
     return this.drafts.createDraft({ command: { actor: command.actor, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef }, draft })
+  }
+
+  /** The private writer owns its transaction-scoped immutable publish receipt. */
+  async publishDraft(command: PublishQuestionDraftCommand): Promise<PublishedQuestionDraft> {
+    validatePublishDraft(command)
+    return this.drafts.publishDraft({ command: {
+      actor: command.actor,
+      classRef: command.classRef,
+      bindingRef: command.bindingRef,
+      courseRef: command.courseRef,
+      questionRef: command.questionRef,
+      expectedContentVersion: command.expectedContentVersion,
+      context: {
+        idempotencyKey: command.context.idempotencyKey,
+        requestId: command.context.requestId,
+        correlationId: command.context.correlationId,
+        occurredAt: command.context.occurredAt,
+      },
+    } })
   }
 
   async authorizePlacement(command: QuestionPlacementScopeCommand) { validatePlacementScope(command); const scope = await this.scopes.authorizePlacementScope(command); if (scope.teacherRef !== command.actor.actorId || scope.classRef !== command.classRef || scope.bindingRef !== command.bindingRef || scope.courseRef !== command.courseRef || scope.lessonRef !== command.lessonRef || scope.primaryKnowledgePointRef !== command.primaryKnowledgePointRef) throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化'); return scope }
@@ -102,4 +141,11 @@ function cloneJson(value: Record<string, unknown>): Record<string, unknown> {
 }
 
 function bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
+function validatePublishDraft(command: PublishQuestionDraftCommand) {
+  validateContentScope(command)
+  if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedContentVersion) || command.expectedContentVersion < 1
+    || !command.context || !bounded(command.context.idempotencyKey, 160) || !bounded(command.context.requestId, 160)
+    || !bounded(command.context.correlationId, 160) || typeof command.context.occurredAt !== 'string'
+    || !Number.isFinite(Date.parse(command.context.occurredAt)) || new Date(command.context.occurredAt).toISOString() !== command.context.occurredAt) invalid()
+}
 function invalid(): never { throw new LearningCoreError('invalid_command', '题目草稿内容无效') }
