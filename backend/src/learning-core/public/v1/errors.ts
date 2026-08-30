@@ -8,6 +8,7 @@ export type LearningCoreErrorCode =
   | 'source_version_changed'
   | 'source_preview_unavailable'
   | 'invalid_range'
+  | 'unsupported_assessment_kind'
   | 'invalid_state'
   | 'idempotency_conflict'
   | 'dependency_unavailable'

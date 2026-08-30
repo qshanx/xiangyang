@@ -18,6 +18,7 @@ function batch(overrides: Record<string, unknown> = {}): any {
     batchRef: refs.batch,
     privacyOwnerRef: 'teacher:7',
     classRef: 'class:8',
+    assessmentKind: 'micro_3',
     unitRef: 'lesson:9',
     teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
     stateVersion: 5,
@@ -37,6 +38,7 @@ function batchScope(overrides: Record<string, unknown> = {}) {
     batchRef: current.batchRef,
     privacyOwnerRef: current.privacyOwnerRef,
     classRef: current.classRef,
+    assessmentKind: current.assessmentKind,
     unitRef: current.unitRef,
     teachingScopeRef: current.teachingScopeRef,
     stateVersion: current.stateVersion,
@@ -107,6 +109,31 @@ test('PaperAssessmentBatchResultReader proves the minimal scope before reading b
   )
   await assert.rejects(reader.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'access_revoked')
   assert.equal(completeReads, 0)
+})
+
+test('PaperAssessmentBatchResultReader rejects a whole-paper kind before access, batch, or outcome reads', async () => {
+  let completeReads = 0
+  let accessReads = 0
+  let outcomeReads = 0
+  const wholeScope = {
+    batchRef: refs.batch,
+    privacyOwnerRef: 'teacher:7',
+    classRef: 'class:8',
+    assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    courseRef: 'course:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    stateVersion: 5,
+  }
+  const reader = new PaperAssessmentBatchResultReader(
+    batchHandler(async () => { completeReads += 1; return batch() }, async () => wholeScope),
+    { read: async () => { outcomeReads += 1; return [] } },
+    { authorizeCurrent: async () => { accessReads += 1; return { readableLearnerRefs: [], decisionVersion: 'a'.repeat(64) } } },
+  )
+  await assert.rejects(reader.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'unsupported_assessment_kind')
+  assert.equal(completeReads, 0)
+  assert.equal(accessReads, 0)
+  assert.equal(outcomeReads, 0)
 })
 
 test('PaperAssessmentBatchResultReader discards a complete batch whose state fence changed after the scope gate', async () => {

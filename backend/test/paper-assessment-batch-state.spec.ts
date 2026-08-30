@@ -12,6 +12,7 @@ const IDS = {
   second: 'paper-assessment-batch-item:33333333-3333-4333-8333-333333333333',
   grant: 'paper-assessment-grant:44444444-4444-4444-8444-444444444444',
   asset: '55555555-5555-4555-8555-555555555555',
+  wholePaper: 'reviewed-whole-paper:77777777-7777-4777-8777-777777777777',
 }
 
 function create(items: PaperAssessmentBatchCreation['items'] = [
@@ -104,5 +105,43 @@ describe('PaperAssessmentBatch private state', () => {
     const terminal = advancePaperAssessmentBatchItem(abandoning, IDS.first, { expectedBatchVersion: 5, expectedItemVersion: 5, phase: 'abandoned' })
     expect(() => advancePaperAssessmentBatchItem(terminal, IDS.first, { expectedBatchVersion: 6, expectedItemVersion: 6, phase: 'expiry_pending' }))
       .toThrow('paper_assessment_batch_terminal')
+  })
+
+  it('seals reviewed whole-paper batches to binding and course, with no micro attempt child', () => {
+    const whole = createPaperAssessmentBatch({
+      batchRef: IDS.batch,
+      businessKey: 'paper-assessment-batch:teacher:7:whole:1',
+      operatorRef: 'teacher:7',
+      privacyOwnerRef: 'teacher:7',
+      classRef: 'class:8',
+      assessmentKind: 'reviewed_whole_paper',
+      bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+      courseRef: 'course:9',
+      teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+      items: [
+        { itemRef: IDS.first, learnerRef: 'student:10', ordinal: 1 },
+        { itemRef: IDS.second, learnerRef: 'student:11', ordinal: 2 },
+      ],
+    })
+    const granted = advancePaperAssessmentBatchItem(whole, IDS.first, {
+      expectedBatchVersion: 1, expectedItemVersion: 1, phase: 'grant_issued', activeGrantRef: IDS.grant,
+    })
+    const bound = advancePaperAssessmentBatchItem(granted, IDS.first, {
+      expectedBatchVersion: 2, expectedItemVersion: 2, phase: 'asset_bound', assetRef: IDS.asset,
+    })
+    const linked = advancePaperAssessmentBatchItem(bound, IDS.first, {
+      expectedBatchVersion: 3, expectedItemVersion: 3, phase: 'attempt_linked', wholePaperChildRef: IDS.wholePaper,
+    })
+    expect(linked.items[0]).toEqual(expect.objectContaining({ wholePaperChildRef: IDS.wholePaper }))
+    expect(() => decodePaperAssessmentBatch({
+      ...linked,
+      items: [{ ...linked.items[0], attemptRef: 'paper-assessment:12' }, linked.items[1]],
+    })).toThrow('paper_assessment_batch_state_invalid')
+    expect(() => decodePaperAssessmentBatch({
+      ...whole,
+      items: [{ ...whole.items[0], assessmentKind: 'micro_3' }, whole.items[1]],
+    })).toThrow('paper_assessment_batch_state_invalid')
+    expect(() => decodePaperAssessmentBatch({ ...whole, bindingRef: 'course-content-binding:88888888-8888-4888-8888-888888888888' }))
+      .toThrow('paper_assessment_batch_state_invalid')
   })
 })

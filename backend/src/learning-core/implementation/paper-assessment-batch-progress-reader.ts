@@ -33,6 +33,9 @@ export class PaperAssessmentBatchProgressReader {
   }
 
   private project(batch: PaperAssessmentBatchState): PaperAssessmentBatchProgress {
+    if (batch.assessmentKind !== 'micro_3') {
+      throw new LearningCoreError('unsupported_assessment_kind', '整卷批次进度尚未开放')
+    }
     const items = [...batch.items].sort((left, right) => left.ordinal - right.ordinal)
     if (items.length === 0 || items.some((item, index) => item.ordinal !== index + 1)) {
       throw new LearningCoreError('dependency_unavailable', '试卷批次成员顺序不一致')

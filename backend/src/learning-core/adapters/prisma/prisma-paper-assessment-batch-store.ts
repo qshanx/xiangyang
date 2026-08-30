@@ -4,6 +4,7 @@ import {
   advancePaperAssessmentBatchItem,
   createPaperAssessmentBatch,
   decodePaperAssessmentBatch,
+  decodePaperAssessmentBatchScope,
   samePaperAssessmentBatchCreation,
   type PaperAssessmentBatchState,
 } from '../../implementation/paper-assessment-batch-state'
@@ -52,7 +53,10 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
           operatorRef: created.operatorRef,
           privacyOwnerRef: created.privacyOwnerRef,
           classRef: created.classRef,
-          unitRef: created.unitRef,
+          assessmentKind: created.assessmentKind,
+          unitRef: created.assessmentKind === 'micro_3' ? created.unitRef : null,
+          bindingRef: created.assessmentKind === 'reviewed_whole_paper' ? created.bindingRef : null,
+          courseRef: created.assessmentKind === 'reviewed_whole_paper' ? created.courseRef : null,
           teachingScopeRef: created.teachingScopeRef,
           stateVersion: created.stateVersion,
           itemCount: created.items.length,
@@ -60,6 +64,7 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
           items: { create: created.items.map(item => ({
             itemRef: item.itemRef,
             learnerRef: item.learnerRef,
+            assessmentKind: item.assessmentKind,
             ordinal: item.ordinal,
             orchestrationPhase: item.phase,
             itemVersion: item.itemVersion,
@@ -92,7 +97,7 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
       return await this.prisma.$transaction(async transaction => {
         const row = await transaction.paperAssessmentBatch.findUnique({
           where: { batchRef },
-          select: { batchRef: true, privacyOwnerRef: true, classRef: true, unitRef: true, teachingScopeRef: true, stateVersion: true },
+          select: { batchRef: true, privacyOwnerRef: true, classRef: true, assessmentKind: true, unitRef: true, bindingRef: true, courseRef: true, teachingScopeRef: true, stateVersion: true },
         })
         if (!row || row.privacyOwnerRef !== privacyOwnerRef) return undefined
         return this.readScope(row)
@@ -134,6 +139,7 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
             activeGrantRef: nextItem.activeGrantRef ?? null,
             assetRef: nextItem.assetRef ?? null,
             attemptRef: nextItem.attemptRef ?? null,
+            wholePaperChildRef: nextItem.wholePaperChildRef ?? null,
           },
         })
         if (itemUpdated.count !== 1) throw new LearningCoreError('invalid_state', '试卷批次成员已更新，请重新读取')
@@ -164,19 +170,24 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
         operatorRef: row.operatorRef,
         privacyOwnerRef: row.privacyOwnerRef,
         classRef: row.classRef,
-        unitRef: row.unitRef,
+        assessmentKind: row.assessmentKind,
+        ...(row.unitRef ? { unitRef: row.unitRef } : {}),
+        ...(row.bindingRef ? { bindingRef: row.bindingRef } : {}),
+        ...(row.courseRef ? { courseRef: row.courseRef } : {}),
         teachingScopeRef: row.teachingScopeRef,
         stateVersion: row.stateVersion,
         ...(row.expiresAt ? { expiresAt: row.expiresAt } : {}),
         items: items.map(item => ({
           itemRef: item.itemRef,
           learnerRef: item.learnerRef,
+          assessmentKind: item.assessmentKind,
           ordinal: item.ordinal,
           phase: item.orchestrationPhase,
           itemVersion: item.itemVersion,
           ...(item.activeGrantRef ? { activeGrantRef: item.activeGrantRef } : {}),
           ...(item.assetRef ? { assetRef: item.assetRef } : {}),
           ...(item.attemptRef ? { attemptRef: item.attemptRef } : {}),
+          ...(item.wholePaperChildRef ? { wholePaperChildRef: item.wholePaperChildRef } : {}),
         })),
       })
       if (row.itemCount !== decoded.items.length) throw new Error('paper_assessment_batch_state_invalid')
@@ -187,15 +198,21 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
   }
 
   private readScope(row: BatchRow): PaperAssessmentBatchScope {
-    if (typeof row.batchRef !== 'string' || !/^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.batchRef)
-      || typeof row.privacyOwnerRef !== 'string' || !/^teacher:[1-9]\d*$/.test(row.privacyOwnerRef)
-      || typeof row.classRef !== 'string' || !/^class:[1-9]\d*$/.test(row.classRef)
-      || typeof row.unitRef !== 'string' || !/^lesson:[1-9]\d*$/.test(row.unitRef)
-      || typeof row.teachingScopeRef !== 'string' || !/^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.teachingScopeRef)
-      || !Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1) {
-      throw new LearningCoreError('dependency_unavailable', '试卷批次授权范围记录损坏')
+    try {
+      return decodePaperAssessmentBatchScope({
+        batchRef: row.batchRef,
+        privacyOwnerRef: row.privacyOwnerRef,
+        classRef: row.classRef,
+        assessmentKind: row.assessmentKind,
+        ...(row.unitRef ? { unitRef: row.unitRef } : {}),
+        ...(row.bindingRef ? { bindingRef: row.bindingRef } : {}),
+        ...(row.courseRef ? { courseRef: row.courseRef } : {}),
+        teachingScopeRef: row.teachingScopeRef,
+        stateVersion: row.stateVersion,
+      })
+    } catch (error) {
+      throw this.unavailable(error, '试卷批次授权范围记录损坏')
     }
-    return row as PaperAssessmentBatchScope
   }
 
   private async lock(transaction: Transaction, batchRef: string) {

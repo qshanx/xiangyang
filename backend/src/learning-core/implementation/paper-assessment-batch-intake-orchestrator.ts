@@ -124,7 +124,8 @@ export class PaperAssessmentBatchIntakeOrchestrator {
   }
 
   private sameBatch(batch: PaperAssessmentBatchState, permit: TrustedScope & { permitRef: string, actorRef: `teacher:${number}`, expiresAt: Date }): boolean {
-    return batch.businessKey === permit.businessKey
+    return batch.assessmentKind === 'micro_3'
+      && batch.businessKey === permit.businessKey
       && batch.operatorRef === permit.actorRef
       && batch.privacyOwnerRef === permit.actorRef
       && batch.classRef === permit.classRef
