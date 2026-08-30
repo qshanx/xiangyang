@@ -7,11 +7,14 @@ import type { PaperAssessmentBatchState } from './paper-assessment-batch-state'
 type TeacherActor = { actorId: string, activeRole: 'teacher' }
 type TrustedScope = {
   classRef: `class:${number}`
-  unitRef: `lesson:${number}`
   teachingScopeRef: `course-content-binding:${string}`
   learnerRefs: Array<`student:${number}`>
   requestFingerprint: string
   businessKey: string
+  assessmentKind?: 'micro_3' | 'reviewed_whole_paper'
+  unitRef?: `lesson:${number}`
+  bindingRef?: `course-content-binding:${string}`
+  courseRef?: `course:${number}`
 }
 
 export type PaperAssessmentBatchPermitIntake = TrustedScope & {
@@ -87,10 +90,10 @@ export class PaperAssessmentBatchIntakeOrchestrator {
     return this.batches.createFromPermitRecovery(
       { actorId: permit.actorRef, role: 'teacher' },
       {
+        ...this.batchScope(permit),
         batchRef,
         businessKey: permit.businessKey,
         classRef: permit.classRef,
-        unitRef: permit.unitRef,
         teachingScopeRef: permit.teachingScopeRef,
         expiresAt: permit.expiresAt,
         items: permit.learnerRefs.map((learnerRef, index) => ({
@@ -105,8 +108,8 @@ export class PaperAssessmentBatchIntakeOrchestrator {
   private claimScope(input: TrustedScope): TrustedScope {
     return {
       classRef: input.classRef,
-      unitRef: input.unitRef,
       teachingScopeRef: input.teachingScopeRef,
+      ...this.batchScope(input),
       learnerRefs: [...input.learnerRefs],
       requestFingerprint: input.requestFingerprint,
       businessKey: input.businessKey,
@@ -115,7 +118,10 @@ export class PaperAssessmentBatchIntakeOrchestrator {
 
   private sameScope(left: TrustedScope, right: TrustedScope): boolean {
     return left.classRef === right.classRef
+      && left.assessmentKind === right.assessmentKind
       && left.unitRef === right.unitRef
+      && left.bindingRef === right.bindingRef
+      && left.courseRef === right.courseRef
       && left.teachingScopeRef === right.teachingScopeRef
       && left.requestFingerprint === right.requestFingerprint
       && left.businessKey === right.businessKey
@@ -124,12 +130,14 @@ export class PaperAssessmentBatchIntakeOrchestrator {
   }
 
   private sameBatch(batch: PaperAssessmentBatchState, permit: TrustedScope & { permitRef: string, actorRef: `teacher:${number}`, expiresAt: Date }): boolean {
-    return batch.assessmentKind === 'micro_3'
+    return batch.assessmentKind === (permit.assessmentKind ?? 'micro_3')
       && batch.businessKey === permit.businessKey
       && batch.operatorRef === permit.actorRef
       && batch.privacyOwnerRef === permit.actorRef
       && batch.classRef === permit.classRef
       && batch.unitRef === permit.unitRef
+      && batch.bindingRef === permit.bindingRef
+      && batch.courseRef === permit.courseRef
       && batch.teachingScopeRef === permit.teachingScopeRef
       && batch.expiresAt?.getTime() === permit.expiresAt.getTime()
       && batch.items.length === permit.learnerRefs.length
@@ -142,5 +150,11 @@ export class PaperAssessmentBatchIntakeOrchestrator {
     const digest = createHash('sha256').update(`${permitRef}:${ordinal}:${learnerRef}`).digest('hex')
     const uuid = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`
     return `paper-assessment-batch-item:${uuid}`
+  }
+
+  private batchScope(scope: TrustedScope) {
+    return scope.assessmentKind === 'reviewed_whole_paper'
+      ? { assessmentKind: 'reviewed_whole_paper' as const, bindingRef: scope.bindingRef, courseRef: scope.courseRef }
+      : { assessmentKind: 'micro_3' as const, unitRef: scope.unitRef! }
   }
 }

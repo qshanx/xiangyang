@@ -158,6 +158,30 @@ test('teacher batch-result adapter validates a UUID ref and uses only the public
   assert.equal(calls, 1)
 })
 
+test('teacher whole-paper batch creation adapter accepts only opaque refs and forwards the required idempotency context', async () => {
+  let received: any
+  const batch = {
+    batchRef: 'paper-assessment-batch:123e4567-e89b-42d3-a456-426614174000', stateVersion: 1,
+    items: [
+      { itemRef: 'paper-assessment-batch-item:123e4567-e89b-42d3-a456-426614174001', learnerRef: 'student:10', phase: 'awaiting_grant' },
+      { itemRef: 'paper-assessment-batch-item:123e4567-e89b-42d3-a456-426614174002', learnerRef: 'student:11', phase: 'awaiting_grant' },
+    ],
+  }
+  const controller = new TeacherPaperAssessmentController(
+    { async *stream() {} } as unknown as LearningUnit, {} as ReviewedWholePaperHandler, {} as LearningProjection, {} as ReviewedWholePaperAuthorizedReader,
+    { create: async (command: unknown) => { received = command; return { batch, replayed: false } } } as any,
+  )
+  const headers: Record<string, string> = {}
+  const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
+  const result = await controller.createWholePaperBatch({
+    classRef: 'class:8', courseRef: 'course:9', bindingRef: 'course-content-binding:123e4567-e89b-42d3-a456-426614174003', learnerRefs: ['student:10', 'student:11'],
+  }, teacherRequest, { setHeader: (name, value) => { headers[name] = value } })
+  expect(received).toMatchObject({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:8', courseRef: 'course:9', learnerRefs: ['student:10', 'student:11'], context: { idempotencyKey: 'paper-http-key' } })
+  expect(result).toEqual(expect.objectContaining({ batchRef: batch.batchRef, total: 2, items: [expect.objectContaining({ uploaded: false })] }))
+  expect(headers['Cache-Control']).toBe('private, no-store')
+  await expect(controller.createWholePaperBatch({ classRef: 'class:8', courseRef: 'course:9', bindingRef: 'course-content-binding:123e4567-e89b-42d3-a456-426614174003', learnerRefs: ['student:10'] }, teacherRequest, { setHeader() {} })).rejects.toMatchObject({ message: '整卷试卷批次创建参数无效' })
+})
+
 test('teacher whole-paper confirmation adapter only submits the trusted actor, opaque UUID CAS fence, and command context', async () => {
   let received: any
   let calls = 0

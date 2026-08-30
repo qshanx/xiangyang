@@ -4,12 +4,15 @@ import { LEARNING_PROJECTION, LEARNING_UNIT, LearningCoreError, type LearningPro
 import { learningCoreCommandHttpContext, learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { TeacherPaperUploadGuard } from './teacher-paper-upload.guard'
 import { PaperAssessmentConfirmDto } from '../learning-core/adapters/http/paper-assessment-confirm.dto'
-import { paperAssessmentContentHash, paperAssessmentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
+import { paperAssessmentContentHash, paperAssessmentStudentUploadOptions, paperAssessmentUploadOptions } from '../learning-core/adapters/http/paper-assessment-upload'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { PaperAssessmentReviewedSelectionDto } from '../learning-core/adapters/http/paper-assessment-reviewed-selection.dto'
 import { PaperAssessmentCandidateReviewDto } from '../learning-core/adapters/http/paper-assessment-candidate-review.dto'
 import { ReviewedWholePaperHandler } from '../learning-core/implementation/reviewed-whole-paper-handler'
 import { ReviewedWholePaperAuthorizedReader } from '../learning-core/implementation/reviewed-whole-paper-authorized-reader'
+import { ReviewedWholePaperBatchCoordinator } from '../learning-core/implementation/reviewed-whole-paper-batch-coordinator'
+import { ReviewedWholePaperBatchAuthorizedReader } from '../learning-core/implementation/reviewed-whole-paper-batch-authorized-reader'
+import { PrivateLearningAssetIngress, type PrivateLearningAssetIngressRef } from '../learning-core/learning-asset/private-learning-asset-blob-store'
 
 type NoStoreResponse = { setHeader(name: string, value: string): void }
 
@@ -21,6 +24,9 @@ export class TeacherPaperAssessmentController {
     private readonly reviewedWholePaper: ReviewedWholePaperHandler,
     @Inject(LEARNING_PROJECTION) private readonly learningProjection: LearningProjection,
     private readonly reviewedWholePaperReader: ReviewedWholePaperAuthorizedReader,
+    private readonly reviewedWholePaperBatches?: ReviewedWholePaperBatchCoordinator,
+    private readonly assetIngress?: PrivateLearningAssetIngress,
+    private readonly reviewedWholePaperBatchReader?: ReviewedWholePaperBatchAuthorizedReader,
   ) {}
 
   /**
@@ -120,6 +126,76 @@ export class TeacherPaperAssessmentController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Post('paper-assessment-batches/reviewed-whole-paper')
+  async createWholePaperBatch(@Body() body: unknown, @Req() req: any, @Res({ passthrough: true }) response: NoStoreResponse) {
+    try {
+      const result = await this.requireWholePaperBatches().create({
+        actor: this.teacherActor(req),
+        ...this.wholePaperBatchCreate(body),
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return this.safeBatchProgress(result.batch)
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('paper-assessment-batches/:batchRef/items/:itemRef/whole-paper') @UseInterceptors(FileInterceptor('file', paperAssessmentStudentUploadOptions))
+  async uploadWholePaperBatchItem(
+    @Param('batchRef') batchRef: string,
+    @Param('itemRef') itemRef: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    let transferred = false
+    let ingressRef: PrivateLearningAssetIngressRef | undefined
+    try {
+      const actor = this.teacherActor(req)
+      if (!file) throw new BadRequestException('仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 试卷')
+      const ingress = this.requireAssetIngress()
+      const contentHash = await paperAssessmentContentHash(file)
+      ingressRef = await ingress.receive(file.path)
+      transferred = true
+      const batch = await this.requireWholePaperBatches().upload({
+        actor,
+        batchRef: this.paperAssessmentBatchRef(batchRef),
+        itemRef: this.paperAssessmentBatchItemRef(itemRef),
+        displayName: file.originalname,
+        declaredMimeType: file.mimetype,
+        contentHash,
+        ingressRef,
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+      // A replayed linked item does not enter asset staging; dispose its fresh
+      // ingress receipt rather than leaving an unreachable private blob.
+      await ingress.discardReceipt(ingressRef).catch(() => undefined)
+      response.setHeader('Cache-Control', 'private, no-store')
+      return this.safeBatchProgress(batch)
+    } catch (error) {
+      const ingress = this.assetIngress
+      if (!transferred && file?.path && ingress) await ingress.discard(file.path).catch(() => undefined)
+      if (transferred && ingressRef && ingress) await ingress.discardReceipt(ingressRef).catch(() => undefined)
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('paper-assessment-batches/:batchRef')
+  async readWholePaperBatch(
+    @Param('batchRef') batchRef: string,
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    try {
+      this.requireEmptyBatchResultQuery(query)
+      const result = await this.requireWholePaperBatchReader().read({
+        actor: this.teacherActor(req), batchRef: this.paperAssessmentBatchRef(batchRef), context: learningCoreHttpContext(req),
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return this.safeBatchProgress(result)
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Post('paper-assessments/:attemptId/reviewed-selection')
   async selectReviewed(@Param('attemptId', ParseIntPipe) attemptId: number, @Body() body: PaperAssessmentReviewedSelectionDto, @Req() req: any, @Res({ passthrough: true }) response: NoStoreResponse) {
     try {
@@ -197,10 +273,82 @@ export class TeacherPaperAssessmentController {
     return `paper-assessment-batch:${value.toLowerCase()}`
   }
 
+  private paperAssessmentBatchItemRef(value: unknown): `paper-assessment-batch-item:${string}` {
+    if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+      throw new LearningCoreError('invalid_command', '试卷批次成员引用无效')
+    }
+    return `paper-assessment-batch-item:${value.toLowerCase()}`
+  }
+
   private requireEmptyBatchResultQuery(value: unknown) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 0) {
       throw new LearningCoreError('invalid_command', '试卷批次结果查询参数无效')
     }
+  }
+
+  private wholePaperBatchCreate(value: unknown): {
+    classRef: `class:${number}`
+    bindingRef: `course-content-binding:${string}`
+    courseRef: `course:${number}`
+    learnerRefs: Array<`student:${number}`>
+  } {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) this.invalidWholePaperBatchCreate()
+    const input = value as Record<string, unknown>
+    if (Object.keys(input).length !== 4 || !['classRef', 'bindingRef', 'courseRef', 'learnerRefs'].every(key => Object.prototype.hasOwnProperty.call(input, key))
+      || typeof input.classRef !== 'string' || !/^class:[1-9]\d*$/.test(input.classRef)
+      || typeof input.bindingRef !== 'string' || !/^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.bindingRef)
+      || typeof input.courseRef !== 'string' || !/^course:[1-9]\d*$/.test(input.courseRef)
+      || !Array.isArray(input.learnerRefs) || input.learnerRefs.length < 2 || input.learnerRefs.length > 60
+      || new Set(input.learnerRefs).size !== input.learnerRefs.length || input.learnerRefs.some(ref => typeof ref !== 'string' || !/^student:[1-9]\d*$/.test(ref))) {
+      this.invalidWholePaperBatchCreate()
+    }
+    return {
+      classRef: input.classRef as `class:${number}`,
+      bindingRef: input.bindingRef as `course-content-binding:${string}`,
+      courseRef: input.courseRef as `course:${number}`,
+      learnerRefs: input.learnerRefs as Array<`student:${number}`>,
+    }
+  }
+
+  private safeBatchProgress(batch: {
+    batchRef: string
+    stateVersion: number
+    total?: number
+    phaseCounts?: unknown
+    items: Array<{ itemRef: string, learnerRef: string, phase: string, attemptBound?: boolean, attemptRef?: string, wholePaperChildRef?: string }>
+    expired?: boolean
+  }) {
+    const phaseCounts = batch.phaseCounts ?? batch.items.reduce<Record<string, number>>((counts, item) => {
+      counts[item.phase] = (counts[item.phase] || 0) + 1
+      return counts
+    }, {})
+    return {
+      batchRef: batch.batchRef,
+      stateVersion: batch.stateVersion,
+      total: batch.total ?? batch.items.length,
+      phaseCounts,
+      items: batch.items.map(item => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, phase: item.phase, uploaded: item.attemptBound ?? item.wholePaperChildRef !== undefined })),
+      expired: batch.expired ?? false,
+    }
+  }
+
+  private requireWholePaperBatches() {
+    if (!this.reviewedWholePaperBatches) throw new LearningCoreError('dependency_unavailable', '整卷试卷批次模块暂时不可用')
+    return this.reviewedWholePaperBatches
+  }
+
+  private requireWholePaperBatchReader() {
+    if (!this.reviewedWholePaperBatchReader) throw new LearningCoreError('dependency_unavailable', '整卷试卷批次读取模块暂时不可用')
+    return this.reviewedWholePaperBatchReader
+  }
+
+  private requireAssetIngress() {
+    if (!this.assetIngress) throw new LearningCoreError('dependency_unavailable', '试卷私有上传模块暂时不可用')
+    return this.assetIngress
+  }
+
+  private invalidWholePaperBatchCreate(): never {
+    throw new LearningCoreError('invalid_command', '整卷试卷批次创建参数无效')
   }
 
   private reviewedWholePaperConfirmation(body: unknown): { expectedAttemptVersion: number; expectedRevision: number } {

@@ -24,14 +24,17 @@ export class TeacherPaperBatchPermitOwner {
         actorRef,
         activeRole: 'teacher',
         classRef: input.classRef,
-        unitRef: input.unitRef,
         teachingScopeRef: input.teachingScopeRef,
+        assessmentKind: input.assessmentKind ?? 'micro_3',
+        ...(input.assessmentKind === 'reviewed_whole_paper'
+          ? { bindingRef: input.bindingRef, courseRef: input.courseRef }
+          : { unitRef: input.unitRef }),
         learnerRefs: input.learnerRefs,
         requestFingerprint: input.requestFingerprint,
         businessKey: input.businessKey,
         expiresAt: input.expiresAt,
         credentialHash: teacherPaperBatchCredentialHash(credential),
-      })
+      } as TeacherPaperBatchPermitIssue)
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('invalid_command', '批次授权签发输入无效')

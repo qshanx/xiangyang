@@ -1,12 +1,11 @@
 export const TEACHER_PAPER_BATCH_PERMIT_STATUSES = ['issued', 'claimed', 'consumed', 'expired', 'revoked'] as const
 export type TeacherPaperBatchPermitStatus = typeof TEACHER_PAPER_BATCH_PERMIT_STATUSES[number]
 
-export type TeacherPaperBatchPermitState = {
+type TeacherPaperBatchPermitShared = {
   permitRef: string
   actorRef: `teacher:${number}`
   activeRole: 'teacher'
   classRef: `class:${number}`
-  unitRef: `lesson:${number}`
   teachingScopeRef: `course-content-binding:${string}`
   learnerRefs: Array<`student:${number}`>
   requestFingerprint: string
@@ -20,27 +19,41 @@ export type TeacherPaperBatchPermitState = {
   consumedBatchRef?: string
 }
 
-export type TeacherPaperBatchPermitIssue = Omit<TeacherPaperBatchPermitState, 'status' | 'stateVersion' | 'claimedAt' | 'consumedAt' | 'consumedBatchRef'>
-export type TeacherPaperBatchPermitClaim = Pick<TeacherPaperBatchPermitState, 'permitRef' | 'actorRef' | 'activeRole' | 'classRef' | 'unitRef' | 'teachingScopeRef' | 'learnerRefs' | 'requestFingerprint' | 'businessKey'> & {
+export type TeacherPaperBatchPermitScope =
+  | { assessmentKind: 'micro_3'; unitRef: `lesson:${number}`; bindingRef?: never; courseRef?: never }
+  | { assessmentKind: 'reviewed_whole_paper'; unitRef?: never; bindingRef: `course-content-binding:${string}`; courseRef: `course:${number}` }
+
+export type TeacherPaperBatchPermitState = TeacherPaperBatchPermitShared & TeacherPaperBatchPermitScope
+export type TeacherPaperBatchPermitIssue = Omit<TeacherPaperBatchPermitShared, 'status' | 'stateVersion' | 'claimedAt' | 'consumedAt' | 'consumedBatchRef'> & (
+  | { assessmentKind?: 'micro_3'; unitRef: `lesson:${number}`; bindingRef?: never; courseRef?: never }
+  | Extract<TeacherPaperBatchPermitScope, { assessmentKind: 'reviewed_whole_paper' }>
+)
+export type TeacherPaperBatchPermitClaim = Pick<TeacherPaperBatchPermitShared, 'permitRef' | 'actorRef' | 'activeRole' | 'classRef' | 'teachingScopeRef' | 'learnerRefs' | 'requestFingerprint' | 'businessKey'> & {
+  assessmentKind?: TeacherPaperBatchPermitScope['assessmentKind']
+  unitRef?: `lesson:${number}`
+  bindingRef?: `course-content-binding:${string}`
+  courseRef?: `course:${number}`
   credentialHash: string
   expectedVersion: number
   claimedAt: Date
 }
 
 export type TeacherPaperBatchPermitClaimInput = Omit<TeacherPaperBatchPermitClaim, 'credentialHash'> & { credential: string }
+export type TeacherPaperBatchPermitRecovery = Omit<TeacherPaperBatchPermitShared, 'credentialHash' | 'status' | 'claimedAt' | 'consumedAt' | 'consumedBatchRef'> & TeacherPaperBatchPermitScope
 
 const PERMIT_REF = /^teacher-paper-batch-permit:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const TEACHER_REF = /^teacher:[1-9]\d*$/
 const CLASS_REF = /^class:[1-9]\d*$/
 const UNIT_REF = /^lesson:[1-9]\d*$/
 const SCOPE_REF = /^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const COURSE_REF = /^course:[1-9]\d*$/
 const STUDENT_REF = /^student:[1-9]\d*$/
 const HASH = /^[a-f0-9]{64}$/
 const BUSINESS_KEY = /^[a-z][a-z0-9:_-]{0,159}$/
 const BATCH_REF = /^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function createTeacherPaperBatchPermit(value: TeacherPaperBatchPermitIssue): TeacherPaperBatchPermitState {
-  return decodeTeacherPaperBatchPermit({ ...value, status: 'issued', stateVersion: 1 })
+  return decodeTeacherPaperBatchPermit({ ...value, assessmentKind: value.assessmentKind ?? 'micro_3', status: 'issued', stateVersion: 1 })
 }
 
 /** Strict decode for persisted state: order is security-relevant and never normalized. */
@@ -50,7 +63,6 @@ export function decodeTeacherPaperBatchPermit(value: unknown): TeacherPaperBatch
     || !isString(value.actorRef, TEACHER_REF)
     || value.activeRole !== 'teacher'
     || !isString(value.classRef, CLASS_REF)
-    || !isString(value.unitRef, UNIT_REF)
     || !isString(value.teachingScopeRef, SCOPE_REF)
     || !Array.isArray(value.learnerRefs)
     || value.learnerRefs.length < 2 || value.learnerRefs.length > 60
@@ -76,14 +88,26 @@ export function decodeTeacherPaperBatchPermit(value: unknown): TeacherPaperBatch
     || ['expired', 'revoked'].includes(value.status) && (hasConsumedAt || hasConsumedBatchRef)) {
     throw new Error('teacher_paper_batch_permit_state_invalid')
   }
-  return value as TeacherPaperBatchPermitState
+  if (value.assessmentKind === 'micro_3'
+    && isString(value.unitRef, UNIT_REF) && value.bindingRef === undefined && value.courseRef === undefined) {
+    return value as TeacherPaperBatchPermitState
+  }
+  if (value.assessmentKind === 'reviewed_whole_paper'
+    && value.unitRef === undefined && isString(value.bindingRef, SCOPE_REF)
+    && value.bindingRef === value.teachingScopeRef && isString(value.courseRef, COURSE_REF)) {
+    return value as TeacherPaperBatchPermitState
+  }
+  throw new Error('teacher_paper_batch_permit_state_invalid')
 }
 
 export function sameTeacherPaperBatchPermitIssue(current: TeacherPaperBatchPermitState, issued: TeacherPaperBatchPermitState): boolean {
   return current.actorRef === issued.actorRef
     && current.activeRole === issued.activeRole
     && current.classRef === issued.classRef
+    && current.assessmentKind === issued.assessmentKind
     && current.unitRef === issued.unitRef
+    && current.bindingRef === issued.bindingRef
+    && current.courseRef === issued.courseRef
     && current.teachingScopeRef === issued.teachingScopeRef
     && current.requestFingerprint === issued.requestFingerprint
     && current.businessKey === issued.businessKey
@@ -119,7 +143,7 @@ export function consumeTeacherPaperBatchPermit(current: TeacherPaperBatchPermitS
   throw new Error('teacher_paper_batch_permit_consume_conflict')
 }
 
-export function recoveryTeacherPaperBatchPermit(current: TeacherPaperBatchPermitState): Pick<TeacherPaperBatchPermitState, 'permitRef' | 'actorRef' | 'activeRole' | 'classRef' | 'unitRef' | 'teachingScopeRef' | 'learnerRefs' | 'requestFingerprint' | 'businessKey' | 'stateVersion' | 'expiresAt'> {
+export function recoveryTeacherPaperBatchPermit(current: TeacherPaperBatchPermitState): TeacherPaperBatchPermitRecovery {
   if (current.status !== 'claimed') throw new Error('teacher_paper_batch_permit_recovery_invalid')
   const { credentialHash: _credentialHash, status: _status, claimedAt: _claimedAt, consumedAt: _consumedAt, consumedBatchRef: _consumedBatchRef, ...trusted } = current
   return { ...trusted, learnerRefs: [...trusted.learnerRefs], expiresAt: new Date(trusted.expiresAt.getTime()) }
@@ -142,7 +166,10 @@ function assertSameClaimScope(current: TeacherPaperBatchPermitState, claim: Teac
     || current.actorRef !== claim.actorRef
     || current.activeRole !== claim.activeRole
     || current.classRef !== claim.classRef
+    || current.assessmentKind !== (claim.assessmentKind ?? 'micro_3')
     || current.unitRef !== claim.unitRef
+    || current.bindingRef !== claim.bindingRef
+    || current.courseRef !== claim.courseRef
     || current.teachingScopeRef !== claim.teachingScopeRef
     || current.requestFingerprint !== claim.requestFingerprint
     || current.businessKey !== claim.businessKey

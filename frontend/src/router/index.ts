@@ -123,6 +123,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'paper-assessments', name: 'TeacherPaperAssessments', component: () => import('@/views/teacher/PaperAssessments.vue'), meta: { title: '试卷代收', workspace: 'teaching' } },
       { path: 'collaboration-reminders', name: 'TeacherCollaborationReminders', component: () => import('@/views/teacher/CollaborationReminders.vue'), meta: { title: '学习协作提醒', workspace: 'teaching' } },
       { path: 'tasks/:publicationId', name: 'TeacherTaskRecovery', component: () => import('@/views/teacher/TaskRecovery.vue'), meta: { title: '任务回收', workspace: 'teaching' } },
+      { path: 'whole-paper-batches', name: 'TeacherWholePaperBatches', component: () => import('@/views/teacher/WholePaperBatches.vue'), meta: { title: '整卷批次', workspace: 'teaching' } },
       { path: 'reviews', name: 'TeacherReviews', component: () => import('@/views/teacher/Reviews.vue'), meta: { title: '教学复盘', workspace: 'teaching' } },
       { path: 'reviews/:reviewId', name: 'TeacherReviewDetail', component: () => import('@/views/teacher/ReviewDetail.vue'), meta: { title: '复盘详情', workspace: 'teaching' } },
       { path: 'classes', name: 'TeacherClasses', component: () => import('@/views/teacher/Classes.vue'), meta: { title: '班级管理', workspace: 'management' } },

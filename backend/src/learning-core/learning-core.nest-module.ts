@@ -72,6 +72,7 @@ import { TutorAnswerIdentityNestModule } from './tutor-answer-identity.nest-modu
     TutorQualityFeedbackNestModule,
     TutorAnswerIdentityNestModule,
     ReviewedWholePaperNestModule,
+    PaperAssessmentBatchIntakeNestModule,
   ],
 })
 export class LearningCoreNestModule {}
