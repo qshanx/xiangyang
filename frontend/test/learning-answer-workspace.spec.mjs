@@ -37,6 +37,17 @@ test('订正工作台复用同一 opaque answer union，不接收题目数字身
   assert.notEqual(workspaceSubmissionKey(workspace), workspaceSubmissionKey(decodeLearningAnswerWorkspace(response)))
 })
 
+test('间隔复测沿用 task-bound round 的安全工作台，不降级为数字 task 身份', () => {
+  const retest = {
+    ...response,
+    locator: { workspaceKind: 'spaced_retest', ownerRef: 'learning-round:7' }, workspaceKind: 'spaced_retest',
+    primaryAction: { type: 'submit_spaced_retest' },
+  }
+  const workspace = decodeLearningAnswerWorkspace(retest)
+  assert.equal(workspace.workspaceKind, 'spaced_retest')
+  assert.match(workspaceSubmissionKey(workspace), /^lesson-practice-spaced_retest-learning-round:7-4$/)
+})
+
 test('答题工作台拒绝未知输入联合，绝不猜测题型', () => {
   assert.throws(() => decodeLearningAnswerWorkspace({ ...response, questions: [{ ...response.questions[0], inputKind: 'essay' }] }))
   assert.throws(() => decodeLearningAnswerWorkspace({ ...response, questions: [{ ...response.questions[0], correctAnswer: 'A' }] }))

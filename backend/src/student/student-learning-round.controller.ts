@@ -142,6 +142,12 @@ export class StudentLearningRoundController {
     return this.readWorkspace('variant_practice', roundRef, req)
   }
 
+  @Get('learning-answer-workspaces/spaced-retest/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async readSpacedRetestWorkspace(@Param('roundRef') roundRef: string, @Req() req: any) {
+    return this.readWorkspace('spaced_retest', roundRef, req)
+  }
+
   @Get('learning-rounds/:roundId')
   @Header('Cache-Control', 'private, no-store')
   async read(@Param('roundId', PositiveIntegerPipe) roundId: number, @Req() req: any) {
@@ -336,6 +342,20 @@ export class StudentLearningRoundController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Post('learning-answer-workspaces/spaced-retest/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async submitSpacedRetestWorkspace(@Param('roundRef') roundRef: string, @Body() body: unknown, @Req() req: any) {
+    try {
+      const parsed = this.readWorkspaceSubmission(body)
+      await this.learningUnit.execute({
+        type: 'submit_learning_round_micro_assessment', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req),
+        roundRef: this.requireCanonicalRef(roundRef, 'learning-round'), expectedRoundVersion: parsed.expectedRoundVersion,
+        workspaceAnswers: parsed.answers,
+      })
+      return { accepted: true }
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Post('learning-answer-workspaces/correction/:roundRef')
   @Header('Cache-Control', 'private, no-store')
   async submitCorrectionWorkspace(@Param('roundRef') roundRef: string, @Body() body: unknown, @Req() req: any) {
@@ -431,7 +451,7 @@ export class StudentLearningRoundController {
     return { expectedRoundVersion: parsed.expectedRoundVersion, answer: parsed.answers[0] }
   }
 
-  private async readWorkspace(kind: 'correction' | 'variant_practice', roundRef: string, req: any) {
+  private async readWorkspace(kind: 'correction' | 'variant_practice' | 'spaced_retest', roundRef: string, req: any) {
     try {
       return await this.learningUnit.read({ view: 'learning_answer_workspace', actor: this.actor(req), context: learningCoreHttpContext(req), locator: { workspaceKind: kind, ownerRef: this.requireCanonicalRef(roundRef, 'learning-round') } })
     } catch (error) { throwLearningCoreHttpException(error) }

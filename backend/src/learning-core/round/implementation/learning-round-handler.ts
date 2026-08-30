@@ -256,7 +256,7 @@ export class LearningRoundHandler {
       }
     }
     if (query.view === 'learning_answer_workspace') {
-      if (!['micro_assessment', 'correction', 'variant_practice'].includes(query.locator.workspaceKind) || !isCanonicalNumericLearningRef(query.locator.ownerRef, 'learning-round')) {
+      if (!['micro_assessment', 'correction', 'variant_practice', 'spaced_retest'].includes(query.locator.workspaceKind) || !isCanonicalNumericLearningRef(query.locator.ownerRef, 'learning-round')) {
         throw new LearningCoreError('invalid_command', '学习答题工作台定位无效')
       }
       const round = await this.requireRound(learnerRef, query.locator.ownerRef)
@@ -1974,6 +1974,7 @@ export class LearningRoundHandler {
 
   private assertMicroAssessmentSnapshot(snapshot: RoundMicroAssessmentSnapshot) {
     if (!/^learning-round-selection:[a-f0-9]{40}$/.test(snapshot.selectionRef)
+      && !/^spaced-retest:daily-task:[1-9]\d*:[a-f0-9]{64}$/.test(snapshot.selectionRef)
       || !Array.isArray(snapshot.contentRefs) || snapshot.contentRefs.length === 0
       || snapshot.contentRefs.some(ref => !isCanonicalNumericLearningRef(ref, 'knowledge-base'))
       || new Set(snapshot.contentRefs).size !== snapshot.contentRefs.length
@@ -2006,6 +2007,10 @@ export class LearningRoundHandler {
       const selectionRef = `${snapshot.selectionRef}:variant`
       return this.workspacePresentation(round, kind, '变式练习', 1, [this.workspaceQuestion({ ...snapshot, selectionRef }, { type: variant.type, stem: variant.title, options: variant.options }, 0)])
     }
+    if (kind === 'spaced_retest') {
+      if (round.source !== 'spaced_retest_task' || round.phase !== 'micro_assessment') throw new LearningCoreError('invalid_state', '当前学习轮次不可完成间隔复测')
+      return this.workspacePresentation(round, kind, '间隔复测', snapshot.items.length, snapshot.items.map((item, index) => this.workspaceQuestion(snapshot, item, index)))
+    }
     if (!['explanation', 'micro_assessment'].includes(round.phase)) throw new LearningCoreError('invalid_state', '当前学习轮次不可答题')
     return this.workspacePresentation(round, kind, '课时微测', snapshot.items.length, snapshot.items.map((item, index) => this.workspaceQuestion(snapshot, item, index)))
   }
@@ -2020,7 +2025,7 @@ export class LearningRoundHandler {
       title,
       progress: { current: 1, total },
       questions,
-      primaryAction: { type: kind === 'micro_assessment' ? 'submit_micro_assessment' : kind === 'correction' ? 'submit_correction' : 'submit_variant_practice' },
+      primaryAction: { type: kind === 'micro_assessment' ? 'submit_micro_assessment' : kind === 'correction' ? 'submit_correction' : kind === 'variant_practice' ? 'submit_variant_practice' : 'submit_spaced_retest' },
       secondaryAction: { type: 'return_to_learn' },
     }
   }

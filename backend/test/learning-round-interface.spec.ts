@@ -222,6 +222,28 @@ test('a due spaced retest start snapshots the existing fixed three questions ins
   assert.equal(selected, 0)
 })
 
+test('a due spaced retest exposes its task-bound round through the safe answer workspace', async () => {
+  const taskSource: InterventionLearningRoundTaskSource = {
+    async resolveTaskGoalSource({ taskRef }) {
+      return { taskRef, sourceKind: 'spaced_retest_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', cycleRef: 'learning-evidence:9', sourceVersion: 'c'.repeat(64), completionPolicy: 'spaced_retest_causal' }
+    },
+    async readSpacedRetestQuestions() {
+      return { questions: [1, 2, 3].map(id => ({ questionRef: `question:${id}`, type: 'single_choice', stem: `固定复测题 ${id}`, options: [{ label: 'A', content: '选项 A' }, { label: 'B', content: '选项 B' }] })) }
+    },
+  }
+  const fixture = createHandler({ taskSource })
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('retest-workspace-preview'), taskRef: 'daily-task:44' })
+  const started = asRound(await fixture.handler.execute({ type: 'start_learning_round', actor, context: context('retest-workspace-start'), taskRef: 'daily-task:44', expectedGoalVersion: preview.goalVersion }))
+  const workspace = await fixture.handler.read({
+    view: 'learning_answer_workspace', actor, context: context('retest-workspace-read'),
+    locator: { workspaceKind: 'spaced_retest', ownerRef: started.roundRef },
+  })
+  assert.equal(workspace.workspaceKind, 'spaced_retest')
+  assert.equal(workspace.primaryAction.type, 'submit_spaced_retest')
+  assert.equal(workspace.questions.length, 3)
+})
+
 test('a pending retest claim recovers only its exact durable owner receipt and then replays the bound round receipt', async () => {
   const taskSource: InterventionLearningRoundTaskSource = {
     async resolveTaskGoalSource({ taskRef }) {
