@@ -72,6 +72,24 @@ export type PublishedQuestionDraft = {
   contentHash: string
 }
 
+export type BindPublishedQuestionCommand = QuestionPlacementScopeCommand & {
+  questionRef: string
+  expectedPlacementVersion: number
+  context: {
+    idempotencyKey: string
+    requestId: string
+    correlationId: string
+    occurredAt: string
+  }
+}
+
+export type BoundPublishedQuestion = {
+  questionRef: string
+  authoringState: 'published_ready'
+  contentVersion: number
+  placementVersion: number
+}
+
 /** Safe list projection for the teacher workspace. It intentionally excludes answers, analysis, content JSON, hashes, and audit data. */
 export type QuestionAuthoringListItem = {
   questionRef: string
@@ -113,6 +131,7 @@ export interface QuestionAuthoringDraftStore {
   createDraft(input: { command: CreateQuestionDraftCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
   reviseDraft(input: { command: ReviseQuestionDraftCommand; draft: QuestionDraftInput }): Promise<RevisedQuestionDraft>
   publishDraft(input: { command: PublishQuestionDraftCommand }): Promise<PublishedQuestionDraft>
+  bindPublished(input: { command: BindPublishedQuestionCommand }): Promise<BoundPublishedQuestion>
   listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult>
   readQuestion(input: { command: QuestionContentAuthoringScopeCommand; questionRef: string }): Promise<QuestionAuthoringDetail>
 }
@@ -211,6 +230,22 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
     } })
   }
 
+  async bindPublished(command: BindPublishedQuestionCommand): Promise<BoundPublishedQuestion> {
+    validateBindPublished(command)
+    return this.drafts.bindPublished({ command: {
+      actor: command.actor,
+      classRef: command.classRef,
+      bindingRef: command.bindingRef,
+      courseRef: command.courseRef,
+      lessonRef: command.lessonRef,
+      primaryKnowledgePointRef: command.primaryKnowledgePointRef,
+      permission: 'question:edit',
+      questionRef: command.questionRef,
+      expectedPlacementVersion: command.expectedPlacementVersion,
+      context: command.context,
+    } })
+  }
+
   async authorizePlacement(command: QuestionPlacementScopeCommand) { validatePlacementScope(command); const scope = await this.scopes.authorizePlacementScope(command); if (scope.teacherRef !== command.actor.actorId || scope.classRef !== command.classRef || scope.bindingRef !== command.bindingRef || scope.courseRef !== command.courseRef || scope.lessonRef !== command.lessonRef || scope.primaryKnowledgePointRef !== command.primaryKnowledgePointRef) throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化'); return scope }
 }
 
@@ -269,6 +304,11 @@ function validatePublishDraft(command: PublishQuestionDraftCommand) {
 function validateReviseDraft(command: ReviseQuestionDraftCommand) {
   validateContentScope(command)
   if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedContentVersion) || command.expectedContentVersion < 1) invalid()
+  validateContext(command.context)
+}
+function validateBindPublished(command: BindPublishedQuestionCommand) {
+  validatePlacementScope(command)
+  if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedPlacementVersion) || command.expectedPlacementVersion < 0) invalid()
   validateContext(command.context)
 }
 function validateContext(context: unknown) {

@@ -140,6 +140,35 @@ export class TeacherQuestionAuthoringController {
     }
   }
 
+  @Post('questions/:questionId/bind')
+  async bind(
+    @Param('questionId') questionId: unknown,
+    @Body() body: unknown,
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const actor = this.teacher(req)
+      const input = this.bindCommand(body)
+      this.emptyQuery(query)
+      return await this.authoring.bindPublished({
+        actor,
+        questionRef: `question:${this.positivePathId(questionId)}`,
+        classRef: `class:${input.classId}`,
+        bindingRef: `course-content-binding:${input.bindingId}`,
+        courseRef: `course:${input.courseId}`,
+        lessonRef: `lesson:${input.lessonId}`,
+        primaryKnowledgePointRef: `knowledge-point:${input.primaryKnowledgePointId}`,
+        expectedPlacementVersion: input.expectedPlacementVersion,
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   private teacher(req: any): { actorId: `teacher:${number}`; role: 'teacher' } {
     if (req?.user?.activeRole !== 'teacher' || !Number.isSafeInteger(req.user.id) || req.user.id < 1) {
       throw new LearningCoreError('forbidden', '仅当前教师身份可发布题目')
@@ -168,6 +197,20 @@ export class TeacherQuestionAuthoringController {
     const courseId = this.positiveId(body.courseId)
     if (typeof body.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.bindingId)) this.invalid()
     return { classId, courseId, bindingId: body.bindingId, draft: this.createDraft(body.draft) }
+  }
+
+  private bindCommand(value: unknown): { classId: number; courseId: number; bindingId: string; lessonId: number; primaryKnowledgePointId: number; expectedPlacementVersion: number } {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) this.invalid()
+    const body = value as Record<string, unknown>
+    const keys = Object.keys(body)
+    if (keys.length !== 6 || !keys.every(key => ['classId', 'courseId', 'bindingId', 'lessonId', 'primaryKnowledgePointId', 'expectedPlacementVersion'].includes(key))) this.invalid()
+    const classId = this.positiveId(body.classId)
+    const courseId = this.positiveId(body.courseId)
+    const lessonId = this.positiveId(body.lessonId)
+    const primaryKnowledgePointId = this.positiveId(body.primaryKnowledgePointId)
+    const expectedPlacementVersion = this.nonNegativeId(body.expectedPlacementVersion)
+    if (typeof body.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.bindingId)) this.invalid()
+    return { classId, courseId, bindingId: body.bindingId, lessonId, primaryKnowledgePointId, expectedPlacementVersion }
   }
 
   private reviseCommand(value: unknown): { classId: number; courseId: number; bindingId: string; expectedContentVersion: number; draft: QuestionDraftInput } {
@@ -225,6 +268,11 @@ export class TeacherQuestionAuthoringController {
 
   private positiveId(value: unknown): number {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) this.invalid()
+    return value
+  }
+
+  private nonNegativeId(value: unknown): number {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) this.invalid()
     return value
   }
 

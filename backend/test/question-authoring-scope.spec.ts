@@ -6,6 +6,7 @@ const noDraftWrites = {
   createDraft: async () => assert.fail('not used'),
   reviseDraft: async () => assert.fail('not used'),
   publishDraft: async () => assert.fail('not used'),
+  bindPublished: async () => assert.fail('not used'),
   listQuestions: async () => assert.fail('not used'),
   readQuestion: async () => assert.fail('not used'),
 }
@@ -33,6 +34,7 @@ test('create draft delegates only whitelisted content to its transaction-scoped 
     createDraft: async input => { writes.push(input); return { bankRef: 'question-bank:3', questionRef: 'question:9', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } },
     reviseDraft: async () => assert.fail('not used'),
     publishDraft: async () => assert.fail('not used'),
+    bindPublished: async () => assert.fail('not used'),
     listQuestions: async () => assert.fail('not used'),
     readQuestion: async () => assert.fail('not used'),
   })
@@ -68,6 +70,7 @@ test('revise draft delegates the normalized payload with the persistent edit cap
       return { questionRef: input.command.questionRef, authoringState: 'draft', contentVersion: 2, placementVersion: 0 }
     },
     publishDraft: async () => assert.fail('not used'),
+    bindPublished: async () => assert.fail('not used'),
     listQuestions: async () => assert.fail('not used'),
     readQuestion: async () => assert.fail('not used'),
   })
@@ -96,6 +99,7 @@ test('publish draft delegates its course scope command to the transaction-scoped
     createDraft: async () => assert.fail('not used'),
     reviseDraft: async () => assert.fail('not used'),
     publishDraft: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'published_unbound', contentVersion: 1, reviewVersion: 1, contentHash: 'a'.repeat(64) } },
+    bindPublished: async () => assert.fail('not used'),
     listQuestions: async () => assert.fail('not used'),
     readQuestion: async () => assert.fail('not used'),
   })
@@ -111,4 +115,26 @@ test('publish draft delegates its course scope command to the transaction-scoped
     questionRef: 'question:9', expectedContentVersion: 1,
     context: { idempotencyKey: 'publish-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' },
   } }])
+})
+
+test('published content binds once through the same owner with a transaction-scoped placement command', async () => {
+  const writes: any[] = []
+  const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, {
+    authorizeContentScope: async () => assert.fail('not used'),
+    authorizePlacementScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
+  }, {
+    createDraft: async () => assert.fail('not used'), reviseDraft: async () => assert.fail('not used'), publishDraft: async () => assert.fail('not used'),
+    bindPublished: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'published_ready', contentVersion: 1, placementVersion: 1 } },
+    listQuestions: async () => assert.fail('not used'), readQuestion: async () => assert.fail('not used'),
+  })
+  await owner.bindPublished({
+    actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3',
+    lessonRef: 'lesson:8', primaryKnowledgePointRef: 'knowledge-point:13', questionRef: 'question:9', expectedPlacementVersion: 0,
+    context: { idempotencyKey: 'bind-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+  })
+  assert.deepEqual(writes[0].command, {
+    actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3',
+    lessonRef: 'lesson:8', primaryKnowledgePointRef: 'knowledge-point:13', permission: 'question:edit', questionRef: 'question:9', expectedPlacementVersion: 0,
+    context: { idempotencyKey: 'bind-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+  })
 })

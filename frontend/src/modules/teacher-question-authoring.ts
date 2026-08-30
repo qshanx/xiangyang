@@ -1,6 +1,6 @@
 import type { TeacherQuestionScope } from '@/api/teacher-question-authoring'
 
-export type TeacherQuestionScopeOption = TeacherQuestionScope & { lessonId: number; label: string }
+export type TeacherQuestionScopeOption = TeacherQuestionScope & { lessonId: number; label: string; knowledgePoints: Array<{ knowledgePointId: number; displayName: string }> }
 export type TeacherQuestionListItem = {
   questionId: number
   questionRef: string
@@ -67,6 +67,7 @@ function decodeScope(value: unknown, classId: number): TeacherQuestionScopeOptio
     lessonId,
     bindingId: value.bindingRef.slice('course-content-binding:'.length),
     label: `${value.courseTitle} / ${value.lessonTitle} / ${value.documentTitle}`,
+    knowledgePoints: value.knowledgePoints.map(point => ({ knowledgePointId: refId(point.knowledgePointRef, 'knowledge-point')!, displayName: point.displayName })),
   }
 }
 

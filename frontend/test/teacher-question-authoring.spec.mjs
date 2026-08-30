@@ -12,7 +12,7 @@ const scope = {
 const listItem = { questionRef: 'question:9', title: '分数的分母是？', type: 'fill_blank', difficulty: 2, origin: 'manual', sourceLabel: '教师手工录入', authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: true }
 
 test('教师题库前端只接受严格的授权范围和题目投影', () => {
-  assert.deepEqual(decodeTeacherQuestionScopePage({ items: [scope] }, 2), [{ classId: 2, courseId: 3, lessonId: 7, bindingId, label: '数学 / 分数 / 分数.pdf' }])
+  assert.deepEqual(decodeTeacherQuestionScopePage({ items: [scope] }, 2), [{ classId: 2, courseId: 3, lessonId: 7, bindingId, label: '数学 / 分数 / 分数.pdf', knowledgePoints: [{ knowledgePointId: 8, displayName: '分数意义' }] }])
   assert.deepEqual(decodeTeacherQuestionList({ items: [listItem] }), { items: [{ questionId: 9, ...listItem }] })
   assert.throws(() => decodeTeacherQuestionList({ items: [{ ...listItem, content: {} }] }))
   assert.throws(() => decodeTeacherQuestionScopePage({ items: [{ ...scope, courseRef: 'course:03' }] }, 2))

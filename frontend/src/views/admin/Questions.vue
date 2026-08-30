@@ -45,6 +45,7 @@
           <template #default="{ row }">
             <el-button v-if="canEdit(row)" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="canPublish(row)" link type="success" :loading="publishingId === row.questionId" @click="publish(row)">发布</el-button>
+            <el-button v-if="canBind(row)" link type="primary" :loading="bindingId === row.questionId" @click="openBind(row)">关联课时</el-button>
             <span v-if="row.authoringState === 'draft' && row.type !== 'fill_blank'" class="unsupported">仅可查看</span>
           </template>
         </el-table-column>
@@ -63,6 +64,15 @@
       </el-form>
       <template #footer><el-button @click="editorOpen = false">取消</el-button><el-button type="primary" :loading="saving" :disabled="!formReady" @click="save">保存草稿</el-button></template>
     </el-dialog>
+
+    <el-dialog v-model="bindingOpen" title="关联课时与知识点" width="520px" :close-on-click-modal="false" @closed="resetBinding">
+      <el-alert type="info" :closable="false" show-icon title="发布后的题目不可再编辑；关联后才会用于练习。" />
+      <el-form label-position="top" class="question-editor">
+        <el-form-item label="课时"><el-input :model-value="scope?.label" disabled /></el-form-item>
+        <el-form-item label="主要知识点" required><el-select v-model="primaryKnowledgePointId" placeholder="请选择知识点" style="width: 100%"><el-option v-for="point in scope?.knowledgePoints || []" :key="point.knowledgePointId" :label="point.displayName" :value="point.knowledgePointId" /></el-select></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="bindingOpen = false">取消</el-button><el-button type="primary" :loading="bindingId !== undefined" :disabled="!primaryKnowledgePointId" @click="bind">确认关联</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -71,7 +81,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
-import { createTeacherQuestionDraft, getTeacherQuestionScopes, listTeacherQuestions, publishTeacherQuestionDraft, readTeacherQuestion, reviseTeacherQuestionDraft, type FillBlankQuestionDraft } from '@/api/teacher-question-authoring'
+import { bindTeacherPublishedQuestion, createTeacherQuestionDraft, getTeacherQuestionScopes, listTeacherQuestions, publishTeacherQuestionDraft, readTeacherQuestion, reviseTeacherQuestionDraft, type FillBlankQuestionDraft } from '@/api/teacher-question-authoring'
 import { decodeTeacherQuestionDetail, decodeTeacherQuestionList, decodeTeacherQuestionScopePage, type TeacherQuestionListItem, type TeacherQuestionScopeOption } from '@/modules/teacher-question-authoring'
 import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'
 
@@ -96,6 +106,10 @@ const editing = ref<TeacherQuestionListItem>()
 const form = ref<EditorForm>(newEditorForm())
 const saving = ref(false)
 const publishingId = ref<number>()
+const bindingId = ref<number>()
+const bindingOpen = ref(false)
+const bindingQuestion = ref<TeacherQuestionListItem>()
+const primaryKnowledgePointId = ref<number>()
 let scopeRun = 0
 let listRun = 0
 
@@ -187,11 +201,31 @@ async function publish(item: TeacherQuestionListItem) {
     await reloadQuestions()
   } catch { ElMessage.error('发布失败，请确认草稿完整且版本未变化') } finally { publishingId.value = undefined }
 }
+function openBind(item: TeacherQuestionListItem) {
+  if (!canBind(item)) return
+  bindingQuestion.value = item
+  primaryKnowledgePointId.value = undefined
+  bindingOpen.value = true
+}
+async function bind() {
+  const currentScope = scope.value
+  const item = bindingQuestion.value
+  if (!currentScope || !item || !canBind(item) || !primaryKnowledgePointId.value || bindingId.value) return
+  bindingId.value = item.questionId
+  try {
+    await bindTeacherPublishedQuestion(item.questionId, currentScope, primaryKnowledgePointId.value, item.placementVersion!, requestKey('bind'))
+    bindingOpen.value = false
+    ElMessage.success('题目已关联，可用于练习')
+    await reloadQuestions()
+  } catch { ElMessage.error('关联失败，请确认课程范围、知识点和题目状态未变化') } finally { bindingId.value = undefined }
+}
 function resetEditor() { editing.value = undefined; form.value = newEditorForm() }
+function resetBinding() { bindingQuestion.value = undefined; primaryKnowledgePointId.value = undefined }
 function newEditorForm(): EditorForm { return { title: '', correctAnswer: '', analysis: '', sourceLabel: '教师手工录入', difficulty: 2 } }
 function requestKey(action: string) { return `teacher-question-${action}:${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}` }
 function canEdit(item: TeacherQuestionListItem) { return item.isOwner && item.authoringState === 'draft' && item.type === 'fill_blank' && Number.isSafeInteger(item.contentVersion) && (item.contentVersion as number) > 0 }
 function canPublish(item: TeacherQuestionListItem) { return canEdit(item) && Boolean(item.sourceLabel) }
+function canBind(item: TeacherQuestionListItem) { return item.isOwner && item.authoringState === 'published_unbound' && item.type === 'fill_blank' && Number.isSafeInteger(item.placementVersion) && item.placementVersion === 0 && Boolean(scope.value?.knowledgePoints.length) }
 function typeLabel(type: TeacherQuestionListItem['type']) { return ({ choice: '选择题', single_choice: '单选题', multiple_choice: '多选题', true_false: '判断题', fill_blank: '填空题' })[type] }
 function difficultyLabel(value: 1 | 2 | 3) { return ({ 1: '基础', 2: '适中', 3: '挑战' })[value] }
 function stateLabel(value: TeacherQuestionListItem['authoringState']) { return ({ draft: '草稿', published_unbound: '已发布待绑定', published_ready: '已发布', retired: '已停用', legacy_locked: '历史锁定' })[value] }
