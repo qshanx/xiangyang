@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { HttpException, ValidationPipe } from '@nestjs/common'
+import { HEADERS_METADATA } from '@nestjs/common/constants'
 import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 import { StudentLearningRoundController } from '../src/student/student-learning-round.controller'
 import { LearningCoreError, type LearningUnit } from '../src/learning-core/public/v1'
@@ -204,6 +205,100 @@ test('canonical lesson round adapter rejects numeric refs and malformed read or 
       { type: 'body', metatype: StartLearningRoundForLessonRefDto },
     ),
     badRequest,
+  )
+})
+
+test('task-bound targeted-practice workspace delegates only the student task recovery use case', async () => {
+  const calls: any[] = []
+  const controller = new StudentLearningRoundController({
+    read: async (query: any) => {
+      calls.push(query)
+      return {
+        view: 'task_bound_targeted_practice', taskRef: 'daily-task:72', selectionRef: `question-selection:${'a'.repeat(40)}`,
+        sourceRevision: `targeted-practice.v1:${'b'.repeat(64)}`, stage: 'last_three',
+        questions: [{ questionRef: 'question:6', type: 'choice', stem: '题干', options: [{ label: 'A', content: '甲' }], correctAnswer: 'A' }],
+        privateRecovery: { learnerRef: 'student:9' },
+      }
+    },
+    execute: async (command: any) => { calls.push(command); return { privateOutcome: true } },
+  } as unknown as LearningUnit)
+
+  assert.deepEqual(await controller.readTaskBoundTargetedPractice('daily-task:72', request), {
+    view: 'task_bound_targeted_practice', taskRef: 'daily-task:72', selectionRef: `question-selection:${'a'.repeat(40)}`,
+    sourceRevision: `targeted-practice.v1:${'b'.repeat(64)}`, stage: 'last_three',
+    questions: [{ questionRef: 'question:6', type: 'choice', stem: '题干', options: [{ label: 'A', content: '甲' }] }],
+  })
+  assert.deepEqual(await controller.submitTaskBoundTargetedPractice('daily-task:72', {
+    answers: [{ questionRef: 'question:6', answer: 'A' }, { questionRef: 'question:7', answer: 'B' }, { questionRef: 'question:8', answer: 'C' }],
+  }, request), { accepted: true })
+
+  const { context: _readContext, ...readCall } = calls[0]
+  const { context: _submitContext, ...submitCall } = calls[1]
+  assert.deepEqual(readCall, {
+    view: 'task_bound_targeted_practice', taskRef: 'daily-task:72', actor: { actorId: 'student:8', role: 'student' },
+  })
+  assert.deepEqual(submitCall, {
+    type: 'submit_task_bound_targeted_practice', taskRef: 'daily-task:72',
+    responses: [{ questionRef: 'question:6', answer: 'A' }, { questionRef: 'question:7', answer: 'B' }, { questionRef: 'question:8', answer: 'C' }],
+    actor: { actorId: 'student:8', role: 'student' },
+  })
+  assert.equal(calls[0].context.requestId, 'round-http')
+  assert.equal(calls[0].context.correlationId, 'round-cycle')
+  assert.equal(calls[1].context.idempotencyKey, 'round-http-key')
+  for (const method of ['readTaskBoundTargetedPractice', 'submitTaskBoundTargetedPractice'] as const) {
+    assert.deepEqual(Reflect.getMetadata(HEADERS_METADATA, controller[method]), [{ name: 'Cache-Control', value: 'private, no-store' }])
+  }
+})
+
+test('task-bound targeted-practice workspace fails closed for identity, refs and forged body fields', async () => {
+  const calls: any[] = []
+  const controller = new StudentLearningRoundController({
+    read: async (query: any) => { calls.push(query); return { view: 'task_bound_targeted_practice', taskRef: query.taskRef, selectionRef: 'question-selection:x', sourceRevision: 'targeted-practice.v1:x', stage: 'completed', questions: [] } },
+    execute: async (command: any) => { calls.push(command); return {} },
+  } as unknown as LearningUnit)
+  const badRequest = (error: unknown) => error instanceof HttpException && error.getStatus() === 400
+  const forbidden = (error: unknown) => error instanceof HttpException && error.getStatus() === 403
+
+  await assert.rejects(() => controller.readTaskBoundTargetedPractice('72', request), badRequest)
+  await assert.rejects(() => controller.submitTaskBoundTargetedPractice('daily-task:72', {
+    answers: [{ questionRef: 'question:6', answer: 'A' }], learnerRef: 'student:9', courseRef: 'course:3', lessonRef: 'lesson:3', chapterRef: 'chapter:3', knowledgePointRef: 'knowledge-point:3', businessKey: 'forged',
+  }, request), badRequest)
+  await assert.rejects(() => controller.submitTaskBoundTargetedPractice('daily-task:72', {
+    answers: [{ questionRef: 'question:6', answer: 'A', extra: true }],
+  }, request), badRequest)
+  await assert.rejects(() => controller.submitTaskBoundTargetedPractice('daily-task:72', {
+    answers: [{ questionRef: 'question:bad', answer: 'A' }],
+  }, request), badRequest)
+  await assert.rejects(() => controller.submitTaskBoundTargetedPractice('daily-task:72', {
+    answers: [{ questionRef: 'question:6', answer: 'A' }, { questionRef: 'question:6', answer: 'B' }],
+  }, request), badRequest)
+  await assert.rejects(() => controller.submitTaskBoundTargetedPractice('daily-task:72', {
+    answers: [{ questionRef: 'question:6', answer: ' \n　 ' }],
+  }, request), badRequest)
+  await assert.rejects(() => controller.submitTaskBoundTargetedPractice('daily-task:72', {
+    answers: [{ questionRef: 'question:6', answer: '😀'.repeat(20_001) }],
+  }, request), badRequest)
+  await assert.rejects(() => controller.readTaskBoundTargetedPractice('daily-task:72', { ...request, user: { id: 8, activeRole: 'parent' } }), forbidden)
+  assert.equal(calls.length, 0)
+})
+
+test('task-bound targeted-practice workspace maps public LearningUnit errors for reads and submissions', async () => {
+  const readController = new StudentLearningRoundController({
+    read: async () => { throw new LearningCoreError('not_found', 'task missing') },
+    execute: async () => { throw new Error('not reached') },
+  } as unknown as LearningUnit)
+  await assert.rejects(
+    () => readController.readTaskBoundTargetedPractice('daily-task:72', request),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 404 && (error.getResponse() as { code: string }).code === 'not_found',
+  )
+
+  const submitController = new StudentLearningRoundController({
+    read: async () => { throw new Error('not reached') },
+    execute: async () => { throw new LearningCoreError('invalid_state', 'state changed') },
+  } as unknown as LearningUnit)
+  await assert.rejects(
+    () => submitController.submitTaskBoundTargetedPractice('daily-task:72', { answers: [{ questionRef: 'question:6', answer: 'A' }] }, request),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 409 && (error.getResponse() as { code: string }).code === 'invalid_state',
   )
 })
 
