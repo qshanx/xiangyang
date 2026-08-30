@@ -507,10 +507,11 @@ export class PrismaPaperAssessmentAttemptStore implements PaperAssessmentAttempt
   private readTeacherScope(value: unknown): PaperAssessmentAttempt['teacherScope'] {
     if (!value || typeof value !== 'object') return undefined
     const scope = value as Record<string, unknown>
+    const teachingScopeVersion = scope.teachingScopeVersion
     return typeof scope.classRef === 'string' && /^class:[1-9]\d*$/.test(scope.classRef)
       && typeof scope.teachingScopeRef === 'string' && /^course-content-binding:[0-9a-f-]{36}$/i.test(scope.teachingScopeRef)
-      && Number.isSafeInteger(scope.teachingScopeVersion) && scope.teachingScopeVersion > 0
-      ? { classRef: scope.classRef, teachingScopeRef: scope.teachingScopeRef, teachingScopeVersion: scope.teachingScopeVersion }
+      && typeof teachingScopeVersion === 'number' && Number.isSafeInteger(teachingScopeVersion) && teachingScopeVersion > 0
+      ? { classRef: scope.classRef, teachingScopeRef: scope.teachingScopeRef, teachingScopeVersion }
       : undefined
   }
 

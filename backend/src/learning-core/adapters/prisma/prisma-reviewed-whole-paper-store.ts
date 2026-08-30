@@ -445,7 +445,7 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
     })
     if (revision.privacyOwnerRef !== attempt.privacyOwnerRef) throw new LearningCoreError('dependency_unavailable', '整卷批改修订归属异常')
     const items = this.snapshotItems(row.privateSnapshot)
-    this.assertRevision(revision, items, { attemptRef: attempt.attemptRef, state: attempt.state, attemptVersion: attempt.attemptVersion, activeRevision: revision.revision - 1, ocrGeneration: attempt.ocrGeneration, items, revisions: [], pageBlocks: [] }, attempt)
+    this.assertRevision(revision, items, { attemptRef: attempt.attemptRef, privacyOwnerRef: attempt.privacyOwnerRef, state: attempt.state, attemptVersion: attempt.attemptVersion, activeRevision: revision.revision - 1, ocrGeneration: attempt.ocrGeneration, items, revisions: [], pageBlocks: [] }, attempt)
     return revision
   }
 
