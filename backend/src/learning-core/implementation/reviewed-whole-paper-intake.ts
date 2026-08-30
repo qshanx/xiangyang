@@ -26,6 +26,13 @@ export type ReviewedWholePaperIntakeCommand = {
   context: CommandContext
 }
 
+type ValidatedReviewedWholePaperIntakeCommand = ReviewedWholePaperIntakeCommand & {
+  learnerRef: `student:${number}`
+  classRef: `class:${number}`
+  courseRef: `course:${number}`
+  bindingRef: `course-content-binding:${string}`
+}
+
 /** Private receipt: it deliberately contains no asset path, bytes, or OCR state. */
 export type ReviewedWholePaperIntakeReceipt = {
   attemptRef: string
@@ -106,7 +113,7 @@ export class ReviewedWholePaperIntake {
     }
   }
 
-  private assertCommand(value: ReviewedWholePaperIntakeCommand) {
+  private assertCommand(value: ReviewedWholePaperIntakeCommand): asserts value is ValidatedReviewedWholePaperIntakeCommand {
     if (!value || value.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(value.actor.actorId)
       || !/^reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value.attemptRef)
       || !/^student:[1-9]\d*$/.test(value.learnerRef) || !/^class:[1-9]\d*$/.test(value.classRef)

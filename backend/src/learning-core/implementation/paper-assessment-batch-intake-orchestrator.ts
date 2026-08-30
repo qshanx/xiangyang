@@ -79,7 +79,7 @@ export class PaperAssessmentBatchIntakeOrchestrator {
 
   private async createTrustedBatch(
     batchRef: string,
-    permit: TrustedScope & { actorRef: `teacher:${number}`, expiresAt: Date },
+    permit: TrustedScope & { permitRef: string, actorRef: `teacher:${number}`, expiresAt: Date },
   ): Promise<PaperAssessmentBatchState> {
     if (permit.expiresAt.getTime() <= this.now().getTime()) {
       throw new LearningCoreError('invalid_state', '批次授权已过期')
