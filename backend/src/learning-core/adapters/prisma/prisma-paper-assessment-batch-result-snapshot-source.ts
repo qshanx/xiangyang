@@ -7,6 +7,7 @@ type Store = {
   paperAssessmentBatch: { findFirst(args: unknown): Promise<any> }
   paperAssessmentBatchItem: { findMany(args: unknown): Promise<any[]> }
   reviewedWholePaperAttempt: { findMany(args: unknown): Promise<any[]> }
+  learningEvidenceRecord: { findMany(args: unknown): Promise<any[]> }
 }
 
 const BATCH = /^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -38,10 +39,19 @@ export class PrismaPaperAssessmentBatchResultSnapshotSource implements PaperAsse
         })
         const byRef = new Map(children.map(child => [child.attemptRef, child]))
         if (byRef.size !== children.length || children.some(child => !CHILD.test(child.attemptRef) || !childRefs.includes(child.attemptRef))) this.invalid()
+        const evidenceRefs = [...new Set(children.flatMap(child => child.publicationReceipts
+          .filter((receipt: any) => receipt.status === 'published' && typeof receipt.evidenceRef === 'string' && /^learning-evidence:[1-9]\d*$/.test(receipt.evidenceRef))
+          .map((receipt: any) => receipt.evidenceRef)))]
+        const evidence = evidenceRefs.length === 0 ? [] : await tx.learningEvidenceRecord.findMany({
+          where: { id: { in: evidenceRefs.map(ref => Number(ref.slice('learning-evidence:'.length))) } },
+          select: { id: true, learnerId: true, behaviorType: true, sourceType: true, sourceRef: true, result: true },
+        })
+        const evidenceByRef = new Map(evidence.map(record => [`learning-evidence:${record.id}`, record]))
+        if (evidenceByRef.size !== evidence.length) this.invalid()
         const snapshot = {
           batchRef: batch.batchRef,
           scopeVersion: batch.stateVersion,
-          items: items.map(item => this.item(item, byRef.get(item.wholePaperChildRef))),
+          items: items.map(item => this.item(item, byRef.get(item.wholePaperChildRef), evidenceByRef)),
         }
         return { ...snapshot, snapshotToken: this.token(snapshot) }
       }, { isolationLevel: 'RepeatableRead' })
@@ -56,7 +66,7 @@ export class PrismaPaperAssessmentBatchResultSnapshotSource implements PaperAsse
     return (await this.capture(input)).snapshotToken === input.snapshotToken
   }
 
-  private item(item: any, child: any): PaperAssessmentBatchResultSnapshot['items'][number] {
+  private item(item: any, child: any, evidenceByRef: ReadonlyMap<string, any>): PaperAssessmentBatchResultSnapshot['items'][number] {
     const base = { itemRef: item.itemRef, learnerRef: item.learnerRef, ordinal: item.ordinal, itemVersion: item.itemVersion, phase: item.orchestrationPhase }
     if (!item.wholePaperChildRef || item.orchestrationPhase !== 'attempt_linked') return { ...base, result: { kind: 'not_confirmed' } }
     if (!child || child.learnerRef !== item.learnerRef) return { ...base, result: { kind: 'unavailable' } }
@@ -67,7 +77,21 @@ export class PrismaPaperAssessmentBatchResultSnapshotSource implements PaperAsse
     if (!revision || !Number.isSafeInteger(revision.totalEarnedPointsCenti) || revision.totalEarnedPointsCenti < 0 || !Number.isSafeInteger(revision.totalMaxPointsCenti) || revision.totalMaxPointsCenti < revision.totalEarnedPointsCenti || questions.length !== 3 || revision.itemCount !== 3) return { ...base, result: { kind: 'unavailable' } }
     const safe = questions.map((value: any) => ({ questionRef: value.questionRef, questionVersion: value.questionSnapshotVersion, contentHash: value.questionSnapshotHash, safeSnapshotRef: value.questionSnapshotRef, correct: value.answerIsCorrect }))
     if (new Set(safe.map(value => value.questionRef)).size !== 3 || safe.some(value => !QUESTION.test(value.questionRef) || !Number.isSafeInteger(value.questionVersion) || value.questionVersion < 1 || !HASH.test(value.contentHash) || !SNAPSHOT.test(value.safeSnapshotRef) || typeof value.correct !== 'boolean')) return { ...base, result: { kind: 'unavailable' } }
+    if (!this.provesCommittedSubmission(evidenceByRef.get(receipt[0].evidenceRef), child, revision)) return { ...base, result: { kind: 'unavailable' } }
     return { ...base, result: { kind: 'finalized', wholePaperChildRef: child.attemptRef, attemptVersion: child.attemptVersion, receiptRef: receipt[0].receiptRef, evidenceRef: receipt[0].evidenceRef, confirmedAt: receipt[0].finalizedAt.toISOString(), score: { earnedPointsCenti: revision.totalEarnedPointsCenti, totalPointsCenti: revision.totalMaxPointsCenti }, questions: safe } }
+  }
+
+  private provesCommittedSubmission(record: any, child: any, revision: any): boolean {
+    const learnerId = Number(String(child.learnerRef).slice('student:'.length))
+    const result = record?.result
+    return Number.isSafeInteger(record?.id) && Number.isSafeInteger(record?.learnerId) && record.learnerId === learnerId
+      && record.behaviorType === 'paper_assessment_submitted'
+      && record.sourceType === 'reviewed_whole_paper' && record.sourceRef === child.attemptRef
+      && result && typeof result === 'object' && !Array.isArray(result)
+      && result.status === 'completed' && result.stateVersion === child.attemptVersion
+      && result.itemCount === revision.itemCount
+      && result.totalEarnedPointsCenti === revision.totalEarnedPointsCenti
+      && result.totalMaxPointsCenti === revision.totalMaxPointsCenti
   }
 
   private assertFixedItems(batch: any, items: any[]) {

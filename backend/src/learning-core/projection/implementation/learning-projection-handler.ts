@@ -1013,7 +1013,7 @@ export class LearningProjectionHandler implements LearningProjection {
       }
     }
     const buckets = result.aggregate?.buckets
-    const names = ['finalized', 'unconfirmed', 'failed', 'abandoned', 'expired', 'access_revoked'] as const
+    const names = ['finalized', 'unconfirmed', 'unavailable', 'failed', 'abandoned', 'expired', 'access_revoked'] as const
     if (!/^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(result.batchRef))
       || !Number.isSafeInteger(result.stateVersion) || (result.stateVersion as number) < 1
       || !Number.isSafeInteger(result.aggregate?.fixedItemCount) || (result.aggregate?.fixedItemCount as number) < 2 || (result.aggregate?.fixedItemCount as number) > 60
@@ -1031,6 +1031,7 @@ export class LearningProjectionHandler implements LearningProjection {
       availability: {
         finalizedItemCount: safeBuckets.finalized,
         unconfirmedItemCount: safeBuckets.unconfirmed,
+        unavailableItemCount: safeBuckets.unavailable,
         failedItemCount: safeBuckets.failed,
         abandonedItemCount: safeBuckets.abandoned,
         expiredItemCount: safeBuckets.expired,

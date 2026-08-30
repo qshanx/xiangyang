@@ -4,6 +4,7 @@ import type { PaperAssessmentBatchItemState } from './paper-assessment-batch-sta
 export const PAPER_ASSESSMENT_BATCH_RESULT_BUCKETS = [
   'finalized',
   'unconfirmed',
+  'unavailable',
   'failed',
   'abandoned',
   'expired',
@@ -11,7 +12,7 @@ export const PAPER_ASSESSMENT_BATCH_RESULT_BUCKETS = [
 ] as const
 
 export type PaperAssessmentBatchResultBucket = typeof PAPER_ASSESSMENT_BATCH_RESULT_BUCKETS[number]
-// These six buckets describe result availability only; they do not replace #93's
+// These seven buckets describe result availability only; they do not replace #93's
 // eight orchestration phases or the ticket's eventual ten-state final model.
 
 /** Trusted fixed membership emitted by the owner-scoped #93 batch reader; it contains no result or scoring fields. */

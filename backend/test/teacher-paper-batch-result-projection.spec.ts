@@ -32,7 +32,7 @@ test('teacher_paper_batch_result projects only allowlisted availability counts',
         assetRef: 'learning-asset:asset-1',
         aggregate: {
           fixedItemCount: 4,
-          buckets: { finalized: 1, unconfirmed: 1, failed: 0, abandoned: 0, expired: 1, access_revoked: 1 },
+          buckets: { finalized: 1, unconfirmed: 1, unavailable: 0, failed: 0, abandoned: 0, expired: 1, access_revoked: 1 },
         },
       }
     },
@@ -47,6 +47,7 @@ test('teacher_paper_batch_result projects only allowlisted availability counts',
     availability: {
       finalizedItemCount: 1,
       unconfirmedItemCount: 1,
+      unavailableItemCount: 0,
       failedItemCount: 0,
       abandonedItemCount: 0,
       expiredItemCount: 1,
@@ -66,7 +67,7 @@ test('teacher_paper_batch_result rejects malformed input and untrusted aggregate
         stateVersion: 4,
         aggregate: {
           fixedItemCount: 2,
-          buckets: { finalized: 1, unconfirmed: 0, failed: 0, abandoned: 0, expired: 0, access_revoked: 0, leaked: 1 },
+          buckets: { finalized: 1, unconfirmed: 0, unavailable: 0, failed: 0, abandoned: 0, expired: 0, access_revoked: 0, leaked: 1 },
         },
       }
     },

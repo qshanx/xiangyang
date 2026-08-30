@@ -7,7 +7,7 @@ import { PrismaPaperAssessmentBatchResultSnapshotSource } from './adapters/prism
 import { ContentSupplyNestModule } from './content/content-supply.nest-module'
 import { CONTENT_CATALOG, type ContentCatalog } from './content/public/v1'
 import { PaperAssessmentBatchResultAccess } from './implementation/paper-assessment-batch-result-access'
-import { PaperAssessmentBatchResultReader } from './implementation/paper-assessment-batch-result-reader'
+import { PaperAssessmentBatchResultReader, ReviewedWholePaperBatchResultAccess } from './implementation/paper-assessment-batch-result-reader'
 import { PaperAssessmentBatchHandler } from './implementation/paper-assessment-batch-handler'
 import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-module'
 
@@ -36,8 +36,18 @@ import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-mo
         batches: PaperAssessmentBatchHandler,
         outcomes: PrismaPaperAssessmentBatchFinalizedOutcomeSource,
         access: PaperAssessmentBatchResultAccess,
-      ) => new PaperAssessmentBatchResultReader(batches, outcomes, access),
-      inject: [PaperAssessmentBatchHandler, PrismaPaperAssessmentBatchFinalizedOutcomeSource, PaperAssessmentBatchResultAccess],
+        snapshots: PrismaPaperAssessmentBatchResultSnapshotSource,
+        learningAccess: LearningAccess,
+        content: ContentCatalog,
+      ) => new PaperAssessmentBatchResultReader(
+        batches,
+        outcomes,
+        access,
+        undefined,
+        new ReviewedWholePaperBatchResultAccess(learningAccess, content),
+        snapshots,
+      ),
+      inject: [PaperAssessmentBatchHandler, PrismaPaperAssessmentBatchFinalizedOutcomeSource, PaperAssessmentBatchResultAccess, PrismaPaperAssessmentBatchResultSnapshotSource, LEARNING_ACCESS, CONTENT_CATALOG],
     },
   ],
   exports: [PaperAssessmentBatchResultReader, PrismaPaperAssessmentBatchResultSnapshotSource],
