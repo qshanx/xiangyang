@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash } from 'node:crypto'
-import type { CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput } from '../implementation/question-authoring-owner'
+import type { CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput } from '../implementation/question-authoring-owner'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { QuestionContentAuthoringScopeCommand } from '../implementation/question-authoring-scope'
 import { PrismaQuestionAuthoringScopeGuard } from './prisma-question-authoring-scope-guard'
@@ -23,6 +23,11 @@ type QuestionAuthoringPrisma = {
   questionReviewEvent: {
     findUnique(args: unknown): Promise<QuestionPublishReceipt | null>
     create(args: unknown): Promise<unknown>
+  }
+  questionAuthoringDraftReceipt: {
+    findUnique(args: unknown): Promise<QuestionDraftReceipt | null>
+    create(args: unknown): Promise<unknown>
+    update(args: unknown): Promise<unknown>
   }
   auditLog: { create(args: unknown): Promise<unknown> }
   $queryRawUnsafe?(query: string, ...values: unknown[]): Promise<unknown>
@@ -59,23 +64,23 @@ type QuestionPublishReceipt = {
   commandHash: string
 }
 
+type QuestionDraftReceipt = {
+  questionId: number | null
+  commandHash: string
+  question: { questionBankId: number; createdById: number; origin: string } | null
+}
+
 /** Prisma write adapter for QuestionAuthoring's single draft creation path. */
 export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraftStore {
   constructor(private readonly prisma: QuestionAuthoringPrisma, private readonly scopes: PrismaQuestionAuthoringScopeGuard) {}
 
-  async createDraft(input: { command: QuestionContentAuthoringScopeCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft> {
+  async createDraft(input: { command: CreateQuestionDraftCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft> {
     try {
       return await this.prisma.$transaction(tx => this.createInTransaction(tx, input))
     } catch (error) {
       if (!uniqueConflict(error)) throw dependency(error)
       try {
-        return await this.prisma.$transaction(async tx => {
-          const scope = await this.scopes.authorizeContentScopeInTransaction(tx, input.command)
-          const { teacherId, courseId } = idsForScope(scope, input.command)
-          const bank = await tx.questionBank.findUnique({ where: { courseId }, select: { id: true } })
-          if (!bank) throw new LearningCoreError('dependency_unavailable', '题库创建冲突后无法读取')
-          return this.createQuestion(tx, bank.id, teacherId, input.draft)
-        })
+        return await this.prisma.$transaction(tx => this.createInTransaction(tx, input))
       } catch (retryError) {
         throw dependency(retryError)
       }
@@ -137,9 +142,17 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     }
   }
 
-  private async createInTransaction(tx: QuestionAuthoringPrisma, input: { command: QuestionContentAuthoringScopeCommand; draft: QuestionDraftInput }) {
+  private async createInTransaction(tx: QuestionAuthoringPrisma, input: { command: CreateQuestionDraftCommand; draft: QuestionDraftInput }) {
     const scope = await this.scopes.authorizeContentScopeInTransaction(tx, input.command)
     const { teacherId, courseId } = idsForScope(scope, input.command)
+    const commandHash = this.createCommandHash(input.command)
+    const replay = await this.readDraftReceipt(tx, scope.teacherRef, input.command, commandHash, courseId, teacherId)
+    if (replay) return replay
+    await tx.questionAuthoringDraftReceipt.create({ data: {
+      teacherRef: scope.teacherRef,
+      idempotencyKey: input.command.context.idempotencyKey,
+      commandHash,
+    } })
     const existing = await tx.questionBank.findUnique({ where: { courseId }, select: { id: true } })
     const bank = existing ?? await tx.questionBank.create({ data: {
       name: '课程题库',
@@ -147,7 +160,14 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       status: 1,
       createdById: teacherId,
     } })
-    return this.createQuestion(tx, bank.id, teacherId, input.draft)
+    const created = await this.createQuestion(tx, bank.id, teacherId, input.draft)
+    const questionId = readCanonicalNumericLearningRef(created.questionRef, 'question')
+    if (questionId === null) throw new LearningCoreError('invalid_state', '题目草稿创建结果损坏')
+    await tx.questionAuthoringDraftReceipt.update({
+      where: { teacherRef_idempotencyKey: { teacherRef: scope.teacherRef, idempotencyKey: input.command.context.idempotencyKey } },
+      data: { questionId },
+    })
+    return created
   }
 
   private async createQuestion(tx: QuestionAuthoringPrisma, questionBankId: number, teacherId: number, draft: QuestionDraftInput): Promise<CreatedQuestionDraft> {
@@ -276,6 +296,36 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     }
   }
 
+  private async readDraftReceipt(
+    tx: QuestionAuthoringPrisma,
+    teacherRef: string,
+    command: CreateQuestionDraftCommand,
+    commandHash: string,
+    courseId: number,
+    teacherId: number,
+  ): Promise<CreatedQuestionDraft | undefined> {
+    const receipt = await tx.questionAuthoringDraftReceipt.findUnique({
+      where: { teacherRef_idempotencyKey: { teacherRef, idempotencyKey: command.context.idempotencyKey } },
+      select: { questionId: true, commandHash: true, question: { select: { questionBankId: true, createdById: true, origin: true } } },
+    })
+    if (!receipt) return undefined
+    if (receipt.commandHash !== commandHash) throw new LearningCoreError('idempotency_conflict', '题目草稿幂等键与已有请求冲突')
+    if (!Number.isSafeInteger(receipt.questionId) || receipt.questionId < 1 || !receipt.question
+      || receipt.question.createdById !== teacherId || receipt.question.origin !== 'manual') {
+      throw new LearningCoreError('invalid_state', '题目草稿创建收据损坏')
+    }
+    const bank = await tx.questionBank.findUnique({ where: { id: receipt.question.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('invalid_state', '题目草稿创建收据范围损坏')
+    return { bankRef: `question-bank:${bank.id}`, questionRef: `question:${receipt.questionId}`, authoringState: 'draft', contentVersion: 1, placementVersion: 0 }
+  }
+
+  private createCommandHash(command: CreateQuestionDraftCommand) {
+    return this.hash({
+      type: 'create_draft', actorRef: command.actor.actorId, classRef: command.classRef,
+      bindingRef: command.bindingRef, courseRef: command.courseRef, draft: command.draft,
+    })
+  }
+
   private publishCommandHash(command: PublishQuestionDraftCommand) {
     return this.hash({
       type: 'publish_draft', actorRef: command.actor.actorId, classRef: command.classRef,
@@ -333,7 +383,7 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     }
   }
 
-  private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
+  private hash(value: unknown) { return createHash('sha256').update(canonicalJson(value)).digest('hex') }
 }
 
 const questionForPublishSelect = {
@@ -402,4 +452,12 @@ function idsForScope(scope: { teacherRef: string; classRef: string; bindingRef: 
 function dependency(error: unknown, message = '教师题目草稿暂不可用'): LearningCoreError {
   if (error instanceof LearningCoreError) return error
   return new LearningCoreError('dependency_unavailable', message)
+}
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    return `{${Object.keys(value as Record<string, unknown>).sort().map(key => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`
+  }
+  throw new LearningCoreError('invalid_command', '题目草稿内容无效')
 }

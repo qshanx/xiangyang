@@ -18,6 +18,12 @@ export type QuestionDraftInput = {
 
 export type CreateQuestionDraftCommand = QuestionContentAuthoringScopeCommand & {
   draft: QuestionDraftInput
+  context: {
+    idempotencyKey: string
+    requestId: string
+    correlationId: string
+    occurredAt: string
+  }
 }
 
 export type CreatedQuestionDraft = {
@@ -85,7 +91,7 @@ export type QuestionAuthoringDetail = {
 
 /** Private persistence dependency for the one authoring state machine. */
 export interface QuestionAuthoringDraftStore {
-  createDraft(input: { command: QuestionContentAuthoringScopeCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
+  createDraft(input: { command: CreateQuestionDraftCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
   publishDraft(input: { command: PublishQuestionDraftCommand }): Promise<PublishedQuestionDraft>
   listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult>
   readQuestion(input: { command: QuestionContentAuthoringScopeCommand; questionRef: string }): Promise<QuestionAuthoringDetail>
@@ -115,8 +121,16 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
   }
 
   async createDraft(command: CreateQuestionDraftCommand): Promise<CreatedQuestionDraft> {
+    validateCreateDraft(command)
     const draft = validateDraft(command.draft)
-    return this.drafts.createDraft({ command: { actor: command.actor, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef }, draft })
+    return this.drafts.createDraft({ command: {
+      actor: command.actor,
+      classRef: command.classRef,
+      bindingRef: command.bindingRef,
+      courseRef: command.courseRef,
+      context: command.context,
+      draft,
+    }, draft })
   }
 
   async listQuestions(command: QuestionContentAuthoringScopeCommand & { state?: 'draft' | 'published' | 'retired'; cursor?: string; limit?: number }): Promise<QuestionAuthoringListResult> {
@@ -205,11 +219,20 @@ function validCursor(value: string) {
   const match = /^q1:([1-9]\d*)$/.exec(value)
   return match !== null && Number.isSafeInteger(Number(match[1]))
 }
+function validateCreateDraft(command: CreateQuestionDraftCommand) {
+  validateContentScope(command)
+  validateContext(command.context)
+}
 function validatePublishDraft(command: PublishQuestionDraftCommand) {
   validateContentScope(command)
   if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedContentVersion) || command.expectedContentVersion < 1
-    || !command.context || !bounded(command.context.idempotencyKey, 160) || !bounded(command.context.requestId, 160)
-    || !bounded(command.context.correlationId, 160) || typeof command.context.occurredAt !== 'string'
-    || !Number.isFinite(Date.parse(command.context.occurredAt)) || new Date(command.context.occurredAt).toISOString() !== command.context.occurredAt) invalid()
+    ) invalid()
+  validateContext(command.context)
+}
+function validateContext(context: unknown) {
+  const value = context as Record<string, unknown> | null
+  if (!value || !bounded(value.idempotencyKey, 160) || !bounded(value.requestId, 160)
+    || !bounded(value.correlationId, 160) || typeof value.occurredAt !== 'string'
+    || !Number.isFinite(Date.parse(value.occurredAt)) || new Date(value.occurredAt).toISOString() !== value.occurredAt) invalid()
 }
 function invalid(): never { throw new LearningCoreError('invalid_command', '题目草稿内容无效') }
