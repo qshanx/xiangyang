@@ -92,6 +92,18 @@ test('findAttempt 仅向匹配的 privacy owner 返回私有快照', async () =>
   )
 })
 
+test('readAttemptScope 仅返回当前授权复核所需的 owner、班级、学生和教材绑定', async () => {
+  const owner = store()
+  assert.deepEqual(await owner.readAttemptScope({ attemptRef, privacyOwnerRef: 'teacher:1' }), {
+    attemptRef, privacyOwnerRef: 'teacher:1', learnerRef: 'student:2', classRef: 'class:3',
+    courseRef: 'course:4', bindingRef: `course-content-binding:${UUID}`, attemptVersion: 1,
+  })
+  await assert.rejects(
+    () => owner.readAttemptScope({ attemptRef, privacyOwnerRef: 'teacher:9' }),
+    error => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+})
+
 test('reservePublication 同键重放而同键异载荷冲突', async () => {
   const owner = store()
   const first = item()

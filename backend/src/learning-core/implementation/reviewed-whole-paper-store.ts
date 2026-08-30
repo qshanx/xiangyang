@@ -13,7 +13,7 @@ import type {
  * every JSON snapshot through the sibling decoder before returning it to the
  * owner; no external caller receives rows, Prisma models, or private snapshots.
  */
-export interface ReviewedWholePaperStore {
+export interface ReviewedWholePaperStore extends ReviewedWholePaperAttemptScopeStore {
   createAttempt(input: ReviewedWholePaperAttemptCreation): Promise<ReviewedWholePaperCreateAttemptResult>
   findAttempt(input: { attemptRef: string, privacyOwnerRef: ReviewedWholePaperTeacherRef }): Promise<ReviewedWholePaperAggregate | undefined>
   appendRevision(input: {
@@ -68,6 +68,27 @@ export interface ReviewedWholePaperStore {
     ocrGeneration: number
     privacyOwnerRef: ReviewedWholePaperTeacherRef
   }): Promise<ReviewedWholePaperAggregate>
+}
+
+/**
+ * Minimal owner-scoped authorization input. It deliberately excludes OCR,
+ * items, revisions, scores, and the original asset locator.
+ */
+export interface ReviewedWholePaperAttemptScopeStore {
+  readAttemptScope(input: {
+    attemptRef: string
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+  }): Promise<ReviewedWholePaperAttemptScope>
+}
+
+export type ReviewedWholePaperAttemptScope = {
+  attemptRef: string
+  privacyOwnerRef: ReviewedWholePaperTeacherRef
+  learnerRef: `student:${number}`
+  classRef: `class:${number}`
+  courseRef: `course:${number}`
+  bindingRef: `course-content-binding:${string}`
+  attemptVersion: number
 }
 
 export type ReviewedWholePaperAggregate = {
