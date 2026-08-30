@@ -93,7 +93,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
-import { decodeLearningAnswerWorkspace, workspaceAnswers, workspaceSubmissionKey, type LearningAnswerWorkspace } from '@/modules/learning-answer-workspace'
+import { decodeLearningAnswerWorkspace, resolveLearningAnswerWorkspaceLocator, workspaceAnswers, workspaceSubmissionKey, type LearningAnswerWorkspace } from '@/modules/learning-answer-workspace'
 
 const route = useRoute()
 const router = useRouter()
@@ -113,11 +113,9 @@ const multiAnswers = ref<Record<number, string[]>>({}) // 多选的答案
 const fillAnswers = ref<Record<number, string>>({})    // 填空/输入框的答案
 const submitted = ref(false)
 const safeWorkspace = ref<LearningAnswerWorkspace | null>(null)
-const roundRefQuery = route.query.roundRef
-const workspaceRoundRef = typeof roundRefQuery === 'string' && /^learning-round:[1-9]\d*$/.test(roundRefQuery)
-  ? roundRefQuery : null
-const workspaceKind = route.query.workspaceKind === 'micro_assessment' || route.query.workspaceKind === 'correction' || route.query.workspaceKind === 'variant_practice'
-  ? route.query.workspaceKind : null
+const workspaceLocator = resolveLearningAnswerWorkspaceLocator({ routeName: route.name, params: route.params, query: route.query })
+const workspaceRoundRef = workspaceLocator?.ownerRef ?? null
+const workspaceKind = workspaceLocator?.workspaceKind ?? null
 const workspaceUnavailable = ref(false)
 const workspaceLoadFailed = ref(false)
 

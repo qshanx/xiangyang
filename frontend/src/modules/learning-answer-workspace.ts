@@ -1,6 +1,8 @@
+export type LearningAnswerWorkspaceKind = 'micro_assessment' | 'correction' | 'variant_practice'
+
 export type LearningAnswerWorkspace = {
-  locator: { workspaceKind: 'micro_assessment' | 'correction' | 'variant_practice'; ownerRef: string }
-  workspaceKind: 'micro_assessment' | 'correction' | 'variant_practice'
+  locator: { workspaceKind: LearningAnswerWorkspaceKind; ownerRef: string }
+  workspaceKind: LearningAnswerWorkspaceKind
   ownerVersion: number
   questions: ReadonlyArray<
     | { ordinal: number; inputKind: 'single_choice' | 'boolean'; prompt: string; options: ReadonlyArray<{ optionRef: string; label: string; content: string }> }
@@ -15,6 +17,22 @@ export type LearningAnswerWorkspaceAnswer =
   | { ordinal: number; inputKind: 'fill_blank'; values: Array<{ blankRef: string; value: string }> }
 
 export const LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH = 2000
+
+/** Route params are navigation input only; a canonical round ref remains the only workspace identity. */
+export function decodeLearningAnswerWorkspaceLocator(value: unknown): LearningAnswerWorkspace['locator'] | null {
+  const locator = record(value)
+  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || !isWorkspaceKind(locator.workspaceKind) || !ref(locator.ownerRef, 'learning-round')) return null
+  return { workspaceKind: locator.workspaceKind, ownerRef: locator.ownerRef }
+}
+
+/** Canonical routes fail closed; only the retired lesson-practice route may read its compatibility query. */
+export function resolveLearningAnswerWorkspaceLocator(input: { routeName: unknown; params: unknown; query: unknown }): LearningAnswerWorkspace['locator'] | null {
+  if (input.routeName === 'StudentLearningAnswerWorkspace') return decodeLearningAnswerWorkspaceLocator(input.params)
+  if (input.routeName !== 'StudentLessonPractice') return null
+  const query = record(input.query)
+  if (!query || !isWorkspaceKind(query.workspaceKind) || !ref(query.roundRef, 'learning-round')) return null
+  return { workspaceKind: query.workspaceKind, ownerRef: query.roundRef }
+}
 
 export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWorkspace {
   const root = record(unwrap(value))
@@ -95,6 +113,7 @@ function record(value: unknown): Record<string, unknown> | null { return typeof 
 function exact(value: Record<string, unknown>, keys: readonly string[]) { const actual = Object.keys(value).sort(); return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]) }
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
 function safeText(value: unknown, maxLength: number): value is string { return typeof value === 'string' && value.trim().length > 0 && Array.from(value).length <= maxLength }
+function isWorkspaceKind(value: unknown): value is LearningAnswerWorkspaceKind { return value === 'micro_assessment' || value === 'correction' || value === 'variant_practice' }
 function ref(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
 function opaque(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[a-f0-9]{40}$`).test(value) }
 function invalid(): never { throw new Error('learning_answer_workspace_invalid_response') }

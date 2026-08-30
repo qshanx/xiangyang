@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { decodeLearningAnswerWorkspace, LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
+import { decodeLearningAnswerWorkspace, decodeLearningAnswerWorkspaceLocator, LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, resolveLearningAnswerWorkspaceLocator, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
 
 const option = (value) => `answer-option:${value.repeat(40)}`
 const blank = `answer-blank:${'d'.repeat(40)}`
@@ -41,4 +42,28 @@ test('答题工作台拒绝未知输入联合，绝不猜测题型', () => {
   assert.throws(() => decodeLearningAnswerWorkspace({ ...response, questions: [{ ...response.questions[0], correctAnswer: 'A' }] }))
   assert.throws(() => decodeLearningAnswerWorkspace({ ...response, questions: [{ ...response.questions[0], prompt: 'x'.repeat(4001) }] }))
   assert.throws(() => workspaceAnswers(decodeLearningAnswerWorkspace(response), { 1: option('a'), 2: [option('c')], 3: 'x'.repeat(LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH + 1) }))
+})
+
+test('规范工作台路由只接受服务端签发的 round locator，不回退数字课时身份', () => {
+  assert.deepEqual(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7' }), {
+    workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7',
+  })
+  assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'targeted_practice', ownerRef: 'practice:7' }), null)
+  assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'micro_assessment', ownerRef: '7' }), null)
+  assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7', lessonId: '7' }), null)
+  const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
+  assert.match(router, /path: 'answer-workspace\/:workspaceKind\/:ownerRef', name: 'StudentLearningAnswerWorkspace'/)
+})
+
+test('规范工作台路由的畸形 params 不得借用旧 query locator', () => {
+  assert.equal(resolveLearningAnswerWorkspaceLocator({
+    routeName: 'StudentLearningAnswerWorkspace',
+    params: { workspaceKind: 'micro_assessment', ownerRef: '7' },
+    query: { workspaceKind: 'micro_assessment', roundRef: 'learning-round:7' },
+  }), null)
+  assert.deepEqual(resolveLearningAnswerWorkspaceLocator({
+    routeName: 'StudentLessonPractice',
+    params: { id: '7' },
+    query: { workspaceKind: 'micro_assessment', roundRef: 'learning-round:7' },
+  }), { workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7' })
 })
