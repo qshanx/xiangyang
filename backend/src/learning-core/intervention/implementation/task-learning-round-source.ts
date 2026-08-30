@@ -5,7 +5,8 @@
  */
 export interface InterventionLearningRoundTaskSource {
   resolveTaskGoalSource(request: { actorRef: string; taskRef: string; occurredAt: string }): Promise<
-    | { taskRef: string; sourceKind: 'teacher_task'; lessonRef: string; knowledgePointRef: string; sourceVersion: string; completionPolicy: 'proof_required' }
+    | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'knowledge_point'; lessonRef: string; knowledgePointRef: string; sourceVersion: string; completionPolicy: 'learning_closure' }
+    | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'teacher_task'; targetRef: string; publicationRef: string; sourceVersion: string; completionPolicy: 'student_confirmation' }
     | { taskRef: string; sourceKind: 'spaced_retest_task'; lessonRef: string; knowledgePointRef: string; cycleRef: string; sourceVersion: string; completionPolicy: 'spaced_retest_causal' }
   >
   readSpacedRetestQuestions?(request: { actorRef: string; taskRef: string; lessonRef: string; cycleRef: string; occurredAt: string }): Promise<{
@@ -19,6 +20,22 @@ export interface InterventionLearningRoundTaskSource {
     knowledgePointRef: string
     correlationId: string
     effectRef: string
+  }): Promise<{ afterSourceRevision: string }>
+  /** Intervention keeps the task-state write and its evidence receipt; LearningRound only consumes it. */
+  completeTeacherTask?(request: {
+    actorRef: string
+    taskRef: string
+    targetRef: string
+    publicationRef: string
+    context: import('../../public/v1').CommandContext
+  }): Promise<{ effectRef: string; correlationId: string; afterSourceRevision: string }>
+  verifyTeacherTaskCompletion?(request: {
+    actorRef: string
+    taskRef: string
+    targetRef: string
+    publicationRef: string
+    effectRef: string
+    correlationId: string
   }): Promise<{ afterSourceRevision: string }>
 }
 

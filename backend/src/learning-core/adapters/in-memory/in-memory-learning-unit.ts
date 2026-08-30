@@ -52,6 +52,7 @@ import type {
   StartLearningRoundCommand,
   PauseLearningRoundCommand,
   ResumeLearningRoundCommand,
+  CompleteLearningRoundTeacherTaskCommand,
   SetTutorConversationModelCommand,
   SpacedRetestOutcome,
   SpacedRetestQuestionsProjection,
@@ -134,6 +135,7 @@ type InMemoryLearningUnitOptions = {
     execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
     execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
     execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
+    execute(command: CompleteLearningRoundTeacherTaskCommand): Promise<LearningRoundResult>
     replaySpacedRetestReceipt(command: SubmitLearningRoundMicroAssessmentCommand): Promise<SpacedRetestOutcome | undefined>
     prepareSpacedRetestRecovery(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundSpacedRetestExecution | undefined>
     prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundMicroAssessmentExecution | import('../../round/implementation/learning-round-handler').LearningRoundSpacedRetestExecution>
@@ -255,8 +257,9 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
+  execute(command: CompleteLearningRoundTeacherTaskCommand): Promise<LearningRoundResult>
   async execute(
-    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | CloseAllTutorConversationsCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | CloseAllTutorConversationsCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand | CompleteLearningRoundTeacherTaskCommand,
   ): Promise<LearningOutcome | CoachActionProposal | TutorConversationCreateOutcome | TutorConversationModelOutcome | TutorConversationRenameOutcome | TutorConversationCloseOutcome | TutorConversationCloseAllOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
     if (command.type === 'create_tutor_conversation') {
       if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
@@ -291,6 +294,10 @@ export class InMemoryLearningUnit implements LearningUnit {
       return this.options.learningRound.execute(command)
     }
     if (command.type === 'resume_learning_round') {
+      if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      return this.options.learningRound.execute(command)
+    }
+    if (command.type === 'complete_learning_round_teacher_task') {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.options.learningRound.execute(command)
     }

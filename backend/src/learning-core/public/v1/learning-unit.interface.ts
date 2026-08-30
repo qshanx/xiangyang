@@ -575,12 +575,13 @@ export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'correctio
 export type LearningRoundRecoveryAction = {
   code: 'return_to_lesson'
   lessonRef: string
-}
+} | { code: 'return_to_tasks' }
 export type LearningRoundPrimaryAction = {
-  code: 'start_learning' | 'pause_learning' | 'resume_learning' | 'continue_explanation' | 'submit_micro_assessment' | 'submit_correction' | 'submit_variant_practice' | 'explain_reasoning' | 'view_spaced_retest'
+  code: 'start_learning' | 'pause_learning' | 'resume_learning' | 'continue_explanation' | 'complete_teacher_task' | 'view_completed_task' | 'submit_micro_assessment' | 'submit_correction' | 'submit_variant_practice' | 'explain_reasoning' | 'view_spaced_retest'
 }
-export type LearningRoundTarget = {
+export type KnowledgePointLearningRoundTarget = {
   contract: 'goal-contract.v1'
+  kind: 'knowledge_point'
   source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task'
   lessonRef: string
   courseRef: string
@@ -589,7 +590,30 @@ export type LearningRoundTarget = {
   knowledgePointTitle: string
   contentRefs: string[]
   completionPath: Array<'explanation' | 'micro_assessment' | 'teachback' | 'spaced_retest'>
+  /** Seals the target contract: a knowledge-point round cannot carry task-only proof fields. */
+  taskRef?: never
+  publicationRef?: never
+  targetRef?: never
+  completionPolicy?: never
 }
+export type TeacherTaskLearningRoundTarget = {
+  contract: 'goal-contract.v1'
+  kind: 'teacher_task'
+  source: 'teacher_task'
+  taskRef: string
+  publicationRef: string
+  targetRef: string
+  completionPolicy: 'student_confirmation'
+  completionPath: ['explanation', 'student_confirmation']
+  /** Seals the target contract: a task-only round must not masquerade as a knowledge-point goal. */
+  lessonRef?: never
+  courseRef?: never
+  lessonTitle?: never
+  knowledgePointRef?: never
+  knowledgePointTitle?: never
+  contentRefs?: never
+}
+export type LearningRoundTarget = KnowledgePointLearningRoundTarget | TeacherTaskLearningRoundTarget
 export type LearningRoundResult = {
   roundRef: string
   target: LearningRoundTarget
@@ -644,7 +668,7 @@ export type LearningRoundPreview = {
   view: 'learning_round_preview'
   target: LearningRoundTarget
   goalVersion: string
-  recommendedKnowledgePointRef: string
+  recommendedKnowledgePointRef?: string
   knowledgePointCandidates: Array<{
     knowledgePointRef: string
     title: string
@@ -669,6 +693,13 @@ export type StartLearningRoundCommand = {
   taskRef?: string
   expectedGoalVersion: string
   confirmSwitch?: LearningRoundConfirmSwitchAction
+}
+export type CompleteLearningRoundTeacherTaskCommand = {
+  type: 'complete_learning_round_teacher_task'
+  actor: ActorContext
+  context: CommandContext
+  roundRef: string
+  expectedRoundVersion: number
 }
 export type PauseLearningRoundCommand = {
   type: 'pause_learning_round'
@@ -950,6 +981,7 @@ export interface LearningUnit {
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
+  execute(command: CompleteLearningRoundTeacherTaskCommand): Promise<LearningRoundResult>
   stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
   stream(command: CoachLearningCommand): AsyncIterable<LearningStreamEvent>
 }

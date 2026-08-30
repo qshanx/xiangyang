@@ -161,6 +161,14 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
       if (!isRef(payload.teacherTaskTargetRef, 'teacher-task-target') || !isRef(payload.knowledgePointRef, 'knowledge-point')
         || !isRef(payload.cycleRef, 'teacher-task-follow-up-cycle') || !isRef(payload.attemptRef, 'teacher-task-attempt')
         || !Number.isSafeInteger(payload.attemptNumber) || payload.attemptNumber < 1) throw new UnknownLearningEventError('invalid_lifecycle_payload')
+    } else if (event.eventType === 'teaching-review-input.changed.v1') {
+      const payload = event.payload as any
+      if (!payload || payload.schemaVersion !== 1 || payload.eventRef !== event.eventId
+        || !isRef(payload.classRef, 'class') || payload.changeKind !== 'task_completed'
+        || !utc(payload.changedAt) || !Array.isArray(payload.affectedAt) || payload.affectedAt.length !== 1
+        || payload.affectedAt[0] !== payload.changedAt || !utc(payload.affectedAt[0])) {
+        throw new UnknownLearningEventError('invalid_teaching_review_input_changed_payload')
+      }
     } else if (event.eventType === 'periodic-learning-summary.generated.v1') {
       const payload = event.payload as any
       if (!payload || payload.schemaVersion !== 1 || !isRef(payload.summaryRef, 'periodic-learning-summary')
@@ -208,6 +216,7 @@ class UnknownLearningEventError extends Error {
   constructor(readonly code: string) { super(code) }
 }
 function isRef(value: unknown, prefix: string) { return typeof value === 'string' && new RegExp(`^${prefix}:[A-Za-z0-9-][A-Za-z0-9:_-]{0,158}$`).test(value) }
+function utc(value: unknown) { return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value }
 function cursor(event: TeacherTaskFollowUpLifecycleEvent) { return Buffer.from(JSON.stringify({ v: 1, aggregateRef: event.aggregateRef, stateVersion: event.stateVersion })).toString('base64url') }
 function openCursor(value: string, aggregateRef: string) {
   try {
