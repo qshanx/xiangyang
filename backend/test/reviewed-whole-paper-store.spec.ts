@@ -153,6 +153,9 @@ test('pending receipt 同事务收口为一条整卷 evidence，重放不重复�
     receiptRef, publicationKey: `whole-paper:${attemptRef}:1`, state: 'pending', replayed: false,
     idempotencyKey: 'publish-1', commandFingerprint: 'c'.repeat(64), privacyOwnerRef: 'teacher:1',
   }] }], evidence)
+  assert.deepEqual(await owner.listPendingPublicationRecoveries({ limit: 20 }), [{
+    attemptRef, privacyOwnerRef: 'teacher:1', expectedAttemptVersion: 2, receiptRef,
+  }])
   const input = {
     attemptRef, receiptRef, expectedAttemptVersion: 2, privacyOwnerRef: 'teacher:1' as const,
     finalizedByRef: 'system:reviewed_whole_paper_publication', occurredAt: '2026-08-30T09:00:00.000Z',
@@ -164,6 +167,7 @@ test('pending receipt 同事务收口为一条整卷 evidence，重放不重复�
   const saved = await owner.findAttempt({ attemptRef, privacyOwnerRef: 'teacher:1' })
   assert.equal(saved?.state, 'confirmed')
   assert.equal(saved?.attemptVersion, 3)
+  assert.deepEqual(await owner.listPendingPublicationRecoveries({ limit: 20 }), [])
   const records = await evidence.query({ learnerRef: 'student:2', behaviorTypes: ['paper_assessment_submitted'] })
   assert.equal(records.records.length, 1)
   assert.deepEqual(records.records[0]?.knowledgePointRefs, ['knowledge-point:1'])

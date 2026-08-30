@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
 import type { LearningEvidenceFact, LearningEvidenceWriter } from '../../evidence/public/v1'
-import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPendingPublicationRecovery, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
   createReviewedWholePaperPageBlocks,
@@ -31,7 +31,7 @@ type Transaction = {
   reviewedWholePaperItem: { findMany(args: any): Promise<ItemRow[]>, updateMany(args: any): Promise<{ count: number }>, upsert(args: any): Promise<ItemRow> }
   reviewedWholePaperRevision: { findFirst(args: any): Promise<RevisionRow | null>, findMany(args: any): Promise<RevisionRow[]>, create(args: any): Promise<RevisionRow> }
   reviewedWholePaperOcrPageBlock: { findMany(args: any): Promise<PageBlockRow[]>, create(args: any): Promise<PageBlockRow> }
-  reviewedWholePaperPublicationReceipt: { findFirst(args: any): Promise<ReceiptRow | null>, create(args: any): Promise<ReceiptRow>, updateMany(args: any): Promise<{ count: number }> }
+  reviewedWholePaperPublicationReceipt: { findFirst(args: any): Promise<ReceiptRow | null>, findMany(args: any): Promise<ReceiptRow[]>, create(args: any): Promise<ReceiptRow>, updateMany(args: any): Promise<{ count: number }> }
 }
 
 type PrismaStore = Transaction & { $transaction<T>(work: (transaction: Transaction) => Promise<T>): Promise<T> }
@@ -227,6 +227,32 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
       if (attemptUpdated.count !== 1) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
       return { receiptRef: receipt.receiptRef, evidenceRef: recorded.evidenceRef, state: 'published', replayed: recorded.status === 'duplicate' }
     })
+  }
+
+  async listPendingPublicationRecoveries({ limit }: Parameters<ReviewedWholePaperStore['listPendingPublicationRecoveries']>[0]): Promise<ReviewedWholePaperPendingPublicationRecovery[]> {
+    const take = this.recoveryLimit(limit)
+    try {
+      const rows = await this.prisma.reviewedWholePaperPublicationReceipt.findMany({
+        where: { status: 'pending', attempt: { is: { state: 'publishing' } } },
+        include: { attempt: true },
+        orderBy: [{ attempt: { attemptRef: 'asc' } }, { receiptRef: 'asc' }],
+        take,
+      })
+      return rows.map(row => {
+        const attempt = this.toAttempt(row.attempt)
+        if (row.status !== 'pending' || attempt.state !== 'publishing' || row.privacyOwnerRef !== attempt.privacyOwnerRef
+          || typeof row.receiptRef !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(row.receiptRef)) {
+          throw new LearningCoreError('dependency_unavailable', '整卷批改待恢复发布收据损坏')
+        }
+        return {
+          attemptRef: attempt.attemptRef, privacyOwnerRef: attempt.privacyOwnerRef,
+          expectedAttemptVersion: attempt.attemptVersion, receiptRef: row.receiptRef,
+        }
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw this.unavailable(error, '整卷批改待恢复发布收据暂不可读取')
+    }
   }
 
   async beginRecognition(input: Parameters<ReviewedWholePaperStore['beginRecognition']>[0]) {
@@ -479,6 +505,13 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
     const instant = new Date(value)
     if (Number.isNaN(instant.getTime()) || instant.toISOString() !== value) {
       throw new LearningCoreError('invalid_command', '整卷批改发布时间必须为规范 UTC 时间')
+    }
+    return value
+  }
+
+  private recoveryLimit(value: number): number {
+    if (!Number.isSafeInteger(value) || value < 1 || value > 100) {
+      throw new LearningCoreError('invalid_command', '整卷批改恢复批量大小无效')
     }
     return value
   }

@@ -22,6 +22,7 @@ const recognitionStore = {
     knowledgePointRefs: ['knowledge-point:1'], evidenceIdempotencyKey: 'reviewed-whole-paper-publication:11111111-1111-1111-1111-111111111111',
   }),
   finalizePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', evidenceRef: 'learning-evidence:1', state: 'published' as const, replayed: false }),
+  listPendingPublicationRecoveries: async () => [],
 }
 
 test('教师只能读取自己的整卷批改草稿', async () => {
