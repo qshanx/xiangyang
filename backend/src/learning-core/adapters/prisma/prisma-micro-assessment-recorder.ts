@@ -1,7 +1,21 @@
+import { createHash } from 'node:crypto'
 import type { LearningEvidence } from '../../evidence/public/v1'
 import type { MicroAssessmentRecorder } from '../../implementation/ports'
 import { LearningCoreError } from '../../public/v1'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
+import {
+  completeWrongQuestionLifecycleCoordination,
+  factsCommittedWrongQuestionLifecycleCoordination,
+  lifecycleCommittedWrongQuestionLifecycleCoordination,
+  prepareWrongQuestionLifecycleCoordination,
+} from '../../correction/implementation/wrong-question-lifecycle-coordination'
+
+type WrongQuestionRow = {
+  id: number
+  correctionStatus: string | null
+  stateVersion: number | null
+  errorOccurrenceCount: number | null
+}
 
 type RecorderStore = {
   $transaction<T>(work: (transaction: RecorderStore) => Promise<T>): Promise<T>
@@ -12,9 +26,17 @@ type RecorderStore = {
     create(args: unknown): Promise<{ id: number }>
   }
   wrongQuestion: {
-    findFirst(args: unknown): Promise<{ id: number } | null>
+    findFirst(args: unknown): Promise<WrongQuestionRow | null>
     create(args: unknown): Promise<{ id: number }>
     update(args: unknown): Promise<unknown>
+    updateMany(args: unknown): Promise<{ count: number }>
+  }
+  wrongQuestionLifecycleReceipt: {
+    findUnique(args: unknown): Promise<{ inputHash: string } | null>
+    create(args: unknown): Promise<unknown>
+  }
+  wrongQuestionBookRevision: {
+    upsert(args: unknown): Promise<unknown>
   }
 }
 
@@ -89,10 +111,70 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
       const questionId = requireCanonicalNumericLearningRef(response.questionRef, 'question')
       const correctAnswer = snapshotByRef.get(response.questionRef)?.correctAnswer || questionById.get(questionId)?.correctAnswer
       if (!correctAnswer) continue
+      const coordination = prepareWrongQuestionLifecycleCoordination({
+        kind: 'occurrence',
+        learnerRef: request.learnerRef,
+        questionRef: response.questionRef,
+        source: { type: 'practice', ref: request.assessmentRef },
+        idempotencyKey: request.context.idempotencyKey,
+        occurredAt: request.context.occurredAt,
+      })
       const existing = await store.wrongQuestion.findFirst({ where: { userId, questionId } })
+      const sourceContextRef = request.unitRef
+      const sourceContentVersion = this.hash({
+        owner: 'micro-assessment.lifecycle.content.v1',
+        assessmentRef: request.assessmentRef,
+        questionRef: response.questionRef,
+      })
       if (existing) {
-        await store.wrongQuestion.update({
-          where: { id: existing.id },
+        const receipt = await store.wrongQuestionLifecycleReceipt.findUnique({
+          where: {
+            wrongQuestionId_idempotencyKey: {
+              wrongQuestionId: existing.id,
+              idempotencyKey: this.lifecycleIdempotencyKey(request.context.idempotencyKey),
+            },
+          },
+        })
+        if (receipt) {
+          if (receipt.inputHash !== coordination.businessFingerprint) {
+            throw new LearningCoreError('idempotency_conflict', '微测错题生命周期幂等键冲突')
+          }
+          wrongQuestionRefs.push(`wrong-question:${existing.id}`)
+          continue
+        }
+        if (!this.isInitializedLifecycle(existing)) {
+          // Historical rows remain on their compatibility path until an explicit backfill;
+          // this writer must not invent canonical lifecycle state from legacy counters.
+          await store.wrongQuestion.update({
+            where: { id: existing.id },
+            data: {
+              wrongCount: { increment: 1 },
+              userAnswer: response.answer,
+              correctAnswer,
+              errorReason: '微测错误',
+              isMastered: 0,
+              lastWrongAt: occurredAt,
+            },
+          })
+          wrongQuestionRefs.push(`wrong-question:${existing.id}`)
+          continue
+        }
+        const stateVersion = existing.stateVersion + 1
+        const errorOccurrenceCount = existing.errorOccurrenceCount + 1
+        const wrongQuestionRef = `wrong-question:${existing.id}`
+        await store.wrongQuestionLifecycleReceipt.create({
+          data: this.lifecycleReceipt({
+            wrongQuestionId: existing.id,
+            wrongQuestionRef,
+            inputHash: coordination.businessFingerprint,
+            idempotencyKey: request.context.idempotencyKey,
+            stateVersion,
+            errorOccurrenceCount,
+            occurredAt,
+          }),
+        })
+        const updated = await store.wrongQuestion.updateMany({
+          where: { id: existing.id, userId, stateVersion: existing.stateVersion },
           data: {
             wrongCount: { increment: 1 },
             userAnswer: response.answer,
@@ -100,9 +182,27 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
             errorReason: '微测错误',
             isMastered: 0,
             lastWrongAt: occurredAt,
+            correctionStatus: 'pending',
+            stateVersion,
+            errorOccurrenceCount,
+            lastOccurredAt: occurredAt,
+            resolvedAt: null,
+            sourceVersion: this.lifecycleSourceVersion({
+              sourceContextRef,
+              sourceContentVersion,
+              stateVersion,
+              errorOccurrenceCount,
+            }),
+            sourceContextRef,
+            sourceContentVersion,
           },
         })
-        wrongQuestionRefs.push(`wrong-question:${existing.id}`)
+        if (updated.count !== 1) {
+          throw new LearningCoreError('invalid_state', '错题状态已更新，请刷新后重试')
+        }
+        await this.bumpBookRevision(store, userId)
+        this.completeOccurrenceCoordination(coordination, wrongQuestionRef)
+        wrongQuestionRefs.push(wrongQuestionRef)
       } else {
         const created = await store.wrongQuestion.create({
           data: {
@@ -116,9 +216,36 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
             wrongCount: 1,
             isMastered: 0,
             lastWrongAt: occurredAt,
+            correctionStatus: 'pending',
+            stateVersion: 1,
+            errorOccurrenceCount: 1,
+            lastOccurredAt: occurredAt,
+            resolvedAt: null,
+            sourceVersion: this.lifecycleSourceVersion({
+              sourceContextRef,
+              sourceContentVersion,
+              stateVersion: 1,
+              errorOccurrenceCount: 1,
+            }),
+            sourceContextRef,
+            sourceContentVersion,
           },
         })
-        wrongQuestionRefs.push(`wrong-question:${created.id}`)
+        const wrongQuestionRef = `wrong-question:${created.id}`
+        await store.wrongQuestionLifecycleReceipt.create({
+          data: this.lifecycleReceipt({
+            wrongQuestionId: created.id,
+            wrongQuestionRef,
+            inputHash: coordination.businessFingerprint,
+            idempotencyKey: request.context.idempotencyKey,
+            stateVersion: 1,
+            errorOccurrenceCount: 1,
+            occurredAt,
+          }),
+        })
+        await this.bumpBookRevision(store, userId)
+        this.completeOccurrenceCoordination(coordination, wrongQuestionRef)
+        wrongQuestionRefs.push(wrongQuestionRef)
       }
     }
 
@@ -161,6 +288,85 @@ export class PrismaMicroAssessmentRecorder implements MicroAssessmentRecorder {
       throw new ReplayMicroAssessment(result)
     }
     return result
+  }
+
+  private completeOccurrenceCoordination(
+    receipt: ReturnType<typeof prepareWrongQuestionLifecycleCoordination>,
+    wrongQuestionRef: string,
+  ): void {
+    completeWrongQuestionLifecycleCoordination(
+      lifecycleCommittedWrongQuestionLifecycleCoordination(
+        factsCommittedWrongQuestionLifecycleCoordination(receipt, wrongQuestionRef),
+      ),
+    )
+  }
+
+  private async bumpBookRevision(store: RecorderStore, userId: number): Promise<void> {
+    await store.wrongQuestionBookRevision.upsert({
+      where: { userId },
+      create: { userId, revision: 1 },
+      update: { revision: { increment: 1 } },
+    })
+  }
+
+  private lifecycleIdempotencyKey(idempotencyKey: string): string {
+    return this.hash({ owner: 'micro-assessment.lifecycle.v1', idempotencyKey })
+  }
+
+  private lifecycleReceipt(input: {
+    wrongQuestionId: number
+    wrongQuestionRef: string
+    inputHash: string
+    idempotencyKey: string
+    stateVersion: number
+    errorOccurrenceCount: number
+    occurredAt: Date
+  }) {
+    return {
+      wrongQuestionId: input.wrongQuestionId,
+      idempotencyKey: this.lifecycleIdempotencyKey(input.idempotencyKey),
+      inputHash: input.inputHash,
+      resultStatus: 'pending',
+      resultStateVersion: input.stateVersion,
+      resultErrorOccurrenceCount: input.errorOccurrenceCount,
+      resultLastOccurredAt: input.occurredAt,
+      reviewRef: this.hash({
+        owner: 'micro-assessment.lifecycle.receipt.v1',
+        wrongQuestionRef: input.wrongQuestionRef,
+        idempotencyKey: input.idempotencyKey,
+      }),
+      createdAt: input.occurredAt,
+    }
+  }
+
+  private lifecycleSourceVersion(input: {
+    sourceContextRef: string
+    sourceContentVersion: string
+    stateVersion: number
+    errorOccurrenceCount: number
+  }): string {
+    return this.hash({
+      owner: 'micro-assessment.lifecycle.state.v1',
+      sourceContextRef: input.sourceContextRef,
+      sourceContentVersion: input.sourceContentVersion,
+      stateVersion: input.stateVersion,
+      status: 'pending',
+      errorOccurrenceCount: input.errorOccurrenceCount,
+    })
+  }
+
+  private isInitializedLifecycle(row: WrongQuestionRow): row is WrongQuestionRow & {
+    correctionStatus: 'pending' | 'resolved'
+    stateVersion: number
+    errorOccurrenceCount: number
+  } {
+    return (row.correctionStatus === 'pending' || row.correctionStatus === 'resolved')
+      && Number.isSafeInteger(row.stateVersion) && row.stateVersion >= 1
+      && Number.isSafeInteger(row.errorOccurrenceCount) && row.errorOccurrenceCount >= 1
+  }
+
+  private hash(value: unknown): string {
+    return createHash('sha256').update(JSON.stringify(value)).digest('hex')
   }
 
 }
