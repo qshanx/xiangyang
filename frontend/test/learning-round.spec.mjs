@@ -47,6 +47,9 @@ test('学习轮次 resource 只接收服务端权威预览和轮次字段', asyn
 
 test('教师任务和到期复测共用 task source，即使与当前课时目标相同仍交由服务端开始', async () => {
   const calls = []
+  const teacherTarget = { ...target, source: 'teacher_task' }
+  const teacherPreview = { ...preview, target: teacherTarget }
+  const teacherRound = { ...round, target: teacherTarget }
   const resource = createLearningRoundResource({
     current: async (lessonRef, signal) => {
       calls.push(['current', lessonRef, signal])
@@ -55,12 +58,12 @@ test('教师任务和到期复测共用 task source，即使与当前课时目�
     preview: async () => ({ data: preview }),
     previewTask: async (taskRef, signal) => {
       calls.push(['preview-task', taskRef, signal])
-      return { data: preview }
+      return { data: teacherPreview }
     },
     start: async () => ({ data: round }),
     startTask: async (input, idempotencyKey, signal) => {
       calls.push(['start-task', input, idempotencyKey, signal])
-      return { data: round }
+      return { data: teacherRound }
     },
     pause: async () => ({ data: round }),
     resume: async () => ({ data: round }),
@@ -73,9 +76,55 @@ test('教师任务和到期复测共用 task source，即使与当前课时目�
   assert.deepEqual(calls.map(call => call[0]), ['current', 'preview-task', 'start-task'])
   assert.deepEqual(calls[2][1], { taskRef: 'daily-task:41', expectedGoalVersion: preview.goalVersion })
   assert.equal(typeof calls[2][2], 'string')
+  assert.equal(resource.state.value.round?.target.source, 'teacher_task')
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   assert.match(teacher, /roundTaskRef\.value && !suggestedGoalCandidate\.value\) return true/)
   resource.dispose()
+})
+
+test('到期复测只接收服务端的固定选择和 source-specific 再教阶段，拒绝未知 target 字段与答案', async () => {
+  const retestTarget = { ...target, source: 'spaced_retest_task' }
+  const retestRound = {
+    ...round,
+    target: retestTarget,
+    phase: 'micro_assessment',
+    primaryAction: { code: 'submit_micro_assessment' },
+    microAssessment: {
+      selectionRef: `spaced-retest:daily-task:41:${'b'.repeat(64)}`,
+      questions: [1, 2, 3].map(ordinal => ({ ordinal, type: 'single_choice', stem: `复测题 ${ordinal}`, options: [{ label: 'A', content: '正确' }] })),
+    },
+  }
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: retestRound } }),
+    preview: async () => ({ data: preview }), start: async () => ({ data: retestRound }),
+    pause: async () => ({ data: retestRound }), resume: async () => ({ data: retestRound }),
+  })
+  await resource.loadCurrent('lesson:21')
+  assert.equal(resource.state.value.round?.target.source, 'spaced_retest_task')
+  assert.equal(resource.state.value.round?.microAssessment?.selectionRef, retestRound.microAssessment.selectionRef)
+
+  const reteach = { ...retestRound, phase: 'spaced_retest_reteach', primaryAction: { code: 'continue_explanation' }, microAssessment: undefined }
+  const reteachResource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: reteach } }),
+    preview: async () => ({ data: preview }), start: async () => ({ data: reteach }),
+    pause: async () => ({ data: reteach }), resume: async () => ({ data: reteach }),
+  })
+  await reteachResource.loadCurrent('lesson:21')
+  assert.equal(reteachResource.state.value.round?.phase, 'spaced_retest_reteach')
+
+  for (const malformed of [
+    { ...retestRound, target: { ...retestTarget, source: 'unknown_task' } },
+    { ...retestRound, target: { ...retestTarget, taskRef: 'daily-task:41' } },
+    { ...retestRound, microAssessment: { ...retestRound.microAssessment, questions: retestRound.microAssessment.questions.map(question => ({ ...question, answer: 'A' })) } },
+  ]) {
+    const invalid = createLearningRoundResource({
+      current: async () => ({ data: { view: 'learning_round', round: malformed } }),
+      preview: async () => ({ data: preview }), start: async () => ({ data: retestRound }),
+      pause: async () => ({ data: retestRound }), resume: async () => ({ data: retestRound }),
+    })
+    await invalid.loadCurrent('lesson:21')
+    assert.equal(invalid.state.value.status, 'failed')
+  }
 })
 
 test('自主课时从 preview、start、服务端微测提议到微测和阐述完成只消费服务端轮次结果', async () => {

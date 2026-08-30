@@ -118,10 +118,12 @@ test('Prisma receipt rejects a snapshot whose round ref disagrees with its durab
 
 test('additive migration constrains round enums, versions, hashes and receipt snapshot/round identity in PostgreSQL', () => {
   const migration = readFileSync(join(process.cwd(), 'prisma/migrations/20260828010000_add_learning_rounds/migration.sql'), 'utf8')
+  const taskBindingMigration = readFileSync(join(process.cwd(), 'prisma/migrations/20260830370000_add_learning_round_task_bindings/migration.sql'), 'utf8')
   assert.match(migration, /CHECK \("source" = 'self_lesson'\)/)
   assert.match(migration, /CHECK \("state" IN \('active', 'paused', 'completed'\)\)/)
   assert.match(migration, /CHECK \("phase" = 'explanation'\)/)
   assert.match(migration, /CHECK \("round_version" > 0\)/)
   assert.match(migration, /CHECK \("goal_version" ~ '\^\[a-f0-9\]\{64\}\$'\)/)
   assert.match(migration, /result_snapshot.*roundRef/)
+  assert.match(taskBindingMigration, /learning_rounds_learner_id_source_lesson_id_knowledge_point_id_idx/)
 })

@@ -2528,7 +2528,11 @@ model StudentPlanChoice {
 model LearningRound {
   id                  Int      @id @default(autoincrement())
   learnerId           Int      @map("learner_id")
-  source              String   @db.VarChar(30) // self_lesson; 后续来源由独立票接入
+  source              String   @db.VarChar(30) // self_lesson / teacher_task / spaced_retest_task
+  taskRef             String?  @map("task_ref") @db.VarChar(80)
+  sourceRevision      String?  @map("source_revision") @db.VarChar(64)
+  cycleRef            String?  @map("cycle_ref") @db.VarChar(80)
+  taskEffectReceipt   Json?    @map("task_effect_receipt")
   lessonId            Int      @map("lesson_id")
   courseId            Int      @map("course_id")
   knowledgePointId    Int      @map("knowledge_point_id")
@@ -2549,7 +2553,8 @@ model LearningRound {
   streamJournal       LearningRoundStreamJournal[]
   streamAttempts      LearningRoundStreamAttempt[]
 
-  @@unique([learnerId, source, lessonId, knowledgePointId])
+  @@unique([learnerId, taskRef], map: "learning_rounds_learner_id_task_ref_key")
+  @@index([learnerId, source, lessonId, knowledgePointId])
   @@index([learnerId, state])
   @@map("learning_rounds")
 }

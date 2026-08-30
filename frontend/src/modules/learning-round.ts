@@ -3,7 +3,7 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 
 export type LearningRoundTarget = {
   contract: 'goal-contract.v1'
-  source: 'self_lesson'
+  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task'
   lessonRef: string
   courseRef: string
   lessonTitle: string
@@ -19,7 +19,7 @@ export type LearningRound = {
   goalVersion: string
   roundVersion: number
   state: 'active' | 'paused' | 'completed'
-  phase: 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'completed'
+  phase: 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'spaced_retest_reteach' | 'completed'
   microAssessment?: LearningRoundMicroAssessment
   correction?: LearningRoundCorrectionQuestion
   variantPractice?: LearningRoundVariantPracticeQuestion
@@ -425,7 +425,8 @@ function decodeRound(value: unknown): LearningRound {
 
 function decodeTarget(value: unknown): LearningRoundTarget {
   const target = asRecord(value)
-  if (!target || target.contract !== 'goal-contract.v1' || target.source !== 'self_lesson'
+  if (!target || !exactKeys(target, ['contract', 'source', 'lessonRef', 'courseRef', 'lessonTitle', 'knowledgePointRef', 'knowledgePointTitle', 'contentRefs', 'completionPath'])
+    || target.contract !== 'goal-contract.v1' || !isLearningRoundSource(target.source)
     || !isRef(target.lessonRef, 'lesson') || !isRef(target.courseRef, 'course')
     || !isText(target.lessonTitle) || !isRef(target.knowledgePointRef, 'knowledge-point') || !isText(target.knowledgePointTitle)
     || !Array.isArray(target.contentRefs) || target.contentRefs.length === 0 || !target.contentRefs.every(ref => isRef(ref, 'knowledge-base'))
@@ -434,7 +435,7 @@ function decodeTarget(value: unknown): LearningRoundTarget {
     throw new Error('learning_round_invalid_response')
   }
   return {
-    contract: 'goal-contract.v1', source: 'self_lesson', lessonRef: target.lessonRef, courseRef: target.courseRef,
+    contract: 'goal-contract.v1', source: target.source, lessonRef: target.lessonRef, courseRef: target.courseRef,
     lessonTitle: target.lessonTitle, knowledgePointRef: target.knowledgePointRef, knowledgePointTitle: target.knowledgePointTitle,
     contentRefs: [...target.contentRefs], completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
   }
@@ -516,7 +517,7 @@ function expectedPrimaryAction(state: unknown, phase: unknown): LearningRoundPri
   if (phase === 'correction') return 'submit_correction'
   if (phase === 'variant_practice') return 'submit_variant_practice'
   if (phase === 'teachback') return 'explain_reasoning'
-  return phase === 'explanation' ? 'continue_explanation' : null
+  return phase === 'explanation' || phase === 'spaced_retest_reteach' ? 'continue_explanation' : null
 }
 
 function isFeatureDisabled(error: unknown): boolean {
@@ -562,11 +563,14 @@ function isRef(value: unknown, prefix: string): value is string {
 
 function isHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 function isText(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
-function isSelectionRef(value: unknown): value is string { return typeof value === 'string' && /^learning-round-selection:[a-f0-9]{40}$/.test(value) }
+function isSelectionRef(value: unknown): value is string { return typeof value === 'string' && /^(learning-round-selection:[a-f0-9]{40}|spaced-retest:daily-task:[1-9][0-9]*:[a-f0-9]{64})$/.test(value) }
 function isRoundState(value: unknown): value is LearningRound['state'] { return value === 'active' || value === 'paused' || value === 'completed' }
 function isRoundPhase(value: unknown): value is LearningRound['phase'] {
   return value === 'explanation' || value === 'micro_assessment' || value === 'correction'
-    || value === 'variant_practice' || value === 'teachback' || value === 'completed'
+    || value === 'variant_practice' || value === 'teachback' || value === 'spaced_retest_reteach' || value === 'completed'
+}
+function isLearningRoundSource(value: unknown): value is LearningRoundTarget['source'] {
+  return value === 'self_lesson' || value === 'teacher_task' || value === 'spaced_retest_task'
 }
 function asRecord(value: unknown): Record<string, unknown> | null { return isRecord(value) ? value : null }
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }

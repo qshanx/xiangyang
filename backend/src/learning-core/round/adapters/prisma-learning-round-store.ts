@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
-import { LearningCoreError, type LearningRoundResult, type MicroAssessmentOutcome, type TeachbackOutcome, type CorrectionOutcome, type VariantPracticeOutcome } from '../../public/v1'
+import { LearningCoreError, type LearningRoundResult, type MicroAssessmentOutcome, type TeachbackOutcome, type CorrectionOutcome, type VariantPracticeOutcome, type SpacedRetestOutcome } from '../../public/v1'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 import type {
@@ -12,6 +12,10 @@ type RoundRow = {
   id: number
   learnerId: number
   source: string
+  taskRef: string | null
+  sourceRevision: string | null
+  cycleRef: string | null
+  taskEffectReceipt: unknown
   lessonId: number
   courseId: number
   knowledgePointId: number
@@ -53,7 +57,7 @@ type RoundStorePrisma = RoundPrisma & {
 }
 
 const ROUND_SELECT = {
-  id: true, learnerId: true, source: true, lessonId: true, courseId: true,
+  id: true, learnerId: true, source: true, taskRef: true, sourceRevision: true, cycleRef: true, taskEffectReceipt: true, lessonId: true, courseId: true,
   knowledgePointId: true, goalVersion: true, state: true, phase: true,
   microAssessmentSelectionRef: true, microAssessmentSnapshot: true, pendingMicroAssessment: true, pendingCorrection: true, pendingVariantPractice: true, pendingTeachback: true, lowScoreRecovery: true,
   roundVersion: true, createdAt: true, updatedAt: true,
@@ -122,6 +126,8 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
         const row = await transaction.learningRound.findFirst({
           where: {
             learnerId,
+            source: request.source,
+            ...(request.taskRef === undefined ? { taskRef: null } : { taskRef: request.taskRef }),
             lessonId: requireCanonicalNumericLearningRef(request.lessonRef, 'lesson'),
             knowledgePointId: requireCanonicalNumericLearningRef(request.knowledgePointRef, 'knowledge-point'),
           },
@@ -157,6 +163,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
           ...(snapshot.correctionOutcome ? { correctionOutcome: snapshot.correctionOutcome } : {}),
           ...(snapshot.variantPracticeOutcome ? { variantPracticeOutcome: snapshot.variantPracticeOutcome } : {}),
           ...(snapshot.teachbackOutcome ? { teachbackOutcome: snapshot.teachbackOutcome } : {}),
+          ...(snapshot.spacedRetestOutcome ? { spacedRetestOutcome: snapshot.spacedRetestOutcome } : {}),
         }
       },
       createRound: async round => {
@@ -164,6 +171,10 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
           data: {
             learnerId,
             source: round.source,
+            taskRef: round.taskRef ?? null,
+            sourceRevision: round.sourceRevision ?? null,
+            cycleRef: round.cycleRef ?? null,
+            taskEffectReceipt: round.taskEffectReceipt ?? null,
             lessonId: requireCanonicalNumericLearningRef(round.lessonRef, 'lesson'),
             courseId: requireCanonicalNumericLearningRef(round.courseRef, 'course'),
             knowledgePointId: requireCanonicalNumericLearningRef(round.knowledgePointRef, 'knowledge-point'),
@@ -195,6 +206,10 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
           where: { id: roundId },
           data: {
             goalVersion: round.goalVersion,
+            taskRef: round.taskRef ?? null,
+            sourceRevision: round.sourceRevision ?? null,
+            cycleRef: round.cycleRef ?? null,
+            taskEffectReceipt: round.taskEffectReceipt ?? null,
             state: round.state,
             phase: round.phase,
             microAssessmentSelectionRef: round.microAssessment?.selectionRef ?? null,
@@ -219,8 +234,8 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
             idempotencyKey: receipt.idempotencyKey,
             commandFingerprint: receipt.fingerprint,
             roundId: requireCanonicalNumericLearningRef(receipt.roundRef, 'learning-round'),
-            resultSnapshot: receipt.microOutcome || receipt.correctionOutcome || receipt.variantPracticeOutcome || receipt.teachbackOutcome
-              ? { result: receipt.result, ...(receipt.microOutcome ? { microOutcome: receipt.microOutcome } : {}), ...(receipt.correctionOutcome ? { correctionOutcome: receipt.correctionOutcome } : {}), ...(receipt.variantPracticeOutcome ? { variantPracticeOutcome: receipt.variantPracticeOutcome } : {}), ...(receipt.teachbackOutcome ? { teachbackOutcome: receipt.teachbackOutcome } : {}) }
+            resultSnapshot: receipt.microOutcome || receipt.correctionOutcome || receipt.variantPracticeOutcome || receipt.teachbackOutcome || receipt.spacedRetestOutcome
+              ? { result: receipt.result, ...(receipt.microOutcome ? { microOutcome: receipt.microOutcome } : {}), ...(receipt.correctionOutcome ? { correctionOutcome: receipt.correctionOutcome } : {}), ...(receipt.variantPracticeOutcome ? { variantPracticeOutcome: receipt.variantPracticeOutcome } : {}), ...(receipt.teachbackOutcome ? { teachbackOutcome: receipt.teachbackOutcome } : {}), ...(receipt.spacedRetestOutcome ? { spacedRetestOutcome: receipt.spacedRetestOutcome } : {}) }
               : receipt.result as object,
           },
           select: { learnerId: true },
@@ -230,9 +245,9 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
   }
 
   private toRound(row: RoundRow): StoredLearningRound {
-    if (row.source !== 'self_lesson'
+    if (!['self_lesson', 'teacher_task', 'spaced_retest_task'].includes(row.source)
       || !['active', 'paused', 'completed'].includes(row.state)
-      || !['explanation', 'micro_assessment', 'correction', 'variant_practice', 'teachback', 'completed'].includes(row.phase)
+      || !['explanation', 'micro_assessment', 'correction', 'variant_practice', 'teachback', 'spaced_retest_reteach', 'completed'].includes(row.phase)
       || !Number.isInteger(row.roundVersion) || row.roundVersion < 1) {
       throw new LearningCoreError('dependency_unavailable', '学习轮次记录无效')
     }
@@ -254,7 +269,9 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
     const lowScoreRecovery = row.lowScoreRecovery === null
       ? undefined
       : this.readLowScoreRecovery(row.lowScoreRecovery)
-    if ((pendingMicroAssessment && row.phase !== 'micro_assessment')
+    const taskEffectReceipt = row.taskEffectReceipt == null ? undefined : this.readTaskEffectReceipt(row.taskEffectReceipt)
+    if ((row.source !== 'spaced_retest_task' && taskEffectReceipt)
+      || (pendingMicroAssessment && row.phase !== 'micro_assessment')
       || (row.phase === 'micro_assessment' && !microAssessment)
       || (row.phase === 'correction' && !lowScoreRecovery)
       || (row.phase === 'variant_practice' && (!lowScoreRecovery || !lowScoreRecovery.variantPractice))
@@ -268,7 +285,11 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
     return {
       roundRef: `learning-round:${row.id}`,
       learnerRef: `student:${row.learnerId}`,
-      source: 'self_lesson',
+      source: row.source as StoredLearningRound['source'],
+      ...(typeof row.taskRef === 'string' ? { taskRef: row.taskRef } : {}),
+      ...(typeof row.sourceRevision === 'string' ? { sourceRevision: row.sourceRevision } : {}),
+      ...(typeof row.cycleRef === 'string' ? { cycleRef: row.cycleRef } : {}),
+      ...(taskEffectReceipt ? { taskEffectReceipt } : {}),
       lessonRef: `lesson:${row.lessonId}`,
       courseRef: `course:${row.courseId}`,
       knowledgePointRef: `knowledge-point:${row.knowledgePointId}`,
@@ -285,6 +306,16 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }
+  }
+
+  private readTaskEffectReceipt(value: unknown): NonNullable<StoredLearningRound['taskEffectReceipt']> {
+    const record = this.record(value)
+    if (!record || !isCanonicalNumericLearningRef(record.effectRef, 'learning-evidence')
+      || typeof record.correlationId !== 'string' || record.correlationId.length === 0
+      || typeof record.sourceRevision !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceRevision)) {
+      throw new LearningCoreError('dependency_unavailable', '学习轮次任务完成回执无效')
+    }
+    return { effectRef: record.effectRef as string, correlationId: record.correlationId as string, sourceRevision: record.sourceRevision as string }
   }
 
   private readLowScoreRecovery(value: unknown): NonNullable<StoredLearningRound['lowScoreRecovery']> {
@@ -343,10 +374,10 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       && typeof result.goalVersion === 'string' && /^[a-f0-9]{64}$/.test(result.goalVersion)
       && Number.isSafeInteger(result.roundVersion) && (result.roundVersion as number) > 0
       && (state === 'active' || state === 'paused' || state === 'completed')
-      && ['explanation', 'micro_assessment', 'correction', 'variant_practice', 'teachback', 'completed'].includes(String(phase))
+      && ['explanation', 'micro_assessment', 'correction', 'variant_practice', 'teachback', 'spaced_retest_reteach', 'completed'].includes(String(phase))
       && typeof result.correlationId === 'string' && result.correlationId.length > 0
       && target?.contract === 'goal-contract.v1'
-      && target.source === 'self_lesson'
+      && ['self_lesson', 'teacher_task', 'spaced_retest_task'].includes(String(target.source))
       && isCanonicalNumericLearningRef(target.lessonRef, 'lesson')
       && isCanonicalNumericLearningRef(target.courseRef, 'course')
       && typeof target.lessonTitle === 'string' && target.lessonTitle.length > 0
@@ -372,7 +403,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
         })))
   }
 
-  private readReceiptSnapshot(value: unknown): { result: LearningRoundResult; microOutcome?: MicroAssessmentOutcome; correctionOutcome?: CorrectionOutcome; variantPracticeOutcome?: VariantPracticeOutcome; teachbackOutcome?: TeachbackOutcome } | null {
+  private readReceiptSnapshot(value: unknown): { result: LearningRoundResult; microOutcome?: MicroAssessmentOutcome; correctionOutcome?: CorrectionOutcome; variantPracticeOutcome?: VariantPracticeOutcome; teachbackOutcome?: TeachbackOutcome; spacedRetestOutcome?: SpacedRetestOutcome } | null {
     if (this.isResult(value)) return { result: value }
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null
     const snapshot = value as Record<string, unknown>
@@ -381,13 +412,15 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       || (snapshot.correctionOutcome !== undefined && !this.isCorrectionOutcome(snapshot.correctionOutcome))
       || (snapshot.variantPracticeOutcome !== undefined && !this.isVariantPracticeOutcome(snapshot.variantPracticeOutcome))
       || (snapshot.teachbackOutcome !== undefined && !this.isTeachbackOutcome(snapshot.teachbackOutcome))
-      || ([snapshot.microOutcome, snapshot.correctionOutcome, snapshot.variantPracticeOutcome, snapshot.teachbackOutcome].filter(value => value !== undefined).length > 1)) return null
+      || (snapshot.spacedRetestOutcome !== undefined && !this.isSpacedRetestOutcome(snapshot.spacedRetestOutcome))
+      || ([snapshot.microOutcome, snapshot.correctionOutcome, snapshot.variantPracticeOutcome, snapshot.teachbackOutcome, snapshot.spacedRetestOutcome].filter(value => value !== undefined).length > 1)) return null
     return {
       result: snapshot.result,
       ...(snapshot.microOutcome ? { microOutcome: snapshot.microOutcome } : {}),
       ...(snapshot.correctionOutcome ? { correctionOutcome: snapshot.correctionOutcome } : {}),
       ...(snapshot.variantPracticeOutcome ? { variantPracticeOutcome: snapshot.variantPracticeOutcome } : {}),
       ...(snapshot.teachbackOutcome ? { teachbackOutcome: snapshot.teachbackOutcome } : {}),
+      ...(snapshot.spacedRetestOutcome ? { spacedRetestOutcome: snapshot.spacedRetestOutcome } : {}),
     }
   }
 
@@ -444,6 +477,21 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       && ['awaiting_teachback', 'initial_mastery'].includes(String(outcome.mastery))
       && Array.isArray(outcome.evidenceRefs)
       && ['explain_reasoning', 'spaced_retest'].includes(String(outcome.nextAction))
+  }
+
+  private isSpacedRetestOutcome(value: unknown): value is SpacedRetestOutcome {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const outcome = value as Record<string, unknown>
+    const retest = this.record(outcome.retest)
+    return isCanonicalNumericLearningRef(outcome.unitId, 'lesson')
+      && typeof outcome.correlationId === 'string' && Number.isSafeInteger(outcome.stateVersion)
+      && ['completed', 'correcting', 'learning'].includes(String(outcome.state))
+      && Boolean(retest) && isCanonicalNumericLearningRef(retest?.taskRef, 'daily-task')
+      && retest?.total === 3 && Number.isSafeInteger(retest?.correct) && typeof retest?.score === 'number'
+      && Array.isArray(retest?.items) && retest!.items.length === 3
+      && ['stable_mastery', 'needs_reinforcement'].includes(String(outcome.mastery))
+      && Array.isArray(outcome.wrongQuestionRefs) && Array.isArray(outcome.evidenceRefs)
+      && ['continue', 'correction', 'reteach'].includes(String(outcome.nextAction))
   }
 
   private readMicroAssessment(selectionRef: string | null, value: unknown): NonNullable<StoredLearningRound['microAssessment']> {

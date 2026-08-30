@@ -29,6 +29,8 @@ import {
   type VariantPracticeOutcome,
   type VariantPracticeQuestion,
   type SubmitMicroAssessmentCommand,
+  type SubmitSpacedRetestCommand,
+  type SpacedRetestOutcome,
   type TeachbackOutcome,
 } from '../../public/v1'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -77,13 +79,17 @@ export interface LearningRoundGoalCatalog {
 export type StoredLearningRound = {
   roundRef: string
   learnerRef: string
-  source: 'self_lesson'
+  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task'
+  taskRef?: string
+  sourceRevision?: string
+  cycleRef?: string
+  taskEffectReceipt?: { effectRef: string; correlationId: string; sourceRevision: string }
   lessonRef: string
   courseRef: string
   knowledgePointRef: string
   goalVersion: string
   state: 'active' | 'paused' | 'completed'
-  phase: 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'completed'
+  phase: 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'spaced_retest_reteach' | 'completed'
   microAssessment?: RoundMicroAssessmentSnapshot
   pendingMicroAssessment?: { idempotencyKey: string; fingerprint: string }
   pendingCorrection?: { idempotencyKey: string; fingerprint: string }
@@ -115,6 +121,7 @@ type StoredReceipt = {
   correctionOutcome?: CorrectionOutcome
   variantPracticeOutcome?: VariantPracticeOutcome
   teachbackOutcome?: TeachbackOutcome
+  spacedRetestOutcome?: SpacedRetestOutcome
 }
 
 type RoundMicroAssessmentSnapshot = {
@@ -129,11 +136,19 @@ type RoundMicroAssessmentSnapshot = {
   grades: Array<{ questionRef: string; correctAnswer: string }>
 }
 
+type RoundTaskSource = Awaited<ReturnType<InterventionLearningRoundTaskSource['resolveTaskGoalSource']>>
+
 export type LearningRoundMicroAssessmentExecution = {
+  kind: 'micro_assessment'
   command: SubmitMicroAssessmentCommand
   gradingSnapshot: Array<{ questionRef: string; correctAnswer: string }>
   grade: MicroAssessmentGrade
   replay?: MicroAssessmentOutcome
+}
+
+export type LearningRoundSpacedRetestExecution = {
+  kind: 'spaced_retest'
+  command: SubmitSpacedRetestCommand
 }
 
 export type LearningRoundCorrectionExecution = {
@@ -161,6 +176,8 @@ export interface LearningRoundTransaction {
   readActive(learnerRef: string): Promise<StoredLearningRound | null>
   readByTarget(request: {
     learnerRef: string
+    source: StoredLearningRound['source']
+    taskRef?: string
     lessonRef: string
     knowledgePointRef: string
   }): Promise<StoredLearningRound | null>
@@ -180,6 +197,8 @@ type RoundGoal = {
   target: LearningRoundTarget
   goalVersion: string
   candidates: Array<{ knowledgePointRef: string; title: string }>
+  taskSource?: RoundTaskSource
+  fixedMicroAssessment?: RoundMicroAssessmentSnapshot
 }
 
 type RoundCommand = StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand
@@ -293,7 +312,7 @@ export class LearningRoundHandler {
    * writer runs. A crash after that writer is safe to replay with this same
    * idempotency key; a different key cannot enter while the claim is pending.
    */
-  async prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<LearningRoundMicroAssessmentExecution> {
+  async prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<LearningRoundMicroAssessmentExecution | LearningRoundSpacedRetestExecution> {
     this.assertEnabled()
     const learnerRef = this.assertStudent(command.actor)
     this.assertCommandContext(command.context)
@@ -334,7 +353,100 @@ export class LearningRoundHandler {
         roundVersion: round.roundVersion + 1,
         updatedAt: command.context.occurredAt,
       })
+      if (claimed.source === 'spaced_retest_task') return this.spacedRetestExecution(command, claimed)
       return this.microExecution(command, claimed)
+    })
+  }
+
+  /**
+   * Only the exact pending retest claim can use the retest owner's durable
+   * replay reader. Normal submissions still revalidate the live task source
+   * before they can claim or execute anything.
+   */
+  async prepareSpacedRetestRecovery(command: SubmitLearningRoundMicroAssessmentCommand): Promise<LearningRoundSpacedRetestExecution | undefined> {
+    this.assertEnabled()
+    const learnerRef = this.assertStudent(command.actor)
+    this.assertCommandContext(command.context)
+    this.assertRoundMicroAssessmentCommand(command)
+    const fingerprint = this.fingerprintMicroAssessment(command)
+    return this.dependencies.store.transaction(learnerRef, async transaction => {
+      const round = await this.requireTransactionRound(transaction, command.roundRef)
+      if (round.source !== 'spaced_retest_task' || round.state !== 'active'
+        || round.phase !== 'micro_assessment' || round.taskEffectReceipt
+        || !round.taskRef || !round.sourceRevision || !round.cycleRef
+        || round.pendingMicroAssessment?.idempotencyKey !== command.context.idempotencyKey
+        || round.pendingMicroAssessment.fingerprint !== fingerprint
+        || !this.matchesMicroSelection(round, command)) return undefined
+      return this.spacedRetestExecution(command, round)
+    })
+  }
+
+  async replaySpacedRetestReceipt(command: SubmitLearningRoundMicroAssessmentCommand): Promise<SpacedRetestOutcome | undefined> {
+    this.assertEnabled()
+    const learnerRef = this.assertStudent(command.actor)
+    this.assertCommandContext(command.context)
+    this.assertRoundMicroAssessmentCommand(command)
+    const fingerprint = this.fingerprintMicroAssessment(command)
+    return this.dependencies.store.transaction(learnerRef, async transaction => {
+      const receipt = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (!receipt) return undefined
+      if (receipt.fingerprint !== fingerprint || receipt.roundRef !== command.roundRef) {
+        throw new LearningCoreError('idempotency_conflict', '学习轮次幂等键已用于其他命令')
+      }
+      // A regular micro-assessment receipt belongs to the next branch in
+      // RoutedLearningUnit. It is not a retest conflict merely because this
+      // narrow reader looked first.
+      if (!receipt.spacedRetestOutcome) return undefined
+      await this.replayReceipt(transaction, learnerRef, receipt, fingerprint)
+      return receipt.spacedRetestOutcome
+    })
+  }
+
+  async completeSpacedRetest(command: SubmitLearningRoundMicroAssessmentCommand, outcome: SpacedRetestOutcome): Promise<void> {
+    const learnerRef = this.assertStudent(command.actor)
+    const fingerprint = this.fingerprintMicroAssessment(command)
+    await this.dependencies.store.transaction(learnerRef, async transaction => {
+      const receipt = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
+      if (receipt) {
+        if (receipt.fingerprint !== fingerprint || !receipt.spacedRetestOutcome) {
+          throw new LearningCoreError('idempotency_conflict', '学习轮次幂等键已用于其他命令')
+        }
+        return
+      }
+      const round = await this.requireTransactionRound(transaction, command.roundRef)
+      if (round.source !== 'spaced_retest_task' || round.state !== 'active' || round.phase !== 'micro_assessment'
+        || !round.taskRef || !round.sourceRevision || !round.cycleRef
+        || round.pendingMicroAssessment?.idempotencyKey !== command.context.idempotencyKey
+        || round.pendingMicroAssessment.fingerprint !== fingerprint || outcome.retest.taskRef !== round.taskRef) {
+        throw this.invalidRound(round.lessonRef)
+      }
+      const effectRef = outcome.evidenceRefs.find(ref => isCanonicalNumericLearningRef(ref, 'learning-evidence'))
+      if (!effectRef) throw new LearningCoreError('dependency_unavailable', '间隔复测缺少可信完成证据')
+      const accept = this.dependencies.taskSource?.acceptSpacedRetestEffect
+      if (!accept) throw new LearningCoreError('dependency_unavailable', '复测任务完成重绑定服务暂不可用')
+      const rebound = await accept({
+        actorRef: learnerRef, taskRef: round.taskRef, cycleRef: round.cycleRef,
+        lessonRef: round.lessonRef, knowledgePointRef: round.knowledgePointRef,
+        correlationId: outcome.correlationId, effectRef,
+      })
+      if (!this.isHash(rebound.afterSourceRevision)) throw new LearningCoreError('dependency_unavailable', '复测任务完成重绑定版本无效')
+      const next = await transaction.updateRound({
+        ...round,
+        state: outcome.mastery === 'stable_mastery' ? 'completed' : 'active',
+        // A failed retest stays on the retest-owned remediation path; it may
+        // not enter the ordinary round correction chain against a new pool.
+        phase: outcome.mastery === 'stable_mastery' ? 'completed' : 'spaced_retest_reteach',
+        pendingMicroAssessment: undefined,
+        taskEffectReceipt: { effectRef, correlationId: outcome.correlationId, sourceRevision: rebound.afterSourceRevision },
+        roundVersion: round.roundVersion + 1,
+        updatedAt: command.context.occurredAt,
+      })
+      const goal = await this.validateStoredRound(learnerRef, next)
+      const result = this.toResult(next, goal, command.context.correlationId)
+      await transaction.writeReceipt({
+        ...this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, result),
+        spacedRetestOutcome: outcome,
+      })
     })
   }
 
@@ -614,14 +726,16 @@ export class LearningRoundHandler {
       const active = await transaction.readActive(learnerRef)
       const existing = await transaction.readByTarget({
         learnerRef,
+        source: goal.taskSource?.sourceKind || 'self_lesson',
+        ...(goal.taskSource ? { taskRef: goal.taskSource.taskRef } : {}),
         lessonRef: goal.target.lessonRef,
         knowledgePointRef: goal.target.knowledgePointRef,
       })
       if (active && this.hasPendingClaim(active)) throw this.invalidRound(active.lessonRef)
       if (existing && this.hasPendingClaim(existing)) throw this.invalidRound(existing.lessonRef)
       const selection = existing?.goalVersion === goal.goalVersion
-        ? existing.microAssessment ?? await this.selectMicroAssessment(learnerRef, goal)
-        : await this.selectMicroAssessment(learnerRef, goal)
+        ? existing.microAssessment ?? goal.fixedMicroAssessment ?? await this.selectMicroAssessment(learnerRef, goal)
+        : goal.fixedMicroAssessment ?? await this.selectMicroAssessment(learnerRef, goal)
       if (active && active.roundRef !== existing?.roundRef) {
         const activeGoal = await this.validateStoredRound(learnerRef, active)
         if (!this.confirmsSwitch(command.confirmSwitch, active)) {
@@ -641,7 +755,7 @@ export class LearningRoundHandler {
           : await transaction.updateRound({
               ...existing,
               state: 'active',
-              phase: 'explanation',
+              phase: goal.taskSource?.sourceKind === 'spaced_retest_task' ? 'micro_assessment' : 'explanation',
               microAssessment: selection,
               pendingMicroAssessment: undefined,
               pendingCorrection: undefined,
@@ -655,13 +769,15 @@ export class LearningRoundHandler {
       } else {
         next = await transaction.createRound({
           learnerRef,
-          source: 'self_lesson',
+          source: goal.taskSource?.sourceKind || 'self_lesson',
+          ...(goal.taskSource ? { taskRef: goal.taskSource.taskRef, sourceRevision: goal.taskSource.sourceVersion } : {}),
+          ...(goal.taskSource?.sourceKind === 'spaced_retest_task' ? { cycleRef: goal.taskSource.cycleRef } : {}),
           lessonRef: goal.target.lessonRef,
           courseRef: goal.target.courseRef,
           knowledgePointRef: goal.target.knowledgePointRef,
           goalVersion: goal.goalVersion,
           state: 'active',
-          phase: 'explanation',
+          phase: goal.taskSource?.sourceKind === 'spaced_retest_task' ? 'micro_assessment' : 'explanation',
           microAssessment: selection,
           roundVersion: 1,
           createdAt: command.context.occurredAt,
@@ -754,6 +870,30 @@ export class LearningRoundHandler {
   }
 
   private async validateStoredRound(learnerRef: string, round: StoredLearningRound): Promise<RoundGoal> {
+    if (round.source !== 'self_lesson') {
+      if (!round.taskRef || !round.sourceRevision || !this.dependencies.taskSource) throw this.invalidRound(round.lessonRef)
+      if (round.source === 'spaced_retest_task' && round.taskEffectReceipt) {
+        if (!round.cycleRef || !this.dependencies.taskSource.acceptSpacedRetestEffect) throw this.invalidRound(round.lessonRef)
+        const after = await this.dependencies.taskSource.acceptSpacedRetestEffect({
+          actorRef: learnerRef, taskRef: round.taskRef, cycleRef: round.cycleRef,
+          lessonRef: round.lessonRef, knowledgePointRef: round.knowledgePointRef,
+          correlationId: round.taskEffectReceipt.correlationId, effectRef: round.taskEffectReceipt.effectRef,
+        })
+        if (after.afterSourceRevision !== round.taskEffectReceipt.sourceRevision) throw this.invalidGoal(round.lessonRef)
+        const goal = await this.buildBoundRetestGoal(learnerRef, round)
+        if (goal.goalVersion !== round.goalVersion || goal.target.courseRef !== round.courseRef) throw this.invalidGoal(round.lessonRef)
+        return goal
+      }
+      const task = await this.dependencies.taskSource.resolveTaskGoalSource({ actorRef: learnerRef, taskRef: round.taskRef, occurredAt: new Date().toISOString() })
+      if (task.sourceKind !== round.source || task.lessonRef !== round.lessonRef
+        || task.knowledgePointRef !== round.knowledgePointRef || task.sourceVersion !== round.sourceRevision
+        || (task.sourceKind === 'spaced_retest_task' && task.cycleRef !== round.cycleRef)) {
+        throw this.invalidGoal(round.lessonRef)
+      }
+      const goal = await this.buildGoalFromTask(learnerRef, round.taskRef, new Date().toISOString())
+      if (goal.goalVersion !== round.goalVersion || goal.target.courseRef !== round.courseRef) throw this.invalidGoal(round.lessonRef)
+      return goal
+    }
     let bound: 'authorized' | 'revoked' | 'missing'
     try {
       bound = await this.dependencies.lessonSource.checkBoundSource({
@@ -836,20 +976,65 @@ export class LearningRoundHandler {
     }
     const source = await this.dependencies.taskSource.resolveTaskGoalSource({ actorRef: learnerRef, taskRef, occurredAt })
     if (source.taskRef !== taskRef
-      || !['teacher_task', 'spaced_retest_task'].includes(source.sourceKind)
+      || source.sourceKind !== 'spaced_retest_task'
       || !isCanonicalNumericLearningRef(source.lessonRef, 'lesson')
       || !isCanonicalNumericLearningRef(source.knowledgePointRef, 'knowledge-point')
-      || !this.isHash(source.sourceVersion)) {
+      || !this.isHash(source.sourceVersion)
+      || !isCanonicalNumericLearningRef(source.cycleRef, 'learning-evidence')
+      || source.completionPolicy !== 'spaced_retest_causal') {
       throw new LearningCoreError('invalid_state', '任务学习来源返回无效')
     }
     const goal = await this.buildGoal(learnerRef, source.lessonRef, source.knowledgePointRef)
+    const fixedMicroAssessment = source.sourceKind === 'spaced_retest_task'
+      ? await this.fixedRetestSnapshot(learnerRef, source, occurredAt, goal.target.contentRefs)
+      : undefined
     return {
       ...goal,
+      target: { ...goal.target, source: source.sourceKind },
+      taskSource: source,
+      ...(fixedMicroAssessment ? { fixedMicroAssessment } : {}),
       goalVersion: this.hash({
         baseGoalVersion: goal.goalVersion,
         taskRef: source.taskRef,
         sourceKind: source.sourceKind,
         sourceVersion: source.sourceVersion,
+        fixedQuestionRefs: fixedMicroAssessment?.items.map(item => item.questionRef) || null,
+      }),
+    }
+  }
+
+  private async fixedRetestSnapshot(learnerRef: string, source: Extract<RoundTaskSource, { sourceKind: 'spaced_retest_task' }>, occurredAt: string, contentRefs: string[]): Promise<RoundMicroAssessmentSnapshot> {
+    const reader = this.dependencies.taskSource?.readSpacedRetestQuestions
+    if (!reader) throw new LearningCoreError('dependency_unavailable', '间隔复测固定题目服务暂不可用')
+    const projection = await reader({ actorRef: learnerRef, taskRef: source.taskRef, lessonRef: source.lessonRef, cycleRef: source.cycleRef, occurredAt })
+    if (projection.questions.length !== 3 || new Set(projection.questions.map(item => item.questionRef)).size !== 3
+      || projection.questions.some(item => !isCanonicalNumericLearningRef(item.questionRef, 'question'))) {
+      throw new LearningCoreError('invalid_state', '间隔复测固定题目无效')
+    }
+    return {
+      selectionRef: `spaced-retest:${source.taskRef}:${source.sourceVersion}`,
+      contentRefs,
+      items: projection.questions.map(item => ({ ...item, options: item.options.map(option => ({ ...option })) })),
+      // RoutedLearningUnit detects the persisted source and delegates grading to SpacedRetestHandler.
+      grades: projection.questions.map(item => ({ questionRef: item.questionRef, correctAnswer: '__server_owned_retest__' })),
+    }
+  }
+
+  /** Rebuild current lesson/content/catalog facts while retaining only the persisted retest fence and fixed three refs. */
+  private async buildBoundRetestGoal(learnerRef: string, round: StoredLearningRound): Promise<RoundGoal> {
+    if (round.source !== 'spaced_retest_task' || !round.taskRef || !round.sourceRevision || !round.cycleRef || !round.microAssessment) {
+      throw this.invalidRound(round.lessonRef)
+    }
+    const goal = await this.buildGoal(learnerRef, round.lessonRef, round.knowledgePointRef)
+    return {
+      ...goal,
+      target: { ...goal.target, source: 'spaced_retest_task' },
+      goalVersion: this.hash({
+        baseGoalVersion: goal.goalVersion,
+        taskRef: round.taskRef,
+        sourceKind: 'spaced_retest_task',
+        sourceVersion: round.sourceRevision,
+        fixedQuestionRefs: round.microAssessment.items.map(item => item.questionRef),
       }),
     }
   }
@@ -1024,6 +1209,7 @@ export class LearningRoundHandler {
       return { questionRef: response.questionRef, correct: response.answer.trim() === correctAnswer.trim(), userAnswer: response.answer, correctAnswer }
     })
     return {
+      kind: 'micro_assessment',
       command: {
         type: 'submit_micro_assessment',
         actor: command.actor,
@@ -1036,6 +1222,20 @@ export class LearningRoundHandler {
       },
       gradingSnapshot: snapshot.grades.map(item => ({ ...item })),
       grade: { items, knowledgePointRefs: [round.knowledgePointRef] },
+    }
+  }
+
+  private spacedRetestExecution(command: SubmitLearningRoundMicroAssessmentCommand, round: StoredLearningRound): LearningRoundSpacedRetestExecution {
+    const snapshot = round.microAssessment
+    if (!snapshot || !round.taskRef || !round.cycleRef || !this.matchesMicroSelection(round, command)) throw this.invalidRound(round.lessonRef)
+    const answers = this.answerValues(snapshot, command)
+    return {
+      kind: 'spaced_retest',
+      command: {
+        type: 'submit_spaced_retest', actor: command.actor, context: command.context,
+        unitRef: round.lessonRef, taskRef: round.taskRef,
+        responses: snapshot.items.map((item, index) => ({ questionRef: item.questionRef, answer: answers[index] })),
+      },
     }
   }
 
@@ -1366,7 +1566,7 @@ export class LearningRoundHandler {
       throw new LearningCoreError('invalid_command', '学习轮次微测命令无效')
     }
     if ('answers' in command && command.answers !== undefined) {
-      if (!/^learning-round-selection:[a-f0-9]{40}$/.test(command.selectionRef)
+      if (!(/^(learning-round-selection:[a-f0-9]{40}|spaced-retest:daily-task:[1-9][0-9]*:[a-f0-9]{64})$/).test(command.selectionRef)
         || !Array.isArray(command.answers) || command.answers.length !== 3
         || command.answers.some(answer => typeof answer !== 'string' || answer.length > 20000)) {
         throw new LearningCoreError('invalid_command', '学习轮次微测命令无效')
@@ -1656,9 +1856,11 @@ export class InMemoryLearningRoundStore implements LearningRoundStore, LearningR
     return this.clone(this.rounds.find(round => round.learnerRef === learnerRef && round.state === 'active') || null)
   }
 
-  async readByTarget(request: { learnerRef: string; lessonRef: string; knowledgePointRef: string }) {
+  async readByTarget(request: { learnerRef: string; source: StoredLearningRound['source']; taskRef?: string; lessonRef: string; knowledgePointRef: string }) {
     return this.clone(this.rounds.find(round => (
       round.learnerRef === request.learnerRef
+      && round.source === request.source
+      && round.taskRef === request.taskRef
       && round.lessonRef === request.lessonRef
       && round.knowledgePointRef === request.knowledgePointRef
     )) || null)

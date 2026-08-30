@@ -76,6 +76,29 @@ export class SpacedRetestHandler {
         inputHash,
       })
     }
+    return this.outcomeFromPersistence(command, persistence)
+  }
+
+  /**
+   * Private owner capability for an interrupted caller. It reads only the
+   * exact durable recorder receipt; it never reopens eligibility or grades a
+   * second submission under a completed/revoked task.
+   */
+  async readReplay(command: SubmitSpacedRetestCommand): Promise<SpacedRetestOutcome | undefined> {
+    this.validate(command)
+    const persistence = await this.recorder.findReplay({
+      learnerRef: command.actor.actorId,
+      taskRef: command.taskRef,
+      idempotencyKey: command.context.idempotencyKey,
+      inputHash: this.inputHash(command),
+    })
+    return persistence ? this.outcomeFromPersistence(command, persistence) : undefined
+  }
+
+  private async outcomeFromPersistence(
+    command: SubmitSpacedRetestCommand,
+    persistence: Awaited<ReturnType<SpacedRetestRecorder['record']>>,
+  ): Promise<SpacedRetestOutcome> {
     this.validatePersistence(command, persistence)
     const grade = persistence.grade
     const total = grade.items.length
