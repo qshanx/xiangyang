@@ -52,6 +52,8 @@ import { PrivatePaperAssessmentUpload } from '../learning-core/adapters/upload/p
 import { PAPER_INTAKE_ASSET_OWNER } from '../learning-core/learning-asset/learning-asset.nest-module'
 import type { PaperIntakeAssetOwner } from '../learning-core/learning-asset/paper-intake-asset-owner'
 import { QUESTION_SELECTION_GRADER, type QuestionSelectionGrader } from '../learning-core/content/implementation/question-selection-grader'
+import { QUESTION_SELECTION_SNAPSHOT_READER, type QuestionSelectionSnapshotReader } from '../learning-core/content/implementation/question-selection-snapshot-reader'
+import { PrismaReinforcementCycleRecoverySource } from '../learning-core/adapters/prisma/prisma-reinforcement-cycle-recovery-source'
 import { PAPER_QUESTION_SELECTION_OWNER, type PaperQuestionSelectionOwner } from '../learning-core/content/implementation/paper-question-selection-owner'
 import { RoutedLearningUnit } from '../learning-core/implementation/routed-learning-unit'
 import { LearningRoundHandler } from '../learning-core/round/implementation/learning-round-handler'
@@ -97,6 +99,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
         questionSupply: QuestionSupply,
         paperQuestionSelection: PaperQuestionSelectionOwner,
         questionSelectionGrader: QuestionSelectionGrader,
+        questionSelectionSnapshots: QuestionSelectionSnapshotReader,
         paperIntakeAssets: PaperIntakeAssetOwner,
         contentCatalog: ContentCatalog,
         streamParticipant: LearningRoundStreamParticipant,
@@ -166,7 +169,8 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
           ),
           learningRound,
           new PrismaLearningRoundStreamJournal(prisma as any),
-          new ReinforcementCycleHandler(questionSupply, questionSelectionGrader, evidence, intervention),
+          new ReinforcementCycleHandler(questionSupply, questionSelectionGrader, evidence, intervention,
+            new PrismaReinforcementCycleRecoverySource(prisma as any, evidence, questionSelectionSnapshots)),
           new TutorConversationHandler(prisma as any, streamParticipant, undefined, new PrismaTutorConversationKnowledgeBaseAccess(prisma as any)),
           new GoalTopicMatcher(lessonSource, goalCatalog),
         )
@@ -184,6 +188,7 @@ import { CONTENT_CATALOG, INTERVENTION, LEARNING_UNIT, QUESTION_SUPPLY, type Con
         QUESTION_SUPPLY,
         PAPER_QUESTION_SELECTION_OWNER,
         QUESTION_SELECTION_GRADER,
+        QUESTION_SELECTION_SNAPSHOT_READER,
         PAPER_INTAKE_ASSET_OWNER,
         CONTENT_CATALOG,
         LEARNING_ROUND_STREAM_PARTICIPANT,

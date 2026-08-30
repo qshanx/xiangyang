@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { LearningCoreError } from '../../public/v1/errors'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { canonicalReviewedQuestionContentHash, isCompleteReviewedQuestionContent } from '../implementation/reviewed-question-content'
+import { decodeReviewedQuestionSelectionSnapshot } from '../implementation/reviewed-question-selection-snapshot'
 import { type QuestionSelectionGrader } from '../implementation/question-selection-grader'
 import type { QuestionReviewOutcome, QuestionReviewOwner, ReviewQuestionCommand } from '../implementation/question-review-owner'
 import type {
@@ -353,7 +354,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
   private readStored(row: { fingerprint: string; selectionRef: string; snapshot: unknown }, fingerprint: string): ReviewedQuestionSelection {
     if (row.fingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '题目选择幂等键与已有请求冲突')
     if (!/^question-selection:[a-f0-9]{40}$/.test(row.selectionRef)) throw new LearningCoreError('invalid_state', '题目选择快照损坏')
-    const snapshot = this.decodeSnapshot(row.snapshot)
+    const snapshot = decodeReviewedQuestionSelectionSnapshot(row.snapshot)
     return { status: 'ready', selectionRef: row.selectionRef, policyVersion: snapshot.policyVersion, items: snapshot.items }
   }
 

@@ -69,6 +69,9 @@ import type {
   RenameTutorConversationCommand,
   TutorConversationRenameOutcome,
   VariantPracticeOutcome,
+  TaskBoundTargetedPracticeProjection,
+  TaskBoundTargetedPracticeQuery,
+  SubmitTaskBoundTargetedPracticeCommand,
 } from '../public/v1'
 import type { MicroAssessmentHandler } from './micro-assessment-handler'
 import type { PaperAssessmentHandler } from './paper-assessment-handler'
@@ -151,13 +154,14 @@ export class RoutedLearningUnit implements LearningUnit {
   async read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
   async read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
   async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
+  async read(query: TaskBoundTargetedPracticeQuery): Promise<TaskBoundTargetedPracticeProjection>
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   async read(query: ReadAnswerWorkspaceQuery): Promise<LearningAnswerWorkspacePresentation>
   async read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
   async read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
   async read(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
-  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | ReadAnswerWorkspaceQuery | TutorConversationsQuery | TutorConversationMessagesQuery | TutorConversationModelsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | LearningAnswerWorkspacePresentation | TutorConversationsProjection | TutorConversationMessagesProjection | TutorConversationModelsProjection> {
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | TaskBoundTargetedPracticeQuery | LearningRoundPreviewQuery | LearningRoundQuery | ReadAnswerWorkspaceQuery | TutorConversationsQuery | TutorConversationMessagesQuery | TutorConversationModelsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | TaskBoundTargetedPracticeProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | LearningAnswerWorkspacePresentation | TutorConversationsProjection | TutorConversationMessagesProjection | TutorConversationModelsProjection> {
     if (query.view === 'tutor_conversation_models') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
       return this.tutorConversation.listModels(query)
@@ -190,6 +194,10 @@ export class RoutedLearningUnit implements LearningUnit {
       if (!this.spacedRetestQuestions) throw new LearningCoreError('dependency_unavailable', '间隔复测题目服务暂不可用')
       return this.spacedRetestQuestions.read(query)
     }
+    if (query.view === 'task_bound_targeted_practice') {
+      if (!this.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '强化任务恢复服务暂不可用')
+      return this.reinforcementCycle.read(query)
+    }
     throw new LearningCoreError('dependency_unavailable', '旧三题强化练习已退役，请使用五题强化周期')
   }
 
@@ -219,12 +227,13 @@ export class RoutedLearningUnit implements LearningUnit {
   execute(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>
   execute(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>
   execute(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome>
+  execute(command: SubmitTaskBoundTargetedPracticeCommand): Promise<ReinforcementCycleOutcome | ReinforcementRecheckOutcome>
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: CompleteLearningRoundTeacherTaskCommand): Promise<LearningRoundResult>
   async execute(
-    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | CloseAllTutorConversationsCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | RoutedReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand | CompleteLearningRoundTeacherTaskCommand,
+    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | CloseAllTutorConversationsCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | RoutedReinforcementRecheckCommand | SubmitTaskBoundTargetedPracticeCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand | CompleteLearningRoundTeacherTaskCommand,
   ): Promise<LearningOutcome | CoachActionProposal | TutorConversationCreateOutcome | TutorConversationModelOutcome | TutorConversationRenameOutcome | TutorConversationCloseOutcome | TutorConversationCloseAllOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
     if (command.type === 'create_tutor_conversation') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
@@ -367,6 +376,10 @@ export class RoutedLearningUnit implements LearningUnit {
     }
     if (command.type === 'submit_reinforcement_practice') {
       throw new LearningCoreError('dependency_unavailable', '旧三题强化练习已退役，请使用五题强化周期')
+    }
+    if (command.type === 'submit_task_bound_targeted_practice') {
+      if (!this.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '强化任务恢复服务暂不可用')
+      return this.reinforcementCycle.submitTaskBound(command)
     }
     if (command.type === 'start_reinforcement_cycle' || command.type === 'submit_reinforcement_cycle' || command.type === 'submit_reinforcement_recheck') {
       if (!this.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '五题强化服务暂不可用')

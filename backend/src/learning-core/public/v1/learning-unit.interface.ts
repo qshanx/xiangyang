@@ -566,6 +566,33 @@ export type SubmitReinforcementRecheckCommand = SubmitReinforcementCycleCommand 
 export type ReinforcementRecheckOutcome = { taskRef: string; retestTaskRef: string; selectionRef: string; correct: number; state: 'awaiting_teachback' | 'needs_reinforcement'; evidenceRefs: string[] }
 
 /**
+ * The recovery seam deliberately accepts only the canonical task identity.
+ * Lesson/chapter/knowledge-point and selection business keys are recovered from
+ * the persisted task chain, never supplied by a role adapter.
+ */
+export type TaskBoundTargetedPracticeQuery = {
+  view: 'task_bound_targeted_practice'
+  actor: ActorContext
+  context: Pick<CommandContext, 'requestId' | 'correlationId' | 'occurredAt'>
+  taskRef: string
+}
+export type TaskBoundTargetedPracticeProjection = {
+  view: 'task_bound_targeted_practice'
+  taskRef: string
+  selectionRef: string
+  sourceRevision: string
+  stage: 'first_five' | 'awaiting_recheck' | 'last_three' | 'completion_recovery' | 'completed'
+  questions: SpacedRetestQuestionsProjection['questions']
+}
+export type SubmitTaskBoundTargetedPracticeCommand = {
+  type: 'submit_task_bound_targeted_practice'
+  actor: ActorContext
+  context: CommandContext
+  taskRef: string
+  responses: MicroAssessmentResponse[]
+}
+
+/**
  * AI 教练首版的结构化轮次。它是 LearningUnit 的公开用例，而不是聊天会话
  * 或客户端状态机。task 来源只接受稳定 taskRef；其真实子类、课时和知识点
  * 均由 LearningUnit 在服务端重新解析，调用方不得拼装目标。
@@ -972,6 +999,7 @@ export interface LearningUnit {
   read(query: PaperAssessmentQuery): Promise<PaperAssessmentProjection>
   read(query: SpacedRetestQuestionsQuery): Promise<SpacedRetestQuestionsProjection>
   read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
+  read(query: TaskBoundTargetedPracticeQuery): Promise<TaskBoundTargetedPracticeProjection>
   read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
   read(query: ReadAnswerWorkspaceQuery): Promise<LearningAnswerWorkspacePresentation>
@@ -1004,6 +1032,7 @@ export interface LearningUnit {
   execute(command: StartReinforcementCycleCommand): Promise<ReinforcementCycleProjection>
   execute(command: SubmitReinforcementCycleCommand): Promise<ReinforcementCycleOutcome>
   execute(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome>
+  execute(command: SubmitTaskBoundTargetedPracticeCommand): Promise<ReinforcementCycleOutcome | ReinforcementRecheckOutcome>
   execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
