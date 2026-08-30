@@ -45,13 +45,16 @@ export class PrivateSourceFileReader {
       const target = await this.target(root, input.locator)
       handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
       const stat = await handle.stat()
-      if (!stat.isFile() || stat.size !== input.expectedSize) throw new SourceFileReaderError('version_changed')
-      const inspected = await this.hashAndInspect(handle, stat.size, input.expectedFileType)
+      const snapshot = sourceDescriptorSnapshot(stat)
+      if (!snapshot || snapshot.size !== input.expectedSize) throw new SourceFileReaderError('version_changed')
+      const inspected = await this.hashAndInspect(handle, snapshot.size, input.expectedFileType)
       if (inspected.hash !== input.expectedHash) throw new SourceFileReaderError('version_changed')
-      const range = normalizeRange(input.range, stat.size)
+      const finalStat = await handle.stat()
+      if (!sameSourceDescriptorSnapshot(snapshot, finalStat)) throw new SourceFileReaderError('version_changed')
+      const range = normalizeRange(input.range, snapshot.size)
       const body = new DescriptorByteBody(handle, range.start, range.endInclusive, input.beforeFirstByte)
       handle = undefined
-      return { ...inspected, sizeBytes: stat.size, ...range, bytes: body }
+      return { ...inspected, sizeBytes: snapshot.size, ...range, bytes: body }
     } catch (error) {
       await handle?.close().catch(() => undefined)
       if (error instanceof SourceFileReaderError) throw error
@@ -92,11 +95,13 @@ export class PrivateSourceFileReader {
     const first = Buffer.alloc(Math.min(8, sizeBytes))
     const buffer = Buffer.allocUnsafe(64 * 1024)
     let offset = 0
+    let hasNul = false
     while (offset < sizeBytes) {
       const length = Math.min(buffer.length, sizeBytes - offset)
       const { bytesRead } = await handle.read(buffer, 0, length, offset)
       if (bytesRead !== length) throw new SourceFileReaderError('unavailable')
       if (offset < first.length) buffer.copy(first, offset, 0, Math.min(bytesRead, first.length - offset))
+      hasNul ||= buffer.subarray(0, bytesRead).includes(0)
       hash.update(buffer.subarray(0, bytesRead))
       offset += bytesRead
     }
@@ -104,7 +109,7 @@ export class PrivateSourceFileReader {
     const pdf = first.subarray(0, 5).toString('ascii') === '%PDF-'
     const ole = signature.startsWith('d0cf11e0')
     const zip = first.subarray(0, 2).toString('ascii') === 'PK'
-    const text = !first.includes(0)
+    const text = !hasNul
     const valid = expectedFileType === 'pdf' ? pdf
       : expectedFileType === 'doc' || expectedFileType === 'xls' ? ole
         : expectedFileType === 'docx' || expectedFileType === 'xlsx' ? zip
@@ -123,6 +128,28 @@ function mediaType(fileType: SourceFileType): string {
   if (fileType === 'md') return 'text/markdown; charset=utf-8'
   if (fileType === 'csv') return 'text/csv; charset=utf-8'
   return 'text/plain; charset=utf-8'
+}
+
+type SourceDescriptorSnapshot = {
+  dev: number
+  ino: number
+  size: number
+  mtimeMs: number
+  ctimeMs: number
+}
+
+export function sourceDescriptorSnapshot(stat: { isFile(): boolean; dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }): SourceDescriptorSnapshot | null {
+  if (!stat.isFile() || !Number.isSafeInteger(stat.dev) || !Number.isSafeInteger(stat.ino)
+    || !Number.isSafeInteger(stat.size) || stat.size < 0
+    || !Number.isFinite(stat.mtimeMs) || !Number.isFinite(stat.ctimeMs)) return null
+  return { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs }
+}
+
+export function sameSourceDescriptorSnapshot(snapshot: SourceDescriptorSnapshot, stat: { isFile(): boolean; dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }) {
+  const current = sourceDescriptorSnapshot(stat)
+  return current !== null
+    && current.dev === snapshot.dev && current.ino === snapshot.ino && current.size === snapshot.size
+    && current.mtimeMs === snapshot.mtimeMs && current.ctimeMs === snapshot.ctimeMs
 }
 
 class DescriptorByteBody implements AsyncIterable<Uint8Array>, AsyncIterator<Uint8Array> {
