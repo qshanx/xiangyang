@@ -158,23 +158,28 @@ export class StudentLearningSourceAvailabilityController {
     const requesterRef = this.requesterRef(req)
     let bytesStarted = false
     try {
-      const range = this.range(req.headers?.range)
+      const etag = `"sha256-${query.revisionRef.slice('sha256:'.length)}"`
+      const requestedRange = this.range(req.headers?.range)
+      const range = requestedRange.kind === 'full' || this.ifRangeMatches(req.headers?.['if-range'], etag)
+        ? requestedRange
+        : { kind: 'full' } as const
       const file = await this.catalog.openSourceFile({ requesterRef, documentRef: query.documentRef, revisionRef: query.revisionRef, range })
       const iterator = file.bytes[Symbol.asyncIterator]()
       // The catalog's final authorization and revision check occurs here, before
       // any response headers or bytes can be sent.
       const first = await iterator.next()
-      response.status(file.partial ? 206 : 200)
+      const notModified = requestedRange.kind === 'full' && this.ifNoneMatchMatches(req.headers?.['if-none-match'], etag)
+      response.status(notModified ? 304 : file.partial ? 206 : 200)
       response.setHeader('Accept-Ranges', 'bytes')
       response.setHeader('Content-Type', file.mediaType)
       response.setHeader('Content-Length', String(file.contentLength))
-      response.setHeader('ETag', `"sha256-${query.revisionRef.slice('sha256:'.length)}"`)
+      response.setHeader('ETag', etag)
       response.setHeader('Cache-Control', 'private, no-store')
       response.setHeader('X-Content-Type-Options', 'nosniff')
       response.setHeader('Referrer-Policy', 'no-referrer')
       response.setHeader('Content-Disposition', this.disposition(file.fileType, file.documentName))
       if (file.partial) response.setHeader('Content-Range', `bytes ${file.rangeStart}-${file.rangeEndInclusive}/${file.sizeBytes}`)
-      if (method === 'HEAD') {
+      if (method === 'HEAD' || notModified) {
         await iterator.return?.()
         return response.end()
       }
@@ -243,6 +248,18 @@ export class StudentLearningSourceAvailabilityController {
   }
 
   private invalidRange(): never { throw new LearningCoreError('invalid_range', '教材来源范围无效') }
+
+  private ifRangeMatches(value: unknown, etag: string) {
+    return value === undefined || (typeof value === 'string' && value.trim() === etag)
+  }
+
+  private ifNoneMatchMatches(value: unknown, etag: string) {
+    if (typeof value !== 'string') return false
+    return value.split(',').some(candidate => {
+      const normalized = candidate.trim()
+      return normalized === '*' || normalized.replace(/^W\//, '') === etag
+    })
+  }
 
   private disposition(fileType: string, documentName: string) {
     const safeName = documentName.replace(/[\u0000-\u001F\u007F]/g, '_')

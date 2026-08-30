@@ -129,3 +129,65 @@ test('student source file rejects a zero suffix range with the stable 416 contra
     error => error instanceof HttpException && error.getStatus() === 416,
   )
 })
+
+test('student source file performs the final catalog check before returning a matching ETag as 304', async () => {
+  const hash = 'a'.repeat(64)
+  const calls: unknown[] = []
+  let iteratorClosed = false
+  const controller = new StudentLearningSourceAvailabilityController({
+    openSourceFile: async (query: unknown) => {
+      calls.push(query)
+      return {
+        documentRef: 'document:46', revisionRef: `sha256:${hash}`, documentName: '教材.pdf', fileType: 'pdf', mediaType: 'application/pdf',
+        sizeBytes: 3, rangeStart: 0, rangeEndInclusive: 2, contentLength: 3, partial: false,
+        bytes: (async function* () {
+          try { yield new Uint8Array([1, 2, 3]) } finally { iteratorClosed = true }
+        })(),
+      }
+    },
+  } as any)
+  const headers: Record<string, string> = {}
+  const chunks: Uint8Array[] = []
+  let status = 0
+  let ended = false
+
+  await controller.file(
+    { documentRef: 'document:46', revisionRef: `sha256:${hash}` },
+    { user: { id: 8, roles: ['student'] }, headers: { 'if-none-match': `\"sha256-${hash}\"` } },
+    { setHeader(name, value) { headers[name] = value }, status(code) { status = code; return this }, write(chunk) { chunks.push(chunk); return true }, end() { ended = true }, destroy() {} },
+  )
+
+  assert.deepEqual(calls, [{ requesterRef: 'student:8', documentRef: 'document:46', revisionRef: `sha256:${hash}`, range: { kind: 'full' } }])
+  assert.equal(status, 304)
+  assert.equal(headers.ETag, `\"sha256-${hash}\"`)
+  assert.deepEqual(chunks, [])
+  assert.equal(iteratorClosed, true)
+  assert.equal(ended, true)
+})
+
+test('student source file ignores Range when If-Range does not match the authorized revision', async () => {
+  const hash = 'a'.repeat(64)
+  const calls: unknown[] = []
+  const controller = new StudentLearningSourceAvailabilityController({
+    openSourceFile: async (query: unknown) => {
+      calls.push(query)
+      return {
+        documentRef: 'document:46', revisionRef: `sha256:${hash}`, documentName: '教材.pdf', fileType: 'pdf', mediaType: 'application/pdf',
+        sizeBytes: 3, rangeStart: 0, rangeEndInclusive: 2, contentLength: 3, partial: false,
+        bytes: (async function* () { yield new Uint8Array([1, 2, 3]) })(),
+      }
+    },
+  } as any)
+  const headers: Record<string, string> = {}
+  let status = 0
+
+  await controller.file(
+    { documentRef: 'document:46', revisionRef: `sha256:${hash}` },
+    { user: { id: 8, roles: ['student'] }, headers: { range: 'bytes=1-2', 'if-range': '\"sha256-stale\"' } },
+    { setHeader(name, value) { headers[name] = value }, status(code) { status = code; return this }, write() { return true }, end() {}, destroy() {} },
+  )
+
+  assert.deepEqual(calls, [{ requesterRef: 'student:8', documentRef: 'document:46', revisionRef: `sha256:${hash}`, range: { kind: 'full' } }])
+  assert.equal(status, 200)
+  assert.equal(headers['Content-Range'], undefined)
+})
