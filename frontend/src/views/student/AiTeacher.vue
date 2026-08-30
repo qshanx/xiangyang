@@ -492,7 +492,10 @@ async function initializeLearningRound() {
     return
   }
   const lessonRef = roundLessonRef.value
-  if (!lessonRef) return
+  if (!lessonRef) {
+    await learningRound.loadCurrent()
+    return
+  }
   await learningRound.loadCurrent(lessonRef)
   if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
 }
