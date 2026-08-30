@@ -3,7 +3,7 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 
 export type ParentSelfAccount = Readonly<{ name: string; phone: string | null; createdAt: string; accountStateVersion: string }>
 export type ParentSelfAccountState = { status: 'loading' } | { status: 'loaded'; account: ParentSelfAccount } | { status: 'failed'; message: string }
-export type MutationState = { status: 'idle' } | { status: 'saving' } | { status: 'succeeded'; message: string } | { status: 'failed'; message: string }
+export type MutationState = { status: 'idle' } | { status: 'saving'; message?: string } | { status: 'succeeded'; message: string } | { status: 'failed'; message: string }
 type Field = 'name' | 'phone'
 type Update = Readonly<{ name?: string; phone?: string; expectedAccountStateVersion: string }>
 type PendingUpdate = Readonly<{ value: string; accountStateVersion: string; idempotencyKey: string }>
@@ -104,7 +104,7 @@ export function createParentSelfAccountResource(client: ParentSelfAccountClient 
 
 function decodeUpdate(value: unknown) { const body = unwrap(value); if (!record(body) || keys(body) !== 'accountStateVersion' || !isVersion(body.accountStateVersion)) throw new Error('parent_self_account_invalid_update') }
 function decodePassword(value: unknown) { const body = unwrap(value); if (!record(body) || keys(body) !== 'changed' || body.changed !== true) throw new Error('parent_self_account_invalid_password') }
-function unwrap(value: unknown): unknown { return record(value) && Object.hasOwn(value, 'data') ? value.data : value }
+function unwrap(value: unknown): unknown { return record(value) && Object.prototype.hasOwnProperty.call(value, 'data') ? value.data : value }
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype }
 function errorCode(error: unknown): string | undefined { return record(error) && record(error.response) && record(error.response.data) ? typeof error.response.data.code === 'string' ? error.response.data.code : typeof error.response.data.errorCode === 'string' ? error.response.data.errorCode : undefined : undefined }
 function requestId() { return globalThis.crypto?.randomUUID?.() || `parent-account-${Date.now()}-${Math.random().toString(36).slice(2)}` }
