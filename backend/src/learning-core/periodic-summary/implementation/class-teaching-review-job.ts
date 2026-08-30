@@ -22,12 +22,15 @@ export type ClassTeachingReviewAutomaticJobCommand = {
   classRef: string
   selector: Extract<ClassTeachingReviewSelector, { type: 'week' | 'month' }>
   roster: TeachingReviewRosterCapture
+  recipientTeacherRefs?: Array<`teacher:${number}`>
   context: Omit<ClassTeachingReviewJobCommand['context'], 'idempotencyKey'>
 }
 
 export type ClassTeachingReviewRequester =
   | { kind: 'teacher'; teacherRef: string }
   | { kind: 'system'; businessKey: string }
+
+export type ClassTeachingReviewPeriodType = 'week' | 'month' | 'stage'
 
 export type ClassTeachingReviewJob = {
   jobRef: string
@@ -37,6 +40,9 @@ export type ClassTeachingReviewJob = {
   fingerprint: string
   idempotencyKey: string
   roster: TeachingReviewRosterCapture
+  recipientTeacherRefs: Array<`teacher:${number}`>
+  /** New jobs freeze their selector type. Legacy rows from before the additive column remain unknown. */
+  periodType?: ClassTeachingReviewPeriodType
   localStart: string
   localEnd: string
   timezone: string
@@ -69,6 +75,7 @@ export type ImmutableClassTeachingReview = {
   reviewRef: string
   generatedAt: string
   classRef: string
+  type?: ClassTeachingReviewPeriodType
   localStart: string
   localEnd: string
   timezone: string
@@ -80,6 +87,7 @@ export type ImmutableClassTeachingReview = {
   taskInput: TeachingReviewTaskSnapshot
   summary: ReturnType<typeof reduceClassTeachingReview>
 }
+
 
 export interface ClassTeachingReviewJobStore {
   findJob(teacherRef: string, idempotencyKey: string): Promise<ClassTeachingReviewJob | null>
@@ -127,6 +135,8 @@ export class ClassTeachingReviewJobHandler {
       jobRef: `class-teaching-review-job:${randomUUID()}`, teacherRef: command.actor.actorId,
       requester: { kind: 'teacher', teacherRef: command.actor.actorId },
       fingerprint, idempotencyKey: command.context.idempotencyKey, roster,
+      recipientTeacherRefs: [command.actor.actorId as `teacher:${number}`],
+      periodType: command.selector.type,
       localStart: range.localStart, localEnd: range.localEnd, timezone: range.timezone,
       occurredFrom: range.periodStart, occurredBefore: range.periodEnd, status: 'pending', attempts: 0,
       timezoneSource: 'system_default', calendarPolicyVersion: policyVersion,
@@ -152,7 +162,8 @@ export class ClassTeachingReviewJobHandler {
     if (range.localDayCount > 366) throw new LearningCoreError('invalid_command', '班级复盘范围必须已经结束且不超过 366 天')
     const policyVersion = range.policyVersion ?? 1
     const businessKey = `automatic_period:${command.classRef}:${command.selector.type}:${range.localStart}:${range.localEnd}:${range.timezone}:${policyVersion}`
-    const fingerprint = digest({ fingerprintVersion: 2, type: 'class_teaching_review', trigger: 'automatic_period', classRef: command.classRef, periodType: command.selector.type, utcStart: range.periodStart, utcEndExclusive: range.periodEnd, timezone: range.timezone, timezoneSource: 'system_default', calendarPolicyVersion: policyVersion, rosterRevision: command.roster.rosterRevision })
+    const recipientTeacherRefs = command.recipientTeacherRefs ?? []
+    const fingerprint = digest({ fingerprintVersion: 2, type: 'class_teaching_review', trigger: 'automatic_period', classRef: command.classRef, periodType: command.selector.type, utcStart: range.periodStart, utcEndExclusive: range.periodEnd, timezone: range.timezone, timezoneSource: 'system_default', calendarPolicyVersion: policyVersion, rosterRevision: command.roster.rosterRevision, recipientTeacherRefs })
     const existing = await this.store.findSystemJob(businessKey)
     if (existing) {
       if (existing.fingerprint !== fingerprint) throw new LearningCoreError('invalid_state', '自动班级复盘任务绑定无效')
@@ -164,6 +175,8 @@ export class ClassTeachingReviewJobHandler {
       fingerprint,
       idempotencyKey: `system:${digest(businessKey)}`,
       roster: command.roster,
+      recipientTeacherRefs: [...recipientTeacherRefs],
+      periodType: command.selector.type,
       localStart: range.localStart,
       localEnd: range.localEnd,
       timezone: range.timezone,
@@ -251,6 +264,9 @@ export class ClassTeachingReviewJobHandler {
       || roster.learnerRefs.some(ref => !/^student:[1-9]\d*$/.test(ref))
       || !/^[a-f0-9]{64}$/.test(roster.rosterRevision)
       || typeof roster.accessAuditRef !== 'string' || roster.accessAuditRef.trim().length === 0
+      || (command.recipientTeacherRefs !== undefined && (!Array.isArray(command.recipientTeacherRefs)
+        || new Set(command.recipientTeacherRefs).size !== command.recipientTeacherRefs.length
+        || command.recipientTeacherRefs.some(ref => !/^teacher:[1-9]\d*$/.test(ref))))
       || !command.context?.requestId?.trim() || !command.context.correlationId?.trim() || !isUtc(command.context.occurredAt)) {
       throw new LearningCoreError('invalid_command', '自动班级复盘任务无效')
     }

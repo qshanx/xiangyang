@@ -172,6 +172,21 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
         || Number.isNaN(Date.parse(payload.periodStart)) || Number.isNaN(Date.parse(payload.periodEnd))) {
         throw new UnknownLearningEventError('invalid_periodic_learning_summary_payload')
       }
+    } else if (event.eventType === 'class-teaching-review.generated.v1') {
+      const payload = event.payload as any
+      if (!payload || payload.schemaVersion !== 1 || !isRef(payload.reviewRef, 'class-teaching-review')
+        || !isRef(payload.classRef, 'class') || !['week', 'month'].includes(payload.type)
+        || !/^\d{4}-\d{2}-\d{2}$/.test(payload.localStart) || !/^\d{4}-\d{2}-\d{2}$/.test(payload.localEnd)
+        || payload.localStart > payload.localEnd || typeof payload.timezone !== 'string' || !payload.timezone
+        || !Number.isSafeInteger(payload.revision) || payload.revision < 1
+        || (payload.changeKind !== 'generated' && payload.changeKind !== 'revised')
+        || (payload.changeKind === 'generated' && payload.revision !== 1)
+        || (payload.changeKind === 'revised' && payload.revision < 2)
+        || !Array.isArray(payload.recipientTeacherRefs) || payload.recipientTeacherRefs.length === 0
+        || new Set(payload.recipientTeacherRefs).size !== payload.recipientTeacherRefs.length
+        || payload.recipientTeacherRefs.some((ref: unknown) => !isRef(ref, 'teacher'))) {
+        throw new UnknownLearningEventError('invalid_class_teaching_review_payload')
+      }
     } else if (event.eventType !== 'learning-evidence.recorded.v1' && event.eventType !== 'teacher-task-target.completed.v1') {
       throw new UnknownLearningEventError('unknown_event_type')
     }

@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test'
 import { InMemoryClassTeachingReviewJobStore } from '../src/learning-core/periodic-summary/adapters/in-memory-class-teaching-review-job-store'
 import { PeriodicLearningSummaryPump } from '../src/learning-core/periodic-summary/adapters/nest/periodic-learning-summary-pump'
 import { ClassTeachingReviewJobHandler } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-job'
+import { classTeachingReviewGeneratedEvent } from '../src/learning-core/periodic-summary/implementation/class-teaching-review-generated-event'
 import type { NormalizedClosedLearningPeriod } from '../src/learning-core/plan/public/v1/learning-plan.interface'
 
 const previousClassTeachingReviewMode = process.env.CLASS_TEACHING_REVIEW_MODE
@@ -34,6 +35,13 @@ test('class review jobs delegate week and month selectors to the canonical close
   assert.notEqual(week.fingerprint, stage.fingerprint)
   assert.notEqual(stage.fingerprint, month.fingerprint)
   assert.notEqual(week.fingerprint, weekWithNewPolicy.fingerprint)
+  assert.equal(week.periodType, 'week')
+  assert.equal(month.periodType, 'month')
+  assert.equal(stage.periodType, 'stage')
+})
+
+test('a stage review never becomes a teacher-notification event', () => {
+  assert.equal(classTeachingReviewGeneratedEvent({ type: 'stage' } as any, { periodType: 'stage' } as any), null)
 })
 
 test('automatic class-review jobs bind a server-derived natural period without impersonating a teacher', async () => {
@@ -64,13 +72,13 @@ test('system class-review jobs revalidate the dispatch roster before reading inp
     { async capture() { learnerReads += 1; return { schemaVersion: 1 as const, rosterRevision: roster.rosterRevision, sourceFenceVersion: 'c'.repeat(64), inputSetHash: 'd'.repeat(64), learnerCount: 0, coveredLearnerCount: 0, insufficientDataCount: 0, activityCount: 0, behaviorCounts: {}, contentCoverageCount: 0, knowledgePointCoverageCount: 0 } } },
     { async read() { return { completedTaskCount: 0, pendingTaskCount: 0, skippedTaskCount: 0, cohortAtClose: emptyCohortAtClose, effectAtClose: emptyEffectAtClose, snapshotVersion: 'e'.repeat(64) } } },
     store,
-    { async revalidateSystemEligibleClassRoster(input: any) { eligibilityReads += 1; assert.deepEqual(input, { classRef: 'class:9', context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } }); return { ...roster, auditRef: 'system-roster-eligibility:1' } } },
+    { async revalidateSystemEligibleClassRoster(input: any) { eligibilityReads += 1; assert.deepEqual(input, { classRef: 'class:9', context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } }); return { ...roster, authorizedHeadTeacherRefs: ['teacher:7'] as Array<`teacher:${number}`>, auditRef: 'system-roster-eligibility:1' } } },
   )
   const job = await handler.dispatchAutomatic({ classRef: 'class:9', selector: { type: 'week', anchorDate: '2026-08-05' }, roster, context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } })
   await handler.process(job.jobRef)
   assert.equal(eligibilityReads, 1)
   assert.equal(learnerReads, 1)
-  assert.equal((await store.findSystemJob(job.requester!.kind === 'system' ? job.requester.businessKey : ''))?.status, 'completed')
+  assert.equal((await store.findSystemJob(job.requester?.kind === 'system' ? job.requester.businessKey : ''))?.status, 'completed')
 })
 
 test('system class-review jobs fail closed before inputs when the current roster differs from dispatch', async () => {
@@ -80,12 +88,12 @@ test('system class-review jobs fail closed before inputs when the current roster
   const handler = new ClassTeachingReviewJobHandler(
     { async normalizeClosedPeriod(input: any) { return { ...normalizedClosedRange(), type: input.selector.type } } }, {} as any,
     { async capture() { learnerReads += 1; throw new Error('must not read') } }, { async read() { throw new Error('must not read') } }, store,
-    { async revalidateSystemEligibleClassRoster() { return { ...roster, rosterRevision: 'c'.repeat(64), auditRef: 'system-roster-eligibility:2' } } },
+    { async revalidateSystemEligibleClassRoster() { return { ...roster, authorizedHeadTeacherRefs: ['teacher:7'] as Array<`teacher:${number}`>, rosterRevision: 'c'.repeat(64), auditRef: 'system-roster-eligibility:2' } } },
   )
   const job = await handler.dispatchAutomatic({ classRef: 'class:9', selector: { type: 'month', yearMonth: '2026-08' }, roster, context: { requestId: 'request:automatic', correlationId: 'correlation:automatic', occurredAt: '2026-08-29T00:00:00.000Z' } })
   await handler.process(job.jobRef)
   assert.equal(learnerReads, 0)
-  assert.equal((await store.findSystemJob(job.requester!.kind === 'system' ? job.requester.businessKey : ''))?.status, 'failed')
+  assert.equal((await store.findSystemJob(job.requester?.kind === 'system' ? job.requester.businessKey : ''))?.status, 'failed')
 })
 
 test('class review job persists one immutable input cut, replays same input, and appends a changed revision', async () => {

@@ -3081,6 +3081,8 @@ model ClassTeachingReviewJob {
   idempotencyKey     String                @map("idempotency_key") @db.VarChar(200)
   requestFingerprint String                @map("request_fingerprint") @db.Char(64)
   rosterPayload      Json                  @map("roster_payload")
+  recipientTeacherRefs Json?               @map("recipient_teacher_refs")
+  periodType         String?               @map("period_type") @db.VarChar(10)
   localStart         String                @map("local_start") @db.VarChar(10)
   localEnd           String                @map("local_end") @db.VarChar(10)
   timezone           String                @db.VarChar(100)

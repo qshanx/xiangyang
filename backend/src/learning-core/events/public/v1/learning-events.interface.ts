@@ -109,11 +109,35 @@ export type PeriodicLearningSummaryGeneratedEvent = {
   }
 }
 
+/** Immutable class-review completion with its dispatch-time teacher recipients. */
+export type ClassTeachingReviewGeneratedEvent = {
+  eventId: string
+  eventType: 'class-teaching-review.generated.v1'
+  aggregateRef: string
+  stateVersion: number
+  correlationId: string
+  causationId?: string
+  occurredAt: string
+  payload: {
+    schemaVersion: 1
+    reviewRef: string
+    classRef: string
+    type: 'week' | 'month'
+    localStart: string
+    localEnd: string
+    timezone: string
+    revision: number
+    changeKind: 'generated' | 'revised'
+    recipientTeacherRefs: Array<`teacher:${number}`>
+  }
+}
+
 export type LearningCoreEvent =
   | LearningEvidenceRecordedEvent
   | TeacherTaskTargetCompletedEvent
   | TeacherTaskFollowUpLifecycleEvent
   | PeriodicLearningSummaryGeneratedEvent
+  | ClassTeachingReviewGeneratedEvent
 export type LearningCoreEventType = LearningCoreEvent['eventType']
 export type LearningCoreEventOf<T extends LearningCoreEventType> = Extract<
   LearningCoreEvent,
