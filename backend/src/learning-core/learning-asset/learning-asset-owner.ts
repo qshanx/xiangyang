@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import type { Prisma } from '@prisma/client'
 import type { PrivateLearningAssetIngressRef } from './private-learning-asset-blob-store'
 import { PrivateLearningAssetBlobStore, PrivateLearningAssetIngress } from './private-learning-asset-blob-store'
 import { PrismaLearningAssetStore } from './prisma-learning-asset-store'
@@ -8,7 +9,7 @@ const scopeMarker = Symbol('learning-asset-private-scope')
 export type TrustedStudentActor = { role: 'student', actorId: string }
 export type TrustedTeacherActor = { role: 'teacher', actorId: string }
 export type LearningAssetPrivateTransactionScope = { readonly [scopeMarker]: true }
-type Scope = LearningAssetPrivateTransactionScope & { tx: any, closed: boolean }
+type Scope = LearningAssetPrivateTransactionScope & { tx: Prisma.TransactionClient, closed: boolean }
 export type AssetReceipt = { assetRef: string, expiresAt: string, replayed: boolean }
 export type TrustedAssetDescriptor = { assetRef: string, displayName: string, detectedMime: string, sizeBytes: number, sha256: string }
 export type UsageRevocationCapability = { readonly token: symbol }
@@ -45,12 +46,15 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
   constructor(private readonly store: PrismaLearningAssetStore, private readonly blobs: PrivateLearningAssetBlobStore, private readonly ingress: PrivateLearningAssetIngress, private readonly now: () => Date = () => new Date()) {}
 
   async withOwnerTransaction<T>(callback: (scope: LearningAssetPrivateTransactionScope) => Promise<T>): Promise<T> {
-    return this.store.transaction(async tx => {
+    return this.withScopedTransaction(callback)
+  }
+  private async withScopedTransaction<T>(callback: (scope: Scope) => Promise<T>): Promise<T> {
+    return this.store.transaction(async (tx: Prisma.TransactionClient) => {
       const scope = { [scopeMarker]: true, tx, closed: false } as Scope
       try { return await callback(scope) } finally { scope.closed = true }
     })
   }
-  private scope(value: LearningAssetPrivateTransactionScope) { const scope = value as Scope; if (!scope?.[scopeMarker] || scope.closed) throw new Error('learning_asset_scope_invalid'); return scope }
+  private scope(value: LearningAssetPrivateTransactionScope): Scope { const scope = value as Scope; if (!scope?.[scopeMarker] || scope.closed) throw new Error('learning_asset_scope_invalid'); return scope }
 
   async stage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef, purpose?: 'tutor_attachment' | 'paper_intake' }): Promise<AssetReceipt> {
     const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor)
@@ -104,7 +108,7 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
   /** Bind the single paper attempt before any OCR consumer can receive bytes. */
   async claimPaperIntakeForOcr(input: { actor: TrustedStudentActor, assetRef: string, attemptRef: string }): Promise<PaperIntakeOcrCapability> {
     const ownerId = parseOwner(input.actor); const usageRef = this.paperUsageRef(input.attemptRef)
-    return this.withOwnerTransaction(async scope => {
+    return this.withScopedTransaction(async scope => {
       await this.store.requireStudent(scope.tx, ownerId)
       const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: input.assetRef, ownerId, purpose: 'paper_intake', status: { in: ['staged', 'claimed'] } } })
       if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
@@ -125,7 +129,7 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     const capability = this.paperReadCapabilities.get(input.capability)
     if (!capability) throw new Error('learning_asset_capability_invalid')
     this.paperReadCapabilities.delete(input.capability)
-    return this.withOwnerTransaction(async scope => {
+    return this.withScopedTransaction(async scope => {
       const asset = await scope.tx.learningAsset.findFirst({ where: { publicRef: capability.assetRef, ownerId: capability.ownerId, purpose: 'paper_intake', status: 'claimed' } })
       const usage = asset && await scope.tx.learningAssetUsage.findFirst({ where: { assetId: asset.id, ownerId: capability.ownerId, usageRef: capability.usageRef, status: 'active' } })
       if (!asset || !usage || asset.expiresAt <= this.now()) throw new Error('learning_asset_not_found')
@@ -134,7 +138,7 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
   }
   /** Completion, OCR failure and abandon all use the existing durable revocation/delete-intent path. */
   async revokePaperIntake(input: { actor: TrustedStudentActor, attemptRef: string, reason: string }) {
-    return this.withOwnerTransaction(async scope => {
+    return this.withScopedTransaction(async scope => {
       const capability = await this.authorizeUsageRevocation(scope, { actor: input.actor, usageRefs: [this.paperUsageRef(input.attemptRef)], reason: input.reason })
       return this.revokeUsage(scope, { capability })
     })
@@ -156,7 +160,7 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     const ownerId = parseOwner({ role: 'student', actorId: input.learnerRef })
     const usageRef = this.reviewedWholePaperUsageRef(input.attemptRef)
     if (!/^[a-f0-9]{64}$/.test(input.expectedContentHash) || !this.trace(input.context)) throw new Error('learning_asset_invalid_command')
-    return this.withOwnerTransaction(async scope => {
+    return this.withScopedTransaction(async scope => {
       await scope.tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `reviewed-whole-paper-intake:${usageRef}`)
       const existing = await scope.tx.learningAssetUsage.findFirst({ where: { usageRef } })
       if (existing && existing.ownerId !== ownerId) throw new Error('idempotency_conflict')
@@ -189,7 +193,7 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     if (!this.trace(input.context)) throw new Error('learning_asset_invalid_command')
     const actor = { role: 'student' as const, actorId: input.learnerRef }
     const usageRef = this.reviewedWholePaperUsageRef(input.attemptRef)
-    return this.withOwnerTransaction(async scope => {
+    return this.withScopedTransaction(async scope => {
       const capability = await this.authorizeUsageRevocation(scope, { actor, usageRefs: [usageRef], reason: input.reason })
       return this.revokeUsage(scope, { capability })
     })
@@ -210,7 +214,7 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     const ownerId = parseOwner({ role: 'student', actorId: input.learnerRef })
     const usageRef = this.reviewedWholePaperUsageRef(input.attemptRef)
     if (!/^[a-f0-9]{64}$/.test(input.expectedContentHash) || !this.trace(input.context)) throw new Error('learning_asset_invalid_command')
-    return this.withOwnerTransaction(async scope => {
+    return this.withScopedTransaction(async scope => {
       await scope.tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `reviewed-whole-paper-intake:${usageRef}`)
       await this.store.requireStudent(scope.tx, ownerId)
       const usage = await scope.tx.learningAssetUsage.findFirst({ where: { usageRef, ownerId, status: 'active' } })
@@ -232,7 +236,7 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     const capability = this.reviewedWholePaperReadCapabilities.get(input.capability)
     if (!capability) throw new Error('learning_asset_capability_invalid')
     this.reviewedWholePaperReadCapabilities.delete(input.capability)
-    return this.withOwnerTransaction(async scope => {
+    return this.withScopedTransaction(async scope => {
       const asset = await scope.tx.learningAsset.findFirst({
         where: {
           publicRef: capability.assetRef, ownerId: capability.ownerId, purpose: 'paper_intake', status: 'claimed',
@@ -261,17 +265,17 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor); await this.store.requireStudent(scope.tx, ownerId); const usageRefs = [...input.usageRefs].sort()
     if (!input.reason || !usageRefs.length || new Set(usageRefs).size !== usageRefs.length) throw new Error('learning_asset_invalid_state')
     const usages = await scope.tx.learningAssetUsage.findMany({ where: { ownerId, usageRef: { in: usageRefs }, status: 'active' }, include: { asset: true } })
-    if (usages.length !== usageRefs.length || usages.some((usage: any) => usage.asset.ownerId !== ownerId)) throw new Error('learning_asset_forbidden')
+    if (usages.length !== usageRefs.length || usages.some(usage => usage.asset.ownerId !== ownerId)) throw new Error('learning_asset_forbidden')
     const capability: UsageRevocationCapability = { token: Symbol('usage-revocation') }; this.capabilities.set(capability, { scope, ownerId, usageRefs, reason: input.reason }); return capability
   }
-  async revokeUsage(scopeValue: LearningAssetPrivateTransactionScope, input: { capability: UsageRevocationCapability }): Promise<any[]> {
+  async revokeUsage(scopeValue: LearningAssetPrivateTransactionScope, input: { capability: UsageRevocationCapability }): Promise<unknown[]> {
     const scope = this.scope(scopeValue); const cap = this.capabilities.get(input.capability); if (!cap || cap.scope !== scope) throw new Error('learning_asset_capability_invalid'); this.capabilities.delete(input.capability)
     const usages = await scope.tx.learningAssetUsage.findMany({ where: { ownerId: cap.ownerId, usageRef: { in: cap.usageRefs }, status: 'active' }, include: { asset: true } }); if (usages.length !== cap.usageRefs.length) throw new Error('learning_asset_invalid_state')
-    const intents: any[] = []; for (const usage of usages) { await scope.tx.learningAssetUsage.update({ where: { id: usage.id }, data: { status: 'revoked', revokedAt: this.now(), revokeReason: cap.reason } }); await scope.tx.learningAsset.update({ where: { id: usage.assetId }, data: { status: 'delete_pending' } }); intents.push(await this.store.createCleanupIntent(scope.tx, { ownerId: cap.ownerId, targetKind: 'asset_final', targetKey: usage.asset.privateObjectKey, assetId: usage.assetId, reason: cap.reason, notBefore: this.now() })) }
+    const intents: unknown[] = []; for (const usage of usages) { await scope.tx.learningAssetUsage.update({ where: { id: usage.id }, data: { status: 'revoked', revokedAt: this.now(), revokeReason: cap.reason } }); await scope.tx.learningAsset.update({ where: { id: usage.assetId }, data: { status: 'delete_pending' } }); intents.push(await this.store.createCleanupIntent(scope.tx, { ownerId: cap.ownerId, targetKind: 'asset_final', targetKey: usage.asset.privateObjectKey, assetId: usage.assetId, reason: cap.reason, notBefore: this.now() })) }
     return intents
   }
   async reconcile(now = this.now()) {
-    return this.store.transaction(async tx => {
+    return this.store.transaction(async (tx: Prisma.TransactionClient) => {
       const receipts = await tx.learningAssetStageReceipt.findMany({ where: { OR: [{ phase: { in: ['receiving', 'failed'] }, leaseUntil: { lte: now } }, { phase: 'promoted' }] } })
       for (const receipt of receipts) {
         let key = receipt.phase === 'promoted' ? receipt.finalKey : receipt.stagingKey
