@@ -7,7 +7,7 @@ import { requireCanonicalNumericLearningRef } from '../../implementation/require
 
 type Row = { id: number; userId: number; wrongCount: number; correctionStatus: string | null; stateVersion: number | null; errorOccurrenceCount: number | null; lastOccurredAt: Date | null; resolvedAt: Date | null; sourceVersion: string | null; sourceContextRef: string | null; sourceContentVersion: string | null; createdAt: Date; question: { id: number; chapterId: number | null; reviewStatus: string; reviewVersion: number; contentHash: string | null; knowledgePointId: number | null; knowledgePoints: Array<{ knowledgePointId: number }>; title: string; subject: { name: string } | null } }
 const select = { id: true, userId: true, wrongCount: true, correctionStatus: true, stateVersion: true, errorOccurrenceCount: true, lastOccurredAt: true, resolvedAt: true, sourceVersion: true, sourceContextRef: true, sourceContentVersion: true, createdAt: true, question: { select: { id: true, chapterId: true, reviewStatus: true, reviewVersion: true, contentHash: true, knowledgePointId: true, knowledgePoints: { select: { knowledgePointId: true } }, title: true, subject: { select: { name: true } } } } }
-type Tx = { wrongQuestion: { findFirst(args: { where: { id: number; userId: number }; select: typeof select }): Promise<Row | null>; updateMany(args: { where: { id: number; userId: number; stateVersion: number }; data: Record<string, unknown> }): Promise<{ count: number }> }; wrongQuestionLifecycleReceipt: { findUnique(args: { where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: number; idempotencyKey: string } } }): Promise<{ inputHash: string; reviewRef: string } | null>; create(args: { data: Record<string, unknown> }): Promise<unknown> }; wrongQuestionBookRevision: { upsert(args: { where: { userId: number }; create: Record<string, unknown>; update: Record<string, unknown> }): Promise<unknown> } }
+type Tx = { wrongQuestion: { findFirst(args: { where: { id: number; userId: number }; select: typeof select }): Promise<Row | null>; updateMany(args: { where: { id: number; userId: number; stateVersion: number }; data: Record<string, unknown> }): Promise<{ count: number }> }; wrongQuestionLifecycleReceipt: { findUnique(args: { where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: number; idempotencyKey: string } } }): Promise<{ inputHash: string; reviewRef: string } | null>; create(args: Prisma.WrongQuestionLifecycleReceiptCreateArgs): Promise<unknown> }; wrongQuestionBookRevision: { upsert(args: Prisma.WrongQuestionBookRevisionUpsertArgs): Promise<unknown> } }
 type Store = Tx & { transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> }
 
 export function createPrismaWrongQuestionLifecycleStore(prisma: PrismaClient): Store {
@@ -56,17 +56,30 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
     const row = await store.wrongQuestion.findFirst({ where: { id, userId }, select }); if (!row) throw new LearningCoreError('not_found', '错题不存在或无权访问'); return row
   }
   private view(row: Row, ref: string): WrongQuestionLifecycleView { const status = row.correctionStatus === 'resolved' ? 'resolved' : 'pending'; return { wrongQuestionRef: ref, questionRef: this.questionRef(row), contentRefs: this.contentRefs(row), knowledgePointRefs: this.knowledgePointRefs(row), status, stateVersion: this.stateVersion(row), sourceVersion: this.sourceVersion(row), errorOccurrenceCount: this.errorCount(row), lastOccurredAt: (row.lastOccurredAt ?? row.createdAt).toISOString(), title: row.question.title, ...(row.question.subject?.name ? { subject: row.question.subject.name } : {}), action: status === 'pending' ? 'submit_correction' : 'none' } }
-  private stateVersion(row: Row) { if (!Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1) throw this.uninitialized(); return row.stateVersion }
-  private errorCount(row: Row) { if (!Number.isSafeInteger(row.errorOccurrenceCount) || row.errorOccurrenceCount < 1) throw this.uninitialized(); return row.errorOccurrenceCount }
+  private stateVersion(row: Row): number { return this.requiredPositiveInteger(row.stateVersion) }
+  private errorCount(row: Row): number { return this.requiredPositiveInteger(row.errorOccurrenceCount) }
   /** #78 A0: bind the lifecycle fence to the reviewed question owner's formal source. */
   private sourceVersion(row: Row) { if (!this.isHash(row.sourceVersion)) throw this.uninitialized(); return this.hash({ lifecycleSourceVersion: row.sourceVersion, questionRef: this.questionRef(row), contentRefs: this.contentRefs(row), knowledgePointRefs: this.knowledgePointRefs(row), questionReviewVersion: this.reviewVersion(row), questionContentHash: this.contentHash(row), sourceContextRef: row.sourceContextRef, sourceContentVersion: row.sourceContentVersion }) }
   private lifecycleSourceVersion(row: Row, version: number, status: 'pending' | 'resolved', count: number) { return this.hash({ id: row.id, version, status, count, sourceContextRef: row.sourceContextRef, sourceContentVersion: row.sourceContentVersion }) }
   private questionRef(row: Row) { if (!Number.isSafeInteger(row.question.id) || row.question.id < 1) throw this.uninitialized(); return `question:${row.question.id}` }
-  private contentRefs(row: Row) { return [...(Number.isSafeInteger(row.question.chapterId) && row.question.chapterId! > 0 ? [`lesson:${row.question.chapterId}`] : []), this.questionRef(row)] }
-  private knowledgePointRefs(row: Row) { return [...new Set([row.question.knowledgePointId, ...row.question.knowledgePoints.map(link => link.knowledgePointId)].filter((id): id is number => Number.isSafeInteger(id) && id > 0))].sort((left, right) => left - right).map(id => `knowledge-point:${id}`) }
+  private contentRefs(row: Row) { const chapterId = this.optionalPositiveInteger(row.question.chapterId); return [...(chapterId === null ? [] : [`lesson:${chapterId}`]), this.questionRef(row)] }
+  private knowledgePointRefs(row: Row) { return [...new Set([row.question.knowledgePointId, ...row.question.knowledgePoints.map(link => link.knowledgePointId)].filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0))].sort((left, right) => left - right).map(id => `knowledge-point:${id}`) }
   private reviewVersion(row: Row) { if (row.question.reviewStatus !== 'approved' || !Number.isSafeInteger(row.question.reviewVersion) || row.question.reviewVersion < 1) throw this.uninitialized(); return row.question.reviewVersion }
   private contentHash(row: Row) { if (!this.isHash(row.question.contentHash)) throw this.uninitialized(); return row.question.contentHash }
-  private requireMigrated(row: Row) { if ((row.correctionStatus !== 'pending' && row.correctionStatus !== 'resolved') || !Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1 || !Number.isSafeInteger(row.errorOccurrenceCount) || row.errorOccurrenceCount < 1 || !this.isHash(row.sourceVersion)) throw this.uninitialized() }
+  private requireMigrated(row: Row) {
+    const stateVersion = row.stateVersion
+    const errorOccurrenceCount = row.errorOccurrenceCount
+    if ((row.correctionStatus !== 'pending' && row.correctionStatus !== 'resolved')
+      || typeof stateVersion !== 'number'
+      || !Number.isSafeInteger(stateVersion)
+      || stateVersion < 1
+      || typeof errorOccurrenceCount !== 'number'
+      || !Number.isSafeInteger(errorOccurrenceCount)
+      || errorOccurrenceCount < 1
+      || !this.isHash(row.sourceVersion)) throw this.uninitialized()
+  }
+  private requiredPositiveInteger(value: number | null): number { if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw this.uninitialized(); return value }
+  private optionalPositiveInteger(value: number | null): number | null { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null }
   private uninitialized() { return new LearningCoreError('dependency_unavailable', '错题生命周期尚未初始化', { reason: 'lifecycle_uninitialized' }) }
   private validateTrusted(input: TrustedWrongQuestionLifecycleResult) { requireCanonicalNumericLearningRef(input.learnerRef, 'student'); requireCanonicalNumericLearningRef(input.wrongQuestionRef, 'wrong-question'); if (!this.isHash(input.expectedSourceVersion) || !Number.isSafeInteger(input.expectedStateVersion) || input.expectedStateVersion < 1 || !this.isHash(input.reviewRef) || typeof input.idempotencyKey !== 'string' || input.idempotencyKey.length < 1 || input.idempotencyKey.length > 100 || !this.isIso(input.occurredAt)) throw new LearningCoreError('invalid_command', '受信任错题生命周期结果无效') }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
