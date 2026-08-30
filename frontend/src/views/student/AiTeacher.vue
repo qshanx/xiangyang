@@ -180,6 +180,22 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
+            <section v-if="isLearningRoundReleased && msg.role === 'assistant' && msg.goalSuggestion" class="goal-suggestion-section" aria-label="推荐学习目标">
+              <div class="goal-suggestion-title">可以继续学习这些目标</div>
+              <button
+                v-for="candidate in msg.goalSuggestion.candidates"
+                :key="`${candidate.lessonRef}-${candidate.knowledgePointRef}`"
+                class="goal-suggestion-card"
+                type="button"
+                @click="previewSuggestedGoal(msg, candidate)"
+              >
+                <span class="goal-suggestion-main">
+                  <span class="goal-suggestion-lesson">{{ candidate.lessonTitle }}</span>
+                  <span class="goal-suggestion-knowledge">{{ candidate.title }}</span>
+                </span>
+                <span class="goal-suggestion-reason">{{ goalSuggestionReasonText(candidate.reasonCode) }}</span>
+              </button>
+            </section>
             <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId">
               <button class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题">✏️</button>
             </div>
@@ -347,6 +363,8 @@ import request from '@/api/request'
 import MarkdownIt from 'markdown-it'
 import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
 import { createLearningRoundResource } from '@/modules/learning-round'
+import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
+import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { isLearningRoundReleased } from '@/config/learning-round-release'
 
 // ─── Markdown-it instance ───
@@ -354,17 +372,20 @@ const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
 const route = useRoute()
 const router = useRouter()
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
-const roundLessonRef = computed(() => {
+const suggestedGoalCandidate = ref<GoalSuggestionCandidate | null>(null)
+const routeRoundLessonRef = computed(() => {
   const canonical = route.query.lessonRef
   if (typeof canonical === 'string' && /^lesson:[1-9]\d*$/.test(canonical)) return canonical
   return undefined
 })
+const roundLessonRef = computed(() => suggestedGoalCandidate.value?.lessonRef || routeRoundLessonRef.value)
 const roundTaskRef = computed(() => {
   const canonical = route.query.taskRef
   return typeof canonical === 'string' && /^daily-task:[1-9]\d*$/.test(canonical) ? canonical : undefined
 })
 const activeTaskId = computed(() => roundTaskRef.value ? Number(roundTaskRef.value.slice('daily-task:'.length)) : null)
 const learningRound = createLearningRoundResource(learningRoundApi)
+const goalSuggestionResource = createGoalSuggestionResource()
 const roundState = learningRound.state
 const selectedRoundKnowledgePoint = ref<string | undefined>()
 const microAssessmentAnswers = ref<Record<number, string>>({})
@@ -425,7 +446,7 @@ function roundPhaseText(phase: string) {
 }
 
 async function initializeLearningRound() {
-  const taskRef = roundTaskRef.value
+  const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   if (taskRef) {
     await learningRound.loadCurrent()
     if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
@@ -438,7 +459,7 @@ async function initializeLearningRound() {
 }
 
 async function refreshLearningRoundPreview() {
-  const taskRef = roundTaskRef.value
+  const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   if (taskRef) {
     await learningRound.loadTaskPreview(taskRef)
     if (roundState.value.preview) selectedRoundKnowledgePoint.value = roundState.value.preview.recommendedKnowledgePointRef
@@ -453,6 +474,41 @@ async function refreshLearningRoundPreview() {
   }
 }
 
+function clearGoalSuggestions() {
+  const hadSuggestedPreview = suggestedGoalCandidate.value !== null
+  for (const message of messages.value) delete message.goalSuggestion
+  suggestedGoalCandidate.value = null
+  if (hadSuggestedPreview) learningRound.reset()
+}
+
+function invalidateGoalSuggestion() {
+  goalSuggestionResource.invalidate()
+  clearGoalSuggestions()
+  isLoading.value = false
+}
+
+function goalSuggestionReasonText(reason: GoalSuggestionCandidate['reasonCode']) {
+  const labels: Record<GoalSuggestionCandidate['reasonCode'], string> = {
+    exact_name: '名称完全匹配',
+    contained_name: '名称相关',
+    bigram_overlap: '学习主题相关',
+    section_heading: '教材章节相关',
+  }
+  return labels[reason]
+}
+
+async function previewSuggestedGoal(message: { goalSuggestion?: GoalSuggestion }, candidate: GoalSuggestionCandidate) {
+  if (!isLearningRoundReleased || !messages.value.includes(message)) return
+  const suggestion = message.goalSuggestion
+  if (!suggestion?.candidates.includes(candidate)) return
+  const operation = goalSuggestionResource.begin()
+  suggestedGoalCandidate.value = candidate
+  selectedRoundKnowledgePoint.value = candidate.knowledgePointRef
+  const preview = await learningRound.loadPreview(candidate.lessonRef, candidate.knowledgePointRef)
+  if (!goalSuggestionResource.isCurrent(operation)) return
+  if (preview === undefined || !roundState.value.preview) clearGoalSuggestions()
+}
+
 function captureSwitchTrigger(event?: Event) {
   const target = event?.currentTarget
   if (target instanceof HTMLElement) switchTrigger.value = target
@@ -461,7 +517,7 @@ function captureSwitchTrigger(event?: Event) {
 async function startLearningRound(event?: Event) {
   captureSwitchTrigger(event)
   const preview = roundState.value.preview
-  const taskRef = roundTaskRef.value
+  const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   const lessonRef = roundLessonRef.value
   if (!preview || (!lessonRef && !taskRef)) return
   pendingResume.value = null
@@ -539,7 +595,7 @@ async function confirmLearningRoundSwitch() {
     return
   }
   const preview = roundState.value.preview
-  const taskRef = roundTaskRef.value
+  const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   const lessonRef = roundLessonRef.value
   if (!preview || (!lessonRef && !taskRef)) return
   if (taskRef) {
@@ -617,7 +673,7 @@ watch(
   },
 )
 
-watch(() => [roundLessonRef.value, roundTaskRef.value], (next, previous) => {
+watch(() => [routeRoundLessonRef.value, roundTaskRef.value], (next, previous) => {
   if (next[0] === previous[0] && next[1] === previous[1]) return
   selectedRoundKnowledgePoint.value = undefined
   learningRound.reset()
@@ -636,6 +692,7 @@ const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const editingId = ref<number | null>(null)
 const renameTitle = ref('')
+const stopGoalSuggestionSession = subscribeSessionEpoch(() => invalidateGoalSuggestion())
 
 // ─── Connection state & health check ───
 const connectionError = ref(false)
@@ -1178,6 +1235,7 @@ async function loadSessions() {
     const res = await getChatSessions(currentSubject.value)
     sessions.value = res.data || []
     if (currentSessionId.value && !sessions.value.some(s => s.id === currentSessionId.value)) {
+      invalidateGoalSuggestion()
       currentSessionId.value = null; messages.value = []; selectedKBs.value = []
     }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
@@ -1196,6 +1254,7 @@ async function loadSessions() {
 }
 
 async function switchSession(id: number) {
+  invalidateGoalSuggestion()
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   try {
     const res = await getChatMessages(id)
@@ -1219,6 +1278,7 @@ async function switchSession(id: number) {
 }
 async function createNewSession() {
   if (!currentSubject.value) return
+  invalidateGoalSuggestion()
   try {
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
     if (selectedKBs.value.length > 0) payload.kbIds = selectedKBs.value.map(k => k.id)
@@ -1248,6 +1308,7 @@ async function confirmRename(id: number) {
 }
 async function deleteSession(id: number) {
   if (!confirm('确定要删除此对话吗？')) return
+  if (currentSessionId.value === id) invalidateGoalSuggestion()
   try {
     await deleteChatSession(id)
     sessions.value = sessions.value.filter(s => s.id !== id)
@@ -1259,6 +1320,7 @@ async function deleteSession(id: number) {
 
 async function clearAllSessions() {
   if (!confirm('⚠️ 确定要清空所有AI历史对话和记忆吗？此操作不可恢复！')) return
+  invalidateGoalSuggestion()
   try {
     const res: any = await clearAllChatSessions()
     const d = res.data || res
@@ -1272,6 +1334,7 @@ async function clearAllSessions() {
   }
 }
 async function switchSubject(sub: string) {
+  invalidateGoalSuggestion()
   currentSubject.value = sub
   currentSessionId.value = null; messages.value = []; selectedKBs.value = []; showKbSelector.value = false
   await loadKBs(sub); await loadSessions()
@@ -1303,6 +1366,7 @@ async function sendMessage(skipUserPush?: boolean) {
     }
   }
 
+  invalidateGoalSuggestion()
   // Phase26-A: 提取附件并清空输入区
   const attachments = hasAttachments ? pendingAttachments.value.map(a => ({ type: a.type, url: a.url, fileName: a.fileName, mimeType: a.mimeType, size: a.size })) : undefined
   pendingAttachments.value = []
@@ -1319,13 +1383,17 @@ async function sendMessage(skipUserPush?: boolean) {
   scrollToBottom(true)
   isLoading.value = true
 
-  const msgIdx = sendingMessages.length;
-  sendingMessages.push({ role: 'assistant', content: '', streaming: true });
-  scrollToBottom(true);
+  const assistantMessage: Record<string, unknown> = { role: 'assistant', content: '', streaming: true }
+  sendingMessages.push(assistantMessage)
+  scrollToBottom(true)
+  const operation = goalSuggestionResource.begin()
+  const isCurrentOperation = () => goalSuggestionResource.isCurrent(operation)
+    && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
+  const isActiveOperation = () => goalSuggestionResource.isActive(operation)
+    && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
 
   // SSE 流式输出 — 添加60秒总超时，防止永久挂起
-  const controller = new AbortController();
-  const sseTimeout = setTimeout(() => controller.abort(), 60000);
+  const sseTimeout = setTimeout(() => goalSuggestionResource.abort(), 60000)
 
   try {
     const token = localStorage.getItem('xy-token');
@@ -1334,7 +1402,7 @@ async function sendMessage(skipUserPush?: boolean) {
 
     const response = await fetch(url, {
       method: 'POST',
-      signal: controller.signal,
+      signal: operation.signal,
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
       body: JSON.stringify({ content, attachments, kbIds: sendingKbIds }),
     });
@@ -1351,6 +1419,7 @@ async function sendMessage(skipUserPush?: boolean) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (!isCurrentOperation()) return
       buffer += decoder.decode(value, { stream: true });
         const parts = buffer.split('\n\n');
       buffer = parts.pop() || '';
@@ -1365,7 +1434,12 @@ async function sendMessage(skipUserPush?: boolean) {
           if (dataMatch) {
             try {
               const donePayload = JSON.parse(dataMatch[1]);
-              sendingMessages[msgIdx].sources = donePayload.sources || [];
+              if (!isCurrentOperation()) return
+              assistantMessage.sources = donePayload.sources || []
+              const suggestion = isLearningRoundReleased
+                ? goalSuggestionResource.decodeCurrent(operation, donePayload.goalSuggestion)
+                : null
+              if (suggestion) assistantMessage.goalSuggestion = suggestion
             } catch {}
           }
         } else if (part.startsWith('data: ')) {
@@ -1375,49 +1449,66 @@ async function sendMessage(skipUserPush?: boolean) {
             const parsed = JSON.parse(dataStr);
             if (parsed.t) {
               fullContent += parsed.t;
-              sendingMessages[msgIdx].content = fullContent;
+              if (!isCurrentOperation()) return
+              assistantMessage.content = fullContent;
               scrollToBottom(false);
             }
           } catch (e) {
             fullContent += dataStr;
-            sendingMessages[msgIdx].content = fullContent;
+            if (!isCurrentOperation()) return
+            assistantMessage.content = fullContent;
             scrollToBottom(false);
           }
         }
       }
     }
 
-    sendingMessages[msgIdx].content = fullContent;
-    delete sendingMessages[msgIdx].streaming;
-    // 后台刷新会话列表（失败也不影响当前显示）
-    try { await loadSessions() } catch {}
+    if (!isCurrentOperation()) return
+    assistantMessage.content = fullContent
+    delete assistantMessage.streaming
   } catch (err) {
-    clearTimeout(sseTimeout);
+    if (!isActiveOperation()) return
+    if (operation.signal.aborted) {
+      delete assistantMessage.streaming
+      assistantMessage.content = '回答请求已超时，请重新提问。'
+      return
+    }
     console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
-    delete sendingMessages[msgIdx].streaming;
+    delete assistantMessage.streaming
 
     try {
       const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', {
         content,
         attachments,
         kbIds: sendingKbIds,
-      });
+      }, { signal: operation.signal })
+      if (!isCurrentOperation()) return
       const msg = (res as any).data || {};
-      sendingMessages[msgIdx].content = msg.content || '';
-      sendingMessages[msgIdx].sources = msg.sources || [];
-      sendingMessages[msgIdx].debug = msg.debug || null;
+      assistantMessage.content = msg.content || ''
+      assistantMessage.sources = msg.sources || []
+      assistantMessage.debug = msg.debug || null
+      const suggestion = isLearningRoundReleased
+        ? goalSuggestionResource.decodeCurrent(operation, msg.goalSuggestion)
+        : null
+      if (suggestion) assistantMessage.goalSuggestion = suggestion
       scrollToBottom(false);
-      try { await loadSessions() } catch {}
     } catch (e2) {
+      if (!isActiveOperation()) return
+      if (operation.signal.aborted) {
+        assistantMessage.content = '回答请求已取消。'
+        return
+      }
       console.error('[sendMessage] Fallback also failed:', (e2 as any)?.message || e2);
       const errorData = (e2 as any)?.response?.data
-      sendingMessages[msgIdx].content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
+      assistantMessage.content = errorData?.errorCode === 'KB_CONTEXT_MISMATCH'
         ? errorData.message
         : '抱歉，暂时无法回复，请稍后再试。';
       scrollToBottom(false);
     }
+  } finally {
+    clearTimeout(sseTimeout)
+    if (isActiveOperation()) isLoading.value = false
   }
-  isLoading.value = false
 }
 
 onMounted(async () => {
@@ -1438,6 +1529,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   stopHealthCheck()
+  stopGoalSuggestionSession()
+  invalidateGoalSuggestion()
+  goalSuggestionResource.dispose()
   learningRound.dispose()
 })
 </script>
@@ -1595,6 +1689,14 @@ onUnmounted(() => {
 .source-section-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
 .source-card { width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border: 1px solid #FFE1A8; border-radius: 9px; background: #FFF6E0; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .source-card:hover { border-color: var(--color-primary); box-shadow: 0 4px 12px rgba(253, 180, 65, .12); transform: translateY(-1px); }
+.goal-suggestion-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
+.goal-suggestion-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
+.goal-suggestion-card { width: 100%; display: flex; justify-content: space-between; gap: 10px; padding: 10px 11px; border: 1px solid #B7D9A1; border-radius: 9px; background: #F2F9EA; color: inherit; text-align: left; cursor: pointer; }
+.goal-suggestion-card:hover, .goal-suggestion-card:focus-visible { border-color: var(--color-primary); outline: none; box-shadow: 0 0 0 3px rgb(108 177 77 / 20%); }
+.goal-suggestion-main { min-width: 0; display: grid; gap: 3px; }
+.goal-suggestion-lesson { font-size: 13px; font-weight: 700; }
+.goal-suggestion-knowledge { overflow: hidden; color: var(--color-text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.goal-suggestion-reason { flex: 0 0 auto; align-self: center; color: var(--color-text-secondary); font-size: 11px; }
 .source-label { flex-shrink: 0; color: #9A6200; font-size: 12px; font-weight: 700; line-height: 1.5; }
 .source-card-main { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .source-document { color: var(--color-text-primary); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
