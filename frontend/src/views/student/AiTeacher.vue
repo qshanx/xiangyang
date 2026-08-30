@@ -783,14 +783,20 @@ const messagesRef = ref<HTMLElement | null>(null)
 
 async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
   if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted) return
+  const body = {
+    answerRef: message.answerRef,
+    rating,
+    ...(rating === 'NOT_HELPFUL' ? { category: 'OTHER' } : {}),
+  }
+  const signature = JSON.stringify(body)
+  const idempotencyKey = message.feedbackRequest?.signature === signature
+    ? message.feedbackRequest.idempotencyKey
+    : crypto.randomUUID()
+  message.feedbackRequest = { signature, idempotencyKey }
   message.feedbackSubmitting = true
   message.feedbackError = ''
   try {
-    await request.post('/student/tutor-answers/feedback', {
-      answerRef: message.answerRef,
-      rating,
-      ...(rating === 'NOT_HELPFUL' ? { category: 'OTHER' } : {}),
-    })
+    await request.post('/student/tutor-answers/feedback', body, { headers: { 'Idempotency-Key': idempotencyKey } })
     message.feedbackSubmitted = rating
     ElMessage.success('感谢你的反馈')
   } catch (error: any) {

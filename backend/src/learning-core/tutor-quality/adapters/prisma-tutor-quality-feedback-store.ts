@@ -1,7 +1,9 @@
 import { LearningCoreError } from '../../public/v1/errors'
+import { createHash } from 'node:crypto'
 import type { TutorQualityFeedbackStore } from '../implementation/tutor-quality-feedback-handler'
-import type { PendingTutorQualityFeedback, TutorQualityFeedbackOutcome, TutorQualityFeedbackReviewOutcome } from '../public/v1/tutor-quality-feedback.interface'
+import type { PendingTutorQualityFeedback, TutorQualityFeedbackHistory, TutorQualityFeedbackOutcome, TutorQualityFeedbackReviewOutcome } from '../public/v1/tutor-quality-feedback.interface'
 import { createTutorQualityFeedbackSanitizedPayload } from '../implementation/tutor-quality-feedback-sanitized-payload'
+import { TutorQualityFeedbackStateMachine } from '../implementation/tutor-quality-feedback-state-machine'
 
 type FeedbackRow = {
   id: number
@@ -40,7 +42,6 @@ type TutorQualityPrismaStore = {
     }>
     findFirst(args: unknown): Promise<null | { id: number; content: string }>
   }
-  chatMessageFeedbackV2: { upsert(args: unknown): Promise<FeedbackRow> }
   tutorResponseFeedback: {
     findUnique(args: unknown): Promise<null | CanonicalFeedbackRow>
     findFirst(args: unknown): Promise<null | CanonicalReviewRow>
@@ -53,6 +54,7 @@ type TutorQualityPrismaStore = {
     create(args: unknown): Promise<ReviewReceipt>
   }
   tutorResponseFeedbackRevision: { create(args: unknown): Promise<unknown>; findFirst(args: unknown): Promise<null | { publicId: string }> }
+  tutorResponseFeedbackSubmitReceipt: { findUnique(args: unknown): Promise<null | SubmitReceipt>; create(args: unknown): Promise<unknown> }
   user: { findUnique(args: unknown): Promise<null | { id: number; status: number; roles: Array<{ role: { name: string; permissions: Array<{ permission: { code: string } }> } }> }> }
   auditLog: { create(args: unknown): Promise<unknown> }
 }
@@ -88,13 +90,32 @@ type ReviewReceipt = {
   reviewedAt: Date
 }
 
+type SubmitReceipt = {
+  learnerId: number; idempotencyKey: string; requestFingerprint: string; feedbackId: number; feedbackPublicId: string; revisionPublicId: string
+  rating: string; category: string | null; detail: string | null; correction: string | null; reviewStatus: string; stateVersion: number; updatedAt: Date
+}
+
 /** The V2 legacy tables remain private implementation detail of the feedback owner. */
 export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStore {
   constructor(private readonly prisma: TutorQualityPrismaStore) {}
 
   async submit(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {
-    if (input.origin === 'v1') return this.submitV1(input)
-    return this.submitV2(input)
+    return this.submitCanonical(input)
+  }
+
+  async history(input: { learnerId: number; answerPublicIds: string[] }): Promise<Map<string, TutorQualityFeedbackHistory | null>> {
+    if (input.answerPublicIds.length === 0) return new Map()
+    const rows = await this.prisma.tutorResponseFeedback.findMany({
+      where: { learnerId: input.learnerId, answerIdentity: { publicId: { in: input.answerPublicIds }, availability: 'active' } },
+      select: { publicId: true, rating: true, category: true, reviewStatus: true, stateVersion: true, updatedAt: true,
+        answerIdentity: { select: { publicId: true } }, currentRevision: { select: { publicId: true, detail: true, correction: true } } },
+    } as any) as any[]
+    const result = new Map<string, TutorQualityFeedbackHistory | null>()
+    for (const row of rows) {
+      if (!row?.answerIdentity?.publicId || !row.currentRevision?.publicId || !isCanonicalFeedbackRow(row)) continue
+      result.set(row.answerIdentity.publicId, this.toHistory(row))
+    }
+    return result
   }
 
   async listPending(input: { reviewerId: number; requestId: string; limit: number }): Promise<PendingTutorQualityFeedback[]> {
@@ -147,103 +168,52 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
     return { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, reviewStatus: receipt.reviewStatus as TutorQualityFeedbackReviewOutcome['reviewStatus'], stateVersion: receipt.stateVersion, reviewedAt: receipt.reviewedAt.toISOString() }
   }
 
-  private async submitV2(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {
-    const message = await this.prisma.chatMessageV2.findUnique({
-      where: { id: input.answerId },
-      select: {
-        id: true, sessionId: true, role: true, content: true, sources: true, sequence: true,
-        session: { select: { userId: true, subject: true, knowledgeBaseId: true } },
-      },
-    })
-    if (!message || message.role !== 'assistant') throw new LearningCoreError('not_found', 'AI 回答不存在')
-    if (message.session.userId !== input.learnerId) throw new LearningCoreError('forbidden', '无权反馈该回答')
-    const question = await this.prisma.chatMessageV2.findFirst({
-      where: { sessionId: message.sessionId, role: 'user', sequence: { lt: message.sequence } },
-      orderBy: { sequence: 'desc' }, select: { id: true, content: true },
-    })
-    const snapshot = {
-      questionMessageId: question?.id || null, rating: input.rating, category: input.category,
-      detail: input.detail, correction: input.correction, questionSnapshot: question?.content || '',
-      answerSnapshot: message.content, sourcesSnapshot: message.sources as any,
-      subject: message.session.subject, knowledgeBaseId: message.session.knowledgeBaseId,
-      reviewStatus: input.rating === 'NOT_HELPFUL' ? 'PENDING' : 'NOT_REQUIRED',
-    }
-    const feedback = await this.prisma.chatMessageFeedbackV2.upsert({
-      where: { messageId_userId: { messageId: message.id, userId: input.learnerId } },
-      create: { messageId: message.id, userId: input.learnerId, sessionId: message.sessionId, ...snapshot },
-      update: snapshot,
-      select: { id: true, rating: true, category: true, detail: true, correction: true, reviewStatus: true, updatedAt: true },
-    })
-    if (!Number.isSafeInteger(feedback.id) || feedback.id <= 0
-      || (feedback.rating !== 'HELPFUL' && feedback.rating !== 'NOT_HELPFUL')
-      || (feedback.category !== null && !['ANSWER_INCORRECT', 'CHAPTER_PAGE_WRONG', 'SOURCE_WRONG', 'INCOMPLETE', 'IRRELEVANT', 'OTHER'].includes(feedback.category))
-      || (feedback.reviewStatus !== 'PENDING' && feedback.reviewStatus !== 'NOT_REQUIRED')
-      || !Number.isFinite(feedback.updatedAt.getTime())) {
-      throw new Error('invalid_tutor_quality_feedback_state')
-    }
-    return {
-      feedbackRef: `tutor-quality-feedback:${feedback.id}`, rating: feedback.rating as TutorQualityFeedbackOutcome['rating'],
-      category: feedback.category as TutorQualityFeedbackOutcome['category'], detail: feedback.detail,
-      correction: feedback.correction, reviewStatus: feedback.reviewStatus as TutorQualityFeedbackOutcome['reviewStatus'], updatedAt: feedback.updatedAt.toISOString(),
-    }
-  }
-
-  /** V1 reuses the canonical aggregate; raw legacy rows never leave this adapter. */
-  private async submitV1(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {
+  /** V1/V2 have different private provenance records, but one canonical context/snapshot/write path. */
+  private async submitCanonical(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {
     const answerIdentityId = input.answerIdentityId
     if (typeof answerIdentityId !== 'number' || !Number.isSafeInteger(answerIdentityId) || answerIdentityId < 1) {
       throw new LearningCoreError('invalid_state', 'AI 回答反馈状态不可用')
     }
-    const feedback = await this.prisma.$transaction(async tx => {
-      const existing = await tx.tutorResponseFeedback.findUnique({
+    try {
+      return await this.prisma.$transaction(async tx => {
+      const prior = await (tx as any).tutorResponseFeedbackSubmitReceipt.findUnique({
+        where: { learnerId_idempotencyKey: { learnerId: input.learnerId, idempotencyKey: input.idempotencyKey } },
+      })
+      if (prior) return this.replaySubmitReceipt(prior, input)
+      const existing: any = await tx.tutorResponseFeedback.findUnique({
         where: { answerIdentityId },
-        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true },
+        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true, currentRevision: { select: { publicId: true, detail: true, correction: true, payloadHash: true } } },
       })
-      if (existing) return existing
-
-      const message = await tx.chatMessage.findUnique({
-        where: { id: input.answerId },
-        select: {
-          id: true, sessionId: true, role: true, content: true, attachments: true, sources: true, sequence: true,
-          session: { select: { userId: true } },
-        },
-      })
-      if (!message || message.role !== 'assistant' || message.session.userId !== input.learnerId) {
-        throw new LearningCoreError('not_found', 'AI 回答不存在')
+      if (existing && (existing.reviewStatus === 'accepted' || existing.reviewStatus === 'dismissed')) {
+        throw new LearningCoreError('invalid_state', '已关闭的反馈不能再修改')
       }
-      const question = input.rating === 'NOT_HELPFUL'
-        ? await tx.chatMessage.findFirst({
-          where: { sessionId: message.sessionId, role: 'user', sequence: { lt: message.sequence } },
-          orderBy: { sequence: 'desc' }, select: { content: true, attachments: true },
-        })
-        : null
-      if (input.rating === 'NOT_HELPFUL' && !question) throw new LearningCoreError('invalid_state', 'AI 回答上下文不可用')
-
+      const context = await this.readContext(tx, input)
       const payload = createTutorQualityFeedbackSanitizedPayload({
         rating: input.rating,
-        questionText: question?.content,
-        answerText: message.content,
-        hasAttachment: Array.isArray(question?.attachments) && question.attachments.length > 0,
-        sources: this.toV1Sources(message.sources),
+        questionText: context.questionText,
+        answerText: context.answerText,
+        hasAttachment: context.hasAttachment,
+        sources: context.sources,
       })
-      const rating = input.rating === 'HELPFUL' ? 'helpful' : 'not_helpful'
-      const reviewStatus = input.rating === 'HELPFUL' ? 'not_required' : 'pending'
-      const created = await tx.tutorResponseFeedback.create({
-        data: {
-          answerIdentityId,
-          learnerId: input.learnerId,
-          rating,
-          category: input.category,
-          reviewStatus,
-        },
-        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true },
+      const current = existing ? {
+        rating: existing.rating, category: existing.category, detail: existing.currentRevision.detail,
+        correction: existing.currentRevision.correction, reviewStatus: existing.reviewStatus,
+        revisionVersion: existing.currentRevisionVersion, stateVersion: existing.stateVersion,
+        payloadFingerprint: this.feedbackFingerprint(existing.rating, existing.category, existing.currentRevision.detail, existing.currentRevision.correction),
+      } as any : null
+      const next = new TutorQualityFeedbackStateMachine().submit(current, {
+        rating: input.rating === 'HELPFUL' ? 'helpful' : 'not_helpful', category: input.category || undefined,
+        detail: input.detail || undefined, correction: input.correction || undefined, expectedStateVersion: input.expectedStateVersion,
       })
-      await tx.tutorResponseFeedbackRevision.create({
+      const feedback: any = existing || await tx.tutorResponseFeedback.create({
+        data: { answerIdentityId, learnerId: input.learnerId, rating: next.rating, category: next.category, reviewStatus: next.reviewStatus },
+        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true, currentRevision: { select: { publicId: true, detail: true, correction: true, payloadHash: true } } },
+      })
+      let revision = feedback.currentRevision
+      if (!existing || next.revisionVersion !== feedback.currentRevisionVersion) {
+        revision = await (tx as any).tutorResponseFeedbackRevision.create({
         data: {
-          feedbackId: created.id,
-          version: 1,
-          rating,
-          category: input.category,
+          feedbackId: feedback.id, version: next.revisionVersion, rating: next.rating, category: next.category,
           detail: input.detail,
           correction: input.correction,
           snapshotSchemaVersion: payload.snapshot.snapshotSchemaVersion,
@@ -257,22 +227,89 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
           sourcesTruncated: payload.snapshot.sourcesTruncated,
           payloadHash: payload.snapshotHash,
         },
+        select: { publicId: true },
+        })
+        if (existing) {
+          const updated = await tx.tutorResponseFeedback.updateMany({ where: { id: feedback.id, stateVersion: existing.stateVersion }, data: { rating: next.rating, category: next.category, reviewStatus: next.reviewStatus, currentRevisionVersion: next.revisionVersion, stateVersion: { increment: 1 } } })
+          if (updated.count !== 1) throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
+        }
+      }
+      const stateVersion = next.stateVersion
+      const updatedAt = !existing || next.revisionVersion !== feedback.currentRevisionVersion ? new Date() : feedback.updatedAt
+      const outcome = this.toOutcome({ ...feedback, rating: next.rating, category: next.category, reviewStatus: next.reviewStatus, stateVersion, updatedAt, currentRevision: { publicId: revision.publicId, detail: next.detail, correction: next.correction } })
+      await (tx as any).tutorResponseFeedbackSubmitReceipt.create({ data: {
+        learnerId: input.learnerId, answerIdentityId, feedbackId: feedback.id, feedbackPublicId: feedback.publicId, idempotencyKey: input.idempotencyKey,
+        requestFingerprint: input.fingerprint, revisionPublicId: revision.publicId, rating: next.rating, category: next.category,
+        detail: next.detail, correction: next.correction, reviewStatus: next.reviewStatus, stateVersion, updatedAt,
+      } })
+      return outcome
       })
-      return created
-    })
-    if (!isCanonicalFeedbackRow(feedback)) throw new Error('invalid_tutor_quality_feedback_state')
-    return {
-      feedbackRef: `tutor-quality-feedback:${feedback.publicId}`,
-      rating: feedback.rating === 'helpful' ? 'HELPFUL' : 'NOT_HELPFUL',
-      category: feedback.category as TutorQualityFeedbackOutcome['category'],
-      detail: input.rating === 'NOT_HELPFUL' ? input.detail : null,
-      correction: input.rating === 'NOT_HELPFUL' ? input.correction : null,
-      reviewStatus: feedback.reviewStatus === 'pending' ? 'PENDING' : 'NOT_REQUIRED',
-      updatedAt: feedback.updatedAt.toISOString(),
+    } catch (error) {
+      if (!isUniqueConstraint(error)) throw error
+      const receipt = await this.prisma.tutorResponseFeedbackSubmitReceipt.findUnique({
+        where: { learnerId_idempotencyKey: { learnerId: input.learnerId, idempotencyKey: input.idempotencyKey } },
+      } as any)
+      if (receipt) return this.replaySubmitReceipt(receipt, input)
+      throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
     }
   }
 
-  private toV1Sources(value: unknown) {
+  private replaySubmitReceipt(receipt: SubmitReceipt, input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Omit<TutorQualityFeedbackOutcome, 'answerRef'> {
+    if (receipt.requestFingerprint !== input.fingerprint || receipt.learnerId !== input.learnerId || receipt.feedbackId < 1) {
+      throw new LearningCoreError('idempotency_conflict', 'AI 回答反馈幂等键与已有提交冲突')
+    }
+    return {
+      feedbackRef: `tutor-quality-feedback:${receipt.feedbackPublicId}`,
+      rating: receipt.rating === 'helpful' ? 'HELPFUL' : 'NOT_HELPFUL',
+      category: receipt.category as TutorQualityFeedbackOutcome['category'], detail: receipt.detail, correction: receipt.correction,
+      reviewStatus: receipt.reviewStatus === 'pending' ? 'PENDING' : 'NOT_REQUIRED',
+      revisionRef: `tutor-quality-feedback-revision:${receipt.revisionPublicId}`,
+      stateVersion: receipt.stateVersion, updatedAt: receipt.updatedAt.toISOString(), compatibilityId: receipt.feedbackId,
+    }
+  }
+
+  private async readContext(tx: TutorQualityPrismaStore, input: Parameters<TutorQualityFeedbackStore['submit']>[0]) {
+    const isV1 = input.origin === 'v1'
+    const message = isV1
+      ? await tx.chatMessage.findUnique({ where: { id: input.answerId }, select: { id: true, sessionId: true, role: true, content: true, attachments: true, sources: true, sequence: true, session: { select: { userId: true } } } })
+      : await tx.chatMessageV2.findUnique({ where: { id: input.answerId }, select: { id: true, sessionId: true, role: true, content: true, sources: true, sequence: true, session: { select: { userId: true } } } })
+    if (!message || message.role !== 'assistant' || message.session.userId !== input.learnerId) throw new LearningCoreError('not_found', 'AI 回答不存在')
+    const question = input.rating === 'NOT_HELPFUL'
+      ? (isV1
+        ? await tx.chatMessage.findFirst({ where: { sessionId: message.sessionId, role: 'user', sequence: { lt: message.sequence } }, orderBy: { sequence: 'desc' }, select: { content: true, attachments: true } })
+        : await tx.chatMessageV2.findFirst({ where: { sessionId: message.sessionId, role: 'user', sequence: { lt: message.sequence } }, orderBy: { sequence: 'desc' }, select: { content: true } }))
+      : null
+    if (input.rating === 'NOT_HELPFUL' && !question) throw new LearningCoreError('invalid_state', 'AI 回答上下文不可用')
+    return {
+      questionText: question?.content, answerText: message.content,
+      hasAttachment: isV1 && Array.isArray((question as any)?.attachments) && (question as any).attachments.length > 0,
+      sources: this.toSources((message as any).sources),
+    }
+  }
+
+  private toOutcome(row: any): Omit<TutorQualityFeedbackOutcome, 'answerRef'> {
+    if (!isCanonicalFeedbackRow(row) || !row.currentRevision?.publicId || !Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1) throw new Error('invalid_tutor_quality_feedback_state')
+    return {
+      feedbackRef: `tutor-quality-feedback:${row.publicId}`,
+      rating: row.rating === 'helpful' ? 'HELPFUL' : 'NOT_HELPFUL', category: row.category,
+      detail: row.currentRevision.detail, correction: row.currentRevision.correction,
+      reviewStatus: row.reviewStatus === 'pending' ? 'PENDING' : 'NOT_REQUIRED',
+      revisionRef: `tutor-quality-feedback-revision:${row.currentRevision.publicId}`,
+      stateVersion: row.stateVersion, updatedAt: row.updatedAt.toISOString(), compatibilityId: row.id,
+    }
+  }
+
+  private toHistory(row: any): TutorQualityFeedbackHistory {
+    return this.toOutcome(row) as TutorQualityFeedbackHistory
+  }
+
+  private feedbackFingerprint(rating: string, category: string | null, detail: string | null, correction: string | null): string {
+    return createHash('sha256').update(JSON.stringify({
+      version: 'tutor-quality-feedback-policy.v1', rating, category, detail, correction,
+    })).digest('hex')
+  }
+
+  private toSources(value: unknown) {
     if (!Array.isArray(value)) return []
     return value.flatMap(source => {
       if (!source || typeof source !== 'object' || Array.isArray(source)) return []
@@ -308,6 +345,10 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
 
 function positiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+function isUniqueConstraint(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === 'P2002')
 }
 
 function isCanonicalFeedbackRow(value: CanonicalFeedbackRow): boolean {

@@ -42,7 +42,7 @@ import type {
   TutorQualityRating,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
-import { learningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreCommandHttpContext, learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { LearningCoreError } from '../learning-core/public/v1/errors'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { IDENTITY_SELF_ACCOUNT, type IdentitySelfAccount, type StudentSelfAccountActor } from '../identity-self-account/identity-self-account'
@@ -129,7 +129,7 @@ export class StudentController {
       const outcome = await this.learningUnit.execute({
         type: 'create_tutor_conversation',
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
-        context: learningCoreCommandHttpContext(req),
+        context: requiredLearningCoreCommandHttpContext(req),
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         subject: dto.subject,
         grade: dto.grade,
@@ -290,15 +290,15 @@ export class StudentController {
       }
       if (query.paginated) {
         const page = await this.learningUnit.read({ ...base, limit: query.limit, ...(query.cursor ? { cursor: query.cursor } : {}) })
-        return { items: page.messages.map(message => this.toLegacyMessage(id, message)), nextCursor: page.nextCursor }
+        return { items: await this.overlayTutorFeedback(id, req.user.id, page.messages), nextCursor: page.nextCursor }
       }
-      const messages: ReturnType<StudentController['toLegacyMessage']>[] = []
+      const messages: TutorConversationMessagesProjection['messages'] = []
       const seen = new Set<string>()
       let cursor: string | undefined
       do {
         const page = await this.learningUnit.read({ ...base, limit: 100, ...(cursor ? { cursor } : {}) })
-        messages.push(...page.messages.map(message => this.toLegacyMessage(id, message)))
-        if (!page.nextCursor) return messages
+        messages.push(...page.messages)
+        if (!page.nextCursor) return this.overlayTutorFeedback(id, req.user.id, messages)
         if (seen.has(page.nextCursor)) throw new LearningCoreError('dependency_unavailable', '会话消息分页不可用')
         seen.add(page.nextCursor)
         cursor = page.nextCursor
@@ -317,7 +317,7 @@ export class StudentController {
       const outcome = await this.tutorQualityFeedback.submit({
         type: 'submit_tutor_quality_feedback',
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
-        context: learningCoreCommandHttpContext(req),
+        context: requiredLearningCoreCommandHttpContext(req),
         ...feedback,
       })
       return {
@@ -325,7 +325,11 @@ export class StudentController {
         answerRef: outcome.answerRef,
         rating: outcome.rating,
         category: outcome.category,
+        detail: outcome.detail,
+        correction: outcome.correction,
         reviewStatus: outcome.reviewStatus,
+        revisionRef: outcome.revisionRef,
+        stateVersion: outcome.stateVersion,
         updatedAt: outcome.updatedAt,
       }
     } catch (error) {
@@ -337,24 +341,31 @@ export class StudentController {
     answerRef: string
     rating: TutorQualityRating
     category?: TutorQualityCategory
+    detail?: string
+    correction?: string
+    expectedStateVersion?: number
   } {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('AI 回答反馈输入无效')
     const value = body as Record<string, unknown>
-    const allowed = ['answerRef', 'rating', 'category']
+    const allowed = ['answerRef', 'rating', 'category', 'detail', 'correction', 'expectedStateVersion']
     if (Object.keys(value).some(key => !allowed.includes(key))
       || typeof value.answerRef !== 'string'
       || !/^tutor-answer:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.answerRef)
       || (value.rating !== 'HELPFUL' && value.rating !== 'NOT_HELPFUL')) {
       throw new BadRequestException('AI 回答反馈输入无效')
     }
-    if (value.rating === 'HELPFUL' && value.category !== undefined) throw new BadRequestException('AI 回答反馈输入无效')
+    if (value.rating === 'HELPFUL' && (value.category !== undefined || value.detail !== undefined || value.correction !== undefined)) throw new BadRequestException('AI 回答反馈输入无效')
     if (value.rating === 'NOT_HELPFUL' && !['ANSWER_INCORRECT', 'CHAPTER_PAGE_WRONG', 'SOURCE_WRONG', 'INCOMPLETE', 'IRRELEVANT', 'OTHER'].includes(value.category as string)) {
       throw new BadRequestException('请选择不满意的原因')
     }
+    if (value.expectedStateVersion !== undefined && (!Number.isSafeInteger(value.expectedStateVersion) || (value.expectedStateVersion as number) < 1)) throw new BadRequestException('AI 回答反馈输入无效')
     return {
       answerRef: value.answerRef,
       rating: value.rating,
       ...(value.rating === 'NOT_HELPFUL' ? { category: value.category as TutorQualityCategory } : {}),
+      ...(typeof value.detail === 'string' ? { detail: value.detail } : {}),
+      ...(typeof value.correction === 'string' ? { correction: value.correction } : {}),
+      ...(Number.isSafeInteger(value.expectedStateVersion) && (value.expectedStateVersion as number) > 0 ? { expectedStateVersion: value.expectedStateVersion as number } : {}),
     }
   }
 
@@ -397,6 +408,20 @@ export class StudentController {
       createdAt: message.createdAt,
       ...(message.answerRef ? { answerRef: message.answerRef } : {}),
     }
+  }
+
+  private async overlayTutorFeedback(sessionId: number, learnerId: number, messages: TutorConversationMessagesProjection['messages']) {
+    const answerRefs = messages.flatMap(message => message.answerRef ? [message.answerRef] : [])
+    let overlay: Map<string, any> | null = null
+    try { overlay = this.tutorQualityFeedback ? await this.tutorQualityFeedback.history({ learnerRef: `student:${learnerId}`, answerRefs }) : null } catch { overlay = null }
+    return messages.map(message => {
+      const feedback = message.answerRef && overlay ? overlay.get(message.answerRef) : null
+      return {
+        ...this.toLegacyMessage(sessionId, message),
+        feedback: feedback || null,
+        ...(message.role === 'assistant' && (!message.answerRef || !overlay) ? { feedbackUnavailable: true } : {}),
+      }
+    })
   }
 
   @Post('chat-sessions/:id/messages')

@@ -4,6 +4,8 @@
 
 ## 1. 架构摘要
 
+> 修正：本文件下方历史文字中 “V2 继续兼容原有私表 upsert” 已失效。TutorQualityFeedback 的 V1/V2 提交现共用 context reader 与 sanitizer，唯一写入 canonical aggregate、不可变 revision 和 submit receipt；`chat_message_feedback_v2` 只在 V2 历史 canonical 缺失时作批量只读兼容回退。
+
 质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
 
 reviewed-confirm 在 claim 后把原始追踪上下文、不可变 selection/grading snapshot 的恢复收据、可信服务器时钟签发的 grace/retryAt 与 lease 私有地写入同一 `PaperAssessmentAttempt` JSON。HTTP 微测成功后先以 CAS 记录 `micro_assessment_committed` 的安全 outcome hash/ref，再最终化；运行时私有 Pump 不会在 `validated`/pre-commit 阶段调用微测或写 Evidence，而是只用私有幂等 receipt reader 查验已存在的 `paper-assessment-reviewed:<attemptRef>` 事实：有回执才提交该 phase 并最终化，无回执则安全释放回 selection-ready 等学生重试。所有 lease 的续租、释放、退避、终态与最终化都要求可信 `now < leaseUntil`；永久领域错误直接 terminal failed，只有依赖/lease 异常退避，最多三次。学生现有 `paper_assessment` 读侧仅在 `private, no-store` 响应投影最小 recovery state/retryAt，不返回 worker、内部错误、selection 或 grading 引用。

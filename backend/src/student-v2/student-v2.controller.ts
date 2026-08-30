@@ -9,7 +9,7 @@ import {
   type TutorQualityFeedbackV2CompatibilityPort,
 } from '../learning-core/tutor-quality/adapters/tutor-quality-feedback-v2-compatibility'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
-import { learningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { learningCoreCommandHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 
 /**
  * 新版AI对话 V2 API — 完全独立于旧版 student controller
@@ -190,20 +190,23 @@ export class StudentV2Controller {
       const outcome = await this.tutorQualityFeedbackV2.submit({
         type: 'submit_tutor_quality_feedback',
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
-        context: learningCoreCommandHttpContext(req),
+        context: requiredLearningCoreCommandHttpContext(req),
         messageRef: `student-v2-message:${messageId}`,
         rating: dto.rating,
         ...(dto.category ? { category: dto.category } : {}),
         ...(dto.detail !== undefined ? { detail: dto.detail } : {}),
         ...(dto.correction !== undefined ? { correction: dto.correction } : {}),
+        ...(dto.expectedStateVersion !== undefined ? { expectedStateVersion: dto.expectedStateVersion } : {}),
       })
       return {
-        id: this.readNumericRef(outcome.feedbackRef, 'tutor-quality-feedback'),
+        id: outcome.compatibilityId,
         rating: outcome.rating,
         category: outcome.category,
         detail: outcome.detail,
         correction: outcome.correction,
         reviewStatus: outcome.reviewStatus,
+        revisionRef: outcome.revisionRef,
+        stateVersion: outcome.stateVersion,
         updatedAt: outcome.updatedAt,
       }
     } catch (error) {

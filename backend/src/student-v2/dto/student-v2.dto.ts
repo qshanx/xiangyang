@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsNotEmpty, IsNumber, MinLength, MaxLength, IsIn, ValidateIf } from 'class-validator'
+import { IsOptional, IsString, IsNotEmpty, IsNumber, IsInt, Min, MinLength, MaxLength, IsIn, ValidateIf } from 'class-validator'
 
 export class CreateSessionV2Dto {
   @IsOptional()
@@ -93,4 +93,9 @@ export class SubmitMessageFeedbackV2Dto {
   @IsString()
   @MaxLength(2000)
   correction?: string
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedStateVersion?: number
 }

@@ -10,7 +10,7 @@ import { EmbeddingService } from '../rag/embedding.service'
 import { decrypt } from '../common/crypto.util'
 import { ChatGatewayRouting } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import type { LearningUnitEvidenceContext } from '../learning-core/compatibility/learning-unit-evidence-context'
-import { CONTENT_SUPPLY, type ContentScope, type ContentSupply } from '../learning-core/public/v1'
+import { CONTENT_SUPPLY, TUTOR_QUALITY_FEEDBACK, type ContentScope, type ContentSupply, type TutorQualityFeedback } from '../learning-core/public/v1'
 import {
   filterLegacyContentSources,
   toLegacyContentChunks,
@@ -40,6 +40,7 @@ export class StudentV2Service {
     @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
     @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
     private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
+    @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
   ) {}
 
   private hasConfiguredApiKey(model: { provider: string; encryptedApiKey: string }): boolean {
@@ -926,26 +927,28 @@ export class StudentV2Service {
         createdAt: true,
         tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } },
         feedbacks: {
-          where: { userId },
-          take: 1,
-          select: {
-            id: true,
-            rating: true,
-            category: true,
-            detail: true,
-            reviewStatus: true,
-            updatedAt: true,
-          },
+          where: { userId }, take: 1,
+          select: { id: true, rating: true, category: true, detail: true, correction: true, reviewStatus: true, updatedAt: true },
         },
       },
     })
-    return messages.map(({ feedbacks, tutorAnswerIdentity, ...message }) => ({
+    const answerRefs = messages.flatMap(message => message.role === 'assistant' && this.readActiveAnswerRef(message.tutorAnswerIdentity)
+      ? [this.readActiveAnswerRef(message.tutorAnswerIdentity)!] : [])
+    let overlay: Map<string, any> | null = null
+    try { overlay = this.tutorQualityFeedback ? await this.tutorQualityFeedback.history({ learnerRef: `student:${userId}`, answerRefs }) : null } catch { overlay = null }
+    return messages.map(({ tutorAnswerIdentity, feedbacks, ...message }) => {
+      const answerRef = message.role === 'assistant' ? this.readActiveAnswerRef(tutorAnswerIdentity) : null
+      const feedback = answerRef && overlay ? overlay.get(answerRef) : null
+      const legacyFeedback = feedbacks[0] || null
+      return {
       ...message,
-      ...(message.role === 'assistant' && this.readActiveAnswerRef(tutorAnswerIdentity)
-        ? { answerRef: this.readActiveAnswerRef(tutorAnswerIdentity)! }
+      ...(answerRef ? { answerRef }
         : {}),
-      feedback: feedbacks[0] || null,
-    }))
+      feedback: feedback ? { id: feedback.compatibilityId, rating: feedback.rating, category: feedback.category, detail: feedback.detail, correction: feedback.correction, reviewStatus: feedback.reviewStatus, updatedAt: feedback.updatedAt, stateVersion: feedback.stateVersion, revisionRef: feedback.revisionRef }
+        : (answerRef ? legacyFeedback : null),
+      ...(message.role === 'assistant' && (!answerRef || !overlay && !legacyFeedback) ? { feedbackUnavailable: true } : {}),
+    }
+    })
   }
 
   /** 发送消息：统一语义检索、模型回答与可持续来源快照。 */

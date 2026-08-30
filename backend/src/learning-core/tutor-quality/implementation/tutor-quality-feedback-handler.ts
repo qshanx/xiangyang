@@ -14,6 +14,7 @@ import type {
   PendingTutorQualityFeedback,
   ReviewTutorQualityFeedbackCommand,
   TutorQualityFeedbackReviewOutcome,
+  TutorQualityFeedbackHistory,
 } from '../public/v1/tutor-quality-feedback.interface'
 import { TUTOR_QUALITY_CATEGORIES, TUTOR_QUALITY_RATINGS } from '../public/v1/tutor-quality-feedback.interface'
 
@@ -25,9 +26,13 @@ export type TutorQualityFeedbackStore = {
     answerId: number
     rating: TutorQualityRating
     category: TutorQualityCategory | null
-    detail: string | null
-    correction: string | null
+  detail: string | null
+  correction: string | null
+    expectedStateVersion?: number
+    idempotencyKey: string
+    fingerprint: string
   }): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>>
+  history(input: { learnerId: number; answerPublicIds: string[] }): Promise<Map<string, TutorQualityFeedbackHistory | null>>
   listPending(input: { reviewerId: number; requestId: string; limit: number }): Promise<PendingTutorQualityFeedback[]>
   getPending(input: { reviewerId: number; requestId: string; feedbackRef: string }): Promise<PendingTutorQualityFeedback>
   review(input: { reviewerId: number; requestId: string; idempotencyKey: string; fingerprint: string; feedbackRef: string; revisionRef: string; decision: 'accepted' | 'dismissed'; expectedStateVersion: number }): Promise<TutorQualityFeedbackReviewOutcome>
@@ -59,8 +64,22 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
       category,
       detail,
       correction,
+      expectedStateVersion: command.expectedStateVersion,
+      idempotencyKey: command.context.idempotencyKey,
+      fingerprint: this.submitFingerprint(command),
     })
     return { ...outcome, answerRef: command.answerRef }
+  }
+
+  async history(input: { learnerRef: string; answerRefs: string[] }): Promise<Map<string, TutorQualityFeedbackHistory | null>> {
+    const learnerId = Number(input.learnerRef?.slice('student:'.length))
+    if (!isCanonicalNumericLearningRef(input.learnerRef, 'student') || !Array.isArray(input.answerRefs)
+      || input.answerRefs.some(answerRef => !isCanonicalTutorAnswerRef(answerRef))) {
+      throw new LearningCoreError('invalid_command', 'AI 回答反馈历史读取无效')
+    }
+    const answerPublicIds = [...new Set(input.answerRefs.map(answerRef => answerRef.slice('tutor-answer:'.length)))]
+    const rows = await this.store.history({ learnerId, answerPublicIds })
+    return new Map(input.answerRefs.map(answerRef => [answerRef, rows.get(answerRef.slice('tutor-answer:'.length)) || null]))
   }
 
   async listPending(query: ListPendingTutorQualityFeedbackQuery): Promise<PendingTutorQualityFeedback[]> {
@@ -127,6 +146,14 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
 
   private reviewFingerprint(command: ReviewTutorQualityFeedbackCommand): string {
     return createHash('sha256').update(JSON.stringify([command.actor.actorId, command.feedbackRef, command.revisionRef, command.decision, command.expectedStateVersion])).digest('hex')
+  }
+
+  private submitFingerprint(command: SubmitTutorQualityFeedbackCommand): string {
+    return createHash('sha256').update(JSON.stringify([
+      command.actor.actorId, command.answerRef, command.rating, command.category || null,
+      command.detail?.trim() || null, command.correction?.trim() || null,
+      command.expectedStateVersion ?? null,
+    ])).digest('hex')
   }
 
   private hasOptionalText(value: unknown, maxLength: number): boolean {

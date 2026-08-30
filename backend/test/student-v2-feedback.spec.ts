@@ -220,7 +220,7 @@ test('重新加载会话时返回当前用户已提交的反馈', async () => {
   const result = await service.getMessages(7, 9)
 
   assert.deepEqual(messageQuery.select.feedbacks.where, { userId: 9 })
-  assert.equal(result[0].feedback.rating, 'NOT_HELPFUL')
+  assert.equal(result[0].feedback?.rating, 'NOT_HELPFUL')
   assert.equal('feedbacks' in result[0], false)
   assert.equal(result[0].answerRef, 'tutor-answer:22222222-2222-4222-8222-222222222222')
 })

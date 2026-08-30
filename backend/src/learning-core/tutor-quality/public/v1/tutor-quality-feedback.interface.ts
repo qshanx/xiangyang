@@ -24,6 +24,8 @@ export type SubmitTutorQualityFeedbackCommand = {
   category?: TutorQualityCategory
   detail?: string
   correction?: string
+  /** Required when replacing an existing feedback aggregate. */
+  expectedStateVersion?: number
 }
 
 /**
@@ -38,7 +40,25 @@ export type TutorQualityFeedbackOutcome = {
   detail: string | null
   correction: string | null
   reviewStatus: 'PENDING' | 'NOT_REQUIRED'
+  revisionRef: string
+  stateVersion: number
   updatedAt: string
+  /** Numeric bridge for the legacy V2 HTTP adapter only. */
+  compatibilityId?: number
+}
+
+export type TutorQualityFeedbackHistory = {
+  feedbackRef: string
+  rating: TutorQualityRating
+  category: TutorQualityCategory | null
+  detail: string | null
+  correction: string | null
+  reviewStatus: 'PENDING' | 'NOT_REQUIRED'
+  revisionRef: string
+  stateVersion: number
+  updatedAt: string
+  /** Private V2 adapter may project this as its historical numeric `id`. */
+  compatibilityId?: number
 }
 
 export type TutorQualityReviewActor = {
@@ -94,6 +114,8 @@ export type TutorQualityFeedbackReviewOutcome = {
 
 export interface TutorQualityFeedback {
   submit(command: SubmitTutorQualityFeedbackCommand): Promise<TutorQualityFeedbackOutcome>
+  /** Batch-only history overlay. Missing or unavailable answers map to null. */
+  history(input: { learnerRef: string; answerRefs: string[] }): Promise<Map<string, TutorQualityFeedbackHistory | null>>
   listPending(query: ListPendingTutorQualityFeedbackQuery): Promise<PendingTutorQualityFeedback[]>
   getPending(query: PendingTutorQualityFeedbackQuery): Promise<PendingTutorQualityFeedback>
   review(command: ReviewTutorQualityFeedbackCommand): Promise<TutorQualityFeedbackReviewOutcome>
