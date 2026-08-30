@@ -1,5 +1,5 @@
 import type { ClassTeachingReviewJobHandler } from './class-teaching-review-job'
-import { ClassTeachingReviewRefreshIntentOwner } from './class-teaching-review-refresh-intent'
+import { ClassTeachingReviewRefreshIntentOwner, type ClassTeachingReviewInputChange } from './class-teaching-review-refresh-intent'
 
 const LEASE_MS = 30_000
 
@@ -15,6 +15,10 @@ export class ClassTeachingReviewRefreshHandler {
 
   async handleRecordedEvidence(event: { eventId: string; learnerRef: `student:${number}`; occurredAt: string }): Promise<void> {
     await this.intents.requestRecordedEvidence(event)
+  }
+
+  async handleTeachingReviewInput(event: ClassTeachingReviewInputChange): Promise<void> {
+    await this.intents.requestTeachingReviewInput(event)
   }
 
   /** Called from the existing PeriodicSummary Pump; claims at most one intent. */

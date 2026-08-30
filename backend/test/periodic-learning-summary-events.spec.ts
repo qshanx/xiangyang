@@ -41,6 +41,18 @@ const evidenceEvent: LearningCoreEvent = {
   },
 }
 
+const teachingReviewInputEvent: LearningCoreEvent = {
+  eventId: 'teaching-review-input.changed.v1:teacher-task-target:99:task_completed:1',
+  eventType: 'teaching-review-input.changed.v1',
+  aggregateRef: 'teacher-task-target:99', stateVersion: 1, correlationId: 'publication-cycle-99',
+  occurredAt: '2026-08-29T00:00:00.000Z',
+  payload: {
+    schemaVersion: 1, eventRef: 'teaching-review-input.changed.v1:teacher-task-target:99:task_completed:1',
+    classRef: 'class:3', changedAt: '2026-08-29T00:00:00.000Z', changeKind: 'task_completed',
+    affectedAt: ['2026-08-29T00:00:00.000Z'],
+  },
+}
+
 test('known summary events park without attempts and resume after their first subscriber', async () => {
   const outbox = new InMemoryLearningEventOutbox()
   const live = new InProcessLearningEvents()
@@ -97,5 +109,24 @@ test('the persisted outbox parks and restores the known summary type without ret
   }, {
     where: { eventType: 'periodic-learning-summary.generated.v1', status: 'parked', parkReason: 'no_subscriber' },
     data: { status: 'pending', availableAt: new Date('2026-08-29T01:00:01.000Z'), parkedAt: null, parkReason: null, lastError: null },
+  }])
+})
+
+test('the persisted outbox decodes only the current sealed task-owner input change kind', async () => {
+  const calls: any[] = []
+  const valid = { ...teachingReviewInputEvent, occurredAt: new Date(teachingReviewInputEvent.occurredAt), attempts: 0, id: 1 }
+  const invalid = { ...valid, eventId: 'teaching-review-input.changed.v1:teacher-task-target:100:other:1', payload: { ...teachingReviewInputEvent.payload, eventRef: 'teaching-review-input.changed.v1:teacher-task-target:100:other:1', changeKind: 'other' } }
+  const outbox = new PrismaLearningEventOutbox({
+    learningEventOutbox: {
+      createMany: async () => ({ count: 0 }), findMany: async () => [valid as any, invalid as any],
+      updateMany: async (input: any) => { calls.push(input); return { count: 1 } },
+    },
+  } as any)
+
+  const pending = await outbox.readPending(new Date('2026-08-29T01:00:00.000Z'), 10)
+  assert.deepEqual(pending.map(item => item.event), [teachingReviewInputEvent])
+  assert.deepEqual(calls, [{
+    where: { eventId: invalid.eventId, status: 'pending' },
+    data: { status: 'parked', parkedAt: new Date('2026-08-29T01:00:00.000Z'), parkReason: 'invalid_teaching_review_input_changed_payload', lastError: null },
   }])
 })
