@@ -80,6 +80,14 @@ export type LearningRoundConfirmSwitch = {
 
 export type LearningRoundRecoveryAction = { code: 'return_to_lesson'; lessonRef: string }
 
+export type LearningRoundStartMicroAssessmentAction = {
+  contract: 'coach-action.v1'
+  code: 'start_micro_assessment'
+  roundRef: string
+  expectedRoundVersion: number
+  phase: 'explanation'
+}
+
 export type LearningRoundSwitchConfirmation = {
   view: 'learning_round_switch_confirmation'
   activeRound: LearningRound
@@ -299,6 +307,23 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     dismissConfirmation,
     reset,
     dispose: () => { reset(); unsubscribe() },
+  }
+}
+
+/** The page may unlock the fixed assessment only after this server policy proposal. */
+export function decodeLearningRoundStartMicroAssessmentAction(value: unknown): LearningRoundStartMicroAssessmentAction | null {
+  const payload = asRecord(unwrap(value))
+  if (!payload || !exactKeys(payload, ['contract', 'code', 'roundRef', 'expectedRoundVersion', 'phase'])
+    || payload.contract !== 'coach-action.v1' || payload.code !== 'start_micro_assessment'
+    || !isRef(payload.roundRef, 'learning-round') || typeof payload.expectedRoundVersion !== 'number'
+    || !Number.isSafeInteger(payload.expectedRoundVersion) || payload.expectedRoundVersion < 1
+    || payload.phase !== 'explanation') return null
+  return {
+    contract: 'coach-action.v1',
+    code: 'start_micro_assessment',
+    roundRef: payload.roundRef,
+    expectedRoundVersion: payload.expectedRoundVersion,
+    phase: 'explanation',
   }
 }
 

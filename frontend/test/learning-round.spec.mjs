@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { createLearningRoundResource } from '../src/modules/learning-round.ts'
+import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '../src/modules/learning-round.ts'
 import { isExplicitLearningRoundSurface } from '../src/config/learning-round-release.ts'
 import { parseStudentAiEntryMode } from '../src/config/student-ai-entry-mode.ts'
 
@@ -43,6 +43,52 @@ test('学习轮次 resource 只接收服务端权威预览和轮次字段', asyn
   assert.equal(typeof calls[2][2], 'string')
   assert.deepEqual(calls[0].slice(0, 2), ['current', 'lesson:21'])
   assert.deepEqual(calls[1].slice(0, 3), ['preview', 'lesson:21', 'knowledge-point:7'])
+})
+
+test('自主课时从 preview、start、服务端微测提议到微测和阐述完成只消费服务端轮次结果', async () => {
+  const assessment = {
+    selectionRef: `learning-round-selection:${'a'.repeat(40)}`,
+    questions: [1, 2, 3].map(ordinal => ({
+      ordinal, type: 'single_choice', stem: `题目 ${ordinal}`,
+      options: [{ label: 'A', content: '正确' }, { label: 'B', content: '错误' }],
+    })),
+  }
+  const explaining = { ...round, roundVersion: 2, microAssessment: assessment }
+  const teachback = { ...explaining, roundVersion: 4, phase: 'teachback', primaryAction: { code: 'explain_reasoning' } }
+  const completed = { ...teachback, roundVersion: 6, state: 'completed', phase: 'completed', primaryAction: { code: 'view_spaced_retest' } }
+  let current = explaining
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: current } }),
+    preview: async () => ({ data: preview }),
+    start: async () => ({ data: explaining }),
+    pause: async () => ({ data: explaining }), resume: async () => ({ data: explaining }),
+    submitMicroAssessment: async () => {
+      current = teachback
+      return { data: { accepted: true } }
+    },
+    submitTeachback: async () => {
+      current = completed
+      return { data: { accepted: true } }
+    },
+  })
+
+  await resource.loadCurrent('lesson:21')
+  await resource.loadPreview('lesson:21', 'knowledge-point:7')
+  await resource.start({ lessonRef: 'lesson:21', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion })
+  assert.deepEqual(decodeLearningRoundStartMicroAssessmentAction({
+    contract: 'coach-action.v1', code: 'start_micro_assessment', roundRef: 'learning-round:6', expectedRoundVersion: 2, phase: 'explanation',
+  }), {
+    contract: 'coach-action.v1', code: 'start_micro_assessment', roundRef: 'learning-round:6', expectedRoundVersion: 2, phase: 'explanation',
+  })
+  await resource.submitMicroAssessment(6, 2, assessment.selectionRef, ['正确', '正确', '正确'])
+  assert.equal(resource.state.value.round?.phase, 'teachback')
+  await resource.submitTeachback(6, 4, '我能解释这节课的重点。')
+  assert.equal(resource.state.value.round?.state, 'completed')
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /requestLearningRoundMicroAssessment/)
+  assert.match(teacher, /coachIntent:\s*'start_micro_assessment'/)
+  assert.match(teacher, /expectedRoundVersion:\s*current\.roundVersion/)
+  resource.dispose()
 })
 
 test('轮次命令失败或解码失败时清空旧预览和轮次，并以同一持久 key 重试未知结果', async () => {
