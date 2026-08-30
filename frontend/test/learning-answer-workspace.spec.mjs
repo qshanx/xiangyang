@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { decodeLearningAnswerWorkspace, decodeLearningAnswerWorkspaceLocator, LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, resolveLearningAnswerWorkspaceLocator, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
+import { decodeLearningAnswerWorkspace, decodeLearningAnswerWorkspaceLocator, decodeTargetedPracticeWorkspace, isTargetedChoiceType, LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, resolveLearningAnswerWorkspaceLocator, targetedPracticeAnswers, targetedPracticeSubmissionKey, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
 
 const option = (value) => `answer-option:${value.repeat(40)}`
 const blank = `answer-blank:${'d'.repeat(40)}`
@@ -59,11 +59,92 @@ test('规范工作台路由只接受服务端签发的 round locator，不回退
   assert.deepEqual(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7' }), {
     workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7',
   })
+  assert.deepEqual(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'targeted_practice', ownerRef: 'daily-task:7' }), {
+    workspaceKind: 'targeted_practice', ownerRef: 'daily-task:7',
+  })
+  assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'targeted_practice', ownerRef: 'learning-round:7' }), null)
+  assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'micro_assessment', ownerRef: 'daily-task:7' }), null)
   assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'targeted_practice', ownerRef: 'practice:7' }), null)
   assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'micro_assessment', ownerRef: '7' }), null)
   assert.equal(decodeLearningAnswerWorkspaceLocator({ workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7', lessonId: '7' }), null)
   const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
   assert.match(router, /path: 'answer-workspace\/:workspaceKind\/:ownerRef', name: 'StudentLearningAnswerWorkspace'/)
+})
+
+const targetedResponse = {
+  view: 'task_bound_targeted_practice',
+  taskRef: 'daily-task:72',
+  selectionRef: `question-selection:${'a'.repeat(40)}`,
+  sourceRevision: `targeted-practice.v1:${'b'.repeat(64)}`,
+  stage: 'first_five',
+  questions: [1, 2, 3, 4, 5].map(id => ({
+    questionRef: `question:${id}`,
+    type: 'choice',
+    stem: `第 ${id} 题`,
+    options: [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }],
+  })),
+}
+
+test('强化工作台只解码 task-bound 安全题面，并提交已有的单字符串答案', () => {
+  const workspace = decodeTargetedPracticeWorkspace(targetedResponse)
+  assert.equal(workspace.stage, 'first_five')
+  assert.deepEqual(targetedPracticeAnswers(workspace, {
+    'question:1': 'A', 'question:2': 'B', 'question:3': 'A', 'question:4': 'B', 'question:5': 'A',
+  }), [
+    { questionRef: 'question:1', answer: 'A' }, { questionRef: 'question:2', answer: 'B' }, { questionRef: 'question:3', answer: 'A' }, { questionRef: 'question:4', answer: 'B' }, { questionRef: 'question:5', answer: 'A' },
+  ])
+})
+
+test('强化提交键固定短且同时区分 task ref 与 source revision', () => {
+  const longest = {
+    locator: { workspaceKind: 'targeted_practice', ownerRef: 'daily-task:9007199254740991' },
+    sourceRevision: `targeted-practice.v1:${'b'.repeat(64)}`,
+  }
+  const key = targetedPracticeSubmissionKey(longest)
+
+  assert.ok(key.length <= 100)
+  assert.match(key, /^targeted-practice-v1:[a-f0-9]{16}$/)
+  assert.equal(targetedPracticeSubmissionKey(longest), key)
+  assert.notEqual(targetedPracticeSubmissionKey({ ...longest, locator: { ...longest.locator, ownerRef: 'daily-task:9007199254740990' } }), key)
+  assert.notEqual(targetedPracticeSubmissionKey({ ...longest, sourceRevision: `targeted-practice.v1:${'c'.repeat(64)}` }), key)
+})
+
+test('强化工作台保留后端合法题型，并仅为可安全序列化的单选题生成答案', () => {
+  const types = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank']
+  const workspace = decodeTargetedPracticeWorkspace({
+    ...targetedResponse,
+    questions: types.map((type, index) => ({
+      questionRef: `question:${index + 1}`,
+      type,
+      stem: `第 ${index + 1} 题`,
+      options: type === 'fill_blank' ? [] : [{ label: 'A', content: '甲' }, { label: 'B', content: '乙' }],
+    })),
+  })
+  assert.deepEqual(workspace.questions.map(question => question.type), types)
+  assert.equal(isTargetedChoiceType('choice'), true)
+  assert.equal(isTargetedChoiceType('single_choice'), true)
+  assert.equal(isTargetedChoiceType('true_false'), true)
+  assert.equal(isTargetedChoiceType('multiple_choice'), false)
+  assert.equal(isTargetedChoiceType('fill_blank'), false)
+  assert.throws(() => decodeTargetedPracticeWorkspace({
+    ...targetedResponse,
+    questions: [{ ...targetedResponse.questions[0], type: 'multiple_choice', options: [] }, ...targetedResponse.questions.slice(1)],
+  }))
+  assert.throws(() => targetedPracticeAnswers(workspace, {
+    'question:1': 'A', 'question:2': 'A', 'question:3': 'A', 'question:4': 'A', 'question:5': 'A',
+  }))
+})
+
+test('强化工作台严格限制阶段题数和公开字段，不猜测不支持题型的答案协议', () => {
+  assert.throws(() => decodeTargetedPracticeWorkspace({ ...targetedResponse, internal: true }))
+  assert.throws(() => decodeTargetedPracticeWorkspace({ ...targetedResponse, stage: 'awaiting_recheck' }))
+  assert.throws(() => decodeTargetedPracticeWorkspace({ ...targetedResponse, questions: targetedResponse.questions.slice(0, 4) }))
+  assert.throws(() => decodeTargetedPracticeWorkspace({ ...targetedResponse, questions: [{ ...targetedResponse.questions[0], correctAnswer: 'A' }, ...targetedResponse.questions.slice(1) ] }))
+  assert.throws(() => targetedPracticeAnswers(decodeTargetedPracticeWorkspace(targetedResponse), {
+    'question:1': 'A', 'question:2': 'B', 'question:3': 'A', 'question:4': 'B', 'question:5': 'C',
+  }))
+  const waiting = decodeTargetedPracticeWorkspace({ ...targetedResponse, stage: 'awaiting_recheck', questions: [] })
+  assert.deepEqual(targetedPracticeAnswers(waiting, {}), [])
 })
 
 test('规范工作台路由的畸形 params 不得借用旧 query locator', () => {

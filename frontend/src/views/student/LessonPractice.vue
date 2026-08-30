@@ -13,8 +13,68 @@
       </div>
     </section>
 
+    <template v-if="!loading && isTargetedPractice && targetedWorkspace && !workspaceUnavailable && !workspaceLoadFailed">
+      <template v-if="targetedWorkspace.stage === 'first_five' || targetedWorkspace.stage === 'last_three'">
+        <div class="practice-topbar">
+          <div class="topbar-stats">
+            <span class="ts-item total">{{ targetedWorkspace.questions.length }} 题</span>
+            <span class="ts-item done">✅ {{ targetedAnsweredCount }} 已完成</span>
+            <span class="ts-item pending">⏳ {{ targetedWorkspace.questions.length - targetedAnsweredCount }} 未完成</span>
+          </div>
+          <div class="topbar-progress">
+            <div class="tp-bar"><div class="tp-fill" :style="{ width: targetedProgressPercent + '%' }"></div></div>
+            <span class="tp-text">{{ targetedProgressPercent }}%</span>
+          </div>
+        </div>
+
+        <div class="question-list">
+          <div class="question-card" v-for="(q, i) in targetedWorkspace.questions" :key="q.questionRef">
+            <div class="q-number">第 {{ i + 1 }} 题 · {{ targetedTypeLabel(q.type) }}</div>
+            <div class="q-title">{{ q.stem }}</div>
+            <div v-if="isTargetedChoice(q)" class="q-options">
+              <label class="q-option" v-for="opt in q.options" :key="opt.label"
+                :class="{ selected: targetedAnswers[q.questionRef] === opt.label }"
+                @click="selectTargetedAnswer(q.questionRef, opt.label)">
+                <span class="opt-label">{{ opt.label }}</span>
+                <span>{{ opt.content }}</span>
+              </label>
+            </div>
+            <p v-else class="workspace-unsupported">当前客户端暂不支持此题型作答，请返回后更新学习端。</p>
+          </div>
+        </div>
+
+        <div class="bottom-bar">
+          <div class="bb-info">
+            <span>已完成 <strong>{{ targetedAnsweredCount }}</strong> / {{ targetedWorkspace.questions.length }} 题</span>
+            <span v-if="!targetedCanSubmit" class="bb-remain">还有 <strong>{{ targetedWorkspace.questions.length - targetedAnsweredCount }}</strong> 题未答</span>
+          </div>
+          <button class="bb-btn" :class="{ 'bb-btn-ready': targetedCanSubmit }" @click="submitTargetedPractice" :disabled="!targetedCanSubmit">
+            {{ targetedCanSubmit ? '提交答案' : ('提交答案（' + (targetedWorkspace.questions.length - targetedAnsweredCount) + '题未答）') }}
+          </button>
+        </div>
+      </template>
+
+      <section v-else-if="targetedWorkspace.stage === 'awaiting_recheck'" class="workspace-state" role="status">
+        <h2>强化复测已安排</h2>
+        <p>本轮练习已保存，复测开放后可从今日学习继续。</p>
+        <div class="workspace-actions"><button class="bb-btn bb-btn-ready" @click="goBack">返回自主学习</button></div>
+      </section>
+
+      <section v-else-if="targetedWorkspace.stage === 'completion_recovery'" class="workspace-state" role="status">
+        <h2>继续完成强化学习</h2>
+        <p>学习进度已保存，继续后将收口当前步骤。</p>
+        <div class="workspace-actions"><button class="bb-btn bb-btn-ready" @click="continueTargetedPractice">继续</button></div>
+      </section>
+
+      <section v-else-if="targetedWorkspace.stage === 'completed'" class="workspace-state" role="status">
+        <h2>强化学习已完成</h2>
+        <p>本次学习已记录完成。</p>
+        <div class="workspace-actions"><button class="bb-btn bb-btn-ready" @click="goBack">返回自主学习</button></div>
+      </section>
+    </template>
+
     <!-- 答题模式 -->
-    <template v-if="!loading && !submitted && !workspaceUnavailable && !workspaceLoadFailed">
+    <template v-if="!loading && !isTargetedPractice && !submitted && !workspaceUnavailable && !workspaceLoadFailed">
       <div class="practice-topbar">
         <div class="topbar-stats">
           <span class="ts-item total">{{ questions.length }} 题</span>
@@ -83,17 +143,29 @@
     </template>
 
     <!-- 结果模式 -->
-    <template v-if="!loading && submitted && safeWorkspace">
+    <template v-if="!loading && !isTargetedPractice && submitted && safeWorkspace">
       <div class="result-header"><h2>已提交微测</h2><p>本次答案已交由学习轮次处理，请返回学习路径继续下一步。</p></div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
-import { decodeLearningAnswerWorkspace, resolveLearningAnswerWorkspaceLocator, workspaceAnswers, workspaceSubmissionKey, type LearningAnswerWorkspace } from '@/modules/learning-answer-workspace'
+import {
+  decodeLearningAnswerWorkspace,
+  decodeTargetedPracticeWorkspace,
+  resolveLearningAnswerWorkspaceLocator,
+  targetedPracticeAnswers,
+  targetedPracticeSubmissionKey,
+  isTargetedChoiceType,
+  workspaceAnswers,
+  workspaceSubmissionKey,
+  type LearningAnswerWorkspace,
+  type LearningAnswerWorkspaceLocator,
+  type TargetedPracticeWorkspace,
+} from '@/modules/learning-answer-workspace'
 
 const route = useRoute()
 const router = useRouter()
@@ -113,11 +185,16 @@ const multiAnswers = ref<Record<number, string[]>>({}) // 多选的答案
 const fillAnswers = ref<Record<number, string>>({})    // 填空/输入框的答案
 const submitted = ref(false)
 const safeWorkspace = ref<LearningAnswerWorkspace | null>(null)
-const workspaceLocator = resolveLearningAnswerWorkspaceLocator({ routeName: route.name, params: route.params, query: route.query })
-const workspaceRoundRef = workspaceLocator?.ownerRef ?? null
-const workspaceKind = workspaceLocator?.workspaceKind ?? null
+const workspaceLocator = ref<LearningAnswerWorkspaceLocator | null>(null)
+const workspaceOwnerRef = computed(() => workspaceLocator.value?.ownerRef ?? null)
+const workspaceKind = computed(() => workspaceLocator.value?.workspaceKind ?? null)
+const isTargetedPractice = computed(() => workspaceKind.value === 'targeted_practice')
+const targetedWorkspace = ref<TargetedPracticeWorkspace | null>(null)
+const targetedAnswers = ref<Record<string, string>>({})
 const workspaceUnavailable = ref(false)
 const workspaceLoadFailed = ref(false)
+const activeQuestionIndex = ref(0)
+let workspaceLoadRun = 0
 
 function workspaceEndpointKind(kind: LearningAnswerWorkspace['workspaceKind']): string {
   return kind === 'variant_practice' ? 'variant-practice' : kind === 'spaced_retest' ? 'spaced-retest' : kind
@@ -156,27 +233,90 @@ function onFillInput(qid: number) {
 
 async function submitAnswers() {
   if (!canSubmit.value) return
+  const workspace = safeWorkspace.value
+  const locator = workspaceLocator.value
+  const run = workspaceLoadRun
   try {
-    if (!safeWorkspace.value || !workspaceRoundRef || !workspaceKind) {
+    if (!workspace || !locator || locator.workspaceKind === 'targeted_practice'
+      || workspace.workspaceKind !== locator.workspaceKind || workspace.locator.ownerRef !== locator.ownerRef) {
       workspaceUnavailable.value = true
       return
     }
     const values: Record<number, string | readonly string[]> = {}
-    for (const question of safeWorkspace.value.questions) {
+    for (const question of workspace.questions) {
       values[question.ordinal] = question.inputKind === 'multiple_choice'
         ? [...(multiAnswers.value[question.ordinal] || [])]
         : question.inputKind === 'fill_blank'
           ? (fillAnswers.value[question.ordinal] || '')
           : (answers.value[question.ordinal] || '')
     }
-    const endpointKind = workspaceEndpointKind(workspaceKind)
-    await request.post(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(workspaceRoundRef)}`, {
-      expectedRoundVersion: safeWorkspace.value.ownerVersion,
-      answers: workspaceAnswers(safeWorkspace.value, values),
-    }, { headers: { 'Idempotency-Key': workspaceSubmissionKey(safeWorkspace.value) } })
+    const endpointKind = workspaceEndpointKind(locator.workspaceKind)
+    await request.post(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(locator.ownerRef)}`, {
+      expectedRoundVersion: workspace.ownerVersion,
+      answers: workspaceAnswers(workspace, values),
+    }, { headers: { 'Idempotency-Key': workspaceSubmissionKey(workspace) } })
+    if (run !== workspaceLoadRun) return
     submitted.value = true
   } catch {
-    workspaceLoadFailed.value = true
+    if (run === workspaceLoadRun) workspaceLoadFailed.value = true
+  }
+}
+
+const targetedAnsweredCount = computed(() => targetedWorkspace.value?.questions.filter(question => Boolean(targetedAnswers.value[question.questionRef])).length ?? 0)
+const targetedCanSubmit = computed(() => {
+  const workspace = targetedWorkspace.value
+  return Boolean(workspace && (workspace.stage === 'first_five' || workspace.stage === 'last_three')
+    && workspace.questions.every(isTargetedChoice)
+    && targetedAnsweredCount.value === workspace.questions.length)
+})
+const targetedProgressPercent = computed(() => {
+  const total = targetedWorkspace.value?.questions.length ?? 0
+  return total ? Math.round(targetedAnsweredCount.value / total * 100) : 0
+})
+
+function selectTargetedAnswer(questionRef: string, answer: string) {
+  targetedAnswers.value = { ...targetedAnswers.value, [questionRef]: answer }
+}
+
+function isTargetedChoice(question: TargetedPracticeWorkspace['questions'][number]) {
+  return isTargetedChoiceType(question.type)
+}
+
+function targetedTypeLabel(type: string) {
+  if (type === 'multiple_choice') return '多选题'
+  if (type === 'fill_blank') return '填空题'
+  return type === 'true_false' ? '判断题' : isTargetedChoiceType(type) ? '单选题' : '暂不支持的题型'
+}
+
+async function submitTargetedPractice() {
+  const workspace = targetedWorkspace.value
+  const ownerRef = workspaceOwnerRef.value
+  const run = workspaceLoadRun
+  if (!workspace || !ownerRef || workspace.locator.ownerRef !== ownerRef || !targetedCanSubmit.value) return
+  try {
+    await request.post(`/student/learning-answer-workspaces/targeted-practice/${encodeURIComponent(ownerRef)}`, {
+      answers: targetedPracticeAnswers(workspace, targetedAnswers.value),
+    }, { headers: { 'Idempotency-Key': targetedPracticeSubmissionKey(workspace) } })
+    if (run !== workspaceLoadRun) return
+    await loadPractice()
+  } catch {
+    if (run === workspaceLoadRun) workspaceLoadFailed.value = true
+  }
+}
+
+async function continueTargetedPractice() {
+  const workspace = targetedWorkspace.value
+  const ownerRef = workspaceOwnerRef.value
+  const run = workspaceLoadRun
+  if (!workspace || !ownerRef || workspace.locator.ownerRef !== ownerRef || workspace.stage !== 'completion_recovery') return
+  try {
+    await request.post(`/student/learning-answer-workspaces/targeted-practice/${encodeURIComponent(ownerRef)}`, {
+      answers: [],
+    }, { headers: { 'Idempotency-Key': targetedPracticeSubmissionKey(workspace) } })
+    if (run !== workspaceLoadRun) return
+    await loadPractice()
+  } catch {
+    if (run === workspaceLoadRun) workspaceLoadFailed.value = true
   }
 }
 
@@ -185,35 +325,58 @@ function goBack() {
 }
 
 async function loadPractice() {
+  const run = ++workspaceLoadRun
+  const locator = workspaceLocator.value
+  resetWorkspaceState()
   loading.value = true
-  workspaceUnavailable.value = false
-  workspaceLoadFailed.value = false
   try {
-    if (workspaceRoundRef && workspaceKind) {
-      const endpointKind = workspaceEndpointKind(workspaceKind)
-      const response = await request.get(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(workspaceRoundRef)}`)
+    if (locator) {
+      if (locator.workspaceKind === 'targeted_practice') {
+        const response = await request.get(`/student/learning-answer-workspaces/targeted-practice/${encodeURIComponent(locator.ownerRef)}`)
+        const workspace = decodeTargetedPracticeWorkspace(response.data || response)
+        if (workspace.locator.ownerRef !== locator.ownerRef) throw new Error('workspace_owner_mismatch')
+        if (run !== workspaceLoadRun) return
+        targetedWorkspace.value = workspace
+        return
+      }
+      const endpointKind = workspaceEndpointKind(locator.workspaceKind)
+      const response = await request.get(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(locator.ownerRef)}`)
       const workspace = decodeLearningAnswerWorkspace(response.data || response)
-      if (workspace.workspaceKind !== workspaceKind) throw new Error('workspace_kind_mismatch')
+      if (workspace.workspaceKind !== locator.workspaceKind || workspace.locator.ownerRef !== locator.ownerRef) throw new Error('workspace_locator_mismatch')
+      if (run !== workspaceLoadRun) return
       safeWorkspace.value = workspace
       questions.value = workspace.questions.map(question => ({
         id: question.ordinal, type: question.inputKind, title: question.prompt,
         options: 'options' in question ? question.options : [],
         blank: 'blanks' in question ? { maxLength: question.blanks[0].maxLength } : null,
       }))
-      loading.value = false
       return
     }
+    if (run !== workspaceLoadRun) return
     workspaceUnavailable.value = true
-    loading.value = false
     return
   } catch {
+    if (run !== workspaceLoadRun) return
     workspaceLoadFailed.value = true
-    questions.value = []
+  } finally {
+    if (run === workspaceLoadRun) loading.value = false
   }
-  loading.value = false
 }
 
-const activeQuestionIndex = ref(0)
+function resetWorkspaceState() {
+  questions.value = []
+  answers.value = {}
+  multiAnswers.value = {}
+  fillAnswers.value = {}
+  submitted.value = false
+  safeWorkspace.value = null
+  targetedWorkspace.value = null
+  targetedAnswers.value = {}
+  workspaceUnavailable.value = false
+  workspaceLoadFailed.value = false
+  activeQuestionIndex.value = 0
+}
+
 const progressPercent = computed(() => questions.value.length > 0 ? Math.round(answeredCount.value / questions.value.length * 100) : 0)
 
 function scrollToQuestion(index: number) {
@@ -230,7 +393,10 @@ function scrollToQuestion(index: number) {
 }
 
 
-onMounted(() => { loadPractice() })
+watch(() => route.fullPath, () => {
+  workspaceLocator.value = resolveLearningAnswerWorkspaceLocator({ routeName: route.name, params: route.params, query: route.query })
+  void loadPractice()
+}, { immediate: true })
 </script>
 
 <style scoped>
