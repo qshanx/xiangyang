@@ -341,6 +341,7 @@ export class StudentController {
       latencyMs: message.latencyMs,
       sequence: message.sequence,
       createdAt: message.createdAt,
+      ...(message.answerRef ? { answerRef: message.answerRef } : {}),
     }
   }
 
@@ -526,7 +527,10 @@ export class StudentController {
           }
           const legacyResponse = readLegacyV1Response(event.outcome)
           const sources = legacyResponse?.sources || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
-          res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({ sources }) + '\n\n')
+          res.write((event.eventId === undefined ? '' : `id: ${event.eventId}\n`) + 'event: done\ndata: ' + JSON.stringify({
+            sources,
+            ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
+          }) + '\n\n')
           res.end()
           return
         }
@@ -557,6 +561,7 @@ export class StudentController {
           || event.outcome.answer.sources.map(source => this.toLegacyStreamSource(source))
         res.write('event: done\ndata: ' + JSON.stringify({
           sources,
+          ...(event.outcome.messages?.tutor.answerRef ? { answerRef: event.outcome.messages.tutor.answerRef } : {}),
           ...(event.outcome.goalSuggestion ? { goalSuggestion: event.outcome.goalSuggestion } : {}),
         }) + '\n\n')
         res.end()

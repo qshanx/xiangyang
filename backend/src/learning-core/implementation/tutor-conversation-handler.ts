@@ -82,6 +82,7 @@ type TutorConversationMessageRow = {
   latencyMs: number | null
   sequence: number
   createdAt: Date
+  tutorAnswerIdentity?: { publicId: string; availability: string; deletedAt: Date | null } | null
 }
 
 type TutorConversationModelRow = {
@@ -329,6 +330,7 @@ export class TutorConversationHandler {
       },
       orderBy: [{ sequence: 'asc' }, { id: 'asc' }],
       take: query.limit + 1,
+      include: { tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } } },
     })
     const page = rows.slice(0, query.limit)
     const last = page.at(-1)
@@ -577,7 +579,7 @@ export class TutorConversationHandler {
       || !this.optionalCount(row.inputTokens) || !this.optionalCount(row.outputTokens) || !this.optionalCount(row.latencyMs)) {
       throw new LearningCoreError('invalid_state', '会话消息状态无效')
     }
-    return {
+    const message = {
       messageRef: `student-v1-message:${row.id}`,
       role: row.role,
       content: row.content,
@@ -589,7 +591,19 @@ export class TutorConversationHandler {
       latencyMs: row.latencyMs,
       sequence: row.sequence,
       createdAt: row.createdAt.toISOString(),
+      ...(row.role === 'assistant' && this.readActiveAnswerRef(row.tutorAnswerIdentity)
+        ? { answerRef: this.readActiveAnswerRef(row.tutorAnswerIdentity)! }
+        : {}),
     }
+    return message
+  }
+
+  private readActiveAnswerRef(identity: { publicId: string; availability: string; deletedAt: Date | null } | null | undefined): string | null {
+    if (!identity || identity.availability !== 'active' || identity.deletedAt !== null
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identity.publicId)) {
+      return null
+    }
+    return `tutor-answer:${identity.publicId}`
   }
 
   private optionalCount(value: number | null): boolean {

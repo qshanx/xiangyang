@@ -273,9 +273,9 @@ V1 必须保留的特殊语义：
 | PATCH | `/sessions/:id` | `{ title? }` | 仅修改标题 |
 | DELETE | `/sessions/:id` | — | 单会话硬删，返回 `{ deleted: true }` |
 | DELETE | `/sessions` | — | 当前用户 V2 会话硬删，返回 `{ deleted }` |
-| GET | `/sessions/:id/messages` | — | 消息列表，每条可含 `feedback` |
-| POST | `/sessions/:id/messages` | `{ content, modelId? }` | 原子保存一问一答 |
-| POST | `/messages/:messageId/feedback` | 见下 | V2 兼容 Adapter 将路径数字转换为 `student-v2-message:<id>` 后交由 TutorQualityFeedback；owner 重验学生—AI 回答归属，并对同一用户/回答 upsert 私有问题、回答和来源快照 |
+| GET | `/sessions/:id/messages` | — | 消息列表；已持久化 assistant 消息额外含 opaque `answerRef`，每条仍可含 `feedback` |
+| POST | `/sessions/:id/messages` | `{ content, modelId? }` | 原子保存一问一答；assistant 消息额外返回 opaque `answerRef` |
+| POST | `/messages/:messageId/feedback` | 见下 | V2 兼容 Adapter 保留数字路径，但先在私有 answer identity owner 转成 `tutor-answer:<uuid>`；TutorQualityFeedback 只接受该引用、重验学生—AI 回答归属，并对同一用户/回答 upsert 私有问题、回答和来源快照 |
 | GET | `/knowledge-bases?subject=` | 必填学科 | 经权限、激活、解析、向量和可用文档筛选后的知识库 |
 | PATCH | `/sessions/:id/knowledge-base` | `{ knowledgeBaseId?: number \| null }` | 选择或取消单一知识库 |
 | POST | `/sessions/:id/query` | `{ content }` | 查询原始教材资料，不调用 LLM |

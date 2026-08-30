@@ -16,6 +16,10 @@ import {
   toLegacyContentChunks,
   toLegacyContentSources,
 } from './content-supply-compatibility'
+import {
+  TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT,
+  type TutorAnswerIdentityTransactionParticipant,
+} from '../learning-core/implementation/tutor-answer-identity-transaction-participant'
 
 class LearningEvidenceReplayRequired extends Error {}
 
@@ -34,6 +38,8 @@ export class StudentV2Service {
     private readonly embedder: EmbeddingService,
     private readonly chatGatewayRouting: ChatGatewayRouting = ChatGatewayRouting.disabled(),
     @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
+    @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
+    private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
   ) {}
 
   private hasConfiguredApiKey(model: { provider: string; encryptedApiKey: string }): boolean {
@@ -193,15 +199,21 @@ export class StudentV2Service {
   }
 
   async deleteSession(id: number, userId: number) {
-    const session = await this.prisma.chatSessionV2.findUnique({ where: { id } })
-    if (!session) throw new NotFoundException('新版对话不存在')
-    if (session.userId !== userId) throw new ForbiddenException('无权操作该对话')
-    await this.prisma.chatSessionV2.delete({ where: { id } })
+    await this.prisma.$transaction(async tx => {
+      const session = await tx.chatSessionV2.findUnique({ where: { id } })
+      if (!session) throw new NotFoundException('新版对话不存在')
+      if (session.userId !== userId) throw new ForbiddenException('无权操作该对话')
+      await tx.tutorAnswerIdentity.deleteMany({ where: { learnerId: userId, v2SessionId: id } })
+      await tx.chatSessionV2.delete({ where: { id } })
+    })
     return { deleted: true }
   }
 
   async clearAllSessions(userId: number) {
-    const result = await this.prisma.chatSessionV2.deleteMany({ where: { userId } })
+    const result = await this.prisma.$transaction(async tx => {
+      await tx.tutorAnswerIdentity.deleteMany({ where: { learnerId: userId, v2SessionId: { not: null } } })
+      return tx.chatSessionV2.deleteMany({ where: { userId } })
+    })
     return { deleted: result.count }
   }
 
@@ -912,6 +924,7 @@ export class StudentV2Service {
         sources: true,
         sequence: true,
         createdAt: true,
+        tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } },
         feedbacks: {
           where: { userId },
           take: 1,
@@ -926,8 +939,11 @@ export class StudentV2Service {
         },
       },
     })
-    return messages.map(({ feedbacks, ...message }) => ({
+    return messages.map(({ feedbacks, tutorAnswerIdentity, ...message }) => ({
       ...message,
+      ...(message.role === 'assistant' && this.readActiveAnswerRef(tutorAnswerIdentity)
+        ? { answerRef: this.readActiveAnswerRef(tutorAnswerIdentity)! }
+        : {}),
       feedback: feedbacks[0] || null,
     }))
   }
@@ -1106,6 +1122,11 @@ export class StudentV2Service {
             sequence: nextSeq + 1,
           },
         })
+        const answerIdentity = this.answerIdentityParticipant
+          ? await this.answerIdentityParticipant.recordV2(tx as any, {
+              learnerId: userId, sessionId, messageId: assistantMsg.id,
+            })
+          : undefined
         await tx.chatSessionV2.update({
           where: { id: sessionId },
           data: { totalMessages: { increment: 2 }, updatedAt: new Date() },
@@ -1154,7 +1175,7 @@ export class StudentV2Service {
           if (result.status !== 'recorded') throw new LearningEvidenceReplayRequired()
           evidenceRefs = [result.evidenceRef]
         }
-        return { userMsg, assistantMsg, evidenceRefs }
+        return { userMsg, assistantMsg, answerIdentity, evidenceRefs }
       })
     } catch (error) {
       if (!(error instanceof LearningEvidenceReplayRequired)
@@ -1171,7 +1192,7 @@ export class StudentV2Service {
       }
       return replay
     }
-    const { userMsg, assistantMsg, evidenceRefs } = transactionResult
+    const { userMsg, assistantMsg, answerIdentity, evidenceRefs } = transactionResult
 
     return {
       userMessage: { id: userMsg.id, sessionId: userMsg.sessionId, role: userMsg.role, content: userMsg.content, sequence: userMsg.sequence, createdAt: userMsg.createdAt },
@@ -1183,6 +1204,7 @@ export class StudentV2Service {
         sources: responseSources,
         sequence: assistantMsg.sequence,
         createdAt: assistantMsg.createdAt,
+        ...(answerIdentity ? { answerRef: answerIdentity.answerRef } : {}),
       },
       queryDetail, // 前端可据此判断是否真实查询
       evidenceRefs,
@@ -1217,6 +1239,7 @@ export class StudentV2Service {
     const messages = await this.prisma.chatMessageV2.findMany({
       where: { sessionId, id: { in: messageIds } },
       orderBy: { sequence: 'asc' },
+      include: { tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } } },
     })
     const userMsg = messages.find(message => message.role === 'user')
     const assistantMsg = messages.find(message => message.role === 'assistant')
@@ -1239,6 +1262,7 @@ export class StudentV2Service {
         sources: (assistantMsg.sources || []) as unknown as SourceCitation[],
         sequence: assistantMsg.sequence,
         createdAt: assistantMsg.createdAt,
+        ...(this.readActiveAnswerRef(assistantMsg.tutorAnswerIdentity) ? { answerRef: this.readActiveAnswerRef(assistantMsg.tutorAnswerIdentity)! } : {}),
       },
       queryDetail: retrieval
         ? {
@@ -1259,6 +1283,14 @@ export class StudentV2Service {
       modelId: dto.modelId ?? null,
       contentScope: dto.contentScope ?? null,
     })).digest('hex')
+  }
+
+  private readActiveAnswerRef(identity: { publicId: string; availability: string; deletedAt: Date | null } | null | undefined): string | null {
+    if (!identity || identity.availability !== 'active' || identity.deletedAt !== null
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identity.publicId)) {
+      return null
+    }
+    return `tutor-answer:${identity.publicId}`
   }
 
   private isPrismaUniqueConflict(error: unknown): boolean {

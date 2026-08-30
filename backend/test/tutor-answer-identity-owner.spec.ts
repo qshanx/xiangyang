@@ -1,10 +1,11 @@
 import * as assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from 'node:test'
 import { PrismaTutorAnswerIdentityOwner } from '../src/learning-core/adapters/prisma-tutor-answer-identity-owner'
 import {
   TutorAnswerIdentityOwner,
   type TrustedTutorAnswerIdentityEnsureCommand,
 } from '../src/learning-core/implementation/tutor-answer-identity-owner'
+import { TutorAnswerIdentityTransactionParticipant } from '../src/learning-core/implementation/tutor-answer-identity-transaction-participant'
 
 const trace = { requestId: 'request-1', correlationId: 'correlation-1' }
 const command = (overrides: Partial<TrustedTutorAnswerIdentityEnsureCommand> = {}): TrustedTutorAnswerIdentityEnsureCommand => ({
@@ -26,6 +27,45 @@ test('trusted V1 identity ensure revalidates provenance and replays one stable a
   assert.deepEqual(first, { answerRef: 'tutor-answer:11111111-1111-4111-8111-111111111111', identityVersion: 1 })
   assert.deepEqual(replay, first)
   assert.deepEqual(v2, { answerRef: 'tutor-answer:22222222-2222-4222-8222-222222222222', identityVersion: 1 })
+})
+
+test('canonical answer ref resolves to the same owned V2 assistant message', async () => {
+  const owner = new TutorAnswerIdentityOwner(new PrismaTutorAnswerIdentityOwner(new FakePrisma() as never))
+  const ensured = await owner.ensureV2(command({ sessionRef: 'student-v2:21', messageRef: 'student-v2-message:201' }))
+
+  const resolved = await owner.resolve({ learnerRef: 'student:1', answerRef: ensured.answerRef })
+
+  assert.deepEqual(resolved, {
+    publicId: '22222222-2222-4222-8222-222222222222', learnerId: 1,
+    origin: 'v2', sessionId: 21, messageId: 201, identityVersion: 1,
+  })
+})
+
+test('cross-learner canonical answer resolution is indistinguishable from a missing answer', async () => {
+  const owner = new TutorAnswerIdentityOwner(new PrismaTutorAnswerIdentityOwner(new FakePrisma() as never))
+  const ensured = await owner.ensureV2(command({ sessionRef: 'student-v2:21', messageRef: 'student-v2-message:201' }))
+
+  await assert.rejects(
+    owner.resolve({ learnerRef: 'student:2', answerRef: ensured.answerRef }),
+    (error: unknown) => (error as { code?: unknown }).code === 'not_found',
+  )
+})
+
+test('write participant creates a V1 identity through the caller transaction', async () => {
+  let createArgs: any = null
+  const participant = new TutorAnswerIdentityTransactionParticipant()
+
+  const outcome = await participant.recordV1({
+    tutorAnswerIdentity: {
+      create: async (args: any) => {
+        createArgs = args
+        return { publicId: '11111111-1111-4111-8111-111111111111', identityVersion: 1 }
+      },
+    },
+  }, { learnerId: 1, sessionId: 11, messageId: 101 })
+
+  assert.deepEqual(createArgs.data, { learnerId: 1, v1SessionId: 11, v1MessageId: 101 })
+  assert.deepEqual(outcome, { answerRef: 'tutor-answer:11111111-1111-4111-8111-111111111111', identityVersion: 1 })
 })
 
 test('trusted identity ensure fails closed for learner, session, and assistant-role drift', async () => {
@@ -63,7 +103,10 @@ class FakePrisma {
   readonly chatSessionV2 = { findUnique: async ({ where }: any) => this.sessionsV2.get(where.id) ?? null }
   readonly chatMessageV2 = { findUnique: async ({ where }: any) => this.messagesV2.get(where.id) ?? null }
   readonly tutorAnswerIdentity = {
-    findUnique: async ({ where }: any) => this.identities.get(where.v1MessageId ?? where.v2MessageId) ?? null,
+    findUnique: async ({ where }: any) => {
+      if (where.publicId) return [...this.identities.values()].find(row => row.publicId === where.publicId) ?? null
+      return this.identities.get(where.v1MessageId ?? where.v2MessageId) ?? null
+    },
     create: async ({ data }: any) => {
       const messageId = data.v1MessageId ?? data.v2MessageId
       if (this.identities.has(messageId)) throw Object.assign(new Error('unique'), { code: 'P2002' })
@@ -102,7 +145,7 @@ class P2002AbortsTransactionPrisma extends FakePrisma {
         },
       },
     }
-    return work(tx as this)
+    return work(tx as unknown as this)
   }
 }
 

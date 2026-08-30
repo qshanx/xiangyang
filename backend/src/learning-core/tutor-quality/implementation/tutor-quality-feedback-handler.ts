@@ -1,5 +1,6 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
+import { TutorAnswerIdentityOwner } from '../../implementation/tutor-answer-identity-owner'
 import type {
   SubmitTutorQualityFeedbackCommand,
   TutorQualityCategory,
@@ -21,17 +22,26 @@ export type TutorQualityFeedbackStore = {
 }
 
 export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
-  constructor(private readonly store: TutorQualityFeedbackStore) {}
+  constructor(
+    private readonly store: TutorQualityFeedbackStore,
+    private readonly answerIdentity: TutorAnswerIdentityOwner,
+  ) {}
 
   async submit(command: SubmitTutorQualityFeedbackCommand): Promise<TutorQualityFeedbackOutcome> {
     this.requireCommand(command)
     const learnerId = Number(command.actor.actorId.slice('student:'.length))
-    const answerId = Number(command.answerRef.slice('student-v2-message:'.length))
+    const answer = await this.answerIdentity.resolve({
+      learnerRef: command.actor.actorId,
+      answerRef: command.answerRef,
+    })
+    if (answer.origin !== 'v2') {
+      throw new LearningCoreError('invalid_state', '该 AI 回答暂不支持反馈')
+    }
     const isNegative = command.rating === 'NOT_HELPFUL'
     const category = isNegative ? command.category! : null
     const detail = isNegative ? command.detail?.trim() || null : null
     const correction = isNegative ? command.correction?.trim() || null : null
-    const outcome = await this.store.submit({ learnerId, answerId, rating: command.rating, category, detail, correction })
+    const outcome = await this.store.submit({ learnerId, answerId: answer.messageId, rating: command.rating, category, detail, correction })
     return { ...outcome, answerRef: command.answerRef }
   }
 
@@ -39,7 +49,7 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
     if (command.type !== 'submit_tutor_quality_feedback'
       || command.actor.role !== 'student'
       || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
-      || !isCanonicalNumericLearningRef(command.answerRef, 'student-v2-message')
+      || !isCanonicalTutorAnswerRef(command.answerRef)
       || !TUTOR_QUALITY_RATINGS.includes(command.rating)
       || !this.hasValidContext(command.context)) {
       throw new LearningCoreError('invalid_command', 'AI 回答反馈命令无效')
@@ -62,4 +72,9 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
   private hasOptionalText(value: unknown, maxLength: number): boolean {
     return value === undefined || (typeof value === 'string' && value.length <= maxLength)
   }
+}
+
+function isCanonicalTutorAnswerRef(value: unknown): value is string {
+  return typeof value === 'string'
+    && /^tutor-answer:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 }

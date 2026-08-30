@@ -217,6 +217,8 @@ export type TutorConversationMessagesProjection = {
     latencyMs: number | null
     sequence: number
     createdAt: string
+    /** Present only for persisted assistant replies. */
+    answerRef?: string
   }>
   nextCursor: string | null
 }
@@ -889,6 +891,8 @@ export type LearningMessage = {
   content: string
   sequence: number
   occurredAt: string
+  /** Present only for persisted assistant replies. */
+  answerRef?: string
 }
 
 export type LearningRetrievalSummary = {

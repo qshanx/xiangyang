@@ -6,6 +6,7 @@ import {
   type LearningStreamEvent,
   type LearningAttachment,
   type ContentScope,
+  type LearningMessage,
 } from '../../public/v1'
 import { validateAskCommand } from '../../implementation/validate-ask-command'
 import { attachLegacyV1Response } from '../http/v1-legacy-response'
@@ -94,6 +95,7 @@ type LegacyV2Message = {
   content: string
   sequence: number
   createdAt: Date | string
+  answerRef?: string
 }
 
 type LegacyV1Response = {
@@ -103,7 +105,7 @@ type LegacyV1Response = {
   evidenceCorrelationId?: string
   stateVersion?: number
   userMessage?: LegacyV2Message
-  assistantMessage?: LegacyV2Message & { sources?: LegacySource[] }
+  assistantMessage?: LegacyV2Message & { sources?: LegacySource[]; answerRef?: string }
   [key: string]: unknown
 }
 
@@ -168,7 +170,7 @@ export class LegacyTutorLearningUnit {
             }
           : {}),
       }
-      attachLegacyV1Response(normalized, answer)
+      attachLegacyV1Response(normalized, this.withLegacyAnswerRef(answer, normalized.messages?.tutor.answerRef))
       return normalized
     }
 
@@ -272,7 +274,10 @@ export class LegacyTutorLearningUnit {
               }
             : {}),
         }
-        attachLegacyV1Response(outcome, { content: event.content, sources: event.sources })
+        attachLegacyV1Response(outcome, this.withLegacyAnswerRef(
+          { content: event.content, sources: event.sources },
+          outcome.messages?.tutor.answerRef,
+        ))
         yield { type: 'completed', outcome }
       }
     } catch (error: unknown) {
@@ -362,7 +367,7 @@ export class LegacyTutorLearningUnit {
     }
   }
 
-  private toMessage(message: LegacyV2Message, adapter: 'student-v1' | 'student-v2') {
+  private toMessage(message: LegacyV2Message, adapter: 'student-v1' | 'student-v2'): LearningMessage {
     const messageRef = `${adapter}-message:${message.id}`
     const conversationRef = `${adapter}:${message.sessionId}`
     validateDependencyRef(messageRef, `${adapter}-message`, '学习问答返回了无效的消息引用')
@@ -374,6 +379,16 @@ export class LegacyTutorLearningUnit {
       content: message.content,
       sequence: message.sequence,
       occurredAt: new Date(message.createdAt).toISOString(),
+      ...(message.answerRef ? { answerRef: message.answerRef } : {}),
+    }
+  }
+
+  private withLegacyAnswerRef(response: LegacyV1Response, answerRef: string | undefined): LegacyV1Response {
+    if (!answerRef) return response
+    return {
+      ...response,
+      answerRef,
+      ...(response.assistantMessage ? { assistantMessage: { ...response.assistantMessage, answerRef } } : {}),
     }
   }
 

@@ -2,6 +2,8 @@ import { LearningCoreError } from '../public/v1/errors'
 import type {
   TutorAnswerIdentityEnsureInput,
   TutorAnswerIdentityEnsureResult,
+  TutorAnswerIdentityResolveInput,
+  TutorAnswerIdentityResolveResult,
   TutorAnswerIdentityStore,
 } from '../implementation/tutor-answer-identity-owner'
 
@@ -42,6 +44,61 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
       if ((error as { code?: unknown })?.code === 'P2002') {
         return this.recoverConcurrentWinner(input)
       }
+      throw new LearningCoreError('dependency_unavailable', 'AI 回答身份暂时不可用')
+    }
+  }
+
+  async resolve(input: TutorAnswerIdentityResolveInput): Promise<TutorAnswerIdentityResolveResult | null> {
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const row = await tx.tutorAnswerIdentity.findUnique({
+          where: { publicId: input.publicId },
+          select: identitySelect,
+        })
+        if (!row) return null
+        const provenance = this.readProvenance(row)
+        if (!provenance) return null
+        if (row.learnerId !== input.learnerId) return null
+        const resolved = {
+          origin: provenance.origin,
+          learnerId: row.learnerId,
+          sessionId: provenance.sessionId,
+          messageId: provenance.messageId,
+          occurredAt: new Date().toISOString(),
+          trace: { requestId: 'tutor-answer-resolve', correlationId: 'tutor-answer-resolve' },
+        } as TutorAnswerIdentityEnsureInput
+        await this.verifyProvenance(tx, resolved)
+        return this.requireMatching(row, resolved)
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', 'AI 回答身份暂时不可用')
+    }
+  }
+
+  async findV2(input: { learnerId: number; messageId: number }): Promise<TutorAnswerIdentityResolveResult | null> {
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const row = await tx.tutorAnswerIdentity.findUnique({
+          where: { v2MessageId: input.messageId },
+          select: identitySelect,
+        })
+        if (!row || row.learnerId !== input.learnerId) return null
+        const provenance = this.readProvenance(row)
+        if (!provenance || provenance.origin !== 'v2' || provenance.messageId !== input.messageId) return null
+        const resolved = {
+          origin: 'v2' as const,
+          learnerId: row.learnerId,
+          sessionId: provenance.sessionId,
+          messageId: provenance.messageId,
+          occurredAt: new Date().toISOString(),
+          trace: { requestId: 'tutor-answer-find-v2', correlationId: 'tutor-answer-find-v2' },
+        }
+        await this.verifyProvenance(tx, resolved)
+        return this.requireMatching(row, resolved)
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', 'AI 回答身份暂时不可用')
     }
   }
@@ -114,6 +171,16 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
       messageId: input.messageId,
       identityVersion: row.identityVersion,
     }
+  }
+
+  private readProvenance(row: IdentityRow): { origin: TutorAnswerIdentityEnsureInput['origin']; sessionId: number; messageId: number } | null {
+    if (row.v1SessionId !== null && row.v1MessageId !== null && row.v2SessionId === null && row.v2MessageId === null) {
+      return { origin: 'v1', sessionId: row.v1SessionId, messageId: row.v1MessageId }
+    }
+    if (row.v2SessionId !== null && row.v2MessageId !== null && row.v1SessionId === null && row.v1MessageId === null) {
+      return { origin: 'v2', sessionId: row.v2SessionId, messageId: row.v2MessageId }
+    }
+    return null
   }
 }
 

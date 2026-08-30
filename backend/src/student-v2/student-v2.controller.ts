@@ -2,8 +2,12 @@ import { Controller, Get, Post, Patch, Delete, Param, Body, ParseIntPipe, Req, Q
 import { randomUUID } from 'crypto'
 import { StudentV2Service } from './student-v2.service'
 import { CreateSessionV2Dto, UpdateSessionV2Dto, SendMessageV2Dto, SelectKnowledgeBaseV2Dto, QueryKnowledgeBaseV2Dto, SubmitMessageFeedbackV2Dto } from './dto/student-v2.dto'
-import { CONTENT_CATALOG, LEARNING_UNIT, LearningCoreError, TUTOR_QUALITY_FEEDBACK } from '../learning-core/public/v1'
-import type { ContentCatalog, LearningMessage, LearningSourceCitation, LearningUnit, TutorQualityFeedback } from '../learning-core/public/v1'
+import { CONTENT_CATALOG, LEARNING_UNIT, LearningCoreError } from '../learning-core/public/v1'
+import type { ContentCatalog, LearningMessage, LearningSourceCitation, LearningUnit } from '../learning-core/public/v1'
+import {
+  TUTOR_QUALITY_FEEDBACK_V2_COMPATIBILITY,
+  type TutorQualityFeedbackV2CompatibilityPort,
+} from '../learning-core/tutor-quality/adapters/tutor-quality-feedback-v2-compatibility'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { learningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 
@@ -17,7 +21,8 @@ export class StudentV2Controller {
     private readonly service: StudentV2Service,
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
     @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
-    @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
+    @Inject(TUTOR_QUALITY_FEEDBACK_V2_COMPATIBILITY)
+    private readonly tutorQualityFeedbackV2?: TutorQualityFeedbackV2CompatibilityPort,
   ) {}
 
   @Get('models')
@@ -140,6 +145,7 @@ export class StudentV2Controller {
       content: message.content,
       sequence: message.sequence,
       createdAt: message.occurredAt,
+      ...(message.answerRef ? { answerRef: message.answerRef } : {}),
     }
   }
 
@@ -180,12 +186,12 @@ export class StudentV2Controller {
   ) {
     this.assertLegacyRequest(req, query, 'record', dto)
     try {
-      if (!this.tutorQualityFeedback) throw new LearningCoreError('dependency_unavailable', 'AI 回答反馈服务暂不可用')
-      const outcome = await this.tutorQualityFeedback.submit({
+      if (!this.tutorQualityFeedbackV2) throw new LearningCoreError('dependency_unavailable', 'AI 回答反馈服务暂不可用')
+      const outcome = await this.tutorQualityFeedbackV2.submit({
         type: 'submit_tutor_quality_feedback',
         actor: { actorId: `student:${req.user.id}`, role: 'student' },
         context: learningCoreCommandHttpContext(req),
-        answerRef: `student-v2-message:${messageId}`,
+        messageRef: `student-v2-message:${messageId}`,
         rating: dto.rating,
         ...(dto.category ? { category: dto.category } : {}),
         ...(dto.detail !== undefined ? { detail: dto.detail } : {}),

@@ -27,6 +27,10 @@ import {
   toLegacyContentChunks,
   toLegacyContentSources,
 } from '../learning-core/adapters/legacy/content-supply-compatibility'
+import {
+  TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT,
+  type TutorAnswerIdentityTransactionParticipant,
+} from '../learning-core/implementation/tutor-answer-identity-transaction-participant'
 
 class LearningEvidenceReplayRequired extends Error {}
 
@@ -39,6 +43,7 @@ type StudentV1LearningUnitMessage = {
   content: string
   sequence: number
   createdAt: Date | string
+  answerRef?: string
 }
 
 type StudentV1SendMessageResponse = {
@@ -108,6 +113,8 @@ export class StudentService {
     @Inject(CONTENT_SUPPLY) private readonly contentSupply?: ContentSupply,
     private readonly chatSessions?: StudentChatSessionService,
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
+    @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
+    private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
   ) {}
 
   private async findGatewayStreamModel(modelId?: number): Promise<{
@@ -683,6 +690,11 @@ export class StudentService {
             sources: responseSources as any,
           },
         })
+        const answerIdentity = this.answerIdentityParticipant
+          ? await this.answerIdentityParticipant.recordV1(tx as any, {
+              learnerId: userId, sessionId, messageId: assistantMessage.id,
+            })
+          : undefined
         let evidenceRefs: string[] = []
         if (evidenceContext?.record) {
           const contentRefs = [...new Set(responseSources.flatMap(source => [
@@ -715,7 +727,11 @@ export class StudentService {
           if (result.status !== 'recorded') throw new LearningEvidenceReplayRequired()
           evidenceRefs = [result.evidenceRef]
         }
-        return { userMessage, assistantMessage, evidenceRefs }
+        return {
+          userMessage,
+          assistantMessage: { ...assistantMessage, ...(answerIdentity ? { answerRef: answerIdentity.answerRef } : {}) },
+          evidenceRefs,
+        }
       })
       return { kind: 'recorded', turn }
     } catch (error) {
@@ -768,6 +784,7 @@ export class StudentService {
     const messages = await this.prisma.chatMessage.findMany({
       where: { sessionId, id: { in: messageIds } },
       orderBy: { sequence: 'asc' },
+      include: { tutorAnswerIdentity: { select: { publicId: true, availability: true, deletedAt: true } } },
     })
     const userMessage = messages.find(message => message.role === 'user')
     const assistantMessage = messages.find(message => message.role === 'assistant')
@@ -775,6 +792,7 @@ export class StudentService {
     const normalizedAssistantMessage = {
       ...assistantMessage,
       sources: (assistantMessage.sources || []) as unknown as SourceCitation[],
+      ...(this.readActiveAnswerRef(assistantMessage.tutorAnswerIdentity) ? { answerRef: this.readActiveAnswerRef(assistantMessage.tutorAnswerIdentity)! } : {}),
     }
     const response: StudentV1SendMessageResponse = {
       role: 'assistant',
@@ -825,6 +843,14 @@ export class StudentService {
       taskRef: dto.taskRef || null,
       studentName: studentName || null,
     })).digest('hex')
+  }
+
+  private readActiveAnswerRef(identity: { publicId: string; availability: string; deletedAt: Date | null } | null | undefined): string | null {
+    if (!identity || identity.availability !== 'active' || identity.deletedAt !== null
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identity.publicId)) {
+      return null
+    }
+    return `tutor-answer:${identity.publicId}`
   }
 
   private readLearningUnitEvidenceMessageId(ref: string): number {

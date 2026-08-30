@@ -18,13 +18,24 @@ const feedbackCommand = (overrides: Partial<SubmitTutorQualityFeedbackCommand> =
     correlationId: 'feedback-1',
     occurredAt: '2026-08-30T00:00:00.000Z',
   },
-  answerRef: 'student-v2-message:22',
+  answerRef: 'tutor-answer:22222222-2222-4222-8222-222222222222',
   rating: 'NOT_HELPFUL' as const,
   category: 'SOURCE_WRONG' as const,
   detail: '链接打开后不是对应教材页',
   correction: '正确来源应为第 71 页“周长”小节。',
   ...overrides,
 })
+
+const answerIdentity = {
+  resolve: async () => ({
+    publicId: '22222222-2222-4222-8222-222222222222',
+    learnerId: 9,
+    origin: 'v2' as const,
+    sessionId: 7,
+    messageId: 22,
+    identityVersion: 1,
+  }),
+}
 
 test('学生可把自己的 AI 回答连同问题和来源快照提交到待审核 benchmark', async () => {
   let upsertArgs: any = null
@@ -56,7 +67,7 @@ test('学生可把自己的 AI 回答连同问题和来源快照提交到待审�
       },
     },
   }
-  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma))
+  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), answerIdentity as any)
 
   const result = await owner.submit(feedbackCommand())
 
@@ -81,7 +92,7 @@ test('学生可把自己的 AI 回答连同问题和来源快照提交到待审�
   assert.equal(upsertArgs.update.answerSnapshot, '周长是封闭图形一周的长度。[S1]')
   assert.deepEqual(result, {
     feedbackRef: 'tutor-quality-feedback:3',
-    answerRef: 'student-v2-message:22',
+    answerRef: 'tutor-answer:22222222-2222-4222-8222-222222222222',
     rating: 'NOT_HELPFUL',
     category: 'SOURCE_WRONG',
     detail: '链接打开后不是对应教材页',
@@ -109,7 +120,7 @@ test('不能提交其他用户的 AI 回答', async () => {
       upsert: async () => { writeCount++; return {} },
     },
   }
-  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma))
+  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), answerIdentity as any)
 
   await assert.rejects(
     () => owner.submit(feedbackCommand({ rating: 'HELPFUL', category: undefined, detail: undefined, correction: undefined })),
@@ -120,7 +131,7 @@ test('不能提交其他用户的 AI 回答', async () => {
 
 test('V2 兼容 Adapter 将核心反馈错误映射为稳定 HTTP 错误', async () => {
   const controller = new StudentV2Controller(
-    {} as any,
+    { getAnswerRef: async () => 'tutor-answer:22222222-2222-4222-8222-222222222222' } as any,
     {} as any,
     undefined,
     { submit: async () => { throw new LearningCoreError('invalid_command', 'AI 回答反馈命令无效') } },
@@ -161,7 +172,7 @@ test('满意反馈不进入待审核 benchmark', async () => {
       },
     },
   }
-  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma))
+  const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), answerIdentity as any)
 
   await owner.submit(feedbackCommand({ rating: 'HELPFUL', category: 'OTHER', detail: '不应保存', correction: undefined }))
 
@@ -187,6 +198,11 @@ test('重新加载会话时返回当前用户已提交的反馈', async () => {
           sources: [],
           sequence: 2,
           createdAt: new Date('2026-07-21T10:00:00.000Z'),
+          tutorAnswerIdentity: {
+            publicId: '22222222-2222-4222-8222-222222222222',
+            availability: 'active',
+            deletedAt: null,
+          },
           feedbacks: [{
             id: 3,
             rating: 'NOT_HELPFUL',
@@ -206,4 +222,23 @@ test('重新加载会话时返回当前用户已提交的反馈', async () => {
   assert.deepEqual(messageQuery.select.feedbacks.where, { userId: 9 })
   assert.equal(result[0].feedback.rating, 'NOT_HELPFUL')
   assert.equal('feedbacks' in result[0], false)
+  assert.equal(result[0].answerRef, 'tutor-answer:22222222-2222-4222-8222-222222222222')
+})
+
+test('V2 删除先在同一 transaction 清理 answer identities，再保留原会话删除结果', async () => {
+  const calls: string[] = []
+  const transaction: any = {
+    chatSessionV2: {
+      findUnique: async () => ({ id: 7, userId: 9 }),
+      delete: async () => { calls.push('session.delete') },
+      deleteMany: async () => ({ count: 2 }),
+    },
+    tutorAnswerIdentity: {
+      deleteMany: async (args: any) => { calls.push(JSON.stringify(args.where)) },
+    },
+  }
+  const service = new StudentV2Service({ $transaction: async (work: any) => work(transaction) } as any, {} as any, {} as any, {} as any, {} as any)
+
+  assert.deepEqual(await service.deleteSession(7, 9), { deleted: true })
+  assert.deepEqual(calls, ['{"learnerId":9,"v2SessionId":7}', 'session.delete'])
 })
