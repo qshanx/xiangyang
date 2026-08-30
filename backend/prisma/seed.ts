@@ -84,6 +84,7 @@ async function main() {
     { name: 'admin_super', displayName: '超级管理员', description: '超级管理员，拥有全部权限', isSystem: 1 },
     { name: 'admin_authorized', displayName: '授权管理员', description: '被授权的管理员，可维护指定资源', isSystem: 1 },
     { name: 'admin_regular', displayName: '普通管理员', description: '普通管理员，仅可查看统计', isSystem: 1 },
+    { name: 'admin_quality_reviewer', displayName: '质量审核员', description: '仅可复核学生提交的 AI 回答质量反馈', isSystem: 1 },
   ]
   for (const r of roles) {
     await prisma.role.upsert({
@@ -128,6 +129,7 @@ async function main() {
       })
     }
   }
+  permissions.push({ code: 'tutor_feedback:review', name: 'AI 回答反馈-质量复核', module: 'tutor_feedback', moduleName: 'AI 回答反馈', action: 'review' })
   for (const p of permissions) {
     await prisma.permission.upsert({
       where: { code: p.code },
@@ -142,7 +144,7 @@ async function main() {
   // ═══════════════════════════════════════════════════════════════
   const superRole = await prisma.role.findUnique({ where: { name: 'admin_super' } })
   if (superRole) {
-    for (const p of permissions) {
+    for (const p of permissions.filter(permission => permission.code !== 'tutor_feedback:review')) {
       const perm = await prisma.permission.findUnique({ where: { code: p.code } })
       if (perm) {
         await prisma.rolePermission.upsert({
@@ -153,7 +155,15 @@ async function main() {
       }
     }
   }
-  console.log(`✅ 超级管理员权限关联：${permissions.length} 条`)
+  console.log(`✅ 超级管理员权限关联：${permissions.length - 1} 条`)
+
+  const qualityReviewerRole = await prisma.role.findUnique({ where: { name: 'admin_quality_reviewer' } })
+  const tutorFeedbackReviewPermission = await prisma.permission.findUnique({ where: { code: 'tutor_feedback:review' } })
+  if (!qualityReviewerRole || !tutorFeedbackReviewPermission) throw new Error('tutor_feedback_review_permission_seed_missing')
+  await prisma.rolePermission.upsert({
+    where: { roleId_permissionId: { roleId: qualityReviewerRole.id, permissionId: tutorFeedbackReviewPermission.id } },
+    update: {}, create: { roleId: qualityReviewerRole.id, permissionId: tutorFeedbackReviewPermission.id },
+  })
 
   // 教师题目草稿仍会在 owner 内重验当前课程范围；这里只授予其最小创建能力。
   const teacherRole = await prisma.role.findUnique({ where: { name: 'teacher' } })

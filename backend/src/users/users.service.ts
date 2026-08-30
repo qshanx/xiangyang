@@ -15,7 +15,7 @@ const ROLE_CATEGORY_MAP: Record<string, string[]> = {
   student: ['student'],
   parent: ['parent'],
   teacher: ['teacher'],
-  admin: ['admin_super', 'admin_authorized', 'admin_regular'],
+  admin: ['admin_super', 'admin_authorized', 'admin_regular', 'admin_quality_reviewer'],
 }
 
 /// 根据用户 ID 获取其角色类别

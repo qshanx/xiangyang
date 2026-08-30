@@ -40,6 +40,60 @@ export type TutorQualityFeedbackOutcome = {
   updatedAt: string
 }
 
+export type TutorQualityReviewActor = {
+  actorId: string
+  role: 'admin'
+}
+
+export type PendingTutorQualityFeedback = {
+  feedbackRef: string
+  revisionRef: string
+  category: TutorQualityCategory
+  detail: string | null
+  correction: string | null
+  questionSnapshot: string
+  answerSnapshot: string
+  sourcesSnapshot: unknown[]
+  hasAttachment: boolean
+  questionTruncated: boolean
+  answerTruncated: boolean
+  sourcesTruncated: boolean
+  submittedAt: string
+  stateVersion: number
+}
+
+export type ListPendingTutorQualityFeedbackQuery = {
+  type: 'list_pending_tutor_quality_feedback'
+  actor: TutorQualityReviewActor
+  context: CommandContext
+  limit?: number
+}
+
+export type PendingTutorQualityFeedbackQuery = ListPendingTutorQualityFeedbackQuery & {
+  feedbackRef: string
+}
+
+export type ReviewTutorQualityFeedbackCommand = {
+  type: 'review_tutor_quality_feedback'
+  actor: TutorQualityReviewActor
+  context: CommandContext
+  feedbackRef: string
+  revisionRef: string
+  decision: 'accepted' | 'dismissed'
+  expectedStateVersion: number
+}
+
+export type TutorQualityFeedbackReviewOutcome = {
+  feedbackRef: string
+  revisionRef: string
+  reviewStatus: 'ACCEPTED' | 'DISMISSED'
+  stateVersion: number
+  reviewedAt: string
+}
+
 export interface TutorQualityFeedback {
   submit(command: SubmitTutorQualityFeedbackCommand): Promise<TutorQualityFeedbackOutcome>
+  listPending(query: ListPendingTutorQualityFeedbackQuery): Promise<PendingTutorQualityFeedback[]>
+  getPending(query: PendingTutorQualityFeedbackQuery): Promise<PendingTutorQualityFeedback>
+  review(command: ReviewTutorQualityFeedbackCommand): Promise<TutorQualityFeedbackReviewOutcome>
 }

@@ -7,6 +7,11 @@ import type {
   TutorQualityFeedback,
   TutorQualityFeedbackOutcome,
   TutorQualityRating,
+  ListPendingTutorQualityFeedbackQuery,
+  PendingTutorQualityFeedbackQuery,
+  PendingTutorQualityFeedback,
+  ReviewTutorQualityFeedbackCommand,
+  TutorQualityFeedbackReviewOutcome,
 } from '../public/v1/tutor-quality-feedback.interface'
 import { TUTOR_QUALITY_CATEGORIES, TUTOR_QUALITY_RATINGS } from '../public/v1/tutor-quality-feedback.interface'
 
@@ -21,6 +26,9 @@ export type TutorQualityFeedbackStore = {
     detail: string | null
     correction: string | null
   }): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>>
+  listPending(input: { reviewerId: number; requestId: string; limit: number }): Promise<PendingTutorQualityFeedback[]>
+  getPending(input: { reviewerId: number; requestId: string; feedbackRef: string }): Promise<PendingTutorQualityFeedback>
+  review(input: { reviewerId: number; requestId: string; feedbackRef: string; revisionRef: string; decision: 'accepted' | 'dismissed'; expectedStateVersion: number }): Promise<TutorQualityFeedbackReviewOutcome>
 }
 
 export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
@@ -51,6 +59,37 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
       correction,
     })
     return { ...outcome, answerRef: command.answerRef }
+  }
+
+  async listPending(query: ListPendingTutorQualityFeedbackQuery): Promise<PendingTutorQualityFeedback[]> {
+    const reviewerId = this.requireReviewActor(query)
+    const limit = query.limit === undefined ? 20 : query.limit
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new LearningCoreError('invalid_command', '质量复核读取参数无效')
+    return this.store.listPending({ reviewerId, requestId: query.context.requestId, limit })
+  }
+
+  async getPending(query: PendingTutorQualityFeedbackQuery): Promise<PendingTutorQualityFeedback> {
+    const reviewerId = this.requireReviewActor(query)
+    if (!isCanonicalFeedbackRef(query.feedbackRef)) throw new LearningCoreError('invalid_command', '质量复核读取参数无效')
+    return this.store.getPending({ reviewerId, requestId: query.context.requestId, feedbackRef: query.feedbackRef })
+  }
+
+  async review(command: ReviewTutorQualityFeedbackCommand): Promise<TutorQualityFeedbackReviewOutcome> {
+    const reviewerId = this.requireReviewActor(command)
+    if (!isCanonicalFeedbackRef(command.feedbackRef) || !isCanonicalRevisionRef(command.revisionRef)
+      || !['accepted', 'dismissed'].includes(command.decision)
+      || !Number.isSafeInteger(command.expectedStateVersion) || command.expectedStateVersion < 1) {
+      throw new LearningCoreError('invalid_command', '质量复核决定无效')
+    }
+    return this.store.review({ reviewerId, requestId: command.context.requestId, feedbackRef: command.feedbackRef, revisionRef: command.revisionRef, decision: command.decision, expectedStateVersion: command.expectedStateVersion })
+  }
+
+  private requireReviewActor(command: ListPendingTutorQualityFeedbackQuery | ReviewTutorQualityFeedbackCommand): number {
+    if ((command.type !== 'list_pending_tutor_quality_feedback' && command.type !== 'review_tutor_quality_feedback')
+      || command.actor?.role !== 'admin' || !isCanonicalNumericLearningRef(command.actor.actorId, 'user') || !this.hasValidContext(command.context)) {
+      throw new LearningCoreError('invalid_command', '质量复核命令无效')
+    }
+    return Number(command.actor.actorId.slice('user:'.length))
   }
 
   private requireCommand(command: SubmitTutorQualityFeedbackCommand): void {
@@ -86,3 +125,6 @@ function isCanonicalTutorAnswerRef(value: unknown): value is string {
   return typeof value === 'string'
     && /^tutor-answer:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 }
+
+function isCanonicalFeedbackRef(value: unknown): value is string { return typeof value === 'string' && /^tutor-quality-feedback:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }
+function isCanonicalRevisionRef(value: unknown): value is string { return typeof value === 'string' && /^tutor-quality-feedback-revision:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }

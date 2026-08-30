@@ -41,6 +41,7 @@
       <div class="action-bar">
         <el-button type="primary" @click="openCreate">+ 新建知识库</el-button>
         <el-button @click="handleReorder">🔄 一键排序</el-button>
+        <el-button @click="$router.push('/teacher/tutor-feedback')">AI 回答质量复核</el-button>
       </div>
       <el-card>
         <el-table :data="list" v-loading="loading" border stripe style="width:100%" >
