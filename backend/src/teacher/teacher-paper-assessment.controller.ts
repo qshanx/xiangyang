@@ -28,11 +28,12 @@ export class TeacherPaperAssessmentController {
    * grant and stage bytes for this use case. The new scope seam is internal.
    */
   @Post('students/:studentId/lessons/:lessonId/paper-assessments') @UseGuards(TeacherPaperUploadGuard) @UseInterceptors(FileInterceptor('file', paperAssessmentUploadOptions))
-  async upload(@Param('studentId', ParseIntPipe) studentId: number, @Param('lessonId', ParseIntPipe) lessonId: number, @UploadedFile() file: Express.Multer.File, @Req() req: any) {
+  async upload(@Param('studentId', ParseIntPipe) studentId: number, @Param('lessonId', ParseIntPipe) lessonId: number, @UploadedFile() file: Express.Multer.File, @Body() body: unknown, @Req() req: any) {
     try {
       this.requireTeacher(req)
       if (!file) throw new BadRequestException('仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 试卷')
-      return await this.learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, learnerRef: `student:${studentId}`, context: learningCoreCommandHttpContext(req), unitRef: `lesson:${lessonId}`, upload: { storageKey: file.filename, fileName: file.originalname, mimeType: file.mimetype, contentHash: await paperAssessmentContentHash(file) }, source: 'teacher_collected_upload' })
+      const teacherScope = this.teacherScope(body)
+      return await this.learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, learnerRef: `student:${studentId}`, context: learningCoreCommandHttpContext(req), unitRef: `lesson:${lessonId}`, upload: { storageKey: file.filename, fileName: file.originalname, mimeType: file.mimetype, contentHash: await paperAssessmentContentHash(file) }, source: 'teacher_collected_upload', ...(teacherScope ? { teacherScope } : {}) })
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
@@ -166,6 +167,20 @@ export class TeacherPaperAssessmentController {
       throw new LearningCoreError('forbidden', '仅当前教师身份可代收或确认试卷')
     }
     return { actorId: `teacher:${req.user.id}`, role: 'teacher' }
+  }
+
+  /** New UI supplies the class scope; a missing body remains legacy compatibility only. */
+  private teacherScope(body: unknown): { classRef: `class:${number}` } | undefined {
+    if (body === undefined || body === null || (typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0)) return undefined
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LearningCoreError('invalid_command', '教师试卷班级范围无效')
+    const value = body as Record<string, unknown>
+    if (Object.keys(value).length !== 1 || !Object.prototype.hasOwnProperty.call(value, 'classId')
+      || !(typeof value.classId === 'string' || typeof value.classId === 'number') || !/^[1-9]\d*$/.test(String(value.classId))) {
+      throw new LearningCoreError('invalid_command', '教师试卷班级范围无效')
+    }
+    const id = Number(value.classId)
+    if (!Number.isSafeInteger(id)) throw new LearningCoreError('invalid_command', '教师试卷班级范围无效')
+    return { classRef: `class:${id}` }
   }
 
   private reviewedWholePaperAttemptRef(value: unknown): `reviewed-whole-paper:${string}` {

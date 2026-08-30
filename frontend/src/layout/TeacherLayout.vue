@@ -15,6 +15,9 @@
           <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/tasks') }" @click="goTo('/teacher/tasks')">
             <span class="nav-icon">✅</span><span class="nav-label">班级任务</span>
           </a>
+          <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/paper-assessments') }" @click="goTo('/teacher/paper-assessments')">
+            <span class="nav-icon">📝</span><span class="nav-label">试卷代收</span>
+          </a>
           <a class="nav-item" :class="{ 'router-link-active': isActive('/teacher/collaboration-reminders') }" @click="goTo('/teacher/collaboration-reminders')">
             <span class="nav-icon">🤝</span><span class="nav-label">学习协作</span>
           </a>

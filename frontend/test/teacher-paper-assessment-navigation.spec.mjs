@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+const source = relative => readFileSync(new URL(relative, import.meta.url), 'utf8')
+
+test('教师试卷代收页只使用 opaque candidate/suggestion refs，并进入教学工作区导航', () => {
+  const api = source('../src/api/teacher-paper-assessment.ts')
+  const page = source('../src/views/teacher/PaperAssessments.vue')
+  const router = source('../src/router/index.ts')
+  const layout = source('../src/layout/TeacherLayout.vue')
+  assert.match(router, /TeacherPaperAssessments/)
+  assert.match(layout, /试卷代收/)
+  assert.match(api, /reviewed-selection/)
+  assert.match(api, /reviewed-confirm/)
+  assert.doesNotMatch(api, /questionId|correctAnswer|storageKey|path/)
+  assert.match(page, /一份试卷中的 3 道题/)
+  assert.match(page, /固定 3 题/)
+})

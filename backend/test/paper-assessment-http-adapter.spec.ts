@@ -96,6 +96,17 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
   assert.deepEqual(confirmation, { attemptRef: 'paper-assessment:11', state: 'confirmed', nextAction: 'view_learning_insight' })
   assert.equal(JSON.stringify(confirmation).match(/score|assessment|question|answer|wrong|evidence|operator|confirmedBy/i), null)
   assert.equal(JSON.stringify(received).match(/question(Id|Ref)|correctAnswer/), null)
+  await controller.upload(8, 41, { filename: 'teacher-paper.png', originalname: '试卷.png', mimetype: 'image/png', buffer: Buffer.from('paper') } as any, { classId: '3' }, teacherRequest)
+  assert.deepEqual(received[4], {
+    type: 'prepare_paper_assessment', actor: { actorId: 'teacher:7', role: 'teacher' }, learnerRef: 'student:8', unitRef: 'lesson:41',
+    upload: { storageKey: 'teacher-paper.png', fileName: '试卷.png', mimeType: 'image/png', contentHash: '382635c9325bf3273d195ff1b8a44e5b11afd7d97addeb8863ea35feb98c1a07' },
+    source: 'teacher_collected_upload', teacherScope: { classRef: 'class:3' },
+    context: { requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received[4].context.occurredAt },
+  })
+  await assert.rejects(
+    () => controller.upload(8, 41, { filename: 'teacher-paper.png', originalname: '试卷.png', mimetype: 'image/png', buffer: Buffer.from('paper') } as any, { classId: '03' }, teacherRequest),
+    { message: '教师试卷班级范围无效' },
+  )
   await assert.rejects(() => controller.confirmReviewed(11, { user: { id: 7, roles: ['teacher'], activeRole: 'student' }, headers: {} }, { setHeader() {} }), { message: '仅当前教师身份可代收或确认试卷' })
 })
 
