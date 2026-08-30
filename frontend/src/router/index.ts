@@ -71,6 +71,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'wrong-book', name: 'StudentWrongBook', component: () => import('@/views/student/WrongBook.vue'), meta: { title: '错题本' } },
       { path: 'report', name: 'StudentReport', component: () => import('@/views/student/Report.vue'), meta: { title: '成长档案' } },
       { path: 'attention-center', name: 'StudentAttentionCenter', component: () => import('@/views/student/Notifications.vue'), meta: { title: '待回应' } },
+      { path: 'collaboration-reminders', name: 'StudentCollaborationReminders', component: () => import('@/views/student/CollaborationReminders.vue'), meta: { title: '协作提醒' } },
       { path: 'profile', name: 'StudentProfile', component: () => import('@/views/student/Profile.vue'), meta: { title: '个人中心' } },
       // 学习统计（待开发）
       { path: 'study-records', name: 'StudentStudyRecords', component: () => import('@/views/student/StudyRecords.vue'), meta: { title: '学习记录' } },
@@ -90,6 +91,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'report', name: 'ParentReport', component: () => import('@/views/parent/Report.vue'), meta: { title: '学习报告' } },
       { path: 'wrong-book', name: 'ParentWrongBook', component: () => import('@/views/parent/WrongBook.vue'), meta: { title: '错题概览' } },
       { path: 'notifications', name: 'ParentNotifications', component: () => import('@/views/parent/Notifications.vue'), meta: { title: '通知中心' } },
+      { path: 'collaboration-reminders', name: 'ParentCollaborationReminders', component: () => import('@/views/parent/CollaborationReminders.vue'), meta: { title: '学习协作提醒' } },
       { path: 'profile', name: 'ParentProfile', component: () => import('@/views/parent/Profile.vue'), meta: { title: '个人中心' } },
     ],
   },
@@ -118,6 +120,7 @@ const routes: RouteRecordRaw[] = [
       // 教学管理
       { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生名册', workspace: 'teaching' } },
       { path: 'tasks', name: 'TeacherTasks', component: () => import('@/views/teacher/Tasks.vue'), meta: { title: '班级任务', workspace: 'teaching' } },
+      { path: 'collaboration-reminders', name: 'TeacherCollaborationReminders', component: () => import('@/views/teacher/CollaborationReminders.vue'), meta: { title: '学习协作提醒', workspace: 'teaching' } },
       { path: 'tasks/:publicationId', name: 'TeacherTaskRecovery', component: () => import('@/views/teacher/TaskRecovery.vue'), meta: { title: '任务回收', workspace: 'teaching' } },
       { path: 'reviews', name: 'TeacherReviews', component: () => import('@/views/teacher/Reviews.vue'), meta: { title: '教学复盘', workspace: 'teaching' } },
       { path: 'reviews/:reviewId', name: 'TeacherReviewDetail', component: () => import('@/views/teacher/ReviewDetail.vue'), meta: { title: '复盘详情', workspace: 'teaching' } },

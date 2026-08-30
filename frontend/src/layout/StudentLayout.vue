@@ -38,6 +38,10 @@
           <span class="nav-icon">🔔</span>
           <span class="nav-label">待回应</span>
         </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/collaboration-reminders') }" @click="goTo('/student/collaboration-reminders')">
+          <span class="nav-icon">🤝</span>
+          <span class="nav-label">协作提醒</span>
+        </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/profile') }" @click="goTo('/student/profile')">
           <span class="nav-icon">👤</span>
           <span class="nav-label">个人中心</span>
