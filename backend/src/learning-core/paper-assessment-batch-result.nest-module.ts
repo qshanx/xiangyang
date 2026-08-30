@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 import { LearningAccessNestModule } from './access/learning-access.nest-module'
 import { LEARNING_ACCESS, type LearningAccess } from './access/public/v1'
 import { PrismaPaperAssessmentBatchFinalizedOutcomeSource } from './adapters/prisma/prisma-paper-assessment-batch-finalized-outcome-source'
+import { PrismaPaperAssessmentBatchResultSnapshotSource } from './adapters/prisma/prisma-paper-assessment-batch-result-snapshot-source'
 import { ContentSupplyNestModule } from './content/content-supply.nest-module'
 import { CONTENT_CATALOG, type ContentCatalog } from './content/public/v1'
 import { PaperAssessmentBatchResultAccess } from './implementation/paper-assessment-batch-result-access'
@@ -20,6 +21,11 @@ import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-mo
       inject: ['PRISMA'],
     },
     {
+      provide: PrismaPaperAssessmentBatchResultSnapshotSource,
+      useFactory: (prisma: PrismaClient) => new PrismaPaperAssessmentBatchResultSnapshotSource(prisma as any),
+      inject: ['PRISMA'],
+    },
+    {
       provide: PaperAssessmentBatchResultAccess,
       useFactory: (access: LearningAccess, content: ContentCatalog) => new PaperAssessmentBatchResultAccess(access, content),
       inject: [LEARNING_ACCESS, CONTENT_CATALOG],
@@ -34,6 +40,6 @@ import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-mo
       inject: [PaperAssessmentBatchHandler, PrismaPaperAssessmentBatchFinalizedOutcomeSource, PaperAssessmentBatchResultAccess],
     },
   ],
-  exports: [PaperAssessmentBatchResultReader],
+  exports: [PaperAssessmentBatchResultReader, PrismaPaperAssessmentBatchResultSnapshotSource],
 })
 export class PaperAssessmentBatchResultNestModule {}
