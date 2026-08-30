@@ -67,7 +67,7 @@ export class WholePaperKnowledgePointObservationReducer {
       || !isSafeWholePaperQuestionSnapshotIdentity(value.snapshot)
       || !Array.isArray(value.kpRefs) || new Set(value.kpRefs).size !== value.kpRefs.length
       || !value.kpRefs.every(kpRef => this.isKpRef(kpRef))
-      || !Number.isSafeInteger(value.learnerOrdinal) || value.learnerOrdinal < 1
+      || typeof value.learnerOrdinal !== 'number' || !Number.isSafeInteger(value.learnerOrdinal) || value.learnerOrdinal < 1
       || typeof value.followUp !== 'boolean' || typeof value.lostPoint !== 'boolean') this.invalid()
   }
 

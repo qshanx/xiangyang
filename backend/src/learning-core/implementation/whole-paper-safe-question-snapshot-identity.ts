@@ -10,7 +10,7 @@ export function isSafeWholePaperQuestionSnapshotIdentity(value: unknown): value 
   if (!isRecord(value) || !hasOnly(value, ['questionRef', 'snapshotRef', 'snapshotVersion', 'contentHash'])
     || typeof value.questionRef !== 'string' || !/^question:[1-9]\d*$/.test(value.questionRef)
     || typeof value.snapshotRef !== 'string' || !/^question-snapshot:[1-9]\d*:[1-9]\d*$/.test(value.snapshotRef)
-    || !Number.isSafeInteger(value.snapshotVersion) || value.snapshotVersion < 1
+    || typeof value.snapshotVersion !== 'number' || !Number.isSafeInteger(value.snapshotVersion) || value.snapshotVersion < 1
     || typeof value.contentHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.contentHash)) return false
   const questionId = Number(value.questionRef.split(':')[1])
   const snapshotQuestionId = Number(value.snapshotRef.split(':')[1])
