@@ -63,8 +63,9 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     const inputHash = this.inputHash(request)
     const existing = await this.findExisting(request)
     if (existing) {
+      const lifecycleFence = await this.readLifecycleFence(request)
       const replay = await this.replay(request, inputHash, existing)
-      await this.recordLifecycle(request, replay, await this.readLifecycleFence(request))
+      await this.recordLifecycle(request, replay, lifecycleFence, true)
       return replay
     }
     const lifecycleFence = await this.readLifecycleFence(request)
@@ -152,8 +153,9 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
       if (error instanceof ReplayCorrection || (error as { code?: string }).code === 'P2002') {
         const replay = await this.findExisting(request)
         if (replay) {
+          const lifecycleFence = await this.readLifecycleFence(request)
           const outcome = await this.replay(request, inputHash, replay)
-          await this.recordLifecycle(request, outcome, await this.readLifecycleFence(request))
+          await this.recordLifecycle(request, outcome, lifecycleFence, true)
           return outcome
         }
       }
@@ -166,10 +168,11 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     request: CorrectionAttemptRequest,
     outcome: CorrectionAttemptResult,
     fence?: Awaited<ReturnType<WrongQuestionLifecycleWriter['read']>>,
+    replayReceipt = false,
   ): Promise<void> {
     if (!this.lifecycle || !fence) return
     const current = fence
-    await this.lifecycle.recordCorrection({
+    const result = {
       learnerRef: request.learnerRef,
       wrongQuestionRef: request.wrongQuestionRef,
       expectedSourceVersion: current.sourceVersion,
@@ -185,7 +188,12 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
         correctionIdempotencyKey: request.context.idempotencyKey,
       })).digest('hex'),
       occurredAt: request.context.occurredAt,
-    })
+    }
+    if (replayReceipt) {
+      await this.lifecycle.recordCorrection(result, { replayReceipt: true })
+      return
+    }
+    await this.lifecycle.recordCorrection(result)
   }
 
   private async readLifecycleFence(request: CorrectionAttemptRequest) {
