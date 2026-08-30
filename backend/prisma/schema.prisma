@@ -3272,6 +3272,7 @@ model ReviewedWholePaperAttempt {
 
   items               ReviewedWholePaperItem[]
   revisions           ReviewedWholePaperRevision[]
+  manualRevisions     ReviewedWholePaperManualRevision[]
   publicationReceipts ReviewedWholePaperPublicationReceipt[]
   ocrPageBlocks       ReviewedWholePaperOcrPageBlock[]
 
@@ -3302,6 +3303,32 @@ model ReviewedWholePaperOcrPageBlock {
   @@unique([attemptId, ocrGeneration, blockRef])
   @@index([attemptId, ocrGeneration, pageNumber])
   @@map("reviewed_whole_paper_ocr_page_blocks")
+}
+
+/// Append-only OCR-text review stream. It stays separate from scoring revisions:
+/// its private JSON may contain reviewed wording but never grades or answers.
+model ReviewedWholePaperManualRevision {
+  id                   Int      @id @default(autoincrement())
+  revisionRef          String   @unique @map("revision_ref") @db.VarChar(120)
+  attemptId            Int      @map("attempt_id")
+  privacyOwnerRef      String   @map("privacy_owner_ref") @db.VarChar(100)
+  sourceRevision       Int      @map("source_revision")
+  revision             Int
+  sourceAttemptVersion Int      @map("source_attempt_version")
+  attemptVersion       Int      @map("attempt_version")
+  inputHash            String   @map("input_hash") @db.Char(64)
+  outputHash           String   @map("output_hash") @db.Char(64)
+  snapshotHash         String   @map("snapshot_hash") @db.Char(64)
+  operations           Json
+  privateSnapshot      Json     @map("private_snapshot")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  attempt ReviewedWholePaperAttempt @relation(fields: [attemptId, privacyOwnerRef], references: [id, privacyOwnerRef], onDelete: Restrict)
+
+  @@unique([attemptId, revision])
+  @@unique([attemptId, sourceAttemptVersion])
+  @@index([attemptId, privacyOwnerRef, revision])
+  @@map("reviewed_whole_paper_manual_revisions")
 }
 
 /// A stable item identity is never reused after removal. Its content and grading
