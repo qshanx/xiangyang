@@ -9,6 +9,6 @@ test('question authoring guard fails closed before binding reads when teacher ca
     class: { findUnique: async () => assert.fail('must not read class') },
     courseContentScopeBinding: { findUnique: async () => { bindingRead = true } },
   }) })
-  await assert.rejects(() => guard.authorizeQuestionAuthoringScope({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3', lessonRef: 'lesson:8', primaryKnowledgePointRef: 'knowledge-point:13' }), (error: any) => error?.code === 'not_found')
+  await assert.rejects(() => guard.authorizeContentScope({ actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3' }), (error: any) => error?.code === 'not_found')
   assert.equal(bindingRead, false)
 })
