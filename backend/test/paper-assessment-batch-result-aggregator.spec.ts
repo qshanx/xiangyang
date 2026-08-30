@@ -8,7 +8,7 @@ const fixedItems = [
   { itemRef: 'paper-assessment-batch-item:55555555-5555-4555-8555-555555555555', learnerRef: 'student:14' as const, ordinal: 5 },
   { itemRef: 'paper-assessment-batch-item:66666666-6666-4666-8666-666666666666', learnerRef: 'student:15' as const, ordinal: 6 },
 ] as const
-const buckets = ['finalized', 'unconfirmed', 'failed', 'abandoned', 'expired', 'access_revoked'] as const
+const buckets = ['finalized', 'unconfirmed', 'unavailable', 'failed', 'abandoned', 'expired'] as const
 
 describe('PaperAssessmentBatchResultAggregator', () => {
   it('uses mutually exclusive availability buckets for coverage without treating unavailable outcomes as wrong answers', () => {
@@ -19,7 +19,7 @@ describe('PaperAssessmentBatchResultAggregator', () => {
 
     expect(aggregate).toEqual({
       fixedItemCount: 6,
-      buckets: { finalized: 1, unconfirmed: 1, failed: 1, abandoned: 1, expired: 1, access_revoked: 1 },
+      buckets: { finalized: 1, unconfirmed: 1, unavailable: 1, failed: 1, abandoned: 1, expired: 1, access_revoked: 0 },
       resultCoverage: { numerator: 1, denominator: 6, ratio: 1 / 6 },
     })
     expect(JSON.stringify(aggregate)).not.toMatch(/score|correct|answer/u)

@@ -30,13 +30,25 @@ function child(overrides: Record<string, unknown> = {}) {
     ...overrides,
   }
 }
-function source(rows: { batch?: any, items?: any[], children?: any[] }) {
+function evidence(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 10,
+    learnerId: 10,
+    behaviorType: 'paper_assessment_submitted',
+    sourceType: 'reviewed_whole_paper',
+    sourceRef: refs.child,
+    result: { status: 'completed', stateVersion: 6, itemCount: 3, totalEarnedPointsCenti: 200, totalMaxPointsCenti: 300 },
+    ...overrides,
+  }
+}
+function source(rows: { batch?: any, items?: any[], children?: any[], evidence?: any[] }) {
   const calls: string[] = []
   const store: any = {
     $transaction: async (work: any, options: any) => { calls.push(`transaction:${options?.isolationLevel}`); return work(store) },
     paperAssessmentBatch: { findFirst: async () => { calls.push('batch'); return rows.batch ?? batch() } },
     paperAssessmentBatchItem: { findMany: async () => { calls.push('items'); return rows.items ?? items() } },
     reviewedWholePaperAttempt: { findMany: async () => { calls.push('children'); return rows.children ?? [child()] } },
+    learningEvidenceRecord: { findMany: async () => { calls.push('evidence'); return rows.evidence ?? [evidence()] } },
   }
   return { source: new PrismaPaperAssessmentBatchResultSnapshotSource(store), calls }
 }
@@ -44,7 +56,7 @@ function source(rows: { batch?: any, items?: any[], children?: any[] }) {
 test('PaperAssessmentBatchResultSnapshotSource captures only the confirmed receipt and immutable safe question snapshot', async () => {
   const fixture = source({})
   const snapshot = await fixture.source.capture(input)
-  assert.deepEqual(fixture.calls, ['transaction:RepeatableRead', 'batch', 'items', 'children'])
+  assert.deepEqual(fixture.calls, ['transaction:RepeatableRead', 'batch', 'items', 'children', 'evidence'])
   assert.equal(snapshot.items[0].result.kind, 'finalized')
   if (snapshot.items[0].result.kind !== 'finalized') return
   assert.deepEqual(snapshot.items[0].result.score, { earnedPointsCenti: 200, totalPointsCenti: 300 })
@@ -58,6 +70,18 @@ test('PaperAssessmentBatchResultSnapshotSource captures only the confirmed recei
 test('PaperAssessmentBatchResultSnapshotSource fails a linked child closed when its receipt is missing or not published', async () => {
   for (const publicationReceipts of [[], [{ ...child().publicationReceipts[0], status: 'pending' }]]) {
     const snapshot = await source({ children: [child({ publicationReceipts })] }).source.capture(input)
+    assert.equal(snapshot.items[0].result.kind, 'unavailable')
+  }
+})
+
+test('PaperAssessmentBatchResultSnapshotSource never finalizes without the matching committed evidence fact', async () => {
+  for (const rows of [
+    { evidence: [] },
+    { evidence: [evidence({ learnerId: 99 })] },
+    { evidence: [evidence({ sourceRef: 'reviewed-whole-paper:99999999-9999-4999-8999-999999999999' })] },
+    { evidence: [evidence({ result: { status: 'completed', stateVersion: 5, itemCount: 3, totalEarnedPointsCenti: 200, totalMaxPointsCenti: 300 } })] },
+  ]) {
+    const snapshot = await source(rows).source.capture(input)
     assert.equal(snapshot.items[0].result.kind, 'unavailable')
   }
 })

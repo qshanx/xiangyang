@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PaperAssessmentBatchResultReader } from '../src/learning-core/implementation/paper-assessment-batch-result-reader'
+import { PaperAssessmentBatchResultReader, ReviewedWholePaperBatchResultAccess } from '../src/learning-core/implementation/paper-assessment-batch-result-reader'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 
 const refs = {
@@ -90,7 +90,7 @@ test('PaperAssessmentBatchResultReader resolves linked outcomes once and maps re
     stateVersion: 5,
     aggregate: {
       fixedItemCount: 4,
-      buckets: { finalized: 1, unconfirmed: 1, failed: 0, abandoned: 1, expired: 1, access_revoked: 0 },
+      buckets: { finalized: 1, unconfirmed: 1, unavailable: 0, failed: 0, abandoned: 1, expired: 1, access_revoked: 0 },
       resultCoverage: { numerator: 1, denominator: 4, ratio: 0.25 },
     },
   })
@@ -111,7 +111,7 @@ test('PaperAssessmentBatchResultReader proves the minimal scope before reading b
   assert.equal(completeReads, 0)
 })
 
-test('PaperAssessmentBatchResultReader rejects a whole-paper kind before access, batch, or outcome reads', async () => {
+test('PaperAssessmentBatchResultReader fails closed when whole-paper support is not composed', async () => {
   let completeReads = 0
   let accessReads = 0
   let outcomeReads = 0
@@ -130,7 +130,7 @@ test('PaperAssessmentBatchResultReader rejects a whole-paper kind before access,
     { read: async () => { outcomeReads += 1; return [] } },
     { authorizeCurrent: async () => { accessReads += 1; return { readableLearnerRefs: [], decisionVersion: 'a'.repeat(64) } } },
   )
-  await assert.rejects(reader.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'unsupported_assessment_kind')
+  await assert.rejects(reader.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
   assert.equal(completeReads, 0)
   assert.equal(accessReads, 0)
   assert.equal(outcomeReads, 0)
@@ -178,7 +178,7 @@ test('PaperAssessmentBatchResultReader maps unreadable members to access_revoked
     learnerRefs: ['student:10', 'student:11', 'student:12', 'student:13'], context,
   })
   assert.equal(outcomeCalls, 1)
-  assert.deepEqual(result.aggregate.buckets, { finalized: 1, unconfirmed: 0, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
+  assert.deepEqual(result.aggregate.buckets, { finalized: 1, unconfirmed: 0, unavailable: 0, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
 
   const linkedRevoked = new PaperAssessmentBatchResultReader(
     batchHandler(),
@@ -187,7 +187,7 @@ test('PaperAssessmentBatchResultReader maps unreadable members to access_revoked
   )
   const linkedRevokedResult = await linkedRevoked.read({ actor, batchRef: refs.batch, context })
   assert.equal(outcomeCalls, 1)
-  assert.deepEqual(linkedRevokedResult.aggregate.buckets, { finalized: 0, unconfirmed: 1, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
+  assert.deepEqual(linkedRevokedResult.aggregate.buckets, { finalized: 0, unconfirmed: 1, unavailable: 0, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
 
   const wholeBatchRevoked = new PaperAssessmentBatchResultReader(
     batchHandler(),
@@ -278,4 +278,185 @@ test('PaperAssessmentBatchResultReader fails closed after two unstable revalidat
   )
   await assert.rejects(revokedAfterOutcome.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'access_revoked')
   assert.equal(outcomeReads, 3)
+})
+
+test('PaperAssessmentBatchResultReader returns only reviewed-whole-paper availability after an authorized stable snapshot', async () => {
+  const itemRefs = [
+    'paper-assessment-batch-item:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'paper-assessment-batch-item:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    'paper-assessment-batch-item:cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    'paper-assessment-batch-item:dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    'paper-assessment-batch-item:eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    'paper-assessment-batch-item:ffffffff-ffff-4fff-8fff-ffffffffffff',
+  ]
+  const wholeScope = {
+    batchRef: refs.batch,
+    privacyOwnerRef: 'teacher:7',
+    classRef: 'class:8',
+    assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    courseRef: 'course:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    stateVersion: 6,
+  }
+  let captures = 0
+  let tokenChecks = 0
+  const reader = new PaperAssessmentBatchResultReader(
+    batchHandler(async () => assert.fail('whole-paper path must not read batch members before snapshot'), async () => wholeScope),
+    { read: async () => assert.fail('whole-paper path must not use micro outcome source') },
+    currentAccess(),
+    undefined,
+    {
+      authorizeCurrent: async () => ({
+        readableLearnerRefs: ['student:10', 'student:11', 'student:12', 'student:13', 'student:14', 'student:99'] as const,
+        decisionVersion: 'b'.repeat(64),
+      }),
+    },
+    {
+      capture: async () => {
+        captures += 1
+        return {
+          batchRef: refs.batch,
+          scopeVersion: 6,
+          snapshotToken: 'a'.repeat(64),
+          items: [
+            { itemRef: itemRefs[0], learnerRef: 'student:10', ordinal: 1, itemVersion: 1, phase: 'attempt_linked', result: { kind: 'finalized', score: { earnedPointsCenti: 70, totalPointsCenti: 100 }, questions: [{ correct: true }] } },
+            { itemRef: itemRefs[1], learnerRef: 'student:11', ordinal: 2, itemVersion: 1, phase: 'awaiting_grant', result: { kind: 'not_confirmed' } },
+            { itemRef: itemRefs[2], learnerRef: 'student:12', ordinal: 3, itemVersion: 1, phase: 'attempt_linked', result: { kind: 'unavailable' } },
+            { itemRef: itemRefs[3], learnerRef: 'student:13', ordinal: 4, itemVersion: 1, phase: 'abandoned', result: { kind: 'not_confirmed' } },
+            { itemRef: itemRefs[4], learnerRef: 'student:14', ordinal: 5, itemVersion: 1, phase: 'expired', result: { kind: 'not_confirmed' } },
+            { itemRef: itemRefs[5], learnerRef: 'student:15', ordinal: 6, itemVersion: 1, phase: 'attempt_linked', result: { kind: 'finalized', score: { earnedPointsCenti: 0, totalPointsCenti: 1 } } },
+          ],
+        } as any
+      },
+      validateSnapshotToken: async () => { tokenChecks += 1; return true },
+    },
+  )
+
+  const result = await reader.read({ actor, batchRef: refs.batch, context })
+  assert.equal(captures, 1)
+  assert.equal(tokenChecks, 1)
+  assert.deepEqual(result, {
+    batchRef: refs.batch,
+    stateVersion: 6,
+    aggregate: {
+      fixedItemCount: 6,
+      buckets: { finalized: 1, unconfirmed: 1, unavailable: 1, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 },
+      resultCoverage: { numerator: 1, denominator: 6, ratio: 1 / 6 },
+    },
+  })
+  assert.doesNotMatch(JSON.stringify(result), /score|correct|question|learner|attempt|receipt|evidence/i)
+})
+
+test('ReviewedWholePaperBatchResultAccess requires the current class and exact course binding before returning the current roster', async () => {
+  const scope = {
+    batchRef: refs.batch,
+    privacyOwnerRef: 'teacher:7',
+    classRef: 'class:8',
+    assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    courseRef: 'course:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    stateVersion: 6,
+  }
+  const access = new ReviewedWholePaperBatchResultAccess(
+    {
+      listAuthorizedClasses: async () => ({ classes: [{ classRef: 'class:8' }] }),
+      listAuthorizedLearners: async () => ({
+        learners: [
+          { learnerRef: 'student:10', assignments: [{ classRef: 'class:8' }] },
+          { learnerRef: 'student:99', assignments: [{ classRef: 'class:9' }] },
+        ],
+      }),
+    } as any,
+    {
+      listTeacherAssignableScopes: async () => ({
+        items: [{ bindingRef: scope.bindingRef, courseRef: scope.courseRef, bindingVersion: 3 }],
+      }),
+    } as any,
+  )
+  const result = await access.authorizeCurrent({ actor, scope, context })
+  assert.deepEqual(result.readableLearnerRefs, ['student:10'])
+  assert.match(result.decisionVersion, /^[a-f0-9]{64}$/)
+})
+
+test('reviewed-whole-paper scope denial happens before roster or snapshot capture', async () => {
+  const scope = {
+    batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', courseRef: 'course:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 6,
+  }
+  for (const mode of ['class', 'binding'] as const) {
+    let rosterCalls = 0
+    let captures = 0
+    const wholeAccess = new ReviewedWholePaperBatchResultAccess(
+      {
+        listAuthorizedClasses: async () => ({ classes: mode === 'class' ? [] : [{ classRef: 'class:8' }], auditRef: 'audit:class' }),
+        listAuthorizedLearners: async () => { rosterCalls += 1; return { learners: [], auditRef: 'audit:roster' } },
+      } as any,
+      { listTeacherAssignableScopes: async () => ({ items: mode === 'binding' ? [] : [], nextCursor: undefined }) } as any,
+    )
+    const reader = new PaperAssessmentBatchResultReader(
+      batchHandler(async () => assert.fail('batch members must not be read'), async () => scope),
+      { read: async () => assert.fail('micro outcome must not be read') },
+      currentAccess(), undefined, wholeAccess,
+      { capture: async () => { captures += 1; throw new Error('must not capture') }, validateSnapshotToken: async () => true },
+    )
+    await assert.rejects(reader.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'access_revoked')
+    assert.equal(captures, 0)
+    assert.equal(rosterCalls, 0)
+  }
+})
+
+test('reviewed-whole-paper reader discards changed access or snapshot tokens and retries only once', async () => {
+  const scope = {
+    batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', courseRef: 'course:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 6,
+  }
+  const snapshot = {
+    batchRef: refs.batch, scopeVersion: 6, snapshotToken: 'a'.repeat(64),
+    items: [
+      { itemRef: 'paper-assessment-batch-item:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', learnerRef: 'student:10', ordinal: 1, itemVersion: 1, phase: 'attempt_linked', result: { kind: 'not_confirmed' } },
+      { itemRef: 'paper-assessment-batch-item:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', learnerRef: 'student:11', ordinal: 2, itemVersion: 1, phase: 'awaiting_grant', result: { kind: 'not_confirmed' } },
+    ],
+  } as any
+  let decisionCall = 0
+  let captures = 0
+  const reader = new PaperAssessmentBatchResultReader(
+    batchHandler(async () => assert.fail('whole batch must stay in snapshot owner'), async () => scope),
+    { read: async () => assert.fail('micro outcome must not be read') }, currentAccess(), undefined,
+    { authorizeCurrent: async () => ({ readableLearnerRefs: ['student:10', 'student:11'] as const, decisionVersion: (decisionCall++ < 1 ? 'a' : 'b').repeat(64) }) },
+    { capture: async () => { captures += 1; return snapshot }, validateSnapshotToken: async () => true },
+  )
+  const result = await reader.read({ actor, batchRef: refs.batch, context })
+  assert.equal(captures, 2)
+  assert.equal(result.aggregate.buckets.unconfirmed, 2)
+
+  captures = 0
+  const invalidToken = new PaperAssessmentBatchResultReader(
+    batchHandler(async () => assert.fail('whole batch must stay in snapshot owner'), async () => scope),
+    { read: async () => assert.fail('micro outcome must not be read') }, currentAccess(), undefined,
+    { authorizeCurrent: async () => ({ readableLearnerRefs: ['student:10', 'student:11'] as const, decisionVersion: 'c'.repeat(64) }) },
+    { capture: async () => { captures += 1; return snapshot }, validateSnapshotToken: async () => false },
+  )
+  await assert.rejects(invalidToken.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
+  assert.equal(captures, 2)
+})
+
+test('ReviewedWholePaperBatchResultAccess rejects an exact course binding duplicated across pages', async () => {
+  const scope = {
+    batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', assessmentKind: 'reviewed_whole_paper' as const,
+    bindingRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', courseRef: 'course:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 6,
+  }
+  let page = 0
+  const access = new ReviewedWholePaperBatchResultAccess(
+    {
+      listAuthorizedClasses: async () => ({ classes: [{ classRef: 'class:8' }], auditRef: 'audit:class' }),
+      listAuthorizedLearners: async () => ({ learners: [], auditRef: 'audit:roster' }),
+    } as any,
+    { listTeacherAssignableScopes: async () => ({ items: [{ bindingRef: scope.bindingRef, courseRef: scope.courseRef, bindingVersion: 3 }], ...(page++ === 0 ? { nextCursor: 'next' } : {}) }) } as any,
+  )
+  await assert.rejects(access.authorizeCurrent({ actor, scope, context }), (error: any) => error?.code === 'access_revoked')
 })

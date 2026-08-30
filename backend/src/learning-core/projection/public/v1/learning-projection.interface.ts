@@ -487,6 +487,7 @@ export type TeacherPaperBatchResultProjection = {
   availability: {
     finalizedItemCount: number
     unconfirmedItemCount: number
+    unavailableItemCount: number
     failedItemCount: number
     abandonedItemCount: number
     expiredItemCount: number

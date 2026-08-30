@@ -11,8 +11,9 @@ test('PaperAssessmentBatchResultNestModule composes only private batch result de
   assert.match(source, /PrismaPaperAssessmentBatchFinalizedOutcomeSource/)
   assert.match(source, /inject: \[LEARNING_ACCESS, CONTENT_CATALOG\]/)
   assert.match(source, /new PaperAssessmentBatchResultAccess\(access, content\)/)
-  assert.match(source, /new PaperAssessmentBatchResultReader\(batches, outcomes, access\)/)
-  assert.match(source, /exports: \[PaperAssessmentBatchResultReader\]/)
+  assert.match(source, /new ReviewedWholePaperBatchResultAccess\(learningAccess, content\)/)
+  assert.match(source, /PrismaPaperAssessmentBatchResultSnapshotSource/)
+  assert.match(source, /exports: \[PaperAssessmentBatchResultReader, PrismaPaperAssessmentBatchResultSnapshotSource\]/)
   assert.doesNotMatch(source, /@Controller/)
 })
 
