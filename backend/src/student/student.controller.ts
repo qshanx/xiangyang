@@ -13,7 +13,7 @@ import { AiRouterService } from '../ai/ai-router.service'
 import { CreateChatSessionDto, UpdateChatSessionDto, SendMessageDto, SetSessionModelDto } from './dto/chat-session.dto'
 import { SourceFileTicketService } from './source-file-ticket.service'
 import { assertSourceFileIntegrity, SourceFileIntegrityError } from './source-file-integrity'
-import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT } from '../learning-core/public/v1'
+import { CONTENT_CATALOG, INTERVENTION, LEARNING_PROJECTION, LEARNING_UNIT, TUTOR_QUALITY_FEEDBACK } from '../learning-core/public/v1'
 import type {
   AskLearningCommand,
   CoachLearningCommand,
@@ -37,6 +37,9 @@ import type {
   TutorConversationCreateOutcome,
   TutorConversationMessagesProjection,
   TutorConversationsProjection,
+  TutorQualityFeedback,
+  TutorQualityCategory,
+  TutorQualityRating,
 } from '../learning-core/public/v1'
 import { readLegacyV1Response } from '../learning-core/adapters/http/v1-legacy-response'
 import { learningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
@@ -83,6 +86,7 @@ export class StudentController {
     @Inject(LEARNING_PROJECTION) private readonly learningProjection?: LearningProjection,
     @Inject(IDENTITY_SELF_ACCOUNT) private readonly accounts?: IdentitySelfAccount,
     @Inject(LEGACY_STUDENT_PROFILE_COMPATIBILITY) private readonly legacyProfiles?: LegacyStudentProfileCompatibility,
+    @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
   ) {}
 
   @Get('available-ai-models')
@@ -301,6 +305,56 @@ export class StudentController {
       } while (true)
     } catch (error) {
       throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('tutor-answers/feedback')
+  @Header('Cache-Control', 'private, no-store')
+  async submitTutorAnswerFeedback(@Body() body: unknown, @Req() req: any) {
+    try {
+      if (!this.tutorQualityFeedback) throw new Error('TutorQualityFeedback is unavailable')
+      const feedback = this.readTutorAnswerFeedback(body)
+      const outcome = await this.tutorQualityFeedback.submit({
+        type: 'submit_tutor_quality_feedback',
+        actor: { actorId: `student:${req.user.id}`, role: 'student' },
+        context: learningCoreCommandHttpContext(req),
+        ...feedback,
+      })
+      return {
+        feedbackRef: outcome.feedbackRef,
+        answerRef: outcome.answerRef,
+        rating: outcome.rating,
+        category: outcome.category,
+        reviewStatus: outcome.reviewStatus,
+        updatedAt: outcome.updatedAt,
+      }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private readTutorAnswerFeedback(body: unknown): {
+    answerRef: string
+    rating: TutorQualityRating
+    category?: TutorQualityCategory
+  } {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('AI 回答反馈输入无效')
+    const value = body as Record<string, unknown>
+    const allowed = ['answerRef', 'rating', 'category']
+    if (Object.keys(value).some(key => !allowed.includes(key))
+      || typeof value.answerRef !== 'string'
+      || !/^tutor-answer:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.answerRef)
+      || (value.rating !== 'HELPFUL' && value.rating !== 'NOT_HELPFUL')) {
+      throw new BadRequestException('AI 回答反馈输入无效')
+    }
+    if (value.rating === 'HELPFUL' && value.category !== undefined) throw new BadRequestException('AI 回答反馈输入无效')
+    if (value.rating === 'NOT_HELPFUL' && !['ANSWER_INCORRECT', 'CHAPTER_PAGE_WRONG', 'SOURCE_WRONG', 'INCOMPLETE', 'IRRELEVANT', 'OTHER'].includes(value.category as string)) {
+      throw new BadRequestException('请选择不满意的原因')
+    }
+    return {
+      answerRef: value.answerRef,
+      rating: value.rating,
+      ...(value.rating === 'NOT_HELPFUL' ? { category: value.category as TutorQualityCategory } : {}),
     }
   }
 

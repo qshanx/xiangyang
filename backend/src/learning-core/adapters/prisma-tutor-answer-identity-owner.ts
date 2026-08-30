@@ -8,6 +8,7 @@ import type {
 } from '../implementation/tutor-answer-identity-owner'
 
 type IdentityRow = {
+  id: number
   publicId: string
   learnerId: number
   v1SessionId: number | null
@@ -164,6 +165,7 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
       throw new LearningCoreError('invalid_state', 'AI 回答身份来源冲突')
     }
     return {
+      identityId: row.id,
       publicId: row.publicId,
       learnerId: row.learnerId,
       origin: input.origin,
@@ -185,6 +187,7 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
 }
 
 const identitySelect = {
+  id: true,
   publicId: true,
   learnerId: true,
   v1SessionId: true,
