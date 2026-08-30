@@ -16,6 +16,9 @@ const DEMO_TASK_SOURCE_ID = 1900
 const DEMO_TASK_DATE = new Date('2026-08-30T00:00:00.000Z')
 const DEMO_MODEL_NAME = '本地演示 Gemma 4'
 const DEMO_MODEL_ALIAS = 'ollama:gemma4:latest'
+const DEMO_KNOWLEDGE_BASE_NAME = '19:00 演示数学知识库'
+const DEMO_DOCUMENT_HASH = '15a998d88b7352ffb95a7f601d78e21dc14a04ac965104dce5dc9f4bc2b97284'
+const DEMO_CHUNK_CONTENT = '加法基础：2+3=5'
 
 const prisma = new PrismaClient()
 
@@ -55,6 +58,12 @@ async function main() {
     create: { code: 'grade_7', name: '初一', sortOrder: 5 },
   })
 
+  const subject = await prisma.subject.upsert({
+    where: { code: 'math' },
+    update: { name: '数学', sortOrder: 1, isActive: 1 },
+    create: { code: 'math', name: '数学', sortOrder: 1, isActive: 1 },
+  })
+
   const user = await prisma.user.upsert({
     where: { username: DEMO_USERNAME },
     update: {
@@ -69,6 +78,73 @@ async function main() {
       phone: '13900001900',
       password: bcrypt.hashSync(DEMO_PASSWORD, 10),
       status: 1,
+    },
+  })
+
+  const existingDemoKnowledgeBase = await prisma.knowledgeBase.findFirst({
+    where: { name: DEMO_KNOWLEDGE_BASE_NAME, createdById: user.id },
+  })
+  const demoKnowledgeBaseData = {
+    description: '本地 19:00 三角色演示的只读数学资料。',
+    gradeId: grade.id,
+    subjectId: subject.id,
+    isActive: 1,
+    status: 1,
+    parseStatus: 2,
+    embeddingStatus: 2,
+    totalChunks: 1,
+    version: 'demo-1900',
+    createdById: user.id,
+  }
+  const demoKnowledgeBase = await (existingDemoKnowledgeBase
+    ? prisma.knowledgeBase.update({ where: { id: existingDemoKnowledgeBase.id }, data: demoKnowledgeBaseData })
+    : prisma.knowledgeBase.create({ data: { name: DEMO_KNOWLEDGE_BASE_NAME, ...demoKnowledgeBaseData } }))
+
+  const existingDemoDocument = await prisma.knowledgeDocument.findFirst({
+    where: { knowledgeBaseId: demoKnowledgeBase.id, fileHash: DEMO_DOCUMENT_HASH },
+  })
+  const demoDocumentData = {
+    fileName: '19-00-demo-math.txt',
+    fileType: 'txt',
+    fileSizeBytes: 20,
+    filePath: 'demo://19-00/math-basics.txt',
+    fileHash: DEMO_DOCUMENT_HASH,
+    chunkStatus: 2,
+    totalChunks: 1,
+    qualityStatus: 1,
+    uploadedById: user.id,
+  }
+  const demoDocument = await (existingDemoDocument
+    ? prisma.knowledgeDocument.update({ where: { id: existingDemoDocument.id }, data: demoDocumentData })
+    : prisma.knowledgeDocument.create({ data: { knowledgeBaseId: demoKnowledgeBase.id, ...demoDocumentData } }))
+
+  await prisma.knowledgeChunk.upsert({
+    where: { documentId_chunkIndex: { documentId: demoDocument.id, chunkIndex: 0 } },
+    update: { content: DEMO_CHUNK_CONTENT, contentHash: DEMO_DOCUMENT_HASH, tokenCount: 8 },
+    create: {
+      documentId: demoDocument.id,
+      chunkIndex: 0,
+      content: DEMO_CHUNK_CONTENT,
+      contentHash: DEMO_DOCUMENT_HASH,
+      tokenCount: 8,
+    },
+  })
+
+  await prisma.knowledgeBasePermission.upsert({
+    where: {
+      knowledgeBaseId_grantType_grantId: {
+        knowledgeBaseId: demoKnowledgeBase.id,
+        grantType: 'user',
+        grantId: user.id,
+      },
+    },
+    update: { permissionLevel: 'view', createdById: user.id },
+    create: {
+      knowledgeBaseId: demoKnowledgeBase.id,
+      grantType: 'user',
+      grantId: user.id,
+      permissionLevel: 'view',
+      createdById: user.id,
     },
   })
 
@@ -162,6 +238,7 @@ async function main() {
     apiEndpoint: null,
     maxTokensLimit: 2048,
     isActive: 1,
+    connectionStatus: 1,
     allowStudentSelect: 1,
     isDefault: 1,
   }

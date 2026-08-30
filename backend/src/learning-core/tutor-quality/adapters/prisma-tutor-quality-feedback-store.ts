@@ -109,12 +109,13 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
 
   /** V1 reuses the canonical aggregate; raw legacy rows never leave this adapter. */
   private async submitV1(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {
-    if (!Number.isSafeInteger(input.answerIdentityId) || input.answerIdentityId < 1) {
+    const answerIdentityId = input.answerIdentityId
+    if (typeof answerIdentityId !== 'number' || !Number.isSafeInteger(answerIdentityId) || answerIdentityId < 1) {
       throw new LearningCoreError('invalid_state', 'AI 回答反馈状态不可用')
     }
     const feedback = await this.prisma.$transaction(async tx => {
       const existing = await tx.tutorResponseFeedback.findUnique({
-        where: { answerIdentityId: input.answerIdentityId },
+        where: { answerIdentityId },
         select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true },
       })
       if (existing) return existing
@@ -148,7 +149,7 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
       const reviewStatus = input.rating === 'HELPFUL' ? 'not_required' : 'pending'
       const created = await tx.tutorResponseFeedback.create({
         data: {
-          answerIdentityId: input.answerIdentityId,
+          answerIdentityId,
           learnerId: input.learnerId,
           rating,
           category: input.category,
