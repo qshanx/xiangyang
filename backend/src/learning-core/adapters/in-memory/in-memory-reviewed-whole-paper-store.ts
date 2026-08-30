@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
 import { InMemoryLearningEvidence } from '../../evidence/adapters/in-memory-learning-evidence'
 import type { LearningEvidenceFact, LearningEvidenceWriter } from '../../evidence/public/v1'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPendingPublicationRecovery, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
   createReviewedWholePaperPageBlocks,
@@ -197,6 +197,24 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
     })
   }
 
+  async listPendingPublicationRecoveries({ limit }: Parameters<ReviewedWholePaperStore['listPendingPublicationRecoveries']>[0]): Promise<ReviewedWholePaperPendingPublicationRecovery[]> {
+    const take = this.recoveryLimit(limit)
+    return this.serial(async () => [...this.entries.values()]
+      .flatMap(entry => {
+        this.assertEntry(entry)
+        if (entry.attempt.state !== 'publishing') return []
+        return entry.receipts
+          .filter(receipt => receipt.state === 'pending' && receipt.privacyOwnerRef === entry.attempt.privacyOwnerRef)
+          .map(receipt => ({
+            attemptRef: entry.attempt.attemptRef, privacyOwnerRef: entry.attempt.privacyOwnerRef,
+            expectedAttemptVersion: entry.attempt.attemptVersion, receiptRef: receipt.receiptRef,
+          }))
+      })
+      .sort((left, right) => left.attemptRef.localeCompare(right.attemptRef) || left.receiptRef.localeCompare(right.receiptRef))
+      .slice(0, take)
+      .map(candidate => this.clone(candidate)))
+  }
+
   async beginRecognition(input: Parameters<ReviewedWholePaperStore['beginRecognition']>[0]) {
     return this.serial(async () => {
       const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
@@ -332,6 +350,13 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
 
   private canonicalInstant(value: string): string {
     if (!this.isCanonicalInstant(value)) throw new LearningCoreError('invalid_command', '整卷批改发布时间必须为规范 UTC 时间')
+    return value
+  }
+
+  private recoveryLimit(value: number): number {
+    if (!Number.isSafeInteger(value) || value < 1 || value > 100) {
+      throw new LearningCoreError('invalid_command', '整卷批改恢复批量大小无效')
+    }
     return value
   }
 

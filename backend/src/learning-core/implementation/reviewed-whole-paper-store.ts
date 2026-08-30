@@ -47,6 +47,9 @@ export interface ReviewedWholePaperStore {
     correlationId: string
     causationId?: string
   }): Promise<ReviewedWholePaperPublicationFinalization>
+  listPendingPublicationRecoveries(input: {
+    limit: number
+  }): Promise<ReviewedWholePaperPendingPublicationRecovery[]>
   beginRecognition(input: {
     attemptRef: string
     expectedAttemptVersion: number
@@ -112,6 +115,14 @@ export type ReviewedWholePaperPublicationFinalization = {
   evidenceRef: string
   state: 'published'
   replayed: boolean
+}
+
+/** Private, stable recovery fence; never contains OCR, items, or learner data. */
+export type ReviewedWholePaperPendingPublicationRecovery = {
+  attemptRef: string
+  privacyOwnerRef: ReviewedWholePaperTeacherRef
+  expectedAttemptVersion: number
+  receiptRef: string
 }
 
 export type ReviewedWholePaperRecognitionResult = {
