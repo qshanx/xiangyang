@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>PROTOTYPE — AI 教练一轮学习</title>
+  <style>
+    :root {
+      --orange: #ff9500;
+      --orange-dark: #df7600;
+      --orange-soft: #fff6e0;
+      --green: #7cb518;
+      --green-dark: #3f6212;
+      --green-soft: #f0f7e4;
+      --blue: #1e9be0;
+      --blue-soft: #e8f5fd;
+      --red: #d9544d;
+      --red-soft: #fff0ef;
+      --ink: #2c4420;
+      --muted: #6b8460;
+      --line: #dfeecb;
+      --paper: #ffffff;
+      --ground: #f3fae9;
+      --shadow: 0 12px 34px rgba(63, 98, 18, 0.12);
+      --radius: 18px;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--ground);
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; background: var(--ground); }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.46; }
+
+    .prototype-banner {
+      padding: 9px 18px;
+      color: #6a4100;
+      background: #ffe6aa;
+      border-bottom: 1px solid #f0ca78;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-align: center;
+    }
+
+    .page {
+      width: min(1220px, calc(100% - 32px));
+      margin: 28px auto 72px;
+    }
+
+    .intro {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.6fr);
+      gap: 22px;
+      align-items: end;
+      margin-bottom: 24px;
+    }
+
+    .eyebrow { margin: 0 0 8px; color: var(--orange-dark); font-size: 12px; font-weight: 800; letter-spacing: 0.12em; }
+    h1 { margin: 0; color: var(--green-dark); font-size: clamp(28px, 5vw, 46px); line-height: 1.08; }
+    .intro p { margin: 14px 0 0; max-width: 760px; color: var(--muted); font-size: 15px; line-height: 1.8; }
+    .question-card { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: 0 5px 18px rgba(63, 98, 18, 0.06); }
+    .question-card strong { display: block; margin-bottom: 7px; color: var(--green-dark); font-size: 13px; }
+    .question-card span { color: var(--muted); font-size: 13px; line-height: 1.7; }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(360px, 430px) minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .phone-wrap { position: sticky; top: 20px; }
+    .phone-label { display: flex; justify-content: space-between; align-items: center; margin: 0 4px 8px; color: var(--muted); font-size: 12px; }
+    .phone-label strong { color: var(--ink); }
+    .phone {
+      width: min(100%, 390px);
+      min-height: 720px;
+      margin: 0 auto;
+      overflow: hidden;
+      border: 8px solid #24301f;
+      border-radius: 34px;
+      background: #f8fbf3;
+      box-shadow: var(--shadow);
+    }
+
+    .phone-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 62px;
+      padding: 14px 15px 12px;
+      border-bottom: 1px solid var(--line);
+      background: var(--paper);
+    }
+
+    .coach { display: flex; gap: 10px; align-items: center; }
+    .coach-avatar { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 12px; background: var(--green-soft); font-size: 18px; }
+    .coach-name { font-weight: 800; font-size: 14px; }
+    .coach-sub { margin-top: 2px; color: var(--muted); font-size: 10px; }
+    .mode-pill { padding: 6px 9px; border-radius: 999px; background: #eef2ea; color: var(--muted); font-size: 10px; font-weight: 800; }
+    .mode-pill.learning { background: var(--orange-soft); color: #a45a00; }
+    .mode-pill.failure { background: var(--red-soft); color: var(--red); }
+
+    .goal-strip {
+      display: none;
+      padding: 11px 14px;
+      border-bottom: 1px solid #f0d6a1;
+      background: var(--orange-soft);
+    }
+    .goal-strip.visible { display: block; }
+    .goal-kicker { display: flex; justify-content: space-between; gap: 10px; color: #93600d; font-size: 10px; font-weight: 800; }
+    .goal-title { margin-top: 5px; overflow: hidden; font-size: 13px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+
+    .phone-body { min-height: 556px; padding: 15px 14px 96px; }
+    .message { display: flex; gap: 8px; margin-bottom: 12px; }
+    .message.user { justify-content: flex-end; }
+    .bubble { max-width: 86%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; background: var(--paper); color: var(--ink); font-size: 12px; line-height: 1.65; }
+    .message.user .bubble { border-color: #f4cc92; border-radius: 14px 14px 4px 14px; background: var(--orange-soft); }
+    .citation { display: block; margin-top: 7px; color: var(--blue); font-size: 10px; font-weight: 700; }
+
+    .experience-card { margin-top: 12px; padding: 15px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
+    .experience-card.preview { border-color: #f0c875; background: #fffcf5; }
+    .experience-card.success { border-color: #bcd98b; background: #fbfff4; }
+    .experience-card.failure { border-color: #efb3af; background: #fffafa; }
+    .card-kicker { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: 0.08em; }
+    .card-title { margin: 7px 0 5px; color: var(--green-dark); font-size: 17px; line-height: 1.35; }
+    .experience-card.failure .card-title { color: #9e332f; }
+    .card-copy { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .meta-list { display: grid; gap: 8px; margin: 14px 0; }
+    .meta-row { display: grid; grid-template-columns: 66px 1fr; gap: 10px; font-size: 11px; line-height: 1.45; }
+    .meta-row span:first-child { color: var(--muted); }
+    .meta-row span:last-child { color: var(--ink); font-weight: 700; }
+    .knowledge-options { display: grid; gap: 7px; margin: 12px 0; }
+    .knowledge-option { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); text-align: left; font-size: 11px; }
+    .knowledge-option.selected { border-color: var(--green); background: var(--green-soft); color: var(--green-dark); font-weight: 800; }
+    .stage-dots { display: flex; gap: 5px; margin: 13px 0; }
+    .stage-dot { height: 5px; flex: 1; border-radius: 999px; background: #e5ebdf; }
+    .stage-dot.done { background: var(--green); }
+    .stage-dot.current { background: var(--orange); }
+    .primary-action { width: 100%; min-height: 44px; padding: 10px 14px; border: 0; border-radius: 12px; background: var(--orange); color: #fff; font-weight: 800; box-shadow: 0 6px 16px rgba(255, 149, 0, 0.2); }
+    .primary-action.green { background: var(--green); box-shadow: 0 6px 16px rgba(124, 181, 24, 0.2); }
+    .primary-action.red { background: var(--red); box-shadow: none; }
+    .secondary-link { display: block; width: 100%; margin-top: 8px; padding: 7px; border: 0; background: transparent; color: var(--muted); font-size: 11px; }
+    .status-note { margin: 11px 0 0; padding: 9px 10px; border-radius: 10px; background: var(--blue-soft); color: #166d9d; font-size: 10px; line-height: 1.55; }
+
+    .composer {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      left: 8px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 18px 18px 26px 26px;
+      background: rgba(255, 255, 255, 0.96);
+    }
+    .phone-inner { position: relative; min-height: 720px; }
+    .composer-row { display: flex; gap: 8px; }
+    .composer input { min-width: 0; flex: 1; padding: 10px 11px; border: 1px solid var(--line); border-radius: 11px; outline: none; color: var(--ink); background: #fbfdf8; font-size: 11px; }
+    .send { width: 40px; border: 0; border-radius: 11px; background: var(--orange); color: #fff; font-weight: 900; }
+    .composer-hint { margin-top: 6px; color: var(--muted); font-size: 9px; text-align: center; }
+
+    .review { display: grid; gap: 18px; }
+    .panel { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: 0 5px 18px rgba(63, 98, 18, 0.05); }
+    .panel-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; margin-bottom: 15px; }
+    .panel h2 { margin: 0; color: var(--green-dark); font-size: 18px; }
+    .panel-desc { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .reset-button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: #f8fbf4; color: var(--muted); font-size: 11px; }
+
+    .state-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .state-item { min-width: 0; padding: 10px 11px; border-radius: 11px; background: #f7faf4; }
+    .state-item dt { color: var(--muted); font-size: 10px; }
+    .state-item dd { margin: 4px 0 0; overflow-wrap: anywhere; color: var(--ink); font-size: 12px; font-weight: 800; }
+    .change-callout { margin-top: 11px; padding: 10px 12px; border-left: 3px solid var(--blue); border-radius: 8px; background: var(--blue-soft); color: #1c6387; font-size: 11px; line-height: 1.55; }
+
+    .action-groups { display: grid; gap: 14px; }
+    .action-group strong { display: block; margin-bottom: 8px; color: var(--muted); font-size: 11px; }
+    .action-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
+    .action-button { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); color: var(--ink); font-size: 11px; }
+    .action-button:hover { border-color: var(--green); background: var(--green-soft); }
+    .action-button.danger:hover { border-color: var(--red); background: var(--red-soft); }
+
+    .scenario-tabs { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 7px; }
+    .scenario-tab { flex: none; padding: 8px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--muted); font-size: 11px; }
+    .scenario-tab.active { border-color: var(--orange); background: var(--orange-soft); color: #914e00; font-weight: 800; }
+    .scenario-intro { margin: 12px 0; padding: 12px; border-radius: 12px; background: #f7faf4; color: var(--muted); font-size: 12px; line-height: 1.65; }
+    .steps { display: grid; gap: 8px; }
+    .step-button { display: grid; grid-template-columns: 26px 1fr auto; gap: 9px; align-items: center; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); color: var(--ink); text-align: left; }
+    .step-button.current { border-color: var(--orange); background: #fffcf5; }
+    .step-button.done { border-color: #c9dfa5; background: var(--green-soft); }
+    .step-number { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #eef3e9; color: var(--muted); font-size: 10px; font-weight: 800; }
+    .step-button.done .step-number { background: var(--green); color: #fff; }
+    .step-copy strong { display: block; font-size: 11px; }
+    .step-copy span { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.45; }
+    .step-status { color: var(--muted); font-size: 10px; }
+
+    .event-log { display: grid; gap: 7px; max-height: 220px; overflow: auto; }
+    .event { padding: 8px 10px; border-left: 3px solid var(--line); border-radius: 7px; background: #f8faf6; font-size: 10px; line-height: 1.5; }
+    .event.accepted { border-left-color: var(--green); }
+    .event.blocked { border-left-color: var(--red); }
+    .event time { color: var(--muted); }
+
+    @media (max-width: 850px) {
+      .intro { grid-template-columns: 1fr; }
+      .workspace { grid-template-columns: 1fr; }
+      .phone-wrap { position: static; }
+    }
+
+    @media (max-width: 430px) {
+      .prototype-banner { padding-inline: 10px; }
+      .page { width: 100%; margin: 18px auto 50px; }
+      .intro, .review { padding-inline: 12px; }
+      .intro { margin-bottom: 18px; }
+      .question-card { padding: 13px; }
+      .phone-label { padding-inline: 14px; }
+      .phone { width: 100%; min-height: 690px; border-width: 0; border-radius: 0; box-shadow: none; }
+      .phone-inner { min-height: 690px; }
+      .phone-body { min-height: 526px; }
+      .panel { padding: 15px; border-radius: 14px; }
+      .state-grid { grid-template-columns: 1fr 1fr; }
+      .step-button { grid-template-columns: 26px 1fr; }
+      .step-status { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="prototype-banner">PROTOTYPE · 假数据 · 不连接生产服务</div>
+  <main class="page">
+    <section class="intro">
+      <div>
+        <p class="eyebrow">AI 教练连续学习轮次</p>
+        <h1>学生能不能一直知道“现在该做什么”？</h1>
+        <p>这个可点击原型验证普通问答、目标预览和结构化学习是否能在同一位教练里连续转换，同时保持每个阶段只有一个主动作。</p>
+      </div>
+      <aside class="question-card">
+        <strong>本次只验证交互语义</strong>
+        <span>不验证接口已存在，不写掌握结论，不把 AI 候选主题当成正式知识点。</span>
+      </aside>
+    </section>
+
+    <section class="workspace">
+      <div class="phone-wrap">
+        <div class="phone-label"><strong>学生视图</strong><span>390px 主干体验</span></div>
+        <div class="phone">
+          <div class="phone-inner">
+            <header class="phone-top">
+              <div class="coach">
+                <div class="coach-avatar">🌱</div>
+                <div><div class="coach-name">Seven 老师</div><div class="coach-sub">七年级数学 · 人教版</div></div>
+              </div>
+              <span id="modePill" class="mode-pill">普通问答</span>
+            </header>
+            <div id="goalStrip" class="goal-strip">
+              <div class="goal-kicker"><span id="goalStage">当前阶段</span><span id="goalSource">来源</span></div>
+              <div id="goalTitle" class="goal-title">—</div>
+            </div>
+            <div id="phoneBody" class="phone-body"></div>
+            <div class="composer">
+              <div class="composer-row">
+                <input id="questionInput" aria-label="提问" value="为什么负负得正？" />
+                <button id="sendQuestion" class="send" aria-label="发送">↑</button>
+              </div>
+              <div class="composer-hint">临时提问不会改变当前学习目标</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="review">
+        <section class="panel">
+          <div class="panel-head">
+            <div><h2>当前学习状态</h2><p class="panel-desc">每次操作后都完整刷新，用来查看页面是否偷偷改了目标或掌握结论。</p></div>
+            <button id="resetState" class="reset-button">重置</button>
+          </div>
+          <dl id="stateGrid" class="state-grid"></dl>
+          <div id="lastChange" class="change-callout"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>自由操作</h2><p class="panel-desc">可以打乱顺序点击；不合法的转场会被拒绝并说明原因。</p></div></div>
+          <div id="freePlay" class="action-groups"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>引导走查</h2><p class="panel-desc">从任意场景开始，按顺序点击步骤，观察学生视图和完整状态。</p></div></div>
+          <div id="scenarioTabs" class="scenario-tabs"></div>
+          <div id="scenarioIntro" class="scenario-intro"></div>
+          <div id="scenarioSteps" class="steps"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><div><h2>操作记录</h2><p class="panel-desc">最新的变化在上方，拒绝的操作不修改学习状态。</p></div></div>
+          <div id="eventLog" class="event-log"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script id="coach-round-model">
+    const CoachRoundModel = (() => {
+      const sourceNames = {
+        lesson: "自主课时",
+        wrong: "错题本",
+        teacher: "教师任务",
+        retest: "到期复测",
+      };
+
+      const stageNames = {
+        chat: "普通问答",
+        preview: "确认学习目标",
+        guiding: "理解与引导",
+        correction: "原题订正",
+        variant: "变式验证",
+        micro: "3 题微测",
+        feynman: "用自己的话说明白",
+        awaiting_retest: "初步掌握 · 等待复测",
+        retest: "间隔复测",
+        stable: "稳定掌握",
+        correction_only: "已完成原题订正",
+        failure: "需要重新选择",
+      };
+
+      const goalTemplates = {
+        lesson: {
+          id: "lesson-18:kp-negative-multiplication",
+          sourceType: "lesson",
+          sourceLabel: "第 2 章 · 有理数的乘法",
+          title: "说明白有理数乘法的符号规律",
+          knowledgePoint: "有理数乘法法则",
+          knowledgeOptions: ["有理数乘法法则", "多个有理数相乘"],
+          hasCanonicalKnowledgePoint: true,
+          variantAvailable: true,
+          stage: "guiding",
+          status: "preview",
+        },
+        wrong: {
+          id: "wrong-204:kp-sign-rule",
+          sourceType: "wrong",
+          sourceLabel: "错题 #204 · -3 × (-5)",
+          title: "订正符号判断，再验证是否真的理解",
+          knowledgePoint: "异号数相乘的符号判断",
+          knowledgeOptions: ["异号数相乘的符号判断", "负数乘法的绝对值计算"],
+          hasCanonicalKnowledgePoint: true,
+          variantAvailable: true,
+          stage: "correction",
+          status: "preview",
+        },
+        wrongNoKnowledge: {
+          id: "wrong-311:no-kp",
+          sourceType: "wrong",
+          sourceLabel: "错题 #311 · 综合填空题",
+          title: "重新完成这道错题",
+          knowledgePoint: null,
+          knowledgeOptions: [],
+          hasCanonicalKnowledgePoint: false,
+          variantAvailable: false,
+          stage: "correction",
+          status: "preview",
+        },
+        teacher: {
+          id: "task-72:kp-rational-multiplication",
+          sourceType: "teacher",
+          sourceLabel: "王老师发布 · 今天 20:00 前",
+          title: "完成有理数乘法补强",
+          knowledgePoint: "有理数乘法法则",
+          knowledgeOptions: ["有理数乘法法则"],
+          hasCanonicalKnowledgePoint: true,
+          variantAvailable: true,
+          stage: "guiding",
+          status: "preview",
+        },
+        retest: {
+          id: "retest-94:kp-sign-rule",
+          sourceType: "retest",
+          sourceLabel: "3 天前初步掌握 · 今日到期",
+          title: "复测有理数乘法的符号规律",
+          knowledgePoint: "有理数乘法法则",
+          knowledgeOptions: ["有理数乘法法则"],
+          hasCanonicalKnowledgePoint: true,
+          variantAvailable: true,
+          stage: "retest",
+          status: "preview",
+        },
+      };
+
+      function clone(value) {
+        return JSON.parse(JSON.stringify(value));
+      }
+
+      function freshState() {
+        return {
+          mode: "ordinary",
+          candidateTopic: null,
+          previewGoal: null,
+          currentGoal: null,
+          pausedGoals: [],
+          conclusion: "无——普通对话不判掌握",
+          recoveryAction: null,
+          ordinaryQuestions: 0,
+          lastChange: "已进入 Seven 老师，此时只是普通问答。",
+          history: [{ kind: "accepted", text: "打开页面：未创建学习轮次" }],
+        };
+      }
+
+      function record(state, text, kind = "accepted") {
+        return {
+          ...state,
+          lastChange: text,
+          history: [{ kind, text }, ...state.history].slice(0, 16),
+        };
+      }
+
+      function reject(state, text) {
+        return record(state, `未执行：${text}`, "blocked");
+      }
+
+      function preview(state, templateName) {
+        const template = clone(goalTemplates[templateName]);
+        return record({
+          ...state,
+          mode: "preview",
+          previewGoal: template,
+          recoveryAction: null,
+          conclusion: state.currentGoal ? state.conclusion : "未开始——预览不记进度",
+        }, state.currentGoal
+          ? `新目标已预览；当前目标仍在进行，确认后才会暂停它。`
+          : `已打开${sourceNames[template.sourceType]}目标预览；尚未开始学习。`);
+      }
+
+      function transition(state, action) {
+        switch (action.type) {
+          case "RESET":
+            return freshState();
+          case "ASK_ORDINARY": {
+            const inRound = Boolean(state.currentGoal);
+            return record({ ...state, ordinaryQuestions: state.ordinaryQuestions + 1 }, inRound
+              ? "已回答临时岔题；当前目标和阶段没有改变。"
+              : "已完成一次有教材引用的普通问答；未创建学习轮次。");
+          }
+          case "DETECT_CANDIDATE":
+            return record({ ...state, candidateTopic: "负数相乘为什么得正数" }, "AI 识别到候选学习主题，但它还不是正式知识点。");
+          case "UNMAPPED_CANDIDATE":
+            return record({
+              ...state,
+              mode: state.currentGoal ? state.mode : "ordinary",
+              candidateTopic: "负负得正的直观类比",
+              previewGoal: null,
+              recoveryAction: null,
+            }, "候选主题无法可靠映射到已有正式知识点；只保留普通讲解，不进入掌握链。");
+          case "PREVIEW_LESSON": return preview(state, "lesson");
+          case "PREVIEW_WRONG": return preview(state, "wrong");
+          case "PREVIEW_WRONG_NO_KP": return preview(state, "wrongNoKnowledge");
+          case "PREVIEW_TEACHER": return preview(state, "teacher");
+          case "PREVIEW_RETEST": return preview(state, "retest");
+          case "SELECT_KP": {
+            if (!state.previewGoal || !state.previewGoal.knowledgeOptions.includes(action.value)) {
+              return reject(state, "只能从当前来源已授权的正式知识点中选择。");
+            }
+            return record({
+              ...state,
+              previewGoal: { ...state.previewGoal, knowledgePoint: action.value },
+            }, `已选择本轮唯一正式知识点：${action.value}。`);
+          }
+          case "MARK_NO_VARIANT": {
+            if (!state.previewGoal || state.previewGoal.sourceType !== "wrong") {
+              return reject(state, "只有错题目标预览可模拟无合格变式题。");
+            }
+            return record({ ...state, previewGoal: { ...state.previewGoal, variantAvailable: false } }, "题库无合格变式题；订正后将直接进入 3 题微测。");
+          }
+          case "START_PREVIEW": {
+            if (!state.previewGoal) return reject(state, "必须先打开一个可用目标预览。");
+            const pausedGoals = state.currentGoal
+              ? [...state.pausedGoals, { ...state.currentGoal, status: "paused" }]
+              : state.pausedGoals;
+            const currentGoal = { ...state.previewGoal, status: "active" };
+            return record({
+              ...state,
+              mode: "active",
+              currentGoal,
+              previewGoal: null,
+              pausedGoals,
+              candidateTopic: null,
+              conclusion: currentGoal.hasCanonicalKnowledgePoint ? "进行中——尚未形成掌握结论" : "仅订正——本轮不判掌握",
+              recoveryAction: null,
+            }, state.currentGoal
+              ? "已确认新目标：旧轮次暂停，新轮次成为唯一活动目标。"
+              : "已确认开始：创建或恢复一个活动学习轮次。");
+          }
+          case "CANCEL_PREVIEW":
+            if (!state.previewGoal) return reject(state, "当前没有目标预览。");
+            return record({ ...state, mode: state.currentGoal ? "active" : "ordinary", previewGoal: null }, "已放弃本次预览；未新建或修改学习轮次。");
+          case "FINISH_GUIDANCE": {
+            if (!state.currentGoal || state.currentGoal.stage !== "guiding") return reject(state, "只能在理解与引导阶段进入微测。");
+            return record({ ...state, currentGoal: { ...state.currentGoal, stage: "micro" } }, "引导学习完成；服务端给出唯一下一步：3 题微测。");
+          }
+          case "CORRECTION_PASS": {
+            if (!state.currentGoal || state.currentGoal.stage !== "correction") return reject(state, "只能在原题订正阶段提交订正结果。");
+            if (!state.currentGoal.hasCanonicalKnowledgePoint) {
+              return record({
+                ...state,
+                mode: "completed",
+                currentGoal: { ...state.currentGoal, stage: "correction_only", status: "completed" },
+                conclusion: "已订正——没有正式知识点，不判掌握、不排复测",
+              }, "原题已订正；由于无正式知识点，本轮到此结束。");
+            }
+            const nextStage = state.currentGoal.variantAvailable ? "variant" : "micro";
+            return record({ ...state, currentGoal: { ...state.currentGoal, stage: nextStage } }, state.currentGoal.variantAvailable
+              ? "原题已订正，但还不等于掌握；下一步是变式验证。"
+              : "原题已订正；题库无合格变式题，直接进入 3 题微测。");
+          }
+          case "VARIANT_PASS": {
+            if (!state.currentGoal || state.currentGoal.stage !== "variant") return reject(state, "只能在变式验证阶段提交结果。");
+            return record({ ...state, currentGoal: { ...state.currentGoal, stage: "micro" } }, "变式验证完成；下一步是该正式知识点的 3 题微测。");
+          }
+          case "MICRO_PASS": {
+            if (!state.currentGoal || state.currentGoal.stage !== "micro") return reject(state, "只能在 3 题微测阶段提交 3/3 结果。");
+            return record({ ...state, currentGoal: { ...state.currentGoal, stage: "feynman" }, conclusion: "微测 3/3——仍未初步掌握" }, "3 题全对；还需用自己的话说明白，不能直接显示掌握。");
+          }
+          case "FEYNMAN_PASS": {
+            if (!state.currentGoal || state.currentGoal.stage !== "feynman") return reject(state, "只能在阐述阶段记录通过。");
+            return record({
+              ...state,
+              mode: "completed",
+              currentGoal: { ...state.currentGoal, stage: "awaiting_retest", status: "completed" },
+              conclusion: "初步掌握——等待 3—7 天后的正式复测",
+            }, "微测 3/3 且阐述通过：记为初步掌握，安排 3—7 天后复测。");
+          }
+          case "MAKE_RETEST_DUE": {
+            if (!state.currentGoal || state.currentGoal.stage !== "awaiting_retest") return reject(state, "只有等待复测的轮次可模拟到期。");
+            return record({ ...state, mode: "active", currentGoal: { ...state.currentGoal, stage: "retest", status: "active", sourceType: "retest", sourceLabel: "3 天前初步掌握 · 今日到期" } }, "已到复测日；进入既有间隔复测，不是新建一轮微测。");
+          }
+          case "RETEST_PASS": {
+            if (!state.currentGoal || state.currentGoal.stage !== "retest") return reject(state, "只能在间隔复测阶段提交结果。");
+            return record({
+              ...state,
+              mode: "completed",
+              currentGoal: { ...state.currentGoal, stage: "stable", status: "completed" },
+              conclusion: "稳定掌握——来自同轮间隔复测通过",
+            }, "间隔复测通过：本轮达到稳定掌握。");
+          }
+          case "PAUSE_CURRENT": {
+            if (!state.currentGoal || state.currentGoal.status !== "active") return reject(state, "当前没有活动学习轮次。");
+            return record({
+              ...state,
+              mode: "ordinary",
+              pausedGoals: [...state.pausedGoals, { ...state.currentGoal, status: "paused" }],
+              currentGoal: null,
+              conclusion: "暂停不等于完成",
+            }, "当前轮次已暂停；已完成阶段保留，未伪造完成结论。");
+          }
+          case "RESUME_OLDEST": {
+            if (!state.pausedGoals.length) return reject(state, "没有可恢复的暂停轮次。");
+            const [selected, ...rest] = state.pausedGoals;
+            const pausedGoals = state.currentGoal
+              ? [...rest, { ...state.currentGoal, status: "paused" }]
+              : rest;
+            return record({
+              ...state,
+              mode: "active",
+              currentGoal: { ...selected, status: "active" },
+              previewGoal: null,
+              pausedGoals,
+              conclusion: "进行中——从服务端允许的下一步恢复",
+              recoveryAction: null,
+            }, "已恢复暂停轮次；不重做已接受阶段，且仍只有一个活动目标。");
+          }
+          case "EXPIRE_PREVIEW": {
+            if (!state.previewGoal) return reject(state, "当前没有可过期的目标预览。");
+            return record({
+              ...state,
+              mode: "failure",
+              previewGoal: null,
+              recoveryAction: state.currentGoal ? "返回当前学习" : "返回授权来源重新选择",
+            }, "目标预览已过期；未创建新轮次，不显示旧预览内容。", "blocked");
+          }
+          case "REVOKE_SOURCE": {
+            if (!state.currentGoal) return reject(state, "当前没有可撤权的目标来源。");
+            const actionLabel = state.currentGoal.sourceType === "wrong" ? "返回错题本" : state.currentGoal.sourceType === "lesson" ? "返回课程" : "返回今日学习";
+            return record({
+              ...state,
+              mode: "failure",
+              currentGoal: { ...state.currentGoal, stage: "failure", redacted: true },
+              recoveryAction: actionLabel,
+            }, "来源已撤回或授权变化；原内容已隐藏，未写入轮次、任务或掌握事实。", "blocked");
+          }
+          case "RECOVER": {
+            const preservedPaused = state.pausedGoals;
+            const next = freshState();
+            next.pausedGoals = preservedPaused;
+            return record(next, `已${state.recoveryAction || "返回授权入口"}；由对应读侧重新选择，不沿用失效内容。`);
+          }
+          default:
+            return reject(state, `未知操作 ${action.type}`);
+        }
+      }
+
+      return { freshState, transition, stageNames, sourceNames };
+    })();
+  </script>
+
+  <script>
+    let state = CoachRoundModel.freshState();
+    let activeScenario = "lesson";
+    let scenarioStep = 0;
+
+    const actions = {
+      RESET: { label: "重置到普通问答", action: { type: "RESET" } },
+      ASK_ORDINARY: { label: "提一个普通问题", action: { type: "ASK_ORDINARY" } },
+      DETECT_CANDIDATE: { label: "AI 识别候选主题", action: { type: "DETECT_CANDIDATE" } },
+      UNMAPPED_CANDIDATE: { label: "模拟无法映射知识点", action: { type: "UNMAPPED_CANDIDATE" } },
+      PREVIEW_LESSON: { label: "预览自主课时目标", action: { type: "PREVIEW_LESSON" } },
+      PREVIEW_WRONG: { label: "预览多知识点错题", action: { type: "PREVIEW_WRONG" } },
+      PREVIEW_WRONG_NO_KP: { label: "预览无知识点错题", action: { type: "PREVIEW_WRONG_NO_KP" } },
+      PREVIEW_TEACHER: { label: "预览教师任务", action: { type: "PREVIEW_TEACHER" } },
+      PREVIEW_RETEST: { label: "预览到期复测", action: { type: "PREVIEW_RETEST" } },
+      SELECT_KP: { label: "选择主知识点", action: { type: "SELECT_KP", value: "异号数相乘的符号判断" } },
+      MARK_NO_VARIANT: { label: "题库无变式题", action: { type: "MARK_NO_VARIANT" } },
+      START_PREVIEW: { label: "确认开始学习", action: { type: "START_PREVIEW" } },
+      CANCEL_PREVIEW: { label: "取消目标预览", action: { type: "CANCEL_PREVIEW" } },
+      FINISH_GUIDANCE: { label: "完成引导，进入微测", action: { type: "FINISH_GUIDANCE" } },
+      CORRECTION_PASS: { label: "提交正确订正", action: { type: "CORRECTION_PASS" } },
+      VARIANT_PASS: { label: "通过变式验证", action: { type: "VARIANT_PASS" } },
+      MICRO_PASS: { label: "3 题微测 3/3", action: { type: "MICRO_PASS" } },
+      FEYNMAN_PASS: { label: "费曼阐述通过", action: { type: "FEYNMAN_PASS" } },
+      MAKE_RETEST_DUE: { label: "模拟 3 天后复测到期", action: { type: "MAKE_RETEST_DUE" } },
+      RETEST_PASS: { label: "间隔复测通过", action: { type: "RETEST_PASS" } },
+      PAUSE_CURRENT: { label: "暂停当前轮次", action: { type: "PAUSE_CURRENT" } },
+      RESUME_OLDEST: { label: "恢复早先暂停的轮次", action: { type: "RESUME_OLDEST" } },
+      EXPIRE_PREVIEW: { label: "模拟预览过期", action: { type: "EXPIRE_PREVIEW" } },
+      REVOKE_SOURCE: { label: "模拟来源撤回/撤权", action: { type: "REVOKE_SOURCE" } },
+      RECOVER: { label: "执行安全恢复出口", action: { type: "RECOVER" } },
+    };
+    const scenarios = {
+      lesson: {
+        label: "课时完整闭环",
+        intro: "观察普通问答不记进度；候选主题映射到正式知识点后，学生仍要确认开始。3/3 后不直接判掌握。",
+        steps: [
+          ["ASK_ORDINARY", "先问一个普通问题", "不创建学习轮次"],
+          ["DETECT_CANDIDATE", "AI 识别候选主题", "还不是正式知识点"],
+          ["PREVIEW_LESSON", "打开课时目标预览", "只读，尚未记进度"],
+          ["START_PREVIEW", "学生确认开始", "此时才有活动轮次"],
+          ["FINISH_GUIDANCE", "完成引导学习", "唯一下一步是 3 题微测"],
+          ["MICRO_PASS", "3 题全对", "仍不显示初步掌握"],
+          ["FEYNMAN_PASS", "阐述通过", "初步掌握，等待复测"],
+          ["MAKE_RETEST_DUE", "模拟 3 天后到期", "恢复同轮复测"],
+          ["RETEST_PASS", "间隔复测通过", "才显示稳定掌握"],
+        ],
+      },
+      wrong: {
+        label: "错题无变式题",
+        intro: "观察多知识点先选一个；无合格变式题时不让 AI 临时出正式题，而是直接进入 3 题微测，之后仍需阐述。",
+        steps: [
+          ["PREVIEW_WRONG", "打开多知识点错题", "必须先选本轮主知识点"],
+          ["SELECT_KP", "确认一个正式知识点", "不同时产生多个掌握结论"],
+          ["MARK_NO_VARIANT", "题库无合格变式题", "明确降级路径"],
+          ["START_PREVIEW", "确认开始订正", "进入原题订正"],
+          ["CORRECTION_PASS", "原题订正成功", "不判掌握，直接进微测"],
+          ["MICRO_PASS", "3 题全对", "还要用自己的话说明白"],
+          ["FEYNMAN_PASS", "阐述通过", "才进入初步掌握"],
+        ],
+      },
+      correctionOnly: {
+        label: "无知识点只订正",
+        intro: "观察原题没有正式知识点，且 AI 候选主题也无法可靠映射时，只保留订正事实。",
+        steps: [
+          ["UNMAPPED_CANDIDATE", "候选主题映射失败", "仍可普通讲解"],
+          ["PREVIEW_WRONG_NO_KP", "打开无知识点错题", "预览明确告知不判掌握"],
+          ["START_PREVIEW", "确认开始订正", "本轮只有原题订正"],
+          ["CORRECTION_PASS", "完成订正", "结束，不出现掌握或复测"],
+        ],
+      },
+      switch: {
+        label: "岔题与切换恢复",
+        intro: "观察临时岔题不改目标；新目标在确认前不暂停旧轮，确认后仍保证只有一个活动轮次。",
+        steps: [
+          ["PREVIEW_LESSON", "预览课时目标", "尚未开始"],
+          ["START_PREVIEW", "开始课时学习", "一个活动轮次"],
+          ["ASK_ORDINARY", "学习中提临时岔题", "回答后目标和阶段不变"],
+          ["PREVIEW_WRONG", "预览一道新错题", "确认前旧轮仍活动"],
+          ["START_PREVIEW", "确认切换到错题", "旧轮暂停，新轮活动"],
+          ["RESUME_OLDEST", "恢复早先的课时轮次", "当前错题轮次改为暂停"],
+        ],
+      },
+      failure: {
+        label: "过期与撤权",
+        intro: "观察预览过期不创建轮次；轮次中撤权后隐藏旧内容，不写完成或掌握，只给一个安全出口。",
+        steps: [
+          ["PREVIEW_TEACHER", "打开教师任务预览", "尚未开始"],
+          ["EXPIRE_PREVIEW", "确认前预览过期", "不使用旧版本创建轮次"],
+          ["RECOVER", "返回授权入口重选", "不沿用失效内容"],
+          ["PREVIEW_TEACHER", "重新打开可用任务", "新预览"],
+          ["START_PREVIEW", "确认开始", "进入活动轮次"],
+          ["REVOKE_SOURCE", "学习中任务被撤回", "隐藏旧内容，不写事实"],
+          ["RECOVER", "返回今日学习", "重新选择可用目标"],
+        ],
+      },
+      retest: {
+        label: "到期复测不是新微测",
+        intro: "观察到期复测从正式任务恢复到间隔复测阶段，不重开新知微测链。",
+        steps: [
+          ["PREVIEW_RETEST", "打开到期复测目标", "显示原初步掌握来源"],
+          ["START_PREVIEW", "确认开始复测", "直接进入间隔复测"],
+          ["RETEST_PASS", "复测通过", "显示稳定掌握"],
+        ],
+      },
+    };
+
+    const freePlayGroups = [
+      ["普通问答与映射", ["ASK_ORDINARY", "DETECT_CANDIDATE", "UNMAPPED_CANDIDATE"]],
+      ["目标预览", ["PREVIEW_LESSON", "PREVIEW_WRONG", "PREVIEW_WRONG_NO_KP", "PREVIEW_TEACHER", "PREVIEW_RETEST", "SELECT_KP", "MARK_NO_VARIANT", "START_PREVIEW", "CANCEL_PREVIEW"]],
+      ["学习转场", ["FINISH_GUIDANCE", "CORRECTION_PASS", "VARIANT_PASS", "MICRO_PASS", "FEYNMAN_PASS", "MAKE_RETEST_DUE", "RETEST_PASS"]],
+      ["中断、恢复与失效", ["PAUSE_CURRENT", "RESUME_OLDEST", "EXPIRE_PREVIEW", "REVOKE_SOURCE", "RECOVER"]],
+    ];
+
+    function dispatch(action, fromScenario = false) {
+      state = CoachRoundModel.transition(state, action);
+      if (!fromScenario) scenarioStep = 0;
+      render();
+    }
+
+    function goalForDisplay() {
+      return state.previewGoal || state.currentGoal;
+    }
+
+    function currentStage() {
+      if (state.mode === "failure") return "failure";
+      if (state.previewGoal) return "preview";
+      return state.currentGoal?.stage || "chat";
+    }
+
+    function phaseIndex(stage) {
+      const order = ["guiding", "correction", "variant", "micro", "feynman", "awaiting_retest", "retest", "stable"];
+      const index = order.indexOf(stage);
+      return index < 0 ? 0 : Math.min(4, Math.floor(index / 1.7));
+    }
+
+    function mainAction(stage) {
+      const map = {
+        guiding: ["我理解了，开始 3 题", { type: "FINISH_GUIDANCE" }],
+        correction: ["提交订正", { type: "CORRECTION_PASS" }],
+        variant: ["提交变式题", { type: "VARIANT_PASS" }],
+        micro: ["提交 3 题答案", { type: "MICRO_PASS" }],
+        feynman: ["提交我的说明", { type: "FEYNMAN_PASS" }],
+        awaiting_retest: ["返回今日学习", { type: "PAUSE_CURRENT" }],
+        retest: ["提交复测", { type: "RETEST_PASS" }],
+        stable: ["返回今日学习", { type: "RESET" }],
+        correction_only: ["返回错题本", { type: "RESET" }],
+      };
+      return map[stage];
+    }
+
+    function stageCopy(stage, goal) {
+      const copy = {
+        guiding: ["先说清楚，再做题", "我会用数轴与方向变化帮你理解符号规律。理解后再用 3 道题检查。"],
+        correction: ["先把原题订正", goal?.hasCanonicalKnowledgePoint ? "订正只说明这道题改对了，后面还要继续验证知识点。" : "这道题没有可确认的正式知识点。可以订正，但不会判定掌握。"],
+        variant: ["换个问法再试一次", "这不是新知识点，而是用同一规则验证你是否真的会了。"],
+        micro: ["3 题微测", "三道题全对后，还需要用自己的话说明白。"],
+        feynman: ["用自己的话说明白", "请像给同学讲一样，说明规则和为什么。"],
+        awaiting_retest: ["本轮已初步掌握", "3—7 天后会用同一轮复测再验证一次；现在还不是稳定掌握。"],
+        retest: ["到了检查是否记牢的时候", "这是之前那轮学习的间隔复测，不是新建的微测。"],
+        stable: ["已达到稳定掌握", "结论来自同轮的间隔复测通过，不是 AI 对对话的印象。"],
+        correction_only: ["这道错题已订正", "因为没有可确认的正式知识点，本次不显示掌握，也不安排复测。"],
+      };
+      return copy[stage] || ["继续学习", "根据服务端允许的下一步继续。"];
+    }
+
+    function renderPhone() {
+      const body = document.getElementById("phoneBody");
+      const goal = goalForDisplay();
+      const stage = currentStage();
+      const goalStrip = document.getElementById("goalStrip");
+      const pill = document.getElementById("modePill");
+      const showGoal = Boolean(goal) && state.mode !== "failure";
+      goalStrip.classList.toggle("visible", showGoal);
+      if (showGoal) {
+        document.getElementById("goalStage").textContent = state.previewGoal ? "待确认目标" : CoachRoundModel.stageNames[stage];
+        document.getElementById("goalSource").textContent = CoachRoundModel.sourceNames[goal.sourceType];
+        document.getElementById("goalTitle").textContent = goal.title;
+      }
+      pill.className = `mode-pill ${state.mode === "active" || state.mode === "preview" ? "learning" : state.mode === "failure" ? "failure" : ""}`;
+      pill.textContent = state.mode === "preview" ? "目标预览" : state.mode === "active" ? "学习中" : state.mode === "failure" ? "需重选" : state.mode === "completed" ? "本步完成" : "普通问答";
+
+      const baseMessages = `
+        <div class="message"><div class="bubble">我可以陪你问问题，也可以开始一轮有结果验证的学习。<span class="citation">来源：七年级数学 · 第 2 章</span></div></div>
+        ${state.ordinaryQuestions ? `<div class="message user"><div class="bubble">为什么负负得正？</div></div><div class="message"><div class="bubble">可以把它理解成“反向的反向”，最后回到正方向。这次只是普通讲解，没有记学习进度。<span class="citation">[1] 有理数乘法 · 教材第 32 页</span></div></div>` : ""}
+      `;
+
+      let card = "";
+      if (state.mode === "failure") {
+        card = `<section class="experience-card failure"><div class="card-kicker">内容已停止展示</div><h3 class="card-title">这个学习来源现在不可用</h3><p class="card-copy">可能是任务撤回、授权变化或预览过期。为了保护内容，这里不再显示原题或教材。</p><div class="status-note">未写入完成、掌握或新轮次。</div><button class="primary-action red" data-action='{"type":"RECOVER"}'>${state.recoveryAction || "返回重新选择"}</button></section>`;
+      } else if (state.previewGoal) {
+        const g = state.previewGoal;
+        const options = g.knowledgeOptions.length
+          ? `<div class="knowledge-options">${g.knowledgeOptions.map(option => `<button class="knowledge-option ${option === g.knowledgePoint ? "selected" : ""}" data-select-kp="${option}">${option === g.knowledgePoint ? "✓ " : ""}${option}</button>`).join("")}</div>`
+          : `<div class="status-note">未找到可确认的正式知识点：可以订正原题，但不判掌握。</div>`;
+        card = `<section class="experience-card preview"><div class="card-kicker">开始前确认</div><h3 class="card-title">${g.title}</h3><p class="card-copy">开始前看清来源、目标与预计流程。此时尚未创建学习轮次。</p><div class="meta-list"><div class="meta-row"><span>来源</span><span>${g.sourceLabel}</span></div><div class="meta-row"><span>学习对象</span><span>${g.hasCanonicalKnowledgePoint ? "已授权的正式知识点" : "只订正原题"}</span></div><div class="meta-row"><span>预计流程</span><span>${g.hasCanonicalKnowledgePoint ? (g.sourceType === "wrong" ? "订正 → 验证 → 微测 → 阐述" : g.sourceType === "retest" ? "间隔复测" : "引导 → 微测 → 阐述") : "原题订正后结束"}</span></div></div>${options}<button class="primary-action" data-action='{"type":"START_PREVIEW"}'>开始学习</button><button class="secondary-link" data-action='{"type":"CANCEL_PREVIEW"}'>暂不开始，继续普通问答</button></section>`;
+      } else if (state.currentGoal) {
+        const g = state.currentGoal;
+        const [title, copy] = stageCopy(stage, g);
+        const action = mainAction(stage);
+        const cardClass = ["stable", "awaiting_retest", "correction_only"].includes(stage) ? "success" : "";
+        const redactedTitle = g.redacted ? "内容已隐藏" : title;
+        card = `<section class="experience-card ${cardClass}"><div class="card-kicker">${CoachRoundModel.stageNames[stage] || "学习中"}</div><h3 class="card-title">${redactedTitle}</h3><p class="card-copy">${copy}</p><div class="stage-dots">${[0,1,2,3,4].map(i => `<span class="stage-dot ${i < phaseIndex(stage) ? "done" : i === phaseIndex(stage) ? "current" : ""}"></span>`).join("")}</div><div class="meta-list"><div class="meta-row"><span>正式知识点</span><span>${g.knowledgePoint || "无（本轮不判掌握）"}</span></div><div class="meta-row"><span>当前结论</span><span>${state.conclusion}</span></div></div>${action ? `<button class="primary-action ${cardClass ? "green" : ""}" data-action='${JSON.stringify(action[1])}'>${action[0]}</button>` : ""}${state.mode === "active" ? `<button class="secondary-link" data-action='{"type":"PAUSE_CURRENT"}'>暂停并稍后继续</button>` : ""}</section>`;
+      } else if (state.candidateTopic) {
+        card = `<section class="experience-card"><div class="card-kicker">AI 识别的候选主题</div><h3 class="card-title">${state.candidateTopic}</h3><p class="card-copy">这只是临时语义标签，不是正式知识点。只有映射到已授权的正式知识点，并由你确认后，才能开始有掌握验证的学习。</p><button class="primary-action" data-action='{"type":"PREVIEW_LESSON"}'>查看可确认的学习目标</button><button class="secondary-link" data-action='{"type":"UNMAPPED_CANDIDATE"}'>如果无法映射，只继续讲解</button></section>`;
+      }
+      body.innerHTML = baseMessages + card;
+      body.querySelectorAll("[data-action]").forEach(button => button.addEventListener("click", () => dispatch(JSON.parse(button.dataset.action))));
+      body.querySelectorAll("[data-select-kp]").forEach(button => button.addEventListener("click", () => dispatch({ type: "SELECT_KP", value: button.dataset.selectKp })));
+    }
+
+    function renderState() {
+      const goal = goalForDisplay();
+      const rows = [
+        ["交互模式", state.mode === "ordinary" ? "普通问答" : state.mode === "preview" ? "目标预览" : state.mode === "active" ? "结构化学习" : state.mode === "failure" ? "失败关闭" : "本步完成"],
+        ["当前阶段", CoachRoundModel.stageNames[currentStage()]],
+        ["目标来源", goal ? `${CoachRoundModel.sourceNames[goal.sourceType]} · ${goal.sourceLabel}` : "无"],
+        ["正式知识点", goal?.knowledgePoint || "无"],
+        ["AI 候选主题", state.candidateTopic || "无"],
+        ["掌握结论", state.conclusion],
+        ["活动轮次", state.currentGoal?.status === "active" ? "1" : "0"],
+        ["暂停轮次", String(state.pausedGoals.length)],
+        ["安全恢复出口", state.recoveryAction || "无"],
+        ["普通问答次数", String(state.ordinaryQuestions)],
+      ];
+      document.getElementById("stateGrid").innerHTML = rows.map(([term, value]) => `<div class="state-item"><dt>${term}</dt><dd>${value}</dd></div>`).join("");
+      document.getElementById("lastChange").textContent = `刚刚发生：${state.lastChange}`;
+      document.getElementById("eventLog").innerHTML = state.history.map((event, i) => `<div class="event ${event.kind}"><time>${i === 0 ? "最新" : `-${i}`}</time> · ${event.text}</div>`).join("");
+    }
+
+    function renderFreePlay() {
+      document.getElementById("freePlay").innerHTML = freePlayGroups.map(([name, keys]) => `<div class="action-group"><strong>${name}</strong><div class="action-buttons">${keys.map(key => `<button class="action-button ${["EXPIRE_PREVIEW", "REVOKE_SOURCE"].includes(key) ? "danger" : ""}" data-free-action="${key}">${actions[key].label}</button>`).join("")}</div></div>`).join("");
+      document.querySelectorAll("[data-free-action]").forEach(button => button.addEventListener("click", () => dispatch(actions[button.dataset.freeAction].action)));
+    }
+
+    function startScenario(key) {
+      activeScenario = key;
+      scenarioStep = 0;
+      state = CoachRoundModel.freshState();
+      render();
+    }
+
+    function runScenarioStep(index) {
+      if (index !== scenarioStep) return;
+      const key = scenarios[activeScenario].steps[index][0];
+      state = CoachRoundModel.transition(state, actions[key].action);
+      scenarioStep += 1;
+      render();
+    }
+
+    function renderScenarios() {
+      document.getElementById("scenarioTabs").innerHTML = Object.entries(scenarios).map(([key, scenario]) => `<button class="scenario-tab ${key === activeScenario ? "active" : ""}" data-scenario="${key}">${scenario.label}</button>`).join("");
+      document.querySelectorAll("[data-scenario]").forEach(button => button.addEventListener("click", () => startScenario(button.dataset.scenario)));
+      const scenario = scenarios[activeScenario];
+      document.getElementById("scenarioIntro").textContent = scenario.intro;
+      document.getElementById("scenarioSteps").innerHTML = scenario.steps.map(([key, title, note], index) => {
+        const status = index < scenarioStep ? "done" : index === scenarioStep ? "current" : "pending";
+        return `<button class="step-button ${status}" data-step="${index}" ${index > scenarioStep ? "disabled" : ""}><span class="step-number">${index < scenarioStep ? "✓" : index + 1}</span><span class="step-copy"><strong>${title}</strong><span>${note}</span></span><span class="step-status">${index < scenarioStep ? "已观察" : index === scenarioStep ? "点击执行" : "待前步"}</span></button>`;
+      }).join("");
+      document.querySelectorAll("[data-step]").forEach(button => button.addEventListener("click", () => runScenarioStep(Number(button.dataset.step))));
+    }
+
+    function render() {
+      renderPhone();
+      renderState();
+      renderFreePlay();
+      renderScenarios();
+    }
+
+    document.getElementById("resetState").addEventListener("click", () => { state = CoachRoundModel.freshState(); scenarioStep = 0; render(); });
+    document.getElementById("sendQuestion").addEventListener("click", () => dispatch({ type: "ASK_ORDINARY" }));
+    document.getElementById("questionInput").addEventListener("keydown", event => { if (event.key === "Enter") dispatch({ type: "ASK_ORDINARY" }); });
+    render();
+  </script>
+</body>
+</html>
