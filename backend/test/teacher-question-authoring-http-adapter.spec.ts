@@ -56,6 +56,36 @@ test('teacher question create derives its trusted actor and command context and 
   assert.equal(calls, 1)
 })
 
+test('teacher question revision is a thin exact adapter for the existing draft owner', async () => {
+  let input: any
+  let calls = 0
+  const response = { headers: new Map<string, string>(), setHeader(name: string, value: string) { this.headers.set(name, value) } }
+  const target = new TeacherQuestionAuthoringController({
+    reviseDraft: async value => { calls += 1; input = value; return { questionRef: 'question:19', authoringState: 'draft', contentVersion: 2, placementVersion: 0 } },
+  } as never)
+  const result = await target.revise('19', { ...createBody, expectedContentVersion: 1 }, {}, { ...request, headers: { ...request.headers, 'idempotency-key': 'revise-19-v1' } }, response)
+  assert.deepEqual(input, {
+    actor: { actorId: 'teacher:7', role: 'teacher' }, questionRef: 'question:19', classRef: 'class:2', courseRef: 'course:3',
+    bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', expectedContentVersion: 1, draft: createBody.draft,
+    context: { idempotencyKey: 'revise-19-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: input.context.occurredAt },
+  })
+  assert.match(input.context.occurredAt, /^\d{4}-\d{2}-\d{2}T/)
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store')
+  assert.deepEqual(result, { questionRef: 'question:19', authoringState: 'draft', contentVersion: 2, placementVersion: 0 })
+  for (const [questionId, payload, query, req] of [
+    ['019', { ...createBody, expectedContentVersion: 1 }, {}, request],
+    ['19', { ...createBody, expectedContentVersion: 1, ownerId: 7 }, {}, request],
+    ['19', { ...createBody, expectedContentVersion: 1 }, { role: 'teacher' }, request],
+    ['19', { ...createBody, expectedContentVersion: 1 }, {}, { ...request, headers: {} }],
+  ] as const) {
+    await assert.rejects(
+      () => target.revise(questionId, payload, query, req, { setHeader() {} }),
+      error => error instanceof HttpException && error.getStatus() >= 400 && error.getStatus() < 500,
+    )
+  }
+  assert.equal(calls, 1)
+})
+
 test('teacher question publish accepts only its bounded command and derives every trusted field', async () => {
   let input: unknown
   const response = { headers: new Map<string, string>(), setHeader(name: string, value: string) { this.headers.set(name, value) } }

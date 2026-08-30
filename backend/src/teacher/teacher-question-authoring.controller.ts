@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Query, Req, Res } from '@nestjs/common'
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res } from '@nestjs/common'
 import { requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { QUESTION_AUTHORING_OWNER, type QuestionAuthoringOwner, type QuestionDraftInput } from '../learning-core/content/implementation/question-authoring-owner'
@@ -85,6 +85,34 @@ export class TeacherQuestionAuthoringController {
     }
   }
 
+  @Patch('questions/:questionId')
+  async revise(
+    @Param('questionId') questionId: unknown,
+    @Body() body: unknown,
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const actor = this.teacher(req)
+      const input = this.reviseCommand(body)
+      this.emptyQuery(query)
+      return await this.authoring.reviseDraft({
+        actor,
+        questionRef: `question:${this.positivePathId(questionId)}`,
+        classRef: `class:${input.classId}`,
+        bindingRef: `course-content-binding:${input.bindingId}`,
+        courseRef: `course:${input.courseId}`,
+        expectedContentVersion: input.expectedContentVersion,
+        draft: input.draft,
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   @Post('questions/:questionId/publish')
   async publish(
     @Param('questionId') questionId: unknown,
@@ -140,6 +168,18 @@ export class TeacherQuestionAuthoringController {
     const courseId = this.positiveId(body.courseId)
     if (typeof body.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.bindingId)) this.invalid()
     return { classId, courseId, bindingId: body.bindingId, draft: this.createDraft(body.draft) }
+  }
+
+  private reviseCommand(value: unknown): { classId: number; courseId: number; bindingId: string; expectedContentVersion: number; draft: QuestionDraftInput } {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) this.invalid()
+    const body = value as Record<string, unknown>
+    const keys = Object.keys(body)
+    if (keys.length !== 5 || !keys.every(key => ['classId', 'courseId', 'bindingId', 'expectedContentVersion', 'draft'].includes(key))) this.invalid()
+    const classId = this.positiveId(body.classId)
+    const courseId = this.positiveId(body.courseId)
+    const expectedContentVersion = this.positiveId(body.expectedContentVersion)
+    if (typeof body.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.bindingId)) this.invalid()
+    return { classId, courseId, bindingId: body.bindingId, expectedContentVersion, draft: this.createDraft(body.draft) }
   }
 
   private createDraft(value: unknown): QuestionDraftInput {
