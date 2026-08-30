@@ -100,9 +100,9 @@ export class StudentLearningSourceAvailabilityController {
     @Req() req: { user?: { id?: number; roles?: string[] }; headers?: Record<string, unknown> },
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
-    if (this.hasBody(req) || !query || Object.keys(query).length !== 3
+    if (this.hasBody(req) || !query || !this.sourcePreviewKeys(query)
       || typeof query.documentRef !== 'string' || !/^document:[1-9]\d*$/.test(query.documentRef)
-      || typeof query.chunkRef !== 'string' || !/^chunk:[1-9]\d*$/.test(query.chunkRef)
+      || (query.chunkRef !== undefined && (typeof query.chunkRef !== 'string' || !/^chunk:[1-9]\d*$/.test(query.chunkRef)))
       || typeof query.revisionRef !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(query.revisionRef)) {
       throw new BadRequestException({ code: 'invalid_command', message: '教材来源请求无效' })
     }
@@ -112,7 +112,7 @@ export class StudentLearningSourceAvailabilityController {
       return await this.catalog.readSourcePreview({
         requesterRef,
         documentRef: query.documentRef,
-        chunkRef: query.chunkRef,
+        ...(query.chunkRef === undefined ? {} : { chunkRef: query.chunkRef }),
         revisionRef: query.revisionRef,
       })
     } catch (error) {
@@ -123,6 +123,13 @@ export class StudentLearningSourceAvailabilityController {
   private hasBody(req: { headers?: Record<string, unknown> }) {
     const contentLength = req.headers?.['content-length']
     return req.headers?.['transfer-encoding'] !== undefined || (contentLength !== undefined && contentLength !== '0')
+  }
+
+  private sourcePreviewKeys(query: Record<string, unknown>) {
+    const keys = Object.keys(query)
+    return (keys.length === 2 || keys.length === 3)
+      && keys.includes('documentRef') && keys.includes('revisionRef')
+      && keys.every(key => key === 'documentRef' || key === 'revisionRef' || key === 'chunkRef')
   }
 
   private requesterRef(req: { user?: { id?: number; roles?: string[] } }) {

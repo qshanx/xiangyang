@@ -69,3 +69,20 @@ test('student source preview delegates only canonical refs from the current stud
   assert.equal(value.content, '原文')
   await assert.rejects(() => controller.preview({ documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${'a'.repeat(64)}`, ticket: 'forbidden' }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader() {} }), error => error instanceof HttpException && error.getStatus() === 400)
 })
+
+test('student source preview permits the catalog-owned default chunk without widening query input', async () => {
+  const calls: unknown[] = []
+  const controller = new StudentLearningSourceAvailabilityController({
+    readSourcePreview: async (query: unknown) => {
+      calls.push(query)
+      return { documentRef: 'document:46', chunkRef: 'chunk:8', revisionRef: `sha256:${'a'.repeat(64)}`, documentName: '教材.pdf', fileType: 'pdf', content: '原文', truncated: false }
+    },
+  } as any)
+  const headers: Record<string, string> = {}
+
+  await controller.preview({ documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}` }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader(name, value) { headers[name] = value } })
+
+  assert.deepEqual(calls, [{ requesterRef: 'student:8', documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}` }])
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  await assert.rejects(() => controller.preview({ documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}`, extra: 'forbidden' }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader() {} }), error => error instanceof HttpException && error.getStatus() === 400)
+})
