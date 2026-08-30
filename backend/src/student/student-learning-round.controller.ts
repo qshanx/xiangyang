@@ -148,6 +148,31 @@ export class StudentLearningRoundController {
     return this.readWorkspace('spaced_retest', roundRef, req)
   }
 
+  /** The persisted task chain owns the target, selection and current recovery stage. */
+  @Get('learning-answer-workspaces/targeted-practice/:taskRef')
+  @Header('Cache-Control', 'private, no-store')
+  async readTaskBoundTargetedPractice(@Param('taskRef') taskRef: string, @Req() req: any) {
+    try {
+      const projection = await this.learningUnit.read({
+        view: 'task_bound_targeted_practice', actor: this.actor(req), context: learningCoreHttpContext(req),
+        taskRef: this.requireCanonicalRef(taskRef, 'daily-task'),
+      })
+      return {
+        view: projection.view,
+        taskRef: projection.taskRef,
+        selectionRef: projection.selectionRef,
+        sourceRevision: projection.sourceRevision,
+        stage: projection.stage,
+        questions: projection.questions.map(question => ({
+          questionRef: question.questionRef,
+          type: question.type,
+          stem: question.stem,
+          options: question.options.map(option => ({ label: option.label, content: option.content })),
+        })),
+      }
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get('learning-rounds/:roundId')
   @Header('Cache-Control', 'private, no-store')
   async read(@Param('roundId', PositiveIntegerPipe) roundId: number, @Req() req: any) {
@@ -356,6 +381,18 @@ export class StudentLearningRoundController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Post('learning-answer-workspaces/targeted-practice/:taskRef')
+  @Header('Cache-Control', 'private, no-store')
+  async submitTaskBoundTargetedPractice(@Param('taskRef') taskRef: string, @Body() body: unknown, @Req() req: any) {
+    try {
+      await this.learningUnit.execute({
+        type: 'submit_task_bound_targeted_practice', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req),
+        taskRef: this.requireCanonicalRef(taskRef, 'daily-task'), responses: this.readTaskBoundTargetedPracticeResponses(body),
+      })
+      return { accepted: true }
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Post('learning-answer-workspaces/correction/:roundRef')
   @Header('Cache-Control', 'private, no-store')
   async submitCorrectionWorkspace(@Param('roundRef') roundRef: string, @Body() body: unknown, @Req() req: any) {
@@ -451,6 +488,24 @@ export class StudentLearningRoundController {
     return { expectedRoundVersion: parsed.expectedRoundVersion, answer: parsed.answers[0] }
   }
 
+  private readTaskBoundTargetedPracticeResponses(value: unknown): Array<{ questionRef: string; answer: string }> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) this.invalidTaskBoundTargetedPracticeSubmission()
+    const body = value as Record<string, unknown>
+    if (Object.keys(body).length !== 1 || !Object.prototype.hasOwnProperty.call(body, 'answers')
+      || !Array.isArray(body.answers) || body.answers.length > 5) this.invalidTaskBoundTargetedPracticeSubmission()
+    const answers = body.answers.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) this.invalidTaskBoundTargetedPracticeSubmission()
+      const answer = item as Record<string, unknown>
+      if (Object.keys(answer).length !== 2 || typeof answer.questionRef !== 'string' || typeof answer.answer !== 'string'
+        || answer.answer.trim().length === 0 || [...answer.answer].length > 20_000) {
+        this.invalidTaskBoundTargetedPracticeSubmission()
+      }
+      return { questionRef: this.requireCanonicalRef(answer.questionRef, 'question'), answer: answer.answer }
+    })
+    if (new Set(answers.map(answer => answer.questionRef)).size !== answers.length) this.invalidTaskBoundTargetedPracticeSubmission()
+    return answers
+  }
+
   private async readWorkspace(kind: 'correction' | 'variant_practice' | 'spaced_retest', roundRef: string, req: any) {
     try {
       return await this.learningUnit.read({ view: 'learning_answer_workspace', actor: this.actor(req), context: learningCoreHttpContext(req), locator: { workspaceKind: kind, ownerRef: this.requireCanonicalRef(roundRef, 'learning-round') } })
@@ -484,6 +539,10 @@ export class StudentLearningRoundController {
     throw new LearningCoreError('invalid_command', '学习答题工作台提交格式错误')
   }
 
+  private invalidTaskBoundTargetedPracticeSubmission(): never {
+    throw new LearningCoreError('invalid_command', '强化任务提交格式错误')
+  }
+
   private assertCanonicalReadShape(query: unknown, req: any, allowedKeys: readonly string[] = []): void {
     if (!query || typeof query !== 'object' || Array.isArray(query)
       || Object.keys(query).some(key => !allowedKeys.includes(key))) {
@@ -495,7 +554,7 @@ export class StudentLearningRoundController {
     }
   }
 
-  private requireCanonicalRef(value: unknown, prefix: 'lesson' | 'knowledge-point' | 'learning-round' | 'daily-task' | 'wrong-question'): string {
+  private requireCanonicalRef(value: unknown, prefix: 'lesson' | 'knowledge-point' | 'learning-round' | 'daily-task' | 'wrong-question' | 'question'): string {
     if (typeof value !== 'string' || !new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)) {
       throw new LearningCoreError('invalid_command', '学习轮次引用格式错误')
     }

@@ -385,6 +385,7 @@ interface LearningUnit {
 ```
 
 - `task_bound_targeted_practice` 只接受学生 actor、canonical `daily-task` 与追踪上下文；调用方不得提交 lesson、chapter、knowledge point、selection business key 或阶段。核心从当前学生的强化 practice/retest task、同 learner selection、canonical plan target 与 Evidence 因果链恢复首五题、等待复测、后三题、完成收口或已完成阶段。公开结果只含固定安全题面、opaque selection/source revision 和阶段，不含 grades、答案、解析、ORM ID；后三题读取和提交都重验 schedule 的第 3—7 天窗口。中断重试继续既有 Evidence 与 Intervention 单写任务完成，不创建第二状态 owner。
+- 学生 HTTP 只通过 `GET/POST /api/student/learning-answer-workspaces/targeted-practice/:taskRef` 消费该用例。两者都要求当前学生角色、canonical `daily-task`，并设置 `Cache-Control: private, no-store`；GET 只投影安全题面、阶段与 opaque 修订，POST body 严格为 `{ answers: [{ questionRef, answer }] }`，拒绝额外业务字段、重复/非法题目引用、空白答案和超过 20,000 Unicode code points 的答案。POST 只返回 `{ accepted: true }`，后续状态必须重新 GET，不向角色端返回判分、Evidence 或内部恢复结果。
 
 - `prepare_paper_assessment` 只接受学生本人或经班级范围验证的教师，以及单个不超过 10MB 的 PDF/JPEG/PNG/WebP 私有上传引用和 SHA-256 内容哈希。原始字节不进入公开 Interface、LearningEvidence、画像、投影或 AI 网关。
 - 生产 OCR 目标固定为 `http://localhost:3090/ocr`，仅当 `OCR_SERVICE_URL` 精确匹配时启用；不跟随重定向，不发送原文件名，不记录正文，识别完成或失败后删除临时原文件。任何其他目标、目录逃逸、符号链接或超限内容均失败关闭。
