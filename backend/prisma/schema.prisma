@@ -3149,6 +3149,55 @@ model PaperAssessmentAttempt {
   @@map("paper_assessment_attempts")
 }
 
+/// LearningAccess-owned durable authorization for one teacher batch intake.
+/// Canonical scope refs remain opaque until their respective owners provide a
+/// transaction-safe cross-owner reference contract.
+model TeacherPaperBatchPermit {
+  id                  Int      @id @default(autoincrement())
+  permitRef           String   @unique @map("permit_ref") @db.VarChar(120)
+  actorRef            String   @map("actor_ref") @db.VarChar(80)
+  activeRole          String   @map("active_role") @db.VarChar(30)
+  classRef            String   @map("class_ref") @db.VarChar(100)
+  unitRef             String   @map("unit_ref") @db.VarChar(100)
+  teachingScopeRef    String   @map("teaching_scope_ref") @db.VarChar(200)
+  learnerCount        Int      @map("learner_count")
+  requestFingerprint  String   @map("request_fingerprint") @db.Char(64)
+  businessKey         String   @unique @map("business_key") @db.VarChar(160)
+  credentialHash      String   @map("credential_hash") @db.Char(64)
+  status              String   @db.VarChar(20)
+  stateVersion        Int      @default(1) @map("state_version")
+  expiresAt           DateTime @map("expires_at")
+  claimedAt           DateTime? @map("claimed_at")
+  consumedAt          DateTime? @map("consumed_at")
+  consumedBatchRef    String?  @map("consumed_batch_ref") @db.VarChar(100)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  learners TeacherPaperBatchPermitLearner[]
+
+  @@unique([id, actorRef])
+  @@index([actorRef, status, expiresAt])
+  @@index([status, expiresAt, id])
+  @@map("teacher_paper_batch_permits")
+}
+
+/// Ordered permit snapshot only. It contains no learner display data, file,
+/// OCR, answer, asset, child attempt, or outcome state.
+model TeacherPaperBatchPermitLearner {
+  id        Int      @id @default(autoincrement())
+  permitId  Int      @map("permit_id")
+  ordinal   Int
+  learnerRef String  @map("learner_ref") @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  permit TeacherPaperBatchPermit @relation(fields: [permitId], references: [id], onDelete: Restrict)
+
+  @@unique([permitId, ordinal])
+  @@unique([permitId, learnerRef])
+  @@index([permitId, ordinal])
+  @@map("teacher_paper_batch_permit_learners")
+}
+
 /// Private orchestration aggregate for bounded teacher paper intake. It keeps
 /// immutable scope/member refs only; child assessment state remains external.
 model PaperAssessmentBatch {
