@@ -31,6 +31,11 @@ type WholePaperAccessPort = {
     context: CommandContext
   }): Promise<WholePaperAccessDecision>
 }
+
+function isStudentLearnerRef(value: string): value is `student:${number}` {
+  return /^student:[1-9]\d*$/.test(value)
+}
+
 type FinalizedOutcomeSource = {
   read(input: {
     privacyOwnerRef: `teacher:${number}`
@@ -308,12 +313,13 @@ export class ReviewedWholePaperBatchResultAccess implements WholePaperAccessPort
     if (!classes.classes.some(item => item.classRef === input.scope.classRef)) this.revoked()
     const catalog = await this.findScope(input)
     const learners = await this.learningAccess.listAuthorizedLearners({ actor: input.actor, capability: 'teacher_task.assign', context: input.context })
-    const readableLearnerRefs = learners.learners
+    const candidateLearnerRefs = learners.learners
       .filter(learner => learner.assignments.some(assignment => assignment.classRef === input.scope.classRef))
       .map(learner => learner.learnerRef)
       .sort()
-    if (readableLearnerRefs.some((learnerRef, index) => !/^student:[1-9]\d*$/.test(learnerRef)
-      || (index > 0 && readableLearnerRefs[index - 1] === learnerRef))) {
+    const readableLearnerRefs = candidateLearnerRefs.filter(isStudentLearnerRef)
+    if (readableLearnerRefs.length !== candidateLearnerRefs.length
+      || readableLearnerRefs.some((learnerRef, index) => index > 0 && readableLearnerRefs[index - 1] === learnerRef)) {
       throw new LearningCoreError('dependency_unavailable', '整卷试卷批次名册不可用')
     }
     return {
