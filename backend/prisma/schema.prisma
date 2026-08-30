@@ -1680,6 +1680,7 @@ model Question {
   options         QuestionOption[]
   wrongQuestions  WrongQuestion[]
   reviewEvents    QuestionReviewEvent[]
+  draftReceipts   QuestionAuthoringDraftReceipt[]
   reviewedBy      User? @relation("QuestionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([questionBankId])
@@ -1711,6 +1712,21 @@ model QuestionReviewEvent {
   @@unique([adminRef, idempotencyKey])
   @@index([questionId, reviewVersion])
   @@map("question_review_events")
+}
+
+model QuestionAuthoringDraftReceipt {
+  id             Int      @id @default(autoincrement())
+  teacherRef     String   @map("teacher_ref") @db.VarChar(50)
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(160)
+  commandHash    String   @map("command_hash") @db.Char(64)
+  questionId     Int?     @map("question_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  question Question? @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([teacherRef, idempotencyKey], map: "question_authoring_draft_receipts_teacher_idempotency_key")
+  @@index([questionId], map: "question_authoring_draft_receipts_question_id_idx")
+  @@map("question_authoring_draft_receipts")
 }
 
 model QuestionSelectionDecision {

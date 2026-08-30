@@ -3,14 +3,17 @@ import * as assert from 'node:assert/strict'
 import { PrismaQuestionAuthoringDraftStore } from '../src/learning-core/content/adapters/prisma-question-authoring-draft-store'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 
+const draft = { type: 'choice' as const, title: '题干', content: { format: 'rich-text' }, analysis: '解析', correctAnswer: 'A', difficulty: 2 as const, sourceLabel: '手工题' }
 const input = {
   command: {
     actor: { actorId: 'teacher:7' as const, role: 'teacher' as const },
     classRef: 'class:2',
     bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111',
     courseRef: 'course:3',
+    context: { idempotencyKey: 'create-19-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' },
+    draft,
   },
-  draft: { type: 'choice' as const, title: '题干', content: { format: 'rich-text' }, analysis: '解析', correctAnswer: 'A', difficulty: 2 as const, sourceLabel: '手工题' },
+  draft,
 }
 
 test('question authoring creates an unplaced manual draft without updating bank counts', async () => {
@@ -21,6 +24,7 @@ test('question authoring creates an unplaced manual draft without updating bank 
     $transaction: async work => { transactions += 1; return work({
       questionBank: { findUnique: async () => null, create: async () => bank },
       question: { create: async args => { questionData = (args as any).data; return { id: 19 } },
+      questionAuthoringDraftReceipt: { findUnique: async () => null, create: async () => ({}), update: async () => ({}) },
     } as any) },
   }, authorizedGuard())
   const result = await store.createDraft(input)
@@ -45,6 +49,7 @@ test('question authoring rereads the course bank after its concurrent create con
       return work({
         questionBank: { findUnique: async () => ({ id: 11 }), create: async () => assert.fail('must not create again') },
         question: { create: async args => { questionData = (args as any).data; return { id: 20 } },
+        questionAuthoringDraftReceipt: { findUnique: async () => null, create: async () => ({}), update: async () => ({}) },
       } as any)
     },
   }, authorizedGuard())
@@ -60,10 +65,51 @@ test('question authoring rejects inside its transaction before any bank or quest
     $transaction: async work => { transactions += 1; return work({
       questionBank: { findUnique: async () => assert.fail('must not read bank'), create: async () => assert.fail('must not create bank') },
       question: { create: async () => assert.fail('must not create question') },
+      questionAuthoringDraftReceipt: { findUnique: async () => assert.fail('must not read receipt'), create: async () => assert.fail('must not create receipt'), update: async () => assert.fail('must not update receipt') },
     } as any) },
   }, { authorizeContentScopeInTransaction: async () => { throw new LearningCoreError('access_revoked', '授权已撤销') } } as any)
   await assert.rejects(() => store.createDraft(input), (error: any) => error?.code === 'access_revoked')
   assert.equal(transactions, 1)
+})
+
+test('question authoring replays a create-draft receipt and rejects a reused key with a changed command', async () => {
+  let receipt: any
+  let creates = 0
+  let authorizations = 0
+  const store = new PrismaQuestionAuthoringDraftStore({
+    $transaction: async work => work({
+      questionBank: { findUnique: async () => ({ id: 11, courseId: 3 }), create: async () => assert.fail('not used') },
+      question: { create: async () => { creates += 1; return { id: 19 } } },
+      questionAuthoringDraftReceipt: {
+        findUnique: async () => receipt,
+        create: async (args: any) => {
+          receipt = { ...args.data, question: null }
+          return {}
+        },
+        update: async (args: any) => {
+          receipt = { ...receipt, ...args.data, question: { questionBankId: 11, createdById: 7, origin: 'manual' } }
+          return {}
+        },
+      },
+    } as any),
+  }, {
+    authorizeContentScopeInTransaction: async (_tx: unknown, command: typeof input.command) => {
+      authorizations += 1
+      return { teacherRef: command.actor.actorId, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef }
+    },
+  } as any)
+  const first = await store.createDraft(input)
+  assert.deepEqual(await store.createDraft(input), first)
+  assert.equal(creates, 1)
+  assert.equal(authorizations, 2)
+  const changedDraft = { ...input.draft, title: '另一道题' }
+  await assert.rejects(
+    () => store.createDraft({
+      command: { ...input.command, draft: changedDraft },
+      draft: changedDraft,
+    }),
+    (error: any) => error?.code === 'idempotency_conflict',
+  )
 })
 
 test('question authoring lists only the authorized course projection without selecting grading material', async () => {

@@ -6,6 +6,7 @@ const noDraftWrites = {
   createDraft: async () => assert.fail('not used'),
   publishDraft: async () => assert.fail('not used'),
   listQuestions: async () => assert.fail('not used'),
+  readQuestion: async () => assert.fail('not used'),
 }
 
 test('content publish does not require placement refs', async () => {
@@ -31,20 +32,23 @@ test('create draft delegates only whitelisted content to its transaction-scoped 
     createDraft: async input => { writes.push(input); return { bankRef: 'question-bank:3', questionRef: 'question:9', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } },
     publishDraft: async () => assert.fail('not used'),
     listQuestions: async () => assert.fail('not used'),
+    readQuestion: async () => assert.fail('not used'),
   })
   await owner.createDraft({
     actor: { actorId: 'teacher:7', role: 'teacher' },
     classRef: 'class:2',
     bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111',
     courseRef: 'course:3',
+    context: { idempotencyKey: 'create-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' },
     draft: { type: 'choice', title: '题干', content: { format: 'rich-text' }, correctAnswer: 'A', difficulty: 2, sourceLabel: '手工题' },
   })
-  assert.deepEqual(writes, [{ command: { actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3' }, draft: { type: 'choice', title: '题干', content: { format: 'rich-text' }, correctAnswer: 'A', difficulty: 2, sourceLabel: '手工题' } }])
+  assert.deepEqual(writes, [{ command: { actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3', context: { idempotencyKey: 'create-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' }, draft: { type: 'choice', title: '题干', content: { format: 'rich-text' }, correctAnswer: 'A', difficulty: 2, sourceLabel: '手工题' } }, draft: { type: 'choice', title: '题干', content: { format: 'rich-text' }, correctAnswer: 'A', difficulty: 2, sourceLabel: '手工题' } }])
   await assert.rejects(() => owner.createDraft({
     actor: { actorId: 'teacher:7', role: 'teacher' },
     classRef: 'class:2',
     bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111',
     courseRef: 'course:3',
+    context: { idempotencyKey: 'create-10-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' },
     draft: { type: 'choice', title: '题干', content: {}, correctAnswer: 'A', difficulty: 2, chapterRef: 'lesson:8' } as any,
   }), (error: any) => error?.code === 'invalid_command')
   assert.equal(writes.length, 1)
@@ -59,6 +63,7 @@ test('publish draft delegates its course scope command to the transaction-scoped
     createDraft: async () => assert.fail('not used'),
     publishDraft: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'published_unbound', contentVersion: 1, reviewVersion: 1, contentHash: 'a'.repeat(64) } },
     listQuestions: async () => assert.fail('not used'),
+    readQuestion: async () => assert.fail('not used'),
   })
   await owner.publishDraft({
     actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2',
