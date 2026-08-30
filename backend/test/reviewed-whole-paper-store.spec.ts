@@ -164,6 +164,10 @@ test('pending receipt 同事务收口为一条整卷 evidence，重放不重复�
   const finalized = await owner.finalizePublication(input)
   assert.deepEqual(finalized, { receiptRef, evidenceRef: 'learning-evidence:1', state: 'published', replayed: false })
   assert.deepEqual(await owner.finalizePublication(input), { ...finalized, replayed: true })
+  assert.deepEqual(await owner.reservePublication({
+    attemptRef, revision: 1, expectedAttemptVersion: 2, idempotencyKey: 'publish-1',
+    commandFingerprint: 'c'.repeat(64), privacyOwnerRef: 'teacher:1',
+  }), { receiptRef, publicationKey: `whole-paper:${attemptRef}:1`, state: 'published', replayed: true })
   const saved = await owner.findAttempt({ attemptRef, privacyOwnerRef: 'teacher:1' })
   assert.equal(saved?.state, 'confirmed')
   assert.equal(saved?.attemptVersion, 3)

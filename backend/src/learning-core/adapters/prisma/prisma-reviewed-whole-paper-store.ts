@@ -136,15 +136,15 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
   async reservePublication(input: Parameters<ReviewedWholePaperStore['reservePublication']>[0]): Promise<ReviewedWholePaperPublicationReservation> {
     return this.inAttemptTransaction(input.attemptRef, async (transaction, attempt) => {
       const aggregate = await this.readAggregate(transaction, attempt)
+      const publicationKey = `whole-paper:${input.attemptRef}:${input.revision}`
+      const keyed = await transaction.reviewedWholePaperPublicationReceipt.findFirst({ where: { attemptId: attempt.id, idempotencyKey: input.idempotencyKey } })
+      if (keyed) return this.replayReceipt(keyed, input, publicationKey)
       this.assertMutable(aggregate)
       if (aggregate.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
       const revision = aggregate.revisions.find(candidate => candidate.revision === input.revision)
       if (!revision || revision.privacyOwnerRef !== input.privacyOwnerRef || aggregate.activeRevision !== input.revision) {
         throw new LearningCoreError('invalid_state', '整卷批改修订不可发布')
       }
-      const publicationKey = `whole-paper:${input.attemptRef}:${input.revision}`
-      const keyed = await transaction.reviewedWholePaperPublicationReceipt.findFirst({ where: { attemptId: attempt.id, idempotencyKey: input.idempotencyKey } })
-      if (keyed) return this.replayReceipt(keyed, input, publicationKey)
       const published = await transaction.reviewedWholePaperPublicationReceipt.findFirst({ where: { publicationKey } })
       if (published) {
         this.toReceipt(published, input.attemptRef, input.revision)

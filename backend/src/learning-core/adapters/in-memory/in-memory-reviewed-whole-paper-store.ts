@@ -123,16 +123,16 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
   async reservePublication(input: Parameters<ReviewedWholePaperStore['reservePublication']>[0]): Promise<ReviewedWholePaperPublicationReservation> {
     return this.serial(async () => {
       const entry = this.require(input.attemptRef)
-      this.assertMutable(entry)
-      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
-      const revision = entry.revisions.find(item => item.state.revision === input.revision)?.state
-      if (!revision || entry.attempt.activeRevision !== input.revision || revision.privacyOwnerRef !== input.privacyOwnerRef) throw new LearningCoreError('invalid_state', '整卷批改修订不可发布')
       const publicationKey = `whole-paper:${input.attemptRef}:${input.revision}`
       const existing = entry.receipts.find(receipt => receipt.idempotencyKey === input.idempotencyKey)
       if (existing) {
         if (existing.commandFingerprint !== input.commandFingerprint || existing.publicationKey !== publicationKey || existing.privacyOwnerRef !== input.privacyOwnerRef) throw new LearningCoreError('idempotency_conflict', '整卷批改发布幂等键冲突')
         return this.clone({ receiptRef: existing.receiptRef, publicationKey: existing.publicationKey, state: existing.state, replayed: true })
       }
+      this.assertMutable(entry)
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const revision = entry.revisions.find(item => item.state.revision === input.revision)?.state
+      if (!revision || entry.attempt.activeRevision !== input.revision || revision.privacyOwnerRef !== input.privacyOwnerRef) throw new LearningCoreError('invalid_state', '整卷批改修订不可发布')
       if (entry.receipts.some(receipt => receipt.publicationKey === publicationKey)) throw new LearningCoreError('idempotency_conflict', '整卷批改修订已有发布收据')
       const receipt = { receiptRef: randomUUID(), publicationKey, state: 'pending' as const, replayed: false, idempotencyKey: input.idempotencyKey, commandFingerprint: input.commandFingerprint, privacyOwnerRef: input.privacyOwnerRef }
       entry.receipts.push(receipt)

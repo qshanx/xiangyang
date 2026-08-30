@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { ReviewedWholePaperHandler } from '../src/learning-core/implementation/reviewed-whole-paper-handler'
 import type { ReviewedWholePaperAggregate, ReviewedWholePaperStore } from '../src/learning-core/implementation/reviewed-whole-paper-store'
@@ -167,6 +168,66 @@ test('publication finalize 固定系统完成者并把 owner 交给私有 Store'
     privacyOwnerRef: 'teacher:1', finalizedByRef: 'system:reviewed_whole_paper_publication',
     occurredAt: '2026-08-30T09:00:00.000Z', requestId: 'request-1', correlationId: 'correlation-1',
   }])
+})
+
+test('confirmPublication 自行固定 fingerprint，先 reserve 再 finalize，并稳定重放', async () => {
+  const reservations: unknown[] = []
+  const finalizations: unknown[] = []
+  const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
+    findAttempt: async () => aggregate(), appendRevision: async () => aggregate(),
+    reservePublication: async input => {
+      reservations.push(input)
+      return { receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: `whole-paper:${attemptRef}:1`, state: 'pending', replayed: reservations.length > 1 }
+    },
+    finalizePublication: async input => {
+      finalizations.push(input)
+      return { receiptRef: input.receiptRef, evidenceRef: 'learning-evidence:1', state: 'published', replayed: finalizations.length > 1 }
+    },
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  const command: Parameters<ReviewedWholePaperHandler['confirmPublication']>[0] = {
+    actor: { actorId: 'teacher:1', role: 'teacher' }, attemptRef,
+    expectedAttemptVersion: 2, expectedRevision: 1,
+    context: { idempotencyKey: 'confirm-1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T10:00:00.000Z' },
+  }
+  assert.equal((await handler.confirmPublication(command)).replayed, false)
+  assert.equal((await handler.confirmPublication(command)).replayed, true)
+  const fingerprint = createHash('sha256').update(JSON.stringify({
+    type: 'confirm_reviewed_whole_paper_publication', attemptRef,
+    expectedRevision: 1, expectedAttemptVersion: 2, privacyOwnerRef: 'teacher:1',
+  })).digest('hex')
+  assert.deepEqual(reservations, [
+    { attemptRef, revision: 1, expectedAttemptVersion: 2, idempotencyKey: 'confirm-1', commandFingerprint: fingerprint, privacyOwnerRef: 'teacher:1' },
+    { attemptRef, revision: 1, expectedAttemptVersion: 2, idempotencyKey: 'confirm-1', commandFingerprint: fingerprint, privacyOwnerRef: 'teacher:1' },
+  ])
+  assert.deepEqual(finalizations, [
+    { attemptRef, receiptRef: '11111111-1111-1111-1111-111111111111', expectedAttemptVersion: 2,
+      privacyOwnerRef: 'teacher:1', finalizedByRef: 'system:reviewed_whole_paper_publication',
+      occurredAt: '2026-08-30T10:00:00.000Z', requestId: 'request-1', correlationId: 'correlation-1' },
+    { attemptRef, receiptRef: '11111111-1111-1111-1111-111111111111', expectedAttemptVersion: 2,
+      privacyOwnerRef: 'teacher:1', finalizedByRef: 'system:reviewed_whole_paper_publication',
+      occurredAt: '2026-08-30T10:00:00.000Z', requestId: 'request-1', correlationId: 'correlation-1' },
+  ])
+})
+
+test('confirmPublication finalize 失败后保留已 reserve receipt 给 recovery', async () => {
+  const calls: string[] = []
+  const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
+    findAttempt: async () => aggregate(), appendRevision: async () => aggregate(),
+    reservePublication: async () => { calls.push('reserve'); return { receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: `whole-paper:${attemptRef}:1`, state: 'pending', replayed: false } },
+    finalizePublication: async () => { calls.push('finalize'); throw new LearningCoreError('dependency_unavailable', '暂不可完成') },
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  await assert.rejects(() => handler.confirmPublication({
+    actor: { actorId: 'teacher:1', role: 'teacher' }, attemptRef,
+    expectedAttemptVersion: 2, expectedRevision: 1,
+    context: { idempotencyKey: 'confirm-1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T10:00:00.000Z' },
+  }), error => error instanceof LearningCoreError && error.code === 'dependency_unavailable')
+  assert.deepEqual(calls, ['reserve', 'finalize'])
 })
 
 test('创建 attempt 只从教师 actor 注入 owner，并复用上游 server-owned canonical ref', async () => {
