@@ -23,7 +23,7 @@ export class StudentWrongQuestionLifecycleController {
       const actorRef = this.actorRef(req); const canonicalRef = this.ref(wrongQuestionRef)
       if (!this.isBody(body)) throw new LearningCoreError('invalid_command', '错题订正请求格式错误')
       const lifecycle = await this.book.readLifecycle({ actorRef, wrongQuestionRef: canonicalRef })
-      if (lifecycle.sourceVersion !== body.expectedSourceVersion || lifecycle.stateVersion !== body.expectedStateVersion || lifecycle.status !== 'pending') throw new LearningCoreError('invalid_state', '错题来源或状态已更新，请刷新后重试')
+      if (lifecycle.sourceVersion !== body.expectedSourceVersion || lifecycle.stateVersion !== body.expectedStateVersion || lifecycle.status !== 'pending' || lifecycle.action !== 'submit_correction') throw new LearningCoreError('invalid_state', '错题来源或状态已更新，请刷新后重试')
       return await this.learningUnit.execute({ type: 'submit_learning_round_correction', actor: { actorId: actorRef, role: 'student' }, context: requiredLearningCoreCommandHttpContext(req), roundRef: body.roundRef, expectedRoundVersion: body.expectedRoundStateVersion, answer: body.answer })
     } catch (error) { throwLearningCoreHttpException(error) }
   }

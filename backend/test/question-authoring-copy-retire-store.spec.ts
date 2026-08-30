@@ -28,7 +28,7 @@ test('question authoring copies a published owned question into an unplaced draf
       auditLog: { create: async (args: any) => { audits.push(args.data); return {} } },
       $queryRawUnsafe: async () => [],
     } as any),
-  }, guard())
+  } as any, guard())
 
   const copied = await store.copyAsDraft({ command: { ...scope, questionRef: 'question:9', context } })
   assert.deepEqual(copied, { bankRef: 'question-bank:11', questionRef: 'question:19', authoringState: 'draft', contentVersion: 1, placementVersion: 0 })
@@ -53,7 +53,7 @@ test('question authoring copy rechecks scope and rejects a reused key with anoth
       questionAuthoringDraftReceipt: { findUnique: async () => ({ questionId: 19, commandHash: 'different', question: { questionBankId: 11, createdById: 7, origin: 'manual' } }) },
       question: { findUnique: async () => assert.fail('must not read source after receipt conflict') },
     } as any),
-  }, { authorizeContentScopeInTransaction: async (_tx: unknown, command: any) => { authorizations += 1; return { teacherRef: command.actor.actorId, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef } } } as any)
+  } as any, { authorizeContentScopeInTransaction: async (_tx: unknown, command: any) => { authorizations += 1; return { teacherRef: command.actor.actorId, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef } } } as any)
   await assert.rejects(() => store.copyAsDraft({ command: { ...scope, questionRef: 'question:9', context } }), (error: any) => error?.code === 'idempotency_conflict')
   assert.equal(authorizations, 1)
 })
@@ -69,7 +69,7 @@ test('question authoring retires an owned published question by version without 
       auditLog: { create: async () => ({}) },
       $queryRawUnsafe: async () => [],
     } as any),
-  }, guard())
+  } as any, guard())
 
   const retired = await store.retirePublished({ command: { ...scope, questionRef: 'question:9', expectedContentVersion: 3, reason: '题干需要重写', context: { ...context, idempotencyKey: 'retire-9-v1' } } })
   assert.deepEqual(retired, { questionRef: 'question:9', authoringState: 'retired', contentVersion: 3, placementVersion: 1 })
@@ -89,7 +89,7 @@ test('question authoring refuses a stale retire version before it can create a r
       auditLog: { create: async () => ({}) },
       $queryRawUnsafe: async () => [],
     } as any),
-  }, guard())
+  } as any, guard())
   await assert.rejects(() => store.retirePublished({ command: { ...scope, questionRef: 'question:9', expectedContentVersion: 2, reason: '题干需要重写', context: { ...context, idempotencyKey: 'retire-9-v2' } } }), (error: any) => error?.code === 'invalid_state')
   assert.equal(events, 0)
 })

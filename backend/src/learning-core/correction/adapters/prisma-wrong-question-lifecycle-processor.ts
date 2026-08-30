@@ -40,6 +40,7 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
         }
         return this.view(row, input.wrongQuestionRef)
       }
+      if (this.isRetiredHistory(row)) throw new LearningCoreError('invalid_state', '题目已停用，历史错题仅可查看')
       if (this.sourceVersion(row) !== input.expectedSourceVersion) throw new LearningCoreError('invalid_state', '错题来源已更新，请刷新后重试')
       if (this.stateVersion(row) !== input.expectedStateVersion) throw new LearningCoreError('invalid_state', '错题状态已更新，请刷新后重试')
       const occurredAt = new Date(input.occurredAt); const count = this.errorCount(row) + (increment ? 1 : 0); const version = this.stateVersion(row) + 1
@@ -57,7 +58,7 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student'); const id = requireCanonicalNumericLearningRef(wrongQuestionRef, 'wrong-question')
     const row = await store.wrongQuestion.findFirst({ where: { id, userId }, select }); if (!row) throw new LearningCoreError('not_found', '错题不存在或无权访问'); return row
   }
-  private view(row: Row, ref: string): WrongQuestionLifecycleView { const status = row.correctionStatus === 'resolved' ? 'resolved' : 'pending'; return { wrongQuestionRef: ref, questionRef: this.questionRef(row), contentRefs: this.contentRefs(row), knowledgePointRefs: this.knowledgePointRefs(row), status, stateVersion: this.stateVersion(row), sourceVersion: this.sourceVersion(row), errorOccurrenceCount: this.errorCount(row), lastOccurredAt: (row.lastOccurredAt ?? row.createdAt).toISOString(), title: row.question.title, ...(row.question.subject?.name ? { subject: row.question.subject.name } : {}), question: { type: row.question.type, stem: row.question.title, options: row.question.options.map(option => ({ ...option })) }, action: status === 'pending' ? 'submit_correction' : 'none' } }
+  private view(row: Row, ref: string): WrongQuestionLifecycleView { const status = row.correctionStatus === 'resolved' ? 'resolved' : 'pending'; return { wrongQuestionRef: ref, questionRef: this.questionRef(row), contentRefs: this.contentRefs(row), knowledgePointRefs: this.knowledgePointRefs(row), status, stateVersion: this.stateVersion(row), sourceVersion: this.sourceVersion(row), errorOccurrenceCount: this.errorCount(row), lastOccurredAt: (row.lastOccurredAt ?? row.createdAt).toISOString(), title: row.question.title, ...(row.question.subject?.name ? { subject: row.question.subject.name } : {}), question: { type: row.question.type, stem: row.question.title, options: row.question.options.map(option => ({ ...option })) }, action: status === 'pending' && !this.isRetiredHistory(row) ? 'submit_correction' : 'none' } }
   private stateVersion(row: Row): number { return this.requiredPositiveInteger(row.stateVersion) }
   private errorCount(row: Row): number { return this.requiredPositiveInteger(row.errorOccurrenceCount) }
   /** #78 A0: bind the lifecycle fence to the reviewed question owner's formal source. */
@@ -66,7 +67,9 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
   private questionRef(row: Row) { if (!Number.isSafeInteger(row.question.id) || row.question.id < 1) throw this.uninitialized(); return `question:${row.question.id}` }
   private contentRefs(row: Row) { const chapterId = this.optionalPositiveInteger(row.question.chapterId); return [...(chapterId === null ? [] : [`lesson:${chapterId}`]), this.questionRef(row)] }
   private knowledgePointRefs(row: Row) { return [...new Set([row.question.knowledgePointId, ...row.question.knowledgePoints.map(link => link.knowledgePointId)].filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0))].sort((left, right) => left - right).map(id => `knowledge-point:${id}`) }
-  private reviewVersion(row: Row) { if (row.question.reviewStatus !== 'approved' || !Number.isSafeInteger(row.question.reviewVersion) || row.question.reviewVersion < 1) throw this.uninitialized(); return row.question.reviewVersion }
+  /** Retire preserves immutable question content for historical wrong-question reads but closes new lifecycle writes. */
+  private reviewVersion(row: Row) { if (!['approved', 'retired'].includes(row.question.reviewStatus) || !Number.isSafeInteger(row.question.reviewVersion) || row.question.reviewVersion < 1) throw this.uninitialized(); return row.question.reviewVersion }
+  private isRetiredHistory(row: Row) { return row.question.reviewStatus === 'retired' }
   private contentHash(row: Row) { if (!this.isHash(row.question.contentHash)) throw this.uninitialized(); return row.question.contentHash }
   private requireMigrated(row: Row) {
     const stateVersion = row.stateVersion

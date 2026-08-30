@@ -52,6 +52,32 @@ test('Related to #78: lifecycle source fence follows the approved question and f
   )
 })
 
+test('a retired question remains readable from historical wrong-question state but cannot accept another correction', async () => {
+  const row: any = {
+    id: 9, userId: 8, wrongCount: 1, correctionStatus: 'pending', stateVersion: 1,
+    errorOccurrenceCount: 1, lastOccurredAt: new Date('2026-08-30T00:00:00.000Z'), resolvedAt: null,
+    sourceVersion: 'a'.repeat(64), sourceContextRef: 'lesson:41', sourceContentVersion: 'b'.repeat(64),
+    createdAt: new Date('2026-08-30T00:00:00.000Z'),
+    question: { id: 2, chapterId: 41, reviewStatus: 'retired', reviewVersion: 4, contentHash: 'c'.repeat(64), knowledgePointId: 12, knowledgePoints: [], title: '已停用题', type: 'single_choice', options: [], subject: null },
+  }
+  const processor = new PrismaWrongQuestionLifecycleProcessor({
+    wrongQuestion: { findFirst: async () => row },
+    transaction: async (work: any) => work({
+      wrongQuestion: { findFirst: async () => row, updateMany: async () => assert.fail('retired history must not write') },
+      wrongQuestionLifecycleReceipt: { findUnique: async () => null, create: async () => assert.fail('retired history must not create a receipt') },
+      wrongQuestionBookRevision: { upsert: async () => assert.fail('retired history must not revise the book') },
+    }),
+  } as any)
+
+  const view = await processor.read({ actorRef: 'student:8', wrongQuestionRef: 'wrong-question:9' })
+  assert.equal(view.action, 'none')
+  assert.match(view.sourceVersion, /^[a-f0-9]{64}$/)
+  await assert.rejects(
+    () => processor.recordCorrection({ learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', expectedSourceVersion: view.sourceVersion, expectedStateVersion: 1, correct: true, reviewRef: 'd'.repeat(64), idempotencyKey: 'retired-history-correction', occurredAt: '2026-08-30T00:01:00.000Z' }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
+})
+
 test('lifecycle receipt rejects a reused idempotency key when its source or state fence differs', async () => {
   const row: any = {
     id: 9, userId: 8, wrongCount: 1, correctionStatus: 'pending', stateVersion: 1,
