@@ -21,6 +21,7 @@ export type PaperAssessmentBatchItemState = {
   phase: PaperAssessmentBatchItemPhase
   itemVersion: number
   activeGrantRef?: string
+  grantLeaseExpiresAt?: Date
   assetRef?: string
   attemptRef?: string
   wholePaperChildRef?: string
@@ -67,6 +68,7 @@ export type PaperAssessmentBatchItemAdvance = {
   expectedItemVersion: number
   phase: PaperAssessmentBatchItemPhase
   activeGrantRef?: string
+  grantLeaseExpiresAt?: Date
   assetRef?: string
   attemptRef?: string
   wholePaperChildRef?: string
@@ -201,6 +203,7 @@ export function advancePaperAssessmentBatchItem(
     || !isIntegerIn(advance.expectedItemVersion, 1, Number.MAX_SAFE_INTEGER)
     || !PAPER_ASSESSMENT_BATCH_ITEM_PHASES.includes(advance.phase)
     || (advance.activeGrantRef !== undefined && !GRANT_REF.test(advance.activeGrantRef))
+    || (advance.grantLeaseExpiresAt !== undefined && (!(advance.grantLeaseExpiresAt instanceof Date) || Number.isNaN(advance.grantLeaseExpiresAt.getTime())))
     || (advance.assetRef !== undefined && !UUID.test(advance.assetRef))
     || (advance.attemptRef !== undefined && !ATTEMPT_REF.test(advance.attemptRef))
     || (advance.wholePaperChildRef !== undefined && !WHOLE_PAPER_CHILD_REF.test(advance.wholePaperChildRef))) {
@@ -219,6 +222,7 @@ export function advancePaperAssessmentBatchItem(
   assertImmutableRef(item.attemptRef, advance.attemptRef)
   assertImmutableRef(item.wholePaperChildRef, advance.wholePaperChildRef)
   const activeGrantRef = advance.activeGrantRef ?? item.activeGrantRef
+  const grantLeaseExpiresAt = advance.grantLeaseExpiresAt ?? item.grantLeaseExpiresAt
   const assetRef = advance.assetRef ?? item.assetRef
   const attemptRef = advance.attemptRef ?? item.attemptRef
   const wholePaperChildRef = advance.wholePaperChildRef ?? item.wholePaperChildRef
@@ -227,6 +231,7 @@ export function advancePaperAssessmentBatchItem(
     phase: advance.phase,
     itemVersion: item.itemVersion + 1,
     ...(activeGrantRef ? { activeGrantRef } : {}),
+    ...(grantLeaseExpiresAt ? { grantLeaseExpiresAt } : {}),
     ...(assetRef ? { assetRef } : {}),
     ...(attemptRef ? { attemptRef } : {}),
     ...(wholePaperChildRef ? { wholePaperChildRef } : {}),
@@ -251,6 +256,7 @@ function decodePaperAssessmentBatchItem(value: unknown): PaperAssessmentBatchIte
     || typeof value.phase !== 'string' || !PAPER_ASSESSMENT_BATCH_ITEM_PHASES.includes(value.phase as PaperAssessmentBatchItemPhase)
     || !isIntegerIn(value.itemVersion, 1, Number.MAX_SAFE_INTEGER)
     || (value.activeGrantRef !== undefined && !isString(value.activeGrantRef, GRANT_REF))
+    || (value.grantLeaseExpiresAt !== undefined && (!(value.grantLeaseExpiresAt instanceof Date) || Number.isNaN(value.grantLeaseExpiresAt.getTime())))
     || (value.assetRef !== undefined && !isString(value.assetRef, UUID))
     || (value.attemptRef !== undefined && !isString(value.attemptRef, ATTEMPT_REF))
     || (value.wholePaperChildRef !== undefined && !isString(value.wholePaperChildRef, WHOLE_PAPER_CHILD_REF))) {
@@ -264,6 +270,7 @@ function decodePaperAssessmentBatchItem(value: unknown): PaperAssessmentBatchIte
     phase: value.phase as PaperAssessmentBatchItemPhase,
     itemVersion: value.itemVersion,
     ...(value.activeGrantRef === undefined ? {} : { activeGrantRef: value.activeGrantRef }),
+    ...(value.grantLeaseExpiresAt === undefined ? {} : { grantLeaseExpiresAt: value.grantLeaseExpiresAt }),
     ...(value.assetRef === undefined ? {} : { assetRef: value.assetRef }),
     ...(value.attemptRef === undefined ? {} : { attemptRef: value.attemptRef }),
     ...(value.wholePaperChildRef === undefined ? {} : { wholePaperChildRef: value.wholePaperChildRef }),
@@ -286,12 +293,12 @@ function validItemKind(item: PaperAssessmentBatchItemState, assessmentKind: Pape
     && (assessmentKind === 'micro_3' ? item.wholePaperChildRef === undefined : item.attemptRef === undefined)
 }
 
-function validPhaseRefs(item: Pick<PaperAssessmentBatchItemState, 'phase' | 'activeGrantRef' | 'assetRef' | 'attemptRef' | 'wholePaperChildRef'>, assessmentKind: PaperAssessmentBatchKind): boolean {
+function validPhaseRefs(item: Pick<PaperAssessmentBatchItemState, 'phase' | 'activeGrantRef' | 'grantLeaseExpiresAt' | 'assetRef' | 'attemptRef' | 'wholePaperChildRef'>, assessmentKind: PaperAssessmentBatchKind): boolean {
   const hasGrant = item.activeGrantRef !== undefined
   const hasAsset = item.assetRef !== undefined
   const hasChild = assessmentKind === 'micro_3' ? item.attemptRef !== undefined : item.wholePaperChildRef !== undefined
   return !(item.phase === 'awaiting_grant' && (hasGrant || hasAsset || hasChild)
-    || item.phase === 'grant_issued' && (!hasGrant || hasAsset || hasChild)
+    || item.phase === 'grant_issued' && (!hasGrant || (assessmentKind === 'reviewed_whole_paper' && !item.grantLeaseExpiresAt) || hasAsset || hasChild)
     || item.phase === 'asset_bound' && (!hasGrant || !hasAsset || hasChild)
     || item.phase === 'attempt_linked' && (!hasGrant || !hasAsset || !hasChild)
     || TERMINAL_OR_RECOVERY_PHASES.has(item.phase) && (hasAsset && !hasGrant || hasChild && (!hasGrant || !hasAsset)))

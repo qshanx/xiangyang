@@ -4,6 +4,7 @@ import { TeacherLearningProjectionController } from './teacher-learning-projecti
 import { TeacherAssignableLearningScopeController } from './teacher-assignable-learning-scope.controller'
 import { TeacherPaperAssessmentController } from './teacher-paper-assessment.controller'
 import { TeacherPaperUploadGuard } from './teacher-paper-upload.guard'
+import { TeacherWholePaperBatchUploadGuard } from './teacher-whole-paper-batch-upload.guard'
 import { TeacherTaskV2Controller } from './teacher-task-v2.controller'
 import { TeacherCollaborationReminderController } from './teacher-collaboration-reminder.controller'
 import { TeacherClassTeachingReviewController } from './teacher-class-teaching-review.controller'
@@ -28,6 +29,6 @@ import { TeacherQuestionAuthoringController } from './teacher-question-authoring
     TeacherClassTeachingReviewNotificationController,
     TeacherQuestionAuthoringController,
   ],
-  providers: [TeacherPaperUploadGuard],
+  providers: [TeacherPaperUploadGuard, TeacherWholePaperBatchUploadGuard],
 })
 export class TeacherLearningProjectionNestModule {}

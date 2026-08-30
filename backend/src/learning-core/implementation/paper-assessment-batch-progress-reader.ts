@@ -1,13 +1,17 @@
 import { LearningCoreError } from '../public/v1'
 import { PaperAssessmentBatchHandler } from './paper-assessment-batch-handler'
 import { PAPER_ASSESSMENT_BATCH_ITEM_PHASES, type PaperAssessmentBatchItemPhase, type PaperAssessmentBatchState } from './paper-assessment-batch-state'
+import type { ReviewedWholePaperState } from './reviewed-whole-paper-state'
 
 type TeacherActor = { actorId: string, role: 'teacher' }
 
 export type PaperAssessmentBatchProgress = {
   batchRef: string
   classRef: `class:${number}`
-  unitRef: `lesson:${number}`
+  assessmentKind: 'micro_3' | 'reviewed_whole_paper'
+  unitRef?: `lesson:${number}`
+  bindingRef?: `course-content-binding:${string}`
+  courseRef?: `course:${number}`
   stateVersion: number
   total: number
   phaseCounts: Record<PaperAssessmentBatchItemPhase, number>
@@ -16,11 +20,12 @@ export type PaperAssessmentBatchProgress = {
     learnerRef: `student:${number}`
     phase: PaperAssessmentBatchItemPhase
     attemptBound: boolean
+    child?: { state: ReviewedWholePaperState, nextAction: 'wait' | 'retry' | 'review' | 'confirm' | 'completed', attemptRef: string }
   }>
   expired: boolean
 }
 
-/** Private #95 read model. All ownership and persisted-state decoding remain in PaperAssessmentBatchHandler. */
+/** Private read model. All ownership and persisted-state decoding remain in PaperAssessmentBatchHandler. */
 export class PaperAssessmentBatchProgressReader {
   constructor(
     private readonly batches: PaperAssessmentBatchHandler,
@@ -33,9 +38,6 @@ export class PaperAssessmentBatchProgressReader {
   }
 
   private project(batch: PaperAssessmentBatchState): PaperAssessmentBatchProgress {
-    if (batch.assessmentKind !== 'micro_3') {
-      throw new LearningCoreError('unsupported_assessment_kind', '整卷批次进度尚未开放')
-    }
     const items = [...batch.items].sort((left, right) => left.ordinal - right.ordinal)
     if (items.length === 0 || items.some((item, index) => item.ordinal !== index + 1)) {
       throw new LearningCoreError('dependency_unavailable', '试卷批次成员顺序不一致')
@@ -49,7 +51,10 @@ export class PaperAssessmentBatchProgressReader {
     return {
       batchRef: batch.batchRef,
       classRef: batch.classRef,
-      unitRef: batch.unitRef,
+      assessmentKind: batch.assessmentKind,
+      ...(batch.assessmentKind === 'micro_3'
+        ? { unitRef: batch.unitRef }
+        : { bindingRef: batch.bindingRef, courseRef: batch.courseRef }),
       stateVersion: batch.stateVersion,
       total,
       phaseCounts,
@@ -57,7 +62,7 @@ export class PaperAssessmentBatchProgressReader {
         itemRef: item.itemRef,
         learnerRef: item.learnerRef,
         phase: item.phase,
-        attemptBound: item.attemptRef !== undefined,
+        attemptBound: batch.assessmentKind === 'micro_3' ? item.attemptRef !== undefined : item.wholePaperChildRef !== undefined,
       })),
       expired: batch.expiresAt !== undefined && batch.expiresAt.getTime() <= this.now().getTime(),
     }

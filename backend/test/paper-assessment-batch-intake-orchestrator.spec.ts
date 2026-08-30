@@ -52,4 +52,28 @@ describe('PaperAssessmentBatchIntakeOrchestrator', () => {
     await expect(intake.recoverClaimed(issued.permit.permitRef, batchRef)).rejects.toMatchObject({ code: 'invalid_state' })
     await expect(batches.read({ actorId: 'teacher:7', role: 'teacher' }, batchRef)).rejects.toMatchObject({ code: 'not_found' })
   })
+
+  it('creates and replays a sealed reviewed-whole-paper batch without a lesson ref', async () => {
+    const permits = new TeacherPaperBatchPermitOwner(new InMemoryTeacherPaperBatchPermitStore(), () => new Date('2029-01-01T00:00:00.000Z'))
+    const batches = new PaperAssessmentBatchHandler(new InMemoryPaperAssessmentBatchStore())
+    const intake = new PaperAssessmentBatchIntakeOrchestrator(permits, batches)
+    const wholeScope = {
+      classRef: scope.classRef,
+      assessmentKind: 'reviewed_whole_paper' as const,
+      bindingRef: scope.teachingScopeRef,
+      courseRef: 'course:12' as const,
+      teachingScopeRef: scope.teachingScopeRef,
+      learnerRefs: scope.learnerRefs,
+      requestFingerprint: 'b'.repeat(64),
+      businessKey: 'teacher-paper-batch:7:whole-paper:1',
+    }
+    const issued = await permits.issue({ actor, ...wholeScope, expiresAt: new Date('2030-01-01T00:00:00.000Z') })
+    const command = { actor, permitRef: issued.permit.permitRef, credential: issued.credential!, expectedPermitVersion: 1, batchRef, ...wholeScope }
+    const first = await intake.intake(command)
+    const replay = await intake.intake(command)
+
+    expect(first.batch).toMatchObject({ assessmentKind: 'reviewed_whole_paper', bindingRef: scope.teachingScopeRef, courseRef: 'course:12' })
+    expect(first.batch).not.toHaveProperty('unitRef')
+    expect(replay.replayed).toBe(true)
+  })
 })

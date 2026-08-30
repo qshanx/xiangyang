@@ -1,7 +1,7 @@
 import { LearningCoreError } from '../public/v1'
 import type { PaperAssessmentBatchScope, PaperAssessmentBatchStore } from './paper-assessment-batch-store'
 import type {
-  Micro3PaperAssessmentBatchCreation,
+  PaperAssessmentBatchCreation,
   PaperAssessmentBatchState,
   PaperAssessmentBatchTeacherRef,
 } from './paper-assessment-batch-state'
@@ -13,7 +13,7 @@ type ItemTarget = { batchRef: string, itemRef: string, expectedBatchVersion: num
  * Trusted input emitted by a future permit-recovery owner. It intentionally
  * carries no operator or privacy-owner field: those are always derived here.
  */
-export type PaperAssessmentBatchPermitRecovery = Omit<Micro3PaperAssessmentBatchCreation, 'operatorRef' | 'privacyOwnerRef'>
+export type PaperAssessmentBatchPermitRecovery = Omit<PaperAssessmentBatchCreation, 'operatorRef' | 'privacyOwnerRef'>
 
 /** Private #93 use-case owner. No role HTTP adapter or public interface imports it. */
 export class PaperAssessmentBatchHandler {
@@ -22,7 +22,7 @@ export class PaperAssessmentBatchHandler {
   async createFromPermitRecovery(actor: TeacherActor, recovery: PaperAssessmentBatchPermitRecovery): Promise<PaperAssessmentBatchState> {
     const owner = this.owner(actor)
     try {
-      const created = await this.store.create({ ...recovery, operatorRef: owner, privacyOwnerRef: owner })
+      const created = await this.store.create({ ...recovery, operatorRef: owner, privacyOwnerRef: owner } as PaperAssessmentBatchCreation)
       return created.batch
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
@@ -47,8 +47,8 @@ export class PaperAssessmentBatchHandler {
     return scope
   }
 
-  async grantIssued(actor: TeacherActor, input: ItemTarget & { activeGrantRef: string }): Promise<PaperAssessmentBatchState> {
-    return this.advance(actor, input, 'grant_issued', { activeGrantRef: input.activeGrantRef })
+  async grantIssued(actor: TeacherActor, input: ItemTarget & { activeGrantRef: string, grantLeaseExpiresAt?: Date }): Promise<PaperAssessmentBatchState> {
+    return this.advance(actor, input, 'grant_issued', { activeGrantRef: input.activeGrantRef, grantLeaseExpiresAt: input.grantLeaseExpiresAt })
   }
 
   async assetBound(actor: TeacherActor, input: ItemTarget & { assetRef: string }): Promise<PaperAssessmentBatchState> {
@@ -57,6 +57,10 @@ export class PaperAssessmentBatchHandler {
 
   async attemptLinked(actor: TeacherActor, input: ItemTarget & { attemptRef: string }): Promise<PaperAssessmentBatchState> {
     return this.advance(actor, input, 'attempt_linked', { attemptRef: input.attemptRef })
+  }
+
+  async wholePaperChildLinked(actor: TeacherActor, input: ItemTarget & { wholePaperChildRef: string }): Promise<PaperAssessmentBatchState> {
+    return this.advance(actor, input, 'attempt_linked', { wholePaperChildRef: input.wholePaperChildRef })
   }
 
   async abandonPending(actor: TeacherActor, input: ItemTarget): Promise<PaperAssessmentBatchState> {
@@ -79,7 +83,7 @@ export class PaperAssessmentBatchHandler {
     actor: TeacherActor,
     input: ItemTarget,
     phase: 'grant_issued' | 'asset_bound' | 'attempt_linked' | 'abandon_pending' | 'abandoned' | 'expiry_pending' | 'expired',
-    refs: { activeGrantRef?: string, assetRef?: string, attemptRef?: string } = {},
+    refs: { activeGrantRef?: string, grantLeaseExpiresAt?: Date, assetRef?: string, attemptRef?: string, wholePaperChildRef?: string } = {},
   ): Promise<PaperAssessmentBatchState> {
     this.assertBatchRef(input.batchRef)
     this.assertItemRef(input.itemRef)

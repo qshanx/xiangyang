@@ -42,7 +42,8 @@ export class PrismaTeacherPaperBatchPermitStore implements TeacherPaperBatchPerm
         if (sameRef) throw new LearningCoreError('idempotency_conflict', '批次授权引用已被使用')
         const row = await transaction.teacherPaperBatchPermit.create({ data: {
           permitRef: created.permitRef, actorRef: created.actorRef, activeRole: created.activeRole,
-          classRef: created.classRef, unitRef: created.unitRef, teachingScopeRef: created.teachingScopeRef,
+          classRef: created.classRef, assessmentKind: created.assessmentKind, unitRef: created.unitRef,
+          bindingRef: created.bindingRef, courseRef: created.courseRef, teachingScopeRef: created.teachingScopeRef,
           learnerCount: created.learnerRefs.length,
           requestFingerprint: created.requestFingerprint, businessKey: created.businessKey,
           credentialHash: created.credentialHash, status: created.status, stateVersion: created.stateVersion,
@@ -160,7 +161,9 @@ export class PrismaTeacherPaperBatchPermitStore implements TeacherPaperBatchPerm
       const learners = await transaction.teacherPaperBatchPermitLearner.findMany({ where: { permitId: row.id }, orderBy: [{ ordinal: 'asc' }, { id: 'asc' }] })
       const permit = decodeTeacherPaperBatchPermit({
         permitRef: row.permitRef, actorRef: row.actorRef, activeRole: row.activeRole, classRef: row.classRef,
-        unitRef: row.unitRef, teachingScopeRef: row.teachingScopeRef, learnerRefs: learners.map(learner => learner.learnerRef),
+        assessmentKind: row.assessmentKind, unitRef: row.unitRef ?? undefined,
+        bindingRef: row.bindingRef ?? undefined, courseRef: row.courseRef ?? undefined,
+        teachingScopeRef: row.teachingScopeRef, learnerRefs: learners.map(learner => learner.learnerRef),
         requestFingerprint: row.requestFingerprint, businessKey: row.businessKey, credentialHash: row.credentialHash,
         status: row.status, stateVersion: row.stateVersion, expiresAt: row.expiresAt,
         ...(row.claimedAt ? { claimedAt: row.claimedAt } : {}),

@@ -1,6 +1,7 @@
 import type {
   TeacherPaperBatchPermitClaimInput,
   TeacherPaperBatchPermitIssue,
+  TeacherPaperBatchPermitRecovery,
   TeacherPaperBatchPermitState,
 } from './teacher-paper-batch-permit-state'
 
@@ -10,7 +11,7 @@ export interface TeacherPaperBatchPermitStore {
   find(permitRef: string): Promise<TeacherPaperBatchPermitState | undefined>
   claim(input: TeacherPaperBatchPermitClaimInput): Promise<{ permit: TeacherPaperBatchPermitState, replayed: boolean }>
   consume(input: { permitRef: string, expectedVersion: number, batchRef: string, consumedAt: Date }): Promise<{ permit: TeacherPaperBatchPermitState, replayed: boolean }>
-  recovery(permitRef: string): Promise<Pick<TeacherPaperBatchPermitState, 'permitRef' | 'actorRef' | 'activeRole' | 'classRef' | 'unitRef' | 'teachingScopeRef' | 'learnerRefs' | 'requestFingerprint' | 'businessKey' | 'stateVersion' | 'expiresAt'>>
+  recovery(permitRef: string): Promise<TeacherPaperBatchPermitRecovery>
   expire(input: { permitRef: string, expectedVersion: number, expiredAt: Date }): Promise<TeacherPaperBatchPermitState>
   revoke(input: { permitRef: string, expectedVersion: number }): Promise<TeacherPaperBatchPermitState>
 }

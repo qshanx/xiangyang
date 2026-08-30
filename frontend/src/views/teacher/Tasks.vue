@@ -20,7 +20,7 @@
         <div v-if="composerScopeState.status === 'loading'" class="drawer-state"><el-skeleton :rows="6" animated /></div>
         <div v-else-if="composerScopeState.status === 'failed'" class="drawer-state"><p>可发布教材范围暂时无法加载。</p><el-button type="primary" @click="reloadComposerScopes">重新加载</el-button></div>
         <div v-else-if="composerScopeState.status === 'empty'" class="drawer-state"><p>当前班级没有可发布的教材范围。</p></div>
-        <el-form v-else-if="composerScopeState.status === 'ready'" label-position="top" class="composer-form" @submit.prevent="submitComposer">
+        <el-tabs v-else-if="composerScopeState.status === 'ready'" v-model="composerTab" class="composer-tabs"><el-tab-pane label="作业任务" name="assignment"><el-form label-position="top" class="composer-form" @submit.prevent="submitComposer">
           <el-form-item label="教材课时"><el-select v-model="composer.bindingRef" placeholder="选择课时" filterable @change="selectScope"><el-option v-for="scope in composerScopeState.scopes" :key="scope.bindingRef" :label="scopeLabel(scope)" :value="scope.bindingRef" /></el-select></el-form-item>
           <el-form-item label="知识点"><el-select v-model="composer.knowledgePointRef" placeholder="选择知识点" :disabled="!selectedScope"><el-option v-for="point in selectedScope?.knowledgePoints || []" :key="point.knowledgePointRef" :label="point.displayName" :value="point.knowledgePointRef" /></el-select></el-form-item>
           <el-form-item label="任务标题"><el-input v-model.trim="composer.title" maxlength="200" show-word-limit /></el-form-item>
@@ -37,7 +37,7 @@
           <p v-if="composerSubmitState.status === 'failed'" class="form-error" role="alert">发布失败，已保留当前内容。请检查后重试。</p>
           <p v-else-if="composerSubmitState.status === 'succeeded'" class="form-success" role="status">任务已发布，任务列表已刷新。</p>
           <div class="composer-actions"><el-button @click="closeComposer">取消</el-button><el-button native-type="submit" type="primary" :loading="composerSubmitState.status === 'submitting'" :disabled="!composerReady">确认发布</el-button></div>
-        </el-form>
+        </el-form></el-tab-pane><el-tab-pane label="整卷试卷" name="whole-paper"><WholePaperBatches v-if="selectedScope && workspaceState.status === 'ready'" :class-ref="`class:${workspaceState.selectedClass.id}`" :course-ref="selectedScope.courseRef" :binding-ref="selectedScope.bindingRef" :learner-refs="workspaceState.learners.map(item => `student:${item.id}`)" :scope-label="scopeLabel(selectedScope)" /><p v-else class="form-help">请先选择完整授权班级和课程范围。</p></el-tab-pane></el-tabs>
       </el-drawer>
     </template>
   </main>
@@ -53,6 +53,7 @@ import { createTeacherTaskWorklistResource, type TeacherTaskWorklistItem } from 
 import { createTeacherTaskComposerResource, type TeacherAssignableScope } from '@/modules/teacher-task-composer'
 import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'
 import { useAuthStore } from '@/stores/auth'
+import WholePaperBatches from './WholePaperBatches.vue'
 
 const buckets = [{ value: 'active', label: '进行中' }, { value: 'needs_action', label: '需要处理' }, { value: 'ended', label: '已结束' }] as const
 const executionLabels: Record<string, string> = { pending: '待完成', completed: '已完成', skipped: '未执行' }
@@ -63,6 +64,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const bucket = ref<(typeof buckets)[number]['value']>('active')
 const composerOpen = ref(false)
+const composerTab = ref<'assignment' | 'whole-paper'>('assignment')
 const composerClassId = ref<number | null>(null)
 const composer = ref(newComposer())
 const workspace = createTeacherWorkspaceContextResource({
@@ -108,8 +110,8 @@ function completenessText(value: TeacherTaskWorklistItem['completeness']) { retu
 function formatUpdatedAt(value: string) { return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(new Date(value)) }
 function scopeLabel(scope: TeacherAssignableScope) { return `${scope.courseTitle} / ${scope.lessonTitle} / ${scope.documentTitle}` }
 function selectScope() { composer.value.knowledgePointRef = '' }
-function openComposer() { const current = workspaceState.value; if (current.status !== 'ready' && current.status !== 'partial') return; composer.value = newComposer(); composerResource.beginSession(); composerClassId.value = current.selectedClass.id; composerOpen.value = true; composerResource.refreshScopes(current.selectedClass.id) }
-function closeComposer() { composerOpen.value = false; composerClassId.value = null; composer.value = newComposer(); composerResource.endSession() }
+function openComposer() { const current = workspaceState.value; if (current.status !== 'ready' && current.status !== 'partial') return; composerTab.value = 'assignment'; composer.value = newComposer(); composerResource.beginSession(); composerClassId.value = current.selectedClass.id; composerOpen.value = true; composerResource.refreshScopes(current.selectedClass.id) }
+function closeComposer() { composerTab.value = 'assignment'; composerOpen.value = false; composerClassId.value = null; composer.value = newComposer(); composerResource.endSession() }
 function reloadComposerScopes() { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') composerResource.refreshScopes(current.selectedClass.id) }
 function submitComposer() {
   const current = workspaceState.value
