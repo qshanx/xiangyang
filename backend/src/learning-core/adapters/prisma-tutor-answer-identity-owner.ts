@@ -15,7 +15,9 @@ type IdentityRow = {
   v1MessageId: number | null
   v2SessionId: number | null
   v2MessageId: number | null
+  availability: string
   identityVersion: number
+  deletedAt: Date | null
 }
 
 type TransactionStore = {
@@ -56,7 +58,7 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
           where: { publicId: input.publicId },
           select: identitySelect,
         })
-        if (!row) return null
+        if (!this.isAvailable(row)) return null
         const provenance = this.readProvenance(row)
         if (!provenance) return null
         if (row.learnerId !== input.learnerId) return null
@@ -84,7 +86,7 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
           where: { v2MessageId: input.messageId },
           select: identitySelect,
         })
-        if (!row || row.learnerId !== input.learnerId) return null
+        if (!this.isAvailable(row) || row.learnerId !== input.learnerId) return null
         const provenance = this.readProvenance(row)
         if (!provenance || provenance.origin !== 'v2' || provenance.messageId !== input.messageId) return null
         const resolved = {
@@ -161,7 +163,7 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
       && (input.origin === 'v1'
         ? row.v1SessionId === input.sessionId && row.v1MessageId === input.messageId && row.v2SessionId === null && row.v2MessageId === null
         : row.v2SessionId === input.sessionId && row.v2MessageId === input.messageId && row.v1SessionId === null && row.v1MessageId === null)
-    if (!matches || !Number.isSafeInteger(row.identityVersion) || row.identityVersion < 1) {
+    if (!matches || !this.isAvailable(row) || !Number.isSafeInteger(row.identityVersion) || row.identityVersion < 1) {
       throw new LearningCoreError('invalid_state', 'AI 回答身份来源冲突')
     }
     return {
@@ -184,6 +186,10 @@ export class PrismaTutorAnswerIdentityOwner implements TutorAnswerIdentityStore 
     }
     return null
   }
+
+  private isAvailable(row: IdentityRow | null): row is IdentityRow {
+    return !!row && row.availability === 'active' && row.deletedAt === null
+  }
 }
 
 const identitySelect = {
@@ -194,5 +200,7 @@ const identitySelect = {
   v1MessageId: true,
   v2SessionId: true,
   v2MessageId: true,
+  availability: true,
   identityVersion: true,
+  deletedAt: true,
 }
