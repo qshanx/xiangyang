@@ -140,7 +140,29 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
       } })
       const updated = await transaction.reviewedWholePaperAttempt.updateMany({
         where: { id: attempt.id, attemptVersion: input.expectedAttemptVersion, state: { notIn: ['confirmed', 'abandoned', 'expired'] } },
-        data: { attemptVersion: input.expectedAttemptVersion + 1, activeRevision: revision.revision },
+        data: { state: aggregate.pageBlocks.length ? 'ready_to_confirm' : aggregate.state, attemptVersion: input.expectedAttemptVersion + 1, activeRevision: revision.revision },
+      })
+      if (updated.count !== 1) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const saved = await transaction.reviewedWholePaperAttempt.findUnique({ where: { id: attempt.id } })
+      if (!saved) throw new LearningCoreError('not_found', '整卷批改不存在')
+      return this.readAggregate(transaction, saved)
+    })
+  }
+
+  async abandon(input: Parameters<ReviewedWholePaperStore['abandon']>[0]) {
+    return this.inAttemptTransaction(input.attemptRef, async (transaction, attempt) => {
+      const aggregate = await this.readAggregate(transaction, attempt)
+      if (aggregate.privacyOwnerRef !== input.privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
+      this.assertMutable(aggregate)
+      if (aggregate.attemptVersion !== input.expectedAttemptVersion) {
+        throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      }
+      const updated = await transaction.reviewedWholePaperAttempt.updateMany({
+        where: {
+          id: attempt.id, privacyOwnerRef: input.privacyOwnerRef, attemptVersion: input.expectedAttemptVersion,
+          state: { notIn: ['confirmed', 'abandoned', 'expired'] },
+        },
+        data: { state: 'abandoned', attemptVersion: input.expectedAttemptVersion + 1 },
       })
       if (updated.count !== 1) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
       const saved = await transaction.reviewedWholePaperAttempt.findUnique({ where: { id: attempt.id } })
@@ -173,6 +195,11 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
         publicationKey, idempotencyKey: input.idempotencyKey, commandFingerprint: input.commandFingerprint,
         privacyOwnerRef: input.privacyOwnerRef, status: 'pending',
       } })
+      const publishing = await transaction.reviewedWholePaperAttempt.updateMany({
+        where: { id: attempt.id, privacyOwnerRef: input.privacyOwnerRef, attemptVersion: input.expectedAttemptVersion, state: { notIn: ['confirmed', 'abandoned', 'expired'] } },
+        data: { state: 'publishing' },
+      })
+      if (publishing.count !== 1) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
       const receipt = this.toReceipt(created, input.attemptRef, input.revision)
       return { receiptRef: receipt.receiptRef, publicationKey: receipt.publicationKey, state: receipt.state, replayed: false }
     })
@@ -417,12 +444,17 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
   }
 
   private toItem(row: ItemRow): ReviewedWholePaperItemState {
-    const hasBinding = [row.questionSnapshotRef, row.questionSnapshotVersion, row.questionSnapshotHash, row.lessonRef, row.knowledgePointRef].some(value => value !== null && value !== undefined)
+    const hasBinding = [row.questionRef, row.questionSnapshotRef, row.questionSnapshotVersion, row.questionSnapshotHash, row.answerRuleHash, row.lessonRef, row.knowledgePointRef, row.answerIsCorrect].some(value => value !== null && value !== undefined)
     return decodeReviewedWholePaperItem({
       itemRef: row.itemRef, ordinal: row.itemOrdinal, state: row.state, itemVersion: row.itemVersion,
       ...(row.maxPointsCenti === null && row.earnedPointsCenti === null ? {} : { maxPointsCenti: row.maxPointsCenti, earnedPointsCenti: row.earnedPointsCenti }),
       ...(row.followUpDisposition === null ? {} : { followUpDisposition: row.followUpDisposition }),
-      ...(hasBinding ? { snapshotBinding: { snapshotRef: row.questionSnapshotRef, snapshotVersion: row.questionSnapshotVersion, snapshotHash: row.questionSnapshotHash, lessonRef: row.lessonRef, knowledgePointRef: row.knowledgePointRef } } : {}),
+      ...(row.questionText === null && row.studentAnswer === null ? {} : { questionText: row.questionText, studentAnswer: row.studentAnswer }),
+      ...(hasBinding ? { snapshotBinding: {
+        questionRef: row.questionRef, snapshotRef: row.questionSnapshotRef, snapshotVersion: row.questionSnapshotVersion,
+        snapshotHash: row.questionSnapshotHash, answerRuleHash: row.answerRuleHash, lessonRef: row.lessonRef,
+        knowledgePointRef: row.knowledgePointRef, answerIsCorrect: row.answerIsCorrect,
+      } } : {}),
     })
   }
 
@@ -507,10 +539,14 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, R
       attemptId, itemRef: item.itemRef, itemOrdinal: item.ordinal, state: item.state, itemVersion: item.itemVersion,
       maxPointsCenti: item.maxPointsCenti ?? null, earnedPointsCenti: item.earnedPointsCenti ?? null,
       followUpDisposition: item.followUpDisposition ?? null,
+      questionText: item.questionText ?? null, studentAnswer: item.studentAnswer ?? null,
+      questionRef: item.snapshotBinding?.questionRef ?? null,
       questionSnapshotRef: item.snapshotBinding?.snapshotRef ?? null,
       questionSnapshotVersion: item.snapshotBinding?.snapshotVersion ?? null,
       questionSnapshotHash: item.snapshotBinding?.snapshotHash ?? null,
+      answerRuleHash: item.snapshotBinding?.answerRuleHash ?? null,
       lessonRef: item.snapshotBinding?.lessonRef ?? null, knowledgePointRef: item.snapshotBinding?.knowledgePointRef ?? null,
+      answerIsCorrect: item.snapshotBinding?.answerIsCorrect ?? null,
     }
   }
 

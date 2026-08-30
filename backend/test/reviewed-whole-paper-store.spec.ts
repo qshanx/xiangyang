@@ -1,6 +1,6 @@
-import assert from 'node:assert/strict'
+import * as assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import test from 'node:test'
+import { test } from 'node:test'
 import { InMemoryReviewedWholePaperStore } from '../src/learning-core/adapters/in-memory/in-memory-reviewed-whole-paper-store'
 import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
 import { createReviewedWholePaperPageBlocks, type ReviewedWholePaperAttemptCreation, type ReviewedWholePaperItemState, type ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
@@ -18,9 +18,11 @@ function item(version = 1): ReviewedWholePaperItemState {
     maxPointsCenti: 100,
     earnedPointsCenti: 80,
     followUpDisposition: 'follow_up',
+    questionText: '题面',
+    studentAnswer: 'B',
     snapshotBinding: {
-      snapshotRef: 'question-snapshot:1:2', snapshotVersion: 2, snapshotHash: 'a'.repeat(64),
-      lessonRef: 'lesson:1', knowledgePointRef: 'knowledge-point:1',
+      questionRef: 'question:1', snapshotRef: 'question-snapshot:1:2', snapshotVersion: 2, snapshotHash: 'a'.repeat(64),
+      answerRuleHash: 'b'.repeat(64), lessonRef: 'lesson:1', knowledgePointRef: 'knowledge-point:1', answerIsCorrect: false,
     },
   }
 }
@@ -38,7 +40,7 @@ function revision(number: number, items: ReviewedWholePaperItemState[]): Reviewe
 }
 
 function store(
-  state: 'created' | 'confirmed' | 'grading' | 'ready_to_confirm' | 'publishing' = 'created',
+  state: 'created' | 'confirmed' | 'grading' | 'ready_to_confirm' | 'publishing' | 'review_required' = 'created',
   pageBlocks = [] as ReturnType<typeof createReviewedWholePaperPageBlocks>,
 ) {
   return new InMemoryReviewedWholePaperStore([{ attempt: {
@@ -69,9 +71,12 @@ test('createAttempt 固定 created 初态，并按完整创建 fingerprint 重�
 })
 
 test('appendRevision CAS 固定题目总分并保留不可变 revision', async () => {
-  const owner = store()
+  const owner = store('review_required', createReviewedWholePaperPageBlocks({
+    assetContentHash: 'b'.repeat(64), ocrGeneration: 1, pages: [{ pageNumber: 1, text: '题面' }],
+  }))
   const first = item()
   const saved = await owner.appendRevision({ attemptRef, expectedAttemptVersion: 1, revision: revision(1, [first]), items: [first] })
+  assert.equal(saved.state, 'ready_to_confirm')
   assert.equal(saved.attemptVersion, 2)
   assert.equal(saved.activeRevision, 1)
   assert.equal(saved.revisions.length, 1)
@@ -105,7 +110,9 @@ test('readAttemptScope 仅返回当前授权复核所需的 owner、班级、学
 })
 
 test('reservePublication 同键重放而同键异载荷冲突', async () => {
-  const owner = store()
+  const owner = store('review_required', createReviewedWholePaperPageBlocks({
+    assetContentHash: 'b'.repeat(64), ocrGeneration: 1, pages: [{ pageNumber: 1, text: '题面' }],
+  }))
   const first = item()
   await owner.appendRevision({ attemptRef, expectedAttemptVersion: 1, revision: revision(1, [first]), items: [first] })
   const request = { attemptRef, revision: 1, expectedAttemptVersion: 2, idempotencyKey: 'publish-1', commandFingerprint: 'c'.repeat(64), privacyOwnerRef: 'teacher:1' as const }

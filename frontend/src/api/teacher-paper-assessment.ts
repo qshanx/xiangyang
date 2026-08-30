@@ -15,6 +15,28 @@ export function uploadTeacherPaperAssessment(input: { classId: number; studentId
   })
 }
 
+export function uploadTeacherWholePaperAssessment(input: { classId: number; studentId: number; courseId: number; bindingId: string; file: File }, requestId: string) {
+  const formData = new FormData()
+  formData.append('file', input.file)
+  formData.append('classId', String(input.classId))
+  formData.append('bindingId', input.bindingId)
+  return request.post(`/teacher/students/${input.studentId}/courses/${input.courseId}/whole-paper-assessments`, formData, {
+    headers: { ...headers(requestId), 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export function getTeacherWholePaperAssessment(attemptRef: string, signal?: AbortSignal) {
+  return request.get(`/teacher/whole-paper-assessments/${encodeURIComponent(attemptRef)}`, { signal })
+}
+
+export function confirmTeacherWholePaperAssessment(attemptRef: string, input: { expectedAttemptVersion: number; expectedRevision: number }, requestId: string) {
+  return request.post(`/teacher/whole-paper-assessments/${encodeURIComponent(attemptRef)}/confirm`, input, { headers: headers(requestId) })
+}
+
+export function abandonTeacherWholePaperAssessment(attemptRef: string, input: { expectedAttemptVersion: number }, requestId: string) {
+  return request.post(`/teacher/whole-paper-assessments/${encodeURIComponent(attemptRef)}/abandon`, input, { headers: headers(requestId) })
+}
+
 export function getTeacherPaperAssessment(attemptId: number, signal?: AbortSignal) {
   return request.get(`/teacher/paper-assessments/${attemptId}`, { signal })
 }

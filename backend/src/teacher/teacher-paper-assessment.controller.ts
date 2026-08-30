@@ -8,7 +8,7 @@ import { paperAssessmentContentHash, paperAssessmentStudentUploadOptions, paperA
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { PaperAssessmentReviewedSelectionDto } from '../learning-core/adapters/http/paper-assessment-reviewed-selection.dto'
 import { PaperAssessmentCandidateReviewDto } from '../learning-core/adapters/http/paper-assessment-candidate-review.dto'
-import { ReviewedWholePaperHandler } from '../learning-core/implementation/reviewed-whole-paper-handler'
+import { ReviewedWholePaperHandler, type ReviewedWholePaperManualGradeItem } from '../learning-core/implementation/reviewed-whole-paper-handler'
 import { ReviewedWholePaperAuthorizedReader } from '../learning-core/implementation/reviewed-whole-paper-authorized-reader'
 import { ReviewedWholePaperBatchCoordinator } from '../learning-core/implementation/reviewed-whole-paper-batch-coordinator'
 import { ReviewedWholePaperBatchAuthorizedReader } from '../learning-core/implementation/reviewed-whole-paper-batch-authorized-reader'
@@ -16,6 +16,7 @@ import { PrivateLearningAssetIngress } from '../learning-core/learning-asset/pri
 import { TeacherWholePaperBatchUploadGuard } from './teacher-whole-paper-batch-upload.guard'
 import { acceptTeacherWholePaperUpload, discardTeacherWholePaperUpload, type WholePaperIngressReceipt } from './teacher-whole-paper-batch-ingress'
 import { requireTeacherWholePaperBatchMode } from '../learning-core/implementation/teacher-whole-paper-batch-mode'
+import { ReviewedWholePaperWorkflow } from '../learning-core/implementation/reviewed-whole-paper-workflow'
 
 type NoStoreResponse = { setHeader(name: string, value: string): void }
 
@@ -30,6 +31,7 @@ export class TeacherPaperAssessmentController {
     private readonly reviewedWholePaperBatches?: ReviewedWholePaperBatchCoordinator,
     private readonly assetIngress?: PrivateLearningAssetIngress,
     private readonly reviewedWholePaperBatchReader?: ReviewedWholePaperBatchAuthorizedReader,
+    private readonly reviewedWholePaperWorkflow?: ReviewedWholePaperWorkflow,
   ) {}
 
   /**
@@ -43,6 +45,31 @@ export class TeacherPaperAssessmentController {
       if (!file) throw new BadRequestException('仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 试卷')
       const teacherScope = this.teacherScope(body)
       return await this.learningUnit.execute({ type: 'prepare_paper_assessment', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, learnerRef: `student:${studentId}`, context: learningCoreCommandHttpContext(req), unitRef: `lesson:${lessonId}`, upload: { storageKey: file.filename, fileName: file.originalname, mimeType: file.mimetype, contentHash: await paperAssessmentContentHash(file) }, source: 'teacher_collected_upload', ...(teacherScope ? { teacherScope } : {}) })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('students/:studentId/courses/:courseId/whole-paper-assessments') @UseGuards(TeacherPaperUploadGuard) @UseInterceptors(FileInterceptor('file', paperAssessmentUploadOptions))
+  async prepareWholePaper(
+    @Param('studentId', ParseIntPipe) studentId: number,
+    @Param('courseId', ParseIntPipe) courseId: number,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    try {
+      if (!file) throw new BadRequestException('仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 试卷')
+      const actor = this.teacherActor(req)
+      const target = this.reviewedWholePaperTarget(body, studentId, courseId)
+      const context = requiredLearningCoreCommandHttpContext(req)
+      if (!this.reviewedWholePaperWorkflow) throw new LearningCoreError('dependency_unavailable', '整卷批改工作流不可用')
+      const attempt = await this.reviewedWholePaperWorkflow.prepare({
+        actor, ...target, filePath: file.path, fileName: file.originalname, mimeType: file.mimetype,
+        contentHash: await paperAssessmentContentHash(file), context,
+      })
+      const result = await this.reviewedWholePaperReader.readDraftProjection({ actor, attemptRef: attempt.attemptRef, context })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
@@ -73,6 +100,30 @@ export class TeacherPaperAssessmentController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  /** Discarding a draft is terminal and deliberately does not emit a learning fact. */
+  @Post('whole-paper-assessments/:attemptRef/abandon')
+  async abandonWholePaper(
+    @Param('attemptRef') attemptRef: string,
+    @Body() body: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    try {
+      const actor = this.teacherActor(req)
+      const canonicalAttemptRef = this.reviewedWholePaperAttemptRef(attemptRef)
+      // Reuse the same current class/learner/course/binding proof as the GET
+      // projection before the private owner applies its owner/version CAS.
+      await this.reviewedWholePaperReader.read({ actor, attemptRef: canonicalAttemptRef, context: learningCoreHttpContext(req) })
+      const result = await this.reviewedWholePaper.abandon({
+        actor,
+        attemptRef: canonicalAttemptRef,
+        expectedAttemptVersion: this.reviewedWholePaperAbandonment(body),
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return { attemptRef: result.attemptRef, state: 'abandoned' as const, attemptVersion: result.attemptVersion }
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Get('whole-paper-assessments/:attemptRef')
   async readWholePaper(
     @Param('attemptRef') attemptRef: string,
@@ -85,6 +136,25 @@ export class TeacherPaperAssessmentController {
         attemptRef: this.reviewedWholePaperAttemptRef(attemptRef),
         context: learningCoreHttpContext(req),
       })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Patch('whole-paper-assessments/:attemptRef/items')
+  async reviseWholePaperItems(
+    @Param('attemptRef') attemptRef: string,
+    @Body() body: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    try {
+      const actor = this.teacherActor(req)
+      const canonicalAttemptRef = this.reviewedWholePaperAttemptRef(attemptRef)
+      const revision = this.reviewedWholePaperItems(body)
+      const authorized = await this.reviewedWholePaperReader.readQuestionMatchingScope({ actor, attemptRef: canonicalAttemptRef, context: learningCoreHttpContext(req) })
+      await this.reviewedWholePaper.reviseManualGrades({ actor, attemptRef: canonicalAttemptRef, ...revision, matchingScope: authorized.scope })
+      const result = await this.reviewedWholePaperReader.readDraftProjection({ actor, attemptRef: canonicalAttemptRef, context: learningCoreHttpContext(req) })
       response.setHeader('Cache-Control', 'private, no-store')
       return result
     } catch (error) { throwLearningCoreHttpException(error) }
@@ -366,5 +436,50 @@ export class TeacherPaperAssessmentController {
       throw new LearningCoreError('invalid_command', '整卷确认参数无效')
     }
     return { expectedAttemptVersion: value.expectedAttemptVersion, expectedRevision: value.expectedRevision }
+  }
+
+  private reviewedWholePaperAbandonment(body: unknown): number {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LearningCoreError('invalid_command', '整卷放弃参数无效')
+    const value = body as Record<string, unknown>
+    if (Object.keys(value).length !== 1 || value.expectedAttemptVersion === undefined
+      || typeof value.expectedAttemptVersion !== 'number' || !Number.isSafeInteger(value.expectedAttemptVersion) || value.expectedAttemptVersion < 1) {
+      throw new LearningCoreError('invalid_command', '整卷放弃参数无效')
+    }
+    return value.expectedAttemptVersion
+  }
+
+  private reviewedWholePaperTarget(body: unknown, studentId: number, courseId: number): { learnerRef: `student:${number}`, classRef: `class:${number}`, courseRef: `course:${number}`, bindingRef: `course-content-binding:${string}` } {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || !Number.isSafeInteger(studentId) || studentId < 1 || !Number.isSafeInteger(courseId) || courseId < 1) {
+      throw new LearningCoreError('invalid_command', '整卷批改上传参数无效')
+    }
+    const value = body as Record<string, unknown>
+    if (Object.keys(value).length !== 2 || !(typeof value.classId === 'string' || typeof value.classId === 'number')
+      || !/^[1-9]\d*$/.test(String(value.classId)) || typeof value.bindingId !== 'string'
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value.bindingId)) {
+      throw new LearningCoreError('invalid_command', '整卷批改上传参数无效')
+    }
+    const classId = Number(value.classId)
+    if (!Number.isSafeInteger(classId)) throw new LearningCoreError('invalid_command', '整卷批改上传参数无效')
+    return { learnerRef: `student:${studentId}`, classRef: `class:${classId}`, courseRef: `course:${courseId}`, bindingRef: `course-content-binding:${value.bindingId}` }
+  }
+
+  private reviewedWholePaperItems(body: unknown): { expectedAttemptVersion: number, items: ReviewedWholePaperManualGradeItem[] } {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LearningCoreError('invalid_command', '整卷批改题目参数无效')
+    const value = body as Record<string, unknown>
+    if (Object.keys(value).length !== 2 || !Number.isSafeInteger(value.expectedAttemptVersion) || (value.expectedAttemptVersion as number) < 1 || !Array.isArray(value.items)) {
+      throw new LearningCoreError('invalid_command', '整卷批改题目参数无效')
+    }
+    const items = value.items.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) throw new LearningCoreError('invalid_command', '整卷批改题目参数无效')
+      const source = item as Record<string, unknown>
+      const allowed = ['itemRef', 'ordinal', 'state', 'maxPointsCenti', 'earnedPointsCenti', 'questionText', 'studentAnswer']
+      if (Object.keys(source).some(key => !allowed.includes(key)) || !Number.isSafeInteger(source.ordinal)
+        || (source.itemRef !== undefined && typeof source.itemRef !== 'string')
+        || (source.state !== undefined && source.state !== 'active' && source.state !== 'removed')
+        || (source.questionText !== undefined && typeof source.questionText !== 'string')
+        || (source.studentAnswer !== undefined && typeof source.studentAnswer !== 'string')) throw new LearningCoreError('invalid_command', '整卷批改题目参数无效')
+      return source as ReviewedWholePaperManualGradeItem
+    })
+    return { expectedAttemptVersion: value.expectedAttemptVersion as number, items }
   }
 }

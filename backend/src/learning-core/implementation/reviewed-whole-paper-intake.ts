@@ -113,6 +113,33 @@ export class ReviewedWholePaperIntake {
     }
   }
 
+  /** Resolve and prove the selected class/course/binding before bytes are staged. */
+  async resolveUploadScope(input: {
+    actor: TeacherActor
+    learnerRef: string
+    classRef: string
+    courseRef: string
+    bindingRef: string
+    context: CommandContext
+  }): Promise<{ learnerRef: `student:${number}`, classRef: `class:${number}`, courseRef: `course:${number}`, bindingRef: `course-content-binding:${string}`, lessonRef: `lesson:${number}` }> {
+    if (!input || input.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(input.actor.actorId)
+      || !/^student:[1-9]\d*$/.test(input.learnerRef) || !/^class:[1-9]\d*$/.test(input.classRef)
+      || !/^course:[1-9]\d*$/.test(input.courseRef) || !/^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.bindingRef)
+      || !this.trace(input.context)) throw new LearningCoreError('invalid_command', '整卷批改上传范围无效')
+    const page = await this.content.listTeacherAssignableScopes({ actor: input.actor, classRef: input.classRef, limit: 100, context: input.context })
+    const target = page.items.find(item => item.courseRef === input.courseRef && item.bindingRef === input.bindingRef)
+    if (!target || !/^lesson:[1-9]\d*$/.test(target.lessonRef)) throw this.invalidState()
+    const resolved = await this.content.resolveTeacherPaperScope({ actor: input.actor, classRef: input.classRef, learnerRef: input.learnerRef, lessonRef: target.lessonRef, context: input.context })
+    if (resolved.classRef !== input.classRef || resolved.learnerRef !== input.learnerRef || resolved.teachingScopeRef !== input.bindingRef || resolved.teachingScopeVersion !== target.bindingVersion) throw this.invalidState()
+    return {
+      learnerRef: input.learnerRef as `student:${number}`,
+      classRef: input.classRef as `class:${number}`,
+      courseRef: input.courseRef as `course:${number}`,
+      bindingRef: input.bindingRef as `course-content-binding:${string}`,
+      lessonRef: target.lessonRef as `lesson:${number}`,
+    }
+  }
+
   private assertCommand(value: ReviewedWholePaperIntakeCommand): asserts value is ValidatedReviewedWholePaperIntakeCommand {
     if (!value || value.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(value.actor.actorId)
       || !/^reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value.attemptRef)

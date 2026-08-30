@@ -11,10 +11,14 @@ import { ReviewedWholePaperAuthorizedReader } from './implementation/reviewed-wh
 import { ReviewedWholePaperIntake } from './implementation/reviewed-whole-paper-intake'
 import { ReviewedWholePaperManualReviewHandler } from './implementation/reviewed-whole-paper-manual-review-handler'
 import { ReviewedWholePaperPublicationRecoveryPump } from './implementation/reviewed-whole-paper-publication-recovery-pump'
+import { ReviewedWholePaperWorkflow } from './implementation/reviewed-whole-paper-workflow'
+import { LocalReviewedWholePaperOcr } from './adapters/ocr/local-reviewed-whole-paper-ocr'
 import { ContentSupplyNestModule } from './content/content-supply.nest-module'
 import { CONTENT_CATALOG, type ContentCatalog } from './content/public/v1'
+import { REVIEWED_WHOLE_PAPER_QUESTION_SNAPSHOT_OWNER, type ReviewedWholePaperQuestionSnapshotOwner } from './content/implementation/reviewed-whole-paper-question-snapshot-owner'
 import { LearningAssetNestModule, PAPER_INTAKE_ASSET_OWNER } from './learning-asset/learning-asset.nest-module'
 import type { PaperIntakeAssetOwner } from './learning-asset/paper-intake-asset-owner'
+import { PrivateLearningAssetIngress } from './learning-asset/private-learning-asset-blob-store'
 import { LearningAccessNestModule } from './access/learning-access.nest-module'
 import { LEARNING_ACCESS, type LearningAccess } from './access/public/v1'
 
@@ -29,7 +33,11 @@ import { LEARNING_ACCESS, type LearningAccess } from './access/public/v1'
     },
     { provide: PrismaReviewedWholePaperManualRevisionStore, useFactory: (prisma: PrismaClient) => new PrismaReviewedWholePaperManualRevisionStore(prisma as any), inject: ['PRISMA'] },
     { provide: ReviewedWholePaperManualReviewHandler, useFactory: (store: PrismaReviewedWholePaperManualRevisionStore) => new ReviewedWholePaperManualReviewHandler(store), inject: [PrismaReviewedWholePaperManualRevisionStore] },
-    { provide: ReviewedWholePaperHandler, useFactory: (store: PrismaReviewedWholePaperStore) => new ReviewedWholePaperHandler(store), inject: [PrismaReviewedWholePaperStore] },
+    {
+      provide: ReviewedWholePaperHandler,
+      useFactory: (store: PrismaReviewedWholePaperStore, snapshots: ReviewedWholePaperQuestionSnapshotOwner) => new ReviewedWholePaperHandler(store, snapshots),
+      inject: [PrismaReviewedWholePaperStore, REVIEWED_WHOLE_PAPER_QUESTION_SNAPSHOT_OWNER],
+    },
     {
       provide: ReviewedWholePaperAuthorizedReader,
       useFactory: (store: PrismaReviewedWholePaperStore, access: LearningAccess, content: ContentCatalog, drafts: ReviewedWholePaperHandler) => new ReviewedWholePaperAuthorizedReader(store, access, content, drafts),
@@ -42,7 +50,13 @@ import { LEARNING_ACCESS, type LearningAccess } from './access/public/v1'
       useFactory: (content: ContentCatalog, assets: PaperIntakeAssetOwner, attempts: ReviewedWholePaperHandler) => new ReviewedWholePaperIntake(content, assets, attempts),
       inject: [CONTENT_CATALOG, PAPER_INTAKE_ASSET_OWNER, ReviewedWholePaperHandler],
     },
+    {
+      provide: ReviewedWholePaperWorkflow,
+      useFactory: (intake: ReviewedWholePaperIntake, attempts: ReviewedWholePaperHandler, assets: PaperIntakeAssetOwner, ingress: PrivateLearningAssetIngress) =>
+        new ReviewedWholePaperWorkflow(intake, attempts, assets, ingress, new LocalReviewedWholePaperOcr(assets)),
+      inject: [ReviewedWholePaperIntake, ReviewedWholePaperHandler, PAPER_INTAKE_ASSET_OWNER, PrivateLearningAssetIngress],
+    },
   ],
-  exports: [ReviewedWholePaperHandler, ReviewedWholePaperAuthorizedReader, ReviewedWholePaperIntake, ReviewedWholePaperManualReviewHandler],
+  exports: [ReviewedWholePaperHandler, ReviewedWholePaperAuthorizedReader, ReviewedWholePaperIntake, ReviewedWholePaperManualReviewHandler, ReviewedWholePaperWorkflow],
 })
 export class ReviewedWholePaperNestModule {}

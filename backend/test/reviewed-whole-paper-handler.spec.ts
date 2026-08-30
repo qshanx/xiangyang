@@ -1,6 +1,6 @@
-import assert from 'node:assert/strict'
+import * as assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import test from 'node:test'
+import { test } from 'node:test'
 import { ReviewedWholePaperHandler } from '../src/learning-core/implementation/reviewed-whole-paper-handler'
 import type { ReviewedWholePaperAggregate, ReviewedWholePaperStore } from '../src/learning-core/implementation/reviewed-whole-paper-store'
 import type { ReviewedWholePaperItemState, ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
@@ -21,6 +21,7 @@ const recognitionStore = {
   beginRecognition: async () => aggregate(),
   completeRecognition: async () => ({ attempt: aggregate(), blocks: [], replayed: false }),
   failRecognition: async () => aggregate(),
+  abandon: async () => ({ ...aggregate(), state: 'abandoned' as const, attemptVersion: 2 }),
   preparePublicationCompletion: async () => ({
     kind: 'paper_assessment_submitted' as const, receiptRef: '11111111-1111-1111-1111-111111111111', attemptRef,
     publicationKey: `whole-paper:${attemptRef}:1`, learnerRef: 'student:2' as const, revision: 1,

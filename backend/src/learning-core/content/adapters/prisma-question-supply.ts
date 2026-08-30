@@ -16,6 +16,11 @@ import type {
 } from '../public/v1/question-supply.interface'
 import type { FixPaperQuestionSelectionRequest, FixedPaperQuestionSelection, PaperQuestionSelectionOwner } from '../implementation/paper-question-selection-owner'
 import type { LearningRoundQuestionSelectionOwner } from '../implementation/learning-round-question-selection-owner'
+import type {
+  ReviewedWholePaperQuestionMatch,
+  ReviewedWholePaperQuestionMatchRequest,
+  ReviewedWholePaperQuestionSnapshotOwner,
+} from '../implementation/reviewed-whole-paper-question-snapshot-owner'
 
 type QuestionRow = {
   id: number
@@ -62,7 +67,7 @@ type StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1'; items: 
  * decision is the immutable selection boundary; the safe projection never
  * includes the grading snapshot held by the question rows.
  */
-export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, LearningRoundQuestionSelectionOwner {
+export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, LearningRoundQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner {
   constructor(private readonly store: QuestionSupplyStore) {}
 
   async select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult> {
@@ -190,6 +195,49 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '试卷题目匹配暂时不可用')
+    }
+  }
+
+  /**
+   * Whole-paper matching is intentionally one item at a time. Exact canonical
+   * text is required and ambiguity fails closed, so a later authoring change
+   * can never silently alter an already persisted item snapshot.
+   */
+  async matchReviewedWholePaperQuestion(request: ReviewedWholePaperQuestionMatchRequest): Promise<ReviewedWholePaperQuestionMatch> {
+    const lessonId = this.validateReviewedWholePaperMatch(request)
+    try {
+      const candidates = await this.store.question.findMany({
+        where: {
+          reviewStatus: 'approved', status: 1, chapterId: lessonId,
+          OR: [{ authoringState: null }, { authoringState: 'published_ready' }],
+          contentHash: { not: null }, sourceLabel: { not: null },
+          type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
+        },
+        select: {
+          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
+          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+          knowledgePoints: { select: { knowledgePointId: true } },
+        },
+      })
+      const matched = candidates.filter(question => this.isUsable(question, { chapterId: lessonId, knowledgePointId: question.knowledgePointId })
+        && this.normalize(question.title) === this.normalize(request.questionText))
+      if (matched.length !== 1) return { kind: 'unmatched' }
+      const question = matched[0]
+      if (question.knowledgePointId === null) return { kind: 'unmatched' }
+      const answerRuleHash = this.hash({
+        policyVersion: 'reviewed-whole-paper-answer-rule.v1', questionRef: `question:${question.id}`,
+        snapshotVersion: question.reviewVersion, correctAnswer: this.normalize(question.correctAnswer),
+      })
+      return {
+        kind: 'matched', questionRef: `question:${question.id}`, snapshotRef: `question-snapshot:${question.id}:${question.reviewVersion}`,
+        snapshotVersion: question.reviewVersion, snapshotHash: question.contentHash as string, answerRuleHash,
+        lessonRef: request.lessonRef, knowledgePointRef: `knowledge-point:${question.knowledgePointId}`,
+        answerIsCorrect: this.normalize(question.correctAnswer) === this.normalize(request.studentAnswer),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '整卷题目匹配暂时不可用')
     }
   }
 
@@ -332,6 +380,16 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
       throw new LearningCoreError('invalid_command', '试卷题目匹配请求格式错误')
     }
     return { lessonId }
+  }
+  private validateReviewedWholePaperMatch(request: ReviewedWholePaperQuestionMatchRequest) {
+    const lessonId = readCanonicalNumericLearningRef(request?.lessonRef, 'lesson')
+    if (!/^teacher:[1-9]\d*$/.test(request?.teacherRef || '') || !/^student:[1-9]\d*$/.test(request?.learnerRef || '')
+      || !/^class:[1-9]\d*$/.test(request?.classRef || '') || !/^course:[1-9]\d*$/.test(request?.courseRef || '')
+      || !/^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(request?.bindingRef || '')
+      || lessonId === null || !this.bounded(request.questionText, 20_000) || !this.bounded(request.studentAnswer, 4_000)) {
+      throw new LearningCoreError('invalid_command', '整卷题目匹配请求格式错误')
+    }
+    return lessonId
   }
   private validateLessonAvailability(request: { lessonRefs: string[] }): number[] {
     if (!Array.isArray(request?.lessonRefs) || request.lessonRefs.length > 500) {

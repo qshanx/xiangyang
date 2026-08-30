@@ -130,7 +130,25 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore,
       }
       entry.items = [...entry.items.filter(item => item.state === 'removed' && !items.some(next => next.itemRef === item.itemRef)), ...items]
       entry.revisions.push({ state: revision, items: this.clone(items) })
-      entry.attempt = { ...entry.attempt, attemptVersion: entry.attempt.attemptVersion + 1, activeRevision: revision.revision }
+      entry.attempt = {
+        ...entry.attempt,
+        state: entry.pageBlocks.length ? 'ready_to_confirm' : entry.attempt.state,
+        attemptVersion: entry.attempt.attemptVersion + 1,
+        activeRevision: revision.revision,
+      }
+      this.assertEntry(entry)
+      return this.aggregate(entry)
+    })
+  }
+
+  async abandon(input: Parameters<ReviewedWholePaperStore['abandon']>[0]) {
+    return this.serial(async () => {
+      const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
+      this.assertMutable(entry)
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion) {
+        throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      }
+      entry.attempt = { ...entry.attempt, state: 'abandoned', attemptVersion: entry.attempt.attemptVersion + 1 }
       this.assertEntry(entry)
       return this.aggregate(entry)
     })
@@ -152,6 +170,7 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore,
       if (entry.receipts.some(receipt => receipt.publicationKey === publicationKey)) throw new LearningCoreError('idempotency_conflict', '整卷批改修订已有发布收据')
       const receipt = { receiptRef: randomUUID(), publicationKey, state: 'pending' as const, replayed: false, idempotencyKey: input.idempotencyKey, commandFingerprint: input.commandFingerprint, privacyOwnerRef: input.privacyOwnerRef }
       entry.receipts.push(receipt)
+      entry.attempt = { ...entry.attempt, state: 'publishing' }
       return this.clone({ receiptRef: receipt.receiptRef, publicationKey, state: receipt.state, replayed: false })
     })
   }

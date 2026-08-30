@@ -58,6 +58,10 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
 
   async stage(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef, purpose?: 'tutor_attachment' | 'paper_intake' }): Promise<AssetReceipt> {
     const scope = this.scope(scopeValue); const ownerId = parseOwner(input.actor)
+    return this.stageForOwner(scope, ownerId, input)
+  }
+
+  private async stageForOwner(scope: Scope, ownerId: number, input: { idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef, purpose?: 'tutor_attachment' | 'paper_intake' }): Promise<AssetReceipt> {
     if (!input.idempotencyKey || input.idempotencyKey.length > 100 || !input.displayName || input.displayName.length > 500) throw new Error('learning_asset_invalid_command')
     await this.store.requireStudent(scope.tx, ownerId)
     const purpose = input.purpose || 'tutor_attachment'
@@ -97,6 +101,28 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
   async stagePaperIntake(input: { actor: TrustedStudentActor, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef }): Promise<AssetReceipt> {
     try {
       const receipt = await this.withOwnerTransaction(scope => this.stage(scope, { ...input, purpose: 'paper_intake' }))
+      if (receipt.replayed) await this.ingress.discardReceipt(input.ingressRef)
+      else await this.ingress.acknowledge(input.ingressRef)
+      return receipt
+    } catch (error) {
+      await this.ingress.discardReceipt(input.ingressRef).catch(() => undefined)
+      throw error
+    }
+  }
+  /**
+   * The whole-paper owner has already re-proved the teacher's class/learner
+   * scope before calling here. LearningAsset still owns ingress inspection,
+   * learner-owned identity, receipts and acknowledgement; no file locator
+   * crosses this boundary.
+   */
+  async stageReviewedWholePaperIntake(input: { actor: TrustedTeacherActor, learnerRef: string, idempotencyKey: string, displayName: string, declaredMimeType: string, ingressRef: PrivateLearningAssetIngressRef }): Promise<AssetReceipt> {
+    parseTeacher(input.actor)
+    const ownerId = parseOwner({ role: 'student', actorId: input.learnerRef })
+    try {
+      const receipt = await this.withScopedTransaction(scope => this.stageForOwner(scope, ownerId, {
+        idempotencyKey: input.idempotencyKey, displayName: input.displayName,
+        declaredMimeType: input.declaredMimeType, ingressRef: input.ingressRef, purpose: 'paper_intake',
+      }))
       if (receipt.replayed) await this.ingress.discardReceipt(input.ingressRef)
       else await this.ingress.acknowledge(input.ingressRef)
       return receipt
