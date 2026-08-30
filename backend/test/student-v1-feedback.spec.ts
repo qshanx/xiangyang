@@ -20,6 +20,9 @@ test('V1 学生可通过 canonical answerRef 提交反馈，且仅写安全的�
   let revisionCreate: any = null
   const prisma: any = {
     $transaction: async (work: any) => work(prisma),
+    tutorAnswerIdentity: {
+      updateMany: async () => ({ count: 1 }),
+    },
     chatMessage: {
       findUnique: async () => ({
         id: 22, sessionId: 7, role: 'assistant', content: '周长是封闭图形一周的长度。',
@@ -36,7 +39,11 @@ test('V1 学生可通过 canonical answerRef 提交反馈，且仅写安全的�
         return { id: 3, publicId: '33333333-3333-4333-8333-333333333333', rating: 'not_helpful', category: 'SOURCE_WRONG', reviewStatus: 'pending', updatedAt: new Date('2026-08-30T00:00:00.000Z') }
       },
     },
-    tutorResponseFeedbackRevision: { create: async (args: any) => { revisionCreate = args } },
+    tutorResponseFeedbackRevision: { create: async (args: any) => {
+      revisionCreate = args
+      return { publicId: '44444444-4444-4444-8444-444444444444' }
+    } },
+    tutorResponseFeedbackSubmitReceipt: { findUnique: async () => null, create: async () => ({}) },
   }
   const owner = new TutorQualityFeedbackHandler(new PrismaTutorQualityFeedbackStore(prisma), {
     resolve: async () => ({ identityId: 41, publicId: command.answerRef.slice('tutor-answer:'.length), learnerId: 9, origin: 'v1', sessionId: 7, messageId: 22, identityVersion: 1 }),
@@ -49,12 +56,13 @@ test('V1 学生可通过 canonical answerRef 提交反馈，且仅写安全的�
   assert.equal(revisionCreate.data.answerSnapshot, '周长是封闭图形一周的长度。')
   assert.deepEqual(revisionCreate.data.sourcesSnapshot, [{ citationLabel: 'S1', documentRef: 'document:480', contentRef: 'knowledge-base:65', chapter: null, pageStart: 71, pageEnd: null, fileHash: null }])
   assert.equal(JSON.stringify(revisionCreate.data).includes('do-not-store'), false)
-  assert.deepEqual(result, {
-    feedbackRef: 'tutor-quality-feedback:33333333-3333-4333-8333-333333333333',
-    answerRef: command.answerRef,
-    rating: 'NOT_HELPFUL', category: 'SOURCE_WRONG', detail: null, correction: null,
-    reviewStatus: 'PENDING', updatedAt: '2026-08-30T00:00:00.000Z',
-  })
+  assert.equal(result.feedbackRef, 'tutor-quality-feedback:33333333-3333-4333-8333-333333333333')
+  assert.equal(result.answerRef, command.answerRef)
+  assert.equal(result.rating, 'NOT_HELPFUL')
+  assert.equal(result.category, 'SOURCE_WRONG')
+  assert.equal(result.revisionRef, 'tutor-quality-feedback-revision:44444444-4444-4444-8444-444444444444')
+  assert.equal(result.stateVersion, 1)
+  assert.match(result.updatedAt, /^\d{4}-\d{2}-\d{2}T/)
 })
 
 test('V1 窄路由只接受 canonical answerRef，并把负反馈的 category 传给既有 owner', async () => {

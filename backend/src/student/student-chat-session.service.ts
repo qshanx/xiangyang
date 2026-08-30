@@ -3,6 +3,10 @@ import { PrismaClient } from '@prisma/client'
 import { CreateChatSessionDto, UpdateChatSessionDto } from './dto/chat-session.dto'
 import { getStudentAccessibleKbIds } from './student-kb-access'
 import { LEARNING_ROUND_STREAM_PARTICIPANT, type LearningRoundStreamParticipant } from '../learning-core/round/implementation/learning-round-stream-participant'
+import {
+  TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT,
+  type TutorQualityFeedbackDeletionParticipant,
+} from '../learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant'
 
 /**
  * Student V1 会话生命周期的私有深模块。
@@ -17,6 +21,8 @@ export class StudentChatSessionService {
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
     @Inject(LEARNING_ROUND_STREAM_PARTICIPANT) private readonly streamParticipant: LearningRoundStreamParticipant,
+    @Inject(TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT)
+    private readonly feedbackDeletionParticipant?: TutorQualityFeedbackDeletionParticipant,
   ) {}
 
   async list(userId: number, subject?: string) {
@@ -96,6 +102,7 @@ export class StudentChatSessionService {
       await this.streamParticipant.invalidateConversation(transaction as any, {
         chatSessionId: id, conversationRef: `student-v1:${id}`,
       })
+      await this.requireFeedbackDeletionParticipant().softDeleteV1Session(transaction as any, { learnerId: userId, sessionId: id })
       await transaction.chatSession.update({ where: { id }, data: { status: 0 } })
     })
     return { message: '删除成功' }
@@ -108,6 +115,7 @@ export class StudentChatSessionService {
       const sessionIds = sessions.map(session => session.id)
       if (sessionIds.length === 0) return
       await this.streamParticipant.assertClearAllSupported(transaction as any, { chatSessionIds: sessionIds })
+      await this.requireFeedbackDeletionParticipant().hardDeleteV1Sessions(transaction as any, { learnerId: userId, sessionIds })
       await transaction.chatMessage.deleteMany({ where: { sessionId: { in: sessionIds } } })
       await transaction.chatSession.deleteMany({ where: { id: { in: sessionIds }, userId } })
       deletedCount = sessionIds.length
@@ -132,6 +140,11 @@ export class StudentChatSessionService {
     const session = await this.prisma.chatSession.findFirst({ where: { id: sessionId, userId } })
     if (!session) throw new NotFoundException('对话不存在')
     return this.prisma.chatMessage.findMany({ where: { sessionId }, orderBy: { sequence: 'asc' } })
+  }
+
+  private requireFeedbackDeletionParticipant(): TutorQualityFeedbackDeletionParticipant {
+    if (!this.feedbackDeletionParticipant) throw new Error('TutorQualityFeedback deletion participant is unavailable')
+    return this.feedbackDeletionParticipant
   }
 
   private async getFirstAvailableModel(): Promise<number | null> {

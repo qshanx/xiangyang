@@ -42,6 +42,7 @@ type TutorQualityPrismaStore = {
     }>
     findFirst(args: unknown): Promise<null | { id: number; content: string }>
   }
+  tutorAnswerIdentity: { updateMany(args: unknown): Promise<{ count: number }> }
   tutorResponseFeedback: {
     findUnique(args: unknown): Promise<null | CanonicalFeedbackRow>
     findFirst(args: unknown): Promise<null | CanonicalReviewRow>
@@ -106,7 +107,7 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
   async history(input: { learnerId: number; answerPublicIds: string[] }): Promise<Map<string, TutorQualityFeedbackHistory | null>> {
     if (input.answerPublicIds.length === 0) return new Map()
     const rows = await this.prisma.tutorResponseFeedback.findMany({
-      where: { learnerId: input.learnerId, answerIdentity: { publicId: { in: input.answerPublicIds }, availability: 'active' } },
+      where: { learnerId: input.learnerId, answerIdentity: { publicId: { in: input.answerPublicIds }, availability: 'active', deletedAt: null } },
       select: { publicId: true, rating: true, category: true, reviewStatus: true, stateVersion: true, updatedAt: true,
         answerIdentity: { select: { publicId: true } }, currentRevision: { select: { publicId: true, detail: true, correction: true } } },
     } as any) as any[]
@@ -122,7 +123,7 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
     return this.prisma.$transaction(async tx => {
       await this.requireReviewerAndAudit(tx, input.reviewerId, 'tutor_feedback_review_read', input.requestId, null)
       const rows = await tx.tutorResponseFeedback.findMany({
-        where: { reviewStatus: 'pending', rating: 'not_helpful', answerIdentity: { availability: 'active' } },
+        where: { reviewStatus: 'pending', rating: 'not_helpful', answerIdentity: { availability: 'active', deletedAt: null } },
         orderBy: [{ updatedAt: 'asc' }, { publicId: 'asc' }], take: input.limit,
         select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true, currentRevision: { select: { publicId: true, category: true, detail: true, correction: true, questionSnapshot: true, answerSnapshot: true, sourcesSnapshot: true, hasAttachment: true, questionTruncated: true, answerTruncated: true, sourcesTruncated: true, submittedAt: true } } },
       })
@@ -135,7 +136,7 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
       await this.requireReviewerAndAudit(tx, input.reviewerId, 'tutor_feedback_review_read', input.requestId, { feedbackRef: input.feedbackRef })
       const feedbackId = input.feedbackRef.slice('tutor-quality-feedback:'.length)
       const row = await tx.tutorResponseFeedback.findFirst({
-        where: { publicId: feedbackId, reviewStatus: 'pending', rating: 'not_helpful', answerIdentity: { availability: 'active' } },
+        where: { publicId: feedbackId, reviewStatus: 'pending', rating: 'not_helpful', answerIdentity: { availability: 'active', deletedAt: null } },
         select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true, currentRevision: { select: { publicId: true, category: true, detail: true, correction: true, questionSnapshot: true, answerSnapshot: true, sourcesSnapshot: true, hasAttachment: true, questionTruncated: true, answerTruncated: true, sourcesTruncated: true, submittedAt: true } } },
       })
       if (!row) throw new LearningCoreError('not_found', '待复核反馈不存在')
@@ -152,7 +153,7 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
       const revisionId = input.revisionRef.slice('tutor-quality-feedback-revision:'.length)
       const revision = await tx.tutorResponseFeedbackRevision.findFirst({ where: { publicId: revisionId, feedback: { publicId: feedbackId } }, select: { publicId: true } })
       if (!revision) throw new LearningCoreError('not_found', '待复核反馈不存在')
-      const feedback = await tx.tutorResponseFeedback.findFirst({ where: { publicId: feedbackId, reviewStatus: 'pending', stateVersion: input.expectedStateVersion, currentRevision: { publicId: revisionId }, answerIdentity: { availability: 'active' } }, select: { id: true } })
+      const feedback = await tx.tutorResponseFeedback.findFirst({ where: { publicId: feedbackId, reviewStatus: 'pending', stateVersion: input.expectedStateVersion, currentRevision: { publicId: revisionId }, answerIdentity: { availability: 'active', deletedAt: null } }, select: { id: true } })
       if (!feedback) throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
       const reviewedAt = new Date()
       const reviewStatus = input.decision === 'accepted' ? 'ACCEPTED' : 'DISMISSED'
@@ -176,6 +177,7 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
     }
     try {
       return await this.prisma.$transaction(async tx => {
+      await this.lockActiveAnswerIdentity(tx, input)
       const prior = await (tx as any).tutorResponseFeedbackSubmitReceipt.findUnique({
         where: { learnerId_idempotencyKey: { learnerId: input.learnerId, idempotencyKey: input.idempotencyKey } },
       })
@@ -252,6 +254,28 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
       if (receipt) return this.replaySubmitReceipt(receipt, input)
       throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
     }
+  }
+
+  /**
+   * A conditional no-op update is the transaction-local identity fence. PostgreSQL
+   * locks the row and rechecks availability after a concurrent V1 soft delete.
+   */
+  private async lockActiveAnswerIdentity(tx: TutorQualityPrismaStore, input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<void> {
+    const answerIdentityId = input.answerIdentityId
+    const originWhere = input.origin === 'v1'
+      ? { v1MessageId: input.answerId }
+      : { v2MessageId: input.answerId }
+    const locked = await tx.tutorAnswerIdentity.updateMany({
+      where: {
+        id: answerIdentityId,
+        learnerId: input.learnerId,
+        availability: 'active',
+        deletedAt: null,
+        ...originWhere,
+      },
+      data: { updatedAt: new Date() },
+    })
+    if (locked.count !== 1) throw new LearningCoreError('not_found', 'AI 回答不存在')
   }
 
   private replaySubmitReceipt(receipt: SubmitReceipt, input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Omit<TutorQualityFeedbackOutcome, 'answerRef'> {

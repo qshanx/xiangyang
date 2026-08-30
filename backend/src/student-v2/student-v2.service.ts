@@ -20,6 +20,10 @@ import {
   TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT,
   type TutorAnswerIdentityTransactionParticipant,
 } from '../learning-core/implementation/tutor-answer-identity-transaction-participant'
+import {
+  TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT,
+  type TutorQualityFeedbackDeletionParticipant,
+} from '../learning-core/tutor-quality/implementation/tutor-quality-feedback-deletion-participant'
 
 class LearningEvidenceReplayRequired extends Error {}
 
@@ -41,6 +45,8 @@ export class StudentV2Service {
     @Inject(TUTOR_ANSWER_IDENTITY_TRANSACTION_PARTICIPANT)
     private readonly answerIdentityParticipant?: TutorAnswerIdentityTransactionParticipant,
     @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
+    @Inject(TUTOR_QUALITY_FEEDBACK_DELETION_PARTICIPANT)
+    private readonly feedbackDeletionParticipant?: TutorQualityFeedbackDeletionParticipant,
   ) {}
 
   private hasConfiguredApiKey(model: { provider: string; encryptedApiKey: string }): boolean {
@@ -204,7 +210,7 @@ export class StudentV2Service {
       const session = await tx.chatSessionV2.findUnique({ where: { id } })
       if (!session) throw new NotFoundException('新版对话不存在')
       if (session.userId !== userId) throw new ForbiddenException('无权操作该对话')
-      await tx.tutorAnswerIdentity.deleteMany({ where: { learnerId: userId, v2SessionId: id } })
+      await this.requireFeedbackDeletionParticipant().hardDeleteV2Sessions(tx as any, { learnerId: userId, sessionIds: [id] })
       await tx.chatSessionV2.delete({ where: { id } })
     })
     return { deleted: true }
@@ -212,10 +218,18 @@ export class StudentV2Service {
 
   async clearAllSessions(userId: number) {
     const result = await this.prisma.$transaction(async tx => {
-      await tx.tutorAnswerIdentity.deleteMany({ where: { learnerId: userId, v2SessionId: { not: null } } })
-      return tx.chatSessionV2.deleteMany({ where: { userId } })
+      const sessions = await tx.chatSessionV2.findMany({ where: { userId }, select: { id: true } })
+      const sessionIds = sessions.map(session => session.id)
+      if (sessionIds.length === 0) return { count: 0 }
+      await this.requireFeedbackDeletionParticipant().hardDeleteV2Sessions(tx as any, { learnerId: userId, sessionIds })
+      return tx.chatSessionV2.deleteMany({ where: { id: { in: sessionIds }, userId } })
     })
     return { deleted: result.count }
+  }
+
+  private requireFeedbackDeletionParticipant(): TutorQualityFeedbackDeletionParticipant {
+    if (!this.feedbackDeletionParticipant) throw new Error('TutorQualityFeedback deletion participant is unavailable')
+    return this.feedbackDeletionParticipant
   }
 
   // ══════════════════════════════════════════════════

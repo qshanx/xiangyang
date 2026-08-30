@@ -225,7 +225,7 @@ test('重新加载会话时返回当前用户已提交的反馈', async () => {
   assert.equal(result[0].answerRef, 'tutor-answer:22222222-2222-4222-8222-222222222222')
 })
 
-test('V2 删除先在同一 transaction 清理 answer identities，再保留原会话删除结果', async () => {
+test('V2 删除先在同一 transaction 委托 canonical feedback 清理，再保留原会话删除结果', async () => {
   const calls: string[] = []
   const transaction: any = {
     chatSessionV2: {
@@ -233,12 +233,14 @@ test('V2 删除先在同一 transaction 清理 answer identities，再保留原�
       delete: async () => { calls.push('session.delete') },
       deleteMany: async () => ({ count: 2 }),
     },
-    tutorAnswerIdentity: {
-      deleteMany: async (args: any) => { calls.push(JSON.stringify(args.where)) },
-    },
   }
-  const service = new StudentV2Service({ $transaction: async (work: any) => work(transaction) } as any, {} as any, {} as any, {} as any, {} as any)
+  const service = new StudentV2Service(
+    { $transaction: async (work: any) => work(transaction) } as any,
+    {} as any, {} as any, {} as any, {} as any,
+    undefined, undefined, undefined, undefined,
+    { hardDeleteV2Sessions: async (_tx: any, input: any) => { calls.push(`feedback:${JSON.stringify(input)}`) } } as any,
+  )
 
   assert.deepEqual(await service.deleteSession(7, 9), { deleted: true })
-  assert.deepEqual(calls, ['{"learnerId":9,"v2SessionId":7}', 'session.delete'])
+  assert.deepEqual(calls, ['feedback:{"learnerId":9,"sessionIds":[7]}', 'session.delete'])
 })

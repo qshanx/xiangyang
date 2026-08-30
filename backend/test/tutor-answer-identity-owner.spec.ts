@@ -36,7 +36,7 @@ test('canonical answer ref resolves to the same owned V2 assistant message', asy
   const resolved = await owner.resolve({ learnerRef: 'student:1', answerRef: ensured.answerRef })
 
   assert.deepEqual(resolved, {
-    publicId: '22222222-2222-4222-8222-222222222222', learnerId: 1,
+    identityId: 201, publicId: '22222222-2222-4222-8222-222222222222', learnerId: 1,
     origin: 'v2', sessionId: 21, messageId: 201, identityVersion: 1,
   })
 })
@@ -49,6 +49,25 @@ test('cross-learner canonical answer resolution is indistinguishable from a miss
     owner.resolve({ learnerRef: 'student:2', answerRef: ensured.answerRef }),
     (error: unknown) => (error as { code?: unknown }).code === 'not_found',
   )
+})
+
+test('deleted V1 answer identity cannot resolve, and deleted V2 identity cannot enter its compatibility path', async () => {
+  const prisma = new FakePrisma()
+  const owner = new TutorAnswerIdentityOwner(new PrismaTutorAnswerIdentityOwner(prisma as never))
+  const v1 = await owner.ensureV1(command())
+  const v1Identity = prisma.identities.get(101)!
+  v1Identity.availability = 'deleted'
+  v1Identity.deletedAt = new Date('2026-08-31T00:00:00.000Z')
+
+  await assert.rejects(owner.resolve({ learnerRef: 'student:1', answerRef: v1.answerRef }), { code: 'not_found' })
+
+  const ensured = await owner.ensureV2(command({ sessionRef: 'student-v2:21', messageRef: 'student-v2-message:201' }))
+  const identity = prisma.identities.get(201)!
+  identity.availability = 'deleted'
+  identity.deletedAt = new Date('2026-08-31T00:00:00.000Z')
+
+  await assert.rejects(owner.resolve({ learnerRef: 'student:1', answerRef: ensured.answerRef }), { code: 'not_found' })
+  await assert.rejects(owner.findV2({ learnerRef: 'student:1', messageRef: 'student-v2-message:201' }), { code: 'not_found' })
 })
 
 test('write participant creates a V1 identity through the caller transaction', async () => {
@@ -111,9 +130,11 @@ class FakePrisma {
       const messageId = data.v1MessageId ?? data.v2MessageId
       if (this.identities.has(messageId)) throw Object.assign(new Error('unique'), { code: 'P2002' })
       const row: IdentityRow = {
+        id: messageId,
         publicId: messageId === 101 ? '11111111-1111-4111-8111-111111111111' : '22222222-2222-4222-8222-222222222222', learnerId: data.learnerId,
         v1SessionId: data.v1SessionId ?? null, v1MessageId: data.v1MessageId ?? null,
         v2SessionId: data.v2SessionId ?? null, v2MessageId: data.v2MessageId ?? null, identityVersion: 1,
+        availability: 'active', deletedAt: null,
       }
       this.identities.set(messageId, row)
       return row
@@ -150,11 +171,14 @@ class P2002AbortsTransactionPrisma extends FakePrisma {
 }
 
 type IdentityRow = {
+  id: number
   publicId: string
   learnerId: number
   v1SessionId: number | null
   v1MessageId: number | null
   v2SessionId: number | null
   v2MessageId: number | null
+  availability: string
   identityVersion: number
+  deletedAt: Date | null
 }
