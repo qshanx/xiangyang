@@ -976,6 +976,13 @@ export class OutlineService {
     if (!validation.ok) {
       throw new OutlineValidationError(validation.issues)
     }
+    const fileHash = document?.fileHash
+    if (typeof fileHash !== 'string' || !/^[a-f0-9]{64}$/.test(fileHash)) {
+      throw new OutlineValidationError([{
+        code: 'DOCUMENT_REVISION_INVALID',
+        message: `文档 ${docId} 缺少有效的 canonical revision`,
+      }])
+    }
 
     // 获取该文档的 chunk 列表 → 用于计算章节范围
     const chunks = await this.prisma.knowledgeChunk.findMany({
@@ -1060,14 +1067,14 @@ export class OutlineService {
       chunkBindings.push({
         id: chunk.id,
         metadata: {
-          ...metadata,
+          ...(contentType ? { contentType } : {}),
           pageStart,
           pageEnd,
           chapterPath,
           sectionPath,
           sectionCode,
-          fileHash: document?.fileHash || '',
-          sourceUrl: `/api/student/sources/${docId}/file?fileHash=${document?.fileHash || ''}#page=${pageStart}`,
+          documentRef: `document:${docId}`,
+          revisionRef: `sha256:${fileHash}`,
         },
       })
     }

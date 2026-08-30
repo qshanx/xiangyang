@@ -8,7 +8,7 @@ import {
 } from '../src/outline/outline.service'
 
 const DOCUMENT_ID = 42
-const FILE_HASH = 'book-hash-v1'
+const FILE_HASH = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
 
 function candidateOutline(): OutlineEntry[] {
   return [
@@ -44,7 +44,11 @@ function candidateOutline(): OutlineEntry[] {
 
 function bodyChunks() {
   return [
-    { id: 100, documentId: DOCUMENT_ID, chunkIndex: 0, content: '第一单元导语', blockIdRange: { blockIndices: [10] }, metadata: { contentType: 'body', retained: 'intro-one' } },
+    { id: 100, documentId: DOCUMENT_ID, chunkIndex: 0, content: '第一单元导语', blockIdRange: { blockIndices: [10] }, metadata: {
+      contentType: 'body', retained: 'intro-one', fileHash: FILE_HASH,
+      sourceUrl: `/api/student/sources/${DOCUMENT_ID}/file?fileHash=${FILE_HASH}#page=2`,
+      sourcePath: '/legacy/textbook.pdf',
+    } },
     { id: 101, documentId: DOCUMENT_ID, chunkIndex: 1, content: '3* 春', blockIdRange: { blockIndices: [11, 12] }, metadata: { contentType: 'body', retained: 'lesson-one' } },
     { id: 102, documentId: DOCUMENT_ID, chunkIndex: 2, content: '写作 热爱生活，热爱写作', blockIdRange: { blockIndices: [13] }, metadata: { contentType: 'body', retained: 'writing' } },
     { id: 103, documentId: DOCUMENT_ID, chunkIndex: 3, content: '名著导读 朝花夕拾', blockIdRange: { blockIndices: [14] }, metadata: { contentType: 'body', retained: 'reading' } },
@@ -71,7 +75,7 @@ function clone<T>(value: T): T {
   return structuredClone(value)
 }
 
-function createPersistenceHarness(options?: { blocks?: ReturnType<typeof physicalBlocks> }) {
+function createPersistenceHarness(options?: { blocks?: ReturnType<typeof physicalBlocks>; fileHash?: string }) {
   const chunks = bodyChunks()
   const chunkMetadata = new Map(chunks.map(chunk => [chunk.id, clone(chunk.metadata)]))
   const state = {
@@ -114,7 +118,7 @@ function createPersistenceHarness(options?: { blocks?: ReturnType<typeof physica
         id: DOCUMENT_ID,
         totalPages: 12,
         fileType: 'pdf',
-        fileHash: FILE_HASH,
+        fileHash: options?.fileHash ?? FILE_HASH,
       }),
     },
     knowledgeChunk: {
@@ -158,11 +162,7 @@ function createPersistenceHarness(options?: { blocks?: ReturnType<typeof physica
   }
 }
 
-function expectedSourceUrl(pageNumber: number): string {
-  return `/api/student/sources/${DOCUMENT_ID}/file?fileHash=${FILE_HASH}#page=${pageNumber}`
-}
-
-test('合格目录在同一事务内按物理页给全部正文 chunk 绑定两级章节与稳定显示码', async () => {
+test('合格目录在同一事务内按物理页给全部正文 chunk 绑定两级章节、稳定显示码和 canonical 来源引用', async () => {
   const harness = createPersistenceHarness()
   const service = new OutlineService(harness.prisma as any)
 
@@ -171,48 +171,67 @@ test('合格目录在同一事务内按物理页给全部正文 chunk 绑定两�
   assert.equal(harness.transactionCalls(), 1)
   assert.deepEqual([...harness.chunkMetadata.entries()], [
     [100, {
-      contentType: 'body', retained: 'intro-one',
+      contentType: 'body',
       pageStart: 2, pageEnd: 2,
       chapterPath: '第一单元', sectionPath: '第一单元', sectionCode: '1',
-      fileHash: FILE_HASH, sourceUrl: expectedSourceUrl(2),
+      documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
     [101, {
-      contentType: 'body', retained: 'lesson-one',
+      contentType: 'body',
       pageStart: 3, pageEnd: 4,
       chapterPath: '第一单元', sectionPath: '第一单元 / 3* 春', sectionCode: '1-1',
-      fileHash: FILE_HASH, sourceUrl: expectedSourceUrl(3),
+      documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
     [102, {
-      contentType: 'body', retained: 'writing',
+      contentType: 'body',
       pageStart: 5, pageEnd: 5,
       chapterPath: '第一单元', sectionPath: '第一单元 / 写作 热爱生活，热爱写作', sectionCode: '1-2',
-      fileHash: FILE_HASH, sourceUrl: expectedSourceUrl(5),
+      documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
     [103, {
-      contentType: 'body', retained: 'reading',
+      contentType: 'body',
       pageStart: 6, pageEnd: 6,
       chapterPath: '第一单元', sectionPath: '第一单元 / 名著导读 朝花夕拾', sectionCode: '1-3',
-      fileHash: FILE_HASH, sourceUrl: expectedSourceUrl(6),
+      documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
     [104, {
-      contentType: 'body', retained: 'intro-two',
+      contentType: 'body',
       pageStart: 8, pageEnd: 8,
       chapterPath: '第二单元', sectionPath: '第二单元', sectionCode: '2',
-      fileHash: FILE_HASH, sourceUrl: expectedSourceUrl(8),
+      documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
     [105, {
-      contentType: 'body', retained: 'lesson-five',
+      contentType: 'body',
       pageStart: 9, pageEnd: 9,
       chapterPath: '第二单元', sectionPath: '第二单元 / 5 秋天的怀念', sectionCode: '2-1',
-      fileHash: FILE_HASH, sourceUrl: expectedSourceUrl(9),
+      documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
     [106, {
-      contentType: 'body', retained: 'lesson-six',
+      contentType: 'body',
       pageStart: 11, pageEnd: 11,
       chapterPath: '第二单元', sectionPath: '第二单元 / 6 散步', sectionCode: '2-2',
-      fileHash: FILE_HASH, sourceUrl: expectedSourceUrl(11),
+      documentRef: `document:${DOCUMENT_ID}`, revisionRef: `sha256:${FILE_HASH}`,
     }],
   ])
+})
+
+test('畸形 revision 在事务写入前失败关闭并保留旧目录和 metadata', async () => {
+  const harness = createPersistenceHarness({ fileHash: FILE_HASH.toUpperCase() })
+  const service = new OutlineService(harness.prisma as any)
+  const oldOutlines = clone(harness.state.outlines)
+  const oldSections = clone(harness.state.sections)
+  const oldMetadata = clone([...harness.chunkMetadata.entries()])
+
+  await assert.rejects(
+    service.saveOutline(DOCUMENT_ID, candidateOutline()),
+    (error: unknown) => error instanceof OutlineValidationError
+      && error.issues.some(issue => issue.code === 'DOCUMENT_REVISION_INVALID'),
+  )
+
+  assert.equal(harness.transactionCalls(), 0)
+  assert.deepEqual(harness.state.outlines, oldOutlines)
+  assert.deepEqual(harness.state.sections, oldSections)
+  assert.deepEqual([...harness.chunkMetadata.entries()], oldMetadata)
 })
 
 test('任一正文 chunk 无可核验物理页时拒绝激活并保留旧目录和旧 metadata', async () => {
