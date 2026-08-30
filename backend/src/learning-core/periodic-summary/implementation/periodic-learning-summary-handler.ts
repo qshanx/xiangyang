@@ -11,7 +11,9 @@ import { evidenceSetHash, reducePeriodicSummary } from './periodic-summary-reduc
 import { periodicSummaryGeneratedEvent } from './periodic-summary-generated-event'
 import { classTeachingReviewAutomationMode, classTeachingReviewAutomationShadowAllowlist, classTeachingReviewMode, classTeachingReviewShadowAllowlist } from './class-teaching-review-mode'
 import type { ClassReviewAutomationEligibilitySource } from '../../access/implementation/class-review-automation-eligibility-source'
+import type { SystemTeachingReviewRosterEligibility } from '../../access/implementation/system-teaching-review-roster-eligibility'
 import type { ClassTeachingReviewAutomationCursorStore } from './class-teaching-review-automation-cursor-store'
+import type { ClassTeachingReviewJobHandler } from './class-teaching-review-job'
 import type {
   PeriodicSummaryCalendarPolicy,
   PeriodicSummaryEvidenceReader,
@@ -34,6 +36,8 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
     private readonly eligibility?: LearnerAutomationEligibilitySource,
     private readonly classEligibility?: ClassReviewAutomationEligibilitySource,
     private readonly classAutomationCursors?: ClassTeachingReviewAutomationCursorStore,
+    private readonly classReviewJobs?: ClassTeachingReviewJobHandler,
+    private readonly systemClassRoster?: SystemTeachingReviewRosterEligibility,
   ) {}
 
   async dispatch(command: RequestStageSummaryCommand): Promise<SummaryGenerationReceipt> {
@@ -158,6 +162,7 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
   async tick(now: string): Promise<void> {
     if (!isCanonicalIso(now)) return
     await this.syncClassReviewAutomationCursors(now)
+    await this.dispatchAutomaticClassReview(now)
     if (!this.eligibility) return
     const learners: string[] = []
     let afterLearnerRef: string | undefined
@@ -179,7 +184,6 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
     }
   }
 
-  /** Synchronizes cursors only; class-review period claims remain intentionally dark. */
   private async syncClassReviewAutomationCursors(observedAt: string): Promise<void> {
     const reviewMode = classTeachingReviewMode()
     const automationMode = classTeachingReviewAutomationMode()
@@ -210,6 +214,51 @@ export class PeriodicLearningSummaryHandler implements PeriodicLearningSummary {
       }
     } catch {
       // An unavailable, changed, or over-budget source must not turn absence into a pause.
+    }
+  }
+
+  /** Claims at most one persisted class cursor through the existing sole tick. */
+  private async dispatchAutomaticClassReview(now: string): Promise<void> {
+    if (classTeachingReviewMode() !== 'enabled' || classTeachingReviewAutomationMode() !== 'enabled'
+      || !this.classAutomationCursors || !this.classReviewJobs || !this.systemClassRoster || !this.calendar.nextClosedPeriod) return
+    const cursor = await this.classAutomationCursors.claimActiveCursor({
+      now,
+      leaseUntil: new Date(Date.parse(now) + LEASE_MS).toISOString(),
+      timezone: 'Asia/Shanghai',
+    })
+    if (!cursor) return
+    try {
+      const range = await this.calendar.nextClosedPeriod({ type: cursor.type, after: cursor.cursorAfter })
+      if (!range) return
+      if (range.type !== cursor.type || range.timezone !== cursor.timezone || range.periodEnd <= cursor.cursorAfter) {
+        throw new LearningCoreError('dependency_unavailable', '班级复盘自动周期无效')
+      }
+      const context = {
+        requestId: `periodic-summary-class-automation:${cursor.classRef}:${cursor.type}:${range.localStart}`,
+        correlationId: `periodic-summary-class-automation:${cursor.classRef}:${cursor.type}:${range.localStart}`,
+        occurredAt: now,
+      }
+      const roster = await this.systemClassRoster.revalidateSystemEligibleClassRoster({ classRef: cursor.classRef, context })
+      if (roster.classRef !== cursor.classRef) throw new LearningCoreError('dependency_unavailable', '班级复盘自动名单无效')
+      await this.classReviewJobs.dispatchAutomatic({
+        classRef: cursor.classRef,
+        selector: cursor.type === 'week'
+          ? { type: 'week', anchorDate: range.localStart }
+          : { type: 'month', yearMonth: range.localStart.slice(0, 7) },
+        roster: {
+          classRef: roster.classRef,
+          learnerRefs: roster.learnerRefs,
+          rosterRevision: roster.rosterRevision,
+          accessAuditRef: roster.auditRef,
+        },
+        recipientTeacherRefs: roster.authorizedHeadTeacherRefs,
+        context,
+      })
+      await this.classAutomationCursors.advanceClaim({ cursor, cursorAfter: range.periodEnd })
+    } catch {
+      // Leave the claimed marker unchanged; a later sole-tick retry may revalidate it.
+    } finally {
+      await this.classAutomationCursors.releaseClaim(cursor)
     }
   }
 

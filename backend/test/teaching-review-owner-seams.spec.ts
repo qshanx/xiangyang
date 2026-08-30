@@ -89,19 +89,21 @@ test('system class-review roster eligibility writes a payload-free receipt with 
         class: {
           async findUnique(input: any) {
             queries.push(input)
-            return { id: 9, status: 1, teachers: [{ id: 1 }], students: [{ studentId: 3 }, { studentId: 2 }] }
+            return { id: 9, status: 1, teachers: [{ teacherId: 7 }], students: [{ studentId: 3 }, { studentId: 2 }] }
           },
         },
-        systemClassRosterEligibilityReceipt: { async create(input: any) { receipts.push(input); return { id: 1 } },
+        systemClassRosterEligibilityReceipt: { async create(input: any) { receipts.push(input); return { id: 1 } } },
       })
     },
   } as any)
   const result = await source.revalidateSystemEligibleClassRoster({ classRef: 'class:9', context })
   assert.deepEqual(result.learnerRefs, ['student:2', 'student:3'])
+  assert.deepEqual(result.authorizedHeadTeacherRefs, ['teacher:7'])
   assert.match(result.rosterRevision, /^[a-f0-9]{64}$/)
   assert.match(result.auditRef, /^system-roster-eligibility:/)
   assert.deepEqual(queries[0].where, { id: 9 })
   assert.deepEqual(queries[0].select.teachers.where, { role: 'head_teacher', teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } } })
+  assert.deepEqual(queries[0].select.teachers.select, { teacherId: true })
   assert.deepEqual(queries[0].select.students.where, { status: 1, student: { status: 1, roles: { some: { role: { name: 'student' } } } } })
   assert.equal(receipts[0].data.actorRef, 'system:periodic-summary')
   assert.equal(receipts[0].data.decision, 'allow')

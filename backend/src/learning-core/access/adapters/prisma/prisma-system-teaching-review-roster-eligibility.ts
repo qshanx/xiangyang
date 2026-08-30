@@ -21,7 +21,7 @@ export class PrismaSystemTeachingReviewRosterEligibility implements SystemTeachi
             status: true,
             teachers: {
               where: { role: 'head_teacher', teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } } },
-              select: { id: true },
+              select: { teacherId: true },
             },
             students: {
               where: { status: 1, student: { status: 1, roles: { some: { role: { name: 'student' } } } } },
@@ -30,6 +30,7 @@ export class PrismaSystemTeachingReviewRosterEligibility implements SystemTeachi
             },
           },
         })
+        const authorizedHeadTeacherRefs = (row?.teachers.map((item: { teacherId: number }) => `teacher:${item.teacherId}`) ?? []).sort() as Array<`teacher:${number}`>
         const learnerRefs = (row?.students.map((item: { studentId: number }) => `student:${item.studentId}`) ?? []).sort()
         const rosterRevision = revision(query.classRef, learnerRefs)
         const validRoster = learnerRefs.length === new Set(learnerRefs).size && learnerRefs.every(ref => readCanonicalNumericLearningRef(ref, 'student') !== null)
@@ -50,7 +51,7 @@ export class PrismaSystemTeachingReviewRosterEligibility implements SystemTeachi
           },
         })
         return decision === 'allow'
-          ? { allowed: true as const, roster: { classRef: query.classRef, learnerRefs: learnerRefs as Array<`student:${number}`>, rosterRevision, auditRef } }
+          ? { allowed: true as const, roster: { classRef: query.classRef, learnerRefs: learnerRefs as Array<`student:${number}`>, authorizedHeadTeacherRefs, rosterRevision, auditRef } }
           : { allowed: false as const }
       })
       if (!receipt.allowed) throw new LearningCoreError('access_revoked', '系统班级复盘资格已失效')

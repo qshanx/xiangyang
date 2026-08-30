@@ -1,6 +1,8 @@
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { randomUUID } from 'node:crypto'
 import type { ClassTeachingReviewCheckpoint, ClassTeachingReviewJob, ClassTeachingReviewJobStore, ClassTeachingReviewRequester, ImmutableClassTeachingReview } from '../implementation/class-teaching-review-job'
+import { learningEventOutboxData } from '../../events/implementation/learning-event-outbox'
+import { classTeachingReviewGeneratedEvent } from '../implementation/class-teaching-review-generated-event'
 
 /** The sole persistence adapter for the class-review Job/revision chain. */
 export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJobStore {
@@ -20,7 +22,7 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
       teacherId: requester.kind === 'teacher' ? id(requester.teacherRef, 'teacher') : null,
       requestedByKind: requester.kind,
       systemBusinessKey: requester.kind === 'system' ? requester.businessKey : null,
-      classId: id(value.roster.classRef, 'class'), idempotencyKey: value.idempotencyKey, requestFingerprint: value.fingerprint, rosterPayload: value.roster, localStart: value.localStart, localEnd: value.localEnd, timezone: value.timezone, timezoneSource: value.timezoneSource, calendarPolicyVersion: value.calendarPolicyVersion, authorizationContext: value.authorizationContext, occurredFrom: new Date(value.occurredFrom), occurredBefore: new Date(value.occurredBefore), status: value.status, attempts: value.attempts,
+      classId: id(value.roster.classRef, 'class'), idempotencyKey: value.idempotencyKey, requestFingerprint: value.fingerprint, rosterPayload: value.roster, recipientTeacherRefs: value.recipientTeacherRefs, periodType: value.periodType, localStart: value.localStart, localEnd: value.localEnd, timezone: value.timezone, timezoneSource: value.timezoneSource, calendarPolicyVersion: value.calendarPolicyVersion, authorizationContext: value.authorizationContext, occurredFrom: new Date(value.occurredFrom), occurredBefore: new Date(value.occurredBefore), status: value.status, attempts: value.attempts,
     } })
   }
   async listRecoverable(limit: number) {
@@ -77,14 +79,25 @@ export class PrismaClassTeachingReviewJobStore implements ClassTeachingReviewJob
       await tx.$executeRawUnsafe?.('SELECT id FROM class_teaching_review_ranges WHERE id = $1 FOR UPDATE', range.id)
       const current = await tx.classTeachingReviewRange.findUnique({ where: { id: range.id }, include: { latestReview: true } })
       let saved = await tx.classTeachingReview.findUnique({ where: { rangeId_inputSetHash: { rangeId: range.id, inputSetHash: input.checkpoint.inputSetHash } } })
+      let created = false
       if (!saved) {
-        const draft = { reviewRef: `class-teaching-review:${randomUUID()}`, classRef: `class:${row.classId}`, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, revision: current.latestRevision + 1, ...(current.latestReview ? { revisionOfRef: current.latestReview.reviewRef } : {}), inputSetHash: input.checkpoint.inputSetHash, rosterRevision: (row.rosterPayload as any).rosterRevision, learnerInput: input.checkpoint.learnerInput, taskInput: input.checkpoint.taskInput, summary: input.checkpoint.summary }
+        const draft = { reviewRef: `class-teaching-review:${randomUUID()}`, classRef: `class:${row.classId}`, ...(periodType(row.periodType) ? { type: periodType(row.periodType) } : {}), localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, revision: current.latestRevision + 1, ...(current.latestReview ? { revisionOfRef: current.latestReview.reviewRef } : {}), inputSetHash: input.checkpoint.inputSetHash, rosterRevision: (row.rosterPayload as any).rosterRevision, learnerInput: input.checkpoint.learnerInput, taskInput: input.checkpoint.taskInput, summary: input.checkpoint.summary }
         saved = await tx.classTeachingReview.create({ data: { reviewRef: draft.reviewRef, rangeId: range.id, revision: draft.revision, ...(current.latestReview ? { revisionOfId: current.latestReview.id } : {}), inputSetHash: draft.inputSetHash, rosterRevision: draft.rosterRevision, payload: draft } })
+        created = true
         const advanced = await tx.classTeachingReviewRange.updateMany({ where: { id: range.id, latestRevision: current.latestRevision, latestReviewId: current.latestReviewId }, data: { latestReviewId: saved.id, latestRevision: saved.revision } })
         if (advanced.count !== 1) throw new Error('class_teaching_review_stale_revision')
       }
       const completed = await tx.classTeachingReviewJob.updateMany({ where: { ...lease(input.job, now), id: row.id }, data: { status: 'completed', reviewId: saved.id, leaseOwner: null, leaseExpiresAt: null } })
       if (completed.count !== 1) throw new Error('class_teaching_review_stale_claim')
+      if (created) {
+        const event = classTeachingReviewGeneratedEvent(review(saved), job(row))
+        if (event) {
+        await tx.learningEventOutbox.createMany({
+          data: [learningEventOutboxData(event)],
+          skipDuplicates: true,
+        })
+        }
+      }
       return review(saved)
     }) as Promise<ImmutableClassTeachingReview>
   }
@@ -124,7 +137,7 @@ function job(row: any): ClassTeachingReviewJob {
     jobRef: row.jobRef,
     requester,
     ...(requester.kind === 'teacher' ? { teacherRef: requester.teacherRef } : {}),
-    fingerprint: row.requestFingerprint, idempotencyKey: row.idempotencyKey, roster: row.rosterPayload, localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, timezoneSource: row.timezoneSource, calendarPolicyVersion: row.calendarPolicyVersion, authorizationContext: row.authorizationContext, occurredFrom: new Date(row.occurredFrom).toISOString(), occurredBefore: new Date(row.occurredBefore).toISOString(), status: row.status, attempts: row.attempts, ...(row.leaseOwner ? { leaseOwner: row.leaseOwner } : {}), ...(row.leaseExpiresAt ? { leaseExpiresAt: new Date(row.leaseExpiresAt).toISOString() } : {}), ...(row.nextAttemptAt ? { nextAttemptAt: new Date(row.nextAttemptAt).toISOString() } : {}), ...(row.inputCheckpoint ? { checkpoint: row.inputCheckpoint } : {}), ...(row.review?.reviewRef ? { reviewRef: row.review.reviewRef } : {}),
+    fingerprint: row.requestFingerprint, idempotencyKey: row.idempotencyKey, roster: row.rosterPayload, recipientTeacherRefs: recipientTeacherRefs(row.recipientTeacherRefs), ...(periodType(row.periodType) ? { periodType: periodType(row.periodType) } : {}), localStart: row.localStart, localEnd: row.localEnd, timezone: row.timezone, timezoneSource: row.timezoneSource, calendarPolicyVersion: row.calendarPolicyVersion, authorizationContext: row.authorizationContext, occurredFrom: new Date(row.occurredFrom).toISOString(), occurredBefore: new Date(row.occurredBefore).toISOString(), status: row.status, attempts: row.attempts, ...(row.leaseOwner ? { leaseOwner: row.leaseOwner } : {}), ...(row.leaseExpiresAt ? { leaseExpiresAt: new Date(row.leaseExpiresAt).toISOString() } : {}), ...(row.nextAttemptAt ? { nextAttemptAt: new Date(row.nextAttemptAt).toISOString() } : {}), ...(row.inputCheckpoint ? { checkpoint: row.inputCheckpoint } : {}), ...(row.review?.reviewRef ? { reviewRef: row.review.reviewRef } : {}),
   }
 }
 function requesterOf(value: Pick<ClassTeachingReviewJob, 'requester' | 'teacherRef'> | any): ClassTeachingReviewRequester {
@@ -135,6 +148,12 @@ function requesterOf(value: Pick<ClassTeachingReviewJob, 'requester' | 'teacherR
   if (kind === 'teacher' && typeof value.teacherRef === 'string') return { kind, teacherRef: value.teacherRef }
   throw new Error('class_teaching_review_requester_invalid')
 }
+function recipientTeacherRefs(value: unknown): Array<`teacher:${number}`> {
+  if (value === null || value === undefined) return []
+  if (!Array.isArray(value) || new Set(value).size !== value.length || value.some(ref => typeof ref !== 'string' || !/^teacher:[1-9]\d*$/.test(ref))) throw new Error('class_teaching_review_recipients_invalid')
+  return [...value].sort() as Array<`teacher:${number}`>
+}
+function periodType(value: unknown): 'week' | 'month' | 'stage' | undefined { return value === 'week' || value === 'month' || value === 'stage' ? value : undefined }
 async function trustedNow(tx: any): Promise<Date> { const rows = await tx.$queryRawUnsafe('SELECT transaction_timestamp() AS now') as Array<{ now: Date }>; const now = rows?.[0]?.now; if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('class_teaching_review_clock_invalid'); return now }
 function leaseExpiresAt(now: Date) { return new Date(now.getTime() + 30_000) }
 function retryAt(now: Date, attempts: number) { return new Date(now.getTime() + 1_000 * 2 ** (attempts - 1)) }

@@ -17,6 +17,7 @@ import { LEARNING_CALENDAR_POLICY, type LearningCalendarPolicy } from '../plan/p
 import { PeriodicLearningSummaryPump } from './adapters/nest/periodic-learning-summary-pump'
 import { PeriodicSummaryEvidenceRefreshSubscriber } from './adapters/nest/periodic-summary-evidence-refresh-subscriber'
 import { PeriodicSummaryStudentNotificationSubscriber } from './adapters/nest/periodic-summary-student-notification-subscriber'
+import { ClassTeachingReviewTeacherNotificationSubscriber } from './adapters/nest/class-teaching-review-teacher-notification-subscriber'
 import { PrismaClassTeachingReviewSource } from './adapters/prisma-class-teaching-review-source'
 import { PrismaClassTeachingReviewJobStore } from './adapters/prisma-class-teaching-review-job-store'
 import { PrismaClassTeachingReviewAutomationCursorStore } from './adapters/prisma-class-teaching-review-automation-cursor-store'
@@ -42,7 +43,7 @@ import { CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, CLASS_TEACHING_REVIEW
   providers: [
     { provide: PrismaLearnerAutomationEligibilitySource, useFactory: (prisma: PrismaClient) => new PrismaLearnerAutomationEligibilitySource(prisma as any), inject: ['PRISMA'] },
     { provide: PrismaPeriodicSummaryStore, useFactory: (prisma: PrismaClient, fence: PeriodicSummaryCommittedEvidenceFence, eligibility: PrismaLearnerAutomationEligibilitySource) => new PrismaPeriodicSummaryStore(prisma as any, fence, eligibility), inject: ['PRISMA', PERIODIC_SUMMARY_COMMITTED_EVIDENCE_FENCE, PrismaLearnerAutomationEligibilitySource] },
-    { provide: PeriodicLearningSummaryHandler, useFactory: (calendar: LearningCalendarPolicy, evidence: LearningEvidence, store: PrismaPeriodicSummaryStore, eligibility: PrismaLearnerAutomationEligibilitySource, classEligibility: ClassReviewAutomationEligibilitySource, classCursors: PrismaClassTeachingReviewAutomationCursorStore) => new PeriodicLearningSummaryHandler(calendar, evidence, store, eligibility, classEligibility, classCursors), inject: [LEARNING_CALENDAR_POLICY, LEARNING_EVIDENCE, PrismaPeriodicSummaryStore, PrismaLearnerAutomationEligibilitySource, LEARNING_ACCESS_CLASS_REVIEW_AUTOMATION_ELIGIBILITY_SOURCE, PrismaClassTeachingReviewAutomationCursorStore] },
+    { provide: PeriodicLearningSummaryHandler, useFactory: (calendar: LearningCalendarPolicy, evidence: LearningEvidence, store: PrismaPeriodicSummaryStore, eligibility: PrismaLearnerAutomationEligibilitySource, classEligibility: ClassReviewAutomationEligibilitySource, classCursors: PrismaClassTeachingReviewAutomationCursorStore, classJobs: ClassTeachingReviewJobHandler, systemRoster: SystemTeachingReviewRosterEligibility) => new PeriodicLearningSummaryHandler(calendar, evidence, store, eligibility, classEligibility, classCursors, classJobs, systemRoster), inject: [LEARNING_CALENDAR_POLICY, LEARNING_EVIDENCE, PrismaPeriodicSummaryStore, PrismaLearnerAutomationEligibilitySource, LEARNING_ACCESS_CLASS_REVIEW_AUTOMATION_ELIGIBILITY_SOURCE, PrismaClassTeachingReviewAutomationCursorStore, ClassTeachingReviewJobHandler, LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY] },
     { provide: PERIODIC_LEARNING_SUMMARY, useExisting: PeriodicLearningSummaryHandler },
     { provide: PeriodicSummaryClassTeachingReviewLearnerInputSource, useFactory: (evidence: LearningEvidence) => new PeriodicSummaryClassTeachingReviewLearnerInputSource(evidence), inject: [LEARNING_EVIDENCE] },
     { provide: CLASS_TEACHING_REVIEW_LEARNER_INPUT_SOURCE, useExisting: PeriodicSummaryClassTeachingReviewLearnerInputSource },
@@ -68,6 +69,7 @@ import { CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, CLASS_TEACHING_REVIEW
     PeriodicLearningSummaryPump,
     { provide: PeriodicSummaryEvidenceRefreshSubscriber, useFactory: (events: LearningEvents, summary: PeriodicLearningSummaryHandler) => new PeriodicSummaryEvidenceRefreshSubscriber(events, summary), inject: [LEARNING_EVENTS, PeriodicLearningSummaryHandler] },
     { provide: PeriodicSummaryStudentNotificationSubscriber, useFactory: (events: LearningEvents, notifications: PeriodicSummaryStudentNotificationHandler) => new PeriodicSummaryStudentNotificationSubscriber(events, notifications), inject: [LEARNING_EVENTS, PeriodicSummaryStudentNotificationHandler] },
+    { provide: ClassTeachingReviewTeacherNotificationSubscriber, useFactory: (events: LearningEvents, notifications: ClassTeachingReviewTeacherNotificationOwner) => new ClassTeachingReviewTeacherNotificationSubscriber(events, notifications), inject: [LEARNING_EVENTS, ClassTeachingReviewTeacherNotificationOwner] },
   ],
   exports: [PERIODIC_LEARNING_SUMMARY, CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS, CLASS_TEACHING_REVIEW_TEACHER_NOTIFICATIONS, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER],
 })

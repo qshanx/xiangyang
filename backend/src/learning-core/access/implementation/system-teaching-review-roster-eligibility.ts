@@ -10,6 +10,7 @@ export type SystemTeachingReviewRosterEligibilityQuery = {
 export type SystemTeachingReviewEligibleRoster = {
   classRef: string
   learnerRefs: Array<`student:${number}`>
+  authorizedHeadTeacherRefs: Array<`teacher:${number}`>
   rosterRevision: string
   auditRef: string
 }
