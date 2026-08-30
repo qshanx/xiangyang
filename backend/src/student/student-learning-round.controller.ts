@@ -393,7 +393,8 @@ export class StudentLearningRoundController {
       return { ordinal: answer.ordinal as number, inputKind: answer.inputKind as 'single_choice' | 'boolean', optionRef: answer.optionRef }
     }
     if (answer.inputKind === 'multiple_choice' && Object.keys(answer).length === 3 && Array.isArray(answer.optionRefs)
-      && answer.optionRefs.length > 0 && answer.optionRefs.every(ref => typeof ref === 'string' && /^answer-option:[a-f0-9]{40}$/.test(ref))) {
+      && answer.optionRefs.length > 0 && answer.optionRefs.every(ref => typeof ref === 'string' && /^answer-option:[a-f0-9]{40}$/.test(ref))
+      && new Set(answer.optionRefs).size === answer.optionRefs.length) {
       return { ordinal: answer.ordinal as number, inputKind: 'multiple_choice', optionRefs: [...answer.optionRefs] as string[] }
     }
     if (answer.inputKind === 'fill_blank' && Object.keys(answer).length === 3 && Array.isArray(answer.values) && answer.values.length === 1

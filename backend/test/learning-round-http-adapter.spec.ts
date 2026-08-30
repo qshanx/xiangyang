@@ -27,6 +27,13 @@ test('safe answer workspace only delegates opaque typed answers and rejects malf
     controller.submitMicroAssessmentWorkspace('learning-round:6', { ...valid, answers: [{ ordinal: 1, inputKind: 'essay', value: '不应接受' }] }, request),
     (error: unknown) => error instanceof HttpException && (error.getResponse() as { code: string }).code === 'invalid_command',
   )
+  await assert.rejects(
+    controller.submitMicroAssessmentWorkspace('learning-round:6', {
+      ...valid,
+      answers: [{ ordinal: 1, inputKind: 'multiple_choice', optionRefs: [`answer-option:${'d'.repeat(40)}`, `answer-option:${'d'.repeat(40)}`] }],
+    }, request),
+    (error: unknown) => error instanceof HttpException && (error.getResponse() as { code: string }).code === 'invalid_command',
+  )
 })
 
 const request = {
