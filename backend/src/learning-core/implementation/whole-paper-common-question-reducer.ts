@@ -1,12 +1,8 @@
 import { LearningCoreError } from '../public/v1/errors'
 import { WholePaperResultAmountPolicy, type HundredthPointAmount } from './whole-paper-result-amount'
+import { isSafeWholePaperQuestionSnapshotIdentity, type SafeWholePaperQuestionSnapshotIdentity } from './whole-paper-safe-question-snapshot-identity'
 
-export type SafeWholePaperQuestionSnapshotIdentity = {
-  questionRef: string
-  snapshotRef: string
-  snapshotVersion: number
-  contentHash: string
-}
+export type { SafeWholePaperQuestionSnapshotIdentity } from './whole-paper-safe-question-snapshot-identity'
 
 export type SafeWholePaperQuestionObservation = {
   snapshot: SafeWholePaperQuestionSnapshotIdentity
@@ -69,25 +65,10 @@ export class WholePaperCommonQuestionReducer {
 
   private assertObservation(value: unknown): asserts value is SafeWholePaperQuestionObservation {
     if (!this.isRecord(value) || !this.hasOnly(value, ['snapshot', 'followUpDisposition', 'earned', 'maximum'])
-      || !this.isSnapshot(value.snapshot)
+      || !isSafeWholePaperQuestionSnapshotIdentity(value.snapshot)
       || !['no_follow_up', 'follow_up', 'score_only'].includes(String(value.followUpDisposition))
       || !this.isAmount(value.earned) || !this.isAmount(value.maximum)) this.invalid()
     this.amounts.score(value.earned, value.maximum)
-  }
-
-  private isSnapshot(value: unknown): value is SafeWholePaperQuestionSnapshotIdentity {
-    if (!this.isRecord(value) || !this.hasOnly(value, ['questionRef', 'snapshotRef', 'snapshotVersion', 'contentHash'])
-      || typeof value.questionRef !== 'string' || !/^question:[1-9]\d*$/.test(value.questionRef)
-      || typeof value.snapshotRef !== 'string' || !/^question-snapshot:[1-9]\d*:[1-9]\d*$/.test(value.snapshotRef)
-      || !Number.isSafeInteger(value.snapshotVersion) || value.snapshotVersion < 1
-      || typeof value.contentHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.contentHash)) return false
-    const questionId = Number(value.questionRef.split(':')[1])
-    const snapshotQuestionId = Number(value.snapshotRef.split(':')[1])
-    const snapshotVersion = Number(value.snapshotRef.split(':')[2])
-    return Number.isSafeInteger(questionId) && questionId > 0
-      && Number.isSafeInteger(snapshotQuestionId) && snapshotQuestionId > 0
-      && Number.isSafeInteger(snapshotVersion) && snapshotVersion > 0
-      && snapshotQuestionId === questionId && snapshotVersion === value.snapshotVersion
   }
 
   private isAmount(value: unknown): value is HundredthPointAmount {
