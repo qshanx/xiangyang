@@ -71,5 +71,5 @@ export class ClassTeachingReviewRefreshIntentOwner {
   private rangeId(value: number): void { if (!Number.isSafeInteger(value) || value < 1) throw new Error('class_teaching_review_refresh_range_invalid') }
 }
 
-function generation(value: unknown): value is number { return Number.isSafeInteger(value) && value >= 0 }
+function generation(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 function utc(value: unknown): value is string { if (typeof value !== 'string') return false; const date = new Date(value); return Number.isFinite(date.getTime()) && date.toISOString() === value }

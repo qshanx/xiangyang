@@ -82,6 +82,6 @@ function intent(row: any): ClassTeachingReviewRefreshIntent {
   return { rangeId: row.rangeId, requestedGeneration: row.requestedGeneration, appliedGeneration: row.appliedGeneration, status: row.status, attempts: row.attempts, ...(leaseUntil ? { leaseUntil } : {}) }
 }
 
-function generation(value: unknown): value is number { return Number.isSafeInteger(value) && value >= 0 }
+function generation(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 function date(value: string): Date { const parsed = new Date(value); if (!Number.isFinite(parsed.getTime()) || parsed.toISOString() !== value) throw new Error('class_teaching_review_refresh_time_invalid'); return parsed }
 function persistedUtc(value: unknown): string | undefined { return value instanceof Date && Number.isFinite(value.getTime()) ? value.toISOString() : undefined }

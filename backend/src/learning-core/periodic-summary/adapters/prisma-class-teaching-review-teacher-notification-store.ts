@@ -102,6 +102,7 @@ export class PrismaClassTeachingReviewTeacherNotificationStore implements ClassT
   private row(value: any): ClassTeachingReviewTeacherNotification {
     const generatedAt = timestamp(value.generatedAt)
     const readAt = value.readAt === null ? null : timestamp(value.readAt)
+    if (readAt === undefined) throw new Error('class_teaching_review_teacher_notification_row_invalid')
     if (!notificationRef(value?.notificationRef) || typeof value.teacherRef !== 'string' || !teacherRef(value.teacherRef)
       || value.notificationRef !== stableNotificationRef(value.teacherRef, value.reviewRef) || !reviewRef(value.reviewRef)
       || !isCanonicalNumericLearningRef(value.classRef, 'class') || (value.type !== 'week' && value.type !== 'month')

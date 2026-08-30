@@ -383,13 +383,14 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     })
     if (!receipt) return undefined
     if (receipt.commandHash !== commandHash) throw new LearningCoreError('idempotency_conflict', '题目草稿幂等键与已有请求冲突')
-    if (!Number.isSafeInteger(receipt.questionId) || receipt.questionId < 1 || !receipt.question
+    const questionId = receipt.questionId
+    if (typeof questionId !== 'number' || !Number.isSafeInteger(questionId) || questionId < 1 || !receipt.question
       || receipt.question.createdById !== teacherId || receipt.question.origin !== 'manual') {
       throw new LearningCoreError('invalid_state', '题目草稿创建收据损坏')
     }
     const bank = await tx.questionBank.findUnique({ where: { id: receipt.question.questionBankId }, select: { id: true, courseId: true } })
     if (!bank || bank.courseId !== courseId) throw new LearningCoreError('invalid_state', '题目草稿创建收据范围损坏')
-    return { bankRef: `question-bank:${bank.id}`, questionRef: `question:${receipt.questionId}`, authoringState: 'draft', contentVersion: 1, placementVersion: 0 }
+    return { bankRef: `question-bank:${bank.id}`, questionRef: `question:${questionId}`, authoringState: 'draft', contentVersion: 1, placementVersion: 0 }
   }
 
   private async readReviseDraftReceipt(

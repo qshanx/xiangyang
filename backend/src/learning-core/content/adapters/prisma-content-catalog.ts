@@ -623,7 +623,7 @@ export class PrismaContentCatalog implements ContentCatalog {
   private readMetadataPage(value: unknown, field: string): number | undefined {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
     const page = (value as Record<string, unknown>)[field]
-    return Number.isSafeInteger(page) && page > 0 ? page : undefined
+    return typeof page === 'number' && Number.isSafeInteger(page) && page > 0 ? page : undefined
   }
   private truncateCodePoints(value: string, maximum: number) {
     const codePoints = Array.from(value)
@@ -648,7 +648,8 @@ export class PrismaContentCatalog implements ContentCatalog {
   }
 
   private safeDocumentName(value: string): string {
-    const name = value.replace(/\\/g, '/').split('/').at(-1)?.replace(/[\u0000-\u001F\u007F]/g, '').trim()
+    const segments = value.replace(/\\/g, '/').split('/')
+    const name = segments[segments.length - 1]?.replace(/[\u0000-\u001F\u007F]/g, '').trim()
     return name || '教材来源'
   }
 
