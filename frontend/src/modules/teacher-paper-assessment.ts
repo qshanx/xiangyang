@@ -56,9 +56,9 @@ function decode(value: unknown, attemptId: number): TeacherPaperView {
       || !(candidate.answer === undefined || text(candidate.answer)) || !Array.isArray(candidate.suggestions)) throw new Error('teacher_paper_invalid_candidate')
     const suggestions = candidate.suggestions.map(item => {
       if (!record(item) || !/^paper-question-suggestion:[a-f0-9]{40}$/.test(String(item.suggestionRef)) || !text(item.sourceLabel) || !text(item.stem)) throw new Error('teacher_paper_invalid_suggestion')
-      return { suggestionRef: item.suggestionRef, sourceLabel: item.sourceLabel, stem: item.stem }
+      return { suggestionRef: String(item.suggestionRef), sourceLabel: item.sourceLabel, stem: item.stem }
     })
-    return { candidateRef: candidate.candidateRef, text: candidate.text, answer: typeof candidate.answer === 'string' ? candidate.answer : '', suggestions }
+    return { candidateRef: String(candidate.candidateRef), text: candidate.text, answer: typeof candidate.answer === 'string' ? candidate.answer : '', suggestions }
   })
   if (new Set(candidates.map(item => item.candidateRef)).size !== candidates.length) throw new Error('teacher_paper_duplicate_candidate')
   return { candidateVersion: value.candidateVersion, state: value.state as TeacherPaperView['state'], candidates }
