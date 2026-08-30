@@ -17,8 +17,6 @@ type CursorBinding = Pick<CursorPayload, 'actorRef' | 'limit' | 'status' | 'subj
 
 /** Opaque continuation for a single student's bounded course browser. */
 export class LearnerCourseBrowseCursor {
-  private readonly secret: string
-
   constructor(private readonly secret: string | undefined) {}
 
   seal(payload: CursorPayload): string {

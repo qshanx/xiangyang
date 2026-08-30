@@ -224,7 +224,20 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
           await transaction.listCompletedLessonIds(userId, lessonIds),
         )
         const courseRef = `course:${lesson.courseId}`
-        const lessonSourceVersion = createLessonSourceVersion(lesson)
+        const lessonSourceVersion = createLessonSourceVersion({
+          courseId: lesson.courseId,
+          courseStatus: lesson.courseStatus,
+          lessonId: lesson.id,
+          lessonCourseId: lesson.courseId,
+          parentId: lesson.parentId ?? null,
+          sortOrder: lesson.sortOrder ?? null,
+          type: lesson.type,
+          title: lesson.title ?? null,
+          content: lesson.content ?? null,
+          lessonContent: lesson.lessonContent,
+          durationMinutes: lesson.durationMinutes ?? null,
+          updatedAt: lesson.updatedAt ?? null,
+        })
         const currentProgressVersion = createLessonProgressVersion({
           learnerRef: request.learnerRef,
           courseRef,
@@ -415,7 +428,9 @@ export class PrismaLearnerCourseProgressProcessor implements LearnerCourseProgre
   }
 
   private creditedDurationMinutes(durationMinutes: number | null | undefined): number {
-    return Number.isSafeInteger(durationMinutes) && durationMinutes > 0 ? durationMinutes : 15
+    return typeof durationMinutes === 'number' && Number.isSafeInteger(durationMinutes) && durationMinutes > 0
+      ? durationMinutes
+      : 15
   }
 
   private legacyLessonSourceVersion(request: LearnerLessonCompletionRequest): string {
