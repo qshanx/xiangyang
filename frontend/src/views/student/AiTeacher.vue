@@ -369,6 +369,7 @@ import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAct
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { isLearningRoundReleased } from '@/config/learning-round-release'
+import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 
 // ─── Markdown-it instance ───
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -874,18 +875,13 @@ function formatSourcePages(source: any) {
 }
 
 async function openSource(source: any) {
-  const token = localStorage.getItem('xy-token') || localStorage.getItem('token')
-  const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api'
   const fileType = String(source.fileType || '').toLowerCase()
+  const documentRef = `document:${source.documentId}`
+  const revisionRef = `sha256:${source.fileHash}`
 
   if (fileType.includes('pdf')) {
     try {
-      const hashQuery = source.fileHash ? `?fileHash=${encodeURIComponent(source.fileHash)}` : ''
-      const response = await fetch(`${baseUrl}/student/sources/${source.documentId}/file${hashQuery}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const blobUrl = URL.createObjectURL(await response.blob())
+      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(documentRef, revisionRef))
       const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
       window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
@@ -900,13 +896,12 @@ async function openSource(source: any) {
   previewLoading.value = true
   previewContent.value = ''
   try {
-    const hashQuery = source.fileHash ? `?fileHash=${encodeURIComponent(source.fileHash)}` : ''
-    const response = await fetch(`${baseUrl}/student/sources/${source.documentId}/chunks/${source.chunkId}${hashQuery}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const payload = await response.json()
-    previewContent.value = payload?.data?.content || payload?.content || '该来源暂无可预览的原文块。'
+    const preview = await learningMaterialsHttpAdapter.preview(
+      documentRef,
+      Number.isSafeInteger(source.chunkId) && source.chunkId > 0 ? `chunk:${source.chunkId}` : undefined,
+      revisionRef,
+    )
+    previewContent.value = preview.content || '该来源暂无可预览的原文块。'
   } catch (error: any) {
     previewContent.value = `来源加载失败：${error.message || '未知错误'}`
   } finally {

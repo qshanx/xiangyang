@@ -86,3 +86,46 @@ test('student source preview permits the catalog-owned default chunk without wid
   assert.equal(headers['Cache-Control'], 'private, no-store')
   await assert.rejects(() => controller.preview({ documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}`, extra: 'forbidden' }, { user: { id: 8, roles: ['student'] }, headers: {} }, { setHeader() {} }), error => error instanceof HttpException && error.getStatus() === 400)
 })
+
+test('student source file delegates canonical refs and sends the catalog-owned byte stream', async () => {
+  const calls: unknown[] = []
+  const controller = new StudentLearningSourceAvailabilityController({
+    openSourceFile: async (query: unknown) => {
+      calls.push(query)
+      return {
+        documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}`, documentName: '教材.pdf', fileType: 'pdf', mediaType: 'application/pdf',
+        sizeBytes: 3, rangeStart: 0, rangeEndInclusive: 2, contentLength: 3, partial: false,
+        bytes: (async function* () { yield new Uint8Array([1, 2, 3]) })(),
+      }
+    },
+  } as any)
+  const headers: Record<string, string> = {}
+  const chunks: Uint8Array[] = []
+  let status = 0
+  let ended = false
+  await controller.file(
+    { documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}` },
+    { user: { id: 8, roles: ['student'] }, headers: {} },
+    { setHeader(name, value) { headers[name] = value }, status(code) { status = code; return this }, write(chunk) { chunks.push(chunk); return true }, end() { ended = true }, destroy() {} },
+  )
+
+  assert.deepEqual(calls, [{ requesterRef: 'student:8', documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}`, range: { kind: 'full' } }])
+  assert.equal(status, 200)
+  assert.equal(headers['Content-Type'], 'application/pdf')
+  assert.equal(headers['Content-Length'], '3')
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.deepEqual(chunks, [new Uint8Array([1, 2, 3])])
+  assert.equal(ended, true)
+})
+
+test('student source file rejects a zero suffix range with the stable 416 contract', async () => {
+  const controller = new StudentLearningSourceAvailabilityController({ openSourceFile: async () => assert.fail('invalid range must not reach ContentCatalog') } as any)
+  await assert.rejects(
+    () => controller.file(
+      { documentRef: 'document:46', revisionRef: `sha256:${'a'.repeat(64)}` },
+      { user: { id: 8, roles: ['student'] }, headers: { range: 'bytes=-0' } },
+      { setHeader() {}, status() { return this }, write() { return true }, end() {}, destroy() {} },
+    ),
+    error => error instanceof HttpException && error.getStatus() === 416,
+  )
+})

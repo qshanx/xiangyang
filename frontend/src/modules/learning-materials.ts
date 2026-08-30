@@ -32,7 +32,7 @@ export type LearningSourceAvailability = {
   revisionRef: string
   documentName: string
   fileType: 'pdf' | 'doc' | 'docx' | 'txt' | 'md' | 'xls' | 'xlsx' | 'csv' | 'unknown'
-  bodyAvailability: 'unavailable'
+  bodyAvailability: 'available' | 'unavailable'
 }
 export type LearningSourcePreview = {
   documentRef: string
@@ -50,14 +50,16 @@ export type LearningMaterialsHttpAdapter = {
   list(signal?: AbortSignal): Promise<LearningMaterialCatalog>
   outline(contentRef: string, signal?: AbortSignal): Promise<LearningMaterialOutline[]>
   availability(documentRef: string, signal?: AbortSignal): Promise<LearningSourceAvailability>
-  preview(documentRef: string, chunkRef: string, revisionRef: string, signal?: AbortSignal): Promise<LearningSourcePreview>
+  preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal): Promise<LearningSourcePreview>
+  file(documentRef: string, revisionRef: string, signal?: AbortSignal): Promise<Blob>
 }
 
 type RawLearningMaterialsHttp = {
   list(signal?: AbortSignal): Promise<unknown>
   outline(contentRef: string, signal?: AbortSignal): Promise<unknown>
   availability(documentRef: string, signal?: AbortSignal): Promise<unknown>
-  preview(documentRef: string, chunkRef: string, revisionRef: string, signal?: AbortSignal): Promise<unknown>
+  preview(documentRef: string, chunkRef: string | undefined, revisionRef: string, signal?: AbortSignal): Promise<unknown>
+  file(documentRef: string, revisionRef: string, signal?: AbortSignal): Promise<Blob>
 }
 
 export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHttp): LearningMaterialsHttpAdapter {
@@ -72,10 +74,16 @@ export function createLearningMaterialsHttpAdapter(http: RawLearningMaterialsHtt
       return http.availability(documentRef, signal).then(decodeLearningSourceAvailability)
     },
     preview: (documentRef, chunkRef, revisionRef, signal) => {
-      if (!documentRefPattern.test(documentRef) || !chunkRefPattern.test(chunkRef) || !revisionRefPattern.test(revisionRef)) {
+      if (!documentRefPattern.test(documentRef) || (chunkRef !== undefined && !chunkRefPattern.test(chunkRef)) || !revisionRefPattern.test(revisionRef)) {
         return Promise.reject(new Error('learning_materials_invalid_source_ref'))
       }
       return http.preview(documentRef, chunkRef, revisionRef, signal).then(decodeLearningSourcePreview)
+    },
+    file: (documentRef, revisionRef, signal) => {
+      if (!documentRefPattern.test(documentRef) || !revisionRefPattern.test(revisionRef)) {
+        return Promise.reject(new Error('learning_materials_invalid_source_ref'))
+      }
+      return http.file(documentRef, revisionRef, signal)
     },
   }
 }
@@ -156,7 +164,7 @@ export function decodeLearningMaterialOutline(value: unknown): LearningMaterialO
 export function decodeLearningSourceAvailability(value: unknown): LearningSourceAvailability {
   if (!record(value) || !exactKeys(value, ['documentRef', 'revisionRef', 'documentName', 'fileType', 'bodyAvailability'])
     || !documentRefPattern.test(string(value.documentRef)) || !revisionRefPattern.test(string(value.revisionRef)) || !text(value.documentName)
-    || !fileTypes.has(string(value.fileType) as LearningSourceAvailability['fileType']) || value.bodyAvailability !== 'unavailable') invalid()
+    || !fileTypes.has(string(value.fileType) as LearningSourceAvailability['fileType']) || !sourceAvailability.has(string(value.bodyAvailability) as LearningSourceAvailability['bodyAvailability'])) invalid()
   return value as LearningSourceAvailability
 }
 
@@ -178,6 +186,7 @@ const revisionRefPattern = /^sha256:[a-f0-9]{64}$/
 const chapterRefPattern = /^document-outline:[1-9]\d*$/
 const sectionRefPattern = /^document-section:[1-9]\d*$/
 const fileTypes = new Set<LearningSourceAvailability['fileType']>(['pdf', 'doc', 'docx', 'txt', 'md', 'xls', 'xlsx', 'csv', 'unknown'])
+const sourceAvailability = new Set<LearningSourceAvailability['bodyAvailability']>(['available', 'unavailable'])
 
 function decodeSubject(value: unknown): LearningMaterialSubject {
   if (!record(value) || !exactKeys(value, ['subjectRef', 'name']) || !subjectRefPattern.test(string(value.subjectRef)) || !text(value.name)) invalid()

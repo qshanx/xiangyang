@@ -80,7 +80,7 @@ export type LearningSourceAvailability = {
   revisionRef: string
   documentName: string
   fileType: 'pdf' | 'doc' | 'docx' | 'txt' | 'md' | 'xls' | 'xlsx' | 'csv' | 'unknown'
-  bodyAvailability: 'unavailable'
+  bodyAvailability: 'available' | 'unavailable'
 }
 
 /** A bounded, parsed source excerpt. Original-file bytes remain unavailable. */
