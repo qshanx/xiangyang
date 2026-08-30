@@ -45,6 +45,15 @@ export class TeacherPaperBatchPermitOwner {
   }
 
   async recovery(permitRef: string) { return this.permits.recovery(permitRef) }
+
+  /** Internal bridge read: a teacher can inspect only their own already-safe permit metadata. */
+  async read(actor: TeacherActor, permitRef: string): Promise<SafePermit> {
+    const actorRef = this.teacher(actor)
+    const permit = await this.permits.find(permitRef)
+    if (!permit || permit.actorRef !== actorRef) throw new LearningCoreError('not_found', '批次授权不存在')
+    return this.safe(permit)
+  }
+
   async consume(input: { permitRef: string, expectedVersion: number, batchRef: string }) {
     const result = await this.permits.consume({ ...input, consumedAt: this.now() })
     return { permit: this.safe(result.permit), replayed: result.replayed }
