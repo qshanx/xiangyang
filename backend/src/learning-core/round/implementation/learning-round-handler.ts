@@ -14,6 +14,7 @@ import {
   type LearningRoundTarget,
   type LearningAnswerWorkspacePresentation,
   type LearningAnswerWorkspaceAnswer,
+  LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH,
   type ReadAnswerWorkspaceQuery,
   type ExplainReasoningCommand,
   type MicroAssessmentGrade,
@@ -1673,7 +1674,7 @@ export class LearningRoundHandler {
     const ordinal = index + 1
     const inputKind = this.inputKind(item.type)
     if (inputKind === 'fill_blank') {
-      return { ordinal, inputKind, prompt: item.stem, blanks: [{ blankRef: this.blankRef(snapshot.selectionRef, ordinal), label: '答案', maxLength: 20000 }], required: true }
+      return { ordinal, inputKind, prompt: item.stem, blanks: [{ blankRef: this.blankRef(snapshot.selectionRef, ordinal), label: '答案', maxLength: LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH }], required: true }
     }
     const options = item.options.map((option, optionIndex) => ({ optionRef: this.optionRef(snapshot.selectionRef, ordinal, optionIndex), label: option.label, content: option.content }))
     if (inputKind === 'boolean') {
@@ -1712,7 +1713,7 @@ export class LearningRoundHandler {
     if (answer.inputKind !== inputKind) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
     if (inputKind === 'fill_blank') {
       if (answer.inputKind !== 'fill_blank' || answer.values.length !== 1 || answer.values[0].blankRef !== this.blankRef(selectionRef, ordinal)
-        || typeof answer.values[0].value !== 'string' || answer.values[0].value.length > 20000 || answer.values[0].value.trim().length === 0) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+        || typeof answer.values[0].value !== 'string' || Array.from(answer.values[0].value).length > LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH || answer.values[0].value.trim().length === 0) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
       return answer.values[0].value
     }
     const refs = inputKind === 'multiple_choice' ? (answer.inputKind === 'multiple_choice' ? answer.optionRefs : []) : (answer.inputKind === 'single_choice' || answer.inputKind === 'boolean' ? [answer.optionRef] : [])
