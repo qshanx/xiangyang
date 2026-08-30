@@ -61,6 +61,7 @@ function createMockStore(options: { failOnItemKey?: string; failOnChoiceCreate?:
     items: [] as ItemRow[],
     choices: [] as ChoiceRow[],
     locks: [] as Array<[number, number]>,
+    lockQueries: [] as string[],
     nextVersionId: 1,
     nextItemId: 1,
     nextChoiceId: 1,
@@ -68,7 +69,8 @@ function createMockStore(options: { failOnItemKey?: string; failOnChoiceCreate?:
 
   function makeTransaction(target: { versions: VersionRow[]; items: ItemRow[]; choices: ChoiceRow[] }) {
     return {
-      $executeRawUnsafe: async (_query: string, key: number, learnerId: number) => {
+      $executeRawUnsafe: async (query: string, key: number, learnerId: number) => {
+        state.lockQueries.push(query)
         state.locks.push([key, learnerId])
       },
       learningPlanVersion: {
@@ -298,6 +300,10 @@ test('并发首版创建：事务锁串行化，只产生一个 initial 版本',
   // 计划版本以 learner + 负 YYYYMMDD 形成专属锁域；不同业务日不互相串行，
   // 也不会和自主选择的 learner + 正 YYYYMMDD 锁键碰撞。
   assert.deepEqual(state.locks[0], [8, -20260826])
+  assert.deepEqual(state.lockQueries, [
+    'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
+    'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
+  ])
 })
 
 test('Prisma 计划版本咨询锁只接受真实 Gregorian 本地日期，不把格式正确的无效日期当锁键', async () => {
@@ -400,7 +406,12 @@ test('家庭约定幂等锁只绑定一条 SQL 和两个整数参数', async () 
           parentId: 3,
           learnerId: 8,
           candidateKey: 'choice:1',
-          candidateSnapshot: {},
+          candidateSnapshot: {
+            sourceType: 'student_choice',
+            title: '自选练习',
+            description: null,
+            action: { kind: 'commit_plan_item', target: reinforcementTarget() },
+          },
           proposedFor: new Date('2026-08-26T11:00:00.000Z'),
           confirmedFor: null,
           status: 'proposed',
@@ -433,7 +444,7 @@ test('家庭约定幂等锁只绑定一条 SQL 和两个整数参数', async () 
   })
 
   assert.deepEqual(lockCalls, [[
-    'SELECT pg_advisory_xact_lock($1, $2)',
+    'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
     20260827,
     8,
   ]])
@@ -511,6 +522,10 @@ test('Prisma 自主选择在 learner/localDate 咨询锁中重放、冲突并收
   assert.equal(first.replayed, false)
   assert.equal(second.replayed, true)
   assert.deepEqual(state.locks.slice(-2), [[8, 20260826], [8, 20260826]])
+  assert.deepEqual(state.lockQueries.slice(-2), [
+    'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
+    'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
+  ])
 
   const replay = await planStore.createOrReplayStudentChoice(newChoice({ idempotencyKey: 'choice-key-a', commandFingerprint: 'fingerprint-a' }))
   assert.equal(replay.replayed, true)

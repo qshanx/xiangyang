@@ -269,7 +269,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
         throw new Error('learning_plan_requires_learner_lock')
       }
       await transaction.$executeRawUnsafe(
-        'SELECT pg_advisory_xact_lock($1, $2)',
+        'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
         learnerId,
         this.planVersionLocalDateLockKey(request.localDate),
       )
@@ -354,7 +354,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
         throw new Error('family_agreement_requires_learner_lock')
       }
       await transaction.$executeRawUnsafe(
-        'SELECT pg_advisory_xact_lock($1, $2)',
+        'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
         20260827,
         learnerId,
       )
@@ -503,7 +503,7 @@ export class PrismaLearningPlanStore implements LearningPlanStore {
         // 两个确定的安全整数分别绑定 learner 和 YYYYMMDD；不拼接 SQL，
         // 同一 learner/业务日的 idempotency、候选复用与 create 在一个临界区完成。
         await transaction.$executeRawUnsafe(
-          'SELECT pg_advisory_xact_lock($1, $2)',
+          'SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
           learnerId,
           this.choiceLocalDateLockKey(request.localDate),
         )
