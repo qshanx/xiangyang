@@ -23,15 +23,16 @@ export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWor
     || root.primaryAction === null || !record(root.primaryAction)) throw invalid()
   const locator = record(root.locator)
   const version = record(root.ownerVersion)
+  const progress = record(root.progress)
   if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || locator.workspaceKind !== root.workspaceKind || !['micro_assessment', 'correction', 'variant_practice'].includes(locator.workspaceKind as string) || !ref(locator.ownerRef, 'learning-round')
     || !version || !exact(version, ['kind', 'roundStateVersion']) || version.kind !== 'learning_round' || !positive(version.roundStateVersion)
-    || !safeText(root.title, 240) || !record(root.progress) || !exact(root.progress as Record<string, unknown>, ['current', 'total']) || !positive((root.progress as Record<string, unknown>).current) || !positive((root.progress as Record<string, unknown>).total)
+    || !safeText(root.title, 240) || !progress || !exact(progress, ['current', 'total']) || !positive(progress.current) || !positive(progress.total)
     || !record(root.secondaryAction) || !exact(root.secondaryAction as Record<string, unknown>, ['type']) || (root.secondaryAction as Record<string, unknown>).type !== 'return_to_learn'
     || !Array.isArray(root.questions) || root.questions.length < 1 || root.questions.length > 60) throw invalid()
   const questions = root.questions.map((value, index) => decodeQuestion(value, index + 1))
   if (new Set(questions.map(question => question.ordinal)).size !== questions.length
-    || (root.progress as Record<string, unknown>).total !== questions.length
-    || (root.progress as Record<string, unknown>).current > (root.progress as Record<string, unknown>).total) throw invalid()
+    || progress.total !== questions.length
+    || progress.current > progress.total) throw invalid()
   const workspaceKind = locator.workspaceKind as LearningAnswerWorkspace['workspaceKind']
   if ((root.primaryAction as Record<string, unknown>).type !== (workspaceKind === 'micro_assessment' ? 'submit_micro_assessment' : workspaceKind === 'correction' ? 'submit_correction' : 'submit_variant_practice')) throw invalid()
   return { locator: { workspaceKind, ownerRef: locator.ownerRef }, workspaceKind, ownerVersion: version.roundStateVersion as number, questions }

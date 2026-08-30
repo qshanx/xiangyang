@@ -7,11 +7,16 @@
 import { PrismaClient } from '@prisma/client'
 import * as bcrypt from 'bcryptjs'
 import { encrypt } from '../src/common/crypto.util'
+import { PrismaGuardianRelationChanges } from '../src/learning-core/access/adapters/prisma/prisma-guardian-relation-changes'
 
 const DEMO_DATABASE = 'xiangyang_demo_1900'
 const DEMO_CONFIRMATION = 'three-role-auth-1900'
 const DEMO_USERNAME = 'demo-1900'
 const DEMO_PASSWORD = 'Demo1900!'
+const DEMO_PARENT_USERNAME = 'demo-parent-1900'
+const DEMO_PARENT_PASSWORD = 'DemoParent1900!'
+const DEMO_PARENT_RELATIONSHIP_LABEL = 'mother'
+const DEMO_RELATION_OCCURRED_AT = '2026-08-30T10:00:00.000Z'
 const DEMO_TASK_SOURCE_ID = 1900
 const DEMO_TASK_DATE = new Date('2026-08-30T00:00:00.000Z')
 const DEMO_MODEL_NAME = '本地演示 Gemma 4'
@@ -51,6 +56,8 @@ async function main() {
     update: { displayName, description: '本地演示角色', isSystem: 1 },
     create: { name, displayName, description: '本地演示角色', isSystem: 1 },
   })))
+  const parentRole = roles.find(role => role.name === 'parent')
+  if (!parentRole) throw new Error('demo_seed_parent_role_missing')
 
   const grade = await prisma.grade.upsert({
     where: { code: 'grade_7' },
@@ -77,6 +84,23 @@ async function main() {
       name: '向阳演示同学',
       phone: '13900001900',
       password: bcrypt.hashSync(DEMO_PASSWORD, 10),
+      status: 1,
+    },
+  })
+
+  const parent = await prisma.user.upsert({
+    where: { username: DEMO_PARENT_USERNAME },
+    update: {
+      name: '向阳演示家长',
+      phone: '13900001901',
+      password: bcrypt.hashSync(DEMO_PARENT_PASSWORD, 10),
+      status: 1,
+    },
+    create: {
+      username: DEMO_PARENT_USERNAME,
+      name: '向阳演示家长',
+      phone: '13900001901',
+      password: bcrypt.hashSync(DEMO_PARENT_PASSWORD, 10),
       status: 1,
     },
   })
@@ -159,6 +183,11 @@ async function main() {
       update: { relation: 'other' },
       create: { userId: user.id, relation: 'other' },
     }),
+    prisma.parentProfile.upsert({
+      where: { userId: parent.id },
+      update: { relation: DEMO_PARENT_RELATIONSHIP_LABEL },
+      create: { userId: parent.id, relation: DEMO_PARENT_RELATIONSHIP_LABEL },
+    }),
     prisma.teacherProfile.upsert({
       where: { userId: user.id },
       update: { employeeNo: 'DEMO-1900', department: '本地演示', title: '演示教师', subjects: '2' },
@@ -169,7 +198,14 @@ async function main() {
       update: {},
       create: { userId: user.id, roleId: role.id },
     })),
+    prisma.userRole.upsert({
+      where: { userId_roleId: { userId: parent.id, roleId: parentRole.id } },
+      update: {},
+      create: { userId: parent.id, roleId: parentRole.id },
+    }),
   ])
+
+  await activateDemoGuardianRelation(parent.id, user.id)
 
   const demoClass = await prisma.class.findFirst({
     where: { name: '19:00 三角色演示班', gradeId: grade.id },
@@ -246,8 +282,50 @@ async function main() {
     ? prisma.aiModel.update({ where: { id: existingDemoModel.id }, data: demoModelData })
     : prisma.aiModel.create({ data: demoModelData }))
 
-  // This is the ADR-0012 shared-self demonstration: do not create ParentChild.
-  console.log(`Demo ready: ${DEMO_USERNAME} / ${DEMO_PASSWORD} (student, parent, teacher); studentId=${user.id} taskId=${demoTask.id} modelAlias=${DEMO_MODEL_ALIAS}`)
+  console.log([
+    `Demo ready: student=${DEMO_USERNAME} / ${DEMO_PASSWORD}; parent=${DEMO_PARENT_USERNAME} / ${DEMO_PARENT_PASSWORD}; studentId=${user.id} taskId=${demoTask.id} modelAlias=${DEMO_MODEL_ALIAS}`,
+    `Teacher → Student → Teacher: open /teacher/collaboration-reminders, send a start reminder to studentId=${user.id}, taskId=${demoTask.id}; switch to /student/collaboration-reminders and reply “马上开始”; then return to the teacher page and select “查看回执”.`,
+  ].join('\n'))
+}
+
+async function activateDemoGuardianRelation(parentId: number, studentId: number): Promise<void> {
+  const current = await prisma.guardianRelationState.findUnique({
+    where: { parentId_childId: { parentId, childId: studentId } },
+    select: { status: true, version: true },
+  })
+  if (current?.status === 'active') return
+
+  const changes = new PrismaGuardianRelationChanges(prisma)
+  const relationContext = (suffix: string) => ({
+    requestId: `demo-parent-student-${suffix}`,
+    idempotencyKey: `demo-parent-student-${suffix}`,
+    correlationId: `demo-parent-student-${suffix}`,
+    occurredAt: DEMO_RELATION_OCCURRED_AT,
+  })
+  if (current?.status !== 'pending') {
+    const version = (current?.version ?? 0) + 1
+    await changes.change({
+      action: 'request_guardian_binding',
+      actor: { actorId: `parent:${parentId}`, role: 'parent' },
+      guardianRef: `parent:${parentId}`,
+      learnerRef: `student:${studentId}`,
+      relationshipLabel: DEMO_PARENT_RELATIONSHIP_LABEL,
+      context: relationContext(`request-v${version}`),
+    })
+  }
+  const pending = await prisma.guardianRelationState.findUnique({
+    where: { parentId_childId: { parentId, childId: studentId } },
+    select: { status: true, version: true },
+  })
+  if (pending?.status === 'pending') {
+    await changes.change({
+      action: 'confirm_guardian_binding',
+      actor: { actorId: `student:${studentId}`, role: 'student' },
+      guardianRef: `parent:${parentId}`,
+      learnerRef: `student:${studentId}`,
+      context: relationContext(`confirm-v${pending.version + 1}`),
+    })
+  }
 }
 
 main()
