@@ -3,6 +3,7 @@ import {
   LearningCoreError,
   type ConfirmPaperAssessmentCommand,
   type ConfirmReviewedPaperAssessmentCommand,
+  type CommandContext,
   type MicroAssessmentOutcome,
   type PaperAssessmentOutcome,
   type PaperAssessmentPreparation,
@@ -298,12 +299,10 @@ export class PaperAssessmentHandler {
       attemptRef: attempt.attemptRef,
       unitRef: attempt.unitRef,
       candidateVersion: attempt.candidateVersion,
-      state: attempt.confirmation?.state === 'confirmed'
-        ? 'confirmed'
-        : attempt.ocr.status === 'pending'
-          ? 'ocr_pending'
-          : attempt.ocr.status === 'failed'
-            ? 'ocr_failed'
+      state: attempt.ocr.status === 'pending'
+        ? 'ocr_pending'
+        : attempt.ocr.status === 'failed'
+          ? 'ocr_failed'
           : 'review_required',
       ...(attempt.confirmation?.state === 'claimed' && attempt.reviewedRecovery
         ? { recovery: {

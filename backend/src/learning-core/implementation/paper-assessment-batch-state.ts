@@ -99,6 +99,7 @@ export function createPaperAssessmentBatch(value: PaperAssessmentBatchCreation):
 
 /** Every persisted row is decoded before use; unknown historic/private data fails closed. */
 export function decodePaperAssessmentBatch(value: unknown): PaperAssessmentBatchState {
+  const persistedItems = isRecord(value) ? value.items : undefined
   if (!isRecord(value)
     || !isString(value.batchRef, BATCH_REF)
     || !isString(value.businessKey, BUSINESS_KEY)
@@ -108,12 +109,12 @@ export function decodePaperAssessmentBatch(value: unknown): PaperAssessmentBatch
     || !isString(value.teachingScopeRef, TEACHING_SCOPE_REF)
     || typeof value.assessmentKind !== 'string' || !PAPER_ASSESSMENT_BATCH_KINDS.includes(value.assessmentKind as PaperAssessmentBatchKind)
     || !isIntegerIn(value.stateVersion, 1, Number.MAX_SAFE_INTEGER)
-    || !Array.isArray(value.items)
-    || value.items.length < 2 || value.items.length > 60
+    || !Array.isArray(persistedItems)
+    || persistedItems.length < 2 || persistedItems.length > 60
     || (value.expiresAt !== undefined && (!(value.expiresAt instanceof Date) || Number.isNaN(value.expiresAt.getTime())))) {
     throw new Error('paper_assessment_batch_state_invalid')
   }
-  const items = value.items.map(decodePaperAssessmentBatchItem)
+  const items = persistedItems.map(decodePaperAssessmentBatchItem)
   const assessmentKind = value.assessmentKind as PaperAssessmentBatchKind
   if (!validScope(value, assessmentKind)) throw new Error('paper_assessment_batch_state_invalid')
   if (items.some(item => item.assessmentKind !== assessmentKind || !validItemKind(item, assessmentKind) || !validPhaseRefs(item, assessmentKind))) {
@@ -126,7 +127,7 @@ export function decodePaperAssessmentBatch(value: unknown): PaperAssessmentBatch
     || new Set(items.flatMap(item => item.assetRef ? [item.assetRef] : [])).size !== items.filter(item => item.assetRef).length
     || new Set(items.flatMap(item => item.attemptRef ? [item.attemptRef] : [])).size !== items.filter(item => item.attemptRef).length
     || new Set(items.flatMap(item => item.wholePaperChildRef ? [item.wholePaperChildRef] : [])).size !== items.filter(item => item.wholePaperChildRef).length
-    || items.some(item => item.ordinal > value.items.length)) {
+    || items.some(item => item.ordinal > persistedItems.length)) {
     throw new Error('paper_assessment_batch_state_invalid')
   }
   const shared = {
