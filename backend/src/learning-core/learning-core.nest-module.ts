@@ -22,6 +22,7 @@ import { ReviewedWholePaperNestModule } from './reviewed-whole-paper.nest-module
 import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-module'
 import { PaperAssessmentBatchIntakeNestModule } from './paper-assessment-batch-intake.nest-module'
 import { PaperAssessmentBatchResultNestModule } from './paper-assessment-batch-result.nest-module'
+import { TutorAnswerIdentityNestModule } from './tutor-answer-identity.nest-module'
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { PaperAssessmentBatchResultNestModule } from './paper-assessment-batch-r
     ParentNotificationFeedNestModule,
     FocusSessionNestModule,
     TutorQualityFeedbackNestModule,
+    TutorAnswerIdentityNestModule,
     ReviewedWholePaperNestModule,
     PaperAssessmentBatchNestModule,
     PaperAssessmentBatchIntakeNestModule,
@@ -68,6 +70,7 @@ import { PaperAssessmentBatchResultNestModule } from './paper-assessment-batch-r
     ParentNotificationFeedNestModule,
     FocusSessionNestModule,
     TutorQualityFeedbackNestModule,
+    TutorAnswerIdentityNestModule,
     ReviewedWholePaperNestModule,
   ],
 })
