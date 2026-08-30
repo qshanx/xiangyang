@@ -1,10 +1,11 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash } from 'node:crypto'
-import type { CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDraftStore, QuestionDraftInput } from '../implementation/question-authoring-owner'
+import type { CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput } from '../implementation/question-authoring-owner'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { QuestionContentAuthoringScopeCommand } from '../implementation/question-authoring-scope'
 import { PrismaQuestionAuthoringScopeGuard } from './prisma-question-authoring-scope-guard'
 import { canonicalReviewedQuestionContentHash, isCompleteReviewedQuestionContent } from '../implementation/reviewed-question-content'
+import { decodeQuestionAuthoringRow } from '../implementation/question-authoring-row'
 
 type QuestionAuthoringPrisma = {
   $transaction<T>(work: (tx: QuestionAuthoringPrisma) => Promise<T>): Promise<T>
@@ -15,6 +16,7 @@ type QuestionAuthoringPrisma = {
   question: {
     create(args: unknown): Promise<{ id: number }>
     findUnique(args: unknown): Promise<DraftQuestionRow | null>
+    findMany(args: unknown): Promise<DraftQuestionRow[]>
     updateMany(args: unknown): Promise<{ count: number }>
   }
   questionReviewEvent: {
@@ -84,6 +86,36 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       return await this.prisma.$transaction(tx => this.publishInTransaction(tx, input.command))
     } catch (error) {
       throw dependency(error, '教师题目发布暂不可用')
+    }
+  }
+
+  async listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult> {
+    try {
+      const scope = await this.scopes.authorizeContentScope(input.command)
+      const { teacherId, courseId } = idsForScope(scope, input.command)
+      const bank = await this.prisma.questionBank.findUnique({ where: { courseId }, select: { id: true } })
+      if (!bank) return { items: [] }
+      const afterId = input.cursor === undefined ? undefined : cursorId(input.cursor)
+      const questions = await this.prisma.question.findMany({
+        where: {
+          questionBankId: bank.id,
+          ...(afterId === undefined ? {} : { id: { lt: afterId } }),
+          ...(input.state === 'draft' ? { authoringState: 'draft' } : {}),
+          ...(input.state === 'published' ? { authoringState: { in: ['published_unbound', 'published_ready'] } } : {}),
+          ...(input.state === 'retired' ? { authoringState: 'retired' } : {}),
+        },
+        select: questionForListSelect,
+        orderBy: { id: 'desc' },
+        take: input.limit + 1,
+      })
+      const page = questions.slice(0, input.limit)
+      return {
+        items: page.map(question => this.toListItem(question, teacherId)),
+        ...(questions.length > input.limit ? { nextCursor: `q1:${page[page.length - 1].id}` } : {}),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '教师题目列表暂不可用')
     }
   }
 
@@ -234,6 +266,27 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     })
   }
 
+  private toListItem(question: DraftQuestionRow, teacherId: number): QuestionAuthoringListItem {
+    if (!Number.isSafeInteger(question.id) || question.id < 1 || !Number.isSafeInteger(question.createdById) || question.createdById < 1
+      || !['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
+      || ![1, 2, 3].includes(question.difficulty) || !bounded(question.origin, 30)
+      || (question.sourceLabel !== null && !bounded(question.sourceLabel, 200))) {
+      throw new LearningCoreError('invalid_state', '题目作者列表记录损坏')
+    }
+    const decoded = decodeQuestionAuthoringRow(question)
+    return {
+      questionRef: `question:${question.id}`,
+      title: listTitle(question.title),
+      type: question.type,
+      difficulty: question.difficulty as 1 | 2 | 3,
+      origin: question.origin,
+      ...(question.sourceLabel === null ? {} : { sourceLabel: question.sourceLabel }),
+      authoringState: decoded.kind === 'legacy' ? 'legacy_locked' : decoded.state as Exclude<QuestionAuthoringListItem['authoringState'], 'legacy_locked'>,
+      ...(decoded.kind === 'legacy' ? {} : { contentVersion: decoded.contentVersion, placementVersion: decoded.placementVersion }),
+      isOwner: question.createdById === teacherId,
+    }
+  }
+
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
 }
 
@@ -245,7 +298,33 @@ const questionForPublishSelect = {
   knowledgePoints: { select: { knowledgePointId: true } },
 }
 
+const questionForListSelect = {
+  id: true,
+  createdById: true,
+  type: true,
+  title: true,
+  difficulty: true,
+  origin: true,
+  sourceLabel: true,
+  authoringState: true,
+  contentVersion: true,
+  placementVersion: true,
+  chapterId: true,
+  knowledgePointId: true,
+}
+
 function uniqueConflict(error: unknown) { return (error as { code?: unknown })?.code === 'P2002' }
+function bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
+function listTitle(value: unknown) {
+  if (!bounded(value, 20_000)) throw new LearningCoreError('invalid_state', '题目作者列表记录损坏')
+  return Array.from((value as string).trim()).slice(0, 200).join('')
+}
+function cursorId(value: string) {
+  const match = /^q1:([1-9]\d*)$/.exec(value)
+  const parsed = match ? Number(match[1]) : NaN
+  if (!Number.isSafeInteger(parsed)) throw new LearningCoreError('invalid_command', '题目列表游标无效')
+  return parsed
+}
 function idsForScope(scope: { teacherRef: string; classRef: string; bindingRef: string; courseRef: string }, command: QuestionContentAuthoringScopeCommand) {
   if (scope.teacherRef !== command.actor.actorId || scope.classRef !== command.classRef || scope.bindingRef !== command.bindingRef || scope.courseRef !== command.courseRef) {
     throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化')

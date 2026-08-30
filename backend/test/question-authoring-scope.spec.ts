@@ -2,7 +2,11 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { QuestionAuthoringOwner } from '../src/learning-core/content/implementation/question-authoring-owner'
 
-const noDraftWrites = { createDraft: async () => assert.fail('not used'), publishDraft: async () => assert.fail('not used') }
+const noDraftWrites = {
+  createDraft: async () => assert.fail('not used'),
+  publishDraft: async () => assert.fail('not used'),
+  listQuestions: async () => assert.fail('not used'),
+}
 
 test('content publish does not require placement refs', async () => {
   const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, { authorizeContentScope: async () => ({ teacherRef: 'teacher:7', classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3' }), authorizePlacementScope: async () => assert.fail('not used') }, noDraftWrites)
@@ -23,7 +27,11 @@ test('create draft delegates only whitelisted content to its transaction-scoped 
   const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, {
     authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
     authorizePlacementScope: async () => assert.fail('not used'),
-  }, { createDraft: async input => { writes.push(input); return { bankRef: 'question-bank:3', questionRef: 'question:9', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } }, publishDraft: async () => assert.fail('not used') })
+  }, {
+    createDraft: async input => { writes.push(input); return { bankRef: 'question-bank:3', questionRef: 'question:9', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } },
+    publishDraft: async () => assert.fail('not used'),
+    listQuestions: async () => assert.fail('not used'),
+  })
   await owner.createDraft({
     actor: { actorId: 'teacher:7', role: 'teacher' },
     classRef: 'class:2',
@@ -47,7 +55,11 @@ test('publish draft delegates its course scope command to the transaction-scoped
   const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, {
     authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
     authorizePlacementScope: async () => assert.fail('not used'),
-  }, { createDraft: async () => assert.fail('not used'), publishDraft: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'published_unbound', contentVersion: 1, reviewVersion: 1, contentHash: 'a'.repeat(64) } } })
+  }, {
+    createDraft: async () => assert.fail('not used'),
+    publishDraft: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'published_unbound', contentVersion: 1, reviewVersion: 1, contentHash: 'a'.repeat(64) } },
+    listQuestions: async () => assert.fail('not used'),
+  })
   await owner.publishDraft({
     actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2',
     bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3',
