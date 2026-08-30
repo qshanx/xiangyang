@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { PrismaWrongQuestionLifecycleProcessor } from '../src/learning-core/correction/adapters/prisma-wrong-question-lifecycle-processor'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
@@ -49,4 +50,38 @@ test('Related to #78: lifecycle source fence follows the approved question and f
     () => processor.recordCorrection({ learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', expectedSourceVersion: first.sourceVersion, expectedStateVersion: 1, correct: true, reviewRef: 'd'.repeat(64), idempotencyKey: 'related-to-78-source-fence', occurredAt: '2026-08-30T00:01:00.000Z' }),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
   )
+})
+
+test('lifecycle receipt rejects a reused idempotency key when its source or state fence differs', async () => {
+  const row: any = {
+    id: 9, userId: 8, wrongCount: 1, correctionStatus: 'pending', stateVersion: 1,
+    errorOccurrenceCount: 1, lastOccurredAt: new Date('2026-08-30T00:00:00.000Z'), resolvedAt: null,
+    sourceVersion: 'a'.repeat(64), sourceContextRef: 'lesson:41', sourceContentVersion: 'b'.repeat(64),
+    createdAt: new Date('2026-08-30T00:00:00.000Z'), question: { id: 2, chapterId: 41, reviewStatus: 'approved', reviewVersion: 3, contentHash: 'c'.repeat(64), knowledgePointId: null, knowledgePoints: [], title: '题目', subject: null },
+  }
+  const original = {
+    learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', expectedSourceVersion: 'd'.repeat(64), expectedStateVersion: 1,
+    correct: true, reviewRef: 'e'.repeat(64), idempotencyKey: 'lifecycle-fence-replay', occurredAt: '2026-08-30T00:01:00.000Z',
+  }
+  const inputHash = createHash('sha256').update(JSON.stringify(original)).digest('hex')
+  let writes = 0
+  const transaction = {
+    wrongQuestion: { findFirst: async () => row, updateMany: async () => { writes += 1; return { count: 1 } } },
+    wrongQuestionLifecycleReceipt: { findUnique: async () => ({ inputHash }), create: async () => { writes += 1 } },
+    wrongQuestionBookRevision: { upsert: async () => { writes += 1 } },
+  }
+  const processor = new PrismaWrongQuestionLifecycleProcessor({
+    ...transaction,
+    transaction: async (work: any) => work(transaction),
+  } as any)
+
+  await assert.rejects(
+    () => processor.recordCorrection({ ...original, expectedStateVersion: 2 }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+  await assert.rejects(
+    () => processor.recordCorrection({ ...original, expectedSourceVersion: 'f'.repeat(64) }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+  assert.equal(writes, 0)
 })
