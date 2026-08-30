@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
-import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperRecognitionResult } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
   createReviewedWholePaperPageBlocks,
@@ -154,6 +154,38 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
       } })
       const receipt = this.toReceipt(created, input.attemptRef, input.revision)
       return { receiptRef: receipt.receiptRef, publicationKey: receipt.publicationKey, state: receipt.state, replayed: false }
+    })
+  }
+
+  async preparePublicationCompletion(input: Parameters<ReviewedWholePaperStore['preparePublicationCompletion']>[0]): Promise<ReviewedWholePaperPublicationWorkItem> {
+    return this.inAttemptTransaction(input.attemptRef, async (transaction, attempt) => {
+      const aggregate = await this.readAggregate(transaction, attempt)
+      const current = this.toAttempt(attempt)
+      if (aggregate.privacyOwnerRef !== input.privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
+      if (aggregate.state !== 'publishing') throw new LearningCoreError('invalid_state', '整卷批改当前不能完成发布')
+      const receiptRow = await transaction.reviewedWholePaperPublicationReceipt.findFirst({
+        where: { receiptRef: input.receiptRef, attemptId: attempt.id, privacyOwnerRef: input.privacyOwnerRef },
+      })
+      if (!receiptRow) throw new LearningCoreError('not_found', '整卷批改发布收据不存在')
+      const revisionRow = await transaction.reviewedWholePaperRevision.findFirst({
+        where: { id: receiptRow.revisionId, attemptId: attempt.id, privacyOwnerRef: input.privacyOwnerRef },
+      })
+      if (!revisionRow) throw new LearningCoreError('dependency_unavailable', '整卷批改发布收据归属异常')
+      const revision = this.toRevision(revisionRow, current)
+      const revisionItems = this.snapshotItems(revisionRow.privateSnapshot)
+      const receipt = this.toReceipt(receiptRow, input.attemptRef, revision.revision)
+      if (receipt.state !== 'pending' || receipt.publicationKey !== `whole-paper:${input.attemptRef}:${revision.revision}`
+        || aggregate.activeRevision !== revision.revision || receiptRow.evidenceRef || receiptRow.finalizedByRef || receiptRow.finalizedAt) {
+        throw new LearningCoreError('invalid_state', '整卷批改发布收据不可完成')
+      }
+      return {
+        kind: 'paper_assessment_submitted', receiptRef: receipt.receiptRef, attemptRef: input.attemptRef,
+        publicationKey: receipt.publicationKey, learnerRef: current.learnerRef, revision: revision.revision,
+        itemCount: revision.itemCount, totalMaxPointsCenti: revision.totalMaxPointsCenti,
+        totalEarnedPointsCenti: revision.totalEarnedPointsCenti, followUpItemCount: revision.followUpItemCount,
+        knowledgePointRefs: [...new Set(revisionItems.filter(item => item.state === 'active').flatMap(item => item.snapshotBinding ? [item.snapshotBinding.knowledgePointRef] : []))].sort(),
+        evidenceIdempotencyKey: `reviewed-whole-paper-publication:${receipt.receiptRef}`,
+      }
     })
   }
 

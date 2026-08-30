@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
   createReviewedWholePaperPageBlocks,
@@ -29,7 +29,7 @@ type Entry = {
 export type InMemoryReviewedWholePaperSeed = {
   attempt: ReviewedWholePaperAttemptState
   items: ReviewedWholePaperItemState[]
-  revisions: ReviewedWholePaperRevisionState[]
+  revisions: Array<ReviewedWholePaperRevisionState | { state: ReviewedWholePaperRevisionState, items: ReviewedWholePaperItemState[] }>
   receipts?: Entry['receipts']
   pageBlocks?: ReviewedWholePaperPageBlockState[]
 }
@@ -47,7 +47,10 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
     const attempt = decodeReviewedWholePaperAttempt(seed.attempt)
     const entry: Entry = {
       attempt, items: seed.items.map(item => decodeReviewedWholePaperItem(item)),
-      revisions: seed.revisions.map(revision => ({ state: decodeReviewedWholePaperRevision(revision), items: this.clone(seed.items) })),
+      revisions: seed.revisions.map(revision => {
+        const seeded = 'state' in revision ? revision : { state: revision, items: seed.items }
+        return { state: decodeReviewedWholePaperRevision(seeded.state), items: this.clone(seeded.items) }
+      }),
       pageBlocks: (seed.pageBlocks || []).map(block => decodeReviewedWholePaperPageBlock(block)),
       receipts: this.clone(seed.receipts || []),
     }
@@ -122,6 +125,31 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
       const receipt = { receiptRef: randomUUID(), publicationKey, state: 'pending' as const, replayed: false, idempotencyKey: input.idempotencyKey, commandFingerprint: input.commandFingerprint, privacyOwnerRef: input.privacyOwnerRef }
       entry.receipts.push(receipt)
       return this.clone({ receiptRef: receipt.receiptRef, publicationKey, state: receipt.state, replayed: false })
+    })
+  }
+
+  async preparePublicationCompletion(input: Parameters<ReviewedWholePaperStore['preparePublicationCompletion']>[0]): Promise<ReviewedWholePaperPublicationWorkItem> {
+    return this.serial(async () => {
+      const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
+      if (entry.attempt.state !== 'publishing') throw new LearningCoreError('invalid_state', '整卷批改当前不能完成发布')
+      const receipt = entry.receipts.find(candidate => candidate.receiptRef === input.receiptRef)
+      if (!receipt) throw new LearningCoreError('not_found', '整卷批改发布收据不存在')
+      const revision = Number(receipt.publicationKey.split(':').pop())
+      const revisionEntry = entry.revisions.find(candidate => candidate.state.revision === revision)
+      const state = revisionEntry?.state
+      if (receipt.state !== 'pending' || receipt.privacyOwnerRef !== input.privacyOwnerRef
+        || receipt.publicationKey !== `whole-paper:${input.attemptRef}:${revision}` || !state
+        || entry.attempt.activeRevision !== revision) {
+        throw new LearningCoreError('invalid_state', '整卷批改发布收据不可完成')
+      }
+      return this.clone({
+        kind: 'paper_assessment_submitted', receiptRef: receipt.receiptRef, attemptRef: input.attemptRef,
+        publicationKey: receipt.publicationKey, learnerRef: entry.attempt.learnerRef, revision,
+        itemCount: state.itemCount, totalMaxPointsCenti: state.totalMaxPointsCenti,
+        totalEarnedPointsCenti: state.totalEarnedPointsCenti, followUpItemCount: state.followUpItemCount,
+        knowledgePointRefs: [...new Set((revisionEntry?.items || []).filter(item => item.state === 'active').flatMap(item => item.snapshotBinding ? [item.snapshotBinding.knowledgePointRef] : []))].sort(),
+        evidenceIdempotencyKey: `reviewed-whole-paper-publication:${receipt.receiptRef}`,
+      })
     })
   }
 

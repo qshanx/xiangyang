@@ -1,5 +1,5 @@
 import { LearningCoreError } from '../public/v1/errors'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
 import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef, TrustedReviewedWholePaperOcrPage } from './reviewed-whole-paper-state'
 
 export type ReviewedWholePaperTeacherActor = {
@@ -39,6 +39,12 @@ export type ReviewedWholePaperReservePublicationInput = {
   expectedAttemptVersion: number
   idempotencyKey: string
   commandFingerprint: string
+}
+
+export type ReviewedWholePaperPreparePublicationCompletionInput = {
+  actor: ReviewedWholePaperTeacherActor
+  attemptRef: string
+  receiptRef: string
 }
 
 export type ReviewedWholePaperRecognitionInput = {
@@ -100,6 +106,12 @@ export class ReviewedWholePaperHandler {
       commandFingerprint: input.commandFingerprint,
       privacyOwnerRef,
     })
+  }
+
+  /** Private only: it prepares, but cannot yet write, the unsupported evidence fact. */
+  async preparePublicationCompletion(input: ReviewedWholePaperPreparePublicationCompletionInput): Promise<ReviewedWholePaperPublicationWorkItem> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    return this.store.preparePublicationCompletion({ attemptRef: input.attemptRef, receiptRef: input.receiptRef, privacyOwnerRef })
   }
 
   async beginRecognition(input: ReviewedWholePaperRecognitionInput): Promise<ReviewedWholePaperAggregate> {
