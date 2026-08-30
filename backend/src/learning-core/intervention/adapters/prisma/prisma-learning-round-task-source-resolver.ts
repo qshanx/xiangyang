@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { LearningCoreError } from '../../../public/v1'
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 import type { InterventionLearningRoundTaskSource } from '../../implementation/task-learning-round-source'
+import type { SpacedRetestQuestionReader } from '../../../implementation/ports'
 
 type TaskRow = {
   id: number
@@ -10,21 +11,6 @@ type TaskRow = {
   sourceId: number | null
   status: string
   updatedAt: Date
-  teacherTaskTargets: Array<{
-    publicationId: number
-    knowledgeTargets: Array<{
-      lessonRef: string
-      knowledgePointRef: string
-      bindingVersion: number
-      documentVersionRef: string
-      contentHash: string
-    }>
-    publication: null | {
-      stateVersion: number
-      publicationStatus: string | null
-      updatedAt: Date
-    }
-  }>
 }
 
 type EvidenceRow = {
@@ -36,6 +22,8 @@ type EvidenceRow = {
   result: unknown
   occurredAt: Date
   idempotencyKey: string
+  correlationId: string
+  causationId: string | null
 }
 
 type Store = {
@@ -48,7 +36,7 @@ type Store = {
  * round goal，不返回任务正文、完成策略或可写状态；状态仍由 Intervention 独占。
  */
 export class PrismaLearningRoundTaskSourceResolver implements InterventionLearningRoundTaskSource {
-  constructor(private readonly store: Store) {}
+  constructor(private readonly store: Store, private readonly retestQuestions?: SpacedRetestQuestionReader) {}
 
   async resolveTaskGoalSource(input: { actorRef: string; taskRef: string; occurredAt: string }) {
     const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
@@ -61,50 +49,21 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
         where: { id: taskId, userId: learnerId },
         select: {
           id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true,
-          teacherTaskTargets: {
-            select: {
-              publicationId: true,
-              knowledgeTargets: { select: { lessonRef: true, knowledgePointRef: true, bindingVersion: true, documentVersionRef: true, contentHash: true } },
-              publication: { select: { stateVersion: true, publicationStatus: true, updatedAt: true } },
-            },
-          },
         },
       })
       if (!task) throw new LearningCoreError('not_found', '学习任务不存在')
       if (task.status !== 'pending') throw new LearningCoreError('invalid_state', '当前任务已不允许开始学习')
-      if (task.sourceType === 'teacher_assignment') return this.teacherTask(input.taskRef, task)
+      // Teacher tasks remain Intervention-owned until their explicit student
+      // confirmation / learning-closure proof contract exists. A target alone
+      // must never be treated as completion proof for a learning round.
+      if (task.sourceType === 'teacher_assignment') {
+        throw new LearningCoreError('invalid_state', '教师任务尚未提供学生确认或学习闭环证明，不能进入学习轮次')
+      }
       if (task.sourceType === 'spaced_retest') return this.spacedRetest(input.taskRef, task, input.occurredAt)
       throw new LearningCoreError('invalid_state', '当前任务不是可恢复的学习轮次来源')
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '任务学习来源暂时无法读取')
-    }
-  }
-
-  private teacherTask(taskRef: string, task: TaskRow) {
-    const target = task.teacherTaskTargets.length === 1 ? task.teacherTaskTargets[0] : null
-    const publication = target?.publication
-    const knowledge = target?.knowledgeTargets || []
-    if (!target || target.publicationId !== task.sourceId || !publication || publication.publicationStatus !== 'active' || knowledge.length !== 1) {
-      throw new LearningCoreError('invalid_state', '教师任务没有唯一的正式学习目标')
-    }
-    const goal = knowledge[0]
-    if (!this.isRef(goal.lessonRef, 'lesson') || !this.isRef(goal.knowledgePointRef, 'knowledge-point')
-      || !Number.isSafeInteger(goal.bindingVersion) || goal.bindingVersion < 1
-      || !this.isHash(goal.contentHash) || !this.isText(goal.documentVersionRef)
-      || !Number.isSafeInteger(publication.stateVersion) || publication.stateVersion < 1) {
-      throw new LearningCoreError('invalid_state', '教师任务学习目标无效')
-    }
-    return {
-      taskRef,
-      sourceKind: 'teacher_task' as const,
-      lessonRef: goal.lessonRef,
-      knowledgePointRef: goal.knowledgePointRef,
-      sourceVersion: this.hash({
-        task: [task.id, task.userId, task.status, task.updatedAt.toISOString(), task.sourceId],
-        publication: [target.publicationId, publication.stateVersion, publication.publicationStatus, publication.updatedAt.toISOString()],
-        target: [goal.lessonRef, goal.knowledgePointRef, goal.bindingVersion, goal.documentVersionRef, goal.contentHash],
-      }),
     }
   }
 
@@ -117,7 +76,7 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
           { sourceRef: taskRef, behaviorType: 'retest_scheduled' },
         ],
       },
-      select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true },
+      select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true },
     })
     const cycle = rows.find(row => row.id === task.sourceId && row.behaviorType === 'teachback_submitted')
     const scheduled = rows.find(row => row.behaviorType === 'retest_scheduled' && row.sourceRef === taskRef)
@@ -134,6 +93,8 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     return {
       taskRef,
       sourceKind: 'spaced_retest_task' as const,
+      completionPolicy: 'spaced_retest_causal' as const,
+      cycleRef: `learning-evidence:${task.sourceId}`,
       lessonRef: lessonRefs[0],
       knowledgePointRef: knowledgePointRefs[0],
       sourceVersion: this.hash({
@@ -142,6 +103,69 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
         scheduled: [scheduled.id, scheduled.idempotencyKey, scheduled.occurredAt.toISOString(), scheduled.result],
       }),
     }
+  }
+
+  async readSpacedRetestQuestions(input: { actorRef: string; taskRef: string; lessonRef: string; cycleRef: string; occurredAt: string }) {
+    if (!this.retestQuestions) throw new LearningCoreError('dependency_unavailable', '间隔复测固定题目服务暂不可用')
+    const projection = await this.retestQuestions.read({
+      view: 'spaced_retest_questions',
+      actor: { actorId: input.actorRef, role: 'student' },
+      context: { requestId: `round:${input.taskRef}`, correlationId: `round:${input.cycleRef}`, occurredAt: input.occurredAt },
+      lessonRef: input.lessonRef,
+      taskRef: input.taskRef,
+      cycleRef: input.cycleRef,
+    })
+    return { questions: projection.questions }
+  }
+
+  async acceptSpacedRetestEffect(input: {
+    actorRef: string
+    taskRef: string
+    cycleRef: string
+    lessonRef: string
+    knowledgePointRef: string
+    correlationId: string
+    effectRef: string
+  }) {
+    const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
+    const taskId = readCanonicalNumericLearningRef(input.taskRef, 'daily-task')
+    const cycleId = readCanonicalNumericLearningRef(input.cycleRef, 'learning-evidence')
+    const effectId = readCanonicalNumericLearningRef(input.effectRef, 'learning-evidence')
+    if (learnerId === null || taskId === null || cycleId === null || effectId === null
+      || !this.isRef(input.lessonRef, 'lesson') || !this.isRef(input.knowledgePointRef, 'knowledge-point')
+      || !this.isText(input.correlationId)) throw new LearningCoreError('invalid_command', '复测完成绑定引用无效')
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    if (!task || task.sourceType !== 'spaced_retest' || task.sourceId !== cycleId || task.status !== 'completed') throw new LearningCoreError('invalid_state', '复测任务完成后态无效')
+    const rows = await this.store.learningEvidenceRecord.findMany({
+      where: {
+        OR: [
+          { id: cycleId, behaviorType: 'teachback_submitted' },
+          { sourceRef: input.taskRef, behaviorType: 'retest_scheduled' },
+          { id: effectId, behaviorType: 'retest_submitted', sourceRef: input.taskRef },
+        ],
+      },
+      select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true },
+    })
+    const cycle = rows.filter(row => row.id === cycleId && row.behaviorType === 'teachback_submitted')
+    const scheduled = rows.filter(row => row.behaviorType === 'retest_scheduled' && row.sourceRef === input.taskRef)
+    const effect = rows.filter(row => row.id === effectId && row.behaviorType === 'retest_submitted' && row.sourceRef === input.taskRef)
+    if (cycle.length !== 1 || scheduled.length !== 1 || effect.length !== 1
+      || !this.isPerfect(cycle[0].result)
+      || cycle[0].correlationId !== input.correlationId
+      || scheduled[0].correlationId !== input.correlationId
+      || scheduled[0].causationId !== `learning-evidence:${cycleId}`
+      || effect[0].correlationId !== input.correlationId
+      || effect[0].causationId !== `learning-evidence:${scheduled[0].id}`
+      || effect[0].contentRefs.length !== 1 || effect[0].contentRefs[0] !== input.lessonRef
+      || !this.sameRefs(effect[0].knowledgePointRefs, [input.knowledgePointRef])) {
+      throw new LearningCoreError('invalid_state', '复测完成证据与当前周期因果不一致')
+    }
+    return { afterSourceRevision: this.hash({
+      task: [task.id, task.userId, task.status, task.updatedAt.toISOString(), task.sourceId],
+      cycle: [cycle[0].id, cycle[0].correlationId, cycle[0].occurredAt.toISOString()],
+      schedule: [scheduled[0].id, scheduled[0].correlationId, scheduled[0].causationId],
+      effect: [effect[0].id, effect[0].correlationId, effect[0].causationId, effect[0].idempotencyKey, effect[0].occurredAt.toISOString()],
+    }) }
   }
 
   private window(result: unknown): { earliestAt: string; latestAt: string } | null {
@@ -165,5 +189,6 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
 
   private isHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
   private isText(value: unknown): value is string { return typeof value === 'string' && value.length > 0 }
+  private sameRefs(left: string[], right: string[]) { return left.length === right.length && left.every(ref => right.includes(ref)) }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
 }

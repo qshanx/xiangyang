@@ -52,6 +52,8 @@ import { PrismaSpacedRetestSchedulerProcessor } from './adapters/prisma/prisma-s
 import { PrismaReinforcementCycleSchedulerProcessor } from './adapters/prisma/prisma-reinforcement-cycle-scheduler-processor'
 import { PrismaLearningRoundTaskSourceResolver } from './adapters/prisma/prisma-learning-round-task-source-resolver'
 import { INTERVENTION_LEARNING_ROUND_TASK_SOURCE } from './implementation/task-learning-round-source'
+import { SpacedRetestQuestionHandler } from '../implementation/spaced-retest-question-handler'
+import { createPrismaSpacedRetestQuestionSource } from '../adapters/prisma/prisma-spaced-retest-question-source'
 
 const unavailableFollowUpEvaluation = {
   assessment: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务测评依赖暂不可用') },
@@ -110,8 +112,11 @@ const unavailableFollowUpEvaluation = {
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS, LEARNING_CALENDAR_POLICY, CONTENT_CATALOG],
   }, {
     provide: INTERVENTION_LEARNING_ROUND_TASK_SOURCE,
-    useFactory: (prisma: PrismaClient) => new PrismaLearningRoundTaskSourceResolver(prisma as any),
-    inject: ['PRISMA'],
+    useFactory: (prisma: PrismaClient, evidence: PrismaLearningEvidenceAdapter) => new PrismaLearningRoundTaskSourceResolver(
+      prisma as any,
+      new SpacedRetestQuestionHandler(evidence, createPrismaSpacedRetestQuestionSource(prisma)),
+    ),
+    inject: ['PRISMA', LEARNING_EVIDENCE],
   }, {
     provide: PARENT_TASK_SUMMARY_REMINDER_READER,
     useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryReminderReader(prisma),

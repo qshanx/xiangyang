@@ -12,6 +12,8 @@ import type {
 } from '../src/learning-core/implementation/ports'
 import type { Intervention } from '../src/learning-core/public/v1'
 
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET || 'test-learning-evidence-source-version-secret'
+
 test('a perfect eligible spaced retest creates stable mastery', async () => {
   const evidence = await initialMasteryEvidence()
   const requests: Array<Parameters<SpacedRetestRecorder['record']>[0]> = []
@@ -294,6 +296,58 @@ test('same-key retry completes the task after a transient Intervention failure',
   assert.equal(gradeCalls, 1)
   assert.equal(interventionCalls, 2)
   assert.equal(completionKeys[0], completionKeys[1])
+})
+
+test('durable retest replay only accepts the exact idempotency fingerprint', async () => {
+  const evidence = await initialMasteryEvidence()
+  let persistence: Awaited<ReturnType<SpacedRetestRecorder['record']>> | undefined
+  let persistedHash: string | undefined
+  const recorder: SpacedRetestRecorder = {
+    findReplay: async request => request.inputHash === persistedHash ? persistence : undefined,
+    record: async request => {
+      persistedHash = request.inputHash
+      persistence = {
+        stateVersion: 3,
+        correlationId: request.context.correlationId,
+        grade: request.grade,
+        knowledgePointRefs: request.knowledgePointRefs,
+        score: request.score,
+        allCorrect: request.allCorrect,
+        wrongQuestionRefs: [],
+        evidenceRefs: ['learning-evidence:4'],
+      }
+      return persistence
+    },
+  }
+  const handler = new SpacedRetestHandler(
+    {
+      grade: async () => ({
+        items: [
+          { questionRef: 'question:1', correct: true },
+          { questionRef: 'question:2', correct: true },
+          { questionRef: 'question:3', correct: true },
+        ],
+        knowledgePointRefs: ['knowledge-point:12'],
+      }),
+    },
+    evidence,
+    recorder,
+    successfulIntervention(),
+  )
+
+  await handler.execute(retestCommand())
+  const exact = await handler.readReplay(retestCommand())
+  const changedAnswer = await handler.readReplay({
+    ...retestCommand(),
+    responses: [
+      { questionRef: 'question:1', answer: 'B' },
+      { questionRef: 'question:2', answer: 'B' },
+      { questionRef: 'question:3', answer: 'C' },
+    ],
+  })
+
+  assert.equal(exact?.mastery, 'stable_mastery')
+  assert.equal(changedAnswer, undefined)
 })
 
 async function initialMasteryEvidence(

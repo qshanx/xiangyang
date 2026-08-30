@@ -566,7 +566,7 @@ export type ReinforcementRecheckOutcome = { taskRef: string; retestTaskRef: stri
  * 均由 LearningUnit 在服务端重新解析，调用方不得拼装目标。
  */
 export type LearningRoundState = 'active' | 'paused' | 'completed'
-export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'completed'
+export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'spaced_retest_reteach' | 'completed'
 export type LearningRoundRecoveryAction = {
   code: 'return_to_lesson'
   lessonRef: string
@@ -576,7 +576,7 @@ export type LearningRoundPrimaryAction = {
 }
 export type LearningRoundTarget = {
   contract: 'goal-contract.v1'
-  source: 'self_lesson'
+  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task'
   lessonRef: string
   courseRef: string
   lessonTitle: string

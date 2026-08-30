@@ -114,31 +114,134 @@ function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' 
   }
 }
 
-test('task preview and explicit start re-resolve only the stable task ref and bind its source version into the goal', async () => {
-  let sourceVersion = 'a'.repeat(64)
-  let calls = 0
+test('teacher task sources fail closed until Intervention exposes an explicit completion proof contract', async () => {
   const taskSource: InterventionLearningRoundTaskSource = {
-    async resolveTaskGoalSource({ actorRef, taskRef }) {
-      calls += 1
-      assert.equal(actorRef, 'student:1')
-      assert.equal(taskRef, 'daily-task:44')
-      return { taskRef, sourceKind: 'teacher_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', sourceVersion }
+    async resolveTaskGoalSource({ taskRef }) {
+      return { taskRef, sourceKind: 'teacher_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', sourceVersion: 'a'.repeat(64), completionPolicy: 'proof_required' }
     },
   }
   const { handler, store } = createHandler({ taskSource })
   const actor = { actorId: 'student:1', role: 'student' as const }
-  const preview = await handler.read({ view: 'learning_round_preview', actor, context: context('task-preview'), taskRef: 'daily-task:44' })
-  assert.equal(store.writeCount, 0)
-  sourceVersion = 'b'.repeat(64)
   await assert.rejects(
-    handler.execute({ type: 'start_learning_round', actor, context: context('task-stale-start'), taskRef: 'daily-task:44', expectedGoalVersion: preview.goalVersion }),
+    handler.read({ view: 'learning_round_preview', actor, context: context('teacher-task-preview'), taskRef: 'daily-task:44' }),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
   )
-  const current = await handler.read({ view: 'learning_round_preview', actor, context: context('task-current-preview'), taskRef: 'daily-task:44' })
-  const started = asRound(await handler.execute({ type: 'start_learning_round', actor, context: context('task-start'), taskRef: 'daily-task:44', expectedGoalVersion: current.goalVersion }))
-  assert.equal(started.target.lessonRef, 'lesson:10')
-  assert.equal(started.target.knowledgePointRef, 'knowledge-point:7')
-  assert.equal(calls, 3)
+  assert.equal(store.writeCount, 0)
+})
+
+test('an ordinary micro-assessment receipt leaves the narrow retest replay reader for the normal replay path', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('ordinary-replay-preview'), lessonRef: 'lesson:10' })
+  const started = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('ordinary-replay-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+  }))
+  const submit = {
+    type: 'submit_learning_round_micro_assessment' as const,
+    actor,
+    context: context('ordinary-replay-submit'),
+    roundRef: started.roundRef,
+    expectedRoundVersion: started.roundVersion,
+    selectionRef: started.microAssessment!.selectionRef,
+    answers: ['A', 'A', 'A'],
+  }
+  await fixture.handler.prepareMicroAssessment(submit)
+  await fixture.handler.completeMicroAssessment(submit, {
+    unitId: 'lesson:10', correlationId: submit.context.correlationId, stateVersion: 1, state: 'checking',
+    assessment: {
+      assessmentRef: started.microAssessment!.selectionRef, total: 3, correct: 3, score: 100,
+      items: [1, 2, 3].map(id => ({ questionRef: `question:${id}`, correct: true })),
+    },
+    mastery: 'awaiting_teachback', wrongQuestionRefs: [], evidenceRefs: [], nextAction: 'explain_reasoning',
+  })
+  assert.equal(await fixture.handler.replaySpacedRetestReceipt(submit), undefined)
+  const normalReplay = await fixture.handler.prepareMicroAssessment(submit)
+  assert.equal(normalReplay.kind, 'micro_assessment')
+  assert.equal(normalReplay.replay?.assessment.score, 100)
+  await assert.rejects(
+    () => fixture.handler.replaySpacedRetestReceipt({ ...submit, answers: ['B', 'A', 'A'] }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+})
+
+test('a due spaced retest start snapshots the existing fixed three questions instead of selecting a new round pool', async () => {
+  let selected = 0
+  const taskSource: InterventionLearningRoundTaskSource = {
+    async resolveTaskGoalSource({ taskRef }) {
+      return { taskRef, sourceKind: 'spaced_retest_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', cycleRef: 'learning-evidence:9', sourceVersion: 'c'.repeat(64), completionPolicy: 'spaced_retest_causal' }
+    },
+    async readSpacedRetestQuestions() {
+      return { questions: [1, 2, 3].map(id => ({ questionRef: `question:${id}`, type: 'single_choice', stem: `固定复测题 ${id}`, options: [{ label: 'A', content: '选项' }] })) }
+    },
+  }
+  const fixture = createHandler({ taskSource })
+  const original = (fixture.handler as any).dependencies.questions.selectForLearningRound
+  ;(fixture.handler as any).dependencies.questions.selectForLearningRound = async () => { selected += 1; return original() }
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('retest-preview'), taskRef: 'daily-task:44' })
+  const started = asRound(await fixture.handler.execute({ type: 'start_learning_round', actor, context: context('retest-start'), taskRef: 'daily-task:44', expectedGoalVersion: preview.goalVersion }))
+  assert.equal(started.target.source, 'spaced_retest_task')
+  assert.deepEqual(started.microAssessment?.questions.map(item => item.stem), ['固定复测题 1', '固定复测题 2', '固定复测题 3'])
+  assert.equal(selected, 0)
+})
+
+test('a pending retest claim recovers only its exact durable owner receipt and then replays the bound round receipt', async () => {
+  const taskSource: InterventionLearningRoundTaskSource = {
+    async resolveTaskGoalSource({ taskRef }) {
+      return { taskRef, sourceKind: 'spaced_retest_task', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7', cycleRef: 'learning-evidence:9', sourceVersion: 'c'.repeat(64), completionPolicy: 'spaced_retest_causal' }
+    },
+    async readSpacedRetestQuestions() {
+      return { questions: [1, 2, 3].map(id => ({ questionRef: `question:${id}`, type: 'single_choice', stem: `固定复测题 ${id}`, options: [{ label: 'A', content: '选项' }] })) }
+    },
+    async acceptSpacedRetestEffect({ taskRef, cycleRef, lessonRef, knowledgePointRef, correlationId, effectRef }) {
+      assert.equal(taskRef, 'daily-task:44')
+      assert.equal(cycleRef, 'learning-evidence:9')
+      assert.equal(lessonRef, 'lesson:10')
+      assert.equal(knowledgePointRef, 'knowledge-point:7')
+      assert.equal(correlationId, 'correlation-recovery-submit')
+      assert.equal(effectRef, 'learning-evidence:18')
+      return { afterSourceRevision: 'd'.repeat(64) }
+    },
+  }
+  const fixture = createHandler({ taskSource })
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('recovery-preview'), taskRef: 'daily-task:44' })
+  const started = asRound(await fixture.handler.execute({ type: 'start_learning_round', actor, context: context('recovery-start'), taskRef: 'daily-task:44', expectedGoalVersion: preview.goalVersion }))
+  const submit = {
+    type: 'submit_learning_round_micro_assessment' as const,
+    actor,
+    context: context('recovery-submit'),
+    roundRef: started.roundRef,
+    expectedRoundVersion: started.roundVersion,
+    selectionRef: started.microAssessment!.selectionRef,
+    answers: ['选项', '选项', '选项'],
+  }
+  const claimed = await fixture.handler.prepareMicroAssessment(submit)
+  assert.equal(claimed.kind, 'spaced_retest')
+  const recovery = await fixture.handler.prepareSpacedRetestRecovery(submit)
+  assert.equal(recovery?.kind, 'spaced_retest')
+  const changed = await fixture.handler.prepareSpacedRetestRecovery({ ...submit, answers: ['错误', '选项', '选项'] })
+  assert.equal(changed, undefined)
+
+  const outcome = {
+    unitId: 'lesson:10', correlationId: 'correlation-recovery-submit', stateVersion: 3, state: 'correcting' as const,
+    retest: { taskRef: 'daily-task:44', total: 3, correct: 2, score: 67, items: [
+      { questionRef: 'question:1', correct: true }, { questionRef: 'question:2', correct: false }, { questionRef: 'question:3', correct: true },
+    ] },
+    mastery: 'needs_reinforcement' as const, wrongQuestionRefs: ['wrong-question:1'],
+    evidenceRefs: ['learning-evidence:18', 'learning-evidence:19'], nextAction: 'correction' as const,
+  }
+  await fixture.handler.completeSpacedRetest(submit, outcome)
+  const replay = await fixture.handler.replaySpacedRetestReceipt(submit)
+  assert.deepEqual(replay, outcome)
+  const current = await fixture.handler.read({ view: 'learning_round', actor, context: context('recovery-read'), roundRef: started.roundRef })
+  assert.equal(current.round?.phase, 'spaced_retest_reteach')
+  assert.equal(current.round?.primaryAction.code, 'continue_explanation')
+  fixture.setContentRevision('content-v2')
+  await assert.rejects(
+    () => fixture.handler.read({ view: 'learning_round', actor, context: context('recovery-stale-content'), roundRef: started.roundRef }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state',
+  )
 })
 
 test('round feature is closed by default before every owner or store call', async () => {

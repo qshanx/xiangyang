@@ -134,8 +134,11 @@ type InMemoryLearningUnitOptions = {
     execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
     execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
     execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
-    prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundMicroAssessmentExecution>
+    replaySpacedRetestReceipt(command: SubmitLearningRoundMicroAssessmentCommand): Promise<SpacedRetestOutcome | undefined>
+    prepareSpacedRetestRecovery(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundSpacedRetestExecution | undefined>
+    prepareMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundMicroAssessmentExecution | import('../../round/implementation/learning-round-handler').LearningRoundSpacedRetestExecution>
     completeMicroAssessment(command: SubmitLearningRoundMicroAssessmentCommand, outcome: MicroAssessmentOutcome): Promise<void>
+    completeSpacedRetest(command: SubmitLearningRoundMicroAssessmentCommand, outcome: SpacedRetestOutcome): Promise<void>
     prepareCorrection(command: SubmitLearningRoundCorrectionCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundCorrectionExecution>
     completeCorrection(command: SubmitLearningRoundCorrectionCommand, outcome: CorrectionOutcome): Promise<void>
     prepareVariantPractice(command: SubmitLearningRoundVariantPracticeCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundVariantPracticeExecution>
@@ -293,7 +296,28 @@ export class InMemoryLearningUnit implements LearningUnit {
     }
     if (command.type === 'submit_learning_round_micro_assessment') {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      const completedReplay = await this.options.learningRound.replaySpacedRetestReceipt(command)
+      if (completedReplay) return completedReplay
+      const recovery = await this.options.learningRound.prepareSpacedRetestRecovery(command)
+      if (recovery) {
+        if (!this.options.microAssessmentGrader || !this.options.evidence || !this.options.spacedRetestRecorder || !this.options.intervention) {
+          throw new LearningCoreError('dependency_unavailable', '间隔复测服务暂不可用')
+        }
+        const retest = new SpacedRetestHandler(this.options.microAssessmentGrader, this.options.evidence, this.options.spacedRetestRecorder, this.options.intervention)
+        const outcome = await retest.readReplay(recovery.command)
+        if (!outcome) throw new LearningCoreError('invalid_state', '复测提交未形成可恢复回执，请重新读取')
+        await this.options.learningRound.completeSpacedRetest(command, outcome)
+        return outcome
+      }
       const execution = await this.options.learningRound.prepareMicroAssessment(command)
+      if (execution.kind === 'spaced_retest') {
+        if (!this.options.microAssessmentGrader || !this.options.evidence || !this.options.spacedRetestRecorder || !this.options.intervention) {
+          throw new LearningCoreError('dependency_unavailable', '间隔复测服务暂不可用')
+        }
+        const outcome = await new SpacedRetestHandler(this.options.microAssessmentGrader, this.options.evidence, this.options.spacedRetestRecorder, this.options.intervention).execute(execution.command)
+        await this.options.learningRound.completeSpacedRetest(command, outcome)
+        return outcome
+      }
       if (execution.replay) return execution.replay
       const outcome = await new MicroAssessmentHandler(
         { grade: async () => execution.grade },
