@@ -21,8 +21,12 @@ test('safe answer workspace only delegates opaque typed answers and rejects malf
     ],
   }
   assert.deepEqual(await controller.readMicroAssessmentWorkspace('learning-round:6', request), { schemaVersion: 1 })
+  assert.deepEqual(await controller.readSpacedRetestWorkspace('learning-round:6', request), { schemaVersion: 1 })
   assert.deepEqual(await controller.submitMicroAssessmentWorkspace('learning-round:6', valid, request), { accepted: true })
-  assert.equal(calls[1].workspaceAnswers[0].optionRef, `answer-option:${'a'.repeat(40)}`)
+  assert.deepEqual(await controller.submitSpacedRetestWorkspace('learning-round:6', valid, request), { accepted: true })
+  assert.equal(calls[1].locator.workspaceKind, 'spaced_retest')
+  assert.equal(calls[2].workspaceAnswers[0].optionRef, `answer-option:${'a'.repeat(40)}`)
+  assert.equal(calls[3].workspaceAnswers[0].optionRef, `answer-option:${'a'.repeat(40)}`)
   await assert.rejects(
     controller.submitMicroAssessmentWorkspace('learning-round:6', { ...valid, answers: [{ ordinal: 1, inputKind: 'essay', value: '不应接受' }] }, request),
     (error: unknown) => error instanceof HttpException && (error.getResponse() as { code: string }).code === 'invalid_command',

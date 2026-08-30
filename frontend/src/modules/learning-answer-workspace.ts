@@ -1,4 +1,4 @@
-export type LearningAnswerWorkspaceKind = 'micro_assessment' | 'correction' | 'variant_practice'
+export type LearningAnswerWorkspaceKind = 'micro_assessment' | 'correction' | 'variant_practice' | 'spaced_retest'
 
 export type LearningAnswerWorkspace = {
   locator: { workspaceKind: LearningAnswerWorkspaceKind; ownerRef: string }
@@ -37,12 +37,12 @@ export function resolveLearningAnswerWorkspaceLocator(input: { routeName: unknow
 export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWorkspace {
   const root = record(unwrap(value))
   if (!root || !exact(root, ['schemaVersion', 'locator', 'workspaceKind', 'workspaceState', 'ownerVersion', 'title', 'progress', 'questions', 'primaryAction', 'secondaryAction'])
-    || root.schemaVersion !== 1 || !['micro_assessment', 'correction', 'variant_practice'].includes(root.workspaceKind as string) || root.workspaceState !== 'answering'
+    || root.schemaVersion !== 1 || !isWorkspaceKind(root.workspaceKind) || root.workspaceState !== 'answering'
     || root.primaryAction === null || !record(root.primaryAction)) throw invalid()
   const locator = record(root.locator)
   const version = record(root.ownerVersion)
   const progress = record(root.progress)
-  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || locator.workspaceKind !== root.workspaceKind || !['micro_assessment', 'correction', 'variant_practice'].includes(locator.workspaceKind as string) || !ref(locator.ownerRef, 'learning-round')
+  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || locator.workspaceKind !== root.workspaceKind || !isWorkspaceKind(locator.workspaceKind) || !ref(locator.ownerRef, 'learning-round')
     || !version || !exact(version, ['kind', 'roundStateVersion']) || version.kind !== 'learning_round' || !positive(version.roundStateVersion)
     || !safeText(root.title, 240) || !progress || !exact(progress, ['current', 'total']) || !positive(progress.current) || !positive(progress.total)
     || !record(root.secondaryAction) || !exact(root.secondaryAction as Record<string, unknown>, ['type']) || (root.secondaryAction as Record<string, unknown>).type !== 'return_to_learn'
@@ -52,7 +52,7 @@ export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWor
     || progress.total !== questions.length
     || progress.current > progress.total) throw invalid()
   const workspaceKind = locator.workspaceKind as LearningAnswerWorkspace['workspaceKind']
-  if ((root.primaryAction as Record<string, unknown>).type !== (workspaceKind === 'micro_assessment' ? 'submit_micro_assessment' : workspaceKind === 'correction' ? 'submit_correction' : 'submit_variant_practice')) throw invalid()
+  if ((root.primaryAction as Record<string, unknown>).type !== (workspaceKind === 'micro_assessment' ? 'submit_micro_assessment' : workspaceKind === 'correction' ? 'submit_correction' : workspaceKind === 'variant_practice' ? 'submit_variant_practice' : 'submit_spaced_retest')) throw invalid()
   return { locator: { workspaceKind, ownerRef: locator.ownerRef }, workspaceKind, ownerVersion: version.roundStateVersion as number, questions }
 }
 
@@ -113,7 +113,7 @@ function record(value: unknown): Record<string, unknown> | null { return typeof 
 function exact(value: Record<string, unknown>, keys: readonly string[]) { const actual = Object.keys(value).sort(); return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]) }
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
 function safeText(value: unknown, maxLength: number): value is string { return typeof value === 'string' && value.trim().length > 0 && Array.from(value).length <= maxLength }
-function isWorkspaceKind(value: unknown): value is LearningAnswerWorkspaceKind { return value === 'micro_assessment' || value === 'correction' || value === 'variant_practice' }
+function isWorkspaceKind(value: unknown): value is LearningAnswerWorkspaceKind { return value === 'micro_assessment' || value === 'correction' || value === 'variant_practice' || value === 'spaced_retest' }
 function ref(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
 function opaque(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[a-f0-9]{40}$`).test(value) }
 function invalid(): never { throw new Error('learning_answer_workspace_invalid_response') }

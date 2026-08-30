@@ -119,6 +119,10 @@ const workspaceKind = workspaceLocator?.workspaceKind ?? null
 const workspaceUnavailable = ref(false)
 const workspaceLoadFailed = ref(false)
 
+function workspaceEndpointKind(kind: LearningAnswerWorkspace['workspaceKind']): string {
+  return kind === 'variant_practice' ? 'variant-practice' : kind === 'spaced_retest' ? 'spaced-retest' : kind
+}
+
 function typeLabel(q: PracticeQuestion): string {
   if (q.type === 'multiple_choice') return '多选题'
   if (q.type === 'fill_blank') return '填空题'
@@ -165,7 +169,7 @@ async function submitAnswers() {
           ? (fillAnswers.value[question.ordinal] || '')
           : (answers.value[question.ordinal] || '')
     }
-    const endpointKind = workspaceKind === 'variant_practice' ? 'variant-practice' : workspaceKind
+    const endpointKind = workspaceEndpointKind(workspaceKind)
     await request.post(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(workspaceRoundRef)}`, {
       expectedRoundVersion: safeWorkspace.value.ownerVersion,
       answers: workspaceAnswers(safeWorkspace.value, values),
@@ -186,7 +190,7 @@ async function loadPractice() {
   workspaceLoadFailed.value = false
   try {
     if (workspaceRoundRef && workspaceKind) {
-      const endpointKind = workspaceKind === 'variant_practice' ? 'variant-practice' : workspaceKind
+      const endpointKind = workspaceEndpointKind(workspaceKind)
       const response = await request.get(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(workspaceRoundRef)}`)
       const workspace = decodeLearningAnswerWorkspace(response.data || response)
       if (workspace.workspaceKind !== workspaceKind) throw new Error('workspace_kind_mismatch')

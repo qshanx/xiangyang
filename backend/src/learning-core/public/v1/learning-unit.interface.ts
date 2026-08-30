@@ -230,7 +230,7 @@ export type MicroAssessmentResponse = {
 
 /** A round owns question identity and grading; the student answers in fixed order only. */
 export type LearningAnswerWorkspaceLocator = {
-  workspaceKind: 'micro_assessment' | 'correction' | 'variant_practice'
+  workspaceKind: 'micro_assessment' | 'correction' | 'variant_practice' | 'spaced_retest'
   ownerRef: string
 }
 
@@ -257,7 +257,7 @@ export type LearningAnswerWorkspacePresentation = {
     | { ordinal: number; inputKind: 'boolean'; prompt: string; options: [{ optionRef: string; label: string; content: string }, { optionRef: string; label: string; content: string }]; required: true }
     | { ordinal: number; inputKind: 'fill_blank'; prompt: string; blanks: Array<{ blankRef: string; label: string; maxLength: number }>; required: true }
   >
-  primaryAction: { type: 'submit_micro_assessment' | 'submit_correction' | 'submit_variant_practice' }
+  primaryAction: { type: 'submit_micro_assessment' | 'submit_correction' | 'submit_variant_practice' | 'submit_spaced_retest' }
   secondaryAction: { type: 'return_to_learn' }
 }
 
