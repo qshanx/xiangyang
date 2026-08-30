@@ -706,6 +706,8 @@ interface LearningProjection {
 }
 ```
 
+- #95 第一阶段新增教师专用 `LearningProjection.read({ view: 'teacher_paper_batch_result', actor, batchRef, context })`。私有 reader 必须先读取不含成员的 owner scope，再重验当前教师 class/lesson/binding 授权，成功后才读取完整 batch；成员级授权与聚合后授权仍再次重验。公开结果只返回 `batchRef/stateVersion/fixedItemCount` 和六个稳定 availability 计数；内部 `access_revoked` 仅以 `redactedItemCount` 对外命名。该投影绝不返回 learner、attempt、grant、asset、Evidence、题目、答案、OCR、评分、coverage 或任何原始 receipt，聚合字段白名单或守恒异常稳定失败关闭。当前没有 HTTP/前端出口，也不代表 #95 最终分析、共性错题或完整批改闭环已经交付。
+
 ### PeriodicLearningSummary 阶段总结
 
 ```ts

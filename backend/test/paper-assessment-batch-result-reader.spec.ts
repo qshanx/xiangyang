@@ -31,19 +31,44 @@ function batch(overrides: Record<string, unknown> = {}): any {
   }
 }
 
+function batchScope(overrides: Record<string, unknown> = {}) {
+  const current = batch(overrides)
+  return {
+    batchRef: current.batchRef,
+    privacyOwnerRef: current.privacyOwnerRef,
+    classRef: current.classRef,
+    unitRef: current.unitRef,
+    teachingScopeRef: current.teachingScopeRef,
+    stateVersion: current.stateVersion,
+  }
+}
+
+function batchHandler(read: () => Promise<any> = async () => batch(), readScope: () => Promise<any> = async () => batchScope()) {
+  return { readScope, read }
+}
+
 function currentAccess(readableLearnerRefs: readonly `student:${number}`[] = ['student:10', 'student:11', 'student:12', 'student:13']) {
   return {
-    authorizeCurrent: async () => ({
-      readableLearnerRefs,
+    authorizeCurrent: async (input: any) => ({
+      readableLearnerRefs: input.learnerRefs.length === 0 ? [] : readableLearnerRefs,
       decisionVersion: 'a'.repeat(64),
     }),
+  }
+}
+
+function scopeAwareDecisions(decisions: any[]) {
+  return async (input: any) => {
+    if (input.learnerRefs.length === 0) return { readableLearnerRefs: [], decisionVersion: 's'.repeat(64) }
+    const decision = decisions.shift()
+    assert.ok(decision)
+    return decision
   }
 }
 
 test('PaperAssessmentBatchResultReader resolves linked outcomes once and maps remaining phases without scores', async () => {
   let sourceInput: any
   const reader = new PaperAssessmentBatchResultReader(
-    { read: async () => batch() } as any,
+    batchHandler(),
     { read: async input => {
       sourceInput = input
       return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }]
@@ -70,14 +95,39 @@ test('PaperAssessmentBatchResultReader resolves linked outcomes once and maps re
   assert.doesNotMatch(JSON.stringify(result), /score|correct|answer|attemptRef/u)
 })
 
+test('PaperAssessmentBatchResultReader proves the minimal scope before reading batch members', async () => {
+  let completeReads = 0
+  const reader = new PaperAssessmentBatchResultReader(
+    batchHandler(async () => { completeReads += 1; return batch() }),
+    { read: async () => assert.fail('outcomes must not be read') },
+    { authorizeCurrent: async (input: any) => {
+      assert.deepEqual(input.learnerRefs, [])
+      throw new LearningCoreError('access_revoked', '教师批次结果授权已撤销')
+    } },
+  )
+  await assert.rejects(reader.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'access_revoked')
+  assert.equal(completeReads, 0)
+})
+
+test('PaperAssessmentBatchResultReader discards a complete batch whose state fence changed after the scope gate', async () => {
+  let outcomeReads = 0
+  const reader = new PaperAssessmentBatchResultReader(
+    batchHandler(async () => batch({ stateVersion: 6 })),
+    { read: async () => { outcomeReads += 1; return [] } },
+    currentAccess(),
+  )
+  await assert.rejects(reader.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
+  assert.equal(outcomeReads, 0)
+})
+
 test('PaperAssessmentBatchResultReader fails closed for missing linked attempts or source identity drift', async () => {
   let calls = 0
-  const missingAttempt = new PaperAssessmentBatchResultReader({ read: async () => batch({ items: [{ itemRef: refs.linked, learnerRef: 'student:10', ordinal: 1, phase: 'attempt_linked', itemVersion: 1 }] }) } as any, { read: async () => { calls += 1; return [] } }, currentAccess())
+  const missingAttempt = new PaperAssessmentBatchResultReader(batchHandler(async () => batch({ items: [{ itemRef: refs.linked, learnerRef: 'student:10', ordinal: 1, phase: 'attempt_linked', itemVersion: 1 }] })), { read: async () => { calls += 1; return [] } }, currentAccess())
   await assert.rejects(missingAttempt.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
   assert.equal(calls, 0)
-  const short = new PaperAssessmentBatchResultReader({ read: async () => batch() } as any, { read: async () => [] }, currentAccess())
+  const short = new PaperAssessmentBatchResultReader(batchHandler(), { read: async () => [] }, currentAccess())
   await assert.rejects(short.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
-  const drift = new PaperAssessmentBatchResultReader({ read: async () => batch() } as any, { read: async () => [{ itemRef: refs.linked, learnerRef: 'student:99', bucket: 'finalized' as const }] }, currentAccess())
+  const drift = new PaperAssessmentBatchResultReader(batchHandler(), { read: async () => [{ itemRef: refs.linked, learnerRef: 'student:99', bucket: 'finalized' as const }] }, currentAccess())
   await assert.rejects(drift.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
 })
 
@@ -85,10 +135,11 @@ test('PaperAssessmentBatchResultReader maps unreadable members to access_revoked
   let outcomeCalls = 0
   let accessInput: any
   const reader = new PaperAssessmentBatchResultReader(
-    { read: async () => batch() } as any,
+    batchHandler(),
     { read: async () => { outcomeCalls += 1; return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }] } },
     { authorizeCurrent: async input => {
       accessInput = input
+      if (input.learnerRefs.length === 0) return { readableLearnerRefs: [], decisionVersion: 's'.repeat(64) }
       return { readableLearnerRefs: ['student:10', 'student:11', 'student:12'], decisionVersion: 'b'.repeat(64) }
     } },
   )
@@ -103,7 +154,7 @@ test('PaperAssessmentBatchResultReader maps unreadable members to access_revoked
   assert.deepEqual(result.aggregate.buckets, { finalized: 1, unconfirmed: 0, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
 
   const linkedRevoked = new PaperAssessmentBatchResultReader(
-    { read: async () => batch() } as any,
+    batchHandler(),
     { read: async () => { outcomeCalls += 1; return [] } },
     currentAccess(['student:11', 'student:12', 'student:13']),
   )
@@ -112,7 +163,7 @@ test('PaperAssessmentBatchResultReader maps unreadable members to access_revoked
   assert.deepEqual(linkedRevokedResult.aggregate.buckets, { finalized: 0, unconfirmed: 1, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
 
   const wholeBatchRevoked = new PaperAssessmentBatchResultReader(
-    { read: async () => batch() } as any,
+    batchHandler(),
     { read: async () => { outcomeCalls += 1; return [] } },
     { authorizeCurrent: async () => { throw new LearningCoreError('access_revoked', '教师批次结果授权已撤销') } },
   )
@@ -131,13 +182,11 @@ test('PaperAssessmentBatchResultReader discards an unstable authorization cut an
   let outcomeReads = 0
   const accessInputs: any[] = []
   const reader = new PaperAssessmentBatchResultReader(
-    { read: async () => { batchReads += 1; return batch() } } as any,
+    batchHandler(async () => { batchReads += 1; return batch() }),
     { read: async () => { outcomeReads += 1; return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }] } },
     { authorizeCurrent: async input => {
       accessInputs.push(input)
-      const decision = decisions.shift()
-      assert.ok(decision)
-      return decision
+      return scopeAwareDecisions(decisions)(input)
     } },
   )
 
@@ -145,8 +194,10 @@ test('PaperAssessmentBatchResultReader discards an unstable authorization cut an
   assert.equal(result.aggregate.buckets.finalized, 1)
   assert.equal(batchReads, 2)
   assert.equal(outcomeReads, 2)
-  assert.deepEqual(accessInputs[0], accessInputs[1])
-  assert.deepEqual(accessInputs[2], accessInputs[3])
+  assert.deepEqual(accessInputs[0].learnerRefs, [])
+  assert.deepEqual(accessInputs[1], accessInputs[2])
+  assert.deepEqual(accessInputs[3].learnerRefs, [])
+  assert.deepEqual(accessInputs[4], accessInputs[5])
 })
 
 test('PaperAssessmentBatchResultReader treats a readable learner set change as unstable even when the token is unchanged', async () => {
@@ -159,13 +210,9 @@ test('PaperAssessmentBatchResultReader treats a readable learner set change as u
   let batchReads = 0
   let outcomeReads = 0
   const reader = new PaperAssessmentBatchResultReader(
-    { read: async () => { batchReads += 1; return batch() } } as any,
+    batchHandler(async () => { batchReads += 1; return batch() }),
     { read: async () => { outcomeReads += 1; return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }] } },
-    { authorizeCurrent: async () => {
-      const decision = decisions.shift()
-      assert.ok(decision)
-      return decision
-    } },
+    { authorizeCurrent: scopeAwareDecisions(decisions) },
   )
 
   const result = await reader.read({ actor, batchRef: refs.batch, context })
@@ -177,22 +224,25 @@ test('PaperAssessmentBatchResultReader treats a readable learner set change as u
 test('PaperAssessmentBatchResultReader fails closed after two unstable revalidations and discards a newly revoked result', async () => {
   let outcomeReads = 0
   const unstable = new PaperAssessmentBatchResultReader(
-    { read: async () => batch() } as any,
+    batchHandler(),
     { read: async () => { outcomeReads += 1; return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }] } },
     (() => {
       let call = 0
-      return { authorizeCurrent: async () => ({ readableLearnerRefs: ['student:10', 'student:11', 'student:12', 'student:13'] as const, decisionVersion: `${++call}`.padStart(64, 'a') }) }
+      return { authorizeCurrent: async (input: any) => input.learnerRefs.length === 0
+        ? { readableLearnerRefs: [], decisionVersion: 's'.repeat(64) }
+        : { readableLearnerRefs: ['student:10', 'student:11', 'student:12', 'student:13'] as const, decisionVersion: `${++call}`.padStart(64, 'a') } }
     })(),
   )
   await assert.rejects(unstable.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
   assert.equal(outcomeReads, 2)
 
   const revokedAfterOutcome = new PaperAssessmentBatchResultReader(
-    { read: async () => batch() } as any,
+    batchHandler(),
     { read: async () => { outcomeReads += 1; return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }] } },
     (() => {
       let call = 0
-      return { authorizeCurrent: async () => {
+      return { authorizeCurrent: async (input: any) => {
+        if (input.learnerRefs.length === 0) return { readableLearnerRefs: [], decisionVersion: 's'.repeat(64) }
         call += 1
         if (call === 2) throw new LearningCoreError('access_revoked', '教师批次结果授权已撤销')
         return { readableLearnerRefs: ['student:10', 'student:11', 'student:12', 'student:13'] as const, decisionVersion: 'd'.repeat(64) }

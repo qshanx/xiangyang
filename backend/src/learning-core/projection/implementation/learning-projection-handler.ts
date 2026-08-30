@@ -41,6 +41,8 @@ import type {
   TeacherClassTeachingReviewLatestProjectionQuery,
   TeacherClassTeachingReviewRevisionsProjection,
   TeacherClassTeachingReviewRevisionsProjectionQuery,
+  TeacherPaperBatchResultProjection,
+  TeacherPaperBatchResultProjectionQuery,
 } from '../public/v1'
 import type { LearningProjectionFreshness } from './learning-projection-freshness'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
@@ -62,6 +64,7 @@ import type { PeriodicSummaryStudentNotifications } from '../../periodic-summary
 import type { Intervention } from '../../public/v1/intervention.interface'
 import { AttentionCenterCursorCodec } from './attention-center-cursor'
 import type { ClassTeachingReviewApi } from '../../periodic-summary/public/v1/class-teaching-review-api.interface'
+import type { PaperAssessmentBatchResultReader } from '../../implementation/paper-assessment-batch-result-reader'
 
 export class LearningProjectionHandler implements LearningProjection {
   constructor(
@@ -83,6 +86,7 @@ export class LearningProjectionHandler implements LearningProjection {
     private readonly attentionCursor = new AttentionCenterCursorCodec(),
     private readonly teacherClassCourseProgress?: TeacherClassCourseProgressSource,
     private readonly classTeachingReviews?: ClassTeachingReviewApi,
+    private readonly teacherPaperBatchResults?: Pick<PaperAssessmentBatchResultReader, 'read'>,
   ) {}
 
   async read(query: LearningProjectionQuery): Promise<LearningProjectionResult> {
@@ -99,6 +103,7 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.view === 'teacher_class_teaching_review_detail') return this.readTeacherClassTeachingReviewDetail(query)
     if (query.view === 'teacher_class_teaching_review_revisions') return this.readTeacherClassTeachingReviewRevisions(query)
     if (query.view === 'teacher_class_teaching_review_job') return this.readTeacherClassTeachingReviewJob(query)
+    if (query.view === 'teacher_paper_batch_result') return this.readTeacherPaperBatchResult(query)
     if (query.view === 'guardian_learning_overview') return this.readGuardianLearningOverview(query)
     if (query.view === 'guardian_wrong_question_summary') return this.readGuardianWrongQuestionSummary(query)
     if (query.view === 'learner_dashboard') return this.readLearnerDashboard(query)
@@ -777,6 +782,23 @@ export class LearningProjectionHandler implements LearningProjection {
     } catch (error) { this.throwClassTeachingReviewReadError(error) }
   }
 
+  private async readTeacherPaperBatchResult(
+    query: TeacherPaperBatchResultProjectionQuery,
+  ): Promise<TeacherPaperBatchResultProjection> {
+    this.assertValidTeacherPaperBatchResultQuery(query)
+    try {
+      const result = await this.requireTeacherPaperBatchResults().read({
+        actor: query.actor,
+        batchRef: query.batchRef,
+        context: query.context,
+      })
+      return this.safeTeacherPaperBatchResult(result)
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '教师试卷批次结果暂时不可用')
+    }
+  }
+
   private async authorizedTeacherClass(query: TeacherPreparationWorkspaceProjectionQuery): Promise<{ className: string; learnerCount: number; auditRef: string }> {
     let authorized
     try {
@@ -971,6 +993,52 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !/^class-teaching-review-job:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.jobRef) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级教学复盘任务查询无效')
   }
 
+  private assertValidTeacherPaperBatchResultQuery(query: TeacherPaperBatchResultProjectionQuery): void {
+    if (query.view !== 'teacher_paper_batch_result' || query.actor.role !== 'teacher'
+      || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher')
+      || !/^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.batchRef)
+      || !query.context.requestId.trim() || !query.context.correlationId.trim()
+      || !this.isCanonicalUtcInstant(query.context.occurredAt)) {
+      throw new LearningCoreError('invalid_command', '教师试卷批次结果查询无效')
+    }
+  }
+
+  private safeTeacherPaperBatchResult(value: unknown): TeacherPaperBatchResultProjection {
+    const result = value as {
+      batchRef?: unknown
+      stateVersion?: unknown
+      aggregate?: {
+        fixedItemCount?: unknown
+        buckets?: Record<string, unknown>
+      }
+    }
+    const buckets = result.aggregate?.buckets
+    const names = ['finalized', 'unconfirmed', 'failed', 'abandoned', 'expired', 'access_revoked'] as const
+    if (!/^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(result.batchRef))
+      || !Number.isSafeInteger(result.stateVersion) || (result.stateVersion as number) < 1
+      || !Number.isSafeInteger(result.aggregate?.fixedItemCount) || (result.aggregate?.fixedItemCount as number) < 2 || (result.aggregate?.fixedItemCount as number) > 60
+      || !buckets || Array.isArray(buckets) || Object.keys(buckets).length !== names.length || names.some(name => !Number.isSafeInteger(buckets[name]) || (buckets[name] as number) < 0)
+      || names.reduce((total, name) => total + (buckets?.[name] as number), 0) !== result.aggregate?.fixedItemCount) {
+      throw new LearningCoreError('dependency_unavailable', '教师试卷批次结果数据无效')
+    }
+    const fixedItemCount = result.aggregate!.fixedItemCount as number
+    const safeBuckets = buckets as Record<string, number>
+    return {
+      view: 'teacher_paper_batch_result',
+      batchRef: result.batchRef as string,
+      stateVersion: result.stateVersion as number,
+      fixedItemCount,
+      availability: {
+        finalizedItemCount: safeBuckets.finalized,
+        unconfirmedItemCount: safeBuckets.unconfirmed,
+        failedItemCount: safeBuckets.failed,
+        abandonedItemCount: safeBuckets.abandoned,
+        expiredItemCount: safeBuckets.expired,
+        redactedItemCount: safeBuckets.access_revoked,
+      },
+    }
+  }
+
   private async authorizedTeacherClassTeachingReview(query: { actor: { actorId: string; role: 'teacher' }; classRef: string; context: import('../../access/public/v1').LearningAccessContext }): Promise<{ auditRef: string }> {
     let authorized
     try {
@@ -995,6 +1063,11 @@ export class LearningProjectionHandler implements LearningProjection {
   private requireClassTeachingReviews(): ClassTeachingReviewApi {
     if (!this.classTeachingReviews) throw new LearningCoreError('dependency_unavailable', '班级教学复盘模块暂时不可用')
     return this.classTeachingReviews
+  }
+
+  private requireTeacherPaperBatchResults(): Pick<PaperAssessmentBatchResultReader, 'read'> {
+    if (!this.teacherPaperBatchResults) throw new LearningCoreError('dependency_unavailable', '教师试卷批次结果模块暂时不可用')
+    return this.teacherPaperBatchResults
   }
 
   private isClassTeachingReviewRef(value: string): boolean {

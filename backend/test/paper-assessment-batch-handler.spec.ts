@@ -29,10 +29,17 @@ async function prepared() {
 describe('PaperAssessmentBatchHandler', () => {
   it('derives both batch owners from the teacher actor and rejects another teacher read', async () => {
     const handler = await prepared()
+    const scope = await handler.readScope(owner, refs.batch)
+    expect(scope).toEqual({
+      batchRef: refs.batch, privacyOwnerRef: 'teacher:7', classRef: 'class:8', unitRef: 'lesson:9',
+      teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666', stateVersion: 1,
+    })
+    expect(scope).not.toHaveProperty('items')
     const batch = await handler.read(owner, refs.batch)
     expect(batch.operatorRef).toBe('teacher:7')
     expect(batch.privacyOwnerRef).toBe('teacher:7')
     await expect(handler.read({ actorId: 'teacher:8', role: 'teacher' }, refs.batch)).rejects.toMatchObject({ code: 'not_found' })
+    await expect(handler.readScope({ actorId: 'teacher:8', role: 'teacher' }, refs.batch)).rejects.toMatchObject({ code: 'not_found' })
   })
 
   it('uses the private store CAS chain for grant, asset, and child attempt linkage', async () => {

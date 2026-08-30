@@ -41,9 +41,11 @@ import {
   type LearningCalendarPolicy,
   type LearningEvidenceReader,
 } from '../public/v1'
+import { PaperAssessmentBatchResultNestModule } from '../paper-assessment-batch-result.nest-module'
+import { PaperAssessmentBatchResultReader } from '../implementation/paper-assessment-batch-result-reader'
 
 @Module({
-  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningEventsNestModule, LearningCalendarPolicyNestModule, ContentSupplyNestModule],
+  imports: [LearningAccessNestModule, LearnerInsightNestModule, LearningPlanNestModule, CollaborationReminderNestModule, PeriodicLearningSummaryNestModule, InterventionNestModule, LearningEvidenceNestModule, LearningEventsNestModule, LearningCalendarPolicyNestModule, ContentSupplyNestModule, PaperAssessmentBatchResultNestModule],
   providers: [
     {
       provide: PrismaLearningProjectionFreshness,
@@ -114,7 +116,8 @@ import {
         attentionCursor: AttentionCenterCursorCodec,
         courseProgress: PrismaTeacherClassCourseProgressSource,
         classTeachingReviews: ClassTeachingReviewApi,
-      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor, courseProgress, classTeachingReviews),
+        paperBatchResults: PaperAssessmentBatchResultReader,
+      ) => new LearningProjectionHandler(access, insights, freshness, overview, dashboard, analysis, practice, syncPractice, wrongSummary, periodicSummary, learningPlan, collaboration, periodicNotifications, intervention, activity, attentionCursor, courseProgress, classTeachingReviews, paperBatchResults),
       inject: [
         LEARNING_ACCESS,
         LEARNER_INSIGHT_READER,
@@ -134,6 +137,7 @@ import {
         AttentionCenterCursorCodec,
         PrismaTeacherClassCourseProgressSource,
         CLASS_TEACHING_REVIEW_API,
+        PaperAssessmentBatchResultReader,
       ],
     },
     {

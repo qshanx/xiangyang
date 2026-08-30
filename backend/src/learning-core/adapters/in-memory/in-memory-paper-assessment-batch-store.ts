@@ -1,5 +1,5 @@
 import { LearningCoreError } from '../../public/v1'
-import type { PaperAssessmentBatchStore, PaperAssessmentBatchCreateResult } from '../../implementation/paper-assessment-batch-store'
+import type { PaperAssessmentBatchScope, PaperAssessmentBatchStore, PaperAssessmentBatchCreateResult } from '../../implementation/paper-assessment-batch-store'
 import {
   advancePaperAssessmentBatchItem,
   createPaperAssessmentBatch,
@@ -33,6 +33,19 @@ export class InMemoryPaperAssessmentBatchStore implements PaperAssessmentBatchSt
   async find({ batchRef, privacyOwnerRef }: Parameters<PaperAssessmentBatchStore['find']>[0]): Promise<PaperAssessmentBatchState | undefined> {
     const batch = this.batches.get(batchRef)
     return batch && batch.privacyOwnerRef === privacyOwnerRef ? this.copy(batch) : undefined
+  }
+
+  async findScope({ batchRef, privacyOwnerRef }: Parameters<PaperAssessmentBatchStore['findScope']>[0]): Promise<PaperAssessmentBatchScope | undefined> {
+    const batch = this.batches.get(batchRef)
+    if (!batch || batch.privacyOwnerRef !== privacyOwnerRef) return undefined
+    return {
+      batchRef: batch.batchRef,
+      privacyOwnerRef: batch.privacyOwnerRef,
+      classRef: batch.classRef,
+      unitRef: batch.unitRef,
+      teachingScopeRef: batch.teachingScopeRef,
+      stateVersion: batch.stateVersion,
+    }
   }
 
   async advanceItem(input: Parameters<PaperAssessmentBatchStore['advanceItem']>[0]): Promise<PaperAssessmentBatchState> {

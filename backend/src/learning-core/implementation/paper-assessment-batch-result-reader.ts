@@ -7,6 +7,7 @@ import {
 } from './paper-assessment-batch-result-aggregator'
 import type { PaperAssessmentBatchItemState } from './paper-assessment-batch-state'
 import type { PaperAssessmentBatchResultAccessPort } from './paper-assessment-batch-result-access'
+import type { PaperAssessmentBatchScope } from './paper-assessment-batch-store'
 
 type TeacherActor = { actorId: string, role: 'teacher' }
 type CommandContext = { requestId: string, correlationId: string, occurredAt: string }
@@ -39,7 +40,10 @@ export class PaperAssessmentBatchResultReader {
 
   async read(input: { actor: TeacherActor, batchRef: string, context: CommandContext }): Promise<PaperAssessmentBatchResult> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const assembled = await this.assemble(input)
+      const scope = await this.batches.readScope(input.actor, input.batchRef)
+      await this.access.authorizeCurrent(this.scopeAccessInput(input, scope))
+      const assembled = await this.assemble(input, scope)
+      if (!assembled) continue
       const revalidated = await this.access.authorizeCurrent(assembled.accessInput)
       const revalidatedReadable = this.readableLearners(assembled.accessInput.learnerRefs, revalidated)
       if (this.sameDecision(assembled.decision, assembled.readable, revalidated, revalidatedReadable)) return assembled.result
@@ -47,13 +51,18 @@ export class PaperAssessmentBatchResultReader {
     throw new LearningCoreError('dependency_unavailable', '试卷批次结果授权状态不稳定')
   }
 
-  private async assemble(input: { actor: TeacherActor, batchRef: string, context: CommandContext }): Promise<{
+  private async assemble(input: { actor: TeacherActor, batchRef: string, context: CommandContext }, scope: PaperAssessmentBatchScope): Promise<{
     result: PaperAssessmentBatchResult
     accessInput: ResultAccessInput
     decision: ResultAccessDecision
     readable: Set<`student:${number}`>
-  }> {
+  } | undefined> {
     const batch = await this.batches.read(input.actor, input.batchRef)
+    if (batch.batchRef !== scope.batchRef || batch.privacyOwnerRef !== scope.privacyOwnerRef
+      || batch.classRef !== scope.classRef || batch.unitRef !== scope.unitRef || batch.teachingScopeRef !== scope.teachingScopeRef) {
+      this.invalid()
+    }
+    if (batch.stateVersion !== scope.stateVersion) return undefined
     const items = [...batch.items].sort((left, right) => left.ordinal - right.ordinal)
     const learnerRefs = [...new Set(items.map(item => item.learnerRef))]
     const accessInput: ResultAccessInput = {
@@ -97,6 +106,17 @@ export class PaperAssessmentBatchResultReader {
           outcomes,
         }),
       },
+    }
+  }
+
+  private scopeAccessInput(input: { actor: TeacherActor, context: CommandContext }, scope: PaperAssessmentBatchScope): ResultAccessInput {
+    return {
+      actor: input.actor,
+      classRef: scope.classRef,
+      unitRef: scope.unitRef,
+      teachingScopeRef: scope.teachingScopeRef,
+      learnerRefs: [],
+      context: input.context,
     }
   }
 

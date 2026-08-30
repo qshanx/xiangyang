@@ -174,6 +174,14 @@ export type TeacherClassTeachingReviewJobProjectionQuery = TeacherClassTeachingR
   jobRef: string
 }
 
+/** Availability-only #95 teacher projection; learner, attempt, evidence, OCR, and scoring data never cross this seam. */
+export type TeacherPaperBatchResultProjectionQuery = {
+  view: 'teacher_paper_batch_result'
+  actor: { actorId: string; role: 'teacher' }
+  batchRef: string
+  context: LearningAccessContext
+}
+
 export type LearnerAttentionTab = 'requires_response' | 'unread' | 'resolved'
 export type LearnerAttentionSource = 'family_agreements' | 'collaboration' | 'periodic_reports' | 'parent_support'
 export type LearnerAttentionCenterProjectionQuery = {
@@ -213,6 +221,7 @@ export type LearningProjectionQuery =
   | TeacherClassTeachingReviewDetailProjectionQuery
   | TeacherClassTeachingReviewRevisionsProjectionQuery
   | TeacherClassTeachingReviewJobProjectionQuery
+  | TeacherPaperBatchResultProjectionQuery
   | LearnerAttentionCenterProjectionQuery
   | LearnerAttentionSummaryProjectionQuery
   | PeriodicSummaryHistoryProjectionQuery
@@ -470,6 +479,21 @@ export type TeacherClassTeachingReviewJobProjection = {
   job: ClassTeachingReviewJobReceipt
 }
 
+export type TeacherPaperBatchResultProjection = {
+  view: 'teacher_paper_batch_result'
+  batchRef: string
+  stateVersion: number
+  fixedItemCount: number
+  availability: {
+    finalizedItemCount: number
+    unconfirmedItemCount: number
+    failedItemCount: number
+    abandonedItemCount: number
+    expiredItemCount: number
+    redactedItemCount: number
+  }
+}
+
 export type GuardianLearningOverviewProjection = {
   view: 'guardian_learning_overview'
   scope: 'guardian_summary'
@@ -531,6 +555,7 @@ export type LearningProjectionResult =
   | TeacherClassTeachingReviewDetailProjection
   | TeacherClassTeachingReviewRevisionsProjection
   | TeacherClassTeachingReviewJobProjection
+  | TeacherPaperBatchResultProjection
   | PeriodicSummaryHistoryProjection
   | PeriodicSummaryDetailProjection
   | PeriodicSummaryRevisionsProjection

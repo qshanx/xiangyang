@@ -42,9 +42,8 @@ export class PaperAssessmentBatchResultAccess implements PaperAssessmentBatchRes
     context: CommandContext
   }): Promise<PaperAssessmentBatchResultAccessDecision> {
     this.assertInput(input)
-    const [classes, learners, scopes] = await Promise.all([
+    const [classes, scopes] = await Promise.all([
       this.learningAccess.listAuthorizedClasses({ actor: input.actor, capability: 'teacher_class_context.read', context: input.context }),
-      this.learningAccess.listAuthorizedLearners({ actor: input.actor, capability: 'teacher_task.assign', context: input.context }),
       this.content.listTeacherAssignableScopes({ actor: input.actor, classRef: input.classRef, limit: 100, context: input.context }),
     ])
     if (!classes.classes.some(item => item.classRef === input.classRef)) this.revoked()
@@ -52,6 +51,21 @@ export class PaperAssessmentBatchResultAccess implements PaperAssessmentBatchRes
     const scope = matchingScopes[0]
     if (!scope || matchingScopes.length !== 1 || !Number.isSafeInteger(scope.bindingVersion) || scope.bindingVersion < 1) this.revoked()
 
+    if (input.learnerRefs.length === 0) {
+      return {
+        readableLearnerRefs: [],
+        decisionVersion: createHash('sha256').update(JSON.stringify({
+          schemaVersion: 1,
+          actorRef: input.actor.actorId,
+          classRef: input.classRef,
+          unitRef: input.unitRef,
+          teachingScopeRef: input.teachingScopeRef,
+          teachingScopeVersion: scope.bindingVersion,
+          readableLearnerRefs: [],
+        })).digest('hex'),
+      }
+    }
+    const learners = await this.learningAccess.listAuthorizedLearners({ actor: input.actor, capability: 'teacher_task.assign', context: input.context })
     const readable = input.learnerRefs.filter(learnerRef => learners.learners.some(learner => learner.learnerRef === learnerRef
       && learner.assignments.some(assignment => assignment.classRef === input.classRef)))
     return {
@@ -79,7 +93,7 @@ export class PaperAssessmentBatchResultAccess implements PaperAssessmentBatchRes
     if (!input || input.actor?.role !== 'teacher' || !/^teacher:[1-9]\d*$/.test(input.actor.actorId)
       || !/^class:[1-9]\d*$/.test(input.classRef) || !/^lesson:[1-9]\d*$/.test(input.unitRef)
       || !/^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(input.teachingScopeRef)
-      || input.learnerRefs.length < 1 || input.learnerRefs.length > 60
+      || input.learnerRefs.length > 60
       || new Set(input.learnerRefs).size !== input.learnerRefs.length
       || input.learnerRefs.some(ref => !/^student:[1-9]\d*$/.test(ref))
       || !input.context || typeof input.context.requestId !== 'string' || !input.context.requestId
