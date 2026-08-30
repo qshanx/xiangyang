@@ -374,6 +374,7 @@ model Course {
 
   chapters       Chapter[]
   projectCourses ProjectCourse[]
+  questionBanks  QuestionBank[]
 
   // 课程生成 Prompt 引用
   courseTypePromptId    Int?    @map("course_type_prompt_id")
@@ -1616,6 +1617,7 @@ model QuestionBank {
   description    String?  @db.Text
   subjectId      Int?     @map("subject_id")
   gradeId        Int?     @map("grade_id")
+  courseId       Int?     @map("course_id")
   totalQuestions Int      @default(0) @map("total_questions")
   status         Int      @default(0)
   createdById    Int      @map("created_by_id")
@@ -1624,10 +1626,12 @@ model QuestionBank {
 
   subject   Subject?   @relation(fields: [subjectId], references: [id])
   grade     Grade?     @relation(fields: [gradeId], references: [id])
+  course    Course?    @relation(fields: [courseId], references: [id])
   creator   User       @relation(fields: [createdById], references: [id])
   questions Question[]
 
   @@index([subjectId, gradeId])
+  @@unique([courseId])
   @@map("question_banks")
 }
 
@@ -1651,6 +1655,9 @@ model Question {
   reviewedAt     DateTime? @map("reviewed_at")
   reviewVersion  Int      @default(0) @map("review_version")
   contentHash    String?  @map("content_hash") @db.Char(64)
+  authoringState String?  @map("authoring_state") @db.VarChar(30)
+  contentVersion Int?     @map("content_version")
+  placementVersion Int?   @map("placement_version")
   sortOrder      Int      @default(0) @map("sort_order")
   createdById    Int      @map("created_by_id")
 
