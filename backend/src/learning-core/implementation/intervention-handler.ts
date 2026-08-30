@@ -342,6 +342,7 @@ export class InterventionHandler implements Intervention {
       learnerRef: command.actor.actorId,
       taskRef: command.taskRef,
       context: command.context,
+      ...(command.managedCompletion ? { managedCompletion: command.managedCompletion } : {}),
     })
     validateDependencyRefs(
       result.evidenceRefs,

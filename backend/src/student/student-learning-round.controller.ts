@@ -4,6 +4,7 @@ import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwL
 import { LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, LEARNING_UNIT, LearningCoreError, type LearningAnswerWorkspaceAnswer, type LearningUnit } from '../learning-core/public/v1'
 import {
   ChangeLearningRoundDto,
+  CompleteTeacherTaskLearningRoundDto,
   OptionalPositiveIntegerPipe,
   PositiveIntegerPipe,
   StartLearningRoundDto,
@@ -254,7 +255,7 @@ export class StudentLearningRoundController {
   @Header('Cache-Control', 'private, no-store')
   async completeTeacherTask(
     @Param('roundId', PositiveIntegerPipe) roundId: number,
-    @Body() body: ChangeLearningRoundDto,
+    @Body() body: CompleteTeacherTaskLearningRoundDto,
     @Req() req: any,
   ) {
     try {

@@ -5,7 +5,7 @@
  */
 export interface InterventionLearningRoundTaskSource {
   resolveTaskGoalSource(request: { actorRef: string; taskRef: string; occurredAt: string }): Promise<
-    | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'knowledge_point'; lessonRef: string; knowledgePointRef: string; sourceVersion: string; completionPolicy: 'learning_closure' }
+    | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'knowledge_point'; lessonRef: string; knowledgePointRef: string; targetRef: string; publicationRef: string; sourceVersion: string; completionPolicy: 'learning_closure' }
     | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'teacher_task'; targetRef: string; publicationRef: string; sourceVersion: string; completionPolicy: 'student_confirmation' }
     | { taskRef: string; sourceKind: 'spaced_retest_task'; lessonRef: string; knowledgePointRef: string; cycleRef: string; sourceVersion: string; completionPolicy: 'spaced_retest_causal' }
   >
@@ -36,6 +36,31 @@ export interface InterventionLearningRoundTaskSource {
     publicationRef: string
     effectRef: string
     correlationId: string
+  }): Promise<{ afterSourceRevision: string }>
+  /** Receipt-first recovery after Intervention committed but LearningRound did not. */
+  recoverTeacherTaskConfirmation?(request: {
+    actorRef: string
+    taskRef: string
+    idempotencyKey: string
+  }): Promise<{ effectRef: string; correlationId: string; afterSourceRevision: string; targetRef: string; publicationRef: string } | undefined>
+  completeTeacherTaskLearningClosure?(request: {
+    actorRef: string
+    taskRef: string
+    roundRef: string
+    lessonRef: string
+    knowledgePointRef: string
+    teachbackEvidenceRefs: string[]
+    context: import('../../public/v1').CommandContext
+  }): Promise<{ effectRef: string; correlationId: string; afterSourceRevision: string }>
+  verifyTeacherTaskLearningClosure?(request: {
+    actorRef: string
+    taskRef: string
+    roundRef: string
+    lessonRef: string
+    knowledgePointRef: string
+    effectRef: string
+    targetRef: string
+    publicationRef: string
   }): Promise<{ afterSourceRevision: string }>
 }
 

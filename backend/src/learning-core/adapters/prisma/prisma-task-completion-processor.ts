@@ -124,6 +124,12 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
 
   async complete(request: TaskCompletionRequest): Promise<TaskCompletionResult> {
     const inputHash = this.inputHash(request)
+    // This read runs before idempotency replay too: the legacy route may not
+    // reveal or replay a managed task completion merely by reusing its key.
+    const preflight = await this.loadTask(this.store, request)
+    if ((preflight.sourceType === 'teacher_assignment' || preflight.sourceType === 'spaced_retest') && !request.managedCompletion) {
+      throw new LearningCoreError('forbidden', '受管理任务必须通过学习轮次完成')
+    }
     const existing = await this.findByIdempotencyKey(this.evidence, request)
     if (existing) return this.replay(request, inputHash, existing)
 
@@ -131,6 +137,9 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
       return await this.store.$transaction(async (transaction, rawTransaction) => {
         const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
         const task = await this.loadTask(transaction, request)
+        if ((task.sourceType === 'teacher_assignment' || task.sourceType === 'spaced_retest') && !request.managedCompletion) {
+          throw new LearningCoreError('forbidden', '受管理任务必须通过学习轮次完成')
+        }
         const teacherPublication = await this.readTeacherPublication(transaction, task)
         const retestSchedule = await this.assertRetestCompletionAuthority(
           transactionEvidence,
@@ -196,6 +205,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
             status: 'completed',
             stateVersion: 1,
             taskType,
+            ...(request.completionProof ? { completionProof: request.completionProof } : {}),
           },
           evidence: {
             refs: contentRefs.slice(1),

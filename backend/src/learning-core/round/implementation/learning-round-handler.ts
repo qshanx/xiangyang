@@ -707,20 +707,51 @@ export class LearningRoundHandler {
         throw this.invalidRound(round.lessonRef)
       }
       const goal = await this.validateStoredRound(learnerRef, round)
+      const teacherTaskSource = goal.taskSource?.sourceKind === 'teacher_task' ? goal.taskSource : undefined
+      const closure = outcome.teachback.passed && round.source === 'teacher_task' && teacherTaskSource?.targetKind === 'knowledge_point'
+        ? await this.dependencies.taskSource?.completeTeacherTaskLearningClosure?.({
+            actorRef: learnerRef, taskRef: round.taskRef!, roundRef: round.roundRef,
+            lessonRef: round.lessonRef!, knowledgePointRef: round.knowledgePointRef!,
+            teachbackEvidenceRefs: outcome.evidenceRefs, context: command.context,
+          })
+        : undefined
+      if (outcome.teachback.passed && round.source === 'teacher_task' && !closure) {
+        throw new LearningCoreError('dependency_unavailable', '教师任务学习闭环完成服务暂不可用')
+      }
+      const completedGoal = closure
+        ? await this.completedTeacherKnowledgeGoal(learnerRef, round, closure.afterSourceRevision)
+        : goal
       const next = await transaction.updateRound({
         ...round,
         state: outcome.teachback.passed ? 'completed' : 'active',
         phase: outcome.teachback.passed ? 'completed' : 'teachback',
+        ...(closure ? {
+          taskEffectReceipt: {
+            effectRef: closure.effectRef, correlationId: closure.correlationId, sourceRevision: closure.afterSourceRevision,
+            targetRef: teacherTaskSource!.targetRef, publicationRef: teacherTaskSource!.publicationRef,
+          },
+          goalVersion: completedGoal.goalVersion,
+        } : {}),
         pendingTeachback: undefined,
         roundVersion: round.roundVersion + 1,
         updatedAt: command.context.occurredAt,
       })
-      const result = this.toResult(next, goal, command.context.correlationId)
+      const result = this.toResult(next, completedGoal, command.context.correlationId)
       await transaction.writeReceipt({
         ...this.receipt(learnerRef, command.context.idempotencyKey, fingerprint, result),
         teachbackOutcome: outcome,
       })
     })
+  }
+
+  private async completedTeacherKnowledgeGoal(learnerRef: string, round: StoredLearningRound, sourceVersion: string): Promise<RoundGoal> {
+    if (!round.taskRef || !round.lessonRef || !round.knowledgePointRef || !this.isHash(sourceVersion)) throw this.invalidRound(round.lessonRef)
+    const base = await this.buildGoal(learnerRef, round.lessonRef, round.knowledgePointRef)
+    return {
+      ...base,
+      target: { ...this.knowledgePointTarget(base.target), source: 'teacher_task' },
+      goalVersion: this.hash({ baseGoalVersion: base.goalVersion, taskRef: round.taskRef, sourceKind: 'teacher_task', sourceVersion, fixedQuestionRefs: null }),
+    }
   }
 
   private async start(learnerRef: string, command: StartLearningRoundCommand): Promise<LearningRoundCommandResult> {
@@ -804,17 +835,30 @@ export class LearningRoundHandler {
   private async completeTeacherTask(learnerRef: string, command: CompleteLearningRoundTeacherTaskCommand): Promise<LearningRoundResult> {
     const fingerprint = this.fingerprint(command)
     const round = await this.requireRound(learnerRef, command.roundRef)
-    const goal = await this.validateStoredRound(learnerRef, round)
     const replay = await this.dependencies.store.transaction(learnerRef, async transaction => {
       const receipt = await transaction.readReceipt({ learnerRef, idempotencyKey: command.context.idempotencyKey })
       return receipt ? this.replayReceipt(transaction, learnerRef, receipt, fingerprint) : undefined
     })
     if (replay) return replay
-    if (goal.target.kind !== 'teacher_task' || round.state !== 'active' || round.phase !== 'explanation'
+    if (round.source !== 'teacher_task' || round.lessonRef || round.courseRef || round.knowledgePointRef
+      || round.state !== 'active' || round.phase !== 'explanation'
       || round.roundVersion !== command.expectedRoundVersion || !round.taskRef || !round.sourceRevision) throw this.invalidRound()
+    const recovered = await this.dependencies.taskSource?.recoverTeacherTaskConfirmation?.({
+      actorRef: learnerRef, taskRef: round.taskRef, idempotencyKey: command.context.idempotencyKey,
+    })
+    const goal = recovered
+      ? {
+          target: {
+            contract: 'goal-contract.v1' as const, kind: 'teacher_task' as const, source: 'teacher_task' as const,
+            taskRef: round.taskRef, targetRef: recovered.targetRef, publicationRef: recovered.publicationRef,
+            completionPolicy: 'student_confirmation' as const, completionPath: ['explanation', 'student_confirmation'] as ['explanation', 'student_confirmation'],
+          }, candidates: [], goalVersion: round.goalVersion,
+        }
+      : await this.validateStoredRound(learnerRef, round)
+    if (goal.target.kind !== 'teacher_task') throw this.invalidRound()
     const complete = this.dependencies.taskSource?.completeTeacherTask
-    if (!complete) throw new LearningCoreError('dependency_unavailable', '教师任务完成服务暂不可用')
-    const proof = await complete({
+    if (!complete && !recovered) throw new LearningCoreError('dependency_unavailable', '教师任务完成服务暂不可用')
+    const proof = recovered || await complete!({
       actorRef: learnerRef, taskRef: round.taskRef, targetRef: goal.target.targetRef,
       publicationRef: goal.target.publicationRef, context: command.context,
     })
@@ -926,6 +970,20 @@ export class LearningRoundHandler {
   private async validateStoredRound(learnerRef: string, round: StoredLearningRound): Promise<RoundGoal> {
     if (round.source !== 'self_lesson') {
       if (!round.taskRef || !round.sourceRevision || !this.dependencies.taskSource) throw this.invalidRound(round.lessonRef)
+      if (round.source === 'teacher_task' && round.lessonRef && round.courseRef && round.knowledgePointRef && round.taskEffectReceipt) {
+        const { targetRef, publicationRef } = round.taskEffectReceipt
+        const verify = this.dependencies.taskSource.verifyTeacherTaskLearningClosure
+        if (!targetRef || !publicationRef || !verify) throw this.invalidRound(round.lessonRef)
+        const after = await verify({
+          actorRef: learnerRef, taskRef: round.taskRef, roundRef: round.roundRef,
+          lessonRef: round.lessonRef, knowledgePointRef: round.knowledgePointRef,
+          effectRef: round.taskEffectReceipt.effectRef, targetRef, publicationRef,
+        })
+        if (after.afterSourceRevision !== round.taskEffectReceipt.sourceRevision) throw this.invalidRound(round.lessonRef)
+        const goal = await this.completedTeacherKnowledgeGoal(learnerRef, round, after.afterSourceRevision)
+        if (goal.goalVersion !== round.goalVersion || goal.target.courseRef !== round.courseRef) throw this.invalidGoal(round.lessonRef)
+        return goal
+      }
       if (round.source === 'teacher_task' && !round.lessonRef && !round.courseRef && !round.knowledgePointRef) {
         if (round.taskEffectReceipt) {
           const { targetRef, publicationRef } = round.taskEffectReceipt

@@ -96,6 +96,14 @@ export class ChangeLearningRoundDto {
   confirmSwitch?: ConfirmLearningRoundSwitchDto
 }
 
+/** Task-only confirmation deliberately accepts no switch or target fields. */
+export class CompleteTeacherTaskLearningRoundDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  expectedRoundVersion!: number
+}
+
 export class SubmitLearningRoundMicroAssessmentDto {
   @Type(() => Number)
   @IsInt()

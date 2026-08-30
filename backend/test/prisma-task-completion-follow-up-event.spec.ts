@@ -8,6 +8,7 @@ test('a V2 teacher-task completion appends one safe target-completed event in th
   const processor = new PrismaTaskCompletionProcessor(harness as any, harness.evidence as any, () => harness.evidence as any)
   const request = {
     learnerRef: 'student:8', taskRef: 'daily-task:77',
+    managedCompletion: 'learning_round' as const,
     context: { requestId: 'request-23', idempotencyKey: 'complete-23', correlationId: 'browser-23', occurredAt: '2026-08-29T08:30:00.000Z' },
   }
 
@@ -53,11 +54,23 @@ test('a teacher-task target without knowledge points still emits a safe class-re
 
   await processor.complete({
     learnerRef: 'student:8', taskRef: 'daily-task:77',
+    managedCompletion: 'learning_round',
     context: { requestId: 'request-no-kp', idempotencyKey: 'complete-no-kp', correlationId: 'browser-23', occurredAt: '2026-08-29T08:30:00.000Z' },
   })
 
   assert.equal(harness.events.length, 1)
   assert.equal(harness.events[0].eventType, 'teaching-review-input.changed.v1')
+})
+
+test('the legacy unmarked completion path rejects a managed teacher task before changing task state', async () => {
+  const harness = new CompletionHarness()
+  const processor = new PrismaTaskCompletionProcessor(harness as any, harness.evidence as any, () => harness.evidence as any)
+  await assert.rejects(
+    () => processor.complete({ learnerRef: 'student:8', taskRef: 'daily-task:77', context: { requestId: 'legacy-77', idempotencyKey: 'legacy-77', correlationId: 'legacy-77', occurredAt: '2026-08-29T08:30:00.000Z' } }),
+    (error: any) => error?.code === 'forbidden',
+  )
+  assert.equal(harness.task.status, 'pending')
+  assert.equal(harness.records.length, 0)
 })
 
 test('a no-KP teacher task yields a sealed target and Intervention-owned durable confirmation receipt', async () => {
@@ -89,6 +102,42 @@ test('a no-KP teacher task yields a sealed target and Intervention-owned durable
   })
   assert.equal(receipt.effectRef, 'learning-evidence:1')
   assert.match(receipt.afterSourceRevision, /^[a-f0-9]{64}$/)
+})
+
+test('a committed no-KP task confirmation is recoverable by the same idempotency key', async () => {
+  const store = {
+    studyTasksDaily: { findFirst: async () => ({ id: 77, userId: 8, sourceType: 'teacher_assignment', sourceId: 19, status: 'completed', updatedAt: new Date('2026-08-29T08:31:00.000Z') }) },
+    teacherTaskTarget: { findFirst: async () => ({ targetRef: 'teacher-task-target:31', publicationId: 19, knowledgeTargets: [], publication: { classId: 6, stateVersion: 2, publicationStatus: 'published', cancelledAt: null } }) },
+    learningEvidenceRecord: { findMany: async () => [{ id: 88, behaviorType: 'task_completed', sourceRef: 'daily-task:77', contentRefs: [], knowledgePointRefs: [], result: { status: 'completed' }, occurredAt: new Date(), idempotencyKey: 'confirm-77', correlationId: 'corr-77', causationId: null }] },
+  }
+  const resolver = new PrismaLearningRoundTaskSourceResolver(store as any)
+  const recovered = await resolver.recoverTeacherTaskConfirmation!({ actorRef: 'student:8', taskRef: 'daily-task:77', idempotencyKey: 'confirm-77' })
+  assert.deepEqual({ effectRef: recovered?.effectRef, targetRef: recovered?.targetRef, publicationRef: recovered?.publicationRef }, {
+    effectRef: 'learning-evidence:88', targetRef: 'teacher-task-target:31', publicationRef: 'teacher-task-publication:19',
+  })
+})
+
+test('a single-KP teacher task completes only after the round-bound perfect micro and teachback chain', async () => {
+  let taskStatus = 'pending'
+  const rows = [
+    { id: 41, behaviorType: 'practice_submitted', sourceRef: 'learning-round:9', contentRefs: ['lesson:3'], knowledgePointRefs: ['knowledge-point:9'], result: { status: 'completed', correct: true, score: 100 }, occurredAt: new Date(), idempotencyKey: 'micro', correlationId: 'corr-closure', causationId: null },
+    { id: 42, behaviorType: 'teachback_submitted', sourceRef: 'teachback:learning-round:9', contentRefs: ['lesson:3'], knowledgePointRefs: ['knowledge-point:9'], result: { status: 'completed', correct: true, score: 100 }, occurredAt: new Date(), idempotencyKey: 'teachback', correlationId: 'corr-closure', causationId: 'learning-evidence:41' },
+  ]
+  const store = {
+    studyTasksDaily: { findFirst: async () => ({ id: 77, userId: 8, sourceType: 'teacher_assignment', sourceId: 19, status: taskStatus, updatedAt: new Date() }) },
+    teacherTaskTarget: { findFirst: async () => ({ targetRef: 'teacher-task-target:31', publicationId: 19, knowledgeTargets: [{ lessonRef: 'lesson:3', knowledgePointRef: 'knowledge-point:9', bindingVersion: 1, contentHash: 'a'.repeat(64) }], publication: { classId: 6, stateVersion: 2, publicationStatus: 'published', cancelledAt: null } }) },
+    learningEvidenceRecord: { findMany: async () => rows },
+  }
+  let proof: any
+  const resolver = new PrismaLearningRoundTaskSourceResolver(store as any, undefined, {
+    complete: async (request: any) => { proof = request.completionProof; taskStatus = 'completed'; return { stateVersion: 1, completedAt: '2026-08-29T08:31:00.000Z', taskType: 'practice', evidenceRefs: ['learning-evidence:88'], correlationId: 'corr-closure' } },
+  })
+  const result = await resolver.completeTeacherTaskLearningClosure!({
+    actorRef: 'student:8', taskRef: 'daily-task:77', roundRef: 'learning-round:9', lessonRef: 'lesson:3', knowledgePointRef: 'knowledge-point:9', teachbackEvidenceRefs: ['learning-evidence:42'],
+    context: { requestId: 'closure-77', idempotencyKey: 'closure-77', correlationId: 'client-correlation', occurredAt: '2026-08-29T08:31:00.000Z' },
+  })
+  assert.deepEqual(proof, { kind: 'learning_closure', roundRef: 'learning-round:9', microEvidenceRef: 'learning-evidence:41', teachbackEvidenceRef: 'learning-evidence:42' })
+  assert.equal(result.effectRef, 'learning-evidence:88')
 })
 
 class CompletionHarness {
