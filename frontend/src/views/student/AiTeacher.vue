@@ -167,7 +167,7 @@
               <div class="source-section-title">本次检索依据</div>
               <button
                 v-for="source in msg.sources"
-                :key="source.citationLabel + '-' + source.documentId + '-' + source.chunkId"
+                :key="source.citationLabel + '-' + source.documentRef + '-' + source.chunkRef"
                 class="source-card"
                 type="button"
                 @click="openSource(source)"
@@ -380,7 +380,7 @@ import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionC
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { isLearningRoundReleased } from '@/config/learning-round-release'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
-import { projectLearningSourceReference } from '@/modules/learning-materials'
+import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 
 // ─── Markdown-it instance ───
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -949,17 +949,12 @@ function formatSourcePages(source: any) {
     : `第 ${source.pageStart} 页`
 }
 
-async function openSource(source: any) {
-  const reference = projectLearningSourceReference(source)
-  if (!reference) {
-    ElMessage.error('该来源暂不可查看')
-    return
-  }
+async function openSource(source: LearningSourceCitation) {
   const fileType = String(source.fileType || '').toLowerCase()
 
   if (fileType.includes('pdf')) {
     try {
-      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(reference.documentRef, reference.revisionRef))
+      const blobUrl = URL.createObjectURL(await learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef))
       const pageAnchor = source.pageStart ? `#page=${source.pageStart}` : ''
       window.open(blobUrl + pageAnchor, '_blank', 'noopener,noreferrer')
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10 * 60 * 1000)
@@ -975,9 +970,9 @@ async function openSource(source: any) {
   previewContent.value = ''
   try {
     const preview = await learningMaterialsHttpAdapter.preview(
-      reference.documentRef,
-      reference.chunkRef,
-      reference.revisionRef,
+      source.documentRef,
+      source.chunkRef,
+      source.revisionRef,
     )
     previewContent.value = preview.content || '该来源暂无可预览的原文块。'
   } catch (error: any) {
@@ -1371,7 +1366,9 @@ async function switchSession(id: number) {
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   try {
     const res = await getChatMessages(id)
-    messages.value = res.data || []
+    messages.value = Array.isArray(res.data)
+      ? res.data.map((message: any) => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
+      : []
     const session = sessions.value.find(s => s.id === id)
     if (session?.selectedModel?.id) selectedModelId.value = session.selectedModel.id
     if (session?.selectedKbIds) {
@@ -1548,7 +1545,7 @@ async function sendMessage(skipUserPush?: boolean) {
             try {
               const donePayload = JSON.parse(dataMatch[1]);
               if (!isCurrentOperation()) return
-              assistantMessage.sources = donePayload.sources || []
+              assistantMessage.sources = decodeLearningSourceCitations(donePayload.sources)
               if (typeof donePayload.answerRef === 'string') assistantMessage.answerRef = donePayload.answerRef
               const suggestion = isLearningRoundReleased
                 ? goalSuggestionResource.decodeCurrent(operation, donePayload.goalSuggestion)
@@ -1599,7 +1596,7 @@ async function sendMessage(skipUserPush?: boolean) {
       if (!isCurrentOperation()) return
       const msg = (res as any).data || {};
       assistantMessage.content = msg.content || ''
-      assistantMessage.sources = msg.sources || []
+      assistantMessage.sources = decodeLearningSourceCitations(msg.sources)
       if (typeof msg.answerRef === 'string') assistantMessage.answerRef = msg.answerRef
       assistantMessage.debug = msg.debug || null
       const suggestion = isLearningRoundReleased

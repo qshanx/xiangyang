@@ -131,12 +131,9 @@
               <div class="source-heading">教材来源</div>
               <button
                 v-for="source in msg.sources"
-                :key="`${msg.id}-${source.citationLabel}-${source.chunkId}`"
+                :key="`${msg.id}-${source.citationLabel}-${source.documentRef}-${source.chunkRef || ''}`"
                 type="button"
                 class="source-card"
-                :data-document-id="source.documentId"
-                :data-chunk-id="source.chunkId"
-                :data-file-hash="source.fileHash"
                 :data-section-code="source.sectionCode || undefined"
                 :data-page-start="source.pageStart || undefined"
                 :data-page-end="source.pageEnd || undefined"
@@ -322,7 +319,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
 import { extractMathExpressions, restoreMathExpressions } from '@/utils/mathMarkdown'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
-import { projectLearningSourceReference } from '@/modules/learning-materials'
+import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 
 const API_BASE = '/api/student-v2'
 const router = useRouter()
@@ -337,7 +334,7 @@ interface SessionV2 {
   totalMessages: number; status: number; createdAt: string; updatedAt: string
 }
 interface MessageV2 {
-  id: number; sessionId: number; role: string; content: string; sources?: SourceCitationV2[]; sequence: number; createdAt: string
+  id: number; sessionId: number; role: string; content: string; sources?: LearningSourceCitation[]; sequence: number; createdAt: string
   feedback?: MessageFeedbackV2 | null
   feedbackRequest?: { signature: string; idempotencyKey: string }
 }
@@ -350,22 +347,6 @@ interface MessageFeedbackV2 {
   reviewStatus: 'PENDING' | 'NOT_REQUIRED' | string
   stateVersion?: number
   updatedAt: string
-}
-interface SourceCitationV2 {
-  citationLabel: string
-  knowledgeBaseId: number
-  knowledgeBaseName: string
-  documentId: number
-  chunkId: number
-  documentName: string
-  fileType: string
-  fileHash: string
-  chapter?: string
-  section?: string
-  sectionCode?: string
-  pageStart?: number
-  pageEnd?: number
-  snippet: string
 }
 interface KnowledgeBaseV2 {
   id: number; name: string; description?: string | null
@@ -400,7 +381,7 @@ const sessionList = ref<SessionV2[]>([])
 const messagesRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
 const openingSourceKey = ref('')
-const selectedSource = ref<SourceCitationV2 | null>(null)
+const selectedSource = ref<LearningSourceCitation | null>(null)
 const sourcePreviewContent = ref('')
 const sourcePreviewLoading = ref(false)
 const sourcePreviewError = ref('')
@@ -498,9 +479,8 @@ async function authFetch(url: string, options: RequestInit = {}): Promise<any> {
   return json.data
 }
 
-function sourceKey(source: SourceCitationV2): string {
-  const reference = projectLearningSourceReference(source)
-  return reference ? `${reference.documentRef}-${reference.chunkRef || ''}-${reference.revisionRef}` : source.citationLabel
+function sourceKey(source: LearningSourceCitation): string {
+  return `${source.documentRef}-${source.chunkRef || ''}-${source.revisionRef}`
 }
 
 function citationNumber(label: string): string {
@@ -553,15 +533,7 @@ function closeSourcePreview() {
   releaseSourceBlob()
 }
 
-async function openSource(source: SourceCitationV2) {
-  const reference = projectLearningSourceReference(source)
-  if (!reference) {
-    selectedSource.value = null
-    sourcePreviewContent.value = ''
-    sourcePreviewError.value = '该来源暂不可查看'
-    ElMessage.error(sourcePreviewError.value)
-    return
-  }
+async function openSource(source: LearningSourceCitation) {
   const key = sourceKey(source)
   if (openingSourceKey.value) return
   openingSourceKey.value = key
@@ -572,12 +544,12 @@ async function openSource(source: SourceCitationV2) {
   releaseSourceBlob()
   try {
     const previewPromise = learningMaterialsHttpAdapter.preview(
-      reference.documentRef,
-      reference.chunkRef,
-      reference.revisionRef,
+      source.documentRef,
+      source.chunkRef,
+      source.revisionRef,
     )
     const filePromise = source.fileType.toLowerCase() === 'pdf'
-      ? learningMaterialsHttpAdapter.file(reference.documentRef, reference.revisionRef)
+      ? learningMaterialsHttpAdapter.file(source.documentRef, source.revisionRef)
       : Promise.resolve(null)
     const [preview, fileAccess] = await Promise.all([previewPromise, filePromise])
     sourcePreviewContent.value = preview.content || source.snippet || ''
@@ -742,7 +714,9 @@ async function loadSessions() {
 async function loadMessages(sessionId: number) {
   try {
     const data = await authFetch(`${API_BASE}/sessions/${sessionId}/messages`)
-    messages.value = data || []
+    messages.value = Array.isArray(data)
+      ? data.map(message => ({ ...message, sources: decodeLearningSourceCitations(message?.sources) }))
+      : []
   } catch { console.warn('[V2] 加载消息失败') }
 }
 
@@ -819,10 +793,10 @@ async function handleSend() {
     })
     if (result.userMessage) {
       const idx = messages.value.findIndex(m => m.role === 'user' && m.content === text && m.id < 0)
-      if (idx >= 0) messages.value[idx] = result.userMessage
+      if (idx >= 0) messages.value[idx] = { ...result.userMessage, sources: decodeLearningSourceCitations(result.userMessage?.sources) }
     }
     if (result.assistantMessage) {
-      messages.value.push(result.assistantMessage)
+      messages.value.push({ ...result.assistantMessage, sources: decodeLearningSourceCitations(result.assistantMessage?.sources) })
     }
     const localSession = sessionList.value.find(s => s.id === activeSessionId.value)
     if (localSession) { localSession.totalMessages += 2; localSession.updatedAt = new Date().toISOString() }

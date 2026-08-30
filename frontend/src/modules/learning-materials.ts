@@ -57,6 +57,20 @@ export type LearningSourceReference = {
   revisionRef: string
 }
 
+/** A strictly decoded source card; numeric legacy identity never reaches a view. */
+export type LearningSourceCitation = LearningSourceReference & {
+  citationLabel: string
+  documentName: string
+  fileType: string
+  snippet: string
+  knowledgeBaseName?: string
+  chapter?: string
+  section?: string
+  sectionCode?: string
+  pageStart?: number
+  pageEnd?: number
+}
+
 export type LearningMaterialsHttpAdapter = {
   list(signal?: AbortSignal): Promise<LearningMaterialCatalog>
   outline(contentRef: string, signal?: AbortSignal): Promise<LearningMaterialOutline[]>
@@ -220,6 +234,43 @@ export function projectLearningSourceReference(value: unknown): LearningSourceRe
   }
 }
 
+export function decodeLearningSourceCitations(value: unknown): LearningSourceCitation[] {
+  if (!Array.isArray(value)) return []
+  const labels = new Set<string>()
+  const sources: LearningSourceCitation[] = []
+  for (const item of value) {
+    const source = decodeLearningSourceCitation(item)
+    if (!source || labels.has(source.citationLabel)) continue
+    labels.add(source.citationLabel)
+    sources.push(source)
+  }
+  return sources
+}
+
+function decodeLearningSourceCitation(value: unknown): LearningSourceCitation | null {
+  if (!record(value)) return null
+  const reference = projectLearningSourceReference(value)
+  if (!reference || !boundedText(value.citationLabel, 64) || !boundedText(value.documentName, 500)
+    || !boundedText(value.fileType, 100) || !boundedText(value.snippet, 5_000, true)
+    || !optionalBoundedText(value.knowledgeBaseName, 500) || !optionalBoundedText(value.chapter, 500)
+    || !optionalBoundedText(value.section, 500) || !optionalBoundedText(value.sectionCode, 100)
+    || !optionalPage(value.pageStart) || !optionalPage(value.pageEnd)
+    || (value.pageStart !== undefined && value.pageEnd !== undefined && value.pageEnd < value.pageStart)) return null
+  return {
+    ...reference,
+    citationLabel: value.citationLabel,
+    documentName: value.documentName,
+    fileType: value.fileType,
+    snippet: value.snippet,
+    ...(value.knowledgeBaseName === undefined ? {} : { knowledgeBaseName: value.knowledgeBaseName }),
+    ...(value.chapter === undefined ? {} : { chapter: value.chapter }),
+    ...(value.section === undefined ? {} : { section: value.section }),
+    ...(value.sectionCode === undefined ? {} : { sectionCode: value.sectionCode }),
+    ...(value.pageStart === undefined ? {} : { pageStart: value.pageStart }),
+    ...(value.pageEnd === undefined ? {} : { pageEnd: value.pageEnd }),
+  }
+}
+
 function decodeSubject(value: unknown): LearningMaterialSubject {
   if (!record(value) || !exactKeys(value, ['subjectRef', 'name']) || !subjectRefPattern.test(string(value.subjectRef)) || !text(value.name)) invalid()
   return value as LearningMaterialSubject
@@ -278,4 +329,6 @@ function nullablePage(value: unknown): value is number | null { return value ===
 function optionalPage(value: unknown): value is number | undefined { return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) }
 function positiveIdentifier(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
 function revisionHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
+function boundedText(value: unknown, maximum: number, empty = false): value is string { return typeof value === 'string' && (empty || value.trim().length > 0) && Array.from(value).length <= maximum }
+function optionalBoundedText(value: unknown, maximum: number): value is string | undefined { return value === undefined || boundedText(value, maximum) }
 function invalid(): never { throw new Error('learning_materials_invalid_response') }
