@@ -15,6 +15,9 @@
         <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/notifications') }" @click="goTo('/parent/notifications')">
           <span class="nav-icon">🔔</span><span class="nav-label">通知中心</span>
         </a>
+        <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/collaboration-reminders') }" @click="goTo('/parent/collaboration-reminders')">
+          <span class="nav-icon">🤝</span><span class="nav-label">学习协作</span>
+        </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/parent/profile') }" @click="goTo('/parent/profile')">
           <span class="nav-icon">👤</span><span class="nav-label">个人中心</span>
         </a>
