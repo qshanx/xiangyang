@@ -39,6 +39,7 @@
             未来安排暂不可用。<el-button link type="primary" @click="loadFuture">重试</el-button>
           </div>
           <div v-else-if="futureOverview" class="future-summary">
+            <p v-if="todayTaskProgress">今天已完成 {{ todayTaskProgress.completed }} / {{ todayTaskProgress.planned }} 项学习任务。</p>
             <p v-if="futureOverview.overdue.pending > 0" class="overdue">
               有 {{ futureOverview.overdue.pending }} 项逾期安排需要关注
             </p>
@@ -96,12 +97,14 @@ import {
   getParentLearningCalendarFuture,
   getParentLearningCalendarFutureDay,
   getParentLearningCalendarFutureOverdue,
+  getParentLearningCalendar,
   getParentNotifications,
   getParentTaskSummaryChildren,
 } from '@/api/parent'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
 import LearningInsightCard from '@/components/LearningInsightCard.vue'
 import { createParentFutureCalendarResource } from '@/modules/parent-task-calendar-future'
+import { createParentTaskCalendarResource } from '@/modules/parent-task-calendar'
 import { createParentGuardianRelationResource, type ParentGuardianRelation } from '@/modules/parent-guardian-relations'
 import { createParentNotificationResource } from '@/modules/parent-notifications'
 import { createParentTaskSummaryChildrenResource } from '@/modules/parent-task-summary-children'
@@ -130,6 +133,11 @@ const futureCalendar = createParentFutureCalendarResource(
   { onAccessRevoked: () => childResource.clear() },
 )
 const futureOverview = computed(() => futureCalendar.overview.value)
+const taskCalendar = createParentTaskCalendarResource(
+  ({ learnerId, month, signal }) => getParentLearningCalendar(learnerId, month, signal),
+  ({ learnerId, localDate, calendarScope, cursor, signal }) => getParentLearningCalendarDay(learnerId, localDate, calendarScope, cursor, signal),
+)
+const todayTaskProgress = computed(() => taskCalendar.days.value.find(day => day.localDate === shanghaiLocalDate()) ?? null)
 const notificationResource = createParentNotificationResource((cursor, signal) => getParentNotifications(selectedChildId.value!, cursor, signal))
 const notificationState = computed(() => notificationResource.state.value)
 const relationResource = createParentGuardianRelationResource(signal => getParentGuardianRelations(signal))
@@ -149,6 +157,10 @@ function loadFuture() {
   futureCalendar.loadOverview(context())
 }
 
+function loadTodayTaskProgress() {
+  taskCalendar.loadMonth({ ...context(), month: shanghaiLocalDate().slice(0, 7) })
+}
+
 function refreshNotifications() {
   if (selectedChildId.value !== null) notificationResource.refresh()
 }
@@ -156,9 +168,11 @@ function refreshNotifications() {
 function refreshProjection() {
   notificationResource.abort()
   futureCalendar.clear()
+  taskCalendar.clear()
   insightResource.value = createInsightResource()
   if (auth.activeRole !== 'parent' || selectedChildId.value === null) return
   loadFuture()
+  loadTodayTaskProgress()
   refreshNotifications()
   insightResource.value.refresh()
 }
@@ -179,6 +193,11 @@ function openNotifications() {
 
 const formatDate = (value: string) => new Date(`${value}T00:00:00.000Z`).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric', timeZone: 'UTC' })
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
+const shanghaiLocalDate = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value
+  return `${value('year')}-${value('month')}-${value('day')}`
+}
 const relationLabel = (label: ParentGuardianRelation['relationshipLabel']) => ({ father: '父亲', mother: '母亲', guardian: '监护人', other: '其他关系' } as const)[label || 'guardian']
 
 watch([selectedChildId, () => auth.activeRole], ([, activeRole], [, previousActiveRole]) => {
@@ -191,7 +210,7 @@ watch([selectedChildId, () => auth.activeRole], ([, activeRole], [, previousActi
   refreshProjection()
 })
 onMounted(() => { childResource.refresh(); relationResource.refresh() })
-onUnmounted(() => { childResource.dispose(); notificationResource.dispose(); futureCalendar.dispose(); relationResource.dispose() })
+onUnmounted(() => { childResource.dispose(); notificationResource.dispose(); futureCalendar.dispose(); taskCalendar.dispose(); relationResource.dispose() })
 </script>
 
 <style scoped>

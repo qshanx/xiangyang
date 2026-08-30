@@ -8,6 +8,13 @@ const source = readFileSync(join(process.cwd(), 'prisma/seed-demo-three-role.ts'
 test('three-role demo seed is isolated and provides a student-ready math RAG source', () => {
   assert.match(source, /DEMO_DATABASE = 'xiangyang_demo_1900'/)
   assert.match(source, /DEMO_SEED_CONFIRM !== DEMO_CONFIRMATION/)
+  assert.match(source, /DEMO_PARENT_USERNAME = 'demo-parent-1900'/)
+  assert.match(source, /DEMO_PARENT_PASSWORD = 'DemoParent1900!'/)
+  assert.match(source, /PrismaGuardianRelationChanges/)
+  assert.match(source, /activateDemoGuardianRelation\(parent\.id, user\.id\)/)
+  assert.match(source, /action: 'request_guardian_binding'/)
+  assert.match(source, /action: 'confirm_guardian_binding'/)
+  assert.match(source, /relationshipLabel: DEMO_PARENT_RELATIONSHIP_LABEL/)
   assert.match(source, /prisma\.subject\.upsert/)
   assert.match(source, /code: 'math'/)
   assert.match(source, /name: '数学'/)
