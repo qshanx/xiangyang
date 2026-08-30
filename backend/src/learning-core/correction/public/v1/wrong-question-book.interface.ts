@@ -10,6 +10,12 @@ export type WrongQuestionLifecycleView = {
   lastOccurredAt: string
   title: string
   subject?: string
+  /** Safe prompt projection used only by the student's correction workspace. */
+  question: {
+    type: string
+    stem: string
+    options: Array<{ label: string; content: string }>
+  }
   action: 'submit_correction' | 'none'
 }
 

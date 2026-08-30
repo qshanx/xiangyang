@@ -10,6 +10,7 @@ import {
   StartLearningRoundDto,
   StartLearningRoundForLessonRefDto,
   StartLearningRoundForTaskRefDto,
+  StartLearningRoundForWrongQuestionRefDto,
   SubmitLearningRoundMicroAssessmentDto,
   SubmitLearningRoundCorrectionDto,
   SubmitLearningRoundVariantPracticeDto,
@@ -69,6 +70,20 @@ export class StudentLearningRoundController {
       return await this.learningUnit.read({
         view: 'learning_round_preview', actor: this.actor(req), context: learningCoreHttpContext(req),
         taskRef: this.requireCanonicalRef(taskRef, 'daily-task'),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  /** The ref is only navigation input; LearningUnit re-resolves ownership and source version. */
+  @Get('learning-wrong-questions/:wrongQuestionRef/learning-round-preview')
+  @Header('Cache-Control', 'private, no-store')
+  async previewForWrongQuestion(@Param('wrongQuestionRef') wrongQuestionRef: string, @Query() query: Record<string, unknown>, @Req() req: any) {
+    try {
+      this.assertCanonicalReadShape(query, req, ['knowledgePointRef'])
+      return await this.learningUnit.read({
+        view: 'learning_round_preview', actor: this.actor(req), context: learningCoreHttpContext(req),
+        wrongQuestionRef: this.requireCanonicalRef(wrongQuestionRef, 'wrong-question'),
+        ...(query.knowledgePointRef === undefined ? {} : { knowledgePointRef: this.requireCanonicalRef(query.knowledgePointRef, 'knowledge-point') }),
       })
     } catch (error) { throwLearningCoreHttpException(error) }
   }
@@ -204,6 +219,26 @@ export class StudentLearningRoundController {
             activeRoundRef: this.requireCanonicalRef(body.confirmSwitch.activeRoundRef, 'learning-round'),
             expectedRoundVersion: body.confirmSwitch.expectedRoundVersion,
           },
+        } : {}),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-wrong-questions/:wrongQuestionRef/learning-round')
+  @Header('Cache-Control', 'private, no-store')
+  async startForWrongQuestion(
+    @Param('wrongQuestionRef') wrongQuestionRef: string,
+    @Body() body: StartLearningRoundForWrongQuestionRefDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'start_learning_round', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req),
+        wrongQuestionRef: this.requireCanonicalRef(wrongQuestionRef, 'wrong-question'),
+        ...(body.knowledgePointRef === undefined ? {} : { knowledgePointRef: this.requireCanonicalRef(body.knowledgePointRef, 'knowledge-point') }),
+        expectedGoalVersion: body.expectedGoalVersion,
+        ...(body.confirmSwitch?.confirmed === true ? {
+          confirmSwitch: { code: 'confirm_switch' as const, activeRoundRef: this.requireCanonicalRef(body.confirmSwitch.activeRoundRef, 'learning-round'), expectedRoundVersion: body.confirmSwitch.expectedRoundVersion },
         } : {}),
       })
     } catch (error) { throwLearningCoreHttpException(error) }
@@ -440,7 +475,7 @@ export class StudentLearningRoundController {
     }
   }
 
-  private requireCanonicalRef(value: unknown, prefix: 'lesson' | 'knowledge-point' | 'learning-round' | 'daily-task'): string {
+  private requireCanonicalRef(value: unknown, prefix: 'lesson' | 'knowledge-point' | 'learning-round' | 'daily-task' | 'wrong-question'): string {
     if (typeof value !== 'string' || !new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)) {
       throw new LearningCoreError('invalid_command', '学习轮次引用格式错误')
     }

@@ -4,7 +4,7 @@ import { HttpException, ValidationPipe } from '@nestjs/common'
 import { AllExceptionsFilter } from '../src/common/filters/http-exception.filter'
 import { StudentLearningRoundController } from '../src/student/student-learning-round.controller'
 import { LearningCoreError, type LearningUnit } from '../src/learning-core/public/v1'
-import { StartLearningRoundForLessonRefDto, StartLearningRoundForTaskRefDto } from '../src/student/dto/learning-round.dto'
+import { StartLearningRoundForLessonRefDto, StartLearningRoundForTaskRefDto, StartLearningRoundForWrongQuestionRefDto } from '../src/student/dto/learning-round.dto'
 
 test('safe answer workspace only delegates opaque typed answers and rejects malformed unions', async () => {
   const calls: any[] = []
@@ -150,6 +150,26 @@ test('canonical task round endpoints pass only the stable task ref and never acc
   await assert.rejects(() => validation.transform(
     { expectedGoalVersion: goalVersion, lessonRef: 'lesson:10' },
     { type: 'body', metatype: StartLearningRoundForTaskRefDto },
+  ), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
+})
+
+test('wrong-question round endpoints pass only the stable wrong-question ref and an optional primary point', async () => {
+  const calls: any[] = []
+  const controller = new StudentLearningRoundController({
+    read: async (query: any) => { calls.push(query); return { view: query.view } },
+    execute: async (command: any) => { calls.push(command); return { roundRef: 'learning-round:6' } },
+  } as unknown as LearningUnit)
+  const goalVersion = 'e'.repeat(64)
+  await controller.previewForWrongQuestion('wrong-question:9', { knowledgePointRef: 'knowledge-point:7' }, request)
+  await controller.startForWrongQuestion('wrong-question:9', { knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: goalVersion }, request)
+  assert.equal(calls[0].wrongQuestionRef, 'wrong-question:9')
+  assert.equal(calls[0].knowledgePointRef, 'knowledge-point:7')
+  assert.equal(calls[1].wrongQuestionRef, 'wrong-question:9')
+  assert.equal(calls[1].knowledgePointRef, 'knowledge-point:7')
+  const validation = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })
+  await assert.rejects(() => validation.transform(
+    { expectedGoalVersion: goalVersion, lessonRef: 'lesson:10' },
+    { type: 'body', metatype: StartLearningRoundForWrongQuestionRefDto },
   ), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
 })
 

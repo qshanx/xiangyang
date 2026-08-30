@@ -290,7 +290,7 @@ flowchart LR
     PRIVATE --> LEGACYDB["WrongQuestion + Question + Subject"]
 ```
 
-`WrongQuestion` 只拥有 `pending|resolved`、CAS 版本、单调错误次数和 source fence；变式、复测及其阶段仍由 LearningUnit/Round/Intervention 拥有。`PrismaCorrectionAttemptProcessor` 先在既有短事务内提交 grader 判定、Review 和 Evidence；事务释放后以派生 business key、Review identity 和原 source/state fence 调 private lifecycle writer。writer 只写 canonical 状态、receipt 与 learner revision，不再创建第二 Review；同 key 重放先命中 receipt，来源/状态冲突失败关闭。它绝不接收答案或自行判题。根 `public/v1` 只暴露安全读取投影，且没有 writer token。canonical `/corrections` HTTP 仅以 source fence 委托 LearningUnit 的 round correction；答案、选项、解析、数字 ID 与内部 receipt hash 不跨出该边界。旧列表和数字订正路由仍在兼容窗，但其含答案的多表读取降为 Student 私有 compatibility reader。
+`WrongQuestion` 只拥有 `pending|resolved`、CAS 版本、单调错误次数和 source fence；变式、复测及其阶段仍由 LearningUnit/Round/Intervention 拥有。`PrismaCorrectionAttemptProcessor` 先在既有短事务内提交 grader 判定、Review 和 Evidence；事务释放后以派生 business key、Review identity 和原 source/state fence 调 private lifecycle writer。writer 只写 canonical 状态、receipt 与 learner revision，不再创建第二 Review；同 key 重放先命中 receipt，来源/状态冲突失败关闭。它绝不接收答案或自行判题。根 `public/v1` 只暴露学生本人订正所需的安全读取投影，且没有 writer token。`LearningRound` 只以 stable `wrongQuestionRef` 和 source fence 消费该投影，后续仍委托既有 Correction、Variant、LearningEvidence 和 Insight owner 写入。canonical `/corrections` HTTP 仅以 source fence 委托 LearningUnit 的 round correction；答案、解析、数字 ID 与内部 receipt hash 不跨出该边界。旧列表和数字订正路由仍在兼容窗，但其含答案的多表读取降为 Student 私有 compatibility reader。
 
 ### 初步掌握到稳定掌握
 

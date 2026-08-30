@@ -84,6 +84,23 @@ export class StartLearningRoundForTaskRefDto {
   confirmSwitch?: ConfirmLearningRoundSwitchRefDto
 }
 
+/** Wrong-question handoff only carries a server-verified primary knowledge point. */
+export class StartLearningRoundForWrongQuestionRefDto {
+  @IsOptional()
+  @IsString()
+  @Matches(/^knowledge-point:[1-9]\d*$/)
+  knowledgePointRef?: string
+
+  @IsString()
+  @Matches(SHA256)
+  expectedGoalVersion!: string
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ConfirmLearningRoundSwitchRefDto)
+  confirmSwitch?: ConfirmLearningRoundSwitchRefDto
+}
+
 export class ChangeLearningRoundDto {
   @Type(() => Number)
   @IsInt()

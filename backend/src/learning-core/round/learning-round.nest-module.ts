@@ -7,6 +7,8 @@ import { LEARNING_ROUND_CONTENT, type LearningRoundContentSupply } from '../cont
 import { LEARNING_ROUND_QUESTION_SELECTION_OWNER, type LearningRoundQuestionSelectionOwner } from '../content/implementation/learning-round-question-selection-owner'
 import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journey.nest-module'
 import { InterventionNestModule } from '../intervention/intervention.nest-module'
+import { WrongQuestionBookNestModule } from '../correction/wrong-question-book.nest-module'
+import { WRONG_QUESTION_BOOK, type WrongQuestionBook } from '../correction/public/v1'
 import { INTERVENTION_LEARNING_ROUND_TASK_SOURCE, type InterventionLearningRoundTaskSource } from '../intervention/implementation/task-learning-round-source'
 import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../journey/implementation/learner-course-goal-source'
 import { PrismaLearningRoundStore } from './adapters/prisma-learning-round-store'
@@ -14,7 +16,7 @@ import { LearningRoundHandler } from './implementation/learning-round-handler'
 import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant } from './implementation/learning-round-stream-participant'
 
 @Module({
-  imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule, InterventionNestModule],
+  imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule, InterventionNestModule, WrongQuestionBookNestModule],
   providers: [
     { provide: LEARNING_ROUND_STREAM_PARTICIPANT, useFactory: () => new PrismaLearningRoundStreamParticipant() },
     {
@@ -31,6 +33,7 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
         content: LearningRoundContentSupply,
         catalog: TeachingLearningRoundGoalCatalog,
         questions: LearningRoundQuestionSelectionOwner,
+        wrongQuestionBook: WrongQuestionBook,
       ) => new LearningRoundHandler({
         store,
         taskSource,
@@ -38,6 +41,7 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
         content,
         catalog,
         questions,
+        wrongQuestionBook,
         isEnabled: () => process.env.AI_LEARNING_ROUND_ENABLED === 'true',
       }),
       inject: [
@@ -47,6 +51,7 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
         LEARNING_ROUND_CONTENT,
         TEACHING_LEARNING_ROUND_GOAL_CATALOG,
         LEARNING_ROUND_QUESTION_SELECTION_OWNER,
+        WRONG_QUESTION_BOOK,
       ],
     },
   ],
