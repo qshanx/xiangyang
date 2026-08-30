@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decodeLearningAnswerWorkspace, workspaceAnswers } from '../src/modules/learning-answer-workspace.ts'
+import { decodeLearningAnswerWorkspace, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
 
 const option = (value) => `answer-option:${value.repeat(40)}`
 const blank = `answer-blank:${'d'.repeat(40)}`
@@ -23,6 +23,17 @@ test('答题工作台只把服务端固定 locator 转为类型化提交', () =>
     { ordinal: 2, inputKind: 'multiple_choice', optionRefs: [option('c'), option('d')] },
     { ordinal: 3, inputKind: 'fill_blank', values: [{ blankRef: blank, value: '填空回答' }] },
   ])
+})
+
+test('订正工作台复用同一 opaque answer union，不接收题目数字身份', () => {
+  const correction = {
+    ...response,
+    locator: { workspaceKind: 'correction', ownerRef: 'learning-round:7' }, workspaceKind: 'correction',
+    questions: [response.questions[0]], progress: { current: 1, total: 1 }, primaryAction: { type: 'submit_correction' },
+  }
+  const workspace = decodeLearningAnswerWorkspace(correction)
+  assert.deepEqual(workspaceAnswers(workspace, { 1: option('a') }), [{ ordinal: 1, inputKind: 'single_choice', optionRef: option('a') }])
+  assert.notEqual(workspaceSubmissionKey(workspace), workspaceSubmissionKey(decodeLearningAnswerWorkspace(response)))
 })
 
 test('答题工作台拒绝未知输入联合，绝不猜测题型', () => {

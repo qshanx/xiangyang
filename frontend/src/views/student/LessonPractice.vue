@@ -160,7 +160,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { ElMessage } from 'element-plus'
 import GrowthFeedback from '@/components/GrowthFeedback.vue'
-import { decodeLearningAnswerWorkspace, workspaceAnswers, type LearningAnswerWorkspace } from '@/modules/learning-answer-workspace'
+import { decodeLearningAnswerWorkspace, workspaceAnswers, workspaceSubmissionKey, type LearningAnswerWorkspace } from '@/modules/learning-answer-workspace'
 
 const route = useRoute()
 const router = useRouter()
@@ -201,6 +201,9 @@ const showFeedback = ref(false)
 const safeWorkspace = ref<LearningAnswerWorkspace | null>(null)
 const workspaceRoundRef = typeof route.query.roundRef === 'string' && /^learning-round:[1-9]\d*$/.test(route.query.roundRef)
   ? route.query.roundRef : null
+const workspaceKind = route.query.workspaceKind === 'correction' || route.query.workspaceKind === 'variant_practice'
+  ? route.query.workspaceKind
+  : 'micro_assessment'
 
 function typeLabel(q: any): string {
   if (q.type === 'multiple_choice') return '多选题'
@@ -295,10 +298,11 @@ async function submitAnswers() {
             ? (fillAnswers.value[question.ordinal] || '')
             : (answers.value[question.ordinal] || '')
       }
-      await request.post(`/student/learning-answer-workspaces/micro-assessment/${encodeURIComponent(workspaceRoundRef)}`, {
+      const endpointKind = workspaceKind === 'variant_practice' ? 'variant-practice' : workspaceKind
+      await request.post(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(workspaceRoundRef)}`, {
         expectedRoundVersion: safeWorkspace.value.ownerVersion,
         answers: workspaceAnswers(safeWorkspace.value, values),
-      }, { headers: { 'Idempotency-Key': `lesson-practice-${workspaceRoundRef}-${safeWorkspace.value.ownerVersion}` } })
+      }, { headers: { 'Idempotency-Key': workspaceSubmissionKey(safeWorkspace.value) } })
       submitted.value = true
       return
     }
@@ -347,7 +351,8 @@ async function loadPractice() {
   loading.value = true
   try {
     if (workspaceRoundRef) {
-      const response = await request.get(`/student/learning-answer-workspaces/micro-assessment/${encodeURIComponent(workspaceRoundRef)}`)
+      const endpointKind = workspaceKind === 'variant_practice' ? 'variant-practice' : workspaceKind
+      const response = await request.get(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(workspaceRoundRef)}`)
       const workspace = decodeLearningAnswerWorkspace(response.data || response)
       safeWorkspace.value = workspace
       questions.value = workspace.questions.map(question => ({
