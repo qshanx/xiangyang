@@ -7,6 +7,9 @@ ALTER TABLE "teacher_paper_batch_permits"
   ALTER COLUMN "unit_ref" DROP NOT NULL;
 
 ALTER TABLE "teacher_paper_batch_permits"
+  DROP CONSTRAINT "teacher_paper_batch_permits_scope_ck";
+
+ALTER TABLE "teacher_paper_batch_permits"
   ADD CONSTRAINT "teacher_paper_batch_permits_kind_ck"
     CHECK ("assessment_kind" IN ('micro_3', 'reviewed_whole_paper')),
   ADD CONSTRAINT "teacher_paper_batch_permits_scope_ck" CHECK (
