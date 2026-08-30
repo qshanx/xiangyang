@@ -87,21 +87,21 @@
               <fieldset class="round-question">
                 <legend>订正第 {{ roundState.round.correction.ordinal }} 题：{{ roundState.round.correction.stem }}</legend>
                 <label v-for="option in roundState.round.correction.options" :key="option.label" class="round-option">
-                  <input v-model="correctionAnswer" type="radio" :name="`round-correction-${roundState.round.roundVersion}`" :value="option.content" :disabled="roundState.status === 'loading'" />
+                  <input v-model="correctionAnswer" type="radio" :name="`round-correction-${roundState.round.roundVersion}`" :value="option.content" />
                   <span>{{ option.label }}. {{ option.content }}</span>
                 </label>
               </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitCorrection || roundState.status === 'loading'">提交订正</button>
+              <button type="submit" class="round-button primary" :disabled="!canSubmitCorrection">提交订正</button>
             </form>
             <form v-else-if="roundState.round.primaryAction.code === 'submit_variant_practice' && roundState.round.variantPractice" class="round-micro-assessment" @submit.prevent="submitLearningRoundVariantPractice">
               <fieldset class="round-question">
                 <legend>变式练习：{{ roundState.round.variantPractice.title }}</legend>
                 <label v-for="option in roundState.round.variantPractice.options" :key="option.label" class="round-option">
-                  <input v-model="variantPracticeAnswer" type="radio" :name="`round-variant-${roundState.round.roundVersion}`" :value="option.content" :disabled="roundState.status === 'loading'" />
+                  <input v-model="variantPracticeAnswer" type="radio" :name="`round-variant-${roundState.round.roundVersion}`" :value="option.content" />
                   <span>{{ option.label }}. {{ option.content }}</span>
                 </label>
               </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitVariantPractice || roundState.status === 'loading'">提交变式练习</button>
+              <button type="submit" class="round-button primary" :disabled="!canSubmitVariantPractice">提交变式练习</button>
             </form>
             <form v-else-if="roundState.round.primaryAction.code === 'explain_reasoning'" class="round-teachback" @submit.prevent="submitLearningRoundTeachback">
               <label class="round-target-label" for="round-teachback">请用自己的话解释本课要点</label>
@@ -469,6 +469,7 @@ async function startLearningRound(event?: Event) {
     await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion })
     return
   }
+  if (!lessonRef) return
   await learningRound.start({
     lessonRef,
     ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
@@ -545,6 +546,7 @@ async function confirmLearningRoundSwitch() {
     await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion, confirmSwitch: confirmation.action })
     return
   }
+  if (!lessonRef) return
   await learningRound.start({
     lessonRef,
     ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),

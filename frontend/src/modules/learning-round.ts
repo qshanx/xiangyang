@@ -355,7 +355,7 @@ function decodeSwitchConfirmation(value: unknown): LearningRoundSwitchConfirmati
   const action = asRecord(payload.action)
   if (action?.code !== 'confirm_switch'
     || action.activeRoundRef !== activeRound.roundRef
-    || !Number.isSafeInteger(action.expectedRoundVersion)
+    || typeof action.expectedRoundVersion !== 'number' || !Number.isSafeInteger(action.expectedRoundVersion)
     || action.expectedRoundVersion < 1
     || action.expectedRoundVersion !== activeRound.roundVersion) {
     throw new Error('learning_round_invalid_response')
@@ -383,7 +383,7 @@ function decodeRound(value: unknown): LearningRound {
   const correction = payload.correction === undefined ? undefined : decodeCorrection(payload.correction)
   const variantPractice = payload.variantPractice === undefined ? undefined : decodeVariantPractice(payload.variantPractice)
   if (!isRef(payload.roundRef, 'learning-round') || !isHash(payload.goalVersion)
-    || !Number.isSafeInteger(payload.roundVersion) || payload.roundVersion < 1
+    || typeof payload.roundVersion !== 'number' || !Number.isSafeInteger(payload.roundVersion) || payload.roundVersion < 1
     || expectedAction === null || primaryAction?.code !== expectedAction
     || (expectedAction === 'submit_micro_assessment' && !microAssessment)
     || (expectedAction === 'submit_correction' && !correction)
@@ -441,7 +441,7 @@ function decodeMicroAssessment(value: unknown): LearningRoundMicroAssessment {
 function decodeCorrection(value: unknown): LearningRoundCorrectionQuestion {
   const question = asRecord(value)
   if (!question || !exactKeys(question, ['ordinal', 'type', 'stem', 'options'])
-    || !Number.isSafeInteger(question.ordinal) || question.ordinal < 1
+    || typeof question.ordinal !== 'number' || !Number.isSafeInteger(question.ordinal) || question.ordinal < 1
     || !isText(question.type) || !isText(question.stem)) throw new Error('learning_round_invalid_response')
   return {
     ordinal: question.ordinal,
@@ -455,7 +455,7 @@ function decodeVariantPractice(value: unknown): LearningRoundVariantPracticeQues
   const question = asRecord(value)
   if (!question || !exactKeys(question, ['type', 'title', 'difficulty', 'options'])
     || !isText(question.type) || !isText(question.title)
-    || !Number.isSafeInteger(question.difficulty) || question.difficulty < 1) {
+    || typeof question.difficulty !== 'number' || !Number.isSafeInteger(question.difficulty) || question.difficulty < 1) {
     throw new Error('learning_round_invalid_response')
   }
   return {
@@ -504,9 +504,11 @@ function isFeatureDisabled(error: unknown): boolean {
 
 function decodeErrorRecoveryAction(error: unknown): LearningRoundRecoveryAction | null {
   const payload = responsePayload(error)
-  const code = typeof payload?.errorCode === 'string' ? payload.errorCode : payload?.code
+  const code = typeof payload?.errorCode === 'string'
+    ? payload.errorCode
+    : typeof payload?.code === 'string' ? payload.code : null
   const action = asRecord(asRecord(payload?.details)?.recoveryAction)
-  if (!['not_found', 'forbidden', 'invalid_state'].includes(code)
+  if (code === null || !['not_found', 'forbidden', 'invalid_state'].includes(code)
     || action?.code !== 'return_to_lesson'
     || !isRef(action.lessonRef, 'lesson')) return null
   return { code: 'return_to_lesson', lessonRef: action.lessonRef }
