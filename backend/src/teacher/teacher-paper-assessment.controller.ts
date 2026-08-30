@@ -8,13 +8,17 @@ import { paperAssessmentContentHash, paperAssessmentUploadOptions } from '../lea
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { PaperAssessmentReviewedSelectionDto } from '../learning-core/adapters/http/paper-assessment-reviewed-selection.dto'
 import { PaperAssessmentCandidateReviewDto } from '../learning-core/adapters/http/paper-assessment-candidate-review.dto'
+import { ReviewedWholePaperHandler } from '../learning-core/implementation/reviewed-whole-paper-handler'
 
 type NoStoreResponse = { setHeader(name: string, value: string): void }
 
 @ActiveRole('teacher')
 @Controller('teacher')
 export class TeacherPaperAssessmentController {
-  constructor(@Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit) {}
+  constructor(
+    @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
+    private readonly reviewedWholePaper: ReviewedWholePaperHandler,
+  ) {}
 
   /**
    * Compatibility intake remains live until LearningAsset can issue a teacher
@@ -34,6 +38,25 @@ export class TeacherPaperAssessmentController {
     try {
       this.requireTeacher(req)
       return await this.learningUnit.execute({ type: 'confirm_paper_assessment', actor: { actorId: `teacher:${req.user.id}`, role: 'teacher' }, context: learningCoreCommandHttpContext(req), attemptRef: `paper-assessment:${attemptId}`, responses: (body.answers || []).map(answer => ({ questionRef: `question:${answer.questionId}`, answer: answer.answer })) })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('whole-paper-assessments/:attemptRef/confirm')
+  async confirmWholePaper(
+    @Param('attemptRef') attemptRef: string,
+    @Body() body: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    try {
+      const result = await this.reviewedWholePaper.confirmPublication({
+        actor: this.teacherActor(req),
+        attemptRef: this.reviewedWholePaperAttemptRef(attemptRef),
+        ...this.reviewedWholePaperConfirmation(body),
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
@@ -100,5 +123,26 @@ export class TeacherPaperAssessmentController {
       throw new LearningCoreError('forbidden', '仅当前教师身份可代收或确认试卷')
     }
     return { actorId: `teacher:${req.user.id}`, role: 'teacher' }
+  }
+
+  private reviewedWholePaperAttemptRef(value: unknown): `reviewed-whole-paper:${string}` {
+    if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)) {
+      throw new LearningCoreError('invalid_command', '整卷批改引用无效')
+    }
+    return `reviewed-whole-paper:${value}`
+  }
+
+  private reviewedWholePaperConfirmation(body: unknown): { expectedAttemptVersion: number; expectedRevision: number } {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      throw new LearningCoreError('invalid_command', '整卷确认参数无效')
+    }
+    const value = body as Record<string, unknown>
+    const keys = Object.keys(value)
+    if (keys.length !== 2 || !keys.every(key => key === 'expectedAttemptVersion' || key === 'expectedRevision')
+      || typeof value.expectedAttemptVersion !== 'number' || !Number.isSafeInteger(value.expectedAttemptVersion) || value.expectedAttemptVersion < 1
+      || typeof value.expectedRevision !== 'number' || !Number.isSafeInteger(value.expectedRevision) || value.expectedRevision < 1) {
+      throw new LearningCoreError('invalid_command', '整卷确认参数无效')
+    }
+    return { expectedAttemptVersion: value.expectedAttemptVersion, expectedRevision: value.expectedRevision }
   }
 }
