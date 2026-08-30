@@ -328,6 +328,7 @@ export class StudentCourseJourneyController {
   private toLegacyLessonDetail(lesson: LearnerLessonDetail) {
     return {
       id: this.readRefId(lesson.lessonRef, 'lesson'),
+      lessonRef: lesson.lessonRef,
       title: lesson.title,
       content: lesson.content,
       durationMinutes: lesson.durationMinutes,

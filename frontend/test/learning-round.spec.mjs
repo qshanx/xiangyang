@@ -368,6 +368,7 @@ test('AI 学习教练只以 canonical lessonRef 接收轮次上下文，入口�
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   const layout = readFileSync(new URL('../src/layout/StudentLayout.vue', import.meta.url), 'utf8')
   const v2 = readFileSync(new URL('../src/views/student/AiTeacherV2.vue', import.meta.url), 'utf8')
+  const legacyLesson = readFileSync(new URL('../src/views/student/LessonView.vue', import.meta.url), 'utf8')
   assert.match(teacher, /route\.query\.lessonRef/)
   assert.doesNotMatch(teacher, /route\.query\.lessonId/)
   assert.doesNotMatch(teacher, /route\.query\.taskId/)
@@ -383,6 +384,9 @@ test('AI 学习教练只以 canonical lessonRef 接收轮次上下文，入口�
   assert.match(v2, /router\.push\(\{ name: 'StudentAiTeacher' \}\)/)
   assert.match(v2, /handleNewChat/)
   assert.match(v2, /deleteSession/)
+  assert.match(legacyLesson, /lesson\.lessonRef/)
+  assert.match(legacyLesson, /query: \{ lessonRef: lesson\.lessonRef \}/)
+  assert.doesNotMatch(legacyLesson, /query: \{ lessonId:/)
 })
 
 function tick() { return new Promise(resolve => setImmediate(resolve)) }

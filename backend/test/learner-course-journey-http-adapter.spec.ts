@@ -127,6 +127,7 @@ test('the student HTTP Adapter preserves course-list, course-detail and lesson-d
   })
   assert.deepEqual(lesson, {
     id: 21,
+    lessonRef: 'lesson:21',
     title: '有理数',
     content: '# 有理数',
     durationMinutes: 15,
