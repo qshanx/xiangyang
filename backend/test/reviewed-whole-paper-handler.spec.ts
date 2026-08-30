@@ -13,6 +13,11 @@ function aggregate(): ReviewedWholePaperAggregate {
 }
 
 const recognitionStore = {
+  readAttemptScope: async () => ({
+    attemptRef, privacyOwnerRef: 'teacher:1' as const, learnerRef: 'student:2' as const,
+    classRef: 'class:3' as const, courseRef: 'course:4' as const,
+    bindingRef: 'course-content-binding:11111111-1111-1111-1111-111111111111' as const, attemptVersion: 1,
+  }),
   beginRecognition: async () => aggregate(),
   completeRecognition: async () => ({ attempt: aggregate(), blocks: [], replayed: false }),
   failRecognition: async () => aggregate(),

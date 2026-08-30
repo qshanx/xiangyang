@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
 import { InMemoryLearningEvidence } from '../../evidence/adapters/in-memory-learning-evidence'
 import type { LearningEvidenceFact, LearningEvidenceWriter } from '../../evidence/public/v1'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPendingPublicationRecovery, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperAttemptScopeStore, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPendingPublicationRecovery, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
   createReviewedWholePaperPageBlocks,
@@ -44,7 +44,7 @@ export type InMemoryReviewedWholePaperSeed = {
 }
 
 /** Deterministic private adapter used only by focused owner tests. */
-export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore {
+export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore, ReviewedWholePaperAttemptScopeStore {
   private entries = new Map<string, Entry>()
   private tail: Promise<void> = Promise.resolve()
 
@@ -93,6 +93,21 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
       if (!entry || entry.attempt.privacyOwnerRef !== privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
       this.assertEntry(entry)
       return this.aggregate(entry)
+    })
+  }
+
+  async readAttemptScope({ attemptRef, privacyOwnerRef }: Parameters<ReviewedWholePaperAttemptScopeStore['readAttemptScope']>[0]) {
+    return this.serial(async () => {
+      const entry = this.requireOwned(attemptRef, privacyOwnerRef)
+      return this.clone({
+        attemptRef: entry.attempt.attemptRef,
+        privacyOwnerRef: entry.attempt.privacyOwnerRef,
+        learnerRef: entry.attempt.learnerRef,
+        classRef: entry.attempt.classRef,
+        courseRef: entry.attempt.courseRef,
+        bindingRef: entry.attempt.bindingRef,
+        attemptVersion: entry.attempt.attemptVersion,
+      })
     })
   }
 

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
 import type { LearningEvidenceFact, LearningEvidenceWriter } from '../../evidence/public/v1'
-import type { ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPendingPublicationRecovery, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult } from '../../implementation/reviewed-whole-paper-store'
+import type { ReviewedWholePaperAttemptScopeStore, ReviewedWholePaperStore, ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPendingPublicationRecovery, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
   createReviewedWholePaperPageBlocks,
@@ -38,7 +38,7 @@ type PrismaStore = Transaction & { $transaction<T>(work: (transaction: Transacti
 type TransactionalLearningEvidence = LearningEvidenceWriter & { inTransaction(transaction: unknown): LearningEvidenceWriter }
 
 /** Prisma implementation for the private #110 owner only. It exposes no rows or snapshots. */
-export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
+export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore, ReviewedWholePaperAttemptScopeStore {
   constructor(
     private readonly prisma: PrismaStore,
     private readonly evidence: TransactionalLearningEvidence,
@@ -75,6 +75,22 @@ export class PrismaReviewedWholePaperStore implements ReviewedWholePaperStore {
     return this.inAttemptTransaction(attemptRef, async (transaction, attempt) => {
       if (this.toAttempt(attempt).privacyOwnerRef !== privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
       return this.readAggregate(transaction, attempt)
+    })
+  }
+
+  async readAttemptScope({ attemptRef, privacyOwnerRef }: Parameters<ReviewedWholePaperAttemptScopeStore['readAttemptScope']>[0]) {
+    return this.inAttemptTransaction(attemptRef, async (_transaction, attempt) => {
+      const decoded = this.toAttempt(attempt)
+      if (decoded.privacyOwnerRef !== privacyOwnerRef) throw new LearningCoreError('not_found', '整卷批改不存在')
+      return {
+        attemptRef: decoded.attemptRef,
+        privacyOwnerRef: decoded.privacyOwnerRef,
+        learnerRef: decoded.learnerRef,
+        classRef: decoded.classRef,
+        courseRef: decoded.courseRef,
+        bindingRef: decoded.bindingRef,
+        attemptVersion: decoded.attemptVersion,
+      }
     })
   }
 
