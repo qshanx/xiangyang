@@ -6,6 +6,7 @@ import { throwLearningCoreHttpException } from '../src/common/learning-core-http
 import type { LearningProjection, LearningUnit } from '../src/learning-core/public/v1'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 import type { ReviewedWholePaperHandler } from '../src/learning-core/implementation/reviewed-whole-paper-handler'
+import type { ReviewedWholePaperAuthorizedReader } from '../src/learning-core/implementation/reviewed-whole-paper-authorized-reader'
 
 const request = { user: { id: 8, roles: ['student'] }, headers: { 'x-request-id': 'paper-http', 'idempotency-key': 'paper-http-key', 'x-correlation-id': 'paper-cycle' } }
 const preparation = { attemptRef: 'paper-assessment:11', learnerRef: 'student:8', unitRef: 'lesson:41', source: 'student_self_upload' as const, authorizationScope: 'self' as const, ocr: { status: 'failed' as const, candidates: [], confirmationRequired: true } }
@@ -62,7 +63,7 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
         : { attemptRef: 'paper-assessment:11' } as any
     },
     async *stream() {},
-  } as unknown as LearningUnit, { confirmPublication: async () => { throw new Error('unexpected whole-paper confirmation') } } as unknown as ReviewedWholePaperHandler, {} as LearningProjection)
+  } as unknown as LearningUnit, { confirmPublication: async () => { throw new Error('unexpected whole-paper confirmation') } } as unknown as ReviewedWholePaperHandler, {} as LearningProjection, {} as ReviewedWholePaperAuthorizedReader)
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
   assert.deepEqual(await controller.read(11, teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), projection)
@@ -120,6 +121,7 @@ test('teacher batch-result adapter validates a UUID ref and uses only the public
     { async *stream() {} } as unknown as LearningUnit,
     {} as ReviewedWholePaperHandler,
     { read: async query => { calls += 1; received = query; return projection } } as unknown as LearningProjection,
+    {} as ReviewedWholePaperAuthorizedReader,
   )
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
@@ -153,6 +155,7 @@ test('teacher whole-paper confirmation adapter only submits the trusted actor, o
     { async *stream() {} } as unknown as LearningUnit,
     { confirmPublication: async command => { calls += 1; received = command; return confirmation } } as unknown as ReviewedWholePaperHandler,
     {} as LearningProjection,
+    {} as ReviewedWholePaperAuthorizedReader,
   )
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
@@ -185,6 +188,46 @@ test('teacher whole-paper confirmation adapter only submits the trusted actor, o
     )
   }
   assert.equal(calls, 1)
+})
+
+test('teacher whole-paper draft adapter reads only the owner-authorized safe projection and rejects revoked access', async () => {
+  let received: any
+  let calls = 0
+  const projection = {
+    view: 'teacher_whole_paper_draft' as const,
+    attemptRef: 'reviewed-whole-paper:123e4567-e89b-12d3-a456-426614174000',
+    state: 'review_required' as const,
+    attemptVersion: 4,
+    activeRevision: 0,
+    pageBlocks: [{ blockRef: 'reviewed-whole-paper-block:abc', pageNumber: 1, text: '第 1 页待核对文本' }],
+    items: [],
+  }
+  const reader = {
+    readDraftProjection: async (query: unknown) => { calls += 1; received = query; return projection },
+  } as unknown as ReviewedWholePaperAuthorizedReader
+  const controller = new TeacherPaperAssessmentController(
+    { async *stream() {} } as unknown as LearningUnit,
+    {} as ReviewedWholePaperHandler,
+    {} as LearningProjection,
+    reader,
+  )
+  const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
+  const headers: Record<string, string> = {}
+  assert.deepEqual(await controller.readWholePaper('123e4567-e89b-12d3-a456-426614174000', teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), projection)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.deepEqual(received, {
+    actor: { actorId: 'teacher:7', role: 'teacher' },
+    attemptRef: 'reviewed-whole-paper:123e4567-e89b-12d3-a456-426614174000',
+    context: { requestId: 'paper-http', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt },
+  })
+  assert.equal(JSON.stringify(projection).match(/owner|learner|class|course|binding|asset|hash|ocrGeneration|snapshot/i), null)
+
+  ;(reader as any).readDraftProjection = async () => { calls += 1; throw new LearningCoreError('access_revoked', '整卷批改当前授权已失效') }
+  await assert.rejects(
+    () => controller.readWholePaper('123e4567-e89b-12d3-a456-426614174000', teacherRequest, { setHeader() {} }),
+    (error: any) => error?.getStatus?.() === 403 && error?.getResponse?.().code === 'access_revoked',
+  )
+  assert.equal(calls, 2)
 })
 
 test('student reviewed routes submit only opaque candidate suggestions and use private no-store responses', async () => {

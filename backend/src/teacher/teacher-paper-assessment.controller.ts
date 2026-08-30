@@ -9,6 +9,7 @@ import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { PaperAssessmentReviewedSelectionDto } from '../learning-core/adapters/http/paper-assessment-reviewed-selection.dto'
 import { PaperAssessmentCandidateReviewDto } from '../learning-core/adapters/http/paper-assessment-candidate-review.dto'
 import { ReviewedWholePaperHandler } from '../learning-core/implementation/reviewed-whole-paper-handler'
+import { ReviewedWholePaperAuthorizedReader } from '../learning-core/implementation/reviewed-whole-paper-authorized-reader'
 
 type NoStoreResponse = { setHeader(name: string, value: string): void }
 
@@ -19,6 +20,7 @@ export class TeacherPaperAssessmentController {
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
     private readonly reviewedWholePaper: ReviewedWholePaperHandler,
     @Inject(LEARNING_PROJECTION) private readonly learningProjection: LearningProjection,
+    private readonly reviewedWholePaperReader: ReviewedWholePaperAuthorizedReader,
   ) {}
 
   /**
@@ -55,6 +57,23 @@ export class TeacherPaperAssessmentController {
         attemptRef: this.reviewedWholePaperAttemptRef(attemptRef),
         ...this.reviewedWholePaperConfirmation(body),
         context: requiredLearningCoreCommandHttpContext(req),
+      })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Get('whole-paper-assessments/:attemptRef')
+  async readWholePaper(
+    @Param('attemptRef') attemptRef: string,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    try {
+      const result = await this.reviewedWholePaperReader.readDraftProjection({
+        actor: this.teacherActor(req),
+        attemptRef: this.reviewedWholePaperAttemptRef(attemptRef),
+        context: learningCoreHttpContext(req),
       })
       response.setHeader('Cache-Control', 'private, no-store')
       return result

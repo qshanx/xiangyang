@@ -713,6 +713,7 @@ interface LearningProjection {
 
 - #95 第一阶段新增教师专用 `LearningProjection.read({ view: 'teacher_paper_batch_result', actor, batchRef, context })`。私有 reader 必须先读取不含成员的 owner scope，再重验当前教师 class/lesson/binding 授权，成功后才读取完整 batch；成员级授权与聚合后授权仍再次重验。公开结果只返回 `batchRef/stateVersion/fixedItemCount` 和六个稳定 availability 计数；内部 `access_revoked` 仅以 `redactedItemCount` 对外命名。该投影绝不返回 learner、attempt、grant、asset、Evidence、题目、答案、OCR、评分、coverage 或任何原始 receipt，聚合字段白名单或守恒异常稳定失败关闭。当前没有 HTTP/前端出口，也不代表 #95 最终分析、共性错题或完整批改闭环已经交付。
 - #111 Phase-A 仅在 `PaperAssessmentBatch` 私有持久化/decoder 建立 sealed `micro_3 | reviewed_whole_paper`：旧行以 migration default `micro_3` 保持兼容；前者只允许 `unitRef + attemptRef`，后者只允许 `bindingRef + courseRef + wholePaperChildRef`，item kind 以父 batch 复合外键固定，两个 childRef 永不同时存在。它没有整卷 permit、OCR、上传、HTTP 或新的根 `public/v1` 用例；#95 对非 `micro_3` 必须在读取 child/outcome 前返回 `unsupported_assessment_kind`。
+- `GET /api/teacher/whole-paper-assessments/:attemptRef` 只接受小写 UUID attempt 路径和当前 `activeRole=teacher`；Controller 不读取 ORM、不组装草稿，而是调用 ReviewedWholePaper 的 owner-scoped 授权 reader。读前后均复验当前班级、学生、课程与 binding 范围，失权返回 `403 access_revoked`，不存在或非原 operator 返回 `404`，响应固定 `Cache-Control: private, no-store`。安全 draft projection 仅返回 `attemptRef/state/attemptVersion/activeRevision`、页面 `blockRef/pageNumber/text`、项目的公开计分/处置状态与当前 revision 汇总；不返回 owner、范围、asset、hash、OCR 原始 payload、题库 snapshot 或私有 revision。
 
 ### PeriodicLearningSummary 阶段总结
 
