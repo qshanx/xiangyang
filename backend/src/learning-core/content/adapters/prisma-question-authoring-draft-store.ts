@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash } from 'node:crypto'
-import type { CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
+import type { BindPublishedQuestionCommand, BoundPublishedQuestion, CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { QuestionContentAuthoringScopeCommand } from '../implementation/question-authoring-scope'
 import { PrismaQuestionAuthoringScopeGuard } from './prisma-question-authoring-scope-guard'
@@ -20,6 +20,7 @@ type QuestionAuthoringPrisma = {
     findMany(args: unknown): Promise<DraftQuestionRow[]>
     updateMany(args: unknown): Promise<{ count: number }>
   }
+  questionKnowledgePoint: { create(args: unknown): Promise<unknown> }
   questionReviewEvent: {
     findUnique(args: unknown): Promise<QuestionPublishReceipt | null>
     create(args: unknown): Promise<unknown>
@@ -105,6 +106,19 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       return await this.prisma.$transaction(tx => this.publishInTransaction(tx, input.command))
     } catch (error) {
       throw dependency(error, '教师题目发布暂不可用')
+    }
+  }
+
+  async bindPublished(input: { command: BindPublishedQuestionCommand }): Promise<BoundPublishedQuestion> {
+    try {
+      return await this.prisma.$transaction(tx => this.bindInTransaction(tx, input.command))
+    } catch (error) {
+      if (!uniqueConflict(error)) throw dependency(error, '教师题目关联课时暂不可用')
+      try {
+        return await this.prisma.$transaction(tx => this.bindInTransaction(tx, input.command))
+      } catch (retryError) {
+        throw dependency(retryError, '教师题目关联课时暂不可用')
+      }
     }
   }
 
@@ -341,6 +355,70 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     return { questionRef: command.questionRef, authoringState: 'published_unbound', contentVersion: command.expectedContentVersion, reviewVersion, contentHash }
   }
 
+  private async bindInTransaction(tx: QuestionAuthoringPrisma, command: BindPublishedQuestionCommand): Promise<BoundPublishedQuestion> {
+    const scope = await this.scopes.authorizePlacementScopeInTransaction(tx, command)
+    const { teacherId, courseId } = idsForScope(scope, command)
+    const questionId = readCanonicalNumericLearningRef(command.questionRef, 'question')
+    const lessonId = readCanonicalNumericLearningRef(command.lessonRef, 'lesson')
+    const knowledgePointId = readCanonicalNumericLearningRef(command.primaryKnowledgePointRef, 'knowledge-point')
+    if (questionId === null || lessonId === null || knowledgePointId === null) throw new LearningCoreError('invalid_command', '题目关联课时请求无效')
+    const commandHash = this.bindCommandHash(command)
+    const replay = await this.readBindReceipt(tx, scope.teacherRef, command, questionId, commandHash, courseId, teacherId)
+    if (replay) return replay
+
+    const pointer = await tx.question.findUnique({ where: { id: questionId }, select: { id: true, questionBankId: true } })
+    if (!pointer) throw new LearningCoreError('not_found', '题目不存在')
+    const bank = await tx.questionBank.findUnique({ where: { id: pointer.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('not_found', '题目不存在')
+    await this.lockBankAndQuestion(tx, bank.id, questionId)
+    const lockedReplay = await this.readBindReceipt(tx, scope.teacherRef, command, questionId, commandHash, courseId, teacherId)
+    if (lockedReplay) return lockedReplay
+
+    const current = await tx.question.findUnique({ where: { id: questionId }, select: questionForPublishSelect })
+    if (!current || current.questionBankId !== bank.id || current.createdById !== teacherId || current.origin !== 'manual') throw new LearningCoreError('not_found', '题目不存在')
+    if (current.authoringState !== 'published_unbound' || current.reviewStatus !== 'approved' || current.status !== 1
+      || current.placementVersion !== command.expectedPlacementVersion || current.chapterId !== null || current.knowledgePointId !== null
+      || current.knowledgePoints.length !== 0) throw new LearningCoreError('invalid_state', '题目关联状态已变化')
+
+    await tx.questionAuthoringDraftReceipt.create({ data: {
+      teacherRef: scope.teacherRef,
+      idempotencyKey: command.context.idempotencyKey,
+      commandHash,
+      questionId,
+    } })
+    const updated = await tx.question.updateMany({ where: {
+      id: questionId,
+      questionBankId: bank.id,
+      createdById: teacherId,
+      origin: 'manual',
+      authoringState: 'published_unbound',
+      placementVersion: command.expectedPlacementVersion,
+      status: 1,
+      reviewStatus: 'approved',
+      reviewVersion: current.reviewVersion,
+      chapterId: null,
+      knowledgePointId: null,
+    }, data: {
+      chapterId: lessonId,
+      knowledgePointId,
+      authoringState: 'published_ready',
+      placementVersion: { increment: 1 },
+    } })
+    if (updated.count !== 1) throw new LearningCoreError('invalid_state', '题目关联状态已变化')
+    await tx.questionKnowledgePoint.create({ data: { questionId, knowledgePointId } })
+    await tx.auditLog.create({ data: {
+      userId: teacherId,
+      auditType: 'question_authoring',
+      targetType: 'question',
+      targetId: questionId,
+      action: 'bind_published_question',
+      beforeValue: { authoringState: 'published_unbound', placementVersion: current.placementVersion },
+      afterValue: { authoringState: 'published_ready', placementVersion: command.expectedPlacementVersion + 1 },
+      isSuspicious: 0,
+    } })
+    return { questionRef: command.questionRef, authoringState: 'published_ready', contentVersion: current.contentVersion!, placementVersion: command.expectedPlacementVersion + 1 }
+  }
+
   private async lockBankAndQuestion(tx: QuestionAuthoringPrisma, bankId: number, questionId: number) {
     if (typeof tx.$queryRawUnsafe !== 'function') throw new LearningCoreError('dependency_unavailable', '题目发布锁暂不可用')
     await tx.$queryRawUnsafe('SELECT id FROM question_banks WHERE id = $1 FOR UPDATE', bankId)
@@ -367,6 +445,37 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       reviewVersion: receipt.reviewVersion,
       contentHash: receipt.contentHash,
     }
+  }
+
+  private async readBindReceipt(
+    tx: QuestionAuthoringPrisma,
+    teacherRef: string,
+    command: BindPublishedQuestionCommand,
+    questionId: number,
+    commandHash: string,
+    courseId: number,
+    teacherId: number,
+  ): Promise<BoundPublishedQuestion | undefined> {
+    const receipt = await tx.questionAuthoringDraftReceipt.findUnique({
+      where: { teacherRef_idempotencyKey: { teacherRef, idempotencyKey: command.context.idempotencyKey } },
+      select: { questionId: true, commandHash: true, question: { select: { questionBankId: true, createdById: true, origin: true } } },
+    })
+    if (!receipt) return undefined
+    if (receipt.commandHash !== commandHash) throw new LearningCoreError('idempotency_conflict', '题目关联幂等键与已有请求冲突')
+    if (receipt.questionId !== questionId || !receipt.question || receipt.question.createdById !== teacherId || receipt.question.origin !== 'manual') {
+      throw new LearningCoreError('invalid_state', '题目关联收据损坏')
+    }
+    const bank = await tx.questionBank.findUnique({ where: { id: receipt.question.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('invalid_state', '题目关联收据范围损坏')
+    const current = await tx.question.findUnique({ where: { id: questionId }, select: questionForPublishSelect })
+    if (!current || current.questionBankId !== bank.id || current.authoringState !== 'published_ready'
+      || current.chapterId !== readCanonicalNumericLearningRef(command.lessonRef, 'lesson')
+      || current.knowledgePointId !== readCanonicalNumericLearningRef(command.primaryKnowledgePointRef, 'knowledge-point')
+      || current.placementVersion !== command.expectedPlacementVersion + 1 || current.knowledgePoints.length !== 1
+      || current.knowledgePoints[0].knowledgePointId !== current.knowledgePointId || current.contentVersion === null) {
+      throw new LearningCoreError('invalid_state', '题目关联收据状态损坏')
+    }
+    return { questionRef: command.questionRef, authoringState: 'published_ready', contentVersion: current.contentVersion, placementVersion: current.placementVersion }
   }
 
   private async readDraftReceipt(
@@ -441,6 +550,15 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       type: 'publish_draft', actorRef: command.actor.actorId, classRef: command.classRef,
       bindingRef: command.bindingRef, courseRef: command.courseRef,
       questionRef: command.questionRef, expectedContentVersion: command.expectedContentVersion,
+    })
+  }
+
+  private bindCommandHash(command: BindPublishedQuestionCommand) {
+    return this.hash({
+      type: 'bind_published_question', actorRef: command.actor.actorId, classRef: command.classRef,
+      bindingRef: command.bindingRef, courseRef: command.courseRef, questionRef: command.questionRef,
+      lessonRef: command.lessonRef, primaryKnowledgePointRef: command.primaryKnowledgePointRef,
+      expectedPlacementVersion: command.expectedPlacementVersion,
     })
   }
 

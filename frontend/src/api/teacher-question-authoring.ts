@@ -48,6 +48,17 @@ export function publishTeacherQuestionDraft(questionId: number, scope: TeacherQu
   }).then(response => response.data)
 }
 
+export function bindTeacherPublishedQuestion(questionId: number, scope: TeacherQuestionScope & { lessonId: number }, primaryKnowledgePointId: number, expectedPlacementVersion: number, idempotencyKey: string, signal?: AbortSignal) {
+  return request.post<unknown, { data: unknown }>(`/teacher/questions/${questionId}/bind`, {
+    classId: scope.classId,
+    courseId: scope.courseId,
+    bindingId: scope.bindingId,
+    lessonId: scope.lessonId,
+    primaryKnowledgePointId,
+    expectedPlacementVersion,
+  }, { headers: commandHeaders(idempotencyKey), signal }).then(response => response.data)
+}
+
 function commandHeaders(idempotencyKey: string) {
   return { 'Idempotency-Key': idempotencyKey, 'X-Request-Id': idempotencyKey, 'X-Correlation-Id': idempotencyKey }
 }

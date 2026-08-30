@@ -123,6 +123,32 @@ test('teacher question publish rejects injected fields, malformed ids, inactive 
   assert.equal(calls, 0)
 })
 
+test('teacher question bind accepts only a canonical placement command and keeps the adapter thin', async () => {
+  let input: any
+  const response = { headers: new Map<string, string>(), setHeader(name: string, value: string) { this.headers.set(name, value) } }
+  const target = new TeacherQuestionAuthoringController({
+    bindPublished: async value => { input = value; return { questionRef: 'question:9', authoringState: 'published_ready', contentVersion: 1, placementVersion: 1 } },
+  } as never)
+  const bindBody = { classId: 2, courseId: 3, bindingId: '11111111-1111-4111-8111-111111111111', lessonId: 8, primaryKnowledgePointId: 13, expectedPlacementVersion: 0 }
+  const result = await target.bind('9', bindBody, {}, { ...request, headers: { ...request.headers, 'idempotency-key': 'bind-9-v1' } }, response)
+  assert.deepEqual(input, {
+    actor: { actorId: 'teacher:7', role: 'teacher' }, questionRef: 'question:9', classRef: 'class:2', courseRef: 'course:3',
+    bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', lessonRef: 'lesson:8', primaryKnowledgePointRef: 'knowledge-point:13', expectedPlacementVersion: 0,
+    context: { idempotencyKey: 'bind-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: input.context.occurredAt },
+  })
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store')
+  assert.equal((result as any).authoringState, 'published_ready')
+  for (const [payload, query, req] of [
+    [{ ...bindBody, primaryKnowledgePointId: 0 }, {}, request],
+    [{ ...bindBody, expectedPlacementVersion: -1 }, {}, request],
+    [{ ...bindBody, ownerId: 7 }, {}, request],
+    [bindBody, { state: 'published' }, request],
+    [bindBody, {}, { ...request, user: { id: 7, activeRole: 'student' } }],
+  ] as const) {
+    await assert.rejects(() => target.bind('9', payload, query, req, { setHeader() {} }), error => error instanceof HttpException && error.getStatus() >= 400 && error.getStatus() < 500)
+  }
+})
+
 test('teacher question list derives the trusted actor, strictly decodes scope hints, and returns only the owner projection', async () => {
   let received: any
   let calls = 0
