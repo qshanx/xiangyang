@@ -21,6 +21,7 @@ import { TutorQualityFeedbackNestModule } from './tutor-quality/tutor-quality-fe
 import { ReviewedWholePaperNestModule } from './reviewed-whole-paper.nest-module'
 import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-module'
 import { PaperAssessmentBatchIntakeNestModule } from './paper-assessment-batch-intake.nest-module'
+import { PaperAssessmentBatchResultNestModule } from './paper-assessment-batch-result.nest-module'
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { PaperAssessmentBatchIntakeNestModule } from './paper-assessment-batch-i
     ReviewedWholePaperNestModule,
     PaperAssessmentBatchNestModule,
     PaperAssessmentBatchIntakeNestModule,
+    PaperAssessmentBatchResultNestModule,
   ],
   exports: [
     LearningAccessNestModule,
