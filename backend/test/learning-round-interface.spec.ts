@@ -9,6 +9,7 @@ import {
   type LearningRoundLessonSource,
 } from '../src/learning-core/round/implementation/learning-round-handler'
 import type { InterventionLearningRoundTaskSource } from '../src/learning-core/intervention/implementation/task-learning-round-source'
+import type { LearningRoundQuestionSelectionOwner } from '../src/learning-core/content/implementation/learning-round-question-selection-owner'
 
 const context = (key: string) => ({
   requestId: `request-${key}`,
@@ -69,6 +70,26 @@ function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' 
       }
     },
   }
+  const questions: LearningRoundQuestionSelectionOwner = {
+    async selectForLearningRound() {
+      return {
+        selectionRef: `learning-round-selection:${'a'.repeat(40)}`,
+        items: [1, 2, 3].map(ordinal => ({
+          questionRef: `question:${ordinal}`,
+          snapshotRef: `question-snapshot:${ordinal}`,
+          snapshotHash: 'b'.repeat(64),
+          chapterRef: 'chapter:1',
+          primaryKnowledgePointRef: 'knowledge-point:7',
+          sourceLabel: '学习轮次测试题',
+          type: 'single_choice',
+          difficulty: 1 as const,
+          stem: `测试题 ${ordinal}`,
+          options: [{ label: 'A', content: '正确选项' }],
+        })),
+        gradingSnapshot: [1, 2, 3].map(ordinal => ({ questionRef: `question:${ordinal}`, correctAnswer: 'A' })),
+      }
+    },
+  }
   const store = new InMemoryLearningRoundStore()
   return {
     store,
@@ -86,6 +107,7 @@ function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' 
       lessonSource: source,
       content,
       catalog,
+      questions,
       ...(options.taskSource ? { taskSource: options.taskSource } : {}),
       isEnabled: () => options.enabled !== false,
     }),
@@ -156,7 +178,7 @@ test('a self-lesson round previews without writing, starts explicitly, pauses, r
   }))
   assert.equal(started.state, 'active')
   assert.equal(started.phase, 'explanation')
-  assert.equal(started.primaryAction.code, 'pause_learning')
+  assert.equal(started.primaryAction.code, 'continue_explanation')
   const writesAfterStart = store.writeCount
   assert.equal(writesAfterStart, 2, 'start persists its round and command receipt')
 
