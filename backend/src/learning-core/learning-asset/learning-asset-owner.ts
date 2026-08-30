@@ -13,6 +13,8 @@ export type AssetReceipt = { assetRef: string, expiresAt: string, replayed: bool
 export type TrustedAssetDescriptor = { assetRef: string, displayName: string, detectedMime: string, sizeBytes: number, sha256: string }
 export type UsageRevocationCapability = { readonly token: symbol }
 export type PaperIntakeOcrCapability = { readonly token: symbol }
+/** Opaque, single-read capability for a reviewed whole-paper OCR adapter. */
+export type ReviewedWholePaperOcrCapability = { readonly token: symbol }
 export type ReviewedWholePaperIntakeAdmission = { assetRef: string, replayed: boolean }
 export type ReviewedWholePaperIntakeCommandContext = { requestId: string, correlationId: string, occurredAt: string }
 
@@ -37,6 +39,9 @@ const retention = (now: Date, days: number) => new Date(now.getTime() + days * 8
 export class LearningAssetOwner implements PaperIntakeAssetOwner {
   private readonly capabilities = new WeakMap<object, { scope: Scope, ownerId: number, usageRefs: string[], reason: string }>()
   private readonly paperReadCapabilities = new WeakMap<object, { ownerId: number, assetRef: string, usageRef: string }>()
+  private readonly reviewedWholePaperReadCapabilities = new WeakMap<object, {
+    teacherRef: string, ownerId: number, assetRef: string, expectedContentHash: string, usageRef: string
+  }>()
   constructor(private readonly store: PrismaLearningAssetStore, private readonly blobs: PrivateLearningAssetBlobStore, private readonly ingress: PrivateLearningAssetIngress, private readonly now: () => Date = () => new Date()) {}
 
   async withOwnerTransaction<T>(callback: (scope: LearningAssetPrivateTransactionScope) => Promise<T>): Promise<T> {
@@ -187,6 +192,58 @@ export class LearningAssetOwner implements PaperIntakeAssetOwner {
     return this.withOwnerTransaction(async scope => {
       const capability = await this.authorizeUsageRevocation(scope, { actor, usageRefs: [usageRef], reason: input.reason })
       return this.revokeUsage(scope, { capability })
+    })
+  }
+  /**
+   * Binds an already-admitted asset to one trusted teacher/learner/attempt OCR
+   * read. It never stages, reclaims, or substitutes an asset during a retry.
+   */
+  async claimReviewedWholePaperIntakeForOcr(input: {
+    actor: TrustedTeacherActor
+    learnerRef: string
+    attemptRef: string
+    assetRef: string
+    expectedContentHash: string
+    context: ReviewedWholePaperIntakeCommandContext
+  }): Promise<ReviewedWholePaperOcrCapability> {
+    const teacherRef = parseTeacher(input.actor)
+    const ownerId = parseOwner({ role: 'student', actorId: input.learnerRef })
+    const usageRef = this.reviewedWholePaperUsageRef(input.attemptRef)
+    if (!/^[a-f0-9]{64}$/.test(input.expectedContentHash) || !this.trace(input.context)) throw new Error('learning_asset_invalid_command')
+    return this.withOwnerTransaction(async scope => {
+      await scope.tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `reviewed-whole-paper-intake:${usageRef}`)
+      await this.store.requireStudent(scope.tx, ownerId)
+      const usage = await scope.tx.learningAssetUsage.findFirst({ where: { usageRef, ownerId, status: 'active' } })
+      const asset = usage && await scope.tx.learningAsset.findFirst({
+        where: { id: usage.assetId, ownerId, publicRef: input.assetRef, purpose: 'paper_intake', status: 'claimed', sha256: input.expectedContentHash },
+      })
+      if (!asset || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
+      const capability: ReviewedWholePaperOcrCapability = { token: Symbol('reviewed-whole-paper-ocr') }
+      this.reviewedWholePaperReadCapabilities.set(capability, {
+        teacherRef, ownerId, assetRef: input.assetRef, expectedContentHash: input.expectedContentHash, usageRef,
+      })
+      return capability
+    })
+  }
+  /** Only a trusted OCR adapter receives bytes; the capability is consumed before every read. */
+  async readReviewedWholePaperIntakeOnce(input: {
+    capability: ReviewedWholePaperOcrCapability
+  }): Promise<{ displayName: string, mimeType: string, bytes: Buffer }> {
+    const capability = this.reviewedWholePaperReadCapabilities.get(input.capability)
+    if (!capability) throw new Error('learning_asset_capability_invalid')
+    this.reviewedWholePaperReadCapabilities.delete(input.capability)
+    return this.withOwnerTransaction(async scope => {
+      const asset = await scope.tx.learningAsset.findFirst({
+        where: {
+          publicRef: capability.assetRef, ownerId: capability.ownerId, purpose: 'paper_intake', status: 'claimed',
+          sha256: capability.expectedContentHash,
+        },
+      })
+      const usage = asset && await scope.tx.learningAssetUsage.findFirst({
+        where: { assetId: asset.id, ownerId: capability.ownerId, usageRef: capability.usageRef, status: 'active' },
+      })
+      if (!asset || !usage || asset.expiresAt <= this.now() || !await this.blobs.exists(asset.privateObjectKey)) throw new Error('learning_asset_not_found')
+      return { displayName: asset.originalName, mimeType: asset.detectedMime, bytes: await this.blobs.read(asset.privateObjectKey) }
     })
   }
   async readStaged(scopeValue: LearningAssetPrivateTransactionScope, input: { actor: TrustedStudentActor, assetRef: string }): Promise<TrustedAssetDescriptor> {
