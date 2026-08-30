@@ -24,7 +24,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let message = '服务器内部错误'
     let errors: any = undefined
     let errorCode: string | undefined
-    let recoveryAction: { code: 'return_to_lesson'; lessonRef: string } | undefined
+    let recoveryAction: { code: 'return_to_lesson'; lessonRef: string } | { code: 'return_to_wrong_book' } | undefined
 
     if (exception instanceof HttpException) {
       status = exception.getStatus()
@@ -42,6 +42,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
           && typeof action.lessonRef === 'string'
           && /^lesson:[1-9]\d*$/.test(action.lessonRef)) {
           recoveryAction = { code: 'return_to_lesson', lessonRef: action.lessonRef }
+        } else if (action?.code === 'return_to_wrong_book') {
+          recoveryAction = { code: 'return_to_wrong_book' }
         }
       }
     }

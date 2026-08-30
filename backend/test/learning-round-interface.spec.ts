@@ -296,6 +296,88 @@ test('round feature is closed by default before every owner or store call', asyn
   assert.equal(fixture.store.writeCount, 0)
 })
 
+test('a wrong question enters correction through its existing owner, then rebinds to a fresh knowledge-point micro assessment', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  let lifecycle: any = {
+    wrongQuestionRef: 'wrong-question:9', questionRef: 'question:9', contentRefs: ['lesson:10', 'question:9'],
+    knowledgePointRefs: ['knowledge-point:7'], status: 'pending' as const, stateVersion: 1,
+    sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-28T00:00:00.000Z',
+    title: '原错题', question: { type: 'single_choice', stem: '原错题', options: [{ label: 'A', content: '选项 A' }, { label: 'B', content: '选项 B' }] }, action: 'submit_correction' as const,
+  }
+  ;(fixture.handler as any).dependencies.wrongQuestionBook = { readLifecycle: async () => ({ ...lifecycle, question: { ...lifecycle.question, options: lifecycle.question.options.map((option: { label: string; content: string }) => ({ ...option })) } }) }
+
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('wrong-preview'), wrongQuestionRef: lifecycle.wrongQuestionRef })
+  const started = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('wrong-start'), wrongQuestionRef: lifecycle.wrongQuestionRef,
+    expectedGoalVersion: preview.goalVersion,
+  }))
+  assert.equal(started.target.source, 'wrong_question')
+  assert.equal(started.phase, 'correction')
+  assert.equal(started.correction?.stem, '原错题')
+
+  const command = { type: 'submit_learning_round_correction' as const, actor, context: context('wrong-correction'), roundRef: started.roundRef, expectedRoundVersion: started.roundVersion, answer: 'A' }
+  await fixture.handler.prepareCorrection(command)
+  lifecycle = { ...lifecycle, status: 'resolved' as const, stateVersion: 2, sourceVersion: 'b'.repeat(64), action: 'none' as const }
+  await fixture.handler.completeCorrection(command, {
+    unitId: 'wrong-question:9', correlationId: command.context.correlationId, stateVersion: 2, state: 'checking',
+    correction: { wrongQuestionRef: 'wrong-question:9', questionRef: 'question:9', correct: true, correctAnswer: 'A', analysis: null, wrongCount: 0, resolved: true },
+    evidenceRefs: ['learning-evidence:1'], effectRef: 'learning-evidence:1',
+    beforeSourceRevision: 'a'.repeat(64), afterSourceRevision: 'b'.repeat(64), nextAction: 'repeat_micro_assessment',
+  })
+  const current = await fixture.handler.read({ view: 'learning_round', actor, context: context('wrong-current'), roundRef: started.roundRef })
+  assert.equal(current.round?.phase, 'micro_assessment')
+  assert.deepEqual(current.round?.microAssessment?.questions.map(item => item.ordinal), [1, 2, 3])
+  assert.notEqual(current.round?.microAssessment?.questions[0].stem, '原错题')
+})
+
+test('a wrong question without a formal knowledge point is correction-only, and its resolved source cannot start a new round', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  let selections = 0
+  const select = (fixture.handler as any).dependencies.questions.selectForLearningRound
+  ;(fixture.handler as any).dependencies.questions.selectForLearningRound = async (...args: unknown[]) => {
+    selections += 1
+    return select(...args)
+  }
+  let lifecycle: any = {
+    wrongQuestionRef: 'wrong-question:12', questionRef: 'question:12', contentRefs: ['lesson:10', 'question:12'], knowledgePointRefs: [],
+    status: 'pending' as const, stateVersion: 1, sourceVersion: 'c'.repeat(64), errorOccurrenceCount: 1,
+    lastOccurredAt: '2026-08-28T00:00:00.000Z', title: '没有正式知识点的错题',
+    question: { type: 'single_choice', stem: '没有正式知识点的错题', options: [{ label: 'A', content: '选项 A' }] }, action: 'submit_correction' as const,
+  }
+  ;(fixture.handler as any).dependencies.wrongQuestionBook = { readLifecycle: async () => lifecycle }
+
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('zero-kp-preview'), wrongQuestionRef: lifecycle.wrongQuestionRef })
+  assert.equal(preview.target.kind, 'wrong_question_correction')
+  const started = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('zero-kp-start'), wrongQuestionRef: lifecycle.wrongQuestionRef,
+    expectedGoalVersion: preview.goalVersion,
+  }))
+  assert.equal(started.phase, 'correction')
+  assert.equal(started.microAssessment?.questions.length, 1)
+  assert.equal(selections, 0)
+
+  const command = { type: 'submit_learning_round_correction' as const, actor, context: context('zero-kp-correction'), roundRef: started.roundRef, expectedRoundVersion: started.roundVersion, answer: 'A' }
+  await fixture.handler.prepareCorrection(command)
+  lifecycle = { ...lifecycle, status: 'resolved' as const, stateVersion: 2, sourceVersion: 'd'.repeat(64), action: 'none' as const }
+  await fixture.handler.completeCorrection(command, {
+    unitId: lifecycle.wrongQuestionRef, correlationId: command.context.correlationId, stateVersion: 2, state: 'checking',
+    correction: { wrongQuestionRef: lifecycle.wrongQuestionRef, questionRef: lifecycle.questionRef, correct: true, correctAnswer: 'A', analysis: null, wrongCount: 0, resolved: true },
+    evidenceRefs: ['learning-evidence:12'], effectRef: 'learning-evidence:12', beforeSourceRevision: 'c'.repeat(64), afterSourceRevision: 'd'.repeat(64), nextAction: 'none',
+  })
+  const completed = await fixture.handler.read({ view: 'learning_round', actor, context: context('zero-kp-current'), roundRef: started.roundRef })
+  assert.equal(completed.round?.phase, 'completed')
+  assert.equal(selections, 0)
+
+  const writesBeforeResolvedPreview = fixture.store.writeCount
+  await assert.rejects(
+    fixture.handler.read({ view: 'learning_round_preview', actor, context: context('zero-kp-resolved-preview'), wrongQuestionRef: lifecycle.wrongQuestionRef }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_state' && (error.details as any).recoveryAction?.code === 'return_to_wrong_book',
+  )
+  assert.equal(fixture.store.writeCount, writesBeforeResolvedPreview)
+})
+
 test('a self-lesson round previews without writing, starts explicitly, pauses, resumes, and replays exactly', async () => {
   const { handler, store } = createHandler()
   const preview = await handler.read({

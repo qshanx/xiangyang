@@ -2557,8 +2557,9 @@ model StudentPlanChoice {
 model LearningRound {
   id                  Int      @id @default(autoincrement())
   learnerId           Int      @map("learner_id")
-  source              String   @db.VarChar(30) // self_lesson / teacher_task / spaced_retest_task
+  source              String   @db.VarChar(30) // self_lesson / teacher_task / spaced_retest_task / wrong_question
   taskRef             String?  @map("task_ref") @db.VarChar(80)
+  wrongQuestionRef    String?  @map("wrong_question_ref") @db.VarChar(80)
   sourceRevision      String?  @map("source_revision") @db.VarChar(64)
   cycleRef            String?  @map("cycle_ref") @db.VarChar(80)
   taskEffectReceipt   Json?    @map("task_effect_receipt")
@@ -2583,6 +2584,7 @@ model LearningRound {
   streamAttempts      LearningRoundStreamAttempt[]
 
   @@unique([learnerId, taskRef], map: "learning_rounds_learner_id_task_ref_key")
+  @@index([learnerId, wrongQuestionRef], map: "learning_rounds_learner_id_wrong_question_ref_idx")
   @@index([learnerId, source, lessonId, knowledgePointId])
   @@index([learnerId, state])
   @@map("learning_rounds")

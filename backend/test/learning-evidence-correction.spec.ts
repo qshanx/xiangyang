@@ -120,7 +120,7 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
   const lifecycleCalls: Array<{ input: any; options?: { replayReceipt: true } }> = []
   const lifecycle: WrongQuestionLifecycleWriter = {
-    read: async () => ({ wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12'], status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-23T10:00:00.000Z', title: '私有', action: 'submit_correction' }),
+    read: async () => ({ wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12'], status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-23T10:00:00.000Z', title: '私有', question: { type: 'single_choice', stem: '私有', options: [] }, action: 'submit_correction' }),
     recordOccurrence: async () => assert.fail('correction must not record a second occurrence'),
     recordCorrection: async (input, options) => {
       assert.equal(insideTransaction, false)

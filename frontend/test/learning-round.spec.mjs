@@ -6,7 +6,7 @@ import { isExplicitLearningRoundSurface } from '../src/config/learning-round-rel
 import { parseStudentAiEntryMode } from '../src/config/student-ai-entry-mode.ts'
 
 const target = {
-  contract: 'goal-contract.v1', source: 'self_lesson', lessonRef: 'lesson:21', courseRef: 'course:3',
+  contract: 'goal-contract.v1', kind: 'knowledge_point', source: 'self_lesson', lessonRef: 'lesson:21', courseRef: 'course:3',
   lessonTitle: '分数的意义', knowledgePointRef: 'knowledge-point:7', knowledgePointTitle: '分数表示的意义',
   contentRefs: ['knowledge-base:4'], completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
 }
@@ -78,7 +78,7 @@ test('教师任务和到期复测共用 task source，即使与当前课时目�
   assert.equal(typeof calls[2][2], 'string')
   assert.equal(resource.state.value.round?.target.source, 'teacher_task')
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
-  assert.match(teacher, /roundTaskRef\.value && !suggestedGoalCandidate\.value\) return true/)
+  assert.match(teacher, /\(roundTaskRef\.value \|\| roundWrongQuestionRef\.value\) && !suggestedGoalCandidate\.value\) return true/)
   resource.dispose()
 })
 
@@ -342,7 +342,7 @@ test('AI 教练页从课时投影进入，并提供可访问的轮次控制而�
   assert.match(teacher, /trigger\?\.isConnected/)
   assert.match(teacher, /learningRoundPanel\.value\?\.focus\(\)/)
   assert.match(teacher, /学习路线：/)
-  assert.match(teacher, /返回课时/)
+  assert.match(teacher, /返回错题本或课时/)
   assert.match(teacher, /开始学习/)
   assert.match(teacher, /@media \(max-width: 768px\)[\s\S]*\.ai-teacher-layout \{ flex-direction: column; overflow: visible; \}/)
   assert.match(teacher, /@media \(max-width: 768px\)[\s\S]*\.conversation-sidebar \{ width: 100%; max-height: 160px; \}/)

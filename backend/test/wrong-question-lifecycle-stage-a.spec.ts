@@ -29,7 +29,7 @@ test('Related to #78: lifecycle source fence follows the approved question and f
     createdAt: new Date('2026-08-30T00:00:00.000Z'),
     question: {
       id: 2, chapterId: 41, reviewStatus: 'approved', reviewVersion: 3, contentHash: 'c'.repeat(64),
-      knowledgePointId: 12, knowledgePoints: [{ knowledgePointId: 13 }], title: '新题', subject: null,
+      knowledgePointId: 12, knowledgePoints: [{ knowledgePointId: 13 }], title: '新题', type: 'single_choice', options: [], subject: null,
     },
   }
   const processor = new PrismaWrongQuestionLifecycleProcessor({
@@ -57,7 +57,7 @@ test('lifecycle receipt rejects a reused idempotency key when its source or stat
     id: 9, userId: 8, wrongCount: 1, correctionStatus: 'pending', stateVersion: 1,
     errorOccurrenceCount: 1, lastOccurredAt: new Date('2026-08-30T00:00:00.000Z'), resolvedAt: null,
     sourceVersion: 'a'.repeat(64), sourceContextRef: 'lesson:41', sourceContentVersion: 'b'.repeat(64),
-    createdAt: new Date('2026-08-30T00:00:00.000Z'), question: { id: 2, chapterId: 41, reviewStatus: 'approved', reviewVersion: 3, contentHash: 'c'.repeat(64), knowledgePointId: null, knowledgePoints: [], title: '题目', subject: null },
+    createdAt: new Date('2026-08-30T00:00:00.000Z'), question: { id: 2, chapterId: 41, reviewStatus: 'approved', reviewVersion: 3, contentHash: 'c'.repeat(64), knowledgePointId: null, knowledgePoints: [], title: '题目', type: 'single_choice', options: [], subject: null },
   }
   const original = {
     learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', expectedSourceVersion: 'd'.repeat(64), expectedStateVersion: 1,

@@ -31,6 +31,7 @@ export class CorrectionHandler {
       'learning-evidence',
       '错题订正模块返回了无效的证据引用',
     )
+    validateDependencyRef(result.effectRef, 'learning-evidence', '错题订正模块返回了无效的效果证据引用')
     if (result.variantPractice) {
       validateDependencyRef(
         result.variantPractice.questionRef,
@@ -44,6 +45,9 @@ export class CorrectionHandler {
       correlationId: command.context.correlationId,
       stateVersion: result.stateVersion,
       state: result.resolved ? 'checking' : 'correcting',
+      effectRef: result.effectRef,
+      ...(result.beforeSourceRevision ? { beforeSourceRevision: result.beforeSourceRevision } : {}),
+      ...(result.afterSourceRevision ? { afterSourceRevision: result.afterSourceRevision } : {}),
       correction: {
         wrongQuestionRef: command.wrongQuestionRef,
         questionRef: result.questionRef,

@@ -6,11 +6,11 @@ export interface WrongQuestionLifecycleReader {
 }
 
 export interface WrongQuestionLifecycleWriter extends WrongQuestionLifecycleReader {
-  recordOccurrence(input: TrustedWrongQuestionLifecycleResult): Promise<void>
+  recordOccurrence(input: TrustedWrongQuestionLifecycleResult): Promise<WrongQuestionLifecycleView>
   recordCorrection(
     input: TrustedWrongQuestionLifecycleResult,
     options?: { replayReceipt: true },
-  ): Promise<void>
+  ): Promise<WrongQuestionLifecycleView>
 }
 
 export type TrustedWrongQuestionLifecycleResult = {

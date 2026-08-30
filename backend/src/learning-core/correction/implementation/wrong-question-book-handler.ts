@@ -90,7 +90,17 @@ export class WrongQuestionBookHandler implements WrongQuestionBook {
       && this.isCanonicalIsoDate(view.lastOccurredAt)
       && typeof view.title === 'string'
       && this.isOptionalString(view.subject)
+      && this.isLifecycleQuestion(view.question)
       && ['submit_correction', 'none'].includes(String(view.action))
+  }
+
+  private isLifecycleQuestion(value: unknown): boolean {
+    if (!value || typeof value !== 'object') return false
+    const question = value as Record<string, unknown>
+    return typeof question.type === 'string' && question.type.length > 0
+      && typeof question.stem === 'string' && question.stem.length > 0
+      && Array.isArray(question.options)
+      && question.options.every(option => this.isOption(option))
   }
 
   private isOptionalString(value: unknown): boolean {

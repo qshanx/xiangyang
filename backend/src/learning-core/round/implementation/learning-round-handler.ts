@@ -38,6 +38,7 @@ import {
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { InterventionLearningRoundTaskSource } from '../../intervention/implementation/task-learning-round-source'
 import type { LearningRoundQuestionSelectionOwner } from '../../content/implementation/learning-round-question-selection-owner'
+import type { WrongQuestionBook, WrongQuestionLifecycleView } from '../../correction/public/v1'
 import { DeterministicCoachingPolicy, type CoachingDecision } from './coaching-policy'
 
 type GoalSource = {
@@ -81,8 +82,9 @@ export interface LearningRoundGoalCatalog {
 export type StoredLearningRound = {
   roundRef: string
   learnerRef: string
-  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task'
+  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task' | 'wrong_question'
   taskRef?: string
+  wrongQuestionRef?: string
   sourceRevision?: string
   cycleRef?: string
   taskEffectReceipt?: { effectRef: string; correlationId: string; sourceRevision: string; targetRef?: string; publicationRef?: string }
@@ -114,6 +116,8 @@ type StoredReceipt = {
   roundRef: string
   binding: ({ kind: 'knowledge_point'; lessonRef: string; courseRef: string; knowledgePointRef: string } | {
     kind: 'teacher_task'; taskRef: string; targetRef: string; publicationRef: string
+  } | {
+    kind: 'wrong_question_correction'; wrongQuestionRef: string
   }) & { goalVersion: string }
   result: LearningRoundResult
   microOutcome?: MicroAssessmentOutcome
@@ -177,6 +181,7 @@ export interface LearningRoundTransaction {
     learnerRef: string
     source: StoredLearningRound['source']
     taskRef?: string
+    wrongQuestionRef?: string
     lessonRef?: string
     knowledgePointRef?: string
   }): Promise<StoredLearningRound | null>
@@ -197,6 +202,7 @@ type RoundGoal = {
   goalVersion: string
   candidates: Array<{ knowledgePointRef: string; title: string }>
   taskSource?: RoundTaskSource
+  wrongQuestion?: WrongQuestionLifecycleView
   fixedMicroAssessment?: RoundMicroAssessmentSnapshot
 }
 
@@ -216,6 +222,7 @@ export class LearningRoundHandler {
     catalog: LearningRoundGoalCatalog
     questions?: LearningRoundQuestionSelectionOwner
     taskSource?: InterventionLearningRoundTaskSource
+    wrongQuestionBook?: WrongQuestionBook
     isEnabled: () => boolean
   }) {}
 
@@ -241,7 +248,9 @@ export class LearningRoundHandler {
         recommendedKnowledgePointRef: selected,
         knowledgePointCandidates: goal.candidates,
         primaryAction: { code: 'start_learning' },
-        recoveryAction: goal.target.kind === 'knowledge_point'
+        recoveryAction: query.wrongQuestionRef
+          ? { code: 'return_to_wrong_book' }
+          : goal.target.kind === 'knowledge_point'
           ? { code: 'return_to_lesson', lessonRef: goal.target.lessonRef }
           : { code: 'return_to_tasks' },
       }
@@ -555,14 +564,38 @@ export class LearningRoundHandler {
         || outcome.correction.wrongQuestionRef !== current.wrongQuestionRef) {
         throw this.invalidRound(round.lessonRef)
       }
-      const goal = await this.validateStoredRound(learnerRef, round)
+      const goal = round.source === 'wrong_question'
+        ? await this.buildGoalFromWrongQuestion(learnerRef, round.wrongQuestionRef!, round.knowledgePointRef, true)
+        : await this.validateStoredRound(learnerRef, round)
+      if (round.source === 'wrong_question'
+        && (!this.isCorrectionEffectForRound(outcome, round, current.questionRef)
+          || goal.wrongQuestion?.status !== (outcome.correction.resolved ? 'resolved' : 'pending')
+          || goal.wrongQuestion.questionRef !== current.questionRef
+          || goal.wrongQuestion.sourceVersion !== outcome.afterSourceRevision)) {
+        throw this.invalidRound(round.lessonRef)
+      }
+      const correctionResolved = outcome.correction.resolved
+      const correctionOnly = goal.target.kind === 'wrong_question_correction'
+      const nextMicro = correctionResolved && !correctionOnly && !outcome.variantPractice
+        ? await this.selectMicroAssessment(learnerRef, goal, [current.questionRef])
+        : correctionResolved
+          ? round.microAssessment
+          : goal.fixedMicroAssessment ?? round.microAssessment
       const next = await transaction.updateRound({
         ...round,
-        phase: outcome.correction.resolved && outcome.variantPractice ? 'variant_practice' : 'correction',
+        state: correctionResolved && correctionOnly ? 'completed' : round.state,
+        phase: correctionResolved && correctionOnly
+          ? 'completed'
+          : correctionResolved
+          ? outcome.variantPractice ? 'variant_practice' : 'micro_assessment'
+          : 'correction',
+        sourceRevision: goal.wrongQuestion?.sourceVersion ?? round.sourceRevision,
+        goalVersion: goal.goalVersion,
+        ...(nextMicro ? { microAssessment: nextMicro } : {}),
         pendingCorrection: undefined,
-        lowScoreRecovery: {
+        lowScoreRecovery: correctionResolved && correctionOnly ? undefined : {
           ...round.lowScoreRecovery!,
-          ...(outcome.correction.resolved && outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
+          ...(correctionResolved && outcome.variantPractice ? { variantPractice: outcome.variantPractice } : {}),
         },
         roundVersion: round.roundVersion + 1,
         updatedAt: command.context.occurredAt,
@@ -763,10 +796,16 @@ export class LearningRoundHandler {
       const goal = await this.buildGoalFromStart(learnerRef, command)
       if (command.expectedGoalVersion !== goal.goalVersion) throw this.invalidGoal(goal.target.kind === 'knowledge_point' ? goal.target.lessonRef : undefined)
       const active = await transaction.readActive(learnerRef)
-      const existing = await transaction.readByTarget({
+      if (goal.wrongQuestion?.status === 'resolved' && goal.target.kind === 'wrong_question_correction') {
+        throw this.invalidWrongQuestionRound()
+      }
+      const existing = goal.wrongQuestion?.status === 'resolved'
+        ? null
+        : await transaction.readByTarget({
         learnerRef,
-        source: goal.taskSource?.sourceKind || 'self_lesson',
+        source: goal.wrongQuestion ? 'wrong_question' : goal.taskSource?.sourceKind || 'self_lesson',
         ...(goal.taskSource ? { taskRef: goal.taskSource.taskRef } : {}),
+        ...(goal.wrongQuestion ? { wrongQuestionRef: goal.wrongQuestion.wrongQuestionRef } : {}),
         ...(goal.target.kind === 'knowledge_point' ? { lessonRef: goal.target.lessonRef, knowledgePointRef: goal.target.knowledgePointRef } : {}),
       })
       if (active && this.hasPendingClaim(active)) throw this.invalidRound(active.lessonRef)
@@ -774,8 +813,11 @@ export class LearningRoundHandler {
       const selection = goal.target.kind === 'teacher_task'
         ? undefined
         : existing?.goalVersion === goal.goalVersion
-          ? existing.microAssessment ?? goal.fixedMicroAssessment ?? await this.selectMicroAssessment(learnerRef, goal)
-          : goal.fixedMicroAssessment ?? await this.selectMicroAssessment(learnerRef, goal)
+          ? existing.microAssessment ?? goal.fixedMicroAssessment ?? await this.selectMicroAssessment(learnerRef, goal, goal.wrongQuestion ? [goal.wrongQuestion.questionRef] : [])
+          : goal.fixedMicroAssessment ?? await this.selectMicroAssessment(learnerRef, goal, goal.wrongQuestion?.status === 'resolved' ? [goal.wrongQuestion.questionRef] : [])
+      const initialCorrection = goal.wrongQuestion?.status === 'pending'
+        ? { corrections: [{ wrongQuestionRef: goal.wrongQuestion.wrongQuestionRef, questionRef: goal.wrongQuestion.questionRef }], correctionIndex: 0 }
+        : undefined
       if (active && active.roundRef !== existing?.roundRef) {
         const activeGoal = await this.validateStoredRound(learnerRef, active)
         if (!this.confirmsSwitch(command.confirmSwitch, active)) {
@@ -795,13 +837,17 @@ export class LearningRoundHandler {
           : await transaction.updateRound({
               ...existing,
               state: 'active',
-              phase: goal.taskSource?.sourceKind === 'spaced_retest_task' ? 'micro_assessment' : 'explanation',
+              phase: goal.wrongQuestion?.status === 'pending'
+                ? 'correction'
+                : goal.taskSource?.sourceKind === 'spaced_retest_task' || goal.wrongQuestion?.status === 'resolved'
+                  ? 'micro_assessment'
+                  : 'explanation',
               ...(selection ? { microAssessment: selection } : {}),
               pendingMicroAssessment: undefined,
               pendingCorrection: undefined,
               pendingVariantPractice: undefined,
               pendingTeachback: undefined,
-              lowScoreRecovery: undefined,
+              ...(initialCorrection ? { lowScoreRecovery: initialCorrection } : { lowScoreRecovery: undefined }),
               goalVersion: goal.goalVersion,
               roundVersion: existing.roundVersion + 1,
               updatedAt: command.context.occurredAt,
@@ -809,8 +855,9 @@ export class LearningRoundHandler {
       } else {
         next = await transaction.createRound({
           learnerRef,
-          source: goal.taskSource?.sourceKind || 'self_lesson',
+          source: goal.wrongQuestion ? 'wrong_question' : goal.taskSource?.sourceKind || 'self_lesson',
           ...(goal.taskSource ? { taskRef: goal.taskSource.taskRef, sourceRevision: goal.taskSource.sourceVersion } : {}),
+          ...(goal.wrongQuestion ? { wrongQuestionRef: goal.wrongQuestion.wrongQuestionRef, sourceRevision: goal.wrongQuestion.sourceVersion } : {}),
           ...(goal.taskSource?.sourceKind === 'spaced_retest_task' ? { cycleRef: goal.taskSource.cycleRef } : {}),
           ...(goal.target.kind === 'knowledge_point' ? {
             lessonRef: goal.target.lessonRef,
@@ -819,8 +866,13 @@ export class LearningRoundHandler {
           } : {}),
           goalVersion: goal.goalVersion,
           state: 'active',
-          phase: goal.taskSource?.sourceKind === 'spaced_retest_task' ? 'micro_assessment' : 'explanation',
+          phase: goal.wrongQuestion?.status === 'pending'
+            ? 'correction'
+            : goal.taskSource?.sourceKind === 'spaced_retest_task' || goal.wrongQuestion?.status === 'resolved'
+              ? 'micro_assessment'
+              : 'explanation',
           ...(selection ? { microAssessment: selection } : {}),
+          ...(initialCorrection ? { lowScoreRecovery: initialCorrection } : {}),
           roundVersion: 1,
           createdAt: command.context.occurredAt,
           updatedAt: command.context.occurredAt,
@@ -968,6 +1020,14 @@ export class LearningRoundHandler {
   }
 
   private async validateStoredRound(learnerRef: string, round: StoredLearningRound): Promise<RoundGoal> {
+    if (round.source === 'wrong_question') {
+      if (!round.wrongQuestionRef || !round.sourceRevision) throw this.invalidRound(round.lessonRef)
+      const goal = await this.buildGoalFromWrongQuestion(learnerRef, round.wrongQuestionRef, round.knowledgePointRef, true)
+      if (goal.goalVersion !== round.goalVersion
+        || (goal.target.kind === 'knowledge_point' && goal.target.courseRef !== round.courseRef)
+        || (goal.target.kind === 'wrong_question_correction' && (round.lessonRef || round.courseRef || round.knowledgePointRef))) throw this.invalidGoal(round.lessonRef)
+      return goal
+    }
     if (round.source !== 'self_lesson') {
       if (!round.taskRef || !round.sourceRevision || !this.dependencies.taskSource) throw this.invalidRound(round.lessonRef)
       if (round.source === 'teacher_task' && round.lessonRef && round.courseRef && round.knowledgePointRef && round.taskEffectReceipt) {
@@ -1080,6 +1140,12 @@ export class LearningRoundHandler {
   }
 
   private async buildGoalFromPreview(learnerRef: string, query: LearningRoundPreviewQuery): Promise<RoundGoal> {
+    if (query.wrongQuestionRef !== undefined) {
+      if (query.taskRef !== undefined || query.lessonRef !== undefined) {
+        throw new LearningCoreError('invalid_command', '错题学习预览不能拼装任务或课时目标')
+      }
+      return this.buildGoalFromWrongQuestion(learnerRef, query.wrongQuestionRef, query.knowledgePointRef)
+    }
     if (query.taskRef !== undefined) {
       if (query.lessonRef !== undefined || query.knowledgePointRef !== undefined) {
         throw new LearningCoreError('invalid_command', '任务学习预览不能拼装课时或知识点目标')
@@ -1093,6 +1159,12 @@ export class LearningRoundHandler {
   }
 
   private async buildGoalFromStart(learnerRef: string, command: StartLearningRoundCommand): Promise<RoundGoal> {
+    if (command.wrongQuestionRef !== undefined) {
+      if (command.taskRef !== undefined || command.lessonRef !== undefined) {
+        throw new LearningCoreError('invalid_command', '错题学习开始不能拼装任务或课时目标')
+      }
+      return this.buildGoalFromWrongQuestion(learnerRef, command.wrongQuestionRef, command.knowledgePointRef)
+    }
     if (command.taskRef !== undefined) {
       if (command.lessonRef !== undefined || command.knowledgePointRef !== undefined) {
         throw new LearningCoreError('invalid_command', '任务学习开始不能拼装课时或知识点目标')
@@ -1155,6 +1227,86 @@ export class LearningRoundHandler {
         sourceVersion: source.sourceVersion,
         fixedQuestionRefs: fixedMicroAssessment?.items.map(item => item.questionRef) || null,
       }),
+    }
+  }
+
+  /**
+   * The wrong-question book owns correction state and source revisions.  A
+   * round only consumes its current, student-authorized projection and then
+   * verifies the formal lesson catalogue through the ordinary goal builder.
+   */
+  private async buildGoalFromWrongQuestion(
+    learnerRef: string,
+    wrongQuestionRef: string,
+    requestedKnowledgePointRef?: string,
+    allowResolvedCorrectionOnly = false,
+  ): Promise<RoundGoal> {
+    if (!isCanonicalNumericLearningRef(wrongQuestionRef, 'wrong-question')) {
+      throw new LearningCoreError('invalid_command', '无效的错题引用')
+    }
+    if (!this.dependencies.wrongQuestionBook) {
+      throw new LearningCoreError('dependency_unavailable', '错题学习来源暂时不可用')
+    }
+    const source = await this.dependencies.wrongQuestionBook.readLifecycle({ actorRef: learnerRef, wrongQuestionRef })
+    if (!this.isWrongQuestionSource(source)) {
+      throw new LearningCoreError('dependency_unavailable', '错题学习来源返回无效')
+    }
+    const lessonRef = source.contentRefs.find(ref => isCanonicalNumericLearningRef(ref, 'lesson'))
+    if (!lessonRef || source.knowledgePointRefs.length === 0) {
+      if (source.status === 'resolved' && !allowResolvedCorrectionOnly) throw this.invalidWrongQuestionRound()
+      if (requestedKnowledgePointRef !== undefined) throw new LearningCoreError('invalid_state', '该错题没有可用的正式知识点')
+      const target: LearningRoundTarget = {
+        contract: 'goal-contract.v1', kind: 'wrong_question_correction', source: 'wrong_question', wrongQuestionRef: source.wrongQuestionRef,
+        title: source.title, completionPath: ['correction'],
+      }
+      return {
+        target, candidates: [], wrongQuestion: source,
+        fixedMicroAssessment: this.correctionSnapshot(source, []),
+        goalVersion: this.hash({ source: 'wrong_question', wrongQuestionRef: source.wrongQuestionRef, sourceVersion: source.sourceVersion, status: source.status, questionRef: source.questionRef, correctionOnly: true }),
+      }
+    }
+    if (requestedKnowledgePointRef !== undefined && !source.knowledgePointRefs.includes(requestedKnowledgePointRef)) {
+      throw new LearningCoreError('invalid_state', '错题知识点已变化，请重新预览')
+    }
+    if (requestedKnowledgePointRef === undefined && source.knowledgePointRefs.length > 1) {
+      throw new LearningCoreError('invalid_command', '请先选择本次订正的主知识点')
+    }
+    const selectedKnowledgePointRef = requestedKnowledgePointRef ?? source.knowledgePointRefs[0]
+    const base = await this.buildGoal(learnerRef, lessonRef, selectedKnowledgePointRef)
+    const target = {
+      ...this.knowledgePointTarget(base.target),
+      source: 'wrong_question' as const,
+      completionPath: source.status === 'pending'
+        ? ['correction', 'variant_practice', 'micro_assessment', 'teachback', 'spaced_retest'] as Array<'correction' | 'variant_practice' | 'micro_assessment' | 'teachback' | 'spaced_retest'>
+        : ['micro_assessment', 'teachback', 'spaced_retest'] as Array<'micro_assessment' | 'teachback' | 'spaced_retest'>,
+    }
+    const fixedMicroAssessment = source.status === 'pending'
+      ? this.correctionSnapshot(source, target.contentRefs)
+      : undefined
+    return {
+      ...base,
+      target,
+      wrongQuestion: source,
+      ...(fixedMicroAssessment ? { fixedMicroAssessment } : {}),
+      goalVersion: this.hash({
+        baseGoalVersion: base.goalVersion,
+        source: 'wrong_question',
+        wrongQuestionRef: source.wrongQuestionRef,
+        sourceVersion: source.sourceVersion,
+        status: source.status,
+        questionRef: source.questionRef,
+        selectedKnowledgePointRef,
+      }),
+    }
+  }
+
+  private correctionSnapshot(source: WrongQuestionLifecycleView, contentRefs: string[]): RoundMicroAssessmentSnapshot {
+    return {
+      selectionRef: `learning-round-selection:${this.hash({ source: 'wrong-question-correction', wrongQuestionRef: source.wrongQuestionRef, sourceVersion: source.sourceVersion }).slice(0, 40)}`,
+      contentRefs: [...contentRefs],
+      items: [{ questionRef: source.questionRef, type: source.question.type, stem: source.question.stem, options: source.question.options.map(option => ({ ...option })) }],
+      // CorrectionHandler is the only grader; this placeholder must never be returned to the client.
+      grades: [{ questionRef: source.questionRef, correctAnswer: '__server_owned_correction__' }],
     }
   }
 
@@ -1332,7 +1484,9 @@ export class LearningRoundHandler {
     const current = this.currentRecovery(round)
     const index = snapshot?.items.findIndex(item => item.questionRef === current.questionRef) ?? -1
     if (!snapshot || index < 0) throw this.invalidRound(round.lessonRef)
-    return this.workspaceAnswerValue(snapshot.items[index], snapshot.selectionRef, index + 1, command.workspaceAnswer, snapshot.grades[index].correctAnswer)
+    // The original wrong-question answer remains owned by CorrectionHandler;
+    // the workspace only needs the selected option label or free-text value.
+    return this.workspaceAnswerValue(snapshot.items[index], snapshot.selectionRef, index + 1, command.workspaceAnswer)
   }
 
   private variantPracticeAnswer(command: SubmitLearningRoundVariantPracticeCommand, round: StoredLearningRound): string {
@@ -1447,7 +1601,9 @@ export class LearningRoundHandler {
       } : {}),
       ...(round.phase === 'correction' ? { correction: this.correctionProjection(round) } : {}),
       primaryAction: { code: this.primaryAction(round) },
-      recoveryAction: round.lessonRef ? { code: 'return_to_lesson', lessonRef: round.lessonRef } : { code: 'return_to_tasks' },
+      recoveryAction: round.source === 'wrong_question'
+        ? { code: 'return_to_wrong_book' }
+        : round.lessonRef ? { code: 'return_to_lesson', lessonRef: round.lessonRef } : { code: 'return_to_tasks' },
       correlationId,
     }
   }
@@ -1511,7 +1667,9 @@ export class LearningRoundHandler {
       roundRef: result.roundRef,
       binding: result.target.kind === 'knowledge_point'
         ? { kind: 'knowledge_point', lessonRef: result.target.lessonRef, courseRef: result.target.courseRef, knowledgePointRef: result.target.knowledgePointRef, goalVersion: result.goalVersion }
-        : { kind: 'teacher_task', taskRef: result.target.taskRef, targetRef: result.target.targetRef, publicationRef: result.target.publicationRef, goalVersion: result.goalVersion },
+        : result.target.kind === 'wrong_question_correction'
+          ? { kind: 'wrong_question_correction', wrongQuestionRef: result.target.wrongQuestionRef, goalVersion: result.goalVersion }
+          : { kind: 'teacher_task', taskRef: result.target.taskRef, targetRef: result.target.targetRef, publicationRef: result.target.publicationRef, goalVersion: result.goalVersion },
       result,
     }
   }
@@ -1544,13 +1702,17 @@ export class LearningRoundHandler {
   ): boolean {
     return binding.kind === 'knowledge_point'
       ? round.lessonRef === binding.lessonRef && round.courseRef === binding.courseRef && round.knowledgePointRef === binding.knowledgePointRef
-      : round.source === 'teacher_task' && round.taskRef === binding.taskRef && !round.lessonRef && !round.courseRef && !round.knowledgePointRef
+      : binding.kind === 'wrong_question_correction'
+        ? round.source === 'wrong_question' && round.wrongQuestionRef === binding.wrongQuestionRef && !round.lessonRef && !round.courseRef && !round.knowledgePointRef
+        : round.source === 'teacher_task' && round.taskRef === binding.taskRef && !round.lessonRef && !round.courseRef && !round.knowledgePointRef
   }
 
   private matchesBindingResult(result: LearningRoundResult, binding: StoredReceipt['binding']): boolean {
     return Boolean(result.roundRef) && result.goalVersion === binding.goalVersion && (binding.kind === 'knowledge_point'
       ? result.target.kind === 'knowledge_point' && result.target.lessonRef === binding.lessonRef && result.target.courseRef === binding.courseRef && result.target.knowledgePointRef === binding.knowledgePointRef
-      : result.target.kind === 'teacher_task' && result.target.taskRef === binding.taskRef && result.target.targetRef === binding.targetRef && result.target.publicationRef === binding.publicationRef)
+      : binding.kind === 'wrong_question_correction'
+        ? result.target.kind === 'wrong_question_correction' && result.target.wrongQuestionRef === binding.wrongQuestionRef
+        : result.target.kind === 'teacher_task' && result.target.taskRef === binding.taskRef && result.target.targetRef === binding.targetRef && result.target.publicationRef === binding.publicationRef)
   }
 
   private assertEnabled() {
@@ -1576,6 +1738,24 @@ export class LearningRoundHandler {
       || typeof source.lessonEligibilityRevision !== 'string' || source.lessonEligibilityRevision.length === 0) {
       throw new LearningCoreError('dependency_unavailable', '课时资格返回无效')
     }
+  }
+
+  private isWrongQuestionSource(value: WrongQuestionLifecycleView): boolean {
+    return isCanonicalNumericLearningRef(value.wrongQuestionRef, 'wrong-question')
+      && isCanonicalNumericLearningRef(value.questionRef, 'question')
+      && Array.isArray(value.contentRefs)
+      && value.contentRefs.includes(value.questionRef)
+      && value.contentRefs.some(ref => isCanonicalNumericLearningRef(ref, 'lesson'))
+      && Array.isArray(value.knowledgePointRefs)
+      && new Set(value.knowledgePointRefs).size === value.knowledgePointRefs.length
+      && value.knowledgePointRefs.every(ref => isCanonicalNumericLearningRef(ref, 'knowledge-point'))
+      && (value.status === 'pending' || value.status === 'resolved')
+      && this.isHash(value.sourceVersion)
+      && value.question !== null
+      && typeof value.question.type === 'string' && value.question.type.length > 0
+      && typeof value.question.stem === 'string' && value.question.stem.length > 0
+      && Array.isArray(value.question.options)
+      && value.question.options.every(option => typeof option.label === 'string' && typeof option.content === 'string')
   }
 
   private assertCatalog(result: Awaited<ReturnType<LearningRoundGoalCatalog['listLessonKnowledgePoints']>>) {
@@ -1605,6 +1785,7 @@ export class LearningRoundHandler {
         lessonRef: command.lessonRef ?? null,
         knowledgePointRef: command.knowledgePointRef ?? null,
         taskRef: command.taskRef ?? null,
+        wrongQuestionRef: command.wrongQuestionRef ?? null,
         expectedGoalVersion: command.expectedGoalVersion,
         confirmSwitch,
       })
@@ -1634,6 +1815,20 @@ export class LearningRoundHandler {
     return new LearningCoreError('invalid_state', '学习轮次已变化，请重新读取', {
       recoveryAction: lessonRef ? { code: 'return_to_lesson', lessonRef } : { code: 'return_to_tasks' },
     })
+  }
+
+  private invalidWrongQuestionRound() {
+    return new LearningCoreError('invalid_state', '该错题当前没有可继续的学习轮次', {
+      recoveryAction: { code: 'return_to_wrong_book' },
+    })
+  }
+
+  private isCorrectionEffectForRound(outcome: CorrectionOutcome, round: StoredLearningRound, questionRef: string): boolean {
+    return isCanonicalNumericLearningRef(outcome.effectRef, 'learning-evidence')
+      && outcome.evidenceRefs.includes(outcome.effectRef)
+      && outcome.correction.questionRef === questionRef
+      && outcome.beforeSourceRevision === round.sourceRevision
+      && this.isHash(outcome.afterSourceRevision)
   }
 
   private hasPendingClaim(round: StoredLearningRound): boolean {
@@ -1692,13 +1887,16 @@ export class LearningRoundHandler {
   /** Validate every public command field before calculating a fingerprint or reading a receipt. */
   private assertRoundCommand(command: RoundCommand) {
     if (command.type === 'start_learning_round') {
-      const isLessonSource = command.taskRef === undefined
+      const isLessonSource = command.taskRef === undefined && command.wrongQuestionRef === undefined
         && isCanonicalNumericLearningRef(command.lessonRef, 'lesson')
         && (command.knowledgePointRef === undefined || isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point'))
-      const isTaskSource = command.lessonRef === undefined
+      const isTaskSource = command.wrongQuestionRef === undefined && command.lessonRef === undefined
         && command.knowledgePointRef === undefined
         && isCanonicalNumericLearningRef(command.taskRef, 'daily-task')
-      if ((!isLessonSource && !isTaskSource)
+      const isWrongQuestionSource = command.taskRef === undefined && command.lessonRef === undefined
+        && isCanonicalNumericLearningRef(command.wrongQuestionRef, 'wrong-question')
+        && (command.knowledgePointRef === undefined || isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point'))
+      if ((!isLessonSource && !isTaskSource && !isWrongQuestionSource)
         || !this.isHash(command.expectedGoalVersion)) {
         throw new LearningCoreError('invalid_command', '学习轮次开始命令无效')
       }
@@ -1779,8 +1977,8 @@ export class LearningRoundHandler {
       || !Array.isArray(snapshot.contentRefs) || snapshot.contentRefs.length === 0
       || snapshot.contentRefs.some(ref => !isCanonicalNumericLearningRef(ref, 'knowledge-base'))
       || new Set(snapshot.contentRefs).size !== snapshot.contentRefs.length
-      || snapshot.items.length !== 3 || snapshot.grades.length !== 3
-      || new Set(snapshot.items.map(item => item.questionRef)).size !== 3
+      || ![1, 3].includes(snapshot.items.length) || snapshot.grades.length !== snapshot.items.length
+      || new Set(snapshot.items.map(item => item.questionRef)).size !== snapshot.items.length
       || snapshot.items.some(item => !isCanonicalNumericLearningRef(item.questionRef, 'question')
         || typeof item.type !== 'string' || item.type.length === 0
         || typeof item.stem !== 'string' || item.stem.length === 0
@@ -2014,11 +2212,12 @@ export class InMemoryLearningRoundStore implements LearningRoundStore, LearningR
     return this.clone(this.rounds.find(round => round.learnerRef === learnerRef && round.state === 'active') || null)
   }
 
-  async readByTarget(request: { learnerRef: string; source: StoredLearningRound['source']; taskRef?: string; lessonRef: string; knowledgePointRef: string }) {
+  async readByTarget(request: { learnerRef: string; source: StoredLearningRound['source']; taskRef?: string; wrongQuestionRef?: string; lessonRef?: string; knowledgePointRef?: string }) {
     return this.clone(this.rounds.find(round => (
       round.learnerRef === request.learnerRef
       && round.source === request.source
       && round.taskRef === request.taskRef
+      && round.wrongQuestionRef === request.wrongQuestionRef
       && round.lessonRef === request.lessonRef
       && round.knowledgePointRef === request.knowledgePointRef
     )) || null)

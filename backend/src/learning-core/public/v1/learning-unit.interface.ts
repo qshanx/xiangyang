@@ -575,22 +575,41 @@ export type LearningRoundPhase = 'explanation' | 'micro_assessment' | 'correctio
 export type LearningRoundRecoveryAction = {
   code: 'return_to_lesson'
   lessonRef: string
-} | { code: 'return_to_tasks' }
+} | { code: 'return_to_tasks' } | { code: 'return_to_wrong_book' }
 export type LearningRoundPrimaryAction = {
   code: 'start_learning' | 'pause_learning' | 'resume_learning' | 'continue_explanation' | 'complete_teacher_task' | 'view_completed_task' | 'submit_micro_assessment' | 'submit_correction' | 'submit_variant_practice' | 'explain_reasoning' | 'view_spaced_retest'
 }
 export type KnowledgePointLearningRoundTarget = {
   contract: 'goal-contract.v1'
   kind: 'knowledge_point'
-  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task'
+  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task' | 'wrong_question'
   lessonRef: string
   courseRef: string
   lessonTitle: string
   knowledgePointRef: string
   knowledgePointTitle: string
   contentRefs: string[]
-  completionPath: Array<'explanation' | 'micro_assessment' | 'teachback' | 'spaced_retest'>
+  completionPath: Array<'explanation' | 'correction' | 'variant_practice' | 'micro_assessment' | 'teachback' | 'spaced_retest'>
   /** Seals the target contract: a knowledge-point round cannot carry task-only proof fields. */
+  taskRef?: never
+  publicationRef?: never
+  targetRef?: never
+  completionPolicy?: never
+}
+/** A pending wrong question without a formal knowledge point can only be corrected. */
+export type WrongQuestionCorrectionOnlyLearningRoundTarget = {
+  contract: 'goal-contract.v1'
+  kind: 'wrong_question_correction'
+  source: 'wrong_question'
+  wrongQuestionRef: string
+  title: string
+  completionPath: ['correction']
+  lessonRef?: never
+  courseRef?: never
+  lessonTitle?: never
+  knowledgePointRef?: never
+  knowledgePointTitle?: never
+  contentRefs?: never
   taskRef?: never
   publicationRef?: never
   targetRef?: never
@@ -613,7 +632,7 @@ export type TeacherTaskLearningRoundTarget = {
   knowledgePointTitle?: never
   contentRefs?: never
 }
-export type LearningRoundTarget = KnowledgePointLearningRoundTarget | TeacherTaskLearningRoundTarget
+export type LearningRoundTarget = KnowledgePointLearningRoundTarget | WrongQuestionCorrectionOnlyLearningRoundTarget | TeacherTaskLearningRoundTarget
 export type LearningRoundResult = {
   roundRef: string
   target: LearningRoundTarget
@@ -663,6 +682,7 @@ export type LearningRoundPreviewQuery = {
   lessonRef?: string
   knowledgePointRef?: string
   taskRef?: string
+  wrongQuestionRef?: string
 }
 export type LearningRoundPreview = {
   view: 'learning_round_preview'
@@ -691,6 +711,7 @@ export type StartLearningRoundCommand = {
   lessonRef?: string
   knowledgePointRef?: string
   taskRef?: string
+  wrongQuestionRef?: string
   expectedGoalVersion: string
   confirmSwitch?: LearningRoundConfirmSwitchAction
 }
@@ -836,6 +857,11 @@ export type CorrectionOutcome = {
   correlationId: string
   stateVersion: number
   state: 'checking' | 'correcting'
+  /** The evidence record created by this exact correction effect. */
+  effectRef: string
+  /** Present when the canonical WrongQuestion lifecycle owner participated. */
+  beforeSourceRevision?: string
+  afterSourceRevision?: string
   correction: {
     wrongQuestionRef: string
     questionRef: string

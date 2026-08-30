@@ -94,6 +94,7 @@ export class InMemoryCorrectionAttemptProcessor implements CorrectionAttemptProc
       analysis: target.analysis,
       wrongCount,
       resolved,
+      effectRef: receipt.results[0].evidenceRef,
       ...(resolved && target.variantPractice
         ? { variantPractice: target.variantPractice }
         : {}),

@@ -1,17 +1,27 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session.ts'
 
-export type LearningRoundTarget = {
+export type LearningRoundKnowledgePointTarget = {
   contract: 'goal-contract.v1'
-  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task'
+  kind: 'knowledge_point'
+  source: 'self_lesson' | 'teacher_task' | 'spaced_retest_task' | 'wrong_question'
   lessonRef: string
   courseRef: string
   lessonTitle: string
   knowledgePointRef: string
   knowledgePointTitle: string
   contentRefs: string[]
-  completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest']
+  completionPath: readonly ('explanation' | 'correction' | 'variant_practice' | 'micro_assessment' | 'teachback' | 'spaced_retest')[]
 }
+export type LearningRoundCorrectionOnlyTarget = {
+  contract: 'goal-contract.v1'
+  kind: 'wrong_question_correction'
+  source: 'wrong_question'
+  wrongQuestionRef: string
+  title: string
+  completionPath: ['correction']
+}
+export type LearningRoundTarget = LearningRoundKnowledgePointTarget | LearningRoundCorrectionOnlyTarget
 
 export type LearningRound = {
   roundRef: string
@@ -24,7 +34,7 @@ export type LearningRound = {
   correction?: LearningRoundCorrectionQuestion
   variantPractice?: LearningRoundVariantPracticeQuestion
   primaryAction: { code: LearningRoundPrimaryActionCode }
-  recoveryAction: { code: 'return_to_lesson'; lessonRef: string }
+  recoveryAction: LearningRoundRecoveryAction
   correlationId: string
 }
 
@@ -67,10 +77,10 @@ export type LearningRoundVariantPracticeQuestion = {
 export type LearningRoundPreview = {
   target: LearningRoundTarget
   goalVersion: string
-  recommendedKnowledgePointRef: string
+  recommendedKnowledgePointRef?: string
   knowledgePointCandidates: Array<{ knowledgePointRef: string; title: string }>
   primaryAction: { code: 'start_learning' }
-  recoveryAction: { code: 'return_to_lesson'; lessonRef: string }
+  recoveryAction: LearningRoundRecoveryAction
 }
 
 export type LearningRoundConfirmSwitch = {
@@ -78,7 +88,7 @@ export type LearningRoundConfirmSwitch = {
   expectedRoundVersion: number
 }
 
-export type LearningRoundRecoveryAction = { code: 'return_to_lesson'; lessonRef: string }
+export type LearningRoundRecoveryAction = { code: 'return_to_lesson'; lessonRef: string } | { code: 'return_to_wrong_book' }
 
 export type LearningRoundStartMicroAssessmentAction = {
   contract: 'coach-action.v1'
@@ -101,14 +111,17 @@ export type LearningRoundStartInput = {
   confirmSwitch?: LearningRoundConfirmSwitch
 }
 export type LearningRoundTaskStartInput = Omit<LearningRoundStartInput, 'lessonRef' | 'knowledgePointRef'> & { taskRef: string }
+export type LearningRoundWrongQuestionStartInput = Omit<LearningRoundStartInput, 'lessonRef'> & { wrongQuestionRef: string }
 
 export type LearningRoundApi = {
   current(lessonRef: string | undefined, signal: AbortSignal): Promise<unknown>
   read?(roundId: number, signal: AbortSignal): Promise<unknown>
   preview(lessonRef: string, knowledgePointRef: string | undefined, signal: AbortSignal): Promise<unknown>
   previewTask?(taskRef: string, signal: AbortSignal): Promise<unknown>
+  previewWrongQuestion?(wrongQuestionRef: string, knowledgePointRef: string | undefined, signal: AbortSignal): Promise<unknown>
   start(input: LearningRoundStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   startTask?(input: LearningRoundTaskStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
+  startWrongQuestion?(input: LearningRoundWrongQuestionStartInput, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   pause(roundId: number, expectedRoundVersion: number, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   resume(roundId: number, expectedRoundVersion: number, confirmSwitch: LearningRoundConfirmSwitch | undefined, idempotencyKey: string, signal: AbortSignal): Promise<unknown>
   submitMicroAssessment(roundId: number, expectedRoundVersion: number, selectionRef: string, answers: readonly string[], idempotencyKey: string, signal: AbortSignal): Promise<unknown>
@@ -197,6 +210,12 @@ export function createLearningRoundResource(api: LearningRoundApi) {
       state.value = { ...state.value, status: 'ready', preview: decodePreview(value), confirmation: null, recoveryAction: null }
     })
   }
+  const loadWrongQuestionPreview = (wrongQuestionRef: string, knowledgePointRef?: string) => {
+    if (!api.previewWrongQuestion) return Promise.resolve(undefined)
+    return perform(signal => api.previewWrongQuestion!(wrongQuestionRef, knowledgePointRef, signal), value => {
+      state.value = { ...state.value, status: 'ready', preview: decodePreview(value), confirmation: null, recoveryAction: null }
+    })
+  }
   const load = (roundId: number) => {
     if (!api.read) return Promise.resolve(undefined)
     return perform(
@@ -225,6 +244,13 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     const fingerprint = `start-task:${stableJson(input)}`
     clearOtherCommandKeys('start-task:', fingerprint)
     return command(fingerprint, (idempotencyKey, signal) => api.startTask!(input, idempotencyKey, signal),
+      value => applyCommandResult(value, state.value.preview))
+  }
+  const startWrongQuestion = (input: LearningRoundWrongQuestionStartInput) => {
+    if (!api.startWrongQuestion) return Promise.resolve(undefined)
+    const fingerprint = `start-wrong-question:${stableJson(input)}`
+    clearOtherCommandKeys('start-wrong-question:', fingerprint)
+    return command(fingerprint, (idempotencyKey, signal) => api.startWrongQuestion!(input, idempotencyKey, signal),
       value => applyCommandResult(value, state.value.preview))
   }
   const pause = (roundId: number, expectedRoundVersion: number) => {
@@ -296,8 +322,10 @@ export function createLearningRoundResource(api: LearningRoundApi) {
     load,
     loadPreview,
     loadTaskPreview,
+    loadWrongQuestionPreview,
     start,
     startTask,
+    startWrongQuestion,
     pause,
     resume,
     submitMicroAssessment,
@@ -345,11 +373,8 @@ function decodePreview(value: unknown): LearningRoundPreview {
   const target = decodeTarget(payload.target)
   const primaryAction = asRecord(payload.primaryAction)
   const recoveryAction = asRecord(payload.recoveryAction)
-  if (!isRef(payload.recommendedKnowledgePointRef, 'knowledge-point')
-    || !isHash(payload.goalVersion)
+  if (!isHash(payload.goalVersion)
     || primaryAction?.code !== 'start_learning'
-    || recoveryAction?.code !== 'return_to_lesson'
-    || recoveryAction.lessonRef !== target.lessonRef
     || !Array.isArray(payload.knowledgePointCandidates)) throw new Error('learning_round_invalid_response')
   const candidates = payload.knowledgePointCandidates.flatMap(item => {
     const candidate = asRecord(item)
@@ -357,19 +382,23 @@ function decodePreview(value: unknown): LearningRoundPreview {
       ? [{ knowledgePointRef: candidate.knowledgePointRef, title: candidate.title }]
       : []
   })
+  const isKnowledgeTarget = target.kind === 'knowledge_point'
   if (candidates.length !== payload.knowledgePointCandidates.length
     || new Set(candidates.map((candidate: { knowledgePointRef: string }) => candidate.knowledgePointRef)).size !== candidates.length
-    || !candidates.some((candidate: { knowledgePointRef: string }) => candidate.knowledgePointRef === payload.recommendedKnowledgePointRef)
-    || !candidates.some((candidate: { knowledgePointRef: string }) => candidate.knowledgePointRef === target.knowledgePointRef)) {
+    || (isKnowledgeTarget && (!isRef(payload.recommendedKnowledgePointRef, 'knowledge-point')
+      || !candidates.some((candidate: { knowledgePointRef: string }) => candidate.knowledgePointRef === payload.recommendedKnowledgePointRef)
+      || !candidates.some((candidate: { knowledgePointRef: string }) => candidate.knowledgePointRef === target.knowledgePointRef)))
+    || (!isKnowledgeTarget && (payload.recommendedKnowledgePointRef !== undefined || candidates.length !== 0))) {
     throw new Error('learning_round_invalid_response')
   }
+  const decodedRecovery = decodeRecoveryAction(recoveryAction, target)
   return {
     target,
     goalVersion: payload.goalVersion,
-    recommendedKnowledgePointRef: payload.recommendedKnowledgePointRef,
+    ...(isKnowledgeTarget ? { recommendedKnowledgePointRef: payload.recommendedKnowledgePointRef as string } : {}),
     knowledgePointCandidates: candidates,
     primaryAction: { code: 'start_learning' },
-    recoveryAction: { code: 'return_to_lesson', lessonRef: target.lessonRef },
+    recoveryAction: decodedRecovery,
   }
 }
 
@@ -413,31 +442,38 @@ function decodeRound(value: unknown): LearningRound {
     || (expectedAction === 'submit_micro_assessment' && !microAssessment)
     || (expectedAction === 'submit_correction' && !correction)
     || (expectedAction === 'submit_variant_practice' && !variantPractice)
-    || recoveryAction?.code !== 'return_to_lesson' || recoveryAction.lessonRef !== target.lessonRef
+    || !isValidRecoveryAction(recoveryAction, target)
     || !isText(payload.correlationId)) throw new Error('learning_round_invalid_response')
   return {
     roundRef: payload.roundRef, target, goalVersion: payload.goalVersion, roundVersion: payload.roundVersion,
     state, phase, ...(microAssessment ? { microAssessment } : {}), ...(correction ? { correction } : {}),
     ...(variantPractice ? { variantPractice } : {}), primaryAction: { code: expectedAction },
-    recoveryAction: { code: 'return_to_lesson', lessonRef: target.lessonRef }, correlationId: payload.correlationId,
+    recoveryAction: decodeRecoveryAction(recoveryAction, target), correlationId: payload.correlationId,
   }
 }
 
 function decodeTarget(value: unknown): LearningRoundTarget {
   const target = asRecord(value)
-  if (!target || !exactKeys(target, ['contract', 'source', 'lessonRef', 'courseRef', 'lessonTitle', 'knowledgePointRef', 'knowledgePointTitle', 'contentRefs', 'completionPath'])
+  if (target && exactKeys(target, ['contract', 'kind', 'source', 'wrongQuestionRef', 'title', 'completionPath'])
+    && target.contract === 'goal-contract.v1' && target.kind === 'wrong_question_correction'
+    && target.source === 'wrong_question' && isRef(target.wrongQuestionRef, 'wrong-question')
+    && isText(target.title) && JSON.stringify(target.completionPath) === JSON.stringify(['correction'])) {
+    return { contract: 'goal-contract.v1', kind: 'wrong_question_correction', source: 'wrong_question', wrongQuestionRef: target.wrongQuestionRef, title: target.title, completionPath: ['correction'] }
+  }
+  if (!target || !exactKeys(target, ['contract', 'kind', 'source', 'lessonRef', 'courseRef', 'lessonTitle', 'knowledgePointRef', 'knowledgePointTitle', 'contentRefs', 'completionPath'])
+    || target.kind !== 'knowledge_point'
     || target.contract !== 'goal-contract.v1' || !isLearningRoundSource(target.source)
     || !isRef(target.lessonRef, 'lesson') || !isRef(target.courseRef, 'course')
     || !isText(target.lessonTitle) || !isRef(target.knowledgePointRef, 'knowledge-point') || !isText(target.knowledgePointTitle)
     || !Array.isArray(target.contentRefs) || target.contentRefs.length === 0 || !target.contentRefs.every(ref => isRef(ref, 'knowledge-base'))
     || new Set(target.contentRefs).size !== target.contentRefs.length
-    || JSON.stringify(target.completionPath) !== JSON.stringify(['explanation', 'micro_assessment', 'teachback', 'spaced_retest'])) {
+    || !isCompletionPath(target.completionPath)) {
     throw new Error('learning_round_invalid_response')
   }
   return {
-    contract: 'goal-contract.v1', source: target.source, lessonRef: target.lessonRef, courseRef: target.courseRef,
+    contract: 'goal-contract.v1', kind: 'knowledge_point', source: target.source, lessonRef: target.lessonRef, courseRef: target.courseRef,
     lessonTitle: target.lessonTitle, knowledgePointRef: target.knowledgePointRef, knowledgePointTitle: target.knowledgePointTitle,
-    contentRefs: [...target.contentRefs], completionPath: ['explanation', 'micro_assessment', 'teachback', 'spaced_retest'],
+    contentRefs: [...target.contentRefs], completionPath: [...target.completionPath] as LearningRoundKnowledgePointTarget['completionPath'],
   }
 }
 
@@ -520,6 +556,20 @@ function expectedPrimaryAction(state: unknown, phase: unknown): LearningRoundPri
   return phase === 'explanation' || phase === 'spaced_retest_reteach' ? 'continue_explanation' : null
 }
 
+function isValidRecoveryAction(value: Record<string, unknown> | null, target: LearningRoundTarget): boolean {
+  return value?.code === 'return_to_wrong_book'
+    ? target.source === 'wrong_question' && exactKeys(value, ['code'])
+    : value?.code === 'return_to_lesson'
+      && target.kind === 'knowledge_point' && value.lessonRef === target.lessonRef && exactKeys(value, ['code', 'lessonRef'])
+}
+
+function decodeRecoveryAction(value: Record<string, unknown> | null, target: LearningRoundTarget): LearningRoundRecoveryAction {
+  if (!isValidRecoveryAction(value, target)) throw new Error('learning_round_invalid_response')
+  return value!.code === 'return_to_wrong_book'
+    ? { code: 'return_to_wrong_book' }
+    : { code: 'return_to_lesson', lessonRef: target.kind === 'knowledge_point' ? target.lessonRef : '' }
+}
+
 function isFeatureDisabled(error: unknown): boolean {
   const payload = responsePayload(error)
   const response = asRecord(asRecord(error)?.response)
@@ -534,10 +584,12 @@ function decodeErrorRecoveryAction(error: unknown): LearningRoundRecoveryAction 
     ? payload.errorCode
     : typeof payload?.code === 'string' ? payload.code : null
   const action = asRecord(asRecord(payload?.details)?.recoveryAction)
-  if (code === null || !['not_found', 'forbidden', 'invalid_state'].includes(code)
-    || action?.code !== 'return_to_lesson'
-    || !isRef(action.lessonRef, 'lesson')) return null
-  return { code: 'return_to_lesson', lessonRef: action.lessonRef }
+  if (code === null || !['not_found', 'forbidden', 'invalid_state'].includes(code)) return null
+  if (action?.code === 'return_to_wrong_book' && exactKeys(action, ['code'])) return { code: 'return_to_wrong_book' }
+  if (action?.code === 'return_to_lesson' && isRef(action.lessonRef, 'lesson') && exactKeys(action, ['code', 'lessonRef'])) {
+    return { code: 'return_to_lesson', lessonRef: action.lessonRef }
+  }
+  return null
 }
 
 function newIdempotencyKey(sequence: number): string {
@@ -569,8 +621,12 @@ function isRoundPhase(value: unknown): value is LearningRound['phase'] {
   return value === 'explanation' || value === 'micro_assessment' || value === 'correction'
     || value === 'variant_practice' || value === 'teachback' || value === 'spaced_retest_reteach' || value === 'completed'
 }
-function isLearningRoundSource(value: unknown): value is LearningRoundTarget['source'] {
-  return value === 'self_lesson' || value === 'teacher_task' || value === 'spaced_retest_task'
+function isLearningRoundSource(value: unknown): value is LearningRoundKnowledgePointTarget['source'] {
+  return value === 'self_lesson' || value === 'teacher_task' || value === 'spaced_retest_task' || value === 'wrong_question'
+}
+function isCompletionPath(value: unknown): value is LearningRoundKnowledgePointTarget['completionPath'] {
+  if (!Array.isArray(value) || value.length === 0 || !value.every(step => ['explanation', 'correction', 'variant_practice', 'micro_assessment', 'teachback', 'spaced_retest'].includes(String(step)))) return false
+  return true
 }
 function asRecord(value: unknown): Record<string, unknown> | null { return isRecord(value) ? value : null }
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }

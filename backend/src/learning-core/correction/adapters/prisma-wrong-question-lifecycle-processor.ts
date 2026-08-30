@@ -5,8 +5,8 @@ import type { TrustedWrongQuestionLifecycleResult, WrongQuestionLifecycleWriter 
 import { LearningCoreError } from '../../public/v1/errors'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
-type Row = { id: number; userId: number; wrongCount: number; correctionStatus: string | null; stateVersion: number | null; errorOccurrenceCount: number | null; lastOccurredAt: Date | null; resolvedAt: Date | null; sourceVersion: string | null; sourceContextRef: string | null; sourceContentVersion: string | null; createdAt: Date; question: { id: number; chapterId: number | null; reviewStatus: string; reviewVersion: number; contentHash: string | null; knowledgePointId: number | null; knowledgePoints: Array<{ knowledgePointId: number }>; title: string; subject: { name: string } | null } }
-const select = { id: true, userId: true, wrongCount: true, correctionStatus: true, stateVersion: true, errorOccurrenceCount: true, lastOccurredAt: true, resolvedAt: true, sourceVersion: true, sourceContextRef: true, sourceContentVersion: true, createdAt: true, question: { select: { id: true, chapterId: true, reviewStatus: true, reviewVersion: true, contentHash: true, knowledgePointId: true, knowledgePoints: { select: { knowledgePointId: true } }, title: true, subject: { select: { name: true } } } } }
+type Row = { id: number; userId: number; wrongCount: number; correctionStatus: string | null; stateVersion: number | null; errorOccurrenceCount: number | null; lastOccurredAt: Date | null; resolvedAt: Date | null; sourceVersion: string | null; sourceContextRef: string | null; sourceContentVersion: string | null; createdAt: Date; question: { id: number; chapterId: number | null; reviewStatus: string; reviewVersion: number; contentHash: string | null; knowledgePointId: number | null; knowledgePoints: Array<{ knowledgePointId: number }>; title: string; type: string; options: Array<{ label: string; content: string }>; subject: { name: string } | null } }
+const select = { id: true, userId: true, wrongCount: true, correctionStatus: true, stateVersion: true, errorOccurrenceCount: true, lastOccurredAt: true, resolvedAt: true, sourceVersion: true, sourceContextRef: true, sourceContentVersion: true, createdAt: true, question: { select: { id: true, chapterId: true, reviewStatus: true, reviewVersion: true, contentHash: true, knowledgePointId: true, knowledgePoints: { select: { knowledgePointId: true } }, title: true, type: true, options: { select: { label: true, content: true }, orderBy: { sortOrder: 'asc' as const } }, subject: { select: { name: true } } } } }
 type Tx = { wrongQuestion: { findFirst(args: { where: { id: number; userId: number }; select: typeof select }): Promise<Row | null>; updateMany(args: { where: { id: number; userId: number; stateVersion: number }; data: Record<string, unknown> }): Promise<{ count: number }> }; wrongQuestionLifecycleReceipt: { findUnique(args: { where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: number; idempotencyKey: string } } }): Promise<{ inputHash: string; reviewRef: string } | null>; create(args: Prisma.WrongQuestionLifecycleReceiptCreateArgs): Promise<unknown> }; wrongQuestionBookRevision: { upsert(args: Prisma.WrongQuestionBookRevisionUpsertArgs): Promise<unknown> } }
 type Store = Tx & { transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> }
 
@@ -23,22 +23,22 @@ export function createPrismaWrongQuestionLifecycleStore(prisma: PrismaClient): S
 export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifecycleWriter {
   constructor(private readonly store: Store) {}
   async read(input: { actorRef: string; wrongQuestionRef: string }) { const row = await this.find(input.actorRef, input.wrongQuestionRef, this.store); this.requireMigrated(row); return this.view(row, input.wrongQuestionRef) }
-  async recordOccurrence(input: TrustedWrongQuestionLifecycleResult) { await this.record(input, 'pending', true) }
-  async recordCorrection(input: TrustedWrongQuestionLifecycleResult, options?: { replayReceipt: true }) { await this.record(input, input.correct ? 'resolved' : 'pending', !input.correct, options?.replayReceipt === true) }
+  async recordOccurrence(input: TrustedWrongQuestionLifecycleResult) { return this.record(input, 'pending', true) }
+  async recordCorrection(input: TrustedWrongQuestionLifecycleResult, options?: { replayReceipt: true }) { return this.record(input, input.correct ? 'resolved' : 'pending', !input.correct, options?.replayReceipt === true) }
 
   private async record(input: TrustedWrongQuestionLifecycleResult, status: 'pending' | 'resolved', increment: boolean, replayReceipt = false) {
     this.validateTrusted(input)
-    await this.store.transaction(async tx => {
+    return this.store.transaction(async tx => {
       const row = await this.find(input.learnerRef, input.wrongQuestionRef, tx)
       this.requireMigrated(row)
       const inputHash = this.hash({ learnerRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef, expectedSourceVersion: input.expectedSourceVersion, expectedStateVersion: input.expectedStateVersion, correct: input.correct, reviewRef: input.reviewRef, idempotencyKey: input.idempotencyKey, occurredAt: input.occurredAt })
       const existing = await tx.wrongQuestionLifecycleReceipt.findUnique({ where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: row.id, idempotencyKey: input.idempotencyKey } } })
       if (existing) {
         if (existing.inputHash !== inputHash) {
-          if (replayReceipt && existing.reviewRef === input.reviewRef) return
+          if (replayReceipt && existing.reviewRef === input.reviewRef) return this.view(row, input.wrongQuestionRef)
           throw new LearningCoreError('idempotency_conflict', '错题生命周期幂等键冲突')
         }
-        return
+        return this.view(row, input.wrongQuestionRef)
       }
       if (this.sourceVersion(row) !== input.expectedSourceVersion) throw new LearningCoreError('invalid_state', '错题来源已更新，请刷新后重试')
       if (this.stateVersion(row) !== input.expectedStateVersion) throw new LearningCoreError('invalid_state', '错题状态已更新，请刷新后重试')
@@ -48,6 +48,8 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
       if (updated.count !== 1) throw new LearningCoreError('invalid_state', '错题状态已更新，请刷新后重试')
       await tx.wrongQuestionLifecycleReceipt.create({ data: { wrongQuestionId: row.id, idempotencyKey: input.idempotencyKey, inputHash, resultStatus: status, resultStateVersion: version, resultErrorOccurrenceCount: count, resultLastOccurredAt: occurredAt, reviewRef: input.reviewRef, createdAt: occurredAt } })
       await tx.wrongQuestionBookRevision.upsert({ where: { userId: row.userId }, create: { userId: row.userId, revision: 1 }, update: { revision: { increment: 1 } } })
+      const committed = await this.find(input.learnerRef, input.wrongQuestionRef, tx)
+      return this.view(committed, input.wrongQuestionRef)
     })
   }
 
@@ -55,7 +57,7 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student'); const id = requireCanonicalNumericLearningRef(wrongQuestionRef, 'wrong-question')
     const row = await store.wrongQuestion.findFirst({ where: { id, userId }, select }); if (!row) throw new LearningCoreError('not_found', '错题不存在或无权访问'); return row
   }
-  private view(row: Row, ref: string): WrongQuestionLifecycleView { const status = row.correctionStatus === 'resolved' ? 'resolved' : 'pending'; return { wrongQuestionRef: ref, questionRef: this.questionRef(row), contentRefs: this.contentRefs(row), knowledgePointRefs: this.knowledgePointRefs(row), status, stateVersion: this.stateVersion(row), sourceVersion: this.sourceVersion(row), errorOccurrenceCount: this.errorCount(row), lastOccurredAt: (row.lastOccurredAt ?? row.createdAt).toISOString(), title: row.question.title, ...(row.question.subject?.name ? { subject: row.question.subject.name } : {}), action: status === 'pending' ? 'submit_correction' : 'none' } }
+  private view(row: Row, ref: string): WrongQuestionLifecycleView { const status = row.correctionStatus === 'resolved' ? 'resolved' : 'pending'; return { wrongQuestionRef: ref, questionRef: this.questionRef(row), contentRefs: this.contentRefs(row), knowledgePointRefs: this.knowledgePointRefs(row), status, stateVersion: this.stateVersion(row), sourceVersion: this.sourceVersion(row), errorOccurrenceCount: this.errorCount(row), lastOccurredAt: (row.lastOccurredAt ?? row.createdAt).toISOString(), title: row.question.title, ...(row.question.subject?.name ? { subject: row.question.subject.name } : {}), question: { type: row.question.type, stem: row.question.title, options: row.question.options.map(option => ({ ...option })) }, action: status === 'pending' ? 'submit_correction' : 'none' } }
   private stateVersion(row: Row): number { return this.requiredPositiveInteger(row.stateVersion) }
   private errorCount(row: Row): number { return this.requiredPositiveInteger(row.errorOccurrenceCount) }
   /** #78 A0: bind the lifecycle fence to the reviewed question owner's formal source. */

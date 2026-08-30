@@ -62,10 +62,10 @@
           <p v-else-if="roundState.status === 'failed'">
             学习目标暂时不可用。
             <button v-if="!roundState.recoveryAction" type="button" class="round-link-button" @click="initializeLearningRound">重试</button>
-            <button v-else type="button" class="round-link-button" @click="returnToLesson">返回课时</button>
+            <button v-else type="button" class="round-link-button" @click="returnFromLearningRound">返回错题本或课时</button>
           </p>
           <template v-else-if="roundState.round">
-            <p>{{ roundState.round.target.lessonTitle }} · {{ roundState.round.target.knowledgePointTitle }} · {{ roundPhaseText(roundState.round.phase) }}</p>
+            <p>{{ roundTargetText(roundState.round.target) }} · {{ roundPhaseText(roundState.round.phase) }}</p>
             <p>学习路线：{{ completionPathText(roundState.round.target.completionPath) }}</p>
             <p v-if="roundResultNotice" class="round-result-notice">{{ roundResultNotice }}</p>
             <div class="round-actions">
@@ -115,10 +115,12 @@
           </template>
           <p v-else-if="roundState.preview">学习路线：{{ completionPathText(roundState.preview.target.completionPath) }}</p>
           <template v-if="showRoundPreview">
+            <template v-if="roundState.preview?.target.kind === 'knowledge_point'">
             <label class="round-target-label" for="round-knowledge-point">本轮目标</label>
             <select id="round-knowledge-point" v-model="selectedRoundKnowledgePoint" class="round-target-select" @change="refreshLearningRoundPreview">
               <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="candidate.knowledgePointRef">{{ candidate.title }}</option>
             </select>
+            </template>
             <button v-if="canStartLearningRound" type="button" class="round-button primary" @click="startLearningRound($event)">开始学习</button>
           </template>
         </div>
@@ -395,6 +397,10 @@ const roundTaskRef = computed(() => {
   const canonical = route.query.taskRef
   return typeof canonical === 'string' && /^daily-task:[1-9]\d*$/.test(canonical) ? canonical : undefined
 })
+const roundWrongQuestionRef = computed(() => {
+  const canonical = route.query.wrongQuestionRef
+  return typeof canonical === 'string' && /^wrong-question:[1-9]\d*$/.test(canonical) ? canonical : undefined
+})
 const activeTaskId = computed(() => roundTaskRef.value ? Number(roundTaskRef.value.slice('daily-task:'.length)) : null)
 const learningRound = createLearningRoundResource(learningRoundApi)
 const goalSuggestionResource = createGoalSuggestionResource()
@@ -406,7 +412,7 @@ const variantPracticeAnswer = ref('')
 const teachbackExplanation = ref('')
 const learningRoundMicroAssessmentAction = ref<LearningRoundStartMicroAssessmentAction | null>(null)
 const roundResultNotice = ref('')
-const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundState.value.round))
+const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundWrongQuestionRef.value || roundState.value.round))
 const learningRoundPanel = ref<HTMLElement | null>(null)
 const switchDialog = ref<HTMLElement | null>(null)
 const confirmSwitchButton = ref<HTMLButtonElement | null>(null)
@@ -421,9 +427,9 @@ const canStartLearningRound = computed(() => {
   if (!preview) return false
   // Task starts must always reach the Intervention-owned source resolver, even
   // when the resolved lesson/knowledge point matches the current self-lesson round.
-  if (roundTaskRef.value && !suggestedGoalCandidate.value) return true
+  if ((roundTaskRef.value || roundWrongQuestionRef.value) && !suggestedGoalCandidate.value) return true
   const current = roundState.value.round
-  return !current || current.target.lessonRef !== preview.target.lessonRef
+  return !current || current.target.kind !== 'knowledge_point' || preview.target.kind !== 'knowledge_point' || current.target.lessonRef !== preview.target.lessonRef
     || current.target.knowledgePointRef !== preview.target.knowledgePointRef
 })
 const canSubmitMicroAssessment = computed(() => {
@@ -467,9 +473,19 @@ function roundPhaseText(phase: string) {
   return labels[phase] || '当前步骤'
 }
 
+function roundTargetText(target: { kind: string; title?: string; lessonTitle?: string; knowledgePointTitle?: string }) {
+  return target.kind === 'wrong_question_correction' ? target.title || '错题订正' : `${target.lessonTitle} · ${target.knowledgePointTitle}`
+}
+
 async function initializeLearningRound() {
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
+  const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   if (taskRef) {
+    await learningRound.loadCurrent()
+    if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
+    return
+  }
+  if (wrongQuestionRef) {
     await learningRound.loadCurrent()
     if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
     return
@@ -482,9 +498,17 @@ async function initializeLearningRound() {
 
 async function refreshLearningRoundPreview() {
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
+  const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   if (taskRef) {
     await learningRound.loadTaskPreview(taskRef)
     if (roundState.value.preview) selectedRoundKnowledgePoint.value = roundState.value.preview.recommendedKnowledgePointRef
+    return
+  }
+  if (wrongQuestionRef) {
+    await learningRound.loadWrongQuestionPreview(wrongQuestionRef, selectedRoundKnowledgePoint.value)
+    if (roundState.value.preview?.recommendedKnowledgePointRef && selectedRoundKnowledgePoint.value === undefined) {
+      selectedRoundKnowledgePoint.value = roundState.value.preview.recommendedKnowledgePointRef
+    }
     return
   }
   const lessonRef = roundLessonRef.value
@@ -540,11 +564,16 @@ async function startLearningRound(event?: Event) {
   captureSwitchTrigger(event)
   const preview = roundState.value.preview
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
+  const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   const lessonRef = roundLessonRef.value
-  if (!preview || (!lessonRef && !taskRef)) return
+  if (!preview || (!lessonRef && !taskRef && !wrongQuestionRef)) return
   pendingResume.value = null
   if (taskRef) {
     await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion })
+    return
+  }
+  if (wrongQuestionRef) {
+    await learningRound.startWrongQuestion({ wrongQuestionRef, ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}), expectedGoalVersion: preview.goalVersion })
     return
   }
   if (!lessonRef) return
@@ -647,10 +676,15 @@ async function confirmLearningRoundSwitch() {
   }
   const preview = roundState.value.preview
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
+  const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   const lessonRef = roundLessonRef.value
-  if (!preview || (!lessonRef && !taskRef)) return
+  if (!preview || (!lessonRef && !taskRef && !wrongQuestionRef)) return
   if (taskRef) {
     await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion, confirmSwitch: confirmation.action })
+    return
+  }
+  if (wrongQuestionRef) {
+    await learningRound.startWrongQuestion({ wrongQuestionRef, ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}), expectedGoalVersion: preview.goalVersion, confirmSwitch: confirmation.action })
     return
   }
   if (!lessonRef) return
@@ -668,9 +702,13 @@ function cancelLearningRoundSwitch() {
   learningRound.dismissConfirmation()
 }
 
-function returnToLesson() {
+function returnFromLearningRound() {
   const action = roundState.value.recoveryAction
-  if (!action || action.code !== 'return_to_lesson') return
+  if (!action) return
+  if (action.code === 'return_to_wrong_book') {
+    void router.push({ name: 'StudentWrongBook' })
+    return
+  }
   void router.push({ name: 'StudentLearningLesson', params: { lessonRef: action.lessonRef } })
 }
 
@@ -725,8 +763,8 @@ watch(
   },
 )
 
-watch(() => [routeRoundLessonRef.value, roundTaskRef.value], (next, previous) => {
-  if (next[0] === previous[0] && next[1] === previous[1]) return
+watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRef.value], (next, previous) => {
+  if (next[0] === previous[0] && next[1] === previous[1] && next[2] === previous[2]) return
   selectedRoundKnowledgePoint.value = undefined
   learningRound.reset()
   if (isLearningRoundReleased && next) void initializeLearningRound()
