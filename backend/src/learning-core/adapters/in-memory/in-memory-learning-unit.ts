@@ -1,12 +1,18 @@
 import type {
   AskLearningCommand,
+  CoachLearningCommand,
+  CoachActionProposal,
+  CloseAllTutorConversationsCommand,
+  CloseTutorConversationCommand,
   CorrectionOutcome,
+  CreateTutorConversationCommand,
   ExplainReasoningCommand,
   LearningOutcome,
   Intervention,
   LearningSourceCitation,
   LearningStreamEvent,
   LearningUnit,
+  RenameTutorConversationCommand,
   ConfirmPaperAssessmentCommand,
   ConfirmReviewedPaperAssessmentCommand,
   ReviewPaperAssessmentCandidateCommand,
@@ -44,10 +50,23 @@ import type {
   StartLearningRoundCommand,
   PauseLearningRoundCommand,
   ResumeLearningRoundCommand,
+  SetTutorConversationModelCommand,
   SpacedRetestOutcome,
   SpacedRetestQuestionsProjection,
   SpacedRetestQuestionsQuery,
   TeachbackOutcome,
+  TutorConversationCloseAllOutcome,
+  TutorConversationCloseOutcome,
+  TutorConversationCreateOutcome,
+  TutorConversationMessagesProjection,
+  TutorConversationMessagesQuery,
+  TutorConversationModelOutcome,
+  TutorConversationModelsProjection,
+  TutorConversationModelsQuery,
+  TutorConversationRenameOutcome,
+  TutorConversationsProjection,
+  TutorConversationsQuery,
+  UpdateTutorConversationContextCommand,
   VariantPracticeOutcome,
 } from '../../public/v1'
 import { validateAskCommand } from '../../implementation/validate-ask-command'
@@ -82,6 +101,12 @@ type InMemoryAnswer = {
   sources?: LearningSourceCitation[]
 }
 
+function isSubmitReinforcementRecheckCommand(command: unknown): command is SubmitReinforcementRecheckCommand {
+  return typeof command === 'object'
+    && command !== null
+    && (command as { type?: unknown }).type === 'submit_reinforcement_recheck'
+}
+
 type InMemoryLearningUnitOptions = {
   evidence?: LearningEvidence
   microAssessmentGrader?: MicroAssessmentGrader
@@ -114,6 +139,18 @@ type InMemoryLearningUnitOptions = {
     completeVariantPractice(command: SubmitLearningRoundVariantPracticeCommand, outcome: VariantPracticeOutcome): Promise<void>
     prepareTeachback(command: SubmitLearningRoundTeachbackCommand): Promise<import('../../round/implementation/learning-round-handler').LearningRoundTeachbackExecution>
     completeTeachback(command: SubmitLearningRoundTeachbackCommand, outcome: TeachbackOutcome): Promise<void>
+    proposeCoachingAction?(command: CoachLearningCommand): Promise<{ allowAsk: boolean; proposal: CoachActionProposal }>
+  }
+  tutorConversation?: {
+    create(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
+    setModel(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome>
+    rename(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
+    updateContext(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome>
+    close(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
+    closeAll(command: CloseAllTutorConversationsCommand): Promise<TutorConversationCloseAllOutcome>
+    list(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
+    listMessages(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
+    listModels(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
   }
 }
 
@@ -132,7 +169,22 @@ export class InMemoryLearningUnit implements LearningUnit {
   async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
-  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null }> {
+  async read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
+  async read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
+  async read(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | TutorConversationsQuery | TutorConversationMessagesQuery | TutorConversationModelsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | TutorConversationsProjection | TutorConversationMessagesProjection | TutorConversationModelsProjection> {
+    if (query.view === 'tutor_conversations') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.list(query)
+    }
+    if (query.view === 'tutor_conversation_messages') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.listMessages(query)
+    }
+    if (query.view === 'tutor_conversation_models') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.listModels(query)
+    }
     if (query.view === 'paper_assessment') {
       if (!this.options.paperAssessmentOcr) throw new LearningCoreError('dependency_unavailable', '试卷识别服务暂不可用')
       return new PaperAssessmentHandler(
@@ -163,7 +215,14 @@ export class InMemoryLearningUnit implements LearningUnit {
     return this.options.spacedRetestQuestions.read(query)
   }
 
+  execute(command: CoachLearningCommand): Promise<LearningOutcome | CoachActionProposal>
   execute(command: AskLearningCommand): Promise<LearningOutcome>
+  execute(command: CreateTutorConversationCommand): Promise<TutorConversationCreateOutcome>
+  execute(command: SetTutorConversationModelCommand): Promise<TutorConversationModelOutcome>
+  execute(command: RenameTutorConversationCommand): Promise<TutorConversationRenameOutcome>
+  execute(command: UpdateTutorConversationContextCommand): Promise<TutorConversationRenameOutcome>
+  execute(command: CloseTutorConversationCommand): Promise<TutorConversationCloseOutcome>
+  execute(command: CloseAllTutorConversationsCommand): Promise<TutorConversationCloseAllOutcome>
   execute(command: PreparePaperAssessmentCommand): Promise<PaperAssessmentPreparation>
   execute(command: ConfirmPaperAssessmentCommand): Promise<PaperAssessmentOutcome>
   execute(command: SelectReviewedPaperAssessmentCommand): Promise<{ attemptRef: string; selectionRef: string; selectedCount: 3 }>
@@ -186,8 +245,32 @@ export class InMemoryLearningUnit implements LearningUnit {
   execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
   execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
   async execute(
-    command: AskLearningCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
-  ): Promise<LearningOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | LearningRoundCommandResult> {
+    command: AskLearningCommand | CoachLearningCommand | CreateTutorConversationCommand | SetTutorConversationModelCommand | RenameTutorConversationCommand | UpdateTutorConversationContextCommand | CloseTutorConversationCommand | CloseAllTutorConversationsCommand | PreparePaperAssessmentCommand | ConfirmPaperAssessmentCommand | SelectReviewedPaperAssessmentCommand | ConfirmReviewedPaperAssessmentCommand | ReviewPaperAssessmentCandidateCommand | SubmitMicroAssessmentCommand | SubmitLearningRoundMicroAssessmentCommand | SubmitLearningRoundCorrectionCommand | SubmitLearningRoundVariantPracticeCommand | SubmitLearningRoundTeachbackCommand | SubmitCorrectionCommand | SubmitVariantPracticeCommand | ExplainReasoningCommand | SubmitSpacedRetestCommand | SubmitReinforcementPracticeCommand | StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | SubmitReinforcementRecheckCommand | StartLearningRoundCommand | PauseLearningRoundCommand | ResumeLearningRoundCommand,
+  ): Promise<LearningOutcome | CoachActionProposal | TutorConversationCreateOutcome | TutorConversationModelOutcome | TutorConversationRenameOutcome | TutorConversationCloseOutcome | TutorConversationCloseAllOutcome | PaperAssessmentPreparation | PaperAssessmentOutcome | PaperAssessmentCandidateReview | { attemptRef: string; selectionRef: string; selectedCount: 3 } | MicroAssessmentOutcome | CorrectionOutcome | VariantPracticeOutcome | TeachbackOutcome | SpacedRetestOutcome | ReinforcementPracticeOutcome | ReinforcementCycleProjection | ReinforcementCycleOutcome | ReinforcementRecheckOutcome | LearningRoundCommandResult> {
+    if (command.type === 'create_tutor_conversation') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.create(command)
+    }
+    if (command.type === 'set_tutor_conversation_model') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.setModel(command)
+    }
+    if (command.type === 'rename_tutor_conversation') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.rename(command)
+    }
+    if (command.type === 'update_tutor_conversation_context') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.updateContext(command)
+    }
+    if (command.type === 'close_tutor_conversation') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.close(command)
+    }
+    if (command.type === 'close_all_tutor_conversations') {
+      if (!this.options.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
+      return this.options.tutorConversation.closeAll(command)
+    }
     if (command.type === 'start_learning_round') {
       if (!this.options.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.options.learningRound.execute(command)
@@ -311,12 +394,35 @@ export class InMemoryLearningUnit implements LearningUnit {
     if (command.type === 'submit_reinforcement_practice') {
       throw new LearningCoreError('dependency_unavailable', '旧三题强化练习已退役，请使用五题强化周期')
     }
-    if (command.type === 'start_reinforcement_cycle' || command.type === 'submit_reinforcement_cycle' || command.type === 'submit_reinforcement_recheck') {
+    if (command.type === 'start_reinforcement_cycle') {
       if (!this.options.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '五题强化服务暂不可用')
-      return command.type === 'start_reinforcement_cycle' ? this.options.reinforcementCycle.start(command) : command.type === 'submit_reinforcement_cycle' ? this.options.reinforcementCycle.submit(command) : this.options.reinforcementCycle.recheck(command)
+      return this.options.reinforcementCycle.start(command)
     }
+    if (command.type === 'submit_reinforcement_cycle') {
+      if (!this.options.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '五题强化服务暂不可用')
+      return this.options.reinforcementCycle.submit(command)
+    }
+    if (isSubmitReinforcementRecheckCommand(command)) {
+      if (!this.options.reinforcementCycle) throw new LearningCoreError('dependency_unavailable', '五题强化服务暂不可用')
+      return this.options.reinforcementCycle.recheck(command)
+    }
+    return this.ask(command)
+  }
+
+  private async ask(command: AskLearningCommand): Promise<LearningOutcome | CoachActionProposal> {
     validateAskCommand(command)
     validateLearningSourceCitations(this.answer.sources || [])
+    if (this.isCoachLearningCommand(command)) {
+      const policy = this.options.learningRound?.proposeCoachingAction
+      if (!policy) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      const decision = await policy(command)
+      if (!decision.allowAsk) return decision.proposal
+      return this.answerOutcome(command, decision.proposal)
+    }
+    return this.answerOutcome(command)
+  }
+
+  private answerOutcome(command: AskLearningCommand, coachAction?: CoachActionProposal): LearningOutcome {
     return {
       unitId: command.conversationRef,
       correlationId: command.context.correlationId,
@@ -328,7 +434,12 @@ export class InMemoryLearningUnit implements LearningUnit {
       },
       evidenceRefs: [],
       nextAction: 'continue',
+      ...(coachAction ? { coachAction } : {}),
     }
+  }
+
+  private isCoachLearningCommand(command: AskLearningCommand | CoachLearningCommand): command is CoachLearningCommand {
+    return 'coaching' in command && typeof command.coaching === 'object' && command.coaching !== null
   }
 
   private async submitMicroAssessment(
@@ -345,8 +456,13 @@ export class InMemoryLearningUnit implements LearningUnit {
     ).execute(command)
   }
 
-  async *stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent> {
-    const outcome = await this.execute(command)
+  stream(command: AskLearningCommand): AsyncIterable<LearningStreamEvent>
+  stream(command: CoachLearningCommand): AsyncIterable<LearningStreamEvent>
+  async *stream(command: AskLearningCommand | CoachLearningCommand): AsyncIterable<LearningStreamEvent> {
+    const outcome = await this.ask(command)
+    if (!('answer' in outcome)) {
+      throw new LearningCoreError('invalid_state', '当前学习轮次不能继续流式讲解')
+    }
     yield { type: 'text_delta', text: outcome.answer.content }
     yield { type: 'completed', outcome }
   }
