@@ -373,8 +373,8 @@ import { getChatSessions, createChatSession, updateChatSession, deleteChatSessio
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
-import MarkdownIt from 'markdown-it'
-import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
+import 'katex/dist/katex.min.css'
+import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction, type LearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
@@ -382,8 +382,7 @@ import { isLearningRoundReleased } from '@/config/learning-round-release'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 
-// ─── Markdown-it instance ───
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+// ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
@@ -1287,17 +1286,9 @@ function scrollToBottom(force: boolean) {
   });
 }
 
-// ─── Markdown renderer using markdown-it ───
+// ─── Platform-owned rich teaching content renderer ───
 function renderMarkdown(text: string): string {
-  if (!text) return "";
-  // Pre-process: strip LaTeX delimiters before markdown rendering
-  var h = text;
-  h = h.split('\\(').join('').split('\\)').join('').split('\\[').join('').split('\\]').join('');
-  h = h.split('\\times').join('×').split('\\div').join('÷');
-  h = h.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '$1/$2');
-  h = h.replace(/\\sqrt\{([^}]+)\}/g, '√($1)');
-  const diagramResult = extractMathDiagrams(h);
-  return restoreMathDiagrams(md.render(diagramResult.markdown), diagramResult.diagrams);
+  return renderRichMarkdown(text)
 }
 // ─── API calls ───
 async function loadStudentGrade() {

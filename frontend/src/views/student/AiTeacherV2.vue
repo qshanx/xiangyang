@@ -313,11 +313,9 @@
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import MarkdownIt from 'markdown-it'
 import 'katex/dist/katex.min.css'
 import PageHeader from '@/components/PageHeader.vue'
-import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
-import { extractMathExpressions, restoreMathExpressions } from '@/utils/mathMarkdown'
+import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 
@@ -487,8 +485,6 @@ function citationNumber(label: string): string {
   return label.replace(/^S/i, '') || label
 }
 
-const messageMarkdown = new MarkdownIt({ html: false, linkify: true, breaks: true })
-
 function renderMessageMarkdown(message: MessageV2): string {
   const sourceLabels = new Set(message.sources?.map(source => source.citationLabel.toUpperCase()) || [])
   const contentWithCitations = message.content.replace(/\[(S\d+(?:\s*,\s*S\d+)*)\]/gi, (original, labels: string) => {
@@ -496,13 +492,7 @@ function renderMessageMarkdown(message: MessageV2): string {
     if (!links.every(label => sourceLabels.has(label))) return original
     return links.map(label => `[${citationNumber(label)}](#citation-${label})`).join(' ')
   })
-  const diagramResult = extractMathDiagrams(contentWithCitations)
-  const mathResult = extractMathExpressions(diagramResult.markdown)
-  const rendered = messageMarkdown.render(mathResult.markdown)
-  return restoreMathDiagrams(
-    restoreMathExpressions(rendered, mathResult.expressions),
-    diagramResult.diagrams,
-  )
+  return renderRichMarkdown(contentWithCitations)
 }
 
 function handleMessageClick(event: MouseEvent, message: MessageV2) {
