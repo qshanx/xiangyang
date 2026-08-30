@@ -95,6 +95,8 @@
 ### AI 教练轮次前端 release surface
 
 学生入口与面板默认隐藏。只有前端 **构建/启动环境**的 `VITE_AI_LEARNING_ROUND_SURFACE` 恰为字符串 `true` 才显示；缺失、`false`、大小写变体或其他值都关闭。该变量只控制可见性，不能代替后端 feature gate、学生角色校验、owner 授权或轮次状态校验；后端仍是唯一权威。
+
+学生 AI 教练主导航的构建期 `VITE_STUDENT_AI_ENTRY_MODE` 只接受 `v1 | dual`；`v1` 只显示 `/student/ai-teacher`，缺失、空或其他值回退为双入口。无论构建模式，`/student/ai-teacher-v2` 都保留深链接兼容表面；其“进入 AI 学习教练”只导航到 V1，绝不携带 V2 session 或迁移状态。今日计划、课时、错题和普通 V1 Ask 建议传给 V1 的只可是既有 canonical source hint，实际 preview/start 每次仍由上述 HTTP 契约重新授权；该构建模式不改变 V1/V2 会话、HTTP 或持久化语义。
 | POST | `/study-records` | `{ courseId, lessonId, durationMinutes }`；可传 `X-Request-Id`、`Idempotency-Key`、`X-Correlation-Id` | 经 `LearnerCourseProgress.complete` 完成本人课时；返回旧 `{ message, existing?, progress, nextLessonId }` JSON。`durationMinutes: 0` 仍兼容为 15；`courseId` 仅为旧入参，授权与进度以核心反查的课时所属课程为准 |
 | POST | `/practice/submit` | `{ lessonId, answers }`，`answers` 固定 3 题；兼容接收 `durationMinutes?`、`practiceType?` | 固定 3 题微测兼容别名；内部调用 `LearningUnit.submit_micro_assessment`，返回旧 `{ total, correct, wrong, accuracy, results }` 形状 |
 | POST | `/lessons/:lessonId/paper-assessments` | 单个 PDF/JPEG/PNG/WebP（最大 10MB） | 学生本人创建 OCR intake；multipart 临时文件只进入私有 LearningAsset ingress，学习命令与 attempt 仅保存 opaque `assetRef`，OCR 读取前绑定 attempt usage；返回候选安全摘要、`attemptRef` 与 `confirmationRequired`，不写 LearningEvidence |
