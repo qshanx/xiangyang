@@ -30,15 +30,23 @@ export interface ReviewedWholePaperStore {
     commandFingerprint: string
     privacyOwnerRef: ReviewedWholePaperTeacherRef
   }): Promise<ReviewedWholePaperPublicationReservation>
-  /**
-   * Private bridge for a future generic-evidence expansion. It never marks a
-   * receipt published: current evidence contracts cannot encode this fact.
-   */
+  /** Private preview of the immutable revision facts used by publication. */
   preparePublicationCompletion(input: {
     attemptRef: string
     receiptRef: string
     privacyOwnerRef: ReviewedWholePaperTeacherRef
   }): Promise<ReviewedWholePaperPublicationWorkItem>
+  finalizePublication(input: {
+    attemptRef: string
+    receiptRef: string
+    expectedAttemptVersion: number
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+    finalizedByRef: string
+    occurredAt: string
+    requestId: string
+    correlationId: string
+    causationId?: string
+  }): Promise<ReviewedWholePaperPublicationFinalization>
   beginRecognition(input: {
     attemptRef: string
     expectedAttemptVersion: number
@@ -97,6 +105,13 @@ export type ReviewedWholePaperPublicationWorkItem = {
   followUpItemCount: number
   knowledgePointRefs: string[]
   evidenceIdempotencyKey: string
+}
+
+export type ReviewedWholePaperPublicationFinalization = {
+  receiptRef: string
+  evidenceRef: string
+  state: 'published'
+  replayed: boolean
 }
 
 export type ReviewedWholePaperRecognitionResult = {

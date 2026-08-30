@@ -1,5 +1,5 @@
 import { LearningCoreError } from '../public/v1/errors'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
 import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef, TrustedReviewedWholePaperOcrPage } from './reviewed-whole-paper-state'
 
 export type ReviewedWholePaperTeacherActor = {
@@ -45,6 +45,18 @@ export type ReviewedWholePaperPreparePublicationCompletionInput = {
   actor: ReviewedWholePaperTeacherActor
   attemptRef: string
   receiptRef: string
+}
+
+/** Trusted completion context; it is not a role HTTP DTO. */
+export type ReviewedWholePaperFinalizePublicationInput = {
+  actor: ReviewedWholePaperTeacherActor
+  attemptRef: string
+  receiptRef: string
+  expectedAttemptVersion: number
+  occurredAt: string
+  requestId: string
+  correlationId: string
+  causationId?: string
 }
 
 export type ReviewedWholePaperRecognitionInput = {
@@ -108,10 +120,21 @@ export class ReviewedWholePaperHandler {
     })
   }
 
-  /** Private only: it prepares, but cannot yet write, the unsupported evidence fact. */
+  /** Private only: preview the immutable revision facts before publication completion. */
   async preparePublicationCompletion(input: ReviewedWholePaperPreparePublicationCompletionInput): Promise<ReviewedWholePaperPublicationWorkItem> {
     const privacyOwnerRef = this.ownerOf(input.actor)
     return this.store.preparePublicationCompletion({ attemptRef: input.attemptRef, receiptRef: input.receiptRef, privacyOwnerRef })
+  }
+
+  async finalizePublication(input: ReviewedWholePaperFinalizePublicationInput): Promise<ReviewedWholePaperPublicationFinalization> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    return this.store.finalizePublication({
+      attemptRef: input.attemptRef, receiptRef: input.receiptRef,
+      expectedAttemptVersion: input.expectedAttemptVersion, privacyOwnerRef,
+      finalizedByRef: 'system:reviewed_whole_paper_publication',
+      occurredAt: input.occurredAt, requestId: input.requestId, correlationId: input.correlationId,
+      ...(input.causationId ? { causationId: input.causationId } : {}),
+    })
   }
 
   async beginRecognition(input: ReviewedWholePaperRecognitionInput): Promise<ReviewedWholePaperAggregate> {

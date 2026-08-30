@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'crypto'
 import { LearningCoreError } from '../../public/v1'
-import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
+import { InMemoryLearningEvidence } from '../../evidence/adapters/in-memory-learning-evidence'
+import type { LearningEvidenceFact, LearningEvidenceWriter } from '../../evidence/public/v1'
+import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperRecognitionResult, ReviewedWholePaperStore } from '../../implementation/reviewed-whole-paper-store'
 import {
   createReviewedWholePaperAttempt,
   createReviewedWholePaperPageBlocks,
@@ -23,7 +25,14 @@ type Entry = {
   items: ReviewedWholePaperItemState[]
   revisions: Array<{ state: ReviewedWholePaperRevisionState, items: ReviewedWholePaperItemState[] }>
   pageBlocks: ReviewedWholePaperPageBlockState[]
-  receipts: Array<ReviewedWholePaperPublicationReservation & { idempotencyKey: string, commandFingerprint: string, privacyOwnerRef: ReviewedWholePaperTeacherRef }>
+  receipts: Array<ReviewedWholePaperPublicationReservation & {
+    idempotencyKey: string
+    commandFingerprint: string
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+    evidenceRef?: string
+    finalizedByRef?: string
+    finalizedAt?: string
+  }>
 }
 
 export type InMemoryReviewedWholePaperSeed = {
@@ -39,7 +48,10 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
   private entries = new Map<string, Entry>()
   private tail: Promise<void> = Promise.resolve()
 
-  constructor(seed: InMemoryReviewedWholePaperSeed[] = []) {
+  constructor(
+    seed: InMemoryReviewedWholePaperSeed[] = [],
+    private readonly evidence: LearningEvidenceWriter = new InMemoryLearningEvidence(),
+  ) {
     for (const entry of seed) this.seed(entry)
   }
 
@@ -131,25 +143,57 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
   async preparePublicationCompletion(input: Parameters<ReviewedWholePaperStore['preparePublicationCompletion']>[0]): Promise<ReviewedWholePaperPublicationWorkItem> {
     return this.serial(async () => {
       const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
-      if (entry.attempt.state !== 'publishing') throw new LearningCoreError('invalid_state', '整卷批改当前不能完成发布')
+      return this.pendingWorkItem(entry, input)
+    })
+  }
+
+  async finalizePublication(input: Parameters<ReviewedWholePaperStore['finalizePublication']>[0]): Promise<ReviewedWholePaperPublicationFinalization> {
+    return this.serial(async () => {
+      const entry = this.requireOwned(input.attemptRef, input.privacyOwnerRef)
+      if (!/^system:[a-z][a-z0-9_-]{0,79}$/.test(input.finalizedByRef)) {
+        throw new LearningCoreError('invalid_command', '整卷批改发布完成者无效')
+      }
       const receipt = entry.receipts.find(candidate => candidate.receiptRef === input.receiptRef)
       if (!receipt) throw new LearningCoreError('not_found', '整卷批改发布收据不存在')
-      const revision = Number(receipt.publicationKey.split(':').pop())
-      const revisionEntry = entry.revisions.find(candidate => candidate.state.revision === revision)
-      const state = revisionEntry?.state
-      if (receipt.state !== 'pending' || receipt.privacyOwnerRef !== input.privacyOwnerRef
-        || receipt.publicationKey !== `whole-paper:${input.attemptRef}:${revision}` || !state
-        || entry.attempt.activeRevision !== revision) {
-        throw new LearningCoreError('invalid_state', '整卷批改发布收据不可完成')
+      if (receipt.state === 'published') {
+        if (entry.attempt.state !== 'confirmed' || !receipt.evidenceRef || receipt.finalizedByRef !== input.finalizedByRef || !receipt.finalizedAt) {
+          throw new LearningCoreError('dependency_unavailable', '整卷批改发布收据损坏')
+        }
+        return { receiptRef: receipt.receiptRef, evidenceRef: receipt.evidenceRef, state: 'published', replayed: true }
       }
-      return this.clone({
-        kind: 'paper_assessment_submitted', receiptRef: receipt.receiptRef, attemptRef: input.attemptRef,
-        publicationKey: receipt.publicationKey, learnerRef: entry.attempt.learnerRef, revision,
-        itemCount: state.itemCount, totalMaxPointsCenti: state.totalMaxPointsCenti,
-        totalEarnedPointsCenti: state.totalEarnedPointsCenti, followUpItemCount: state.followUpItemCount,
-        knowledgePointRefs: [...new Set((revisionEntry?.items || []).filter(item => item.state === 'active').flatMap(item => item.snapshotBinding ? [item.snapshotBinding.knowledgePointRef] : []))].sort(),
-        evidenceIdempotencyKey: `reviewed-whole-paper-publication:${receipt.receiptRef}`,
-      })
+      const workItem = this.pendingWorkItem(entry, input)
+      if (entry.attempt.attemptVersion !== input.expectedAttemptVersion) throw new LearningCoreError('invalid_state', '整卷批改内容已更新，请重新读取')
+      const finalizedAt = this.canonicalInstant(input.occurredAt)
+      const fact: LearningEvidenceFact = {
+        idempotencyKey: workItem.evidenceIdempotencyKey,
+        learnerRef: workItem.learnerRef,
+        behaviorType: 'paper_assessment_submitted',
+        source: { type: 'reviewed_whole_paper', ref: workItem.attemptRef },
+        contentRefs: [], knowledgePointRefs: workItem.knowledgePointRefs, occurredAt: finalizedAt,
+        result: {
+          status: 'completed', stateVersion: input.expectedAttemptVersion + 1,
+          itemCount: workItem.itemCount, totalMaxPointsCenti: workItem.totalMaxPointsCenti,
+          totalEarnedPointsCenti: workItem.totalEarnedPointsCenti, followUpItemCount: workItem.followUpItemCount,
+        },
+      }
+      const next = this.clone(entry)
+      const nextReceipt = next.receipts.find(candidate => candidate.receiptRef === input.receiptRef)!
+      nextReceipt.state = 'published'
+      nextReceipt.evidenceRef = 'learning-evidence:1'
+      nextReceipt.finalizedByRef = input.finalizedByRef
+      nextReceipt.finalizedAt = finalizedAt
+      next.attempt = { ...next.attempt, state: 'confirmed', attemptVersion: input.expectedAttemptVersion + 1 }
+      this.assertEntry(next)
+      const recorded = (await this.evidence.record([fact], {
+        requestId: input.requestId, correlationId: input.correlationId, ...(input.causationId ? { causationId: input.causationId } : {}),
+      })).results[0]
+      if (!recorded || recorded.status === 'conflict') throw new LearningCoreError('idempotency_conflict', '整卷批改发布事实幂等键冲突')
+      receipt.state = 'published'
+      receipt.evidenceRef = recorded.evidenceRef
+      receipt.finalizedByRef = input.finalizedByRef
+      receipt.finalizedAt = finalizedAt
+      entry.attempt = { ...entry.attempt, state: 'confirmed', attemptVersion: input.expectedAttemptVersion + 1 }
+      return { receiptRef: receipt.receiptRef, evidenceRef: recorded.evidenceRef, state: 'published', replayed: recorded.status === 'duplicate' }
     })
   }
 
@@ -212,6 +256,31 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
     return this.clone({ attemptRef: entry.attempt.attemptRef, privacyOwnerRef: entry.attempt.privacyOwnerRef, state: entry.attempt.state, attemptVersion: entry.attempt.attemptVersion, activeRevision: entry.attempt.activeRevision, ocrGeneration: entry.attempt.ocrGeneration, items: entry.items, revisions: entry.revisions.map(revision => revision.state), pageBlocks: entry.pageBlocks })
   }
 
+  private pendingWorkItem(
+    entry: Entry,
+    input: { attemptRef: string, receiptRef: string, privacyOwnerRef: ReviewedWholePaperTeacherRef },
+  ): ReviewedWholePaperPublicationWorkItem {
+    if (entry.attempt.state !== 'publishing') throw new LearningCoreError('invalid_state', '整卷批改当前不能完成发布')
+    const receipt = entry.receipts.find(candidate => candidate.receiptRef === input.receiptRef)
+    if (!receipt) throw new LearningCoreError('not_found', '整卷批改发布收据不存在')
+    const revision = Number(receipt.publicationKey.split(':').pop())
+    const revisionEntry = entry.revisions.find(candidate => candidate.state.revision === revision)
+    const state = revisionEntry?.state
+    if (receipt.state !== 'pending' || receipt.privacyOwnerRef !== input.privacyOwnerRef
+      || receipt.publicationKey !== `whole-paper:${input.attemptRef}:${revision}` || !state
+      || entry.attempt.activeRevision !== revision || receipt.evidenceRef || receipt.finalizedByRef || receipt.finalizedAt) {
+      throw new LearningCoreError('invalid_state', '整卷批改发布收据不可完成')
+    }
+    return this.clone({
+      kind: 'paper_assessment_submitted', receiptRef: receipt.receiptRef, attemptRef: input.attemptRef,
+      publicationKey: receipt.publicationKey, learnerRef: entry.attempt.learnerRef, revision,
+      itemCount: state.itemCount, totalMaxPointsCenti: state.totalMaxPointsCenti,
+      totalEarnedPointsCenti: state.totalEarnedPointsCenti, followUpItemCount: state.followUpItemCount,
+      knowledgePointRefs: [...new Set(revisionEntry.items.filter(item => item.state === 'active').flatMap(item => item.snapshotBinding ? [item.snapshotBinding.knowledgePointRef] : []))].sort(),
+      evidenceIdempotencyKey: `reviewed-whole-paper-publication:${receipt.receiptRef}`,
+    })
+  }
+
   private assertEntry(entry: Entry) {
     if (entry.revisions.some(revision => revision.state.privacyOwnerRef !== entry.attempt.privacyOwnerRef)
       || (entry.attempt.activeRevision > 0 && !entry.revisions.some(revision => revision.state.revision === entry.attempt.activeRevision))) {
@@ -234,6 +303,14 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
       if (!entry.revisions.some(item => item.state.revision === revision && item.state.privacyOwnerRef === receipt.privacyOwnerRef)) {
         throw new LearningCoreError('dependency_unavailable', '整卷批改发布收据归属异常')
       }
+      const published = receipt.state === 'published'
+      if ((published && (!/^learning-evidence:[1-9]\d*$/.test(receipt.evidenceRef || '')
+        || !/^system:[a-z][a-z0-9_-]{0,79}$/.test(receipt.finalizedByRef || '')
+        || !this.isCanonicalInstant(receipt.finalizedAt)))
+        || (!published && (receipt.evidenceRef || receipt.finalizedByRef || receipt.finalizedAt))
+        || (published && entry.attempt.state !== 'confirmed')) {
+        throw new LearningCoreError('dependency_unavailable', '整卷批改发布收据损坏')
+      }
     }
   }
 
@@ -252,6 +329,17 @@ export class InMemoryReviewedWholePaperStore implements ReviewedWholePaperStore 
   }
 
   private snapshotHash(items: ReviewedWholePaperItemState[]) { return createHash('sha256').update(JSON.stringify({ schemaVersion: 1, items })).digest('hex') }
+
+  private canonicalInstant(value: string): string {
+    if (!this.isCanonicalInstant(value)) throw new LearningCoreError('invalid_command', '整卷批改发布时间必须为规范 UTC 时间')
+    return value
+  }
+
+  private isCanonicalInstant(value: unknown): value is string {
+    if (typeof value !== 'string') return false
+    const instant = new Date(value)
+    return !Number.isNaN(instant.getTime()) && instant.toISOString() === value
+  }
 
   private async serial<T>(work: () => Promise<T>): Promise<T> {
     const previous = this.tail
