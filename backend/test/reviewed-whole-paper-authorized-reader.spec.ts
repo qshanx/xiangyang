@@ -20,7 +20,23 @@ const scope = {
 }
 const draft: ReviewedWholePaperAggregate = {
   attemptRef, privacyOwnerRef: 'teacher:1', state: 'review_required', attemptVersion: 7,
-  activeRevision: 0, ocrGeneration: 1, items: [], revisions: [], pageBlocks: [],
+  activeRevision: 1, ocrGeneration: 1,
+  items: [{
+    itemRef: 'reviewed-whole-paper-item:22222222-2222-2222-2222-222222222222', ordinal: 1, state: 'active', itemVersion: 2,
+    maxPointsCenti: 100, earnedPointsCenti: 80, followUpDisposition: 'follow_up',
+    snapshotBinding: {
+      snapshotRef: 'question-snapshot:9:2', snapshotVersion: 2, snapshotHash: 'a'.repeat(64),
+      lessonRef: 'lesson:4', knowledgePointRef: 'knowledge-point:5',
+    },
+  }],
+  revisions: [{
+    revision: 1, privacyOwnerRef: 'teacher:1', itemCount: 1, totalMaxPointsCenti: 100,
+    totalEarnedPointsCenti: 80, followUpItemCount: 1, snapshotHash: 'b'.repeat(64),
+  }],
+  pageBlocks: [{
+    blockRef: 'reviewed-whole-paper-block:abc', ocrGeneration: 1, pageNumber: 1,
+    normalizedText: '待核对 OCR 文本', normalizedTextHash: 'c'.repeat(64), segmentationInputHash: 'd'.repeat(64),
+  }],
 }
 
 function reader(input: {
@@ -65,6 +81,23 @@ test('授权读先取得最小 owner scope，复核当前班级、学生、课�
   assert.ok(fixture.events.indexOf('draft') > 0)
   assert.ok(fixture.events.lastIndexOf('content') > fixture.events.indexOf('draft'))
   assert.equal(fixture.fullReads.count, 1)
+})
+
+test('安全草稿投影只公开教师核对所需字段，不泄露 owner、范围、资产、OCR 哈希或题库快照', async () => {
+  const fixture = reader()
+  assert.deepEqual(await fixture.reader.readDraftProjection(command), {
+    view: 'teacher_whole_paper_draft',
+    attemptRef,
+    state: 'review_required',
+    attemptVersion: 7,
+    activeRevision: 1,
+    pageBlocks: [{ blockRef: 'reviewed-whole-paper-block:abc', pageNumber: 1, text: '待核对 OCR 文本' }],
+    items: [{
+      itemRef: 'reviewed-whole-paper-item:22222222-2222-2222-2222-222222222222', ordinal: 1, state: 'active', itemVersion: 2,
+      maxPointsCenti: 100, earnedPointsCenti: 80, followUpDisposition: 'follow_up',
+    }],
+    summary: { revision: 1, itemCount: 1, totalMaxPointsCenti: 100, totalEarnedPointsCenti: 80, followUpItemCount: 1 },
+  })
 })
 
 test('班级、学生或教材绑定的当前授权失效时不读取私有草稿', async () => {

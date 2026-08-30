@@ -20,6 +20,41 @@ export type ReviewedWholePaperAuthorizedReadCommand = {
 }
 
 /**
+ * The only draft shape allowed to leave the private owner through the teacher
+ * adapter. It preserves the normalized page text the original operator needs
+ * to review, but excludes ownership, scope, asset, hash, OCR-provider and
+ * immutable-private-snapshot details.
+ */
+export type TeacherWholePaperDraftProjection = {
+  view: 'teacher_whole_paper_draft'
+  attemptRef: string
+  state: ReviewedWholePaperAggregate['state']
+  attemptVersion: number
+  activeRevision: number
+  pageBlocks: Array<{
+    blockRef: string
+    pageNumber: number
+    text: string
+  }>
+  items: Array<{
+    itemRef: string
+    ordinal: number
+    state: 'active' | 'removed'
+    itemVersion: number
+    maxPointsCenti?: number
+    earnedPointsCenti?: number
+    followUpDisposition?: 'no_follow_up' | 'follow_up' | 'score_only'
+  }>
+  summary?: {
+    revision: number
+    itemCount: number
+    totalMaxPointsCenti: number
+    totalEarnedPointsCenti: number
+    followUpItemCount: number
+  }
+}
+
+/**
  * Private read fence for #110. The persisted owner proves only who created the
  * attempt; current class, learner, course, and binding access is re-proven
  * both before and after the private draft aggregate is read.
@@ -46,6 +81,48 @@ export class ReviewedWholePaperAuthorizedReader {
     const aggregate = await this.drafts.readDraft({ actor: command.actor, attemptRef: command.attemptRef })
     await this.assertCurrentAuthorization(command, scope)
     return aggregate
+  }
+
+  async readDraftProjection(command: ReviewedWholePaperAuthorizedReadCommand): Promise<TeacherWholePaperDraftProjection> {
+    return this.toDraftProjection(await this.read(command))
+  }
+
+  private toDraftProjection(aggregate: ReviewedWholePaperAggregate): TeacherWholePaperDraftProjection {
+    const activeRevision = aggregate.activeRevision === 0
+      ? undefined
+      : aggregate.revisions.find(revision => revision.revision === aggregate.activeRevision)
+    if (aggregate.activeRevision !== 0 && !activeRevision) throw this.unavailable()
+
+    return {
+      view: 'teacher_whole_paper_draft',
+      attemptRef: aggregate.attemptRef,
+      state: aggregate.state,
+      attemptVersion: aggregate.attemptVersion,
+      activeRevision: aggregate.activeRevision,
+      pageBlocks: aggregate.pageBlocks.map(block => ({
+        blockRef: block.blockRef,
+        pageNumber: block.pageNumber,
+        text: block.normalizedText,
+      })),
+      items: aggregate.items.map(item => ({
+        itemRef: item.itemRef,
+        ordinal: item.ordinal,
+        state: item.state,
+        itemVersion: item.itemVersion,
+        ...(item.maxPointsCenti === undefined ? {} : { maxPointsCenti: item.maxPointsCenti }),
+        ...(item.earnedPointsCenti === undefined ? {} : { earnedPointsCenti: item.earnedPointsCenti }),
+        ...(item.followUpDisposition === undefined ? {} : { followUpDisposition: item.followUpDisposition }),
+      })),
+      ...(activeRevision ? {
+        summary: {
+          revision: activeRevision.revision,
+          itemCount: activeRevision.itemCount,
+          totalMaxPointsCenti: activeRevision.totalMaxPointsCenti,
+          totalEarnedPointsCenti: activeRevision.totalEarnedPointsCenti,
+          followUpItemCount: activeRevision.followUpItemCount,
+        },
+      } : {}),
+    }
   }
 
   private async assertCurrentAuthorization(

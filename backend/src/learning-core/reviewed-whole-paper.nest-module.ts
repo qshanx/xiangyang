@@ -43,6 +43,6 @@ import { LEARNING_ACCESS, type LearningAccess } from './access/public/v1'
       inject: [CONTENT_CATALOG, PAPER_INTAKE_ASSET_OWNER, ReviewedWholePaperHandler],
     },
   ],
-  exports: [ReviewedWholePaperHandler, ReviewedWholePaperIntake, ReviewedWholePaperManualReviewHandler],
+  exports: [ReviewedWholePaperHandler, ReviewedWholePaperAuthorizedReader, ReviewedWholePaperIntake, ReviewedWholePaperManualReviewHandler],
 })
 export class ReviewedWholePaperNestModule {}
