@@ -5,6 +5,7 @@ export type QuestionContentAuthoringScopeCommand = {
   classRef: string
   bindingRef: string
   courseRef: string
+  permission?: 'question:view' | 'question:create' | 'question:edit'
 }
 export type QuestionPlacementScopeCommand = QuestionContentAuthoringScopeCommand & { lessonRef: string; primaryKnowledgePointRef: string }
 
@@ -32,7 +33,8 @@ export class RejectingQuestionAuthoringScopeGuard implements QuestionAuthoringSc
 
 export function validateContentScope(command: QuestionContentAuthoringScopeCommand) {
   if (command?.actor?.role !== 'teacher' || !ref(command.actor.actorId, 'teacher') || !ref(command.classRef, 'class')
-    || !binding(command.bindingRef) || !ref(command.courseRef, 'course')) {
+    || !binding(command.bindingRef) || !ref(command.courseRef, 'course')
+    || (command.permission !== undefined && !['question:view', 'question:create', 'question:edit'].includes(command.permission))) {
     throw new LearningCoreError('invalid_command', '教师题目发布授权上下文无效')
   }
 }

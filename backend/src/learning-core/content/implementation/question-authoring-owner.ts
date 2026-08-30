@@ -128,6 +128,7 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
       classRef: command.classRef,
       bindingRef: command.bindingRef,
       courseRef: command.courseRef,
+      permission: 'question:create',
       context: command.context,
       draft,
     }, draft })
