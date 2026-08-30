@@ -4,6 +4,7 @@ import type {
   PaperIntakeOcrCapability,
   ReviewedWholePaperIntakeAdmission,
   ReviewedWholePaperIntakeCommandContext,
+  ReviewedWholePaperOcrCapability,
   TrustedStudentActor,
   TrustedTeacherActor,
 } from './learning-asset-owner'
@@ -48,4 +49,15 @@ export interface PaperIntakeAssetOwner {
     reason: string
     context: ReviewedWholePaperIntakeCommandContext
   }): Promise<unknown>
+  claimReviewedWholePaperIntakeForOcr(input: {
+    actor: TrustedTeacherActor
+    learnerRef: string
+    attemptRef: string
+    assetRef: string
+    expectedContentHash: string
+    context: ReviewedWholePaperIntakeCommandContext
+  }): Promise<ReviewedWholePaperOcrCapability>
+  readReviewedWholePaperIntakeOnce(input: {
+    capability: ReviewedWholePaperOcrCapability
+  }): Promise<{ displayName: string, mimeType: string, bytes: Buffer }>
 }
