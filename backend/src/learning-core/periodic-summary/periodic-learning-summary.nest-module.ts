@@ -20,6 +20,7 @@ import { PeriodicSummaryStudentNotificationSubscriber } from './adapters/nest/pe
 import { PrismaClassTeachingReviewSource } from './adapters/prisma-class-teaching-review-source'
 import { PrismaClassTeachingReviewJobStore } from './adapters/prisma-class-teaching-review-job-store'
 import { PrismaClassTeachingReviewAutomationCursorStore } from './adapters/prisma-class-teaching-review-automation-cursor-store'
+import { PrismaClassTeachingReviewRefreshIntentStore } from './adapters/prisma-class-teaching-review-refresh-intent-store'
 import { PrismaLearnerAutomationEligibilitySource } from './adapters/prisma-learner-automation-eligibility-source'
 import { PrismaPeriodicSummaryParentNotificationSource } from './adapters/prisma-periodic-summary-parent-notification-source'
 import { PrismaPeriodicSummaryStore } from './adapters/prisma-periodic-summary-store'
@@ -33,6 +34,7 @@ import { PeriodicLearningSummaryHandler } from './implementation/periodic-learni
 import { PeriodicSummaryParentNotificationReaderHandler } from './implementation/periodic-summary-parent-notification-reader'
 import { PeriodicSummaryStudentNotificationHandler } from './implementation/periodic-summary-student-notifications'
 import { ClassTeachingReviewTeacherNotificationOwner } from './implementation/class-teaching-review-teacher-notifications'
+import { ClassTeachingReviewRefreshIntentOwner } from './implementation/class-teaching-review-refresh-intent'
 import { CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, CLASS_TEACHING_REVIEW_TEACHER_NOTIFICATIONS, PERIODIC_LEARNING_SUMMARY, PERIODIC_SUMMARY_PARENT_NOTIFICATION_READER, PERIODIC_SUMMARY_STUDENT_NOTIFICATIONS } from './public/v1/tokens'
 
 @Module({
@@ -45,6 +47,8 @@ import { CLASS_TEACHING_REVIEW, CLASS_TEACHING_REVIEW_API, CLASS_TEACHING_REVIEW
     { provide: PeriodicSummaryClassTeachingReviewLearnerInputSource, useFactory: (evidence: LearningEvidence) => new PeriodicSummaryClassTeachingReviewLearnerInputSource(evidence), inject: [LEARNING_EVIDENCE] },
     { provide: CLASS_TEACHING_REVIEW_LEARNER_INPUT_SOURCE, useExisting: PeriodicSummaryClassTeachingReviewLearnerInputSource },
     { provide: PrismaClassTeachingReviewAutomationCursorStore, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewAutomationCursorStore(prisma as any), inject: ['PRISMA'] },
+    { provide: PrismaClassTeachingReviewRefreshIntentStore, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewRefreshIntentStore(prisma as any), inject: ['PRISMA'] },
+    { provide: ClassTeachingReviewRefreshIntentOwner, useFactory: (store: PrismaClassTeachingReviewRefreshIntentStore) => new ClassTeachingReviewRefreshIntentOwner(store), inject: [PrismaClassTeachingReviewRefreshIntentStore] },
     { provide: PrismaClassTeachingReviewJobStore, useFactory: (prisma: PrismaClient) => new PrismaClassTeachingReviewJobStore(prisma), inject: ['PRISMA'] },
     { provide: ClassTeachingReviewJobHandler, useFactory: (calendar: LearningCalendarPolicy, roster: TeachingReviewRosterSource, learnerInput: PeriodicSummaryClassTeachingReviewLearnerInputSource, taskInput: TeachingReviewSnapshotSource, store: ClassTeachingReviewJobStore, systemRoster: SystemTeachingReviewRosterEligibility) => new ClassTeachingReviewJobHandler(calendar, roster, learnerInput, taskInput, store, systemRoster), inject: [LEARNING_CALENDAR_POLICY, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, PeriodicSummaryClassTeachingReviewLearnerInputSource, TEACHING_REVIEW_SNAPSHOT_SOURCE, PrismaClassTeachingReviewJobStore, LEARNING_ACCESS_SYSTEM_TEACHING_REVIEW_ROSTER_ELIGIBILITY] },
     { provide: ClassTeachingReviewApiHandler, useFactory: (jobs: ClassTeachingReviewJobHandler, roster: TeachingReviewRosterSource, store: ClassTeachingReviewJobStore, calendar: LearningCalendarPolicy) => new ClassTeachingReviewApiHandler(jobs, roster, store, calendar), inject: [ClassTeachingReviewJobHandler, LEARNING_ACCESS_TEACHING_REVIEW_ROSTER_SOURCE, PrismaClassTeachingReviewJobStore, LEARNING_CALENDAR_POLICY] },
