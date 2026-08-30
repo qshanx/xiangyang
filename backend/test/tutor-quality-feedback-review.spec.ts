@@ -74,3 +74,35 @@ test('同一审核幂等键只重放同一指纹，且不再写状态', async ()
   await assert.rejects(store.review({ ...input, fingerprint: 'b'.repeat(64) }), { name: 'LearningCoreError', code: 'idempotency_conflict' })
   assert.equal(writes, 0)
 })
+
+test('学生旧幂等键精确重放 canonical 回执，且不触碰 V2 legacy feedback writer', async () => {
+  let legacyWrite = 0
+  const receipt = {
+    learnerId: 8, idempotencyKey: 'submit-1', requestFingerprint: 'c'.repeat(64), feedbackId: 3, feedbackPublicId: publicId,
+    revisionPublicId: revisionId, rating: 'not_helpful', category: 'SOURCE_WRONG', detail: '页码不对', correction: null,
+    reviewStatus: 'pending', stateVersion: 2, updatedAt: new Date('2026-08-30T00:00:00.000Z'),
+  }
+  const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
+    tutorResponseFeedbackSubmitReceipt: { findUnique: async () => receipt, create: async () => { throw new Error('must not write') } },
+    chatMessageFeedbackV2: { upsert: async () => { legacyWrite += 1 } },
+  }
+  const outcome = await new PrismaTutorQualityFeedbackStore(prisma).submit({
+    learnerId: 8, answerIdentityId: 11, origin: 'v2', answerId: 21, rating: 'NOT_HELPFUL', category: 'SOURCE_WRONG',
+    detail: '页码不对', correction: null, expectedStateVersion: 1, idempotencyKey: 'submit-1', fingerprint: 'c'.repeat(64),
+  })
+  assert.deepEqual(outcome, {
+    feedbackRef: `tutor-quality-feedback:${publicId}`, rating: 'NOT_HELPFUL', category: 'SOURCE_WRONG', detail: '页码不对', correction: null,
+    reviewStatus: 'PENDING', revisionRef: `tutor-quality-feedback-revision:${revisionId}`, stateVersion: 2, updatedAt: '2026-08-30T00:00:00.000Z', compatibilityId: 3,
+  })
+  assert.equal(legacyWrite, 0)
+})
+
+test('receipt unique race replays the exact receipt; a different-key aggregate race is a stable conflict', async () => {
+  const receipt = { learnerId: 8, idempotencyKey: 'submit-1', requestFingerprint: 'c'.repeat(64), feedbackId: 3, feedbackPublicId: publicId, revisionPublicId: revisionId, rating: 'helpful', category: null, detail: null, correction: null, reviewStatus: 'not_required', stateVersion: 1, updatedAt: new Date('2026-08-30T00:00:00.000Z') }
+  const input: any = { learnerId: 8, answerIdentityId: 11, origin: 'v2', answerId: 21, rating: 'HELPFUL', category: null, detail: null, correction: null, idempotencyKey: 'submit-1', fingerprint: 'c'.repeat(64) }
+  const replayStore: any = { $transaction: async () => { throw { code: 'P2002' } }, tutorResponseFeedbackSubmitReceipt: { findUnique: async () => receipt } }
+  assert.equal((await new PrismaTutorQualityFeedbackStore(replayStore).submit(input)).feedbackRef, `tutor-quality-feedback:${publicId}`)
+  const conflictStore: any = { $transaction: async () => { throw { code: 'P2002' } }, tutorResponseFeedbackSubmitReceipt: { findUnique: async () => null } }
+  await assert.rejects(new PrismaTutorQualityFeedbackStore(conflictStore).submit({ ...input, idempotencyKey: 'submit-2' }), { name: 'LearningCoreError', code: 'invalid_state' })
+})

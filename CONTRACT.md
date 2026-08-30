@@ -263,7 +263,7 @@ V1 必须保留的特殊语义：
 - 流式请求找不到或无权访问会话时，返回 `event: error` + `CHAT_SESSION_NOT_FOUND`；已写出 SSE 头后的业务异常也以同一 `{ errorCode, message }` 形状发送。客户端可据此显示提示或走既有非流式降级，不能依赖错误文案判断。
 - 当前实现先持久化用户消息，再产生与持久化助手消息；这是现状，不是未来的事务目标。
 - 普通 V1 非流响应和普通 SSE `done` 只有在 LearningUnit 已从当前学生授权范围与正式 membership 选出候选时才带 `goalSuggestion`；它始终由服务端生成，客户端、模型或请求体不能传入 lesson、知识点或 fence。没有建议时不新增字段；V2 与 round-aware SSE 不使用此字段。
-- `POST /api/student/tutor-answers/feedback` 只接受 opaque `answerRef`、`rating` 和（仅不满意时必填的）`category`；不得接受 V1 数字 message ID。它只允许本人已持久化 assistant 回答，并由 TutorQualityFeedback 在私有 Adapter 内恢复并冻结问题、回答与来源安全快照；不写 LearningEvidence、任务、Insight 或 RAG。
+- `POST /api/student/tutor-answers/feedback` 只接受 opaque `answerRef`、`rating`、（仅不满意时必填的）`category`、可选 `detail/correction` 与替换既有反馈时必填的 `expectedStateVersion`；不得接受 V1 数字 message ID。它只允许本人已持久化 assistant 回答，并由 TutorQualityFeedback 在私有 Adapter 内恢复并冻结问题、回答与来源安全快照；不写 LearningEvidence、任务、Insight 或 RAG。每次提交返回 canonical `feedbackRef/revisionRef/stateVersion`；同键同载荷精确重放原回执、同键异载荷冲突，相同载荷为 no-op，A→B→A 形成不可变 revision。
 - `GET /api/knowledge-admin/tutor-feedback` 与 `GET /api/knowledge-admin/tutor-feedback/:feedbackRef` 只对当前启用的精确 `admin_quality_reviewer` 且当前拥有 `tutor_feedback:review` 的账号返回 pending 负反馈；`POST /api/knowledge-admin/tutor-feedback/:feedbackRef/review` 只接受 `{ revisionRef, decision: 'accepted'|'dismissed', expectedStateVersion }`，必须带非空 `Idempotency-Key`。关闭同事务持久化 reviewer、decision、reviewedAt 及 receipt；同键同载荷重放，同键异载荷返回冲突。三条路由都是 `private, no-store`，不返回 learner、用户、会话、附件或下载地址；复核不修改教材、模型或学习状态。旧 `GET /api/knowledge-admin/benchmark/feedback` 仅保留为同一安全投影，不再读取或返回 V2 原始反馈字段。
 
 `GET /api/teacher/authorized-classes` 只接受认证教师，并通过 `LearningAccess.listAuthorizedClasses({ capability: 'teacher_class_context.read' })` 返回稳定排序的 `{ classRef, displayName, learnerCount, accessScope }`。仅有效班主任可读，零学生班级是合法结果；学科教师、助教、停用账号、畸形请求或审计失败均失败关闭。允许与拒绝审计分别只记录最终授权的 `classRefs` 或空数组。
@@ -280,7 +280,7 @@ V1 必须保留的特殊语义：
 | DELETE | `/sessions` | — | 当前用户 V2 会话硬删，返回 `{ deleted }` |
 | GET | `/sessions/:id/messages` | — | 消息列表；已持久化 assistant 消息额外含 opaque `answerRef`，每条仍可含 `feedback` |
 | POST | `/sessions/:id/messages` | `{ content, modelId? }` | 原子保存一问一答；assistant 消息额外返回 opaque `answerRef` |
-| POST | `/messages/:messageId/feedback` | 见下 | V2 兼容 Adapter 保留数字路径，但先在私有 answer identity owner 转成 `tutor-answer:<uuid>`；TutorQualityFeedback 只接受该引用、重验学生—AI 回答归属，并对同一用户/回答 upsert 私有问题、回答和来源快照 |
+| POST | `/messages/:messageId/feedback` | `rating`、负反馈的 `category`、可选 `detail/correction/expectedStateVersion` | V2 兼容 Adapter 保留数字路径和数值 `id` 字段，但先在私有 answer identity owner 转成 `tutor-answer:<uuid>`；TutorQualityFeedback 是唯一写入者，重验学生—AI 回答归属，并以同一 sanitizer/context reader 持久化 canonical revision 与 submit receipt，不再写 `chat_message_feedback_v2`。|
 | GET | `/knowledge-bases?subject=` | 必填学科 | 经权限、激活、解析、向量和可用文档筛选后的知识库 |
 | PATCH | `/sessions/:id/knowledge-base` | `{ knowledgeBaseId?: number \| null }` | 选择或取消单一知识库 |
 | POST | `/sessions/:id/query` | `{ content }` | 查询原始教材资料，不调用 LLM |

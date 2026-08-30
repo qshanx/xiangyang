@@ -19,6 +19,9 @@ export class TutorQualityFeedbackV2Compatibility implements TutorQualityFeedback
       learnerRef: command.actor.actorId,
       messageRef: command.messageRef,
     })
-    return this.feedback.submit({ ...command, answerRef: answer.answerRef })
+    const { category: _category, detail: _detail, correction: _correction, ...base } = command
+    return this.feedback.submit(command.rating === 'HELPFUL'
+      ? { ...base, answerRef: answer.answerRef }
+      : { ...command, answerRef: answer.answerRef })
   }
 }

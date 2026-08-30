@@ -338,6 +338,7 @@ interface SessionV2 {
 interface MessageV2 {
   id: number; sessionId: number; role: string; content: string; sources?: SourceCitationV2[]; sequence: number; createdAt: string
   feedback?: MessageFeedbackV2 | null
+  feedbackRequest?: { signature: string; idempotencyKey: string }
 }
 interface MessageFeedbackV2 {
   id: number
@@ -346,6 +347,7 @@ interface MessageFeedbackV2 {
   detail?: string | null
   correction?: string | null
   reviewStatus: 'PENDING' | 'NOT_REQUIRED' | string
+  stateVersion?: number
   updatedAt: string
 }
 interface SourceCitationV2 {
@@ -600,11 +602,21 @@ function applyMessageFeedback(messageId: number, feedback: MessageFeedbackV2) {
 
 async function submitFeedback(message: MessageV2, payload: { rating: 'HELPFUL' | 'NOT_HELPFUL'; category?: string; detail?: string; correction?: string }) {
   if (feedbackSubmittingId.value !== null) return
+  const body = {
+    ...payload,
+    ...(Number.isSafeInteger(message.feedback?.stateVersion) ? { expectedStateVersion: message.feedback!.stateVersion } : {}),
+  }
+  const signature = JSON.stringify(body)
+  const idempotencyKey = message.feedbackRequest?.signature === signature
+    ? message.feedbackRequest.idempotencyKey
+    : crypto.randomUUID()
+  message.feedbackRequest = { signature, idempotencyKey }
   feedbackSubmittingId.value = message.id
   try {
     const feedback = await authFetch(`${API_BASE}/messages/${message.id}/feedback`, {
       method: 'POST',
-      body: JSON.stringify(payload),
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(body),
     })
     applyMessageFeedback(message.id, feedback)
     ElMessage.success(payload.rating === 'HELPFUL' ? '谢谢你的反馈' : '问题已提交，将进入待复核 benchmark')

@@ -83,6 +83,7 @@ model User {
   tutorResponseFeedbacks TutorResponseFeedback[] @relation("TutorResponseFeedbackLearner")
   reviewedTutorResponseFeedbacks TutorResponseFeedback[] @relation("TutorResponseFeedbackReviewer")
   tutorResponseFeedbackReviewReceipts TutorResponseFeedbackReviewReceipt[] @relation("TutorResponseFeedbackReceiptReviewer")
+  tutorResponseFeedbackSubmitReceipts TutorResponseFeedbackSubmitReceipt[] @relation("TutorResponseFeedbackSubmitReceiptLearner")
 
   // 学习体系
   studyRecords         StudyRecord[]
@@ -1641,6 +1642,7 @@ model TutorAnswerIdentity {
   v2Session ChatSessionV2? @relation("TutorAnswerIdentityV2Session", fields: [v2SessionId, learnerId], references: [id, userId], onDelete: Restrict)
   v2Message ChatMessageV2? @relation("TutorAnswerIdentityV2Message", fields: [v2MessageId, v2SessionId], references: [id, sessionId], onDelete: Restrict)
   feedback  TutorResponseFeedback?
+  submitReceipts TutorResponseFeedbackSubmitReceipt[]
 
   @@unique([id, learnerId])
   @@unique([v1MessageId, v1SessionId])
@@ -1673,10 +1675,40 @@ model TutorResponseFeedback {
   revisions       TutorResponseFeedbackRevision[] @relation("TutorResponseFeedbackRevisions")
   currentRevision TutorResponseFeedbackRevision   @relation("TutorResponseFeedbackCurrentRevision", fields: [id, currentRevisionVersion], references: [feedbackId, version], onDelete: NoAction)
   reviewReceipt   TutorResponseFeedbackReviewReceipt?
+  submitReceipts  TutorResponseFeedbackSubmitReceipt[]
 
   @@unique([id, currentRevisionVersion])
   @@unique([answerIdentityId, learnerId])
   @@map("tutor_response_feedbacks")
+}
+
+/// Durable result for a student feedback command. It is intentionally scoped
+/// to the learner and opaque key so retries replay the original revision even
+/// after a later feedback change.
+model TutorResponseFeedbackSubmitReceipt {
+  id                 Int      @id @default(autoincrement())
+  learnerId          Int      @map("learner_id")
+  answerIdentityId   Int      @map("answer_identity_id")
+  feedbackId         Int      @map("feedback_id")
+  feedbackPublicId   String   @map("feedback_public_id") @db.Uuid
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(100)
+  requestFingerprint String   @map("request_fingerprint") @db.Char(64)
+  revisionPublicId   String   @map("revision_public_id") @db.Uuid
+  rating             String   @db.VarChar(20)
+  category           String?  @db.VarChar(40)
+  detail             String?  @db.VarChar(1000)
+  correction         String?  @db.VarChar(2000)
+  reviewStatus       String   @map("review_status") @db.VarChar(20)
+  stateVersion       Int      @map("state_version")
+  updatedAt          DateTime @map("updated_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  learner       User                  @relation("TutorResponseFeedbackSubmitReceiptLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  answerIdentity TutorAnswerIdentity  @relation(fields: [answerIdentityId, learnerId], references: [id, learnerId], onDelete: Restrict)
+  feedback      TutorResponseFeedback @relation(fields: [feedbackId], references: [id], onDelete: Restrict)
+
+  @@unique([learnerId, idempotencyKey])
+  @@map("tutor_response_feedback_submit_receipts")
 }
 
 /// Immutable canonical feedback revision. Snapshot columns deliberately mirror
