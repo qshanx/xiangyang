@@ -47,10 +47,30 @@ export type PublishedQuestionDraft = {
   contentHash: string
 }
 
+/** Safe list projection for the teacher workspace. It intentionally excludes answers, analysis, content JSON, hashes, and audit data. */
+export type QuestionAuthoringListItem = {
+  questionRef: string
+  title: string
+  type: string
+  difficulty: 1 | 2 | 3
+  origin: string
+  sourceLabel?: string
+  authoringState: 'draft' | 'published_unbound' | 'published_ready' | 'retired' | 'legacy_locked'
+  contentVersion?: number
+  placementVersion?: number
+  isOwner: boolean
+}
+
+export type QuestionAuthoringListResult = {
+  items: QuestionAuthoringListItem[]
+  nextCursor?: string
+}
+
 /** Private persistence dependency for the one authoring state machine. */
 export interface QuestionAuthoringDraftStore {
   createDraft(input: { command: QuestionContentAuthoringScopeCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
   publishDraft(input: { command: PublishQuestionDraftCommand }): Promise<PublishedQuestionDraft>
+  listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult>
 }
 
 /**
@@ -79,6 +99,19 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
   async createDraft(command: CreateQuestionDraftCommand): Promise<CreatedQuestionDraft> {
     const draft = validateDraft(command.draft)
     return this.drafts.createDraft({ command: { actor: command.actor, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef }, draft })
+  }
+
+  async listQuestions(command: QuestionContentAuthoringScopeCommand & { state?: 'draft' | 'published' | 'retired'; cursor?: string; limit?: number }): Promise<QuestionAuthoringListResult> {
+    validateContentScope(command)
+    if (command.state !== undefined && !['draft', 'published', 'retired'].includes(command.state)
+      || command.cursor !== undefined && !validCursor(command.cursor)
+      || command.limit !== undefined && (!Number.isSafeInteger(command.limit) || command.limit < 1 || command.limit > 100)) invalid()
+    return this.drafts.listQuestions({
+      command: { actor: command.actor, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef },
+      ...(command.state === undefined ? {} : { state: command.state }),
+      ...(command.cursor === undefined ? {} : { cursor: command.cursor }),
+      limit: command.limit ?? 20,
+    })
   }
 
   /** The private writer owns its transaction-scoped immutable publish receipt. */
@@ -141,6 +174,10 @@ function cloneJson(value: Record<string, unknown>): Record<string, unknown> {
 }
 
 function bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
+function validCursor(value: string) {
+  const match = /^q1:([1-9]\d*)$/.exec(value)
+  return match !== null && Number.isSafeInteger(Number(match[1]))
+}
 function validatePublishDraft(command: PublishQuestionDraftCommand) {
   validateContentScope(command)
   if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedContentVersion) || command.expectedContentVersion < 1

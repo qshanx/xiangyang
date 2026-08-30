@@ -54,3 +54,43 @@ test('teacher question publish rejects injected fields, malformed ids, inactive 
   }
   assert.equal(calls, 0)
 })
+
+test('teacher question list derives the trusted actor, strictly decodes scope hints, and returns only the owner projection', async () => {
+  let received: any
+  let calls = 0
+  const response = { headers: new Map<string, string>(), setHeader(name: string, value: string) { this.headers.set(name, value) } }
+  const target = new TeacherQuestionAuthoringController({
+    listQuestions: async value => {
+      calls += 1
+      received = value
+      return { items: [{
+        questionRef: 'question:9', title: '题干摘要', type: 'choice', difficulty: 2, origin: 'manual',
+        authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: true,
+      }] }
+    },
+  } as never)
+  const result = await target.list({
+    classId: '2', courseId: '3', bindingId: '11111111-1111-4111-8111-111111111111', state: 'draft',
+  }, request, response)
+  assert.deepEqual(received, {
+    actor: { actorId: 'teacher:7', role: 'teacher' }, classRef: 'class:2', courseRef: 'course:3',
+    bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', state: 'draft', limit: 20,
+  })
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store')
+  assert.deepEqual(result, { items: [{
+    questionRef: 'question:9', title: '题干摘要', type: 'choice', difficulty: 2, origin: 'manual',
+    authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: true,
+  }] })
+  for (const [query, req] of [
+    [{ classId: '02', courseId: '3', bindingId: '11111111-1111-4111-8111-111111111111' }, request],
+    [{ classId: '2', courseId: '3', bindingId: '11111111-1111-4111-8111-111111111111', state: 'unknown' }, request],
+    [{ classId: '2', courseId: '3', bindingId: '11111111-1111-4111-8111-111111111111', ownerId: '7' }, request],
+    [{ classId: '2', courseId: '3', bindingId: '11111111-1111-4111-8111-111111111111' }, { ...request, user: { id: 7, activeRole: 'student' } }],
+  ] as const) {
+    await assert.rejects(
+      () => target.list(query, req, { setHeader() {} }),
+      error => error instanceof HttpException && error.getStatus() >= 400 && error.getStatus() < 500,
+    )
+  }
+  assert.equal(calls, 1)
+})

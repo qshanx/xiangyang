@@ -1,4 +1,4 @@
-import { Body, Controller, Inject, Param, Post, Query, Req, Res } from '@nestjs/common'
+import { Body, Controller, Get, Inject, Param, Post, Query, Req, Res } from '@nestjs/common'
 import { requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { QUESTION_AUTHORING_OWNER, type QuestionAuthoringOwner } from '../learning-core/content/implementation/question-authoring-owner'
@@ -11,6 +11,31 @@ type NoStoreResponse = { setHeader(name: string, value: string): void }
 @Controller('teacher')
 export class TeacherQuestionAuthoringController {
   constructor(@Inject(QUESTION_AUTHORING_OWNER) private readonly authoring: QuestionAuthoringOwner) {}
+
+  @Get('questions')
+  async list(
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const actor = this.teacher(req)
+      const input = this.listQuery(query)
+      const result = await this.authoring.listQuestions({
+        actor,
+        classRef: `class:${input.classId}`,
+        bindingRef: `course-content-binding:${input.bindingId}`,
+        courseRef: `course:${input.courseId}`,
+        ...(input.state === undefined ? {} : { state: input.state }),
+        ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+        limit: input.limit,
+      })
+      return result
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
 
   @Post('questions/:questionId/publish')
   async publish(
@@ -58,6 +83,25 @@ export class TeacherQuestionAuthoringController {
     return { classId, courseId, bindingId: body.bindingId, expectedContentVersion }
   }
 
+  private listQuery(value: unknown): { classId: number; courseId: number; bindingId: string; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number } {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) this.invalid()
+    const query = value as Record<string, unknown>
+    const keys = Object.keys(query)
+    if (!keys.every(key => ['classId', 'courseId', 'bindingId', 'state', 'cursor', 'limit'].includes(key))) this.invalid()
+    const classId = this.positiveQueryId(query.classId)
+    const courseId = this.positiveQueryId(query.courseId)
+    if (typeof query.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(query.bindingId)) this.invalid()
+    if (query.state !== undefined && query.state !== 'draft' && query.state !== 'published' && query.state !== 'retired') this.invalid()
+    if (query.cursor !== undefined && (typeof query.cursor !== 'string' || !/^q1:[1-9]\d*$/.test(query.cursor))) this.invalid()
+    const limit = query.limit === undefined ? 20 : this.positiveQueryId(query.limit)
+    if (limit > 100) this.invalid()
+    return {
+      classId, courseId, bindingId: query.bindingId, limit,
+      ...(query.state === undefined ? {} : { state: query.state }),
+      ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+    }
+  }
+
   private emptyQuery(value: unknown) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value as Record<string, unknown>).length !== 0) this.invalid()
   }
@@ -65,6 +109,13 @@ export class TeacherQuestionAuthoringController {
   private positiveId(value: unknown): number {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) this.invalid()
     return value
+  }
+
+  private positiveQueryId(value: unknown): number {
+    if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) this.invalid()
+    const parsed = Number(value)
+    if (!Number.isSafeInteger(parsed)) this.invalid()
+    return parsed
   }
 
   private positivePathId(value: unknown): number {

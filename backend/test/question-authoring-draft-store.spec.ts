@@ -66,6 +66,58 @@ test('question authoring rejects inside its transaction before any bank or quest
   assert.equal(transactions, 1)
 })
 
+test('question authoring lists only the authorized course projection without selecting grading material', async () => {
+  let query: any
+  const store = new PrismaQuestionAuthoringDraftStore({
+    questionBank: { findUnique: async () => ({ id: 11 }) },
+    question: {
+      findMany: async args => {
+        query = args
+        return [{
+          id: 19, createdById: 7, type: 'choice', title: '题干摘要', difficulty: 2, origin: 'manual', sourceLabel: '手工题',
+          authoringState: 'draft', contentVersion: 1, placementVersion: 0, chapterId: null, knowledgePointId: null,
+        }]
+      },
+    },
+  } as any, {
+    authorizeContentScope: async () => input.command,
+  } as any)
+
+  const result = await store.listQuestions({ command: input.command, state: 'draft' })
+  assert.deepEqual(result, { items: [{
+    questionRef: 'question:19', title: '题干摘要', type: 'choice', difficulty: 2, origin: 'manual', sourceLabel: '手工题',
+    authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: true,
+  }] })
+  assert.deepEqual(query.where, { questionBankId: 11, authoringState: 'draft' })
+  assert.equal(query.take, 21)
+  assert.equal('correctAnswer' in query.select, false)
+  assert.equal('analysis' in query.select, false)
+  assert.equal('content' in query.select, false)
+  assert.equal('contentHash' in query.select, false)
+})
+
+test('question authoring list uses a stable id cursor instead of silently truncating a course bank', async () => {
+  let query: any
+  const row = (id: number) => ({
+    id, createdById: 7, type: 'choice', title: `题干${id}`, difficulty: 2, origin: 'manual', sourceLabel: null,
+    authoringState: 'draft', contentVersion: 1, placementVersion: 0, chapterId: null, knowledgePointId: null,
+  })
+  const store = new PrismaQuestionAuthoringDraftStore({
+    questionBank: { findUnique: async () => ({ id: 11 }) },
+    question: { findMany: async args => { query = args; return [row(19), row(18)] } },
+  } as any, { authorizeContentScope: async () => input.command } as any)
+  assert.deepEqual(await store.listQuestions({ command: input.command, limit: 1 }), {
+    items: [{
+      questionRef: 'question:19', title: '题干19', type: 'choice', difficulty: 2, origin: 'manual',
+      authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: true,
+    }],
+    nextCursor: 'q1:19',
+  })
+  assert.deepEqual(query.orderBy, { id: 'desc' })
+  await store.listQuestions({ command: input.command, cursor: 'q1:19', limit: 1 })
+  assert.deepEqual(query.where, { questionBankId: 11, id: { lt: 19 } })
+})
+
 function authorizedGuard() {
   return {
     authorizeContentScopeInTransaction: async (_tx: unknown, command: typeof input.command) => ({
