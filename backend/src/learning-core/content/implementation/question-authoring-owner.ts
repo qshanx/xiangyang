@@ -1,7 +1,7 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import type { QuestionReviewOwner } from './question-review-owner'
-import type { QuestionAuthoringScopeCommand, QuestionAuthoringScopeGuard } from './question-authoring-scope'
-import { validateQuestionAuthoringScope } from './question-authoring-scope'
+import type { QuestionAuthoringScopeGuard, QuestionContentAuthoringScopeCommand, QuestionPlacementScopeCommand } from './question-authoring-scope'
+import { validateContentScope, validatePlacementScope } from './question-authoring-scope'
 
 /**
  * The sole future authoring owner composes legacy admin review with the new
@@ -12,13 +12,14 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
 
   review(command: Parameters<QuestionReviewOwner['review']>[0]) { return this.reviews.review(command) }
 
-  async authorizePublish(command: QuestionAuthoringScopeCommand) {
-    validateQuestionAuthoringScope(command)
-    const scope = await this.scopes.authorizeQuestionAuthoringScope(command)
+  async authorizeContentPublish(command: QuestionContentAuthoringScopeCommand) {
+    validateContentScope(command)
+    const scope = await this.scopes.authorizeContentScope(command)
     if (scope.teacherRef !== command.actor.actorId || scope.classRef !== command.classRef || scope.bindingRef !== command.bindingRef
-      || scope.courseRef !== command.courseRef || scope.lessonRef !== command.lessonRef || scope.primaryKnowledgePointRef !== command.primaryKnowledgePointRef) {
+      || scope.courseRef !== command.courseRef) {
       throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化')
     }
     return scope
   }
+  async authorizePlacement(command: QuestionPlacementScopeCommand) { validatePlacementScope(command); const scope = await this.scopes.authorizePlacementScope(command); if (scope.teacherRef !== command.actor.actorId || scope.classRef !== command.classRef || scope.bindingRef !== command.bindingRef || scope.courseRef !== command.courseRef || scope.lessonRef !== command.lessonRef || scope.primaryKnowledgePointRef !== command.primaryKnowledgePointRef) throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化'); return scope }
 }
