@@ -26,3 +26,12 @@ test('教师题库详情严格保留答案与解析字段，只用于本人草�
   assert.equal(result.correctAnswer, '分母')
   assert.throws(() => decodeTeacherQuestionDetail({ ...listItem, options: [], correctAnswer: '分母', analysis: '解析', auditLog: [] }))
 })
+
+test('教师题库只为本人已发布填空题显示复制和停用操作', () => {
+  const page = readFileSync(new URL('../src/views/admin/Questions.vue', import.meta.url), 'utf8')
+  assert.match(page, /复制为草稿/)
+  assert.match(page, /停用题目/)
+  assert.match(page, /历史作答与引用会保留/)
+  assert.match(page, /item\.isOwner && item\.type === 'fill_blank'/)
+  assert.match(page, /retireTeacherPublishedQuestion/)
+})

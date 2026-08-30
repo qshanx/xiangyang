@@ -7,6 +7,8 @@ const noDraftWrites = {
   reviseDraft: async () => assert.fail('not used'),
   publishDraft: async () => assert.fail('not used'),
   bindPublished: async () => assert.fail('not used'),
+  copyAsDraft: async () => assert.fail('not used'),
+  retirePublished: async () => assert.fail('not used'),
   listQuestions: async () => assert.fail('not used'),
   readQuestion: async () => assert.fail('not used'),
 }
@@ -137,4 +139,25 @@ test('published content binds once through the same owner with a transaction-sco
     lessonRef: 'lesson:8', primaryKnowledgePointRef: 'knowledge-point:13', permission: 'question:edit', questionRef: 'question:9', expectedPlacementVersion: 0,
     context: { idempotencyKey: 'bind-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' },
   })
+})
+
+test('published question copy and retire delegate only normalized owner commands', async () => {
+  const writes: any[] = []
+  const owner = new QuestionAuthoringOwner({ review: async () => assert.fail('not used') } as any, {
+    authorizeContentScope: async () => assert.fail('writer owns the transaction-scoped authorization'),
+    authorizePlacementScope: async () => assert.fail('not used'),
+  }, {
+    createDraft: async () => assert.fail('not used'), reviseDraft: async () => assert.fail('not used'), publishDraft: async () => assert.fail('not used'), bindPublished: async () => assert.fail('not used'),
+    copyAsDraft: async input => { writes.push(input); return { bankRef: 'question-bank:11', questionRef: 'question:19', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } },
+    retirePublished: async input => { writes.push(input); return { questionRef: input.command.questionRef, authoringState: 'retired', contentVersion: 1, placementVersion: 1 } },
+    listQuestions: async () => assert.fail('not used'), readQuestion: async () => assert.fail('not used'),
+  })
+  const command = { actor: { actorId: 'teacher:7' as const, role: 'teacher' as const }, classRef: 'class:2', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', courseRef: 'course:3', questionRef: 'question:9', context: { idempotencyKey: 'copy-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' } }
+  await owner.copyAsDraft(command)
+  await owner.retirePublished({ ...command, expectedContentVersion: 1, reason: ' 需要重写 ' , context: { ...command.context, idempotencyKey: 'retire-9-v1' } })
+  assert.deepEqual(writes.map(item => item.command), [
+    { ...command, permission: 'question:create' },
+    { ...command, permission: 'question:edit', expectedContentVersion: 1, reason: '需要重写', context: { ...command.context, idempotencyKey: 'retire-9-v1' } },
+  ])
+  await assert.rejects(() => owner.retirePublished({ ...command, expectedContentVersion: 0, reason: 'x' }), (error: any) => error?.code === 'invalid_command')
 })

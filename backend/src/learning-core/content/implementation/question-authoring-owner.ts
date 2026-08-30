@@ -90,6 +90,35 @@ export type BoundPublishedQuestion = {
   placementVersion: number
 }
 
+export type CopyQuestionAsDraftCommand = QuestionContentAuthoringScopeCommand & {
+  questionRef: string
+  context: {
+    idempotencyKey: string
+    requestId: string
+    correlationId: string
+    occurredAt: string
+  }
+}
+
+export type RetirePublishedQuestionCommand = QuestionContentAuthoringScopeCommand & {
+  questionRef: string
+  expectedContentVersion: number
+  reason: string
+  context: {
+    idempotencyKey: string
+    requestId: string
+    correlationId: string
+    occurredAt: string
+  }
+}
+
+export type RetiredPublishedQuestion = {
+  questionRef: string
+  authoringState: 'retired'
+  contentVersion: number
+  placementVersion: number
+}
+
 /** Safe list projection for the teacher workspace. It intentionally excludes answers, analysis, content JSON, hashes, and audit data. */
 export type QuestionAuthoringListItem = {
   questionRef: string
@@ -132,6 +161,8 @@ export interface QuestionAuthoringDraftStore {
   reviseDraft(input: { command: ReviseQuestionDraftCommand; draft: QuestionDraftInput }): Promise<RevisedQuestionDraft>
   publishDraft(input: { command: PublishQuestionDraftCommand }): Promise<PublishedQuestionDraft>
   bindPublished(input: { command: BindPublishedQuestionCommand }): Promise<BoundPublishedQuestion>
+  copyAsDraft(input: { command: CopyQuestionAsDraftCommand }): Promise<CreatedQuestionDraft>
+  retirePublished(input: { command: RetirePublishedQuestionCommand }): Promise<RetiredPublishedQuestion>
   listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult>
   readQuestion(input: { command: QuestionContentAuthoringScopeCommand; questionRef: string }): Promise<QuestionAuthoringDetail>
 }
@@ -246,6 +277,34 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
     } })
   }
 
+  async copyAsDraft(command: CopyQuestionAsDraftCommand): Promise<CreatedQuestionDraft> {
+    validateCopyAsDraft(command)
+    return this.drafts.copyAsDraft({ command: {
+      actor: command.actor,
+      classRef: command.classRef,
+      bindingRef: command.bindingRef,
+      courseRef: command.courseRef,
+      permission: 'question:create',
+      questionRef: command.questionRef,
+      context: command.context,
+    } })
+  }
+
+  async retirePublished(command: RetirePublishedQuestionCommand): Promise<RetiredPublishedQuestion> {
+    validateRetirePublished(command)
+    return this.drafts.retirePublished({ command: {
+      actor: command.actor,
+      classRef: command.classRef,
+      bindingRef: command.bindingRef,
+      courseRef: command.courseRef,
+      permission: 'question:edit',
+      questionRef: command.questionRef,
+      expectedContentVersion: command.expectedContentVersion,
+      reason: command.reason.trim(),
+      context: command.context,
+    } })
+  }
+
   async authorizePlacement(command: QuestionPlacementScopeCommand) { validatePlacementScope(command); const scope = await this.scopes.authorizePlacementScope(command); if (scope.teacherRef !== command.actor.actorId || scope.classRef !== command.classRef || scope.bindingRef !== command.bindingRef || scope.courseRef !== command.courseRef || scope.lessonRef !== command.lessonRef || scope.primaryKnowledgePointRef !== command.primaryKnowledgePointRef) throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化'); return scope }
 }
 
@@ -309,6 +368,16 @@ function validateReviseDraft(command: ReviseQuestionDraftCommand) {
 function validateBindPublished(command: BindPublishedQuestionCommand) {
   validatePlacementScope(command)
   if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedPlacementVersion) || command.expectedPlacementVersion < 0) invalid()
+  validateContext(command.context)
+}
+function validateCopyAsDraft(command: CopyQuestionAsDraftCommand) {
+  validateContentScope(command)
+  if (!/^question:[1-9]\d*$/.test(command.questionRef)) invalid()
+  validateContext(command.context)
+}
+function validateRetirePublished(command: RetirePublishedQuestionCommand) {
+  validateContentScope(command)
+  if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedContentVersion) || command.expectedContentVersion < 1 || !bounded(command.reason, 500)) invalid()
   validateContext(command.context)
 }
 function validateContext(context: unknown) {

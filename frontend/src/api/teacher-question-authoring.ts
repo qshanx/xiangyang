@@ -59,6 +59,18 @@ export function bindTeacherPublishedQuestion(questionId: number, scope: TeacherQ
   }, { headers: commandHeaders(idempotencyKey), signal }).then(response => response.data)
 }
 
+export function copyTeacherQuestionAsDraft(questionId: number, scope: TeacherQuestionScope, idempotencyKey: string, signal?: AbortSignal) {
+  return request.post<unknown, { data: unknown }>(`/teacher/questions/${questionId}/copy`, scope, {
+    headers: commandHeaders(idempotencyKey), signal,
+  }).then(response => response.data)
+}
+
+export function retireTeacherPublishedQuestion(questionId: number, scope: TeacherQuestionScope, expectedContentVersion: number, reason: string, idempotencyKey: string, signal?: AbortSignal) {
+  return request.post<unknown, { data: unknown }>(`/teacher/questions/${questionId}/retire`, {
+    ...scope, expectedContentVersion, reason,
+  }, { headers: commandHeaders(idempotencyKey), signal }).then(response => response.data)
+}
+
 function commandHeaders(idempotencyKey: string) {
   return { 'Idempotency-Key': idempotencyKey, 'X-Request-Id': idempotencyKey, 'X-Correlation-Id': idempotencyKey }
 }

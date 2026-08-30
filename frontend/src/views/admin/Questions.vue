@@ -41,11 +41,13 @@
         <el-table-column label="难度" width="90"><template #default="{ row }">{{ difficultyLabel(row.difficulty) }}</template></el-table-column>
         <el-table-column label="状态" width="130"><template #default="{ row }"><el-tag size="small" :type="stateTag(row.authoringState)">{{ stateLabel(row.authoringState) }}</el-tag></template></el-table-column>
         <el-table-column label="来源" min-width="120"><template #default="{ row }">{{ row.sourceLabel || row.origin }}</template></el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
             <el-button v-if="canEdit(row)" link type="primary" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="canPublish(row)" link type="success" :loading="publishingId === row.questionId" @click="publish(row)">发布</el-button>
             <el-button v-if="canBind(row)" link type="primary" :loading="bindingId === row.questionId" @click="openBind(row)">关联课时</el-button>
+            <el-button v-if="canCopy(row)" link type="primary" :loading="copyingId === row.questionId" @click="copy(row)">复制为草稿</el-button>
+            <el-button v-if="canRetire(row)" link type="warning" :loading="retiringId === row.questionId" @click="retire(row)">停用</el-button>
             <span v-if="row.authoringState === 'draft' && row.type !== 'fill_blank'" class="unsupported">仅可查看</span>
           </template>
         </el-table-column>
@@ -78,10 +80,10 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '@/components/PageHeader.vue'
 import { learningInsightHttpAdapter } from '@/api/learning-insight'
-import { bindTeacherPublishedQuestion, createTeacherQuestionDraft, getTeacherQuestionScopes, listTeacherQuestions, publishTeacherQuestionDraft, readTeacherQuestion, reviseTeacherQuestionDraft, type FillBlankQuestionDraft } from '@/api/teacher-question-authoring'
+import { bindTeacherPublishedQuestion, copyTeacherQuestionAsDraft, createTeacherQuestionDraft, getTeacherQuestionScopes, listTeacherQuestions, publishTeacherQuestionDraft, readTeacherQuestion, retireTeacherPublishedQuestion, reviseTeacherQuestionDraft, type FillBlankQuestionDraft } from '@/api/teacher-question-authoring'
 import { decodeTeacherQuestionDetail, decodeTeacherQuestionList, decodeTeacherQuestionScopePage, type TeacherQuestionListItem, type TeacherQuestionScopeOption } from '@/modules/teacher-question-authoring'
 import { createTeacherWorkspaceContextResource } from '@/modules/teacher-workspace-context'
 
@@ -110,6 +112,8 @@ const bindingId = ref<number>()
 const bindingOpen = ref(false)
 const bindingQuestion = ref<TeacherQuestionListItem>()
 const primaryKnowledgePointId = ref<number>()
+const copyingId = ref<number>()
+const retiringId = ref<number>()
 let scopeRun = 0
 let listRun = 0
 
@@ -219,6 +223,34 @@ async function bind() {
     await reloadQuestions()
   } catch { ElMessage.error('关联失败，请确认课程范围、知识点和题目状态未变化') } finally { bindingId.value = undefined }
 }
+async function copy(item: TeacherQuestionListItem) {
+  const currentScope = scope.value
+  if (!currentScope || !canCopy(item) || copyingId.value) return
+  copyingId.value = item.questionId
+  try {
+    await copyTeacherQuestionAsDraft(item.questionId, currentScope, requestKey('copy'))
+    stateFilter.value = 'draft'
+    ElMessage.success('已复制为新的草稿，请修改后重新发布')
+  } catch { ElMessage.error('复制失败，请确认题目状态和当前课程范围') } finally { copyingId.value = undefined }
+}
+async function retire(item: TeacherQuestionListItem) {
+  const currentScope = scope.value
+  if (!currentScope || !canRetire(item) || retiringId.value || !item.contentVersion) return
+  try {
+    const { value } = await ElMessageBox.prompt('停用后不会再用于新的练习，历史作答与引用会保留。', '停用题目', {
+      inputPlaceholder: '请填写停用原因',
+      inputValidator: value => value.trim() ? true : '请填写停用原因',
+      confirmButtonText: '确认停用',
+      cancelButtonText: '取消',
+    })
+    retiringId.value = item.questionId
+    await retireTeacherPublishedQuestion(item.questionId, currentScope, item.contentVersion, value.trim(), requestKey('retire'))
+    ElMessage.success('题目已停用，历史引用保持不变')
+    await reloadQuestions()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error('停用失败，请确认题目版本和当前课程范围')
+  } finally { retiringId.value = undefined }
+}
 function resetEditor() { editing.value = undefined; form.value = newEditorForm() }
 function resetBinding() { bindingQuestion.value = undefined; primaryKnowledgePointId.value = undefined }
 function newEditorForm(): EditorForm { return { title: '', correctAnswer: '', analysis: '', sourceLabel: '教师手工录入', difficulty: 2 } }
@@ -226,6 +258,8 @@ function requestKey(action: string) { return `teacher-question-${action}:${globa
 function canEdit(item: TeacherQuestionListItem) { return item.isOwner && item.authoringState === 'draft' && item.type === 'fill_blank' && Number.isSafeInteger(item.contentVersion) && (item.contentVersion as number) > 0 }
 function canPublish(item: TeacherQuestionListItem) { return canEdit(item) && Boolean(item.sourceLabel) }
 function canBind(item: TeacherQuestionListItem) { return item.isOwner && item.authoringState === 'published_unbound' && item.type === 'fill_blank' && Number.isSafeInteger(item.placementVersion) && item.placementVersion === 0 && Boolean(scope.value?.knowledgePoints.length) }
+function canCopy(item: TeacherQuestionListItem) { return item.isOwner && item.type === 'fill_blank' && (item.authoringState === 'published_unbound' || item.authoringState === 'published_ready') }
+function canRetire(item: TeacherQuestionListItem) { return item.isOwner && (item.authoringState === 'published_unbound' || item.authoringState === 'published_ready') && Number.isSafeInteger(item.contentVersion) && (item.contentVersion as number) > 0 }
 function typeLabel(type: TeacherQuestionListItem['type']) { return ({ choice: '选择题', single_choice: '单选题', multiple_choice: '多选题', true_false: '判断题', fill_blank: '填空题' })[type] }
 function difficultyLabel(value: 1 | 2 | 3) { return ({ 1: '基础', 2: '适中', 3: '挑战' })[value] }
 function stateLabel(value: TeacherQuestionListItem['authoringState']) { return ({ draft: '草稿', published_unbound: '已发布待绑定', published_ready: '已发布', retired: '已停用', legacy_locked: '历史锁定' })[value] }

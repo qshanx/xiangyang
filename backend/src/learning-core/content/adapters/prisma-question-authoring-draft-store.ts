@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash } from 'node:crypto'
-import type { BindPublishedQuestionCommand, BoundPublishedQuestion, CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
+import type { BindPublishedQuestionCommand, BoundPublishedQuestion, CopyQuestionAsDraftCommand, CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RetiredPublishedQuestion, RetirePublishedQuestionCommand, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { QuestionContentAuthoringScopeCommand } from '../implementation/question-authoring-scope'
 import { PrismaQuestionAuthoringScopeGuard } from './prisma-question-authoring-scope-guard'
@@ -21,6 +21,7 @@ type QuestionAuthoringPrisma = {
     updateMany(args: unknown): Promise<{ count: number }>
   }
   questionKnowledgePoint: { create(args: unknown): Promise<unknown> }
+  questionOption: { createMany(args: unknown): Promise<unknown> }
   questionReviewEvent: {
     findUnique(args: unknown): Promise<QuestionPublishReceipt | null>
     create(args: unknown): Promise<unknown>
@@ -43,17 +44,19 @@ type DraftQuestionRow = {
   correctAnswer: string
   analysis: string | null
   difficulty: number
+  content: Record<string, unknown>
   chapterId: number | null
   knowledgePointId: number | null
   origin: string
   sourceLabel: string | null
   reviewStatus: string
   reviewVersion: number
+  contentHash: string | null
   authoringState: string | null
   contentVersion: number | null
   placementVersion: number | null
   status: number
-  options: Array<{ label: string; content: string; isCorrect: number }>
+  options: Array<{ label: string; content: string; isCorrect: number; sortOrder: number }>
   knowledgePoints: Array<{ knowledgePointId: number }>
 }
 
@@ -119,6 +122,27 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       } catch (retryError) {
         throw dependency(retryError, '教师题目关联课时暂不可用')
       }
+    }
+  }
+
+  async copyAsDraft(input: { command: CopyQuestionAsDraftCommand }): Promise<CreatedQuestionDraft> {
+    try {
+      return await this.prisma.$transaction(tx => this.copyInTransaction(tx, input.command))
+    } catch (error) {
+      if (!uniqueConflict(error)) throw dependency(error, '教师题目复制暂不可用')
+      try {
+        return await this.prisma.$transaction(tx => this.copyInTransaction(tx, input.command))
+      } catch (retryError) {
+        throw dependency(retryError, '教师题目复制暂不可用')
+      }
+    }
+  }
+
+  async retirePublished(input: { command: RetirePublishedQuestionCommand }): Promise<RetiredPublishedQuestion> {
+    try {
+      return await this.prisma.$transaction(tx => this.retireInTransaction(tx, input.command))
+    } catch (error) {
+      throw dependency(error, '教师题目停用暂不可用')
     }
   }
 
@@ -419,6 +443,149 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     return { questionRef: command.questionRef, authoringState: 'published_ready', contentVersion: current.contentVersion!, placementVersion: command.expectedPlacementVersion + 1 }
   }
 
+  private async copyInTransaction(tx: QuestionAuthoringPrisma, command: CopyQuestionAsDraftCommand): Promise<CreatedQuestionDraft> {
+    const scope = await this.scopes.authorizeContentScopeInTransaction(tx, command)
+    const { teacherId, courseId } = idsForScope(scope, command)
+    const sourceQuestionId = readCanonicalNumericLearningRef(command.questionRef, 'question')
+    if (sourceQuestionId === null) throw new LearningCoreError('invalid_command', '题目复制请求无效')
+    const commandHash = this.copyCommandHash(command)
+    const replay = await this.readCopyReceipt(tx, scope.teacherRef, command, commandHash, courseId, teacherId)
+    if (replay) return replay
+
+    const pointer = await tx.question.findUnique({ where: { id: sourceQuestionId }, select: { id: true, questionBankId: true } })
+    if (!pointer) throw new LearningCoreError('not_found', '题目不存在')
+    const bank = await tx.questionBank.findUnique({ where: { id: pointer.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('not_found', '题目不存在')
+    await this.lockBankAndQuestion(tx, bank.id, sourceQuestionId)
+    const lockedReplay = await this.readCopyReceipt(tx, scope.teacherRef, command, commandHash, courseId, teacherId)
+    if (lockedReplay) return lockedReplay
+
+    const source = await tx.question.findUnique({ where: { id: sourceQuestionId }, select: questionForPublishSelect })
+    if (!source || source.questionBankId !== bank.id || source.createdById !== teacherId || source.origin !== 'manual') throw new LearningCoreError('not_found', '题目不存在')
+    if (!['published_unbound', 'published_ready'].includes(source.authoringState || '') || source.reviewStatus !== 'approved' || source.status !== 1
+      || source.contentVersion === null || source.placementVersion === null || !isCompleteReviewedQuestionContent(source)) {
+      throw new LearningCoreError('invalid_state', '仅可复制已发布题目')
+    }
+
+    await tx.questionAuthoringDraftReceipt.create({ data: {
+      teacherRef: scope.teacherRef,
+      idempotencyKey: command.context.idempotencyKey,
+      commandHash,
+    } })
+    const copied = await tx.question.create({ data: {
+      questionBankId: bank.id,
+      type: source.type,
+      title: source.title,
+      content: cloneContent(source.content),
+      analysis: source.analysis,
+      correctAnswer: source.correctAnswer,
+      difficulty: source.difficulty,
+      status: 0,
+      origin: 'manual',
+      sourceLabel: source.sourceLabel,
+      reviewStatus: 'pending_review',
+      authoringState: 'draft',
+      contentVersion: 1,
+      placementVersion: 0,
+      chapterId: null,
+      knowledgePointId: null,
+      createdById: teacherId,
+    } })
+    if (source.options.length > 0) {
+      await tx.questionOption.createMany({ data: source.options.map(option => ({
+        questionId: copied.id,
+        label: option.label,
+        content: option.content,
+        isCorrect: option.isCorrect,
+        sortOrder: option.sortOrder,
+      })) })
+    }
+    await tx.questionAuthoringDraftReceipt.update({
+      where: { teacherRef_idempotencyKey: { teacherRef: scope.teacherRef, idempotencyKey: command.context.idempotencyKey } },
+      data: { questionId: copied.id },
+    })
+    await tx.auditLog.create({ data: {
+      userId: teacherId,
+      auditType: 'question_authoring',
+      targetType: 'question',
+      targetId: copied.id,
+      action: 'copy_as_draft',
+      beforeValue: { questionId: sourceQuestionId, authoringState: source.authoringState, contentVersion: source.contentVersion, placementVersion: source.placementVersion },
+      afterValue: { questionId: copied.id, authoringState: 'draft', contentVersion: 1, placementVersion: 0 },
+      isSuspicious: 0,
+    } })
+    return { bankRef: `question-bank:${bank.id}`, questionRef: `question:${copied.id}`, authoringState: 'draft', contentVersion: 1, placementVersion: 0 }
+  }
+
+  private async retireInTransaction(tx: QuestionAuthoringPrisma, command: RetirePublishedQuestionCommand): Promise<RetiredPublishedQuestion> {
+    const scope = await this.scopes.authorizeContentScopeInTransaction(tx, command)
+    const { teacherId, courseId } = idsForScope(scope, command)
+    const questionId = readCanonicalNumericLearningRef(command.questionRef, 'question')
+    if (questionId === null) throw new LearningCoreError('invalid_command', '题目停用请求无效')
+    const commandHash = this.retireCommandHash(command)
+    const replay = await this.readRetireReceipt(tx, scope.teacherRef, command, questionId, commandHash, courseId, teacherId)
+    if (replay) return replay
+
+    const pointer = await tx.question.findUnique({ where: { id: questionId }, select: { id: true, questionBankId: true } })
+    if (!pointer) throw new LearningCoreError('not_found', '题目不存在')
+    const bank = await tx.questionBank.findUnique({ where: { id: pointer.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('not_found', '题目不存在')
+    await this.lockBankAndQuestion(tx, bank.id, questionId)
+    const lockedReplay = await this.readRetireReceipt(tx, scope.teacherRef, command, questionId, commandHash, courseId, teacherId)
+    if (lockedReplay) return lockedReplay
+
+    const current = await tx.question.findUnique({ where: { id: questionId }, select: questionForPublishSelect })
+    if (!current || current.questionBankId !== bank.id || current.createdById !== teacherId || current.origin !== 'manual') throw new LearningCoreError('not_found', '题目不存在')
+    if (!['published_unbound', 'published_ready'].includes(current.authoringState || '') || current.reviewStatus !== 'approved' || current.status !== 1
+      || current.contentVersion !== command.expectedContentVersion || current.placementVersion === null || !/^[a-f0-9]{64}$/.test(String(current.contentHash))) {
+      throw new LearningCoreError('invalid_state', '题目停用状态已变化')
+    }
+    const updated = await tx.question.updateMany({ where: {
+      id: questionId,
+      questionBankId: bank.id,
+      createdById: teacherId,
+      origin: 'manual',
+      authoringState: current.authoringState,
+      reviewStatus: 'approved',
+      status: 1,
+      contentVersion: command.expectedContentVersion,
+      placementVersion: current.placementVersion,
+      reviewVersion: current.reviewVersion,
+    }, data: {
+      authoringState: 'retired',
+      reviewStatus: 'retired',
+      status: 2,
+      reviewedById: teacherId,
+      reviewedAt: new Date(),
+      reviewVersion: { increment: 1 },
+    } })
+    if (updated.count !== 1) throw new LearningCoreError('invalid_state', '题目停用状态已变化')
+    const reviewVersion = current.reviewVersion + 1
+    await tx.questionReviewEvent.create({ data: {
+      questionId,
+      fromStatus: 'approved',
+      toStatus: 'retired',
+      contentHash: current.contentHash,
+      reviewVersion,
+      adminId: teacherId,
+      adminRef: scope.teacherRef,
+      reason: command.reason,
+      idempotencyKey: command.context.idempotencyKey,
+      commandHash,
+    } })
+    await tx.auditLog.create({ data: {
+      userId: teacherId,
+      auditType: 'question_authoring',
+      targetType: 'question',
+      targetId: questionId,
+      action: 'retire_question',
+      beforeValue: { authoringState: current.authoringState, contentVersion: current.contentVersion, placementVersion: current.placementVersion, reviewVersion: current.reviewVersion },
+      afterValue: { authoringState: 'retired', contentVersion: current.contentVersion, placementVersion: current.placementVersion, reviewVersion },
+      isSuspicious: 0,
+    } })
+    return { questionRef: command.questionRef, authoringState: 'retired', contentVersion: current.contentVersion, placementVersion: current.placementVersion }
+  }
+
   private async lockBankAndQuestion(tx: QuestionAuthoringPrisma, bankId: number, questionId: number) {
     if (typeof tx.$queryRawUnsafe !== 'function') throw new LearningCoreError('dependency_unavailable', '题目发布锁暂不可用')
     await tx.$queryRawUnsafe('SELECT id FROM question_banks WHERE id = $1 FOR UPDATE', bankId)
@@ -476,6 +643,39 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       throw new LearningCoreError('invalid_state', '题目关联收据状态损坏')
     }
     return { questionRef: command.questionRef, authoringState: 'published_ready', contentVersion: current.contentVersion, placementVersion: current.placementVersion }
+  }
+
+  private async readCopyReceipt(
+    tx: QuestionAuthoringPrisma,
+    teacherRef: string,
+    command: CopyQuestionAsDraftCommand,
+    commandHash: string,
+    courseId: number,
+    teacherId: number,
+  ): Promise<CreatedQuestionDraft | undefined> {
+    return this.readDraftReceipt(tx, teacherRef, command as unknown as CreateQuestionDraftCommand, commandHash, courseId, teacherId)
+  }
+
+  private async readRetireReceipt(
+    tx: QuestionAuthoringPrisma,
+    teacherRef: string,
+    command: RetirePublishedQuestionCommand,
+    questionId: number,
+    commandHash: string,
+    courseId: number,
+    teacherId: number,
+  ): Promise<RetiredPublishedQuestion | undefined> {
+    const receipt = await tx.questionReviewEvent.findUnique({ where: { adminRef_idempotencyKey: { adminRef: teacherRef, idempotencyKey: command.context.idempotencyKey } } })
+    if (!receipt) return undefined
+    if (receipt.commandHash !== commandHash) throw new LearningCoreError('idempotency_conflict', '题目停用幂等键与已有请求冲突')
+    if (receipt.questionId !== questionId || receipt.toStatus !== 'retired') throw new LearningCoreError('invalid_state', '题目停用收据损坏')
+    const current = await tx.question.findUnique({ where: { id: questionId }, select: questionForPublishSelect })
+    if (!current || current.createdById !== teacherId || current.origin !== 'manual' || current.authoringState !== 'retired'
+      || current.reviewStatus !== 'retired' || current.status !== 2 || current.contentVersion !== command.expectedContentVersion
+      || current.placementVersion === null) throw new LearningCoreError('invalid_state', '题目停用收据状态损坏')
+    const bank = await tx.questionBank.findUnique({ where: { id: current.questionBankId }, select: { id: true, courseId: true } })
+    if (!bank || bank.courseId !== courseId) throw new LearningCoreError('invalid_state', '题目停用收据范围损坏')
+    return { questionRef: command.questionRef, authoringState: 'retired', contentVersion: current.contentVersion, placementVersion: current.placementVersion }
   }
 
   private async readDraftReceipt(
@@ -562,6 +762,21 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     })
   }
 
+  private copyCommandHash(command: CopyQuestionAsDraftCommand) {
+    return this.hash({
+      type: 'copy_as_draft', actorRef: command.actor.actorId, classRef: command.classRef,
+      bindingRef: command.bindingRef, courseRef: command.courseRef, questionRef: command.questionRef,
+    })
+  }
+
+  private retireCommandHash(command: RetirePublishedQuestionCommand) {
+    return this.hash({
+      type: 'retire_question', actorRef: command.actor.actorId, classRef: command.classRef,
+      bindingRef: command.bindingRef, courseRef: command.courseRef, questionRef: command.questionRef,
+      expectedContentVersion: command.expectedContentVersion, reason: command.reason,
+    })
+  }
+
   private toListItem(question: DraftQuestionRow, teacherId: number): QuestionAuthoringListItem {
     if (!Number.isSafeInteger(question.id) || question.id < 1 || !Number.isSafeInteger(question.createdById) || question.createdById < 1
       || !['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
@@ -615,10 +830,10 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
 }
 
 const questionForPublishSelect = {
-  id: true, questionBankId: true, createdById: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true,
+  id: true, questionBankId: true, createdById: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true,
   chapterId: true, knowledgePointId: true, origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true,
-  authoringState: true, contentVersion: true, placementVersion: true, status: true,
-  options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+  contentHash: true, authoringState: true, contentVersion: true, placementVersion: true, status: true,
+  options: { select: { label: true, content: true, isCorrect: true, sortOrder: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
   knowledgePoints: { select: { knowledgePointId: true } },
 }
 
@@ -688,4 +903,13 @@ function canonicalJson(value: unknown): string {
     return `{${Object.keys(value as Record<string, unknown>).sort().map(key => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`
   }
   throw new LearningCoreError('invalid_command', '题目草稿内容无效')
+}
+function cloneContent(value: Record<string, unknown>) {
+  try {
+    const copied = JSON.parse(JSON.stringify(value))
+    if (!copied || typeof copied !== 'object' || Array.isArray(copied) || Object.getPrototypeOf(copied) !== Object.prototype) throw new Error('invalid')
+    return copied
+  } catch {
+    throw new LearningCoreError('invalid_state', '题目复制内容损坏')
+  }
 }
