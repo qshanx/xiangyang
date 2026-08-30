@@ -222,15 +222,15 @@ export class LearningRoundHandler {
       }
     }
     if (query.view === 'learning_answer_workspace') {
-      if (query.locator.workspaceKind !== 'micro_assessment' || !isCanonicalNumericLearningRef(query.locator.ownerRef, 'learning-round')) {
+      if (!['micro_assessment', 'correction', 'variant_practice'].includes(query.locator.workspaceKind) || !isCanonicalNumericLearningRef(query.locator.ownerRef, 'learning-round')) {
         throw new LearningCoreError('invalid_command', '学习答题工作台定位无效')
       }
       const round = await this.requireRound(learnerRef, query.locator.ownerRef)
       await this.validateStoredRound(learnerRef, round)
-      if (round.state !== 'active' || !['explanation', 'micro_assessment'].includes(round.phase) || !round.microAssessment || this.hasPendingClaim(round)) {
+      if (round.state !== 'active' || this.hasPendingClaim(round)) {
         throw new LearningCoreError('invalid_state', '当前学习轮次不可答题')
       }
-      return this.answerWorkspace(round)
+      return this.answerWorkspace(round, query.locator.workspaceKind)
     }
     if (query.roundRef !== undefined && !isCanonicalNumericLearningRef(query.roundRef, 'learning-round')) {
       throw new LearningCoreError('invalid_command', '无效的学习轮次引用')
@@ -968,7 +968,7 @@ export class LearningRoundHandler {
     const current = this.currentRecovery(round)
     return {
       type: 'submit_correction', actor: command.actor, context: command.context,
-      wrongQuestionRef: current.wrongQuestionRef, answer: command.answer,
+      wrongQuestionRef: current.wrongQuestionRef, answer: this.correctionAnswer(command, round),
       ...(command.durationSeconds === undefined ? {} : { durationSeconds: command.durationSeconds }),
     }
   }
@@ -980,8 +980,25 @@ export class LearningRoundHandler {
     return {
       type: 'submit_variant_practice', actor: command.actor, context: command.context,
       unitRef: round.lessonRef, wrongQuestionRef: current.wrongQuestionRef,
-      questionRef: variant.questionRef, answer: command.answer,
+      questionRef: variant.questionRef, answer: this.variantPracticeAnswer(command, round),
     }
+  }
+
+  private correctionAnswer(command: SubmitLearningRoundCorrectionCommand, round: StoredLearningRound): string {
+    if (this.isLegacyCorrectionCommand(command)) return command.answer
+    const snapshot = round.microAssessment
+    const current = this.currentRecovery(round)
+    const index = snapshot?.items.findIndex(item => item.questionRef === current.questionRef) ?? -1
+    if (!snapshot || index < 0) throw this.invalidRound(round.lessonRef)
+    return this.workspaceAnswerValue(snapshot.items[index], snapshot.selectionRef, index + 1, command.workspaceAnswer, snapshot.grades[index].correctAnswer)
+  }
+
+  private variantPracticeAnswer(command: SubmitLearningRoundVariantPracticeCommand, round: StoredLearningRound): string {
+    if (this.isLegacyVariantCommand(command)) return command.answer
+    const variant = round.lowScoreRecovery?.variantPractice
+    const selectionRef = round.microAssessment?.selectionRef
+    if (!variant || !selectionRef) throw this.invalidRound(round.lessonRef)
+    return this.workspaceAnswerValue({ type: variant.type, stem: variant.title, options: variant.options }, `${selectionRef}:variant`, 1, command.workspaceAnswer)
   }
 
   private previousQuestionRefs(round: StoredLearningRound): string[] {
@@ -1372,18 +1389,18 @@ export class LearningRoundHandler {
   private assertRoundCorrectionCommand(command: SubmitLearningRoundCorrectionCommand) {
     if (!isCanonicalNumericLearningRef(command.roundRef, 'learning-round')
       || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1
-      || typeof command.answer !== 'string' || command.answer.trim().length === 0 || command.answer.length > 20000
       || (command.durationSeconds !== undefined && (!Number.isSafeInteger(command.durationSeconds) || command.durationSeconds < 0))) {
       throw new LearningCoreError('invalid_command', '学习轮次订正命令无效')
     }
+    if (this.isLegacyCorrectionCommand(command) ? (command.answer.trim().length === 0 || command.answer.length > 20000) : !command.workspaceAnswer) throw new LearningCoreError('invalid_command', '学习轮次订正命令无效')
   }
 
   private assertRoundVariantPracticeCommand(command: SubmitLearningRoundVariantPracticeCommand) {
     if (!isCanonicalNumericLearningRef(command.roundRef, 'learning-round')
-      || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1
-      || typeof command.answer !== 'string' || command.answer.trim().length === 0 || command.answer.length > 20000) {
+      || !Number.isSafeInteger(command.expectedRoundVersion) || command.expectedRoundVersion < 1) {
       throw new LearningCoreError('invalid_command', '学习轮次变式命令无效')
     }
+    if (this.isLegacyVariantCommand(command) ? (command.answer.trim().length === 0 || command.answer.length > 20000) : !command.workspaceAnswer) throw new LearningCoreError('invalid_command', '学习轮次变式命令无效')
   }
 
   private assertCoachingAsk(command: CoachLearningCommand) {
@@ -1417,25 +1434,42 @@ export class LearningRoundHandler {
     }
   }
 
-  private answerWorkspace(round: StoredLearningRound): LearningAnswerWorkspacePresentation {
+  private answerWorkspace(round: StoredLearningRound, kind: LearningAnswerWorkspacePresentation['workspaceKind']): LearningAnswerWorkspacePresentation {
     const snapshot = round.microAssessment
     if (!snapshot) throw this.invalidRound(round.lessonRef)
     this.assertMicroAssessmentSnapshot(snapshot)
+    if (kind === 'correction') {
+      const current = this.currentRecovery(round)
+      const index = snapshot.items.findIndex(item => item.questionRef === current.questionRef)
+      if (round.phase !== 'correction' || index < 0) throw new LearningCoreError('invalid_state', '当前学习轮次不可订正')
+      return this.workspacePresentation(round, kind, '订正练习', 1, [this.workspaceQuestion(snapshot, snapshot.items[index], index)])
+    }
+    if (kind === 'variant_practice') {
+      const variant = round.lowScoreRecovery?.variantPractice
+      if (round.phase !== 'variant_practice' || !variant) throw new LearningCoreError('invalid_state', '当前学习轮次不可完成变式练习')
+      const selectionRef = `${snapshot.selectionRef}:variant`
+      return this.workspacePresentation(round, kind, '变式练习', 1, [this.workspaceQuestion({ ...snapshot, selectionRef }, { type: variant.type, stem: variant.title, options: variant.options }, 0)])
+    }
+    if (!['explanation', 'micro_assessment'].includes(round.phase)) throw new LearningCoreError('invalid_state', '当前学习轮次不可答题')
+    return this.workspacePresentation(round, kind, '课时微测', snapshot.items.length, snapshot.items.map((item, index) => this.workspaceQuestion(snapshot, item, index)))
+  }
+
+  private workspacePresentation(round: StoredLearningRound, kind: LearningAnswerWorkspacePresentation['workspaceKind'], title: string, total: number, questions: LearningAnswerWorkspacePresentation['questions']): LearningAnswerWorkspacePresentation {
     return {
       schemaVersion: 1,
-      locator: { workspaceKind: 'micro_assessment', ownerRef: round.roundRef },
-      workspaceKind: 'micro_assessment',
+      locator: { workspaceKind: kind, ownerRef: round.roundRef },
+      workspaceKind: kind,
       workspaceState: 'answering',
       ownerVersion: { kind: 'learning_round', roundStateVersion: round.roundVersion },
-      title: '课时微测',
-      progress: { current: 1, total: snapshot.items.length },
-      questions: snapshot.items.map((item, index) => this.workspaceQuestion(snapshot, item, index)),
-      primaryAction: { type: 'submit_micro_assessment' },
+      title,
+      progress: { current: 1, total },
+      questions,
+      primaryAction: { type: kind === 'micro_assessment' ? 'submit_micro_assessment' : kind === 'correction' ? 'submit_correction' : 'submit_variant_practice' },
       secondaryAction: { type: 'return_to_learn' },
     }
   }
 
-  private workspaceQuestion(snapshot: RoundMicroAssessmentSnapshot, item: RoundMicroAssessmentSnapshot['items'][number], index: number): LearningAnswerWorkspacePresentation['questions'][number] {
+  private workspaceQuestion(snapshot: Pick<RoundMicroAssessmentSnapshot, 'selectionRef'>, item: Pick<RoundMicroAssessmentSnapshot['items'][number], 'type' | 'stem' | 'options'>, index: number): LearningAnswerWorkspacePresentation['questions'][number] {
     const ordinal = index + 1
     const inputKind = this.inputKind(item.type)
     if (inputKind === 'fill_blank') {
@@ -1469,32 +1503,28 @@ export class LearningRoundHandler {
     return snapshot.items.map((item, index) => {
       const ordinal = index + 1
       const answer = answers.get(ordinal)!
-      const inputKind = this.inputKind(item.type)
-      if (answer.inputKind !== inputKind) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
-      if (inputKind === 'fill_blank') {
-        if (answer.inputKind !== 'fill_blank' || answer.values.length !== 1 || answer.values[0].blankRef !== this.blankRef(snapshot.selectionRef, ordinal)
-          || typeof answer.values[0].value !== 'string' || answer.values[0].value.length > 20000 || answer.values[0].value.trim().length === 0) {
-          throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
-        }
-        return answer.values[0].value
-      }
-      const refs = inputKind === 'multiple_choice'
-        ? (answer.inputKind === 'multiple_choice' ? answer.optionRefs : [])
-        : (answer.inputKind === 'single_choice' || answer.inputKind === 'boolean' ? [answer.optionRef] : [])
-      if (!Array.isArray(refs) || refs.length === 0 || new Set(refs).size !== refs.length) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
-      const selected = refs.map(ref => {
-        const optionIndex = item.options.findIndex((_option, optionIndex) => ref === this.optionRef(snapshot.selectionRef, ordinal, optionIndex))
-        if (optionIndex < 0) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
-        return item.options[optionIndex]
-      })
-      if (inputKind !== 'multiple_choice' && selected.length !== 1) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
-      const grade = snapshot.grades[index]
-      const useLabel = item.options.some(option => option.label === grade.correctAnswer)
-      const values = selected.map(option => useLabel ? option.label : option.content)
-      return inputKind === 'multiple_choice'
-        ? item.options.filter(option => values.includes(useLabel ? option.label : option.content)).map(option => useLabel ? option.label : option.content).join(',')
-        : values[0]
+      return this.workspaceAnswerValue(item, snapshot.selectionRef, ordinal, answer, snapshot.grades[index].correctAnswer)
     })
+  }
+
+  private workspaceAnswerValue(item: { type: string; stem: string; options: Array<{ label: string; content: string }> }, selectionRef: string, ordinal: number, answer: LearningAnswerWorkspaceAnswer, correctAnswer?: string): string {
+    const inputKind = this.inputKind(item.type)
+    if (answer.inputKind !== inputKind) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+    if (inputKind === 'fill_blank') {
+      if (answer.inputKind !== 'fill_blank' || answer.values.length !== 1 || answer.values[0].blankRef !== this.blankRef(selectionRef, ordinal)
+        || typeof answer.values[0].value !== 'string' || answer.values[0].value.length > 20000 || answer.values[0].value.trim().length === 0) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+      return answer.values[0].value
+    }
+    const refs = inputKind === 'multiple_choice' ? (answer.inputKind === 'multiple_choice' ? answer.optionRefs : []) : (answer.inputKind === 'single_choice' || answer.inputKind === 'boolean' ? [answer.optionRef] : [])
+    if (!Array.isArray(refs) || refs.length === 0 || new Set(refs).size !== refs.length || (inputKind !== 'multiple_choice' && refs.length !== 1)) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+    const selected = refs.map(ref => {
+      const index = item.options.findIndex((_option, index) => ref === this.optionRef(selectionRef, ordinal, index))
+      if (index < 0) throw new LearningCoreError('invalid_command', '学习答题工作台回答无效')
+      return item.options[index]
+    })
+    const useLabel = correctAnswer === undefined || item.options.some(option => option.label === correctAnswer)
+    const values = selected.map(option => useLabel ? option.label : option.content)
+    return inputKind === 'multiple_choice' ? item.options.filter(option => values.includes(useLabel ? option.label : option.content)).map(option => useLabel ? option.label : option.content).join(',') : values[0]
   }
 
   private matchesMicroSelection(round: StoredLearningRound, command: SubmitLearningRoundMicroAssessmentCommand) {
@@ -1503,6 +1533,14 @@ export class LearningRoundHandler {
 
   private isLegacyMicroCommand(command: SubmitLearningRoundMicroAssessmentCommand): command is Extract<SubmitLearningRoundMicroAssessmentCommand, { answers: string[] }> {
     return Array.isArray((command as { answers?: unknown }).answers)
+  }
+
+  private isLegacyCorrectionCommand(command: SubmitLearningRoundCorrectionCommand): command is Extract<SubmitLearningRoundCorrectionCommand, { answer: string }> {
+    return typeof (command as { answer?: unknown }).answer === 'string'
+  }
+
+  private isLegacyVariantCommand(command: SubmitLearningRoundVariantPracticeCommand): command is Extract<SubmitLearningRoundVariantPracticeCommand, { answer: string }> {
+    return typeof (command as { answer?: unknown }).answer === 'string'
   }
 
   private optionRef(selectionRef: string, ordinal: number, optionIndex: number) {
@@ -1535,12 +1573,12 @@ export class LearningRoundHandler {
 
   private fingerprintCorrection(command: SubmitLearningRoundCorrectionCommand) {
     return this.hash({ type: command.type, roundRef: command.roundRef, expectedRoundVersion: command.expectedRoundVersion,
-      answer: command.answer.trim().toUpperCase(), durationSeconds: command.durationSeconds ?? null })
+      ...(this.isLegacyCorrectionCommand(command) ? { answer: command.answer.trim().toUpperCase() } : { workspaceAnswer: command.workspaceAnswer }), durationSeconds: command.durationSeconds ?? null })
   }
 
   private fingerprintVariantPractice(command: SubmitLearningRoundVariantPracticeCommand) {
     return this.hash({ type: command.type, roundRef: command.roundRef, expectedRoundVersion: command.expectedRoundVersion,
-      answer: command.answer.trim().toUpperCase() })
+      ...(this.isLegacyVariantCommand(command) ? { answer: command.answer.trim().toUpperCase() } : { workspaceAnswer: command.workspaceAnswer }) })
   }
 
   private assertConfirmSwitch(value: unknown) {

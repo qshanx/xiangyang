@@ -114,6 +114,18 @@ export class StudentLearningRoundController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Get('learning-answer-workspaces/correction/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async readCorrectionWorkspace(@Param('roundRef') roundRef: string, @Req() req: any) {
+    return this.readWorkspace('correction', roundRef, req)
+  }
+
+  @Get('learning-answer-workspaces/variant-practice/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async readVariantPracticeWorkspace(@Param('roundRef') roundRef: string, @Req() req: any) {
+    return this.readWorkspace('variant_practice', roundRef, req)
+  }
+
   @Get('learning-rounds/:roundId')
   @Header('Cache-Control', 'private, no-store')
   async read(@Param('roundId', PositiveIntegerPipe) roundId: number, @Req() req: any) {
@@ -271,6 +283,26 @@ export class StudentLearningRoundController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Post('learning-answer-workspaces/correction/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async submitCorrectionWorkspace(@Param('roundRef') roundRef: string, @Body() body: unknown, @Req() req: any) {
+    try {
+      const parsed = this.readSingleWorkspaceSubmission(body)
+      await this.learningUnit.execute({ type: 'submit_learning_round_correction', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req), roundRef: this.requireCanonicalRef(roundRef, 'learning-round'), expectedRoundVersion: parsed.expectedRoundVersion, workspaceAnswer: parsed.answer })
+      return { accepted: true }
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-answer-workspaces/variant-practice/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async submitVariantPracticeWorkspace(@Param('roundRef') roundRef: string, @Body() body: unknown, @Req() req: any) {
+    try {
+      const parsed = this.readSingleWorkspaceSubmission(body)
+      await this.learningUnit.execute({ type: 'submit_learning_round_variant_practice', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req), roundRef: this.requireCanonicalRef(roundRef, 'learning-round'), expectedRoundVersion: parsed.expectedRoundVersion, workspaceAnswer: parsed.answer })
+      return { accepted: true }
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Post('learning-rounds/:roundId/correction')
   @Header('Cache-Control', 'private, no-store')
   async submitCorrection(
@@ -338,6 +370,18 @@ export class StudentLearningRoundController {
     const answers = body.answers.map(item => this.readWorkspaceAnswer(item))
     if (new Set(answers.map(answer => answer.ordinal)).size !== answers.length) this.invalidWorkspaceSubmission()
     return { expectedRoundVersion: body.expectedRoundVersion as number, answers }
+  }
+
+  private readSingleWorkspaceSubmission(value: unknown): { expectedRoundVersion: number; answer: LearningAnswerWorkspaceAnswer } {
+    const parsed = this.readWorkspaceSubmission(value)
+    if (parsed.answers.length !== 1 || parsed.answers[0].ordinal !== 1) this.invalidWorkspaceSubmission()
+    return { expectedRoundVersion: parsed.expectedRoundVersion, answer: parsed.answers[0] }
+  }
+
+  private async readWorkspace(kind: 'correction' | 'variant_practice', roundRef: string, req: any) {
+    try {
+      return await this.learningUnit.read({ view: 'learning_answer_workspace', actor: this.actor(req), context: learningCoreHttpContext(req), locator: { workspaceKind: kind, ownerRef: this.requireCanonicalRef(roundRef, 'learning-round') } })
+    } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   private readWorkspaceAnswer(value: unknown): LearningAnswerWorkspaceAnswer {

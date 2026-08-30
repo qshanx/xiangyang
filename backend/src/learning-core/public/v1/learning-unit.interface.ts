@@ -228,7 +228,7 @@ export type MicroAssessmentResponse = {
 
 /** A round owns question identity and grading; the student answers in fixed order only. */
 export type LearningAnswerWorkspaceLocator = {
-  workspaceKind: 'micro_assessment'
+  workspaceKind: 'micro_assessment' | 'correction' | 'variant_practice'
   ownerRef: string
 }
 
@@ -241,7 +241,7 @@ export type LearningAnswerWorkspaceAnswer =
 export type LearningAnswerWorkspacePresentation = {
   schemaVersion: 1
   locator: LearningAnswerWorkspaceLocator
-  workspaceKind: 'micro_assessment'
+  workspaceKind: LearningAnswerWorkspaceLocator['workspaceKind']
   workspaceState: 'answering'
   ownerVersion: { kind: 'learning_round'; roundStateVersion: number }
   title: string
@@ -252,7 +252,7 @@ export type LearningAnswerWorkspacePresentation = {
     | { ordinal: number; inputKind: 'boolean'; prompt: string; options: [{ optionRef: string; label: string; content: string }, { optionRef: string; label: string; content: string }]; required: true }
     | { ordinal: number; inputKind: 'fill_blank'; prompt: string; blanks: Array<{ blankRef: string; label: string; maxLength: number }>; required: true }
   >
-  primaryAction: { type: 'submit_micro_assessment' }
+  primaryAction: { type: 'submit_micro_assessment' | 'submit_correction' | 'submit_variant_practice' }
   secondaryAction: { type: 'return_to_learn' }
 }
 
@@ -287,25 +287,29 @@ export type SubmitLearningRoundTeachbackCommand = {
 }
 
 /** The round restores the wrong-question identity; the client submits only its answer. */
-export type SubmitLearningRoundCorrectionCommand = {
+type SubmitLearningRoundCorrectionBase = {
   type: 'submit_learning_round_correction'
   actor: ActorContext
   context: CommandContext
   roundRef: string
   expectedRoundVersion: number
-  answer: string
   durationSeconds?: number
 }
+export type SubmitLearningRoundCorrectionCommand =
+  | (SubmitLearningRoundCorrectionBase & { answer: string; workspaceAnswer?: never })
+  | (SubmitLearningRoundCorrectionBase & { answer?: never; workspaceAnswer: LearningAnswerWorkspaceAnswer })
 
 /** The round restores the fixed variant identity; the client submits only its answer. */
-export type SubmitLearningRoundVariantPracticeCommand = {
+type SubmitLearningRoundVariantPracticeBase = {
   type: 'submit_learning_round_variant_practice'
   actor: ActorContext
   context: CommandContext
   roundRef: string
   expectedRoundVersion: number
-  answer: string
 }
+export type SubmitLearningRoundVariantPracticeCommand =
+  | (SubmitLearningRoundVariantPracticeBase & { answer: string; workspaceAnswer?: never })
+  | (SubmitLearningRoundVariantPracticeBase & { answer?: never; workspaceAnswer: LearningAnswerWorkspaceAnswer })
 
 export type SubmitMicroAssessmentCommand = {
   type: 'submit_micro_assessment'

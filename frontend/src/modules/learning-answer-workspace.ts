@@ -1,5 +1,6 @@
 export type LearningAnswerWorkspace = {
-  locator: { workspaceKind: 'micro_assessment'; ownerRef: string }
+  locator: { workspaceKind: 'micro_assessment' | 'correction' | 'variant_practice'; ownerRef: string }
+  workspaceKind: 'micro_assessment' | 'correction' | 'variant_practice'
   ownerVersion: number
   questions: ReadonlyArray<
     | { ordinal: number; inputKind: 'single_choice' | 'boolean'; prompt: string; options: ReadonlyArray<{ optionRef: string; label: string; content: string }> }
@@ -16,11 +17,11 @@ export type LearningAnswerWorkspaceAnswer =
 export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWorkspace {
   const root = record(unwrap(value))
   if (!root || !exact(root, ['schemaVersion', 'locator', 'workspaceKind', 'workspaceState', 'ownerVersion', 'title', 'progress', 'questions', 'primaryAction', 'secondaryAction'])
-    || root.schemaVersion !== 1 || root.workspaceKind !== 'micro_assessment' || root.workspaceState !== 'answering'
-    || root.primaryAction === null || !record(root.primaryAction) || (root.primaryAction as Record<string, unknown>).type !== 'submit_micro_assessment') throw invalid()
+    || root.schemaVersion !== 1 || !['micro_assessment', 'correction', 'variant_practice'].includes(root.workspaceKind as string) || root.workspaceState !== 'answering'
+    || root.primaryAction === null || !record(root.primaryAction)) throw invalid()
   const locator = record(root.locator)
   const version = record(root.ownerVersion)
-  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || locator.workspaceKind !== 'micro_assessment' || !ref(locator.ownerRef, 'learning-round')
+  if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || locator.workspaceKind !== root.workspaceKind || !['micro_assessment', 'correction', 'variant_practice'].includes(locator.workspaceKind as string) || !ref(locator.ownerRef, 'learning-round')
     || !version || !exact(version, ['kind', 'roundStateVersion']) || version.kind !== 'learning_round' || !positive(version.roundStateVersion)
     || typeof root.title !== 'string' || !root.title.trim() || !record(root.progress) || !exact(root.progress as Record<string, unknown>, ['current', 'total']) || !positive((root.progress as Record<string, unknown>).current) || !positive((root.progress as Record<string, unknown>).total)
     || !record(root.secondaryAction) || !exact(root.secondaryAction as Record<string, unknown>, ['type']) || (root.secondaryAction as Record<string, unknown>).type !== 'return_to_learn'
@@ -28,7 +29,9 @@ export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWor
   const questions = root.questions.map((value, index) => decodeQuestion(value, index + 1))
   if (new Set(questions.map(question => question.ordinal)).size !== questions.length
     || (root.progress as Record<string, unknown>).total !== questions.length) throw invalid()
-  return { locator: { workspaceKind: 'micro_assessment', ownerRef: locator.ownerRef }, ownerVersion: version.roundStateVersion as number, questions }
+  const workspaceKind = locator.workspaceKind as LearningAnswerWorkspace['workspaceKind']
+  if ((root.primaryAction as Record<string, unknown>).type !== (workspaceKind === 'micro_assessment' ? 'submit_micro_assessment' : workspaceKind === 'correction' ? 'submit_correction' : 'submit_variant_practice')) throw invalid()
+  return { locator: { workspaceKind, ownerRef: locator.ownerRef }, workspaceKind, ownerVersion: version.roundStateVersion as number, questions }
 }
 
 export function workspaceAnswers(workspace: LearningAnswerWorkspace, values: Readonly<Record<number, string | readonly string[]>>): LearningAnswerWorkspaceAnswer[] {
@@ -47,6 +50,11 @@ export function workspaceAnswers(workspace: LearningAnswerWorkspace, values: Rea
     if (refs.length !== 1) throw invalid()
     return { ordinal: question.ordinal, inputKind: question.inputKind, optionRef: refs[0] }
   })
+}
+
+/** A round version is scoped by the concrete owner action; correction and variant must not collide with micro submission receipts. */
+export function workspaceSubmissionKey(workspace: Pick<LearningAnswerWorkspace, 'workspaceKind' | 'locator' | 'ownerVersion'>): string {
+  return `lesson-practice-${workspace.workspaceKind}-${workspace.locator.ownerRef}-${workspace.ownerVersion}`
 }
 
 function decodeQuestion(value: unknown, ordinal: number): LearningAnswerWorkspace['questions'][number] {
