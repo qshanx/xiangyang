@@ -247,7 +247,10 @@ async function main() {
     : prisma.aiModel.create({ data: demoModelData }))
 
   // This is the ADR-0012 shared-self demonstration: do not create ParentChild.
-  console.log(`Demo ready: ${DEMO_USERNAME} / ${DEMO_PASSWORD} (student, parent, teacher); studentId=${user.id} taskId=${demoTask.id} modelAlias=${DEMO_MODEL_ALIAS}`)
+  console.log([
+    `Demo ready: ${DEMO_USERNAME} / ${DEMO_PASSWORD} (student, parent, teacher); studentId=${user.id} taskId=${demoTask.id} modelAlias=${DEMO_MODEL_ALIAS}`,
+    `Teacher → Student → Teacher: open /teacher/collaboration-reminders, send a start reminder to studentId=${user.id}, taskId=${demoTask.id}; switch to /student/collaboration-reminders and reply “马上开始”; then return to the teacher page and select “查看回执”.`,
+  ].join('\n'))
 }
 
 main()

@@ -90,6 +90,11 @@ npx ts-node --project prisma/tsconfig.json prisma/seed-course-gen-prompts.ts
 # 该 seed 还会配置学生可选的本地 Ollama 模型；选择别名 ollama:gemma4:latest。
 npm run seed:demo-three-role
 
+# 19:00 最小协作闭环（seed 输出的 studentId/taskId 填入教师页面）
+# 1. 以教师角色打开 /teacher/collaboration-reminders，发送“开始”提醒。
+# 2. 切换为学生角色，打开 /student/collaboration-reminders，点击“马上开始”。
+# 3. 切回教师角色，点击“查看回执”，确认学生回执已显示。
+
 # 5. 编译
 (cd backend && npm run build)
 (cd frontend && npm run build)
