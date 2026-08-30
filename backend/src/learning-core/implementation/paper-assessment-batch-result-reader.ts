@@ -10,6 +10,8 @@ import type { PaperAssessmentBatchResultAccessPort } from './paper-assessment-ba
 
 type TeacherActor = { actorId: string, role: 'teacher' }
 type CommandContext = { requestId: string, correlationId: string, occurredAt: string }
+type ResultAccessInput = Parameters<PaperAssessmentBatchResultAccessPort['authorizeCurrent']>[0]
+type ResultAccessDecision = Awaited<ReturnType<PaperAssessmentBatchResultAccessPort['authorizeCurrent']>>
 type FinalizedOutcomeSource = {
   read(input: {
     privacyOwnerRef: `teacher:${number}`
@@ -36,18 +38,34 @@ export class PaperAssessmentBatchResultReader {
   ) {}
 
   async read(input: { actor: TeacherActor, batchRef: string, context: CommandContext }): Promise<PaperAssessmentBatchResult> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const assembled = await this.assemble(input)
+      const revalidated = await this.access.authorizeCurrent(assembled.accessInput)
+      const revalidatedReadable = this.readableLearners(assembled.accessInput.learnerRefs, revalidated)
+      if (this.sameDecision(assembled.decision, assembled.readable, revalidated, revalidatedReadable)) return assembled.result
+    }
+    throw new LearningCoreError('dependency_unavailable', '试卷批次结果授权状态不稳定')
+  }
+
+  private async assemble(input: { actor: TeacherActor, batchRef: string, context: CommandContext }): Promise<{
+    result: PaperAssessmentBatchResult
+    accessInput: ResultAccessInput
+    decision: ResultAccessDecision
+    readable: Set<`student:${number}`>
+  }> {
     const batch = await this.batches.read(input.actor, input.batchRef)
     const items = [...batch.items].sort((left, right) => left.ordinal - right.ordinal)
     const learnerRefs = [...new Set(items.map(item => item.learnerRef))]
-    const current = await this.access.authorizeCurrent({
+    const accessInput: ResultAccessInput = {
       actor: input.actor,
       unitRef: batch.unitRef,
       classRef: batch.classRef,
       teachingScopeRef: batch.teachingScopeRef,
       learnerRefs,
       context: input.context,
-    })
-    const readable = this.readableLearners(learnerRefs, current)
+    }
+    const decision = await this.access.authorizeCurrent(accessInput)
+    const readable = this.readableLearners(learnerRefs, decision)
     const linked = items.filter(item => item.phase === 'attempt_linked' && readable.has(item.learnerRef))
     if (linked.some(item => !item.attemptRef)) this.invalid()
     const resolved = linked.length === 0
@@ -68,18 +86,23 @@ export class PaperAssessmentBatchResultReader {
       return { itemRef: item.itemRef, learnerRef: item.learnerRef, bucket: 'unconfirmed' as const }
     })
     return {
-      batchRef: batch.batchRef,
-      stateVersion: batch.stateVersion,
-      aggregate: this.aggregator.aggregate({
-        fixedItems: items.map(item => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, ordinal: item.ordinal })),
-        outcomes,
-      }),
+      accessInput,
+      decision,
+      readable,
+      result: {
+        batchRef: batch.batchRef,
+        stateVersion: batch.stateVersion,
+        aggregate: this.aggregator.aggregate({
+          fixedItems: items.map(item => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, ordinal: item.ordinal })),
+          outcomes,
+        }),
+      },
     }
   }
 
   private readableLearners(
     expected: readonly `student:${number}`[],
-    decision: Awaited<ReturnType<PaperAssessmentBatchResultAccessPort['authorizeCurrent']>>,
+    decision: ResultAccessDecision,
   ): Set<`student:${number}`> {
     if (!/^[a-f0-9]{64}$/.test(decision.decisionVersion) || decision.readableLearnerRefs.length > expected.length) this.invalid()
     const allowed = new Set(expected)
@@ -89,6 +112,16 @@ export class PaperAssessmentBatchResultReader {
       readable.add(learnerRef)
     }
     return readable
+  }
+
+  private sameDecision(
+    initial: ResultAccessDecision,
+    initialReadable: ReadonlySet<`student:${number}`>,
+    revalidated: ResultAccessDecision,
+    revalidatedReadable: ReadonlySet<`student:${number}`>,
+  ) {
+    if (initial.decisionVersion !== revalidated.decisionVersion || initialReadable.size !== revalidatedReadable.size) return false
+    return [...initialReadable].every(learnerRef => revalidatedReadable.has(learnerRef))
   }
 
   private linkedOutcomes(
