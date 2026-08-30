@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict'
 import { StudentPaperAssessmentController } from '../src/student/student-paper-assessment.controller'
 import { TeacherPaperAssessmentController } from '../src/teacher/teacher-paper-assessment.controller'
 import type { LearningUnit } from '../src/learning-core/public/v1'
+import type { ReviewedWholePaperHandler } from '../src/learning-core/implementation/reviewed-whole-paper-handler'
 
 const request = { user: { id: 8, roles: ['student'] }, headers: { 'x-request-id': 'paper-http', 'idempotency-key': 'paper-http-key', 'x-correlation-id': 'paper-cycle' } }
 const preparation = { attemptRef: 'paper-assessment:11', learnerRef: 'student:8', unitRef: 'lesson:41', source: 'student_self_upload' as const, authorizationScope: 'self' as const, ocr: { status: 'failed' as const, candidates: [], confirmationRequired: true } }
@@ -52,7 +53,7 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
         : { attemptRef: 'paper-assessment:11' } as any
     },
     async *stream() {},
-  } as unknown as LearningUnit)
+  } as unknown as LearningUnit, { confirmPublication: async () => { throw new Error('unexpected whole-paper confirmation') } } as unknown as ReviewedWholePaperHandler)
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
   assert.deepEqual(await controller.read(11, teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), projection)
@@ -86,6 +87,47 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
   assert.equal(JSON.stringify(confirmation).match(/score|assessment|question|answer|wrong|evidence|operator|confirmedBy/i), null)
   assert.equal(JSON.stringify(received).match(/question(Id|Ref)|correctAnswer/), null)
   await assert.rejects(() => controller.confirmReviewed(11, { user: { id: 7, roles: ['teacher'], activeRole: 'student' }, headers: {} }, { setHeader() {} }), { message: '仅当前教师身份可代收或确认试卷' })
+})
+
+test('teacher whole-paper confirmation adapter only submits the trusted actor, opaque UUID CAS fence, and command context', async () => {
+  let received: any
+  let calls = 0
+  const confirmation = { attemptRef: 'reviewed-whole-paper:123e4567-e89b-12d3-a456-426614174000', receiptRef: 'reviewed-whole-paper-publication:1', state: 'confirmed' as const, replayed: false }
+  const controller = new TeacherPaperAssessmentController(
+    { async *stream() {} } as unknown as LearningUnit,
+    { confirmPublication: async command => { calls += 1; received = command; return confirmation } } as unknown as ReviewedWholePaperHandler,
+  )
+  const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
+  const headers: Record<string, string> = {}
+  assert.deepEqual(await controller.confirmWholePaper('123e4567-e89b-12d3-a456-426614174000', {
+    expectedAttemptVersion: 4,
+    expectedRevision: 2,
+  }, teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), confirmation)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.deepEqual(received, {
+    actor: { actorId: 'teacher:7', role: 'teacher' },
+    attemptRef: 'reviewed-whole-paper:123e4567-e89b-12d3-a456-426614174000',
+    expectedAttemptVersion: 4,
+    expectedRevision: 2,
+    context: {
+      requestId: 'paper-http', idempotencyKey: 'paper-http-key', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt,
+    },
+  })
+  await assert.rejects(
+    () => controller.confirmWholePaper('not-a-uuid', { expectedAttemptVersion: 4, expectedRevision: 2 }, teacherRequest, { setHeader() {} }),
+    { message: '整卷批改引用无效' },
+  )
+  await assert.rejects(
+    () => controller.confirmWholePaper('123e4567-e89b-12d3-a456-426614174000', { expectedAttemptVersion: 4, expectedRevision: 2, score: 100 }, teacherRequest, { setHeader() {} }),
+    { message: '整卷确认参数无效' },
+  )
+  for (const headers of [{}, { 'idempotency-key': '' }, { 'idempotency-key': 'x'.repeat(101) }]) {
+    await assert.rejects(
+      () => controller.confirmWholePaper('123e4567-e89b-12d3-a456-426614174000', { expectedAttemptVersion: 4, expectedRevision: 2 }, { ...teacherRequest, headers }, { setHeader() {} }),
+      { message: '必须提供有效的 Idempotency-Key' },
+    )
+  }
+  assert.equal(calls, 1)
 })
 
 test('student reviewed routes submit only opaque candidate suggestions and use private no-store responses', async () => {

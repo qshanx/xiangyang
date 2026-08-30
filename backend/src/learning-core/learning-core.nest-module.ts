@@ -68,6 +68,7 @@ import { PaperAssessmentBatchResultNestModule } from './paper-assessment-batch-r
     ParentNotificationFeedNestModule,
     FocusSessionNestModule,
     TutorQualityFeedbackNestModule,
+    ReviewedWholePaperNestModule,
   ],
 })
 export class LearningCoreNestModule {}
