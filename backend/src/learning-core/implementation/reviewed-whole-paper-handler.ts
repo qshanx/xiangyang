@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { LearningCoreError } from '../public/v1/errors'
 import type { ReviewedWholePaperAggregate, ReviewedWholePaperCreateAttemptResult, ReviewedWholePaperPublicationFinalization, ReviewedWholePaperPublicationReservation, ReviewedWholePaperPublicationWorkItem, ReviewedWholePaperStore } from './reviewed-whole-paper-store'
 import type { ReviewedWholePaperAttemptCreation, ReviewedWholePaperItemState, ReviewedWholePaperRevisionState, ReviewedWholePaperTeacherRef, TrustedReviewedWholePaperOcrPage } from './reviewed-whole-paper-state'
@@ -57,6 +58,21 @@ export type ReviewedWholePaperFinalizePublicationInput = {
   requestId: string
   correlationId: string
   causationId?: string
+}
+
+/** Trusted command context only; no caller-supplied fingerprint, owner, score, or evidence. */
+export type ReviewedWholePaperConfirmPublicationInput = {
+  actor: ReviewedWholePaperTeacherActor
+  attemptRef: string
+  expectedAttemptVersion: number
+  expectedRevision: number
+  context: {
+    idempotencyKey: string
+    requestId: string
+    correlationId: string
+    occurredAt: string
+    causationId?: string
+  }
 }
 
 export type ReviewedWholePaperRecognitionInput = {
@@ -137,6 +153,30 @@ export class ReviewedWholePaperHandler {
     })
   }
 
+  /** Private deep command: reserve the immutable revision and immediately finalize it. */
+  async confirmPublication(input: ReviewedWholePaperConfirmPublicationInput): Promise<ReviewedWholePaperPublicationFinalization> {
+    const privacyOwnerRef = this.ownerOf(input.actor)
+    const reservation = await this.store.reservePublication({
+      attemptRef: input.attemptRef,
+      revision: input.expectedRevision,
+      expectedAttemptVersion: input.expectedAttemptVersion,
+      idempotencyKey: input.context.idempotencyKey,
+      commandFingerprint: this.publicationFingerprint({
+        attemptRef: input.attemptRef, expectedRevision: input.expectedRevision,
+        expectedAttemptVersion: input.expectedAttemptVersion, privacyOwnerRef,
+      }),
+      privacyOwnerRef,
+    })
+    return this.store.finalizePublication({
+      attemptRef: input.attemptRef, receiptRef: reservation.receiptRef,
+      expectedAttemptVersion: input.expectedAttemptVersion, privacyOwnerRef,
+      finalizedByRef: 'system:reviewed_whole_paper_publication',
+      occurredAt: input.context.occurredAt, requestId: input.context.requestId,
+      correlationId: input.context.correlationId,
+      ...(input.context.causationId ? { causationId: input.context.causationId } : {}),
+    })
+  }
+
   async beginRecognition(input: ReviewedWholePaperRecognitionInput): Promise<ReviewedWholePaperAggregate> {
     const privacyOwnerRef = this.ownerOf(input.actor)
     await this.ownedDraft(input.attemptRef, privacyOwnerRef)
@@ -186,6 +226,21 @@ export class ReviewedWholePaperHandler {
       throw new LearningCoreError('invalid_command', '整卷批改引用无效')
     }
     return value
+  }
+
+  private publicationFingerprint(value: {
+    attemptRef: string
+    expectedRevision: number
+    expectedAttemptVersion: number
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+  }): string {
+    return createHash('sha256').update(JSON.stringify({
+      type: 'confirm_reviewed_whole_paper_publication',
+      attemptRef: value.attemptRef,
+      expectedRevision: value.expectedRevision,
+      expectedAttemptVersion: value.expectedAttemptVersion,
+      privacyOwnerRef: value.privacyOwnerRef,
+    })).digest('hex')
   }
 
   private notFound() {
