@@ -3,8 +3,13 @@ import type { QuestionSupply, ReviewedQuestionSelection } from '../content/publi
 import type { QuestionSelectionGrader } from '../content/implementation/question-selection-grader'
 import type { LearningEvidence } from '../evidence/public/v1'
 import type { Intervention } from '../public/v1'
-import { LearningCoreError, type ReinforcementCycleOutcome, type ReinforcementCycleProjection, type ReinforcementRecheckOutcome, type StartReinforcementCycleCommand, type SubmitReinforcementCycleCommand, type SubmitReinforcementRecheckCommand } from '../public/v1'
+import { LearningCoreError, type ReinforcementCycleOutcome, type ReinforcementCycleProjection, type ReinforcementRecheckOutcome, type StartReinforcementCycleCommand, type SubmitReinforcementCycleCommand } from '../public/v1'
 import { isCanonicalNumericLearningRef } from './canonical-learning-ref'
+
+type ReinforcementRecheckCommand = Omit<SubmitReinforcementCycleCommand, 'type'> & {
+  type: 'submit_reinforcement_recheck'
+  retestTaskRef: string
+}
 
 /**
  * #31-A owns only the five-question boundary.  The immutable question decision,
@@ -58,7 +63,7 @@ export class ReinforcementCycleHandler {
     if (!scheduled.earliestAt || !scheduled.latestAt) throw new LearningCoreError('dependency_unavailable', '强化复测调度结果不完整')
     return { taskRef: command.taskRef, selectionRef: selection.selectionRef, correct: 5, total: 5, retestTaskRef: scheduled.taskRef, earliestAt: scheduled.earliestAt, latestAt: scheduled.latestAt, evidenceRefs: [receipt.results[0].evidenceRef] }
   }
-  async recheck(command: SubmitReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome> {
+  async recheck(command: ReinforcementRecheckCommand): Promise<ReinforcementRecheckOutcome> {
     this.validateBase(command)
     if (!isCanonicalNumericLearningRef(command.retestTaskRef, 'daily-task') || command.responses.length !== 3 || new Set(command.responses.map(item => item.questionRef)).size !== 3) throw new LearningCoreError('invalid_command', '强化复测必须提交冻结后三题')
     const selection = await this.selection(command); const refs = selection.items.slice(5).map(item => item.questionRef)
@@ -70,14 +75,14 @@ export class ReinforcementCycleHandler {
     return { taskRef: command.taskRef, retestTaskRef: command.retestTaskRef, selectionRef: selection.selectionRef, correct, state: correct === 3 ? 'awaiting_teachback' : 'needs_reinforcement', evidenceRefs: [receipt.results[0].evidenceRef] }
   }
 
-  private async selection(command: StartReinforcementCycleCommand | SubmitReinforcementCycleCommand): Promise<ReviewedQuestionSelection> {
+  private async selection(command: StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | ReinforcementRecheckCommand): Promise<ReviewedQuestionSelection> {
     const selected = await this.questions.select({ requesterRef: command.actor.actorId, learnerRef: command.actor.actorId,
       chapterRef: command.chapterRef, knowledgePointRef: command.knowledgePointRef, targetDifficulty: 2, count: 8,
       purpose: 'targeted_practice', selectionBusinessKey: command.selectionBusinessKey })
     if (selected.status !== 'ready' || selected.items.length !== 8 || new Set(selected.items.map(item => item.questionRef)).size !== 8) throw new LearningCoreError('dependency_unavailable', '强化题目不足')
     return selected
   }
-  private validateBase(command: StartReinforcementCycleCommand | SubmitReinforcementCycleCommand) {
+  private validateBase(command: StartReinforcementCycleCommand | SubmitReinforcementCycleCommand | ReinforcementRecheckCommand) {
     if (command.actor.role !== 'student' || !isCanonicalNumericLearningRef(command.actor.actorId, 'student')
       || !isCanonicalNumericLearningRef(command.lessonRef, 'lesson') || !isCanonicalNumericLearningRef(command.chapterRef, 'chapter')
       || !isCanonicalNumericLearningRef(command.knowledgePointRef, 'knowledge-point') || !command.selectionBusinessKey.trim()

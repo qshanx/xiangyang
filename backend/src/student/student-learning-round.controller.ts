@@ -315,7 +315,7 @@ export class StudentLearningRoundController {
     }
   }
 
-  private requireCanonicalRef(value: unknown, prefix: 'lesson' | 'knowledge-point' | 'learning-round'): string {
+  private requireCanonicalRef(value: unknown, prefix: 'lesson' | 'knowledge-point' | 'learning-round' | 'daily-task'): string {
     if (typeof value !== 'string' || !new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)) {
       throw new LearningCoreError('invalid_command', '学习轮次引用格式错误')
     }

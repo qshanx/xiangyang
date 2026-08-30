@@ -43,14 +43,15 @@ export class PrismaSpacedRetestSchedulerProcessor implements SpacedRetestSchedul
   async schedule(command: ScheduleSpacedRetestCommand): Promise<SpacedRetestScheduleOutcome> {
     try {
       return await this.store.$transaction(async transaction => {
-        const learnerId = requireCanonicalNumericLearningRef(command.learnerRef, 'student')
+        const learnerRef = requireStudentRef(command.learnerRef)
+        const learnerId = requireCanonicalNumericLearningRef(learnerRef, 'student')
         const teachbackId = requireCanonicalNumericLearningRef(command.teachbackRef, 'learning-evidence')
         await transaction.$executeRawUnsafe('SELECT pg_advisory_xact_lock($1, $2)', 20260830, teachbackId)
         const evidence = this.bindEvidenceTransaction(transaction)
         const causal = await this.assertAcceptedCycle(evidence, command)
         const window = this.window(causal.teachback.occurredAt)
         const localSchedule = await this.calendarPolicy.localDate({
-          learnerRef: command.learnerRef,
+          learnerRef,
           occurredAt: window.earliestAt,
         })
         const lessonId = requireCanonicalNumericLearningRef(command.lessonRef, 'lesson')
@@ -187,4 +188,13 @@ export class PrismaSpacedRetestSchedulerProcessor implements SpacedRetestSchedul
       && 'correct' in record.result && record.result.correct === true
       && 'score' in record.result && record.result.score === 100
   }
+}
+
+function requireStudentRef(value: string): `student:${number}` {
+  if (!isStudentRef(value)) throw new LearningCoreError('invalid_command', '复测学生引用无效')
+  return value
+}
+
+function isStudentRef(value: string): value is `student:${number}` {
+  return /^student:[1-9]\d*$/.test(value)
 }
