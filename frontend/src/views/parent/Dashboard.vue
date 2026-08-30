@@ -98,6 +98,7 @@ import {
   getParentLearningCalendarFutureDay,
   getParentLearningCalendarFutureOverdue,
   getParentLearningCalendar,
+  getParentLearningCalendarDay,
   getParentNotifications,
   getParentTaskSummaryChildren,
 } from '@/api/parent'
