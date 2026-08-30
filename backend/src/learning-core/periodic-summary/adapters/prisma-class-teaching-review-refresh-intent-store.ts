@@ -39,6 +39,31 @@ export class PrismaClassTeachingReviewRefreshIntentStore implements ClassTeachin
     })
   }
 
+  async requestTeachingReviewInput(input: { eventRef: string; classRef: `class:${number}`; changeKind: 'task_completed'; affectedAt: readonly [string] }): Promise<void> {
+    const classId = refId(input.classRef, 'class')
+    const affectedAt = input.affectedAt.map(date)
+    await this.prisma.$transaction(async (tx: any) => {
+      const inserted = await tx.classTeachingReviewRefreshEventInbox.createMany({ data: [{ eventId: input.eventRef }], skipDuplicates: true })
+      if (inserted.count !== 1) return
+      const jobs = await tx.classTeachingReviewJob.findMany({
+        where: {
+          status: 'completed', reviewId: { not: null }, periodType: { in: ['week', 'month'] }, classId,
+          OR: affectedAt.map(value => ({ occurredFrom: { lte: value }, occurredBefore: { gt: value } })),
+          review: { latestForRange: { some: {} } },
+        },
+        select: { review: { select: { rangeId: true } } },
+      })
+      const rangeIds = [...new Set(jobs.map((job: any) => job.review?.rangeId).filter(naturalRangeId))]
+      for (const rangeId of rangeIds) {
+        await tx.classTeachingReviewRefreshIntent.upsert({
+          where: { rangeId },
+          create: { rangeId, requestedGeneration: 1, appliedGeneration: 0, status: 'pending' },
+          update: { requestedGeneration: { increment: 1 } },
+        })
+      }
+    })
+  }
+
   async target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null> {
     const range = await this.prisma.classTeachingReviewRange.findUnique({
       where: { id: rangeId },
@@ -151,3 +176,9 @@ function periodType(value: unknown): 'week' | 'month' | null { return value === 
 function sameReviewType(payload: unknown, type: 'week' | 'month'): boolean { return !!payload && typeof payload === 'object' && (payload as any).type === type }
 function sameRange(range: any, job: any): boolean { return Number.isSafeInteger(range?.classId) && range.classId > 0 && range.localStart === job?.localStart && range.localEnd === job?.localEnd && range.timezone === job?.timezone }
 function naturalRangeId(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
+function refId(value: string, prefix: string): number {
+  const match = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value)
+  const id = match ? Number(match[1]) : NaN
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error('class_teaching_review_refresh_input_invalid')
+  return id
+}

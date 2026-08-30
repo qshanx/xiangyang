@@ -31,11 +31,21 @@ export type ClaimedClassTeachingReviewRefreshIntent = ClassTeachingReviewRefresh
   claimedGeneration: number
 }
 
+/** Sanitized, versioned task-owner input. It deliberately contains no task state. */
+export type ClassTeachingReviewInputChange = {
+  eventRef: string
+  classRef: `class:${number}`
+  changeKind: 'task_completed'
+  affectedAt: readonly [string]
+}
+
 /** Private coalescing state for late input. A caller's source receipt owns event de-duplication. */
 export interface ClassTeachingReviewRefreshIntentStore {
   request(rangeId: number): Promise<ClassTeachingReviewRefreshIntent>
   /** Atomically de-duplicates an Evidence event and coalesces every affected natural range. */
   requestRecordedEvidence(input: { eventId: string; learnerRef: `student:${number}`; occurredAt: string }): Promise<void>
+  /** Atomically de-duplicates a task-owner change and coalesces its affected class ranges. */
+  requestTeachingReviewInput(input: ClassTeachingReviewInputChange): Promise<void>
   /** Never returns stage, unfinished, or non-latest review ranges. */
   target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null>
   claim(input: { now: string; leaseUntil: string }): Promise<ClaimedClassTeachingReviewRefreshIntent | null>
@@ -60,6 +70,11 @@ export class ClassTeachingReviewRefreshIntentOwner {
       throw new Error('class_teaching_review_refresh_evidence_invalid')
     }
     await this.store.requestRecordedEvidence(input)
+  }
+
+  async requestTeachingReviewInput(input: ClassTeachingReviewInputChange): Promise<void> {
+    this.inputChange(input)
+    await this.store.requestTeachingReviewInput(input)
   }
 
   async target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null> {
@@ -104,6 +119,13 @@ export class ClassTeachingReviewRefreshIntentOwner {
   }
 
   private rangeId(value: number): void { if (!Number.isSafeInteger(value) || value < 1) throw new Error('class_teaching_review_refresh_range_invalid') }
+  private inputChange(value: ClassTeachingReviewInputChange): void {
+    if (!value || !eventId(value.eventRef) || !/^class:[1-9]\d*$/.test(value.classRef)
+      || value.changeKind !== 'task_completed' || !Array.isArray(value.affectedAt) || value.affectedAt.length !== 1
+      || !utc(value.affectedAt[0])) {
+      throw new Error('class_teaching_review_refresh_input_invalid')
+    }
+  }
   private refreshTarget(value: ClassTeachingReviewRefreshTarget): ClassTeachingReviewRefreshTarget {
     const roster = value?.roster
     if (!value || !Number.isSafeInteger(value.rangeId) || value.rangeId < 1 || !/^class:[1-9]\d*$/.test(value.classRef)

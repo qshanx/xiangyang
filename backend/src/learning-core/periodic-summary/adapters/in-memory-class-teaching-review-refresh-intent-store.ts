@@ -25,6 +25,17 @@ export class InMemoryClassTeachingReviewRefreshIntentStore implements ClassTeach
     }
   }
 
+  async requestTeachingReviewInput(input: { eventRef: string; classRef: `class:${number}`; changeKind: 'task_completed'; affectedAt: readonly [string] }): Promise<void> {
+    if (this.deliveredEventIds.has(input.eventRef)) return
+    this.deliveredEventIds.add(input.eventRef)
+    for (const target of this.targets.values()) {
+      if (target.classRef !== input.classRef) continue
+      if (input.affectedAt.some(affectedAt => target.occurredFrom <= affectedAt && affectedAt < target.occurredBefore)) {
+        await this.request(target.rangeId)
+      }
+    }
+  }
+
   async target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null> {
     const target = this.targets.get(rangeId)
     return target ? structuredClone(target) : null
