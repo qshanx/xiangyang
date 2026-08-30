@@ -90,7 +90,7 @@ export class CollaborationReminderHandler implements CollaborationReminder {
       if (record.receipt) output.push({ reminderRef: record.reminderRef, kind: 'student_reminder_receipt', task, occurredAt: record.repliedAt!, receipt: record.receipt })
       return output
     })
-    const last = records.at(-1)
+    const last = records[records.length - 1]
     return { items, nextCursor: records.length === TAKE && last ? this.encodeCursor(last, input.actor, input.learnerRef, 'notification') : null }
   }
 
@@ -101,12 +101,12 @@ export class CollaborationReminderHandler implements CollaborationReminder {
   }
   private fullPage(records: StoredReminder[], actor: { actorId: string; role: string }, learnerRef: string, view: 'inbox' | 'outbox', take = TAKE) {
     const items = records.map(record => this.publicRecord(record))
-    const last = records.at(-1)
+    const last = records[records.length - 1]
     return { items, nextCursor: records.length === take && last ? this.encodeCursor(last, actor, learnerRef, view) : null }
   }
   private timelinePage(records: StoredReminder[], actor: { actorId: string; role: string }, learnerRef: string, view: 'timeline') {
     const items = records.map(record => this.timelineRecord(record))
-    const last = records.at(-1)
+    const last = records[records.length - 1]
     return { items, nextCursor: records.length === TAKE && last ? this.encodeCursor(last, actor, learnerRef, view) : null }
   }
   private publicRecord(record: StoredReminder): CollaborationReminderRecord { const { senderRef: _senderRef, reminderId: _reminderId, stateVersion: _stateVersion, ...value } = record; return value }
