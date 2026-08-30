@@ -1343,13 +1343,43 @@ export class StudentController {
   }
 
   @Get('sources/:documentId/chunks/:chunkId')
-  getSourcePreview(
+  async getSourcePreview(
     @Param('documentId', ParseIntPipe) documentId: number,
     @Param('chunkId', ParseIntPipe) chunkId: number,
-    @Query('fileHash') fileHash: string | undefined,
+    @Query() query: Record<string, unknown>,
     @Req() req: any,
+    @Res({ passthrough: true }) response: { setHeader(name: string, value: string): void },
   ) {
-    return this.service.getSourcePreview(req.user.id, documentId, chunkId, fileHash)
+    if (!this.isLegacySourcePreviewQuery(query) || this.hasLegacySourcePreviewBody(req)
+      || !Number.isSafeInteger(documentId) || documentId < 1 || !Number.isSafeInteger(chunkId) || chunkId < 1) {
+      throw new BadRequestException({ code: 'invalid_command', message: '教材来源请求无效' })
+    }
+    if (!this.contentCatalog) {
+      throwLearningCoreHttpException(new LearningCoreError('dependency_unavailable', '教材来源暂不可用'))
+    }
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const preview = await this.contentCatalog.readSourcePreview({
+        requesterRef: `student:${req.user.id}`,
+        documentRef: `document:${documentId}`,
+        chunkRef: `chunk:${chunkId}`,
+        revisionRef: `sha256:${query.fileHash}`,
+      })
+      return { source: null, content: preview.content }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  private isLegacySourcePreviewQuery(query: Record<string, unknown>) {
+    return Boolean(query) && Object.keys(query).length === 1
+      && typeof query.fileHash === 'string' && /^[a-f0-9]{64}$/.test(query.fileHash)
+  }
+
+  private hasLegacySourcePreviewBody(req: any) {
+    const contentLength = req?.headers?.['content-length']
+    return req?.body !== undefined || req?.headers?.['transfer-encoding'] !== undefined
+      || (contentLength !== undefined && contentLength !== '0' && contentLength !== 0)
   }
 
   @Get('sources/:documentId/file')
