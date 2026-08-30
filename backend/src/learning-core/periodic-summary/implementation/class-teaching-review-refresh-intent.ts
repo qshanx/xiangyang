@@ -1,3 +1,5 @@
+import type { TeachingReviewRosterCapture } from '../../access/implementation/teaching-review-roster-source'
+
 export type ClassTeachingReviewRefreshIntent = {
   rangeId: number
   requestedGeneration: number
@@ -5,6 +7,22 @@ export type ClassTeachingReviewRefreshIntent = {
   status: 'pending' | 'processing'
   attempts: number
   leaseUntil?: string
+}
+
+/** Private replay input recovered only from the latest completed natural review. */
+export type ClassTeachingReviewRefreshTarget = {
+  rangeId: number
+  classRef: `class:${number}`
+  periodType: 'week' | 'month'
+  roster: TeachingReviewRosterCapture
+  recipientTeacherRefs: Array<`teacher:${number}`>
+  localStart: string
+  localEnd: string
+  timezone: string
+  occurredFrom: string
+  occurredBefore: string
+  calendarPolicyVersion: number
+  authorizationContext: { requestId: string; correlationId: string; occurredAt: string }
 }
 
 export type ClaimedClassTeachingReviewRefreshIntent = ClassTeachingReviewRefreshIntent & {
@@ -16,14 +34,18 @@ export type ClaimedClassTeachingReviewRefreshIntent = ClassTeachingReviewRefresh
 /** Private coalescing state for late input. A caller's source receipt owns event de-duplication. */
 export interface ClassTeachingReviewRefreshIntentStore {
   request(rangeId: number): Promise<ClassTeachingReviewRefreshIntent>
+  /** Atomically de-duplicates an Evidence event and coalesces every affected natural range. */
+  requestRecordedEvidence(input: { eventId: string; learnerRef: `student:${number}`; occurredAt: string }): Promise<void>
+  /** Never returns stage, unfinished, or non-latest review ranges. */
+  target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null>
   claim(input: { now: string; leaseUntil: string }): Promise<ClaimedClassTeachingReviewRefreshIntent | null>
   complete(claim: ClaimedClassTeachingReviewRefreshIntent): Promise<void>
   release(input: { claim: ClaimedClassTeachingReviewRefreshIntent; retryAt?: string }): Promise<void>
 }
 
 /**
- * PeriodicSummary-private late-input refresh owner. It does not subscribe to
- * Evidence or create jobs; a future owner must supply its own de-duplicated request.
+ * PeriodicSummary-private late-input refresh owner. Event delivery only
+ * coalesces intents; the sole Pump later creates the revision Job.
  */
 export class ClassTeachingReviewRefreshIntentOwner {
   constructor(private readonly store: ClassTeachingReviewRefreshIntentStore) {}
@@ -31,6 +53,19 @@ export class ClassTeachingReviewRefreshIntentOwner {
   async request(rangeId: number): Promise<ClassTeachingReviewRefreshIntent> {
     this.rangeId(rangeId)
     return this.intent(await this.store.request(rangeId))
+  }
+
+  async requestRecordedEvidence(input: { eventId: string; learnerRef: `student:${number}`; occurredAt: string }): Promise<void> {
+    if (!input || !eventId(input.eventId) || !/^student:[1-9]\d*$/.test(input.learnerRef) || !utc(input.occurredAt)) {
+      throw new Error('class_teaching_review_refresh_evidence_invalid')
+    }
+    await this.store.requestRecordedEvidence(input)
+  }
+
+  async target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null> {
+    this.rangeId(rangeId)
+    const target = await this.store.target(rangeId)
+    return target === null ? null : this.refreshTarget(target)
   }
 
   async claim(input: { now: string; leaseUntil: string }): Promise<ClaimedClassTeachingReviewRefreshIntent | null> {
@@ -69,7 +104,23 @@ export class ClassTeachingReviewRefreshIntentOwner {
   }
 
   private rangeId(value: number): void { if (!Number.isSafeInteger(value) || value < 1) throw new Error('class_teaching_review_refresh_range_invalid') }
+  private refreshTarget(value: ClassTeachingReviewRefreshTarget): ClassTeachingReviewRefreshTarget {
+    const roster = value?.roster
+    if (!value || !Number.isSafeInteger(value.rangeId) || value.rangeId < 1 || !/^class:[1-9]\d*$/.test(value.classRef)
+      || (value.periodType !== 'week' && value.periodType !== 'month') || !roster || roster.classRef !== value.classRef
+      || !Array.isArray(roster.learnerRefs) || new Set(roster.learnerRefs).size !== roster.learnerRefs.length || roster.learnerRefs.some(ref => !/^student:[1-9]\d*$/.test(ref))
+      || !/^[a-f0-9]{64}$/.test(roster.rosterRevision) || typeof roster.accessAuditRef !== 'string' || !roster.accessAuditRef.trim()
+      || !Array.isArray(value.recipientTeacherRefs) || value.recipientTeacherRefs.length === 0 || new Set(value.recipientTeacherRefs).size !== value.recipientTeacherRefs.length || value.recipientTeacherRefs.some(ref => !/^teacher:[1-9]\d*$/.test(ref))
+      || !localDate(value.localStart) || !localDate(value.localEnd) || value.localStart > value.localEnd || !utc(value.occurredFrom) || !utc(value.occurredBefore) || value.occurredFrom >= value.occurredBefore
+      || !Number.isSafeInteger(value.calendarPolicyVersion) || value.calendarPolicyVersion < 1
+      || !value.authorizationContext?.requestId?.trim() || !value.authorizationContext.correlationId?.trim() || !utc(value.authorizationContext.occurredAt)) {
+      throw new Error('class_teaching_review_refresh_target_invalid')
+    }
+    return { ...value, roster: { ...roster, learnerRefs: [...roster.learnerRefs] }, recipientTeacherRefs: [...value.recipientTeacherRefs], authorizationContext: { ...value.authorizationContext } }
+  }
 }
 
 function generation(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 function utc(value: unknown): value is string { if (typeof value !== 'string') return false; const date = new Date(value); return Number.isFinite(date.getTime()) && date.toISOString() === value }
+function localDate(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value }
+function eventId(value: unknown): value is string { return typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 200 }

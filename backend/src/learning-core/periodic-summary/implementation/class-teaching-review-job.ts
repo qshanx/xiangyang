@@ -7,6 +7,7 @@ import type { ClassTeachingReviewLearnerInputManifest, ClassTeachingReviewLearne
 import type { PeriodicSummaryCalendarPolicy } from './periodic-summary-ports'
 import type { LearningCalendarPeriodSelector } from '../../plan/public/v1'
 import type { ClassTeachingReviewSelector } from '../public/v1/class-teaching-review-api.interface'
+import type { ClassTeachingReviewRefreshTarget } from './class-teaching-review-refresh-intent'
 import { CLASS_TEACHING_REVIEW_REDUCER_VERSION, reduceClassTeachingReview } from './class-teaching-review-reducer'
 import { canProcessClassTeachingReviewJob } from './class-teaching-review-mode'
 
@@ -23,6 +24,13 @@ export type ClassTeachingReviewAutomaticJobCommand = {
   selector: Extract<ClassTeachingReviewSelector, { type: 'week' | 'month' }>
   roster: TeachingReviewRosterCapture
   recipientTeacherRefs?: Array<`teacher:${number}`>
+  context: Omit<ClassTeachingReviewJobCommand['context'], 'idempotencyKey'>
+}
+
+/** Private late-input command; its target comes only from the persisted latest natural review. */
+export type ClassTeachingReviewRefreshJobCommand = {
+  target: ClassTeachingReviewRefreshTarget
+  generation: number
   context: Omit<ClassTeachingReviewJobCommand['context'], 'idempotencyKey'>
 }
 
@@ -197,6 +205,44 @@ export class ClassTeachingReviewJobHandler {
     }
   }
 
+  /** Called by the sole PeriodicSummary Pump after it has claimed one refresh intent. */
+  async dispatchRefresh(command: ClassTeachingReviewRefreshJobCommand): Promise<ClassTeachingReviewJob> {
+    this.validateRefresh(command)
+    const target = command.target
+    const businessKey = `late_evidence:class-teaching-review-range:${target.rangeId}:generation:${command.generation}`
+    const existing = await this.store.findSystemJob(businessKey)
+    if (existing) return existing
+    const fingerprint = digest({ fingerprintVersion: 1, type: 'class_teaching_review', trigger: 'late_evidence', businessKey, classRef: target.classRef, periodType: target.periodType, rosterRevision: target.roster.rosterRevision, recipientTeacherRefs: target.recipientTeacherRefs })
+    const job: ClassTeachingReviewJob = {
+      jobRef: `class-teaching-review-job:${randomUUID()}`,
+      requester: { kind: 'system', businessKey },
+      fingerprint,
+      idempotencyKey: `system:${digest(businessKey)}`,
+      roster: target.roster,
+      recipientTeacherRefs: [...target.recipientTeacherRefs],
+      periodType: target.periodType,
+      localStart: target.localStart,
+      localEnd: target.localEnd,
+      timezone: target.timezone,
+      occurredFrom: target.occurredFrom,
+      occurredBefore: target.occurredBefore,
+      status: 'pending',
+      attempts: 0,
+      timezoneSource: 'system_default',
+      calendarPolicyVersion: target.calendarPolicyVersion,
+      authorizationContext: command.context,
+    }
+    try { await this.store.createJob(job); return job } catch (error: any) {
+      if (error?.code !== 'P2002') throw error
+      const raced = await this.store.findSystemJob(businessKey)
+      if (!raced) throw error
+      return raced
+    }
+  }
+
+  /** Private refresh orchestration seam; role adapters must keep using the API handler. */
+  async inspect(jobRef: string): Promise<ClassTeachingReviewJob | null> { return this.store.findJobByRef(jobRef) }
+
   async process(jobRef: string, owner = `class-teaching-review-worker:${randomUUID()}`): Promise<void> {
     const pending = await this.store.findJobByRef(jobRef)
     if (!pending) return
@@ -271,10 +317,25 @@ export class ClassTeachingReviewJobHandler {
       throw new LearningCoreError('invalid_command', '自动班级复盘任务无效')
     }
   }
+  private validateRefresh(command: ClassTeachingReviewRefreshJobCommand): void {
+    const target = command?.target
+    this.validateAutomatic({
+      classRef: target?.classRef,
+      selector: target?.periodType === 'week' ? { type: 'week', anchorDate: target.localStart } : target?.periodType === 'month' ? { type: 'month', yearMonth: target.localStart.slice(0, 7) } : undefined as any,
+      roster: target?.roster,
+      recipientTeacherRefs: target?.recipientTeacherRefs,
+      context: command?.context,
+    })
+    if (!Number.isSafeInteger(command.generation) || command.generation < 1 || !localDate(target.localStart) || !localDate(target.localEnd)
+      || target.localStart > target.localEnd || !isUtc(target.occurredFrom) || !isUtc(target.occurredBefore) || target.occurredFrom >= target.occurredBefore) {
+      throw new LearningCoreError('invalid_command', '班级复盘迟到输入刷新无效')
+    }
+  }
 }
 
 function digest(value: unknown): string { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
 function isDate(value: unknown): value is string { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) }
+function localDate(value: unknown): value is string { return isDate(value) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value }
 function isUtc(value: unknown): boolean { return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value }
 function permanentFailure(error: unknown): boolean { const code = (error as { code?: unknown })?.code; return code === 'forbidden' || code === 'access_revoked' || code === 'authorization_revoked' }
 function validSelector(value: unknown): value is ClassTeachingReviewSelector {

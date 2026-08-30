@@ -33,9 +33,25 @@ export type ReviewAggregate = {
   }
 }
 export type TeachingReviewJob = { jobRef: string; status: 'pending' | 'processing' | 'completed' | 'failed'; reviewRef?: string }
+export type TeachingReviewNotification = {
+  notificationRef: string
+  reviewRef: string
+  classRef: `class:${number}`
+  type: 'week' | 'month'
+  localStart: string
+  localEnd: string
+  timezone: string
+  revision: number
+  changeKind: 'generated' | 'revised'
+  generatedAt: string
+}
 
 type ResourceState<T> = { status: 'loading' } | { status: 'failed' } | { status: 'empty' } | { status: 'ready'; result: T }
 type GenerateState = { status: 'idle' } | { status: 'submitting' } | { status: 'failed' } | { status: 'watching'; job: TeachingReviewJob }
+export type TeachingReviewNotificationState =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'ready'; items: readonly TeachingReviewNotification[]; unreadCount: number; markingRef: string | null; actionError: boolean }
 
 type ReviewListLoader = { latest(classId: number, signal: AbortSignal): Promise<unknown>; history(classId: number, signal: AbortSignal): Promise<unknown> }
 export function createTeachingReviewListResource(loader: ReviewListLoader) {
@@ -124,6 +140,37 @@ export function createTeachingReviewGenerationResource(api: { create(classId: nu
   return { state: readonly(state) as DeepReadonly<Ref<GenerateState>>, submit, stop, dispose: () => { stop(); unsubscribe() } }
 }
 
+export function createTeachingReviewNotificationResource(api: { list(signal: AbortSignal): Promise<unknown>; markRead(notificationRef: string, signal: AbortSignal): Promise<unknown> }) {
+  const state = ref<TeachingReviewNotificationState>({ status: 'loading' })
+  let run = 0
+  let controller: AbortController | undefined
+  const invalidate = () => { ++run; controller?.abort(); state.value = { status: 'failed' } }
+  const refresh = () => {
+    controller?.abort(); const current = ++run; const epoch = captureSessionEpoch(); const next = new AbortController(); controller = next; state.value = { status: 'loading' }
+    void api.list(next.signal).then(raw => {
+      if (current !== run || next.signal.aborted || !isSessionEpochCurrent(epoch)) return
+      const page = decodeTeachingReviewNotificationPage(raw)
+      state.value = { status: 'ready', items: page.items, unreadCount: page.unreadCount, markingRef: null, actionError: false }
+    }).catch(() => { if (current === run && !next.signal.aborted && isSessionEpochCurrent(epoch)) state.value = { status: 'failed' } })
+  }
+  const markRead = (notificationRef: string, onMarked: (notification: TeachingReviewNotification) => void) => {
+    const currentState = state.value
+    if (currentState.status !== 'ready' || currentState.markingRef) return
+    const notification = currentState.items.find(item => item.notificationRef === notificationRef)
+    if (!notification) return
+    const current = ++run; const epoch = captureSessionEpoch(); const next = new AbortController(); controller?.abort(); controller = next
+    state.value = { ...currentState, markingRef: notificationRef, actionError: false }
+    void api.markRead(notificationRef, next.signal).then(raw => {
+      if (current !== run || next.signal.aborted || !isSessionEpochCurrent(epoch)) return
+      decodeTeachingReviewNotificationRead(raw, notificationRef)
+      state.value = { status: 'ready', items: currentState.items.filter(item => item.notificationRef !== notificationRef), unreadCount: currentState.unreadCount - 1, markingRef: null, actionError: false }
+      onMarked(notification)
+    }).catch(() => { if (current === run && !next.signal.aborted && isSessionEpochCurrent(epoch)) state.value = { ...currentState, markingRef: null, actionError: true } })
+  }
+  const unsubscribe = subscribeSessionEpoch(invalidate)
+  return { state: readonly(state) as DeepReadonly<Ref<TeachingReviewNotificationState>>, refresh, markRead, invalidate, dispose: () => { invalidate(); unsubscribe() } }
+}
+
 export function decodeTeachingReviewSummary(value: unknown): TeachingReviewSummary {
   if (!isRecord(value) || !sameKeys(value, ['reviewRef', 'localStart', 'localEnd', 'timezone', 'revision', 'revisedFromRef', 'summary'], ['revisedFromRef'])
     || !reviewRef(value.reviewRef) || !date(value.localStart) || !date(value.localEnd) || value.localStart > value.localEnd || !nonBlank(value.timezone, 120) || !positive(value.revision) || (value.revisedFromRef !== undefined && !reviewRef(value.revisedFromRef)) || !aggregate(value.summary)) throw new Error('teaching_review_summary_invalid')
@@ -148,6 +195,23 @@ export function decodeTeachingReviewDetails(value: unknown): TeachingReviewDetai
 export function decodeTeachingReviewJob(value: unknown): TeachingReviewJob {
   if (!isRecord(value) || !sameKeys(value, ['jobRef', 'status', 'reviewRef'], ['reviewRef']) || !jobRef(value.jobRef) || !['pending', 'processing', 'completed', 'failed'].includes(String(value.status)) || (value.reviewRef !== undefined && !reviewRef(value.reviewRef)) || (value.status === 'completed' && value.reviewRef === undefined)) throw new Error('teaching_review_job_invalid')
   return value as TeachingReviewJob
+}
+export function decodeTeachingReviewNotificationPage(value: unknown): { items: TeachingReviewNotification[]; unreadCount: number; nextCursor: string | null } {
+  if (!isRecord(value) || !sameKeys(value, ['items', 'unreadCount', 'nextCursor']) || !Array.isArray(value.items) || !count(value.unreadCount) || !(value.nextCursor === null || typeof value.nextCursor === 'string' && value.nextCursor.length > 0 && value.nextCursor.length <= 500)) throw new Error('teaching_review_notification_page_invalid')
+  const items = value.items.map(decodeTeachingReviewNotification)
+  if (items.length > value.unreadCount || new Set(items.map(item => item.notificationRef)).size !== items.length || items.some((item, index) => index > 0 && (items[index - 1].generatedAt < item.generatedAt || items[index - 1].generatedAt === item.generatedAt && items[index - 1].notificationRef <= item.notificationRef))) throw new Error('teaching_review_notification_page_invalid')
+  return { items, unreadCount: value.unreadCount, nextCursor: value.nextCursor }
+}
+export function decodeTeachingReviewNotificationRead(value: unknown, notificationRef: string): { notificationRef: string; readAt: string } {
+  if (!isRecord(value) || !sameKeys(value, ['notificationRef', 'readAt']) || value.notificationRef !== notificationRef || !notificationRefValue(value.notificationRef) || !utc(value.readAt)) throw new Error('teaching_review_notification_read_invalid')
+  return value as { notificationRef: string; readAt: string }
+}
+function decodeTeachingReviewNotification(value: unknown): TeachingReviewNotification {
+  if (!isRecord(value) || !sameKeys(value, ['notificationRef', 'reviewRef', 'classRef', 'type', 'localStart', 'localEnd', 'timezone', 'revision', 'changeKind', 'generatedAt'])
+    || !notificationRefValue(value.notificationRef) || !reviewRef(value.reviewRef) || !/^class:[1-9]\d*$/.test(String(value.classRef))
+    || (value.type !== 'week' && value.type !== 'month') || !date(value.localStart) || !date(value.localEnd) || value.localStart > value.localEnd || !nonBlank(value.timezone, 120)
+    || !positive(value.revision) || (value.changeKind !== 'generated' && value.changeKind !== 'revised') || (value.changeKind === 'generated' && value.revision !== 1) || (value.changeKind === 'revised' && value.revision < 2) || !utc(value.generatedAt)) throw new Error('teaching_review_notification_invalid')
+  return value as TeachingReviewNotification
 }
 
 function aggregate(value: unknown): value is ReviewAggregate {
@@ -175,3 +239,4 @@ function date(value: unknown) { const time = typeof value === 'string' && /^\d{4
 function utc(value: unknown) { return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value }
 function reviewRef(value: unknown): value is string { return typeof value === 'string' && /^class-teaching-review:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }
 function jobRef(value: unknown): value is string { return typeof value === 'string' && /^class-teaching-review-job:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) }
+function notificationRefValue(value: unknown): value is string { return typeof value === 'string' && /^class-teaching-review-notification:[a-f0-9]{48}$/.test(value) }

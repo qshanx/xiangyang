@@ -1,8 +1,10 @@
-import type { ClaimedClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntentStore } from '../implementation/class-teaching-review-refresh-intent'
+import type { ClaimedClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntent, ClassTeachingReviewRefreshIntentStore, ClassTeachingReviewRefreshTarget } from '../implementation/class-teaching-review-refresh-intent'
 
 /** Deterministic test mirror for the private refresh claim fence. */
 export class InMemoryClassTeachingReviewRefreshIntentStore implements ClassTeachingReviewRefreshIntentStore {
   private readonly intents = new Map<number, ClassTeachingReviewRefreshIntent>()
+  private readonly deliveredEventIds = new Set<string>()
+  private readonly targets = new Map<number, ClassTeachingReviewRefreshTarget>()
 
   async request(rangeId: number): Promise<ClassTeachingReviewRefreshIntent> {
     const current = this.intents.get(rangeId)
@@ -11,6 +13,21 @@ export class InMemoryClassTeachingReviewRefreshIntentStore implements ClassTeach
       : { rangeId, requestedGeneration: 1, appliedGeneration: 0, status: 'pending', attempts: 0 }
     this.intents.set(rangeId, next)
     return structuredClone(next)
+  }
+
+  async requestRecordedEvidence(input: { eventId: string; learnerRef: `student:${number}`; occurredAt: string }): Promise<void> {
+    if (this.deliveredEventIds.has(input.eventId)) return
+    this.deliveredEventIds.add(input.eventId)
+    for (const target of this.targets.values()) {
+      if (target.roster.learnerRefs.includes(input.learnerRef) && target.occurredFrom <= input.occurredAt && input.occurredAt < target.occurredBefore) {
+        await this.request(target.rangeId)
+      }
+    }
+  }
+
+  async target(rangeId: number): Promise<ClassTeachingReviewRefreshTarget | null> {
+    const target = this.targets.get(rangeId)
+    return target ? structuredClone(target) : null
   }
 
   async claim(input: { now: string; leaseUntil: string }): Promise<ClaimedClassTeachingReviewRefreshIntent | null> {
@@ -40,5 +57,6 @@ export class InMemoryClassTeachingReviewRefreshIntentStore implements ClassTeach
     this.intents.set(input.claim.rangeId, { ...current, status: 'pending', ...(input.retryAt ? { leaseUntil: input.retryAt } : { leaseUntil: undefined }) })
   }
 
-  snapshot(): ClassTeachingReviewRefreshIntent[] { return [...this.intents.values()].map(value => structuredClone(value)).sort((left, right) => left.rangeId - right.rangeId) }
+  snapshot(): ClassTeachingReviewRefreshIntent[] { return [...this.intents.values()].map(value => { const { leaseUntil, ...rest } = structuredClone(value); return leaseUntil ? { ...rest, leaseUntil } : rest }).sort((left, right) => left.rangeId - right.rangeId) }
+  setTarget(target: ClassTeachingReviewRefreshTarget): void { this.targets.set(target.rangeId, structuredClone(target)) }
 }
