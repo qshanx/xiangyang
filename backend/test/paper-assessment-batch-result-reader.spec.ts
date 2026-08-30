@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PaperAssessmentBatchResultReader } from '../src/learning-core/implementation/paper-assessment-batch-result-reader'
+import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 
 const refs = {
   batch: 'paper-assessment-batch:11111111-1111-4111-8111-111111111111',
@@ -10,6 +11,7 @@ const refs = {
   pending: 'paper-assessment-batch-item:55555555-5555-4555-8555-555555555555',
 }
 const actor = { actorId: 'teacher:7', role: 'teacher' as const }
+const context = { requestId: 'request-1', correlationId: 'correlation-1', occurredAt: '2026-08-30T00:00:00.000Z' }
 
 function batch(overrides: Record<string, unknown> = {}): any {
   return {
@@ -29,6 +31,15 @@ function batch(overrides: Record<string, unknown> = {}): any {
   }
 }
 
+function currentAccess(readableLearnerRefs: readonly `student:${number}`[] = ['student:10', 'student:11', 'student:12', 'student:13']) {
+  return {
+    authorizeCurrent: async () => ({
+      readableLearnerRefs,
+      decisionVersion: 'a'.repeat(64),
+    }),
+  }
+}
+
 test('PaperAssessmentBatchResultReader resolves linked outcomes once and maps remaining phases without scores', async () => {
   let sourceInput: any
   const reader = new PaperAssessmentBatchResultReader(
@@ -37,9 +48,10 @@ test('PaperAssessmentBatchResultReader resolves linked outcomes once and maps re
       sourceInput = input
       return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }]
     } },
+    currentAccess(),
   )
 
-  const result = await reader.read({ actor, batchRef: refs.batch })
+  const result = await reader.read({ actor, batchRef: refs.batch, context })
 
   assert.deepEqual(sourceInput, {
     privacyOwnerRef: 'teacher:7', classRef: 'class:8', unitRef: 'lesson:9',
@@ -60,11 +72,50 @@ test('PaperAssessmentBatchResultReader resolves linked outcomes once and maps re
 
 test('PaperAssessmentBatchResultReader fails closed for missing linked attempts or source identity drift', async () => {
   let calls = 0
-  const missingAttempt = new PaperAssessmentBatchResultReader({ read: async () => batch({ items: [{ itemRef: refs.linked, learnerRef: 'student:10', ordinal: 1, phase: 'attempt_linked', itemVersion: 1 }] }) } as any, { read: async () => { calls += 1; return [] } })
-  await assert.rejects(missingAttempt.read({ actor, batchRef: refs.batch }), (error: any) => error?.code === 'dependency_unavailable')
+  const missingAttempt = new PaperAssessmentBatchResultReader({ read: async () => batch({ items: [{ itemRef: refs.linked, learnerRef: 'student:10', ordinal: 1, phase: 'attempt_linked', itemVersion: 1 }] }) } as any, { read: async () => { calls += 1; return [] } }, currentAccess())
+  await assert.rejects(missingAttempt.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
   assert.equal(calls, 0)
-  const short = new PaperAssessmentBatchResultReader({ read: async () => batch() } as any, { read: async () => [] })
-  await assert.rejects(short.read({ actor, batchRef: refs.batch }), (error: any) => error?.code === 'dependency_unavailable')
-  const drift = new PaperAssessmentBatchResultReader({ read: async () => batch() } as any, { read: async () => [{ itemRef: refs.linked, learnerRef: 'student:99', bucket: 'finalized' as const }] })
-  await assert.rejects(drift.read({ actor, batchRef: refs.batch }), (error: any) => error?.code === 'dependency_unavailable')
+  const short = new PaperAssessmentBatchResultReader({ read: async () => batch() } as any, { read: async () => [] }, currentAccess())
+  await assert.rejects(short.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
+  const drift = new PaperAssessmentBatchResultReader({ read: async () => batch() } as any, { read: async () => [{ itemRef: refs.linked, learnerRef: 'student:99', bucket: 'finalized' as const }] }, currentAccess())
+  await assert.rejects(drift.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'dependency_unavailable')
+})
+
+test('PaperAssessmentBatchResultReader maps unreadable members to access_revoked and excludes their linked outcomes', async () => {
+  let outcomeCalls = 0
+  let accessInput: any
+  const reader = new PaperAssessmentBatchResultReader(
+    { read: async () => batch() } as any,
+    { read: async () => { outcomeCalls += 1; return [{ itemRef: refs.linked, learnerRef: 'student:10', bucket: 'finalized' as const }] } },
+    { authorizeCurrent: async input => {
+      accessInput = input
+      return { readableLearnerRefs: ['student:10', 'student:11', 'student:12'], decisionVersion: 'b'.repeat(64) }
+    } },
+  )
+
+  const result = await reader.read({ actor, batchRef: refs.batch, context })
+  assert.deepEqual(accessInput, {
+    actor, classRef: 'class:8', unitRef: 'lesson:9',
+    teachingScopeRef: 'course-content-binding:66666666-6666-4666-8666-666666666666',
+    learnerRefs: ['student:10', 'student:11', 'student:12', 'student:13'], context,
+  })
+  assert.equal(outcomeCalls, 1)
+  assert.deepEqual(result.aggregate.buckets, { finalized: 1, unconfirmed: 0, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
+
+  const linkedRevoked = new PaperAssessmentBatchResultReader(
+    { read: async () => batch() } as any,
+    { read: async () => { outcomeCalls += 1; return [] } },
+    currentAccess(['student:11', 'student:12', 'student:13']),
+  )
+  const linkedRevokedResult = await linkedRevoked.read({ actor, batchRef: refs.batch, context })
+  assert.equal(outcomeCalls, 1)
+  assert.deepEqual(linkedRevokedResult.aggregate.buckets, { finalized: 0, unconfirmed: 1, failed: 0, abandoned: 1, expired: 1, access_revoked: 1 })
+
+  const wholeBatchRevoked = new PaperAssessmentBatchResultReader(
+    { read: async () => batch() } as any,
+    { read: async () => { outcomeCalls += 1; return [] } },
+    { authorizeCurrent: async () => { throw new LearningCoreError('access_revoked', '教师批次结果授权已撤销') } },
+  )
+  await assert.rejects(wholeBatchRevoked.read({ actor, batchRef: refs.batch, context }), (error: any) => error?.code === 'access_revoked')
+  assert.equal(outcomeCalls, 1)
 })
