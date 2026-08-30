@@ -72,8 +72,11 @@
               <button v-if="roundState.round.primaryAction.code === 'pause_learning'" type="button" class="round-button secondary" @click="pauseLearningRound">暂停本轮</button>
               <button v-else-if="roundState.round.primaryAction.code === 'resume_learning'" type="button" class="round-button primary" @click="resumeLearningRound($event)">继续本轮</button>
             </div>
-            <p v-if="roundState.round.primaryAction.code === 'continue_explanation'" class="round-action-hint">请继续在下方和老师交流本课内容。</p>
-            <form v-else-if="roundState.round.primaryAction.code === 'submit_micro_assessment' && roundState.round.microAssessment" class="round-micro-assessment" @submit.prevent="submitLearningRoundMicroAssessment">
+            <p v-if="roundState.round.primaryAction.code === 'continue_explanation' && !hasLearningRoundMicroAssessmentAction" class="round-action-hint">
+              请继续在下方和老师交流本课内容。
+              <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
+            </p>
+            <form v-else-if="(roundState.round.primaryAction.code === 'submit_micro_assessment' || hasLearningRoundMicroAssessmentAction) && roundState.round.microAssessment" class="round-micro-assessment" @submit.prevent="submitLearningRoundMicroAssessment">
               <fieldset v-for="question in roundState.round.microAssessment.questions" :key="question.ordinal" class="round-question">
                 <legend>第 {{ question.ordinal }} 题：{{ question.stem }}</legend>
                 <label v-for="option in question.options" :key="option.label" class="round-option">
@@ -362,7 +365,7 @@ import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import MarkdownIt from 'markdown-it'
 import { extractMathDiagrams, restoreMathDiagrams } from '@/utils/mathDiagram'
-import { createLearningRoundResource } from '@/modules/learning-round'
+import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction, type LearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { isLearningRoundReleased } from '@/config/learning-round-release'
@@ -392,6 +395,7 @@ const microAssessmentAnswers = ref<Record<number, string>>({})
 const correctionAnswer = ref('')
 const variantPracticeAnswer = ref('')
 const teachbackExplanation = ref('')
+const learningRoundMicroAssessmentAction = ref<LearningRoundStartMicroAssessmentAction | null>(null)
 const roundResultNotice = ref('')
 const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundState.value.round))
 const learningRoundPanel = ref<HTMLElement | null>(null)
@@ -417,6 +421,12 @@ const canSubmitMicroAssessment = computed(() => {
 const canSubmitTeachback = computed(() => teachbackExplanation.value.trim().length > 0)
 const canSubmitCorrection = computed(() => correctionAnswer.value.trim().length > 0)
 const canSubmitVariantPractice = computed(() => variantPracticeAnswer.value.trim().length > 0)
+const hasLearningRoundMicroAssessmentAction = computed(() => {
+  const round = roundState.value.round
+  const action = learningRoundMicroAssessmentAction.value
+  return Boolean(round && action && action.roundRef === round.roundRef
+    && action.expectedRoundVersion === round.roundVersion && action.phase === round.phase)
+})
 
 function readRoundRefId(value: string) {
   const match = /:[1-9]\d*$/.exec(value)
@@ -559,6 +569,35 @@ async function submitLearningRoundMicroAssessment() {
   if (result !== undefined) roundResultNotice.value = '微测已提交，已返回当前步骤。'
 }
 
+async function requestLearningRoundMicroAssessment() {
+  const current = roundState.value.round
+  if (!current || current.phase !== 'explanation' || current.primaryAction.code !== 'continue_explanation' || !current.microAssessment) return
+  if (!currentSessionId.value) {
+    await createNewSession()
+    if (!currentSessionId.value) return
+  }
+  const sessionId = currentSessionId.value
+  try {
+    const response = await request.post(`/student/chat-sessions/${sessionId}/messages`, {
+      content: '开始三题微测',
+      roundId: readRoundRefId(current.roundRef),
+      expectedRoundVersion: current.roundVersion,
+      coachIntent: 'start_micro_assessment',
+    })
+    if (currentSessionId.value !== sessionId || roundState.value.round !== current) return
+    const action = decodeLearningRoundStartMicroAssessmentAction(response.data)
+    if (!action || action.roundRef !== current.roundRef || action.expectedRoundVersion !== current.roundVersion) {
+      await learningRound.loadCurrent(roundLessonRef.value)
+      return
+    }
+    learningRoundMicroAssessmentAction.value = action
+  } catch {
+    if (currentSessionId.value === sessionId && roundState.value.round === current) {
+      await learningRound.loadCurrent(roundLessonRef.value)
+    }
+  }
+}
+
 async function submitLearningRoundTeachback() {
   const current = roundState.value.round
   const explanation = teachbackExplanation.value.trim()
@@ -669,6 +708,7 @@ watch(
     correctionAnswer.value = ''
     variantPracticeAnswer.value = ''
     teachbackExplanation.value = ''
+    learningRoundMicroAssessmentAction.value = null
     roundResultNotice.value = ''
   },
 )
