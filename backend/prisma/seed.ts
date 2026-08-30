@@ -155,6 +155,16 @@ async function main() {
   }
   console.log(`✅ 超级管理员权限关联：${permissions.length} 条`)
 
+  // 教师题目草稿仍会在 owner 内重验当前课程范围；这里只授予其最小创建能力。
+  const teacherRole = await prisma.role.findUnique({ where: { name: 'teacher' } })
+  const questionCreatePermission = await prisma.permission.findUnique({ where: { code: 'question:create' } })
+  if (!teacherRole || !questionCreatePermission) throw new Error('teacher_question_create_permission_seed_missing')
+  await prisma.rolePermission.upsert({
+    where: { roleId_permissionId: { roleId: teacherRole.id, permissionId: questionCreatePermission.id } },
+    update: {},
+    create: { roleId: teacherRole.id, permissionId: questionCreatePermission.id },
+  })
+
   // ═══════════════════════════════════════════════════════════════
   // 7. AI 模型占位数据
   // ═══════════════════════════════════════════════════════════════
