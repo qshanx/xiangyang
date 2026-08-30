@@ -123,6 +123,12 @@ export const learningRoundApi = {
   previewTask(taskRef: string, signal: AbortSignal) {
     return request.get(`/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(taskRef))}/learning-round-preview`, { signal })
   },
+  previewWrongQuestion(wrongQuestionRef: string, knowledgePointRef: string | undefined, signal: AbortSignal) {
+    return request.get(`/student/learning-wrong-questions/${encodeURIComponent(requireLearningRoundWrongQuestionRef(wrongQuestionRef))}/learning-round-preview`, {
+      signal,
+      params: knowledgePointRef === undefined ? {} : { knowledgePointRef: requireLearningRoundRef(knowledgePointRef, 'knowledge-point') },
+    })
+  },
   start(input: { lessonRef: string; knowledgePointRef?: string; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
     const { confirmSwitch, ...start } = input
     const canonicalLessonRef = requireLearningRef(start.lessonRef, 'lesson')
@@ -143,6 +149,13 @@ export const learningRoundApi = {
   },
   startTask(input: { taskRef: string; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
     return request.post(`/student/learning-tasks/${encodeURIComponent(requireLearningRoundTaskRef(input.taskRef))}/learning-round`, {
+      expectedGoalVersion: input.expectedGoalVersion,
+      ...(input.confirmSwitch ? { confirmSwitch: { confirmed: true, activeRoundRef: requireLearningRoundRef(input.confirmSwitch.activeRoundRef, 'learning-round'), expectedRoundVersion: input.confirmSwitch.expectedRoundVersion } } : {}),
+    }, { signal, headers: { 'Idempotency-Key': idempotencyKey } })
+  },
+  startWrongQuestion(input: { wrongQuestionRef: string; knowledgePointRef?: string; expectedGoalVersion: string; confirmSwitch?: { activeRoundRef: string; expectedRoundVersion: number } }, idempotencyKey: string, signal: AbortSignal) {
+    return request.post(`/student/learning-wrong-questions/${encodeURIComponent(requireLearningRoundWrongQuestionRef(input.wrongQuestionRef))}/learning-round`, {
+      ...(input.knowledgePointRef === undefined ? {} : { knowledgePointRef: requireLearningRoundRef(input.knowledgePointRef, 'knowledge-point') }),
       expectedGoalVersion: input.expectedGoalVersion,
       ...(input.confirmSwitch ? { confirmSwitch: { confirmed: true, activeRoundRef: requireLearningRoundRef(input.confirmSwitch.activeRoundRef, 'learning-round'), expectedRoundVersion: input.confirmSwitch.expectedRoundVersion } } : {}),
     }, { signal, headers: { 'Idempotency-Key': idempotencyKey } })
@@ -227,6 +240,11 @@ function requireLearningRoundRef(value: unknown, prefix: 'knowledge-point' | 'le
   if (typeof value !== 'string') throw new Error('learning_round_invalid_ref')
   const id = new RegExp(`^${prefix}:([1-9]\\d*)$`).exec(value)?.[1]
   if (!id || !Number.isSafeInteger(Number(id))) throw new Error('learning_round_invalid_ref')
+  return value
+}
+
+function requireLearningRoundWrongQuestionRef(value: unknown): string {
+  if (typeof value !== 'string' || !/^wrong-question:[1-9]\d*$/.test(value)) throw new Error('learning_round_invalid_ref')
   return value
 }
 

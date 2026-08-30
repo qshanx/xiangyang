@@ -6,15 +6,15 @@
 <StudentPageHeader title="错题本" description="重新作答并完成订正，掌握阶段由学习画像统一判断" />
 
     <div class="filter-bar">
-      <span class="filter-tag" :class="{ active: filterSubject === '' }" @click="filterSubject = ''">全部 {{ wrongList.length }}</span>
-      <span class="filter-tag" v-for="s in subjectList" :key="s" :class="{ active: filterSubject === s }" @click="filterSubject = s">{{ s }} {{ subjectCount(s) }}</span>
+      <button type="button" class="filter-tag" :class="{ active: filterSubject === '' }" :aria-pressed="filterSubject === ''" @click="filterSubject = ''">全部 {{ wrongList.length }}</button>
+      <button type="button" class="filter-tag" v-for="s in subjectList" :key="s" :class="{ active: filterSubject === s }" :aria-pressed="filterSubject === s" @click="filterSubject = s">{{ s }} {{ subjectCount(s) }}</button>
     </div>
 
     <!-- Status filter -->
     <div class="status-bar">
-      <span class="status-tag" :class="{ active: filterStatus === 'pending' }" @click="filterStatus = 'pending'">待订正 <span class="status-badge">{{ pendingCount }}</span></span>
-      <span class="status-tag" :class="{ active: filterStatus === 'resolved' }" @click="filterStatus = 'resolved'">已订正 <span class="status-badge">{{ resolvedCount }}</span></span>
-      <span class="status-tag" :class="{ active: filterStatus === 'all' }" @click="filterStatus = 'all'">全部错题 <span class="status-badge">{{ filteredBySubject.length }}</span></span>
+      <button type="button" class="status-tag" :class="{ active: filterStatus === 'pending' }" :aria-pressed="filterStatus === 'pending'" @click="filterStatus = 'pending'">待订正 <span class="status-badge">{{ pendingCount }}</span></button>
+      <button type="button" class="status-tag" :class="{ active: filterStatus === 'resolved' }" :aria-pressed="filterStatus === 'resolved'" @click="filterStatus = 'resolved'">已订正 <span class="status-badge">{{ resolvedCount }}</span></button>
+      <button type="button" class="status-tag" :class="{ active: filterStatus === 'all' }" :aria-pressed="filterStatus === 'all'" @click="filterStatus = 'all'">全部错题 <span class="status-badge">{{ filteredBySubject.length }}</span></button>
     </div>
 
     <div v-if="loading" class="loading">加载中...</div>
@@ -52,8 +52,8 @@
               <div class="wc-answer-row"><span class="wc-alabel">我的答案</span><span class="wc-avalue wrong">{{ w.userAnswer || '未作答' }}</span></div>
             </div>
             <div class="wc-actions">
-              <button class="wc-btn primary" @click="startReview(w)">🔄 重新练习</button>
-              <button class="wc-btn" @click="toggleAnswer(w.id)">👁️ 查看解析</button>
+              <button type="button" class="wc-btn primary" :aria-label="`开始错题订正：${w.title || w.questionId}`" @click="startReview(w)">🔄 重新练习</button>
+              <button type="button" class="wc-btn" :aria-expanded="expandedAnswer === w.id" @click="toggleAnswer(w.id)">👁️ 查看解析</button>
             </div>
                         <!-- 展示正确解析 -->
             <div v-if="expandedAnswer === w.id" class="wc-answer-reveal">
@@ -126,15 +126,17 @@
 <script setup lang="ts">
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { ElMessage } from 'element-plus'
 import {
   toCorrectionResult,
   toWrongQuestionView,
 } from '@/modules/wrong-question-correction'
+import { isLearningRoundReleased } from '@/config/learning-round-release'
 
 const route = useRoute()
+const router = useRouter()
 const wrongList = ref<any[]>([])
 const loading = ref(true)
 const filterSubject = ref('')
@@ -264,6 +266,11 @@ function subjectColor(s: string) {
 }
 
 async function startReview(w: any) {
+  const wrongQuestionRef = `wrong-question:${w.id}`
+  if (isLearningRoundReleased && /^wrong-question:[1-9]\d*$/.test(wrongQuestionRef)) {
+    await router.push({ name: 'StudentAiTeacher', query: { wrongQuestionRef } })
+    return
+  }
   currentReviewWq = w
   reviewAnswer.value = ''
   reviewSubmitted.value = false
@@ -353,12 +360,12 @@ async function askAiAnalysis(w: any) {
 
 /* Filters */
 .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.filter-tag { padding: 6px 16px; border: 1px solid var(--color-border); border-radius: 20px; font-size: 13px; cursor: pointer; color: var(--color-text-regular); transition: all 0.2s; }
+.filter-tag { padding: 6px 16px; border: 1px solid var(--color-border); border-radius: 20px; font-size: 13px; cursor: pointer; color: var(--color-text-regular); transition: all 0.2s; background: #fff; }
 .filter-tag:hover { border-color: var(--color-primary); color: var(--color-primary); }
 .filter-tag.active { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
 
 .status-bar { display: flex; gap: 0; margin-bottom: var(--space-md); background: var(--color-bg-card); border-radius: var(--radius-md); padding: 3px; }
-.status-tag { flex: 1; text-align: center; padding: 8px 16px; border-radius: var(--radius-md); font-size: 13px; cursor: pointer; color: var(--color-text-secondary); transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.status-tag { flex: 1; text-align: center; padding: 8px 16px; border: 0; border-radius: var(--radius-md); font-size: 13px; cursor: pointer; color: var(--color-text-secondary); transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px; background: transparent; }
 .status-tag.active { background: var(--color-primary); color: #fff; font-weight: 500; }
 .status-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; border-radius: 9px; padding: 0 5px; font-size: 11px; background: #EAF4DA; color: var(--color-text-secondary); }
 .status-tag.active .status-badge { background: rgba(255,255,255,0.25); color: #fff; }
@@ -433,4 +440,5 @@ async function askAiAnalysis(w: any) {
 .result-detail { text-align: left; font-size: 14px; color: var(--color-text-regular); line-height: 1.8; margin-bottom: 16px; }
 .resolved-note { color: #5E9A0E; font-weight: 600; }
 .result-analysis { background: #F3FAE9; border-radius: 8px; padding: 12px 16px; margin-top: 8px; }
+@media (max-width: 600px) { .wrongbook-page { max-width: 100%; } .filter-tag { padding: 6px 10px; } .status-tag { padding: 8px 6px; } .wrong-card { padding: 12px; } .wc-actions { flex-wrap: wrap; } .review-dialog { width: calc(100% - 24px); max-height: 88vh; } }
 </style>

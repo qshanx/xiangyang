@@ -162,7 +162,13 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
                 knowledgePointRef: snapshot.result.target.knowledgePointRef,
                 goalVersion: snapshot.result.goalVersion,
               }
-            : {
+            : snapshot.result.target.kind === 'wrong_question_correction'
+              ? {
+                  kind: 'wrong_question_correction' as const,
+                  wrongQuestionRef: snapshot.result.target.wrongQuestionRef,
+                  goalVersion: snapshot.result.goalVersion,
+                }
+              : {
                 kind: 'teacher_task' as const,
                 taskRef: snapshot.result.target.taskRef,
                 targetRef: snapshot.result.target.targetRef,
@@ -286,10 +292,10 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
     const hasKnowledgeTarget = row.lessonId !== null || row.courseId !== null || row.knowledgePointId !== null
     const isWrongQuestionSource = row.source === 'wrong_question'
     if ((hasKnowledgeTarget && (row.lessonId === null || row.courseId === null || row.knowledgePointId === null))
-      || (!hasKnowledgeTarget && row.source !== 'teacher_task')
+      || (!hasKnowledgeTarget && row.source !== 'teacher_task' && !(isWrongQuestionSource && ['correction', 'completed'].includes(row.phase)))
       || (isWrongQuestionSource && (!isCanonicalNumericLearningRef(row.wrongQuestionRef, 'wrong-question') || !/^[a-f0-9]{64}$/.test(row.sourceRevision || '') || row.taskRef || row.cycleRef || taskEffectReceipt))
       || (!isWrongQuestionSource && row.wrongQuestionRef !== null)
-      || (!hasKnowledgeTarget && (!row.taskRef || !row.sourceRevision || row.cycleRef || microAssessment || lowScoreRecovery
+      || (!hasKnowledgeTarget && row.source === 'teacher_task' && (!row.taskRef || !row.sourceRevision || row.cycleRef || microAssessment || lowScoreRecovery
         || pendingMicroAssessment || pendingCorrection || pendingVariantPractice || pendingTeachback
         || (taskEffectReceipt && (!taskEffectReceipt.targetRef || !taskEffectReceipt.publicationRef || row.state !== 'completed' || row.phase !== 'completed'))
         || (!taskEffectReceipt && row.state === 'completed')))
@@ -422,6 +428,15 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
         && (primaryAction?.code === (state === 'completed' || phase === 'completed' ? 'view_completed_task' : expectedAction)
           || (state === 'active' && phase === 'explanation' && primaryAction?.code === 'complete_teacher_task'))
     }
+    if (target?.kind === 'wrong_question_correction') {
+      return common && target.contract === 'goal-contract.v1' && target.source === 'wrong_question'
+        && isCanonicalNumericLearningRef(target.wrongQuestionRef, 'wrong-question')
+        && typeof target.title === 'string' && target.title.length > 0
+        && JSON.stringify(target.completionPath) === JSON.stringify(['correction'])
+        && !['lessonRef', 'courseRef', 'lessonTitle', 'knowledgePointRef', 'knowledgePointTitle', 'contentRefs', 'taskRef', 'publicationRef', 'targetRef', 'completionPolicy'].some(key => key in target)
+        && recoveryAction?.code === 'return_to_wrong_book'
+        && primaryAction?.code === expectedAction
+    }
     return isCanonicalNumericLearningRef(result.roundRef, 'learning-round')
       && typeof result.goalVersion === 'string' && /^[a-f0-9]{64}$/.test(result.goalVersion)
       && Number.isSafeInteger(result.roundVersion) && (result.roundVersion as number) > 0
@@ -502,6 +517,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
     const correction = this.record(outcome.correction)
     return isCanonicalNumericLearningRef(outcome.unitId, 'wrong-question')
       && typeof outcome.correlationId === 'string' && Number.isSafeInteger(outcome.stateVersion)
+      && isCanonicalNumericLearningRef(outcome.effectRef, 'learning-evidence')
       && Boolean(correction) && isCanonicalNumericLearningRef(correction?.wrongQuestionRef, 'wrong-question')
       && isCanonicalNumericLearningRef(correction?.questionRef, 'question')
       && typeof correction?.correct === 'boolean' && typeof correction?.resolved === 'boolean'

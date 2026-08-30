@@ -596,6 +596,25 @@ export type KnowledgePointLearningRoundTarget = {
   targetRef?: never
   completionPolicy?: never
 }
+/** A pending wrong question without a formal knowledge point can only be corrected. */
+export type WrongQuestionCorrectionOnlyLearningRoundTarget = {
+  contract: 'goal-contract.v1'
+  kind: 'wrong_question_correction'
+  source: 'wrong_question'
+  wrongQuestionRef: string
+  title: string
+  completionPath: ['correction']
+  lessonRef?: never
+  courseRef?: never
+  lessonTitle?: never
+  knowledgePointRef?: never
+  knowledgePointTitle?: never
+  contentRefs?: never
+  taskRef?: never
+  publicationRef?: never
+  targetRef?: never
+  completionPolicy?: never
+}
 export type TeacherTaskLearningRoundTarget = {
   contract: 'goal-contract.v1'
   kind: 'teacher_task'
@@ -613,7 +632,7 @@ export type TeacherTaskLearningRoundTarget = {
   knowledgePointTitle?: never
   contentRefs?: never
 }
-export type LearningRoundTarget = KnowledgePointLearningRoundTarget | TeacherTaskLearningRoundTarget
+export type LearningRoundTarget = KnowledgePointLearningRoundTarget | WrongQuestionCorrectionOnlyLearningRoundTarget | TeacherTaskLearningRoundTarget
 export type LearningRoundResult = {
   roundRef: string
   target: LearningRoundTarget
@@ -838,6 +857,11 @@ export type CorrectionOutcome = {
   correlationId: string
   stateVersion: number
   state: 'checking' | 'correcting'
+  /** The evidence record created by this exact correction effect. */
+  effectRef: string
+  /** Present when the canonical WrongQuestion lifecycle owner participated. */
+  beforeSourceRevision?: string
+  afterSourceRevision?: string
   correction: {
     wrongQuestionRef: string
     questionRef: string

@@ -2584,7 +2584,7 @@ model LearningRound {
   streamAttempts      LearningRoundStreamAttempt[]
 
   @@unique([learnerId, taskRef], map: "learning_rounds_learner_id_task_ref_key")
-  @@unique([learnerId, wrongQuestionRef], map: "learning_rounds_learner_id_wrong_question_ref_key")
+  @@index([learnerId, wrongQuestionRef], map: "learning_rounds_learner_id_wrong_question_ref_idx")
   @@index([learnerId, source, lessonId, knowledgePointId])
   @@index([learnerId, state])
   @@map("learning_rounds")

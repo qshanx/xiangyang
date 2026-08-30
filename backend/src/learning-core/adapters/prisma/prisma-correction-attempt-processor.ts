@@ -65,8 +65,8 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     if (existing) {
       const lifecycleFence = await this.readLifecycleFence(request)
       const replay = await this.replay(request, inputHash, existing)
-      await this.recordLifecycle(request, replay, lifecycleFence, true)
-      return replay
+      const lifecycle = await this.recordLifecycle(request, replay, lifecycleFence, true)
+      return { ...replay, effectRef: replay.evidenceRefs[0], ...(lifecycle ? lifecycle : {}) }
     }
     const lifecycleFence = await this.readLifecycleFence(request)
 
@@ -144,19 +144,20 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
           wrongCount,
           resolved,
           ...(variantPractice ? { variantPractice } : {}),
+          effectRef: receipt.results[0].evidenceRef,
           evidenceRefs: [receipt.results[0].evidenceRef],
         }
       })
-      await this.recordLifecycle(request, outcome, lifecycleFence)
-      return outcome
+      const lifecycle = await this.recordLifecycle(request, outcome, lifecycleFence)
+      return { ...outcome, effectRef: outcome.evidenceRefs[0], ...(lifecycle ? lifecycle : {}) }
     } catch (error) {
       if (error instanceof ReplayCorrection || (error as { code?: string }).code === 'P2002') {
         const replay = await this.findExisting(request)
         if (replay) {
           const lifecycleFence = await this.readLifecycleFence(request)
           const outcome = await this.replay(request, inputHash, replay)
-          await this.recordLifecycle(request, outcome, lifecycleFence, true)
-          return outcome
+          const lifecycle = await this.recordLifecycle(request, outcome, lifecycleFence, true)
+          return { ...outcome, effectRef: outcome.evidenceRefs[0], ...(lifecycle ? lifecycle : {}) }
         }
       }
       if (error instanceof LearningCoreError) throw error
@@ -169,8 +170,8 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     outcome: CorrectionAttemptResult,
     fence?: Awaited<ReturnType<WrongQuestionLifecycleWriter['read']>>,
     replayReceipt = false,
-  ): Promise<void> {
-    if (!this.lifecycle || !fence) return
+  ): Promise<{ beforeSourceRevision: string; afterSourceRevision: string } | undefined> {
+    if (!this.lifecycle || !fence) return undefined
     const current = fence
     const result = {
       learnerRef: request.learnerRef,
@@ -190,10 +191,11 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
       occurredAt: request.context.occurredAt,
     }
     if (replayReceipt) {
-      await this.lifecycle.recordCorrection(result, { replayReceipt: true })
-      return
+      const after = await this.lifecycle.recordCorrection(result, { replayReceipt: true })
+      return { beforeSourceRevision: fence.sourceVersion, afterSourceRevision: after.sourceVersion }
     }
-    await this.lifecycle.recordCorrection(result)
+    const after = await this.lifecycle.recordCorrection(result)
+    return { beforeSourceRevision: fence.sourceVersion, afterSourceRevision: after.sourceVersion }
   }
 
   private async readLifecycleFence(request: CorrectionAttemptRequest) {
@@ -261,6 +263,7 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
       wrongCount: existing.result.wrongCount,
       resolved: existing.result.resolved,
       ...(variantPractice ? { variantPractice } : {}),
+      effectRef: existing.evidenceRef,
       evidenceRefs: [existing.evidenceRef],
     }
   }
