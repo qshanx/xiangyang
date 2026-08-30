@@ -34,6 +34,25 @@ export type CreatedQuestionDraft = {
   placementVersion: 0
 }
 
+export type ReviseQuestionDraftCommand = QuestionContentAuthoringScopeCommand & {
+  questionRef: string
+  expectedContentVersion: number
+  draft: QuestionDraftInput
+  context: {
+    idempotencyKey: string
+    requestId: string
+    correlationId: string
+    occurredAt: string
+  }
+}
+
+export type RevisedQuestionDraft = {
+  questionRef: string
+  authoringState: 'draft'
+  contentVersion: number
+  placementVersion: 0
+}
+
 export type PublishQuestionDraftCommand = QuestionContentAuthoringScopeCommand & {
   questionRef: string
   expectedContentVersion: number
@@ -92,6 +111,7 @@ export type QuestionAuthoringDetail = {
 /** Private persistence dependency for the one authoring state machine. */
 export interface QuestionAuthoringDraftStore {
   createDraft(input: { command: CreateQuestionDraftCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
+  reviseDraft(input: { command: ReviseQuestionDraftCommand; draft: QuestionDraftInput }): Promise<RevisedQuestionDraft>
   publishDraft(input: { command: PublishQuestionDraftCommand }): Promise<PublishedQuestionDraft>
   listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult>
   readQuestion(input: { command: QuestionContentAuthoringScopeCommand; questionRef: string }): Promise<QuestionAuthoringDetail>
@@ -129,6 +149,22 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
       bindingRef: command.bindingRef,
       courseRef: command.courseRef,
       permission: 'question:create',
+      context: command.context,
+      draft,
+    }, draft })
+  }
+
+  async reviseDraft(command: ReviseQuestionDraftCommand): Promise<RevisedQuestionDraft> {
+    validateReviseDraft(command)
+    const draft = validateDraft(command.draft)
+    return this.drafts.reviseDraft({ command: {
+      actor: command.actor,
+      classRef: command.classRef,
+      bindingRef: command.bindingRef,
+      courseRef: command.courseRef,
+      permission: 'question:edit',
+      questionRef: command.questionRef,
+      expectedContentVersion: command.expectedContentVersion,
       context: command.context,
       draft,
     }, draft })
@@ -228,6 +264,11 @@ function validatePublishDraft(command: PublishQuestionDraftCommand) {
   validateContentScope(command)
   if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedContentVersion) || command.expectedContentVersion < 1
     ) invalid()
+  validateContext(command.context)
+}
+function validateReviseDraft(command: ReviseQuestionDraftCommand) {
+  validateContentScope(command)
+  if (!/^question:[1-9]\d*$/.test(command.questionRef) || !Number.isSafeInteger(command.expectedContentVersion) || command.expectedContentVersion < 1) invalid()
   validateContext(command.context)
 }
 function validateContext(context: unknown) {
