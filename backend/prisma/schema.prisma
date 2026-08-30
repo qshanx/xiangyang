@@ -79,6 +79,8 @@ model User {
   // AI 会话 V2（新版，完全独立）
   chatSessionsV2        ChatSessionV2[]
   chatMessageFeedbacksV2 ChatMessageFeedbackV2[]
+  tutorAnswerIdentities TutorAnswerIdentity[] @relation("TutorAnswerIdentityLearner")
+  tutorResponseFeedbacks TutorResponseFeedback[] @relation("TutorResponseFeedbackLearner")
 
   // 学习体系
   studyRecords         StudyRecord[]
@@ -1506,10 +1508,12 @@ model ChatSession {
   selectedModel AiModel? @relation(fields: [selectedModelId], references: [id])
 
   messages     ChatMessage[]
+  tutorAnswerIdentities TutorAnswerIdentity[] @relation("TutorAnswerIdentityV1Session")
   studyRecords StudyRecord[]
   roundStreamAttempts LearningRoundStreamAttempt[] @relation("ChatSessionRoundStreamAttempts")
 
   @@index([userId])
+  @@unique([id, userId])
   @@index([createdAt])
   @@map("chat_sessions")
 }
@@ -1529,8 +1533,10 @@ model ChatMessage {
   createdAt    DateTime @default(now()) @map("created_at")
 
   session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tutorAnswerIdentity TutorAnswerIdentity? @relation("TutorAnswerIdentityV1Message")
 
   @@unique([sessionId, sequence])
+  @@unique([id, sessionId])
   @@index([sessionId])
   @@map("chat_messages")
 }
@@ -1554,8 +1560,10 @@ model ChatSessionV2 {
 
   user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages ChatMessageV2[]
+  tutorAnswerIdentities TutorAnswerIdentity[] @relation("TutorAnswerIdentityV2Session")
 
   @@index([userId])
+  @@unique([id, userId])
   @@index([createdAt])
   @@map("chat_sessions_v2")
 }
@@ -1572,8 +1580,10 @@ model ChatMessageV2 {
 
   session   ChatSessionV2             @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   feedbacks ChatMessageFeedbackV2[]
+  tutorAnswerIdentity TutorAnswerIdentity? @relation("TutorAnswerIdentityV2Message")
 
   @@unique([sessionId, sequence])
+  @@unique([id, sessionId])
   @@index([sessionId])
   @@map("chat_messages_v2")
 }
@@ -1605,6 +1615,91 @@ model ChatMessageFeedbackV2 {
   @@index([reviewStatus, createdAt])
   @@index([userId, createdAt])
   @@map("chat_message_feedback_v2")
+}
+
+/// Stable assistant-answer identity. LearningUnit owns all future writes; this
+/// additive foundation intentionally does not backfill or cut over legacy V2.
+model TutorAnswerIdentity {
+  id              Int       @id @default(autoincrement())
+  publicId        String    @unique @default(uuid()) @db.Uuid @map("public_id")
+  learnerId       Int       @map("learner_id")
+  v1SessionId     Int?      @map("v1_session_id")
+  v1MessageId     Int?      @unique @map("v1_message_id")
+  v2SessionId     Int?      @map("v2_session_id")
+  v2MessageId     Int?      @unique @map("v2_message_id")
+  availability    String    @default("active") @db.VarChar(20)
+  identityVersion Int       @default(1) @map("identity_version")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  learner   User           @relation("TutorAnswerIdentityLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  v1Session ChatSession?   @relation("TutorAnswerIdentityV1Session", fields: [v1SessionId, learnerId], references: [id, userId], onDelete: Restrict)
+  v1Message ChatMessage?   @relation("TutorAnswerIdentityV1Message", fields: [v1MessageId, v1SessionId], references: [id, sessionId], onDelete: Restrict)
+  v2Session ChatSessionV2? @relation("TutorAnswerIdentityV2Session", fields: [v2SessionId, learnerId], references: [id, userId], onDelete: Restrict)
+  v2Message ChatMessageV2? @relation("TutorAnswerIdentityV2Message", fields: [v2MessageId, v2SessionId], references: [id, sessionId], onDelete: Restrict)
+  feedback  TutorResponseFeedback?
+
+  @@unique([id, learnerId])
+  @@unique([v1MessageId, v1SessionId])
+  @@unique([v2MessageId, v2SessionId])
+  @@map("tutor_answer_identities")
+}
+
+/// Canonical feedback aggregate. Legacy ChatMessageFeedbackV2 remains untouched
+/// until a later, explicitly gated backfill and cutover.
+model TutorResponseFeedback {
+  id                     Int       @id @default(autoincrement())
+  publicId               String    @unique @default(uuid()) @db.Uuid @map("public_id")
+  answerIdentityId       Int       @unique @map("answer_identity_id")
+  learnerId              Int       @map("learner_id")
+  rating                 String    @db.VarChar(20)
+  category               String?   @db.VarChar(40)
+  reviewStatus           String    @map("review_status") @db.VarChar(20)
+  stateVersion           Int       @default(1) @map("state_version")
+  currentRevisionVersion Int       @default(1) @map("current_revision_version")
+  v2CompatibilityId      Int?      @unique @map("v2_compatibility_id")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  answerIdentity  TutorAnswerIdentity         @relation(fields: [answerIdentityId, learnerId], references: [id, learnerId], onDelete: Restrict)
+  learner         User                        @relation("TutorResponseFeedbackLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  revisions       TutorResponseFeedbackRevision[] @relation("TutorResponseFeedbackRevisions")
+  currentRevision TutorResponseFeedbackRevision   @relation("TutorResponseFeedbackCurrentRevision", fields: [id, currentRevisionVersion], references: [feedbackId, version], onDelete: NoAction)
+
+  @@unique([id, currentRevisionVersion])
+  @@unique([answerIdentityId, learnerId])
+  @@map("tutor_response_feedbacks")
+}
+
+/// Immutable canonical feedback revision. Snapshot columns deliberately mirror
+/// TutorQualityFeedbackSanitizedPayload and never store raw context fields.
+model TutorResponseFeedbackRevision {
+  id                    Int      @id @default(autoincrement())
+  publicId              String   @unique @default(uuid()) @db.Uuid @map("public_id")
+  feedbackId            Int      @map("feedback_id")
+  version               Int
+  rating                String   @db.VarChar(20)
+  category              String?  @db.VarChar(40)
+  detail                String?  @db.VarChar(1000)
+  correction            String?  @db.VarChar(2000)
+  snapshotSchemaVersion Int      @map("snapshot_schema_version")
+  sanitizerVersion      String   @map("sanitizer_version") @db.VarChar(80)
+  questionSnapshot      String?  @map("question_snapshot") @db.Text
+  answerSnapshot        String?  @map("answer_snapshot") @db.Text
+  sourcesSnapshot       Json?    @map("sources_snapshot")
+  hasAttachment         Boolean  @map("has_attachment")
+  questionTruncated     Boolean  @map("question_truncated")
+  answerTruncated       Boolean  @map("answer_truncated")
+  sourcesTruncated      Boolean  @map("sources_truncated")
+  payloadHash           String   @map("payload_hash") @db.Char(64)
+  submittedAt           DateTime @default(now()) @map("submitted_at")
+
+  feedback   TutorResponseFeedback  @relation("TutorResponseFeedbackRevisions", fields: [feedbackId], references: [id], onDelete: Restrict)
+  currentFor TutorResponseFeedback? @relation("TutorResponseFeedbackCurrentRevision")
+
+  @@unique([feedbackId, version])
+  @@map("tutor_response_feedback_revisions")
 }
 
 // ═════════════════════════════════════════════════════════════════════
