@@ -141,7 +141,7 @@ function stableRef(value: unknown, prefix: 'document' | 'knowledge-base'): strin
 
 function positivePage(value: unknown): number | null {
   if (value === undefined || value === null) return null
-  if (!Number.isSafeInteger(value) || value < 1) throw new TypeError('invalid_tutor_quality_feedback_snapshot_source')
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new TypeError('invalid_tutor_quality_feedback_snapshot_source')
   return value
 }
 

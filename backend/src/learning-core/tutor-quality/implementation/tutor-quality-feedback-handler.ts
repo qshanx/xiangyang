@@ -53,9 +53,9 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
   }
 
   private hasValidContext(context: SubmitTutorQualityFeedbackCommand['context']): boolean {
-    return typeof context?.requestId === 'string' && context.requestId.trim()
-      && typeof context.idempotencyKey === 'string' && context.idempotencyKey.trim()
-      && typeof context.correlationId === 'string' && context.correlationId.trim()
+    return typeof context?.requestId === 'string' && context.requestId.trim().length > 0
+      && typeof context.idempotencyKey === 'string' && context.idempotencyKey.trim().length > 0
+      && typeof context.correlationId === 'string' && context.correlationId.trim().length > 0
       && typeof context.occurredAt === 'string' && Number.isFinite(Date.parse(context.occurredAt))
   }
 
