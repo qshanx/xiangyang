@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
+import { PrismaReviewedWholePaperManualRevisionStore } from './adapters/prisma/prisma-reviewed-whole-paper-manual-revision-store'
 import { PrismaReviewedWholePaperStore } from './adapters/prisma/prisma-reviewed-whole-paper-store'
 import { ReviewedWholePaperHandler } from './implementation/reviewed-whole-paper-handler'
 import { ReviewedWholePaperIntake } from './implementation/reviewed-whole-paper-intake'
@@ -13,6 +14,7 @@ import type { PaperIntakeAssetOwner } from './learning-asset/paper-intake-asset-
   imports: [ContentSupplyNestModule, LearningAssetNestModule],
   providers: [
     { provide: PrismaReviewedWholePaperStore, useFactory: (prisma: PrismaClient) => new PrismaReviewedWholePaperStore(prisma as any), inject: ['PRISMA'] },
+    { provide: PrismaReviewedWholePaperManualRevisionStore, useFactory: (prisma: PrismaClient) => new PrismaReviewedWholePaperManualRevisionStore(prisma as any), inject: ['PRISMA'] },
     { provide: ReviewedWholePaperHandler, useFactory: (store: PrismaReviewedWholePaperStore) => new ReviewedWholePaperHandler(store), inject: [PrismaReviewedWholePaperStore] },
     {
       provide: ReviewedWholePaperIntake,
