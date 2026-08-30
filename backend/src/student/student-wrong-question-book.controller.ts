@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Req } from '@nestjs/common'
+import { Controller, Get, Header, Inject, Req } from '@nestjs/common'
 import {
   LearningCoreError,
   WRONG_QUESTION_BOOK,
@@ -22,6 +22,7 @@ export class StudentWrongQuestionBookController {
   ) {}
 
   @Get('wrong-questions')
+  @Header('Cache-Control', 'private, no-store')
   async getWrongQuestions(@Req() req: any) {
     try {
       if (!req.user?.roles?.includes('student')) {
