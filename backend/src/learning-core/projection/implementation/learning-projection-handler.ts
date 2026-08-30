@@ -799,7 +799,7 @@ export class LearningProjectionHandler implements LearningProjection {
     }
   }
 
-  private async authorizedTeacherClass(query: TeacherPreparationWorkspaceProjectionQuery): Promise<{ className: string; learnerCount: number; auditRef: string }> {
+  private async authorizedTeacherClass(query: TeacherPreparationWorkspaceProjectionQuery & { actor: { actorId: string; role: 'teacher' } }): Promise<{ className: string; learnerCount: number; auditRef: string }> {
     let authorized
     try {
       authorized = await this.access.listAuthorizedClasses({ actor: query.actor, capability: 'teacher_class_context.read', context: query.context })
@@ -969,7 +969,7 @@ export class LearningProjectionHandler implements LearningProjection {
 
   private assertValidTeacherClassCourseProgressQuery(
     query: TeacherClassCourseProgressProjectionQuery,
-  ): void {
+  ): asserts query is TeacherClassCourseProgressProjectionQuery & { actor: { actorId: string; role: 'teacher' } } {
     if (
       query.view !== 'teacher_class_course_progress'
       || query.actor.role !== 'teacher'
@@ -981,7 +981,7 @@ export class LearningProjectionHandler implements LearningProjection {
     ) throw new LearningCoreError('invalid_command', '班级课程进度查询无效')
   }
 
-  private assertValidTeacherPreparationWorkspaceQuery(query: TeacherPreparationWorkspaceProjectionQuery): void {
+  private assertValidTeacherPreparationWorkspaceQuery(query: TeacherPreparationWorkspaceProjectionQuery): asserts query is TeacherPreparationWorkspaceProjectionQuery & { actor: { actorId: string; role: 'teacher' } } {
     if (query.view !== 'teacher_preparation_workspace' || query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !isCanonicalNumericLearningRef(query.classRef, 'class') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '备课工作区查询无效')
   }
 
@@ -989,7 +989,7 @@ export class LearningProjectionHandler implements LearningProjection {
     if (query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !isCanonicalNumericLearningRef(query.classRef, 'class') || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级教学复盘查询无效')
   }
 
-  private assertValidTeacherClassTeachingReviewJobQuery(query: TeacherClassTeachingReviewJobProjectionQuery): void {
+  private assertValidTeacherClassTeachingReviewJobQuery(query: TeacherClassTeachingReviewJobProjectionQuery): asserts query is TeacherClassTeachingReviewJobProjectionQuery & { actor: { actorId: string; role: 'teacher' } } {
     if (query.actor.role !== 'teacher' || !isCanonicalNumericLearningRef(query.actor.actorId, 'teacher') || !/^class-teaching-review-job:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(query.jobRef) || !query.context.requestId.trim() || !query.context.correlationId.trim() || !this.isCanonicalUtcInstant(query.context.occurredAt)) throw new LearningCoreError('invalid_command', '班级教学复盘任务查询无效')
   }
 
