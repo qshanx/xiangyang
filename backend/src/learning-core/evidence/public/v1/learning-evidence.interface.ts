@@ -12,10 +12,11 @@ export type LearningEvidenceBehaviorType =
   | 'teachback_submitted'
   | 'retest_scheduled'
   | 'retest_submitted'
+  | 'paper_assessment_submitted'
   | 'legacy_imported'
 
 export type LearningEvidenceSource = {
-  type: 'learning_unit' | 'practice' | 'reinforcement_cycle' | 'wrong_question' | 'lesson' | 'task' | 'plan_item' | 'teacher_task' | 'teachback' | 'legacy_import'
+  type: 'learning_unit' | 'practice' | 'reinforcement_cycle' | 'wrong_question' | 'lesson' | 'task' | 'plan_item' | 'teacher_task' | 'teachback' | 'reviewed_whole_paper' | 'legacy_import'
   ref: string
 }
 
@@ -88,6 +89,16 @@ export type LessonCompletedEvidenceResult = LearningEvidenceBaseResult & {
   completedLessons: number
   totalLessons: number
   nextLessonRef?: string
+}
+
+/** Public event payload is intentionally aggregate-only: no OCR, item text, or answers. */
+export type PaperAssessmentSubmittedEvidenceResult = {
+  status: 'completed'
+  stateVersion?: number
+  itemCount: number
+  totalMaxPointsCenti: number
+  totalEarnedPointsCenti: number
+  followUpItemCount: number
 }
 
 export type LearningEvidenceDetails = {
@@ -192,6 +203,12 @@ export type LearningEvidenceFact = LearningEvidenceFactBase & (
       behaviorType: 'retest_scheduled'
       source: LearningEvidenceSource & { type: 'task' }
       result: RetestScheduledEvidenceResult
+    }
+  | {
+      behaviorType: 'paper_assessment_submitted'
+      source: LearningEvidenceSource & { type: 'reviewed_whole_paper' }
+      result: PaperAssessmentSubmittedEvidenceResult
+      evidence?: never
     }
   | {
       behaviorType: 'legacy_imported'

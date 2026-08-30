@@ -68,6 +68,13 @@ function validateLearningEvidenceFact(fact: LearningEvidenceFact): void {
   if (fact.source.type !== 'legacy_import' && !isCanonicalEvidenceSource(fact.source)) {
     throw new LearningCoreError('invalid_command', 'learning evidence source reference must be canonical')
   }
+  if ((fact.source.type === 'reviewed_whole_paper') !== (fact.behaviorType === 'paper_assessment_submitted')) {
+    throw new LearningCoreError('invalid_command', 'whole-paper evidence source does not match behavior')
+  }
+  if (fact.behaviorType === 'paper_assessment_submitted') {
+    validatePaperAssessmentSubmitted(fact)
+    return
+  }
   if (fact.source.type === 'legacy_import' || fact.result.status === 'failed') return
 
   if (fact.behaviorType === 'practice_submitted' || fact.behaviorType === 'reinforcement_practice_submitted' || fact.behaviorType === 'reinforcement_recheck_submitted'
@@ -205,8 +212,54 @@ function isCanonicalEvidenceSource(source: LearningEvidenceFact['source']): bool
   if (source.type === 'practice' || source.type === 'teachback') {
     return isCanonicalLearningRef(source.ref)
   }
+  if (source.type === 'reviewed_whole_paper') return isReviewedWholePaperRef(source.ref)
   if (source.type === 'reinforcement_cycle') return isCanonicalNumericLearningRef(source.ref, 'daily-task')
   return source.type === 'legacy_import'
+}
+
+function validatePaperAssessmentSubmitted(fact: Extract<LearningEvidenceFact, { behaviorType: 'paper_assessment_submitted' }>): void {
+  if (!record(fact) || !exactKeys(fact, [
+    'idempotencyKey', 'learnerRef', 'behaviorType', 'source', 'contentRefs', 'knowledgePointRefs', 'occurredAt', 'result',
+  ]) || !record(fact.source) || !exactKeys(fact.source, ['type', 'ref'])
+    || fact.source.type !== 'reviewed_whole_paper' || !isReviewedWholePaperRef(fact.source.ref)
+    || fact.contentRefs.length !== 0 || new Set(fact.knowledgePointRefs).size !== fact.knowledgePointRefs.length
+    || !strictlySorted(fact.knowledgePointRefs) || !record(fact.result)) {
+    throw new LearningCoreError('invalid_command', 'whole-paper evidence payload is invalid')
+  }
+  const resultKeys = [
+    'status', 'itemCount', 'totalMaxPointsCenti', 'totalEarnedPointsCenti', 'followUpItemCount',
+    ...(fact.result.stateVersion === undefined ? [] : ['stateVersion']),
+  ]
+  if (!exactKeys(fact.result, resultKeys) || fact.result.status !== 'completed'
+    || !integerIn(fact.result.itemCount, 1, 100)
+    || !integerIn(fact.result.totalMaxPointsCenti, 0, 10_000_000)
+    || !integerIn(fact.result.totalEarnedPointsCenti, 0, fact.result.totalMaxPointsCenti)
+    || !integerIn(fact.result.followUpItemCount, 0, fact.result.itemCount)
+    || (fact.result.stateVersion !== undefined && !integerIn(fact.result.stateVersion, 1, Number.MAX_SAFE_INTEGER))) {
+    throw new LearningCoreError('invalid_command', 'whole-paper evidence result is invalid')
+  }
+}
+
+function isReviewedWholePaperRef(value: string): boolean {
+  return /^reviewed-whole-paper:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function exactKeys(value: object, keys: string[]): boolean {
+  const actual = Object.keys(value).sort()
+  const expected = [...keys].sort()
+  return actual.length === expected.length && actual.every((key, index) => key === expected[index])
+}
+
+function integerIn(value: unknown, minimum: number, maximum: number): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= minimum && (value as number) <= maximum
+}
+
+function strictlySorted(values: string[]): boolean {
+  return values.every((value, index) => index === 0 || values[index - 1].localeCompare(value) < 0)
 }
 
 function isCanonicalLearningRef(value: string): boolean {
