@@ -29,7 +29,7 @@ test('非精确质量审核角色不能读取或改变 pending 状态', async ()
   const prisma: any = {
     $transaction: async (work: any) => work(prisma),
     user: { findUnique: async () => ({ id: 7, status: 1, roles: [{ role: { name: 'admin_super', permissions: [{ permission: { code: 'tutor_feedback:review' } }] } }] }) },
-    auditLog: { create: async () => { throw new Error('must not audit denied access') },
+    auditLog: { create: async () => { throw new Error('must not audit denied access') } },
     tutorResponseFeedback: { updateMany: async () => { writeCalled = true; return { count: 1 } } },
     tutorResponseFeedbackRevision: { findFirst: async () => ({ publicId: revisionId }) },
   }

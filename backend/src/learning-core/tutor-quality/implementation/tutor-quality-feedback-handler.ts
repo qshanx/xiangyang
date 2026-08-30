@@ -1,6 +1,7 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { TutorAnswerIdentityOwner } from '../../implementation/tutor-answer-identity-owner'
+import type { LearningAccessContext } from '../../access/public/v1/learning-access.interface'
 import type {
   SubmitTutorQualityFeedbackCommand,
   TutorQualityCategory,
@@ -86,7 +87,7 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
 
   private requireReviewActor(command: ListPendingTutorQualityFeedbackQuery | ReviewTutorQualityFeedbackCommand): number {
     if ((command.type !== 'list_pending_tutor_quality_feedback' && command.type !== 'review_tutor_quality_feedback')
-      || command.actor?.role !== 'admin' || !isCanonicalNumericLearningRef(command.actor.actorId, 'user') || !this.hasValidContext(command.context)) {
+      || command.actor?.role !== 'admin' || !isCanonicalNumericLearningRef(command.actor.actorId, 'user') || !this.hasValidAccessContext(command.context)) {
       throw new LearningCoreError('invalid_command', '质量复核命令无效')
     }
     return Number(command.actor.actorId.slice('user:'.length))
@@ -112,6 +113,12 @@ export class TutorQualityFeedbackHandler implements TutorQualityFeedback {
   private hasValidContext(context: SubmitTutorQualityFeedbackCommand['context']): boolean {
     return typeof context?.requestId === 'string' && context.requestId.trim().length > 0
       && typeof context.idempotencyKey === 'string' && context.idempotencyKey.trim().length > 0
+      && typeof context.correlationId === 'string' && context.correlationId.trim().length > 0
+      && typeof context.occurredAt === 'string' && Number.isFinite(Date.parse(context.occurredAt))
+  }
+
+  private hasValidAccessContext(context: LearningAccessContext): boolean {
+    return typeof context?.requestId === 'string' && context.requestId.trim().length > 0
       && typeof context.correlationId === 'string' && context.correlationId.trim().length > 0
       && typeof context.occurredAt === 'string' && Number.isFinite(Date.parse(context.occurredAt))
   }

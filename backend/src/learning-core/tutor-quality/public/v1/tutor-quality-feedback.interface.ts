@@ -1,4 +1,5 @@
 import type { ActorContext, CommandContext } from '../../../public/v1/learning-unit.interface'
+import type { LearningAccessContext } from '../../../access/public/v1/learning-access.interface'
 
 export const TUTOR_QUALITY_RATINGS = ['HELPFUL', 'NOT_HELPFUL'] as const
 export const TUTOR_QUALITY_CATEGORIES = [
@@ -65,7 +66,7 @@ export type PendingTutorQualityFeedback = {
 export type ListPendingTutorQualityFeedbackQuery = {
   type: 'list_pending_tutor_quality_feedback'
   actor: TutorQualityReviewActor
-  context: CommandContext
+  context: LearningAccessContext
   limit?: number
 }
 

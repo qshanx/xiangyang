@@ -36,7 +36,7 @@ const categoryLabel = (value: string) => ({ ANSWER_INCORRECT: '回答不正确',
 const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { hour12: false })
 async function load() {
   loading.value = true
-  try { items.value = (await request.get('/knowledge-admin/tutor-feedback')).items || [] }
+  try { const response: any = await request.get('/knowledge-admin/tutor-feedback'); items.value = response.items || response.data?.items || [] }
   catch { ElMessage.error('暂时无法读取待复核反馈') }
   finally { loading.value = false }
 }
