@@ -104,6 +104,36 @@ test('reservePublication 同键重放而同键异载荷冲突', async () => {
   await assert.rejects(() => owner.reservePublication({ ...request, commandFingerprint: 'd'.repeat(64) }), /幂等键冲突/)
 })
 
+test('pending publishing receipt 只能生成无原文的私有 evidence work item', async () => {
+  const first = item()
+  const review = revision(1, [first])
+  const currentExtra = {
+    ...first, itemRef: 'reviewed-whole-paper-item:22222222-2222-2222-2222-222222222222', ordinal: 2,
+    snapshotBinding: { ...first.snapshotBinding!, knowledgePointRef: 'knowledge-point:2' },
+  }
+  const receiptRef = '22222222-2222-2222-2222-222222222222'
+  const blocks = createReviewedWholePaperPageBlocks({ assetContentHash: 'b'.repeat(64), ocrGeneration: 1, pages: [{ pageNumber: 1, text: '不应进入工作项' }] })
+  const owner = new InMemoryReviewedWholePaperStore([{ attempt: {
+    attemptRef, operatorRef: 'teacher:1', privacyOwnerRef: 'teacher:1', learnerRef: 'student:2',
+    classRef: 'class:3', bindingRef: `course-content-binding:${UUID}`, courseRef: 'course:4',
+    assetRef: UUID, assetContentHash: 'b'.repeat(64), state: 'publishing', attemptVersion: 2, activeRevision: 1, ocrGeneration: 1,
+  }, items: [first, currentExtra], revisions: [{ state: review, items: [first] }], pageBlocks: blocks, receipts: [{
+    receiptRef, publicationKey: `whole-paper:${attemptRef}:1`, state: 'pending', replayed: false,
+    idempotencyKey: 'publish-1', commandFingerprint: 'c'.repeat(64), privacyOwnerRef: 'teacher:1',
+  }] }])
+  const work = await owner.preparePublicationCompletion({ attemptRef, receiptRef, privacyOwnerRef: 'teacher:1' })
+  assert.deepEqual(work, {
+    kind: 'paper_assessment_submitted', receiptRef, attemptRef, publicationKey: `whole-paper:${attemptRef}:1`,
+    learnerRef: 'student:2', revision: 1, itemCount: 1, totalMaxPointsCenti: 100,
+    totalEarnedPointsCenti: 80, followUpItemCount: 1, knowledgePointRefs: ['knowledge-point:1'],
+    evidenceIdempotencyKey: `reviewed-whole-paper-publication:${receiptRef}`,
+  })
+  await assert.rejects(
+    () => owner.preparePublicationCompletion({ attemptRef, receiptRef, privacyOwnerRef: 'teacher:2' }),
+    error => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+})
+
 test('终态 attempt 禁止追加或保留发布收据', async () => {
   const owner = store('confirmed', createReviewedWholePaperPageBlocks({ assetContentHash: 'b'.repeat(64), ocrGeneration: 1, pages: [{ pageNumber: 1, text: '已识别' }] }))
   const first = item()

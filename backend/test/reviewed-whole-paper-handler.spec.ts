@@ -15,6 +15,12 @@ const recognitionStore = {
   beginRecognition: async () => aggregate(),
   completeRecognition: async () => ({ attempt: aggregate(), blocks: [], replayed: false }),
   failRecognition: async () => aggregate(),
+  preparePublicationCompletion: async () => ({
+    kind: 'paper_assessment_submitted' as const, receiptRef: '11111111-1111-1111-1111-111111111111', attemptRef,
+    publicationKey: `whole-paper:${attemptRef}:1`, learnerRef: 'student:2' as const, revision: 1,
+    itemCount: 1, totalMaxPointsCenti: 100, totalEarnedPointsCenti: 80, followUpItemCount: 1,
+    knowledgePointRefs: ['knowledge-point:1'], evidenceIdempotencyKey: 'reviewed-whole-paper-publication:11111111-1111-1111-1111-111111111111',
+  }),
 }
 
 test('教师只能读取自己的整卷批改草稿', async () => {
@@ -116,6 +122,29 @@ test('发布预留先校验 owner，并将幂等语义留给 Store', async () =>
   assert.equal(reservations.length, 2)
 })
 
+test('发布完成工作项只从可信教师 actor 注入 owner', async () => {
+  const calls: unknown[] = []
+  const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
+    findAttempt: async () => aggregate(),
+    appendRevision: async () => aggregate(),
+    reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: `whole-paper:${attemptRef}:1`, state: 'pending', replayed: false }),
+    preparePublicationCompletion: async input => {
+      calls.push(input)
+      if (input.privacyOwnerRef !== 'teacher:1') throw new LearningCoreError('not_found', '整卷批改不存在')
+      return recognitionStore.preparePublicationCompletion()
+    },
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  await handler.preparePublicationCompletion({ actor: { actorId: 'teacher:1', role: 'teacher' }, attemptRef, receiptRef: '11111111-1111-1111-1111-111111111111' })
+  assert.deepEqual(calls, [{ attemptRef, receiptRef: '11111111-1111-1111-1111-111111111111', privacyOwnerRef: 'teacher:1' }])
+  await assert.rejects(
+    () => handler.preparePublicationCompletion({ actor: { actorId: 'teacher:2', role: 'teacher' }, attemptRef, receiptRef: '11111111-1111-1111-1111-111111111111' }),
+    error => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+})
+
 test('创建 attempt 只从教师 actor 注入 owner，并复用上游 server-owned canonical ref', async () => {
   let created: Parameters<ReviewedWholePaperStore['createAttempt']>[0] | undefined
   let calls = 0
@@ -148,6 +177,7 @@ test('创建 attempt 只从教师 actor 注入 owner，并复用上游 server-ow
 test('识别命令从可信教师 actor 注入 owner，错误 owner 不调用 Store', async () => {
   const calls: unknown[] = []
   const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
     createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
     findAttempt: async input => input.privacyOwnerRef === 'teacher:1' ? aggregate() : undefined,
     appendRevision: async () => aggregate(),
