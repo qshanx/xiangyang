@@ -180,7 +180,7 @@ function optionalVersion(value: unknown): boolean {
 }
 
 function version(value: unknown): value is number {
-  return Number.isSafeInteger(value) && value >= 1
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1
 }
 
 function clone(value: TutorQualityFeedbackAggregate): TutorQualityFeedbackAggregate {
