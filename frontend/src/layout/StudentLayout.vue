@@ -23,10 +23,6 @@
           <span class="nav-icon">📚</span>
           <span class="nav-label">我的课程</span>
         </a>
-        <a class="nav-item" :class="{ 'router-link-active': isActive('/student/practice') }" @click="goTo('/student/practice')">
-          <span class="nav-icon">✏️</span>
-          <span class="nav-label">练习中心</span>
-        </a>
         <a class="nav-item" :class="{ 'router-link-active': isActive('/student/wrong-book') }" @click="goTo('/student/wrong-book')">
           <span class="nav-icon">📕</span>
           <span class="nav-label">错题本</span>
