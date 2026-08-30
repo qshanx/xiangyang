@@ -31,7 +31,7 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
     await this.store.transaction(async tx => {
       const row = await this.find(input.learnerRef, input.wrongQuestionRef, tx)
       this.requireMigrated(row)
-      const inputHash = this.hash({ learnerRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef, correct: input.correct, reviewRef: input.reviewRef, idempotencyKey: input.idempotencyKey, occurredAt: input.occurredAt })
+      const inputHash = this.hash({ learnerRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef, expectedSourceVersion: input.expectedSourceVersion, expectedStateVersion: input.expectedStateVersion, correct: input.correct, reviewRef: input.reviewRef, idempotencyKey: input.idempotencyKey, occurredAt: input.occurredAt })
       const existing = await tx.wrongQuestionLifecycleReceipt.findUnique({ where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: row.id, idempotencyKey: input.idempotencyKey } } })
       if (existing) {
         if (existing.inputHash !== inputHash) throw new LearningCoreError('idempotency_conflict', '错题生命周期幂等键冲突')
