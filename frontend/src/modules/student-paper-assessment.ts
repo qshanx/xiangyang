@@ -16,7 +16,7 @@ export type ReviewedChoice = { candidateRef: string; suggestionRef: string; answ
 export type StudentPaperAssessmentResource = {
   state: DeepReadonly<Ref<PaperAssessmentState>>
   refresh(): void
-  review(candidate: PaperAssessmentCandidate, text: string, answer: string): Promise<void>
+  review(candidate: Pick<PaperAssessmentCandidate, 'candidateRef'>, text: string, answer: string): Promise<void>
   select(choices: ReviewedChoice[]): Promise<void>
   confirm(): Promise<void>
   dispose(): void
@@ -43,7 +43,7 @@ export function createStudentPaperAssessmentResource(attemptId: number): Student
     })
   }
 
-  async function review(candidate: PaperAssessmentCandidate, text: string, answer: string) {
+  async function review(candidate: Pick<PaperAssessmentCandidate, 'candidateRef'>, text: string, answer: string) {
     const view = requireView()
     const requestId = requestKey('review')
     await reviewStudentPaperAssessmentCandidate(attemptId, candidate.candidateRef, {
@@ -109,8 +109,14 @@ function decodeCandidate(value: unknown): PaperAssessmentCandidate {
 }
 
 function decodeSuggestion(value: unknown): PaperAssessmentSuggestion {
-  if (!record(value) || !keys(value, ['suggestionRef', 'sourceLabel', 'type', 'stem', 'options']) || !/^paper-question-suggestion:[a-f0-9]{40}$/.test(string(value.suggestionRef)) || !text(value.sourceLabel) || !text(value.type) || !text(value.stem) || !options(value.options)) throw new Error('paper_assessment_invalid_suggestion')
-  return { suggestionRef: value.suggestionRef, sourceLabel: value.sourceLabel, type: value.type, stem: value.stem, options: value.options.map(option => ({ label: option.label, content: option.content })) }
+  if (!record(value) || !keys(value, ['suggestionRef', 'sourceLabel', 'type', 'stem', 'options'])) throw new Error('paper_assessment_invalid_suggestion')
+  const suggestionRef = value.suggestionRef
+  const sourceLabel = value.sourceLabel
+  const type = value.type
+  const stem = value.stem
+  const suggestionOptions = value.options
+  if (typeof suggestionRef !== 'string' || !/^paper-question-suggestion:[a-f0-9]{40}$/.test(suggestionRef) || !text(sourceLabel) || !text(type) || !text(stem) || !options(suggestionOptions)) throw new Error('paper_assessment_invalid_suggestion')
+  return { suggestionRef, sourceLabel, type, stem, options: suggestionOptions.map(option => ({ label: option.label, content: option.content })) }
 }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }

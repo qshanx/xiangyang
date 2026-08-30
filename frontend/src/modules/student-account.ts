@@ -232,7 +232,7 @@ function responseErrorCode(error: unknown): string | undefined {
   if (typeof error.response.data.code === 'string') return error.response.data.code
   return typeof error.response.data.errorCode === 'string' ? error.response.data.errorCode : undefined
 }
-function unwrapData(value: unknown): unknown { return record(value) && Object.hasOwn(value, 'data') ? value.data : value }
+function unwrapData(value: unknown): unknown { return record(value) && Object.prototype.hasOwnProperty.call(value, 'data') ? value.data : value }
 function capabilities(value: unknown): value is StudentAccount['capabilities'] {
   return record(value) && exactKeys(value, ['canEditDisplayName', 'canChangePassword', 'canEditPhone', 'canEditEnrollment'])
     && value.canEditDisplayName === true && value.canChangePassword === true && value.canEditPhone === false && value.canEditEnrollment === false

@@ -68,13 +68,14 @@ function decodeHistory(value: unknown, expectedType: PeriodicLearningSummaryType
 }
 
 function decodeCard(value: unknown, expectedType: PeriodicLearningSummaryType): StudentPeriodicLearningSummaryCard {
-  if (!record(value) || !exactKeys(value, ['summaryRef', 'generatedAt', 'revision', 'type', 'status', 'localStart', 'localEnd', 'timezone', 'revised', 'revisionCount', 'payload'])
-    || typeof value.summaryRef !== 'string' || !/^periodic-learning-summary:[A-Za-z0-9][A-Za-z0-9:_-]{0,159}$/.test(value.summaryRef)
-    || !utc(value.generatedAt) || !positiveInteger(value.revision) || value.type !== expectedType
+  if (!record(value) || !exactKeys(value, ['summaryRef', 'generatedAt', 'revision', 'type', 'status', 'localStart', 'localEnd', 'timezone', 'revised', 'revisionCount', 'payload'])) throw new Error('periodic_learning_summary_history_invalid')
+  const type = value.type
+  if (typeof value.summaryRef !== 'string' || !/^periodic-learning-summary:[A-Za-z0-9][A-Za-z0-9:_-]{0,159}$/.test(value.summaryRef)
+    || !utc(value.generatedAt) || !positiveInteger(value.revision) || !summaryType(type) || type !== expectedType
     || (value.status !== 'completed' && value.status !== 'insufficient_data') || !localDate(value.localStart) || !localDate(value.localEnd) || value.localStart > value.localEnd
     || typeof value.timezone !== 'string' || !value.timezone.trim() || typeof value.revised !== 'boolean'
     || !positiveInteger(value.revisionCount) || value.revisionCount < value.revision || !studentPayload(value.payload, value.status)) throw new Error('periodic_learning_summary_history_invalid')
-  return { summaryRef: value.summaryRef, generatedAt: value.generatedAt, revision: value.revision, type: value.type, status: value.status, localStart: value.localStart, localEnd: value.localEnd, timezone: value.timezone }
+  return { summaryRef: value.summaryRef, generatedAt: value.generatedAt, revision: value.revision, type, status: value.status, localStart: value.localStart, localEnd: value.localEnd, timezone: value.timezone }
 }
 
 function studentPayload(value: unknown, status: 'completed' | 'insufficient_data') {
@@ -87,6 +88,7 @@ function studentPayload(value: unknown, status: 'completed' | 'insufficient_data
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null && !Array.isArray(value) }
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]) { const actual = Object.keys(value).sort(); return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]) }
 function positiveInteger(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
+function summaryType(value: unknown): value is PeriodicLearningSummaryType { return value === 'stage' || value === 'week' || value === 'month' }
 function count(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 function countMap(value: unknown) { return record(value) && Object.values(value).every(count) }
 function stringArray(value: unknown) { return Array.isArray(value) && value.every(item => typeof item === 'string' && item.length > 0) }

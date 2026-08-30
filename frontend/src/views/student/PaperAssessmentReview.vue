@@ -62,12 +62,12 @@ watch(state, value => {
 const selectedCount = computed(() => Object.values(selections).filter(Boolean).length)
 const allSelectedAnswers = computed(() => Object.entries(selections).every(([candidateRef, suggestionRef]) => Boolean(suggestionRef) && Boolean(drafts[candidateRef]?.answer.trim())))
 
-function canReview(candidate: PaperAssessmentCandidate) {
+function canReview(candidate: Pick<PaperAssessmentCandidate, 'candidateRef'>) {
   const draft = drafts[candidate.candidateRef]
   return Boolean(draft?.text.trim() && draft.answer.trim())
 }
 
-async function saveCandidate(candidate: PaperAssessmentCandidate) {
+async function saveCandidate(candidate: Pick<PaperAssessmentCandidate, 'candidateRef'>) {
   const draft = drafts[candidate.candidateRef]
   if (!draft || !canReview(candidate)) return
   await action(async () => {
