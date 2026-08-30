@@ -3,6 +3,22 @@ import type { RouteRecordRaw } from 'vue-router'
 import { setupGuards } from './guard'
 
 const routes: RouteRecordRaw[] = [
+  ...(import.meta.env.DEV
+    ? [
+        {
+          path: '/prototype/learning-loop',
+          name: 'LearningLoopPrototype',
+          component: () => import('@/views/prototype/LearningHomeDemo.vue'),
+          meta: { title: '三端学习闭环原型', isPublic: true },
+        },
+        {
+          path: '/prototype/learning-coach',
+          name: 'LearningCoachPrototype',
+          component: () => import('@/views/prototype/LearningCoachDemo.vue'),
+          meta: { title: 'AI 学习教练原型', isPublic: true },
+        },
+      ]
+    : []),
   // ═══════════════ 官网 ═══════════════
   {
     path: '/',

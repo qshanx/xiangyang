@@ -1,5 +1,8 @@
 import { ref } from 'vue'
 
+// Development-only prototype state. Production AI remains owned by the
+// canonical V1 chat and learning-round resources in AiTeacher.vue.
+
 export type LearningCoachSession = {
   id: number
   title: string
@@ -51,105 +54,6 @@ export interface LearningCoachGateway {
   }>
   submitMicroAssessment(input: LearningCoachAssessment): Promise<LearningCoachAssessmentResult>
   submitTeachback(input: LearningCoachTeachback): Promise<unknown>
-}
-
-export type LearningCoachHttpClient = {
-  get(url: string): Promise<unknown>
-  post(url: string, body?: unknown, options?: { headers?: Record<string, string> }): Promise<unknown>
-}
-
-type ApiEnvelope<T> = { data?: T }
-
-function unwrap<T>(response: unknown): T {
-  if (response && typeof response === 'object' && 'data' in response) return (response as ApiEnvelope<T>).data as T
-  return response as T
-}
-
-function commandHeaders(correlationId?: string) {
-  const requestId = crypto.randomUUID()
-  return {
-    'x-request-id': requestId,
-    'idempotency-key': requestId,
-    'x-correlation-id': correlationId || requestId,
-  }
-}
-
-function normalizeAssessment(response: unknown): LearningCoachAssessmentResult {
-  const raw = unwrap<{
-    total?: unknown
-    correct?: unknown
-    nextAction?: unknown
-    assessmentRef?: unknown
-    correlationId?: unknown
-    assessment?: { total?: unknown; correct?: unknown; assessmentRef?: unknown }
-  }>(response)
-  const total = raw.assessment?.total ?? raw.total
-  const correct = raw.assessment?.correct ?? raw.correct
-  const assessmentRef = raw.assessment?.assessmentRef ?? raw.assessmentRef
-  if (
-    typeof total !== 'number'
-    || typeof correct !== 'number'
-    || !Number.isInteger(total)
-    || !Number.isInteger(correct)
-    || total < 0
-    || correct < 0
-    || correct > total
-  ) {
-    throw new Error('学习服务返回了无效的微测结果')
-  }
-  return {
-    total,
-    correct,
-    ...(typeof raw.nextAction === 'string' ? { nextAction: raw.nextAction } : {}),
-    ...(typeof assessmentRef === 'string' ? { assessmentRef } : {}),
-    ...(typeof raw.correlationId === 'string' ? { correlationId: raw.correlationId } : {}),
-  }
-}
-
-export function createLearningCoachHttpGateway(client: LearningCoachHttpClient): LearningCoachGateway {
-  return {
-    async listSessions() {
-      return unwrap<LearningCoachSession[]>(await client.get('/student-v2/sessions')) || []
-    },
-    async createSession(input) {
-      return unwrap<LearningCoachSession>(await client.post('/student-v2/sessions', input))
-    },
-    async listMessages(sessionId) {
-      return unwrap<LearningCoachMessage[]>(await client.get(`/student-v2/sessions/${sessionId}/messages`)) || []
-    },
-    async sendMessage(input) {
-      const payload = {
-        content: input.content,
-        ...(input.modelId ? { modelId: input.modelId } : {}),
-        ...(input.taskId ? { taskId: input.taskId } : {}),
-      }
-      return unwrap(await client.post(
-        `/student-v2/sessions/${input.sessionId}/messages`,
-        payload,
-        { headers: commandHeaders() },
-      ))
-    },
-    async submitMicroAssessment(input) {
-      return normalizeAssessment(await client.post(
-        `/student/lessons/${input.lessonId}/micro-assessment`,
-        { answers: input.answers, ...(input.knowledgePointIds ? { knowledgePointIds: input.knowledgePointIds } : {}) },
-        { headers: commandHeaders() },
-      ))
-    },
-    async submitTeachback(input) {
-      return unwrap(await client.post(
-        `/student/lessons/${input.lessonId}/teachback`,
-        {
-          assessmentRef: input.assessmentRef,
-          explanation: input.explanation,
-          ...(input.followUpQuestion ? { followUpQuestion: input.followUpQuestion } : {}),
-          ...(input.followUpAnswer ? { followUpAnswer: input.followUpAnswer } : {}),
-          ...(input.knowledgePointIds ? { knowledgePointIds: input.knowledgePointIds } : {}),
-        },
-        { headers: commandHeaders() },
-      ))
-    },
-  }
 }
 
 export function createPrototypeLearningCoachGateway(): LearningCoachGateway {
