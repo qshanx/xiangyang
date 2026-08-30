@@ -1,5 +1,5 @@
 import type { LearningAccess } from '../access/public/v1'
-import type { ContentCatalog } from '../content/public/v1'
+import type { ContentCatalog, TeacherAssignableScope } from '../content/public/v1'
 import { LearningCoreError } from '../public/v1/errors'
 import type { ReviewedWholePaperHandler, ReviewedWholePaperTeacherActor } from './reviewed-whole-paper-handler'
 import type { ReviewedWholePaperAggregate, ReviewedWholePaperAttemptScopeStore } from './reviewed-whole-paper-store'
@@ -41,6 +41,8 @@ export type TeacherWholePaperDraftProjection = {
     ordinal: number
     state: 'active' | 'removed'
     itemVersion: number
+    questionText?: string
+    studentAnswer?: string
     maxPointsCenti?: number
     earnedPointsCenti?: number
     followUpDisposition?: 'no_follow_up' | 'follow_up' | 'score_only'
@@ -87,6 +89,30 @@ export class ReviewedWholePaperAuthorizedReader {
     return this.toDraftProjection(await this.read(command))
   }
 
+  /**
+   * Private mutation fence. It returns only the current, catalog-proven lesson
+   * scope needed by the QuestionSupply owner; it is never a role HTTP DTO.
+   */
+  async readQuestionMatchingScope(command: ReviewedWholePaperAuthorizedReadCommand): Promise<{
+    aggregate: ReviewedWholePaperAggregate
+    scope: { learnerRef: `student:${number}`, classRef: `class:${number}`, courseRef: `course:${number}`, bindingRef: `course-content-binding:${string}`, lessonRef: `lesson:${number}` }
+  }> {
+    this.assertCommand(command)
+    const stored = await this.scopes.readAttemptScope({ attemptRef: command.attemptRef, privacyOwnerRef: command.actor.actorId as `teacher:${number}` })
+    if (stored.attemptRef !== command.attemptRef || stored.privacyOwnerRef !== command.actor.actorId) throw new LearningCoreError('not_found', '整卷批改不存在')
+    const matching = await this.assertCurrentAuthorization(command, stored, true)
+    const aggregate = await this.drafts.readDraft({ actor: command.actor, attemptRef: command.attemptRef })
+    await this.assertCurrentAuthorization(command, stored, true)
+    if (!matching) throw this.unavailable()
+    return {
+      aggregate,
+      scope: {
+        learnerRef: stored.learnerRef, classRef: stored.classRef, courseRef: stored.courseRef,
+        bindingRef: stored.bindingRef, lessonRef: matching.lessonRef as `lesson:${number}`,
+      },
+    }
+  }
+
   private toDraftProjection(aggregate: ReviewedWholePaperAggregate): TeacherWholePaperDraftProjection {
     const activeRevision = aggregate.activeRevision === 0
       ? undefined
@@ -109,6 +135,8 @@ export class ReviewedWholePaperAuthorizedReader {
         ordinal: item.ordinal,
         state: item.state,
         itemVersion: item.itemVersion,
+        ...(item.questionText === undefined ? {} : { questionText: item.questionText }),
+        ...(item.studentAnswer === undefined ? {} : { studentAnswer: item.studentAnswer }),
         ...(item.maxPointsCenti === undefined ? {} : { maxPointsCenti: item.maxPointsCenti }),
         ...(item.earnedPointsCenti === undefined ? {} : { earnedPointsCenti: item.earnedPointsCenti }),
         ...(item.followUpDisposition === undefined ? {} : { followUpDisposition: item.followUpDisposition }),
@@ -128,26 +156,28 @@ export class ReviewedWholePaperAuthorizedReader {
   private async assertCurrentAuthorization(
     command: ReviewedWholePaperAuthorizedReadCommand,
     scope: Awaited<ReturnType<ReviewedWholePaperAttemptScopeStore['readAttemptScope']>>,
+    returnMatchingScope = false,
   ) {
     const [classes, learners] = await Promise.all([
       this.access.listAuthorizedClasses({ actor: command.actor, capability: 'teacher_class_context.read', context: command.context }),
       this.access.listAuthorizedLearners({ actor: command.actor, capability: 'teacher_task.assign', context: command.context }),
     ])
-    const contentAllowed = await this.hasCurrentContentScope(command, scope)
+    const matchingScope = await this.findCurrentContentScope(command, scope)
     if (!classes.classes.some(item => item.classRef === scope.classRef)
       || !learners.learners.some(item => item.learnerRef === scope.learnerRef && item.assignments.some(assignment => assignment.classRef === scope.classRef))
-      || !contentAllowed) {
+      || !matchingScope) {
       throw new LearningCoreError('access_revoked', '整卷批改当前授权已失效')
     }
+    return returnMatchingScope ? matchingScope : undefined
   }
 
-  private async hasCurrentContentScope(
+  private async findCurrentContentScope(
     command: ReviewedWholePaperAuthorizedReadCommand,
     scope: Awaited<ReturnType<ReviewedWholePaperAttemptScopeStore['readAttemptScope']>>,
   ) {
     let cursor: string | undefined
     let total = 0
-    let matched = false
+    let matched: TeacherAssignableScope | undefined
     const seenCursors = new Set<string>()
     for (let pageNumber = 0; pageNumber < MAX_SCOPE_PAGES; pageNumber += 1) {
       const page = await this.content.listTeacherAssignableScopes({
@@ -170,7 +200,10 @@ export class ReviewedWholePaperAuthorizedReader {
         }
         if ((item as { courseRef: string }).courseRef === scope.courseRef
           && (item as { bindingRef: string }).bindingRef === scope.bindingRef) {
-          matched = true
+          if (matched) throw this.unavailable()
+          const candidate = item as TeacherAssignableScope
+          if (!/^lesson:[1-9]\d*$/.test(candidate.lessonRef)) throw this.unavailable()
+          matched = candidate
         }
       }
       const nextCursor = (page as { nextCursor?: unknown }).nextCursor

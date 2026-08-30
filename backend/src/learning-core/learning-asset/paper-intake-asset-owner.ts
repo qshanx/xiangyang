@@ -21,6 +21,15 @@ export interface PaperIntakeAssetOwner {
     declaredMimeType: string
     ingressRef: PrivateLearningAssetIngressRef
   }): Promise<AssetReceipt>
+  /** Trusted whole-paper composition stages bytes as the selected learner's private paper asset. */
+  stageReviewedWholePaperIntake(input: {
+    actor: TrustedTeacherActor
+    learnerRef: string
+    idempotencyKey: string
+    displayName: string
+    declaredMimeType: string
+    ingressRef: PrivateLearningAssetIngressRef
+  }): Promise<AssetReceipt>
   claimPaperIntakeForOcr(input: {
     actor: TrustedStudentActor
     assetRef: string

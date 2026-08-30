@@ -22,6 +22,12 @@ export interface ReviewedWholePaperStore extends ReviewedWholePaperAttemptScopeS
     revision: ReviewedWholePaperRevisionState
     items: ReviewedWholePaperItemState[]
   }): Promise<ReviewedWholePaperAggregate>
+  /** Ends an unconfirmed draft without creating learning evidence. */
+  abandon(input: {
+    attemptRef: string
+    expectedAttemptVersion: number
+    privacyOwnerRef: ReviewedWholePaperTeacherRef
+  }): Promise<ReviewedWholePaperAggregate>
   reservePublication(input: {
     attemptRef: string
     revision: number

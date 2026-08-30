@@ -32,11 +32,14 @@ export type ReviewedWholePaperAttemptState = {
 export type ReviewedWholePaperAttemptCreation = Omit<ReviewedWholePaperAttemptState, 'state' | 'attemptVersion' | 'activeRevision' | 'ocrGeneration'>
 
 export type ReviewedWholePaperSnapshotBinding = {
+  questionRef: string
   snapshotRef: string
   snapshotVersion: number
   snapshotHash: string
+  answerRuleHash: string
   lessonRef: string
   knowledgePointRef: string
+  answerIsCorrect: boolean
 }
 
 export type ReviewedWholePaperItemState = {
@@ -44,6 +47,8 @@ export type ReviewedWholePaperItemState = {
   ordinal: number
   state: 'active' | 'removed'
   itemVersion: number
+  questionText?: string
+  studentAnswer?: string
   maxPointsCenti?: number
   earnedPointsCenti?: number
   followUpDisposition?: ReviewedWholePaperFollowUpDisposition
@@ -209,6 +214,13 @@ export function decodeReviewedWholePaperItem(value: unknown): ReviewedWholePaper
   }
 
   const snapshotBinding = value.snapshotBinding === undefined ? undefined : decodeSnapshotBinding(value.snapshotBinding)
+  const hasText = value.questionText !== undefined || value.studentAnswer !== undefined
+  if (hasText && (typeof value.questionText !== 'string' || typeof value.studentAnswer !== 'string'
+    || value.questionText !== normalizeOcrText(value.questionText) || value.studentAnswer !== normalizeOcrText(value.studentAnswer)
+    || !value.questionText || !value.studentAnswer || Array.from(value.questionText).length > 20_000 || Array.from(value.studentAnswer).length > 4_000)) {
+    throw new Error('reviewed_whole_paper_state_invalid')
+  }
+  if (snapshotBinding && !hasText) throw new Error('reviewed_whole_paper_state_invalid')
   if (disposition === 'follow_up' && (!hasScore || !snapshotBinding)) {
     throw new Error('reviewed_whole_paper_state_invalid')
   }
@@ -220,6 +232,7 @@ export function decodeReviewedWholePaperItem(value: unknown): ReviewedWholePaper
     itemVersion: value.itemVersion,
     ...(hasScore ? { maxPointsCenti: value.maxPointsCenti as number, earnedPointsCenti: value.earnedPointsCenti as number } : {}),
     ...(disposition === undefined ? {} : { followUpDisposition: disposition as ReviewedWholePaperFollowUpDisposition }),
+    ...(hasText ? { questionText: value.questionText as string, studentAnswer: value.studentAnswer as string } : {}),
     ...(snapshotBinding ? { snapshotBinding } : {}),
   }
 }
@@ -256,11 +269,15 @@ export function decodeReviewedWholePaperPublicationReceipt(value: unknown): Revi
 
 function decodeSnapshotBinding(value: unknown): ReviewedWholePaperSnapshotBinding {
   if (!isRecord(value)
+    || !isString(value.questionRef, /^question:[1-9]\d*$/)
     || !isString(value.snapshotRef, SNAPSHOT_REF)
     || !isIntegerIn(value.snapshotVersion, 1, Number.MAX_SAFE_INTEGER)
     || !isString(value.snapshotHash, HASH)
+    || !isString(value.answerRuleHash, HASH)
     || !isString(value.lessonRef, /^lesson:[1-9]\d*$/)
     || !isString(value.knowledgePointRef, /^knowledge-point:[1-9]\d*$/)
+    || typeof value.answerIsCorrect !== 'boolean'
+    || Number(value.questionRef.split(':')[1]) !== Number(value.snapshotRef.split(':')[1])
     || Number(value.snapshotRef.split(':')[2]) !== value.snapshotVersion) {
     throw new Error('reviewed_whole_paper_state_invalid')
   }

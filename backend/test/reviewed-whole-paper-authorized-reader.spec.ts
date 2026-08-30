@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
 import type { LearningAccess } from '../src/learning-core/access/public/v1'
 import type { ContentCatalog } from '../src/learning-core/content/public/v1'
 import { ReviewedWholePaperAuthorizedReader } from '../src/learning-core/implementation/reviewed-whole-paper-authorized-reader'
@@ -24,9 +24,10 @@ const draft: ReviewedWholePaperAggregate = {
   items: [{
     itemRef: 'reviewed-whole-paper-item:22222222-2222-2222-2222-222222222222', ordinal: 1, state: 'active', itemVersion: 2,
     maxPointsCenti: 100, earnedPointsCenti: 80, followUpDisposition: 'follow_up',
+    questionText: '题面', studentAnswer: 'B',
     snapshotBinding: {
-      snapshotRef: 'question-snapshot:9:2', snapshotVersion: 2, snapshotHash: 'a'.repeat(64),
-      lessonRef: 'lesson:4', knowledgePointRef: 'knowledge-point:5',
+      questionRef: 'question:9', snapshotRef: 'question-snapshot:9:2', snapshotVersion: 2, snapshotHash: 'a'.repeat(64),
+      answerRuleHash: 'b'.repeat(64), lessonRef: 'lesson:4', knowledgePointRef: 'knowledge-point:5', answerIsCorrect: false,
     },
   }],
   revisions: [{
@@ -42,7 +43,7 @@ const draft: ReviewedWholePaperAggregate = {
 function reader(input: {
   classes?: boolean[]
   learner?: boolean[]
-  pages?: Array<{ items: Array<{ courseRef: string, bindingRef: string }>, nextCursor?: string }>
+  pages?: Array<{ items: Array<{ courseRef: string, bindingRef: string, lessonRef: string }>, nextCursor?: string }>
   events?: string[]
   fullReads?: { count: number }
 } = {}) {
@@ -51,8 +52,8 @@ function reader(input: {
   const classes = input.classes || [true, true]
   const learners = input.learner || [true, true]
   const pages = input.pages || [
-    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef }] },
-    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef }] },
+    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef, lessonRef: 'lesson:9' }] },
+    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef, lessonRef: 'lesson:9' }] },
   ]
   let classCalls = 0
   let learnerCalls = 0
@@ -126,9 +127,9 @@ test('后验授权撤销时丢弃已经读取的完整草稿', async () => {
 
 test('内容授权完整遍历后页，后页的精确 course/binding 匹配可读取草稿', async () => {
   const fixture = reader({ pages: [
-    { items: [{ courseRef: 'course:9', bindingRef: 'course-content-binding:99999999-9999-9999-9999-999999999999' }], nextCursor: 'cursor:2' },
-    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef }] },
-    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef }] },
+    { items: [{ courseRef: 'course:9', bindingRef: 'course-content-binding:99999999-9999-9999-9999-999999999999', lessonRef: 'lesson:8' }], nextCursor: 'cursor:2' },
+    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef, lessonRef: 'lesson:9' }] },
+    { items: [{ courseRef: 'course:4', bindingRef: scope.bindingRef, lessonRef: 'lesson:9' }] },
   ] })
   assert.equal(await fixture.reader.read(command), draft)
   assert.equal(fixture.fullReads.count, 1)

@@ -3488,11 +3488,16 @@ model ReviewedWholePaperItem {
   maxPointsCenti           Int?     @map("max_points_centi")
   earnedPointsCenti        Int?     @map("earned_points_centi")
   followUpDisposition      String?  @map("follow_up_disposition") @db.VarChar(30)
+  questionText             String?  @map("question_text")
+  studentAnswer            String?  @map("student_answer") @db.Text
+  questionRef              String?  @map("question_ref") @db.VarChar(100)
   questionSnapshotRef      String?  @map("question_snapshot_ref") @db.VarChar(120)
   questionSnapshotVersion  Int?     @map("question_snapshot_version")
   questionSnapshotHash     String?  @map("question_snapshot_hash") @db.Char(64)
+  answerRuleHash           String?  @map("answer_rule_hash") @db.Char(64)
   lessonRef                String?  @map("lesson_ref") @db.VarChar(100)
   knowledgePointRef        String?  @map("knowledge_point_ref") @db.VarChar(120)
+  answerIsCorrect          Boolean? @map("answer_is_correct")
   createdAt                DateTime @default(now()) @map("created_at")
   updatedAt                DateTime @updatedAt @map("updated_at")
 

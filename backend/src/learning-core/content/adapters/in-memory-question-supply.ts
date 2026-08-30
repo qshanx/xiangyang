@@ -11,6 +11,7 @@ import type {
 } from '../public/v1/question-supply.interface'
 import type { FixPaperQuestionSelectionRequest, FixedPaperQuestionSelection, PaperQuestionSelectionOwner } from '../implementation/paper-question-selection-owner'
 import type { QuestionReviewOutcome, QuestionReviewOwner, ReviewQuestionCommand } from '../implementation/question-review-owner'
+import type { ReviewedWholePaperQuestionMatchRequest, ReviewedWholePaperQuestionSnapshotOwner } from '../implementation/reviewed-whole-paper-question-snapshot-owner'
 
 export type InMemoryReviewedQuestion = Omit<ReviewedQuestionPresentation, 'snapshotRef' | 'snapshotHash'> & {
   correctAnswer: string
@@ -23,7 +24,7 @@ export type InMemoryReviewedQuestion = Omit<ReviewedQuestionPresentation, 'snaps
 type StoredSelection = { fingerprint: string; result: Extract<ReviewedQuestionSupplyResult, { status: 'ready' }> }
 
 /** Deterministic adapter for contract tests; it intentionally never returns answers. */
-export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner {
+export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner {
   private readonly selections = new Map<string, StoredSelection>()
 
   constructor(private readonly questions: InMemoryReviewedQuestion[]) {}
@@ -82,6 +83,29 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
       lessonRef,
       availableQuestionCount: this.questions.filter(question => this.isUsable(question) && this.id(question.chapterRef) === this.id(lessonRef)).length,
     }))
+  }
+
+  async matchReviewedWholePaperQuestion(request: ReviewedWholePaperQuestionMatchRequest) {
+    if (!/^teacher:[1-9]\d*$/.test(request?.teacherRef || '') || !/^student:[1-9]\d*$/.test(request?.learnerRef || '')
+      || !/^class:[1-9]\d*$/.test(request?.classRef || '') || !/^course:[1-9]\d*$/.test(request?.courseRef || '')
+      || !/^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(request?.bindingRef || '')
+      || !/^lesson:[1-9]\d*$/.test(request?.lessonRef || '') || !this.bounded(request.questionText, 20_000) || !this.bounded(request.studentAnswer, 4_000)) {
+      throw new LearningCoreError('invalid_command', '整卷题目匹配请求格式错误')
+    }
+    const candidates = this.questions.filter(question => this.isUsable(question)
+      && this.id(question.chapterRef) === this.id(request.lessonRef)
+      && this.normalize(question.stem) === this.normalize(request.questionText))
+    if (candidates.length !== 1) return { kind: 'unmatched' as const }
+    const question = candidates[0]
+    const presentation = this.presentation(question)
+    return {
+      kind: 'matched' as const, questionRef: question.questionRef as `question:${number}`,
+      snapshotRef: presentation.snapshotRef as `question-snapshot:${number}:${number}`,
+      snapshotVersion: question.reviewVersion, snapshotHash: presentation.snapshotHash,
+      answerRuleHash: this.hash({ policyVersion: 'reviewed-whole-paper-answer-rule.v1', questionRef: question.questionRef, snapshotVersion: question.reviewVersion, correctAnswer: this.normalize(question.correctAnswer) }),
+      lessonRef: request.lessonRef, knowledgePointRef: question.primaryKnowledgePointRef as `knowledge-point:${number}`,
+      answerIsCorrect: this.normalize(question.correctAnswer) === this.normalize(request.studentAnswer),
+    }
   }
 
   async fixPaperSelection(request: FixPaperQuestionSelectionRequest): Promise<FixedPaperQuestionSelection> {
