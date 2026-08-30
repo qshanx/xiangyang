@@ -38,6 +38,8 @@ import type {
   LearningRoundQuery,
   LearningRoundCommandResult,
   LearningRoundResult,
+  LearningAnswerWorkspacePresentation,
+  ReadAnswerWorkspaceQuery,
   StartLearningRoundCommand,
   PauseLearningRoundCommand,
   ResumeLearningRoundCommand,
@@ -105,6 +107,7 @@ export class RoutedLearningUnit implements LearningUnit {
     private readonly learningRound?: {
       read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
       read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+      read(query: ReadAnswerWorkspaceQuery): Promise<LearningAnswerWorkspacePresentation>
       execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
       execute(command: PauseLearningRoundCommand): Promise<LearningRoundResult>
       execute(command: ResumeLearningRoundCommand): Promise<LearningRoundCommandResult>
@@ -145,10 +148,11 @@ export class RoutedLearningUnit implements LearningUnit {
   async read(query: ReinforcementPracticeQuestionsQuery): Promise<ReinforcementPracticeQuestionsProjection>
   async read(query: LearningRoundPreviewQuery): Promise<LearningRoundPreview>
   async read(query: LearningRoundQuery): Promise<{ view: 'learning_round'; round: LearningRoundResult | null }>
+  async read(query: ReadAnswerWorkspaceQuery): Promise<LearningAnswerWorkspacePresentation>
   async read(query: TutorConversationsQuery): Promise<TutorConversationsProjection>
   async read(query: TutorConversationMessagesQuery): Promise<TutorConversationMessagesProjection>
   async read(query: TutorConversationModelsQuery): Promise<TutorConversationModelsProjection>
-  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | TutorConversationsQuery | TutorConversationMessagesQuery | TutorConversationModelsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | TutorConversationsProjection | TutorConversationMessagesProjection | TutorConversationModelsProjection> {
+  async read(query: PaperAssessmentQuery | SpacedRetestQuestionsQuery | ReinforcementPracticeQuestionsQuery | LearningRoundPreviewQuery | LearningRoundQuery | ReadAnswerWorkspaceQuery | TutorConversationsQuery | TutorConversationMessagesQuery | TutorConversationModelsQuery): Promise<PaperAssessmentProjection | SpacedRetestQuestionsProjection | ReinforcementPracticeQuestionsProjection | LearningRoundPreview | { view: 'learning_round'; round: LearningRoundResult | null } | LearningAnswerWorkspacePresentation | TutorConversationsProjection | TutorConversationMessagesProjection | TutorConversationModelsProjection> {
     if (query.view === 'tutor_conversation_models') {
       if (!this.tutorConversation) throw new LearningCoreError('dependency_unavailable', '会话服务暂不可用')
       return this.tutorConversation.listModels(query)
@@ -170,6 +174,10 @@ export class RoutedLearningUnit implements LearningUnit {
       return this.learningRound.read(query)
     }
     if (query.view === 'learning_round') {
+      if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
+      return this.learningRound.read(query)
+    }
+    if (query.view === 'learning_answer_workspace') {
       if (!this.learningRound) throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
       return this.learningRound.read(query)
     }

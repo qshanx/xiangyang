@@ -6,6 +6,29 @@ import { StudentLearningRoundController } from '../src/student/student-learning-
 import { LearningCoreError, type LearningUnit } from '../src/learning-core/public/v1'
 import { StartLearningRoundForLessonRefDto, StartLearningRoundForTaskRefDto } from '../src/student/dto/learning-round.dto'
 
+test('safe answer workspace only delegates opaque typed answers and rejects malformed unions', async () => {
+  const calls: any[] = []
+  const controller = new StudentLearningRoundController({
+    read: async (query: any) => { calls.push(query); return { schemaVersion: 1 } },
+    execute: async (command: any) => { calls.push(command); return { ignored: 'private grading result' } },
+  } as unknown as LearningUnit)
+  const valid = {
+    expectedRoundVersion: 4,
+    answers: [
+      { ordinal: 1, inputKind: 'single_choice', optionRef: `answer-option:${'a'.repeat(40)}` },
+      { ordinal: 2, inputKind: 'multiple_choice', optionRefs: [`answer-option:${'b'.repeat(40)}`] },
+      { ordinal: 3, inputKind: 'fill_blank', values: [{ blankRef: `answer-blank:${'c'.repeat(40)}`, value: '我的回答' }] },
+    ],
+  }
+  assert.deepEqual(await controller.readMicroAssessmentWorkspace('learning-round:6', request), { schemaVersion: 1 })
+  assert.deepEqual(await controller.submitMicroAssessmentWorkspace('learning-round:6', valid, request), { accepted: true })
+  assert.equal(calls[1].workspaceAnswers[0].optionRef, `answer-option:${'a'.repeat(40)}`)
+  await assert.rejects(
+    controller.submitMicroAssessmentWorkspace('learning-round:6', { ...valid, answers: [{ ordinal: 1, inputKind: 'essay', value: '不应接受' }] }, request),
+    (error: unknown) => error instanceof HttpException && (error.getResponse() as { code: string }).code === 'invalid_command',
+  )
+})
+
 const request = {
   user: { id: 8, roles: ['student'], activeRole: 'student' },
   headers: {
@@ -100,10 +123,12 @@ test('canonical task round endpoints pass only the stable task ref and never acc
   const goalVersion = 'd'.repeat(64)
   await controller.previewForCanonicalTask('daily-task:44', {}, request)
   await controller.startForCanonicalTask('daily-task:44', { expectedGoalVersion: goalVersion }, request)
-  assert.deepEqual({ ...calls[0], context: undefined }, {
+  const { context: _previewContext, ...previewCall } = calls[0]
+  const { context: _startContext, ...startCall } = calls[1]
+  assert.deepEqual(previewCall, {
     view: 'learning_round_preview', taskRef: 'daily-task:44', actor: { actorId: 'student:8', role: 'student' },
   })
-  assert.deepEqual({ ...calls[1], context: undefined }, {
+  assert.deepEqual(startCall, {
     type: 'start_learning_round', taskRef: 'daily-task:44', expectedGoalVersion: goalVersion,
     actor: { actorId: 'student:8', role: 'student' },
   })

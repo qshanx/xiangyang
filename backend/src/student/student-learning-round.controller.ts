@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
-import { LEARNING_UNIT, LearningCoreError, type LearningUnit } from '../learning-core/public/v1'
+import { LEARNING_UNIT, LearningCoreError, type LearningAnswerWorkspaceAnswer, type LearningUnit } from '../learning-core/public/v1'
 import {
   ChangeLearningRoundDto,
   OptionalPositiveIntegerPipe,
@@ -98,6 +98,18 @@ export class StudentLearningRoundController {
         actor: this.actor(req),
         context: learningCoreHttpContext(req),
         lessonRef: this.requireCanonicalRef(lessonRef, 'lesson'),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  /** The workspace is a safe projection of the persisted round selection; it never exposes question ids or grading data. */
+  @Get('learning-answer-workspaces/micro-assessment/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async readMicroAssessmentWorkspace(@Param('roundRef') roundRef: string, @Req() req: any) {
+    try {
+      return await this.learningUnit.read({
+        view: 'learning_answer_workspace', actor: this.actor(req), context: learningCoreHttpContext(req),
+        locator: { workspaceKind: 'micro_assessment', ownerRef: this.requireCanonicalRef(roundRef, 'learning-round') },
       })
     } catch (error) { throwLearningCoreHttpException(error) }
   }
@@ -245,6 +257,20 @@ export class StudentLearningRoundController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
+  @Post('learning-answer-workspaces/micro-assessment/:roundRef')
+  @Header('Cache-Control', 'private, no-store')
+  async submitMicroAssessmentWorkspace(@Param('roundRef') roundRef: string, @Body() body: unknown, @Req() req: any) {
+    try {
+      const parsed = this.readWorkspaceSubmission(body)
+      await this.learningUnit.execute({
+        type: 'submit_learning_round_micro_assessment', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req),
+        roundRef: this.requireCanonicalRef(roundRef, 'learning-round'), expectedRoundVersion: parsed.expectedRoundVersion,
+        workspaceAnswers: parsed.answers,
+      })
+      return { accepted: true }
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
   @Post('learning-rounds/:roundId/correction')
   @Header('Cache-Control', 'private, no-store')
   async submitCorrection(
@@ -302,6 +328,42 @@ export class StudentLearningRoundController {
       throw new LearningCoreError('forbidden', '仅当前学生身份可访问学习轮次')
     }
     return { actorId: `student:${req.user.id}`, role: 'student' as const }
+  }
+
+  private readWorkspaceSubmission(value: unknown): { expectedRoundVersion: number; answers: LearningAnswerWorkspaceAnswer[] } {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) this.invalidWorkspaceSubmission()
+    const body = value as Record<string, unknown>
+    if (Object.keys(body).length !== 2 || !Object.prototype.hasOwnProperty.call(body, 'expectedRoundVersion') || !Object.prototype.hasOwnProperty.call(body, 'answers')
+      || !Number.isSafeInteger(body.expectedRoundVersion) || (body.expectedRoundVersion as number) < 1 || !Array.isArray(body.answers) || body.answers.length < 1 || body.answers.length > 60) this.invalidWorkspaceSubmission()
+    const answers = body.answers.map(item => this.readWorkspaceAnswer(item))
+    if (new Set(answers.map(answer => answer.ordinal)).size !== answers.length) this.invalidWorkspaceSubmission()
+    return { expectedRoundVersion: body.expectedRoundVersion as number, answers }
+  }
+
+  private readWorkspaceAnswer(value: unknown): LearningAnswerWorkspaceAnswer {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) this.invalidWorkspaceSubmission()
+    const answer = value as Record<string, unknown>
+    if (!Number.isSafeInteger(answer.ordinal) || (answer.ordinal as number) < 1 || (answer.ordinal as number) > 60 || typeof answer.inputKind !== 'string') this.invalidWorkspaceSubmission()
+    if ((answer.inputKind === 'single_choice' || answer.inputKind === 'boolean')
+      && Object.keys(answer).length === 3 && typeof answer.optionRef === 'string' && /^answer-option:[a-f0-9]{40}$/.test(answer.optionRef)) {
+      return { ordinal: answer.ordinal as number, inputKind: answer.inputKind as 'single_choice' | 'boolean', optionRef: answer.optionRef }
+    }
+    if (answer.inputKind === 'multiple_choice' && Object.keys(answer).length === 3 && Array.isArray(answer.optionRefs)
+      && answer.optionRefs.length > 0 && answer.optionRefs.every(ref => typeof ref === 'string' && /^answer-option:[a-f0-9]{40}$/.test(ref))) {
+      return { ordinal: answer.ordinal as number, inputKind: 'multiple_choice', optionRefs: [...answer.optionRefs] as string[] }
+    }
+    if (answer.inputKind === 'fill_blank' && Object.keys(answer).length === 3 && Array.isArray(answer.values) && answer.values.length === 1
+      && answer.values.every(item => item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).length === 2
+        && typeof (item as Record<string, unknown>).blankRef === 'string' && /^answer-blank:[a-f0-9]{40}$/.test((item as Record<string, unknown>).blankRef as string)
+        && typeof (item as Record<string, unknown>).value === 'string' && ((item as Record<string, unknown>).value as string).length <= 20000)) {
+      const item = answer.values[0] as Record<string, unknown>
+      return { ordinal: answer.ordinal as number, inputKind: 'fill_blank', values: [{ blankRef: item.blankRef as string, value: item.value as string }] }
+    }
+    this.invalidWorkspaceSubmission()
+  }
+
+  private invalidWorkspaceSubmission(): never {
+    throw new LearningCoreError('invalid_command', '学习答题工作台提交格式错误')
   }
 
   private assertCanonicalReadShape(query: unknown, req: any, allowedKeys: readonly string[] = []): void {
