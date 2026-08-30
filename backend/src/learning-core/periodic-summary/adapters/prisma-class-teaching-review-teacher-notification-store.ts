@@ -26,10 +26,10 @@ export class PrismaClassTeachingReviewTeacherNotificationStore implements ClassT
     }
   }
 
-  async listUnread(input: { teacherRef: string; after?: ClassTeachingReviewTeacherNotificationCursor; limit: number }): Promise<ClassTeachingReviewTeacherNotification[]> {
+  async listUnread(input: { teacherRef: string; allowedClassRefs: readonly `class:${number}`[]; after?: ClassTeachingReviewTeacherNotificationCursor; limit: number }): Promise<ClassTeachingReviewTeacherNotification[]> {
     const rows = await this.prisma.classTeachingReviewTeacherNotification.findMany({
       where: {
-        teacherRef: input.teacherRef, status: 'unread',
+        teacherRef: input.teacherRef, classRef: { in: input.allowedClassRefs }, status: 'unread',
         ...(input.after ? { OR: [
           { generatedAt: { lt: new Date(input.after.generatedAt) } },
           { generatedAt: new Date(input.after.generatedAt), notificationRef: { lt: input.after.notificationRef } },
@@ -43,9 +43,15 @@ export class PrismaClassTeachingReviewTeacherNotificationStore implements ClassT
     return notifications
   }
 
-  async markRead(input: { teacherRef: string; notificationRef: string; readAt: string }): Promise<string | null> {
+  async countUnread(input: { teacherRef: string; allowedClassRefs: readonly `class:${number}`[] }): Promise<number> {
+    return this.prisma.classTeachingReviewTeacherNotification.count({
+      where: { teacherRef: input.teacherRef, classRef: { in: input.allowedClassRefs }, status: 'unread' },
+    })
+  }
+
+  async markRead(input: { teacherRef: string; allowedClassRefs: readonly `class:${number}`[]; notificationRef: string; readAt: string }): Promise<string | null> {
     const row = await this.prisma.classTeachingReviewTeacherNotification.findFirst({
-      where: { teacherRef: input.teacherRef, notificationRef: input.notificationRef },
+      where: { teacherRef: input.teacherRef, classRef: { in: input.allowedClassRefs }, notificationRef: input.notificationRef },
       select: { notificationRef: true, teacherRef: true, reviewRef: true, classRef: true, type: true, localStart: true, localEnd: true, timezone: true, revision: true, changeKind: true, status: true, generatedAt: true, readAt: true },
     })
     if (!row) return null
@@ -55,12 +61,12 @@ export class PrismaClassTeachingReviewTeacherNotificationStore implements ClassT
     if (!readAt || readAt < notification.generatedAt) throw new Error('class_teaching_review_teacher_notification_read_at_invalid')
     if (notification.status === 'read') return notification.readAt
     const changed = await this.prisma.classTeachingReviewTeacherNotification.updateMany({
-      where: { teacherRef: input.teacherRef, notificationRef: input.notificationRef, status: 'unread', readAt: null },
+      where: { teacherRef: input.teacherRef, classRef: { in: input.allowedClassRefs }, notificationRef: input.notificationRef, status: 'unread', readAt: null },
       data: { status: 'read', readAt: new Date(readAt) },
     })
     if (changed.count === 1) return readAt
     const current = await this.prisma.classTeachingReviewTeacherNotification.findFirst({
-      where: { teacherRef: input.teacherRef, notificationRef: input.notificationRef },
+      where: { teacherRef: input.teacherRef, classRef: { in: input.allowedClassRefs }, notificationRef: input.notificationRef },
       select: { notificationRef: true, teacherRef: true, reviewRef: true, classRef: true, type: true, localStart: true, localEnd: true, timezone: true, revision: true, changeKind: true, status: true, generatedAt: true, readAt: true },
     })
     return current ? this.row(current).readAt : null
