@@ -21,6 +21,7 @@ const recognitionStore = {
     itemCount: 1, totalMaxPointsCenti: 100, totalEarnedPointsCenti: 80, followUpItemCount: 1,
     knowledgePointRefs: ['knowledge-point:1'], evidenceIdempotencyKey: 'reviewed-whole-paper-publication:11111111-1111-1111-1111-111111111111',
   }),
+  finalizePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', evidenceRef: 'learning-evidence:1', state: 'published' as const, replayed: false }),
 }
 
 test('教师只能读取自己的整卷批改草稿', async () => {
@@ -143,6 +144,28 @@ test('发布完成工作项只从可信教师 actor 注入 owner', async () => {
     () => handler.preparePublicationCompletion({ actor: { actorId: 'teacher:2', role: 'teacher' }, attemptRef, receiptRef: '11111111-1111-1111-1111-111111111111' }),
     error => error instanceof LearningCoreError && error.code === 'not_found',
   )
+})
+
+test('publication finalize 固定系统完成者并把 owner 交给私有 Store', async () => {
+  const calls: unknown[] = []
+  const store: ReviewedWholePaperStore = {
+    ...recognitionStore,
+    createAttempt: async () => ({ attempt: aggregate(), replayed: false }),
+    findAttempt: async () => aggregate(), appendRevision: async () => aggregate(),
+    reservePublication: async () => ({ receiptRef: '11111111-1111-1111-1111-111111111111', publicationKey: `whole-paper:${attemptRef}:1`, state: 'pending', replayed: false }),
+    finalizePublication: async input => { calls.push(input); return recognitionStore.finalizePublication() },
+  }
+  const handler = new ReviewedWholePaperHandler(store)
+  await handler.finalizePublication({
+    actor: { actorId: 'teacher:1', role: 'teacher' }, attemptRef,
+    receiptRef: '11111111-1111-1111-1111-111111111111', expectedAttemptVersion: 2,
+    occurredAt: '2026-08-30T09:00:00.000Z', requestId: 'request-1', correlationId: 'correlation-1',
+  })
+  assert.deepEqual(calls, [{
+    attemptRef, receiptRef: '11111111-1111-1111-1111-111111111111', expectedAttemptVersion: 2,
+    privacyOwnerRef: 'teacher:1', finalizedByRef: 'system:reviewed_whole_paper_publication',
+    occurredAt: '2026-08-30T09:00:00.000Z', requestId: 'request-1', correlationId: 'correlation-1',
+  }])
 })
 
 test('创建 attempt 只从教师 actor 注入 owner，并复用上游 server-owned canonical ref', async () => {

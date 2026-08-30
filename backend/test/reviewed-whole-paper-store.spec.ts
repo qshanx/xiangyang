@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { InMemoryReviewedWholePaperStore } from '../src/learning-core/adapters/in-memory/in-memory-reviewed-whole-paper-store'
+import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
 import { createReviewedWholePaperPageBlocks, type ReviewedWholePaperAttemptCreation, type ReviewedWholePaperItemState, type ReviewedWholePaperRevisionState } from '../src/learning-core/implementation/reviewed-whole-paper-state'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
@@ -132,6 +133,44 @@ test('pending publishing receipt 只能生成无原文的私有 evidence work it
     () => owner.preparePublicationCompletion({ attemptRef, receiptRef, privacyOwnerRef: 'teacher:2' }),
     error => error instanceof LearningCoreError && error.code === 'not_found',
   )
+})
+
+test('pending receipt 同事务收口为一条整卷 evidence，重放不重复且锚定 revision 快照', async () => {
+  const first = item()
+  const review = revision(1, [first])
+  const currentExtra = {
+    ...first, itemRef: 'reviewed-whole-paper-item:22222222-2222-2222-2222-222222222222', ordinal: 2,
+    snapshotBinding: { ...first.snapshotBinding!, knowledgePointRef: 'knowledge-point:2' },
+  }
+  const receiptRef = '22222222-2222-2222-2222-222222222222'
+  const blocks = createReviewedWholePaperPageBlocks({ assetContentHash: 'b'.repeat(64), ocrGeneration: 1, pages: [{ pageNumber: 1, text: '已复核' }] })
+  const evidence = new InMemoryLearningEvidence()
+  const owner = new InMemoryReviewedWholePaperStore([{ attempt: {
+    attemptRef, operatorRef: 'teacher:1', privacyOwnerRef: 'teacher:1', learnerRef: 'student:2',
+    classRef: 'class:3', bindingRef: `course-content-binding:${UUID}`, courseRef: 'course:4',
+    assetRef: UUID, assetContentHash: 'b'.repeat(64), state: 'publishing', attemptVersion: 2, activeRevision: 1, ocrGeneration: 1,
+  }, items: [first, currentExtra], revisions: [{ state: review, items: [first] }], pageBlocks: blocks, receipts: [{
+    receiptRef, publicationKey: `whole-paper:${attemptRef}:1`, state: 'pending', replayed: false,
+    idempotencyKey: 'publish-1', commandFingerprint: 'c'.repeat(64), privacyOwnerRef: 'teacher:1',
+  }] }], evidence)
+  const input = {
+    attemptRef, receiptRef, expectedAttemptVersion: 2, privacyOwnerRef: 'teacher:1' as const,
+    finalizedByRef: 'system:reviewed_whole_paper_publication', occurredAt: '2026-08-30T09:00:00.000Z',
+    requestId: 'request-1', correlationId: 'correlation-1',
+  }
+  const finalized = await owner.finalizePublication(input)
+  assert.deepEqual(finalized, { receiptRef, evidenceRef: 'learning-evidence:1', state: 'published', replayed: false })
+  assert.deepEqual(await owner.finalizePublication(input), { ...finalized, replayed: true })
+  const saved = await owner.findAttempt({ attemptRef, privacyOwnerRef: 'teacher:1' })
+  assert.equal(saved?.state, 'confirmed')
+  assert.equal(saved?.attemptVersion, 3)
+  const records = await evidence.query({ learnerRef: 'student:2', behaviorTypes: ['paper_assessment_submitted'] })
+  assert.equal(records.records.length, 1)
+  assert.deepEqual(records.records[0]?.knowledgePointRefs, ['knowledge-point:1'])
+  assert.deepEqual(records.records[0]?.result, {
+    status: 'completed', stateVersion: 3, itemCount: 1,
+    totalMaxPointsCenti: 100, totalEarnedPointsCenti: 80, followUpItemCount: 1,
+  })
 })
 
 test('终态 attempt 禁止追加或保留发布收据', async () => {
