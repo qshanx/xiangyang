@@ -3,6 +3,7 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 
 export type TeacherAssignableScope = {
   bindingRef: string
+  courseRef: string
   courseTitle: string
   lessonTitle: string
   documentTitle: string
@@ -173,7 +174,7 @@ function decodeScope(value: unknown): TeacherAssignableScope {
     return { knowledgePointRef: point.knowledgePointRef as string, displayName: point.displayName as string }
   })
   if (new Set(knowledgePoints.map(point => point.knowledgePointRef)).size !== knowledgePoints.length) throw new Error('teacher_assignable_scope_point_duplicate')
-  return { bindingRef: value.bindingRef as string, courseTitle: value.courseTitle as string, lessonTitle: value.lessonTitle as string, documentTitle: value.documentTitle as string, knowledgePoints }
+  return { bindingRef: value.bindingRef as string, courseRef: value.courseRef as string, courseTitle: value.courseTitle as string, lessonTitle: value.lessonTitle as string, documentTitle: value.documentTitle as string, knowledgePoints }
 }
 
 function decodePublication(value: unknown, classId: number): Publication {

@@ -50,7 +50,7 @@ function decode(value: unknown): WholePaperBatch {
   if (!record(value) || !exact(value, ['batchRef', 'expired', 'items', 'phaseCounts', 'stateVersion', 'total'])
     || !/^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value.batchRef))
     || !positive(value.stateVersion) || !count(value.total) || typeof value.expired !== 'boolean' || !record(value.phaseCounts) || !Array.isArray(value.items)
-    || value.items.length !== value.total || !value.items.every(item) || !phaseCounts(value.phaseCounts, value.total)) throw new Error('teacher_whole_paper_batch_invalid')
+    || value.items.length !== value.total || !value.items.every(candidate => { try { decodeItem(candidate); return true } catch { return false } }) || !phaseCounts(value.phaseCounts, value.total)) throw new Error('teacher_whole_paper_batch_invalid')
   return { batchRef: value.batchRef as string, stateVersion: value.stateVersion as number, total: value.total as number, phaseCounts: value.phaseCounts as Record<Phase, number>, items: value.items.map(decodeItem), expired: value.expired }
 }
 function decodeItem(value: unknown): WholePaperBatchItem {
