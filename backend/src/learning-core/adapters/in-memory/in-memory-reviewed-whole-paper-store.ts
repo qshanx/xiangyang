@@ -10,6 +10,7 @@ import {
   assertReviewedWholePaperPageBlocks,
   decodeReviewedWholePaperAttempt,
   decodeReviewedWholePaperItem,
+  decodeReviewedWholePaperPageBlock,
   decodeReviewedWholePaperPublicationReceipt,
   decodeReviewedWholePaperRevision,
   sameReviewedWholePaperAttemptCreation,

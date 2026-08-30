@@ -1,11 +1,11 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common'
-import { ReviewedWholePaperPublicationRecoveryPump } from '../../implementation/reviewed-whole-paper-publication-recovery-pump'
+import { ReviewedWholePaperPublicationRecoveryPump, type ReviewedWholePaperPublicationRecoveryReport } from '../../implementation/reviewed-whole-paper-publication-recovery-pump'
 
 /** Runtime-only scheduler for the private reviewed whole-paper publication recovery. */
 @Injectable()
 export class ReviewedWholePaperPublicationRecoveryNestPump implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout
-  private running?: Promise<void>
+  private running?: Promise<ReviewedWholePaperPublicationRecoveryReport>
 
   constructor(private readonly recovery: ReviewedWholePaperPublicationRecoveryPump) {}
 
