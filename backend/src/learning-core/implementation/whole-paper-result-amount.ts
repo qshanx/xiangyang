@@ -30,6 +30,16 @@ export class WholePaperResultAmountPolicy {
     }
   }
 
+  sum(values: readonly HundredthPointAmount[]): HundredthPointAmount {
+    if (!Array.isArray(values)) this.invalid()
+    let total = 0n
+    for (const value of values) {
+      total += this.readAmount(value)
+      if (total > MAX_MINOR_UNITS) this.invalid()
+    }
+    return this.amount(total)
+  }
+
   private readAmount(value: HundredthPointAmount): bigint {
     if (!value || value.scale !== 2 || typeof value.minorUnits !== 'string' || !/^(0|[1-9]\d{0,11})$/.test(value.minorUnits)) this.invalid()
     const minorUnits = BigInt(value.minorUnits)
