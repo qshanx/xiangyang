@@ -9,6 +9,7 @@ describe('WholePaperResultAmountPolicy', () => {
     expect(policy.score(policy.amount(5n), policy.amount(8n)).decimal).toBe('0.625000')
     expect(policy.coverage(1, 6)).toEqual({ numeratorCount: 1, denominatorCount: 6, decimal: '0.166667' })
     expect(policy.coverage(0, 0)).toEqual({ numeratorCount: 0, denominatorCount: 0, decimal: null })
+    expect(policy.sum([policy.amount(3n), policy.amount(4n)])).toEqual(policy.amount(7n))
   })
 
   it('fails closed for noncanonical amounts, nonpositive score maxima, impossible ratios, and count drift', () => {
