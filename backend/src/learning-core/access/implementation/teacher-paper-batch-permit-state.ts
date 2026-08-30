@@ -119,10 +119,10 @@ export function consumeTeacherPaperBatchPermit(current: TeacherPaperBatchPermitS
   throw new Error('teacher_paper_batch_permit_consume_conflict')
 }
 
-export function recoveryTeacherPaperBatchPermit(current: TeacherPaperBatchPermitState): Pick<TeacherPaperBatchPermitState, 'permitRef' | 'actorRef' | 'activeRole' | 'classRef' | 'unitRef' | 'teachingScopeRef' | 'learnerRefs' | 'requestFingerprint' | 'businessKey' | 'stateVersion'> {
+export function recoveryTeacherPaperBatchPermit(current: TeacherPaperBatchPermitState): Pick<TeacherPaperBatchPermitState, 'permitRef' | 'actorRef' | 'activeRole' | 'classRef' | 'unitRef' | 'teachingScopeRef' | 'learnerRefs' | 'requestFingerprint' | 'businessKey' | 'stateVersion' | 'expiresAt'> {
   if (current.status !== 'claimed') throw new Error('teacher_paper_batch_permit_recovery_invalid')
-  const { credentialHash: _credentialHash, status: _status, expiresAt: _expiresAt, claimedAt: _claimedAt, consumedAt: _consumedAt, consumedBatchRef: _consumedBatchRef, ...trusted } = current
-  return { ...trusted, learnerRefs: [...trusted.learnerRefs] }
+  const { credentialHash: _credentialHash, status: _status, claimedAt: _claimedAt, consumedAt: _consumedAt, consumedBatchRef: _consumedBatchRef, ...trusted } = current
+  return { ...trusted, learnerRefs: [...trusted.learnerRefs], expiresAt: new Date(trusted.expiresAt.getTime()) }
 }
 
 export function expireTeacherPaperBatchPermit(current: TeacherPaperBatchPermitState, input: { expectedVersion: number, expiredAt: Date }): TeacherPaperBatchPermitState {

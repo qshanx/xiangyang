@@ -20,6 +20,7 @@ import { FocusSessionNestModule } from './focus/focus-session.nest-module'
 import { TutorQualityFeedbackNestModule } from './tutor-quality/tutor-quality-feedback.nest-module'
 import { ReviewedWholePaperNestModule } from './reviewed-whole-paper.nest-module'
 import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-module'
+import { PaperAssessmentBatchIntakeNestModule } from './paper-assessment-batch-intake.nest-module'
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-mo
     TutorQualityFeedbackNestModule,
     ReviewedWholePaperNestModule,
     PaperAssessmentBatchNestModule,
+    PaperAssessmentBatchIntakeNestModule,
   ],
   exports: [
     LearningAccessNestModule,
