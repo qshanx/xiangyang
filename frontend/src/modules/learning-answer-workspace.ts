@@ -23,12 +23,13 @@ export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWor
   const version = record(root.ownerVersion)
   if (!locator || !exact(locator, ['workspaceKind', 'ownerRef']) || locator.workspaceKind !== root.workspaceKind || !['micro_assessment', 'correction', 'variant_practice'].includes(locator.workspaceKind as string) || !ref(locator.ownerRef, 'learning-round')
     || !version || !exact(version, ['kind', 'roundStateVersion']) || version.kind !== 'learning_round' || !positive(version.roundStateVersion)
-    || typeof root.title !== 'string' || !root.title.trim() || !record(root.progress) || !exact(root.progress as Record<string, unknown>, ['current', 'total']) || !positive((root.progress as Record<string, unknown>).current) || !positive((root.progress as Record<string, unknown>).total)
+    || !safeText(root.title, 240) || !record(root.progress) || !exact(root.progress as Record<string, unknown>, ['current', 'total']) || !positive((root.progress as Record<string, unknown>).current) || !positive((root.progress as Record<string, unknown>).total)
     || !record(root.secondaryAction) || !exact(root.secondaryAction as Record<string, unknown>, ['type']) || (root.secondaryAction as Record<string, unknown>).type !== 'return_to_learn'
     || !Array.isArray(root.questions) || root.questions.length < 1 || root.questions.length > 60) throw invalid()
   const questions = root.questions.map((value, index) => decodeQuestion(value, index + 1))
   if (new Set(questions.map(question => question.ordinal)).size !== questions.length
-    || (root.progress as Record<string, unknown>).total !== questions.length) throw invalid()
+    || (root.progress as Record<string, unknown>).total !== questions.length
+    || (root.progress as Record<string, unknown>).current > (root.progress as Record<string, unknown>).total) throw invalid()
   const workspaceKind = locator.workspaceKind as LearningAnswerWorkspace['workspaceKind']
   if ((root.primaryAction as Record<string, unknown>).type !== (workspaceKind === 'micro_assessment' ? 'submit_micro_assessment' : workspaceKind === 'correction' ? 'submit_correction' : 'submit_variant_practice')) throw invalid()
   return { locator: { workspaceKind, ownerRef: locator.ownerRef }, workspaceKind, ownerVersion: version.roundStateVersion as number, questions }
@@ -61,17 +62,17 @@ function decodeQuestion(value: unknown, ordinal: number): LearningAnswerWorkspac
   const question = record(value)
   if (!question || question.ordinal !== ordinal || typeof question.prompt !== 'string' || !question.prompt.trim() || question.required !== true || typeof question.inputKind !== 'string') throw invalid()
   if (question.inputKind === 'fill_blank') {
-    if (!exact(question, ['ordinal', 'inputKind', 'prompt', 'blanks', 'required']) || !Array.isArray(question.blanks) || question.blanks.length !== 1) throw invalid()
+    if (!exact(question, ['ordinal', 'inputKind', 'prompt', 'blanks', 'required']) || !safeText(question.prompt, 4000) || !Array.isArray(question.blanks) || question.blanks.length !== 1) throw invalid()
     const blank = record(question.blanks[0])
-    if (!blank || !exact(blank, ['blankRef', 'label', 'maxLength']) || !opaque(blank.blankRef, 'answer-blank') || typeof blank.label !== 'string' || !positive(blank.maxLength)) throw invalid()
+    if (!blank || !exact(blank, ['blankRef', 'label', 'maxLength']) || !opaque(blank.blankRef, 'answer-blank') || !safeText(blank.label, 120) || !positive(blank.maxLength) || blank.maxLength > 2000) throw invalid()
     return { ordinal, inputKind: 'fill_blank', prompt: question.prompt, blanks: [{ blankRef: blank.blankRef, label: blank.label, maxLength: blank.maxLength as number }] }
   }
   const options = decodeOptions(question.options)
   if (question.inputKind === 'multiple_choice') {
-    if (!exact(question, ['ordinal', 'inputKind', 'prompt', 'options', 'required', 'minSelections', 'maxSelections']) || !positive(question.minSelections) || !positive(question.maxSelections) || (question.minSelections as number) > (question.maxSelections as number) || (question.maxSelections as number) > options.length) throw invalid()
+    if (!exact(question, ['ordinal', 'inputKind', 'prompt', 'options', 'required', 'minSelections', 'maxSelections']) || !safeText(question.prompt, 4000) || !positive(question.minSelections) || !positive(question.maxSelections) || (question.minSelections as number) > (question.maxSelections as number) || (question.maxSelections as number) > options.length) throw invalid()
     return { ordinal, inputKind: 'multiple_choice', prompt: question.prompt, options, minSelections: question.minSelections as number, maxSelections: question.maxSelections as number }
   }
-  if ((question.inputKind !== 'single_choice' && question.inputKind !== 'boolean') || !exact(question, ['ordinal', 'inputKind', 'prompt', 'options', 'required']) || (question.inputKind === 'boolean' && options.length !== 2)) throw invalid()
+  if ((question.inputKind !== 'single_choice' && question.inputKind !== 'boolean') || !exact(question, ['ordinal', 'inputKind', 'prompt', 'options', 'required']) || !safeText(question.prompt, 4000) || (question.inputKind === 'boolean' && options.length !== 2)) throw invalid()
   return { ordinal, inputKind: question.inputKind, prompt: question.prompt, options }
 }
 
@@ -79,7 +80,7 @@ function decodeOptions(value: unknown) {
   if (!Array.isArray(value) || value.length < 2) throw invalid()
   const options = value.map(value => {
     const option = record(value)
-    if (!option || !exact(option, ['optionRef', 'label', 'content']) || !opaque(option.optionRef, 'answer-option') || typeof option.label !== 'string' || typeof option.content !== 'string' || !option.label.trim() || !option.content.trim()) throw invalid()
+    if (!option || !exact(option, ['optionRef', 'label', 'content']) || !opaque(option.optionRef, 'answer-option') || !safeText(option.label, 40) || !safeText(option.content, 1000)) throw invalid()
     return { optionRef: option.optionRef, label: option.label, content: option.content }
   })
   if (new Set(options.map(option => option.optionRef)).size !== options.length) throw invalid()
@@ -90,6 +91,7 @@ function unwrap(value: unknown) { return record(value)?.data ?? value }
 function record(value: unknown): Record<string, unknown> | null { return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null }
 function exact(value: Record<string, unknown>, keys: readonly string[]) { const actual = Object.keys(value).sort(); return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]) }
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }
+function safeText(value: unknown, maxLength: number): value is string { return typeof value === 'string' && value.trim().length > 0 && Array.from(value).length <= maxLength }
 function ref(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value) }
 function opaque(value: unknown, prefix: string): value is string { return typeof value === 'string' && new RegExp(`^${prefix}:[a-f0-9]{40}$`).test(value) }
 function invalid(): never { throw new Error('learning_answer_workspace_invalid_response') }

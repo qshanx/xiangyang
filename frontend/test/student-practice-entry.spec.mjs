@@ -8,6 +8,7 @@ test('学生练习主入口只进入 canonical /student/learn，旧练习路由�
   const layout = source('../src/layout/StudentLayout.vue')
   const dashboard = source('../src/views/student/Dashboard.vue')
   const router = source('../src/router/index.ts')
+  const lessonPractice = source('../src/views/student/LessonPractice.vue')
 
   assert.doesNotMatch(layout, /goTo\('\/student\/practice'\)/)
   assert.match(dashboard, /<router-link to="\/student\/learn" class="hero-btn-ghost">去自主学习<\/router-link>/)
@@ -15,4 +16,10 @@ test('学生练习主入口只进入 canonical /student/learn，旧练习路由�
   assert.match(router, /path: 'learn', name: 'StudentSelfDirectedLearning'/)
   assert.match(router, /path: 'lesson\/:id\/practice', name: 'StudentLessonPractice'/)
   assert.match(router, /path: 'practice', name: 'StudentPractice'/)
+  assert.match(lessonPractice, /workspaceUnavailable/)
+  assert.match(lessonPractice, /learning-answer-workspaces/)
+  assert.doesNotMatch(lessonPractice, /request\.get\('\/student\/lessons\//)
+  assert.doesNotMatch(lessonPractice, /request\.post\('\/student\/practice\/submit'/)
+  assert.doesNotMatch(lessonPractice, /correctAnswer|q-analysis|GrowthFeedback/)
+  assert.doesNotMatch(lessonPractice, /submitted && !safeWorkspace|decode(?:Retest|Reinforcement)/)
 })
