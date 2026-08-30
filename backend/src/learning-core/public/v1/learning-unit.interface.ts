@@ -240,6 +240,9 @@ export type LearningAnswerWorkspaceAnswer =
   | { ordinal: number; inputKind: 'multiple_choice'; optionRefs: string[] }
   | { ordinal: number; inputKind: 'fill_blank'; values: Array<{ blankRef: string; value: string }> }
 
+/** Presentation and every submit boundary use the same Unicode code-point limit. */
+export const LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH = 2000
+
 export type LearningAnswerWorkspacePresentation = {
   schemaVersion: 1
   locator: LearningAnswerWorkspaceLocator

@@ -129,6 +129,43 @@ test('teacher task sources fail closed until Intervention exposes an explicit co
   assert.equal(store.writeCount, 0)
 })
 
+test('answer workspace presents and enforces the 2000-code-point fill-blank limit', async () => {
+  const fixture = createHandler()
+  const select = (fixture.handler as any).dependencies.questions.selectForLearningRound
+  ;(fixture.handler as any).dependencies.questions.selectForLearningRound = async (...args: unknown[]) => {
+    const selection = await select(...args)
+    return {
+      ...selection,
+      items: selection.items.map((item: any, index: number) => index === 0
+        ? { ...item, type: 'fill_blank', options: [] }
+        : { ...item, options: [{ label: 'A', content: '选项 A' }, { label: 'B', content: '选项 B' }] }),
+    }
+  }
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('workspace-fill-preview'), lessonRef: 'lesson:10' })
+  const started = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('workspace-fill-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+  }))
+  const workspace = await fixture.handler.read({
+    view: 'learning_answer_workspace', actor, context: context('workspace-fill-read'),
+    locator: { workspaceKind: 'micro_assessment', ownerRef: started.roundRef },
+  })
+  const first = workspace.questions[0]
+  assert.equal(first.inputKind, 'fill_blank')
+  if (first.inputKind !== 'fill_blank') assert.fail('expected fill_blank workspace question')
+  assert.equal(first.blanks[0].maxLength, 2000)
+  await assert.rejects(
+    () => fixture.handler.prepareMicroAssessment({
+      type: 'submit_learning_round_micro_assessment', actor, context: context('workspace-fill-submit'), roundRef: started.roundRef,
+      expectedRoundVersion: started.roundVersion,
+      workspaceAnswers: workspace.questions.map(question => question.inputKind === 'fill_blank'
+        ? { ordinal: question.ordinal, inputKind: 'fill_blank' as const, values: [{ blankRef: question.blanks[0].blankRef, value: 'x'.repeat(2001) }] }
+        : { ordinal: question.ordinal, inputKind: question.inputKind, optionRef: question.options[0].optionRef }),
+    }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'invalid_command',
+  )
+})
+
 test('an ordinary micro-assessment receipt leaves the narrow retest replay reader for the normal replay path', async () => {
   const fixture = createHandler()
   const actor = { actorId: 'student:1', role: 'student' as const }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decodeLearningAnswerWorkspace, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
+import { decodeLearningAnswerWorkspace, LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
 
 const option = (value) => `answer-option:${value.repeat(40)}`
 const blank = `answer-blank:${'d'.repeat(40)}`
@@ -12,7 +12,7 @@ const response = {
   questions: [
     { ordinal: 1, inputKind: 'single_choice', prompt: '题一', options: [{ optionRef: option('a'), label: 'A', content: '甲' }, { optionRef: option('b'), label: 'B', content: '乙' }], required: true },
     { ordinal: 2, inputKind: 'multiple_choice', prompt: '题二', options: [{ optionRef: option('c'), label: 'A', content: '甲' }, { optionRef: option('d'), label: 'B', content: '乙' }], required: true, minSelections: 1, maxSelections: 2 },
-    { ordinal: 3, inputKind: 'fill_blank', prompt: '题三', blanks: [{ blankRef: blank, label: '答案', maxLength: 200 }], required: true },
+    { ordinal: 3, inputKind: 'fill_blank', prompt: '题三', blanks: [{ blankRef: blank, label: '答案', maxLength: LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH }], required: true },
   ], primaryAction: { type: 'submit_micro_assessment' }, secondaryAction: { type: 'return_to_learn' },
 }
 
@@ -40,4 +40,5 @@ test('答题工作台拒绝未知输入联合，绝不猜测题型', () => {
   assert.throws(() => decodeLearningAnswerWorkspace({ ...response, questions: [{ ...response.questions[0], inputKind: 'essay' }] }))
   assert.throws(() => decodeLearningAnswerWorkspace({ ...response, questions: [{ ...response.questions[0], correctAnswer: 'A' }] }))
   assert.throws(() => decodeLearningAnswerWorkspace({ ...response, questions: [{ ...response.questions[0], prompt: 'x'.repeat(4001) }] }))
+  assert.throws(() => workspaceAnswers(decodeLearningAnswerWorkspace(response), { 1: option('a'), 2: [option('c')], 3: 'x'.repeat(LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH + 1) }))
 })

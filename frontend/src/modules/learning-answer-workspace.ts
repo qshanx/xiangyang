@@ -14,6 +14,8 @@ export type LearningAnswerWorkspaceAnswer =
   | { ordinal: number; inputKind: 'multiple_choice'; optionRefs: string[] }
   | { ordinal: number; inputKind: 'fill_blank'; values: Array<{ blankRef: string; value: string }> }
 
+export const LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH = 2000
+
 export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWorkspace {
   const root = record(unwrap(value))
   if (!root || !exact(root, ['schemaVersion', 'locator', 'workspaceKind', 'workspaceState', 'ownerVersion', 'title', 'progress', 'questions', 'primaryAction', 'secondaryAction'])
@@ -39,7 +41,7 @@ export function workspaceAnswers(workspace: LearningAnswerWorkspace, values: Rea
   return workspace.questions.map(question => {
     const value = values[question.ordinal]
     if (question.inputKind === 'fill_blank') {
-      if (typeof value !== 'string' || !value.trim()) throw invalid()
+      if (typeof value !== 'string' || !value.trim() || Array.from(value).length > question.blanks[0].maxLength) throw invalid()
       return { ordinal: question.ordinal, inputKind: 'fill_blank', values: [{ blankRef: question.blanks[0].blankRef, value }] }
     }
     const refs = Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
@@ -64,7 +66,7 @@ function decodeQuestion(value: unknown, ordinal: number): LearningAnswerWorkspac
   if (question.inputKind === 'fill_blank') {
     if (!exact(question, ['ordinal', 'inputKind', 'prompt', 'blanks', 'required']) || !safeText(question.prompt, 4000) || !Array.isArray(question.blanks) || question.blanks.length !== 1) throw invalid()
     const blank = record(question.blanks[0])
-    if (!blank || !exact(blank, ['blankRef', 'label', 'maxLength']) || !opaque(blank.blankRef, 'answer-blank') || !safeText(blank.label, 120) || !positive(blank.maxLength) || blank.maxLength > 2000) throw invalid()
+    if (!blank || !exact(blank, ['blankRef', 'label', 'maxLength']) || !opaque(blank.blankRef, 'answer-blank') || !safeText(blank.label, 120) || !positive(blank.maxLength) || blank.maxLength > LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH) throw invalid()
     return { ordinal, inputKind: 'fill_blank', prompt: question.prompt, blanks: [{ blankRef: blank.blankRef, label: blank.label, maxLength: blank.maxLength as number }] }
   }
   const options = decodeOptions(question.options)

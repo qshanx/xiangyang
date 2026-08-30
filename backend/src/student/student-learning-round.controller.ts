@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
-import { LEARNING_UNIT, LearningCoreError, type LearningAnswerWorkspaceAnswer, type LearningUnit } from '../learning-core/public/v1'
+import { LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, LEARNING_UNIT, LearningCoreError, type LearningAnswerWorkspaceAnswer, type LearningUnit } from '../learning-core/public/v1'
 import {
   ChangeLearningRoundDto,
   OptionalPositiveIntegerPipe,
@@ -400,7 +400,7 @@ export class StudentLearningRoundController {
     if (answer.inputKind === 'fill_blank' && Object.keys(answer).length === 3 && Array.isArray(answer.values) && answer.values.length === 1
       && answer.values.every(item => item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).length === 2
         && typeof (item as Record<string, unknown>).blankRef === 'string' && /^answer-blank:[a-f0-9]{40}$/.test((item as Record<string, unknown>).blankRef as string)
-        && typeof (item as Record<string, unknown>).value === 'string' && ((item as Record<string, unknown>).value as string).length <= 20000)) {
+        && typeof (item as Record<string, unknown>).value === 'string' && Array.from((item as Record<string, unknown>).value as string).length <= LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH)) {
       const item = answer.values[0] as Record<string, unknown>
       return { ordinal: answer.ordinal as number, inputKind: 'fill_blank', values: [{ blankRef: item.blankRef as string, value: item.value as string }] }
     }
