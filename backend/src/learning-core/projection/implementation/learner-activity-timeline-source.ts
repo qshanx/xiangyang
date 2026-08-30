@@ -97,10 +97,16 @@ export class LearnerActivityTimelineSource {
   async readDetail(input: { learnerRef: `student:${number}`; activityRef: string }) {
     await this.refresh(input.learnerRef)
     const persistent = await this.identityStore().find({ learnerRef: input.learnerRef, activityRef: input.activityRef })
-    const reference = persistent || this.openDetailRef(input.activityRef, input.learnerRef)
-    const result = persistent
-      ? await this.evidence.querySnapshot({ learnerRef: input.learnerRef, evidenceRefs: [persistent.evidenceRef], limit: 1 })
-      : await this.evidence.querySnapshot({ learnerRef: input.learnerRef, idempotencyKey: reference.idempotencyKey, limit: 1 })
+    let reference: { evidenceRef: string; occurredAt: string }
+    let result: Awaited<ReturnType<LearningEvidenceReader['querySnapshot']>>
+    if (persistent) {
+      reference = persistent
+      result = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, evidenceRefs: [persistent.evidenceRef], limit: 1 })
+    } else {
+      const transient = this.openDetailRef(input.activityRef, input.learnerRef)
+      reference = transient
+      result = await this.evidence.querySnapshot({ learnerRef: input.learnerRef, idempotencyKey: transient.idempotencyKey, limit: 1 })
+    }
     if (!Array.isArray(result.records) || result.records.length !== 1) throw new LearningCoreError('not_found', '学习足迹记录不存在')
     if (!this.nonBlank(result.sourceVersion, 2048)) throw new LearningCoreError('dependency_unavailable', '学习足迹事实版本无效')
     try {
