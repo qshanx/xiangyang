@@ -7,7 +7,7 @@ import { requireCanonicalNumericLearningRef } from '../../implementation/require
 
 type Row = { id: number; userId: number; wrongCount: number; correctionStatus: string | null; stateVersion: number | null; errorOccurrenceCount: number | null; lastOccurredAt: Date | null; resolvedAt: Date | null; sourceVersion: string | null; sourceContextRef: string | null; sourceContentVersion: string | null; createdAt: Date; question: { id: number; chapterId: number | null; reviewStatus: string; reviewVersion: number; contentHash: string | null; knowledgePointId: number | null; knowledgePoints: Array<{ knowledgePointId: number }>; title: string; subject: { name: string } | null } }
 const select = { id: true, userId: true, wrongCount: true, correctionStatus: true, stateVersion: true, errorOccurrenceCount: true, lastOccurredAt: true, resolvedAt: true, sourceVersion: true, sourceContextRef: true, sourceContentVersion: true, createdAt: true, question: { select: { id: true, chapterId: true, reviewStatus: true, reviewVersion: true, contentHash: true, knowledgePointId: true, knowledgePoints: { select: { knowledgePointId: true } }, title: true, subject: { select: { name: true } } } } }
-type Tx = { wrongQuestion: { findFirst(args: { where: { id: number; userId: number }; select: typeof select }): Promise<Row | null>; updateMany(args: { where: { id: number; userId: number; stateVersion: number }; data: Record<string, unknown> }): Promise<{ count: number }> }; wrongQuestionLifecycleReceipt: { findUnique(args: { where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: number; idempotencyKey: string } } }): Promise<{ inputHash: string } | null>; create(args: { data: Record<string, unknown> }): Promise<unknown> }; wrongQuestionBookRevision: { upsert(args: { where: { userId: number }; create: Record<string, unknown>; update: Record<string, unknown> }): Promise<unknown> } }
+type Tx = { wrongQuestion: { findFirst(args: { where: { id: number; userId: number }; select: typeof select }): Promise<Row | null>; updateMany(args: { where: { id: number; userId: number; stateVersion: number }; data: Record<string, unknown> }): Promise<{ count: number }> }; wrongQuestionLifecycleReceipt: { findUnique(args: { where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: number; idempotencyKey: string } } }): Promise<{ inputHash: string; reviewRef: string } | null>; create(args: { data: Record<string, unknown> }): Promise<unknown> }; wrongQuestionBookRevision: { upsert(args: { where: { userId: number }; create: Record<string, unknown>; update: Record<string, unknown> }): Promise<unknown> } }
 type Store = Tx & { transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> }
 
 export function createPrismaWrongQuestionLifecycleStore(prisma: PrismaClient): Store {
@@ -24,9 +24,9 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
   constructor(private readonly store: Store) {}
   async read(input: { actorRef: string; wrongQuestionRef: string }) { const row = await this.find(input.actorRef, input.wrongQuestionRef, this.store); this.requireMigrated(row); return this.view(row, input.wrongQuestionRef) }
   async recordOccurrence(input: TrustedWrongQuestionLifecycleResult) { await this.record(input, 'pending', true) }
-  async recordCorrection(input: TrustedWrongQuestionLifecycleResult) { await this.record(input, input.correct ? 'resolved' : 'pending', !input.correct) }
+  async recordCorrection(input: TrustedWrongQuestionLifecycleResult, options?: { replayReceipt: true }) { await this.record(input, input.correct ? 'resolved' : 'pending', !input.correct, options?.replayReceipt === true) }
 
-  private async record(input: TrustedWrongQuestionLifecycleResult, status: 'pending' | 'resolved', increment: boolean) {
+  private async record(input: TrustedWrongQuestionLifecycleResult, status: 'pending' | 'resolved', increment: boolean, replayReceipt = false) {
     this.validateTrusted(input)
     await this.store.transaction(async tx => {
       const row = await this.find(input.learnerRef, input.wrongQuestionRef, tx)
@@ -34,7 +34,10 @@ export class PrismaWrongQuestionLifecycleProcessor implements WrongQuestionLifec
       const inputHash = this.hash({ learnerRef: input.learnerRef, wrongQuestionRef: input.wrongQuestionRef, expectedSourceVersion: input.expectedSourceVersion, expectedStateVersion: input.expectedStateVersion, correct: input.correct, reviewRef: input.reviewRef, idempotencyKey: input.idempotencyKey, occurredAt: input.occurredAt })
       const existing = await tx.wrongQuestionLifecycleReceipt.findUnique({ where: { wrongQuestionId_idempotencyKey: { wrongQuestionId: row.id, idempotencyKey: input.idempotencyKey } } })
       if (existing) {
-        if (existing.inputHash !== inputHash) throw new LearningCoreError('idempotency_conflict', '错题生命周期幂等键冲突')
+        if (existing.inputHash !== inputHash) {
+          if (replayReceipt && existing.reviewRef === input.reviewRef) return
+          throw new LearningCoreError('idempotency_conflict', '错题生命周期幂等键冲突')
+        }
         return
       }
       if (this.sourceVersion(row) !== input.expectedSourceVersion) throw new LearningCoreError('invalid_state', '错题来源已更新，请刷新后重试')

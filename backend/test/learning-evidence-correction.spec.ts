@@ -118,13 +118,13 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
     },
   }
   const evidence = new PrismaLearningEvidenceAdapter(prisma)
-  const lifecycleCalls: any[] = []
+  const lifecycleCalls: Array<{ input: any; options?: { replayReceipt: true } }> = []
   const lifecycle: WrongQuestionLifecycleWriter = {
     read: async () => ({ wrongQuestionRef: 'wrong-question:9', questionRef: 'question:2', contentRefs: ['lesson:41', 'question:2'], knowledgePointRefs: ['knowledge-point:12'], status: 'pending', stateVersion: 1, sourceVersion: 'a'.repeat(64), errorOccurrenceCount: 1, lastOccurredAt: '2026-08-23T10:00:00.000Z', title: '私有', action: 'submit_correction' }),
     recordOccurrence: async () => assert.fail('correction must not record a second occurrence'),
-    recordCorrection: async input => {
+    recordCorrection: async (input, options) => {
       assert.equal(insideTransaction, false)
-      lifecycleCalls.push(input)
+      lifecycleCalls.push({ input, options })
     },
   }
   const processor = new PrismaCorrectionAttemptProcessor(
@@ -186,9 +186,10 @@ test('LearningUnit atomically updates a correction, review and evidence, then re
   assert.equal(wrongQuestion.isMastered, 1)
   assert.equal(reviews.length, 1)
   assert.equal(lifecycleCalls.length, 2)
-  assert.equal(lifecycleCalls[0].correct, true)
-  assert.equal(lifecycleCalls[0].expectedStateVersion, 1)
-  assert.equal(lifecycleCalls[0].idempotencyKey, lifecycleCalls[1].idempotencyKey)
+  assert.equal(lifecycleCalls[0].input.correct, true)
+  assert.equal(lifecycleCalls[0].input.expectedStateVersion, 1)
+  assert.equal(lifecycleCalls[0].input.idempotencyKey, lifecycleCalls[1].input.idempotencyKey)
+  assert.equal(lifecycleCalls[1].options?.replayReceipt, true)
   assert.deepEqual(reviews[0], {
     id: 1,
     wrongQuestionId: 9,
@@ -265,4 +266,27 @@ test('a changed lifecycle question source blocks the correction before Review or
   assert.equal(updates, 0)
   assert.equal(reviews, 0)
   assert.equal(evidenceWrites, 0)
+})
+
+test('a correction receipt replay revalidates its lifecycle source before reading the legacy answer', async () => {
+  let targetReads = 0
+  const lifecycle: WrongQuestionLifecycleWriter = {
+    read: async () => { throw new LearningCoreError('not_found', '错题不存在或无权访问') },
+    recordOccurrence: async () => assert.fail('not reached'),
+    recordCorrection: async () => assert.fail('not reached'),
+  }
+  const processor = new PrismaCorrectionAttemptProcessor(
+    {
+      wrongQuestion: { findFirst: async () => { targetReads += 1; return null } },
+    } as any,
+    { query: async () => ({ records: [{ behaviorType: 'correction_completed' }] }) } as any,
+    () => assert.fail('replay must not open a write transaction before source revalidation'),
+    lifecycle,
+  )
+
+  await assert.rejects(
+    () => processor.submit({ learnerRef: 'student:8', wrongQuestionRef: 'wrong-question:9', answer: 'B', context: { requestId: 'request:replay-fence', correlationId: 'correlation:replay-fence', idempotencyKey: 'replay-fence', occurredAt: '2026-08-30T00:01:00.000Z' } }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'not_found',
+  )
+  assert.equal(targetReads, 0)
 })

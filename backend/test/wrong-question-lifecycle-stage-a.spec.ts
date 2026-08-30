@@ -67,7 +67,7 @@ test('lifecycle receipt rejects a reused idempotency key when its source or stat
   let writes = 0
   const transaction = {
     wrongQuestion: { findFirst: async () => row, updateMany: async () => { writes += 1; return { count: 1 } } },
-    wrongQuestionLifecycleReceipt: { findUnique: async () => ({ inputHash }), create: async () => { writes += 1 } },
+    wrongQuestionLifecycleReceipt: { findUnique: async () => ({ inputHash, reviewRef: original.reviewRef }), create: async () => { writes += 1 } },
     wrongQuestionBookRevision: { upsert: async () => { writes += 1 } },
   }
   const processor = new PrismaWrongQuestionLifecycleProcessor({
@@ -83,5 +83,10 @@ test('lifecycle receipt rejects a reused idempotency key when its source or stat
     () => processor.recordCorrection({ ...original, expectedSourceVersion: 'f'.repeat(64) }),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
   )
+  await assert.rejects(
+    () => processor.recordCorrection({ ...original, expectedStateVersion: 2, reviewRef: 'f'.repeat(64) }, { replayReceipt: true }),
+    (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
+  )
+  await processor.recordCorrection({ ...original, expectedStateVersion: 2 }, { replayReceipt: true })
   assert.equal(writes, 0)
 })
