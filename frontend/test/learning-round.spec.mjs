@@ -45,6 +45,39 @@ test('学习轮次 resource 只接收服务端权威预览和轮次字段', asyn
   assert.deepEqual(calls[1].slice(0, 3), ['preview', 'lesson:21', 'knowledge-point:7'])
 })
 
+test('教师任务和到期复测共用 task source，即使与当前课时目标相同仍交由服务端开始', async () => {
+  const calls = []
+  const resource = createLearningRoundResource({
+    current: async (lessonRef, signal) => {
+      calls.push(['current', lessonRef, signal])
+      return { data: { view: 'learning_round', round } }
+    },
+    preview: async () => ({ data: preview }),
+    previewTask: async (taskRef, signal) => {
+      calls.push(['preview-task', taskRef, signal])
+      return { data: preview }
+    },
+    start: async () => ({ data: round }),
+    startTask: async (input, idempotencyKey, signal) => {
+      calls.push(['start-task', input, idempotencyKey, signal])
+      return { data: round }
+    },
+    pause: async () => ({ data: round }),
+    resume: async () => ({ data: round }),
+  })
+
+  await resource.loadCurrent()
+  await resource.loadTaskPreview('daily-task:41')
+  await resource.startTask({ taskRef: 'daily-task:41', expectedGoalVersion: preview.goalVersion })
+
+  assert.deepEqual(calls.map(call => call[0]), ['current', 'preview-task', 'start-task'])
+  assert.deepEqual(calls[2][1], { taskRef: 'daily-task:41', expectedGoalVersion: preview.goalVersion })
+  assert.equal(typeof calls[2][2], 'string')
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /roundTaskRef\.value && !suggestedGoalCandidate\.value\) return true/)
+  resource.dispose()
+})
+
 test('自主课时从 preview、start、服务端微测提议到微测和阐述完成只消费服务端轮次结果', async () => {
   const assessment = {
     selectionRef: `learning-round-selection:${'a'.repeat(40)}`,

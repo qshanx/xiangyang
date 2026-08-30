@@ -411,6 +411,9 @@ const showRoundPreview = computed(() => {
 const canStartLearningRound = computed(() => {
   const preview = roundState.value.preview
   if (!preview) return false
+  // Task starts must always reach the Intervention-owned source resolver, even
+  // when the resolved lesson/knowledge point matches the current self-lesson round.
+  if (roundTaskRef.value && !suggestedGoalCandidate.value) return true
   const current = roundState.value.round
   return !current || current.target.lessonRef !== preview.target.lessonRef
     || current.target.knowledgePointRef !== preview.target.knowledgePointRef
