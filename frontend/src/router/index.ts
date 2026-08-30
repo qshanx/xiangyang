@@ -61,6 +61,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'lesson/:id', name: 'StudentLesson', component: () => import('@/views/student/LessonView.vue'), meta: { title: '章节学习' } },
       { path: 'lesson/:id/paper-assessment', name: 'StudentPaperAssessmentUpload', component: () => import('@/views/student/PaperAssessmentUpload.vue'), meta: { title: '上传试卷识别' } },
       { path: 'paper-assessments/:attemptId', name: 'StudentPaperAssessmentReview', component: () => import('@/views/student/PaperAssessmentReview.vue'), meta: { title: '核对试卷题目' } },
+      { path: 'answer-workspace/:workspaceKind/:ownerRef', name: 'StudentLearningAnswerWorkspace', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '答题工作台' } },
       { path: 'lesson/:id/practice', name: 'StudentLessonPractice', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '课时练习' } },
       { path: 'ai-teacher', name: 'StudentAiTeacher', component: () => import('@/views/student/AiTeacher.vue'), meta: { title: 'AI 学习教练' } },
       { path: 'ai-teacher-v2', name: 'StudentAiTeacherV2', component: () => import('@/views/student/AiTeacherV2.vue'), meta: { title: 'AI对话新版' } },
