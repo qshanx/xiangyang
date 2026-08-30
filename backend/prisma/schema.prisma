@@ -3306,9 +3306,9 @@ model ReviewedWholePaperOcrPageBlock {
 
   attempt ReviewedWholePaperAttempt @relation(fields: [attemptId, privacyOwnerRef], references: [id, privacyOwnerRef], onDelete: Restrict)
 
-  @@unique([attemptId, ocrGeneration, pageNumber])
-  @@unique([attemptId, ocrGeneration, blockRef])
-  @@index([attemptId, ocrGeneration, pageNumber])
+  @@unique([attemptId, ocrGeneration, pageNumber], map: "reviewed_whole_paper_ocr_page_blocks_attempt_generation_page_key")
+  @@unique([attemptId, ocrGeneration, blockRef], map: "reviewed_whole_paper_ocr_page_blocks_attempt_generation_ref_key")
+  @@index([attemptId, ocrGeneration, pageNumber], map: "reviewed_whole_paper_ocr_page_blocks_attempt_generation_page_idx")
   @@map("reviewed_whole_paper_ocr_page_blocks")
 }
 
