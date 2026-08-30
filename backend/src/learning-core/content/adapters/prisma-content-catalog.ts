@@ -424,12 +424,12 @@ export class PrismaContentCatalog implements ContentCatalog {
   async readSourcePreview(query: LearningSourcePreviewQuery): Promise<LearningSourcePreview> {
     if (!isCanonicalContentRequesterRef(query?.requesterRef)
       || this.readDocumentId(query?.documentRef) === null
-      || this.readChunkId(query?.chunkRef) === null
+      || (query?.chunkRef !== undefined && this.readChunkId(query.chunkRef) === null)
       || !this.isRevisionRef(query?.revisionRef)) {
       throw new LearningCoreError('invalid_command', 'Learning source preview query is invalid')
     }
     const documentId = this.readDocumentId(query.documentRef)!
-    const chunkId = this.readChunkId(query.chunkRef)!
+    const chunkId = query.chunkRef === undefined ? undefined : this.readChunkId(query.chunkRef)!
     const document = await this.readPreviewableDocument(documentId)
     await this.requireSourceAccess(query.requesterRef, document.knowledgeBase.id)
     this.requireRevision(query.revisionRef, document.fileHash)
@@ -437,7 +437,8 @@ export class PrismaContentCatalog implements ContentCatalog {
     let chunk: Awaited<ReturnType<ContentCatalogStore['knowledgeChunk']['findFirst']>>
     try {
       chunk = await this.store.knowledgeChunk.findFirst({
-        where: { id: chunkId, documentId },
+        where: { documentId, ...(chunkId === undefined ? {} : { id: chunkId }) },
+        orderBy: { chunkIndex: 'asc' },
         select: { id: true, documentId: true, content: true, metadata: true },
       })
     } catch {
@@ -445,6 +446,15 @@ export class PrismaContentCatalog implements ContentCatalog {
     }
     if (!chunk) {
       throw new LearningCoreError('not_found', 'Learning source is not available')
+    }
+    if (!Number.isSafeInteger(chunk.id) || chunk.id < 1 || !Number.isSafeInteger(chunk.documentId) || chunk.documentId !== documentId) {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
+    }
+    if (chunkId !== undefined && chunk.id !== chunkId) {
+      throw new LearningCoreError('not_found', 'Learning source is not available')
+    }
+    if (typeof chunk.content !== 'string') {
+      throw new LearningCoreError('dependency_unavailable', 'Learning source preview is unavailable')
     }
     if (!chunk.content.trim()) {
       throw new LearningCoreError('source_preview_unavailable', 'Learning source preview is unavailable')
@@ -463,7 +473,7 @@ export class PrismaContentCatalog implements ContentCatalog {
     const pageEnd = this.readMetadataPage(chunk.metadata, 'pageEnd')
     return {
       documentRef: query.documentRef,
-      chunkRef: query.chunkRef,
+      chunkRef: chunkId === undefined ? `chunk:${chunk.id}` : query.chunkRef!,
       revisionRef: query.revisionRef,
       documentName: this.safeDocumentName(current.fileName),
       fileType: this.safeFileType(current.fileType),

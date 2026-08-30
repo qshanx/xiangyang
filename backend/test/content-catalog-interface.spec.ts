@@ -116,6 +116,43 @@ test('authorized source preview rechecks access and revision, then returns a bou
   }), (error: any) => error instanceof LearningCoreError && error.code === 'source_version_changed')
 })
 
+test('authorized source preview selects the first document chunk when no chunk ref is supplied', async () => {
+  const chunkQueries: any[] = []
+  const catalog = new PrismaContentCatalog({
+    knowledgeDocument: {
+      findUnique: async () => ({
+        id: 382,
+        fileName: '五年级数学下册.pdf',
+        fileType: 'pdf',
+        fileHash: 'a'.repeat(64),
+        qualityStatus: 1,
+        chunkStatus: 2,
+        knowledgeBase: { id: 46, isActive: 1, parseStatus: 2, embeddingStatus: 2, totalChunks: 2 },
+      }),
+    },
+    knowledgeChunk: {
+      findFirst: async (query: unknown) => {
+        chunkQueries.push(query)
+        return { id: 90, documentId: 382, content: '第一段原文', metadata: null }
+      },
+    },
+  } as any, { canAccess: async () => true })
+
+  const preview = await catalog.readSourcePreview({
+    requesterRef: 'student:8',
+    documentRef: 'document:382',
+    revisionRef: `sha256:${'a'.repeat(64)}`,
+  })
+
+  assert.equal(preview.chunkRef, 'chunk:90')
+  assert.equal(preview.content, '第一段原文')
+  assert.deepEqual(chunkQueries, [{
+    where: { documentId: 382 },
+    orderBy: { chunkIndex: 'asc' },
+    select: { id: true, documentId: true, content: true, metadata: true },
+  }])
+})
+
 test('canonical learner material catalogue uses ContentAccess for every ready candidate and exposes no administrative ids', async () => {
   const calls: any[] = []
   const catalog = new PrismaContentCatalog({
