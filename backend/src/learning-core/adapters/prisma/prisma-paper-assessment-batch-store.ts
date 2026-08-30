@@ -1,5 +1,5 @@
 import { LearningCoreError } from '../../public/v1'
-import type { PaperAssessmentBatchStore, PaperAssessmentBatchCreateResult } from '../../implementation/paper-assessment-batch-store'
+import type { PaperAssessmentBatchScope, PaperAssessmentBatchStore, PaperAssessmentBatchCreateResult } from '../../implementation/paper-assessment-batch-store'
 import {
   advancePaperAssessmentBatchItem,
   createPaperAssessmentBatch,
@@ -87,6 +87,22 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
     }
   }
 
+  async findScope({ batchRef, privacyOwnerRef }: Parameters<PaperAssessmentBatchStore['findScope']>[0]): Promise<PaperAssessmentBatchScope | undefined> {
+    try {
+      return await this.prisma.$transaction(async transaction => {
+        const row = await transaction.paperAssessmentBatch.findUnique({
+          where: { batchRef },
+          select: { batchRef: true, privacyOwnerRef: true, classRef: true, unitRef: true, teachingScopeRef: true, stateVersion: true },
+        })
+        if (!row || row.privacyOwnerRef !== privacyOwnerRef) return undefined
+        return this.readScope(row)
+      })
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw this.unavailable(error, '试卷批次授权范围暂时无法读取')
+    }
+  }
+
   async advanceItem(input: Parameters<PaperAssessmentBatchStore['advanceItem']>[0]): Promise<PaperAssessmentBatchState> {
     try {
       return await this.prisma.$transaction(async transaction => {
@@ -168,6 +184,18 @@ export class PrismaPaperAssessmentBatchStore implements PaperAssessmentBatchStor
     } catch (error) {
       throw this.unavailable(error, '试卷批次记录损坏')
     }
+  }
+
+  private readScope(row: BatchRow): PaperAssessmentBatchScope {
+    if (typeof row.batchRef !== 'string' || !/^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.batchRef)
+      || typeof row.privacyOwnerRef !== 'string' || !/^teacher:[1-9]\d*$/.test(row.privacyOwnerRef)
+      || typeof row.classRef !== 'string' || !/^class:[1-9]\d*$/.test(row.classRef)
+      || typeof row.unitRef !== 'string' || !/^lesson:[1-9]\d*$/.test(row.unitRef)
+      || typeof row.teachingScopeRef !== 'string' || !/^course-content-binding:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.teachingScopeRef)
+      || !Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1) {
+      throw new LearningCoreError('dependency_unavailable', '试卷批次授权范围记录损坏')
+    }
+    return row as PaperAssessmentBatchScope
   }
 
   private async lock(transaction: Transaction, batchRef: string) {

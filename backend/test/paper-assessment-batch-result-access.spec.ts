@@ -64,3 +64,17 @@ test('PaperAssessmentBatchResultAccess fails closed when the current class or te
   )
   await assert.rejects(scopeRevoked.authorizeCurrent({ actor, classRef: 'class:8', unitRef: 'lesson:9', teachingScopeRef: scope, learnerRefs: ['student:10'], context }), (error: any) => error?.code === 'access_revoked')
 })
+
+test('PaperAssessmentBatchResultAccess accepts an empty pre-item scope fence without reading the roster', async () => {
+  let learnerReads = 0
+  const access = new PaperAssessmentBatchResultAccess(
+    {
+      listAuthorizedClasses: async () => ({ classes: [{ classRef: 'class:8', displayName: '甲班', learnerCount: 1, accessScope: { role: 'head_teacher', coverage: 'class_summary' } }], auditRef: 'audit:1' }),
+      listAuthorizedLearners: async () => { learnerReads += 1; return { learners: [], auditRef: 'audit:2' } },
+    } as any,
+    { listTeacherAssignableScopes: async () => ({ items: [{ lessonRef: 'lesson:9', bindingRef: scope, bindingVersion: 4 }] }) } as any,
+  )
+  const result = await access.authorizeCurrent({ actor, classRef: 'class:8', unitRef: 'lesson:9', teachingScopeRef: scope, learnerRefs: [], context })
+  assert.deepEqual(result.readableLearnerRefs, [])
+  assert.equal(learnerReads, 0)
+})

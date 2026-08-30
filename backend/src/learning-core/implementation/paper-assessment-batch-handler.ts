@@ -1,5 +1,5 @@
 import { LearningCoreError } from '../public/v1'
-import type { PaperAssessmentBatchStore } from './paper-assessment-batch-store'
+import type { PaperAssessmentBatchScope, PaperAssessmentBatchStore } from './paper-assessment-batch-store'
 import type {
   PaperAssessmentBatchCreation,
   PaperAssessmentBatchState,
@@ -38,6 +38,13 @@ export class PaperAssessmentBatchHandler {
     const batch = await this.store.find({ batchRef, privacyOwnerRef: this.owner(actor) })
     if (!batch) throw new LearningCoreError('not_found', '试卷批次不存在')
     return batch
+  }
+
+  async readScope(actor: TeacherActor, batchRef: string): Promise<PaperAssessmentBatchScope> {
+    this.assertBatchRef(batchRef)
+    const scope = await this.store.findScope({ batchRef, privacyOwnerRef: this.owner(actor) })
+    if (!scope) throw new LearningCoreError('not_found', '试卷批次不存在')
+    return scope
   }
 
   async grantIssued(actor: TeacherActor, input: ItemTarget & { activeGrantRef: string }): Promise<PaperAssessmentBatchState> {
