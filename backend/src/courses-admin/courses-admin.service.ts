@@ -490,8 +490,8 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
         })
       }
 
-      // 删除该课时下旧题目（重新生成时替换）
-      await this.prisma.question.deleteMany({ where: { chapterId } })
+      // 旧生成器只替换自己标记的题，未知遗留题与 QuestionAuthoring 手工题都保留。
+      await this.prisma.question.deleteMany({ where: { chapterId, origin: 'generated', authoringState: null } })
 
       const allQuestions = [...(content.classExercises || []), ...(content.homeworkQuestions || [])]
       for (const q of allQuestions) {
@@ -506,6 +506,7 @@ ${course.defaultKnowledgeBaseId ? '已绑定知识库' : '当前未绑定知识�
             correctAnswer: q.answer || '',
             difficulty: q.difficulty || 1,
             status: 1,
+            origin: 'generated',
             gradeId: course.gradeId,
             subjectId: course.subjectId,
             createdById: userId,
