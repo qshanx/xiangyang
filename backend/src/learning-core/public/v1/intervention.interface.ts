@@ -6,6 +6,8 @@ export type CompleteTaskCommand = {
   actor: ActorContext
   context: CommandContext
   taskRef: string
+  /** Internal owner bridge marker; legacy HTTP never supplies it. */
+  managedCompletion?: 'learning_round' | 'spaced_retest'
 }
 
 export type ParentSupportShortcut = 'start_now' | 'need_help' | 'talk_tonight'

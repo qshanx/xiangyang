@@ -22,6 +22,7 @@ export interface LearningEventOutbox {
 export function parksWithoutSubscriber(eventType: LearningCoreEventType): boolean {
   return eventType === 'periodic-learning-summary.generated.v1'
     || eventType === 'class-teaching-review.generated.v1'
+    || eventType === 'teaching-review-input.changed.v1'
 }
 
 export function learningEventOutboxData(event: LearningCoreEvent) {

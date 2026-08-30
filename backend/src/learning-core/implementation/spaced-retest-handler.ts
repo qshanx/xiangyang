@@ -136,6 +136,7 @@ export class SpacedRetestHandler {
         causationId: cycleContext.causationId,
       },
       taskRef: command.taskRef,
+      managedCompletion: 'spaced_retest',
     })
     this.validateTaskCompletion(command, cycleContext.correlationId, taskCompletion)
 

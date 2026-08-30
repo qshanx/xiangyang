@@ -4,6 +4,7 @@ import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwL
 import { LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, LEARNING_UNIT, LearningCoreError, type LearningAnswerWorkspaceAnswer, type LearningUnit } from '../learning-core/public/v1'
 import {
   ChangeLearningRoundDto,
+  CompleteTeacherTaskLearningRoundDto,
   OptionalPositiveIntegerPipe,
   PositiveIntegerPipe,
   StartLearningRoundDto,
@@ -245,6 +246,23 @@ export class StudentLearningRoundController {
             expectedRoundVersion: body.confirmSwitch.expectedRoundVersion,
           },
         } : {}),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  /** A task-only target carries no forged lesson/KP fields; Intervention owns the completion proof. */
+  @Post('learning-rounds/:roundId/complete-teacher-task')
+  @Header('Cache-Control', 'private, no-store')
+  async completeTeacherTask(
+    @Param('roundId', PositiveIntegerPipe) roundId: number,
+    @Body() body: CompleteTeacherTaskLearningRoundDto,
+    @Req() req: any,
+  ) {
+    try {
+      return await this.learningUnit.execute({
+        type: 'complete_learning_round_teacher_task', actor: this.actor(req),
+        context: requiredLearningCoreCommandHttpContext(req),
+        roundRef: `learning-round:${roundId}`, expectedRoundVersion: body.expectedRoundVersion,
       })
     } catch (error) { throwLearningCoreHttpException(error) }
   }

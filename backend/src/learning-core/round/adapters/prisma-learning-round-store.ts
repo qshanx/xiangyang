@@ -16,9 +16,9 @@ type RoundRow = {
   sourceRevision: string | null
   cycleRef: string | null
   taskEffectReceipt: unknown
-  lessonId: number
-  courseId: number
-  knowledgePointId: number
+  lessonId: number | null
+  courseId: number | null
+  knowledgePointId: number | null
   goalVersion: string
   state: string
   phase: string
@@ -128,8 +128,8 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
             learnerId,
             source: request.source,
             ...(request.taskRef === undefined ? { taskRef: null } : { taskRef: request.taskRef }),
-            lessonId: requireCanonicalNumericLearningRef(request.lessonRef, 'lesson'),
-            knowledgePointId: requireCanonicalNumericLearningRef(request.knowledgePointRef, 'knowledge-point'),
+            ...(request.lessonRef === undefined ? { lessonId: null } : { lessonId: requireCanonicalNumericLearningRef(request.lessonRef, 'lesson') }),
+            ...(request.knowledgePointRef === undefined ? { knowledgePointId: null } : { knowledgePointId: requireCanonicalNumericLearningRef(request.knowledgePointRef, 'knowledge-point') }),
           },
           select: ROUND_SELECT,
         })
@@ -152,12 +152,21 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
           idempotencyKey: row.idempotencyKey,
           fingerprint: row.commandFingerprint,
           roundRef: `learning-round:${row.roundId}`,
-          binding: {
-            lessonRef: snapshot.result.target.lessonRef,
-            courseRef: snapshot.result.target.courseRef,
-            knowledgePointRef: snapshot.result.target.knowledgePointRef,
-            goalVersion: snapshot.result.goalVersion,
-          },
+          binding: snapshot.result.target.kind === 'knowledge_point'
+            ? {
+                kind: 'knowledge_point' as const,
+                lessonRef: snapshot.result.target.lessonRef,
+                courseRef: snapshot.result.target.courseRef,
+                knowledgePointRef: snapshot.result.target.knowledgePointRef,
+                goalVersion: snapshot.result.goalVersion,
+              }
+            : {
+                kind: 'teacher_task' as const,
+                taskRef: snapshot.result.target.taskRef,
+                targetRef: snapshot.result.target.targetRef,
+                publicationRef: snapshot.result.target.publicationRef,
+                goalVersion: snapshot.result.goalVersion,
+              },
           result: snapshot.result,
           ...(snapshot.microOutcome ? { microOutcome: snapshot.microOutcome } : {}),
           ...(snapshot.correctionOutcome ? { correctionOutcome: snapshot.correctionOutcome } : {}),
@@ -175,9 +184,9 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
             sourceRevision: round.sourceRevision ?? null,
             cycleRef: round.cycleRef ?? null,
             taskEffectReceipt: round.taskEffectReceipt ?? null,
-            lessonId: requireCanonicalNumericLearningRef(round.lessonRef, 'lesson'),
-            courseId: requireCanonicalNumericLearningRef(round.courseRef, 'course'),
-            knowledgePointId: requireCanonicalNumericLearningRef(round.knowledgePointRef, 'knowledge-point'),
+            lessonId: round.lessonRef === undefined ? null : requireCanonicalNumericLearningRef(round.lessonRef, 'lesson'),
+            courseId: round.courseRef === undefined ? null : requireCanonicalNumericLearningRef(round.courseRef, 'course'),
+            knowledgePointId: round.knowledgePointRef === undefined ? null : requireCanonicalNumericLearningRef(round.knowledgePointRef, 'knowledge-point'),
             goalVersion: round.goalVersion,
             state: round.state,
             phase: round.phase,
@@ -270,7 +279,14 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       ? undefined
       : this.readLowScoreRecovery(row.lowScoreRecovery)
     const taskEffectReceipt = row.taskEffectReceipt == null ? undefined : this.readTaskEffectReceipt(row.taskEffectReceipt)
-    if ((row.source !== 'spaced_retest_task' && taskEffectReceipt)
+    const hasKnowledgeTarget = row.lessonId !== null || row.courseId !== null || row.knowledgePointId !== null
+    if ((hasKnowledgeTarget && (row.lessonId === null || row.courseId === null || row.knowledgePointId === null))
+      || (!hasKnowledgeTarget && row.source !== 'teacher_task')
+      || (!hasKnowledgeTarget && (!row.taskRef || !row.sourceRevision || row.cycleRef || microAssessment || lowScoreRecovery
+        || pendingMicroAssessment || pendingCorrection || pendingVariantPractice || pendingTeachback
+        || (taskEffectReceipt && (!taskEffectReceipt.targetRef || !taskEffectReceipt.publicationRef || row.state !== 'completed' || row.phase !== 'completed'))
+        || (!taskEffectReceipt && row.state === 'completed')))
+      || (row.source !== 'spaced_retest_task' && row.source !== 'teacher_task' && taskEffectReceipt)
       || (pendingMicroAssessment && row.phase !== 'micro_assessment')
       || (row.phase === 'micro_assessment' && !microAssessment)
       || (row.phase === 'correction' && !lowScoreRecovery)
@@ -290,9 +306,11 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       ...(typeof row.sourceRevision === 'string' ? { sourceRevision: row.sourceRevision } : {}),
       ...(typeof row.cycleRef === 'string' ? { cycleRef: row.cycleRef } : {}),
       ...(taskEffectReceipt ? { taskEffectReceipt } : {}),
-      lessonRef: `lesson:${row.lessonId}`,
-      courseRef: `course:${row.courseId}`,
-      knowledgePointRef: `knowledge-point:${row.knowledgePointId}`,
+      ...(hasKnowledgeTarget ? {
+        lessonRef: `lesson:${row.lessonId!}`,
+        courseRef: `course:${row.courseId!}`,
+        knowledgePointRef: `knowledge-point:${row.knowledgePointId!}`,
+      } : {}),
       goalVersion: row.goalVersion,
       state: row.state as StoredLearningRound['state'],
       phase: row.phase as StoredLearningRound['phase'],
@@ -315,7 +333,15 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       || typeof record.sourceRevision !== 'string' || !/^[a-f0-9]{64}$/.test(record.sourceRevision)) {
       throw new LearningCoreError('dependency_unavailable', '学习轮次任务完成回执无效')
     }
-    return { effectRef: record.effectRef as string, correlationId: record.correlationId as string, sourceRevision: record.sourceRevision as string }
+    if ((record.targetRef === undefined) !== (record.publicationRef === undefined)
+      || (record.targetRef !== undefined && (!isCanonicalNumericLearningRef(record.targetRef, 'teacher-task-target')
+        || !isCanonicalNumericLearningRef(record.publicationRef, 'teacher-task-publication')))) {
+      throw new LearningCoreError('dependency_unavailable', '学习轮次任务完成回执无效')
+    }
+    return {
+      effectRef: record.effectRef as string, correlationId: record.correlationId as string, sourceRevision: record.sourceRevision as string,
+      ...(record.targetRef === undefined ? {} : { targetRef: record.targetRef as string, publicationRef: record.publicationRef as string }),
+    }
   }
 
   private readLowScoreRecovery(value: unknown): NonNullable<StoredLearningRound['lowScoreRecovery']> {
@@ -370,6 +396,24 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
             : phase === 'correction' ? 'submit_correction'
           : phase === 'micro_assessment' ? 'submit_micro_assessment'
             : 'continue_explanation'
+    const common = isCanonicalNumericLearningRef(result.roundRef, 'learning-round')
+      && typeof result.goalVersion === 'string' && /^[a-f0-9]{64}$/.test(result.goalVersion)
+      && Number.isSafeInteger(result.roundVersion) && (result.roundVersion as number) > 0
+      && (state === 'active' || state === 'paused' || state === 'completed')
+      && ['explanation', 'micro_assessment', 'correction', 'variant_practice', 'teachback', 'spaced_retest_reteach', 'completed'].includes(String(phase))
+      && typeof result.correlationId === 'string' && result.correlationId.length > 0
+    if (target?.kind === 'teacher_task') {
+      return common && target.contract === 'goal-contract.v1' && target.source === 'teacher_task'
+        && isCanonicalNumericLearningRef(target.taskRef, 'daily-task')
+        && isCanonicalNumericLearningRef(target.targetRef, 'teacher-task-target')
+        && isCanonicalNumericLearningRef(target.publicationRef, 'teacher-task-publication')
+        && target.completionPolicy === 'student_confirmation'
+        && JSON.stringify(target.completionPath) === JSON.stringify(['explanation', 'student_confirmation'])
+        && !['lessonRef', 'courseRef', 'lessonTitle', 'knowledgePointRef', 'knowledgePointTitle', 'contentRefs'].some(key => key in target)
+        && recoveryAction?.code === 'return_to_tasks'
+        && (primaryAction?.code === (state === 'completed' || phase === 'completed' ? 'view_completed_task' : expectedAction)
+          || (state === 'active' && phase === 'explanation' && primaryAction?.code === 'complete_teacher_task'))
+    }
     return isCanonicalNumericLearningRef(result.roundRef, 'learning-round')
       && typeof result.goalVersion === 'string' && /^[a-f0-9]{64}$/.test(result.goalVersion)
       && Number.isSafeInteger(result.roundVersion) && (result.roundVersion as number) > 0
@@ -377,6 +421,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       && ['explanation', 'micro_assessment', 'correction', 'variant_practice', 'teachback', 'spaced_retest_reteach', 'completed'].includes(String(phase))
       && typeof result.correlationId === 'string' && result.correlationId.length > 0
       && target?.contract === 'goal-contract.v1'
+      && target?.kind === 'knowledge_point'
       && ['self_lesson', 'teacher_task', 'spaced_retest_task'].includes(String(target.source))
       && isCanonicalNumericLearningRef(target.lessonRef, 'lesson')
       && isCanonicalNumericLearningRef(target.courseRef, 'course')
@@ -388,6 +433,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       && new Set(contentRefs).size === contentRefs.length
       && Array.isArray(completionPath)
       && JSON.stringify(completionPath) === JSON.stringify(['explanation', 'micro_assessment', 'teachback', 'spaced_retest'])
+      && !['taskRef', 'publicationRef', 'targetRef', 'completionPolicy'].some(key => key in target)
       && (primaryAction?.code === expectedAction
         || (state === 'active' && phase === 'explanation' && primaryAction?.code === 'pause_learning')
         || (state === 'completed' && phase === 'explanation' && primaryAction?.code === 'resume_learning'))

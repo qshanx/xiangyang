@@ -86,6 +86,29 @@ export type TeacherTaskFollowUpLifecycleEvent = {
   }
 }
 
+/**
+ * Safe, range-addressable task input change for class teaching-review refresh.
+ * The task owner emits it in the same transaction as the state transition;
+ * learner identity, task text, feedback and evidence stay out of the payload.
+ */
+export type TeachingReviewInputChangedEvent = {
+  eventId: string
+  eventType: 'teaching-review-input.changed.v1'
+  aggregateRef: string
+  stateVersion: number
+  correlationId: string
+  causationId?: string
+  occurredAt: string
+  payload: {
+    schemaVersion: 1
+    eventRef: string
+    classRef: string
+    changedAt: string
+    changeKind: 'task_completed'
+    affectedAt: [string]
+  }
+}
+
 /** A generated summary is safe to park until a real consumer is installed. */
 export type PeriodicLearningSummaryGeneratedEvent = {
   eventId: string
@@ -136,6 +159,7 @@ export type LearningCoreEvent =
   | LearningEvidenceRecordedEvent
   | TeacherTaskTargetCompletedEvent
   | TeacherTaskFollowUpLifecycleEvent
+  | TeachingReviewInputChangedEvent
   | PeriodicLearningSummaryGeneratedEvent
   | ClassTeachingReviewGeneratedEvent
 export type LearningCoreEventType = LearningCoreEvent['eventType']

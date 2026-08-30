@@ -3,6 +3,7 @@ import { LearningCoreError } from '../../../public/v1'
 import { readCanonicalNumericLearningRef } from '../../../implementation/canonical-learning-ref'
 import type { InterventionLearningRoundTaskSource } from '../../implementation/task-learning-round-source'
 import type { SpacedRetestQuestionReader } from '../../../implementation/ports'
+import type { TaskCompletionProcessor } from '../../../implementation/intervention-ports'
 
 type TaskRow = {
   id: number
@@ -28,6 +29,12 @@ type EvidenceRow = {
 
 type Store = {
   studyTasksDaily: { findFirst(args: unknown): Promise<TaskRow | null> }
+  teacherTaskTarget: { findFirst(args: unknown): Promise<{
+    targetRef: string
+    publicationId: number
+    knowledgeTargets: Array<{ lessonRef: string; knowledgePointRef: string; bindingVersion: number; contentHash: string }>
+    publication: { classId: number; stateVersion: number; publicationStatus: string | null; cancelledAt: Date | null }
+  } | null> }
   learningEvidenceRecord: { findMany(args: unknown): Promise<EvidenceRow[]> }
 }
 
@@ -36,7 +43,11 @@ type Store = {
  * round goal，不返回任务正文、完成策略或可写状态；状态仍由 Intervention 独占。
  */
 export class PrismaLearningRoundTaskSourceResolver implements InterventionLearningRoundTaskSource {
-  constructor(private readonly store: Store, private readonly retestQuestions?: SpacedRetestQuestionReader) {}
+  constructor(
+    private readonly store: Store,
+    private readonly retestQuestions?: SpacedRetestQuestionReader,
+    private readonly completion?: TaskCompletionProcessor,
+  ) {}
 
   async resolveTaskGoalSource(input: { actorRef: string; taskRef: string; occurredAt: string }) {
     const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
@@ -53,17 +64,46 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
       })
       if (!task) throw new LearningCoreError('not_found', '学习任务不存在')
       if (task.status !== 'pending') throw new LearningCoreError('invalid_state', '当前任务已不允许开始学习')
-      // Teacher tasks remain Intervention-owned until their explicit student
-      // confirmation / learning-closure proof contract exists. A target alone
-      // must never be treated as completion proof for a learning round.
       if (task.sourceType === 'teacher_assignment') {
-        throw new LearningCoreError('invalid_state', '教师任务尚未提供学生确认或学习闭环证明，不能进入学习轮次')
+        return this.teacherTask(input.taskRef, task)
       }
       if (task.sourceType === 'spaced_retest') return this.spacedRetest(input.taskRef, task, input.occurredAt)
       throw new LearningCoreError('invalid_state', '当前任务不是可恢复的学习轮次来源')
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '任务学习来源暂时无法读取')
+    }
+  }
+
+  private async teacherTask(taskRef: string, task: TaskRow) {
+    if (!task.sourceId) throw new LearningCoreError('invalid_state', '教师任务发布关联无效')
+    const target = await this.store.teacherTaskTarget.findFirst({
+      where: { publicationId: task.sourceId, learnerId: task.userId, dailyTaskId: task.id },
+      include: { knowledgeTargets: true, publication: { select: { classId: true, stateVersion: true, publicationStatus: true, cancelledAt: true } } },
+    })
+    if (!target || target.publication.cancelledAt || target.publication.publicationStatus === 'cancelled') {
+      throw new LearningCoreError('invalid_state', '教师任务当前不可开始')
+    }
+    const sourceVersion = this.hash({
+      task: [task.id, task.userId, task.status, task.updatedAt.toISOString(), task.sourceId],
+      target: [target.targetRef, target.publicationId, target.publication.classId, target.publication.stateVersion,
+        target.knowledgeTargets.map(item => [item.lessonRef, item.knowledgePointRef, item.bindingVersion, item.contentHash])],
+    })
+    if (target.knowledgeTargets.length === 0) return {
+      taskRef, sourceKind: 'teacher_task' as const, targetKind: 'teacher_task' as const,
+      targetRef: target.targetRef, publicationRef: `teacher-task-publication:${target.publicationId}`,
+      completionPolicy: 'student_confirmation' as const, sourceVersion,
+    }
+    if (target.knowledgeTargets.length !== 1) throw new LearningCoreError('invalid_state', '教师任务知识点目标不唯一')
+    const knowledge = target.knowledgeTargets[0]
+    if (!this.isRef(knowledge.lessonRef, 'lesson') || !this.isRef(knowledge.knowledgePointRef, 'knowledge-point')) {
+      throw new LearningCoreError('invalid_state', '教师任务知识点目标无效')
+    }
+    return {
+      taskRef, sourceKind: 'teacher_task' as const, targetKind: 'knowledge_point' as const,
+      lessonRef: knowledge.lessonRef, knowledgePointRef: knowledge.knowledgePointRef,
+      targetRef: target.targetRef, publicationRef: `teacher-task-publication:${target.publicationId}`,
+      completionPolicy: 'learning_closure' as const, sourceVersion,
     }
   }
 
@@ -166,6 +206,175 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
       schedule: [scheduled[0].id, scheduled[0].correlationId, scheduled[0].causationId],
       effect: [effect[0].id, effect[0].correlationId, effect[0].causationId, effect[0].idempotencyKey, effect[0].occurredAt.toISOString()],
     }) }
+  }
+
+  async completeTeacherTask(input: {
+    actorRef: string
+    taskRef: string
+    targetRef: string
+    publicationRef: string
+    context: import('../../../public/v1').CommandContext
+  }) {
+    if (!this.completion) throw new LearningCoreError('dependency_unavailable', '教师任务完成服务暂不可用')
+    const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
+    const taskId = readCanonicalNumericLearningRef(input.taskRef, 'daily-task')
+    if (learnerId === null || taskId === null) throw new LearningCoreError('invalid_command', '教师任务确认引用无效')
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    if (!task || task.sourceType !== 'teacher_assignment') throw new LearningCoreError('invalid_state', '教师任务确认目标已变化')
+    const source = await this.teacherTask(input.taskRef, task)
+    if (source.targetKind !== 'teacher_task' || source.targetRef !== input.targetRef || source.publicationRef !== input.publicationRef) {
+      throw new LearningCoreError('invalid_state', '教师任务确认目标已变化')
+    }
+    if (task.status !== 'pending' && task.status !== 'completed') throw new LearningCoreError('invalid_state', '当前任务状态不允许完成')
+    const completed = await this.completion.complete({ learnerRef: input.actorRef, taskRef: input.taskRef, context: input.context, managedCompletion: 'learning_round' })
+    const verified = await this.verifyTeacherTaskCompletion({
+      actorRef: input.actorRef, taskRef: input.taskRef, targetRef: input.targetRef,
+      publicationRef: input.publicationRef, effectRef: completed.evidenceRefs[0]!, correlationId: completed.correlationId,
+    })
+    return { effectRef: completed.evidenceRefs[0]!, correlationId: completed.correlationId, afterSourceRevision: verified.afterSourceRevision }
+  }
+
+  async verifyTeacherTaskCompletion(input: {
+    actorRef: string
+    taskRef: string
+    targetRef: string
+    publicationRef: string
+    effectRef: string
+    correlationId: string
+  }) {
+    const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
+    const taskId = readCanonicalNumericLearningRef(input.taskRef, 'daily-task')
+    const effectId = readCanonicalNumericLearningRef(input.effectRef, 'learning-evidence')
+    if (learnerId === null || taskId === null || effectId === null || !this.isRef(input.targetRef, 'teacher-task-target')
+      || !this.isRef(input.publicationRef, 'teacher-task-publication') || !this.isText(input.correlationId)) {
+      throw new LearningCoreError('invalid_command', '教师任务完成回执引用无效')
+    }
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    if (!task || task.sourceType !== 'teacher_assignment' || task.status !== 'completed' || !task.sourceId) {
+      throw new LearningCoreError('invalid_state', '教师任务完成后态无效')
+    }
+    const target = await this.teacherTask(input.taskRef, task)
+    if (target.targetKind !== 'teacher_task' || target.targetRef !== input.targetRef || target.publicationRef !== input.publicationRef) {
+      throw new LearningCoreError('invalid_state', '教师任务完成目标不匹配')
+    }
+    const records = await this.store.learningEvidenceRecord.findMany({
+      where: { id: effectId, behaviorType: 'task_completed', sourceRef: input.taskRef },
+      select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true },
+    })
+    if (records.length !== 1 || records[0].correlationId !== input.correlationId) {
+      throw new LearningCoreError('invalid_state', '教师任务完成证据无效')
+    }
+    return { afterSourceRevision: target.sourceVersion }
+  }
+
+  async recoverTeacherTaskConfirmation(input: { actorRef: string; taskRef: string; idempotencyKey: string }) {
+    const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
+    const taskId = readCanonicalNumericLearningRef(input.taskRef, 'daily-task')
+    if (learnerId === null || taskId === null || !this.isText(input.idempotencyKey)) {
+      throw new LearningCoreError('invalid_command', '教师任务恢复引用无效')
+    }
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    if (!task || task.sourceType !== 'teacher_assignment') return undefined
+    if (task.status === 'pending') return undefined
+    if (task.status !== 'completed') throw new LearningCoreError('invalid_state', '教师任务完成后态无效')
+    const target = await this.teacherTask(input.taskRef, task)
+    if (target.targetKind !== 'teacher_task') return undefined
+    const records = await this.store.learningEvidenceRecord.findMany({
+      where: { behaviorType: 'task_completed', sourceRef: input.taskRef, idempotencyKey: input.idempotencyKey },
+      select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true },
+    })
+    if (records.length !== 1 || records[0].behaviorType !== 'task_completed' || records[0].sourceRef !== input.taskRef
+      || records[0].idempotencyKey !== input.idempotencyKey || !this.isText(records[0].correlationId)) {
+      throw new LearningCoreError('invalid_state', '教师任务恢复回执无效')
+    }
+    return {
+      effectRef: `learning-evidence:${records[0].id}`, correlationId: records[0].correlationId,
+      afterSourceRevision: target.sourceVersion, targetRef: target.targetRef, publicationRef: target.publicationRef,
+    }
+  }
+
+  async completeTeacherTaskLearningClosure(input: {
+    actorRef: string
+    taskRef: string
+    roundRef: string
+    lessonRef: string
+    knowledgePointRef: string
+    teachbackEvidenceRefs: string[]
+    context: import('../../../public/v1').CommandContext
+  }) {
+    if (!this.completion) throw new LearningCoreError('dependency_unavailable', '教师任务完成服务暂不可用')
+    const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
+    const taskId = readCanonicalNumericLearningRef(input.taskRef, 'daily-task')
+    const teachbackIds = input.teachbackEvidenceRefs.map(ref => readCanonicalNumericLearningRef(ref, 'learning-evidence'))
+    if (learnerId === null || taskId === null || !this.isRef(input.roundRef, 'learning-round')
+      || !this.isRef(input.lessonRef, 'lesson') || !this.isRef(input.knowledgePointRef, 'knowledge-point')
+      || teachbackIds.length !== 1 || teachbackIds[0] === null) {
+      throw new LearningCoreError('invalid_command', '教师任务学习闭环引用无效')
+    }
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    if (!task || task.sourceType !== 'teacher_assignment') throw new LearningCoreError('invalid_state', '教师任务学习闭环目标已变化')
+    const source = await this.teacherTask(input.taskRef, task)
+    if (source.targetKind !== 'knowledge_point' || source.lessonRef !== input.lessonRef || source.knowledgePointRef !== input.knowledgePointRef) {
+      throw new LearningCoreError('invalid_state', '教师任务学习闭环目标已变化')
+    }
+    const records = await this.store.learningEvidenceRecord.findMany({
+      where: { id: teachbackIds[0] },
+      select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true },
+    })
+    const teachback = records.find(row => row.id === teachbackIds[0] && row.behaviorType === 'teachback_submitted')
+    const microId = teachback && readCanonicalNumericLearningRef(teachback.causationId, 'learning-evidence')
+    const microRows = microId === null || microId === undefined ? [] : await this.store.learningEvidenceRecord.findMany({
+      where: { id: microId, behaviorType: 'practice_submitted' },
+      select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true },
+    })
+    const micro = microRows[0]
+    if (!micro || !teachback || micro.sourceRef !== input.roundRef || teachback.sourceRef !== `teachback:${input.roundRef}`
+      || teachback.causationId !== `learning-evidence:${micro.id}` || teachback.correlationId !== micro.correlationId
+      || !this.isPerfect(micro.result) || !this.isPerfect(teachback.result)
+      || !micro.contentRefs.includes(input.lessonRef) || !teachback.contentRefs.includes(input.lessonRef)
+      || !this.sameRefs(micro.knowledgePointRefs, [input.knowledgePointRef]) || !this.sameRefs(teachback.knowledgePointRefs, [input.knowledgePointRef])) {
+      throw new LearningCoreError('invalid_state', '教师任务学习闭环因果证据无效')
+    }
+    const context = { ...input.context, idempotencyKey: `teacher-task-learning-closure:${input.context.idempotencyKey}`, correlationId: teachback.correlationId, causationId: `learning-evidence:${teachback.id}` }
+    const completed = await this.completion.complete({
+      learnerRef: input.actorRef, taskRef: input.taskRef, context, managedCompletion: 'learning_round',
+      completionProof: { kind: 'learning_closure', roundRef: input.roundRef, microEvidenceRef: `learning-evidence:${micro.id}`, teachbackEvidenceRef: input.teachbackEvidenceRefs[0] },
+    })
+    const completedTask = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    if (!completedTask || completedTask.status !== 'completed') throw new LearningCoreError('invalid_state', '教师任务完成后态无效')
+    const after = await this.teacherTask(input.taskRef, completedTask)
+    return { effectRef: completed.evidenceRefs[0]!, correlationId: completed.correlationId, afterSourceRevision: after.sourceVersion }
+  }
+
+  async verifyTeacherTaskLearningClosure(input: {
+    actorRef: string; taskRef: string; roundRef: string; lessonRef: string; knowledgePointRef: string
+    effectRef: string; targetRef: string; publicationRef: string
+  }) {
+    const learnerId = readCanonicalNumericLearningRef(input.actorRef, 'student')
+    const taskId = readCanonicalNumericLearningRef(input.taskRef, 'daily-task')
+    const effectId = readCanonicalNumericLearningRef(input.effectRef, 'learning-evidence')
+    if (learnerId === null || taskId === null || effectId === null || !this.isRef(input.roundRef, 'learning-round')
+      || !this.isRef(input.lessonRef, 'lesson') || !this.isRef(input.knowledgePointRef, 'knowledge-point')) throw new LearningCoreError('invalid_command', '教师任务学习闭环回执无效')
+    const task = await this.store.studyTasksDaily.findFirst({ where: { id: taskId, userId: learnerId }, select: { id: true, userId: true, sourceType: true, sourceId: true, status: true, updatedAt: true } })
+    if (!task || task.sourceType !== 'teacher_assignment' || task.status !== 'completed') throw new LearningCoreError('invalid_state', '教师任务完成后态无效')
+    const target = await this.teacherTask(input.taskRef, task)
+    if (target.targetKind !== 'knowledge_point' || target.targetRef !== input.targetRef || target.publicationRef !== input.publicationRef
+      || target.lessonRef !== input.lessonRef || target.knowledgePointRef !== input.knowledgePointRef) throw new LearningCoreError('invalid_state', '教师任务学习闭环目标不匹配')
+    const rows = await this.store.learningEvidenceRecord.findMany({ where: { id: effectId, behaviorType: 'task_completed', sourceRef: input.taskRef }, select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true } })
+    const result = rows.length === 1 && rows[0].result && typeof rows[0].result === 'object' ? rows[0].result as Record<string, unknown> : undefined
+    const proof = result?.completionProof && typeof result.completionProof === 'object' ? result.completionProof as Record<string, unknown> : undefined
+    const microId = proof && readCanonicalNumericLearningRef(proof.microEvidenceRef, 'learning-evidence')
+    const teachbackId = proof && readCanonicalNumericLearningRef(proof.teachbackEvidenceRef, 'learning-evidence')
+    if (!proof || proof.kind !== 'learning_closure' || proof.roundRef !== input.roundRef || microId === null || teachbackId === null) throw new LearningCoreError('invalid_state', '教师任务学习闭环完成证据无效')
+    const causal = await this.store.learningEvidenceRecord.findMany({ where: { id: { in: [microId, teachbackId] } }, select: { id: true, behaviorType: true, sourceRef: true, contentRefs: true, knowledgePointRefs: true, result: true, occurredAt: true, idempotencyKey: true, correlationId: true, causationId: true } })
+    const micro = causal.find(row => row.id === microId && row.behaviorType === 'practice_submitted')
+    const teachback = causal.find(row => row.id === teachbackId && row.behaviorType === 'teachback_submitted')
+    if (!micro || !teachback || micro.sourceRef !== input.roundRef || teachback.sourceRef !== `teachback:${input.roundRef}`
+      || teachback.causationId !== `learning-evidence:${micro.id}` || teachback.correlationId !== micro.correlationId
+      || !this.isPerfect(micro.result) || !this.isPerfect(teachback.result)
+      || !micro.contentRefs.includes(input.lessonRef) || !teachback.contentRefs.includes(input.lessonRef)
+      || !this.sameRefs(micro.knowledgePointRefs, [input.knowledgePointRef]) || !this.sameRefs(teachback.knowledgePointRefs, [input.knowledgePointRef])) throw new LearningCoreError('invalid_state', '教师任务学习闭环因果证据无效')
+    return { afterSourceRevision: target.sourceVersion }
   }
 
   private window(result: unknown): { earliestAt: string; latestAt: string } | null {

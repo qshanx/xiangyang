@@ -22,6 +22,7 @@ type DailyTask = {
 
 type TeacherTaskPublicationRow = {
   id: number
+  classId: number
   correlationId: string
   contentScope: unknown
   guidance: unknown
@@ -63,7 +64,7 @@ type TaskTransaction = {
   teacherTaskPublication: {
     findUnique(args: {
       where: { id: number }
-      select: { id: true; correlationId: true; contentScope: true; guidance: true }
+      select: { id: true; classId: true; correlationId: true; contentScope: true; guidance: true }
     }): Promise<TeacherTaskPublicationRow | null>
   }
   teacherTaskTarget?: {
@@ -123,6 +124,12 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
 
   async complete(request: TaskCompletionRequest): Promise<TaskCompletionResult> {
     const inputHash = this.inputHash(request)
+    // This read runs before idempotency replay too: the legacy route may not
+    // reveal or replay a managed task completion merely by reusing its key.
+    const preflight = await this.loadTask(this.store, request)
+    if ((preflight.sourceType === 'teacher_assignment' || preflight.sourceType === 'spaced_retest') && !request.managedCompletion) {
+      throw new LearningCoreError('forbidden', '受管理任务必须通过学习轮次完成')
+    }
     const existing = await this.findByIdempotencyKey(this.evidence, request)
     if (existing) return this.replay(request, inputHash, existing)
 
@@ -130,6 +137,9 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
       return await this.store.$transaction(async (transaction, rawTransaction) => {
         const transactionEvidence = this.bindEvidenceTransaction(rawTransaction)
         const task = await this.loadTask(transaction, request)
+        if ((task.sourceType === 'teacher_assignment' || task.sourceType === 'spaced_retest') && !request.managedCompletion) {
+          throw new LearningCoreError('forbidden', '受管理任务必须通过学习轮次完成')
+        }
         const teacherPublication = await this.readTeacherPublication(transaction, task)
         const retestSchedule = await this.assertRetestCompletionAuthority(
           transactionEvidence,
@@ -168,6 +178,12 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
             teacherPublication?.correlationId || request.context.correlationId,
             completedAt,
           )
+          await this.appendTeachingReviewInputChanged(
+            transaction,
+            teacherTaskTarget,
+            teacherPublication,
+            completedAt,
+          )
           return this.replay(request, inputHash, sourceRecord)
         }
 
@@ -189,6 +205,7 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
             status: 'completed',
             stateVersion: 1,
             taskType,
+            ...(request.completionProof ? { completionProof: request.completionProof } : {}),
           },
           evidence: {
             refs: contentRefs.slice(1),
@@ -210,6 +227,12 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
           transaction,
           teacherTaskTarget,
           teacherPublication?.correlationId || request.context.correlationId,
+          completedAt,
+        )
+        await this.appendTeachingReviewInputChanged(
+          transaction,
+          teacherTaskTarget,
+          teacherPublication,
           completedAt,
         )
         if (receipt.results[0].status === 'duplicate') {
@@ -254,12 +277,12 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
     }
     const publication = await transaction.teacherTaskPublication.findUnique({
       where: { id: task.sourceId },
-      select: { id: true, correlationId: true, contentScope: true, guidance: true },
+      select: { id: true, classId: true, correlationId: true, contentScope: true, guidance: true },
     })
     if (!publication) {
       throw new LearningCoreError('invalid_state', '教师任务发布批次不存在')
     }
-    return readTeacherTaskPublicationContext(publication)
+    return { ...readTeacherTaskPublicationContext(publication), id: publication.id, classId: publication.classId }
   }
 
   private async readTeacherTaskTarget(transaction: TaskTransaction, task: DailyTask) {
@@ -301,6 +324,37 @@ export class PrismaTaskCompletionProcessor implements TaskCompletionProcessor {
             resolutionRef: item.resolutionRef,
             contentHash: item.contentHash,
           })),
+        },
+      }],
+      skipDuplicates: true,
+    })
+  }
+
+  private async appendTeachingReviewInputChanged(
+    transaction: TaskTransaction,
+    target: TeacherTaskTargetRow | null | undefined,
+    publication: { id: number; classId: number; correlationId: string } | undefined,
+    completedAt: Date,
+  ) {
+    if (!target || !publication || !Number.isSafeInteger(publication.classId) || publication.classId < 1) return
+    const eventId = `teaching-review-input.changed.v1:${target.targetRef}:task_completed:1`
+    const changedAt = completedAt.toISOString()
+    await transaction.learningEventOutbox.createMany({
+      data: [{
+        eventId,
+        eventType: 'teaching-review-input.changed.v1',
+        aggregateRef: target.targetRef,
+        stateVersion: 1,
+        correlationId: publication.correlationId,
+        causationId: `teacher-task-publication:${publication.id}`,
+        occurredAt: completedAt,
+        payload: {
+          schemaVersion: 1,
+          eventRef: eventId,
+          classRef: `class:${publication.classId}`,
+          changedAt,
+          changeKind: 'task_completed',
+          affectedAt: [changedAt],
         },
       }],
       skipDuplicates: true,

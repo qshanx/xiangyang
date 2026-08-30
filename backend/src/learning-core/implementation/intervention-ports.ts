@@ -34,6 +34,9 @@ export type TaskCompletionRequest = {
   learnerRef: string
   taskRef: string
   context: CommandContext
+  /** Only trusted owner bridges may complete managed teacher/retest tasks. */
+  managedCompletion?: 'learning_round' | 'spaced_retest'
+  completionProof?: { kind: 'learning_closure'; roundRef: string; microEvidenceRef: string; teachbackEvidenceRef: string }
 }
 
 export type TaskCompletionResult = {

@@ -115,6 +115,9 @@ const unavailableFollowUpEvaluation = {
     useFactory: (prisma: PrismaClient, evidence: PrismaLearningEvidenceAdapter) => new PrismaLearningRoundTaskSourceResolver(
       prisma as any,
       new SpacedRetestQuestionHandler(evidence, createPrismaSpacedRetestQuestionSource(prisma)),
+      new PrismaTaskCompletionProcessor(
+        createPrismaTaskCompletionStore(prisma), evidence, transaction => evidence.inTransaction(transaction),
+      ),
     ),
     inject: ['PRISMA', LEARNING_EVIDENCE],
   }, {

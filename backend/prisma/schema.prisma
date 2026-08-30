@@ -2533,9 +2533,9 @@ model LearningRound {
   sourceRevision      String?  @map("source_revision") @db.VarChar(64)
   cycleRef            String?  @map("cycle_ref") @db.VarChar(80)
   taskEffectReceipt   Json?    @map("task_effect_receipt")
-  lessonId            Int      @map("lesson_id")
-  courseId            Int      @map("course_id")
-  knowledgePointId    Int      @map("knowledge_point_id")
+  lessonId            Int?     @map("lesson_id")
+  courseId            Int?     @map("course_id")
+  knowledgePointId    Int?     @map("knowledge_point_id")
   goalVersion         String   @map("goal_version") @db.VarChar(64)
   state               String   @db.VarChar(20) // active / paused / completed
   phase               String   @db.VarChar(30) // explanation / micro_assessment / correction / variant_practice / teachback / completed
