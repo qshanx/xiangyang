@@ -88,6 +88,9 @@ export class RolesService {
     if (existingPerms.length !== uniqueIds.length) {
       throw new BadRequestException('部分权限ID不存在')
     }
+    if (existingPerms.some(permission => permission.code === 'tutor_feedback:review') && role.name !== 'admin_quality_reviewer') {
+      throw new BadRequestException('AI 回答质量复核权限只能分配给质量审核员角色')
+    }
 
     // 事务：清除旧权限 + 分配新权限
     await this.prisma.$transaction(async (tx) => {

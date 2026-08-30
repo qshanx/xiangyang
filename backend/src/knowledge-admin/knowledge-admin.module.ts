@@ -19,9 +19,10 @@ import { OutlineService } from '../outline/outline.service'
 import { DocumentParserService } from '../document-parser/document-parser.service'
 import { OcrService } from '../ocr/ocr.service'
 import { DocumentVersionWriteCutover } from './document-version-write-cutover.service'
+import { LearningCoreNestModule } from '../learning-core/learning-core.nest-module'
 
 @Module({
-  imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule],
+  imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule, LearningCoreNestModule],
   controllers: [KnowledgeAdminController],
   providers: [
     KnowledgeAdminService,

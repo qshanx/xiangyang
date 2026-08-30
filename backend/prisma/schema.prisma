@@ -81,6 +81,8 @@ model User {
   chatMessageFeedbacksV2 ChatMessageFeedbackV2[]
   tutorAnswerIdentities TutorAnswerIdentity[] @relation("TutorAnswerIdentityLearner")
   tutorResponseFeedbacks TutorResponseFeedback[] @relation("TutorResponseFeedbackLearner")
+  reviewedTutorResponseFeedbacks TutorResponseFeedback[] @relation("TutorResponseFeedbackReviewer")
+  tutorResponseFeedbackReviewReceipts TutorResponseFeedbackReviewReceipt[] @relation("TutorResponseFeedbackReceiptReviewer")
 
   // 学习体系
   studyRecords         StudyRecord[]
@@ -1658,14 +1660,19 @@ model TutorResponseFeedback {
   reviewStatus           String    @map("review_status") @db.VarChar(20)
   stateVersion           Int       @default(1) @map("state_version")
   currentRevisionVersion Int       @default(1) @map("current_revision_version")
+  reviewedById           Int?      @map("reviewed_by_id")
+  reviewDecision         String?   @map("review_decision") @db.VarChar(20)
+  reviewedAt             DateTime? @map("reviewed_at")
   v2CompatibilityId      Int?      @unique @map("v2_compatibility_id")
   createdAt              DateTime  @default(now()) @map("created_at")
   updatedAt              DateTime  @updatedAt @map("updated_at")
 
   answerIdentity  TutorAnswerIdentity         @relation(fields: [answerIdentityId, learnerId], references: [id, learnerId], onDelete: Restrict)
   learner         User                        @relation("TutorResponseFeedbackLearner", fields: [learnerId], references: [id], onDelete: Restrict)
+  reviewedBy      User?                       @relation("TutorResponseFeedbackReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
   revisions       TutorResponseFeedbackRevision[] @relation("TutorResponseFeedbackRevisions")
   currentRevision TutorResponseFeedbackRevision   @relation("TutorResponseFeedbackCurrentRevision", fields: [id, currentRevisionVersion], references: [feedbackId, version], onDelete: NoAction)
+  reviewReceipt   TutorResponseFeedbackReviewReceipt?
 
   @@unique([id, currentRevisionVersion])
   @@unique([answerIdentityId, learnerId])
@@ -1700,6 +1707,28 @@ model TutorResponseFeedbackRevision {
 
   @@unique([feedbackId, version])
   @@map("tutor_response_feedback_revisions")
+}
+
+/// One completed review command per feedback. The actor-scoped unique key makes
+/// successful retries replayable and rejects payload changes under the same key.
+model TutorResponseFeedbackReviewReceipt {
+  id                 Int      @id @default(autoincrement())
+  reviewerId         Int      @map("reviewer_id")
+  feedbackId         Int      @unique @map("feedback_id")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(100)
+  requestFingerprint String   @map("request_fingerprint") @db.Char(64)
+  revisionPublicId   String   @map("revision_public_id") @db.Uuid
+  decision           String   @db.VarChar(20)
+  reviewStatus       String   @map("review_status") @db.VarChar(20)
+  stateVersion       Int      @map("state_version")
+  reviewedAt         DateTime @map("reviewed_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  reviewer User                  @relation("TutorResponseFeedbackReceiptReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  feedback TutorResponseFeedback @relation(fields: [feedbackId], references: [id], onDelete: Restrict)
+
+  @@unique([reviewerId, idempotencyKey])
+  @@map("tutor_response_feedback_review_receipts")
 }
 
 // ═════════════════════════════════════════════════════════════════════

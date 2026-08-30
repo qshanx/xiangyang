@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import type { TutorQualityFeedbackStore } from '../implementation/tutor-quality-feedback-handler'
-import type { TutorQualityFeedbackOutcome } from '../public/v1/tutor-quality-feedback.interface'
+import type { PendingTutorQualityFeedback, TutorQualityFeedbackOutcome, TutorQualityFeedbackReviewOutcome } from '../public/v1/tutor-quality-feedback.interface'
 import { createTutorQualityFeedbackSanitizedPayload } from '../implementation/tutor-quality-feedback-sanitized-payload'
 
 type FeedbackRow = {
@@ -43,9 +43,18 @@ type TutorQualityPrismaStore = {
   chatMessageFeedbackV2: { upsert(args: unknown): Promise<FeedbackRow> }
   tutorResponseFeedback: {
     findUnique(args: unknown): Promise<null | CanonicalFeedbackRow>
+    findFirst(args: unknown): Promise<null | CanonicalReviewRow>
     create(args: unknown): Promise<CanonicalFeedbackRow>
+    findMany(args: unknown): Promise<CanonicalReviewRow[]>
+    updateMany(args: unknown): Promise<{ count: number }>
   }
-  tutorResponseFeedbackRevision: { create(args: unknown): Promise<unknown> }
+  tutorResponseFeedbackReviewReceipt: {
+    findUnique(args: unknown): Promise<null | ReviewReceipt>
+    create(args: unknown): Promise<ReviewReceipt>
+  }
+  tutorResponseFeedbackRevision: { create(args: unknown): Promise<unknown>; findFirst(args: unknown): Promise<null | { publicId: string }> }
+  user: { findUnique(args: unknown): Promise<null | { id: number; status: number; roles: Array<{ role: { name: string; permissions: Array<{ permission: { code: string } }> } }> }> }
+  auditLog: { create(args: unknown): Promise<unknown> }
 }
 
 type CanonicalFeedbackRow = {
@@ -57,6 +66,28 @@ type CanonicalFeedbackRow = {
   updatedAt: Date
 }
 
+type CanonicalReviewRow = CanonicalFeedbackRow & {
+  stateVersion: number
+  currentRevisionVersion: number
+  currentRevision: {
+    publicId: string; category: string | null; detail: string | null; correction: string | null
+    questionSnapshot: string | null; answerSnapshot: string | null; sourcesSnapshot: unknown
+    hasAttachment: boolean; questionTruncated: boolean; answerTruncated: boolean; sourcesTruncated: boolean; submittedAt: Date
+  }
+}
+
+type ReviewReceipt = {
+  reviewerId: number
+  idempotencyKey: string
+  requestFingerprint: string
+  feedbackId: number
+  revisionPublicId: string
+  decision: string
+  reviewStatus: string
+  stateVersion: number
+  reviewedAt: Date
+}
+
 /** The V2 legacy tables remain private implementation detail of the feedback owner. */
 export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStore {
   constructor(private readonly prisma: TutorQualityPrismaStore) {}
@@ -64,6 +95,56 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
   async submit(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {
     if (input.origin === 'v1') return this.submitV1(input)
     return this.submitV2(input)
+  }
+
+  async listPending(input: { reviewerId: number; requestId: string; limit: number }): Promise<PendingTutorQualityFeedback[]> {
+    return this.prisma.$transaction(async tx => {
+      await this.requireReviewerAndAudit(tx, input.reviewerId, 'tutor_feedback_review_read', input.requestId, null)
+      const rows = await tx.tutorResponseFeedback.findMany({
+        where: { reviewStatus: 'pending', rating: 'not_helpful', answerIdentity: { availability: 'active' } },
+        orderBy: [{ updatedAt: 'asc' }, { publicId: 'asc' }], take: input.limit,
+        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true, currentRevision: { select: { publicId: true, category: true, detail: true, correction: true, questionSnapshot: true, answerSnapshot: true, sourcesSnapshot: true, hasAttachment: true, questionTruncated: true, answerTruncated: true, sourcesTruncated: true, submittedAt: true } } },
+      })
+      return rows.map(row => this.toPending(row))
+    })
+  }
+
+  async getPending(input: { reviewerId: number; requestId: string; feedbackRef: string }): Promise<PendingTutorQualityFeedback> {
+    return this.prisma.$transaction(async tx => {
+      await this.requireReviewerAndAudit(tx, input.reviewerId, 'tutor_feedback_review_read', input.requestId, { feedbackRef: input.feedbackRef })
+      const feedbackId = input.feedbackRef.slice('tutor-quality-feedback:'.length)
+      const row = await tx.tutorResponseFeedback.findFirst({
+        where: { publicId: feedbackId, reviewStatus: 'pending', rating: 'not_helpful', answerIdentity: { availability: 'active' } },
+        select: { id: true, publicId: true, rating: true, category: true, reviewStatus: true, updatedAt: true, stateVersion: true, currentRevisionVersion: true, currentRevision: { select: { publicId: true, category: true, detail: true, correction: true, questionSnapshot: true, answerSnapshot: true, sourcesSnapshot: true, hasAttachment: true, questionTruncated: true, answerTruncated: true, sourcesTruncated: true, submittedAt: true } } },
+      })
+      if (!row) throw new LearningCoreError('not_found', '待复核反馈不存在')
+      return this.toPending(row)
+    })
+  }
+
+  async review(input: { reviewerId: number; requestId: string; idempotencyKey: string; fingerprint: string; feedbackRef: string; revisionRef: string; decision: 'accepted' | 'dismissed'; expectedStateVersion: number }): Promise<TutorQualityFeedbackReviewOutcome> {
+    return this.prisma.$transaction(async tx => {
+      await this.requireReviewerAndAudit(tx, input.reviewerId, 'tutor_feedback_review_decide', input.requestId, { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, decision: input.decision })
+      const prior = await tx.tutorResponseFeedbackReviewReceipt.findUnique({ where: { reviewerId_idempotencyKey: { reviewerId: input.reviewerId, idempotencyKey: input.idempotencyKey } } })
+      if (prior) return this.replayReviewReceipt(prior, input)
+      const feedbackId = input.feedbackRef.slice('tutor-quality-feedback:'.length)
+      const revisionId = input.revisionRef.slice('tutor-quality-feedback-revision:'.length)
+      const revision = await tx.tutorResponseFeedbackRevision.findFirst({ where: { publicId: revisionId, feedback: { publicId: feedbackId } }, select: { publicId: true } })
+      if (!revision) throw new LearningCoreError('not_found', '待复核反馈不存在')
+      const feedback = await tx.tutorResponseFeedback.findFirst({ where: { publicId: feedbackId, reviewStatus: 'pending', stateVersion: input.expectedStateVersion, currentRevision: { publicId: revisionId }, answerIdentity: { availability: 'active' } }, select: { id: true } })
+      if (!feedback) throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
+      const reviewedAt = new Date()
+      const reviewStatus = input.decision === 'accepted' ? 'ACCEPTED' : 'DISMISSED'
+      await tx.tutorResponseFeedbackReviewReceipt.create({ data: { reviewerId: input.reviewerId, feedbackId: feedback.id, idempotencyKey: input.idempotencyKey, requestFingerprint: input.fingerprint, revisionPublicId: revisionId, decision: input.decision, reviewStatus, stateVersion: input.expectedStateVersion + 1, reviewedAt } })
+      const updated = await tx.tutorResponseFeedback.updateMany({ where: { id: feedback.id, reviewStatus: 'pending', stateVersion: input.expectedStateVersion }, data: { reviewStatus: input.decision, reviewedById: input.reviewerId, reviewDecision: input.decision, reviewedAt, stateVersion: { increment: 1 } } })
+      if (updated.count !== 1) throw new LearningCoreError('invalid_state', '反馈状态已更新，请刷新后重试')
+      return { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, reviewStatus: reviewStatus as TutorQualityFeedbackReviewOutcome['reviewStatus'], stateVersion: input.expectedStateVersion + 1, reviewedAt: reviewedAt.toISOString() }
+    })
+  }
+
+  private replayReviewReceipt(receipt: ReviewReceipt, input: { reviewerId: number; idempotencyKey: string; fingerprint: string; feedbackRef: string; revisionRef: string }): TutorQualityFeedbackReviewOutcome {
+    if (receipt.requestFingerprint !== input.fingerprint) throw new LearningCoreError('idempotency_conflict', '质量复核幂等键与已有决定冲突')
+    return { feedbackRef: input.feedbackRef, revisionRef: input.revisionRef, reviewStatus: receipt.reviewStatus as TutorQualityFeedbackReviewOutcome['reviewStatus'], stateVersion: receipt.stateVersion, reviewedAt: receipt.reviewedAt.toISOString() }
   }
 
   private async submitV2(input: Parameters<TutorQualityFeedbackStore['submit']>[0]): Promise<Omit<TutorQualityFeedbackOutcome, 'answerRef'>> {
@@ -207,6 +288,21 @@ export class PrismaTutorQualityFeedbackStore implements TutorQualityFeedbackStor
         fileHash: typeof row.fileHash === 'string' && /^[a-f0-9]{64}$/i.test(row.fileHash) ? row.fileHash : undefined,
       }]
     })
+  }
+
+  private async requireReviewerAndAudit(tx: TutorQualityPrismaStore, reviewerId: number, action: string, requestId: string, target: object | null): Promise<void> {
+    const reviewer = await tx.user.findUnique({ where: { id: reviewerId }, select: { id: true, status: true, roles: { select: { role: { select: { name: true, permissions: { select: { permission: { select: { code: true } } } } } } } } } })
+    const hasExactRole = reviewer?.status === 1 && reviewer.roles.length === 1
+      && reviewer.roles[0].role.name === 'admin_quality_reviewer'
+      && reviewer.roles[0].role.permissions.some(entry => entry.permission.code === 'tutor_feedback:review')
+    if (!hasExactRole) throw new LearningCoreError('forbidden', '无权进行质量复核')
+    await tx.auditLog.create({ data: { userId: reviewerId, auditType: 'tutor_feedback_review', targetType: 'tutor_response_feedback', targetId: 0, action, afterValue: { requestId, ...target }, ipAddress: 'server' } })
+  }
+
+  private toPending(row: CanonicalReviewRow): PendingTutorQualityFeedback {
+    const revision = row.currentRevision
+    if (!row.publicId || !revision || typeof revision.publicId !== 'string' || row.category === null || revision.questionSnapshot === null || revision.answerSnapshot === null || !Array.isArray(revision.sourcesSnapshot) || !Number.isSafeInteger(row.stateVersion) || row.stateVersion < 1 || !Number.isFinite(revision.submittedAt.getTime())) throw new LearningCoreError('invalid_state', '待复核反馈数据不可用')
+    return { feedbackRef: `tutor-quality-feedback:${row.publicId}`, revisionRef: `tutor-quality-feedback-revision:${revision.publicId}`, category: row.category as PendingTutorQualityFeedback['category'], detail: revision.detail, correction: revision.correction, questionSnapshot: revision.questionSnapshot, answerSnapshot: revision.answerSnapshot, sourcesSnapshot: revision.sourcesSnapshot, hasAttachment: revision.hasAttachment, questionTruncated: revision.questionTruncated, answerTruncated: revision.answerTruncated, sourcesTruncated: revision.sourcesTruncated, submittedAt: revision.submittedAt.toISOString(), stateVersion: row.stateVersion }
   }
 }
 

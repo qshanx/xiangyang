@@ -8,6 +8,7 @@ function getDefaultRoute(role: string): string {
   if (role === 'student') return '/student/dashboard'
   if (role === 'parent') return '/parent/dashboard'
   if (role === 'teacher') return '/teacher/dashboard'
+  if (role === 'admin_quality_reviewer') return '/quality-review'
   if (managementRoles.has(role)) return teacherWorkspaceV2Enabled ? '/teacher/management' : '/teacher/dashboard'
   return '/login'
 }

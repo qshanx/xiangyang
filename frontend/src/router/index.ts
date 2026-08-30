@@ -116,6 +116,7 @@ const routes: RouteRecordRaw[] = [
       // 教学资源
       { path: 'course-library', name: 'TeacherCourseLibrary', component: () => import('@/views/admin/CourseLibrary.vue'), meta: { title: '课程模板', workspace: 'management' } },
       { path: 'knowledge-base', name: 'TeacherKnowledgeBase', component: () => import('@/views/admin/KnowledgeBase.vue'), meta: { title: '知识库管理', workspace: 'management' } },
+      { path: 'tutor-feedback', name: 'TutorFeedbackReviewManagement', component: () => import('@/views/admin/TutorFeedbackReview.vue'), meta: { title: 'AI 回答质量复核', workspace: 'management' } },
       { path: 'questions', name: 'TeacherQuestions', component: () => import('@/views/admin/Questions.vue'), meta: { title: '题库管理', workspace: 'teaching' } },
       // 教学管理
       { path: 'students', name: 'TeacherStudents', component: () => import('@/views/teacher/Students.vue'), meta: { title: '学生名册', workspace: 'teaching' } },
@@ -137,6 +138,16 @@ const routes: RouteRecordRaw[] = [
       { path: 'audit-logs', name: 'TeacherAuditLogs', component: () => import('@/views/admin/AuditLogs.vue'), meta: { title: '审计日志', workspace: 'management' } },
       // 个人
       { path: 'profile', name: 'TeacherProfile', component: () => import('@/views/teacher/Profile.vue'), meta: { title: '个人中心' } },
+    ],
+  },
+
+  // 独立质量审核入口：不授予知识库或管理工作区权限。
+  {
+    path: '/quality-review',
+    component: () => import('@/layout/TeacherLayout.vue'),
+    meta: { roles: ['admin_quality_reviewer'] },
+    children: [
+      { path: '', name: 'TutorFeedbackReview', component: () => import('@/views/admin/TutorFeedbackReview.vue'), meta: { title: 'AI 回答质量复核' } },
     ],
   },
 

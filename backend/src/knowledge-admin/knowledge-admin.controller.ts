@@ -1,13 +1,16 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger, Inject, Header } from '@nestjs/common'
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express'
 import { KnowledgeAdminService } from './knowledge-admin.service'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
+import { ReviewTutorFeedbackDto } from './dto/tutor-feedback-review.dto'
 import { diskStorage } from 'multer'
 import { extname, join } from 'path'
 import { existsSync, mkdirSync } from 'fs'
 import { Response } from 'express'
 import { DocumentVersionReaderService } from './document-version-reader.service'
+import { TUTOR_QUALITY_FEEDBACK, type TutorQualityFeedback } from '../learning-core/public/v1'
+import { requiredLearningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
@@ -40,6 +43,7 @@ export class KnowledgeAdminController {
   constructor(
     private readonly service: KnowledgeAdminService,
     private readonly documentVersionReader: DocumentVersionReaderService,
+    @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
   ) {}
 
   @Get() @Permission('knowledge_base:view')
@@ -62,17 +66,58 @@ export class KnowledgeAdminController {
     return this.service.getAvailableForInstruction(instructionId ? Number(instructionId) : undefined)
   }
 
-  @Get('benchmark/feedback') @Permission('knowledge_base:view')
-  getBenchmarkFeedback(
-    @Query('page') page?: string,
-    @Query('pageSize') pageSize?: string,
-    @Query('reviewStatus') reviewStatus?: string,
-  ) {
-    return this.service.getBenchmarkFeedback(
-      Number(page) || 1,
-      Number(pageSize) || 20,
-      reviewStatus || 'PENDING',
-    )
+  /** Legacy path is retained only as the canonical, privacy-safe review projection. */
+  @Get('benchmark/feedback') @Permission('tutor_feedback:review') @Header('Cache-Control', 'private, no-store')
+  async getBenchmarkFeedback(@Query('pageSize') pageSize: string | undefined, @Req() req: any) {
+    return this.listTutorFeedback(pageSize, req)
+  }
+
+  /** Canonical #56 reviewer route. The feedback owner, not this controller, re-reads exact role/permission and audits. */
+  @Get('tutor-feedback') @Permission('tutor_feedback:review') @Header('Cache-Control', 'private, no-store')
+  async listTutorFeedback(@Query('limit') limit: string | undefined, @Req() req: any) {
+    if (!this.tutorQualityFeedback) throw new HttpException({ code: 'dependency_unavailable', message: '质量复核暂不可用' }, 503)
+    try {
+      const items = await this.tutorQualityFeedback.listPending({
+        type: 'list_pending_tutor_quality_feedback',
+        actor: { actorId: `user:${req.user?.id}`, role: 'admin' },
+        context: learningCoreHttpContext(req),
+        ...(limit === undefined ? {} : { limit: Number(limit) }),
+      })
+      return { items }
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Get('tutor-feedback/:feedbackRef') @Permission('tutor_feedback:review') @Header('Cache-Control', 'private, no-store')
+  async getTutorFeedback(@Param('feedbackRef') feedbackRef: string, @Req() req: any) {
+    if (!this.tutorQualityFeedback) throw new HttpException({ code: 'dependency_unavailable', message: '质量复核暂不可用' }, 503)
+    try {
+      return await this.tutorQualityFeedback.getPending({
+        type: 'list_pending_tutor_quality_feedback',
+        actor: { actorId: `user:${req.user?.id}`, role: 'admin' },
+        context: learningCoreHttpContext(req), feedbackRef,
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('tutor-feedback/:feedbackRef/review') @Permission('tutor_feedback:review') @Header('Cache-Control', 'private, no-store')
+  async reviewTutorFeedback(@Param('feedbackRef') feedbackRef: string, @Body() body: ReviewTutorFeedbackDto, @Req() req: any) {
+    if (!this.tutorQualityFeedback) throw new HttpException({ code: 'dependency_unavailable', message: '质量复核暂不可用' }, 503)
+    try {
+      return await this.tutorQualityFeedback.review({
+        type: 'review_tutor_quality_feedback',
+        actor: { actorId: `user:${req.user?.id}`, role: 'admin' },
+        context: requiredLearningCoreCommandHttpContext(req), feedbackRef,
+        revisionRef: body.revisionRef,
+        decision: body.decision,
+        expectedStateVersion: body.expectedStateVersion,
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
   }
 
   @Get(':id') @Permission('knowledge_base:view')
