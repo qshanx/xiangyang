@@ -169,6 +169,60 @@ export class TeacherQuestionAuthoringController {
     }
   }
 
+  @Post('questions/:questionId/copy')
+  async copy(
+    @Param('questionId') questionId: unknown,
+    @Body() body: unknown,
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const actor = this.teacher(req)
+      const input = this.scopeCommand(body)
+      this.emptyQuery(query)
+      return await this.authoring.copyAsDraft({
+        actor,
+        questionRef: `question:${this.positivePathId(questionId)}`,
+        classRef: `class:${input.classId}`,
+        bindingRef: `course-content-binding:${input.bindingId}`,
+        courseRef: `course:${input.courseId}`,
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('questions/:questionId/retire')
+  async retire(
+    @Param('questionId') questionId: unknown,
+    @Body() body: unknown,
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const actor = this.teacher(req)
+      const input = this.retireCommand(body)
+      this.emptyQuery(query)
+      return await this.authoring.retirePublished({
+        actor,
+        questionRef: `question:${this.positivePathId(questionId)}`,
+        classRef: `class:${input.classId}`,
+        bindingRef: `course-content-binding:${input.bindingId}`,
+        courseRef: `course:${input.courseId}`,
+        expectedContentVersion: input.expectedContentVersion,
+        reason: input.reason,
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   private teacher(req: any): { actorId: `teacher:${number}`; role: 'teacher' } {
     if (req?.user?.activeRole !== 'teacher' || !Number.isSafeInteger(req.user.id) || req.user.id < 1) {
       throw new LearningCoreError('forbidden', '仅当前教师身份可发布题目')
@@ -197,6 +251,28 @@ export class TeacherQuestionAuthoringController {
     const courseId = this.positiveId(body.courseId)
     if (typeof body.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.bindingId)) this.invalid()
     return { classId, courseId, bindingId: body.bindingId, draft: this.createDraft(body.draft) }
+  }
+
+  private scopeCommand(value: unknown): { classId: number; courseId: number; bindingId: string } {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) this.invalid()
+    const body = value as Record<string, unknown>
+    const keys = Object.keys(body)
+    if (keys.length !== 3 || !keys.every(key => ['classId', 'courseId', 'bindingId'].includes(key))) this.invalid()
+    const classId = this.positiveId(body.classId)
+    const courseId = this.positiveId(body.courseId)
+    if (typeof body.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.bindingId)) this.invalid()
+    return { classId, courseId, bindingId: body.bindingId }
+  }
+
+  private retireCommand(value: unknown): { classId: number; courseId: number; bindingId: string; expectedContentVersion: number; reason: string } {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) this.invalid()
+    const body = value as Record<string, unknown>
+    const keys = Object.keys(body)
+    if (keys.length !== 5 || !keys.every(key => ['classId', 'courseId', 'bindingId', 'expectedContentVersion', 'reason'].includes(key))) this.invalid()
+    const scope = this.scopeCommand({ classId: body.classId, courseId: body.courseId, bindingId: body.bindingId })
+    const expectedContentVersion = this.positiveId(body.expectedContentVersion)
+    if (typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 500) this.invalid()
+    return { ...scope, expectedContentVersion, reason: body.reason.trim() }
   }
 
   private bindCommand(value: unknown): { classId: number; courseId: number; bindingId: string; lessonId: number; primaryKnowledgePointId: number; expectedPlacementVersion: number } {

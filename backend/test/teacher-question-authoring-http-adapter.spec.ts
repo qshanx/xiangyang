@@ -149,6 +149,33 @@ test('teacher question bind accepts only a canonical placement command and keeps
   }
 })
 
+test('teacher question copy and retire keep scope, version, reason, and idempotency at the thin HTTP edge', async () => {
+  const received: any[] = []
+  const response = { headers: new Map<string, string>(), setHeader(name: string, value: string) { this.headers.set(name, value) } }
+  const target = new TeacherQuestionAuthoringController({
+    copyAsDraft: async (value: any) => { received.push(value); return { bankRef: 'question-bank:11', questionRef: 'question:19', authoringState: 'draft', contentVersion: 1, placementVersion: 0 } },
+    retirePublished: async (value: any) => { received.push(value); return { questionRef: 'question:9', authoringState: 'retired', contentVersion: 1, placementVersion: 1 } },
+  } as never)
+  const scope = { classId: 2, courseId: 3, bindingId: '11111111-1111-4111-8111-111111111111' }
+  await target.copy('9', scope, {}, { ...request, headers: { ...request.headers, 'idempotency-key': 'copy-9-v1' } }, response)
+  await target.retire('9', { ...scope, expectedContentVersion: 1, reason: '需要重写' }, {}, { ...request, headers: { ...request.headers, 'idempotency-key': 'retire-9-v1' } }, response)
+  assert.deepEqual(received.map(item => ({ ...item, context: { ...item.context, occurredAt: 'time' } })), [
+    { actor: { actorId: 'teacher:7', role: 'teacher' }, questionRef: 'question:9', classRef: 'class:2', courseRef: 'course:3', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', context: { idempotencyKey: 'copy-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: 'time' } },
+    { actor: { actorId: 'teacher:7', role: 'teacher' }, questionRef: 'question:9', classRef: 'class:2', courseRef: 'course:3', bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111', expectedContentVersion: 1, reason: '需要重写', context: { idempotencyKey: 'retire-9-v1', requestId: 'request-1', correlationId: 'correlation-1', occurredAt: 'time' } },
+  ])
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store')
+  for (const [method, body] of [
+    ['copy', { ...scope, ownerId: 7 }],
+    ['retire', { ...scope, expectedContentVersion: 0, reason: '需要重写' }],
+    ['retire', { ...scope, expectedContentVersion: 1, reason: ' ' }],
+  ] as const) {
+    await assert.rejects(
+      () => method === 'copy' ? target.copy('9', body, {}, request, { setHeader() {} }) : target.retire('9', body, {}, request, { setHeader() {} }),
+      error => error instanceof HttpException && error.getStatus() >= 400 && error.getStatus() < 500,
+    )
+  }
+})
+
 test('teacher question list derives the trusted actor, strictly decodes scope hints, and returns only the owner projection', async () => {
   let received: any
   let calls = 0
