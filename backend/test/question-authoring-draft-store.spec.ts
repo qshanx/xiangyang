@@ -118,8 +118,50 @@ test('question authoring list uses a stable id cursor instead of silently trunca
   assert.deepEqual(query.where, { questionBankId: 11, id: { lt: 19 } })
 })
 
+test('question authoring reads a current-course management detail through a strict answer-bearing whitelist', async () => {
+  let bankQuery: any
+  let questionQuery: any
+  const store = new PrismaQuestionAuthoringDraftStore({
+    question: { findFirst: async args => {
+      questionQuery = args
+      return {
+        id: 19, questionBankId: 11, createdById: 8, type: 'choice', title: '完整题干', correctAnswer: 'A', analysis: '解析', difficulty: 2,
+        origin: 'manual', sourceLabel: '手工题', authoringState: 'draft', contentVersion: 1, placementVersion: 0, chapterId: null, knowledgePointId: null,
+        options: [{ label: 'A', content: '选项 A', isCorrect: 1 }, { label: 'B', content: '选项 B', isCorrect: 0 }],
+      }
+    } },
+    questionBank: { findUnique: async args => { bankQuery = args; return { id: 11 } } },
+  } as any, { authorizeContentScope: async () => input.command } as any)
+
+  assert.deepEqual(await store.readQuestion({ command: input.command, questionRef: 'question:19' }), {
+    questionRef: 'question:19', title: '完整题干', type: 'choice', difficulty: 2, origin: 'manual', sourceLabel: '手工题',
+    authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: false,
+    options: [{ label: 'A', content: '选项 A', isCorrect: true }, { label: 'B', content: '选项 B', isCorrect: false }],
+    correctAnswer: 'A', analysis: '解析',
+  })
+  assert.equal('content' in questionQuery.select, false)
+  assert.equal('contentHash' in questionQuery.select, false)
+  assert.equal('reviewedById' in questionQuery.select, false)
+  assert.deepEqual(bankQuery.where, { courseId: 3 })
+  assert.deepEqual(questionQuery.where, { id: 19, questionBankId: 11 })
+})
+
+test('question authoring hides a detail outside the currently authorized course', async () => {
+  const store = new PrismaQuestionAuthoringDraftStore({
+    question: { findFirst: async () => assert.fail('must not select answer-bearing detail outside the current course') },
+    questionBank: { findUnique: async () => null },
+  } as any, { authorizeContentScope: async () => input.command } as any)
+  await assert.rejects(() => store.readQuestion({ command: input.command, questionRef: 'question:19' }), (error: any) => error?.code === 'not_found')
+})
+
 function authorizedGuard() {
   return {
+    authorizeContentScope: async (command: typeof input.command) => ({
+      teacherRef: command.actor.actorId,
+      classRef: command.classRef,
+      bindingRef: command.bindingRef,
+      courseRef: command.courseRef,
+    }),
     authorizeContentScopeInTransaction: async (_tx: unknown, command: typeof input.command) => ({
       teacherRef: command.actor.actorId,
       classRef: command.classRef,

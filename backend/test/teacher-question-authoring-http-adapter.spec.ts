@@ -94,3 +94,36 @@ test('teacher question list derives the trusted actor, strictly decodes scope hi
   }
   assert.equal(calls, 1)
 })
+
+test('teacher question detail derives its actor and scope and rejects malformed path or query before the owner', async () => {
+  let received: any
+  let calls = 0
+  const response = { headers: new Map<string, string>(), setHeader(name: string, value: string) { this.headers.set(name, value) } }
+  const target = new TeacherQuestionAuthoringController({
+    readQuestion: async value => {
+      calls += 1
+      received = value
+      return { questionRef: 'question:9', title: '完整题干', type: 'choice', difficulty: 2, origin: 'manual', authoringState: 'draft', contentVersion: 1, placementVersion: 0, isOwner: true, options: [], correctAnswer: 'A' }
+    },
+  } as never)
+  const query = { classId: '2', courseId: '3', bindingId: '11111111-1111-4111-8111-111111111111' }
+  const result = await target.read('9', query, request, response)
+  assert.deepEqual(received, {
+    actor: { actorId: 'teacher:7', role: 'teacher' }, questionRef: 'question:9', classRef: 'class:2', courseRef: 'course:3',
+    bindingRef: 'course-content-binding:11111111-1111-4111-8111-111111111111',
+  })
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store')
+  assert.equal((result as any).correctAnswer, 'A')
+  for (const [questionId, value, req] of [
+    ['09', query, request],
+    ['9', { ...query, state: 'draft' }, request],
+    ['9', { ...query, classId: '02' }, request],
+    ['9', query, { ...request, user: { id: 7, activeRole: 'student' } }],
+  ] as const) {
+    await assert.rejects(
+      () => target.read(questionId, value, req, { setHeader() {} }),
+      error => error instanceof HttpException && error.getStatus() >= 400 && error.getStatus() < 500,
+    )
+  }
+  assert.equal(calls, 1)
+})

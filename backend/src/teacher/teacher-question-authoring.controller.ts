@@ -37,6 +37,29 @@ export class TeacherQuestionAuthoringController {
     }
   }
 
+  @Get('questions/:questionId')
+  async read(
+    @Param('questionId') questionId: unknown,
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const actor = this.teacher(req)
+      const input = this.detailQuery(query)
+      return await this.authoring.readQuestion({
+        actor,
+        questionRef: `question:${this.positivePathId(questionId)}`,
+        classRef: `class:${input.classId}`,
+        bindingRef: `course-content-binding:${input.bindingId}`,
+        courseRef: `course:${input.courseId}`,
+      })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
   @Post('questions/:questionId/publish')
   async publish(
     @Param('questionId') questionId: unknown,
@@ -100,6 +123,17 @@ export class TeacherQuestionAuthoringController {
       ...(query.state === undefined ? {} : { state: query.state }),
       ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
     }
+  }
+
+  private detailQuery(value: unknown): { classId: number; courseId: number; bindingId: string } {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) this.invalid()
+    const query = value as Record<string, unknown>
+    const keys = Object.keys(query)
+    if (keys.length !== 3 || !keys.every(key => ['classId', 'courseId', 'bindingId'].includes(key))) this.invalid()
+    const classId = this.positiveQueryId(query.classId)
+    const courseId = this.positiveQueryId(query.courseId)
+    if (typeof query.bindingId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(query.bindingId)) this.invalid()
+    return { classId, courseId, bindingId: query.bindingId }
   }
 
   private emptyQuery(value: unknown) {

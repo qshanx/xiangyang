@@ -1,6 +1,6 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash } from 'node:crypto'
-import type { CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput } from '../implementation/question-authoring-owner'
+import type { CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput } from '../implementation/question-authoring-owner'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { QuestionContentAuthoringScopeCommand } from '../implementation/question-authoring-scope'
 import { PrismaQuestionAuthoringScopeGuard } from './prisma-question-authoring-scope-guard'
@@ -16,6 +16,7 @@ type QuestionAuthoringPrisma = {
   question: {
     create(args: unknown): Promise<{ id: number }>
     findUnique(args: unknown): Promise<DraftQuestionRow | null>
+    findFirst(args: unknown): Promise<DraftQuestionRow | null>
     findMany(args: unknown): Promise<DraftQuestionRow[]>
     updateMany(args: unknown): Promise<{ count: number }>
   }
@@ -116,6 +117,23 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     } catch (error) {
       if (error instanceof LearningCoreError) throw error
       throw new LearningCoreError('dependency_unavailable', '教师题目列表暂不可用')
+    }
+  }
+
+  async readQuestion(input: { command: QuestionContentAuthoringScopeCommand; questionRef: string }): Promise<QuestionAuthoringDetail> {
+    try {
+      const scope = await this.scopes.authorizeContentScope(input.command)
+      const { teacherId, courseId } = idsForScope(scope, input.command)
+      const questionId = readCanonicalNumericLearningRef(input.questionRef, 'question')
+      if (questionId === null) throw new LearningCoreError('invalid_command', '题目详情请求无效')
+      const bank = await this.prisma.questionBank.findUnique({ where: { courseId }, select: { id: true } })
+      if (!bank) throw new LearningCoreError('not_found', '题目不存在')
+      const question = await this.prisma.question.findFirst({ where: { id: questionId, questionBankId: bank.id }, select: questionForDetailSelect })
+      if (!question) throw new LearningCoreError('not_found', '题目不存在')
+      return this.toDetail(question, teacherId)
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '教师题目详情暂不可用')
     }
   }
 
@@ -287,6 +305,34 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     }
   }
 
+  private toDetail(question: DraftQuestionRow, teacherId: number): QuestionAuthoringDetail {
+    if (!Number.isSafeInteger(question.id) || question.id < 1 || !Number.isSafeInteger(question.createdById) || question.createdById < 1
+      || !['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
+      || ![1, 2, 3].includes(question.difficulty) || !bounded(question.title, 20_000)
+      || !bounded(question.correctAnswer, 20_000) || !bounded(question.origin, 30)
+      || (question.sourceLabel !== null && !bounded(question.sourceLabel, 200))
+      || (question.analysis !== null && !bounded(question.analysis, 20_000))
+      || !Array.isArray(question.options)
+      || question.options.some(option => !bounded(option.label, 10) || !bounded(option.content, 20_000) || (option.isCorrect !== 0 && option.isCorrect !== 1))) {
+      throw new LearningCoreError('invalid_state', '题目详情记录损坏')
+    }
+    const decoded = decodeQuestionAuthoringRow(question)
+    return {
+      questionRef: `question:${question.id}`,
+      title: question.title,
+      type: question.type,
+      difficulty: question.difficulty as 1 | 2 | 3,
+      origin: question.origin,
+      ...(question.sourceLabel === null ? {} : { sourceLabel: question.sourceLabel }),
+      authoringState: decoded.kind === 'legacy' ? 'legacy_locked' : decoded.state as Exclude<QuestionAuthoringDetail['authoringState'], 'legacy_locked'>,
+      ...(decoded.kind === 'legacy' ? {} : { contentVersion: decoded.contentVersion, placementVersion: decoded.placementVersion }),
+      isOwner: question.createdById === teacherId,
+      options: question.options.map(option => ({ label: option.label, content: option.content, isCorrect: option.isCorrect === 1 })),
+      correctAnswer: question.correctAnswer,
+      ...(question.analysis === null ? {} : { analysis: question.analysis }),
+    }
+  }
+
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
 }
 
@@ -311,6 +357,25 @@ const questionForListSelect = {
   placementVersion: true,
   chapterId: true,
   knowledgePointId: true,
+}
+
+const questionForDetailSelect = {
+  id: true,
+  questionBankId: true,
+  createdById: true,
+  type: true,
+  title: true,
+  correctAnswer: true,
+  analysis: true,
+  difficulty: true,
+  origin: true,
+  sourceLabel: true,
+  authoringState: true,
+  contentVersion: true,
+  placementVersion: true,
+  chapterId: true,
+  knowledgePointId: true,
+  options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
 }
 
 function uniqueConflict(error: unknown) { return (error as { code?: unknown })?.code === 'P2002' }

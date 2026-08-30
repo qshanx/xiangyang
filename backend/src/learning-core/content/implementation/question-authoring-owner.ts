@@ -66,11 +66,29 @@ export type QuestionAuthoringListResult = {
   nextCursor?: string
 }
 
+/** Restricted detail projection for an already-authorized teacher workspace. */
+export type QuestionAuthoringDetail = {
+  questionRef: string
+  title: string
+  type: string
+  difficulty: 1 | 2 | 3
+  origin: string
+  sourceLabel?: string
+  authoringState: 'draft' | 'published_unbound' | 'published_ready' | 'retired' | 'legacy_locked'
+  contentVersion?: number
+  placementVersion?: number
+  isOwner: boolean
+  options: Array<{ label: string; content: string; isCorrect: boolean }>
+  correctAnswer: string
+  analysis?: string
+}
+
 /** Private persistence dependency for the one authoring state machine. */
 export interface QuestionAuthoringDraftStore {
   createDraft(input: { command: QuestionContentAuthoringScopeCommand; draft: QuestionDraftInput }): Promise<CreatedQuestionDraft>
   publishDraft(input: { command: PublishQuestionDraftCommand }): Promise<PublishedQuestionDraft>
   listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult>
+  readQuestion(input: { command: QuestionContentAuthoringScopeCommand; questionRef: string }): Promise<QuestionAuthoringDetail>
 }
 
 /**
@@ -111,6 +129,15 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
       ...(command.state === undefined ? {} : { state: command.state }),
       ...(command.cursor === undefined ? {} : { cursor: command.cursor }),
       limit: command.limit ?? 20,
+    })
+  }
+
+  async readQuestion(command: QuestionContentAuthoringScopeCommand & { questionRef: string }): Promise<QuestionAuthoringDetail> {
+    validateContentScope(command)
+    if (!/^question:[1-9]\d*$/.test(command.questionRef)) invalid()
+    return this.drafts.readQuestion({
+      command: { actor: command.actor, classRef: command.classRef, bindingRef: command.bindingRef, courseRef: command.courseRef },
+      questionRef: command.questionRef,
     })
   }
 
