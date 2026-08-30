@@ -110,8 +110,10 @@ export function sameTeacherPaperBatchPermitIssue(current: TeacherPaperBatchPermi
     && current.courseRef === issued.courseRef
     && current.teachingScopeRef === issued.teachingScopeRef
     && current.requestFingerprint === issued.requestFingerprint
+    // expiresAt belongs to the first successful issuance. Replays can cross
+    // an hour boundary and must reuse that sealed deadline rather than become
+    // an idempotency conflict.
     && current.businessKey === issued.businessKey
-    && current.expiresAt.getTime() === issued.expiresAt.getTime()
     && sameLearners(current.learnerRefs, issued.learnerRefs)
 }
 

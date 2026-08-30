@@ -3377,6 +3377,7 @@ model PaperAssessmentBatchItem {
   orchestrationPhase   String   @map("orchestration_phase") @db.VarChar(30)
   itemVersion          Int      @default(1) @map("item_version")
   activeGrantRef       String?  @unique @map("active_grant_ref") @db.VarChar(120)
+  grantLeaseExpiresAt  DateTime? @map("grant_lease_expires_at")
   assetRef             String?  @unique @map("asset_ref") @db.Uuid
   attemptRef           String?  @unique @map("attempt_ref") @db.VarChar(120)
   wholePaperChildRef   String?  @unique @map("whole_paper_child_ref") @db.VarChar(120)

@@ -1,14 +1,10 @@
 <template>
   <main class="page">
-    <PageHeader title="整卷批次" description="使用已授权范围创建批次，并逐名上传待复核试卷。" />
+    <PageHeader title="整卷试卷" description="使用当前已授权课程与名册，逐名上传待复核试卷。" />
     <section class="card" aria-label="创建整卷试卷批次">
       <h2>创建批次</h2>
-      <p>仅粘贴系统返回的稳定引用；创建后按成员逐份上传试卷。</p>
-      <label>班级引用<input v-model.trim="classRef" placeholder="class:…" /></label>
-      <label>课程引用<input v-model.trim="courseRef" placeholder="course:…" /></label>
-      <label>绑定引用<input v-model.trim="bindingRef" placeholder="course-content-binding:…" /></label>
-      <label>学生引用（每行一个）<textarea v-model="learnerRefs" rows="4" placeholder="student:…" /></label>
-      <el-button type="primary" :loading="state.status === 'working'" @click="create">创建整卷批次</el-button>
+      <p>{{ scopeLabel }} · {{ learnerRefs.length }} 名当前授权学生。创建后按成员逐份上传试卷。</p>
+      <el-button type="primary" :disabled="learnerRefs.length < 2" :loading="state.status === 'working'" @click="create">创建整卷批次</el-button>
     </section>
     <section v-if="state.status === 'failed'" class="card error"><p>{{ state.message }}</p></section>
     <section v-else-if="state.status === 'loaded'" class="card" aria-label="整卷试卷批次进度">
@@ -20,15 +16,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount } from 'vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { createReviewedWholePaperBatch, getReviewedWholePaperBatch, uploadReviewedWholePaperBatchItem } from '@/api/teacher-paper-assessment-batches'
 import { createTeacherWholePaperBatchResource } from '@/modules/teacher-whole-paper-batch'
 
-const classRef = ref(''); const courseRef = ref(''); const bindingRef = ref(''); const learnerRefs = ref('')
+const props = defineProps<{ classRef: string, bindingRef: string, courseRef: string, learnerRefs: string[], scopeLabel?: string }>()
+const learnerRefs = computed(() => props.learnerRefs)
+const scopeLabel = computed(() => props.scopeLabel || '当前授权范围')
 const resource = createTeacherWholePaperBatchResource({ create: createReviewedWholePaperBatch, read: getReviewedWholePaperBatch, upload: uploadReviewedWholePaperBatchItem })
 const state = computed(() => resource.state.value)
-function create() { resource.create({ classRef: classRef.value, courseRef: courseRef.value, bindingRef: bindingRef.value, learnerRefs: learnerRefs.value.split(/\s+/).filter(Boolean) }) }
+function create() { resource.create({ classRef: props.classRef, courseRef: props.courseRef, bindingRef: props.bindingRef, learnerRefs: learnerRefs.value }) }
 function upload(itemRef: string, event: Event) { const file = (event.target as HTMLInputElement).files?.[0]; if (file && state.value.status === 'loaded') resource.upload(state.value.batch.batchRef, itemRef, file) }
 function phase(value: string) { return ({ awaiting_grant: '等待上传', grant_issued: '等待上传', asset_bound: '正在创建整卷', attempt_linked: '已绑定', abandon_pending: '待放弃', abandoned: '已放弃', expiry_pending: '待过期', expired: '已过期' } as Record<string, string>)[value] || '处理中' }
 onBeforeUnmount(resource.dispose)

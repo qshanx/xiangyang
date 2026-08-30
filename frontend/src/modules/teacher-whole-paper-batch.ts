@@ -1,8 +1,12 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from './auth-session'
 
-export type WholePaperBatchItem = { itemRef: string; learnerRef: string; phase: string; uploaded: boolean }
-export type WholePaperBatch = { batchRef: string; stateVersion: number; total: number; phaseCounts: Record<string, number>; items: readonly WholePaperBatchItem[]; expired: boolean }
+const phases = ['awaiting_grant', 'grant_issued', 'asset_bound', 'attempt_linked', 'abandon_pending', 'abandoned', 'expiry_pending', 'expired'] as const
+const childStates = ['created', 'recognizing', 'recognition_failed', 'review_required', 'grading', 'ready_to_confirm', 'publishing', 'confirmed', 'abandoned', 'expired'] as const
+const nextActions = ['wait', 'retry', 'review', 'confirm', 'completed'] as const
+type Phase = typeof phases[number]
+export type WholePaperBatchItem = { itemRef: string; learnerRef: string; phase: Phase; uploaded: boolean; child?: { attemptRef: string; state: typeof childStates[number]; nextAction: typeof nextActions[number] } }
+export type WholePaperBatch = { batchRef: string; stateVersion: number; total: number; phaseCounts: Record<Phase, number>; items: readonly WholePaperBatchItem[]; expired: boolean }
 export type WholePaperBatchState =
   | { status: 'ready' }
   | { status: 'working' }
@@ -46,10 +50,20 @@ function decode(value: unknown): WholePaperBatch {
   if (!record(value) || !exact(value, ['batchRef', 'expired', 'items', 'phaseCounts', 'stateVersion', 'total'])
     || !/^paper-assessment-batch:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value.batchRef))
     || !positive(value.stateVersion) || !count(value.total) || typeof value.expired !== 'boolean' || !record(value.phaseCounts) || !Array.isArray(value.items)
-    || value.items.length !== value.total || !value.items.every(item)) throw new Error('teacher_whole_paper_batch_invalid')
-  return { batchRef: value.batchRef as string, stateVersion: value.stateVersion as number, total: value.total as number, phaseCounts: value.phaseCounts as Record<string, number>, items: value.items as WholePaperBatchItem[], expired: value.expired }
+    || value.items.length !== value.total || !value.items.every(item) || !phaseCounts(value.phaseCounts, value.total)) throw new Error('teacher_whole_paper_batch_invalid')
+  return { batchRef: value.batchRef as string, stateVersion: value.stateVersion as number, total: value.total as number, phaseCounts: value.phaseCounts as Record<Phase, number>, items: value.items.map(decodeItem), expired: value.expired }
 }
-function item(value: unknown): value is WholePaperBatchItem { return record(value) && exact(value, ['itemRef', 'learnerRef', 'phase', 'uploaded']) && /^paper-assessment-batch-item:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value.itemRef)) && /^student:[1-9]\d*$/.test(String(value.learnerRef)) && typeof value.phase === 'string' && typeof value.uploaded === 'boolean' }
+function decodeItem(value: unknown): WholePaperBatchItem {
+  if (!record(value) || !exact(value, value.child === undefined ? ['itemRef', 'learnerRef', 'phase', 'uploaded'] : ['itemRef', 'learnerRef', 'phase', 'uploaded', 'child'])
+    || !/^paper-assessment-batch-item:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value.itemRef))
+    || !/^student:[1-9]\d*$/.test(String(value.learnerRef)) || !phases.includes(value.phase as Phase) || typeof value.uploaded !== 'boolean') throw new Error('teacher_whole_paper_batch_invalid')
+  return { itemRef: value.itemRef as string, learnerRef: value.learnerRef as string, phase: value.phase as Phase, uploaded: value.uploaded, ...(value.child ? { child: decodeChild(value.child) } : {}) }
+}
+function decodeChild(value: unknown): NonNullable<WholePaperBatchItem['child']> {
+  if (!record(value) || !exact(value, ['attemptRef', 'state', 'nextAction']) || !/^reviewed-whole-paper:[0-9a-f-]{36}$/i.test(String(value.attemptRef)) || !childStates.includes(value.state as never) || !nextActions.includes(value.nextAction as never)) throw new Error('teacher_whole_paper_batch_invalid')
+  return { attemptRef: value.attemptRef as string, state: value.state as never, nextAction: value.nextAction as never }
+}
+function phaseCounts(value: Record<string, unknown>, total: number): value is Record<Phase, number> { return exact(value, [...phases]) && phases.every(phase => count(value[phase])) && phases.reduce((sum, phase) => sum + Number(value[phase]), 0) === total }
 function paper(file: File) { return file.size > 0 && file.size <= 10 * 1024 * 1024 && ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type) }
 function count(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 }
 function positive(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 }

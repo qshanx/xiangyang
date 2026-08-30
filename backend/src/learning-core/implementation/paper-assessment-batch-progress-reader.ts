@@ -1,6 +1,7 @@
 import { LearningCoreError } from '../public/v1'
 import { PaperAssessmentBatchHandler } from './paper-assessment-batch-handler'
 import { PAPER_ASSESSMENT_BATCH_ITEM_PHASES, type PaperAssessmentBatchItemPhase, type PaperAssessmentBatchState } from './paper-assessment-batch-state'
+import type { ReviewedWholePaperState } from './reviewed-whole-paper-state'
 
 type TeacherActor = { actorId: string, role: 'teacher' }
 
@@ -19,6 +20,7 @@ export type PaperAssessmentBatchProgress = {
     learnerRef: `student:${number}`
     phase: PaperAssessmentBatchItemPhase
     attemptBound: boolean
+    child?: { state: ReviewedWholePaperState, nextAction: 'wait' | 'retry' | 'review' | 'confirm' | 'completed', attemptRef: string }
   }>
   expired: boolean
 }

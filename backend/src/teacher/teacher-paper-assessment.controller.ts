@@ -12,7 +12,10 @@ import { ReviewedWholePaperHandler } from '../learning-core/implementation/revie
 import { ReviewedWholePaperAuthorizedReader } from '../learning-core/implementation/reviewed-whole-paper-authorized-reader'
 import { ReviewedWholePaperBatchCoordinator } from '../learning-core/implementation/reviewed-whole-paper-batch-coordinator'
 import { ReviewedWholePaperBatchAuthorizedReader } from '../learning-core/implementation/reviewed-whole-paper-batch-authorized-reader'
-import { PrivateLearningAssetIngress, type PrivateLearningAssetIngressRef } from '../learning-core/learning-asset/private-learning-asset-blob-store'
+import { PrivateLearningAssetIngress } from '../learning-core/learning-asset/private-learning-asset-blob-store'
+import { TeacherWholePaperBatchUploadGuard } from './teacher-whole-paper-batch-upload.guard'
+import { acceptTeacherWholePaperUpload, discardTeacherWholePaperUpload, type WholePaperIngressReceipt } from './teacher-whole-paper-batch-ingress'
+import { requireTeacherWholePaperBatchMode } from '../learning-core/implementation/teacher-whole-paper-batch-mode'
 
 type NoStoreResponse = { setHeader(name: string, value: string): void }
 
@@ -129,6 +132,7 @@ export class TeacherPaperAssessmentController {
   @Post('paper-assessment-batches/reviewed-whole-paper')
   async createWholePaperBatch(@Body() body: unknown, @Req() req: any, @Res({ passthrough: true }) response: NoStoreResponse) {
     try {
+      requireTeacherWholePaperBatchMode(this.teacherActor(req).actorId, 'create')
       const result = await this.requireWholePaperBatches().create({
         actor: this.teacherActor(req),
         ...this.wholePaperBatchCreate(body),
@@ -139,7 +143,7 @@ export class TeacherPaperAssessmentController {
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
-  @Post('paper-assessment-batches/:batchRef/items/:itemRef/whole-paper') @UseInterceptors(FileInterceptor('file', paperAssessmentStudentUploadOptions))
+  @Post('paper-assessment-batches/:batchRef/items/:itemRef/whole-paper') @UseGuards(TeacherWholePaperBatchUploadGuard) @UseInterceptors(FileInterceptor('file', paperAssessmentStudentUploadOptions))
   async uploadWholePaperBatchItem(
     @Param('batchRef') batchRef: string,
     @Param('itemRef') itemRef: string,
@@ -147,34 +151,30 @@ export class TeacherPaperAssessmentController {
     @Req() req: any,
     @Res({ passthrough: true }) response: NoStoreResponse,
   ) {
-    let transferred = false
-    let ingressRef: PrivateLearningAssetIngressRef | undefined
+    let received: WholePaperIngressReceipt | undefined
     try {
       const actor = this.teacherActor(req)
-      if (!file) throw new BadRequestException('仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 试卷')
+      requireTeacherWholePaperBatchMode(actor.actorId, 'upload')
       const ingress = this.requireAssetIngress()
-      const contentHash = await paperAssessmentContentHash(file)
-      ingressRef = await ingress.receive(file.path)
-      transferred = true
+      received = await acceptTeacherWholePaperUpload(ingress, file)
       const batch = await this.requireWholePaperBatches().upload({
         actor,
         batchRef: this.paperAssessmentBatchRef(batchRef),
         itemRef: this.paperAssessmentBatchItemRef(itemRef),
-        displayName: file.originalname,
-        declaredMimeType: file.mimetype,
-        contentHash,
-        ingressRef,
+        displayName: received.displayName,
+        declaredMimeType: received.declaredMimeType,
+        contentHash: received.contentHash,
+        ingressRef: received.ingressRef,
         context: requiredLearningCoreCommandHttpContext(req),
       })
       // A replayed linked item does not enter asset staging; dispose its fresh
       // ingress receipt rather than leaving an unreachable private blob.
-      await ingress.discardReceipt(ingressRef).catch(() => undefined)
+      await discardTeacherWholePaperUpload(ingress, received).catch(() => undefined)
       response.setHeader('Cache-Control', 'private, no-store')
       return this.safeBatchProgress(batch)
     } catch (error) {
       const ingress = this.assetIngress
-      if (!transferred && file?.path && ingress) await ingress.discard(file.path).catch(() => undefined)
-      if (transferred && ingressRef && ingress) await ingress.discardReceipt(ingressRef).catch(() => undefined)
+      if (ingress) await discardTeacherWholePaperUpload(ingress, received).catch(() => undefined)
       throwLearningCoreHttpException(error)
     }
   }
@@ -188,6 +188,7 @@ export class TeacherPaperAssessmentController {
   ) {
     try {
       this.requireEmptyBatchResultQuery(query)
+      requireTeacherWholePaperBatchMode(this.teacherActor(req).actorId, 'read')
       const result = await this.requireWholePaperBatchReader().read({
         actor: this.teacherActor(req), batchRef: this.paperAssessmentBatchRef(batchRef), context: learningCoreHttpContext(req),
       })
@@ -315,7 +316,7 @@ export class TeacherPaperAssessmentController {
     stateVersion: number
     total?: number
     phaseCounts?: unknown
-    items: Array<{ itemRef: string, learnerRef: string, phase: string, attemptBound?: boolean, attemptRef?: string, wholePaperChildRef?: string }>
+    items: Array<{ itemRef: string, learnerRef: string, phase: string, attemptBound?: boolean, child?: { state: string, nextAction: string, attemptRef: string } }>
     expired?: boolean
   }) {
     const phaseCounts = batch.phaseCounts ?? batch.items.reduce<Record<string, number>>((counts, item) => {
@@ -327,7 +328,9 @@ export class TeacherPaperAssessmentController {
       stateVersion: batch.stateVersion,
       total: batch.total ?? batch.items.length,
       phaseCounts,
-      items: batch.items.map(item => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, phase: item.phase, uploaded: item.attemptBound ?? item.wholePaperChildRef !== undefined })),
+      items: batch.items.map(item => ({ itemRef: item.itemRef, learnerRef: item.learnerRef, phase: item.phase, uploaded: item.attemptBound ?? false,
+        ...(item.child ? { child: { state: item.child.state, nextAction: item.child.nextAction, attemptRef: item.child.attemptRef } } : {}),
+      })),
       expired: batch.expired ?? false,
     }
   }

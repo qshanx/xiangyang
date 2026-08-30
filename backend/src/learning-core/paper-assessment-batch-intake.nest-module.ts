@@ -13,6 +13,7 @@ import { ReviewedWholePaperBatchCoordinator } from './implementation/reviewed-wh
 import { PaperAssessmentBatchNestModule } from './paper-assessment-batch.nest-module'
 import { ReviewedWholePaperNestModule } from './reviewed-whole-paper.nest-module'
 import { ReviewedWholePaperIntake } from './implementation/reviewed-whole-paper-intake'
+import { ReviewedWholePaperAuthorizedReader } from './implementation/reviewed-whole-paper-authorized-reader'
 
 /** Internal #93 composition only; it exports no root public/v1 capability. */
 @Module({
@@ -30,8 +31,8 @@ import { ReviewedWholePaperIntake } from './implementation/reviewed-whole-paper-
     },
     {
       provide: ReviewedWholePaperBatchAuthorizedReader,
-      useFactory: (content: ContentCatalog, batches: PaperAssessmentBatchHandler, progress: PaperAssessmentBatchProgressReader) => new ReviewedWholePaperBatchAuthorizedReader(content, batches, progress),
-      inject: [CONTENT_CATALOG, PaperAssessmentBatchHandler, PaperAssessmentBatchProgressReader],
+      useFactory: (content: ContentCatalog, batches: PaperAssessmentBatchHandler, progress: PaperAssessmentBatchProgressReader, children: ReviewedWholePaperAuthorizedReader) => new ReviewedWholePaperBatchAuthorizedReader(content, batches, progress, children),
+      inject: [CONTENT_CATALOG, PaperAssessmentBatchHandler, PaperAssessmentBatchProgressReader, ReviewedWholePaperAuthorizedReader],
     },
   ],
   exports: [PaperAssessmentBatchIntakeOrchestrator, ReviewedWholePaperBatchCoordinator, ReviewedWholePaperBatchAuthorizedReader],

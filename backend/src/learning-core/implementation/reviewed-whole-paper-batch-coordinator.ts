@@ -105,6 +105,7 @@ export class ReviewedWholePaperBatchCoordinator {
   }): Promise<PaperAssessmentBatchState> {
     this.assertUpload(input)
     let batch = await this.batches.read(input.actor, input.batchRef)
+    this.assertNotExpired(batch)
     if (batch.assessmentKind !== 'reviewed_whole_paper') throw new LearningCoreError('unsupported_assessment_kind', '该批次不接受整卷上传')
     const item = this.item(batch, input.itemRef)
     const scope = await this.authorizeExisting(batch, item.learnerRef, input.actor, input.context)
@@ -114,10 +115,13 @@ export class ReviewedWholePaperBatchCoordinator {
     if (item.phase === 'awaiting_grant') {
       batch = await this.batches.grantIssued(input.actor, {
         batchRef: batch.batchRef, itemRef: item.itemRef, expectedBatchVersion: batch.stateVersion, expectedItemVersion: item.itemVersion,
-        activeGrantRef: `paper-assessment-grant:${randomUUID()}`,
+        activeGrantRef: `paper-assessment-grant:${randomUUID()}`, grantLeaseExpiresAt: this.grantLeaseExpiry(),
       })
     }
     const current = this.item(batch, input.itemRef)
+    if (current.grantLeaseExpiresAt && current.grantLeaseExpiresAt.getTime() <= this.now().getTime()) {
+      throw new LearningCoreError('invalid_state', '上传授权已过期，请重新创建批次')
+    }
     const staged = await this.assets.stagePaperIntake({
       actor: { actorId: current.learnerRef, role: 'student' },
       idempotencyKey: this.uploadKey(batch.batchRef, current.itemRef),
@@ -153,9 +157,29 @@ export class ReviewedWholePaperBatchCoordinator {
     })
   }
 
+  /** Called by the HTTP guard before Multer opens an ingress file. */
+  async preflightUpload(input: { actor: TeacherActor, batchRef: string, itemRef: string, context: CommandContext }): Promise<void> {
+    this.assertUpload({ ...input, displayName: 'server-paper', declaredMimeType: 'application/pdf', contentHash: '0'.repeat(64) })
+    let batch = await this.batches.read(input.actor, input.batchRef)
+    this.assertNotExpired(batch)
+    if (batch.assessmentKind !== 'reviewed_whole_paper') throw new LearningCoreError('unsupported_assessment_kind', '该批次不接受整卷上传')
+    const item = this.item(batch, input.itemRef)
+    await this.authorizeExisting(batch, item.learnerRef, input.actor, input.context)
+    if (item.phase === 'attempt_linked' || item.phase === 'asset_bound') return
+    if (item.phase === 'grant_issued') {
+      throw new LearningCoreError('invalid_state', '该学生试卷正在上传，请稍后重试', { retryAfterSeconds: 30 })
+    }
+    if (item.phase !== 'awaiting_grant') throw new LearningCoreError('invalid_state', '试卷批次成员不可上传')
+    // The batch aggregate is locked/CASed by its owner. Therefore at most its
+    // immutable itemCount (2..60) grants can exist and one item gets one grant.
+    await this.batches.grantIssued(input.actor, {
+      batchRef: batch.batchRef, itemRef: item.itemRef, expectedBatchVersion: batch.stateVersion,
+      expectedItemVersion: item.itemVersion, activeGrantRef: `paper-assessment-grant:${randomUUID()}`, grantLeaseExpiresAt: this.grantLeaseExpiry(),
+    })
+  }
+
   private async authorizeScope(command: ReviewedWholePaperBatchCreateCommand): Promise<TeacherAssignableScope> {
-    const catalog = await this.content.listTeacherAssignableScopes({ actor: command.actor, classRef: command.classRef, limit: 100, context: command.context })
-    const scope = catalog.items.find(item => item.bindingRef === command.bindingRef && item.courseRef === command.courseRef)
+    const scope = await this.findScope(command.actor, command.classRef, command.bindingRef, command.courseRef, command.context)
     if (!scope) throw new LearningCoreError('access_revoked', '教师试卷批次范围已失效')
     for (const learnerRef of command.learnerRefs) {
       const resolved = await this.content.resolveTeacherPaperScope({ actor: command.actor, classRef: command.classRef, learnerRef, lessonRef: scope.lessonRef, context: command.context })
@@ -165,6 +189,26 @@ export class ReviewedWholePaperBatchCoordinator {
       }
     }
     return scope
+  }
+
+  private async findScope(actor: TeacherActor, classRef: `class:${number}`, bindingRef: `course-content-binding:${string}`, courseRef: `course:${number}`, context: CommandContext): Promise<TeacherAssignableScope | undefined> {
+    let cursor: string | undefined
+    const seen = new Set<string>()
+    for (let pageNumber = 0; pageNumber < 100; pageNumber += 1) {
+      const page = await this.content.listTeacherAssignableScopes({ actor, classRef, limit: 100, ...(cursor ? { cursor } : {}), context })
+      const matched = page.items.find(item => item.bindingRef === bindingRef && item.courseRef === courseRef)
+      if (matched) return matched
+      if (!page.nextCursor) return undefined
+      if (page.nextCursor.length > 2000 || seen.has(page.nextCursor)) throw new LearningCoreError('dependency_unavailable', '教师试卷批次范围不可用')
+      seen.add(page.nextCursor); cursor = page.nextCursor
+    }
+    throw new LearningCoreError('dependency_unavailable', '教师试卷批次范围不可用')
+  }
+
+  private assertNotExpired(batch: PaperAssessmentBatchState) {
+    if (batch.expiresAt && batch.expiresAt.getTime() <= this.now().getTime()) {
+      throw new LearningCoreError('invalid_state', '试卷批次已过期')
+    }
   }
 
   private async authorizeExisting(batch: Extract<PaperAssessmentBatchState, { assessmentKind: 'reviewed_whole_paper' }>, learnerRef: string, actor: TeacherActor, context: CommandContext) {
@@ -210,6 +254,7 @@ export class ReviewedWholePaperBatchCoordinator {
 
   private fingerprint(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
   private permitExpiry() { const hour = Math.floor(this.now().getTime() / 3_600_000); return new Date((hour + 24) * 3_600_000) }
+  private grantLeaseExpiry() { return new Date(this.now().getTime() + 2 * 60_000) }
   private businessKey(actorRef: string, idempotencyKey: string) { return `teacher-paper-batch:${actorRef.slice(8)}:whole:${this.fingerprint(idempotencyKey).slice(0, 48)}` }
   private batchRef(key: string) { return `paper-assessment-batch:${this.uuid(key)}` }
   private childRef(batchRef: string, itemRef: string) { return `reviewed-whole-paper:${this.uuid(`${batchRef}:${itemRef}`)}` }

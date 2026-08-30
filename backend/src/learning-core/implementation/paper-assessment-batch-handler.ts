@@ -47,8 +47,8 @@ export class PaperAssessmentBatchHandler {
     return scope
   }
 
-  async grantIssued(actor: TeacherActor, input: ItemTarget & { activeGrantRef: string }): Promise<PaperAssessmentBatchState> {
-    return this.advance(actor, input, 'grant_issued', { activeGrantRef: input.activeGrantRef })
+  async grantIssued(actor: TeacherActor, input: ItemTarget & { activeGrantRef: string, grantLeaseExpiresAt?: Date }): Promise<PaperAssessmentBatchState> {
+    return this.advance(actor, input, 'grant_issued', { activeGrantRef: input.activeGrantRef, grantLeaseExpiresAt: input.grantLeaseExpiresAt })
   }
 
   async assetBound(actor: TeacherActor, input: ItemTarget & { assetRef: string }): Promise<PaperAssessmentBatchState> {
@@ -83,7 +83,7 @@ export class PaperAssessmentBatchHandler {
     actor: TeacherActor,
     input: ItemTarget,
     phase: 'grant_issued' | 'asset_bound' | 'attempt_linked' | 'abandon_pending' | 'abandoned' | 'expiry_pending' | 'expired',
-    refs: { activeGrantRef?: string, assetRef?: string, attemptRef?: string, wholePaperChildRef?: string } = {},
+    refs: { activeGrantRef?: string, grantLeaseExpiresAt?: Date, assetRef?: string, attemptRef?: string, wholePaperChildRef?: string } = {},
   ): Promise<PaperAssessmentBatchState> {
     this.assertBatchRef(input.batchRef)
     this.assertItemRef(input.itemRef)
