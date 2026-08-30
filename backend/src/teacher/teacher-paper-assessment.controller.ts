@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Inject, Param, ParseIntPipe, Patch, Post, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
-import { LEARNING_UNIT, LearningCoreError, type LearningUnit } from '../learning-core/public/v1'
+import { LEARNING_PROJECTION, LEARNING_UNIT, LearningCoreError, type LearningProjection, type LearningUnit } from '../learning-core/public/v1'
 import { learningCoreCommandHttpContext, learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { TeacherPaperUploadGuard } from './teacher-paper-upload.guard'
 import { PaperAssessmentConfirmDto } from '../learning-core/adapters/http/paper-assessment-confirm.dto'
@@ -18,6 +18,7 @@ export class TeacherPaperAssessmentController {
   constructor(
     @Inject(LEARNING_UNIT) private readonly learningUnit: LearningUnit,
     private readonly reviewedWholePaper: ReviewedWholePaperHandler,
+    @Inject(LEARNING_PROJECTION) private readonly learningProjection: LearningProjection,
   ) {}
 
   /**
@@ -71,6 +72,29 @@ export class TeacherPaperAssessmentController {
         view: 'paper_assessment', actor: this.teacherActor(req), attemptRef: `paper-assessment:${attemptId}`,
         context: learningCoreHttpContext(req),
       })
+      response.setHeader('Cache-Control', 'private, no-store')
+      return result
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Get('paper-assessment-batches/:batchRef/results')
+  async readBatchResults(
+    @Param('batchRef') batchRef: string,
+    @Query() query: unknown,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    try {
+      this.requireEmptyBatchResultQuery(query)
+      const result = await this.learningProjection.read({
+        view: 'teacher_paper_batch_result',
+        actor: this.teacherActor(req),
+        batchRef: this.paperAssessmentBatchRef(batchRef),
+        context: learningCoreHttpContext(req),
+      })
+      if (result.view !== 'teacher_paper_batch_result') {
+        throw new LearningCoreError('invalid_state', '教师试卷批次结果投影无效')
+      }
       response.setHeader('Cache-Control', 'private, no-store')
       return result
     } catch (error) { throwLearningCoreHttpException(error) }
@@ -130,6 +154,19 @@ export class TeacherPaperAssessmentController {
       throw new LearningCoreError('invalid_command', '整卷批改引用无效')
     }
     return `reviewed-whole-paper:${value}`
+  }
+
+  private paperAssessmentBatchRef(value: unknown): `paper-assessment-batch:${string}` {
+    if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+      throw new LearningCoreError('invalid_command', '试卷批次引用无效')
+    }
+    return `paper-assessment-batch:${value.toLowerCase()}`
+  }
+
+  private requireEmptyBatchResultQuery(value: unknown) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 0) {
+      throw new LearningCoreError('invalid_command', '试卷批次结果查询参数无效')
+    }
   }
 
   private reviewedWholePaperConfirmation(body: unknown): { expectedAttemptVersion: number; expectedRevision: number } {

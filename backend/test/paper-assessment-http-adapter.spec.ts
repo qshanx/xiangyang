@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { StudentPaperAssessmentController } from '../src/student/student-paper-assessment.controller'
 import { TeacherPaperAssessmentController } from '../src/teacher/teacher-paper-assessment.controller'
-import type { LearningUnit } from '../src/learning-core/public/v1'
+import type { LearningProjection, LearningUnit } from '../src/learning-core/public/v1'
 import type { ReviewedWholePaperHandler } from '../src/learning-core/implementation/reviewed-whole-paper-handler'
 
 const request = { user: { id: 8, roles: ['student'] }, headers: { 'x-request-id': 'paper-http', 'idempotency-key': 'paper-http-key', 'x-correlation-id': 'paper-cycle' } }
@@ -53,7 +53,7 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
         : { attemptRef: 'paper-assessment:11' } as any
     },
     async *stream() {},
-  } as unknown as LearningUnit, { confirmPublication: async () => { throw new Error('unexpected whole-paper confirmation') } } as unknown as ReviewedWholePaperHandler)
+  } as unknown as LearningUnit, { confirmPublication: async () => { throw new Error('unexpected whole-paper confirmation') } } as unknown as ReviewedWholePaperHandler, {} as LearningProjection)
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
   assert.deepEqual(await controller.read(11, teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), projection)
@@ -89,6 +89,53 @@ test('teacher adapter only uses owner-authorized opaque attempt/candidate comman
   await assert.rejects(() => controller.confirmReviewed(11, { user: { id: 7, roles: ['teacher'], activeRole: 'student' }, headers: {} }, { setHeader() {} }), { message: '仅当前教师身份可代收或确认试卷' })
 })
 
+test('teacher batch-result adapter validates a UUID ref and uses only the public availability projection', async () => {
+  let received: any
+  let calls = 0
+  const batchRef = '123e4567-e89b-42d3-a456-426614174000'
+  const projection = {
+    view: 'teacher_paper_batch_result' as const,
+    batchRef: `paper-assessment-batch:${batchRef}`,
+    stateVersion: 4,
+    fixedItemCount: 3,
+    availability: {
+      finalizedItemCount: 1,
+      unconfirmedItemCount: 1,
+      failedItemCount: 0,
+      abandonedItemCount: 0,
+      expiredItemCount: 0,
+      redactedItemCount: 1,
+    },
+  }
+  const controller = new TeacherPaperAssessmentController(
+    { async *stream() {} } as unknown as LearningUnit,
+    {} as ReviewedWholePaperHandler,
+    { read: async query => { calls += 1; received = query; return projection } } as unknown as LearningProjection,
+  )
+  const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
+  const headers: Record<string, string> = {}
+  assert.deepEqual(await controller.readBatchResults(batchRef, {}, teacherRequest, { setHeader: (name, value) => { headers[name] = value } }), projection)
+  assert.equal(headers['Cache-Control'], 'private, no-store')
+  assert.deepEqual(received, {
+    view: 'teacher_paper_batch_result', actor: { actorId: 'teacher:7', role: 'teacher' }, batchRef: `paper-assessment-batch:${batchRef}`,
+    context: { requestId: 'paper-http', correlationId: 'paper-cycle', occurredAt: received.context.occurredAt },
+  })
+  assert.equal(JSON.stringify(projection).match(/learner|attempt|evidence|answer|ocr|grant|asset/i), null)
+  await assert.rejects(
+    () => controller.readBatchResults('not-a-uuid', {}, teacherRequest, { setHeader() {} }),
+    { message: '试卷批次引用无效' },
+  )
+  await assert.rejects(
+    () => controller.readBatchResults(batchRef, { cursor: 'forbidden' }, teacherRequest, { setHeader() {} }),
+    { message: '试卷批次结果查询参数无效' },
+  )
+  await assert.rejects(
+    () => controller.readBatchResults(batchRef, {}, { user: { id: 7, roles: ['teacher'], activeRole: 'student' }, headers: {} }, { setHeader() {} }),
+    { message: '仅当前教师身份可代收或确认试卷' },
+  )
+  assert.equal(calls, 1)
+})
+
 test('teacher whole-paper confirmation adapter only submits the trusted actor, opaque UUID CAS fence, and command context', async () => {
   let received: any
   let calls = 0
@@ -96,6 +143,7 @@ test('teacher whole-paper confirmation adapter only submits the trusted actor, o
   const controller = new TeacherPaperAssessmentController(
     { async *stream() {} } as unknown as LearningUnit,
     { confirmPublication: async command => { calls += 1; received = command; return confirmation } } as unknown as ReviewedWholePaperHandler,
+    {} as LearningProjection,
   )
   const teacherRequest = { user: { id: 7, roles: [], activeRole: 'teacher' }, headers: request.headers }
   const headers: Record<string, string> = {}
