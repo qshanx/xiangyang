@@ -11,6 +11,7 @@ import { PrismaTeacherTaskScopeResolver } from './adapters/prisma-teacher-task-s
 import { TeacherAssignableCursorCodec } from './implementation/teacher-assignable-cursor'
 import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
 import { PrismaQuestionReviewOwner, PrismaQuestionSelectionGrader, PrismaQuestionSupply } from './adapters/prisma-question-supply'
+import { PrismaQuestionAuthoringScopeGuard } from './adapters/prisma-question-authoring-scope-guard'
 import { QUESTION_SELECTION_GRADER } from './implementation/question-selection-grader'
 import { QUESTION_REVIEW_OWNER } from './implementation/question-review-owner'
 import { PAPER_QUESTION_SELECTION_OWNER } from './implementation/paper-question-selection-owner'
@@ -71,6 +72,7 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
     { provide: LEARNING_ROUND_QUESTION_SELECTION_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSupply(prisma as any), inject: ['PRISMA'] },
     { provide: QUESTION_SELECTION_GRADER, useFactory: (prisma: PrismaClient) => new PrismaQuestionSelectionGrader(prisma as any), inject: ['PRISMA'] },
     { provide: QUESTION_REVIEW_OWNER, useFactory: (prisma: PrismaClient) => new PrismaQuestionReviewOwner(new PrismaQuestionSupply(prisma as any)), inject: ['PRISMA'] },
+    { provide: 'QUESTION_AUTHORING_SCOPE_GUARD', useFactory: (prisma: PrismaClient) => new PrismaQuestionAuthoringScopeGuard(prisma as any), inject: ['PRISMA'] },
     {
       provide: LEARNING_ROUND_CONTENT,
       useFactory: (prisma: PrismaClient, access: ContentAccess) => new PrismaLearningRoundContentSupply(prisma as any, access),
