@@ -22,7 +22,7 @@
         </div>
       </div>
       <div class="score-card">
-        <div class="score-ring" :style="{ background: `conic-gradient(var(--color-secondary) 0 ${ringPct}%, #EAF4DA ${ringPct}% 100%)` }">
+        <div class="score-ring" :style="{ background: `conic-gradient(var(--dashboard-accent) 0 ${ringPct}%, #e8ece6 ${ringPct}% 100%)` }">
           <i>{{ data.summary.learningIndex }}</i>
         </div>
         <div class="score-info">
@@ -474,4 +474,91 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .error-state p { color: var(--color-danger); margin-bottom: 16px; }
 
 @media (max-width: 768px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .greeting { font-size: 26px; } .score-card { width: 100%; } .stats-row { grid-template-columns: repeat(2,1fr); } .quick-grid { grid-template-columns: repeat(3,1fr); } .plan-cards { grid-template-columns: 1fr; } .bottom-row { grid-template-columns: 1fr; } .plan-main-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } }
+
+/* 今日学习收敛为中性底色 + 单一品牌绿，不再混用橙、蓝、草绿。 */
+.student-dashboard {
+  --dashboard-accent: #41633b;
+  --dashboard-accent-strong: #2f4d2e;
+  --dashboard-accent-soft: #eef3eb;
+  --dashboard-border: #e1e6df;
+  --dashboard-text: #202920;
+  --dashboard-muted: #737d70;
+  --color-primary: var(--dashboard-accent);
+  --color-primary-dark: var(--dashboard-accent-strong);
+  --color-primary-light: #587a52;
+  --color-primary-bg: var(--dashboard-accent-soft);
+  --color-secondary: var(--dashboard-accent);
+  --color-secondary-dark: var(--dashboard-accent-strong);
+  --color-secondary-bg: var(--dashboard-accent-soft);
+}
+
+.hero {
+  border-color: var(--dashboard-border);
+  border-radius: 18px;
+  background: #fff;
+}
+
+.hero-sun,
+.hero-field { display: none; }
+.hero-date { color: var(--dashboard-muted); letter-spacing: .08em; }
+.greeting, .greeting em { color: var(--dashboard-text); }
+.greeting-sub { color: var(--dashboard-muted); }
+.hero-btn-primary { background: var(--dashboard-accent-strong); box-shadow: none; }
+.hero-btn-primary:hover { background: #243e25; box-shadow: none; }
+.hero-btn-ghost { border-color: var(--dashboard-border); color: var(--dashboard-text); }
+.score-card { border-color: var(--dashboard-border); border-radius: 14px; box-shadow: none; }
+.score-ring i { color: var(--dashboard-accent-strong); }
+
+.stat-card,
+.plan-main-card,
+.plan-card,
+.teachback-card,
+.quick-card,
+.recent-course,
+.empty-section {
+  border-color: var(--dashboard-border);
+  box-shadow: none;
+}
+
+.stat-card:hover,
+.plan-main-card:hover,
+.plan-card:hover,
+.quick-card:hover,
+.recent-course:hover {
+  border-color: #bcc8b8;
+  box-shadow: none;
+}
+
+.stat-v,
+.section-title,
+.plan-title,
+.quick-label,
+.course-name { color: var(--dashboard-text); }
+.stat-k, .stat-v small, .section-note, .plan-meta, .course-chapter, .progress-text { color: var(--dashboard-muted); }
+.stat-bar { background: #edf0eb; }
+.stat-bar i { background: var(--dashboard-accent) !important; }
+.section-title::before { content: none; }
+.tag-blue, .tag-sun, .teachback-dot { background: var(--dashboard-accent-soft); color: var(--dashboard-accent-strong); }
+.plan-retest-card, .teachback-card { border-color: var(--dashboard-border); }
+.plan-icon,
+.plan-icon-course,
+.plan-icon-review,
+.plan-icon-practice,
+.plan-btn-primary {
+  background: var(--dashboard-accent-strong);
+  box-shadow: none;
+}
+.quick-icon-course,
+.quick-icon-practice,
+.quick-icon-ai,
+.quick-icon-wrong,
+.quick-icon-report,
+.quick-icon-profile,
+.quick-badge,
+.quick-badge-warn,
+.quick-badge-green {
+  background: var(--dashboard-accent-soft) !important;
+  color: var(--dashboard-accent-strong) !important;
+}
+.empty-btn { background: var(--dashboard-accent-strong); box-shadow: none; }
 </style>
