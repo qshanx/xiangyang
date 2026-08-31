@@ -42,6 +42,7 @@ export class StudentTodayLearningController {
         changeReason: result.changeReason,
         mainItem: result.mainItem,
         optionalItems: result.optionalItems,
+        coachAction: result.coachAction,
       }
     } catch (error) {
       throwLearningCoreHttpException(error)

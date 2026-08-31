@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Prisma } from '@prisma/client'
 import { PrismaLearningRoundStore } from '../src/learning-core/round/adapters/prisma-learning-round-store'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
@@ -63,6 +64,55 @@ test('Prisma round store maps persistence errors without discarding their diagno
       && error.code === 'dependency_unavailable'
       && (error as Error & { cause?: unknown }).cause === cause,
   )
+})
+
+test('Prisma round store persists an absent self-lesson task receipt as database NULL', async () => {
+  let create: any
+  const row: any = {
+    ...round(11, 8), taskRef: null, wrongQuestionRef: null, sourceRevision: null, cycleRef: null, taskEffectReceipt: null,
+    microAssessmentSelectionRef: null, microAssessmentSnapshot: null, pendingMicroAssessment: null, pendingCorrection: null,
+    pendingVariantPractice: null, pendingTeachback: null, lowScoreRecovery: null,
+  }
+  const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
+    $executeRawUnsafe: async () => undefined,
+    learningRound: { create: async (input: any) => { create = input; return row }, findFirst: async () => null, update: async () => row },
+    learningRoundCommandReceipt: { findFirst: async () => null, create: async () => ({}) },
+  }
+  const store = new PrismaLearningRoundStore(prisma)
+  await store.transaction('student:8', transaction => transaction.createRound({
+    learnerRef: 'student:8', source: 'self_lesson', lessonRef: 'lesson:21', courseRef: 'course:3', knowledgePointRef: 'knowledge-point:7',
+    goalVersion: 'a'.repeat(64), state: 'active', phase: 'explanation', roundVersion: 1,
+    createdAt: now.toISOString(), updatedAt: now.toISOString(),
+  }))
+  assert.equal(create.data.taskEffectReceipt, Prisma.DbNull)
+})
+
+test('Prisma round store keeps the durable round ref at the wrapper root for outcome receipts', async () => {
+  let create: any
+  const prisma: any = {
+    $transaction: async (work: any) => work(prisma),
+    $executeRawUnsafe: async () => undefined,
+    learningRound: { findFirst: async () => null, create: async () => { throw new Error('not used') }, update: async () => { throw new Error('not used') } },
+    learningRoundCommandReceipt: { findFirst: async () => null, create: async (input: any) => { create = input; return { learnerId: 8 } } },
+  }
+  const store = new PrismaLearningRoundStore(prisma)
+  await store.transaction('student:8', transaction => transaction.writeReceipt({
+    learnerRef: 'student:8', idempotencyKey: 'micro-outcome', fingerprint: 'a'.repeat(64), roundRef: 'learning-round:11',
+    binding: { kind: 'knowledge_point', lessonRef: 'lesson:21', courseRef: 'course:3', knowledgePointRef: 'knowledge-point:7', goalVersion: 'b'.repeat(64) },
+    result: {
+      roundRef: 'learning-round:11', goalVersion: 'b'.repeat(64), roundVersion: 3, state: 'active', phase: 'teachback', correlationId: 'correlation',
+      target: { kind: 'knowledge_point', lessonRef: 'lesson:21', courseRef: 'course:3', knowledgePointRef: 'knowledge-point:7' },
+      primaryAction: { code: 'submit_teachback' }, recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' },
+    } as any,
+    microOutcome: {
+      unitId: 'lesson:21', correlationId: 'correlation', stateVersion: 1, state: 'checking',
+      assessment: { assessmentRef: 'learning-round:11', total: 3, correct: 3, score: 100, items: [] },
+      mastery: 'awaiting_teachback', wrongQuestionRefs: [], evidenceRefs: ['learning-evidence:1'], nextAction: 'explain_reasoning',
+    },
+  }))
+  assert.equal(create.data.resultSnapshot.roundRef, 'learning-round:11')
+  assert.equal(create.data.resultSnapshot.result.roundRef, 'learning-round:11')
 })
 
 test('Prisma round store rejects malformed command receipts without returning a stale result', async () => {

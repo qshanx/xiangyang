@@ -14,6 +14,7 @@
     "rag:quality": "node scripts/run-textbook-rag-quality.js",
     "rag:remediate": "node scripts/run-cloud-textbook-remediation.js",
     "knowledge:import-textbooks": "ts-node scripts/import-textbook-resources.ts",
+    "knowledge:generate-candidates": "ts-node scripts/generate-textbook-knowledge-point-candidates.ts",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push",
     "prisma:migrate": "prisma migrate dev",

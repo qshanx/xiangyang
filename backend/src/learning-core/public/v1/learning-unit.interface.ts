@@ -715,6 +715,16 @@ export type LearningRoundPreview = {
   view: 'learning_round_preview'
   target: LearningRoundTarget
   goalVersion: string
+  entryAssessment: {
+    kind: 'first_learning'
+  } | {
+    /** A prior lesson exists, but it was not completed on the learner's previous calendar day. */
+    kind: 'previous_learning_review_unavailable'
+  } | {
+    kind: 'previous_learning_review_available'
+    previousLessonRef: string
+    prompt: '是否要进行昨日内容小测？'
+  }
   recommendedKnowledgePointRef?: string
   knowledgePointCandidates: Array<{
     knowledgePointRef: string
@@ -877,6 +887,14 @@ export type MicroAssessmentOutcome = {
   wrongQuestionRefs: string[]
   evidenceRefs: string[]
   nextAction: 'reteach' | 'correction' | 'explain_reasoning'
+}
+
+/** Student-safe post-assessment summary. It deliberately excludes answers, evidence and wrong-question identities. */
+export type LearningRoundAssessmentFeedback = {
+  total: number
+  correct: number
+  score: number
+  nextAction: MicroAssessmentOutcome['nextAction']
 }
 
 export type CorrectionOutcome = {
