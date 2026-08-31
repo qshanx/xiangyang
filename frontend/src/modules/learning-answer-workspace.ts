@@ -28,6 +28,13 @@ export type LearningAnswerWorkspaceAnswer =
   | { ordinal: number; inputKind: 'multiple_choice'; optionRefs: string[] }
   | { ordinal: number; inputKind: 'fill_blank'; values: Array<{ blankRef: string; value: string }> }
 
+export type LearningRoundAssessmentFeedback = {
+  total: number
+  correct: number
+  score: number
+  nextAction: 'reteach' | 'correction' | 'explain_reasoning'
+}
+
 export const LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH = 2000
 
 /** Route params are navigation input only; each workspace accepts only its own canonical owner identity. */
@@ -103,6 +110,24 @@ export function decodeLearningAnswerWorkspace(value: unknown): LearningAnswerWor
   const workspaceKind = locator.workspaceKind as LearningAnswerWorkspace['workspaceKind']
   if ((root.primaryAction as Record<string, unknown>).type !== (workspaceKind === 'micro_assessment' ? 'submit_micro_assessment' : workspaceKind === 'correction' ? 'submit_correction' : workspaceKind === 'variant_practice' ? 'submit_variant_practice' : 'submit_spaced_retest')) throw invalid()
   return { locator: { workspaceKind, ownerRef: locator.ownerRef }, workspaceKind, ownerVersion: version.roundStateVersion as number, questions }
+}
+
+/** Only the server may grade a round. The browser receives a deliberately narrow next-step summary. */
+export function decodeLearningRoundAssessmentFeedback(value: unknown): LearningRoundAssessmentFeedback {
+  const root = record(unwrap(value))
+  if (!root || !exact(root, ['accepted', 'assessmentFeedback']) || root.accepted !== true) throw invalid()
+  const feedback = record(root.assessmentFeedback)
+  if (!feedback || !exact(feedback, ['total', 'correct', 'score', 'nextAction'])
+    || !positive(feedback.total)
+    || typeof feedback.correct !== 'number' || !Number.isSafeInteger(feedback.correct) || feedback.correct < 0 || feedback.correct > feedback.total
+    || typeof feedback.score !== 'number' || !Number.isSafeInteger(feedback.score) || feedback.score < 0 || feedback.score > 100
+    || !['reteach', 'correction', 'explain_reasoning'].includes(String(feedback.nextAction))) throw invalid()
+  return {
+    total: feedback.total,
+    correct: feedback.correct,
+    score: feedback.score,
+    nextAction: feedback.nextAction as LearningRoundAssessmentFeedback['nextAction'],
+  }
 }
 
 export function workspaceAnswers(workspace: LearningAnswerWorkspace, values: Readonly<Record<number, string | readonly string[]>>): LearningAnswerWorkspaceAnswer[] {

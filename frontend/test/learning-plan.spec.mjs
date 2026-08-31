@@ -41,6 +41,7 @@ const todayPlanPayload = {
   changeReason: 'urgent_teacher_task',
   mainItem: planItem,
   optionalItems: [taskItem],
+  coachAction: null,
 }
 
 function httpStub(routes) {
@@ -66,6 +67,18 @@ test('今日学习响应严格解码：main/optional 角色与顺序原样保留
   assert.equal(plan.optionalItems.length, 1)
   assert.equal(plan.optionalItems[0].itemRef, 'plan-item:42')
   assert.equal(plan.optionalItems[0].taskRef, 'daily-task:51')
+  assert.equal(plan.coachAction, null)
+})
+
+test('今日学习只显示服务端行动事实，并拒绝缺失或伪造提醒', async () => {
+  const coachAction = {
+    actionRef: 'action-card:8', title: '复述提公因式法', description: '用两句话说清步骤。',
+    status: 'needs_execution', scheduledForLocalDate: '2026-08-31', missedStreak: 3, reminder: '需要执行行动计划',
+  }
+  const plan = await createLearningPlanHttpAdapter(httpStub({ get: { ...todayPlanPayload, coachAction } })).readTodayPlan()
+  assert.deepEqual(plan.coachAction, coachAction)
+  await assert.rejects(createLearningPlanHttpAdapter(httpStub({ get: { ...todayPlanPayload, coachAction: { ...coachAction, reminder: '立即执行' } } })).readTodayPlan(), /learning_coach_action_invalid_response/)
+  await assert.rejects(createLearningPlanHttpAdapter(httpStub({ get: (() => { const { coachAction: _unused, ...withoutCoachAction } = todayPlanPayload; return withoutCoachAction })() })).readTodayPlan(), /learning_plan_invalid_response/)
 })
 
 test('畸形响应一律拒绝，不进入视图', async () => {

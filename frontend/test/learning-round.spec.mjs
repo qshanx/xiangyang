@@ -17,6 +17,7 @@ const round = {
 }
 const preview = {
   view: 'learning_round_preview', target, goalVersion: 'a'.repeat(64),
+  entryAssessment: { kind: 'previous_learning_review_available', previousLessonRef: 'lesson:20', prompt: '是否要进行昨日内容小测？' },
   recommendedKnowledgePointRef: 'knowledge-point:7',
   knowledgePointCandidates: [{ knowledgePointRef: 'knowledge-point:7', title: '分数表示的意义', revision: 'rev-7' }],
   primaryAction: { code: 'start_learning' }, recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' },
@@ -36,6 +37,9 @@ test('学习轮次 resource 只接收服务端权威预览和轮次字段', asyn
   await resource.loadPreview('lesson:21', 'knowledge-point:7')
   assert.equal(resource.state.value.status, 'ready')
   assert.equal(resource.state.value.preview?.target.knowledgePointRef, 'knowledge-point:7')
+  assert.deepEqual(resource.state.value.preview?.entryAssessment, {
+    kind: 'previous_learning_review_available', previousLessonRef: 'lesson:20', prompt: '是否要进行昨日内容小测？',
+  })
   await resource.start({ lessonRef: 'lesson:21', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion })
   assert.equal(resource.state.value.round?.roundRef, 'learning-round:6')
   assert.equal(JSON.stringify(resource.state.value).includes('userId'), false)
@@ -43,6 +47,37 @@ test('学习轮次 resource 只接收服务端权威预览和轮次字段', asyn
   assert.equal(typeof calls[2][2], 'string')
   assert.deepEqual(calls[0].slice(0, 2), ['current', 'lesson:21'])
   assert.deepEqual(calls[1].slice(0, 3), ['preview', 'lesson:21', 'knowledge-point:7'])
+})
+
+test('学习轮次预览只接受服务端签发的首次、非昨日或上一课复习入口，并由 AI 教练呈现两个选择', async () => {
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: null } }),
+    preview: async () => ({ data: {
+      ...preview,
+      entryAssessment: { kind: 'first_learning' },
+    } }),
+    start: async () => ({ data: round }),
+    pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+
+  await resource.loadPreview('lesson:21', 'knowledge-point:7')
+  assert.deepEqual(resource.state.value.preview?.entryAssessment, { kind: 'first_learning' })
+
+  const nonYesterday = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: null } }),
+    preview: async () => ({ data: { ...preview, entryAssessment: { kind: 'previous_learning_review_unavailable' } } }),
+    start: async () => ({ data: round }), pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  await nonYesterday.loadPreview('lesson:21', 'knowledge-point:7')
+  assert.deepEqual(nonYesterday.state.value.preview?.entryAssessment, { kind: 'previous_learning_review_unavailable' })
+
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /entryAssessment\.kind === 'previous_learning_review_available'/)
+  assert.match(teacher, /先回顾上一课/)
+  assert.match(teacher, /直接开始本课/)
+  assert.match(teacher, /openPreviousLessonReview/)
+  resource.dispose()
+  nonYesterday.dispose()
 })
 
 test('教师任务和到期复测共用 task source，即使与当前课时目标相同仍交由服务端开始', async () => {
@@ -170,6 +205,30 @@ test('自主课时从 preview、start、服务端微测提议到微测和阐述�
   assert.match(teacher, /requestLearningRoundMicroAssessment/)
   assert.match(teacher, /coachIntent:\s*'start_micro_assessment'/)
   assert.match(teacher, /expectedRoundVersion:\s*current\.roundVersion/)
+  resource.dispose()
+})
+
+test('学习轮次允许服务端签发填空题，并从 AI 教练进入安全答题工作区', async () => {
+  const fillBlankAssessment = {
+    selectionRef: `learning-round-selection:${'b'.repeat(40)}`,
+    questions: [1, 2, 3].map(ordinal => ({ ordinal, type: 'fill_blank', stem: `填空题 ${ordinal}`, options: [] })),
+  }
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: { ...round, microAssessment: fillBlankAssessment } } }),
+    preview: async () => ({ data: preview }), start: async () => ({ data: round }),
+    pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+
+  await resource.loadCurrent('lesson:21')
+  assert.equal(resource.state.value.status, 'ready')
+  assert.equal(resource.state.value.round?.microAssessment?.questions[0].options.length, 0)
+
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /name:\s*'StudentLearningAnswerWorkspace'/)
+  assert.match(teacher, /openLearningRoundWorkspace\('micro_assessment'\)/)
+  assert.match(teacher, /openLearningRoundWorkspace\('correction'\)/)
+  assert.match(teacher, /openLearningRoundWorkspace\('variant_practice'\)/)
+  assert.doesNotMatch(teacher, /@submit\.prevent="submitLearningRoundMicroAssessment"/)
   resource.dispose()
 })
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { decodeLearningAnswerWorkspace, decodeLearningAnswerWorkspaceLocator, decodeTargetedPracticeWorkspace, isTargetedChoiceType, LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, resolveLearningAnswerWorkspaceLocator, targetedPracticeAnswers, targetedPracticeSubmissionKey, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
+import { decodeLearningAnswerWorkspace, decodeLearningAnswerWorkspaceLocator, decodeLearningRoundAssessmentFeedback, decodeTargetedPracticeWorkspace, isTargetedChoiceType, LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, resolveLearningAnswerWorkspaceLocator, targetedPracticeAnswers, targetedPracticeSubmissionKey, workspaceAnswers, workspaceSubmissionKey } from '../src/modules/learning-answer-workspace.ts'
 
 const option = (value) => `answer-option:${value.repeat(40)}`
 const blank = `answer-blank:${'d'.repeat(40)}`
@@ -158,4 +158,15 @@ test('规范工作台路由的畸形 params 不得借用旧 query locator', () =
     params: { id: '7' },
     query: { workspaceKind: 'micro_assessment', roundRef: 'learning-round:7' },
   }), { workspaceKind: 'micro_assessment', ownerRef: 'learning-round:7' })
+})
+
+test('微测提交只展示服务端签发的分数与下一步，不接收错题答案或证据字段', () => {
+  assert.deepEqual(decodeLearningRoundAssessmentFeedback({
+    accepted: true,
+    assessmentFeedback: { total: 3, correct: 1, score: 33, nextAction: 'correction' },
+  }), { total: 3, correct: 1, score: 33, nextAction: 'correction' })
+  assert.throws(() => decodeLearningRoundAssessmentFeedback({
+    accepted: true,
+    assessmentFeedback: { total: 3, correct: 1, score: 33, nextAction: 'correction', wrongQuestionRefs: ['wrong-question:1'] },
+  }))
 })

@@ -77,56 +77,66 @@
               <button v-if="roundState.round.primaryAction.code === 'pause_learning'" type="button" class="round-button secondary" @click="pauseLearningRound">暂停本轮</button>
               <button v-else-if="roundState.round.primaryAction.code === 'resume_learning'" type="button" class="round-button primary" @click="resumeLearningRound($event)">继续本轮</button>
             </div>
-            <p v-if="roundState.round.primaryAction.code === 'continue_explanation' && !hasLearningRoundMicroAssessmentAction" class="round-action-hint">
+            <p v-if="roundState.round.primaryAction.code === 'continue_explanation'" class="round-action-hint">
               请继续在下方和老师交流本课内容。
               <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
             </p>
-            <form v-else-if="(roundState.round.primaryAction.code === 'submit_micro_assessment' || hasLearningRoundMicroAssessmentAction) && roundState.round.microAssessment" class="round-micro-assessment" @submit.prevent="submitLearningRoundMicroAssessment">
-              <fieldset v-for="question in roundState.round.microAssessment.questions" :key="question.ordinal" class="round-question">
-                <legend>第 {{ question.ordinal }} 题：{{ question.stem }}</legend>
-                <label v-for="option in question.options" :key="option.label" class="round-option">
-                  <input v-model="microAssessmentAnswers[question.ordinal]" type="radio" :name="`round-question-${roundState.round.roundVersion}-${question.ordinal}`" :value="option.content" />
-                  <span>{{ option.label }}. {{ option.content }}</span>
-                </label>
-              </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitMicroAssessment">提交微测</button>
-            </form>
-            <form v-else-if="roundState.round.primaryAction.code === 'submit_correction' && roundState.round.correction" class="round-micro-assessment" @submit.prevent="submitLearningRoundCorrection">
-              <fieldset class="round-question">
-                <legend>订正第 {{ roundState.round.correction.ordinal }} 题：{{ roundState.round.correction.stem }}</legend>
-                <label v-for="option in roundState.round.correction.options" :key="option.label" class="round-option">
-                  <input v-model="correctionAnswer" type="radio" :name="`round-correction-${roundState.round.roundVersion}`" :value="option.content" />
-                  <span>{{ option.label }}. {{ option.content }}</span>
-                </label>
-              </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitCorrection">提交订正</button>
-            </form>
-            <form v-else-if="roundState.round.primaryAction.code === 'submit_variant_practice' && roundState.round.variantPractice" class="round-micro-assessment" @submit.prevent="submitLearningRoundVariantPractice">
-              <fieldset class="round-question">
-                <legend>变式练习：{{ roundState.round.variantPractice.title }}</legend>
-                <label v-for="option in roundState.round.variantPractice.options" :key="option.label" class="round-option">
-                  <input v-model="variantPracticeAnswer" type="radio" :name="`round-variant-${roundState.round.roundVersion}`" :value="option.content" />
-                  <span>{{ option.label }}. {{ option.content }}</span>
-                </label>
-              </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitVariantPractice">提交变式练习</button>
-            </form>
+            <section v-else-if="roundState.round.primaryAction.code === 'submit_micro_assessment' && roundState.round.microAssessment" class="round-micro-assessment" aria-label="课时微测">
+              <p>本次微测将在独立答题页完成，支持选择、填空和判断题。</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('micro_assessment')">进入三题微测</button>
+            </section>
+            <section v-else-if="roundState.round.primaryAction.code === 'submit_correction' && roundState.round.correction" class="round-micro-assessment" aria-label="订正练习">
+              <p>订正题将在独立答题页完成。</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('correction')">进入订正练习</button>
+            </section>
+            <section v-else-if="roundState.round.primaryAction.code === 'submit_variant_practice' && roundState.round.variantPractice" class="round-micro-assessment" aria-label="变式练习">
+              <p>变式题将在独立答题页完成。</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('variant_practice')">进入变式练习</button>
+            </section>
             <form v-else-if="roundState.round.primaryAction.code === 'explain_reasoning'" class="round-teachback" @submit.prevent="submitLearningRoundTeachback">
               <label class="round-target-label" for="round-teachback">请用自己的话解释本课要点</label>
               <textarea id="round-teachback" v-model="teachbackExplanation" class="round-teachback-input" rows="4" maxlength="12000" placeholder="写下你的理解" />
               <button type="submit" class="round-button primary" :disabled="!canSubmitTeachback">提交阐述</button>
             </form>
-            <p v-else-if="roundState.round.primaryAction.code === 'view_spaced_retest'" class="round-action-hint">本轮已结束，请按服务端安排返回当前学习步骤。</p>
+            <section v-else-if="roundState.round.primaryAction.code === 'view_spaced_retest'" class="round-micro-assessment" aria-label="课后反思卡">
+              <p>本轮已结束。填写反思卡后，系统会生成一条可追踪的行动。</p>
+              <button v-if="!showReflectionCard && !reflectionAction" type="button" class="round-button primary" @click="showReflectionCard = true">填写反思卡</button>
+              <form v-if="showReflectionCard && !reflectionAction" class="round-teachback" @submit.prevent="submitLearningRoundReflection">
+                <label class="round-target-label" for="round-reflection-learned">我学会了什么？</label>
+                <textarea id="round-reflection-learned" v-model="reflectionLearned" class="round-teachback-input" rows="3" maxlength="12000" placeholder="用自己的话写下本节最重要的收获" />
+                <label class="round-target-label" for="round-reflection-uncertain">我还不确定什么？</label>
+                <textarea id="round-reflection-uncertain" v-model="reflectionUncertain" class="round-teachback-input" rows="3" maxlength="12000" placeholder="写下仍需确认的地方" />
+                <button type="submit" class="round-button primary" :disabled="!canSubmitReflection || reflectionSubmitting">{{ reflectionSubmitting ? '保存中…' : '生成行动卡' }}</button>
+              </form>
+              <div v-if="reflectionAction" class="round-reflection-result" role="status">
+                <strong>行动卡已生成：{{ reflectionAction.title }}</strong>
+                <p>{{ reflectionAction.description }}</p>
+                <button type="button" class="round-button secondary" @click="router.push('/student/dashboard')">到今日学习追踪</button>
+              </div>
+            </section>
           </template>
           <p v-else-if="roundState.preview">学习路线：{{ completionPathText(roundState.preview.target.completionPath) }}</p>
           <template v-if="showRoundPreview">
+            <p v-if="entryReviewBusy" class="round-entry-assessment" role="status">正在进入上一课三题小测…</p>
+            <section
+              v-else-if="roundState.preview?.entryAssessment.kind === 'previous_learning_review_available' && roundState.preview.target.kind === 'knowledge_point' && roundState.preview.target.source === 'self_lesson'"
+              class="round-entry-assessment"
+              aria-label="上一课复习选择"
+            >
+              <p>{{ roundState.preview.entryAssessment.prompt }}</p>
+              <div class="round-actions">
+                <button type="button" class="round-button secondary" @click="openPreviousLessonReview">先回顾上一课</button>
+                <button v-if="canStartLearningRound" type="button" class="round-button primary" @click="startLearningRound($event)">直接开始本课</button>
+              </div>
+            </section>
+            <p v-else-if="roundState.preview?.entryAssessment.kind === 'first_learning'" class="round-entry-assessment">这是首次学习本课，我们从本节知识点开始。</p>
             <template v-if="roundState.preview?.target.kind === 'knowledge_point'">
             <label class="round-target-label" for="round-knowledge-point">本轮目标</label>
             <select id="round-knowledge-point" v-model="selectedRoundKnowledgePoint" class="round-target-select" @change="refreshLearningRoundPreview">
               <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="candidate.knowledgePointRef">{{ candidate.title }}</option>
             </select>
             </template>
-            <button v-if="canStartLearningRound" type="button" class="round-button primary" @click="startLearningRound($event)">开始学习</button>
+            <button v-if="canStartLearningRound && roundState.preview?.entryAssessment.kind !== 'previous_learning_review_available'" type="button" class="round-button primary" @click="startLearningRound($event)">开始学习</button>
           </template>
         </div>
       </section>
@@ -379,12 +389,14 @@ import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import 'katex/dist/katex.min.css'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
-import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction, type LearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
+import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
 import { isLearningRoundReleased } from '@/config/learning-round-release'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
+import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
+import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
@@ -410,12 +422,16 @@ const learningRound = createLearningRoundResource(learningRoundApi)
 const goalSuggestionResource = createGoalSuggestionResource()
 const roundState = learningRound.state
 const selectedRoundKnowledgePoint = ref<string | undefined>()
-const microAssessmentAnswers = ref<Record<number, string>>({})
-const correctionAnswer = ref('')
-const variantPracticeAnswer = ref('')
 const teachbackExplanation = ref('')
-const learningRoundMicroAssessmentAction = ref<LearningRoundStartMicroAssessmentAction | null>(null)
+const showReflectionCard = ref(false)
+const reflectionLearned = ref('')
+const reflectionUncertain = ref('')
+const reflectionAction = ref<LearningCoachTodayAction | null>(null)
+const reflectionSubmitting = ref(false)
+const reflectionIdempotencyKey = ref<string | null>(null)
 const roundResultNotice = ref('')
+const entryReviewBusy = ref(false)
+const entryReviewRequested = computed(() => route.query.entryReview === 'previous_lesson')
 const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundWrongQuestionRef.value || roundState.value.round))
 const learningRoundPanel = ref<HTMLElement | null>(null)
 const switchDialog = ref<HTMLElement | null>(null)
@@ -436,19 +452,8 @@ const canStartLearningRound = computed(() => {
   return !current || current.target.kind !== 'knowledge_point' || preview.target.kind !== 'knowledge_point' || current.target.lessonRef !== preview.target.lessonRef
     || current.target.knowledgePointRef !== preview.target.knowledgePointRef
 })
-const canSubmitMicroAssessment = computed(() => {
-  const assessment = roundState.value.round?.microAssessment
-  return Boolean(assessment && assessment.questions.every(question => microAssessmentAnswers.value[question.ordinal]?.trim()))
-})
 const canSubmitTeachback = computed(() => teachbackExplanation.value.trim().length > 0)
-const canSubmitCorrection = computed(() => correctionAnswer.value.trim().length > 0)
-const canSubmitVariantPractice = computed(() => variantPracticeAnswer.value.trim().length > 0)
-const hasLearningRoundMicroAssessmentAction = computed(() => {
-  const round = roundState.value.round
-  const action = learningRoundMicroAssessmentAction.value
-  return Boolean(round && action && action.roundRef === round.roundRef
-    && action.expectedRoundVersion === round.roundVersion && action.phase === round.phase)
-})
+const canSubmitReflection = computed(() => reflectionLearned.value.trim().length > 0 && reflectionUncertain.value.trim().length > 0)
 
 function readRoundRefId(value: string) {
   const match = /:[1-9]\d*$/.exec(value)
@@ -500,7 +505,10 @@ async function initializeLearningRound() {
     return
   }
   await learningRound.loadCurrent(lessonRef)
-  if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
+  if (roundState.value.status === 'ready') {
+    await refreshLearningRoundPreview()
+    await startPreviousLessonMicroAssessment()
+  }
 }
 
 async function refreshLearningRoundPreview() {
@@ -591,6 +599,64 @@ async function startLearningRound(event?: Event) {
   })
 }
 
+function openPreviousLessonReview() {
+  const preview = roundState.value.preview
+  if (!preview
+    || preview.target.kind !== 'knowledge_point'
+    || preview.target.source !== 'self_lesson'
+    || preview.entryAssessment.kind !== 'previous_learning_review_available') return
+  selectedRoundKnowledgePoint.value = undefined
+  clearGoalSuggestions()
+  void router.push({
+    name: 'StudentAiTeacher',
+    query: { lessonRef: preview.entryAssessment.previousLessonRef, entryReview: 'previous_lesson' },
+  })
+}
+
+async function startPreviousLessonMicroAssessment() {
+  if (!entryReviewRequested.value || entryReviewBusy.value) return
+  const preview = roundState.value.preview
+  const lessonRef = roundLessonRef.value
+  if (!preview
+    || !lessonRef
+    || preview.target.kind !== 'knowledge_point'
+    || preview.target.source !== 'self_lesson'
+    || preview.target.lessonRef !== lessonRef) return
+
+  entryReviewBusy.value = true
+  try {
+    if (!roundState.value.round) {
+      await learningRound.start({
+        lessonRef,
+        ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
+        expectedGoalVersion: preview.goalVersion,
+      })
+    }
+    if (roundState.value.confirmation) return
+    const current = roundState.value.round
+    if (!current
+      || current.target.kind !== 'knowledge_point'
+      || current.target.lessonRef !== lessonRef
+      || current.primaryAction.code !== 'continue_explanation'
+      || !current.microAssessment) {
+      roundResultNotice.value = '上一课暂时不能开始三题小测，请从本课学习入口重试。'
+      return
+    }
+    if (!(await requestLearningRoundMicroAssessment())) {
+      await clearEntryReviewIntent()
+      roundResultNotice.value = '上一课三题小测暂时不可用，请重试。'
+    }
+  } finally {
+    entryReviewBusy.value = false
+  }
+}
+
+async function clearEntryReviewIntent() {
+  if (!entryReviewRequested.value) return
+  const { entryReview: _entryReview, ...query } = route.query
+  await router.replace({ name: 'StudentAiTeacher', query })
+}
+
 async function pauseLearningRound() {
   const current = roundState.value.round
   if (!current) return
@@ -605,24 +671,32 @@ async function resumeLearningRound(event?: Event) {
   await learningRound.resume(readRoundRefId(current.roundRef), current.roundVersion)
 }
 
-async function submitLearningRoundMicroAssessment() {
+type LearningRoundWorkspaceKind = 'micro_assessment' | 'correction' | 'variant_practice'
+
+function openLearningRoundWorkspace(workspaceKind: LearningRoundWorkspaceKind) {
   const current = roundState.value.round
-  const assessment = current?.microAssessment
-  if (!current || !assessment || current.primaryAction.code !== 'submit_micro_assessment') return
-  const answers = assessment.questions.map(question => microAssessmentAnswers.value[question.ordinal] || '')
-  if (answers.some(answer => !answer.trim())) return
-  const result = await learningRound.submitMicroAssessment(
-    readRoundRefId(current.roundRef), current.roundVersion, assessment.selectionRef, answers,
-  )
-  if (result !== undefined) roundResultNotice.value = '微测已提交，已返回当前步骤。'
+  if (!current) return
+  const actionMatches = (workspaceKind === 'micro_assessment'
+    && current.microAssessment
+    && (current.primaryAction.code === 'continue_explanation' || current.primaryAction.code === 'submit_micro_assessment'))
+    || (workspaceKind === 'correction' && current.primaryAction.code === 'submit_correction' && current.correction)
+    || (workspaceKind === 'variant_practice' && current.primaryAction.code === 'submit_variant_practice' && current.variantPractice)
+  if (!actionMatches) return
+  const query: Record<string, string> = { returnTo: 'ai-coach' }
+  if (roundLessonRef.value) query.lessonRef = roundLessonRef.value
+  void router.push({
+    name: 'StudentLearningAnswerWorkspace',
+    params: { workspaceKind, ownerRef: current.roundRef },
+    query,
+  })
 }
 
-async function requestLearningRoundMicroAssessment() {
+async function requestLearningRoundMicroAssessment(): Promise<boolean> {
   const current = roundState.value.round
-  if (!current || current.phase !== 'explanation' || current.primaryAction.code !== 'continue_explanation' || !current.microAssessment) return
+  if (!current || current.phase !== 'explanation' || current.primaryAction.code !== 'continue_explanation' || !current.microAssessment) return false
   if (!currentSessionId.value) {
     await createNewSession()
-    if (!currentSessionId.value) return
+    if (!currentSessionId.value) return false
   }
   const sessionId = currentSessionId.value
   try {
@@ -632,18 +706,24 @@ async function requestLearningRoundMicroAssessment() {
       expectedRoundVersion: current.roundVersion,
       coachIntent: 'start_micro_assessment',
     })
-    if (currentSessionId.value !== sessionId || roundState.value.round !== current) return
+    if (currentSessionId.value !== sessionId || !isSameLearningRound(roundState.value.round, current)) return false
     const action = decodeLearningRoundStartMicroAssessmentAction(response.data)
     if (!action || action.roundRef !== current.roundRef || action.expectedRoundVersion !== current.roundVersion) {
       await learningRound.loadCurrent(roundLessonRef.value)
-      return
+      return false
     }
-    learningRoundMicroAssessmentAction.value = action
+    openLearningRoundWorkspace('micro_assessment')
+    return true
   } catch {
-    if (currentSessionId.value === sessionId && roundState.value.round === current) {
+    if (currentSessionId.value === sessionId && isSameLearningRound(roundState.value.round, current)) {
       await learningRound.loadCurrent(roundLessonRef.value)
     }
+    return false
   }
+}
+
+function isSameLearningRound(current: typeof roundState.value.round, expected: NonNullable<typeof roundState.value.round>) {
+  return current?.roundRef === expected.roundRef && current.roundVersion === expected.roundVersion
 }
 
 async function submitLearningRoundTeachback() {
@@ -656,20 +736,24 @@ async function submitLearningRoundTeachback() {
   if (result !== undefined) roundResultNotice.value = '阐述已提交，已返回当前步骤。'
 }
 
-async function submitLearningRoundCorrection() {
+async function submitLearningRoundReflection() {
   const current = roundState.value.round
-  const answer = correctionAnswer.value.trim()
-  if (!current || current.primaryAction.code !== 'submit_correction' || !current.correction || !answer) return
-  const result = await learningRound.submitCorrection(readRoundRefId(current.roundRef), current.roundVersion, answer)
-  if (result !== undefined) roundResultNotice.value = '订正已提交，已返回当前步骤。'
-}
-
-async function submitLearningRoundVariantPractice() {
-  const current = roundState.value.round
-  const answer = variantPracticeAnswer.value.trim()
-  if (!current || current.primaryAction.code !== 'submit_variant_practice' || !current.variantPractice || !answer) return
-  const result = await learningRound.submitVariantPractice(readRoundRefId(current.roundRef), current.roundVersion, answer)
-  if (result !== undefined) roundResultNotice.value = '变式练习已提交，已返回当前步骤。'
+  if (!current || current.primaryAction.code !== 'view_spaced_retest' || !canSubmitReflection.value || reflectionSubmitting.value) return
+  reflectionSubmitting.value = true
+  try {
+    reflectionIdempotencyKey.value ||= `learning-round-reflection-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`}`
+    const result = await learningCoachActionHttpAdapter.submitReflection(
+      current.roundRef,
+      { learned: reflectionLearned.value, uncertain: reflectionUncertain.value },
+      reflectionIdempotencyKey.value,
+    )
+    reflectionAction.value = result.action
+    showReflectionCard.value = false
+  } catch (cause: any) {
+    ElMessage.error(cause?.response?.data?.message || '反思卡暂时没有保存，请重试')
+  } finally {
+    reflectionSubmitting.value = false
+  }
 }
 
 async function confirmLearningRoundSwitch() {
@@ -701,6 +785,7 @@ async function confirmLearningRoundSwitch() {
     expectedGoalVersion: preview.goalVersion,
     confirmSwitch: confirmation.action,
   })
+  await startPreviousLessonMicroAssessment()
 }
 
 function cancelLearningRoundSwitch() {
@@ -761,11 +846,13 @@ watch(() => roundState.value.confirmation, async (confirmation, previous) => {
 watch(
   () => [roundState.value.round?.roundRef, roundState.value.round?.roundVersion, roundState.value.round?.phase],
   () => {
-    microAssessmentAnswers.value = {}
-    correctionAnswer.value = ''
-    variantPracticeAnswer.value = ''
     teachbackExplanation.value = ''
-    learningRoundMicroAssessmentAction.value = null
+    showReflectionCard.value = false
+    reflectionLearned.value = ''
+    reflectionUncertain.value = ''
+    reflectionAction.value = null
+    reflectionSubmitting.value = false
+    reflectionIdempotencyKey.value = null
     roundResultNotice.value = ''
   },
 )
@@ -1680,12 +1767,10 @@ onUnmounted(() => {
 .round-button:disabled { cursor: not-allowed; opacity: .55; }
 .round-button.primary { border-color: #649f18; background: #649f18; color: #fff; }
 .round-button.secondary, .round-link-button { background: #fff; color: #53851d; }
+.round-entry-assessment { margin: 8px 0; color: var(--color-text-secondary); }
 .round-link-button { padding: 1px 5px; }
 .round-micro-assessment, .round-teachback { display: grid; width: min(100%, 680px); gap: 10px; margin-top: 6px; }
-.round-question { display: grid; gap: 6px; margin: 0; padding: 10px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #fff; }
-.round-question legend { padding: 0 4px; color: var(--color-text-primary); font-size: 13px; font-weight: var(--font-weight-semibold); }
-.round-option { display: flex; align-items: flex-start; gap: 7px; color: var(--color-text-primary); font-size: 13px; line-height: 1.5; cursor: pointer; }
-.round-option input { margin-top: 3px; accent-color: var(--color-primary); }
+.round-reflection-result { display: grid; gap: 6px; padding: 12px; border: 1px solid rgba(124,181,24,.35); border-radius: var(--radius-md); background: #f6fbe9; }.round-reflection-result p { margin: 0; color: var(--color-text-secondary); font-size: 13px; }
 .round-teachback-input { width: 100%; resize: vertical; border: 1px solid var(--color-border); border-radius: 6px; padding: 8px; color: var(--color-text-primary); font: inherit; line-height: 1.5; }
 .round-teachback-input:focus, .round-target-select:focus { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .round-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 45%); }
@@ -1856,7 +1941,6 @@ onUnmounted(() => {
   .learning-round-copy { align-items: flex-start; }
   .round-target-select { width: 100%; max-width: none; }
   .round-micro-assessment, .round-teachback { width: 100%; }
-  .round-question { padding: 9px; }
   .msg-text :deep(table) { min-width: 480px; font-size: 13px; }
   .msg-text :deep(th),
   .msg-text :deep(td) { padding: 8px 10px; }
