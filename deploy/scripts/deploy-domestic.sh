@@ -45,12 +45,16 @@ rollback() {
 trap rollback ERR
 
 mkdir -p "$release_dir" "$backup_dir"
+chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
 ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 
 (
   cd "$release_dir/backend"
   npm ci
+  node "$PROJECT_DIR/deploy/scripts/ensure-document-version-cursor-secret.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-document-version-cursor-secret"
   node -e "require('dotenv').config(); const secret=process.env.DOCUMENT_VERSION_CURSOR_HMAC_SECRET; if (typeof secret !== 'string' || secret.length < 32) { console.error('DOCUMENT_VERSION_CURSOR_HMAC_SECRET 必须至少 32 字符'); process.exit(1) }"
   npx prisma generate
   npm run build
