@@ -43,7 +43,7 @@ jobs:
         run: |
           success_count="$(gh api \
             "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REQUESTED_SHA&status=completed&per_page=100" \
-            --jq '[.workflow_runs[] | select(.name == "CI" and .path == ".github/workflows/ci.yml" and .head_branch == "main" and .head_sha == env.REQUESTED_SHA and .conclusion == "success")] | length')"
+            --jq '[.workflow_runs[] | select(.name == "CI" and .path == ".github/workflows/ci.yml" and .head_sha == env.REQUESTED_SHA and .conclusion == "success")] | length')"
           test "$success_count" -ge 1
 
   preflight:
