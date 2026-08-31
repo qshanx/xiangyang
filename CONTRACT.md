@@ -582,11 +582,11 @@ interface LearningPlan {
 - 同一进程内同一文档的并发导入请求复用同一个执行结果；每次结束后由协调器统一回写 KnowledgeBase 的 `totalChunks/parseStatus`。Parser/OCR 本身保留可重复执行的清理/原子替换语义，因此可从 `KnowledgeDocument` 的持久状态由既有重解析/OCR端点恢复。
 - 上传后的后台执行仍是进程内 best-effort，不宣称为持久队列；若进程在后台执行前或中途退出，应以文档状态和显式重试恢复，而不是将其误认为已完成的异步任务。
 
-## DocumentVersioning B1 管理读侧契约：`/api/knowledge-admin`
+## DocumentVersioning 管理读侧契约：`/api/knowledge-admin`
 
 `KnowledgeDocument` 仍是 legacy 兼容根。B1 新增版本私有表和 `DocumentVersioning` 生命周期能力：同一 `(documentId, idempotencyKey)` 仅可重放相同 canonical input fingerprint；`building → ready | failed`、失败标记、attempt token 与 `stateVersion` 都经预期版本 CAS 失败关闭。`ready` document version、其 source/artifact 和 ready retrieval generation/vector 不可原地修改或删除；root current 与 retrieval current 分别由同根复合外键保护的 pointer 派生。generation 固化 `documentKind`、`retrievalMode` 以及适用的 model alias/dimension 策略快照，不能从文件名或进程配置推断。
 
-本票不为该生命周期开放写 HTTP：上传、确认、重解析、OCR、reoutline、内容保存和文件替换仍是 legacy 路径；B1 migration 只 expand，不能创建/激活 generation 1、`ready` 或 root current pointer。`audit-document-version-backfill.ts` 强制 policy manifest，默认且在 B1 唯一允许的模式为 `--dry-run`；`--apply` 无论开关值都由 B1 拒绝。#107 才能在审计批准后负责 apply、切写和指针激活；本票没有前端或课程 binding 契约。
+B1 历史迁移只 expand；`audit-document-version-backfill.ts` 继续强制 policy manifest，并且始终只允许 `--dry-run`。#128 已提供默认关闭的在线写切换；旧教材 generation 1 使用 ADR-0016 的独立内部 apply 入口，不新增写 HTTP，也不允许 Controller 或脚本直接设置 `ready`/root current pointer。
 
 以下 API 都要求全局 `knowledge_base:view`，并在读取版本表前按 actor 对目标 logical document 所属知识库重新执行资源级授权；`admin_super` 可管理全部知识库，其余 actor 必须持有目标知识库的 user/role `view|edit|manage|audit` grant，续页逐次复核。Controller 仅做认证 actor、参数/DTO 与 HTTP 适配；不返回正文、source object/path、向量、Parser/Store/Prisma 细节或自动匹配结果。
 
@@ -603,6 +603,17 @@ stable ref 固定为 `document-version:<documentId>:<generation>`、`document-ou
 DOCUMENT_VERSIONING_WRITE_CUTOVER 只有精确 enabled 才打开；缺失、空或非法值均保持 legacy。enabled 时 POST /knowledge-admin/:kbId/documents 返回既有 201 { total, docs, duplicates?, message? }，新 root 固定 chunkStatus:0,totalChunks:0，不返回 version/source ref 或声称 ready。confirm 仅在 receipt-bound promote 成功后返回既有固定 201 payload，embedStatus:0 不表示 retrieval ready。ZIP 结构合法时返回 201 { total, docs, members }，members 按 archive position 原序且逐项为 accepted/duplicate/failed；仅全部成员因稳定 identity conflict 无法受理时返回 409。异 fingerprint、lease、attempt 或 pointer CAS conflict 均为 409；不安全 source/preview 和 archive 输入为 400，未授权为 403。
 
 enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路径，文件读取不可直接传给 sendFile。versioned root delete 在任何 source cleanup 前稳定返回 409 versioned_document_delete_not_supported；完整删除生命周期不在本票。
+
+### 受控 generation-1 回填
+
+`apply-document-version-backfill.ts` 不是 HTTP/API 契约，默认关闭。执行时必须同时提供原 policy、原 dry-run report、audit run ref、备份引用、批准候选数与失败数，并显式设置 `DOCUMENT_VERSIONING_CUTOVER_ENABLED=true`；任一缺失或 drift 失败关闭。
+
+- source 只从 `DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT` 读取并复制到私有 staging，必须匹配审计 hash/size，原文件不移动、不删除；
+- legacy artifact 在 repeatable-read 快照中重新计算完整 digest，再转换成 generation stable refs；
+- `FAILED` block 默认拒绝；只有未展示、未进入 RAG、类型为 `noise` 且未被 chunk 引用的 block 才可被确定性排除，新 root quality 仅从保留 block 派生；
+- apply 只调用 `begin/inspectBuild/resumeBuilding/writeArtifacts/promoteDocument`，中断重放仍复用 generation 1；
+- audit run/item 记录备份引用、artifact manifest、ready version 或失败码；公开输出只含 documentId、versionRef 和状态，不含文件路径或正文；
+- 八年级整本书 bootstrap 只接受两个同知识库的 ready version，所有 Lesson 必须经 `CourseContentScopeBinding` 固定 outline/section；全部绑定成功前课程保持 draft。无 section 的总复习范围绑定 outline。该 bootstrap 不自动创建 `KnowledgePoint`。
 
 ## #108 Courses Admin 正式内容绑定契约
 

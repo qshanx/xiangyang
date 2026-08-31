@@ -11,6 +11,7 @@ import {
   BackfillAuditReadStore,
   LegacyBackfillDocument,
   LocalSourceHashReader,
+  PrismaDocumentVersionBackfillReadStore,
   SourceHashReader,
   validateBackfillApplyApproval,
 } from '../scripts/audit-document-version-backfill'
@@ -213,4 +214,16 @@ test('approval validation closes on policy bytes, report hash, counts, or curren
   assert.throws(() => validateBackfillApplyApproval({
     policyBytes: input, report, approvedCandidateCount: '1', approvedFailureCount: '0', currentInputFingerprints: new Map([[12, 'changed']]),
   }), { message: 'INPUT_FINGERPRINT_DRIFT' })
+})
+
+test('targeted audit store scopes keyset reads to the explicitly approved document ids', async () => {
+  let where: unknown
+  const prisma: any = {
+    knowledgeDocument: {
+      findMany: async (input: any) => { where = input.where; return [] },
+    },
+  }
+  const result = await new PrismaDocumentVersionBackfillReadStore(prisma, [467, 483]).listDocumentsAfter(100, 20)
+  assert.deepEqual(result, [])
+  assert.deepEqual(where, { id: { gt: 100, in: [467, 483] } })
 })

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, promises as fs } from 'node:fs'
 import type { Readable } from 'node:stream'
-import { dirname, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { DocumentVersionSourceStorage } from './document-versioning.ports'
 
 const DEFAULT_MAX_BYTES = 128 * 1024 * 1024
@@ -13,6 +13,7 @@ const HASH = /^[a-f0-9]{64}$/
  * cleanup before this adapter receives it.
  */
 export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceStorage {
+  private readonly legacySourceRoot: string
   private readonly incomingRoot: string
   private readonly stagingRoot: string
   private readonly sourceRoot: string
@@ -20,11 +21,40 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
   private readonly cleanupCapabilities = new Map<string, string>()
   private readonly stagingCleanupCapabilities = new Map<string, string>()
 
-  constructor(options: { incomingRoot?: string; stagingRoot?: string; sourceRoot?: string; maxBytes?: number } = {}) {
+  constructor(options: { legacySourceRoot?: string; incomingRoot?: string; stagingRoot?: string; sourceRoot?: string; maxBytes?: number } = {}) {
+    this.legacySourceRoot = options.legacySourceRoot ?? process.env.DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT ?? ''
     this.incomingRoot = options.incomingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_INCOMING_ROOT ?? ''
     this.stagingRoot = options.stagingRoot ?? process.env.DOCUMENT_VERSION_SOURCE_STAGING_ROOT ?? ''
     this.sourceRoot = options.sourceRoot ?? process.env.DOCUMENT_VERSION_SOURCE_ROOT ?? ''
     this.maxBytes = options.maxBytes ?? this.readMaxBytes()
+  }
+
+  async copyLegacyToStaging(input: { legacyPath: string; receiptScope: string; sha256: string; sizeBytes: number }) {
+    if (typeof input.legacyPath !== 'string' || !input.legacyPath || !/^[a-z0-9:-]{1,120}$/.test(input.receiptScope)) {
+      throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_INVALID')
+    }
+    if (!HASH.test(input.sha256) || !Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 0 || input.sizeBytes > this.maxBytes) {
+      throw new Error('DOCUMENT_VERSION_SOURCE_INVALID_METADATA')
+    }
+    const legacyRoot = await this.realRoot(this.legacySourceRoot, 'DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const legacy = await this.resolveLegacyFile(legacyRoot, input.legacyPath)
+    const source = await fs.readFile(legacy)
+    if (source.length !== input.sizeBytes || createHash('sha256').update(source).digest('hex') !== input.sha256) {
+      throw new Error('DOCUMENT_VERSION_SOURCE_CONTENT_MISMATCH')
+    }
+    const stagingRef = `staging/${input.receiptScope}/${randomUUID()}`
+    const target = await this.resolveInside(stagingRoot, stagingRef.slice('staging/'.length))
+    await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 })
+    const temporary = `${target}.tmp-${randomUUID()}`
+    try {
+      await fs.writeFile(temporary, source, { flag: 'wx', mode: 0o600 })
+      await fs.rename(temporary, target)
+      return { storageObjectRef: stagingRef, sha256: input.sha256, sizeBytes: input.sizeBytes }
+    } catch (error) {
+      await fs.unlink(temporary).catch(() => undefined)
+      throw error
+    }
   }
 
   async acceptStaging(input: { incomingPath: string; receiptScope: string }) {
@@ -209,6 +239,19 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_FILE_INVALID')
     const actual = await fs.realpath(resolved)
     if (!this.isInside(root, actual)) throw new Error('DOCUMENT_VERSION_SOURCE_INCOMING_ESCAPE')
+    return actual
+  }
+
+  private async resolveLegacyFile(root: string, legacyPath: string) {
+    const parts = legacyPath.split('/')
+    if (legacyPath.includes('\\') || parts.some((part, index) => (!part && !(isAbsolute(legacyPath) && index === 0)) || part === '.' || part === '..')) {
+      throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_PATH_INVALID')
+    }
+    const resolved = resolve(root, legacyPath)
+    const stat = await fs.lstat(resolved)
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > this.maxBytes) throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_FILE_INVALID')
+    const actual = await fs.realpath(resolved)
+    if (!this.isInside(root, actual)) throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_ESCAPE')
     return actual
   }
 

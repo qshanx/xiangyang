@@ -210,10 +210,10 @@ Intervention ──唯一写入任务状态──► StudyTasksDaily
 
 ### T1：教材不可变版本与整本书课程绑定
 
-Blocked by：Document Versioning B2/写入切换票（ADR-0013 后续工作）。
+Blocked by：已具备默认关闭的 Document Versioning B2 写入能力；实际回填仍需 ADR-0016 要求的审计报告、备份凭证和显式 apply 门禁。
 
 - 为知识库中的八年级数学上下册生成并激活不可变文档、目录和小节版本；
-- 建立整本书的 Course / Chapter / Lesson / KnowledgePoint；
+- 建立整本书的 Course / Chapter / Lesson；目录中尚未经过审核的原子知识点不得由 AI 或节标题自动补成 `KnowledgePoint`；
 - 每个 Lesson 通过 `CourseContentScopeBinding` 指向确定的教材版本范围；
 - 验收：任一课时可稳定返回教材引用；未绑定课时失败关闭。
 
@@ -221,7 +221,7 @@ Blocked by：Document Versioning B2/写入切换票（ADR-0013 后续工作）�
 
 Blocked by：T1。
 
-- 只在当前课时绑定范围检索；
+- 先形成并审核课时内的原子知识点目录，再只在当前课时绑定范围检索；
 - 区分教材来源题、教材对齐 AI 练习和教材变式题；
 - 保存 `sourceRefs`、生成标签、题型、难度、答案/评分要点；
 - 对可计算数学结论做确定性校验；无证据或答案不可约束时拒绝生成；

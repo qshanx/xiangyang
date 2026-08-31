@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { createReadStream, readFileSync } from 'node:fs'
+import { createReadStream, readFileSync, writeFileSync } from 'node:fs'
 import { lstat, realpath } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import { PrismaClient } from '@prisma/client'
+import { legacyArtifactDigests } from '../src/knowledge-admin/document-version-backfill-applier'
 
 type DocumentKind = 'textbook' | 'generic'
 type RetrievalMode = 'lexical' | 'vector'
@@ -271,12 +272,12 @@ export async function auditDocumentVersionBackfill(input: {
 }
 
 export class PrismaDocumentVersionBackfillReadStore implements BackfillAuditReadStore {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(private readonly prisma: PrismaClient, private readonly documentIds?: number[]) {}
 
   async listDocumentsAfter(afterId: number, take: number): Promise<LegacyBackfillDocument[]> {
     const prisma = this.prisma as any
     const documents = await prisma.knowledgeDocument.findMany({
-      where: { id: { gt: afterId } }, orderBy: { id: 'asc' }, take,
+      where: { id: { gt: afterId, ...(this.documentIds ? { in: this.documentIds } : {}) } }, orderBy: { id: 'asc' }, take,
       select: { id: true, uploadedById: true, filePath: true, fileHash: true, fileSizeBytes: true, knowledgeBase: { select: { textbookId: true } } },
     })
     const result: LegacyBackfillDocument[] = []
@@ -307,18 +308,10 @@ export class PrismaDocumentVersionBackfillReadStore implements BackfillAuditRead
         }),
       ])
       const sections = outlines.flatMap((outline: any) => outline.sections.map((section: any) => ({ outlineId: outline.id, ...section })))
-      const outlineRows = outlines.map(({ sections: _sections, ...outline }: any) => outline)
       result.push({
         ...document,
         artifactCounts: { content: contents.length, block: blocks.length, chunk: chunks.length, outline: outlines.length, section: sections.length },
-        artifactDigests: {
-          content: sha256(canonicalJson(contents)),
-          block: sha256(canonicalJson(blocks)),
-          chunk: sha256(canonicalJson(chunks)),
-          outline: sha256(canonicalJson(outlineRows)),
-          section: sha256(canonicalJson(sections)),
-          retrieval: sha256(canonicalJson(embeddings)),
-        },
+        artifactDigests: legacyArtifactDigests({ contents, blocks, chunks, outlines, embeddings }),
         chunks: chunks.map((chunk: any) => ({ id: chunk.id, contentHash: chunk.contentHash })),
         embeddings: embeddings.map((embedding: any) => ({
           chunkId: embedding.chunkId,
@@ -427,10 +420,16 @@ async function main(): Promise<void> {
   if (process.argv.includes('--dry-run') || !apply) {
     const prisma = new PrismaClient()
     try {
+      const policyBytes = readFileSync(resolve(policyFile))
+      const scopedIds = process.argv.includes('--policy-documents-only')
+        ? parseDocumentVersionBackfillPolicy(policyBytes).policy.documents.map(entry => entry.documentId).filter((id): id is number => Number.isSafeInteger(id))
+        : undefined
       const report = await auditDocumentVersionBackfill({
-        policyBytes: readFileSync(resolve(policyFile)), store: new PrismaDocumentVersionBackfillReadStore(prisma), sourceReader: new LocalSourceHashReader(process.env.DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT),
+        policyBytes, store: new PrismaDocumentVersionBackfillReadStore(prisma, scopedIds), sourceReader: new LocalSourceHashReader(process.env.DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT),
       })
-      process.stdout.write(`${JSON.stringify(report)}\n`)
+      const outputFile = argument('output-file')
+      if (outputFile) writeFileSync(resolve(outputFile), `${JSON.stringify(report)}\n`, { flag: 'wx', mode: 0o600 })
+      else process.stdout.write(`${JSON.stringify(report)}\n`)
     } finally {
       await prisma.$disconnect()
     }

@@ -1,0 +1,68 @@
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Grade8MathCourseBootstrap } from '../src/courses-admin/grade8-math-course-bootstrap'
+
+function harness() {
+  let nextId = 1
+  const courses: any[] = []
+  const chapters: any[] = []
+  const bindings: any[] = []
+  const kb = { id: 80, gradeId: 8, subjectId: 2, textbookId: 2 }
+  const versions = [
+    {
+      id: 101, versionRef: 'document-version:467:1', status: 'ready', document: { knowledgeBaseId: 80 },
+      outlines: [{ id: 201, outlineRef: 'document-outline-version:document-version:467:1:1', chapterNo: 1, chapterLabel: '第一章', chapterTitle: '因式分解', sortOrder: 0,
+        sections: [
+          { id: 301, sectionRef: 'document-section-version:document-outline-version:document-version:467:1:1:1', sectionNo: '1', sectionTitle: '因式分解', sortOrder: 0 },
+          { id: 302, sectionRef: 'document-section-version:document-outline-version:document-version:467:1:1:2', sectionNo: '2', sectionTitle: '提公因式法', sortOrder: 1 },
+        ] }],
+    },
+    {
+      id: 102, versionRef: 'document-version:483:1', status: 'ready', document: { knowledgeBaseId: 80 },
+      outlines: [{ id: 202, outlineRef: 'document-outline-version:document-version:483:1:99', chapterNo: 99, chapterLabel: '总复习题', chapterTitle: '', sortOrder: 9, sections: [] }],
+    },
+  ]
+  const tx: any = {
+    $executeRawUnsafe: async () => undefined,
+    knowledgeBase: { findUnique: async () => kb },
+    knowledgeDocumentVersion: { findMany: async () => versions },
+    course: {
+      findFirst: async () => courses[0] ?? null,
+      create: async ({ data }: any) => { const row = { id: nextId++, ...data }; courses.push(row); return row },
+      update: async ({ where, data }: any) => Object.assign(courses.find(row => row.id === where.id), data),
+    },
+    chapter: {
+      findMany: async ({ where }: any) => chapters.filter(row => row.courseId === where.courseId),
+      create: async ({ data }: any) => { const row = { id: nextId++, ...data }; chapters.push(row); return row },
+    },
+  }
+  const prisma: any = { $transaction: async (callback: any) => callback(tx) }
+  const binding: any = { create: async (command: any) => { bindings.push(command); return { bindingRef: `binding:${bindings.length}` } } }
+  return { service: new Grade8MathCourseBootstrap(prisma, binding), courses, chapters, bindings }
+}
+
+test('whole-book bootstrap creates one course, one unit per outline, and binds every lesson to a ready source scope', async () => {
+  const f = harness()
+  const result = await f.service.run({
+    knowledgeBaseId: 80,
+    documentVersionRefs: ['document-version:467:1', 'document-version:483:1'],
+    courseName: '八年级数学·鲁教版五四制（上下册）测试课程',
+    actorId: 7,
+  })
+
+  assert.deepEqual(result, { courseId: 1, units: 2, lessons: 3, bindings: 3, status: 'published' })
+  assert.equal(f.courses.length, 1)
+  assert.equal(f.courses[0].defaultKnowledgeBaseId, 80)
+  assert.equal(f.courses[0].status, 1)
+  assert.equal(f.chapters.filter(row => row.type === 'unit').length, 2)
+  assert.equal(f.chapters.filter(row => row.type === 'lesson').length, 3)
+  assert.equal(f.bindings[0].sectionVersionRef.endsWith(':1'), true)
+  assert.equal(f.bindings[2].sectionVersionRef, undefined)
+  assert.equal(f.bindings[2].outlineVersionRef.endsWith(':99'), true)
+})
+
+test('bootstrap fails closed before creating a course when a requested generation is absent, non-ready, or belongs to another knowledge base', async () => {
+  const f = harness()
+  await assert.rejects(f.service.run({ knowledgeBaseId: 80, documentVersionRefs: ['document-version:467:1', 'document-version:999:1'], courseName: '测试课程', actorId: 7 }), { message: 'GRADE8_COURSE_SOURCE_SET_INVALID' })
+  assert.equal(f.courses.length, 0)
+})
