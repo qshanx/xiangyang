@@ -58,6 +58,7 @@ import {
   LearningAccessInvalidRequestError,
   LearningAccessUnavailableError,
 } from '../../access/public/v1'
+import type { LearningCoachAction } from '../../coach-action/public/v1'
 
 const GUARDIAN_SNAPSHOT_PAGE_SIZE = 20
 const GUARDIAN_SNAPSHOT_SCHEMA_VERSION = 1
@@ -82,6 +83,7 @@ export class LearningPlanHandler implements LearningPlan {
       process.env.GUARDIAN_FAMILY_AGREEMENT_CURSOR_SECRET,
     ),
     private readonly learningUnit?: LearningUnit | (() => LearningUnit | undefined),
+    private readonly coachAction?: LearningCoachAction,
   ) { this.calendarPolicy = new LearningCalendarPolicyHandler(store) }
 
   async read(query: LearnerTodayPlanQuery): Promise<LearnerTodayPlanProjection>
@@ -170,7 +172,7 @@ export class LearningPlanHandler implements LearningPlan {
         changeReason: 'initial',
         items: await this.collectPrioritized(learnerRef, day),
       })
-      return this.toTodayPlanProjection(version)
+      return this.toTodayPlanProjection(version, day.now)
     }
 
     // 已有版本默认是纯读取。唯一窄例外是复测任务在今天到期后首次读取：
@@ -179,7 +181,7 @@ export class LearningPlanHandler implements LearningPlan {
     const version = this.hasMissingDueRetest(current, candidates, day)
       ? (await this.replan(learnerRef, day, 'retest_due') || current)
       : current
-    return this.toTodayPlanProjection(version)
+    return this.toTodayPlanProjection(version, day.now)
   }
 
   private async readGuardianCandidates(
@@ -788,7 +790,7 @@ export class LearningPlanHandler implements LearningPlan {
     }
   }
 
-  private toTodayPlanProjection(version: StoredPlanVersion): LearnerTodayPlanProjection {
+  private async toTodayPlanProjection(version: StoredPlanVersion, occurredAt: string): Promise<LearnerTodayPlanProjection> {
     const ordered = [...version.items].sort((left, right) => left.rank - right.rank)
     const toItem = (item: StoredPlanItem): TodayPlanItem => ({
       itemRef: item.itemRef,
@@ -817,6 +819,9 @@ export class LearningPlanHandler implements LearningPlan {
         ? toItem(ordered.find(item => item.role === 'main')!)
         : null,
       optionalItems: ordered.filter(item => item.role === 'optional').map(toItem),
+      coachAction: this.coachAction
+        ? await this.coachAction.readTodayAction({ learnerRef: version.learnerRef, occurredAt })
+        : null,
     }
   }
 

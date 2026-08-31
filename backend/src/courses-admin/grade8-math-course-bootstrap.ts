@@ -1,0 +1,119 @@
+import { createHash } from 'node:crypto'
+import type { CourseContentBindingService } from './course-content-binding.service'
+
+type RunInput = {
+  knowledgeBaseId: number
+  documentVersionRefs: string[]
+  courseName: string
+  actorId: number
+}
+
+type BindingPlan = {
+  lessonId: number
+  documentVersionRef: string
+  outlineVersionRef: string
+  sectionVersionRef?: string
+}
+
+/**
+ * One controlled bootstrap for the Grade 8 whole-book test course. It creates
+ * only navigation units/lessons; reviewed atomic knowledge points are a later
+ * content-catalog concern and are never inferred from section titles here.
+ */
+export class Grade8MathCourseBootstrap {
+  constructor(
+    private readonly prisma: { $transaction: (callback: (tx: any) => Promise<any>) => Promise<any> },
+    private readonly contentBindings: Pick<CourseContentBindingService, 'create'>,
+  ) {}
+
+  async run(raw: RunInput) {
+    const input = this.input(raw)
+    const prepared = await this.prisma.$transaction(async tx => {
+      await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock(hashtext($1))', `grade8-course-bootstrap:${input.knowledgeBaseId}:${input.courseName}`)
+      const knowledgeBase = await tx.knowledgeBase.findUnique({
+        where: { id: input.knowledgeBaseId },
+        select: { id: true, gradeId: true, subjectId: true, textbookId: true },
+      })
+      if (!knowledgeBase?.gradeId || !knowledgeBase.subjectId || !knowledgeBase.textbookId) throw new Error('GRADE8_COURSE_KNOWLEDGE_BASE_INVALID')
+      const versions = await tx.knowledgeDocumentVersion.findMany({
+        where: { versionRef: { in: input.documentVersionRefs } },
+        select: {
+          id: true, versionRef: true, status: true, document: { select: { knowledgeBaseId: true } },
+          outlines: {
+            orderBy: [{ sortOrder: 'asc' }, { chapterNo: 'asc' }],
+            select: {
+              id: true, outlineRef: true, chapterNo: true, chapterLabel: true, chapterTitle: true, sortOrder: true,
+              sections: { orderBy: [{ sortOrder: 'asc' }, { sectionNo: 'asc' }], select: { id: true, sectionRef: true, sectionNo: true, sectionTitle: true, sortOrder: true } },
+            },
+          },
+        },
+      })
+      const byRef = new Map(versions.map((version: any) => [version.versionRef, version]))
+      if (versions.length !== input.documentVersionRefs.length || input.documentVersionRefs.some(ref => {
+        const version: any = byRef.get(ref)
+        return !version || version.status !== 'ready' || version.document.knowledgeBaseId !== input.knowledgeBaseId
+      })) throw new Error('GRADE8_COURSE_SOURCE_SET_INVALID')
+
+      let course = await tx.course.findFirst({
+        where: {
+          name: input.courseName, templateType: 'whole_book', gradeId: knowledgeBase.gradeId, subjectId: knowledgeBase.subjectId,
+          textbookId: knowledgeBase.textbookId, defaultKnowledgeBaseId: input.knowledgeBaseId, status: { not: 2 },
+        },
+      })
+      if (!course) {
+        course = await tx.course.create({
+          data: {
+            name: input.courseName, templateType: 'whole_book', gradeId: knowledgeBase.gradeId, subjectId: knowledgeBase.subjectId,
+            textbookId: knowledgeBase.textbookId, defaultKnowledgeBaseId: input.knowledgeBaseId, status: 0,
+            description: '八年级数学教材 RAG 学习教练验证课程；知识点目录待审核后单独接入。',
+          },
+        })
+      }
+      const existing = await tx.chapter.findMany({ where: { courseId: course.id }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] })
+      const plans: BindingPlan[] = []
+      let unitOrder = 0
+      for (const versionRef of input.documentVersionRefs) {
+        const version: any = byRef.get(versionRef)
+        for (const outline of version.outlines) {
+          const unitTitle = [outline.chapterLabel, outline.chapterTitle].filter(Boolean).join(' ')
+          let unit = existing.find((row: any) => row.parentId === null && row.type === 'unit' && row.sortOrder === unitOrder)
+          if (unit && unit.title !== unitTitle) throw new Error('GRADE8_COURSE_EXISTING_TREE_DRIFT')
+          if (!unit) unit = await tx.chapter.create({ data: { courseId: course.id, title: unitTitle, type: 'unit', sortOrder: unitOrder } })
+          const scopes = outline.sections.length > 0
+            ? outline.sections.map((section: any) => ({ title: section.sectionTitle, sectionVersionRef: section.sectionRef }))
+            : [{ title: unitTitle }]
+          let lessonOrder = 0
+          for (const scope of scopes) {
+            let lesson = existing.find((row: any) => row.parentId === unit.id && row.type === 'lesson' && row.sortOrder === lessonOrder)
+            if (lesson && lesson.title !== scope.title) throw new Error('GRADE8_COURSE_EXISTING_TREE_DRIFT')
+            if (!lesson) lesson = await tx.chapter.create({ data: { courseId: course.id, parentId: unit.id, title: scope.title, type: 'lesson', sortOrder: lessonOrder, durationMinutes: 45 } })
+            plans.push({ lessonId: lesson.id, documentVersionRef: version.versionRef, outlineVersionRef: outline.outlineRef, ...(scope.sectionVersionRef ? { sectionVersionRef: scope.sectionVersionRef } : {}) })
+            lessonOrder += 1
+          }
+          unitOrder += 1
+        }
+      }
+      return { courseId: course.id, units: unitOrder, plans }
+    })
+
+    for (const plan of prepared.plans) {
+      const fingerprint = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
+      await this.contentBindings.create({
+        ...plan,
+        idempotencyKey: `grade8-bootstrap:${fingerprint}`,
+        context: { requestId: `grade8-bootstrap-${prepared.courseId}`, correlationId: `grade8-course-${prepared.courseId}` },
+      }, input.actorId)
+    }
+    await this.prisma.$transaction(async tx => {
+      await tx.course.update({ where: { id: prepared.courseId }, data: { status: 1 } })
+    })
+    return { courseId: prepared.courseId, units: prepared.units, lessons: prepared.plans.length, bindings: prepared.plans.length, status: 'published' as const }
+  }
+
+  private input(value: RunInput): RunInput {
+    if (!Number.isSafeInteger(value.knowledgeBaseId) || value.knowledgeBaseId < 1 || !Number.isSafeInteger(value.actorId) || value.actorId < 1) throw new Error('GRADE8_COURSE_INPUT_INVALID')
+    if (!Array.isArray(value.documentVersionRefs) || value.documentVersionRefs.length < 1 || value.documentVersionRefs.length > 2 || new Set(value.documentVersionRefs).size !== value.documentVersionRefs.length || value.documentVersionRefs.some(ref => !/^document-version:[1-9]\d*:[1-9]\d*$/.test(ref))) throw new Error('GRADE8_COURSE_INPUT_INVALID')
+    if (typeof value.courseName !== 'string' || !value.courseName.trim() || value.courseName.trim().length > 200) throw new Error('GRADE8_COURSE_INPUT_INVALID')
+    return { ...value, courseName: value.courseName.trim() }
+  }
+}

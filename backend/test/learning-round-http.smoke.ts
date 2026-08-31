@@ -33,6 +33,7 @@ test('learning-round HTTP Guard → Filter smoke fails closed before owners/DB a
     },
     content: { resolveGoalContent: async () => { ownerReads += 1; return [] } },
     catalog: { listLessonKnowledgePoints: async () => { ownerReads += 1; return { membershipRevision: 'never', candidates: [] } } },
+    calendar: { async localDate() { return { localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-28T00:00:00.000+08:00' } } },
     isEnabled: () => false,
   })
   const learningUnit = {

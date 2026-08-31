@@ -106,6 +106,7 @@ test('GET /student/today-learning 映射为 learner_today_plan 查询并裁剪�
   assert.ok(query.context.requestId)
   assert.deepEqual(Object.keys(result).sort(), [
     'changeReason',
+    'coachAction',
     'localDate',
     'mainItem',
     'optionalItems',
