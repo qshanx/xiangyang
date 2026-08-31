@@ -9,9 +9,18 @@ import { StartLearningRoundForLessonRefDto, StartLearningRoundForTaskRefDto, Sta
 
 test('safe answer workspace only delegates opaque typed answers and rejects malformed unions', async () => {
   const calls: any[] = []
+  const microOutcome = {
+    unitId: 'lesson:21', correlationId: 'round-cycle', stateVersion: 4, state: 'correcting',
+    assessment: {
+      assessmentRef: `learning-round-selection:${'a'.repeat(40)}`,
+      total: 3, correct: 1, score: 33,
+      items: [{ questionRef: 'question:1', correct: false }],
+    },
+    mastery: 'reinforcing', wrongQuestionRefs: ['wrong-question:1'], evidenceRefs: ['evidence:1'], nextAction: 'correction' as const,
+  }
   const controller = new StudentLearningRoundController({
     read: async (query: any) => { calls.push(query); return { schemaVersion: 1 } },
-    execute: async (command: any) => { calls.push(command); return { ignored: 'private grading result' } },
+    execute: async (command: any) => { calls.push(command); return microOutcome },
   } as unknown as LearningUnit)
   const valid = {
     expectedRoundVersion: 4,
@@ -23,7 +32,10 @@ test('safe answer workspace only delegates opaque typed answers and rejects malf
   }
   assert.deepEqual(await controller.readMicroAssessmentWorkspace('learning-round:6', request), { schemaVersion: 1 })
   assert.deepEqual(await controller.readSpacedRetestWorkspace('learning-round:6', request), { schemaVersion: 1 })
-  assert.deepEqual(await controller.submitMicroAssessmentWorkspace('learning-round:6', valid, request), { accepted: true })
+  assert.deepEqual(await controller.submitMicroAssessmentWorkspace('learning-round:6', valid, request), {
+    accepted: true,
+    assessmentFeedback: { total: 3, correct: 1, score: 33, nextAction: 'correction' },
+  })
   assert.deepEqual(await controller.submitSpacedRetestWorkspace('learning-round:6', valid, request), { accepted: true })
   assert.equal(calls[1].locator.workspaceKind, 'spaced_retest')
   assert.equal(calls[2].workspaceAnswers[0].optionRef, `answer-option:${'a'.repeat(40)}`)
