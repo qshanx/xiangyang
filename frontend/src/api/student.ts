@@ -9,7 +9,8 @@ export function getChatSessions(subject?: string) {
 }
 
 export function createChatSession(data: { title?: string; subject: string; grade: string; kbIds?: number[]; modelId?: number }) {
-  return request.post('/student/chat-sessions', data)
+  const requestId = globalThis.crypto?.randomUUID?.() || `chat-session-${Date.now()}`
+  return request.post('/student/chat-sessions', data, { headers: requestHeaders(requestId) })
 }
 
 export function updateChatSession(id: number, data: { title?: string; kbIds?: number[] }) {
