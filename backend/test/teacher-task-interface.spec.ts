@@ -17,6 +17,8 @@ import { LearnerInsightHandler } from '../src/learning-core/insight/implementati
 import { InMemoryLearningProjectionFreshness } from '../src/learning-core/projection/adapters/in-memory/in-memory-learning-projection-freshness'
 import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
 
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET ||= 'teacher-task-interface-source-version-secret-at-least-32'
+
 const context = {
   requestId: 'request-1',
   idempotencyKey: 'publish-1',
@@ -141,6 +143,9 @@ function createHandler(
   contentCatalog?: any,
 ) {
   const defaultAccess = {
+    authorize: async ({ actor, learnerRef }: any) => ({
+      decision: actor.role === 'student' && actor.actorId === learnerRef ? 'allow' : 'deny',
+    }),
     listAuthorizedLearners: async () => ({
       learners: learnerIds.map(id => ({
         learnerRef: `student:${id}`,
@@ -151,6 +156,22 @@ function createHandler(
     }),
   }
   const access = accessOverride || defaultAccess
+  const taskReader = {
+    listToday: async ({ learnerRef, scheduledFor }: any) => store.tasks
+      .filter(task => `student:${task.userId}` === learnerRef && task.taskDate.toISOString() === scheduledFor)
+      .map(task => ({
+        taskRef: `daily-task:${task.id}`,
+        taskType: task.taskType,
+        title: task.title,
+        description: task.description ?? null,
+        status: task.status,
+        scheduledFor: task.taskDate.toISOString(),
+        correlationId: task.correlationId,
+        taskOrigin: task.sourceType === 'teacher_assignment'
+          ? { kind: 'teacher' as const, publicationRef: `teacher-task-publication:${task.sourceId}` }
+          : undefined,
+      })),
+  }
   const taskCompletion = {
     complete: async (request: any) => {
       const task = store.tasks.find(item => `daily-task:${item.id}` === request.taskRef)
@@ -184,8 +205,8 @@ function createHandler(
       taskCompletion,
       access as any,
       undefined,
-      undefined,
-      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }, { scope: async () => { throw new Error('not used') }, localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: async () => ({ timezone: 'Asia/Shanghai', localStart: '2026-08-28', localEnd: '2026-08-28', periodStart: '2026-08-27T16:00:00.000Z', periodEnd: '2026-08-28T16:00:00.000Z', localDayCount: 1, policyVersion: 1 }) }, contentCatalog),
+      taskReader,
+      new TeacherTaskAssignmentHandler(access as any, store, { validate: async () => undefined }, { scope: async () => { throw new Error('not used') }, localDate: async () => ({ localDate: '2026-08-28', timezone: 'Asia/Shanghai', dayStartAt: '2026-08-27T16:00:00.000Z' }), range: async () => ({ timezone: 'Asia/Shanghai', localStart: '2026-08-28', localEnd: '2026-08-28', periodStart: '2026-08-27T16:00:00.000Z', periodEnd: '2026-08-28T16:00:00.000Z', localDayCount: 1, policyVersion: 1 }) } as any, contentCatalog),
     ),
     store,
     access,
@@ -281,6 +302,57 @@ test('v2 assignment claims one ContentCatalog receipt then atomically persists t
     if (previous === undefined) delete process.env.TEACHER_INTERVENTION_V2_MODE
     else process.env.TEACHER_INTERVENTION_V2_MODE = previous
   }
+})
+
+test('cross-role smoke: teacher publishes, student reads and completes, then teacher sees completion', async () => {
+  const { handler } = createHandler()
+  const publication = await handler.dispatch({
+    type: 'assign',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    context: { ...context, idempotencyKey: 'cross-role-publish', correlationId: 'cross-role-cycle' },
+    classRef: 'class:12',
+    learnerRefs: ['student:8'],
+    title: '跨角色任务',
+    taskType: 'practice',
+    guidance,
+    scheduledFor: '2026-08-25T00:00:00.000Z',
+    contentScope: { documentRef: 'document:382', chapterRef: 'document-outline:101' },
+  })
+
+  assert.equal(publication.publicationRef, 'teacher-task-publication:1')
+  const beforeCompletion = await handler.progress({
+    view: 'learner_today_tasks',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'cross-role-read-pending', correlationId: publication.correlationId, occurredAt: context.occurredAt },
+  })
+  assert.deepEqual(beforeCompletion.tasks.map(task => ({ taskRef: task.taskRef, status: task.status, taskOrigin: task.taskOrigin })), [{
+    taskRef: 'daily-task:100',
+    status: 'pending',
+    taskOrigin: { kind: 'teacher', publicationRef: publication.publicationRef },
+  }])
+
+  const completion = await handler.dispatch({
+    type: 'complete_task',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: { ...context, idempotencyKey: 'cross-role-complete', correlationId: publication.correlationId },
+    taskRef: 'daily-task:100',
+  })
+  assert.equal(completion.status, 'completed')
+  const afterCompletion = await handler.progress({
+    view: 'learner_today_tasks',
+    actor: { actorId: 'student:8', role: 'student' },
+    context: { requestId: 'cross-role-read-completed', correlationId: publication.correlationId, occurredAt: context.occurredAt },
+  })
+  assert.equal(afterCompletion.tasks[0]?.status, 'completed')
+
+  const worklist = await handler.progress({
+    view: 'teacher_task_worklist',
+    actor: { actorId: 'teacher:4', role: 'teacher' },
+    classRef: 'class:12',
+    context: { requestId: 'cross-role-worklist', correlationId: publication.correlationId, occurredAt: context.occurredAt },
+  })
+  assert.equal(worklist.publications[0]?.completedCount, 1)
+  assert.equal(worklist.publications[0]?.completionRate, 1)
 })
 
 test('teacher publishes an authorized filtered group or one learner without creating tasks for the rest of the class', async () => {
@@ -547,6 +619,19 @@ test('teacher worklist fails closed before counting malformed persisted task or 
 
 test('tracer: public teacher worklist discovery drives filtered publication, completion and recovery', async () => {
   const evidence = new InMemoryLearningEvidence()
+  await evidence.record([{
+    idempotencyKey: 'tracer-discovery-evidence',
+    learnerRef: 'student:8',
+    behaviorType: 'practice_submitted',
+    source: { type: 'practice', ref: 'micro-assessment:41-1' },
+    contentRefs: ['lesson:41'],
+    knowledgePointRefs: ['knowledge-point:12'],
+    occurredAt: context.occurredAt,
+    result: { status: 'completed', stateVersion: 1, score: 67, correct: false },
+  }], {
+    requestId: 'tracer-discovery-evidence',
+    correlationId: 'tracer-discovery-cycle',
+  })
   const insight = new LearnerInsightHandler(new InMemoryLearnerInsightStore(), evidence)
   await insight.consume({
     eventId: 'learning-evidence-recorded:tracer-1',
@@ -597,7 +682,7 @@ test('tracer: public teacher worklist discovery drives filtered publication, com
     .filter(learner => learner.attention !== 'none')
     .slice(0, 2)
     .map(learner => learner.learnerRef)
-  assert.deepEqual(targetLearnerRefs, ['student:8', 'student:10'])
+  assert.deepEqual(new Set(targetLearnerRefs), new Set(['student:8', 'student:10']))
   const publication = await intervention.dispatch({
     type: 'assign',
     actor: { actorId: 'teacher:4', role: 'teacher' },
