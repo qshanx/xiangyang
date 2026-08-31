@@ -11,9 +11,10 @@ import { InMemoryLearningAccessRelations } from '../src/learning-core/access/ada
 import { LearningAccessHandler } from '../src/learning-core/access/implementation/learning-access-handler'
 import { InMemoryLearnerInsightStore } from '../src/learning-core/insight/adapters/in-memory/in-memory-learner-insight-store'
 import { LearnerInsightHandler } from '../src/learning-core/insight/implementation/learner-insight-handler'
-import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
 import { InMemoryLearningProjectionFreshness } from '../src/learning-core/projection/adapters/in-memory/in-memory-learning-projection-freshness'
 import { LearningProjectionHandler } from '../src/learning-core/projection/implementation/learning-projection-handler'
+
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET || 'test-learning-evidence-source-version-secret'
 
 const fact: LearningEvidenceFact = {
   idempotencyKey: 'task-evidence-outbox-1',
@@ -169,7 +170,7 @@ test('teachback prose remains internal evidence, never Outbox or guardian/instru
   const events = new InProcessLearningEvents()
   const insight = new LearnerInsightHandler(
     new InMemoryLearnerInsightStore(),
-    new InMemoryLearningEvidence(),
+    evidence,
   )
   events.subscribe('learning-evidence.recorded.v1', async event => {
     await insight.consume(event)

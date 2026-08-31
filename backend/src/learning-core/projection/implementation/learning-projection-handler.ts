@@ -557,6 +557,11 @@ export class LearningProjectionHandler implements LearningProjection {
         asOf: snapshot.asOf ?? null,
         correlationId: snapshot.correlationId ?? null,
         freshness: snapshot.sourceVersion === latestVersion ? 'current' : 'updating',
+        masteryStatus: snapshot.status === 'insufficient_data'
+          ? 'insufficient_data'
+          : snapshot.masteryThroughSourceVersion && snapshot.sourceVersion === latestVersion
+            ? 'current'
+            : 'rebuild_required',
         accessAuditRef: decision.auditRef,
         activity: { ...snapshot.activity },
       } as const
@@ -567,6 +572,9 @@ export class LearningProjectionHandler implements LearningProjection {
           knowledgePoints: snapshot.knowledgePoints.map(item => ({
             knowledgePointRef: item.knowledgePointRef,
             stage: item.stage,
+            ...(item.masteryIndex === undefined ? {} : { masteryIndex: item.masteryIndex }),
+            ...(item.masteryBand === undefined ? {} : { masteryBand: item.masteryBand }),
+            ...(item.evidenceSummary === undefined ? {} : { evidenceSummary: { ...item.evidenceSummary } }),
             lastObservedAt: item.lastObservedAt,
           })),
         }

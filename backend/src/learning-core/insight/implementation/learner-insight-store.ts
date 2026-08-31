@@ -1,6 +1,9 @@
 export type LearnerInsightState = {
   learnerRef: string
   sourceVersion: number
+  /** Opaque committed Evidence fence used by the deterministic mastery reducer. */
+  masteryThroughSourceVersion?: string
+  masteryAlgorithmVersion?: 1
   asOf?: string
   correlationId?: string
   lastEventKey?: string
@@ -15,6 +18,13 @@ export type LearnerInsightState = {
   knowledgePoints: Array<{
     knowledgePointRef: string
     stage: 'insufficient_data' | 'needs_reinforcement' | 'awaiting_teachback' | 'initial_mastery' | 'stable_mastery'
+    masteryIndex?: number | null
+    masteryBand?: 'insufficient_data' | 'needs_foundation' | 'needs_consolidation' | 'initial_mastery' | 'stable_mastery'
+    evidenceSummary?: {
+      hasCurrentAssessment: boolean
+      hasPassedTeachback: boolean
+      hasStableRetest: boolean
+    }
     stageEventKey?: string
     evidenceCount: number
     assessmentSubmissions: number

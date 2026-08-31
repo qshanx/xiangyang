@@ -151,3 +151,4 @@
 ## [2026-08-29] feat | #139 为 `LEARNING_CALENDAR_POLICY` 增加 `normalizeClosedPeriod()`：ISO 周、严格 Gregorian 自然月和显式含首含尾范围均复用同一 IANA 本地零点算法，且仅由内部受信任时钟在周期关闭后返回半开 UTC 边界。`PeriodicLearningSummary` 只消费该 range seam，继续拥有 366 天、授权、幂等与 Job 规则；不改 Schema、迁移、HTTP、任务或投影状态。#24/#28/#113 仍是等待该日历 seam 的未来下游。
 
 ## [2026-08-29] feat | #24 第一阶段新增两个 owner 内部 seam：LearningAccess 以一次关系读取捕获启用班主任—班级与启用学生 roster，返回稳定 roster revision 和同次审计；Intervention 只按该 roster、固定本地日期范围和时区返回任务 completed/pending/skipped 聚合与版本，不返回学生、任务或证据引用。未改 Schema、HTTP、前端、job 或历史；班级复盘的不可变持久化仍是后续阶段。
+## [2026-08-31] feat | #449 在 LearnerInsight 内部增加基于已提交 LearningEvidence 的知识点掌握指数第一片：消费者先核验 Outbox 与事实一致，再在同一 opaque source fence 下全量归约；微测、通过阐述与合法延迟复测分别形成 25/50/60/75/90 的可解释证据阶梯，聊天文本不直接评分。LearningProjection 继续是三端唯一读取口：学生读取完整画像，家长只能读取同源的指数、等级、布尔证据摘要和观察时间；旧 fence 或事实版本落后明确标记重建，不把旧结论伪装为当前。共享前端 Adapter 只解码白名单字段，重建期间不显示旧阶段，学生/家长复用同一卡片。新增私有、限 100 人且 cursor/JSONL 可恢复的 Insight 回放命令；不改 Schema、HTTP 路由或 AI Gateway。

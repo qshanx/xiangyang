@@ -239,6 +239,13 @@ export type LearningProjectionActivity = {
 export type LearnerKnowledgePointProjection = {
   knowledgePointRef: string
   stage: LearningProjectionStage
+  masteryIndex?: number | null
+  masteryBand?: 'insufficient_data' | 'needs_foundation' | 'needs_consolidation' | 'initial_mastery' | 'stable_mastery'
+  evidenceSummary?: {
+    hasCurrentAssessment: boolean
+    hasPassedTeachback: boolean
+    hasStableRetest: boolean
+  }
   evidenceCount: number
   assessmentSubmissions: number
   perfectAssessments: number
@@ -257,6 +264,8 @@ type LearningProjectionBase = {
   asOf: string | null
   correlationId: string | null
   freshness: 'current' | 'updating'
+  /** A legacy Insight without the Evidence fence must be rebuilt before scoring is trusted. */
+  masteryStatus: 'current' | 'rebuild_required' | 'insufficient_data'
   accessAuditRef: string
   activity: LearningProjectionActivity
 }
@@ -354,7 +363,7 @@ export type LearnerActivityDetailProjection = {
 
 export type GuardianKnowledgePointProjection = Pick<
   LearnerKnowledgePointProjection,
-  'knowledgePointRef' | 'stage' | 'lastObservedAt'
+  'knowledgePointRef' | 'stage' | 'masteryIndex' | 'masteryBand' | 'evidenceSummary' | 'lastObservedAt'
 >
 
 export type GuardianSummaryProjection = LearningProjectionBase & {

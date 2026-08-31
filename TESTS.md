@@ -248,6 +248,15 @@ P3 功能闭环及微测、订正、变式题三条原子证据链已通过。�
 
 ## 2026-08-24 P4-A LearnerInsight 实跑证据
 
+### #449 知识点掌握指数第一片（未提交隔离工作树）
+
+| 范围 | 命令 / 证据 | 结果 |
+|---|---|---|
+| Evidence fence 与掌握指数 | `learner-mastery-diagnostic.spec.ts`、`learner-insight-interface.spec.ts` | 从已提交 3/3 微测、同轮通过阐述与合法延迟复测推导 90/稳定；2/3 为 50/待巩固；篡改 Outbox payload 不写快照 |
+| 三端同源安全投影 | `learning-projection-interface.spec.ts` | 学生可读指数/摘要，家长只有安全汇总；Evidence 更新而快照落后时明确 `rebuild_required` |
+| 维护恢复与 Outbox | `rebuild-learner-insights-script.spec.ts`、`learning-events-outbox.spec.ts`、`learner-insight-events.spec.ts` | 私有回放命令限制 100 位、支持 cursor/JSONL/失败退出；已提交事实重新读取后才消费事件 |
+| 共享页面消费 | `frontend/test/learning-insight-summary.spec.mjs` 的 #449 新增场景、`vue-tsc --noEmit`、`npm run build` | 共享 Module 严格解码新增字段；重建期间不显示旧分组；学生/家长复用同一组件并明确聊天不直接计分。该历史聚合 spec 有 4 条无关页面源码断言已落后于当前主干，未为本票修改 |
+
 | 范围 | 命令 / 证据 | 结果 |
 |---|---|---|
 | 归约语义（TEST-INSIGHT-001） | `learner-insight-interface.spec.ts` | 不完美微测、普通满分、费曼阐述、纠错、变式题、乱序与同毫秒 evidenceId 顺序均形成确定性阶段；变式/纠错不越权宣称掌握 |

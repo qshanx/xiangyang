@@ -134,6 +134,25 @@ test('证据不足或投影落后时不伪造学习结论', () => {
   })
 })
 
+test('掌握事实更新而重建未完成时不显示旧分组，并说明评分证据边界', () => {
+  const rebuilding = summarizeLearningInsight({
+    status: 'observed',
+    freshness: 'updating',
+    masteryStatus: 'rebuild_required',
+    knowledgePoints: [{ stage: 'stable_mastery', masteryIndex: 90, masteryBand: 'stable_mastery' }],
+  })
+  assert.equal(rebuilding.title, '学习画像正在更新')
+  assert.deepEqual(rebuilding.groups, [])
+
+  const current = summarizeLearningInsight({
+    status: 'observed',
+    freshness: 'current',
+    masteryStatus: 'current',
+    knowledgePoints: [{ stage: 'initial_mastery', masteryIndex: 75, masteryBand: 'initial_mastery' }],
+  })
+  assert.equal(current.evidenceNote, '掌握判断仅依据作答、讲解和延迟复测；聊天内容不会直接计分。')
+})
+
 test('画像一直未完成时深 Module 仍先返回主页数据', async () => {
   const resource = createLearningInsightPageResource(
     () => new Promise(() => {}),
