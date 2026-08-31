@@ -152,3 +152,4 @@
 
 ## [2026-08-29] feat | #24 第一阶段新增两个 owner 内部 seam：LearningAccess 以一次关系读取捕获启用班主任—班级与启用学生 roster，返回稳定 roster revision 和同次审计；Intervention 只按该 roster、固定本地日期范围和时区返回任务 completed/pending/skipped 聚合与版本，不返回学生、任务或证据引用。未改 Schema、HTTP、前端、job 或历史；班级复盘的不可变持久化仍是后续阶段。
 ## [2026-08-31] feat | #449 在 LearnerInsight 内部增加基于已提交 LearningEvidence 的知识点掌握指数第一片：消费者先核验 Outbox 与事实一致，再在同一 opaque source fence 下全量归约；微测、通过阐述与合法延迟复测分别形成 25/50/60/75/90 的可解释证据阶梯，聊天文本不直接评分。LearningProjection 继续是三端唯一读取口：学生读取完整画像，家长只能读取同源的指数、等级、布尔证据摘要和观察时间；旧 fence 或事实版本落后明确标记重建，不把旧结论伪装为当前。共享前端 Adapter 只解码白名单字段，重建期间不显示旧阶段，学生/家长复用同一卡片。新增私有、限 100 人且 cursor/JSONL 可恢复的 Insight 回放命令；不改 Schema、HTTP 路由或 AI Gateway。
+## [2026-08-31] test | 收口本地多 worktree 历史现场：先以 `origin/main` 祖先关系、`git cherry` 补丁等价和历史 Issue/PR 为证据，清理已 squash 合并或被正式实现替代的干净分支；含未提交改动、detached 演示现场与根工作区 `benchmark/`、`skills/` 均保留。两条主线尚未吸收的测试提交不随清理丢弃，正式补入家长—学生协作提醒 happy path 与教师发布任务—学生完成—教师回读的跨角色 smoke 覆盖；不改生产源码、Schema、HTTP 或架构边界。
