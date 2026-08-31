@@ -1,13 +1,21 @@
 <template>
 <div class="ai-teacher-page" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
-  <PageHeader title="AI 学习教练" description="与 AI 老师进行学习交流" />
   <div class="ai-teacher-layout">
-    <div class="conversation-sidebar">
+    <button v-if="mobileHistoryOpen" class="mobile-history-backdrop" type="button" aria-label="关闭会话列表" @click="mobileHistoryOpen = false"></button>
+    <div class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }">
       <div class="sidebar-header">
-        <h3>💬 对话</h3>
+        <button
+          class="mobile-history-toggle"
+          type="button"
+          :aria-expanded="mobileHistoryOpen"
+          aria-controls="mobile-conversation-drawer"
+          @click="mobileHistoryOpen = !mobileHistoryOpen"
+        >
+          {{ mobileHistoryOpen ? '收起会话' : '会话' }}
+        </button>
         <button class="new-chat-btn" @click="createNewSession">+ 新建对话</button>
       </div>
-      <div class="conversation-list">
+      <div id="mobile-conversation-drawer" class="conversation-list">
         <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main" @click="switchSession(session.id)">
             <div class="conv-icon">💬</div>
@@ -37,20 +45,17 @@
           <span class="chat-header-icon">🤖</span>
           <div>
             <div class="chat-header-title">Seven老师</div>
-            <div class="chat-header-sub">{{ subjectSlogan }}</div>
+            <div class="chat-header-sub">{{ currentSubject || '学习教练' }}<template v-if="currentGrade"> / {{ currentGrade }}</template></div>
           </div>
         </div>
         <div class="chat-header-right">
-          <span class="header-badge" :class="selectedKBs.length > 0 ? 'badge-on' : 'badge-off'">{{ kbStatusText }}</span>
-          <span class="header-badge" :class="availableModels.length > 0 ? 'badge-on' : 'badge-off'">{{ availableModels.length > 0 ? '✅ 老师对话已启用' : '🔴 老师对话未启用' }}</span>
+          <label class="subject-select-wrap">
+            <span class="subject-select-label">学科</span>
+            <select class="subject-select" :value="currentSubject" aria-label="切换学科" @change="handleSubjectChange">
+              <option v-for="sub in subjects" :key="sub" :value="sub">{{ sub }}</option>
+            </select>
+          </label>
         </div>
-      </div>
-
-      <div class="subject-selector">
-        <span class="subj-label">学科：</span>
-        <span v-for="sub in subjects" :key="sub" class="subj-tag" :class="{ active: currentSubject === sub }" @click="switchSubject(sub)">{{ sub }}</span>
-        <span class="grade-label">年级：</span>
-        <span class="grade-value">{{ currentGrade }}</span>
       </div>
 
       <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
@@ -365,7 +370,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -780,6 +784,7 @@ const currentGrade = ref('')
 const sessions = ref<any[]>([])
 const currentSessionId = ref<number | null>(null)
 const messages = ref<any[]>([])
+const mobileHistoryOpen = ref(false)
 const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
@@ -869,30 +874,11 @@ async function retryConnection() {
 const availableModels = ref<any[]>([])
 const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
-const subjectSlogans: Record<string, string> = {
-  数学: '万物皆有规律，数学负责发现它',
-  语文: '文字，是思想留下的痕迹',
-  英语: '学会一种语言，就多一种看世界的方式',
-  物理: '从苹果落地到星辰运行，都遵循同样的规律',
-  化学: '世界一直在变化，而化学解释为什么',
-  生物: '生命，是自然界最精妙的系统',
-  地理: '山川湖海之间，藏着世界运行的答案',
-}
-const subjectSlogan = computed(() => subjectSlogans[currentSubject.value] || '')
 
 const currentModelLabel = computed(() => {
   if (availableModels.value.length === 0) return '暂无可用老师'
   const m = availableModels.value.find(m => m.id === selectedModelId.value)
   return m ? m.label : (availableModels.value[0]?.label || '暂无可用老师')
-})
-
-// KB quality-based status text
-const kbStatusText = computed(() => {
-  if (selectedKBs.value.length === 0) return '🔴 课程资料未启用'
-  const hasValid = selectedKBs.value.some(kb => kb.studentUsable !== false)
-  const allFailed = selectedKBs.value.every(kb => kb.documentStats && kb.documentStats.pass === 0 && kb.documentStats.fail > 0)
-  if (allFailed) return '🔴 课程资料全部不可用'
-  return hasValid ? '✅ 课程资料已启用' : '⚠️ 部分资料不可用'
 })
 
 // ─── Phase26-A: Attachment state ───
@@ -1356,6 +1342,7 @@ async function loadSessions() {
 }
 
 async function switchSession(id: number) {
+  mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   try {
@@ -1382,6 +1369,7 @@ async function switchSession(id: number) {
 }
 async function createNewSession() {
   if (!currentSubject.value) return
+  mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   try {
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
@@ -1438,10 +1426,16 @@ async function clearAllSessions() {
   }
 }
 async function switchSubject(sub: string) {
+  mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
   currentSubject.value = sub
   currentSessionId.value = null; messages.value = []; selectedKBs.value = []; showKbSelector.value = false
   await loadKBs(sub); await loadSessions()
+}
+
+function handleSubjectChange(event: Event) {
+  const nextSubject = (event.target as HTMLSelectElement).value
+  if (nextSubject && nextSubject !== currentSubject.value) void switchSubject(nextSubject)
 }
 
 // ─── Send message ───
@@ -1645,11 +1639,10 @@ onUnmounted(() => {
 <style scoped>
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
-.ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; border: 1px solid #dcebc9; border-radius: 16px; background: #fff; box-shadow: 0 14px 34px rgb(64 100 31 / 8%); }
+.ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
 
 .conversation-sidebar { width: 246px; border-right: 1px solid #dcebc9; display: flex; flex-direction: column; background: #fff; flex-shrink: 0; }
 .sidebar-header { padding: 16px 12px 10px; border-bottom: 1px solid #edf4e4; display: grid; gap: 10px; }
-.sidebar-header h3 { margin: 0 8px; color: #587c42; font-size: 12px; font-weight: 800; letter-spacing: .06em; }
 .new-chat-btn { width: 100%; padding: 10px 12px; border: 1px solid #d7e9bc; border-radius: 11px; background: #f4faeb; color: #53851d; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; transition: background-color .15s, border-color .15s; }
 .new-chat-btn:hover { border-color: #aeca85; background: #eaf6dc; }
 .conversation-list { flex: 1; overflow-y: auto; padding: 8px; }
@@ -1673,12 +1666,7 @@ onUnmounted(() => {
 .chat-header-icon { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 12px; background: #f3fae9; font-size: 22px; }
 .chat-header-title { color: #294326; font-size: 16px; font-weight: 800; }
 .chat-header-sub { margin-top: 2px; color: #649f18; font-size: 12px; font-weight: 700; }
-.chat-header-slogan { margin-top: 1px; color: #8da287; font-size: 11px; font-style: italic; }
 .chat-header-right { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.header-badge { border-radius: 999px; padding: 5px 9px; font-size: 11px; font-weight: 700; }
-.badge-on { background: #edf8df; color: #609b21; }
-.badge-off { background: #FFF0F0; color: #E54545; }
-.subject-selector { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 10px clamp(24px, 5vw, 76px); border-bottom: 1px solid #edf4e4; background: #fbfdf8; }
 .task-learning-banner { padding: 9px clamp(24px, 5vw, 76px); border-bottom: 1px solid #ffe1a8; background: #fff8ed; color: #9a6200; font-size: 13px; }
 .learning-round-panel { padding: 12px clamp(24px, 5vw, 76px); border-bottom: 1px solid #cfe6b6; background: #f5fbed; color: #294326; }
 .learning-round-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
@@ -1707,12 +1695,6 @@ onUnmounted(() => {
 .round-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .round-target-label { font-size: 12px; color: var(--color-text-secondary); }
 .round-target-select { max-width: 240px; min-height: 30px; border: 1px solid var(--color-border); border-radius: 6px; background: #fff; padding: 0 8px; }
-.subj-label { color: #7d9674; font-size: 12px; font-weight: 700; }
-.subj-tag { padding: 5px 11px; border: 1px solid #d7e9bc; border-radius: 999px; background: #fff; color: #63855a; font-size: 12px; cursor: pointer; }
-.subj-tag:hover { border-color: #8ab653; color: #53851d; }
-.subj-tag.active { border-color: #649f18; background: #649f18; color: #fff; }
-.grade-label { margin-left: auto; color: #7d9674; font-size: 12px; }
-.grade-value { color: #426536; font-size: 12px; font-weight: 700; }
 .connection-error-banner { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 16px; background: #FFF6E0; color: #FF7A00; font-size: 13px; border-bottom: 1px solid #FFE1A8; }
 .retry-btn { padding: 4px 12px; border: 1px solid #FF7A00; background: #fff; color: #FF7A00; border-radius: 4px; cursor: pointer; font-size: 12px; }
 .retry-btn:hover { background: #FF7A00; color: #fff; }
@@ -1793,7 +1775,7 @@ onUnmounted(() => {
 .send-btn:hover { background: #de7c00; transform: translateY(-1px); }
 .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .msg-debug { font-size: 11px; margin-top: 6px; padding-top: 4px; border-top: 1px dashed #eee; }
-.source-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
+.source-section { display: grid; gap: 5px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
 .source-section-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
 .answer-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .answer-feedback button { border: 0; border-radius: 999px; background: #f3f7ef; color: var(--color-text-secondary); cursor: pointer; font-size: 12px; padding: 4px 9px; }
@@ -1801,7 +1783,7 @@ onUnmounted(() => {
 .answer-feedback button:disabled { cursor: default; opacity: .6; }
 .answer-feedback-thanks { color: var(--color-text-secondary); font-size: 12px; }
 .answer-feedback-error { color: #d14343; font-size: 12px; }
-.source-card { width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 10px 11px; border: 1px solid #FFE1A8; border-radius: 9px; background: #FFF6E0; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.source-card { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid #FFE1A8; border-radius: 9px; background: #FFF6E0; color: inherit; text-align: left; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .source-card:hover { border-color: var(--color-primary); box-shadow: 0 4px 12px rgba(253, 180, 65, .12); transform: translateY(-1px); }
 .goal-suggestion-section { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border-light); }
 .goal-suggestion-title { font-size: 12px; font-weight: 700; color: var(--color-text-secondary); }
@@ -1811,12 +1793,12 @@ onUnmounted(() => {
 .goal-suggestion-lesson { font-size: 13px; font-weight: 700; }
 .goal-suggestion-knowledge { overflow: hidden; color: var(--color-text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .goal-suggestion-reason { flex: 0 0 auto; align-self: center; color: var(--color-text-secondary); font-size: 11px; }
-.source-label { flex-shrink: 0; color: #9A6200; font-size: 12px; font-weight: 700; line-height: 1.5; }
-.source-card-main { min-width: 0; flex: 1; display: grid; gap: 3px; }
-.source-document { color: var(--color-text-primary); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.source-location { color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
-.source-snippet { color: var(--color-text-regular); font-size: 11px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.source-open { flex-shrink: 0; color: var(--color-primary-dark); font-size: 11px; line-height: 1.5; }
+.source-label { flex-shrink: 0; color: #9A6200; font-size: 11px; font-weight: 700; line-height: 1.35; }
+.source-card-main { min-width: 0; flex: 1; display: flex; align-items: baseline; gap: 7px; }
+.source-document { min-width: 0; max-width: 43%; color: var(--color-text-primary); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-location { min-width: 0; flex: 1; overflow: hidden; color: var(--color-text-secondary); font-size: 11px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.source-snippet { display: none; }
+.source-open { flex-shrink: 0; color: var(--color-primary-dark); font-size: 11px; line-height: 1.35; }
 .msg-debug summary { color: #bbb; cursor: pointer; font-size: 11px; user-select: none; }
 .msg-debug .debug-body { color: #aaa; font-size: 10px; line-height: 1.6; margin-top: 4px; }
 .msg-row-actions { display: flex; gap: 4px; margin-top: 4px; }
@@ -1855,23 +1837,20 @@ onUnmounted(() => {
 .msg-text { overflow-x: auto; }
 
 @media (max-width: 768px) {
-  .ai-teacher-page { height: auto; overflow: visible; }
-  .ai-teacher-layout { flex-direction: column; overflow: visible; }
-  .ai-teacher-layout { border-radius: 12px; }
-  .conversation-sidebar { width: 100%; max-height: 160px; }
+  .ai-teacher-page { height: 100%; min-height: 0; overflow: hidden; }
+  .ai-teacher-layout { height: 100%; min-height: 0; flex-direction: column; overflow: hidden; }
+  .conversation-sidebar { width: 100%; max-height: 160px; flex: 0 0 auto; }
   .conversation-sidebar { border-right: 0; border-bottom: 1px solid #dcebc9; }
   .sidebar-header { grid-template-columns: 1fr auto; align-items: center; padding: 9px 12px; }
-  .sidebar-header h3 { margin: 0; }
   .new-chat-btn { width: auto; padding: 7px 10px; }
   .conversation-list { display: flex; flex: 1 1 auto; gap: 6px; overflow-x: auto; overflow-y: hidden; padding: 7px 8px; }
   .conversation-item { flex: 0 0 min(210px, 72vw); margin: 0; }
   .conv-actions { opacity: 1; }
   .chat-header { align-items: flex-start; min-height: auto; padding: 14px 16px; }
   .chat-header-right { max-width: 46%; }
-  .subject-selector { padding: 9px 16px; }
-  .grade-label { margin-left: 0; }
   .task-learning-banner, .learning-round-panel { padding-right: 16px; padding-left: 16px; }
-  .messages-area { min-height: 380px; padding: 22px 16px 28px; }
+  .chat-main { min-height: 0; overflow: hidden; }
+  .messages-area { min-height: 0; padding: 22px 16px 28px; overflow-y: auto; }
   .message-row { width: 100%; }
   .input-row { padding: 0 16px 14px; }
   .learning-round-copy { align-items: flex-start; }
@@ -1955,5 +1934,265 @@ onUnmounted(() => {
 .clear-all-btn { width: 100%; padding: 8px; border: 1px solid #f56c6c; background: #fff; color: #f56c6c; border-radius: var(--radius-md); font-size: 12px; cursor: pointer; transition: all 0.2s; }
 .clear-all-btn:hover:not(:disabled) { background: #fef0f0; }
 .clear-all-btn:disabled { border-color: var(--color-border); color: var(--color-text-placeholder); cursor: not-allowed; }
+
+/* GPT 式学习工作台：一层页头、中性画布、单一品牌绿。 */
+.ai-teacher-page {
+  --coach-accent: #41633b;
+  --coach-accent-strong: #2f4d2e;
+  --coach-accent-soft: #eef3eb;
+  --coach-border: #e1e6df;
+  --coach-text: #202920;
+  --coach-muted: #737d70;
+  color: var(--coach-text);
+  background: #f5f6f4;
+}
+
+.ai-teacher-layout { background: #fff; }
+
+.conversation-sidebar {
+  width: 272px;
+  border-color: var(--coach-border);
+  background: #f8f9f7;
+}
+
+.sidebar-header {
+  display: block;
+  padding: 12px;
+  border-color: var(--coach-border);
+}
+
+.new-chat-btn {
+  padding: 9px 12px;
+  border-color: #d8ded5;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--coach-text);
+  font-weight: 650;
+}
+
+.new-chat-btn:hover {
+  border-color: #aebaa9;
+  background: #f0f3ee;
+}
+
+.conversation-list { padding: 8px; }
+.conversation-item { border-radius: 8px; }
+.conversation-item:hover { background: #eef1ec; }
+.conversation-item.active { border-color: #d8ded5; background: #e8ede5; }
+.conv-title { color: var(--coach-text); font-weight: 650; }
+.conv-time, .no-conv { color: var(--coach-muted); }
+
+.chat-header {
+  min-height: 58px;
+  padding: 9px clamp(24px, 4vw, 64px);
+  border-color: var(--coach-border);
+}
+
+.chat-header-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--coach-accent-soft);
+  font-size: 18px;
+}
+
+.chat-header-title { color: var(--coach-text); font-size: 15px; }
+.chat-header-sub { display: none; }
+.chat-header-right { flex-wrap: nowrap; }
+
+.subject-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--coach-muted);
+  font-size: 12px;
+}
+
+.subject-select {
+  min-width: 92px;
+  height: 34px;
+  padding: 0 28px 0 10px;
+  border: 1px solid #d8ded5;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--coach-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.subject-select:focus-visible {
+  outline: 2px solid rgb(65 99 59 / 22%);
+  outline-offset: 2px;
+}
+
+.messages-area {
+  padding: 32px clamp(24px, 4vw, 72px) 36px;
+  gap: 20px;
+  background: #fff;
+}
+
+.message-row { width: min(920px, 100%); }
+.msg-avatar { background: var(--coach-accent-soft); border-radius: 9px; }
+.message-row.assistant .msg-bubble {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 4px;
+}
+
+.message-row.user .msg-bubble {
+  background: var(--coach-accent-strong);
+  box-shadow: none;
+}
+
+.msg-name { color: var(--coach-muted); }
+.welcome-message { border-color: var(--coach-border); background: #fafbf9; box-shadow: none; }
+
+.input-area {
+  border-color: var(--coach-border);
+  box-shadow: 0 -8px 20px rgb(32 41 32 / 3%);
+  background: #fff;
+}
+
+.selected-kb-bar,
+.kb-bar-empty,
+.pending-attachments {
+  border-color: var(--coach-border);
+  background: #f8f9f7;
+}
+
+.selected-kb-bar,
+.kb-bar-empty,
+.pending-attachments,
+.model-selector-row,
+.input-row {
+  width: min(920px, calc(100% - 48px));
+  box-sizing: border-box;
+  margin-inline: auto;
+}
+
+.selected-kb-bar,
+.kb-bar-empty,
+.pending-attachments {
+  margin-top: 8px;
+  border: 1px solid var(--coach-border);
+  border-radius: 10px;
+}
+
+.kb-tag,
+.model-selector {
+  border-color: #d8ded5;
+  background: #fff;
+}
+
+.kb-add-btn,
+.kb-add-btn-first {
+  border-color: var(--coach-accent);
+  color: var(--coach-accent);
+}
+
+.kb-add-btn-first,
+.kb-save-btn,
+.round-button.primary {
+  background: var(--coach-accent);
+  color: #fff;
+}
+
+.model-name { color: var(--coach-accent); }
+.model-selector-row { padding: 10px 0 6px; }
+.input-row { padding: 2px 0 16px; }
+.chat-input { border-color: #ced6ca; color: var(--coach-text); }
+.chat-input:focus { border-color: var(--coach-accent); box-shadow: 0 0 0 3px rgb(65 99 59 / 14%); }
+.upload-btn { border-color: #d8ded5; background: #fff; }
+.send-btn { background: var(--coach-accent-strong); }
+.send-btn:hover { background: #243e25; }
+
+.source-card,
+.msg-text :deep(table),
+.msg-text :deep(tbody tr:nth-child(even)) {
+  border-color: var(--coach-border);
+  background: #f7f8f6;
+  box-shadow: none;
+}
+
+.source-card:hover { border-color: #aebaa9; box-shadow: none; }
+.source-label, .source-open { color: var(--coach-accent); }
+.msg-text :deep(thead) { background: #edf1ea; }
+.msg-text :deep(th), .msg-text :deep(td) { border-color: var(--coach-border); }
+
+.source-section { margin-top: 16px; padding-top: 12px; }
+.source-card { padding: 8px 10px; }
+.source-document { max-width: 46%; }
+
+.mobile-history-toggle,
+.mobile-history-backdrop { display: none; }
+
+@media (max-width: 768px) {
+  .ai-teacher-layout { position: relative; }
+  .conversation-sidebar {
+    width: 100%;
+    height: 54px;
+    max-height: 54px;
+    background: #f7f8f6;
+  }
+  .sidebar-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 8px 12px;
+  }
+  .mobile-history-toggle {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid #d8ded5;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--coach-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .conversation-sidebar .new-chat-btn { width: auto; }
+  .conversation-sidebar .conversation-list,
+  .conversation-sidebar .sidebar-footer { display: none; }
+  .conversation-sidebar.mobile-open {
+    position: absolute;
+    z-index: 20;
+    inset: 0 0 auto;
+    height: min(62dvh, 520px);
+    max-height: none;
+    box-shadow: 0 12px 28px rgb(32 41 32 / 18%);
+  }
+  .conversation-sidebar.mobile-open .conversation-list {
+    display: block;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 8px;
+  }
+  .conversation-sidebar.mobile-open .conversation-item { margin-bottom: 4px; }
+  .conversation-sidebar.mobile-open .sidebar-footer { display: block; }
+  .mobile-history-backdrop {
+    display: block;
+    position: absolute;
+    z-index: 10;
+    inset: 54px 0 0;
+    border: 0;
+    background: rgb(32 41 32 / 20%);
+  }
+  .chat-header { align-items: center; padding: 10px 14px; }
+  .chat-header-right { max-width: none; }
+  .subject-select-label { display: none; }
+  .messages-area { padding: 20px 14px 28px; }
+  .selected-kb-bar,
+  .kb-bar-empty,
+  .pending-attachments,
+  .model-selector-row,
+  .input-row { width: calc(100% - 28px); }
+  .input-row { padding: 2px 0 14px; }
+}
 
 </style>

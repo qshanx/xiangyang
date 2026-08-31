@@ -52,7 +52,7 @@ echo "============================================"
 
 run_step "仓库安全检查" bash "$PROJECT_DIR/scripts/repository-safety-check.sh"
 run_step "生成 Prisma Client" bash -c "cd '$BACKEND_DIR' && npx prisma generate"
-if [[ "${CI:-}" == "true" ]]; then
+if [[ "$MODE" == "--ci" ]]; then
   run_step "后端 CI 代码回归（不上传教材/对话数据）" bash -c "cd '$BACKEND_DIR' && npm run test:ci"
 else
   run_step "后端全量回归测试（含本地教材数据验收）" bash -c "cd '$BACKEND_DIR' && npm test"
@@ -60,7 +60,7 @@ fi
 run_step "教材 RAG 质量规则测试" bash -c "cd '$BACKEND_DIR' && npm run test:rag-quality"
 run_step "教材 RAG 用例配置校验" bash -c "cd '$BACKEND_DIR' && npm run rag:quality -- --cases test/fixtures/textbook-rag-quality-cases.json"
 run_step "后端构建" bash -c "cd '$BACKEND_DIR' && npm run build"
-run_step "前端回归测试" bash -c "cd '$FRONTEND_DIR' && npm test"
+run_step "前端回归测试" bash -c "cd '$FRONTEND_DIR' && npm run test:ci"
 run_step "前端构建" bash -c "cd '$FRONTEND_DIR' && npm run build"
 run_step "OCR 服务测试" bash -c "cd '$OCR_DIR' && npm test"
 run_step "AI 网关协议测试" bash -c "cd '$PROJECT_DIR/prototypes/ai-gateway-prototype' && npm test"

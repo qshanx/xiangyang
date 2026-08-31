@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun">
+  <AppMainLayout user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute">
     <template #sidebar>
       <div class="nav-section">
         <p class="nav-section-title">学习 · STUDY</p>
@@ -61,6 +61,7 @@ import { isStudentAiV1EntryMode } from '@/config/student-ai-entry-mode'
 
 const route = useRoute()
 const { navigateTo } = useNavigationReset()
+const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 
 function goTo(path: string) { navigateTo(path) }
 
