@@ -14,6 +14,7 @@
     <div v-else class="insight-surface">
       <h4>{{ state.summary.title }}</h4>
       <p>{{ state.summary.description }}</p>
+      <p v-if="state.summary.evidenceNote" class="insight-evidence-note">{{ state.summary.evidenceNote }}</p>
       <div v-if="state.summary.groups.length > 0" class="insight-groups">
         <article v-for="group in state.summary.groups" :key="group.stage" :class="'insight-' + group.stage">
           <strong>{{ group.count }}</strong>
@@ -43,6 +44,7 @@ defineProps<{
 .insight-surface { min-height: 154px; padding: var(--space-md); background: var(--color-bg-card); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .insight-surface h4 { margin: 0; color: var(--color-text-primary); font-size: var(--font-size-sm); }
 .insight-surface > p { margin: var(--space-xs) 0 var(--space-md); color: var(--color-text-secondary); font-size: var(--font-size-xs); line-height: 1.6; }
+.insight-evidence-note { padding: 8px 10px; border-radius: var(--radius-md); background: var(--color-bg-page); color: var(--color-text-secondary); }
 .insight-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: var(--space-sm); }
 .insight-groups article { padding: var(--space-sm); border-radius: var(--radius-md); text-align: center; background: var(--color-bg-page); }
 .insight-groups strong { display: block; font-size: var(--font-size-lg); }

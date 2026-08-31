@@ -8,6 +8,14 @@ export type LearnerInsightStage =
 export type KnowledgePointInsight = {
   knowledgePointRef: string
   stage: LearnerInsightStage
+  /** Deterministic evidence-ladder score. Null means no qualifying 3-question micro-assessment yet. */
+  masteryIndex?: number | null
+  masteryBand?: 'insufficient_data' | 'needs_foundation' | 'needs_consolidation' | 'initial_mastery' | 'stable_mastery'
+  evidenceSummary?: {
+    hasCurrentAssessment: boolean
+    hasPassedTeachback: boolean
+    hasStableRetest: boolean
+  }
   evidenceCount: number
   assessmentSubmissions: number
   perfectAssessments: number
@@ -23,6 +31,9 @@ export type LearnerInsightSnapshot = {
   learnerRef: string
   status: 'insufficient_data' | 'observed'
   sourceVersion: number
+  /** Opaque Evidence fence; missing only on a legacy snapshot that must be rebuilt. */
+  masteryThroughSourceVersion?: string
+  masteryAlgorithmVersion?: 1
   evidenceCount: number
   asOf?: string
   correlationId?: string

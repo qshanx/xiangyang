@@ -13,12 +13,10 @@ import { LearningProjectionHandler } from '../src/learning-core/projection/imple
 import type { GuardianLearningOverviewSource } from '../src/learning-core/projection/implementation/guardian-learning-overview-source'
 import { LearningCoreError } from '../src/learning-core/public/v1'
 
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET || 'test-learning-evidence-source-version-secret'
+
 test('a learner reads one full, evidence-backed insight through LearningProjection', async () => {
-  const insight = new LearnerInsightHandler(
-    new InMemoryLearnerInsightStore(),
-    new InMemoryLearningEvidence(),
-  )
-  await insight.consume(assessmentEvent())
+  const insight = await observedInsight()
   const relations = new InMemoryLearningAccessRelations({
     actors: [{ actorRef: 'student:8', roles: ['student'], active: true }],
     learners: [{ learnerRef: 'student:8', active: true }],
@@ -49,6 +47,7 @@ test('a learner reads one full, evidence-backed insight through LearningProjecti
     asOf: '2026-08-24T08:00:00.000Z',
     correlationId: 'cycle-projection-1',
     freshness: 'current',
+    masteryStatus: 'current',
     accessAuditRef: 'learning-access-audit:1',
     activity: {
       tutorAnswers: 0,
@@ -60,6 +59,9 @@ test('a learner reads one full, evidence-backed insight through LearningProjecti
     knowledgePoints: [{
       knowledgePointRef: 'knowledge-point:12',
       stage: 'needs_reinforcement',
+      masteryIndex: 50,
+      masteryBand: 'needs_consolidation',
+      evidenceSummary: { hasCurrentAssessment: true, hasPassedTeachback: false, hasStableRetest: false },
       evidenceCount: 1,
       assessmentSubmissions: 1,
       perfectAssessments: 0,
@@ -105,6 +107,7 @@ test('a bound guardian reads only the child learning summary', async () => {
     asOf: '2026-08-24T08:00:00.000Z',
     correlationId: 'cycle-projection-1',
     freshness: 'current',
+    masteryStatus: 'current',
     accessAuditRef: 'learning-access-audit:1',
     activity: {
       tutorAnswers: 0,
@@ -116,6 +119,9 @@ test('a bound guardian reads only the child learning summary', async () => {
     knowledgePoints: [{
       knowledgePointRef: 'knowledge-point:12',
       stage: 'needs_reinforcement',
+      masteryIndex: 50,
+      masteryBand: 'needs_consolidation',
+      evidenceSummary: { hasCurrentAssessment: true, hasPassedTeachback: false, hasStableRetest: false },
       lastObservedAt: '2026-08-24T08:00:00.000Z',
     }],
   })
@@ -242,6 +248,7 @@ test('an assigned teacher reads aggregate insight with explicit teaching scope',
     asOf: '2026-08-24T08:00:00.000Z',
     correlationId: 'cycle-projection-1',
     freshness: 'current',
+    masteryStatus: 'current',
     accessAuditRef: 'learning-access-audit:1',
     activity: {
       tutorAnswers: 0,
@@ -253,6 +260,9 @@ test('an assigned teacher reads aggregate insight with explicit teaching scope',
     knowledgePoints: [{
       knowledgePointRef: 'knowledge-point:12',
       stage: 'needs_reinforcement',
+      masteryIndex: 50,
+      masteryBand: 'needs_consolidation',
+      evidenceSummary: { hasCurrentAssessment: true, hasPassedTeachback: false, hasStableRetest: false },
       evidenceCount: 1,
       assessmentSubmissions: 1,
       perfectAssessments: 0,
@@ -353,6 +363,7 @@ test('a projection reports insufficient_data without invented insight', async ()
     asOf: null,
     correlationId: null,
     freshness: 'current',
+    masteryStatus: 'insufficient_data',
     accessAuditRef: 'learning-access-audit:1',
     activity: {
       tutorAnswers: 0,
@@ -388,6 +399,7 @@ test('a lagging projection is marked updating against the evidence version', asy
   assert.equal(result.view, 'learner_insight')
   if (result.view !== 'learner_insight') throw new Error('expected learner insight')
   assert.equal(result.freshness, 'updating')
+  assert.equal(result.masteryStatus, 'rebuild_required')
   assert.equal(result.sourceVersion, 1)
 })
 
@@ -448,11 +460,7 @@ test('a mismatched authorization result fails closed before projection data is r
 })
 
 test('a head teacher reads one privacy-safe, priority-ordered worklist for an authorized class', async () => {
-  const insight = new LearnerInsightHandler(
-    new InMemoryLearnerInsightStore(),
-    new InMemoryLearningEvidence(),
-  )
-  await insight.consume(assessmentEvent())
+  const insight = await observedInsight()
   const relations = new InMemoryLearningAccessRelations({
     actors: [{ actorRef: 'teacher:5', roles: ['teacher'], active: true }],
     learners: [
@@ -578,11 +586,31 @@ test('a teacher worklist rejects a class outside the authorized roster before re
 })
 
 async function observedInsight(): Promise<LearnerInsightHandler> {
+  const evidence = new InMemoryLearningEvidence()
+  const event = assessmentEvent()
+  await evidence.record([{
+    idempotencyKey: event.eventId,
+    learnerRef: event.payload.learnerRef,
+    behaviorType: event.payload.behaviorType,
+    source: event.payload.source,
+    contentRefs: event.payload.contentRefs,
+    knowledgePointRefs: event.payload.knowledgePointRefs,
+    occurredAt: event.occurredAt,
+    result: event.payload.result,
+    evidence: {
+      refs: ['question:1', 'question:2', 'question:3'],
+      assessment: { items: [
+        { questionRef: 'question:1', correct: true },
+        { questionRef: 'question:2', correct: true },
+        { questionRef: 'question:3', correct: false },
+      ] },
+    },
+  } as any], { requestId: 'request:projection-observed', correlationId: event.correlationId })
   const insight = new LearnerInsightHandler(
     new InMemoryLearnerInsightStore(),
-    new InMemoryLearningEvidence(),
+    evidence,
   )
-  await insight.consume(assessmentEvent())
+  await insight.consume(event)
   return insight
 }
 

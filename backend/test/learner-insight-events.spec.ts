@@ -6,16 +6,30 @@ import { LearningEvidenceInsightSubscriber } from '../src/learning-core/insight/
 import { InMemoryLearnerInsightStore } from '../src/learning-core/insight/adapters/in-memory/in-memory-learner-insight-store'
 import { LearnerInsightHandler } from '../src/learning-core/insight/implementation/learner-insight-handler'
 
+process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET = process.env.LEARNING_EVIDENCE_SOURCE_VERSION_SECRET || 'test-learning-evidence-source-version-secret'
+
 test('the insight subscriber consumes committed learning evidence and can detach cleanly', async () => {
   const events = new InProcessLearningEvents()
+  const evidence = new InMemoryLearningEvidence()
+  const event = recordedEvent('learning-evidence-recorded:1')
+  await evidence.record([{
+    idempotencyKey: event.eventId,
+    learnerRef: event.payload.learnerRef,
+    behaviorType: event.payload.behaviorType,
+    source: event.payload.source,
+    contentRefs: event.payload.contentRefs,
+    knowledgePointRefs: event.payload.knowledgePointRefs,
+    occurredAt: event.occurredAt,
+    result: event.payload.result,
+  }], { requestId: 'request:insight-subscriber', correlationId: event.correlationId })
   const insight = new LearnerInsightHandler(
     new InMemoryLearnerInsightStore(),
-    new InMemoryLearningEvidence(),
+    evidence,
   )
   const subscriber = new LearningEvidenceInsightSubscriber(events, insight)
   subscriber.onModuleInit()
 
-  await events.publish(recordedEvent('learning-evidence-recorded:1'))
+  await events.publish(event)
   subscriber.onModuleDestroy()
 
   assert.equal(

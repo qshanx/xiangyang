@@ -5,7 +5,10 @@ import type {
   LearnerInsightSnapshot,
 } from '../public/v1'
 import { LearningCoreError } from '../../public/v1'
-import { emptyLearnerInsightState, reduceLearnerInsight } from './reduce-learner-insight'
+import {
+  deriveLearnerInsightFromEvidence,
+  emptyLearnerInsightState,
+} from './reduce-learner-insight'
 import type { LearnerInsightState, LearnerInsightStore } from './learner-insight-store'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
@@ -23,10 +26,24 @@ export class LearnerInsightHandler implements LearnerInsightReader {
   }> {
     const learnerRef = event.payload.learnerRef
     this.validateLearnerRef(learnerRef)
+    const intent = await this.evidence.querySnapshot({
+      learnerRef,
+      evidenceRefs: [event.payload.evidenceRef],
+      limit: 2,
+    })
+    if (!intent.sourceVersion || intent.records.length !== 1 || !this.matchesEvent(intent.records[0], event)) {
+      throw new LearningCoreError('dependency_unavailable', '学习画像无法重建提交的学习事实')
+    }
+    const records = await this.readEvidenceSnapshot(learnerRef, intent.sourceVersion)
+    const derived = deriveLearnerInsightFromEvidence({
+      learnerRef,
+      records,
+      throughSourceVersion: intent.sourceVersion,
+    })
     const result = await this.store.apply(
       event.eventId,
       learnerRef,
-      current => reduceLearnerInsight(current, event),
+      () => derived,
     )
     return { status: result.status, snapshot: this.toSnapshot(result.state) }
   }
@@ -42,25 +59,27 @@ export class LearnerInsightHandler implements LearnerInsightReader {
     this.validateLearnerRef(query.learnerRef)
     for (let attempt = 0; attempt < 3; attempt++) {
       const expectedSourceVersion = (await this.store.read(query.learnerRef))?.sourceVersion || 0
-      let cursor: string | undefined
-      let state: LearnerInsightState | undefined
-      const eventIds: string[] = []
-      do {
-        const page = await this.evidence.query({
-          learnerRef: query.learnerRef,
-          limit: this.rebuildPageSize,
-          ...(cursor ? { cursor } : {}),
-        })
-        for (const record of page.records) {
-          const event = this.recordedEvent(record)
-          state = reduceLearnerInsight(state, event)
-          eventIds.push(event.eventId)
-        }
-        cursor = page.nextCursor
-      } while (cursor)
+      const firstPage = await this.evidence.querySnapshot({
+        learnerRef: query.learnerRef,
+        limit: this.rebuildPageSize,
+      })
+      if (!firstPage.sourceVersion) {
+        throw new LearningCoreError('dependency_unavailable', '学习画像重建缺少事实版本围栏')
+      }
+      const records = await this.readEvidenceSnapshot(
+        query.learnerRef,
+        firstPage.sourceVersion,
+        firstPage,
+      )
+      const state = deriveLearnerInsightFromEvidence({
+        learnerRef: query.learnerRef,
+        records,
+        throughSourceVersion: firstPage.sourceVersion,
+      })
+      const eventIds = records.map(record => this.recordedEvent(record).eventId)
       const rebuilt = await this.store.replace(
         query.learnerRef,
-        state || emptyLearnerInsightState(query.learnerRef),
+        state,
         eventIds,
         expectedSourceVersion,
       )
@@ -76,6 +95,10 @@ export class LearnerInsightHandler implements LearnerInsightReader {
       learnerRef: state.learnerRef,
       status: observed ? 'observed' : 'insufficient_data',
       sourceVersion: state.sourceVersion,
+      ...(state.masteryThroughSourceVersion ? {
+        masteryThroughSourceVersion: state.masteryThroughSourceVersion,
+        masteryAlgorithmVersion: state.masteryAlgorithmVersion || 1,
+      } : {}),
       evidenceCount: state.sourceVersion,
       ...(state.asOf ? { asOf: state.asOf } : {}),
       ...(state.correlationId ? { correlationId: state.correlationId } : {}),
@@ -115,5 +138,51 @@ export class LearnerInsightHandler implements LearnerInsightReader {
         result: record.result,
       },
     } as LearningEvidenceRecordedEvent
+  }
+
+  private async readEvidenceSnapshot(
+    learnerRef: string,
+    throughSourceVersion: string,
+    initial?: { records: LearningEvidenceRecord[]; nextCursor?: string; sourceVersion?: string },
+  ): Promise<LearningEvidenceRecord[]> {
+    const records: LearningEvidenceRecord[] = []
+    let page = initial || await this.evidence.querySnapshot({
+      learnerRef,
+      limit: this.rebuildPageSize,
+      throughSourceVersion,
+    })
+    do {
+      if (page.sourceVersion !== throughSourceVersion || !Array.isArray(page.records)) {
+        throw new LearningCoreError('dependency_unavailable', '学习画像事实分页版本不一致')
+      }
+      records.push(...page.records)
+      if (!page.nextCursor) break
+      page = await this.evidence.querySnapshot({
+        learnerRef,
+        limit: this.rebuildPageSize,
+        cursor: page.nextCursor,
+        throughSourceVersion,
+      })
+    } while (true)
+    return records
+  }
+
+  private matchesEvent(record: LearningEvidenceRecord, event: LearningEvidenceRecordedEvent): boolean {
+    return record.evidenceRef === event.payload.evidenceRef
+      && record.learnerRef === event.payload.learnerRef
+      && record.behaviorType === event.payload.behaviorType
+      && this.sameInstant(record.occurredAt, event.occurredAt)
+      && record.correlationId === event.correlationId
+      && record.causationId === event.causationId
+      && JSON.stringify(record.source) === JSON.stringify(event.payload.source)
+      && JSON.stringify(record.contentRefs) === JSON.stringify(event.payload.contentRefs)
+      && JSON.stringify(record.knowledgePointRefs) === JSON.stringify(event.payload.knowledgePointRefs)
+      && JSON.stringify(record.result) === JSON.stringify(event.payload.result)
+  }
+
+  private sameInstant(left: string, right: string): boolean {
+    const leftTime = Date.parse(left)
+    const rightTime = Date.parse(right)
+    return Number.isFinite(leftTime) && leftTime === rightTime
   }
 }

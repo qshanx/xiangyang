@@ -684,11 +684,11 @@ interface LearnerInsightReader {
 }
 ```
 
-- Nest 组装会订阅 `learning-evidence.recorded.v1`。生产消费者以 eventId 保存处理凭证，并在同一事务更新 Insight 快照；相同事件重复交付返回 duplicate，不重复累计。
+- Nest 组装会订阅 `learning-evidence.recorded.v1`。生产消费者先以 `evidenceRef` 重读已提交的单条事实，逐字段核对事件后再在同一 opaque `sourceVersion` fence 下归约全部事实；核对或分页失败应保留 Outbox 重试。以 eventId 保存处理凭证，并在同一事务更新 Insight 快照；相同事件重复交付返回 duplicate，不重复累计。
 - 同一学生的事件在 PostgreSQL 事务级锁内串行归约。状态先后使用 `occurredAt + 数字 evidenceId`，较旧或同毫秒低序号事实不能覆盖较新阶段。
 - 当前知识点阶段为 `insufficient_data | needs_reinforcement | awaiting_teachback | initial_mastery | stable_mastery`。普通微测 3/3 进入等待阐述，满分阐述进入初步掌握；只有第 3—7 天内同轮、同知识点集的间隔复测再次 3/3 才进入稳定掌握，未满分回到需要巩固。变式练习或纠错不能单独提升掌握等级。
-- 快照返回 `sourceVersion/evidenceCount/asOf/correlationId/recentEvidenceRefs`、活动计数和知识点证据计数。无事实时明确返回数据不足，不生成标签。
-- 内部重建逐页回放 LearningEvidence，并在学生级锁内校验起始 `sourceVersion`后原子替换该学生快照和处理凭证；遇到实时事件竞争则重放，且重建一个学生不能影响其他学生的幂等状态。
+- 快照返回 `sourceVersion/evidenceCount/asOf/correlationId/recentEvidenceRefs`、活动计数和知识点证据计数，以及内部 `masteryThroughSourceVersion/masteryAlgorithmVersion`。每个知识点的 `masteryIndex` 仅由可验证事实决定：无有效微测为 `null`；0–1/3 为 25、2/3 为 50、3/3 为 60、通过同轮阐述为 75、合法延迟复测 3/3 为 90，复测未满分回到 50。聊天文本只能进入事实候选，不能直接打分。
+- 内部重建逐页回放同一 Evidence fence，并在学生级锁内校验起始 `sourceVersion`后原子替换该学生快照和处理凭证；遇到实时事件竞争则重放，且重建一个学生不能影响其他学生的幂等状态。私有 `backend/scripts/rebuild-learner-insights.ts --cursor=<last learner id>` 每次最多处理 100 位学生、逐行输出 JSONL checkpoint；失败不吞没并以非零退出，HTTP 不暴露该维护命令。
 - 学生、家长、教师 Controller 不得注入该 Reader 或读取其 Prisma JSON。三端 `learning-insight` 已只经 `LearningProjection` 间接读取。当前不发布 insight updated 事件。
 - migration 纯新增 `learner_insight_snapshots` 和 `learner_insight_processed_events`；生产发布先执行 LearningEvidence、Outbox、Insight 三组新增 migration，再发布消费者。详见 ADR-0004。
 
@@ -769,8 +769,8 @@ interface PeriodicLearningSummary {
 - `GET /api/teacher/students/:studentId/learning-insight` 只接受认证上下文中带有 `teacher` 角色的当前用户；客户端只提供正整数学生标识，Controller 不接收任课范围或字段权限，由 LearningAccess 从可验证关系生成 `teachingScope`。非教师在调用 Projection 前被拒绝。
 - `GET /api/teacher/learning-students` 只接受受信任教师身份，通过 `LearningAccess.listAuthorizedLearners` 列出当前在职班主任在活跃班级内可读的活跃学生。结果只包含稳定 `learnerRef`、受信任姓名和班级引用，并返回清单审计引用；学科教师/助教在班级—学科关系可证前不进入清单。
 - 角色 Adapter 只从 `learning-core/public/v1` 导入公共契约，共用外层 `common/learning-core-http.ts` 的请求/关联标识生成与稳定错误转换；不导入核心内部 Adapter，不读取关系、Insight、Evidence 或 Prisma，也不重新计算活动计数、知识点阶段或新鲜度。
-- 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/accessAuditRef/activity`；学生 `learner_full` 可含知识点证据计数和 `evidenceRefs`，家长 `guardian_summary` 必须删除两者，教师 `instructor_summary` 可含两者但必须同时返回可验证 `teachingScope` 和 `learning_summary_without_private_content` 字段策略。
-- 无事实不是空白成功：返回 `status: insufficient_data`、`asOf: null`；投影落后于事实版本时返回 `freshness: updating`。授权、审计或依赖失败按 Learning Core 稳定错误映射为 HTTP 状态。
+- 成功结果保持 `LearningProjectionResult` 的 `view/scope/status/sourceVersion/asOf/correlationId/freshness/masteryStatus/accessAuditRef/activity`；知识点可返回 `masteryIndex`、`masteryBand` 与三项布尔证据摘要。学生 `learner_full` 可含知识点证据计数和 `evidenceRefs`；家长 `guardian_summary` 只可含指数、等级、三项摘要和最后观察时间，必须删除 evidenceRefs、单题、答案与聊天内容；教师仍须同时返回可验证 `teachingScope` 和 `learning_summary_without_private_content` 字段策略。
+- 无事实不是空白成功：返回 `status: insufficient_data`、`asOf: null` 与 `masteryStatus: insufficient_data`；投影落后于事实版本时返回 `freshness: updating` 与 `masteryStatus: rebuild_required`，不得把旧指数作为当前结论。授权、审计或依赖失败按 Learning Core 稳定错误映射为 HTTP 状态。
 - 学生首页、学习分析页和成长档案的画像区域都与各自主数据同时发起读取，但不得阻塞主内容先展示；成长档案不得再用旧 `abilityChanges` 正确率计算掌握阶段。教师学情页必须先经 `listAuthorizedLearners()` 读取受信任只读清单，匹配后才可读取画像，不得复用全局班级 CRUD 或信任 URL 姓名。四处只经前端 `learning-insight` Module 将稳定阶段码映射为“需要强化 / 等待思路阐述 / 初步掌握 / 证据积累中”数量，保留整体 `insufficient_data` 和 `updating` 语义。三端角色路径、清单解包和家长/教师 `learnerRef` 响应校验由单一 `LearningInsightHttpAdapter` 收口，资源 Module 统一处理局部加载/失败、重试时过期响应丢弃和学生页主数据非阻塞；教师页明确提示只展示任课摘要，不包含私密对话或原始证据。不得将 Dashboard 活跃度、旧 `weakPoints`、`study-analysis.weakKnowledge` 或成长档案 `abilityChanges` 回退为掌握结论。家长 `learning-overview`/页面、周期报告和证据详情下钻仍待续；不得因当前切流宣称家庭闭环或三端页面已经完成。
 
 ## P2-B ContentSupply v1 内部契约

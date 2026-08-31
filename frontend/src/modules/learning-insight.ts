@@ -12,7 +12,20 @@ export type LearningInsightProjection = {
   learnerRef: string
   status: 'insufficient_data' | 'observed'
   freshness: 'current' | 'updating'
-  knowledgePoints: Array<{ stage: LearningInsightStage }>
+  masteryStatus?: 'current' | 'rebuild_required' | 'insufficient_data'
+  knowledgePoints: Array<{
+    stage: LearningInsightStage
+    masteryIndex?: number | null
+    masteryBand?: MasteryBand
+    evidenceSummary?: MasteryEvidenceSummary
+  }>
+}
+
+export type MasteryBand = 'insufficient_data' | 'needs_foundation' | 'needs_consolidation' | 'initial_mastery' | 'stable_mastery'
+export type MasteryEvidenceSummary = {
+  hasCurrentAssessment: boolean
+  hasPassedTeachback: boolean
+  hasStableRetest: boolean
 }
 
 export type AuthorizedLearningLearner = {
@@ -157,6 +170,8 @@ export type LearningInsightSummary = {
   title: string
   description: string
   freshnessLabel: '画像更新中' | null
+  masteryStatus?: 'current' | 'rebuild_required' | 'insufficient_data'
+  evidenceNote?: string | null
   groups: Array<{
     stage: LearningInsightStage
     label: string
@@ -437,6 +452,10 @@ function decodeLearningInsightProjection(value: unknown): LearningInsightProject
   ) {
     throw new Error('learning_insight_invalid_response')
   }
+  const masteryStatus = value.masteryStatus
+  if (masteryStatus !== undefined && !isMasteryStatus(masteryStatus)) {
+    throw new Error('learning_insight_invalid_response')
+  }
   const knowledgePoints = value.knowledgePoints.map(item => {
     if (
       !isRecord(item)
@@ -445,12 +464,31 @@ function decodeLearningInsightProjection(value: unknown): LearningInsightProject
     ) {
       throw new Error('learning_insight_invalid_response')
     }
-    return { stage: item.stage as LearningInsightStage }
+    const rawMasteryIndex = item.masteryIndex
+    const masteryBand = item.masteryBand
+    const evidenceSummary = item.evidenceSummary
+    if (
+      (rawMasteryIndex !== undefined && rawMasteryIndex !== null && (typeof rawMasteryIndex !== 'number' || !Number.isSafeInteger(rawMasteryIndex) || rawMasteryIndex < 0 || rawMasteryIndex > 100))
+      || (masteryBand !== undefined && !isMasteryBand(masteryBand))
+      || (evidenceSummary !== undefined && !isMasteryEvidenceSummary(evidenceSummary))
+    ) {
+      throw new Error('learning_insight_invalid_response')
+    }
+    const masteryIndex = rawMasteryIndex === undefined || rawMasteryIndex === null
+      ? rawMasteryIndex
+      : rawMasteryIndex as number
+    return {
+      stage: item.stage as LearningInsightStage,
+      ...(masteryIndex === undefined ? {} : { masteryIndex }),
+      ...(masteryBand === undefined ? {} : { masteryBand }),
+      ...(evidenceSummary === undefined ? {} : { evidenceSummary }),
+    }
   })
   return {
     learnerRef: value.learnerRef,
     status: value.status,
     freshness: value.freshness,
+    ...(masteryStatus === undefined ? {} : { masteryStatus }),
     knowledgePoints,
   }
 }
@@ -657,6 +695,22 @@ function isProjectionFreshness(value: unknown): value is 'current' | 'updating' 
   return value === 'current' || value === 'updating'
 }
 
+function isMasteryStatus(value: unknown): value is NonNullable<LearningInsightProjection['masteryStatus']> {
+  return value === 'current' || value === 'rebuild_required' || value === 'insufficient_data'
+}
+
+function isMasteryBand(value: unknown): value is MasteryBand {
+  return value === 'insufficient_data' || value === 'needs_foundation' || value === 'needs_consolidation'
+    || value === 'initial_mastery' || value === 'stable_mastery'
+}
+
+function isMasteryEvidenceSummary(value: unknown): value is MasteryEvidenceSummary {
+  return isExactRecord(value, ['hasCurrentAssessment', 'hasPassedTeachback', 'hasStableRetest'])
+    && typeof value.hasCurrentAssessment === 'boolean'
+    && typeof value.hasPassedTeachback === 'boolean'
+    && typeof value.hasStableRetest === 'boolean'
+}
+
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -671,6 +725,10 @@ export function summarizeLearningInsight(
   projection: LearningInsightProjection,
 ): LearningInsightSummary {
   const freshnessLabel = projection.freshness === 'updating' ? '画像更新中' : null
+  const masteryStatus = projection.masteryStatus
+    || (projection.status === 'insufficient_data' ? 'insufficient_data' : 'current')
+  const hasMasteryDiagnostic = projection.masteryStatus !== undefined
+    || projection.knowledgePoints.some(item => item.masteryIndex !== undefined)
 
   if (projection.status === 'insufficient_data') {
     return {
@@ -678,6 +736,19 @@ export function summarizeLearningInsight(
       title: '学习画像正在积累',
       description: '完成微测、订正或思路阐述后，这里会显示有证据的学习状态',
       freshnessLabel,
+      ...(hasMasteryDiagnostic ? { masteryStatus, evidenceNote: null } : {}),
+      groups: [],
+    }
+  }
+
+  if (masteryStatus === 'rebuild_required') {
+    return {
+      state: 'observed',
+      title: '学习画像正在更新',
+      description: '学习记录已有更新，正在按最新作答、讲解和复测事实重新计算掌握情况。',
+      freshnessLabel: '画像更新中',
+      masteryStatus,
+      evidenceNote: null,
       groups: [],
     }
   }
@@ -687,6 +758,12 @@ export function summarizeLearningInsight(
     title: '学习画像',
     description: '依据已记录的作答、订正和思路阐述更新',
     freshnessLabel,
+    ...(hasMasteryDiagnostic ? {
+      masteryStatus,
+      evidenceNote: projection.knowledgePoints.some(item => item.masteryIndex !== undefined)
+        ? '掌握判断仅依据作答、讲解和延迟复测；聊天内容不会直接计分。'
+        : null,
+    } : {}),
     groups: visibleStages.flatMap(({ stage, label }) => {
       const count = projection.knowledgePoints.filter(item => item.stage === stage).length
       return count > 0 ? [{ stage, label, count }] : []
