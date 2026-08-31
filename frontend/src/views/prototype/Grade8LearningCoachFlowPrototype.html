@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PROTOTYPE — 八年级数学学习教练流程测试</title>
+  <style>
+    :root { color-scheme: light; --ink:#17331f; --muted:#68736b; --line:#dfe8df; --leaf:#5d8f36; --sun:#f59e0b; --paper:#fbfdf9; --danger:#b42318; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:#f3f7ef; color:var(--ink); font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; }
+    main { max-width:1180px; margin:auto; padding:32px 20px 64px; }
+    h1,h2,h3,p { margin-top:0; }
+    h1 { margin-bottom:8px; font-size:28px; }
+    h2 { margin:0 0 14px; font-size:18px; }
+    h3 { margin:0 0 8px; font-size:14px; }
+    .banner,.panel { background:#fff; border:1px solid var(--line); border-radius:16px; }
+    .banner { padding:24px; border-left:6px solid var(--sun); }
+    .banner strong { color:#9a5b00; }
+    .question { margin:14px 0 0; color:var(--muted); }
+    .grid { display:grid; grid-template-columns:1.2fr .8fr; gap:18px; margin-top:18px; }
+    .panel { padding:20px; }
+    .state-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .state-card { min-height:116px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--paper); }
+    .state-card p { margin:4px 0; color:var(--muted); }
+    .state-card b { color:var(--ink); }
+    .status { display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border-radius:999px; background:#eaf4df; color:#416d24; font-weight:700; }
+    .status.blocked { background:#feeceb; color:var(--danger); }
+    .notice { margin-top:12px; padding:10px 12px; border-radius:10px; background:#fff7df; color:#845400; }
+    .notice.danger { background:#feeceb; color:var(--danger); }
+    button { border:1px solid #cbd9c7; border-radius:10px; padding:9px 12px; background:#fff; color:var(--ink); cursor:pointer; font-weight:650; }
+    button:hover { border-color:var(--leaf); }
+    button.primary { background:var(--leaf); border-color:var(--leaf); color:#fff; }
+    button:disabled { opacity:.42; cursor:not-allowed; }
+    .buttons { display:flex; flex-wrap:wrap; gap:8px; }
+    .group { padding:14px 0; border-top:1px solid var(--line); }
+    .group:first-of-type { border-top:0; padding-top:0; }
+    .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+    .tabs button.active { background:#edf6e6; border-color:var(--leaf); color:#416d24; }
+    .walkthrough { padding:14px; background:var(--paper); border:1px solid var(--line); border-radius:12px; }
+    .walkthrough ol { margin:10px 0 0; padding-left:22px; }
+    .walkthrough li { margin:8px 0; }
+    .walkthrough li.done { color:#758076; text-decoration:line-through; }
+    .walkthrough li.current { color:var(--ink); font-weight:700; }
+    .role-tabs { margin-top:12px; }
+    .role-view { margin-top:10px; padding:12px; border:1px dashed #b9c8b6; border-radius:10px; background:#fff; }
+    .role-view ul { margin:6px 0 0; padding-left:18px; }
+    .log { max-height:180px; overflow:auto; margin:0; padding-left:20px; color:var(--muted); }
+    details { margin-top:14px; }
+    pre { white-space:pre-wrap; word-break:break-word; padding:12px; border-radius:10px; background:#102417; color:#d7ecd9; font-size:12px; }
+    @media (max-width:820px) { .grid { grid-template-columns:1fr; } .state-grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <section class="banner">
+    <strong>PROTOTYPE · 可丢弃逻辑演示 · 不连接真实数据库</strong>
+    <h1>八年级数学教材 RAG 学习教练流程测试</h1>
+    <p class="question">要验证的问题：学生自主学习和“今日学习”是否能进入同一个教练；学习是否先形成 Evidence/Insight，再产生下一步行动；同一行动是否只在连续 3 次未执行后提醒；家长和教师是否始终看不到私密反思与 AI 对话。</p>
+    <p>默认课程：八年级数学·鲁教版五四制（上册）→ 第一章《因式分解》。原型中的教材引用是模拟数据，代表 T1 完成后的目标状态，不代表当前生产库已经绑定成功。</p>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>当前状态</h2>
+      <div id="state" class="state-grid"></div>
+      <div id="notice"></div>
+      <div class="role-tabs">
+        <h3>三端实际可见内容</h3>
+        <div class="buttons">
+          <button data-role="student" class="role active">学生端</button>
+          <button data-role="parent" class="role">家长端</button>
+          <button data-role="teacher" class="role">教师端</button>
+        </div>
+        <div id="roleView" class="role-view"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>引导测试</h2>
+      <div id="scenarioTabs" class="tabs"></div>
+      <div id="walkthrough" class="walkthrough"></div>
+    </section>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>自由操作</h2>
+      <div class="group">
+        <h3>教材与入口</h3>
+        <div class="buttons">
+          <button data-action="SELECT_BOUND">选择《因式分解》（已绑定）</button>
+          <button data-action="SELECT_UNBOUND">选择章节（未绑定）</button>
+          <button data-action="START_COACH">自主进入 AI 教练</button>
+        </div>
+      </div>
+      <div class="group">
+        <h3>学习闭环</h3>
+        <div class="buttons">
+          <button data-action="FIRST_TIME">判定首次学习</button>
+          <button data-action="RETURNING">判定非首次学习</button>
+          <button data-action="PRIOR_QUIZ">完成昨日 3 题小测（2/3）</button>
+          <button data-action="ADVANCE_GUIDE">推进下一教学环节</button>
+          <button data-action="POST_QUIZ">完成课后 5 题（4/5）</button>
+          <button data-action="REFLECT">填写反思卡</button>
+        </div>
+      </div>
+      <div class="group">
+        <h3>记录、报告与今日行动</h3>
+        <div class="buttons">
+          <button data-action="BUILD_INSIGHT">形成 Insight 与三端投影</button>
+          <button data-action="PLAN_ACTION">生成下一步候选</button>
+          <button data-action="MATERIALIZE">加入今日学习</button>
+          <button data-action="MISS">本次到期未执行</button>
+          <button data-action="COMPLETE">完成本次行动</button>
+          <button data-action="DIFFERENT_ACTION">切换为另一行动</button>
+        </div>
+      </div>
+      <button id="reset" class="primary">重置全部状态</button>
+    </section>
+
+    <section class="panel">
+      <h2>状态变化记录</h2>
+      <ol id="log" class="log"></ol>
+      <details>
+        <summary>查看完整原型状态</summary>
+        <pre id="raw"></pre>
+      </details>
+    </section>
+  </div>
+</main>
+
+<script>
+  // Portable pure state module. No DOM access is allowed inside FlowModel.
+  const FlowModel = (() => {
+    const phases = ['overview', 'socratic', 'explanation', 'types', 'post_quiz'];
+    const initial = () => ({
+      lesson: { title: null, ragBound: false, sourceRefs: [] },
+      coach: { phase: 'idle', firstTime: null, blockedReason: null },
+      learning: { priorQuiz: null, postQuiz: null, reflectionPrivate: null, evidenceRevision: 0, insightRevision: 0, reportReady: false },
+      action: { actionKey: null, remedy: null, planned: false, attempts: [], missedStreak: 0, reminder: false },
+      lastEvent: '等待开始', errors: []
+    });
+
+    const reject = (state, message) => ({ ...state, lastEvent: `拒绝：${message}`, errors: [...state.errors, message] });
+    const updateActionSummary = action => {
+      let streak = 0;
+      for (let i = action.attempts.length - 1; i >= 0; i -= 1) {
+        const item = action.attempts[i];
+        if (item.actionKey !== action.actionKey || item.status !== 'missed') break;
+        streak += 1;
+      }
+      return { ...action, missedStreak: streak, reminder: streak >= 3 };
+    };
+
+    function reduce(state, type) {
+      if (type === 'RESET') return initial();
+      if (type === 'SELECT_BOUND') return { ...initial(), lesson: { title: '第一章 因式分解', ragBound: true, sourceRefs: ['模拟来源：上册/第一章/因式分解'] }, lastEvent: '已选择并绑定教材章节' };
+      if (type === 'SELECT_UNBOUND') return { ...initial(), lesson: { title: '未绑定章节', ragBound: false, sourceRefs: [] }, lastEvent: '已选择未绑定章节' };
+      if (type === 'START_COACH') {
+        if (!state.lesson.title) return reject(state, '请先选择章节');
+        if (!state.lesson.ragBound) return { ...state, coach: { ...state.coach, phase: 'blocked', blockedReason: '当前教材资料不足，暂不生成' }, lastEvent: 'RAG 门禁失败关闭' };
+        return { ...state, coach: { phase: 'first_check', firstTime: null, blockedReason: null }, lastEvent: '进入 AI 教练并判断是否首次学习' };
+      }
+      if (type === 'FIRST_TIME' || type === 'RETURNING') {
+        if (state.coach.phase !== 'first_check') return reject(state, '当前不在首次学习判断阶段');
+        const first = type === 'FIRST_TIME';
+        return { ...state, coach: { ...state.coach, firstTime: first, phase: first ? 'overview' : 'prior_quiz' }, lastEvent: first ? '首次学习，进入一句话概述' : '非首次学习，先做昨日小测' };
+      }
+      if (type === 'PRIOR_QUIZ') {
+        if (state.coach.phase !== 'prior_quiz') return reject(state, '当前不需要昨日小测');
+        return { ...state, coach: { ...state.coach, phase: 'overview' }, learning: { ...state.learning, priorQuiz: { total: 3, correct: 2, errorType: '方法' } }, lastEvent: '昨日小测完成，已给出易错点与补救' };
+      }
+      if (type === 'ADVANCE_GUIDE') {
+        const index = phases.indexOf(state.coach.phase);
+        if (index < 0 || index === phases.length - 1) return reject(state, '当前没有可推进的教学环节');
+        return { ...state, coach: { ...state.coach, phase: phases[index + 1] }, lastEvent: `进入 ${phases[index + 1]}` };
+      }
+      if (type === 'POST_QUIZ') {
+        if (state.coach.phase !== 'post_quiz') return reject(state, '尚未进入课后测');
+        return { ...state, coach: { ...state.coach, phase: 'reflection' }, learning: { ...state.learning, postQuiz: { total: 5, correct: 4, errorType: '计算', remedy: '教材对齐变式题' } }, lastEvent: '课后测完成，已分类错因并给出补救' };
+      }
+      if (type === 'REFLECT') {
+        if (state.coach.phase !== 'reflection') return reject(state, '尚未完成课后测');
+        return { ...state, coach: { ...state.coach, phase: 'completed' }, learning: { ...state.learning, reflectionPrivate: { signal: '黄灯', artifact: '能说出提公因式步骤', tomorrow: '再做一道符号变式' }, evidenceRevision: state.learning.evidenceRevision + 1 }, lastEvent: '反思与学习事实已保存，尚未安排下一步' };
+      }
+      if (type === 'BUILD_INSIGHT') {
+        if (state.coach.phase !== 'completed' || state.learning.evidenceRevision <= state.learning.insightRevision) return reject(state, '没有新的完整学习事实可归约');
+        return { ...state, learning: { ...state.learning, insightRevision: state.learning.evidenceRevision, reportReady: true }, lastEvent: '已形成同 revision 的 Insight 与三端安全投影' };
+      }
+      if (type === 'PLAN_ACTION') {
+        if (!state.learning.reportReady || state.learning.insightRevision !== state.learning.evidenceRevision) return reject(state, '必须先形成最新 Insight/报告投影');
+        return { ...state, action: { actionKey: 'factorization:sign-variant', remedy: '教材对齐变式题', planned: true, attempts: [], missedStreak: 0, reminder: false }, lastEvent: 'LearningPlan 已产生下一步候选，尚未成为任务' };
+      }
+      if (type === 'MATERIALIZE') {
+        if (!state.action.planned || !state.action.actionKey) return reject(state, '当前没有可物化的下一步候选');
+        if (state.action.attempts.some(item => item.status === 'pending')) return reject(state, '已有待执行机会');
+        const actionAttemptCount = state.action.attempts.filter(item => item.actionKey === state.action.actionKey).length;
+        const attempt = { actionKey: state.action.actionKey, number: actionAttemptCount + 1, status: 'pending' };
+        return { ...state, action: updateActionSummary({ ...state.action, attempts: [...state.action.attempts, attempt] }), lastEvent: '行动已由 Intervention 加入今日学习' };
+      }
+      if (type === 'MISS' || type === 'COMPLETE') {
+        const index = state.action.attempts.findLastIndex(item => item.status === 'pending');
+        if (index < 0) return reject(state, '没有待执行行动');
+        const attempts = state.action.attempts.map((item, i) => i === index ? { ...item, status: type === 'MISS' ? 'missed' : 'completed' } : item);
+        const action = updateActionSummary({ ...state.action, attempts });
+        return { ...state, action, lastEvent: type === 'MISS' ? `第 ${attempts[index].number} 次到期未执行` : '行动已完成，连续未执行被中断' };
+      }
+      if (type === 'DIFFERENT_ACTION') {
+        return { ...state, action: { actionKey: 'factorization:teachback', remedy: '费曼复述', planned: true, attempts: state.action.attempts, missedStreak: 0, reminder: false }, lastEvent: '已切换为另一行动；旧行动次数不得累计' };
+      }
+      return reject(state, '未知操作');
+    }
+
+    function roleProjection(state, role) {
+      const base = { lesson: state.lesson.title, reportReady: state.learning.reportReady, actionStatus: state.action.attempts.at(-1)?.status || '无任务', reminder: state.action.reminder };
+      if (role === 'student') return { ...base, reflection: state.learning.reflectionPrivate, quiz: state.learning.postQuiz, privateChat: '仅学生本人可见' };
+      if (role === 'parent') return { ...base, summary: state.learning.reportReady ? '本节已完成，仍需一次变式巩固' : '暂无新报告', support: '可提醒/鼓励，不能代完成' };
+      return { ...base, summary: state.learning.reportReady ? '班级安全摘要中的一条聚合信号' : '暂无新报告', teachingAction: '可发布正式任务，不能读取私人问答' };
+    }
+    return { initial, reduce, roleProjection };
+  })();
+
+  const scenarios = [
+    { id:'happy', title:'首次学习闭环', description:'验证自主选择章节后直接进入教练，并且必须先有 Evidence/Insight 才能进入今日学习。', steps:['SELECT_BOUND','START_COACH','FIRST_TIME','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','POST_QUIZ','REFLECT','BUILD_INSIGHT','PLAN_ACTION','MATERIALIZE','COMPLETE'] },
+    { id:'returning', title:'非首次 + 昨日小测', description:'验证非首次学习必须先完成 3 题小测，再进入同一教学闭环。', steps:['SELECT_BOUND','START_COACH','RETURNING','PRIOR_QUIZ','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','POST_QUIZ','REFLECT','BUILD_INSIGHT'] },
+    { id:'rag', title:'没有 RAG 就停止', description:'这是当前真实前置门禁：未绑定章节不能生成讲解、题目、Evidence 或行动。', steps:['SELECT_UNBOUND','START_COACH','FIRST_TIME','PLAN_ACTION'] },
+    { id:'missed', title:'同一行动连续 3 次', description:'验证只有同一个 actionKey 的三次到期未执行才提醒；可以在自由操作中切换另一行动确认计数归零。', steps:['SELECT_BOUND','START_COACH','FIRST_TIME','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','POST_QUIZ','REFLECT','BUILD_INSIGHT','PLAN_ACTION','MATERIALIZE','MISS','MATERIALIZE','MISS','MATERIALIZE','MISS'] },
+    { id:'roles', title:'三端隐私', description:'形成报告后切换上方学生/家长/教师视图，确认只有学生能看到反思和作答详情。', steps:['SELECT_BOUND','START_COACH','FIRST_TIME','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','ADVANCE_GUIDE','POST_QUIZ','REFLECT','BUILD_INSIGHT'] }
+  ];
+  const labels = { SELECT_BOUND:'选择已绑定章节',SELECT_UNBOUND:'选择未绑定章节',START_COACH:'进入教练',FIRST_TIME:'判定首次',RETURNING:'判定非首次',PRIOR_QUIZ:'完成昨日小测',ADVANCE_GUIDE:'推进教学',POST_QUIZ:'提交课后测',REFLECT:'填写反思',BUILD_INSIGHT:'生成 Insight/报告',PLAN_ACTION:'生成下一步',MATERIALIZE:'加入今日学习',MISS:'到期未执行',COMPLETE:'完成行动',DIFFERENT_ACTION:'切换另一行动' };
+  let state = FlowModel.initial();
+  let role = 'student';
+  let scenario = scenarios[0];
+  let step = 0;
+  const log = [];
+
+  function dispatch(type, guided=false) {
+    state = FlowModel.reduce(state, type);
+    log.unshift(state.lastEvent);
+    if (guided && step < scenario.steps.length && scenario.steps[step] === type) step += 1;
+    render();
+  }
+  function phaseName(value) { return ({ idle:'未开始',first_check:'首次判断',prior_quiz:'昨日小测',overview:'一句话概述',socratic:'苏格拉底追问',explanation:'分层讲解',types:'题型归纳',post_quiz:'课后测',reflection:'反思卡',completed:'本节完成',blocked:'失败关闭' })[value] || value; }
+  function render() {
+    const latest = state.action.attempts.at(-1);
+    document.querySelector('#state').innerHTML = `
+      <article class="state-card"><h3>教材与教练</h3><p>章节：<b>${state.lesson.title || '未选择'}</b></p><p>RAG：<b>${state.lesson.ragBound ? '已绑定（模拟）' : '未绑定'}</b></p><p>阶段：<span class="status ${state.coach.phase === 'blocked' ? 'blocked' : ''}">${phaseName(state.coach.phase)}</span></p></article>
+      <article class="state-card"><h3>学习事实</h3><p>Evidence revision：<b>${state.learning.evidenceRevision}</b></p><p>Insight revision：<b>${state.learning.insightRevision}</b></p><p>三端投影：<b>${state.learning.reportReady ? '已生成' : '未生成'}</b></p></article>
+      <article class="state-card"><h3>今日行动</h3><p>actionKey：<b>${state.action.actionKey || '无'}</b></p><p>当前：<b>${latest ? `第 ${latest.number} 次 / ${latest.status}` : '未物化'}</b></p><p>连续未执行：<b>${state.action.missedStreak} 次</b></p></article>
+      <article class="state-card"><h3>最近变化</h3><p><b>${state.lastEvent}</b></p><p>来源：${state.lesson.sourceRefs.join('、') || '无教材证据'}</p></article>`;
+    document.querySelector('#notice').innerHTML = state.coach.blockedReason ? `<div class="notice danger">${state.coach.blockedReason}</div>` : state.action.reminder ? '<div class="notice danger">需要执行行动计划</div>' : '<div class="notice">尚未达到同一行动连续 3 次未执行。</div>';
+    const projection = FlowModel.roleProjection(state, role);
+    document.querySelector('#roleView').innerHTML = `<b>${({student:'学生',parent:'家长',teacher:'教师'})[role]}端</b><ul>${Object.entries(projection).map(([k,v]) => `<li>${k}：${typeof v === 'object' ? JSON.stringify(v) : v ?? '无'}</li>`).join('')}</ul>`;
+    document.querySelectorAll('.role').forEach(button => button.classList.toggle('active', button.dataset.role === role));
+    document.querySelector('#scenarioTabs').innerHTML = scenarios.map(item => `<button class="${item.id === scenario.id ? 'active' : ''}" data-scenario="${item.id}">${item.title}</button>`).join('');
+    document.querySelector('#walkthrough').innerHTML = `<h3>${scenario.title}</h3><p>${scenario.description}</p><ol>${scenario.steps.map((action,index) => `<li class="${index < step ? 'done' : index === step ? 'current' : ''}"><button data-guided="${action}" ${index !== step ? 'disabled' : ''}>${index + 1}. ${labels[action]}</button></li>`).join('')}</ol>`;
+    document.querySelector('#log').innerHTML = log.map(item => `<li>${item}</li>`).join('') || '<li>尚无操作</li>';
+    document.querySelector('#raw').textContent = JSON.stringify(state, null, 2);
+  }
+  document.addEventListener('click', event => {
+    const target = event.target.closest('button');
+    if (!target) return;
+    if (target.dataset.action) dispatch(target.dataset.action);
+    if (target.dataset.guided) dispatch(target.dataset.guided, true);
+    if (target.dataset.role) { role = target.dataset.role; render(); }
+    if (target.dataset.scenario) { scenario = scenarios.find(item => item.id === target.dataset.scenario); state = FlowModel.initial(); step = 0; log.length = 0; render(); }
+    if (target.id === 'reset') { state = FlowModel.initial(); step = 0; log.length = 0; render(); }
+  });
+  render();
+</script>
+</body>
+</html>
