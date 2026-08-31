@@ -55,6 +55,9 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
   node "$PROJECT_DIR/deploy/scripts/ensure-document-version-cursor-secret.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-document-version-cursor-secret"
+  node "$PROJECT_DIR/deploy/scripts/ensure-notification-cursor-secrets.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-notification-cursor-secrets"
   node "$PROJECT_DIR/deploy/scripts/ensure-learning-asset-roots.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-learning-asset-roots" \
