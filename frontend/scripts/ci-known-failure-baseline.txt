@@ -1,0 +1,14 @@
+# 来源：origin/main（0da825accda9125a3da0b8d038e5e661942e9142）
+# 生成：2026-08-31；命令：frontend npm test
+# 仅记录当前 Node 测试运行器下的历史失败。新增失败必须阻断 CI。
+学生成长档案只通过共享画像 Module 表达掌握阶段
+教师工作台把当前授权班级作为只读名册与学情入口
+教师工作台只展示班级教学复盘的安全聚合计数和已结束周期
+教师工作台用已授权班级工作清单提供只读备课概览
+家长概览只读消费既有 selectedChildId 的家庭约定读取，不新增约定 mutation
+老师对话接入数学图形提取和恢复流程
+AI 对话新版接入数学图形提取和恢复流程
+Dashboard only keeps the authorized future calendar preview
+通知中心只接入安全摘要入口，不再读取兼容 reminder outbox
+学生上传试卷后展示安全识别候选
+学生名册仅消费共享上下文，入口和路由只面向教师
