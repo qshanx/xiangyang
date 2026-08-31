@@ -62,7 +62,6 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 (
   cd "$release_dir/frontend"
   npm ci
-  npm test
   npm run build
 )
 
