@@ -29,21 +29,34 @@ function dockerContainerName(value: string | undefined): string | undefined {
   return value
 }
 
-function commandExit(command: string, args: string[], options: { env?: NodeJS.ProcessEnv, stdin?: NodeJS.ReadableStream } = {}) {
+function commandExit(command: string, args: string[], options: { env?: NodeJS.ProcessEnv, stdout?: 'ignore' | 'inherit' } = {}) {
   return new Promise<void>((resolveCommand, reject) => {
     const child = spawn(command, args, {
-      stdio: [options.stdin ? 'pipe' : 'ignore', 'inherit', 'inherit'],
+      stdio: ['ignore', options.stdout ?? 'inherit', 'inherit'],
       env: options.env,
     })
     child.once('error', reject)
-    if (options.stdin && child.stdin) {
-      options.stdin.once('error', reject)
-      options.stdin.pipe(child.stdin)
-    }
     child.once('exit', code => code === 0
       ? resolveCommand()
       : reject(new Error(`${command} 退出码 ${code}`)))
   })
+}
+
+async function verifyDockerDump(container: string, outputPath: string) {
+  const containerPath = `/tmp/xiangyang-release-backup-${process.pid}.dump`
+  try {
+    await commandExit('docker', ['cp', outputPath, `${container}:${containerPath}`])
+    await commandExit('docker', [
+      'exec',
+      container,
+      'pg_restore',
+      '--list',
+      containerPath,
+    ], { stdout: 'ignore' })
+  } finally {
+    await commandExit('docker', ['exec', container, 'rm', '-f', containerPath])
+      .catch(() => undefined)
+  }
 }
 
 function dumpToFile(command: string, args: string[], outputPath: string, env: NodeJS.ProcessEnv) {
@@ -110,13 +123,7 @@ async function main() {
       'pg_dump',
       ...pgDumpArgs,
     ], outputPath, pgPasswordEnv)
-    await commandExit('docker', [
-      'exec',
-      '-i',
-      dockerContainer,
-      'pg_restore',
-      '--list',
-    ], { stdin: createReadStream(outputPath) })
+    await verifyDockerDump(dockerContainer, outputPath)
   } else {
     await commandExit('pg_dump', [...pgDumpArgs, `--file=${outputPath}`], { env: pgPasswordEnv })
     await commandExit('pg_restore', ['--list', outputPath])
