@@ -188,6 +188,60 @@ test('TEST-TUTOR-010: V1 streaming and non-streaming greetings keep the same ans
   assert.deepEqual(completed?.sources, [])
 })
 
+test('TEST-TUTOR-010: V1 streaming greeting bypasses knowledge-base retrieval before its first response', async () => {
+  const { prisma } = createV1ConversationPrisma()
+  prisma.chatSession.findFirst = async () => ({
+    id: 41,
+    userId: 8,
+    subject: '数学',
+    grade: '七年级',
+    selectedKbIds: '[6]',
+    selectedModelId: null,
+  })
+  let retrievalCalled = false
+  const service = new StudentService(
+    prisma,
+    { retrieve: async () => { retrievalCalled = true; return [] } } as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    { selectForAnswer: () => [] } as any,
+  )
+
+  const events: any[] = []
+  for await (const event of service.streamMessage(41, 8, '小满', { content: '你好', kbIds: [6] })) events.push(event)
+
+  assert.equal(retrievalCalled, false)
+  assert.equal(events[0]?.type, 'text_delta')
+  assert.equal(events[0]?.text, '你好！我是Seven老师。你可以问我当前教材里的知识点、课文内容或练习题，我会结合已选择的课程资料帮助你。')
+})
+
+test('TEST-TUTOR-010: V1 streaming greeting emits its first response without waiting for learning-evidence replay', async () => {
+  const { prisma } = createV1ConversationPrisma()
+  prisma.chatSession.findFirst = async () => ({
+    id: 41,
+    userId: 8,
+    subject: '数学',
+    grade: '七年级',
+    selectedKbIds: '[6]',
+    selectedModelId: null,
+  })
+  const service = createV1Service(prisma)
+  const iterator = service.streamMessage(41, 8, '小满', { content: '你好', kbIds: [6] }, {
+    idempotencyKey: 'greeting-replay-pending',
+    query: async () => await new Promise(() => {}),
+  } as any)[Symbol.asyncIterator]()
+
+  const firstEvent = await Promise.race([
+    iterator.next(),
+    new Promise<IteratorResult<any>>(resolve => setTimeout(() => resolve({ done: true, value: 'timed_out' }), 25)),
+  ])
+
+  assert.notEqual(firstEvent.value, 'timed_out')
+  assert.equal(firstEvent.value?.type, 'text_delta')
+  assert.equal(firstEvent.value?.text, '你好！我是Seven老师。你可以问我当前教材里的知识点、课文内容或练习题，我会结合已选择的课程资料帮助你。')
+})
+
 test('TEST-TUTOR-010: V1 stream reports a stable error when the conversation is unavailable', async () => {
   const service = createV1Service({
     chatSession: { findFirst: async () => null },

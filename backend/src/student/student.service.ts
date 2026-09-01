@@ -1930,28 +1930,6 @@ if (content && content.length > 0) {
     }
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
-    const replay = await this.findLearningUnitEvidenceReplay(
-      sessionId,
-      userId,
-      dto,
-      studentName,
-      evidenceContext,
-    )
-    if (replay) {
-      yield { type: 'text_delta', text: replay.content }
-      yield {
-        type: 'completed',
-        content: replay.content,
-        sources: replay.sources,
-        stateVersion: replay.stateVersion || replay.assistantMessage?.sequence || 0,
-        evidenceRefs: replay.evidenceRefs || [],
-        evidenceCorrelationId: replay.evidenceCorrelationId,
-        userMessage: replay.userMessage,
-        assistantMessage: replay.assistantMessage,
-      }
-      return
-    }
-
     const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[]) {
       const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
       const persistence = await this.persistLearningUnitTurn({
@@ -1996,6 +1974,28 @@ if (content && content.length > 0) {
       yield { type: 'text_delta', text: greeting }
       this.logger.log('[sendMessageStream] 本地问候语回复')
       yield* completeTurn(greeting, [])
+      return
+    }
+
+    const replay = await this.findLearningUnitEvidenceReplay(
+      sessionId,
+      userId,
+      dto,
+      studentName,
+      evidenceContext,
+    )
+    if (replay) {
+      yield { type: 'text_delta', text: replay.content }
+      yield {
+        type: 'completed',
+        content: replay.content,
+        sources: replay.sources,
+        stateVersion: replay.stateVersion || replay.assistantMessage?.sequence || 0,
+        evidenceRefs: replay.evidenceRefs || [],
+        evidenceCorrelationId: replay.evidenceCorrelationId,
+        userMessage: replay.userMessage,
+        assistantMessage: replay.assistantMessage,
+      }
       return
     }
 
