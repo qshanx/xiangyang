@@ -101,6 +101,24 @@ backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
 
 (
   cd "$release_dir/backend"
+  if ! pg_isready --host=127.0.0.1 --port=5432 >/dev/null 2>&1; then
+    recovery_request="$PROJECT_DIR/deploy/requests/2026-09-01-restore-postgres.flag"
+    recovery_marker=/data/xiangyang-postgres-recovery-20260901.done
+    if [[ ! -f "$recovery_request" ]]; then
+      echo "PostgreSQL 不可用，且没有已授权的数据库恢复请求" >&2
+      exit 1
+    fi
+    if [[ -f "$recovery_marker" ]]; then
+      echo "PostgreSQL 不可用，数据库恢复请求已执行过，拒绝重复恢复" >&2
+      exit 1
+    fi
+    DOTENV_CONFIG_PATH="$backend_dir/.env" node -r dotenv/config \
+      "$PROJECT_DIR/deploy/scripts/recover-domestic-postgres.cjs" \
+      "$BACKUP_PATH" \
+      /data/xiangyang-pg \
+      /data/xiangyang-postgres-secret \
+      "$recovery_marker"
+  fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
   pg_restore --list "$backup_dir/database.dump" >/dev/null
