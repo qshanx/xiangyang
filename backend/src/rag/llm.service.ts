@@ -1102,6 +1102,7 @@ ${context}`)
 
     // 流式读取30秒无数据超时，防止SSE卡死后永久挂起
     let streamDone = false
+    let receivedContent = false
     while (!streamDone) {
       const readPromise = reader.read()
       const timeoutPromise = new Promise<null>((resolve) => {
@@ -1112,7 +1113,7 @@ ${context}`)
       if (result === null) {
         this.logger.warn('[callAdapterStream] 流式读取超时(30s无数据)，强制断开')
         reader.cancel()
-        break
+        throw new Error('Provider returned an empty stream after idle timeout')
       }
 
       const { done, value } = result
@@ -1128,9 +1129,13 @@ ${context}`)
         const chunk = adapter.parseStreamLine(trimmed)
         if (!chunk) continue
         if (chunk.done) { streamDone = true; break }
-        if (chunk.content) yield chunk.content
+        if (chunk.content) {
+          receivedContent = true
+          yield chunk.content
+        }
       }
     }
+    if (!receivedContent) throw new Error('Provider returned an empty stream')
   }
 
   /**

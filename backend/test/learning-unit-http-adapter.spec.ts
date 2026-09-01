@@ -486,6 +486,38 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
   assert.equal(ended, true)
 })
 
+test('TEST-TUTOR-010: V1 SSE sends its start frame before an upstream model produces a delta', async () => {
+  let release!: () => void
+  const waitingForModel = new Promise<void>(resolve => { release = resolve })
+  const learningUnit = {
+    async *stream() {
+      await waitingForModel
+      yield {
+        type: 'completed',
+        outcome: {
+          unitId: 'student-v1:41', correlationId: 'cycle-start', stateVersion: 2, state: 'learning',
+          answer: { content: '', sources: [] }, evidenceRefs: [], nextAction: 'continue',
+        },
+      }
+    },
+  } as unknown as LearningUnit
+  const controller = new StudentController({} as any, {} as any, {} as any, {} as any, learningUnit, {} as any)
+  const writes: string[] = []
+  const response: any = { setHeader: () => {}, write: (chunk: string) => writes.push(chunk), end: () => {} }
+
+  const pending = controller.sendMessageStream(
+    41,
+    { content: '请继续讲解' },
+    { user: { id: 8, name: '小满' }, headers: {} },
+    response,
+  )
+
+  await Promise.resolve()
+  assert.deepEqual(writes, ['event: start\ndata: {}\n\n'])
+  release()
+  await pending
+})
+
 test('TEST-TUTOR-010: V1 SSE terminal appends a goal suggestion while retaining legacy sources', async () => {
   const outcome: any = {
     unitId: 'student-v1:41', correlationId: 'cycle-sse', stateVersion: 2, state: 'learning',
