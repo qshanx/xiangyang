@@ -1076,20 +1076,14 @@ ${context}`)
       request.url = model.apiEndpoint
     }
 
-    // 使用原生 fetch 做流式（proxyFetch 不支持流式读取）
-    const controller = new AbortController()
-    const fetchTimeout = setTimeout(() => controller.abort(), firstContentTimeoutMs)
-    let res: Response
-    try {
-      res = await fetch(request.url, {
-        signal: controller.signal,
-        method: request.method,
-        headers: request.headers,
-        body: request.body ? JSON.stringify(request.body) : undefined,
-      })
-    } finally {
-      clearTimeout(fetchTimeout)
-    }
+    // 流式请求也必须走 proxyFetch；生产环境的模型连通性与非流式请求均依赖该出口。
+    const res = await proxyFetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body ? JSON.stringify(request.body) : undefined,
+      timeout: firstContentTimeoutMs,
+      streamResponse: true,
+    })
     if (!res.ok) {
       const errText = await res.text()
       throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 100)}`)

@@ -3,6 +3,20 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { LlmService } from '../src/rag/llm.service'
 
+const proxyKeys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'] as const
+
+function withoutProxy() {
+  const previous = new Map(proxyKeys.map(key => [key, process.env[key]]))
+  for (const key of proxyKeys) delete process.env[key]
+  return () => {
+    for (const key of proxyKeys) {
+      const value = previous.get(key)
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+}
+
 test('an empty provider stream rejects so the tutor can use its non-streaming recovery', async () => {
   const service = new LlmService(
     { aiModel: { findUnique: async () => ({ id: 7, provider: 'ollama', modelCode: 'test-model', maxTokensLimit: 256, encryptedApiKey: '' }) } } as any,
@@ -17,6 +31,7 @@ test('an empty provider stream rejects so the tutor can use its non-streaming re
     {} as any,
   )
   const originalFetch = globalThis.fetch
+  const restoreProxy = withoutProxy()
   globalThis.fetch = async () => new Response('', { status: 200 })
   try {
     const result = await service.answerWithModelStream(
@@ -31,6 +46,7 @@ test('an empty provider stream rejects so the tutor can use its non-streaming re
     }, /empty stream/i)
   } finally {
     globalThis.fetch = originalFetch
+    restoreProxy()
   }
 })
 
@@ -48,6 +64,7 @@ test('a heartbeat-only direct provider stream fails before the tutor appears to 
     {} as any,
   )
   const originalFetch = globalThis.fetch
+  const restoreProxy = withoutProxy()
   const previousTimeout = process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS
   process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = '5'
   const encoder = new TextEncoder()
@@ -84,6 +101,7 @@ test('a heartbeat-only direct provider stream fails before the tutor appears to 
     assert.equal(status, 'timed_out')
   } finally {
     globalThis.fetch = originalFetch
+    restoreProxy()
     if (previousTimeout === undefined) delete process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS
     else process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = previousTimeout
   }
