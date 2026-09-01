@@ -1061,6 +1061,7 @@ ${context}`)
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const messages = this.buildLlmMessages(systemPrompt, question, historyMessages)
+    const firstContentTimeoutMs = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS) || 15000
 
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
@@ -1075,20 +1076,14 @@ ${context}`)
       request.url = model.apiEndpoint
     }
 
-    // 使用原生 fetch 做流式（proxyFetch 不支持流式读取）
-    const controller = new AbortController()
-    const fetchTimeout = setTimeout(() => controller.abort(), 60000)
-    let res: Response
-    try {
-      res = await fetch(request.url, {
-        signal: controller.signal,
-        method: request.method,
-        headers: request.headers,
-        body: request.body ? JSON.stringify(request.body) : undefined,
-      })
-    } finally {
-      clearTimeout(fetchTimeout)
-    }
+    // 流式请求也必须走 proxyFetch；生产环境的模型连通性与非流式请求均依赖该出口。
+    const res = await proxyFetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body ? JSON.stringify(request.body) : undefined,
+      timeout: firstContentTimeoutMs,
+      streamResponse: true,
+    })
     if (!res.ok) {
       const errText = await res.text()
       throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 100)}`)
@@ -1100,19 +1095,29 @@ ${context}`)
     const decoder = new TextDecoder()
     let buffer = ''
 
-    // 流式读取30秒无数据超时，防止SSE卡死后永久挂起
+    // 首段正文不能被心跳伪装成响应；正文开始后仍允许30秒的正常流读取间隔。
     let streamDone = false
+    let receivedContent = false
+    const firstContentDeadline = Date.now() + firstContentTimeoutMs
     while (!streamDone) {
       const readPromise = reader.read()
+      const timeoutMs = receivedContent ? 30000 : firstContentDeadline - Date.now()
+      if (timeoutMs <= 0) {
+        this.logger.warn('[callAdapterStream] 首段正文超时，强制断开')
+        reader.cancel()
+        throw new Error('Provider returned an empty stream after initial content timeout')
+      }
+      let timeout: ReturnType<typeof setTimeout> | undefined
       const timeoutPromise = new Promise<null>((resolve) => {
-        setTimeout(() => resolve(null), 30000)
+        timeout = setTimeout(() => resolve(null), timeoutMs)
       })
 
       const result = await Promise.race([readPromise, timeoutPromise])
+      if (timeout) clearTimeout(timeout)
       if (result === null) {
-        this.logger.warn('[callAdapterStream] 流式读取超时(30s无数据)，强制断开')
+        this.logger.warn('[callAdapterStream] 流式读取超时，强制断开')
         reader.cancel()
-        break
+        throw new Error('Provider returned an empty stream after idle timeout')
       }
 
       const { done, value } = result
@@ -1128,9 +1133,13 @@ ${context}`)
         const chunk = adapter.parseStreamLine(trimmed)
         if (!chunk) continue
         if (chunk.done) { streamDone = true; break }
-        if (chunk.content) yield chunk.content
+        if (chunk.content) {
+          receivedContent = true
+          yield chunk.content
+        }
       }
     }
+    if (!receivedContent) throw new Error('Provider returned an empty stream')
   }
 
   /**
@@ -1171,10 +1180,14 @@ ${context}`)
       throw new Error(`模型 ${model.name} (ID=${modelId}) API Key 无效`)
     }
 
-    // 通过 adapter 判断该 provider 是否支持流式
+    // DeepSeek V4 在当前国内代理链路下的流式首段会悬挂；复用同一模型的非流式
+    // 请求，确保学生端能拿到完整回答，而不是无限等待。
     const adapter = this.adapterRegistry.get(model.provider)
 
-    if (adapter.supportsStreaming()) {
+    const useStreaming = adapter.supportsStreaming()
+      && !(model.provider === 'deepseek' && /^deepseek-v4-/.test(model.modelCode))
+
+    if (useStreaming) {
       const stream = this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages)
       return { sources, stream }
     }

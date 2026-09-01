@@ -623,6 +623,9 @@ export class StudentController {
           started = true
         }
       }
+      // Flush the SSE response before waiting for the provider's first token.
+      // Otherwise a slow upstream connection looks like a permanently hung UI.
+      ensureStarted()
       for await (const event of this.learningUnit.stream(this.buildLearningCommand(id, dto, req))) {
         if (event.type === 'text_delta') {
           ensureStarted()
