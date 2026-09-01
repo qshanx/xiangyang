@@ -2,6 +2,7 @@ import 'reflect-metadata'
 import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { LlmService } from '../src/rag/llm.service'
+import { encrypt } from '../src/common/crypto.util'
 
 const proxyKeys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'] as const
 
@@ -104,5 +105,37 @@ test('a heartbeat-only direct provider stream fails before the tutor appears to 
     restoreProxy()
     if (previousTimeout === undefined) delete process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS
     else process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = previousTimeout
+  }
+})
+
+test('DeepSeek V4 uses the working non-streaming completion path instead of hanging on the proxy stream', async () => {
+  const previousKey = process.env.ENCRYPTION_KEY
+  process.env.ENCRYPTION_KEY = previousKey || 'test-encryption-key-for-deepseek-v4-fallback'
+  const service = new LlmService(
+    { aiModel: { findUnique: async () => ({ id: 7, provider: 'deepseek', modelCode: 'deepseek-v4-pro', maxTokensLimit: 256, encryptedApiKey: encrypt('sk-test-configured-deepseek-v4') }) } } as any,
+    {
+      get: () => ({
+        displayName: 'DeepSeek',
+        supportsStreaming: () => true,
+        buildStreamRequest: () => assert.fail('DeepSeek V4 must not open the known-hanging stream'),
+        buildChatRequest: () => ({ url: 'https://provider.test/chat', method: 'POST', headers: {}, body: {} }),
+        parseChatResponse: () => '完整回复',
+      }),
+    } as any,
+    {} as any,
+  )
+  const originalFetch = globalThis.fetch
+  const restoreProxy = withoutProxy()
+  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: '完整回复' } }] }), { status: 200 })
+  try {
+    const result = await service.answerWithModelStream('请讲解提公因式法', [], 7)
+    const chunks: string[] = []
+    for await (const chunk of result.stream) chunks.push(chunk)
+    assert.deepEqual(chunks, ['完整回复'])
+  } finally {
+    globalThis.fetch = originalFetch
+    restoreProxy()
+    if (previousKey === undefined) delete process.env.ENCRYPTION_KEY
+    else process.env.ENCRYPTION_KEY = previousKey
   }
 })
