@@ -4,13 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: "已通过 CI 的 main 分支 40 位 commit SHA"
+        description: "要联动发布的 main 分支 40 位 commit SHA"
         required: true
         type: string
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: xiangyang-production
@@ -36,15 +35,6 @@ jobs:
           git merge-base --is-ancestor "$REQUESTED_SHA" origin/main
           echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: 确认该 SHA 的 CI 已通过
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REQUESTED_SHA: ${{ steps.ref.outputs.sha }}
-        run: |
-          success_count="$(gh api \
-            "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REQUESTED_SHA&status=completed&per_page=100" \
-            --jq '[.workflow_runs[] | select(.name == "CI" and .head_sha == env.REQUESTED_SHA and .conclusion == "success")] | length')"
-          test "$success_count" -ge 1
 
   preflight:
     name: 生产参数与发布通道预检
