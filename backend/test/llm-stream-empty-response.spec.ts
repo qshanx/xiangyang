@@ -108,7 +108,7 @@ test('a heartbeat-only direct provider stream fails before the tutor appears to 
   }
 })
 
-test('DeepSeek V4 uses the working non-streaming completion path instead of hanging on the proxy stream', async () => {
+test('DeepSeek V4 uses direct SSE so the tutor can display the first token before full completion', async () => {
   const previousKey = process.env.ENCRYPTION_KEY
   process.env.ENCRYPTION_KEY = previousKey || 'test-encryption-key-for-deepseek-v4-fallback'
   const service = new LlmService(
@@ -117,16 +117,21 @@ test('DeepSeek V4 uses the working non-streaming completion path instead of hang
       get: () => ({
         displayName: 'DeepSeek',
         supportsStreaming: () => true,
-        buildStreamRequest: () => assert.fail('DeepSeek V4 must not open the known-hanging stream'),
-        buildChatRequest: () => ({ url: 'https://provider.test/chat', method: 'POST', headers: {}, body: {} }),
-        parseChatResponse: () => '完整回复',
+        buildStreamRequest: () => ({ url: 'https://api.deepseek.com/v1/chat/completions', method: 'POST', headers: {}, body: {} }),
+        buildChatRequest: () => assert.fail('DeepSeek V4 should not wait for the whole non-streaming completion'),
+        parseStreamLine: (line: string) => line === 'data: [DONE]'
+          ? { done: true }
+          : { content: JSON.parse(line.slice('data: '.length)).choices[0].delta.content },
       }),
     } as any,
     {} as any,
   )
   const originalFetch = globalThis.fetch
   const restoreProxy = withoutProxy()
-  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: '完整回复' } }] }), { status: 200 })
+  globalThis.fetch = async () => new Response(
+    'data: {"choices":[{"delta":{"content":"完整回复"}}]}\n\ndata: [DONE]\n\n',
+    { status: 200 },
+  )
   try {
     const result = await service.answerWithModelStream('请讲解提公因式法', [], 7)
     const chunks: string[] = []

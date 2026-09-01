@@ -1952,6 +1952,53 @@ if (content && content.length > 0) {
       return
     }
 
+    const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[]) {
+      const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
+      const persistence = await this.persistLearningUnitTurn({
+        sessionId,
+        userId,
+        expectedSessionKbIds: session.selectedKbIds,
+        dto,
+        studentName,
+        assistantContent,
+        responseSources,
+        evidenceContext,
+      })
+      if (persistence.kind === 'replay') {
+        const replayAfterConflict = persistence.response
+        yield {
+          type: 'completed' as const,
+          content: replayAfterConflict.content,
+          sources: replayAfterConflict.sources,
+          stateVersion: replayAfterConflict.stateVersion || replayAfterConflict.assistantMessage?.sequence || 0,
+          evidenceRefs: replayAfterConflict.evidenceRefs || [],
+          evidenceCorrelationId: replayAfterConflict.evidenceCorrelationId,
+          userMessage: replayAfterConflict.userMessage,
+          assistantMessage: replayAfterConflict.assistantMessage,
+        }
+        return
+      }
+      const transactionResult = persistence.turn
+      yield {
+        type: 'completed' as const,
+        content: assistantContent,
+        sources: responseSources,
+        stateVersion: transactionResult.assistantMessage.sequence,
+        evidenceRefs: transactionResult.evidenceRefs,
+        evidenceCorrelationId: evidenceContext?.correlationId,
+        userMessage: transactionResult.userMessage,
+        assistantMessage: { ...transactionResult.assistantMessage, sources: responseSources },
+      }
+    }.bind(this)
+
+    if (!dto.attachments?.length && isStudentGreeting(dto.content)) {
+      const greeting = buildStudentGreetingReply()
+      yield { type: 'text_delta', text: greeting }
+      this.logger.log('[sendMessageStream] 本地问候语回复')
+      yield* completeTurn(greeting, [])
+      return
+    }
+
     // Phase26: 处理附件——解析文档/表格内容，构建富文本问题
     const hasAttachments = dto.attachments && dto.attachments.length > 0
     let llmQuestion = dto.content
@@ -2055,11 +2102,7 @@ if (content && content.length > 0) {
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
-    if (!hasAttachments && isStudentGreeting(dto.content)) {
-      fullAnswer = buildStudentGreetingReply()
-      yield { type: 'text_delta', text: fullAnswer }
-      this.logger.log('[sendMessageStream] 本地问候语回复')
-    } else if (selectedKbIds.length === 0) {
+    if (selectedKbIds.length === 0) {
       fullAnswer = '请先选择知识库。当前没有可引用资料，无法回答。'
       yield { type: 'text_delta', text: fullAnswer }
       this.logger.warn('[sendMessageStream] 未选择知识库，拒绝回答')
@@ -2125,43 +2168,7 @@ if (content && content.length > 0) {
       yield { type: 'text_delta', text: fullAnswer }
     }
 
-    const responseSources = this.sourceCitations.selectForAnswer(fullAnswer, candidateSources)
-    const persistence = await this.persistLearningUnitTurn({
-      sessionId,
-      userId,
-      expectedSessionKbIds: session.selectedKbIds,
-      dto,
-      studentName,
-      assistantContent: fullAnswer,
-      responseSources,
-      evidenceContext,
-    })
-    if (persistence.kind === 'replay') {
-      const replayAfterConflict = persistence.response
-      yield {
-        type: 'completed',
-        content: replayAfterConflict.content,
-        sources: replayAfterConflict.sources,
-        stateVersion: replayAfterConflict.stateVersion || replayAfterConflict.assistantMessage?.sequence || 0,
-        evidenceRefs: replayAfterConflict.evidenceRefs || [],
-        evidenceCorrelationId: replayAfterConflict.evidenceCorrelationId,
-        userMessage: replayAfterConflict.userMessage,
-        assistantMessage: replayAfterConflict.assistantMessage,
-      }
-      return
-    }
-    const transactionResult = persistence.turn
-
-    yield {
-      type: 'completed',
-      content: fullAnswer,
-      sources: responseSources,
-      stateVersion: transactionResult.assistantMessage.sequence,
-      evidenceRefs: transactionResult.evidenceRefs,
-      evidenceCorrelationId: evidenceContext?.correlationId,
-      userMessage: transactionResult.userMessage,
-      assistantMessage: { ...transactionResult.assistantMessage, sources: responseSources },
-    }
+    yield* completeTurn(fullAnswer, candidateSources)
   }
 
   // ═══ Phase C: 学习记录查询 ═══

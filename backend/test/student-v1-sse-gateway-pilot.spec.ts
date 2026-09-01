@@ -24,6 +24,7 @@ function createFixture(options?: {
   failGateway?: boolean
   gatewayAliases?: Record<string, string>
   selectedModel?: { provider: string, modelCode: string }
+  failIfGreetingTouchesModelOrRag?: boolean
 }) {
   const order: string[] = []
   const messages: any[] = []
@@ -74,6 +75,9 @@ function createFixture(options?: {
     aiModel: {
       findFirst: async () => ({ id: 17 }),
       findMany: async ({ select }: any) => {
+        if (options?.failIfGreetingTouchesModelOrRag) {
+          assert.fail('纯问候不应等待模型选择')
+        }
         modelSelect = select
         return [{
           id: 7,
@@ -140,7 +144,14 @@ function createFixture(options?: {
       }],
     } as any,
     llm,
-    { areKnowledgeBasesReady: async () => true } as any,
+    {
+      areKnowledgeBasesReady: async () => {
+        if (options?.failIfGreetingTouchesModelOrRag) {
+          assert.fail('纯问候不应等待教材索引')
+        }
+        return true
+      },
+    } as any,
     {} as any,
     {
       resolve: async () => [source],
@@ -215,6 +226,17 @@ test('LearningUnit V1 stream keeps an unmapped DeepSeek selection on the domesti
   assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '这是 DeepSeek 直连的流式回答。[S1]')
   assert.equal(fixture.getDomesticDirectCalls(), 1)
   assert.deepEqual(fixture.getDomesticDirectModelIds(), [7])
+})
+
+test('a greeting emits immediately without waiting for the model or RAG readiness', async () => {
+  const fixture = createFixture({ failIfGreetingTouchesModelOrRag: true })
+  const events: LearningStreamEvent[] = []
+
+  for await (const event of fixture.learningUnit.stream({ ...command, content: '你好' })) events.push(event)
+
+  assert.equal(events[0]?.type, 'text_delta')
+  assert.match(events[0]?.type === 'text_delta' ? events[0].text : '', /Seven老师/)
+  assert.equal(fixture.getDomesticDirectCalls(), 0)
 })
 
 test('a Gateway-enabled V1 stream failure falls back to the available domestic direct provider', async () => {

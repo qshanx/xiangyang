@@ -24,6 +24,26 @@ test('proxyFetch bypasses configured proxies for loopback services', async () =>
   }
 })
 
+test('proxyFetch bypasses a configured foreign proxy for the official domestic DeepSeek endpoint', async () => {
+  const previousProxy = process.env.HTTPS_PROXY
+  const originalFetch = globalThis.fetch
+  process.env.HTTPS_PROXY = 'http://127.0.0.1:1'
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    assert.equal(new URL(String(input)).hostname, 'api.deepseek.com')
+    return new Response(JSON.stringify({ ok: true }), { status: 200 })
+  }
+
+  try {
+    const response = await proxyFetch('https://api.deepseek.com/v1/chat/completions')
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { ok: true })
+  } finally {
+    globalThis.fetch = originalFetch
+    if (previousProxy === undefined) delete process.env.HTTPS_PROXY
+    else process.env.HTTPS_PROXY = previousProxy
+  }
+})
+
 test('proxyFetch can expose response chunks before a streaming response ends', async () => {
   let responseEnded = false
   const server = createServer((_request, response) => {

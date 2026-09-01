@@ -1180,12 +1180,11 @@ ${context}`)
       throw new Error(`模型 ${model.name} (ID=${modelId}) API Key 无效`)
     }
 
-    // DeepSeek V4 在当前国内代理链路下的流式首段会悬挂；复用同一模型的非流式
-    // 请求，确保学生端能拿到完整回答，而不是无限等待。
+    // 官方 DeepSeek 端点已在 proxyFetch 中绕过境外代理，保留 SSE 才能让学生端
+    // 在完整回答生成前看到首段正文。
     const adapter = this.adapterRegistry.get(model.provider)
 
     const useStreaming = adapter.supportsStreaming()
-      && !(model.provider === 'deepseek' && /^deepseek-v4-/.test(model.modelCode))
 
     if (useStreaming) {
       const stream = this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages)
