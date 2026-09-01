@@ -20,7 +20,11 @@ const command: AskLearningCommand = {
   knowledgeBaseRefs: ['knowledge-base:6'],
 }
 
-function createFixture(options?: { failGateway?: boolean }) {
+function createFixture(options?: {
+  failGateway?: boolean
+  gatewayAliases?: Record<string, string>
+  selectedModel?: { provider: string, modelCode: string }
+}) {
   const order: string[] = []
   const messages: any[] = []
   let modelSelect: Record<string, boolean> | undefined
@@ -73,8 +77,8 @@ function createFixture(options?: { failGateway?: boolean }) {
         modelSelect = select
         return [{
           id: 7,
-          provider: 'deepseek',
-          modelCode: 'deepseek-chat',
+          provider: options?.selectedModel?.provider || 'deepseek',
+          modelCode: options?.selectedModel?.modelCode || 'deepseek-chat',
           maxTokensLimit: 8192,
         }]
       },
@@ -105,9 +109,13 @@ function createFixture(options?: { failGateway?: boolean }) {
       if (options?.failGateway) throw new Error('upstream unavailable')
       return { content: '不应调用', sources: [] }
     },
-    answerWithModelStream: async () => {
+    answerWithModelStream: async (_question: string, _chunks: unknown[], modelId: number) => {
       domesticDirectCalls += 1
-      assert.fail('Gateway-enabled V1 stream must not call the domestic direct stream')
+      domesticDirectModelIds.push(modelId)
+      const stream = async function* () {
+        yield '这是 DeepSeek 直连的流式回答。[S1]'
+      }
+      return { sources: [], stream: stream() }
     },
     answerWithModel: async (_question: string, _chunks: unknown[], modelId: number) => {
       domesticDirectCalls += 1
@@ -138,7 +146,7 @@ function createFixture(options?: { failGateway?: boolean }) {
       resolve: async () => [source],
       selectForAnswer: () => [source],
     } as any,
-    new ChatGatewayRouting(true, {
+    new ChatGatewayRouting(true, options?.gatewayAliases || {
       'deepseek:deepseek-chat': 'teacher-primary',
     }),
   )
@@ -153,7 +161,12 @@ function createFixture(options?: { failGateway?: boolean }) {
 }
 
 test('LearningUnit V1 stream uses the Gateway alias and completes after assistant persistence', async () => {
-  const fixture = createFixture()
+  const fixture = createFixture({
+    selectedModel: { provider: 'openai', modelCode: 'gpt-4o-mini' },
+    gatewayAliases: {
+      'openai:gpt-4o-mini': 'teacher-primary',
+    },
+  })
   const events: LearningStreamEvent[] = []
 
   for await (const event of fixture.learningUnit.stream(command)) {
@@ -186,6 +199,22 @@ test('LearningUnit V1 stream uses the Gateway alias and completes after assistan
   ])
   assert.equal(fixture.getModelSelect()?.encryptedApiKey, undefined)
   assert.equal(fixture.getDomesticDirectCalls(), 0)
+})
+
+test('LearningUnit V1 stream keeps an unmapped DeepSeek selection on the domestic direct provider', async () => {
+  const fixture = createFixture({
+    gatewayAliases: {
+      'openai:gpt-4o-mini': 'teacher-primary',
+    },
+  })
+  const events: LearningStreamEvent[] = []
+
+  for await (const event of fixture.learningUnit.stream(command)) events.push(event)
+
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
+  assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '这是 DeepSeek 直连的流式回答。[S1]')
+  assert.equal(fixture.getDomesticDirectCalls(), 1)
+  assert.deepEqual(fixture.getDomesticDirectModelIds(), [7])
 })
 
 test('a Gateway-enabled V1 stream failure falls back to the available domestic direct provider', async () => {

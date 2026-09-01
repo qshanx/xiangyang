@@ -1975,16 +1975,13 @@ if (content && content.length > 0) {
 
     let activeModelId = session.selectedModelId
     let gatewayModel: Awaited<ReturnType<StudentService['findGatewayStreamModel']>> = null
-    if (this.streamGatewayRouting.enabled) {
-      gatewayModel = activeModelId ? await this.findGatewayStreamModel(activeModelId) : null
-      if (!gatewayModel) gatewayModel = await this.findGatewayStreamModel()
-      activeModelId = gatewayModel?.id || null
-    } else {
-      if (activeModelId) {
-        const available = await this.isModelAvailableForStudent(activeModelId)
-        if (!available) activeModelId = null
-      }
-      if (!activeModelId) activeModelId = await this.getFirstAvailableModel()
+    if (activeModelId) {
+      const available = await this.isModelAvailableForStudent(activeModelId)
+      if (!available) activeModelId = null
+    }
+    if (!activeModelId) activeModelId = await this.getFirstAvailableModel()
+    if (this.streamGatewayRouting.enabled && activeModelId) {
+      gatewayModel = await this.findGatewayStreamModel(activeModelId)
     }
     if (activeModelId && activeModelId !== session.selectedModelId) {
       await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } })
