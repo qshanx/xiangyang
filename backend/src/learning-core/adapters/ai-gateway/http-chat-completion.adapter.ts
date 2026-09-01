@@ -65,8 +65,9 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
     while (true) {
       let readResult: ReadableStreamReadResult<Uint8Array>
       try {
-        readResult = await reader.read()
+        readResult = await this.readStreamChunk(reader)
       } catch (error: any) {
+        if (error instanceof ChatCompletionError) throw error
         if (error?.name === 'AbortError' || /超时|timed?\s*out/i.test(String(error?.message || ''))) {
           throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
         }
@@ -88,6 +89,21 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       if (event) yield event
     }
     throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream ended unexpectedly')
+  }
+
+  private async readStreamChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<ReadableStreamReadResult<Uint8Array>> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const result = await Promise.race<ReadableStreamReadResult<Uint8Array> | null>([
+        reader.read(),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), this.config.timeoutMs || 45000) }),
+      ])
+      if (result !== null) return result
+      void reader.cancel()
+      throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
   private async requestGateway(request: ChatCompletionRequest, stream: boolean): Promise<Response> {

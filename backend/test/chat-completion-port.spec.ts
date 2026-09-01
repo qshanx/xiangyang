@@ -141,6 +141,32 @@ test('HTTP Chat Adapter maps a Gateway stream failure to a stable code', async (
   )
 })
 
+test('HTTP Chat Adapter fails an idle Gateway stream instead of leaving the tutor pending', async () => {
+  const adapter = new HttpChatCompletionAdapter({
+    baseUrl: 'https://gateway.example.com',
+    accessSecret: 'gateway-access-secret',
+    timeoutMs: 5,
+  }, async () => new Response(new ReadableStream<Uint8Array>({
+    start() {},
+  }), { status: 200, headers: { 'content-type': 'text/event-stream' } }))
+
+  const result = await Promise.race([
+    (async () => {
+      try {
+        for await (const _event of adapter.stream(request)) {}
+        return 'completed'
+      } catch (error: unknown) {
+        assert.ok(error instanceof ChatCompletionError)
+        assert.equal(error.code, 'upstream_timeout')
+        return 'timed_out'
+      }
+    })(),
+    new Promise<'still_pending'>(resolve => setTimeout(() => resolve('still_pending'), 50)),
+  ])
+
+  assert.equal(result, 'timed_out')
+})
+
 test('in-memory Chat Adapter is deterministic and records only Port requests', async () => {
   const adapter = new InMemoryChatCompletionAdapter({
     'teacher-primary': '内存回答',
