@@ -2,7 +2,7 @@ import 'dotenv/config'
 
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
 function argument(name: string): string | undefined {
@@ -21,6 +21,62 @@ async function sha256File(filePath: string): Promise<string> {
   return hash.digest('hex')
 }
 
+function dockerContainerName(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value)) {
+    throw new Error('PG_BACKUP_DOCKER_CONTAINER 格式非法')
+  }
+  return value
+}
+
+function commandExit(command: string, args: string[], options: { env?: NodeJS.ProcessEnv, stdin?: NodeJS.ReadableStream } = {}) {
+  return new Promise<void>((resolveCommand, reject) => {
+    const child = spawn(command, args, {
+      stdio: [options.stdin ? 'pipe' : 'ignore', 'inherit', 'inherit'],
+      env: options.env,
+    })
+    child.once('error', reject)
+    if (options.stdin && child.stdin) {
+      options.stdin.once('error', reject)
+      options.stdin.pipe(child.stdin)
+    }
+    child.once('exit', code => code === 0
+      ? resolveCommand()
+      : reject(new Error(`${command} 退出码 ${code}`)))
+  })
+}
+
+function dumpToFile(command: string, args: string[], outputPath: string, env: NodeJS.ProcessEnv) {
+  return new Promise<void>((resolveDump, reject) => {
+    const child = spawn(command, args, {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      env,
+    })
+    const output = createWriteStream(outputPath, { flags: 'wx' })
+    let childSucceeded = false
+    let outputClosed = false
+    const complete = () => {
+      if (childSucceeded && outputClosed) resolveDump()
+    }
+
+    child.once('error', reject)
+    output.once('error', reject)
+    child.stdout?.pipe(output)
+    child.once('exit', code => {
+      if (code !== 0) {
+        reject(new Error(`${command} 退出码 ${code}`))
+        return
+      }
+      childSucceeded = true
+      complete()
+    })
+    output.once('close', () => {
+      outputClosed = true
+      complete()
+    })
+  })
+}
+
 async function main() {
   const output = argument('output')
   const databaseUrl = process.env.DATABASE_URL
@@ -32,32 +88,46 @@ async function main() {
   mkdirSync(dirname(outputPath), { recursive: true })
 
   const url = new URL(databaseUrl)
-  const args = [
+  const dockerContainer = dockerContainerName(process.env.PG_BACKUP_DOCKER_CONTAINER)
+  const usesLocalDatabaseAddress = url.hostname === '127.0.0.1' || url.hostname === 'localhost'
+  const databaseHost = dockerContainer && usesLocalDatabaseAddress ? '127.0.0.1' : url.hostname
+  const databasePort = dockerContainer && usesLocalDatabaseAddress ? '5432' : (url.port || '5432')
+  const pgDumpArgs = [
     '--format=custom',
     '--no-owner',
     '--no-privileges',
-    `--host=${url.hostname}`,
-    `--port=${url.port || '5432'}`,
+    `--host=${databaseHost}`,
+    `--port=${databasePort}`,
     `--username=${decodeURIComponent(url.username)}`,
     `--dbname=${decodeURIComponent(url.pathname.slice(1))}`,
-    `--file=${outputPath}`,
   ]
-  await new Promise<void>((resolveDump, reject) => {
-    const child = spawn('pg_dump', args, {
-      stdio: ['ignore', 'inherit', 'inherit'],
-      env: { ...process.env, PGPASSWORD: decodeURIComponent(url.password) },
-    })
-    child.once('error', reject)
-    child.once('exit', code => code === 0
-      ? resolveDump()
-      : reject(new Error(`pg_dump 退出码 ${code}`)))
-  })
+  const pgPasswordEnv = { ...process.env, PGPASSWORD: decodeURIComponent(url.password) }
+  if (dockerContainer) {
+    await dumpToFile('docker', [
+      'exec',
+      '--env', 'PGPASSWORD',
+      dockerContainer,
+      'pg_dump',
+      ...pgDumpArgs,
+    ], outputPath, pgPasswordEnv)
+    await commandExit('docker', [
+      'exec',
+      '-i',
+      dockerContainer,
+      'pg_restore',
+      '--list',
+    ], { stdin: createReadStream(outputPath) })
+  } else {
+    await commandExit('pg_dump', [...pgDumpArgs, `--file=${outputPath}`], { env: pgPasswordEnv })
+    await commandExit('pg_restore', ['--list', outputPath])
+  }
 
   const sizeBytes = statSync(outputPath).size
   if (sizeBytes < 1024) throw new Error(`备份文件异常小: ${sizeBytes} bytes`)
   const manifest = {
     schemaVersion: 1,
     backupType: 'POSTGRES_CUSTOM_FULL_DATABASE',
+    backupClient: dockerContainer ? 'docker-postgres-client' : 'host-postgres-client',
     createdAt: new Date().toISOString(),
     outputPath,
     sizeBytes,

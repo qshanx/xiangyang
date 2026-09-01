@@ -121,7 +121,6 @@ backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
-  pg_restore --list "$backup_dir/database.dump" >/dev/null
   npx prisma migrate deploy
   npm prune --omit=dev
 )
