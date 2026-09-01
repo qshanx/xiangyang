@@ -2096,15 +2096,16 @@ if (content && content.length > 0) {
       } catch (e: any) {
         this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
         try {
-          const result = gatewayModel
-            ? await this.llm.answerWithGatewayModel(
-                llmQuestion,
-                chunks,
-                gatewayModel.modelAlias,
-                gatewayModel.maxTokens,
-                options,
-              )
-            : await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, options)
+          const directModelId = gatewayModel ? await this.getFirstAvailableModel() : null
+          if (gatewayModel && !directModelId) {
+            throw new Error('没有可用的直连模型')
+          }
+          const result = await this.llm.answerWithModel(
+            llmQuestion,
+            chunks,
+            directModelId || activeModelId,
+            options,
+          )
           fullAnswer = result.content
         } catch (e2: any) {
           this.logger.error('[sendMessageStream] 非流式回退也失败: ' + e2.message)

@@ -25,6 +25,7 @@ function createFixture(options?: { failGateway?: boolean }) {
   const messages: any[] = []
   let modelSelect: Record<string, boolean> | undefined
   let domesticDirectCalls = 0
+  const domesticDirectModelIds: number[] = []
   const session = {
     id: 41,
     userId: 8,
@@ -67,6 +68,7 @@ function createFixture(options?: { failGateway?: boolean }) {
       findMany: async () => [...messages],
     },
     aiModel: {
+      findFirst: async () => ({ id: 17 }),
       findMany: async ({ select }: any) => {
         modelSelect = select
         return [{
@@ -107,9 +109,10 @@ function createFixture(options?: { failGateway?: boolean }) {
       domesticDirectCalls += 1
       assert.fail('Gateway-enabled V1 stream must not call the domestic direct stream')
     },
-    answerWithModel: async () => {
+    answerWithModel: async (_question: string, _chunks: unknown[], modelId: number) => {
       domesticDirectCalls += 1
-      assert.fail('Gateway-enabled V1 stream must not call the domestic direct completion')
+      domesticDirectModelIds.push(modelId)
+      return { content: '这是 DeepSeek 直连的回答。', sources: [] }
     },
     answer: async () => {
       domesticDirectCalls += 1
@@ -145,6 +148,7 @@ function createFixture(options?: { failGateway?: boolean }) {
     messages,
     getModelSelect: () => modelSelect,
     getDomesticDirectCalls: () => domesticDirectCalls,
+    getDomesticDirectModelIds: () => domesticDirectModelIds,
   }
 }
 
@@ -162,9 +166,17 @@ test('LearningUnit V1 stream uses the Gateway alias and completes after assistan
 
   assert.deepEqual(events.map(event => event.type), ['text_delta', 'text_delta', 'completed'])
   const completed = events[2]
-  if (completed.type !== 'completed') assert.fail('expected completed event')
-  assert.equal(completed.outcome.answer.sources[0].documentRef, 'document:9')
-  assert.equal(completed.outcome.stateVersion, 2)
+  if (completed.type !== 'completed') {
+    assert.fail('expected completed event')
+    return
+  }
+  const outcome = completed.outcome
+  if (!outcome) {
+    assert.fail('expected completed outcome')
+    return
+  }
+  assert.equal(outcome.answer.sources[0].documentRef, 'document:9')
+  assert.equal(outcome.stateVersion, 2)
   assert.deepEqual(fixture.order, [
     'first-delta',
     'claim-user-sequence',
@@ -176,13 +188,14 @@ test('LearningUnit V1 stream uses the Gateway alias and completes after assistan
   assert.equal(fixture.getDomesticDirectCalls(), 0)
 })
 
-test('a Gateway-enabled V1 stream failure never falls back to a domestic direct provider', async () => {
+test('a Gateway-enabled V1 stream failure falls back to the available domestic direct provider', async () => {
   const fixture = createFixture({ failGateway: true })
   const events: LearningStreamEvent[] = []
 
   for await (const event of fixture.learningUnit.stream(command)) events.push(event)
 
   assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
-  assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '抱歉，我暂时无法回答，请稍后再试。')
-  assert.equal(fixture.getDomesticDirectCalls(), 0)
+  assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '这是 DeepSeek 直连的回答。')
+  assert.equal(fixture.getDomesticDirectCalls(), 1)
+  assert.deepEqual(fixture.getDomesticDirectModelIds(), [17])
 })
