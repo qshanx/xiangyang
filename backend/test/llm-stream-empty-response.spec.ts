@@ -33,3 +33,58 @@ test('an empty provider stream rejects so the tutor can use its non-streaming re
     globalThis.fetch = originalFetch
   }
 })
+
+test('a heartbeat-only direct provider stream fails before the tutor appears to answer', async () => {
+  const service = new LlmService(
+    { aiModel: { findUnique: async () => ({ id: 7, provider: 'ollama', modelCode: 'test-model', maxTokensLimit: 256, encryptedApiKey: '' }) } } as any,
+    {
+      get: () => ({
+        displayName: 'Test provider',
+        supportsStreaming: () => true,
+        buildStreamRequest: () => ({ url: 'https://provider.test/stream', method: 'POST', headers: {}, body: {} }),
+        parseStreamLine: () => null,
+      }),
+    } as any,
+    {} as any,
+  )
+  const originalFetch = globalThis.fetch
+  const previousTimeout = process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS
+  process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = '5'
+  const encoder = new TextEncoder()
+  globalThis.fetch = async () => new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      const heartbeat = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(': keep-alive\n\n'))
+        } catch {
+          clearInterval(heartbeat)
+        }
+      }, 1)
+      setTimeout(() => clearInterval(heartbeat), 30)
+    },
+  }), { status: 200 })
+
+  try {
+    const result = await service.answerWithModelStream(
+      '请讲解提公因式法',
+      [{ chunkId: 11, documentId: 9, knowledgeBaseId: 6, fileName: '八年级数学.pdf', content: '把多项式各项的公因式提取出来。', score: 0.9 }],
+      7,
+    )
+    const status = await Promise.race([
+      (async () => {
+        try {
+          for await (const _ of result.stream) {}
+          return 'completed'
+        } catch {
+          return 'timed_out'
+        }
+      })(),
+      new Promise<'still_pending'>(resolve => setTimeout(() => resolve('still_pending'), 15)),
+    ])
+    assert.equal(status, 'timed_out')
+  } finally {
+    globalThis.fetch = originalFetch
+    if (previousTimeout === undefined) delete process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS
+    else process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS = previousTimeout
+  }
+})

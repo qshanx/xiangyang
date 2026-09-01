@@ -1061,6 +1061,7 @@ ${context}`)
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const messages = this.buildLlmMessages(systemPrompt, question, historyMessages)
+    const firstContentTimeoutMs = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS) || 15000
 
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
@@ -1077,7 +1078,7 @@ ${context}`)
 
     // 使用原生 fetch 做流式（proxyFetch 不支持流式读取）
     const controller = new AbortController()
-    const fetchTimeout = setTimeout(() => controller.abort(), 60000)
+    const fetchTimeout = setTimeout(() => controller.abort(), firstContentTimeoutMs)
     let res: Response
     try {
       res = await fetch(request.url, {
@@ -1100,18 +1101,27 @@ ${context}`)
     const decoder = new TextDecoder()
     let buffer = ''
 
-    // 流式读取30秒无数据超时，防止SSE卡死后永久挂起
+    // 首段正文不能被心跳伪装成响应；正文开始后仍允许30秒的正常流读取间隔。
     let streamDone = false
     let receivedContent = false
+    const firstContentDeadline = Date.now() + firstContentTimeoutMs
     while (!streamDone) {
       const readPromise = reader.read()
+      const timeoutMs = receivedContent ? 30000 : firstContentDeadline - Date.now()
+      if (timeoutMs <= 0) {
+        this.logger.warn('[callAdapterStream] 首段正文超时，强制断开')
+        reader.cancel()
+        throw new Error('Provider returned an empty stream after initial content timeout')
+      }
+      let timeout: ReturnType<typeof setTimeout> | undefined
       const timeoutPromise = new Promise<null>((resolve) => {
-        setTimeout(() => resolve(null), 30000)
+        timeout = setTimeout(() => resolve(null), timeoutMs)
       })
 
       const result = await Promise.race([readPromise, timeoutPromise])
+      if (timeout) clearTimeout(timeout)
       if (result === null) {
-        this.logger.warn('[callAdapterStream] 流式读取超时(30s无数据)，强制断开')
+        this.logger.warn('[callAdapterStream] 流式读取超时，强制断开')
         reader.cancel()
         throw new Error('Provider returned an empty stream after idle timeout')
       }
