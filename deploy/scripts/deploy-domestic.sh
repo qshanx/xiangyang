@@ -119,6 +119,10 @@ backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
       /data/xiangyang-postgres-secret \
       "$recovery_marker"
   fi
+  if [[ -z "${PG_BACKUP_DOCKER_CONTAINER:-}" ]] \
+    && docker container inspect xiangyang-postgres-recovery-20260901 >/dev/null 2>&1; then
+    export PG_BACKUP_DOCKER_CONTAINER=xiangyang-postgres-recovery-20260901
+  fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
   npx prisma migrate deploy
