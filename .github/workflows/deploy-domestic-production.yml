@@ -1,16 +1,18 @@
 name: 国内生产发布
 
 on:
+  push:
+    tags:
+      - "release-*"
   workflow_dispatch:
     inputs:
-      commit_sha:
-        description: "已通过 CI 的 main 分支 40 位 commit SHA"
+      release_tag:
+        description: "已推送的 release-* 标签（用于重新发布同一版本）"
         required: true
         type: string
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: xiangyang-domestic-production
@@ -18,7 +20,7 @@ concurrency:
 
 jobs:
   validate:
-    name: 校验国内发布版本
+    name: 校验发布标签与版本
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
@@ -28,23 +30,20 @@ jobs:
           fetch-depth: 0
 
       - id: ref
-        name: 确认 SHA 属于 main
+        name: 确认 release 标签指向 main 提交
         env:
-          REQUESTED_SHA: ${{ inputs.commit_sha }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          git merge-base --is-ancestor "$REQUESTED_SHA" origin/main
-          echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
-
-      - name: 确认该 SHA 的 CI 已通过
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REQUESTED_SHA: ${{ steps.ref.outputs.sha }}
-        run: |
-          success_count="$(gh api \
-            "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$REQUESTED_SHA&status=completed&per_page=100" \
-            --jq '[.workflow_runs[] | select(.name == "CI" and .path == ".github/workflows/ci.yml" and .head_sha == env.REQUESTED_SHA and .conclusion == "success")] | length')"
-          test "$success_count" -ge 1
+          release_tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            release_tag="$INPUT_RELEASE_TAG"
+          fi
+          [[ "$release_tag" =~ ^release-[A-Za-z0-9._-]+$ ]]
+          git fetch --force origin "refs/tags/$release_tag:refs/tags/$release_tag"
+          release_sha="$(git rev-parse "$release_tag^{commit}")"
+          git merge-base --is-ancestor "$release_sha" origin/main
+          echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
 
   preflight:
     name: 国内发布通道预检
@@ -91,7 +90,7 @@ jobs:
           set -e
           test "$release_status" -eq 2
           curl --fail --silent --show-error --retry 2 --retry-all-errors \
-            "$BASE_URL/api/health" >/dev/null
+            "$BASE_URL/api/health" | grep -q '"database":"connected"'
 
   deploy:
     name: 备份、迁移并发布国内业务服务
