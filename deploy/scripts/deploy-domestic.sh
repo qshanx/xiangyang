@@ -6,6 +6,7 @@ DEPLOY_SHA="${1:?deploy SHA is required}"
 PROJECT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck disable=SC1091
 source "$PROJECT_DIR/deploy/targets/domestic-production.env"
+export AI_LEARNING_ROUND_ENABLED="${AI_LEARNING_ROUND_ENABLED:-false}"
 
 if [[ "$PROJECT_DIR" != /data/xiangyang-source ]]; then
   echo "国内服务器源码目录必须是 /data/xiangyang-source" >&2

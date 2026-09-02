@@ -62,10 +62,10 @@
 
       <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && !hasLearningRoundContext" class="coach-context-entry" aria-label="结构化学习入口">
         <div>
-          <strong>要做可保存的互动练习？</strong>
-          <p>先选择课程、课时和知识点；老师会据此从题库出题，并在完成学习后开启课后小测。</p>
+          <strong>我们一起学习</strong>
+          <p>选择课程、课时和知识点后，Seven 会先用问题引导你思考；学习完成后，再进入可保存的课后小测。</p>
         </div>
-        <button type="button" class="round-button primary" @click="router.push({ name: 'StudentLearningCourses' })">选择课程和知识点</button>
+        <button type="button" class="round-button primary" @click="router.push({ name: 'StudentLearningCourses' })">开始选择课程</button>
       </section>
 
       <nav v-if="isLearningRoundReleased && hasLearningRoundContext" class="coach-surface-tabs" aria-label="学习方式">
@@ -111,6 +111,11 @@
               请继续在下方和老师交流本课内容。
               <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
             </p>
+            <section v-if="roundState.round.primaryAction.code === 'continue_explanation' && roundState.round.target.kind === 'knowledge_point'" class="round-socratic-starter" aria-label="苏格拉底式引导">
+              <strong>先想一想</strong>
+              <p>先不急着看结论。关于「{{ roundState.round.target.knowledgePointTitle }}」，你觉得它要解决什么问题？请先说出你的一个想法。</p>
+              <button type="button" class="round-button secondary" @click="focusCoachComposer">写下我的想法</button>
+            </section>
             <section v-else-if="roundState.round.primaryAction.code === 'submit_micro_assessment' && roundState.round.microAssessment" class="round-micro-assessment" aria-label="课时微测">
               <p>本次微测将在独立答题页完成，支持选择、填空和判断题。</p>
               <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('micro_assessment')">进入三题微测</button>
@@ -366,7 +371,7 @@
           </button>
           <!-- Phase26-A: 隐藏的文件输入 -->
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
-          <input v-model="userInput" type="text" class="chat-input" placeholder="输入你想问的问题..." @keydown="handleKeydown" />
+          <input ref="chatInput" v-model="userInput" type="text" class="chat-input" placeholder="输入你想问的问题..." @keydown="handleKeydown" />
           <button class="send-btn" @click="sendMessage()" :disabled="kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
@@ -925,6 +930,11 @@ const mobileHistoryOpen = ref(false)
 const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
+const chatInput = ref<HTMLInputElement | null>(null)
+
+function focusCoachComposer() {
+  void nextTick(() => chatInput.value?.focus())
+}
 
 async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
   if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted) return
@@ -1856,6 +1866,10 @@ onUnmounted(() => {
 .round-button.primary { border-color: #649f18; background: #649f18; color: #fff; }
 .round-button.secondary, .round-link-button { background: #fff; color: #53851d; }
 .round-entry-assessment { margin: 8px 0; color: var(--color-text-secondary); }
+.round-socratic-starter { display: grid; width: min(100%, 680px); gap: 7px; margin-top: 8px; padding: 12px; border: 1px solid #cfe6b6; border-radius: var(--radius-md); background: #fbfdf8; }
+.round-socratic-starter strong { color: #426536; font-size: 13px; }
+.round-socratic-starter p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.65; }
+.round-socratic-starter .round-button { justify-self: start; }
 .round-link-button { padding: 1px 5px; }
 .round-micro-assessment, .round-teachback { display: grid; width: min(100%, 680px); gap: 10px; margin-top: 6px; }
 .round-reflection-result { display: grid; gap: 6px; padding: 12px; border: 1px solid rgba(124,181,24,.35); border-radius: var(--radius-md); background: #f6fbe9; }.round-reflection-result p { margin: 0; color: var(--color-text-secondary); font-size: 13px; }

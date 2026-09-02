@@ -9,13 +9,25 @@ test('国内生产构建显式启用 AI 教练学习轮次入口', () => {
   const target = readFileSync(new URL('../../deploy/targets/domestic-production.env', import.meta.url), 'utf8')
   const deploy = readFileSync(new URL('../../deploy/scripts/deploy-domestic.sh', import.meta.url), 'utf8')
   assert.match(target, /^VITE_AI_LEARNING_ROUND_SURFACE=true$/m)
+  assert.match(target, /^AI_LEARNING_ROUND_ENABLED=true$/m)
   assert.match(deploy, /VITE_AI_LEARNING_ROUND_SURFACE="\$\{VITE_AI_LEARNING_ROUND_SURFACE:-false\}" npm run build/)
+  assert.match(deploy, /export AI_LEARNING_ROUND_ENABLED="\$\{AI_LEARNING_ROUND_ENABLED:-false\}"/)
 })
 
-test('无学习轮次上下文时，AI 教练明确引导学生先选择课程和知识点', () => {
+test('无学习轮次上下文时，AI 教练提供显式的开始学习入口', () => {
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
-  assert.match(teacher, /选择课程和知识点/)
+  assert.match(teacher, /我们一起学习/)
+  assert.match(teacher, /开始选择课程/)
   assert.match(teacher, /name: 'StudentLearningCourses'/)
+})
+
+test('开始学习后先呈现苏格拉底式问题，而不是要求口令触发', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /aria-label="苏格拉底式引导"/)
+  assert.match(teacher, /先不急着看结论/)
+  assert.match(teacher, /写下我的想法/)
+  assert.match(teacher, /focusCoachComposer/)
+  assert.doesNotMatch(teacher, /我们开始学习吧/)
 })
 
 const target = {
