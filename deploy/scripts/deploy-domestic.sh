@@ -86,6 +86,10 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-learning-asset-roots" \
     "$DEPLOY_PATH/private-learning-assets"
+  node "$PROJECT_DIR/deploy/scripts/ensure-learning-round-release-flag.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-learning-round-release-flag" \
+    "$AI_LEARNING_ROUND_ENABLED"
   node -e "require('dotenv').config(); const secret=process.env.DOCUMENT_VERSION_CURSOR_HMAC_SECRET; if (typeof secret !== 'string' || secret.length < 32) { console.error('DOCUMENT_VERSION_CURSOR_HMAC_SECRET 必须至少 32 字符'); process.exit(1) }"
   npx prisma generate
   npm run build
