@@ -1577,8 +1577,15 @@ async function sendMessage(skipUserPush?: boolean) {
   const isActiveOperation = () => goalSuggestionResource.isActive(operation)
     && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
 
-  // SSE 流式输出 — 添加60秒总超时，防止永久挂起
-  const sseTimeout = setTimeout(() => goalSuggestionResource.abort(), 60000)
+  // SSE 流式输出 — Safari/Firefox 在响应头已返回后不一定会因 AbortSignal
+  // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  let streamTimedOut = false
+  const sseTimeout = setTimeout(() => {
+    streamTimedOut = true
+    goalSuggestionResource.abort()
+    void reader?.cancel().catch(() => undefined)
+  }, 15000)
 
   try {
     const token = localStorage.getItem('xy-token');
@@ -1596,7 +1603,7 @@ async function sendMessage(skipUserPush?: boolean) {
       throw new Error('SSE not available (status=' + response.status + ')');
     }
 
-    const reader = response.body.getReader();
+    reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     let fullContent = '';
@@ -1649,12 +1656,13 @@ async function sendMessage(skipUserPush?: boolean) {
       }
     }
 
+    if (streamTimedOut) throw new Error('SSE stream timed out')
     if (!isCurrentOperation()) return
     assistantMessage.content = fullContent
     delete assistantMessage.streaming
   } catch (err) {
     if (!isActiveOperation()) return
-    if (operation.signal.aborted) {
+    if (streamTimedOut || operation.signal.aborted) {
       delete assistantMessage.streaming
       assistantMessage.content = '回答请求已超时，请重新提问。'
       return

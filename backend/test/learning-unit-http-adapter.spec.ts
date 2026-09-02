@@ -8,6 +8,11 @@ import { RoutedLearningUnit } from '../src/learning-core/implementation/routed-l
 import { LearningCoreError, type AskLearningCommand, type LearningUnit } from '../src/learning-core/public/v1'
 import { attachLegacyV1Response } from '../src/learning-core/adapters/http/v1-legacy-response'
 
+const sseStartFrames = [
+  `:${' '.repeat(8192)}\n\n`,
+  'event: start\ndata: {}\n\n',
+]
+
 test('TEST-TUTOR-012: V2 HTTP Adapter calls LearningUnit and preserves its response contract', async () => {
   const receivedCommands: AskLearningCommand[] = []
   const legacyService: any = {
@@ -474,7 +479,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter consumes LearningUnit.stream and prese
   )
 
   assert.deepEqual(writes, [
-    'event: start\ndata: {}\n\n',
+    ...sseStartFrames,
     'data: {"t":"先看"}\n\n',
     'data: {"t":"已知条件。"}\n\n',
     'event: done\ndata: {"sources":[{"citationLabel":"S1","knowledgeBaseId":6,"documentId":9,"chunkId":11,"documentName":"数学七年级下册.pdf","snippet":"已知条件"}]}\n\n',
@@ -513,7 +518,7 @@ test('TEST-TUTOR-010: V1 SSE sends its start frame before an upstream model prod
   )
 
   await Promise.resolve()
-  assert.deepEqual(writes, ['event: start\ndata: {}\n\n'])
+  assert.deepEqual(writes, sseStartFrames)
   release()
   await pending
 })
@@ -552,7 +557,7 @@ test('TEST-TUTOR-010: V1 SSE terminal appends a goal suggestion while retaining 
   )
 
   assert.deepEqual(writes, [
-    'event: start\ndata: {}\n\n',
+    ...sseStartFrames,
     'event: done\ndata: {"sources":[{"citationLabel":"S1","documentId":9,"snippet":"分数表示整体的一部分"}],"goalSuggestion":{"contract":"goal-suggestion.v1","action":"preview_goal","candidates":[{"lessonRef":"lesson:4","lessonTitle":"分数","knowledgePointRef":"knowledge-point:9","title":"分数意义","reasonCode":"exact_name","versionFence":"server-fence"}]}}\n\n',
   ])
   assert.equal(ended, true)
@@ -589,6 +594,7 @@ test('TEST-TUTOR-010: V1 SSE HTTP Adapter preserves a stable LearningUnit failur
   )
 
   assert.deepEqual(writes, [
+    ...sseStartFrames,
     'event: error\ndata: {"errorCode":"invalid_state","message":"当前对话的知识库状态已变化，请刷新页面或新建对话"}\n\n',
   ])
   assert.equal(ended, true)
@@ -619,7 +625,7 @@ test('TEST-TUTOR-010: V1 SSE emits a stable error after partial output without a
   )
 
   assert.deepEqual(writes, [
-    'event: start\ndata: {}\n\n',
+    ...sseStartFrames,
     'data: {"t":"已生成部分"}\n\n',
     'event: error\ndata: {"errorCode":"dependency_unavailable","message":"上游流式连接中断"}\n\n',
   ])

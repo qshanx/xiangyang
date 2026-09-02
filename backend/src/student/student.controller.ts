@@ -51,6 +51,7 @@ import { SelfAccountError } from '../identity-self-account/identity-self-account
 
 // 确保上传目录存在
 const chatUploadDir = join(__dirname, '../../uploads/chat')
+const sseProxyFlushPadding = `:${' '.repeat(8192)}\n\n`
 if (!existsSync(chatUploadDir)) mkdirSync(chatUploadDir, { recursive: true })
 
 const chatFileFilter = (_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) => {
@@ -619,7 +620,13 @@ export class StudentController {
       let started = false
       const ensureStarted = () => {
         if (!started) {
+          // Some reverse proxies buffer small SSE frames until the response ends.
+          // A comment frame is ignored by SSE clients but makes the first flush large enough
+          // to keep the student from waiting on persistence before seeing streamed text.
+          res.flushHeaders?.()
+          res.write(sseProxyFlushPadding)
           res.write('event: start\ndata: {}\n\n')
+          ;(res as Response & { flush?: () => void }).flush?.()
           started = true
         }
       }
