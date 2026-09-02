@@ -238,7 +238,15 @@ export class EmbeddingService {
       })
     }
     let lastError: Error | null = null
-    for (let attempt = 0; attempt <= this.config.maxRetries; attempt++) {
+    // Student queries are latency-sensitive. Retrying the 30-second provider timeout
+    // three times can block the tutor before it even contacts the chat model. Document
+    // indexing remains retryable, while an interactive query gets one short attempt and
+    // lets RetrievalService fall back to lexical matching.
+    const requestTimeoutMs = textType === 'query'
+      ? 8000
+      : this.config.provider === 'ollama' ? 120000 : 30000
+    const maxRetries = textType === 'query' ? 0 : this.config.maxRetries
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' }
         if (this.config.provider === 'dashscope') headers.Authorization = `Bearer ${this.config.apiKey}`
@@ -257,7 +265,7 @@ export class EmbeddingService {
           method: 'POST',
           headers,
           body: JSON.stringify(body),
-          timeout: this.config.provider === 'ollama' ? 120000 : 30000,
+          timeout: requestTimeoutMs,
         })
         if (!response.ok) {
           const body = (await response.text()).slice(0, 500)
@@ -285,7 +293,7 @@ export class EmbeddingService {
         return ordered
       } catch (error: any) {
         lastError = error
-        if (attempt < this.config.maxRetries) {
+        if (attempt < maxRetries) {
           await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)))
         }
       }
