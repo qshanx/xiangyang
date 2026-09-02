@@ -2105,6 +2105,7 @@ if (content && content.length > 0) {
       instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
       subject: subjectInfo,
       studentName,
+      responseMode: 'direct_answer' as const,
     }
 
     let fullAnswer = ''

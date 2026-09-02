@@ -31,6 +31,7 @@ function createFixture(options?: {
   let modelSelect: Record<string, boolean> | undefined
   let domesticDirectCalls = 0
   const domesticDirectModelIds: number[] = []
+  let lastAnswerOptions: Record<string, unknown> | undefined
   const session = {
     id: 41,
     userId: 8,
@@ -101,7 +102,14 @@ function createFixture(options?: {
     },
   }
   const llm: any = {
-    answerWithGatewayModelStream: async () => {
+    answerWithGatewayModelStream: async (
+      _question: string,
+      _chunks: unknown[],
+      _modelAlias: string,
+      _maxTokens: number,
+      answerOptions: Record<string, unknown>,
+    ) => {
+      lastAnswerOptions = answerOptions
       const stream = async function* () {
         if (options?.failGateway) throw new Error('upstream stream failed')
         yield '先把一个未知数表示出来'
@@ -113,9 +121,15 @@ function createFixture(options?: {
       if (options?.failGateway) throw new Error('upstream unavailable')
       return { content: '不应调用', sources: [] }
     },
-    answerWithModelStream: async (_question: string, _chunks: unknown[], modelId: number) => {
+    answerWithModelStream: async (
+      _question: string,
+      _chunks: unknown[],
+      modelId: number,
+      answerOptions: Record<string, unknown>,
+    ) => {
       domesticDirectCalls += 1
       domesticDirectModelIds.push(modelId)
+      lastAnswerOptions = answerOptions
       const stream = async function* () {
         yield '这是 DeepSeek 直连的流式回答。[S1]'
       }
@@ -168,6 +182,7 @@ function createFixture(options?: {
     getModelSelect: () => modelSelect,
     getDomesticDirectCalls: () => domesticDirectCalls,
     getDomesticDirectModelIds: () => domesticDirectModelIds,
+    getLastAnswerOptions: () => lastAnswerOptions,
   }
 }
 
@@ -226,6 +241,7 @@ test('LearningUnit V1 stream keeps an unmapped DeepSeek selection on the domesti
   assert.equal(events[0].type === 'text_delta' ? events[0].text : '', '这是 DeepSeek 直连的流式回答。[S1]')
   assert.equal(fixture.getDomesticDirectCalls(), 1)
   assert.deepEqual(fixture.getDomesticDirectModelIds(), [7])
+  assert.equal(fixture.getLastAnswerOptions()?.responseMode, 'direct_answer')
 })
 
 test('a greeting emits immediately without waiting for the model or RAG readiness', async () => {
