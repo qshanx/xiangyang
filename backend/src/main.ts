@@ -1,10 +1,16 @@
-import 'dotenv/config'
+import { config as loadDotenv } from 'dotenv'
 import { NestFactory } from '@nestjs/core'
 import { ValidationPipe, Logger } from '@nestjs/common'
 import { NestExpressApplication } from '@nestjs/platform-express'
 import { join } from 'path'
 import { AppModule } from './app.module'
 
+const runtimeConfig = loadDotenv()
+// 发布脚本把该非敏感开关固化在生产 .env。PM2 可能保留旧轮次的 false；
+// 仅对此发布开关以落盘配置为准，其他运行时变量仍维持原有优先级。
+if (runtimeConfig.parsed?.AI_LEARNING_ROUND_ENABLED === 'true') {
+  process.env.AI_LEARNING_ROUND_ENABLED = 'true'
+}
 
 // BigInt JSON serialization
 ;(BigInt.prototype as any).toJSON = function () {

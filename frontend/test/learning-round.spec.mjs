@@ -16,6 +16,9 @@ test('国内生产构建显式启用 AI 教练学习轮次入口', () => {
   const runtimeFlag = readFileSync(new URL('../../deploy/scripts/ensure-learning-round-release-flag.cjs', import.meta.url), 'utf8')
   assert.match(runtimeFlag, /AI_LEARNING_ROUND_ENABLED/)
   assert.match(runtimeFlag, /<true\|false>/)
+  const backendEntry = readFileSync(new URL('../../backend/src/main.ts', import.meta.url), 'utf8')
+  assert.match(backendEntry, /runtimeConfig\.parsed\?\.AI_LEARNING_ROUND_ENABLED === 'true'/)
+  assert.match(backendEntry, /process\.env\.AI_LEARNING_ROUND_ENABLED = 'true'/)
 })
 
 test('无学习轮次上下文时，AI 教练提供显式的开始学习入口', () => {
