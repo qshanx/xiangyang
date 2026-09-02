@@ -75,6 +75,21 @@ export class PrismaLearningAssessmentStore implements LearningAssessmentStore {
     return current
   }
 
+  async saveDraft(input: any) {
+    const updated = await this.prisma.learningAssessment.updateMany({
+      where: {
+        assessmentRef: input.assessmentRef,
+        learnerId: numericRef(input.learnerRef, 'student'),
+        state: 'in_progress',
+      },
+      data: { answerSnapshot: input.answers, stateVersion: { increment: 1 } },
+    })
+    const current = await this.findOwned(input)
+    if (!current) throw new LearningCoreError('not_found', '评测会话不存在')
+    if (updated.count !== 1 && current.state !== 'completed') throw new LearningCoreError('invalid_state', '评测会话状态已变化')
+    return current
+  }
+
   private read(row: PrismaAssessment | null) {
     if (!row) return null
     const snapshot = row.questionSnapshot as Record<string, unknown>

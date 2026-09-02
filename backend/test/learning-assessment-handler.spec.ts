@@ -41,3 +41,16 @@ test('assessment grades objective items, preserves written responses for rubric 
   assert.equal(result.objectiveScore, '1/1')
   assert.equal(result.writtenReviewRequired, true)
 })
+
+test('assessment saves a partial draft and restores it from the independent assessment record', async () => {
+  const handler = new LearningAssessmentHandler(new InMemoryLearningAssessmentStore(), selection)
+  const created = await handler.create({ learnerRef: 'student:8', lessonRef: 'lesson:7', knowledgePointRef: 'knowledge-point:9', courseRef: 'course:3', kind: 'post_class', learningRoundRef: 'learning-round:21' })
+  const saved = await handler.saveDraft({ learnerRef: 'student:8', assessmentRef: created.assessmentRef, answers: [{ questionRef: 'question:12', answer: '先列公式。' }] })
+  assert.deepEqual(saved.answers, [{ questionRef: 'question:12', answer: '先列公式。' }])
+  const restored = await handler.read({ learnerRef: 'student:8', assessmentRef: created.assessmentRef })
+  assert.deepEqual(restored.answers, [{ questionRef: 'question:12', answer: '先列公式。' }])
+  await assert.rejects(
+    () => handler.saveDraft({ learnerRef: 'student:8', assessmentRef: created.assessmentRef, answers: [{ questionRef: 'question:99', answer: '不属于本次测试' }] }),
+    /作答与题目不匹配/,
+  )
+})

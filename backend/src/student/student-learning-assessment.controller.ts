@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Param, Post, Req } from '@nestjs/common'
+import { Body, Controller, Get, Inject, Param, Patch, Post, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { throwLearningCoreHttpException } from '../common/learning-core-http'
 import { LearningCoreError } from '../learning-core/public/v1'
@@ -33,6 +33,14 @@ export class StudentLearningAssessmentController {
   @Get('learning-assessments/:assessmentRef')
   async read(@Param('assessmentRef') assessmentRef: string, @Req() req: any) {
     try { return await this.assessments.read({ learnerRef: this.learner(req), assessmentRef }) } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Patch('learning-assessments/:assessmentRef/answers')
+  async saveDraft(@Param('assessmentRef') assessmentRef: string, @Body() body: unknown, @Req() req: any) {
+    try {
+      if (!plain(body) || Object.keys(body).length !== 1 || !Array.isArray(body.answers)) throw new LearningCoreError('invalid_command', '评测作答格式错误')
+      return await this.assessments.saveDraft({ learnerRef: this.learner(req), assessmentRef, answers: body.answers as Array<{ questionRef: string; answer: string }> })
+    } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   @Post('learning-assessments/:assessmentRef/submit')

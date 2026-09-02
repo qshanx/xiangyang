@@ -11,6 +11,9 @@ export const learningAssessmentApi = {
   async read(assessmentRef: string): Promise<LearningAssessment> {
     return decodeLearningAssessment(await request.get(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}`))
   },
+  async saveDraft(assessmentRef: string, answers: ReadonlyArray<{ questionRef: string; answer: string }>): Promise<LearningAssessment> {
+    return decodeLearningAssessment(await request.patch(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/answers`, { answers }))
+  },
   async submit(assessmentRef: string, answers: ReadonlyArray<{ questionRef: string; answer: string }>) {
     return decodeLearningAssessmentResult(await request.post(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/submit`, { answers }))
   },

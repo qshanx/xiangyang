@@ -35,6 +35,7 @@ export type LearningAssessmentStore = {
   findByBusinessKey(input: { learnerRef: string; businessKey: string }): Promise<StoredAssessment | null>
   findOwned(input: { learnerRef: string; assessmentRef: string }): Promise<StoredAssessment | null>
   create(input: StoredAssessment): Promise<StoredAssessment>
+  saveDraft(input: { learnerRef: string; assessmentRef: string; answers: Array<{ questionRef: string; answer: string }> }): Promise<StoredAssessment>
   complete(input: { learnerRef: string; assessmentRef: string; answers: Array<{ questionRef: string; answer: string }>; outcome: AssessmentOutcome }): Promise<StoredAssessment>
 }
 
@@ -117,6 +118,21 @@ export class LearningAssessmentHandler {
     return this.result(completed)
   }
 
+  async saveDraft(command: { learnerRef: string; assessmentRef: string; answers: Array<{ questionRef: string; answer: string }> }) {
+    this.validateRef(command.learnerRef, 'student')
+    this.validateRef(command.assessmentRef, 'learning-assessment')
+    if (!Array.isArray(command.answers)) throw new LearningCoreError('invalid_command', '评测作答格式错误')
+    const assessment = await this.store.findOwned(command)
+    if (!assessment) throw new LearningCoreError('not_found', '评测会话不存在')
+    if (assessment.state === 'completed') return this.view(assessment)
+    const answers = command.answers.map(answer => this.answer(answer))
+    if (new Set(answers.map(answer => answer.questionRef)).size !== answers.length
+      || answers.some(answer => !assessment.questions.some(question => question.questionRef === answer.questionRef))) {
+      throw new LearningCoreError('invalid_command', '评测作答与题目不匹配')
+    }
+    return this.view(await this.store.saveDraft({ learnerRef: command.learnerRef, assessmentRef: command.assessmentRef, answers }))
+  }
+
   private grade(grading: GradingItem[], answers: Array<{ questionRef: string; answer: string }>): AssessmentOutcome {
     let objectiveCorrect = 0
     let objectiveTotal = 0
@@ -143,6 +159,7 @@ export class LearningAssessmentHandler {
       ...(assessment.learningRoundRef === undefined ? {} : { learningRoundRef: assessment.learningRoundRef }),
       selectionRef: assessment.selectionRef,
       questions: assessment.questions.map(item => ({ ...item, options: item.options.map(option => ({ ...option })) })),
+      ...(assessment.answers === undefined ? {} : { answers: assessment.answers.map(answer => ({ ...answer })) }),
       ...(assessment.outcome === undefined ? {} : { outcome: assessment.outcome }),
     }
   }
@@ -181,6 +198,13 @@ export class InMemoryLearningAssessmentStore implements LearningAssessmentStore 
   async findByBusinessKey(input: { learnerRef: string; businessKey: string }) { return this.rows.find(row => row.learnerRef === input.learnerRef && row.businessKey === input.businessKey) ?? null }
   async findOwned(input: { learnerRef: string; assessmentRef: string }) { return this.rows.find(row => row.learnerRef === input.learnerRef && row.assessmentRef === input.assessmentRef) ?? null }
   async create(input: StoredAssessment) { this.rows.push(input); return input }
+  async saveDraft(input: { learnerRef: string; assessmentRef: string; answers: Array<{ questionRef: string; answer: string }> }) {
+    const row = await this.findOwned(input)
+    if (!row) throw new LearningCoreError('not_found', '评测会话不存在')
+    if (row.state === 'completed') return row
+    row.answers = input.answers.map(answer => ({ ...answer }))
+    return row
+  }
   async complete(input: { learnerRef: string; assessmentRef: string; answers: Array<{ questionRef: string; answer: string }>; outcome: AssessmentOutcome }) {
     const row = await this.findOwned(input)
     if (!row) throw new LearningCoreError('not_found', '评测会话不存在')

@@ -73,6 +73,7 @@
           :description="`围绕「${completedAssessmentContext.knowledgePointTitle}」从课程题库抽取选择、填空和解答题；作答与批改会保存。`"
           :learning-round-ref="completedAssessmentContext.roundRef"
           @close="activeCoachSurface = 'dialogue'"
+          @completed="handleAssessmentCompleted"
         />
         <section v-else class="assessment-unavailable" role="status">
           <h2>完成本节学习后开启课后小测</h2>
@@ -419,6 +420,7 @@ import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/mo
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
+import { learningAssessmentApi } from '@/api/learning-assessment'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
@@ -482,6 +484,26 @@ const canStartLearningRound = computed(() => {
 })
 const canSubmitTeachback = computed(() => teachbackExplanation.value.trim().length > 0)
 const canSubmitReflection = computed(() => reflectionLearned.value.trim().length > 0 && reflectionUncertain.value.trim().length > 0)
+
+async function handleAssessmentCompleted(assessmentRef: string) {
+  try {
+    const assessment = await learningAssessmentApi.read(assessmentRef)
+    const outcome = assessment.outcome
+    if (!outcome) return
+    const incorrect = outcome.items.filter(item => item.status === 'incorrect').length
+    activeCoachSurface.value = 'dialogue'
+    messages.value.push({
+      role: 'assistant',
+      content: incorrect
+        ? `课后小测结果已保存：客观题答对 ${outcome.objectiveScore}，有 ${incorrect} 道需要复盘。你可以告诉我想先复盘哪一题，我会结合本次测试记录继续引导。`
+        : `课后小测结果已保存：客观题答对 ${outcome.objectiveScore}。我们可以继续做本节归纳，或开始下一节学习。`,
+    })
+    scrollToBottom(true)
+  } catch {
+    activeCoachSurface.value = 'dialogue'
+    ElMessage.warning('测试已提交；返回对话后可重新打开测试中心查看结果。')
+  }
+}
 
 function readRoundRefId(value: string) {
   const match = /:[1-9]\d*$/.exec(value)

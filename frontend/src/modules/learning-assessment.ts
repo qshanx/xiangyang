@@ -28,6 +28,7 @@ export type LearningAssessment = Readonly<{
   lessonRef: string
   knowledgePointRef: string
   questions: ReadonlyArray<LearningAssessmentQuestion>
+  answers?: ReadonlyArray<Readonly<{ questionRef: string; answer: string }>>
   outcome?: LearningAssessmentOutcome
 }>
 
@@ -39,6 +40,7 @@ export function decodeLearningAssessment(value: unknown): LearningAssessment {
   if (!text(row.assessmentRef) || !kind(row.kind) || !state(row.state) || !reference(row.lessonRef, 'lesson')
     || !reference(row.knowledgePointRef, 'knowledge-point') || !Array.isArray(row.questions)) throw new Error('learning_assessment_invalid')
   const outcome = row.outcome === undefined ? undefined : decodeOutcome(row.outcome)
+  const answers = row.answers === undefined ? undefined : decodeAnswers(row.answers)
   return Object.freeze({
     assessmentRef: row.assessmentRef,
     kind: row.kind,
@@ -46,8 +48,21 @@ export function decodeLearningAssessment(value: unknown): LearningAssessment {
     lessonRef: row.lessonRef,
     knowledgePointRef: row.knowledgePointRef,
     questions: Object.freeze(row.questions.map(decodeQuestion)),
+    ...(answers ? { answers } : {}),
     ...(outcome ? { outcome } : {}),
   })
+}
+
+function decodeAnswers(value: unknown) {
+  if (!Array.isArray(value)) throw new Error('learning_assessment_answers_invalid')
+  const refs = new Set<string>()
+  return Object.freeze(value.map(item => {
+    if (!record(item) || !reference(item.questionRef, 'question') || !text(item.answer) || refs.has(item.questionRef)) {
+      throw new Error('learning_assessment_answer_invalid')
+    }
+    refs.add(item.questionRef)
+    return Object.freeze({ questionRef: item.questionRef, answer: item.answer })
+  }))
 }
 
 export function numericReference(value: string | undefined, prefix: string): number | undefined {

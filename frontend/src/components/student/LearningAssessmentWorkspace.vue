@@ -40,8 +40,8 @@
               <span>{{ option.label }}</span><span>{{ option.content }}</span>
             </button>
           </div>
-          <input v-else-if="question.type === 'fill_blank'" v-model="answers[index]" class="answer-input" :disabled="assessment.state === 'completed'" placeholder="请输入答案" />
-          <textarea v-else v-model="answers[index]" class="answer-textarea" :disabled="assessment.state === 'completed'" maxlength="20000" placeholder="写出公式、推导或计算过程" />
+          <input v-else-if="question.type === 'fill_blank'" v-model="answers[index]" class="answer-input" :disabled="assessment.state === 'completed'" placeholder="请输入答案" @blur="saveDraft" />
+          <textarea v-else v-model="answers[index]" class="answer-textarea" :disabled="assessment.state === 'completed'" maxlength="20000" placeholder="写出公式、推导或计算过程" @blur="saveDraft" />
 
           <section v-if="resultFor(question.questionRef)" class="review-card" :class="resultFor(question.questionRef)?.status">
             <strong>{{ reviewTitle(resultFor(question.questionRef)?.status) }}</strong>
@@ -80,7 +80,7 @@ const props = defineProps<{
   learningRoundRef?: string
   assessmentRef?: string
 }>()
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; completed: [assessmentRef: string] }>()
 
 const state = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 const assessment = ref<LearningAssessment>()
@@ -98,13 +98,14 @@ function typeLabel(type: LearningAssessmentQuestionType) { return ({ choice: '�
 function choiceSelected(index: number, label: string) { return assessment.value?.questions[index]?.type === 'multiple_choice' ? answerFor(index).split(',').includes(label) : answerFor(index) === label }
 function toggleChoice(index: number, type: LearningAssessmentQuestionType, label: string) {
   if (assessment.value?.state === 'completed') return
-  if (type !== 'multiple_choice') { answers.value[index] = label; answers.value = [...answers.value]; return }
+  if (type !== 'multiple_choice') { answers.value[index] = label; answers.value = [...answers.value]; void saveDraft(); return }
   const selected = answerFor(index).split(',').filter(Boolean)
   const current = selected.indexOf(label)
   if (current >= 0) selected.splice(current, 1)
   else selected.push(label)
   answers.value[index] = selected.join(',')
   answers.value = [...answers.value]
+  void saveDraft()
 }
 function scrollToQuestion(index: number) { document.getElementById(`assessment-question-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 function resultFor(questionRef: string) { return assessment.value?.outcome?.items.find(item => item.questionRef === questionRef) }
@@ -115,11 +116,26 @@ async function start() {
   try {
     const next = props.assessmentRef ? await learningAssessmentApi.read(props.assessmentRef) : props.kind === 'pre_class' ? await createPreClass() : await createPostClass()
     assessment.value = next
-    answers.value = next.questions.map(() => '')
+    hydrateAnswers(next)
     state.value = 'ready'
   } catch (error: any) {
     errorMessage.value = error?.response?.data?.message || error?.message || '题库暂时无法提供本次测试，请稍后重试。'
     state.value = 'failed'
+  }
+}
+function hydrateAnswers(next: LearningAssessment) {
+  const restored = new Map((next.answers || []).map(answer => [answer.questionRef, answer.answer]))
+  answers.value = next.questions.map(question => restored.get(question.questionRef) || '')
+}
+async function saveDraft() {
+  const current = assessment.value
+  if (!current || current.state !== 'in_progress') return
+  const draft = current.questions.map((question, index) => ({ questionRef: question.questionRef, answer: answerFor(index).trim() })).filter(answer => answer.answer)
+  try {
+    const saved = await learningAssessmentApi.saveDraft(current.assessmentRef, draft)
+    if (assessment.value?.assessmentRef === current.assessmentRef && assessment.value.state === 'in_progress') assessment.value = saved
+  } catch {
+    // The answer remains on screen; submission retries against the same persisted assessment.
   }
 }
 async function createPreClass() {
@@ -140,6 +156,7 @@ async function submit() {
   try {
     const result = await learningAssessmentApi.submit(current.assessmentRef, current.questions.map((question, index) => ({ questionRef: question.questionRef, answer: answerFor(index) })))
     assessment.value = Object.freeze({ ...current, state: 'completed', outcome: result })
+    emit('completed', current.assessmentRef)
   } catch (error: any) {
     submissionError.value = error?.response?.data?.message || error?.message || '提交失败，请重试。'
   } finally { submitting.value = false }
