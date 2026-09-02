@@ -25,6 +25,20 @@ test('embedTexts sends text_type and restores API text_index order', async () =>
   assert.equal(requests[0].parameters.dimension, 2)
 })
 
+test('interactive query embedding uses one short attempt', async () => {
+  const timeouts: number[] = []
+  const fetcher = async (_url: string, options: any) => {
+    timeouts.push(options.timeout)
+    throw new Error('provider unavailable')
+  }
+  const service = new EmbeddingService({} as any, fetcher as any, {
+    provider: 'dashscope', apiKey: 'test-key-123', model: 'text-embedding-v4', dimension: 2, batchSize: 10, maxRetries: 2,
+  })
+
+  await assert.rejects(() => service.embedText('勾股定理', 'query'), /provider unavailable/)
+  assert.deepEqual(timeouts, [8000])
+})
+
 test('embedTexts uses local Ollama without an API key and keeps vector order', async () => {
   const requests: Array<{ url: string; body: any; headers: Record<string, string> }> = []
   const fetcher = async (url: string, options: any) => {

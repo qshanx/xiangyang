@@ -1592,6 +1592,12 @@ async function sendMessage(skipUserPush?: boolean) {
   }
   responseDeadline = setTimeout(() => {
     streamTimedOut = true
+    delete assistantMessage.streaming
+    assistantMessage.content = '回答请求已超时，请重新提问。'
+    if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) {
+      isLoading.value = false
+      scrollToBottom(false)
+    }
     goalSuggestionResource.abort()
     void reader?.cancel().catch(() => undefined)
   }, 75000)
@@ -1670,12 +1676,7 @@ async function sendMessage(skipUserPush?: boolean) {
     assistantMessage.content = fullContent
     delete assistantMessage.streaming
   } catch (err) {
-    if (streamTimedOut) {
-      delete assistantMessage.streaming
-      assistantMessage.content = '回答请求已超时，请重新提问。'
-      if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) isLoading.value = false
-      return
-    }
+    if (streamTimedOut) return
     if (!isActiveOperation()) return
     if (operation.signal.aborted) {
       delete assistantMessage.streaming
