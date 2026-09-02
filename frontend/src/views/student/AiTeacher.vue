@@ -60,6 +60,14 @@
 
       <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
 
+      <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && !hasLearningRoundContext" class="coach-context-entry" aria-label="结构化学习入口">
+        <div>
+          <strong>要做可保存的互动练习？</strong>
+          <p>先选择课程、课时和知识点；老师会据此从题库出题，并在完成学习后开启课后小测。</p>
+        </div>
+        <button type="button" class="round-button primary" @click="router.push({ name: 'StudentLearningCourses' })">选择课程和知识点</button>
+      </section>
+
       <nav v-if="isLearningRoundReleased && hasLearningRoundContext" class="coach-surface-tabs" aria-label="学习方式">
         <button type="button" :class="{ active: activeCoachSurface === 'dialogue' }" @click="activeCoachSurface = 'dialogue'">对话学习</button>
         <button type="button" :class="{ active: activeCoachSurface === 'assessment' }" @click="activeCoachSurface = 'assessment'">测试中心</button>
@@ -1795,6 +1803,9 @@ onUnmounted(() => {
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
 .ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
+.coach-context-entry { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 12px 20px 0; border: 1px solid #d8e9ca; border-radius: 13px; padding: 13px 16px; background: #f8fcf4; color: #617b5b; }
+.coach-context-entry strong { color: #355d29; }
+.coach-context-entry p { margin: 5px 0 0; font-size: 13px; line-height: 1.5; }
 .coach-surface-tabs { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid #e6f0dd; background: #fff; }
 .coach-surface-tabs button { border: 1px solid #d7e7c8; border-radius: 9px; padding: 7px 13px; background: #fff; color: #66805f; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
 .coach-surface-tabs button.active { border-color: #7eb842; background: #eff8e4; color: #477a20; }
@@ -2013,6 +2024,7 @@ onUnmounted(() => {
   .task-learning-banner, .learning-round-panel { padding-right: 16px; padding-left: 16px; }
   .chat-main { min-height: 0; overflow: hidden; }
   .messages-area { min-height: 0; padding: 22px 16px 28px; overflow-y: auto; }
+  .coach-context-entry { align-items: stretch; flex-direction: column; margin: 10px 14px 0; }
   .message-row { width: 100%; }
   .input-row { padding: 0 16px 14px; }
   .learning-round-copy { align-items: flex-start; }

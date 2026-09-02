@@ -5,6 +5,19 @@ import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAct
 import { isExplicitLearningRoundSurface } from '../src/config/learning-round-release.ts'
 import { parseStudentAiEntryMode } from '../src/config/student-ai-entry-mode.ts'
 
+test('国内生产构建显式启用 AI 教练学习轮次入口', () => {
+  const target = readFileSync(new URL('../../deploy/targets/domestic-production.env', import.meta.url), 'utf8')
+  const deploy = readFileSync(new URL('../../deploy/scripts/deploy-domestic.sh', import.meta.url), 'utf8')
+  assert.match(target, /^VITE_AI_LEARNING_ROUND_SURFACE=true$/m)
+  assert.match(deploy, /VITE_AI_LEARNING_ROUND_SURFACE="\$\{VITE_AI_LEARNING_ROUND_SURFACE:-false\}" npm run build/)
+})
+
+test('无学习轮次上下文时，AI 教练明确引导学生先选择课程和知识点', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /选择课程和知识点/)
+  assert.match(teacher, /name: 'StudentLearningCourses'/)
+})
+
 const target = {
   contract: 'goal-contract.v1', kind: 'knowledge_point', source: 'self_lesson', lessonRef: 'lesson:21', courseRef: 'course:3',
   lessonTitle: '分数的意义', knowledgePointRef: 'knowledge-point:7', knowledgePointTitle: '分数表示的意义',

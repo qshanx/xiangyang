@@ -92,7 +92,7 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 (
   cd "$release_dir/frontend"
   npm ci
-  npm run build
+  VITE_AI_LEARNING_ROUND_SURFACE="${VITE_AI_LEARNING_ROUND_SURFACE:-false}" npm run build
 )
 
 backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
