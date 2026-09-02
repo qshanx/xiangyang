@@ -71,3 +71,23 @@ test('proxyFetch can expose response chunks before a streaming response ends', a
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
   }
 })
+
+test('proxyFetch keeps the timeout active while reading a non-streaming body', async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.write('{"answer":')
+    // Deliberately leave the response body unfinished after headers are sent.
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    await assert.rejects(
+      proxyFetch(`http://127.0.0.1:${address.port}/stalled`, { timeout: 30 }),
+      error => error instanceof Error && error.name === 'AbortError',
+    )
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+  }
+})

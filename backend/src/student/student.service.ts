@@ -529,7 +529,7 @@ export class StudentService {
               : 'AI老师'
             const llmStartTime = Date.now()
             try {
-              const answerOptions = { instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined, instructionNames: instructionNames.length > 0 ? instructionNames : undefined, instructionPromptSource, subject: subjectInfo, teacherName: modelLabel, studentName, historyMessages: historyMessages.length > 0 ? historyMessages : undefined }
+              const answerOptions = { instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined, instructionNames: instructionNames.length > 0 ? instructionNames : undefined, instructionPromptSource, subject: subjectInfo, teacherName: modelLabel, studentName, historyMessages: historyMessages.length > 0 ? historyMessages : undefined, compactPrompt: true }
               const result = await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, answerOptions)
               answer = result.content
               llmCalled = true
@@ -890,7 +890,7 @@ export class StudentService {
     const recentMessages = await this.prisma.chatMessage.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: 12,
+      take: 8,
     })
 
     // Reverse to chronological order
@@ -933,20 +933,26 @@ if (content && content.length > 0) {
       }
     }
 
-    // Total history context cap: 6000 chars
+    // Keep the most recent turns when trimming context.  The previous oldest-first
+    // cap could discard the user's latest question while still sending stale history.
+    // A smaller recent window also cuts DeepSeek prompt-prefill latency.
+    const maxHistoryChars = 4000
     let totalChars = 0
-    const capped: Array<{ role: 'user' | 'assistant'; content: string }> = []
-    for (const h of historyMessages) {
-      if (totalChars + h.content.length > 6000) {
-        const remaining = 6000 - totalChars
+    const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string }> = []
+    for (let index = historyMessages.length - 1; index >= 0; index--) {
+      const h = historyMessages[index]
+      if (totalChars + h.content.length > maxHistoryChars) {
+        const remaining = maxHistoryChars - totalChars
         if (remaining > 100) {
-          capped.push({ role: h.role, content: h.content.substring(0, remaining) })
+          cappedNewestFirst.push({ role: h.role, content: h.content.substring(0, remaining) })
+          totalChars += remaining
         }
         break
       }
-      capped.push(h)
+      cappedNewestFirst.push(h)
       totalChars += h.content.length
     }
+    const capped = cappedNewestFirst.reverse()
 
     // Log
     const lastRoles = capped.slice(-6).map(m => m.role)
@@ -2096,6 +2102,7 @@ if (content && content.length > 0) {
       instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
       subject: subjectInfo,
       studentName,
+      compactPrompt: true,
     }
 
     let fullAnswer = ''

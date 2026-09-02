@@ -1568,7 +1568,11 @@ async function sendMessage(skipUserPush?: boolean) {
   scrollToBottom(true)
   isLoading.value = true
 
-  const assistantMessage: Record<string, unknown> = { role: 'assistant', content: '', streaming: true }
+  const assistantMessage: Record<string, unknown> = {
+    role: 'assistant',
+    content: '正在检索教材并生成回答…',
+    streaming: true,
+  }
   sendingMessages.push(assistantMessage)
   scrollToBottom(true)
   const operation = goalSuggestionResource.begin()
@@ -1581,16 +1585,16 @@ async function sendMessage(skipUserPush?: boolean) {
   // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let streamTimedOut = false
-  let sseTimeout: ReturnType<typeof setTimeout> | undefined
-  const armSseTimeout = () => {
-    if (sseTimeout) clearTimeout(sseTimeout)
-    sseTimeout = setTimeout(() => {
-      streamTimedOut = true
-      goalSuggestionResource.abort()
-      void reader?.cancel().catch(() => undefined)
-    }, 60000)
+  let responseDeadline: ReturnType<typeof setTimeout> | undefined
+  const clearResponseDeadline = () => {
+    if (responseDeadline) clearTimeout(responseDeadline)
+    responseDeadline = undefined
   }
-  armSseTimeout()
+  responseDeadline = setTimeout(() => {
+    streamTimedOut = true
+    goalSuggestionResource.abort()
+    void reader?.cancel().catch(() => undefined)
+  }, 75000)
 
   try {
     const token = localStorage.getItem('xy-token');
@@ -1616,7 +1620,6 @@ async function sendMessage(skipUserPush?: boolean) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      armSseTimeout()
       if (!isCurrentOperation()) return
       buffer += decoder.decode(value, { stream: true });
         const parts = buffer.split('\n\n');
@@ -1679,15 +1682,17 @@ async function sendMessage(skipUserPush?: boolean) {
       assistantMessage.content = '回答请求已取消。'
       return
     }
+    clearResponseDeadline()
     console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
     delete assistantMessage.streaming
+    assistantMessage.content = '流式响应较慢，正在切换备用方式…'
 
     try {
       const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', {
         content,
         attachments,
         kbIds: sendingKbIds,
-      }, { signal: operation.signal })
+      }, { signal: operation.signal, timeout: 60000 })
       if (!isCurrentOperation()) return
       const msg = (res as any).data || {};
       assistantMessage.content = msg.content || ''
@@ -1713,7 +1718,7 @@ async function sendMessage(skipUserPush?: boolean) {
       scrollToBottom(false);
     }
   } finally {
-    if (sseTimeout) clearTimeout(sseTimeout)
+    clearResponseDeadline()
     if (isActiveOperation()) isLoading.value = false
   }
 }
