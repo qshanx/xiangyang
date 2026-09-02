@@ -5,6 +5,8 @@ import { test } from 'node:test'
 const source = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
 
 test('student AI stream has a hard response deadline and always clears the pending placeholder', () => {
+  assert.match(source, /import \{[^}]*reactive[^}]*\} from 'vue'/)
+  assert.match(source, /const assistantMessage = reactive<Record<string, unknown>>\(\{/)
   assert.match(source, /content: '正在检索教材并生成回答…'/)
   assert.match(source, /responseDeadline = setTimeout\([\s\S]*}, 75000\)/)
   assert.match(source, /responseDeadline = setTimeout\([\s\S]*assistantMessage\.content = '回答请求已超时，请重新提问。'[\s\S]*isLoading\.value = false/)

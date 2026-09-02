@@ -380,7 +380,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
@@ -1568,11 +1568,11 @@ async function sendMessage(skipUserPush?: boolean) {
   scrollToBottom(true)
   isLoading.value = true
 
-  const assistantMessage: Record<string, unknown> = {
+  const assistantMessage = reactive<Record<string, unknown>>({
     role: 'assistant',
     content: '正在检索教材并生成回答…',
     streaming: true,
-  }
+  })
   sendingMessages.push(assistantMessage)
   scrollToBottom(true)
   const operation = goalSuggestionResource.begin()
