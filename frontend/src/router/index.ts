@@ -17,6 +17,24 @@ const routes: RouteRecordRaw[] = [
           component: () => import('@/views/prototype/LearningCoachDemo.vue'),
           meta: { title: 'AI 学习教练原型', isPublic: true },
         },
+        {
+          path: '/prototype/ai-question-bank-conversation',
+          name: 'AiQuestionBankConversationPrototype',
+          component: () => import('@/views/prototype/AiQuestionBankConversationDemo.vue'),
+          meta: { title: 'AI 自动出题对话原型', isPublic: true },
+        },
+        {
+          path: '/prototype/knowledge-learning-entry',
+          name: 'KnowledgeLearningEntryPrototype',
+          component: () => import('@/views/prototype/KnowledgeLearningEntryDemo.vue'),
+          meta: { title: '知识学习入口原型', isPublic: true },
+        },
+        {
+          path: '/prototype/ai-question-bank-assessment',
+          name: 'AiAssessmentPrototype',
+          component: () => import('@/views/prototype/AiAssessmentDemo.vue'),
+          meta: { title: 'AI 课后小测原型', isPublic: true },
+        },
       ]
     : []),
   // ═══════════════ 官网 ═══════════════

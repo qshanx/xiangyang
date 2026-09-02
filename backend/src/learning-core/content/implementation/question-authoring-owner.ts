@@ -2,12 +2,13 @@ import { LearningCoreError } from '../../public/v1/errors'
 import type { QuestionReviewOwner } from './question-review-owner'
 import type { QuestionAuthoringScopeGuard, QuestionContentAuthoringScopeCommand, QuestionPlacementScopeCommand } from './question-authoring-scope'
 import { validateContentScope, validatePlacementScope } from './question-authoring-scope'
+import { isWrittenResponseContent } from './written-response-content'
 
 /** Restricted management capability. It is intentionally not part of content/public/v1. */
 export const QUESTION_AUTHORING_OWNER = Symbol('QUESTION_AUTHORING_OWNER')
 
 export type QuestionDraftInput = {
-  type: 'choice' | 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank'
+  type: 'choice' | 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'written_response'
   title: string
   content: Record<string, unknown>
   analysis?: string
@@ -313,9 +314,10 @@ function validateDraft(value: unknown): QuestionDraftInput {
   const draft = value as Record<string, unknown>
   const allowed = ['type', 'title', 'content', 'analysis', 'correctAnswer', 'difficulty', 'sourceLabel']
   if (Object.keys(draft).some(key => !allowed.includes(key))
-    || !['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(String(draft.type))
+    || !['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'written_response'].includes(String(draft.type))
     || !bounded(draft.title, 20_000)
     || !plainObject(draft.content)
+    || (draft.type === 'written_response' && !isWrittenResponseContent(draft.content))
     || (draft.analysis !== undefined && !bounded(draft.analysis, 20_000))
     || !bounded(draft.correctAnswer, 20_000)
     || ![1, 2, 3].includes(draft.difficulty as number)

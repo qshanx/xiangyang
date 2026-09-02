@@ -2614,12 +2614,66 @@ model LearningRound {
   commandReceipts     LearningRoundCommandReceipt[]
   streamJournal       LearningRoundStreamJournal[]
   streamAttempts      LearningRoundStreamAttempt[]
+  assessments         LearningAssessment[]
 
   @@unique([learnerId, taskRef], map: "learning_rounds_learner_id_task_ref_key")
   @@index([learnerId, wrongQuestionRef], map: "learning_rounds_learner_id_wrong_question_ref_idx")
   @@index([learnerId, source, lessonId, knowledgePointId])
   @@index([learnerId, state])
   @@map("learning_rounds")
+}
+
+/// One server-owned pre-class or post-class assessment. It is deliberately
+/// separate from LearningRound: a pre-class assessment can diagnose a past
+/// lesson before a new learning round exists, while a post-class assessment
+/// may return to the round that initiated it.
+model LearningAssessment {
+  id               Int      @id @default(autoincrement())
+  assessmentRef    String   @unique @map("assessment_ref") @db.VarChar(100)
+  learnerId        Int      @map("learner_id")
+  learningRoundId  Int?     @map("learning_round_id")
+  lessonId         Int      @map("lesson_id")
+  courseId         Int      @map("course_id")
+  knowledgePointId Int?     @map("knowledge_point_id")
+  kind             String   @db.VarChar(20) // pre_class / post_class
+  state            String   @db.VarChar(20) // created / in_progress / checking / completed
+  businessKey      String   @map("business_key") @db.VarChar(160)
+  selectionRef     String?  @map("selection_ref") @db.VarChar(100)
+  questionSnapshot Json     @map("question_snapshot")
+  answerSnapshot   Json?    @map("answer_snapshot")
+  outcomeSnapshot  Json?    @map("outcome_snapshot")
+  evidenceRef      String?  @map("evidence_ref") @db.VarChar(100)
+  stateVersion     Int      @default(1) @map("state_version")
+  startedAt        DateTime? @map("started_at")
+  completedAt      DateTime? @map("completed_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  learningRound    LearningRound? @relation(fields: [learningRoundId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  commandReceipts  LearningAssessmentCommandReceipt[]
+
+  @@unique([learnerId, businessKey], map: "learning_assessments_learner_id_business_key_key")
+  @@index([learnerId, state, updatedAt], map: "learning_assessments_learner_id_state_updated_at_idx")
+  @@index([learningRoundId, kind], map: "learning_assessments_learning_round_id_kind_idx")
+  @@index([learnerId, lessonId, kind, completedAt], map: "learning_assessments_learner_lesson_kind_completed_at_idx")
+  @@map("learning_assessments")
+}
+
+/// Durable idempotency receipts for assessment creation and answer submission.
+/// The immutable receipt snapshot lets retrying either UI recover the same
+/// server result without creating another score record.
+model LearningAssessmentCommandReceipt {
+  id                 Int      @id @default(autoincrement())
+  learnerId          Int      @map("learner_id")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String   @map("command_fingerprint") @db.Char(64)
+  assessmentId       Int      @map("assessment_id")
+  resultSnapshot     Json     @map("result_snapshot")
+  createdAt          DateTime @default(now()) @map("created_at")
+  assessment         LearningAssessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([learnerId, idempotencyKey], map: "learning_assessment_receipts_learner_idempotency_key")
+  @@index([assessmentId], map: "learning_assessment_command_receipts_assessment_id_idx")
+  @@map("learning_assessment_command_receipts")
 }
 
 /// Private safe replay journal for the round-aware V1 SSE adapter. It never stores prompts or model metadata.

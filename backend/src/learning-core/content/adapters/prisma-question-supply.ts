@@ -17,6 +17,8 @@ import type {
 } from '../public/v1/question-supply.interface'
 import type { FixPaperQuestionSelectionRequest, FixedPaperQuestionSelection, PaperQuestionSelectionOwner } from '../implementation/paper-question-selection-owner'
 import type { LearningRoundQuestionSelectionOwner } from '../implementation/learning-round-question-selection-owner'
+import type { LearningAssessmentQuestionSelectionOwner } from '../implementation/learning-assessment-question-selection-owner'
+import { isWrittenResponseContent } from '../implementation/written-response-content'
 import type {
   ReviewedWholePaperQuestionMatch,
   ReviewedWholePaperQuestionMatchRequest,
@@ -27,6 +29,7 @@ type QuestionRow = {
   id: number
   type: string
   title: string
+  content: unknown
   correctAnswer: string
   analysis: string | null
   difficulty: number
@@ -68,7 +71,7 @@ type StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1'; items: 
  * decision is the immutable selection boundary; the safe projection never
  * includes the grading snapshot held by the question rows.
  */
-export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, LearningRoundQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner {
+export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, LearningRoundQuestionSelectionOwner, LearningAssessmentQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner {
   constructor(private readonly store: QuestionSupplyStore) {}
 
   async select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult> {
@@ -87,7 +90,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
             type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
           },
           select: {
-            id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+            id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
             origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
             options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
             knowledgePoints: { select: { knowledgePointId: true } },
@@ -133,7 +136,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
         select: {
-          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
           origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
           options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
           knowledgePoints: { select: { knowledgePointId: true } },
@@ -163,6 +166,57 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
     }
   }
 
+  /** Private assessment composition. LearningAssessment persists the returned immutable snapshot. */
+  async selectForLearningAssessment(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLearningAssessment']>[0]) {
+    const ids = this.validateLearningAssessmentSelection(request)
+    try {
+      const candidates = await this.store.question.findMany({
+        where: {
+          reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, knowledgePointId: ids.knowledgePointId,
+          OR: [{ authoringState: null }, { authoringState: 'published_ready' }],
+          contentHash: { not: null }, sourceLabel: { not: null },
+          type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'written_response'] },
+        },
+        select: {
+          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
+          options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
+          knowledgePoints: { select: { knowledgePointId: true } },
+        },
+      })
+      const usable = candidates
+        .filter(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: ids.knowledgePointId }))
+        .sort((left, right) => Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2) || left.id - right.id)
+      const selected = request.kind === 'pre_class'
+        ? usable.filter(item => ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(item.type)).slice(0, 3)
+        : this.postClassAssessmentSelection(usable)
+      const expected = request.kind === 'pre_class' ? 3 : 5
+      if (selected.length !== expected) {
+        throw new LearningCoreError('dependency_unavailable', request.kind === 'pre_class'
+          ? '题库暂不足以生成三题课前小测'
+          : '题库暂不足以生成两道选择、两道填空和一道解答题的课后测')
+      }
+      const fingerprint = this.hash({
+        learnerRef: request.learnerRef, lessonRef: request.lessonRef, knowledgePointRef: request.knowledgePointRef,
+        kind: request.kind, selectionBusinessKey: request.selectionBusinessKey,
+        questions: selected.map(item => [item.id, item.reviewVersion, item.contentHash]),
+      })
+      return {
+        selectionRef: `learning-assessment-selection:${fingerprint.slice(0, 40)}`,
+        items: selected.map(item => this.presentation(item)),
+        gradingSnapshot: selected.map(item => item.type === 'written_response'
+          ? {
+              questionRef: `question:${item.id}`, kind: 'written_response' as const, correctAnswer: item.correctAnswer,
+              scoringRubric: [...(item.content as { scoringRubric: Array<{ criterion: string; points: number }> }).scoringRubric],
+            }
+          : { questionRef: `question:${item.id}`, kind: 'objective' as const, correctAnswer: item.correctAnswer }),
+      }
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', '课前课后测题目供给暂时不可用')
+    }
+  }
+
   async suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]> {
     const ids = this.validatePaperSuggestion(request)
     try {
@@ -174,7 +228,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
         select: {
-          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
           origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
           options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
           knowledgePoints: { select: { knowledgePointId: true } },
@@ -215,7 +269,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
         select: {
-          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
           origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
           options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
           knowledgePoints: { select: { knowledgePointId: true } },
@@ -254,7 +308,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] },
         },
         select: {
-          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
+          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true,
           origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
           options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
           knowledgePoints: { select: { knowledgePointId: true } },
@@ -284,7 +338,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           const stored = this.readStored(existing, fingerprint)
           return { selectionRef: stored.selectionRef, items: stored.items }
         }
-        const questions = await tx.question.findMany({ where: { reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, contentHash: { not: null }, sourceLabel: { not: null }, type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] }, OR: [{ authoringState: null }, { authoringState: 'published_ready' }] }, select: { id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true, options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } } } })
+        const questions = await tx.question.findMany({ where: { reviewStatus: 'approved', status: 1, chapterId: ids.lessonId, contentHash: { not: null }, sourceLabel: { not: null }, type: { in: ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'] }, OR: [{ authoringState: null }, { authoringState: 'published_ready' }] }, select: { id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true, sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true, options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } } } })
         const items = request.choices.map(choice => {
           const question = questions.find(item => this.isUsable(item, { chapterId: ids.lessonId, knowledgePointId: item.knowledgePointId }) && this.normalize(item.title) === this.normalize(choice.recognizedText) && `paper-question-suggestion:${this.hash({ lessonRef: request.lessonRef, candidateRef: choice.candidateRef, questionId: item.id, reviewVersion: item.reviewVersion, contentHash: item.contentHash }).slice(0, 40)}` === choice.suggestionRef)
           if (!question) throw new LearningCoreError('invalid_state', '试卷题目建议已失效')
@@ -328,7 +382,7 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
           return { questionRef: `question:${receipt.questionId}`, reviewStatus: receipt.toStatus as QuestionReviewOutcome['reviewStatus'], reviewVersion: receipt.reviewVersion, contentHash: receipt.contentHash }
         }
         const current = await tx.question.findUnique({ where: { id: questionId }, select: {
-          id: true, type: true, title: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true,
+          id: true, type: true, title: true, content: true, correctAnswer: true, analysis: true, difficulty: true, chapterId: true, knowledgePointId: true, origin: true,
           sourceLabel: true, reviewStatus: true, reviewVersion: true, contentHash: true, authoringState: true, status: true,
           options: { select: { label: true, content: true, isCorrect: true }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }, knowledgePoints: { select: { knowledgePointId: true } },
         } })
@@ -369,6 +423,16 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
       || ![1, 2, 3].includes(request.targetDifficulty) || !Number.isSafeInteger(request.count) || request.count < 1 || request.count > 8
       || !['targeted_practice', 'paper_assessment'].includes(request.purpose) || !this.bounded(request.selectionBusinessKey, 160) || !Array.isArray(excluded) || excluded.some(ref => readCanonicalNumericLearningRef(ref, 'question') === null)) throw new LearningCoreError('invalid_command', '题目选择请求格式错误')
     return { learnerId, chapterId, knowledgePointId }
+  }
+  private validateLearningAssessmentSelection(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLearningAssessment']>[0]) {
+    const learnerId = readCanonicalNumericLearningRef(request?.learnerRef, 'student')
+    const lessonId = readCanonicalNumericLearningRef(request?.lessonRef, 'lesson')
+    const knowledgePointId = readCanonicalNumericLearningRef(request?.knowledgePointRef, 'knowledge-point')
+    if (learnerId === null || lessonId === null || knowledgePointId === null
+      || !['pre_class', 'post_class'].includes(request?.kind || '') || !this.bounded(request?.selectionBusinessKey, 160)) {
+      throw new LearningCoreError('invalid_command', '课前课后测题目选择请求格式错误')
+    }
+    return { learnerId, lessonId, knowledgePointId }
   }
 
   private validatePaperSuggestion(request: PaperQuestionSuggestionRequest) {
@@ -417,11 +481,17 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
       && isCompleteReviewedQuestionContent(question) && Boolean(question.contentHash)
       && question.contentHash === this.contentHash(question)
   }
+  private postClassAssessmentSelection(candidates: QuestionRow[]) {
+    const choices = candidates.filter(item => ['choice', 'single_choice', 'multiple_choice', 'true_false'].includes(item.type)).slice(0, 2)
+    const blanks = candidates.filter(item => item.type === 'fill_blank').slice(0, 2)
+    const written = candidates.filter(item => item.type === 'written_response' && isWrittenResponseContent(item.content)).slice(0, 1)
+    return [...choices, ...blanks, ...written]
+  }
 
   private presentation(question: QuestionRow): ReviewedQuestionPresentation {
     return { questionRef: `question:${question.id}`, snapshotRef: `question-snapshot:${question.id}:${question.reviewVersion}`, snapshotHash: question.contentHash!, chapterRef: `chapter:${question.chapterId}`, primaryKnowledgePointRef: `knowledge-point:${question.knowledgePointId}`, sourceLabel: question.sourceLabel!, type: question.type, difficulty: question.difficulty as 1 | 2 | 3, stem: question.title, options: question.options.map(option => ({ label: option.label, content: option.content })) }
   }
-  private contentHash(question: Pick<QuestionRow, 'type' | 'title' | 'correctAnswer' | 'analysis' | 'difficulty' | 'chapterId' | 'knowledgePointId' | 'origin' | 'sourceLabel' | 'options'>) { return canonicalReviewedQuestionContentHash(question) }
+  private contentHash(question: Pick<QuestionRow, 'type' | 'title' | 'content' | 'correctAnswer' | 'analysis' | 'difficulty' | 'chapterId' | 'knowledgePointId' | 'origin' | 'sourceLabel' | 'options'>) { return canonicalReviewedQuestionContentHash(question) }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
   private bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
   private normalize(value: string) { return value.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('zh-CN') }

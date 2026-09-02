@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "question-bank-draft.v1",
+  "status": "draft_only",
+  "title": "八年级数学·提公因式法·评测种子题库 V1",
+  "scope": {
+    "grade": "八年级",
+    "subject": "数学",
+    "textbook": "鲁教版五四制",
+    "lessonTitle": "因式分解",
+    "knowledgePointTitle": "提公因式法",
+    "mappingRequired": ["courseId", "lessonId", "knowledgePointId", "bindingRef", "documentVersionRef", "chunkRefs"]
+  },
+  "provenance": {
+    "origin": "ai_generated_draft",
+    "label": "AI 生成草稿·待教材片段核对",
+    "documentId": 467,
+    "textbookAnchor": "提公因式法",
+    "pages": [5, 7],
+    "rule": "目录与页码锚点已确认；题干、答案和解析仍须由绑定后的教材分块复核，完成前不得发布为正式题。"
+  },
+  "questions": [
+    {
+      "draftKey": "pre-01-common-factor",
+      "recommendedUse": ["pre_class"],
+      "type": "choice",
+      "title": "多项式 3x+3y 的各项公因式是（  ）。",
+      "options": [{ "label": "A", "content": "3" }, { "label": "B", "content": "x" }, { "label": "C", "content": "y" }, { "label": "D", "content": "x+y" }],
+      "correctAnswer": "A",
+      "analysis": "3x 和 3y 都含有因数 3，而 x、y、x+y 不是两项共同含有的因数。",
+      "difficulty": 1,
+      "errorCategory": "概念",
+      "remedy": "分别写出每一项的系数和字母因子，取所有项都含有的部分。"
+    },
+    {
+      "draftKey": "pre-02-basic-factor",
+      "recommendedUse": ["pre_class"],
+      "type": "choice",
+      "title": "把 5a-10ab 分解因式，正确的是（  ）。",
+      "options": [{ "label": "A", "content": "5(a-2b)" }, { "label": "B", "content": "5a(1-2b)" }, { "label": "C", "content": "5a(1-2ab)" }, { "label": "D", "content": "a(5-10b)" }],
+      "correctAnswer": "B",
+      "analysis": "两项的最大公因式为 5a，提出后括号内分别是 1 和 -2b。D 虽然等价但没有提出最大公因式。",
+      "difficulty": 1,
+      "errorCategory": "方法",
+      "remedy": "提出公因式后逐项相除检查，尽量提出最大公因式。"
+    },
+    {
+      "draftKey": "pre-03-factor-fill",
+      "recommendedUse": ["pre_class"],
+      "type": "fill_blank",
+      "title": "x²y+xy²=____。",
+      "options": [],
+      "correctAnswer": "xy(x+y)",
+      "analysis": "两项共同含有 xy，提出 xy 后分别剩下 x 和 y。",
+      "difficulty": 1,
+      "errorCategory": "计算",
+      "remedy": "字母指数取各项中较小的指数：x¹、y¹，所以公因式为 xy。"
+    },
+    {
+      "draftKey": "post-01-sign",
+      "recommendedUse": ["post_class"],
+      "type": "choice",
+      "title": "把 6x²-9x 分解因式，正确的是（  ）。",
+      "options": [{ "label": "A", "content": "3x(2x-3)" }, { "label": "B", "content": "3(2x-3)" }, { "label": "C", "content": "6x(x-9)" }, { "label": "D", "content": "x(6x-9x)" }],
+      "correctAnswer": "A",
+      "analysis": "最大公因式为 3x。6x²÷3x=2x，-9x÷3x=-3。",
+      "difficulty": 2,
+      "errorCategory": "计算",
+      "remedy": "特别检查负号：负项除以正的公因式后，括号内仍应为负。"
+    },
+    {
+      "draftKey": "post-02-max-common-factor",
+      "recommendedUse": ["post_class"],
+      "type": "choice",
+      "title": "下列因式分解中，提出的公因式为最大公因式的是（  ）。",
+      "options": [{ "label": "A", "content": "8m²n-12mn=2mn(4m-6)" }, { "label": "B", "content": "8m²n-12mn=4mn(2m-3)" }, { "label": "C", "content": "8m²n-12mn=m(8mn-12n)" }, { "label": "D", "content": "8m²n-12mn=n(8m²-12m)" }],
+      "correctAnswer": "B",
+      "analysis": "系数 8 和 12 的最大公因数为 4，字母部分共同含有 m、n，因此最大公因式为 4mn。",
+      "difficulty": 2,
+      "errorCategory": "方法",
+      "remedy": "最大公因式要同时比较系数最大公因数和各字母的最低指数。"
+    },
+    {
+      "draftKey": "post-03-monomial-fill",
+      "recommendedUse": ["post_class"],
+      "type": "fill_blank",
+      "title": "12a³b-8a²b²=____。",
+      "options": [],
+      "correctAnswer": "4a²b(3a-2b)",
+      "analysis": "最大公因式为 4a²b。提出后 12a³b÷4a²b=3a，-8a²b²÷4a²b=-2b。",
+      "difficulty": 2,
+      "errorCategory": "计算",
+      "remedy": "提出后用“公因式 × 括号内对应项”反乘验证。"
+    },
+    {
+      "draftKey": "post-04-negative-factor-fill",
+      "recommendedUse": ["post_class"],
+      "type": "fill_blank",
+      "title": "-4x²+8x=____。",
+      "options": [],
+      "correctAnswer": "-4x(x-2)",
+      "analysis": "提出 -4x 后，-4x²÷(-4x)=x，8x÷(-4x)=-2。",
+      "difficulty": 2,
+      "errorCategory": "计算",
+      "remedy": "若提出负号，括号内每一项的符号都要随之改变。"
+    },
+    {
+      "draftKey": "post-05-written",
+      "recommendedUse": ["post_class"],
+      "type": "written_response",
+      "title": "用提公因式法分解因式：12x²y-18xy²。请写出你确定公因式和完成分解的过程。",
+      "content": {
+        "scoringRubric": [
+          { "criterion": "正确找出最大公因式为 6xy", "points": 2 },
+          { "criterion": "正确写出 12x²y÷6xy=2x", "points": 2 },
+          { "criterion": "正确写出 -18xy²÷6xy=-3y", "points": 2 },
+          { "criterion": "完整写出 12x²y-18xy²=6xy(2x-3y)", "points": 1 }
+        ]
+      },
+      "options": [],
+      "correctAnswer": "12x²y-18xy²=6xy(2x-3y)。因为 12 和 18 的最大公因数是 6，两项都含有 x 和 y。",
+      "analysis": "先取系数最大公因数 6，再取字母最低指数 x、y，得到 6xy；各项分别除以它得到 2x、-3y。",
+      "difficulty": 2,
+      "errorCategory": "表达",
+      "remedy": "按“确定最大公因式—逐项相除—反乘检验”写过程，避免只写最后答案。"
+    }
+  ]
+}

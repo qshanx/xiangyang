@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "textbook-question-generation-queue.v1",
+  "status": "draft_generation_queue",
+  "textbook": "八年级数学·鲁教版五四制（项目内已确认教材目录）",
+  "rule": "每个条目先检索当前教材绑定中的对应片段；只有来源、课时和知识点映射完成后，题目才能审核并进入 published_ready。",
+  "sourceDocuments": [
+    {
+      "documentId": 467,
+      "chapters": [
+        { "title": "第一章 因式分解", "firstConfirmedAnchor": "提公因式法", "pages": [5, 7], "state": "generating" },
+        { "title": "第二章 分式与分式方程", "firstDraftKnowledgePoint": "分式的基本性质与约分", "state": "draft_generated" },
+        { "title": "第三章 数据分析", "state": "queued" },
+        { "title": "第四章 图形的平移与旋转", "firstConfirmedAnchor": "图形的平移", "pages": [92, 94], "state": "queued" },
+        { "title": "第五章 四边形", "firstConfirmedAnchor": "梯形", "pages": [161, 163], "state": "queued" }
+      ]
+    },
+    {
+      "documentId": 483,
+      "chapters": [
+        { "title": "第六章 特殊平行四边形", "firstConfirmedAnchor": "菱形的性质与判定", "pages": [2, 9], "state": "queued" },
+        { "title": "第七章 二次根式", "state": "queued" },
+        { "title": "第八章 一元二次方程", "firstConfirmedAnchor": "一元二次方程的应用", "pages": [73, 80], "state": "queued" },
+        { "title": "第九章 图形的相似", "firstConfirmedAnchor": "利用位似放缩图形", "pages": [123, 130], "state": "queued" }
+      ]
+    }
+  ],
+  "perKnowledgePointTarget": {
+    "preClass": { "count": 3, "types": ["choice", "fill_blank"] },
+    "postClass": { "count": 5, "types": { "choice": 2, "fill_blank": 2, "written_response": 1 } }
+  }
+}

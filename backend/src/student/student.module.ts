@@ -26,6 +26,7 @@ import { StudentCollaborationReminderController } from './student-collaboration-
 import { StudentSelfAccountController } from './student-self-account.controller'
 import { StudentAttentionCenterController } from './student-attention-center.controller'
 import { StudentLearningMaterialCatalogController, StudentLearningSourceAvailabilityController } from './student-learning-material-catalog.controller'
+import { StudentLearningAssessmentController } from './student-learning-assessment.controller'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
 import {
   createPrismaLegacyMasteryStore,
@@ -53,6 +54,7 @@ import {
     StudentAttentionCenterController,
     StudentLearningMaterialCatalogController,
     StudentLearningSourceAvailabilityController,
+    StudentLearningAssessmentController,
   ],
   providers: [
     StudentService,

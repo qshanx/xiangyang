@@ -1,0 +1,62 @@
+import { Body, Controller, Get, Inject, Param, Post, Req } from '@nestjs/common'
+import { ActiveRole } from '../auth/decorators/active-role.decorator'
+import { throwLearningCoreHttpException } from '../common/learning-core-http'
+import { LearningCoreError } from '../learning-core/public/v1'
+import { LearningAssessmentHandler } from '../learning-core/assessment/implementation/learning-assessment-handler'
+
+/** Student-only HTTP edge. It derives all post-class scope from the completed round. */
+@ActiveRole('student')
+@Controller('student')
+export class StudentLearningAssessmentController {
+  constructor(@Inject(LearningAssessmentHandler) private readonly assessments: LearningAssessmentHandler, @Inject('PRISMA') private readonly prisma: any) {}
+
+  @Post('learning-assessments/pre-class')
+  async createPreClass(@Body() body: unknown, @Req() req: any) {
+    try {
+      const input = this.preClass(body)
+      const scope = await this.lessonScope(input.lessonId, input.knowledgePointId)
+      return await this.assessments.create({ learnerRef: this.learner(req), lessonRef: `lesson:${input.lessonId}`, knowledgePointRef: `knowledge-point:${input.knowledgePointId}`, courseRef: `course:${scope.courseId}`, kind: 'pre_class' })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-assessments/post-class')
+  async createPostClass(@Body() body: unknown, @Req() req: any) {
+    try {
+      const roundId = this.positiveField(body, 'learningRoundId')
+      const learnerId = this.learnerId(req)
+      const round = await this.prisma.learningRound.findFirst({ where: { id: roundId, learnerId, state: 'completed' }, select: { lessonId: true, knowledgePointId: true, courseId: true } })
+      if (!round?.lessonId || !round.knowledgePointId || !round.courseId) throw new LearningCoreError('not_found', '已完成的学习轮次不存在')
+      return await this.assessments.create({ learnerRef: `student:${learnerId}`, lessonRef: `lesson:${round.lessonId}`, knowledgePointRef: `knowledge-point:${round.knowledgePointId}`, courseRef: `course:${round.courseId}`, kind: 'post_class', learningRoundRef: `learning-round:${roundId}` })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Get('learning-assessments/:assessmentRef')
+  async read(@Param('assessmentRef') assessmentRef: string, @Req() req: any) {
+    try { return await this.assessments.read({ learnerRef: this.learner(req), assessmentRef }) } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  @Post('learning-assessments/:assessmentRef/submit')
+  async submit(@Param('assessmentRef') assessmentRef: string, @Body() body: unknown, @Req() req: any) {
+    try {
+      if (!plain(body) || Object.keys(body).length !== 1 || !Array.isArray(body.answers)) throw new LearningCoreError('invalid_command', '评测作答格式错误')
+      return await this.assessments.submit({ learnerRef: this.learner(req), assessmentRef, answers: body.answers as Array<{ questionRef: string; answer: string }> })
+    } catch (error) { throwLearningCoreHttpException(error) }
+  }
+
+  private async lessonScope(lessonId: number, knowledgePointId: number) {
+    const point = await this.prisma.knowledgePoint.findFirst({ where: { id: knowledgePointId, chapterId: lessonId }, select: { id: true } })
+    const lesson = await this.prisma.chapter.findUnique({ where: { id: lessonId }, select: { courseId: true } })
+    if (!point || !lesson) throw new LearningCoreError('not_found', '课时或知识点不存在')
+    return lesson
+  }
+  private preClass(value: unknown) {
+    if (!plain(value) || Object.keys(value).length !== 2 || !Number.isSafeInteger(value.lessonId) || !Number.isSafeInteger(value.knowledgePointId)
+      || (value.lessonId as number) < 1 || (value.knowledgePointId as number) < 1) throw new LearningCoreError('invalid_command', '评测请求格式错误')
+    return { lessonId: value.lessonId as number, knowledgePointId: value.knowledgePointId as number }
+  }
+  private positiveField(value: unknown, key: string) { if (!plain(value) || Object.keys(value).length !== 1 || !Number.isSafeInteger(value[key]) || (value[key] as number) < 1) throw new LearningCoreError('invalid_command', '评测请求格式错误'); return value[key] as number }
+  private learner(req: any) { return `student:${this.learnerId(req)}` }
+  private learnerId(req: any) { if (!Number.isSafeInteger(req?.user?.id) || req.user.id < 1) throw new LearningCoreError('unauthenticated', '学生身份无效'); return req.user.id as number }
+}
+
+function plain(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
