@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject } from '@nestjs/common'
+import { randomUUID } from 'crypto'
 import { PrismaClient } from '@prisma/client'
 import { ChunkResult } from './retrieval.service'
 import { proxyFetch } from '../common/proxy-fetch'
@@ -543,14 +544,7 @@ export class LlmService {
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
 
-    // ═══ Phase24-G.1: 输出完整Prompt ═══
-    this.logger.log('===================== FINAL_SYSTEM_PROMPT =====================')
-    this.logger.log(systemPrompt)
-    this.logger.log('===================== FINAL_USER_PROMPT =====================')
-    this.logger.log(question)
-    this.logger.log('===================== FINAL_CONTEXT =====================')
-    this.logger.log(context)
-    this.logger.log('=============================================================')
+    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=full systemChars=${systemPrompt.length} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     // ═══ Phase24-G.2B: FINAL_PROMPT_DEBUG ═══
     const containsOldStrictRule = systemPrompt.includes('只使用参考资料中的内容来回答问题')
@@ -559,7 +553,6 @@ export class LlmService {
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsOldStrictRule=${containsOldStrictRule}`)
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsOldNotFoundRule=${containsOldNotFoundRule}`)
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsBoundInstruction=${containsBoundInstruction}`)
-    this.logger.log(`[FINAL_PROMPT_DEBUG] finalSystemPrompt前3000字: ${systemPrompt.substring(0, 3000)}`)
 
     // ═══ Phase24-G.3: 构建完整 messages 数组（system + history + user）═══
     const llmMessages = this.buildLlmMessages(systemPrompt, question, options?.historyMessages)
@@ -742,12 +735,12 @@ export class LlmService {
     return null
   }
 
-  private buildContext(chunks: ChunkResult[]): string {
+  private buildContext(chunks: ChunkResult[], maxChars = this.MAX_CHARS): string {
     let totalChars = 0
     const parts: string[] = []
     const docNames = new Set<string>()
     for (const chunk of chunks) {
-      const needChars = this.MAX_CHARS - totalChars
+      const needChars = maxChars - totalChars
       if (needChars <= 0) break
       const content = chunk.content.length > needChars ? chunk.content.substring(0, needChars) : chunk.content
       const location = [
@@ -1061,6 +1054,8 @@ ${context}`)
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const messages = this.buildLlmMessages(systemPrompt, question, historyMessages)
+    const requestId = randomUUID()
+    const requestStartedAt = Date.now()
 
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
@@ -1070,25 +1065,23 @@ ${context}`)
       temperature: 0.3,
       topP: 1,
     })
+    const firstContentTimeoutMs = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS)
+      || Math.min(request.timeout || 15000, 20000)
 
     if (model.apiEndpoint) {
       request.url = model.apiEndpoint
     }
 
-    // 使用原生 fetch 做流式（proxyFetch 不支持流式读取）
-    const controller = new AbortController()
-    const fetchTimeout = setTimeout(() => controller.abort(), 60000)
-    let res: Response
-    try {
-      res = await fetch(request.url, {
-        signal: controller.signal,
-        method: request.method,
-        headers: request.headers,
-        body: request.body ? JSON.stringify(request.body) : undefined,
-      })
-    } finally {
-      clearTimeout(fetchTimeout)
-    }
+    // 流式请求也必须走 proxyFetch；生产环境的模型连通性与非流式请求均依赖该出口。
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=request_sent elapsedMs=0`)
+    const res = await proxyFetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body ? JSON.stringify(request.body) : undefined,
+      timeout: firstContentTimeoutMs,
+      streamResponse: true,
+    })
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
     if (!res.ok) {
       const errText = await res.text()
       throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 100)}`)
@@ -1100,19 +1093,29 @@ ${context}`)
     const decoder = new TextDecoder()
     let buffer = ''
 
-    // 流式读取30秒无数据超时，防止SSE卡死后永久挂起
+    // 首段正文不能被心跳伪装成响应；正文开始后仍允许30秒的正常流读取间隔。
     let streamDone = false
+    let receivedContent = false
+    const firstContentDeadline = Date.now() + firstContentTimeoutMs
     while (!streamDone) {
       const readPromise = reader.read()
+      const timeoutMs = receivedContent ? 30000 : firstContentDeadline - Date.now()
+      if (timeoutMs <= 0) {
+        this.logger.warn('[callAdapterStream] 首段正文超时，强制断开')
+        reader.cancel()
+        throw new Error('Provider returned an empty stream after initial content timeout')
+      }
+      let timeout: ReturnType<typeof setTimeout> | undefined
       const timeoutPromise = new Promise<null>((resolve) => {
-        setTimeout(() => resolve(null), 30000)
+        timeout = setTimeout(() => resolve(null), timeoutMs)
       })
 
       const result = await Promise.race([readPromise, timeoutPromise])
+      if (timeout) clearTimeout(timeout)
       if (result === null) {
-        this.logger.warn('[callAdapterStream] 流式读取超时(30s无数据)，强制断开')
+        this.logger.warn('[callAdapterStream] 流式读取超时，强制断开')
         reader.cancel()
-        break
+        throw new Error('Provider returned an empty stream after idle timeout')
       }
 
       const { done, value } = result
@@ -1128,9 +1131,16 @@ ${context}`)
         const chunk = adapter.parseStreamLine(trimmed)
         if (!chunk) continue
         if (chunk.done) { streamDone = true; break }
-        if (chunk.content) yield chunk.content
+        if (chunk.content) {
+          if (!receivedContent) {
+            this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=first_content elapsedMs=${Date.now() - requestStartedAt}`)
+          }
+          receivedContent = true
+          yield chunk.content
+        }
       }
     }
+    if (!receivedContent) throw new Error('Provider returned an empty stream')
   }
 
   /**
@@ -1155,11 +1165,7 @@ ${context}`)
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
 
-    this.logger.log('===================== FINAL_SYSTEM_PROMPT (STREAM) =====================')
-    this.logger.log(systemPrompt)
-    this.logger.log('===================== FINAL_USER_PROMPT (STREAM) =====================')
-    this.logger.log(question)
-    this.logger.log('[LLM_MESSAGES_DEBUG] (stream) historyMessagesCount=' + (options?.historyMessages?.length || 0))
+    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=full-stream systemChars=${systemPrompt.length} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model) throw new Error(`模型 ID ${modelId} 不存在`)
@@ -1171,10 +1177,13 @@ ${context}`)
       throw new Error(`模型 ${model.name} (ID=${modelId}) API Key 无效`)
     }
 
-    // 通过 adapter 判断该 provider 是否支持流式
+    // 官方 DeepSeek 端点已在 proxyFetch 中绕过境外代理，保留 SSE 才能让学生端
+    // 在完整回答生成前看到首段正文。
     const adapter = this.adapterRegistry.get(model.provider)
 
-    if (adapter.supportsStreaming()) {
+    const useStreaming = adapter.supportsStreaming()
+
+    if (useStreaming) {
       const stream = this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages)
       return { sources, stream }
     }
@@ -1198,6 +1207,8 @@ ${context}`)
     temperature: number = 0.3,
   ): Promise<string> {
     const adapter = this.adapterRegistry.get(model.provider)
+    const requestId = randomUUID()
+    const requestStartedAt = Date.now()
     const request = adapter.buildChatRequest(apiKey, {
       model: model.modelCode,
       messages: this.buildLlmMessages(systemPrompt, question, historyMessages),
@@ -1212,12 +1223,14 @@ ${context}`)
       request.url = model.apiEndpoint
     }
 
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=request_sent elapsedMs=0`)
     const res = await proxyFetch(request.url, {
       method: request.method,
       headers: request.headers,
       body: request.body ? JSON.stringify(request.body) : undefined,
       timeout: model.timeoutMs || (request as any).timeout || 30000,
     })
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
 
     if (!res.ok) {
       const errText = await res.text()
@@ -1225,6 +1238,7 @@ ${context}`)
     }
 
     const data = await res.json()
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_body elapsedMs=${Date.now() - requestStartedAt}`)
     const content = adapter.parseChatResponse(data)
     return content || '（模型返回为空）'
   }

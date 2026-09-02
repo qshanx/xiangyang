@@ -6,9 +6,9 @@ import { parseStudentAiEntryMode } from '../src/config/student-ai-entry-mode.ts'
 const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 test('student AI entry mode has one safe build-time parser', () => {
-  assert.equal(parseStudentAiEntryMode(undefined), 'dual')
-  assert.equal(parseStudentAiEntryMode(''), 'dual')
-  assert.equal(parseStudentAiEntryMode('invalid'), 'dual')
+  assert.equal(parseStudentAiEntryMode(undefined), 'v1')
+  assert.equal(parseStudentAiEntryMode(''), 'v1')
+  assert.equal(parseStudentAiEntryMode('invalid'), 'v1')
   assert.equal(parseStudentAiEntryMode('dual'), 'dual')
   assert.equal(parseStudentAiEntryMode('v1'), 'v1')
 
@@ -41,4 +41,25 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
   assert.match(v2Return, /router\.push\(\{ name: 'StudentAiTeacher' \}\)/)
   assert.doesNotMatch(v2Return, /query|activeSessionId/)
   assert.match(v2, /历史会话不会自动合并/)
+})
+
+test('AI coach keeps one readable desktop column and a visible mobile composer', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+
+  assert.match(coach, /\.message-row \{ width: min\(920px, 100%\); \}/)
+  assert.match(coach, /\.selected-kb-bar,\n\.kb-bar-empty,\n\.pending-attachments,\n\.model-selector-row,\n\.input-row \{\n  width: min\(920px, calc\(100% - 48px\)\);/)
+  assert.match(coach, /\.ai-teacher-page \{ height: 100%; min-height: 0; overflow: hidden; \}/)
+  assert.match(coach, /\.messages-area \{ min-height: 0; padding: 22px 16px 28px; overflow-y: auto; \}/)
+})
+
+test('AI coach collapses mobile history into a dismissible drawer', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+
+  assert.match(coach, /const mobileHistoryOpen = ref\(false\)/)
+  assert.match(coach, /class="conversation-sidebar" :class="\{ 'mobile-open': mobileHistoryOpen \}"/)
+  assert.match(coach, /class="mobile-history-toggle"/)
+  assert.match(coach, /aria-controls="mobile-conversation-drawer"/)
+  assert.match(coach, /mobileHistoryOpen\.value = false/)
+  assert.match(coach, /\.conversation-sidebar\.mobile-open \{[\s\S]*height: min\(62dvh, 520px\)/)
+  assert.match(coach, /\.mobile-history-backdrop \{[\s\S]*inset: 54px 0 0/)
 })

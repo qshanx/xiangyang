@@ -13,6 +13,9 @@ import { PrismaContentSupplyAdapter } from './adapters/prisma-content-supply'
 import { PrismaQuestionReviewOwner, PrismaQuestionSelectionGrader, PrismaQuestionSupply } from './adapters/prisma-question-supply'
 import { PrismaQuestionAuthoringScopeGuard } from './adapters/prisma-question-authoring-scope-guard'
 import { PrismaQuestionAuthoringDraftStore } from './adapters/prisma-question-authoring-draft-store'
+import { PrismaVersionedLessonEvidenceReader } from './adapters/prisma-versioned-lesson-evidence-reader'
+import { PrismaGroundedQuestionDraftStore } from './adapters/prisma-grounded-question-draft-store'
+import { ChatTextbookQuestionGenerator } from './adapters/chat-textbook-question-generator'
 import { QUESTION_SELECTION_GRADER } from './implementation/question-selection-grader'
 import { QUESTION_SELECTION_SNAPSHOT_READER } from './implementation/question-selection-snapshot-reader'
 import { PrismaQuestionSelectionSnapshotReader } from './adapters/prisma-question-selection-snapshot-reader'
@@ -30,6 +33,8 @@ import {
 import { CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY } from './public/v1'
 import { LearningAccessNestModule } from '../access/learning-access.nest-module'
 import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
+import { CHAT_COMPLETION_PORT, type ChatCompletionPort } from '../ports/chat-completion.port'
+import { LESSON_GROUNDED_QUESTION_SUPPLY, LessonGroundedQuestionSupply } from './implementation/lesson-grounded-question-supply'
 
 @Module({
   imports: [RagModule, LearningAccessNestModule],
@@ -96,8 +101,17 @@ import { LEARNING_ACCESS, type LearningAccess } from '../access/public/v1'
       useFactory: (prisma: PrismaClient, access: ContentAccess) => new PrismaLearningRoundContentSupply(prisma as any, access),
       inject: ['PRISMA', CONTENT_ACCESS],
     },
+    {
+      provide: LESSON_GROUNDED_QUESTION_SUPPLY,
+      useFactory: (prisma: PrismaClient, chat: ChatCompletionPort) => new LessonGroundedQuestionSupply(
+        new PrismaVersionedLessonEvidenceReader(prisma as any),
+        new ChatTextbookQuestionGenerator(chat, process.env.LESSON_GROUNDED_QUESTION_MODEL_ALIAS),
+        new PrismaGroundedQuestionDraftStore(prisma as any),
+      ),
+      inject: ['PRISMA', CHAT_COMPLETION_PORT],
+    },
   ],
   // Nest-private teacher adapter dependency; it is deliberately absent from content/public/v1.
-  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY, PAPER_QUESTION_SELECTION_OWNER, LEARNING_ROUND_QUESTION_SELECTION_OWNER, LEARNING_ASSESSMENT_QUESTION_SELECTION_OWNER, REVIEWED_WHOLE_PAPER_QUESTION_SNAPSHOT_OWNER, QUESTION_SELECTION_GRADER, QUESTION_SELECTION_SNAPSHOT_READER, QUESTION_REVIEW_OWNER, QUESTION_AUTHORING_OWNER, LEARNING_ROUND_CONTENT],
+  exports: [CONTENT_CATALOG, CONTENT_SUPPLY, QUESTION_SUPPLY, PAPER_QUESTION_SELECTION_OWNER, LEARNING_ROUND_QUESTION_SELECTION_OWNER, LEARNING_ASSESSMENT_QUESTION_SELECTION_OWNER, REVIEWED_WHOLE_PAPER_QUESTION_SNAPSHOT_OWNER, QUESTION_SELECTION_GRADER, QUESTION_SELECTION_SNAPSHOT_READER, QUESTION_REVIEW_OWNER, QUESTION_AUTHORING_OWNER, LEARNING_ROUND_CONTENT, LESSON_GROUNDED_QUESTION_SUPPLY],
 })
 export class ContentSupplyNestModule {}

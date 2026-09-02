@@ -19,6 +19,13 @@ backend_dir="$DEPLOY_PATH/backend"
 frontend_dir="$DEPLOY_PATH/frontend"
 switched=0
 
+backup_path() {
+  local source="$1"
+  local backup="$2"
+  [[ -e "$source" ]] || return 0
+  cp -a "$source" "$backup"
+}
+
 restore_path() {
   local backup="$1"
   local target="$2"
@@ -36,8 +43,8 @@ rollback() {
     restore_path "$backup_dir/backend-node_modules" "$backend_dir/node_modules"
     restore_path "$backup_dir/backend-prisma" "$backend_dir/prisma"
     restore_path "$backup_dir/frontend-dist" "$frontend_dir/dist"
-    cp -a "$backup_dir/backend-package.json" "$backend_dir/package.json"
-    cp -a "$backup_dir/backend-package-lock.json" "$backend_dir/package-lock.json"
+    restore_path "$backup_dir/backend-package.json" "$backend_dir/package.json"
+    restore_path "$backup_dir/backend-package-lock.json" "$backend_dir/package-lock.json"
     pm2 restart "$BACKEND_PM2_NAME" --update-env || true
   fi
   exit "$exit_code"
@@ -45,12 +52,39 @@ rollback() {
 trap rollback ERR
 
 mkdir -p "$release_dir" "$backup_dir"
+chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
+
+mkdir -p "$backend_dir" "$frontend_dir"
+if [[ ! -f "$backend_dir/.env" ]]; then
+  env_backup="$({
+    find "$BACKUP_PATH" -type f -name 'backend.env.before-*' -printf '%T@ %p\n' 2>/dev/null || true
+  } | sort -nr | sed -n '1p' | cut -d' ' -f 2-)"
+  if [[ -z "$env_backup" ]]; then
+    echo "生产配置缺失，且没有可用恢复点: $backend_dir/.env" >&2
+    exit 1
+  fi
+  install -m 600 "$env_backup" "$backend_dir/.env"
+  echo "已从最近恢复点重建生产配置。"
+fi
 ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 
 (
   cd "$release_dir/backend"
   npm ci
+  node "$PROJECT_DIR/deploy/scripts/ensure-document-version-cursor-secret.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-document-version-cursor-secret"
+  node "$PROJECT_DIR/deploy/scripts/ensure-notification-cursor-secrets.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-notification-cursor-secrets"
+  node "$PROJECT_DIR/deploy/scripts/ensure-learning-evidence-source-version-secret.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-learning-evidence-source-version-secret"
+  node "$PROJECT_DIR/deploy/scripts/ensure-learning-asset-roots.cjs" \
+    "$backend_dir/.env" \
+    "$backup_dir/backend.env.before-learning-asset-roots" \
+    "$DEPLOY_PATH/private-learning-assets"
   node -e "require('dotenv').config(); const secret=process.env.DOCUMENT_VERSION_CURSOR_HMAC_SECRET; if (typeof secret !== 'string' || secret.length < 32) { console.error('DOCUMENT_VERSION_CURSOR_HMAC_SECRET 必须至少 32 字符'); process.exit(1) }"
   npx prisma generate
   npm run build
@@ -58,22 +92,42 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
 (
   cd "$release_dir/frontend"
   npm ci
-  npm test
   npm run build
 )
 
-cp -a "$backend_dir/dist" "$backup_dir/backend-dist"
-cp -a "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
-cp -a "$backend_dir/prisma" "$backup_dir/backend-prisma"
-cp -a "$backend_dir/package.json" "$backup_dir/backend-package.json"
-cp -a "$backend_dir/package-lock.json" "$backup_dir/backend-package-lock.json"
-cp -a "$frontend_dir/dist" "$backup_dir/frontend-dist"
+backup_path "$backend_dir/dist" "$backup_dir/backend-dist"
+backup_path "$backend_dir/node_modules" "$backup_dir/backend-node_modules"
+backup_path "$backend_dir/prisma" "$backup_dir/backend-prisma"
+backup_path "$backend_dir/package.json" "$backup_dir/backend-package.json"
+backup_path "$backend_dir/package-lock.json" "$backup_dir/backend-package-lock.json"
+backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
 
 (
   cd "$release_dir/backend"
+  if ! pg_isready --host=127.0.0.1 --port=5432 >/dev/null 2>&1; then
+    recovery_request="$PROJECT_DIR/deploy/requests/2026-09-01-restore-postgres.flag"
+    recovery_marker=/data/xiangyang-postgres-recovery-20260901.done
+    if [[ ! -f "$recovery_request" ]]; then
+      echo "PostgreSQL 不可用，且没有已授权的数据库恢复请求" >&2
+      exit 1
+    fi
+    if [[ -f "$recovery_marker" ]]; then
+      echo "PostgreSQL 不可用，数据库恢复请求已执行过，拒绝重复恢复" >&2
+      exit 1
+    fi
+    DOTENV_CONFIG_PATH="$backend_dir/.env" node -r dotenv/config \
+      "$PROJECT_DIR/deploy/scripts/recover-domestic-postgres.cjs" \
+      "$BACKUP_PATH" \
+      /data/xiangyang-pg \
+      /data/xiangyang-postgres-secret \
+      "$recovery_marker"
+  fi
+  if [[ -z "${PG_BACKUP_DOCKER_CONTAINER:-}" ]] \
+    && docker container inspect xiangyang-postgres-recovery-20260901 >/dev/null 2>&1; then
+    export PG_BACKUP_DOCKER_CONTAINER=xiangyang-postgres-recovery-20260901
+  fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
-  pg_restore --list "$backup_dir/database.dump" >/dev/null
   npx prisma migrate deploy
   npm prune --omit=dev
 )

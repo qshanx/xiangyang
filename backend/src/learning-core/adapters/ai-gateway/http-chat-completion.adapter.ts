@@ -25,6 +25,7 @@ const gatewayErrorCodes = new Set<ChatCompletionErrorCode>([
   'upstream_stream_failed',
   'gateway_request_failed',
 ])
+const FIRST_CONTENT_TIMEOUT_MS = 15_000
 
 export class HttpChatCompletionAdapter implements ChatCompletionPort {
   constructor(
@@ -62,11 +63,21 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
 
     const decoder = new TextDecoder()
     let buffer = ''
+    let receivedContent = false
+    const firstContentDeadline = Date.now() + Math.min(this.streamTimeoutMs(), FIRST_CONTENT_TIMEOUT_MS)
     while (true) {
       let readResult: ReadableStreamReadResult<Uint8Array>
       try {
-        readResult = await reader.read()
+        const timeoutMs = receivedContent
+          ? this.streamTimeoutMs()
+          : firstContentDeadline - Date.now()
+        if (timeoutMs <= 0) {
+          void reader.cancel()
+          throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream did not return content')
+        }
+        readResult = await this.readStreamChunk(reader, timeoutMs)
       } catch (error: any) {
+        if (error instanceof ChatCompletionError) throw error
         if (error?.name === 'AbortError' || /超时|timed?\s*out/i.test(String(error?.message || ''))) {
           throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
         }
@@ -79,15 +90,43 @@ export class HttpChatCompletionAdapter implements ChatCompletionPort {
       for (const line of lines) {
         const event = this.parseStreamLine(line)
         if (event === 'done') return
-        if (event) yield event
+        if (event) {
+          receivedContent = true
+          yield event
+        }
       }
     }
     if (buffer.trim()) {
       const event = this.parseStreamLine(buffer)
       if (event === 'done') return
-      if (event) yield event
+      if (event) {
+        receivedContent = true
+        yield event
+      }
     }
     throw new ChatCompletionError('upstream_stream_failed', 'AI Gateway stream ended unexpectedly')
+  }
+
+  private streamTimeoutMs(): number {
+    return this.config.timeoutMs || 45000
+  }
+
+  private async readStreamChunk(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    timeoutMs: number,
+  ): Promise<ReadableStreamReadResult<Uint8Array>> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const result = await Promise.race<ReadableStreamReadResult<Uint8Array> | null>([
+        reader.read(),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeoutMs) }),
+      ])
+      if (result !== null) return result
+      void reader.cancel()
+      throw new ChatCompletionError('upstream_timeout', 'AI Gateway stream timed out')
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 
   private async requestGateway(request: ChatCompletionRequest, stream: boolean): Promise<Response> {

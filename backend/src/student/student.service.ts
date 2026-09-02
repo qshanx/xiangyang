@@ -502,12 +502,14 @@ export class StudentService {
         answer = '当前选择的知识库未能完整读取，暂时无法准确回答。'
       } else {
         this.logger.log(`[sendMessage] 可用文档 ${validIdList.length} 个（排除 qualityStatus=3）`)
+        const retrievalStartedAt = Date.now()
         const scoped = dto.contentScope
           ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 10)
           : null
         const chunks = dto.contentScope
           ? scoped?.chunks || []
           : await this.retrieval.retrieve(dto.content, selectedKbIds, 10, validIdList.length > 0 ? validIdList : undefined)
+        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
         candidateSources = dto.contentScope
           ? scoped?.sources || []
           : await this.sourceCitations.resolve(chunks)
@@ -933,20 +935,25 @@ if (content && content.length > 0) {
       }
     }
 
-    // Total history context cap: 6000 chars
+    // Keep the most recent turns when trimming context. The previous oldest-first
+    // cap could discard the user's latest question while still sending stale history.
+    const maxHistoryChars = 6000
     let totalChars = 0
-    const capped: Array<{ role: 'user' | 'assistant'; content: string }> = []
-    for (const h of historyMessages) {
-      if (totalChars + h.content.length > 6000) {
-        const remaining = 6000 - totalChars
+    const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string }> = []
+    for (let index = historyMessages.length - 1; index >= 0; index--) {
+      const h = historyMessages[index]
+      if (totalChars + h.content.length > maxHistoryChars) {
+        const remaining = maxHistoryChars - totalChars
         if (remaining > 100) {
-          capped.push({ role: h.role, content: h.content.substring(0, remaining) })
+          cappedNewestFirst.push({ role: h.role, content: h.content.substring(0, remaining) })
+          totalChars += remaining
         }
         break
       }
-      capped.push(h)
+      cappedNewestFirst.push(h)
       totalChars += h.content.length
     }
+    const capped = cappedNewestFirst.reverse()
 
     // Log
     const lastRoles = capped.slice(-6).map(m => m.role)
@@ -1930,6 +1937,53 @@ if (content && content.length > 0) {
     }
     this.assertRequestKbIdsMatch(session.selectedKbIds, dto.kbIds)
 
+    const completeTurn = async function* (assistantContent: string, candidateSources: SourceCitation[]) {
+      const responseSources = this.sourceCitations.selectForAnswer(assistantContent, candidateSources)
+      const persistence = await this.persistLearningUnitTurn({
+        sessionId,
+        userId,
+        expectedSessionKbIds: session.selectedKbIds,
+        dto,
+        studentName,
+        assistantContent,
+        responseSources,
+        evidenceContext,
+      })
+      if (persistence.kind === 'replay') {
+        const replayAfterConflict = persistence.response
+        yield {
+          type: 'completed' as const,
+          content: replayAfterConflict.content,
+          sources: replayAfterConflict.sources,
+          stateVersion: replayAfterConflict.stateVersion || replayAfterConflict.assistantMessage?.sequence || 0,
+          evidenceRefs: replayAfterConflict.evidenceRefs || [],
+          evidenceCorrelationId: replayAfterConflict.evidenceCorrelationId,
+          userMessage: replayAfterConflict.userMessage,
+          assistantMessage: replayAfterConflict.assistantMessage,
+        }
+        return
+      }
+      const transactionResult = persistence.turn
+      yield {
+        type: 'completed' as const,
+        content: assistantContent,
+        sources: responseSources,
+        stateVersion: transactionResult.assistantMessage.sequence,
+        evidenceRefs: transactionResult.evidenceRefs,
+        evidenceCorrelationId: evidenceContext?.correlationId,
+        userMessage: transactionResult.userMessage,
+        assistantMessage: { ...transactionResult.assistantMessage, sources: responseSources },
+      }
+    }.bind(this)
+
+    if (!dto.attachments?.length && isStudentGreeting(dto.content)) {
+      const greeting = buildStudentGreetingReply()
+      yield { type: 'text_delta', text: greeting }
+      this.logger.log('[sendMessageStream] 本地问候语回复')
+      yield* completeTurn(greeting, [])
+      return
+    }
+
     const replay = await this.findLearningUnitEvidenceReplay(
       sessionId,
       userId,
@@ -1975,16 +2029,13 @@ if (content && content.length > 0) {
 
     let activeModelId = session.selectedModelId
     let gatewayModel: Awaited<ReturnType<StudentService['findGatewayStreamModel']>> = null
-    if (this.streamGatewayRouting.enabled) {
-      gatewayModel = activeModelId ? await this.findGatewayStreamModel(activeModelId) : null
-      if (!gatewayModel) gatewayModel = await this.findGatewayStreamModel()
-      activeModelId = gatewayModel?.id || null
-    } else {
-      if (activeModelId) {
-        const available = await this.isModelAvailableForStudent(activeModelId)
-        if (!available) activeModelId = null
-      }
-      if (!activeModelId) activeModelId = await this.getFirstAvailableModel()
+    if (activeModelId) {
+      const available = await this.isModelAvailableForStudent(activeModelId)
+      if (!available) activeModelId = null
+    }
+    if (!activeModelId) activeModelId = await this.getFirstAvailableModel()
+    if (this.streamGatewayRouting.enabled && activeModelId) {
+      gatewayModel = await this.findGatewayStreamModel(activeModelId)
     }
     if (activeModelId && activeModelId !== session.selectedModelId) {
       await this.prisma.chatSession.update({ where: { id: sessionId }, data: { selectedModelId: activeModelId } })
@@ -2024,12 +2075,14 @@ if (content && content.length > 0) {
           ' validDocs=' + JSON.stringify(validDocIds.map(d => ({ id: d.id, file: d.fileName?.substring(0, 40) }))) +
           ' question=' + (dto.content || '').substring(0, 100))
         const validIdList = validDocIds.map(d => d.id)
+        const retrievalStartedAt = Date.now()
         const scoped = dto.contentScope
           ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 5)
           : null
         chunks = dto.contentScope
           ? scoped?.chunks || []
           : await this.retrieval.retrieve(dto.content, selectedKbIds, 5, validIdList.length > 0 ? validIdList : undefined)
+        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
         candidateSources = dto.contentScope
           ? scoped?.sources || []
           : await this.sourceCitations.resolve(chunks)
@@ -2052,17 +2105,14 @@ if (content && content.length > 0) {
       instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
       subject: subjectInfo,
       studentName,
+      responseMode: 'direct_answer' as const,
     }
 
     let fullAnswer = ''
     // Phase26-B: 只要有可用模型就调用LLM（无论是否有KB/附件）
     // 无KB时传空context，AI作为通用聊天回答；有KB时带RAG context回答
     // Phase26-Fix: chunks 为0但用户指定了章节时，直接提示无章节内容
-    if (!hasAttachments && isStudentGreeting(dto.content)) {
-      fullAnswer = buildStudentGreetingReply()
-      yield { type: 'text_delta', text: fullAnswer }
-      this.logger.log('[sendMessageStream] 本地问候语回复')
-    } else if (selectedKbIds.length === 0) {
+    if (selectedKbIds.length === 0) {
       fullAnswer = '请先选择知识库。当前没有可引用资料，无法回答。'
       yield { type: 'text_delta', text: fullAnswer }
       this.logger.warn('[sendMessageStream] 未选择知识库，拒绝回答')
@@ -2078,6 +2128,8 @@ if (content && content.length > 0) {
       }
       yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
+      const generationStartedAt = Date.now()
+      this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_request_started elapsedMs=0 route=${gatewayModel ? 'gateway' : 'direct'}`)
       try {
         const { stream } = gatewayModel
           ? await this.llm.answerWithGatewayModelStream(
@@ -2088,24 +2140,35 @@ if (content && content.length > 0) {
               options,
             )
           : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
+        let receivedFirstContent = false
         for await (const token of stream) {
+          if (!receivedFirstContent) {
+            receivedFirstContent = true
+            this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=first_content elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
+          }
           fullAnswer += token
           yield { type: 'text_delta', text: token }
         }
+        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_complete elapsedMs=${Date.now() - generationStartedAt} chars=${fullAnswer.length} route=${gatewayModel ? 'gateway' : 'direct'}`)
         this.logger.log('[sendMessageStream] 完成: ' + fullAnswer.length + ' 字符')
       } catch (e: any) {
+        this.logger.warn(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=stream_failed elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
         this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
         try {
-          const result = gatewayModel
-            ? await this.llm.answerWithGatewayModel(
-                llmQuestion,
-                chunks,
-                gatewayModel.modelAlias,
-                gatewayModel.maxTokens,
-                options,
-              )
-            : await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, options)
+          const fallbackStartedAt = Date.now()
+          this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_request_started elapsedMs=0 route=direct`)
+          const directModelId = gatewayModel ? await this.getFirstAvailableModel() : null
+          if (gatewayModel && !directModelId) {
+            throw new Error('没有可用的直连模型')
+          }
+          const result = await this.llm.answerWithModel(
+            llmQuestion,
+            chunks,
+            directModelId || activeModelId,
+            options,
+          )
           fullAnswer = result.content
+          this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_complete elapsedMs=${Date.now() - fallbackStartedAt} chars=${fullAnswer.length} route=direct`)
         } catch (e2: any) {
           this.logger.error('[sendMessageStream] 非流式回退也失败: ' + e2.message)
           if (gatewayModel) {
@@ -2127,43 +2190,7 @@ if (content && content.length > 0) {
       yield { type: 'text_delta', text: fullAnswer }
     }
 
-    const responseSources = this.sourceCitations.selectForAnswer(fullAnswer, candidateSources)
-    const persistence = await this.persistLearningUnitTurn({
-      sessionId,
-      userId,
-      expectedSessionKbIds: session.selectedKbIds,
-      dto,
-      studentName,
-      assistantContent: fullAnswer,
-      responseSources,
-      evidenceContext,
-    })
-    if (persistence.kind === 'replay') {
-      const replayAfterConflict = persistence.response
-      yield {
-        type: 'completed',
-        content: replayAfterConflict.content,
-        sources: replayAfterConflict.sources,
-        stateVersion: replayAfterConflict.stateVersion || replayAfterConflict.assistantMessage?.sequence || 0,
-        evidenceRefs: replayAfterConflict.evidenceRefs || [],
-        evidenceCorrelationId: replayAfterConflict.evidenceCorrelationId,
-        userMessage: replayAfterConflict.userMessage,
-        assistantMessage: replayAfterConflict.assistantMessage,
-      }
-      return
-    }
-    const transactionResult = persistence.turn
-
-    yield {
-      type: 'completed',
-      content: fullAnswer,
-      sources: responseSources,
-      stateVersion: transactionResult.assistantMessage.sequence,
-      evidenceRefs: transactionResult.evidenceRefs,
-      evidenceCorrelationId: evidenceContext?.correlationId,
-      userMessage: transactionResult.userMessage,
-      assistantMessage: { ...transactionResult.assistantMessage, sources: responseSources },
-    }
+    yield* completeTurn(fullAnswer, candidateSources)
   }
 
   // ═══ Phase C: 学习记录查询 ═══

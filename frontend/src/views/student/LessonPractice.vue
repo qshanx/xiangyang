@@ -1,6 +1,6 @@
 <template>
   <div class="practice-page">
-    <button class="back-btn" @click="goBack">← 返回自主学习</button>
+    <button class="back-btn" @click="goBack">← {{ returnToAiCoach ? '返回 AI 教练' : '返回自主学习' }}</button>
 
     <div v-if="loading" class="loading">加载题目中...</div>
 
@@ -144,7 +144,18 @@
 
     <!-- 结果模式 -->
     <template v-if="!loading && !isTargetedPractice && submitted && safeWorkspace">
-      <div class="result-header"><h2>已提交微测</h2><p>本次答案已交由学习轮次处理，请返回学习路径继续下一步。</p></div>
+      <div class="result-header">
+        <template v-if="assessmentFeedback">
+          <h2>小测已批改</h2>
+          <p>答对 {{ assessmentFeedback.correct }} / {{ assessmentFeedback.total }} 题，得分 {{ assessmentFeedback.score }} 分。</p>
+          <p>{{ assessmentNextStep }}</p>
+        </template>
+        <template v-else>
+          <h2>答案已提交</h2>
+          <p>本次答案已交由学习轮次处理，请返回学习路径继续下一步。</p>
+        </template>
+        <button v-if="returnToAiCoach" class="bb-btn bb-btn-ready" @click="goBack">返回 AI 教练继续</button>
+      </div>
     </template>
   </div>
 </template>
@@ -162,8 +173,10 @@ import {
   isTargetedChoiceType,
   workspaceAnswers,
   workspaceSubmissionKey,
+  decodeLearningRoundAssessmentFeedback,
   type LearningAnswerWorkspace,
   type LearningAnswerWorkspaceLocator,
+  type LearningRoundAssessmentFeedback,
   type TargetedPracticeWorkspace,
 } from '@/modules/learning-answer-workspace'
 
@@ -184,10 +197,12 @@ const answers = ref<Record<number, string>>({})        // 单选/判断的答案
 const multiAnswers = ref<Record<number, string[]>>({}) // 多选的答案
 const fillAnswers = ref<Record<number, string>>({})    // 填空/输入框的答案
 const submitted = ref(false)
+const assessmentFeedback = ref<LearningRoundAssessmentFeedback | null>(null)
 const safeWorkspace = ref<LearningAnswerWorkspace | null>(null)
 const workspaceLocator = ref<LearningAnswerWorkspaceLocator | null>(null)
 const workspaceOwnerRef = computed(() => workspaceLocator.value?.ownerRef ?? null)
 const workspaceKind = computed(() => workspaceLocator.value?.workspaceKind ?? null)
+const returnToAiCoach = computed(() => route.query.returnTo === 'ai-coach')
 const isTargetedPractice = computed(() => workspaceKind.value === 'targeted_practice')
 const targetedWorkspace = ref<TargetedPracticeWorkspace | null>(null)
 const targetedAnswers = ref<Record<string, string>>({})
@@ -251,11 +266,15 @@ async function submitAnswers() {
           : (answers.value[question.ordinal] || '')
     }
     const endpointKind = workspaceEndpointKind(locator.workspaceKind)
-    await request.post(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(locator.ownerRef)}`, {
+    const response = await request.post(`/student/learning-answer-workspaces/${endpointKind}/${encodeURIComponent(locator.ownerRef)}`, {
       expectedRoundVersion: workspace.ownerVersion,
       answers: workspaceAnswers(workspace, values),
     }, { headers: { 'Idempotency-Key': workspaceSubmissionKey(workspace) } })
+    const feedback = locator.workspaceKind === 'micro_assessment'
+      ? decodeLearningRoundAssessmentFeedback(response.data)
+      : null
     if (run !== workspaceLoadRun) return
+    assessmentFeedback.value = feedback
     submitted.value = true
   } catch {
     if (run === workspaceLoadRun) workspaceLoadFailed.value = true
@@ -321,6 +340,14 @@ async function continueTargetedPractice() {
 }
 
 function goBack() {
+  const lessonRef = route.query.lessonRef
+  if (returnToAiCoach.value) {
+    void router.push({
+      name: 'StudentAiTeacher',
+      query: typeof lessonRef === 'string' && /^lesson:[1-9]\d*$/.test(lessonRef) ? { lessonRef } : {},
+    })
+    return
+  }
   router.push('/student/learn')
 }
 
@@ -369,6 +396,7 @@ function resetWorkspaceState() {
   multiAnswers.value = {}
   fillAnswers.value = {}
   submitted.value = false
+  assessmentFeedback.value = null
   safeWorkspace.value = null
   targetedWorkspace.value = null
   targetedAnswers.value = {}
@@ -378,6 +406,11 @@ function resetWorkspaceState() {
 }
 
 const progressPercent = computed(() => questions.value.length > 0 ? Math.round(answeredCount.value / questions.value.length * 100) : 0)
+const assessmentNextStep = computed(() => assessmentFeedback.value?.nextAction === 'correction'
+  ? '下一步：先订正错题，再完成针对性变式练习。'
+  : assessmentFeedback.value?.nextAction === 'reteach'
+    ? '下一步：回到学习路径，重新理解本节关键方法。'
+    : '下一步：用自己的话复述本节核心方法。')
 
 function scrollToQuestion(index: number) {
   activeQuestionIndex.value = index

@@ -1,5 +1,5 @@
 <template>
-  <div class="app-main-layout">
+  <div class="app-main-layout" :class="{ 'focus-mode': focusMode }">
     <aside
       class="sidebar"
       :class="{ collapsed: isCollapsed }"
@@ -88,10 +88,12 @@ withDefaults(defineProps<{
   userName?: string
   brandSubtitle?: string
   avatarVariant?: 'sun' | 'green' | 'blue'
+  focusMode?: boolean
 }>(), {
   userName: '',
   brandSubtitle: '',
   avatarVariant: 'green',
+  focusMode: false,
 })
 
 const router = useRouter()
@@ -427,6 +429,59 @@ async function handleRoleSwitch(event: Event) {
   overflow-y: auto;
   width: 100%;
   box-sizing: border-box;
+}
+
+/* 对话/答题类工作台需要将空间还给核心任务，但仍保留可识别的主导航。 */
+.focus-mode .sidebar {
+  width: 76px;
+}
+
+.focus-mode .sidebar-header {
+  justify-content: center;
+  padding: 0;
+}
+
+.focus-mode .sidebar-brand-text,
+.focus-mode .sidebar-footer {
+  display: none;
+}
+
+.focus-mode .sidebar-menu {
+  padding-top: 8px;
+}
+
+.focus-mode .sidebar-menu :deep(.nav-section-title),
+.focus-mode .sidebar-menu :deep(.nav-label) {
+  display: none;
+}
+
+.focus-mode .sidebar-menu :deep(.nav-section) {
+  padding: 0 8px;
+}
+
+.focus-mode .sidebar-menu :deep(.nav-item) {
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px;
+}
+
+.focus-mode .sidebar-menu :deep(.nav-icon) {
+  width: auto;
+  font-size: 18px;
+}
+
+.focus-mode .content-body {
+  padding: 0;
+  overflow: hidden;
+}
+
+.focus-mode .topbar {
+  display: none;
+}
+
+.focus-mode .main-area,
+.focus-mode .content {
+  height: 100%;
 }
 
 @media (max-width: 768px) {

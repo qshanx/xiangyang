@@ -21,6 +21,7 @@ import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentPaperAssessmentController } from './student-paper-assessment.controller'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { StudentLearningRoundController } from './student-learning-round.controller'
+import { StudentLearningCoachActionController } from './student-learning-coach-action.controller'
 import { StudentTeacherTaskFollowUpController } from './student-teacher-task-follow-up.controller'
 import { StudentCollaborationReminderController } from './student-collaboration-reminder.controller'
 import { StudentSelfAccountController } from './student-self-account.controller'
@@ -48,6 +49,7 @@ import {
     StudentPeriodicSummaryNotificationController,
     StudentPaperAssessmentController,
     StudentLearningRoundController,
+    StudentLearningCoachActionController,
     StudentTeacherTaskFollowUpController,
     StudentCollaborationReminderController,
     StudentSelfAccountController,

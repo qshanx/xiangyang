@@ -1,0 +1,129 @@
+name: 国内生产发布
+
+on:
+  push:
+    tags:
+      - "release-*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "已推送的 release-* 标签（用于重新发布同一版本）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xiangyang-domestic-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: 校验发布标签与版本
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: ref
+        name: 确认 release 标签指向 main 提交
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          release_tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            release_tag="$INPUT_RELEASE_TAG"
+          fi
+          [[ "$release_tag" =~ ^release-[A-Za-z0-9._-]+$ ]]
+          git fetch --force origin "refs/tags/$release_tag:refs/tags/$release_tag"
+          release_sha="$(git rev-parse "$release_tag^{commit}")"
+          git merge-base --is-ancestor "$release_sha" origin/main
+          echo "sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+
+  preflight:
+    name: 国内发布通道预检
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - name: 校验必需参数
+        env:
+          SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
+          BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+        run: |
+          for name in SSH_KEY KNOWN_HOSTS HOST PORT USER BASE_URL; do
+            test -n "${!name}" || { echo "缺少生产参数: $name" >&2; exit 1; }
+          done
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$PORT" =~ ^[0-9]+$ ]]
+          [[ "$USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$BASE_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]
+
+      - name: 验证受限发布入口和当前健康状态
+        env:
+          SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
+          BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
+          set +e
+          ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/domestic_deploy \
+            -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release domestic invalid" >/dev/null 2>&1
+          release_status=$?
+          set -e
+          test "$release_status" -eq 2
+          curl --fail --silent --show-error --retry 2 --retry-all-errors \
+            "$BASE_URL/api/health" | grep -q '"database":"connected"'
+
+  deploy:
+    name: 备份、迁移并发布国内业务服务
+    needs: [validate, preflight]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 35
+    steps:
+      - name: 按 Git SHA 发布
+        env:
+          SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
+          DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
+          ssh -i ~/.ssh/domestic_deploy -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release domestic '$DEPLOY_SHA'"
+
+  health:
+    name: 发布后健康检查
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: 验证业务和数据库状态
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+        run: |
+          curl --fail --silent --show-error --retry 3 --retry-all-errors \
+            "$BASE_URL/api/health" | grep -q '"database":"connected"'

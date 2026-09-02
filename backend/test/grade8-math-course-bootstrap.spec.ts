@@ -25,7 +25,7 @@ function harness() {
   const tx: any = {
     $executeRawUnsafe: async () => undefined,
     knowledgeBase: { findUnique: async () => kb },
-    knowledgeDocumentVersion: { findMany: async () => versions },
+    knowledgeDocumentVersion: { findMany: async ({ where }: any) => versions.filter(version => where.versionRef.in.includes(version.versionRef)) },
     course: {
       findFirst: async () => courses[0] ?? null,
       create: async ({ data }: any) => { const row = { id: nextId++, ...data }; courses.push(row); return row },
@@ -65,4 +65,17 @@ test('bootstrap fails closed before creating a course when a requested generatio
   const f = harness()
   await assert.rejects(f.service.run({ knowledgeBaseId: 80, documentVersionRefs: ['document-version:467:1', 'document-version:999:1'], courseName: '测试课程', actorId: 7 }), { message: 'GRADE8_COURSE_SOURCE_SET_INVALID' })
   assert.equal(f.courses.length, 0)
+})
+
+test('a replacement textbook may bootstrap one ready document without pretending every course has an upper and lower volume', async () => {
+  const f = harness()
+  const result = await f.service.run({
+    knowledgeBaseId: 80,
+    documentVersionRefs: ['document-version:467:1'],
+    courseName: '鲁教版五四制数学测试课程',
+    actorId: 7,
+  })
+
+  assert.deepEqual(result, { courseId: 1, units: 1, lessons: 2, bindings: 2, status: 'published' })
+  assert.equal(f.bindings.every(binding => binding.documentVersionRef === 'document-version:467:1'), true)
 })

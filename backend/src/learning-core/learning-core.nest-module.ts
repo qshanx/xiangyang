@@ -24,6 +24,7 @@ import { PaperAssessmentBatchIntakeNestModule } from './paper-assessment-batch-i
 import { PaperAssessmentBatchResultNestModule } from './paper-assessment-batch-result.nest-module'
 import { TutorAnswerIdentityNestModule } from './tutor-answer-identity.nest-module'
 import { LearningAssessmentNestModule } from './assessment/learning-assessment.nest-module'
+import { LearningCoachActionNestModule } from './coach-action/learning-coach-action.nest-module'
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { LearningAssessmentNestModule } from './assessment/learning-assessment.n
     PaperAssessmentBatchIntakeNestModule,
     PaperAssessmentBatchResultNestModule,
     LearningAssessmentNestModule,
+    LearningCoachActionNestModule,
   ],
   exports: [
     LearningAccessNestModule,
@@ -76,6 +78,7 @@ import { LearningAssessmentNestModule } from './assessment/learning-assessment.n
     ReviewedWholePaperNestModule,
     PaperAssessmentBatchIntakeNestModule,
     LearningAssessmentNestModule,
+    LearningCoachActionNestModule,
   ],
 })
 export class LearningCoreNestModule {}

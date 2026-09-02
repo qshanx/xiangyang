@@ -1,0 +1,134 @@
+# 来源：origin/main（0da825accda9125a3da0b8d038e5e661942e9142）
+# 生成：2026-08-31；命令：backend npm run test:ci
+# 仅记录当前 Node 测试运行器下的历史失败。新增失败必须阻断 CI。
+2/3 assessment flows through wrong question, correction and variant practice via one public Interface
+3/3 micro-assessment enters Feynman teachback and records learning evidence
+Intervention atomically completes a daily task and records task_completed evidence
+Intervention effect distribution freezes the latest \#23 attempt before period end
+Intervention teaching-review snapshot returns only checked aggregate task facts
+LearningCoreNestModule assembles the real learning-round owner capability
+LearningUnit atomically records a variant practice and evidence, then replays it
+PostgreSQL \#107 migration exposes same-root and immutable-version database guards
+PostgreSQL \#107 service promotion atomically projects root/KB from private rows and rejects a forged artifact hash without partial rows
+PostgreSQL rejects ready artifact mutation, child reparenting and cross-root current pointers
+Prisma Intervention Source reads only scoped \#23 lifecycle facts before period end
+Prisma guardian agreement snapshot uses RepeatableRead and persists only DTO whitelist fields
+TEST-INTERVENTION-002: a bound parent can send one task-linked support reminder and a student can reply through Intervention v1
+TEST-TUTOR-002: V1 keeps soft-delete semantics for one conversation
+TEST-TUTOR-002: V2 keeps hard-delete semantics for one conversation
+TutorConversation blocks an in-place KB change whenever the conversation has a message
+TutorConversation reads only the owner's V1 messages with stable keyset pagination
+V1 LearningUnit Ask atomically writes one traceable evidence and replays the response
+V1 窄路由只接受 canonical answerRef，并把负反馈的 category 传给既有 owner
+a committed plan item is recorded as its own typed learning fact
+a completed class eligibility sweep pauses absent cursors and resumes each period from its new observation
+a correct variant practice returns the learner to a new three-question assessment
+a future Module can record and query typed learning evidence through the v1 Interface
+a future Nest Module completes a lesson through LearnerCourseProgress
+a future Nest Module reads the learner today plan with the Prisma student choice source
+a future Nest Module resolves ContentCatalog from LearningCoreNestModule
+a future Nest Module resolves ContentSupply from LearningCoreNestModule
+a future Nest Module resolves Intervention from LearningCoreNestModule
+a future Nest Module resolves LearnerCourseJourney from LearningCoreNestModule
+a future Nest Module resolves ParentTaskSummary from LearningCoreNestModule
+a future Nest Module resolves WrongQuestionBook from LearningCoreNestModule
+a future Nest Module resolves the calendar policy token and closed-period capability
+a resolved correction records evidence and advances to variant practice through LearningUnit
+a scheduled retest task can only be completed by its trusted retest submission
+a teacher-assigned task preserves its publication cycle and textbook scope in completion evidence
+an incorrect correction remains unresolved and asks the learner to retry
+canonical course routes keep stable refs and require the server active student role
+concurrent V2 LearningUnit Ask writes one traceable evidence and replays the winning response
+concurrent completion commands for one learner and lesson serialize into one create and one update
+evidence pagination follows occurredAt and id without skipping a late-recorded fact
+parent task summary guards reach the real exceptions filter before the LearningCore handler
+pending receipt 同事务收口为一条整卷 evidence，重放不重复且锚定 revision 快照
+proxyFetch bypasses configured proxies for loopback services
+proxyFetch can expose response chunks before a streaming response ends
+reusing a task-completion idempotency key for another task is rejected
+runtime owner stays isolated from paper, knowledge-admin, HTTP and legacy tutor modules
+spaced retest atomically records assessment, wrong questions and evidence
+task completion replays the original outcome without a second transaction
+teacher whole-paper batch creation adapter accepts only opaque refs and forwards the required idempotency context
+test/class-teaching-review-api.spec.ts
+test/content-catalog-interface.spec.ts
+test/document-versioning.service.spec.ts
+test/family-agreement.spec.ts
+test/guardian-family-agreement-postgres.integration.spec.ts
+test/guardian-wrong-question-summary.spec.ts
+test/learner-activity-timeline.spec.ts
+test/learner-course-journey-interface.spec.ts
+test/learning-core-reference-policy.spec.ts
+test/learning-cycle-teachback.spec.ts
+test/learning-evidence-correction.spec.ts
+test/learning-evidence-paper-assessment.spec.ts
+test/learning-plan-http-adapter.spec.ts
+test/learning-plan-materialization.spec.ts
+test/learning-projection-http-adapter.spec.ts
+test/learning-round-interface.spec.ts
+test/learning-unit-http-adapter.spec.ts
+test/learning-unit-interface.spec.ts
+test/paper-assessment-batch-handler.spec.ts
+test/paper-assessment-batch-intake-orchestrator.spec.ts
+test/paper-assessment-batch-progress-reader.spec.ts
+test/paper-assessment-batch-result-access.spec.ts
+test/paper-assessment-batch-result-aggregator.spec.ts
+test/paper-assessment-batch-result-nest.spec.ts
+test/paper-assessment-batch-result-reader.spec.ts
+test/paper-assessment-batch-state.spec.ts
+test/paper-assessment-interface.spec.ts
+test/parent-learning-projection-http-adapter.spec.ts
+test/parent-self-account-http.spec.ts
+test/parent-task-summary.spec.ts
+test/prisma-learning-task-scheduler.spec.ts
+test/prisma-paper-assessment-batch-finalized-outcome-source.spec.ts
+test/question-authoring-draft-store.spec.ts
+test/question-authoring-publish-store.spec.ts
+test/question-authoring-revise-draft-store.spec.ts
+test/question-authoring-scope.spec.ts
+test/reviewed-whole-paper-intake.spec.ts
+test/reviewed-whole-paper-manual-review-handler.spec.ts
+test/reviewed-whole-paper-manual-revision-store.spec.ts
+test/reviewed-whole-paper-manual-revision.spec.ts
+test/reviewed-whole-paper-ocr-port.spec.ts
+test/reviewed-whole-paper-publication-recovery-nest-pump.spec.ts
+test/reviewed-whole-paper-publication-recovery.spec.ts
+test/student-chat-session-service.spec.ts
+test/student-legacy-source-preview-adapter.spec.ts
+test/student-v1-sse-gateway-pilot.spec.ts
+test/student-v2-knowledge-bases.spec.ts
+test/teacher-learning-projection-http-adapter.spec.ts
+test/teacher-paper-batch-permit-owner.spec.ts
+test/teacher-paper-batch-result-projection.spec.ts
+test/teacher-question-authoring-http-adapter.spec.ts
+test/tutor-feedback-review-access-policy.spec.ts
+test/tutor-quality-feedback-foundation-schema.spec.ts
+test/tutor-quality-feedback-sanitized-payload.spec.ts
+test/tutor-quality-feedback-snapshot-sanitizer.spec.ts
+test/tutor-quality-feedback-state-machine.spec.ts
+test/tutor-quality-feedback-v2-compatibility.spec.ts
+test/whole-paper-batch-projection-composer.spec.ts
+test/whole-paper-batch-safe-result-reducer.spec.ts
+test/whole-paper-batch-status-aggregator.spec.ts
+test/whole-paper-common-question-reducer.spec.ts
+test/whole-paper-knowledge-point-observation-reducer.spec.ts
+test/whole-paper-result-amount.spec.ts
+test/wrong-question-lifecycle-coordination.spec.ts
+the Prisma Adapter preserves the v1 record and query semantics
+the Prisma Adapter uses the same composite evidence cursor as its ordering
+the Prisma journey Adapter assembles authorized course and lesson detail
+the Prisma progress Adapter atomically creates an authorized lesson completion and evidence
+the Prisma progress Adapter reauthorizes before replaying the same completion and rejects conflicting input
+the Prisma progress Adapter rejects inactive project and disabled class grants without writes
+the Prisma progress Adapter updates an existing completion authorized through an active class project
+the V1 message GET adapter aggregates the legacy array and exposes explicit cursor pages
+the in-memory evidence order compares instants instead of timestamp text
+the public Intervention Interface does not expose persistence processors
+the same idempotency key is duplicate for equal facts and conflict for different facts
+the student wrong-question HTTP Adapter depends only on the public learning seam
+不能提交其他用户的 AI 回答
+合格候选在同一事务内按目录原顺序替换章节与小节
+学生可把自己的 AI 回答连同问题和来源快照提交到待审核 benchmark
+学生旧幂等键精确重放 canonical 回执，且不触碰 V2 legacy feedback writer
+安全草稿投影只公开教师核对所需字段，不泄露 owner、范围、资产、OCR 哈希或题库快照
+满意反馈不进入待审核 benchmark

@@ -112,7 +112,7 @@ export class Grade8MathCourseBootstrap {
 
   private input(value: RunInput): RunInput {
     if (!Number.isSafeInteger(value.knowledgeBaseId) || value.knowledgeBaseId < 1 || !Number.isSafeInteger(value.actorId) || value.actorId < 1) throw new Error('GRADE8_COURSE_INPUT_INVALID')
-    if (!Array.isArray(value.documentVersionRefs) || value.documentVersionRefs.length !== 2 || new Set(value.documentVersionRefs).size !== 2 || value.documentVersionRefs.some(ref => !/^document-version:[1-9]\d*:[1-9]\d*$/.test(ref))) throw new Error('GRADE8_COURSE_INPUT_INVALID')
+    if (!Array.isArray(value.documentVersionRefs) || value.documentVersionRefs.length < 1 || value.documentVersionRefs.length > 2 || new Set(value.documentVersionRefs).size !== value.documentVersionRefs.length || value.documentVersionRefs.some(ref => !/^document-version:[1-9]\d*:[1-9]\d*$/.test(ref))) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     if (typeof value.courseName !== 'string' || !value.courseName.trim() || value.courseName.trim().length > 200) throw new Error('GRADE8_COURSE_INPUT_INVALID')
     return { ...value, courseName: value.courseName.trim() }
   }

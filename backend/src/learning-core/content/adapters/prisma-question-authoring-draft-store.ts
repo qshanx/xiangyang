@@ -425,6 +425,7 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     }, data: {
       chapterId: lessonId,
       knowledgePointId,
+      contentHash: canonicalReviewedQuestionContentHash({ ...current, chapterId: lessonId, knowledgePointId }),
       authoringState: 'published_ready',
       placementVersion: { increment: 1 },
     } })
