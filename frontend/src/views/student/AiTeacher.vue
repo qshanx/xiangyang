@@ -1581,11 +1581,16 @@ async function sendMessage(skipUserPush?: boolean) {
   // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let streamTimedOut = false
-  const sseTimeout = setTimeout(() => {
-    streamTimedOut = true
-    goalSuggestionResource.abort()
-    void reader?.cancel().catch(() => undefined)
-  }, 15000)
+  let sseTimeout: ReturnType<typeof setTimeout> | undefined
+  const armSseTimeout = () => {
+    if (sseTimeout) clearTimeout(sseTimeout)
+    sseTimeout = setTimeout(() => {
+      streamTimedOut = true
+      goalSuggestionResource.abort()
+      void reader?.cancel().catch(() => undefined)
+    }, 60000)
+  }
+  armSseTimeout()
 
   try {
     const token = localStorage.getItem('xy-token');
@@ -1611,6 +1616,7 @@ async function sendMessage(skipUserPush?: boolean) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      armSseTimeout()
       if (!isCurrentOperation()) return
       buffer += decoder.decode(value, { stream: true });
         const parts = buffer.split('\n\n');
@@ -1661,10 +1667,16 @@ async function sendMessage(skipUserPush?: boolean) {
     assistantMessage.content = fullContent
     delete assistantMessage.streaming
   } catch (err) {
-    if (!isActiveOperation()) return
-    if (streamTimedOut || operation.signal.aborted) {
+    if (streamTimedOut) {
       delete assistantMessage.streaming
       assistantMessage.content = '回答请求已超时，请重新提问。'
+      if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) isLoading.value = false
+      return
+    }
+    if (!isActiveOperation()) return
+    if (operation.signal.aborted) {
+      delete assistantMessage.streaming
+      assistantMessage.content = '回答请求已取消。'
       return
     }
     console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
@@ -1701,7 +1713,7 @@ async function sendMessage(skipUserPush?: boolean) {
       scrollToBottom(false);
     }
   } finally {
-    clearTimeout(sseTimeout)
+    if (sseTimeout) clearTimeout(sseTimeout)
     if (isActiveOperation()) isLoading.value = false
   }
 }

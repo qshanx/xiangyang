@@ -1061,7 +1061,6 @@ ${context}`)
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const messages = this.buildLlmMessages(systemPrompt, question, historyMessages)
-    const firstContentTimeoutMs = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS) || 15000
 
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
@@ -1071,6 +1070,9 @@ ${context}`)
       temperature: 0.3,
       topP: 1,
     })
+    const firstContentTimeoutMs = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS)
+      || request.timeout
+      || 15000
 
     if (model.apiEndpoint) {
       request.url = model.apiEndpoint
