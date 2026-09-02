@@ -18,23 +18,27 @@ function withoutProxy() {
   }
 }
 
-test('student compact prompt keeps evidence rules without the verbose policy catalogue', () => {
+test('student chat prompt preserves teaching contracts and configured instructions', () => {
   const service = new LlmService({} as any, {} as any, {} as any)
+  const criticalTeacherRule = '关键规则：学生要求原文时必须逐字输出。'
   const prompt = (service as any).buildSystemPrompt(
     '[S1] 勾股定理资料',
     {
       compactPrompt: true,
       subject: '数学',
       studentName: '小满',
-      instructionPrompts: ['请耐心引导学生。'.repeat(300)],
+      instructionPrompts: [`${'请耐心引导学生。'.repeat(300)}${criticalTeacherRule}`],
     },
   ) as string
 
-  assert.match(prompt, /Seven 老师/)
-  assert.match(prompt, /事实结论只能来自本轮参考资料/)
+  assert.match(prompt, /Seven老师/)
+  assert.match(prompt, /引用规则：资料已按 \[S1\]、\[S2\] 编号/)
   assert.match(prompt, /\[S1\] 勾股定理资料/)
-  assert.ok(prompt.length < 5000, `compact prompt is still too large: ${prompt.length}`)
-  assert.doesNotMatch(prompt, /状态10：学生表现不错/)
+  assert.match(prompt, /原文输出模式/)
+  assert.match(prompt, /math-diagram/)
+  assert.match(prompt, /状态7：学生焦虑/)
+  assert.match(prompt, /历史 assistant 回复与本轮资料冲突/)
+  assert.match(prompt, new RegExp(criticalTeacherRule))
 })
 
 test('an empty provider stream rejects so the tutor can use its non-streaming recovery', async () => {
@@ -145,6 +149,10 @@ test('DeepSeek V4 uses direct SSE so the tutor can display the first token befor
     } as any,
     {} as any,
   )
+  const latencyLogs: string[] = []
+  ;(service as any).logger.log = (message: string) => {
+    if (message.includes('[LLM_PROVIDER_LATENCY]')) latencyLogs.push(message)
+  }
   const originalFetch = globalThis.fetch
   const restoreProxy = withoutProxy()
   globalThis.fetch = async () => new Response(
@@ -156,6 +164,9 @@ test('DeepSeek V4 uses direct SSE so the tutor can display the first token befor
     const chunks: string[] = []
     for await (const chunk of result.stream) chunks.push(chunk)
     assert.deepEqual(chunks, ['完整回复'])
+    assert.equal(latencyLogs.some(line => line.includes('stage=request_sent')), true)
+    assert.equal(latencyLogs.some(line => line.includes('stage=response_headers')), true)
+    assert.equal(latencyLogs.some(line => line.includes('stage=first_content')), true)
   } finally {
     globalThis.fetch = originalFetch
     restoreProxy()

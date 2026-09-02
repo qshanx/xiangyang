@@ -502,12 +502,14 @@ export class StudentService {
         answer = '当前选择的知识库未能完整读取，暂时无法准确回答。'
       } else {
         this.logger.log(`[sendMessage] 可用文档 ${validIdList.length} 个（排除 qualityStatus=3）`)
+        const retrievalStartedAt = Date.now()
         const scoped = dto.contentScope
           ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 10)
           : null
         const chunks = dto.contentScope
           ? scoped?.chunks || []
           : await this.retrieval.retrieve(dto.content, selectedKbIds, 10, validIdList.length > 0 ? validIdList : undefined)
+        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
         candidateSources = dto.contentScope
           ? scoped?.sources || []
           : await this.sourceCitations.resolve(chunks)
@@ -529,7 +531,7 @@ export class StudentService {
               : 'AI老师'
             const llmStartTime = Date.now()
             try {
-              const answerOptions = { instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined, instructionNames: instructionNames.length > 0 ? instructionNames : undefined, instructionPromptSource, subject: subjectInfo, teacherName: modelLabel, studentName, historyMessages: historyMessages.length > 0 ? historyMessages : undefined, compactPrompt: true }
+              const answerOptions = { instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined, instructionNames: instructionNames.length > 0 ? instructionNames : undefined, instructionPromptSource, subject: subjectInfo, teacherName: modelLabel, studentName, historyMessages: historyMessages.length > 0 ? historyMessages : undefined }
               const result = await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, answerOptions)
               answer = result.content
               llmCalled = true
@@ -890,7 +892,7 @@ export class StudentService {
     const recentMessages = await this.prisma.chatMessage.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      take: 8,
+      take: 12,
     })
 
     // Reverse to chronological order
@@ -933,10 +935,9 @@ if (content && content.length > 0) {
       }
     }
 
-    // Keep the most recent turns when trimming context.  The previous oldest-first
+    // Keep the most recent turns when trimming context. The previous oldest-first
     // cap could discard the user's latest question while still sending stale history.
-    // A smaller recent window also cuts DeepSeek prompt-prefill latency.
-    const maxHistoryChars = 4000
+    const maxHistoryChars = 6000
     let totalChars = 0
     const cappedNewestFirst: Array<{ role: 'user' | 'assistant'; content: string }> = []
     for (let index = historyMessages.length - 1; index >= 0; index--) {
@@ -2074,12 +2075,14 @@ if (content && content.length > 0) {
           ' validDocs=' + JSON.stringify(validDocIds.map(d => ({ id: d.id, file: d.fileName?.substring(0, 40) }))) +
           ' question=' + (dto.content || '').substring(0, 100))
         const validIdList = validDocIds.map(d => d.id)
+        const retrievalStartedAt = Date.now()
         const scoped = dto.contentScope
           ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 5)
           : null
         chunks = dto.contentScope
           ? scoped?.chunks || []
           : await this.retrieval.retrieve(dto.content, selectedKbIds, 5, validIdList.length > 0 ? validIdList : undefined)
+        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
         candidateSources = dto.contentScope
           ? scoped?.sources || []
           : await this.sourceCitations.resolve(chunks)
@@ -2102,7 +2105,6 @@ if (content && content.length > 0) {
       instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
       subject: subjectInfo,
       studentName,
-      compactPrompt: true,
     }
 
     let fullAnswer = ''
@@ -2125,6 +2127,8 @@ if (content && content.length > 0) {
       }
       yield { type: 'text_delta', text: fullAnswer }
     } else if (activeModelId) {
+      const generationStartedAt = Date.now()
+      this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_request_started elapsedMs=0 route=${gatewayModel ? 'gateway' : 'direct'}`)
       try {
         const { stream } = gatewayModel
           ? await this.llm.answerWithGatewayModelStream(
@@ -2135,14 +2139,23 @@ if (content && content.length > 0) {
               options,
             )
           : await this.llm.answerWithModelStream(llmQuestion, chunks, activeModelId, options)
+        let receivedFirstContent = false
         for await (const token of stream) {
+          if (!receivedFirstContent) {
+            receivedFirstContent = true
+            this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=first_content elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
+          }
           fullAnswer += token
           yield { type: 'text_delta', text: token }
         }
+        this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=model_complete elapsedMs=${Date.now() - generationStartedAt} chars=${fullAnswer.length} route=${gatewayModel ? 'gateway' : 'direct'}`)
         this.logger.log('[sendMessageStream] 完成: ' + fullAnswer.length + ' 字符')
       } catch (e: any) {
+        this.logger.warn(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=stream_failed elapsedMs=${Date.now() - generationStartedAt} route=${gatewayModel ? 'gateway' : 'direct'}`)
         this.logger.warn('[sendMessageStream] 流式失败, 回退: ' + e.message)
         try {
+          const fallbackStartedAt = Date.now()
+          this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_request_started elapsedMs=0 route=direct`)
           const directModelId = gatewayModel ? await this.getFirstAvailableModel() : null
           if (gatewayModel && !directModelId) {
             throw new Error('没有可用的直连模型')
@@ -2154,6 +2167,7 @@ if (content && content.length > 0) {
             options,
           )
           fullAnswer = result.content
+          this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat-fallback stage=model_complete elapsedMs=${Date.now() - fallbackStartedAt} chars=${fullAnswer.length} route=direct`)
         } catch (e2: any) {
           this.logger.error('[sendMessageStream] 非流式回退也失败: ' + e2.message)
           if (gatewayModel) {
