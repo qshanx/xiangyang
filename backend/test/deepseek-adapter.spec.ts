@@ -20,3 +20,14 @@ test('DeepSeek V4 teaching requests disable hidden reasoning before student-visi
   assert.deepEqual((chatRequest.body as any).thinking, { type: 'disabled' })
   assert.deepEqual((streamRequest.body as any).thinking, { type: 'disabled' })
 })
+
+test('the configured deepseek-chat alias also disables hidden reasoning', () => {
+  const adapter = new DeepSeekAdapter()
+  const aliasParams = { ...params, model: 'deepseek-chat' }
+
+  const chatRequest = adapter.buildChatRequest('test-key', aliasParams)
+  const streamRequest = adapter.buildStreamRequest('test-key', aliasParams)
+
+  assert.deepEqual((chatRequest.body as any).thinking, { type: 'disabled' })
+  assert.deepEqual((streamRequest.body as any).thinking, { type: 'disabled' })
+})

@@ -22,10 +22,9 @@ export class DeepSeekAdapter extends BaseOpenAiCompatibleAdapter {
   buildChatRequest(apiKey: string, params: ChatParams): AdapterRequest {
     const req = super.buildChatRequest(apiKey, params)
     req.timeout = 45000
-    // V4 默认先输出 reasoning_content；学生端只消费可展示正文，关闭推理避免长时间空流。
-    if (/^deepseek-v4-/.test(params.model)) {
-      ;(req.body as Record<string, unknown>).thinking = { type: 'disabled' }
-    }
+    // DeepSeek 的稳定别名（例如 deepseek-chat）也可能指向默认开启推理的新版本。
+    // 学生端只消费可展示正文，因此所有教学请求都关闭隐藏推理以缩短首字延迟。
+    ;(req.body as Record<string, unknown>).thinking = { type: 'disabled' }
     return req
   }
 }
