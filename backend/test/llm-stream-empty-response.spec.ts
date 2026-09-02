@@ -18,6 +18,25 @@ function withoutProxy() {
   }
 }
 
+test('student compact prompt keeps evidence rules without the verbose policy catalogue', () => {
+  const service = new LlmService({} as any, {} as any, {} as any)
+  const prompt = (service as any).buildSystemPrompt(
+    '[S1] 勾股定理资料',
+    {
+      compactPrompt: true,
+      subject: '数学',
+      studentName: '小满',
+      instructionPrompts: ['请耐心引导学生。'.repeat(300)],
+    },
+  ) as string
+
+  assert.match(prompt, /Seven 老师/)
+  assert.match(prompt, /事实结论只能来自本轮参考资料/)
+  assert.match(prompt, /\[S1\] 勾股定理资料/)
+  assert.ok(prompt.length < 5000, `compact prompt is still too large: ${prompt.length}`)
+  assert.doesNotMatch(prompt, /状态10：学生表现不错/)
+})
+
 test('an empty provider stream rejects so the tutor can use its non-streaming recovery', async () => {
   const service = new LlmService(
     { aiModel: { findUnique: async () => ({ id: 7, provider: 'ollama', modelCode: 'test-model', maxTokensLimit: 256, encryptedApiKey: '' }) } } as any,

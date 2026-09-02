@@ -69,7 +69,18 @@ export async function proxyFetch(
     const timer = setTimeout(() => controller.abort(), timeout)
     const { proxyUrl: _proxyUrl, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
     try {
-      return await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
+      const response = await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
+      if (options?.streamResponse) return response
+
+      // Keep the timeout active until the non-streaming body is fully read.  Some
+      // providers send headers promptly and then stall while producing JSON; clearing
+      // the timer after headers leaves callers waiting forever on response.json().
+      const body = await response.arrayBuffer()
+      return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      })
     } finally {
       clearTimeout(timer)
     }
