@@ -67,16 +67,7 @@
 
       <section v-if="activeCoachSurface === 'assessment' && isLearningRoundReleased && hasLearningRoundContext" class="coach-assessment-surface" aria-label="测试中心">
         <LearningAssessmentWorkspace
-          v-if="preClassAssessmentContext"
-          kind="pre_class"
-          :title="`${preClassAssessmentContext.lessonTitle} · 课前小测`"
-          :description="`围绕「${preClassAssessmentContext.knowledgePointTitle}」从课程题库抽取 3 道题；作答与批改会保存。`"
-          :lesson-ref="preClassAssessmentContext.lessonRef"
-          :knowledge-point-ref="preClassAssessmentContext.knowledgePointRef"
-          @close="activeCoachSurface = 'dialogue'"
-        />
-        <LearningAssessmentWorkspace
-          v-else-if="completedAssessmentContext"
+          v-if="completedAssessmentContext"
           kind="post_class"
           :title="`${completedAssessmentContext.lessonTitle} · 课后小测`"
           :description="`围绕「${completedAssessmentContext.knowledgePointTitle}」从课程题库抽取选择、填空和解答题；作答与批改会保存。`"
@@ -470,16 +461,6 @@ const completedAssessmentContext = computed(() => {
   if (!round || round.state !== 'completed' || round.target.kind !== 'knowledge_point') return undefined
   return { roundRef: round.roundRef, lessonTitle: round.target.lessonTitle, knowledgePointTitle: round.target.knowledgePointTitle }
 })
-const preClassAssessmentContext = computed(() => {
-  const preview = roundState.value.preview
-  if (!entryReviewRequested.value || !preview || preview.target.kind !== 'knowledge_point') return undefined
-  return {
-    lessonRef: preview.target.lessonRef,
-    knowledgePointRef: preview.target.knowledgePointRef,
-    lessonTitle: preview.target.lessonTitle,
-    knowledgePointTitle: preview.target.knowledgePointTitle,
-  }
-})
 const learningRoundPanel = ref<HTMLElement | null>(null)
 const switchDialog = ref<HTMLElement | null>(null)
 const confirmSwitchButton = ref<HTMLButtonElement | null>(null)
@@ -672,11 +653,28 @@ async function startPreviousLessonMicroAssessment() {
 
   entryReviewBusy.value = true
   try {
-    // 课前小测不再伪装成一条聊天消息或跳到独立页面；它复用测试中心的持久化题卡。
-    activeCoachSurface.value = 'assessment'
+    if (!roundState.value.round) {
+      await learningRound.start({ lessonRef, ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}), expectedGoalVersion: preview.goalVersion })
+    }
+    if (roundState.value.confirmation) return
+    const current = roundState.value.round
+    if (!current || current.target.kind !== 'knowledge_point' || current.target.lessonRef !== lessonRef || current.primaryAction.code !== 'continue_explanation' || !current.microAssessment) {
+      roundResultNotice.value = '上一课三题小测暂时不可用，请从本课学习入口重试。'
+      return
+    }
+    if (!(await requestLearningRoundMicroAssessment())) {
+      await clearEntryReviewIntent()
+      roundResultNotice.value = '上一课三题小测暂时不可用，请重试。'
+    }
   } finally {
     entryReviewBusy.value = false
   }
+}
+
+async function clearEntryReviewIntent() {
+  if (!entryReviewRequested.value) return
+  const { entryReview: _entryReview, ...query } = route.query
+  await router.replace({ name: 'StudentAiTeacher', query })
 }
 
 async function pauseLearningRound() {

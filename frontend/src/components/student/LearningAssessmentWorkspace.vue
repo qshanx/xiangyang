@@ -11,7 +11,7 @@
 
     <section v-if="state === 'idle'" class="assessment-state">
       <h3>准备好开始了吗？</h3>
-      <p>题目会依据当前课程、课时和知识点从题库中生成；作答与批改会保存到本次学习记录。</p>
+      <p>题目会依据当前课程、课时和知识点从题库中生成；提交后的作答与批改会保存到本次学习记录。</p>
       <button type="button" class="primary-button" @click="start">开始{{ kindLabel }}</button>
     </section>
     <section v-else-if="state === 'loading'" class="assessment-state" aria-busy="true">正在从课程题库准备题目…</section>
@@ -46,7 +46,6 @@
           <section v-if="resultFor(question.questionRef)" class="review-card" :class="resultFor(question.questionRef)?.status">
             <strong>{{ reviewTitle(resultFor(question.questionRef)?.status) }}</strong>
             <p v-if="resultFor(question.questionRef)?.status === 'incorrect'">正确答案：{{ resultFor(question.questionRef)?.correctAnswer }}</p>
-            <p v-if="resultFor(question.questionRef)?.status === 'incorrect'">补救：回到对话学习，让 Seven 老师带你复盘这道题所用的知识点。</p>
             <p v-if="resultFor(question.questionRef)?.status === 'pending_rubric_review'">已保存你的解题过程，老师会结合过程给出针对性反馈。</p>
           </section>
         </article>
@@ -59,7 +58,7 @@
       <section v-else-if="assessment.outcome" class="assessment-result">
         <p class="eyebrow">本次测试结果</p>
         <h3>客观题答对 {{ assessment.outcome.objectiveScore }}</h3>
-        <p v-if="incorrectCount">发现 {{ incorrectCount }} 个需要复盘的知识点。请根据每题下方的补救建议回到对话学习。</p>
+        <p v-if="incorrectCount">有 {{ incorrectCount }} 道客观题需要复盘。返回对话后，老师会读取本次结果并继续引导。</p>
         <p v-else>客观题掌握良好，继续完成本课的归纳和反思吧。</p>
         <p v-if="assessment.outcome.writtenReviewRequired">解答题已保存，等待过程性批改。</p>
       </section>
@@ -79,6 +78,7 @@ const props = defineProps<{
   lessonRef?: string
   knowledgePointRef?: string
   learningRoundRef?: string
+  assessmentRef?: string
 }>()
 defineEmits<{ close: [] }>()
 
@@ -113,9 +113,7 @@ function reviewTitle(status: 'correct' | 'incorrect' | 'pending_rubric_review' |
 async function start() {
   state.value = 'loading'; errorMessage.value = ''; submissionError.value = ''
   try {
-    const next = props.kind === 'pre_class'
-      ? await createPreClass()
-      : await createPostClass()
+    const next = props.assessmentRef ? await learningAssessmentApi.read(props.assessmentRef) : props.kind === 'pre_class' ? await createPreClass() : await createPostClass()
     assessment.value = next
     answers.value = next.questions.map(() => '')
     state.value = 'ready'
