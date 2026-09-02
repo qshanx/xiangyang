@@ -174,7 +174,7 @@ mv "$frontend_dir/dist.next" "$frontend_dir/dist"
 cp -a "$release_dir/backend/package.json" "$backend_dir/package.json"
 cp -a "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"
 
-pm2 restart "$BACKEND_PM2_NAME" --update-env
+AI_LEARNING_ROUND_ENABLED="$AI_LEARNING_ROUND_ENABLED" pm2 restart "$BACKEND_PM2_NAME" --update-env
 pm2 save
 health_ok=0
 for attempt in {1..15}; do
