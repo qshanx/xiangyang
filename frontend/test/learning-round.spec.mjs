@@ -14,6 +14,7 @@ test('国内生产构建显式启用 AI 教练学习轮次入口', () => {
   assert.match(deploy, /export AI_LEARNING_ROUND_ENABLED="\$\{AI_LEARNING_ROUND_ENABLED:-false\}"/)
   assert.match(deploy, /ensure-learning-round-release-flag\.cjs/)
   assert.match(deploy, /AI_LEARNING_ROUND_ENABLED="\$AI_LEARNING_ROUND_ENABLED" pm2 restart "\$BACKEND_PM2_NAME" --update-env/)
+  assert.match(deploy, /assert-pm2-learning-round-flag\.cjs/)
   const runtimeFlag = readFileSync(new URL('../../deploy/scripts/ensure-learning-round-release-flag.cjs', import.meta.url), 'utf8')
   assert.match(runtimeFlag, /AI_LEARNING_ROUND_ENABLED/)
   assert.match(runtimeFlag, /<true\|false>/)

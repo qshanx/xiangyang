@@ -175,6 +175,9 @@ cp -a "$release_dir/backend/package.json" "$backend_dir/package.json"
 cp -a "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"
 
 AI_LEARNING_ROUND_ENABLED="$AI_LEARNING_ROUND_ENABLED" pm2 restart "$BACKEND_PM2_NAME" --update-env
+node "$PROJECT_DIR/deploy/scripts/assert-pm2-learning-round-flag.cjs" \
+  "$BACKEND_PM2_NAME" \
+  "$AI_LEARNING_ROUND_ENABLED"
 pm2 save
 health_ok=0
 for attempt in {1..15}; do
