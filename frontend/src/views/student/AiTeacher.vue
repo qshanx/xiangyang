@@ -60,7 +60,37 @@
 
       <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
 
-      <section ref="learningRoundPanel" v-if="isLearningRoundReleased && hasLearningRoundContext && roundState.status !== 'disabled'" class="learning-round-panel" aria-live="polite" aria-label="AI 教练学习轮次" tabindex="-1">
+      <nav v-if="isLearningRoundReleased && hasLearningRoundContext" class="coach-surface-tabs" aria-label="学习方式">
+        <button type="button" :class="{ active: activeCoachSurface === 'dialogue' }" @click="activeCoachSurface = 'dialogue'">对话学习</button>
+        <button type="button" :class="{ active: activeCoachSurface === 'assessment' }" @click="activeCoachSurface = 'assessment'">测试中心</button>
+      </nav>
+
+      <section v-if="activeCoachSurface === 'assessment' && isLearningRoundReleased && hasLearningRoundContext" class="coach-assessment-surface" aria-label="测试中心">
+        <LearningAssessmentWorkspace
+          v-if="preClassAssessmentContext"
+          kind="pre_class"
+          :title="`${preClassAssessmentContext.lessonTitle} · 课前小测`"
+          :description="`围绕「${preClassAssessmentContext.knowledgePointTitle}」从课程题库抽取 3 道题；作答与批改会保存。`"
+          :lesson-ref="preClassAssessmentContext.lessonRef"
+          :knowledge-point-ref="preClassAssessmentContext.knowledgePointRef"
+          @close="activeCoachSurface = 'dialogue'"
+        />
+        <LearningAssessmentWorkspace
+          v-else-if="completedAssessmentContext"
+          kind="post_class"
+          :title="`${completedAssessmentContext.lessonTitle} · 课后小测`"
+          :description="`围绕「${completedAssessmentContext.knowledgePointTitle}」从课程题库抽取选择、填空和解答题；作答与批改会保存。`"
+          :learning-round-ref="completedAssessmentContext.roundRef"
+          @close="activeCoachSurface = 'dialogue'"
+        />
+        <section v-else class="assessment-unavailable" role="status">
+          <h2>完成本节学习后开启课后小测</h2>
+          <p>正式测试会从当前课程、课时和知识点对应的题库中取题，不会占用对话窗口。</p>
+          <button type="button" class="round-button primary" @click="activeCoachSurface = 'dialogue'">返回对话学习</button>
+        </section>
+      </section>
+
+      <section ref="learningRoundPanel" v-if="activeCoachSurface === 'dialogue' && isLearningRoundReleased && hasLearningRoundContext && roundState.status !== 'disabled'" class="learning-round-panel" aria-live="polite" aria-label="AI 教练学习轮次" tabindex="-1">
         <div class="learning-round-copy">
           <strong>AI 教练学习轮次</strong>
           <p v-if="roundState.status === 'loading'">正在同步本课学习目标…</p>
@@ -141,12 +171,12 @@
         </div>
       </section>
 
-      <div v-if="connectionError" class="connection-error-banner">
+      <div v-if="activeCoachSurface === 'dialogue' && connectionError" class="connection-error-banner">
         ⚠️ 网络连接异常，正在尝试重新连接...
         <button class="retry-btn" @click="retryConnection">立即重试</button>
       </div>
 
-      <div class="messages-area" ref="messagesRef">
+      <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
         <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
           <div class="msg-avatar">{{ msg.role === 'assistant' ? '🤖' : '👤' }}</div>
           <div class="msg-bubble">
@@ -244,7 +274,7 @@
         </div>
       </div>
 
-      <div class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+      <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
 
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -397,10 +427,12 @@ import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
+import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
+const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
 const suggestedGoalCandidate = ref<GoalSuggestionCandidate | null>(null)
 const routeRoundLessonRef = computed(() => {
@@ -433,6 +465,21 @@ const roundResultNotice = ref('')
 const entryReviewBusy = ref(false)
 const entryReviewRequested = computed(() => route.query.entryReview === 'previous_lesson')
 const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundWrongQuestionRef.value || roundState.value.round))
+const completedAssessmentContext = computed(() => {
+  const round = roundState.value.round
+  if (!round || round.state !== 'completed' || round.target.kind !== 'knowledge_point') return undefined
+  return { roundRef: round.roundRef, lessonTitle: round.target.lessonTitle, knowledgePointTitle: round.target.knowledgePointTitle }
+})
+const preClassAssessmentContext = computed(() => {
+  const preview = roundState.value.preview
+  if (!entryReviewRequested.value || !preview || preview.target.kind !== 'knowledge_point') return undefined
+  return {
+    lessonRef: preview.target.lessonRef,
+    knowledgePointRef: preview.target.knowledgePointRef,
+    lessonTitle: preview.target.lessonTitle,
+    knowledgePointTitle: preview.target.knowledgePointTitle,
+  }
+})
 const learningRoundPanel = ref<HTMLElement | null>(null)
 const switchDialog = ref<HTMLElement | null>(null)
 const confirmSwitchButton = ref<HTMLButtonElement | null>(null)
@@ -625,36 +672,11 @@ async function startPreviousLessonMicroAssessment() {
 
   entryReviewBusy.value = true
   try {
-    if (!roundState.value.round) {
-      await learningRound.start({
-        lessonRef,
-        ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
-        expectedGoalVersion: preview.goalVersion,
-      })
-    }
-    if (roundState.value.confirmation) return
-    const current = roundState.value.round
-    if (!current
-      || current.target.kind !== 'knowledge_point'
-      || current.target.lessonRef !== lessonRef
-      || current.primaryAction.code !== 'continue_explanation'
-      || !current.microAssessment) {
-      roundResultNotice.value = '上一课暂时不能开始三题小测，请从本课学习入口重试。'
-      return
-    }
-    if (!(await requestLearningRoundMicroAssessment())) {
-      await clearEntryReviewIntent()
-      roundResultNotice.value = '上一课三题小测暂时不可用，请重试。'
-    }
+    // 课前小测不再伪装成一条聊天消息或跳到独立页面；它复用测试中心的持久化题卡。
+    activeCoachSurface.value = 'assessment'
   } finally {
     entryReviewBusy.value = false
   }
-}
-
-async function clearEntryReviewIntent() {
-  if (!entryReviewRequested.value) return
-  const { entryReview: _entryReview, ...query } = route.query
-  await router.replace({ name: 'StudentAiTeacher', query })
 }
 
 async function pauseLearningRound() {
@@ -1753,6 +1775,15 @@ onUnmounted(() => {
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
 .ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
+.coach-surface-tabs { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid #e6f0dd; background: #fff; }
+.coach-surface-tabs button { border: 1px solid #d7e7c8; border-radius: 9px; padding: 7px 13px; background: #fff; color: #66805f; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.coach-surface-tabs button.active { border-color: #7eb842; background: #eff8e4; color: #477a20; }
+.coach-assessment-surface { display: flex; min-height: 0; flex: 1; overflow: hidden; }
+.coach-assessment-surface :deep(.assessment-workspace) { width: 100%; }
+.assessment-unavailable { align-self: center; width: min(620px, calc(100% - 32px)); margin: 0 auto; border: 1px solid #d8e9ca; border-radius: 16px; padding: 24px; background: #f8fcf4; }
+.assessment-unavailable h2,.assessment-unavailable p { margin: 0; }
+.assessment-unavailable h2 { color: #294326; font-size: 20px; }
+.assessment-unavailable p { margin: 8px 0 18px; color: #6d8367; line-height: 1.6; }
 
 .conversation-sidebar { width: 246px; border-right: 1px solid #dcebc9; display: flex; flex-direction: column; background: #fff; flex-shrink: 0; }
 .sidebar-header { padding: 16px 12px 10px; border-bottom: 1px solid #edf4e4; display: grid; gap: 10px; }
