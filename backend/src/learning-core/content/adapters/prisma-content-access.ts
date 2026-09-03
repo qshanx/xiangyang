@@ -9,6 +9,7 @@ type ContentAccessStore = {
   classStudent: { findMany(args: unknown): Promise<Array<{ classId: number }>> }
   projectClass: { findMany(args: unknown): Promise<Array<{ projectId: number }>> }
   projectKnowledgeBase: { findMany(args: unknown): Promise<Array<{ knowledgeBaseId: number }>> }
+  projectCourse?: { findFirst(args: unknown): Promise<{ id: number } | null> }
 }
 
 const administrativeRoles = new Set(['admin_super', 'admin_authorized', 'admin_regular'])
@@ -83,7 +84,20 @@ export class PrismaContentAccessAdapter implements ContentAccess {
       },
       select: { knowledgeBaseId: true },
     })
-    return bindings.length > 0
+    if (bindings.length > 0) return true
+
+    // Course assignment grants read access to that course's explicit default
+    // textbook. This covers legacy projects created before the inherited
+    // ProjectKnowledgeBase row existed; it never performs a name-based or
+    // global knowledge-base lookup.
+    const defaultTextbookAssignment = await this.store.projectCourse?.findFirst({
+      where: {
+        projectId: { in: [...new Set(projectIds)] },
+        course: { status: 1, defaultKnowledgeBaseId: contentId },
+      },
+      select: { id: true },
+    })
+    return defaultTextbookAssignment !== null && defaultTextbookAssignment !== undefined
   }
 
   private readActor(ref: string): ContentActor | null {

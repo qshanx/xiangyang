@@ -12,15 +12,18 @@ test('the real Journey goal-source calculation changes lessonEligibilityRevision
     classStudent: { findMany: async () => [] },
     projectClass: { findMany: async () => [] },
     projectCourse: { findMany: async () => [{ projectId: 5, courseId: 3 }] },
-    projectKnowledgeBase: { findMany: async () => [{ projectId: 5, knowledgeBaseId: 4, isPrimary: 1, createdAt: new Date('2026-08-19T00:00:00.000Z') }] },
+    // A legacy project may lack the inherited project-level row. The course's
+    // explicit default textbook remains the only valid read-only fallback.
+    projectKnowledgeBase: { findMany: async () => [] },
     chapter: {
       findUnique: async () => ({
-        id: 21, courseId: 3, title: lessonTitle, type: 'lesson', course: { id: 3, status: 1 },
+        id: 21, courseId: 3, title: lessonTitle, type: 'lesson', course: { id: 3, status: 1, defaultKnowledgeBaseId: 4 },
       }),
     },
   }
   const reader = new PrismaLearnerCourseJourneyReader(prisma)
   const original = await reader.readGoalSource({ actorRef: 'student:8', lessonRef: 'lesson:21' })
+  assert.deepEqual(original.contentRefs, ['knowledge-base:4'])
 
   assignedAt = new Date('2026-08-21T00:00:00.000Z')
   const eligibilityChanged = await reader.readGoalSource({ actorRef: 'student:8', lessonRef: 'lesson:21' })

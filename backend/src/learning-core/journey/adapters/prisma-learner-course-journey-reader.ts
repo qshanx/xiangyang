@@ -46,7 +46,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
         courseId: true,
         title: true,
         type: true,
-        course: { select: { id: true, status: true } },
+        course: { select: { id: true, status: true, defaultKnowledgeBaseId: true } },
       },
     })
     if (!lesson || lesson.type !== 'lesson' || lesson.course?.status !== 1) {
@@ -65,7 +65,13 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       where: { projectId: { in: assignedProjectIds } },
       select: { projectId: true, knowledgeBaseId: true, isPrimary: true, createdAt: true },
     })
-    const contentRefs = [...new Set(bindings.map(item => item.knowledgeBaseId))]
+    // A course's configured textbook is part of its published learning scope.
+    // Older projects may predate the project-level inherited binding, so keep
+    // this read-only course mapping alongside any project supplements.
+    const contentRefs = [...new Set([
+      ...bindings.map(item => item.knowledgeBaseId),
+      ...(typeof lesson.course.defaultKnowledgeBaseId === 'number' ? [lesson.course.defaultKnowledgeBaseId] : []),
+    ])]
       .sort((a, b) => a - b)
       .map(id => `knowledge-base:${id}`)
     const assignmentByProject = new Map(access.map(item => [item.projectId, item.receivedAt?.toISOString() || null]))
@@ -73,6 +79,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       lessonId,
       courseId: lesson.courseId,
       courseStatus: lesson.course.status,
+      courseDefaultKnowledgeBaseId: lesson.course.defaultKnowledgeBaseId,
       projects: assignedProjectIds.map(projectId => [projectId, assignmentByProject.get(projectId) || null]),
       contentBindings: bindings
         .map(item => [item.projectId, item.knowledgeBaseId, item.isPrimary, item.createdAt.toISOString()])

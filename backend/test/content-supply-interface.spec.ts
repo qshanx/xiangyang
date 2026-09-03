@@ -420,6 +420,38 @@ test('non-student actors cannot inherit student content access through a numeric
   assert.equal(retrievalCalls, 4)
 })
 
+test('an assigned course grants read-only access to its explicit default textbook when a legacy project binding is absent', async () => {
+  const queries: unknown[] = []
+  const access = new PrismaContentAccessAdapter({
+    userRole: { findMany: async () => [] },
+    knowledgeBase: { findMany: async () => [] },
+    knowledgeBasePermission: { findMany: async () => [] },
+    projectStudent: { findMany: async () => [{ projectId: 55 }] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectKnowledgeBase: { findMany: async () => [] },
+    projectCourse: {
+      findFirst: async (query: unknown) => {
+        queries.push(query)
+        return { id: 9 }
+      },
+    },
+  })
+
+  assert.equal(await access.canAccess({
+    actorRef: 'student:8',
+    action: 'content.read',
+    targetRef: 'knowledge-base:46',
+  }), true)
+  assert.deepEqual(queries, [{
+    where: {
+      projectId: { in: [55] },
+      course: { status: 1, defaultKnowledgeBaseId: 46 },
+    },
+    select: { id: true },
+  }])
+})
+
 test('admin content access requires an admin actor, a persisted admin role and active content', async () => {
   let userRoles: Array<{ roleId: number, role: { name: string } }> = []
   let contentActive = true

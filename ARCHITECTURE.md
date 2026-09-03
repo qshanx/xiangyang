@@ -4,6 +4,8 @@
 
 ## 1. 架构摘要
 
+学生自主课时的学习轮次只读取已授权项目课程对应的 RAG 范围：优先保留项目显式知识库绑定，并将课程显式 `defaultKnowledgeBaseId` 作为同一课程的只读教材范围；它仅解决历史项目缺少继承绑定的兼容，不按名称猜测、扫描或复制知识库，也不写入教材或学生数据。
+
 > 修正：本文件下方历史文字中 “V2 继续兼容原有私表 upsert” 已失效。TutorQualityFeedback 的 V1/V2 提交现共用 context reader 与 sanitizer，唯一写入 canonical aggregate、不可变 revision 和 submit receipt；`chat_message_feedback_v2` 只在 V2 历史 canonical 缺失时作批量只读兼容回退。
 
 质量审核员仅通过独立前端入口进入 TutorQualityFeedback 复核页，不获得知识库或通用管理工作区权限。关闭决定与 reviewer、decision、reviewedAt 及 actor-scoped Idempotency-Key/请求指纹 receipt 同事务持久化；同键同载荷重放、同键异载荷失败关闭。
