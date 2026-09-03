@@ -143,7 +143,7 @@ function teacherDocuments(root: string): string[] {
 }
 
 function convert(source: string, destination: string, office: string) {
-  const result = spawnSync(office, ['--headless', '--convert-to', 'html', '--outdir', destination, source], { encoding: 'utf8', timeout: 30_000, killSignal: 'SIGTERM' })
+  const result = spawnSync(office, ['--headless', '--convert-to', 'html', '--outdir', destination, source], { encoding: 'utf8', timeout: 120_000, killSignal: 'SIGTERM' })
   if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') throw new Error(`OFFICE_CONVERSION_TIMEOUT:${basename(source)}`)
   if (result.status !== 0) throw new Error(`OFFICE_CONVERSION_FAILED:${basename(source)}`)
   const html = join(destination, `${basename(source, extname(source))}.html`)
