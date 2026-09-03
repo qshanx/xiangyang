@@ -26,25 +26,20 @@ async function main() {
   try {
     const knowledgeBase = await prisma.knowledgeBase.findUnique({
       where: { id: request.knowledgeBaseId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, createdById: true },
     })
     if (!knowledgeBase) throw new Error('GRADE8_MATH_COURSE_KNOWLEDGE_BASE_NOT_FOUND')
 
-    // The deployment is a controlled migration, not an impersonated browser
-    // action.  Attribute resulting immutable bindings to the system's active
-    // super administrator, and fail closed if that accountable owner is absent.
-    const actor = await prisma.user.findFirst({
-      where: { status: 1, roles: { some: { role: { name: 'admin_super' } } } },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-    })
-    if (!actor) throw new Error('GRADE8_MATH_COURSE_OWNER_NOT_FOUND')
+    // Bindings are an auditable publication of this exact textbook. Attribute
+    // them to the textbook's existing creator instead of depending on a seeded
+    // super-admin account that production may not have.
+    const actorId = knowledgeBase.createdById
 
     const courseName = `【教材】${knowledgeBase.name.replace(/^【教材】/, '')}`
     const result = await new Grade8MathCourseBootstrapService(
       prisma,
       new CourseContentBindingService(prisma),
-    ).run(knowledgeBase.id, courseName, actor.id)
+    ).run(knowledgeBase.id, courseName, actorId)
 
     const [course, lessonCount, bindingCount] = await Promise.all([
       prisma.course.findUnique({ where: { id: result.courseId }, select: { id: true, status: true, defaultKnowledgeBaseId: true } }),
