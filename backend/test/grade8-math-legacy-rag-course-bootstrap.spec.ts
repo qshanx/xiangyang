@@ -6,6 +6,7 @@ function harness() {
   let nextId = 1
   const courses: any[] = []
   const chapters: any[] = []
+  const knowledgePoints: any[] = []
   const knowledgeBase = {
     id: 56, gradeId: 8, subjectId: 2, textbookId: 4, grade: { name: '八年级' }, subject: { name: '数学' },
     documents: [{
@@ -27,9 +28,14 @@ function harness() {
     chapter: {
       findMany: async ({ where }: any) => chapters.filter(row => row.courseId === where.courseId),
       create: async ({ data }: any) => { const row = { id: nextId++, parentId: null, ...data }; chapters.push(row); return row },
+      update: async ({ where, data }: any) => Object.assign(chapters.find(row => row.id === where.id), data),
+    },
+    knowledgePoint: {
+      findMany: async ({ where }: any) => knowledgePoints.filter(row => row.chapterId === where.chapterId),
+      create: async ({ data }: any) => { const row = { id: nextId++, ...data }; knowledgePoints.push(row); return row },
     },
   }
-  return { service: new Grade8MathLegacyRagCourseBootstrap({ $transaction: async (callback: any) => callback(tx) }), knowledgeBase, courses, chapters }
+  return { service: new Grade8MathLegacyRagCourseBootstrap({ $transaction: async (callback: any) => callback(tx) }), knowledgeBase, courses, chapters, knowledgePoints }
 }
 
 test('publishes a Grade 8 math course from existing legacy RAG outlines without changing the source', async () => {
@@ -43,6 +49,8 @@ test('publishes a Grade 8 math course from existing legacy RAG outlines without 
   assert.equal(f.courses[0].status, 1)
   assert.deepEqual(f.chapters.filter(row => row.type === 'unit').map(row => row.title), ['第一章 因式分解', '第二章 分式'])
   assert.deepEqual(f.chapters.filter(row => row.type === 'lesson').map(row => row.title), ['提公因式法', '公式法', '第二章 分式'])
+  assert.ok(f.chapters.filter(row => row.type === 'lesson').every(row => row.content.includes('课前小测')))
+  assert.deepEqual(f.knowledgePoints.map(row => row.name), ['提公因式法', '公式法', '第二章 分式'])
 })
 
 test('reuses the matching course tree and rejects ambiguous or drifting legacy sources', async () => {
@@ -51,6 +59,7 @@ test('reuses the matching course tree and rejects ambiguous or drifting legacy s
   await f.service.run(56, '八年级数学')
   assert.equal(f.courses.length, 1)
   assert.equal(f.chapters.length, 5)
+  assert.equal(f.knowledgePoints.length, 3)
 
   f.chapters[0].title = '错误章节'
   await assert.rejects(f.service.run(56, '八年级数学'), { message: 'GRADE8_LEGACY_RAG_COURSE_EXISTING_TREE_DRIFT' })

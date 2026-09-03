@@ -32,6 +32,7 @@ type LegacyKnowledgeBase = {
 type LessonPlan = {
   title: string
   sortOrder: number
+  content: string
 }
 
 type UnitPlan = {
@@ -104,8 +105,24 @@ export class Grade8MathLegacyRagCourseBootstrap {
         for (const lessonPlan of plan.lessons) {
           let lesson = existing.find((row: any) => row.parentId === unit.id && row.type === 'lesson' && row.sortOrder === lessonPlan.sortOrder)
           if (!lesson) lesson = await tx.chapter.create({
-            data: { courseId: course.id, parentId: unit.id, title: lessonPlan.title, type: 'lesson', sortOrder: lessonPlan.sortOrder, durationMinutes: 45 },
+            data: { courseId: course.id, parentId: unit.id, title: lessonPlan.title, type: 'lesson', sortOrder: lessonPlan.sortOrder, durationMinutes: 45, content: lessonPlan.content },
           })
+          else if (!String(lesson.content ?? '').trim()) {
+            lesson = await tx.chapter.update({ where: { id: lesson.id }, data: { content: lessonPlan.content } })
+          }
+
+          const existingPoints = await tx.knowledgePoint.findMany({ where: { chapterId: lesson.id } })
+          if (!existingPoints.length) {
+            await tx.knowledgePoint.create({
+              data: {
+                chapterId: lesson.id,
+                name: lessonPlan.title,
+                description: '本课历史教材 RAG 的学习主题，用于定位学习轮次和可保存答题卡。',
+                sortOrder: 0,
+                difficulty: 1,
+              },
+            })
+          }
         }
       }
       await tx.course.update({ where: { id: course.id }, data: { status: 1 } })
@@ -143,11 +160,19 @@ function legacyCoursePlans(outlines: LegacyOutline[]): UnitPlan[] {
     const title = [outline.chapterLabel, outline.chapterTitle].filter(Boolean).join(' ').trim()
     if (!title) throw new Error('GRADE8_LEGACY_RAG_COURSE_SOURCE_SET_INVALID')
     const lessons = outline.sections.length > 0
-      ? outline.sections.map((section, lessonIndex) => ({ title: section.sectionTitle.trim(), sortOrder: lessonIndex }))
-      : [{ title, sortOrder: 0 }]
+      ? outline.sections.map((section, lessonIndex) => legacyLessonPlan(section.sectionTitle.trim(), lessonIndex))
+      : [legacyLessonPlan(title, 0)]
     if (lessons.some(lesson => !lesson.title)) throw new Error('GRADE8_LEGACY_RAG_COURSE_SOURCE_SET_INVALID')
     return { title, sortOrder: unitIndex, lessons }
   })
   if (!plans.length) throw new Error('GRADE8_LEGACY_RAG_COURSE_SOURCE_SET_INVALID')
   return plans
+}
+
+function legacyLessonPlan(title: string, sortOrder: number): LessonPlan {
+  return {
+    title,
+    sortOrder,
+    content: `本课学习主题：${title}。\n\n进入 AI 学习教练后，先完成课前小测，再进行苏格拉底式学习和课后答题卡测评。`,
+  }
 }
