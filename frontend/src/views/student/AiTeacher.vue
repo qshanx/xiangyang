@@ -13,7 +13,9 @@
         >
           {{ mobileHistoryOpen ? '收起会话' : '会话' }}
         </button>
-        <button class="new-chat-btn" @click="createNewSession">+ 新建对话</button>
+        <button type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft">
+          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
+        </button>
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list">
         <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
@@ -51,7 +53,7 @@
         <div class="chat-header-right">
           <label class="subject-select-wrap">
             <span class="subject-select-label">学科</span>
-            <select class="subject-select" :value="currentSubject" aria-label="切换学科" @change="handleSubjectChange">
+            <select class="subject-select" :value="currentSubject" aria-label="切换学科" :disabled="isLoading || isSwitchingSubject" @change="handleSubjectChange">
               <option v-for="sub in subjects" :key="sub" :value="sub">{{ sub }}</option>
             </select>
           </label>
@@ -274,8 +276,8 @@
         
         <div v-if="!currentSessionId" class="welcome-message">
           <div class="welcome-icon">🤖</div>
-          <h3>你好！我是Seven老师</h3>
-          <p>选择学科后新建对话，开始学习之旅</p>
+          <h3>{{ isNewSessionDraft ? '新对话草稿' : '你好！我是Seven老师' }}</h3>
+          <p>{{ isNewSessionDraft ? '输入第一个问题后才会创建对话' : '选择学科后新建对话，开始学习之旅' }}</p>
         </div>
       </div>
 
@@ -301,7 +303,10 @@
         <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
           <span class="kb-bar-label">已引用：</span>
           <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '+ 添加知识库' }}</button>
-          <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeKb(kb.id)">✕</span></span>
+          <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">
+            <span class="kb-tag-name">{{ kb.name }}</span>
+            <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeKb(kb.id)">✕</button>
+          </span>
           <span class="kb-count">{{ selectedKBs.length }} 个知识库</span>
         </div>
         <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
@@ -317,7 +322,10 @@
           <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
             <div class="kb-selected-label">已引用知识库：</div>
             <div class="kb-selected-tags">
-              <span class="kb-tag" v-for="kb in draftSelectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeDraftKb(kb.id)">✕</span></span>
+              <span class="kb-tag" v-for="kb in draftSelectedKBs" :key="kb.id">
+                <span class="kb-tag-name">{{ kb.name }}</span>
+                <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeDraftKb(kb.id)">✕</button>
+              </span>
             </div>
           </div>
           <div class="kb-list-scroll">
@@ -347,18 +355,28 @@
         </div>
 
         <div class="model-selector-row">
-          <div class="model-selector" @click="showModelPanel = !showModelPanel">
+          <button
+            ref="modelSelectorRef"
+            type="button"
+            class="model-selector"
+            aria-haspopup="listbox"
+            aria-controls="teacher-model-list"
+            :aria-expanded="showModelPanel"
+            :disabled="modelSwitchPending || isSwitchingSubject"
+            @click="showModelPanel = !showModelPanel"
+            @keydown.down.prevent="openModelPanelFromKeyboard"
+          >
             <span class="model-label">当前老师：</span>
-            <span class="model-name">{{ currentModelLabel }}</span>
+            <span class="model-name">{{ modelSwitchPending ? '切换中…' : currentModelLabel }}</span>
             <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
-          </div>
-          <div v-if="showModelPanel" class="model-panel">
+          </button>
+          <div v-if="showModelPanel" id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="选择老师" @keydown="onModelPanelKeydown">
             <div class="model-panel-title">选择老师</div>
             <div class="model-list">
-              <div v-for="m in availableModels" :key="m.id" class="model-item" :class="{ active: selectedModelId === m.id }" @click="selectModel(m.id)">
-                <div class="model-item-name">{{ m.displayName }}</div>
+              <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
+                <div class="model-item-name">{{ m.displayName || m.label }}</div>
                 <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
-              </div>
+              </button>
               <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
             </div>
           </div>
@@ -371,8 +389,11 @@
           </button>
           <!-- Phase26-A: 隐藏的文件输入 -->
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
-          <input ref="chatInput" v-model="userInput" type="text" class="chat-input" placeholder="输入你想问的问题..." @keydown="handleKeydown" />
-          <button class="send-btn" @click="sendMessage()" :disabled="kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
+          <div class="chat-input-field">
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入你想问的问题..." @input="resizeChatInput" @keydown="handleKeydown"></textarea>
+            <span class="chat-input-hint">Enter 发送 · Shift+Enter 换行</span>
+          </div>
+          <button type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
         </div>
@@ -417,7 +438,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
@@ -925,12 +946,16 @@ const currentSubject = ref('')
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
 const currentSessionId = ref<number | null>(null)
+const isNewSessionDraft = ref(false)
+const isCreatingSession = ref(false)
+const isSwitchingSubject = ref(false)
+let createSessionRequest: Promise<boolean> | null = null
 const messages = ref<any[]>([])
 const mobileHistoryOpen = ref(false)
 const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
-const chatInput = ref<HTMLInputElement | null>(null)
+const chatInput = ref<HTMLTextAreaElement | null>(null)
 
 function focusCoachComposer() {
   void nextTick(() => chatInput.value?.focus())
@@ -1021,6 +1046,9 @@ async function retryConnection() {
 const availableModels = ref<any[]>([])
 const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
+const modelSwitchPending = ref(false)
+const modelSelectorRef = ref<HTMLButtonElement | null>(null)
+const modelPanelRef = ref<HTMLElement | null>(null)
 
 const currentModelLabel = computed(() => {
   if (availableModels.value.length === 0) return '暂无可用老师'
@@ -1223,7 +1251,10 @@ async function openKbSelector() {
     closeKbSelector()
     return
   }
-  draftSelectedKBs.value = [...selectedKBs.value]
+  await showKbSelectorWithDraft([...selectedKBs.value])
+}
+async function showKbSelectorWithDraft(nextDraft: any[]) {
+  draftSelectedKBs.value = nextDraft
   await loadKBs(currentSubject.value)
   const keys = Object.keys(groupedKBs.value)
   expandedGroups.value = new Set<string>()
@@ -1246,8 +1277,9 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   if (selectedModelId.value) payload.modelId = selectedModelId.value
   const res = await createChatSession(payload)
   const session = res.data
-  sessions.value.unshift(session)
+  if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
   currentSessionId.value = session.id
+  isNewSessionDraft.value = false
   messages.value = []
   const persistedIds = parseSessionKbIds(session.selectedKbIds)
   selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
@@ -1255,18 +1287,18 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   ElMessage.success('已为新知识库新建对话，旧记录已保留')
 }
 
-async function applyKnowledgeBaseSelection(nextKBs: any[]) {
+async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
   if (isLoading.value) {
     ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return
+    return false
   }
-  if (kbSwitchPending.value) return
+  if (kbSwitchPending.value) return false
   kbSwitchPending.value = true
   closeKbSelector()
   if (!currentSessionId.value) {
     selectedKBs.value = nextKBs
     kbSwitchPending.value = false
-    return
+    return true
   }
 
   const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
@@ -1274,7 +1306,7 @@ async function applyKnowledgeBaseSelection(nextKBs: any[]) {
   const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
   if (sameKbIds(currentIds, nextIds)) {
     kbSwitchPending.value = false
-    return
+    return true
   }
 
   const messageCount = Math.max(
@@ -1285,26 +1317,52 @@ async function applyKnowledgeBaseSelection(nextKBs: any[]) {
   try {
     if (messageCount > 0) {
       await createSessionForKnowledgeBases(nextKBs)
-      return
+      return true
     }
     const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
     const persistedSession = res.data || res
     const persistedIds = parseSessionKbIds(persistedSession.selectedKbIds)
     selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
     if (currentSession) currentSession.selectedKbIds = JSON.stringify(persistedIds)
+    return true
   } catch (error: any) {
     if (error?.response?.data?.errorCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
       try {
         await createSessionForKnowledgeBases(nextKBs)
+        return true
       } catch (createError: any) {
         ElMessage.error(createError?.response?.data?.message || '新建对话失败，知识库未切换')
       }
-      return
+      return false
     }
     ElMessage.error(error?.response?.data?.message || '知识库切换失败')
+    return false
   } finally {
     kbSwitchPending.value = false
   }
+}
+
+async function requestKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
+  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
+  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
+  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
+  const messageCount = Math.max(
+    messages.value.length,
+    Number(currentSession?.totalMessages || 0),
+    Number(currentSession?._count?.messages || 0),
+  )
+  if (currentSessionId.value && !sameKbIds(currentIds, nextIds) && messageCount > 0) {
+    try {
+      await ElMessageBox.confirm(
+        '切换后将创建新对话，当前对话和历史记录会保留。',
+        '确认切换知识库',
+        { confirmButtonText: '创建新对话', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      return false
+    }
+  }
+  return applyKnowledgeBaseSelection(nextKBs)
 }
 
 async function removeKb(id: number) {
@@ -1312,10 +1370,10 @@ async function removeKb(id: number) {
     ElMessage.warning('请等待当前回答完成后再切换知识库')
     return
   }
-  await applyKnowledgeBaseSelection(selectedKBs.value.filter(k => k.id !== id))
+  await showKbSelectorWithDraft(selectedKBs.value.filter(k => k.id !== id))
 }
 async function confirmKbSelection() {
-  await applyKnowledgeBaseSelection([...draftSelectedKBs.value])
+  await requestKnowledgeBaseSelection([...draftSelectedKBs.value])
 }
 
 // ─── Phase26-A: 文件上传 ───
@@ -1437,13 +1495,54 @@ async function loadAvailableModels() {
   catch { availableModels.value = []; connectionError.value = true }
 }
 async function selectModel(modelId: number) {
-  if (!currentSessionId.value) {
-    selectedModelId.value = modelId; showModelPanel.value = false; return
+  if (modelSwitchPending.value) return
+  const model = availableModels.value.find(item => item.id === modelId)
+  if (selectedModelId.value === modelId) {
+    showModelPanel.value = false
+    modelSelectorRef.value?.focus()
+    return
   }
+  if (!currentSessionId.value) {
+    selectedModelId.value = modelId
+    showModelPanel.value = false
+    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    modelSelectorRef.value?.focus()
+    return
+  }
+  modelSwitchPending.value = true
   try {
     await request.put('/student/chat-sessions/' + currentSessionId.value + '/model', { modelId })
-    selectedModelId.value = modelId; showModelPanel.value = false
-  } catch (err: any) { ElMessage.error(err?.response?.data?.message || '切换模型失败') }
+    selectedModelId.value = modelId
+    showModelPanel.value = false
+    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    await nextTick()
+    modelSelectorRef.value?.focus()
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message || '切换老师失败')
+  } finally {
+    modelSwitchPending.value = false
+  }
+}
+async function openModelPanelFromKeyboard() {
+  showModelPanel.value = true
+  await nextTick()
+  modelPanelRef.value?.querySelector<HTMLButtonElement>('.model-item:not(:disabled)')?.focus()
+}
+function onModelPanelKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    showModelPanel.value = false
+    nextTick(() => modelSelectorRef.value?.focus())
+    return
+  }
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
+  const options = Array.from(modelPanelRef.value?.querySelectorAll<HTMLButtonElement>('.model-item:not(:disabled)') || [])
+  if (options.length === 0) return
+  event.preventDefault()
+  const currentIndex = options.indexOf(document.activeElement as HTMLButtonElement)
+  const direction = event.key === 'ArrowDown' ? 1 : -1
+  const nextIndex = currentIndex < 0 ? 0 : (currentIndex + direction + options.length) % options.length
+  options[nextIndex].focus()
 }
 async function loadSubjects() {
   try {
@@ -1474,7 +1573,7 @@ async function loadSessions() {
       currentSessionId.value = null; messages.value = []; selectedKBs.value = []
     }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
-    if (!currentSessionId.value && sessions.value.length > 0) {
+    if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
       await switchSession(sessions.value[0].id)
       return
     }
@@ -1491,6 +1590,7 @@ async function loadSessions() {
 async function switchSession(id: number) {
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
+  isNewSessionDraft.value = false
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   try {
     const res = await getChatMessages(id)
@@ -1514,24 +1614,51 @@ async function switchSession(id: number) {
     connectionError.value = true
   }
 }
-async function createNewSession() {
-  if (!currentSubject.value) return
+function startNewSessionDraft() {
+  if (isLoading.value) {
+    ElMessage.warning('请等待当前回答完成后再新建对话')
+    return
+  }
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
-  try {
+  isNewSessionDraft.value = true
+  currentSessionId.value = null
+  messages.value = []
+  showKbSelector.value = false
+  showModelPanel.value = false
+}
+async function createNewSession(): Promise<boolean> {
+  if (currentSessionId.value) return true
+  if (!currentSubject.value) return false
+  if (createSessionRequest) return createSessionRequest
+  isCreatingSession.value = true
+  createSessionRequest = (async () => {
+    mobileHistoryOpen.value = false
+    invalidateGoalSuggestion()
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
     if (selectedKBs.value.length > 0) payload.kbIds = selectedKBs.value.map(k => k.id)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
-    const res = await createChatSession(payload)
-    const session = res.data
-    sessions.value.unshift(session)
-    currentSessionId.value = session.id
-    messages.value = []
-    showKbSelector.value = false
-    if (session.selectedModel) selectedModelId.value = session.selectedModel.id
-  } catch {
-    connectionError.value = true
-    ElMessage.error('创建对话失败，请检查网络连接')
+    try {
+      const res = await createChatSession(payload)
+      const session = res.data
+      if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
+      currentSessionId.value = session.id
+      isNewSessionDraft.value = false
+      messages.value = []
+      showKbSelector.value = false
+      if (session.selectedModel) selectedModelId.value = session.selectedModel.id
+      return true
+    } catch {
+      connectionError.value = true
+      ElMessage.error('创建对话失败，请检查网络连接')
+      return false
+    }
+  })()
+  try {
+    return await createSessionRequest
+  } finally {
+    createSessionRequest = null
+    isCreatingSession.value = false
   }
 }
 function startRename(session: any) { editingId.value = session.id; renameTitle.value = session.title || '' }
@@ -1573,19 +1700,56 @@ async function clearAllSessions() {
   }
 }
 async function switchSubject(sub: string) {
+  if (isSwitchingSubject.value) return
+  isSwitchingSubject.value = true
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
-  currentSubject.value = sub
-  currentSessionId.value = null; messages.value = []; selectedKBs.value = []; showKbSelector.value = false
-  await loadKBs(sub); await loadSessions()
+  try {
+    currentSubject.value = sub
+    isNewSessionDraft.value = false
+    currentSessionId.value = null
+    messages.value = []
+    selectedKBs.value = []
+    showKbSelector.value = false
+    showModelPanel.value = false
+    userInput.value = ''
+    pendingAttachments.value = []
+    await loadKBs(sub)
+    await loadSessions()
+  } finally {
+    isSwitchingSubject.value = false
+  }
 }
 
-function handleSubjectChange(event: Event) {
-  const nextSubject = (event.target as HTMLSelectElement).value
-  if (nextSubject && nextSubject !== currentSubject.value) void switchSubject(nextSubject)
+async function handleSubjectChange(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const nextSubject = select.value
+  if (!nextSubject || nextSubject === currentSubject.value) return
+  if (userInput.value.trim() || pendingAttachments.value.length > 0) {
+    try {
+      await ElMessageBox.confirm(
+        '切换学科会丢弃当前未发送的内容和附件。',
+        '确认切换学科',
+        { confirmButtonText: '继续切换', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      select.value = currentSubject.value
+      return
+    }
+  }
+  await switchSubject(nextSubject)
 }
 
 // ─── Send message ───
+function resizeChatInput() {
+  const element = chatInput.value
+  if (!element) return
+  element.style.height = 'auto'
+  element.style.height = `${Math.min(element.scrollHeight, 132)}px`
+}
+
+watch(userInput, () => nextTick(resizeChatInput))
+
 function handleKeydown(e: KeyboardEvent) {
   if (e.isComposing) return
   if (e.key === 'Enter' && !e.shiftKey) {
@@ -1595,6 +1759,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 async function sendMessage(skipUserPush?: boolean) {
+  if (isCreatingSession.value || isSwitchingSubject.value) return
   if (kbSwitchPending.value) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
@@ -1603,9 +1768,8 @@ async function sendMessage(skipUserPush?: boolean) {
   const hasAttachments = pendingAttachments.value.length > 0
   if (!sendContent && !hasAttachments) return
   if (!currentSessionId.value) {
-    console.warn('[sendMessage] No session, auto-creating...')
-    await createNewSession()
-    if (!currentSessionId.value) {
+    const created = await createNewSession()
+    if (!created || !currentSessionId.value) {
       ElMessage.error('当前没有可用对话，请新建对话后再发送')
       return
     }
@@ -1835,6 +1999,7 @@ onUnmounted(() => {
 .sidebar-header { padding: 16px 12px 10px; border-bottom: 1px solid #edf4e4; display: grid; gap: 10px; }
 .new-chat-btn { width: 100%; padding: 10px 12px; border: 1px solid #d7e9bc; border-radius: 11px; background: #f4faeb; color: #53851d; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; transition: background-color .15s, border-color .15s; }
 .new-chat-btn:hover { border-color: #aeca85; background: #eaf6dc; }
+.new-chat-btn:disabled { cursor: wait; opacity: .62; }
 .conversation-list { flex: 1; overflow-y: auto; padding: 8px; }
 .conversation-item { display: flex; align-items: center; padding: 3px 4px; border: 1px solid transparent; border-radius: 10px; margin-bottom: 4px; transition: background-color .15s, border-color .15s; }
 .conversation-item:hover { background: #f8fcf3; }
@@ -1912,8 +2077,10 @@ onUnmounted(() => {
 .selected-kb-bar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-lg); background: var(--color-primary-bg); flex-wrap: wrap; }
 .kb-bar-empty { background: var(--color-bg); }
 .kb-bar-label { font-size: 11px; color: var(--color-text-secondary); }
-.kb-tag { font-size: 11px; background: #fff; border: 1px solid var(--color-primary); border-radius: 12px; padding: 2px 10px; color: var(--color-primary); display: inline-flex; align-items: center; gap: 4px; }
-.kb-remove { cursor: pointer; font-size: 10px; opacity: 0.6; }
+.kb-tag { max-width: min(62vw, 520px); font-size: 11px; background: #fff; border: 1px solid var(--color-primary); border-radius: 12px; padding: 2px 6px 2px 10px; color: var(--color-primary); display: inline-flex; align-items: center; gap: 4px; }
+.kb-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-remove { width: 24px; height: 24px; flex: 0 0 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: currentColor; cursor: pointer; font: inherit; font-size: 10px; opacity: .68; }
+.kb-remove:hover, .kb-remove:focus-visible { background: var(--color-primary-bg); opacity: 1; outline: none; }
 .kb-count { font-size: 10px; color: var(--color-text-placeholder); }
 .kb-add-btn, .kb-add-btn-first { font-size: 11px; color: var(--color-primary); background: none; border: 1px dashed var(--color-primary); border-radius: 12px; padding: 2px 10px; cursor: pointer; flex-shrink: 0; }
 .kb-add-btn-first { border-style: solid; background: var(--color-primary); color: #fff; margin-right: 4px; }
@@ -1946,23 +2113,28 @@ onUnmounted(() => {
 .kb-selector-footer { padding: var(--space-sm) var(--space-lg); border-top: 1px solid var(--color-border-light); display: flex; justify-content: flex-end; flex-shrink: 0; }
 .kb-save-btn { padding: 8px 24px; background: var(--color-primary); color: #fff; border: none; border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; }
 .model-selector-row { position: relative; padding: var(--space-xs) var(--space-lg); }
-.model-selector { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); user-select: none; }
-.model-selector:hover { border-color: var(--color-primary); }
+.model-selector { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); font: inherit; user-select: none; }
+.model-selector:hover:not(:disabled) { border-color: var(--color-primary); }
+.model-selector:focus-visible, .model-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.model-selector:disabled { cursor: wait; opacity: .65; }
 .model-label { font-size: 12px; color: var(--color-text-secondary); }
 .model-name { font-size: 13px; color: var(--color-primary); font-weight: 600; }
 .model-arrow { font-size: 10px; color: var(--color-text-placeholder); }
 .model-panel { position: absolute; bottom: 100%; left: 16px; width: 280px; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 -4px 20px rgba(0,0,0,0.12); z-index: 20; margin-bottom: 8px; }
 .model-panel-title { padding: 12px 16px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--color-border-light); }
 .model-list { max-height: 260px; overflow-y: auto; padding: 4px; }
-.model-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: var(--radius-md); cursor: pointer; }
-.model-item:hover { background: var(--color-primary-bg); }
+.model-item { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border: 0; border-radius: var(--radius-md); background: #fff; font: inherit; text-align: left; cursor: pointer; }
+.model-item:hover:not(:disabled) { background: var(--color-primary-bg); }
 .model-item.active { background: var(--color-primary-bg); border: 1px solid var(--color-primary); }
+.model-item:disabled { cursor: wait; opacity: .65; }
 .model-item-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
 .model-item-tag { font-size: 11px; color: var(--color-text-secondary); }
 .model-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 13px; }
-.input-row { display: flex; gap: 10px; padding: 0 clamp(24px, 7vw, 108px) 18px; background: #fff; }
-.chat-input { flex: 1; height: 46px; padding: 0 15px; border: 1px solid #d5e8ba; border-radius: 11px; outline: none; color: #294326; font-size: 14px; }
+.input-row { display: flex; align-items: flex-start; gap: 10px; padding: 0 clamp(24px, 7vw, 108px) 18px; background: #fff; }
+.chat-input-field { min-width: 0; flex: 1; display: grid; }
+.chat-input { box-sizing: border-box; width: 100%; min-height: 46px; max-height: 132px; resize: none; overflow-y: auto; padding: 11px 15px 4px; border: 1px solid #d5e8ba; border-radius: 11px; outline: none; color: #294326; font: inherit; font-size: 14px; line-height: 1.45; }
 .chat-input:focus { border-color: #8ab653; box-shadow: 0 0 0 3px rgb(138 182 83 / 18%); }
+.chat-input-hint { padding: 2px 12px 5px; color: var(--color-text-placeholder); font-size: 10px; text-align: right; pointer-events: none; }
 .send-btn { width: 46px; height: 46px; border: none; border-radius: 11px; background: #f78d00; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color .15s, transform .15s; }
 .send-btn:hover { background: #de7c00; transform: translateY(-1px); }
 .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }

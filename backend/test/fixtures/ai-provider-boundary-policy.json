@@ -57,7 +57,7 @@
     "providerCredentialEnv": 3,
     "encryptedCredentialDecrypt": 3,
     "providerEndpointLiteral": 2,
-    "dynamicProviderFetch": 1
+    "dynamicProviderFetch": 0
   },
   "backend/src/student-v2/student-v2.service.ts": {
     "providerCredentialEnv": 0,

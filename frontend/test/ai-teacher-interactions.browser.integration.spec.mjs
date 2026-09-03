@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const baseUrl = process.env.TEST_BASE_URL
+const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
+const skipReason = !baseUrl || !chromeExecutablePath
+  ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH'
+  : false
+
+const account = {
+  username: 'student1', name: '小明', maskedPhone: '138****8000', createdAt: '2026-08-01T08:00:00.000Z', accountStateVersion: 'A'.repeat(43),
+  capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
+  enrollment: { status: 'available', gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: null, viewVersion: 'B'.repeat(43) },
+}
+
+const session = {
+  id: 31,
+  title: '关于数学的对话',
+  updatedAt: '2026-09-02T10:00:00.000Z',
+  selectedKbIds: '[11]',
+  selectedModel: { id: 1 },
+  totalMessages: 1,
+}
+
+const knowledgeBase = {
+  id: 11,
+  name: '【教材】八年级上册数学鲁教版（五四学制）',
+  subjectName: '数学',
+  gradeName: '八年级',
+  textbookName: '鲁教版八年级上册',
+  studentUsable: true,
+  documentStats: { pass: 1, warn: 0, fail: 0 },
+}
+
+test('AI coach protects all five high-risk interaction paths', { skip: skipReason, timeout: 25_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const requests = []
+  const browser = await puppeteer.launch({
+    executablePath: chromeExecutablePath,
+    headless: true,
+    args: ['--no-sandbox'],
+  })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-teacher-interaction-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, requests))
+
+    await openCoach(page)
+
+    await clickButton(page, '+ 新建对话')
+    await page.waitForFunction(() => document.body.innerText.includes('新对话草稿'))
+    assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions'), 0, 'starting a draft does not create a server session')
+
+    const draftTextarea = await page.waitForSelector('textarea.chat-input')
+    await draftTextarea.type('首次提问')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.body.innerText.includes('模拟回答'))
+    assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions'), 1, 'rapid submit creates exactly one server session')
+
+    requests.length = 0
+    await openCoach(page)
+    await page.waitForSelector('button.kb-remove')
+    await page.click('button.kb-remove')
+    await page.waitForSelector('.kb-selector-dropdown')
+    assert.equal(countSessionMutations(requests), 0, 'removing a knowledge base only stages the change')
+    await clickButton(page, '确认选择（0）')
+    await page.waitForFunction(() => document.body.innerText.includes('切换后将创建新对话'))
+    await clickButton(page, '取消')
+    await page.waitForSelector('.el-message-box', { hidden: true })
+    assert.equal(countSessionMutations(requests), 0, 'cancelling the warning keeps the current conversation unchanged')
+
+    const textarea = await page.waitForSelector('textarea.chat-input')
+    await textarea.type('这是一道数学题')
+    await page.select('.subject-select', '英语')
+    await page.waitForFunction(() => document.body.innerText.includes('切换学科会丢弃当前未发送的内容'))
+    await clickButton(page, '取消')
+    await page.waitForSelector('.el-message-box', { hidden: true })
+    assert.equal(await page.$eval('.subject-select', element => element.value), '数学')
+    assert.equal(await page.$eval('textarea.chat-input', element => element.value), '这是一道数学题')
+
+    await page.$eval('textarea.chat-input', element => {
+      element.value = ''
+      element.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const messageRequestCountBefore = countMessageRequests(requests)
+    await textarea.type('第一行')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Enter')
+    await page.keyboard.up('Shift')
+    await textarea.type('第二行')
+    assert.equal(await page.$eval('textarea.chat-input', element => element.value), '第一行\n第二行')
+    assert.equal(countMessageRequests(requests), messageRequestCountBefore, 'Shift+Enter never submits the draft')
+
+    const modelButton = await page.waitForSelector('button.model-selector')
+    await modelButton.focus()
+    await page.keyboard.press('ArrowDown')
+    await page.waitForSelector('[role="listbox"]')
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('model-item')), true)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('[role="listbox"]', { hidden: true })
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('model-selector')), true)
+
+    await modelButton.click()
+    const alternativeModel = await page.waitForSelector('button.model-item:nth-child(2)')
+    await alternativeModel.click()
+    await page.waitForFunction(() => {
+      const selector = document.querySelector('button.model-selector')
+      return selector?.hasAttribute('disabled') && selector.textContent?.includes('切换中')
+    })
+    await page.waitForFunction(() => document.body.innerText.includes('已切换为通义千问'))
+    assert.equal(countRequests(requests, 'PUT', '/api/student/chat-sessions/31/model'), 1, 'model switch sends one guarded request')
+  } finally {
+    if (browser.connected) await browser.close()
+  }
+})
+
+async function openCoach(page) {
+  await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+  await page.waitForSelector('.input-area', { timeout: 15_000 })
+  await page.waitForFunction(() => document.body.innerText.includes('关于数学的对话'))
+}
+
+async function clickButton(page, label) {
+  await page.waitForFunction(value => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === value), {}, label)
+  await page.evaluate(value => {
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === value)
+    if (!(button instanceof HTMLButtonElement)) throw new Error(`button not found: ${value}`)
+    button.click()
+  }, label)
+}
+
+function countRequests(requests, method, path) {
+  return requests.filter(request => request.method === method && request.path === path).length
+}
+
+function countSessionMutations(requests) {
+  return requests.filter(request => request.path.startsWith('/api/student/chat-sessions') && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method)).length
+}
+
+function countMessageRequests(requests) {
+  return requests.filter(request => request.path.includes('/messages')).length
+}
+
+async function mockApi(request, requests) {
+  const url = new URL(request.url())
+  if (!url.pathname.startsWith('/api/')) return request.continue()
+  const method = request.method()
+  const path = url.pathname
+  requests.push({ method, path })
+
+  let data = []
+  if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+  else if (path === '/api/student/account') data = account
+  else if (path === '/api/student/available-ai-models') data = [
+    { id: 1, label: 'DeepSeek 直连', usageTag: '通用' },
+    { id: 2, label: '通义千问', usageTag: '备用' },
+  ]
+  else if (path === '/api/student/subjects') data = [
+    { name: '数学', isActive: true },
+    { name: '英语', isActive: true },
+  ]
+  else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
+  else if (path === '/api/student/chat-sessions' && method === 'GET') data = url.searchParams.get('subject') === '英语' ? [] : [session]
+  else if (path === '/api/student/chat-sessions' && method === 'POST') data = { ...session, id: 32, title: '首次提问', totalMessages: 0 }
+  else if (path === '/api/student/chat-sessions/31/messages') data = [{ id: 81, role: 'assistant', content: '我们继续学习因式分解。' }]
+  else if (path === '/api/student/chat-sessions/32/messages/stream') {
+    return request.respond({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: 'data: {"t":"模拟回答"}\n\nevent: done\ndata: {}\n\n',
+    })
+  }
+  else if (path === '/api/student/chat-sessions/31/model' && method === 'PUT') {
+    await new Promise(resolve => setTimeout(resolve, 150))
+    data = {}
+  }
+  else if (path === '/api/health') data = {}
+
+  return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+}
