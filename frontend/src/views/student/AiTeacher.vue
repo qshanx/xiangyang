@@ -60,9 +60,28 @@
         </div>
       </div>
 
-      <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
+      <div v-if="isLearningRoundReleased && activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
 
-      <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && (!hasLearningRoundContext || scopePickerForcedOpen)" class="coach-context-entry" aria-label="结构化学习入口">
+      <section v-if="!currentSessionId" class="coach-scope-panel" aria-label="选择学习教材">
+        <div class="coach-scope-copy">
+          <strong>选择教材</strong>
+          <span>从这里进入时直接带上整本教材；从知识点入口进入时，直接开始对应知识点的对话</span>
+        </div>
+        <template v-if="availableKBs.length">
+          <div class="coach-scope-step">
+            <span class="coach-scope-step-label">教材</span>
+            <div class="coach-scope-cards">
+              <button v-for="kb in availableKBs" :key="kb.id" type="button" class="coach-scope-card" :disabled="isCreatingSession || isLoading" @click="enterTextbookConversation(kb)">{{ getKbDisplayName(kb) }}</button>
+            </div>
+          </div>
+        </template>
+        <div v-else class="coach-scope-empty">
+          <span>当前学科暂无可用教材，请先由老师为当前学生授权知识库。</span>
+          <button type="button" @click="refreshCoachKnowledgeBases">刷新</button>
+        </div>
+      </section>
+
+      <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && hasLearningRoundContext && scopePickerForcedOpen" class="coach-context-entry" aria-label="结构化学习入口">
         <div class="scope-picker-heading">
           <div>
           <strong>选择本次学习范围</strong>
@@ -271,7 +290,7 @@
         <button class="retry-btn" @click="retryConnection">立即重试</button>
       </div>
 
-      <div v-show="activeCoachSurface === 'dialogue' && !scopePickerForcedOpen" class="messages-area" ref="messagesRef">
+      <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
         <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
           <div class="msg-avatar">{{ msg.role === 'assistant' ? '🤖' : '👤' }}</div>
           <div class="msg-bubble">
@@ -285,8 +304,29 @@
             </div>
             <template v-else>
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
-              <div class="msg-text" v-else v-html="renderMarkdown(msg.content)"></div>
+              <div class="msg-text" v-else v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown)"></div>
             </template>
+            <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
+              <strong>{{ coachQuestionForMessage(msg)?.stem }}</strong>
+              <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
+                <div class="ai-coach-options">
+                  <button
+                    v-for="option in coachChoiceOptions(msg)"
+                    :key="option.label"
+                    type="button"
+                    :class="{ selected: coachAnswerDraft(i, msg) === option.label }"
+                    :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading"
+                    @click="setCoachAnswerDraft(i, msg, option.label)"
+                  >{{ option.label }}. {{ option.text }}</button>
+                </div>
+                <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
+              </template>
+              <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
+                <input :value="coachAnswerDraft(i, msg)" :placeholder="coachFillPlaceholder(msg)" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @input="setCoachAnswerDraft(i, msg, ($event.target as HTMLInputElement).value)" />
+                <button type="submit" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading">提交答案</button>
+              </form>
+              <small v-if="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id)">已作答，Seven 老师的批改见下方对话。</small>
+            </section>
             <AssessmentAnswerCard
               v-if="msg.role === 'assistant' && msg.assessmentCard"
               class="message-assessment-card"
@@ -359,7 +399,7 @@
                 <span class="goal-suggestion-reason">{{ goalSuggestionReasonText(candidate.reasonCode) }}</span>
               </button>
             </section>
-            <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId">
+            <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId && !parseAiCoachAnswer(msg.content)">
               <button class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题">✏️</button>
             </div>
             <details v-if="msg.debug" class="msg-debug">
@@ -379,7 +419,7 @@
         </div>
       </div>
 
-      <div v-show="activeCoachSurface === 'dialogue' && !scopePickerForcedOpen" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+      <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
         <div class="composer-shell">
 
         <!-- Phase26-A: 附件预览（发送前） -->
@@ -551,7 +591,6 @@ import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
-import { isLearningRoundReleased } from '@/config/learning-round-release'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
@@ -562,11 +601,23 @@ import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
 import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
 import { decodeLearningCourse, decodeLearningCourseBrowsePage, type LearningCourseBrowseItem, type LearningCourseDetail } from '@/modules/learner-course-journey'
+import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
+// AI 教练入口只由教材/知识点上下文和系统提示词驱动；旧 LearningRound UI 保持关闭。
+const isLearningRoundReleased = false
 const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
+const routeCoachContentRef = computed(() => {
+  const value = route.query.contentRef
+  return typeof value === 'string' && /^knowledge-base:[1-9]\d*$/.test(value) ? value : undefined
+})
+const routeCoachKnowledgePointRef = computed(() => {
+  const value = route.query.knowledgePointRef
+  return typeof value === 'string' && /^knowledge-point:[1-9]\d*$/.test(value) ? value : undefined
+})
+const routeCoachSubject = computed(() => typeof route.query.subject === 'string' ? route.query.subject.trim() : '')
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
 const suggestedGoalCandidate = ref<GoalSuggestionCandidate | null>(null)
 const routeRoundLessonRef = computed(() => {
@@ -1175,6 +1226,58 @@ const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
 const chatInput = ref<HTMLTextAreaElement | null>(null)
 
+type CoachTopicOption = {
+  courseRef: string
+  courseTitle: string
+  lessonRef: string
+  lessonTitle: string
+  knowledgePointRef: string
+  displayName: string
+}
+const coachAnswerDrafts = reactive<Record<string, string>>({})
+
+function coachQuestionForMessage(message: any): AiCoachQuestion | undefined {
+  return splitAiCoachMessage(typeof message?.content === 'string' ? message.content : '').question
+}
+
+function coachChoiceOptions(message: any) {
+  const question = coachQuestionForMessage(message)
+  return question?.type === 'single_choice' ? question.options : []
+}
+
+function coachFillPlaceholder(message: any) {
+  const question = coachQuestionForMessage(message)
+  return question?.type === 'fill_blank' ? question.placeholder || '请输入答案' : '请输入答案'
+}
+
+function coachAnswerKey(index: number, message: any) {
+  return `${index}:${coachQuestionForMessage(message)?.id || 'unknown'}`
+}
+
+function coachAnswerDraft(index: number, message: any) {
+  return coachAnswerDrafts[coachAnswerKey(index, message)] || ''
+}
+
+function setCoachAnswerDraft(index: number, message: any, answer: string) {
+  coachAnswerDrafts[coachAnswerKey(index, message)] = answer
+}
+
+function isAiCoachQuestionAnswered(index: number, questionId?: string) {
+  if (!questionId) return false
+  return messages.value.slice(index + 1).some(message => {
+    if (message.role !== 'user') return false
+    return parseAiCoachAnswer(message.content || '')?.questionId === questionId
+  })
+}
+
+async function submitAiCoachAnswer(index: number, question?: AiCoachQuestion) {
+  if (!question || isAiCoachQuestionAnswered(index, question.id)) return
+  const answer = coachAnswerDrafts[`${index}:${question.id}`]?.trim()
+  if (!answer) return
+  userInput.value = buildAiCoachAnswerMessage(question, answer)
+  await sendMessage()
+}
+
 function focusCoachComposer() {
   void nextTick(() => chatInput.value?.focus())
 }
@@ -1781,6 +1884,84 @@ async function loadKBs(subject: string) {
   try { const res = await request.get('/student/knowledge-bases', { params: { subject } }); availableKBs.value = res.data || [] }
   catch { availableKBs.value = []; connectionError.value = true }
 }
+async function refreshCoachKnowledgeBases() {
+  await loadKBs(currentSubject.value)
+}
+
+async function createScopedCoachConversation(title: string, knowledgeBase: any): Promise<boolean> {
+  if (isCreatingSession.value || isLoading.value || !currentSubject.value) return false
+  isCreatingSession.value = true
+  try {
+    const res = await createChatSession({
+      title,
+      subject: currentSubject.value,
+      grade: currentGrade.value,
+      kbIds: [knowledgeBase.id],
+      ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+    })
+    const session = res.data
+    if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
+    currentSessionId.value = session.id
+    isNewSessionDraft.value = false
+    selectedKBs.value = [knowledgeBase]
+    messages.value = []
+    showKbSelector.value = false
+    if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
+    return true
+  } catch {
+    connectionError.value = true
+    ElMessage.error('进入 AI 教练对话失败，请重试')
+    return false
+  } finally {
+    isCreatingSession.value = false
+  }
+}
+
+async function enterTextbookConversation(knowledgeBase: any) {
+  const created = await createScopedCoachConversation(getKbDisplayName(knowledgeBase), knowledgeBase)
+  if (!created) return
+  focusCoachComposer()
+}
+
+async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledgeBase: any) {
+  const created = await createScopedCoachConversation(topic.displayName, knowledgeBase)
+  if (!created) return false
+  userInput.value = `我想学习知识点「${topic.displayName}」（所属课时：${topic.lessonTitle}）。请基于当前教材，从这个知识点开始引导我。`
+  await sendMessage()
+  return true
+}
+
+async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
+  const contentRef = routeCoachContentRef.value
+  const knowledgePointRef = routeCoachKnowledgePointRef.value
+  if (!contentRef || !knowledgePointRef) return false
+  const knowledgeBaseId = Number(contentRef.slice('knowledge-base:'.length))
+  const knowledgeBase = availableKBs.value.find(kb => kb.id === knowledgeBaseId)
+  if (!knowledgeBase) {
+    ElMessage.error('该知识点的教材当前不可用')
+    return false
+  }
+  try {
+    const res = await request.get(`/student/knowledge-bases/${knowledgeBaseId}/learning-scope`)
+    const topic = ((res.data || []) as CoachTopicOption[]).find(item => item.knowledgePointRef === knowledgePointRef)
+    if (!topic) {
+      ElMessage.error('该知识点当前不可用')
+      return false
+    }
+    const entered = await enterKnowledgePointConversation(topic, knowledgeBase)
+    if (entered) {
+      const query = { ...route.query }
+      delete query.contentRef
+      delete query.knowledgePointRef
+      delete query.subject
+      await router.replace({ query })
+    }
+    return entered
+  } catch {
+    ElMessage.error('知识点读取失败，请重试')
+    return false
+  }
+}
 async function loadSessions() {
   if (!currentSubject.value) return
   try {
@@ -2184,14 +2365,15 @@ async function sendMessage(skipUserPush?: boolean) {
 onMounted(async () => {
   if (isLearningRoundReleased) {
     void initializeLearningRound()
-    if (!hasLearningRoundContext.value) void loadScopeCourses()
   }
   await loadStudentGrade()
   await loadAvailableModels()
   await loadSubjects()
+  if (routeCoachSubject.value && subjects.value.includes(routeCoachSubject.value)) currentSubject.value = routeCoachSubject.value
   if (currentSubject.value) {
     await loadKBs(currentSubject.value)
-    await loadSessions()
+    const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
+    if (!enteredKnowledgePoint) await loadSessions()
   }
   if (!selectedModelId.value && availableModels.value.length > 0) {
     selectedModelId.value = availableModels.value[0].id
@@ -2271,6 +2453,18 @@ onUnmounted(() => {
 .chat-header-title { color: #294326; font-size: 16px; font-weight: 800; }
 .chat-header-sub { margin-top: 2px; color: #649f18; font-size: 12px; font-weight: 700; }
 .chat-header-right { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.coach-scope-panel { display: grid; gap: 12px; padding: 14px clamp(24px, 5vw, 76px); border-bottom: 1px solid #dcebc9; background: #f8fcf3; }
+.coach-scope-copy { display: grid; gap: 3px; align-self: center; }
+.coach-scope-copy strong { color: #426536; font-size: 13px; }
+.coach-scope-copy span { color: #7d9674; font-size: 11px; line-height: 1.45; }
+.coach-scope-step { display: grid; gap: 6px; }
+.coach-scope-step-label { color: #6b8460; font-size: 11px; font-weight: 800; }
+.coach-scope-cards { display: flex; flex-wrap: wrap; gap: 7px; }
+.coach-scope-card { max-width: 280px; border: 1px solid #cfe6b6; border-radius: 9px; padding: 8px 11px; background: #fff; color: #426536; font-size: 12px; line-height: 1.35; text-align: left; cursor: pointer; }
+.coach-scope-card:hover:not(:disabled) { border-color: #7bb33a; background: #f4faec; }
+.coach-scope-card:disabled { cursor: not-allowed; }
+.coach-scope-empty { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; color: #7d9674; font-size: 12px; }
+.coach-scope-empty button { border: 1px solid #aeca85; border-radius: 7px; padding: 4px 9px; background: #fff; color: #53851d; font-size: 12px; cursor: pointer; }
 .task-learning-banner { padding: 9px clamp(24px, 5vw, 76px); border-bottom: 1px solid #ffe1a8; background: #fff8ed; color: #9a6200; font-size: 13px; }
 .learning-round-panel { padding: 12px clamp(24px, 5vw, 76px); border-bottom: 1px solid #cfe6b6; background: #f5fbed; color: #294326; }
 .learning-round-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
@@ -2315,6 +2509,16 @@ onUnmounted(() => {
 .message-row.user .msg-bubble { background: #649f18; color: #fff; box-shadow: 0 4px 12px rgb(73 125 28 / 16%); }
 .msg-name { margin-bottom: 4px; color: #819d76; font-size: 11px; font-weight: 700; }
 .message-row.user .msg-name { color: rgb(255 255 255 / 78%); }
+.ai-coach-question-card { display: grid; gap: 12px; margin-top: 14px; border: 1px solid #cfe3b3; border-radius: 12px; padding: 14px; background: #f8fcf3; }
+.ai-coach-question-card > strong { color: #294326; line-height: 1.6; }
+.ai-coach-question-card > small { color: #718a69; }
+.ai-coach-options { display: grid; gap: 8px; }
+.ai-coach-options button { border: 1px solid #cfe3b3; border-radius: 9px; padding: 9px 11px; background: #fff; color: #426536; font: inherit; text-align: left; cursor: pointer; }
+.ai-coach-options button:hover:not(:disabled), .ai-coach-options button.selected { border-color: #e9a13a; background: #fff7e9; color: #8a550f; }
+.ai-coach-fill { display: flex; gap: 8px; }
+.ai-coach-fill input { flex: 1; min-width: 0; border: 1px solid #cfe3b3; border-radius: 9px; padding: 9px 11px; color: #294326; font: inherit; }
+.ai-coach-submit { width: fit-content; border: 1px solid #649f18; border-radius: 9px; padding: 8px 12px; background: #649f18; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.ai-coach-submit:disabled, .ai-coach-options button:disabled { cursor: not-allowed; opacity: .55; }
 .loading-text .dot { display: inline-block; font-size: 24px; animation: blink 1.4s infinite; }
 .loading-text .dot:nth-child(2) { animation-delay: 0.2s; }
 .loading-text .dot:nth-child(3) { animation-delay: 0.4s; }
@@ -2465,6 +2669,7 @@ onUnmounted(() => {
   .task-learning-banner, .learning-round-panel { padding-right: 16px; padding-left: 16px; }
   .chat-main { min-height: 0; overflow: hidden; }
   .messages-area { min-height: 0; padding: 22px 16px 28px; overflow-y: auto; }
+  .coach-scope-panel { grid-template-columns: 1fr; align-items: stretch; padding: 12px 16px; }
   .coach-context-entry { margin: 10px 14px 0; }
   .scope-picker-heading { align-items: stretch; flex-direction: column; }
   .scope-card-grid { grid-template-columns: 1fr; }
@@ -2473,6 +2678,7 @@ onUnmounted(() => {
   .learning-round-copy { align-items: flex-start; }
   .round-target-select { width: 100%; max-width: none; }
   .round-micro-assessment, .round-teachback { width: 100%; }
+  .ai-coach-fill { align-items: stretch; flex-direction: column; }
   .msg-text :deep(table) { min-width: 480px; font-size: 13px; }
   .msg-text :deep(th),
   .msg-text :deep(td) { padding: 8px 10px; }

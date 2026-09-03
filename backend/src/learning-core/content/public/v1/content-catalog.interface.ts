@@ -41,6 +41,20 @@ export type LearnerMaterialCatalog = {
   }>
 }
 
+export type LearnerKnowledgeScopeQuery = {
+  requesterRef: string
+  contentRef: string
+}
+
+export type LearnerKnowledgeScope = {
+  courseRef: string
+  courseTitle: string
+  lessonRef: string
+  lessonTitle: string
+  knowledgePointRef: string
+  displayName: string
+}
+
 export type ContentOutlineQuery = {
   requesterRef: string
   contentRef: string
@@ -233,6 +247,7 @@ export type ResolvedTeacherPaperScope = {
 
 export interface ContentCatalog {
   listAvailableForLearner(query: LearnerMaterialCatalogQuery): Promise<LearnerMaterialCatalog>
+  listLearnerKnowledgeScopes(query: LearnerKnowledgeScopeQuery): Promise<LearnerKnowledgeScope[]>
   listAvailable(query: ContentCatalogQuery): Promise<AvailableLearningMaterial[]>
   readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]>
   readSourceAvailability(query: LearningSourceAvailabilityQuery): Promise<LearningSourceAvailability>

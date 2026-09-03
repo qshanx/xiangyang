@@ -1438,6 +1438,15 @@ export class StudentController {
     }))
   }
 
+  @Get('knowledge-bases/:id/learning-scope')
+  async getKnowledgeBaseLearningScope(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    if (!this.contentCatalog) throw new Error('ContentCatalog is unavailable')
+    return this.contentCatalog.listLearnerKnowledgeScopes({
+      requesterRef: `student:${req.user.id}`,
+      contentRef: `knowledge-base:${id}`,
+    })
+  }
+
   @Get('sources/:documentId/chunks/:chunkId')
   async getSourcePreview(
     @Param('documentId', ParseIntPipe) documentId: number,
