@@ -1,12 +1,13 @@
 import { Controller, Get, Post, Put, Patch, Delete, Param, Body, ParseIntPipe, Req, Query, Headers, BadRequestException } from '@nestjs/common'
 import { CoursesAdminService } from './courses-admin.service'
 import { CourseContentBindingService } from './course-content-binding.service'
+import { Grade8MathCourseBootstrapService } from './grade8-math-course-bootstrap.service'
 import { Permission } from '../auth/decorators/permission.decorator'
-import { CreateCourseDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto, CreateCourseContentBindingDto, ReplaceCourseContentBindingDto, RetireCourseContentBindingDto, ReassignKnowledgePointLessonDto } from './dto/course.dto'
+import { BootstrapGrade8MathCourseDto, CreateCourseDto, UpdateCourseDto, UpdateCourseAiConfigDto, CreateChapterDto, UpdateChapterDto, UpdateCourseStatusDto, CreateKnowledgePointDto, UpdateKnowledgePointDto, UpdateAiPlanDto, ApplyAiStructureDto, AiGenerateTemplateDto, AiSaveTemplateDto, SaveLessonContentV2Dto, UpdateLessonSectionDto, CreateCourseContentBindingDto, ReplaceCourseContentBindingDto, RetireCourseContentBindingDto, ReassignKnowledgePointLessonDto } from './dto/course.dto'
 
 @Controller('courses-admin')
 export class CoursesAdminController {
-  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService) {}
+  constructor(private readonly service: CoursesAdminService, private readonly bindings: CourseContentBindingService, private readonly grade8Bootstrap: Grade8MathCourseBootstrapService) {}
 
   private idempotencyKey(value?: string) {
     if (!value?.trim()) throw new BadRequestException('必须提供 Idempotency-Key')
@@ -68,6 +69,11 @@ export class CoursesAdminController {
   @Post() @Permission('course:create')
   create(@Body() dto: CreateCourseDto, @Req() req: any) {
     return this.service.create(dto, req.user.id)
+  }
+
+  @Post('grade8-math-bootstrap') @Permission('course:edit', 'knowledge_base:view')
+  bootstrapGrade8MathCourse(@Body() dto: BootstrapGrade8MathCourseDto, @Req() req: any) {
+    return this.grade8Bootstrap.run(dto.knowledgeBaseId, dto.courseName, req.user.id)
   }
 
   @Patch(':id') @Permission('course:edit')

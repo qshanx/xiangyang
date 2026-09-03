@@ -2,6 +2,8 @@
 
 > 每个有意义的事件使用一个标题：`## [日期] 类型 | 一句话`。旧事件不改不删；任务、负责人和排期由 Issue Tracker 管理。
 
+## [2026-09-03] feat | 同时拥有课程编辑与知识库查看权限的管理会话可从八年级数学教材知识库受控建立正式整本书课程：只接收同一知识库 current-ready 且已有目录的 1–2 个版本，所有课时写入 immutable content-scope binding 成功后才发布；课程审计 actor 始终取当前认证用户，不接受前端传入的版本或用户身份。建成的已发布默认教材课程由 LearnerCourseJourney 面向所有学生只读展示。
+
 ## [2026-09-03] fix | LearnerCourseJourney 将已发布且绑定默认教材的正式课程纳入所有学生的只读课程范围：课程列表、详情、课时、续学与 LearningRound source fence 均复用同一范围，轮次只读取该课程默认 RAG 教材；项目专属且未绑定教材的课程仍须原有直接/班级项目授权。`projectRef` 对全员教材课程缺席而非伪造项目归属；定向 Prisma 回归覆盖无项目学生的列表、详情、课时、RAG scope 与撤权复核。
 
 ## [2026-08-31] feat | 八年级数学教材 RAG 学习教练完成 T1 前置：ADR-0016 规定旧教材必须经审计快照、备份门禁和 DocumentVersioning 生命周期回填，隐藏且未被 chunk 引用的非 RAG noise 才允许确定性排除；隔离恢复库已生成上下册 2 个 ready generation，并建立 14 单元、67 课时、67 条稳定范围 binding 的整本书测试课程，断链 0，未从节标题自动创建知识点。聚焦回归 43/43、backend build、仓库安全检查通过；后端全量基线 1217 项为 1019 pass、174 fail、24 skip，失败包含既有缺失夹具、旧测试类型不兼容与受限环境 loopback EPERM，因此不得表述为全量绿或已部署生产

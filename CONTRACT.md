@@ -617,7 +617,7 @@ enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路�
 
 ## #108 Courses Admin 正式内容绑定契约
 
-以下 `/api/courses-admin` 路由沿用管理权限；写请求必须同时携带 `Idempotency-Key`、`X-Request-Id` 与 `X-Correlation-Id`。Controller 只做权限、严格参数、追踪与响应白名单，不注入 Prisma。
+以下 `/api/courses-admin` 路由沿用管理权限；写请求必须同时携带 `Idempotency-Key`、`X-Request-Id` 与 `X-Correlation-Id`，唯一例外是下述受控的八年级数学建课命令：它只允许同时拥有 `course:edit` 与 `knowledge_base:view` 的管理会话调用，并以知识库、课程名与每课固定 binding 的持久化唯一性安全复用。Controller 只做权限、严格参数、追踪与响应白名单，不注入 Prisma。
 
 | 方法 | 路径 | 输入 | 返回与语义 |
 |---|---|---|---|
@@ -626,6 +626,7 @@ enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路�
 | POST | `/content-bindings/:bindingRef/replace` | 上述范围 + `{ reason }` | 显式创建 successor 并退役 predecessor；新 ready 绝不自动替代，历史 scope 保留 |
 | POST | `/content-bindings/:bindingRef/retire` | `{ reason }` | 幂等退役 active binding，保留历史与审计 |
 | POST | `/knowledge-points/:id/reassign-lesson` | `{ lessonId, expectedUpdatedAt, reason }` | 只改未来父 lesson；严格 UTC 毫秒乐观并发，不回填历史 publication |
+| POST | `/grade8-math-bootstrap` | `{ knowledgeBaseId, courseName }` | 仅同时具有 `course:edit`、`knowledge_base:view` 的管理会话；仅接受八年级数学知识库内 current-ready 且已提取目录的 1–2 个版本，创建或复用整本书课程、每课 immutable scope binding 后才发布；actor 固定为当前认证用户，不接收版本 ref 或 actorId |
 
 binding 输出只可含 `bindingRef/lessonRef/documentVersionRef/outlineVersionRef?/sectionVersionRef?/generation/status/stateVersion/createdAt/retiredAt?/retireReason?/supersedesBindingRef?`。数据库以同源复合 FK、Restrict、永久 `(scopeFingerprint,generation)` unique、active partial unique、lesson/ready/course trigger 和 actor+idempotency unique 失败关闭；写事务先锁 actor+key，再按 lesson root → active binding → target ready range 固定顺序执行。
 

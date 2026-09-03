@@ -33,11 +33,16 @@ function harness() {
     },
     chapter: {
       findMany: async ({ where }: any) => chapters.filter(row => row.courseId === where.courseId),
-      create: async ({ data }: any) => { const row = { id: nextId++, ...data }; chapters.push(row); return row },
+      create: async ({ data }: any) => { const row = { id: nextId++, parentId: null, ...data }; chapters.push(row); return row },
     },
   }
   const prisma: any = { $transaction: async (callback: any) => callback(tx) }
-  const binding: any = { create: async (command: any) => { bindings.push(command); return { bindingRef: `binding:${bindings.length}` } } }
+  const binding: any = {
+    list: async (lessonId: number) => bindings.filter(command => command.lessonId === lessonId).map(command => ({
+      status: 'active', documentVersionRef: command.documentVersionRef, outlineVersionRef: command.outlineVersionRef, sectionVersionRef: command.sectionVersionRef,
+    })),
+    create: async (command: any) => { bindings.push(command); return { bindingRef: `binding:${bindings.length}` } },
+  }
   return { service: new Grade8MathCourseBootstrap(prisma, binding), courses, chapters, bindings }
 }
 
@@ -78,4 +83,13 @@ test('a replacement textbook may bootstrap one ready document without pretending
 
   assert.deepEqual(result, { courseId: 1, units: 1, lessons: 2, bindings: 2, status: 'published' })
   assert.equal(f.bindings.every(binding => binding.documentVersionRef === 'document-version:467:1'), true)
+})
+
+test('re-running the same bootstrap from another authorized administrator reuses matching bindings', async () => {
+  const f = harness()
+  const input = { knowledgeBaseId: 80, documentVersionRefs: ['document-version:467:1'], courseName: '鲁教版五四制数学测试课程', actorId: 7 }
+  await f.service.run(input)
+  await f.service.run({ ...input, actorId: 8 })
+  assert.equal(f.courses.length, 1)
+  assert.equal(f.bindings.length, 2)
 })

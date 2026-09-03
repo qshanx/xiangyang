@@ -23,7 +23,7 @@ type BindingPlan = {
 export class Grade8MathCourseBootstrap {
   constructor(
     private readonly prisma: { $transaction: (callback: (tx: any) => Promise<any>) => Promise<any> },
-    private readonly contentBindings: Pick<CourseContentBindingService, 'create'>,
+    private readonly contentBindings: Pick<CourseContentBindingService, 'create' | 'list'>,
   ) {}
 
   async run(raw: RunInput) {
@@ -97,6 +97,11 @@ export class Grade8MathCourseBootstrap {
     })
 
     for (const plan of prepared.plans) {
+      const existing = await this.contentBindings.list(plan.lessonId)
+      if (existing.some((binding: any) => binding.status === 'active'
+        && binding.documentVersionRef === plan.documentVersionRef
+        && binding.outlineVersionRef === plan.outlineVersionRef
+        && binding.sectionVersionRef === plan.sectionVersionRef)) continue
       const fingerprint = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
       await this.contentBindings.create({
         ...plan,

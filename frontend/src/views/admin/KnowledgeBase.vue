@@ -90,6 +90,10 @@
               <div class="meta-item"><label>更新时间</label><span>{{ formatTime(detail.updatedAt) }}</span></div>
               <div class="meta-item" style="grid-column:1/-1"><label>描述</label><span>{{ detail.description || '暂无描述' }}</span></div>
             </div>
+            <div v-if="isGrade8MathTextbook" class="course-bootstrap-row">
+              <el-alert title="可建立正式课程" type="success" :closable="false" show-icon>将当前知识库中已就绪且已提取目录的教材版本绑定为正式课程；已存在时安全复用。</el-alert>
+              <el-button type="success" :loading="bootstrappingCourse" @click="bootstrapGrade8MathCourse">建立八年级数学课程</el-button>
+            </div>
           </el-card>
         </el-tab-pane>
 
@@ -492,6 +496,7 @@ const readerBlobUrl = ref('')
 const readerDocumentId = ref<number | null>(null)
 const readerPage = ref(1)
 const readerLoading = ref(false)
+const bootstrappingCourse = ref(false)
 // ★ 新增：原始文本（全量，含封面/版权/噪音），与 previewText（过滤后格式化）分离
 const rawText = ref('')
 const previewBlocks = ref<any[]>([])
@@ -540,6 +545,7 @@ const currentActiveInstruction = computed(() => {
   return def || detail.value.instructions[0] || null
 })
 const currentActiveInstructionId = computed(() => currentActiveInstruction.value?.id || null)
+const isGrade8MathTextbook = computed(() => detail.value?.grade?.name === '八年级' && detail.value?.subject?.name === '数学')
 
 const outlineDocuments = computed<any[]>(() => detail.value?.documents || [])
 function preferredOutlineDocument(documents: any[]): any | null {
@@ -702,6 +708,26 @@ async function openDetail(id: number) {
     ElMessage.error(e?.response?.data?.message || '加载失败')
   }
   loading.value = false
+}
+
+async function bootstrapGrade8MathCourse() {
+  if (!detail.value || bootstrappingCourse.value) return
+  try {
+    await ElMessageBox.confirm(
+      `将“${detail.value.name}”中已就绪、已有目录的教材版本建立为学生可见的正式课程。重复执行只会复用同一课程和内容绑定。`,
+      '建立八年级数学课程',
+      { type: 'warning', confirmButtonText: '建立课程', cancelButtonText: '取消' },
+    )
+    bootstrappingCourse.value = true
+    const courseName = `【教材】${detail.value.name.replace(/^【教材】/, '')}`
+    const response: any = await request.post('/courses-admin/grade8-math-bootstrap', { knowledgeBaseId: detail.value.id, courseName })
+    const result = response?.data || response
+    ElMessage.success(`课程已发布：${result.units} 个单元，${result.lessons} 节课`)
+  } catch (error: any) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.response?.data?.message || '建课失败')
+  } finally {
+    bootstrappingCourse.value = false
+  }
 }
 
 async function openOutlinePage(document: any, pageNumber: number) {
@@ -1417,4 +1443,6 @@ async function copyPreviewText() {
 .upload-hint { color: var(--color-text-secondary); font-size: 13px; }
 .upload-formats { color: #A3B894; font-size: 12px; }
 .upload-selected { margin-top: 12px; padding: 8px 12px; background: #F0F7E4; border-radius: 6px; font-size: 13px; color: #7CB518; display: flex; align-items: center; }
+.course-bootstrap-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.course-bootstrap-row :deep(.el-alert) { flex: 1; }
 </style>
