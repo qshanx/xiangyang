@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "requestRef": "grade8-math-kb56-20260903",
-  "mode": "dry-run",
+  "mode": "apply",
   "knowledgeBaseId": 56,
   "approvedCandidateCount": 1,
   "approvedFailureCount": 0
