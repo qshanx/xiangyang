@@ -54,6 +54,7 @@ model User {
   createdPrompts        KnowledgePrompt[]
   createdPromptVersions KnowledgePromptVersion[]
   createdKbPermissions  KnowledgeBasePermission[]
+  ragRebuildGrants      RagRebuildGrant[]
 
   // 项目关联
   createdProjects         Project[]
@@ -635,10 +636,36 @@ model KnowledgeDocument {
   currentReadyVersion KnowledgeDocumentVersion? @relation("KnowledgeDocumentCurrentReadyVersion", fields: [currentReadyVersionDocumentId, currentReadyVersionId], references: [documentId, id], onDelete: Restrict)
   sourceReservation DocumentVersionSourceReservation?
   documentVersionWriteReceipts DocumentVersionWriteReceipt[]
+  ragRebuildGrants RagRebuildGrant[]
 
   @@index([knowledgeBaseId])
   @@index([fileHash])
   @@map("knowledge_documents")
+}
+
+/// 一次性教材重建授权。它不授予通用知识库编辑能力，只绑定到单一用户、文档和动作。
+model RagRebuildGrant {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  documentId  Int       @map("document_id")
+  operation   String    @db.VarChar(20) // ocr / reembed
+  status      String    @default("pending") @db.VarChar(20) // pending / running / completed / failed / revoked
+  issuedByRef String    @map("issued_by_ref") @db.VarChar(100)
+  expiresAt   DateTime  @map("expires_at")
+  startedAt   DateTime? @map("started_at")
+  completedAt DateTime? @map("completed_at")
+  failedAt    DateTime? @map("failed_at")
+  failureCode String?   @map("failure_code") @db.VarChar(100)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, documentId, operation])
+  @@index([userId, status, expiresAt])
+  @@index([documentId])
+  @@map("rag_rebuild_grants")
 }
 
 /// Online write ownership for the B2 creation entrypoints. A hash reservation

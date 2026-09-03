@@ -106,8 +106,8 @@ if [[ -z "$asset_path" ]]; then
   echo "前端构建产物缺少入口脚本" >&2
   exit 1
 fi
-curl --fail --silent --show-error --retry 3 --retry-all-errors "$static_base_url/" | grep -F "$asset_path" >/dev/null
-curl --fail --silent --show-error --retry 3 --retry-all-errors "$static_base_url$asset_path" >/dev/null
+curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null
+curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null
 
 completed=1
 trap - EXIT

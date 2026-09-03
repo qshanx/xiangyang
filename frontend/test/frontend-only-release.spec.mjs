@@ -32,6 +32,7 @@ test('domestic frontend release is a fixed static-only target', () => {
   assert.doesNotMatch(release, /pm2/)
   assert.doesNotMatch(release, /systemctl|docker|service\b/i)
   assert.doesNotMatch(release, /pg_dump|pg_restore|postgres/i)
+  assert.doesNotMatch(release, /retry-all-errors/)
   assert.match(workflow, /commit_sha/)
   assert.match(workflow, /domestic-frontend/)
   assert.match(workflow, /npm run test:ci/)

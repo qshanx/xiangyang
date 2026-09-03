@@ -20,12 +20,15 @@ import { DocumentParserService } from '../document-parser/document-parser.servic
 import { OcrService } from '../ocr/ocr.service'
 import { DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 import { LearningCoreNestModule } from '../learning-core/learning-core.nest-module'
+import { RagRebuildOperatorController } from './rag-rebuild-operator.controller'
+import { RagRebuildOperatorService } from './rag-rebuild-operator.service'
 
 @Module({
   imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule, LearningCoreNestModule],
-  controllers: [KnowledgeAdminController],
+  controllers: [KnowledgeAdminController, RagRebuildOperatorController],
   providers: [
     KnowledgeAdminService,
+    RagRebuildOperatorService,
     DocumentImportService,
     DocumentVersionReaderService,
     DocumentVersioningService,
