@@ -5,6 +5,8 @@ import type {
   ContentOutlineQuery,
   LearnerMaterialCatalog,
   LearnerMaterialCatalogQuery,
+  LearnerKnowledgeScope,
+  LearnerKnowledgeScopeQuery,
   LearningMaterialOutline,
   LearningSourceAvailability,
   LearningSourceAvailabilityQuery,
@@ -47,6 +49,17 @@ type ContentCatalogStore = {
       parseStatus: number
       embeddingStatus: number
     } | null>
+  }
+  course: {
+    findMany(args: unknown): Promise<Array<{
+      id: number
+      name: string
+      chapters: Array<{
+        id: number
+        title: string
+        knowledgePoints: Array<{ id: number; name: string }>
+      }>
+    }>>
   }
   knowledgeDocument: {
     findUnique(args: unknown): Promise<{
@@ -307,6 +320,60 @@ export class PrismaContentCatalog implements ContentCatalog {
       })
     }
     return { subjects: [...subjects.values()], materials }
+  }
+
+  async listLearnerKnowledgeScopes(query: LearnerKnowledgeScopeQuery): Promise<LearnerKnowledgeScope[]> {
+    if (!isCanonicalContentRequesterRef(query?.requesterRef)) {
+      throw new LearningCoreError('invalid_command', 'Learner knowledge scope query is invalid')
+    }
+    const contentId = this.readContentId(query?.contentRef)
+    if (contentId === null) {
+      throw new LearningCoreError('invalid_command', 'Learner knowledge scope query is invalid')
+    }
+    try {
+      const [content, allowed] = await Promise.all([
+        this.store.knowledgeBase.findUnique({
+          where: { id: contentId },
+          select: { id: true, isActive: true, parseStatus: true, embeddingStatus: true },
+        }),
+        this.access.canAccess({
+          actorRef: query.requesterRef,
+          action: 'content.read',
+          targetRef: query.contentRef,
+        }),
+      ])
+      if (!allowed || !content || content.isActive !== 1 || content.parseStatus !== 2 || content.embeddingStatus !== 2) return []
+      const courses = await this.store.course.findMany({
+        where: { defaultKnowledgeBaseId: contentId, status: 1 },
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          chapters: {
+            orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+            select: {
+              id: true,
+              title: true,
+              knowledgePoints: {
+                orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+                select: { id: true, name: true },
+              },
+            },
+          },
+        },
+      })
+      return courses.flatMap(course => course.chapters.flatMap(lesson => lesson.knowledgePoints.map(point => ({
+        courseRef: `course:${course.id}`,
+        courseTitle: course.name,
+        lessonRef: `lesson:${lesson.id}`,
+        lessonTitle: lesson.title,
+        knowledgePointRef: `knowledge-point:${point.id}`,
+        displayName: point.name,
+      }))))
+    } catch (error) {
+      if (error instanceof LearningCoreError) throw error
+      throw new LearningCoreError('dependency_unavailable', 'Learner knowledge scope is unavailable')
+    }
   }
 
   async readOutline(query: ContentOutlineQuery): Promise<LearningMaterialOutline[]> {

@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  buildAiCoachAnswerMessage,
+  parseAiCoachAnswer,
+  splitAiCoachMessage,
+} from '../src/utils/aiCoachQuestion.ts'
+
+test('AI 教练选择题协议只接受 A-D 四个选项', () => {
+  const content = `先想一想。\n[AI_COACH_QUESTION]{"id":"q-1","type":"single_choice","stem":"2+2 等于多少？","options":[{"label":"A","text":"1"},{"label":"B","text":"2"},{"label":"C","text":"3"},{"label":"D","text":"4"}]}[/AI_COACH_QUESTION]`
+  const parsed = splitAiCoachMessage(content)
+  assert.equal(parsed.markdown, '先想一想。')
+  assert.equal(parsed.question?.type, 'single_choice')
+  assert.deepEqual(parsed.question?.type === 'single_choice' ? parsed.question.options.map(option => option.label) : [], ['A', 'B', 'C', 'D'])
+})
+
+test('AI 教练填空题协议可渲染输入框', () => {
+  const parsed = splitAiCoachMessage('[AI_COACH_QUESTION]{"id":"fill-1","type":"fill_blank","stem":"填入结果","placeholder":"请输入数值"}[/AI_COACH_QUESTION]')
+  assert.deepEqual(parsed.question, { id: 'fill-1', type: 'fill_blank', stem: '填入结果', placeholder: '请输入数值' })
+})
+
+test('AI 教练作答以可见文字和可统计标记一起进入现有聊天记录', () => {
+  const question = splitAiCoachMessage('[AI_COACH_QUESTION]{"id":"q-2","type":"single_choice","stem":"选择","options":[{"label":"A","text":"一"},{"label":"B","text":"二"},{"label":"C","text":"三"},{"label":"D","text":"四"}]}[/AI_COACH_QUESTION]').question
+  assert.ok(question)
+  const content = buildAiCoachAnswerMessage(question, 'D')
+  assert.match(content, /^我的选择：D/)
+  assert.deepEqual(parseAiCoachAnswer(content), { questionId: 'q-2', questionType: 'single_choice', answer: 'D' })
+  assert.equal(splitAiCoachMessage(content).markdown, '我的选择：D')
+})
+
+test('AI 教练题目协议失真时不生成可交互题卡', () => {
+  const malformed = '[AI_COACH_QUESTION]{"id":"q-3","type":"single_choice","stem":"选择","options":[{"label":"A","text":"一"}]}[/AI_COACH_QUESTION]'
+  assert.equal(splitAiCoachMessage(malformed).question, undefined)
+})

@@ -11,6 +11,7 @@ import {
   ChatCompletionError,
   type ChatCompletionPort,
 } from '../learning-core/ports/chat-completion.port'
+import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
 export interface AnswerResult {
   content: string
@@ -36,8 +37,10 @@ export interface AnswerOptions {
   // Phase24-G.3: 历史对话上下文
   historyMessages?: Array<{ role: 'user' | 'assistant'; content: string }>
   responseMode?: 'teaching' | 'direct_answer'
+  /** Backward-compatible formal learning-round hint; new coach entry uses promptProfile. */
   learningMode?: 'socratic_guidance'
   learningTarget?: string
+  promptProfile?: 'ai_learning_coach'
 }
 
 const SAFE_DEFAULT_INSTRUCTION = `请以Seven老师的身份，结合课程资料回答学生问题。你不仅是知识传授者，更是学生学习方法和学科信心的引导者。
@@ -670,7 +673,7 @@ export class LlmService {
     return { sources, stream: stream() }
   }
 
-  async answer(question: string, chunks: ChunkResult[]): Promise<AnswerResult> {
+  async answer(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<AnswerResult> {
     const sources = this.buildAnswerSources(chunks)
 
     if (chunks.length === 0) {
@@ -679,13 +682,13 @@ export class LlmService {
 
     let llmAnswer: string | null = null
 
-    llmAnswer = await this.tryEnvKeys(question, chunks)
+    llmAnswer = await this.tryEnvKeys(question, chunks, options)
     if (llmAnswer) {
       this.logger.log('[LLM] Using env-provided API key')
       return { content: llmAnswer, sources }
     }
 
-    llmAnswer = await this.tryDbModels(question, chunks)
+    llmAnswer = await this.tryDbModels(question, chunks, options)
     if (llmAnswer) {
       this.logger.log('[LLM] Using DB-configured model')
       return { content: llmAnswer, sources }
@@ -696,7 +699,7 @@ export class LlmService {
     return { content: fallback, sources }
   }
 
-  private async tryEnvKeys(question: string, chunks: ChunkResult[]): Promise<string | null> {
+  private async tryEnvKeys(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<string | null> {
     const envProviders: Array<{ key: string; provider: string; endpoint: string; model: string }> = [
       { key: process.env.DEEPSEEK_API_KEY || '', provider: 'deepseek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat' },
       { key: process.env.DASHSCOPE_API_KEY || '', provider: 'alibaba', endpoint: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation', model: 'qwen-plus' },
@@ -707,7 +710,7 @@ export class LlmService {
       if (!cfg.key || cfg.key.includes('placeholder') || cfg.key.length < 10) continue
       try {
         const context = this.buildContext(chunks)
-        const systemPrompt = this.buildSystemPrompt(context)
+        const systemPrompt = this.buildSystemPrompt(context, options)
         let result: string
         result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536)
         if (result && result !== '（模型返回为空）' && result.length > 10) return result
@@ -718,7 +721,7 @@ export class LlmService {
     return null
   }
 
-  private async tryDbModels(question: string, chunks: ChunkResult[]): Promise<string | null> {
+  private async tryDbModels(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<string | null> {
     try {
       const models = await this.prisma.aiModel.findMany({
         where: { isActive: 1, provider: { not: 'test' } },
@@ -729,7 +732,7 @@ export class LlmService {
         if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) continue
         try {
           const context = this.buildContext(chunks)
-          const systemPrompt = this.buildSystemPrompt(context)
+          const systemPrompt = this.buildSystemPrompt(context, options)
           let result: string
           result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536)
           if (result && result !== '（模型返回为空）' && result.length > 10) return result
@@ -796,6 +799,26 @@ export class LlmService {
     const grade = options?.grade || ''
     const teacherLabel = options?.teacherName || 'Seven'
     const studentName = options?.studentName || ''
+
+    if (options?.promptProfile === 'ai_learning_coach') {
+      const teachingInfo = [
+        subject ? `学科：${subject}` : '',
+        grade ? `年级：${grade}` : '',
+        `老师：${teacherLabel}`,
+        studentName ? `当前学生：${studentName}` : '',
+      ].filter(Boolean).join('\n')
+      return `${AI_LEARNING_COACH_SYSTEM_PROMPT}
+
+【当前教学信息】
+${teachingInfo}
+
+${RICH_CONTENT_OUTPUT_RULES}
+
+${MATH_DIAGRAM_OUTPUT_RULES}
+
+【参考资料】
+${context && context.trim().length > 0 ? context : '当前没有检索到可用的教材资料。'}`
+    }
 
     if (options?.responseMode === 'direct_answer' && options?.learningMode !== 'socratic_guidance') {
       const teachingInfo = [

@@ -545,6 +545,7 @@ export class StudentService {
                 responseMode: dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
                 ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
                 ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
+                promptProfile: 'ai_learning_coach' as const,
               }
               const result = await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, answerOptions)
               answer = result.content
@@ -557,7 +558,7 @@ export class StudentService {
               llmError = e.message || '未知错误'
               this.logger.warn(`[sendMessage] 主模型调用失败，尝试降级: ${llmError}`)
               try {
-                const fallbackResult = await this.llm.answer(dto.content, chunks)
+                const fallbackResult = await this.llm.answer(dto.content, chunks, { promptProfile: 'ai_learning_coach' })
                 answer = fallbackResult.content
                 fallbackUsed = true
                 this.logger.log(`[sendMessage] 降级成功，使用answer()回退`)
@@ -569,7 +570,7 @@ export class StudentService {
             }
           } else {
             this.logger.log(`[sendMessage] 无可用模型，使用默认策略 fallbackUsed=true`)
-            const result = await this.llm.answer(dto.content, chunks)
+            const result = await this.llm.answer(dto.content, chunks, { promptProfile: 'ai_learning_coach' })
             answer = result.content
             fallbackUsed = true
           }
@@ -2127,6 +2128,7 @@ if (content && content.length > 0) {
       responseMode: dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
       ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
       ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
+      promptProfile: 'ai_learning_coach' as const,
     }
 
     let fullAnswer = ''

@@ -65,3 +65,34 @@ test('AI coach collapses mobile history into a dismissible drawer', () => {
   assert.match(coach, /\.conversation-sidebar\.mobile-open \{[\s\S]*height: min\(62dvh, 520px\)/)
   assert.match(coach, /\.mobile-history-backdrop \{[\s\S]*inset: 54px 0 0/)
 })
+
+test('AI coach attaches a whole textbook or directly starts one routed knowledge point', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+  const textbookEntry = coach.slice(
+    coach.indexOf('async function enterTextbookConversation'),
+    coach.indexOf('async function enterKnowledgePointConversation'),
+  )
+  const knowledgePointEntry = coach.slice(
+    coach.indexOf('async function enterKnowledgePointConversation'),
+    coach.indexOf('async function enterRoutedKnowledgePointConversation'),
+  )
+
+  assert.match(coach, /@click="enterTextbookConversation\(kb\)"/)
+  assert.match(textbookEntry, /createScopedCoachConversation\(getKbDisplayName\(knowledgeBase\), knowledgeBase\)/)
+  assert.doesNotMatch(textbookEntry, /sendMessage\(/)
+  assert.match(coach, /route\.query\.contentRef/)
+  assert.match(coach, /route\.query\.knowledgePointRef/)
+  assert.match(coach, /enterKnowledgePointConversation\(topic, knowledgeBase\)/)
+  assert.match(knowledgePointEntry, /createScopedCoachConversation\(topic\.displayName, knowledgeBase\)/)
+  assert.match(knowledgePointEntry, /await sendMessage\(\)/)
+  assert.match(coach, /subject: currentSubject\.value/)
+  assert.match(coach, /kbIds: \[knowledgeBase\.id\]/)
+})
+
+test('AI coach keeps the legacy LearningRound surface disabled', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+
+  assert.match(coach, /const isLearningRoundReleased = false/)
+  assert.doesNotMatch(coach, /from '@\/config\/learning-round-release'/)
+  assert.match(coach, /<section v-if="!currentSessionId" class="coach-scope-panel"/)
+})

@@ -184,6 +184,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
   const outlineQueries: any[] = []
   const catalog = {
     listAvailableForLearner: async () => assert.fail('legacy student adapters must not read the canonical learner catalogue'),
+    listLearnerKnowledgeScopes: async () => assert.fail('legacy student adapters must not read learner knowledge scopes'),
     listAvailable: async (query: any) => {
       queries.push(query)
       return [{
@@ -201,6 +202,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
       outlineQueries.push(query)
       return [{
         documentRef: 'document:382',
+        revisionRef: `sha256:${'a'.repeat(64)}`,
         title: '五年级数学下册.pdf',
         chapters: [{
           chapterRef: 'document-outline:101',
@@ -217,9 +219,13 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
         }],
       }]
     },
+    readSourceAvailability: async () => assert.fail('student adapters must not read source availability'),
+    readSourcePreview: async () => assert.fail('student adapters must not preview source material'),
+    openSourceFile: async () => assert.fail('student adapters must not open source files'),
     listTeacherAssignableScopes: async () => assert.fail('student adapters must not read teacher assignable scopes'),
     resolveTeacherTaskScope: async () => assert.fail('student adapters must not resolve teacher task scopes'),
     claimTeacherTaskScopeResolution: async () => assert.fail('student adapters must not claim teacher task scopes'),
+    resolveTeacherPaperScope: async () => assert.fail('student adapters must not resolve teacher paper scopes'),
   }
   const v1 = new (StudentController as any)(
     { getSubjectKbs: async () => assert.fail('V1 adapter must not query the legacy service') },
@@ -234,6 +240,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
     { getAvailableKnowledgeBases: async () => assert.fail('V2 adapter must not query the legacy service') } as any,
     {} as any,
     catalog,
+    {} as any,
   )
 
   assert.deepEqual(await v1.getSubjectKbs('数学', { user: { id: 8 } }), [{
@@ -249,7 +256,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
     chunkStats: { total: 0 },
     promptName: null,
   }])
-  assert.deepEqual(await v2.getAvailableKnowledgeBases({ user: { id: 8 } }, '数学'), [{
+  assert.deepEqual(await v2.getAvailableKnowledgeBases({ user: { id: 8, roles: ['student'], activeRole: 'student' } }, '数学', { subject: '数学' }), [{
     id: 46,
     name: '五年级数学下册',
     description: '人教版教材资料',
@@ -276,7 +283,7 @@ test('student V1 and V2 adapters both use the shared catalog and keep their resp
     }],
   }]
   assert.deepEqual(await v1.getKnowledgeBaseOutline(46, { user: { id: 8 } }), outline)
-  assert.deepEqual(await v2.getKnowledgeBaseOutline(46, { user: { id: 8 } }), outline)
+  assert.deepEqual(await v2.getKnowledgeBaseOutline(46, { user: { id: 8, roles: ['student'], activeRole: 'student' } }, {}), outline)
   assert.deepEqual(outlineQueries, [
     { requesterRef: 'student:8', contentRef: 'knowledge-base:46' },
     { requesterRef: 'student:8', contentRef: 'knowledge-base:46' },
@@ -368,7 +375,7 @@ test('V1 and V2 question adapters carry one selected textbook scope into Learnin
     documentId: 382,
     chapterId: 101,
     sectionId: 201,
-  }, { user: { id: 8 }, headers: {} })
+  }, { user: { id: 8, roles: ['student'], activeRole: 'student' }, headers: {} }, {})
   assert.deepEqual(commands[0]?.contentScope, {
     documentRef: 'document:382',
     chapterRef: 'document-outline:101',
