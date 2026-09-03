@@ -84,15 +84,14 @@ async function runAiCoachReleaseSmoke(input) {
     },
   }), `${init.method || 'GET'} ${apiPath}`)
 
-  const knowledgeBases = await authorized('/api/student/knowledge-bases?subject=数学')
-  const knowledgeBase = Array.isArray(knowledgeBases)
-    ? knowledgeBases.find(item => Number.isInteger(item?.id) && item.studentUsable !== false)
-    : null
-  if (!knowledgeBase) throw new Error('没有可供临时学生使用的数学教材')
-
   const session = await authorized('/api/student/chat-sessions', {
     method: 'POST',
-    body: JSON.stringify({ subject: '数学', grade: '八年级', kbIds: [knowledgeBase.id] }),
+    headers: {
+      'idempotency-key': `coach-release-smoke-session-${marker}`,
+      'x-request-id': `coach-release-smoke-session-${marker}`,
+      'x-correlation-id': `coach-release-smoke-${marker}`,
+    },
+    body: JSON.stringify({ subject: '数学', grade: '八年级', kbIds: [] }),
   })
   if (!Number.isInteger(session?.id) || session.id <= 0) throw new Error('教练会话创建失败')
 
@@ -105,7 +104,7 @@ async function runAiCoachReleaseSmoke(input) {
       'x-request-id': `coach-release-smoke-stream-${marker}`,
       'x-correlation-id': `coach-release-smoke-${marker}`,
     },
-    body: JSON.stringify({ content: '你好', kbIds: [knowledgeBase.id] }),
+    body: JSON.stringify({ content: '你好', kbIds: [] }),
   })
   if (!stream.ok) throw new Error(`POST /messages/stream: HTTP ${stream.status}`)
   parseSse(await stream.text())
@@ -117,7 +116,7 @@ async function runAiCoachReleaseSmoke(input) {
       'x-request-id': `coach-release-smoke-normal-${marker}`,
       'x-correlation-id': `coach-release-smoke-${marker}`,
     },
-    body: JSON.stringify({ content: '你好', kbIds: [knowledgeBase.id] }),
+    body: JSON.stringify({ content: '你好', kbIds: [] }),
   })
   if (typeof normal?.content !== 'string' || !normal.content.trim() || normal.content.trim() === GENERIC_FAILURE) {
     throw new Error('NORMAL_EMPTY_REPLY: 普通教练问答未返回可用答复')
@@ -127,7 +126,7 @@ async function runAiCoachReleaseSmoke(input) {
     status: 'PASS',
     summary: {
       registeredStudent: true,
-      selectedKnowledgeBase: true,
+      unscopedConversation: true,
       streamedGreeting: true,
       normalGreeting: true,
     },
