@@ -90,7 +90,8 @@ ln -sfn "$backend_dir/.env" "$release_dir/backend/.env"
   node "$PROJECT_DIR/deploy/scripts/ensure-learning-asset-roots.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-learning-asset-roots" \
-    "$DEPLOY_PATH/private-learning-assets"
+    "$DEPLOY_PATH/private-learning-assets" \
+    "$backend_dir/uploads"
   node "$PROJECT_DIR/deploy/scripts/ensure-learning-round-release-flag.cjs" \
     "$backend_dir/.env" \
     "$backup_dir/backend.env.before-learning-round-release-flag" \
