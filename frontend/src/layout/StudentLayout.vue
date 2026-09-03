@@ -82,9 +82,9 @@ function isActive(basePath: string): boolean {
 <style scoped>
 .nav-section { padding: 4px 12px; }
 .nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-secondary); margin: 20px 8px 8px; padding: 0; }
-.nav-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 11px; font: inherit; font-size: 14px; color: var(--color-text-regular); border: 0; border-radius: var(--radius-button); margin-bottom: 2px; transition: all var(--transition-fast); text-align: left; background: transparent; cursor: pointer; }
+.nav-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 11px; font: inherit; font-size: 14px; color: var(--color-text-regular); border: 1px solid transparent; border-radius: var(--radius-button); margin-bottom: 2px; transition: all var(--transition-fast); text-align: left; background: transparent; cursor: pointer; }
 .nav-item:hover { background: var(--color-secondary-bg); color: var(--color-secondary-dark); }
 .nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
 .nav-label { white-space: nowrap; }
-.nav-item.router-link-active { background: linear-gradient(120deg, rgba(124,181,24,.14), rgba(140,198,63,.07)); color: var(--color-secondary-dark); font-weight: var(--font-weight-semibold); box-shadow: inset 3px 0 0 var(--color-secondary); }
+.nav-item.router-link-active { background: rgba(124,181,24,.12); border-color: rgba(94,154,14,.32); color: var(--color-secondary-dark); font-weight: var(--font-weight-semibold); }
 </style>
