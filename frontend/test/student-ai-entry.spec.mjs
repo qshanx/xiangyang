@@ -43,13 +43,15 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
   assert.match(v2, /历史会话不会自动合并/)
 })
 
-test('AI coach keeps one readable desktop column and a visible mobile composer', () => {
+test('AI coach keeps one readable desktop column and one visible mobile composer surface', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
 
   assert.match(coach, /\.message-row \{ width: min\(920px, 100%\); \}/)
-  assert.match(coach, /\.selected-kb-bar,\n\.kb-bar-empty,\n\.pending-attachments,\n\.model-selector-row,\n\.input-row \{\n  width: min\(920px, calc\(100% - 48px\)\);/)
+  assert.match(coach, /\.composer-shell \{[\s\S]*width: min\(920px, calc\(100% - 48px\)\);/)
+  assert.match(coach, /\.composer-toolbar \{[\s\S]*display: flex;[\s\S]*border-bottom: 1px solid var\(--coach-border\);/)
   assert.match(coach, /\.ai-teacher-page \{ height: 100%; min-height: 0; overflow: hidden; \}/)
   assert.match(coach, /\.messages-area \{ min-height: 0; padding: 22px 16px 28px; overflow-y: auto; \}/)
+  assert.match(coach, /@media \(max-width: 768px\)[\s\S]*\.composer-shell \{ width: calc\(100% - 28px\);/)
 })
 
 test('AI coach collapses mobile history into a dismissible drawer', () => {

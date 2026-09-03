@@ -49,6 +49,25 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
 
     await openCoach(page)
 
+    const desktopComposer = await page.$eval('.composer-shell', shell => {
+      const toolbar = shell.querySelector('.composer-toolbar')
+      const rect = shell.getBoundingClientRect()
+      const style = getComputedStyle(shell)
+      return {
+        hasKnowledgeControl: Boolean(toolbar?.querySelector('.selected-kb-bar')),
+        hasModelControl: Boolean(toolbar?.querySelector('.model-selector-row')),
+        hasInput: Boolean(shell.querySelector('.input-row')),
+        borderRadius: Number.parseFloat(style.borderRadius),
+        width: rect.width,
+      }
+    })
+    assert.deepEqual(desktopComposer.hasKnowledgeControl, true)
+    assert.deepEqual(desktopComposer.hasModelControl, true)
+    assert.deepEqual(desktopComposer.hasInput, true)
+    assert.equal(desktopComposer.borderRadius >= 14, true)
+    assert.equal(desktopComposer.width <= 920, true)
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/ai-coach-composer-desktop.png` })
+
     await clickButton(page, '+ 新建对话')
     await page.waitForFunction(() => document.body.innerText.includes('新对话草稿'))
     assert.equal(countRequests(requests, 'POST', '/api/student/chat-sessions'), 0, 'starting a draft does not create a server session')
@@ -112,6 +131,16 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     })
     await page.waitForFunction(() => document.body.innerText.includes('已切换为通义千问'))
     assert.equal(countRequests(requests, 'PUT', '/api/student/chat-sessions/31/model'), 1, 'model switch sends one guarded request')
+
+    await page.setViewport({ width: 390, height: 844 })
+    const mobileComposer = await page.$eval('.composer-shell', shell => {
+      const rect = shell.getBoundingClientRect()
+      return { left: rect.left, right: rect.right, viewportWidth: window.innerWidth, bodyWidth: document.body.scrollWidth }
+    })
+    assert.equal(mobileComposer.left >= 0, true)
+    assert.equal(mobileComposer.right <= mobileComposer.viewportWidth, true)
+    assert.equal(mobileComposer.bodyWidth <= mobileComposer.viewportWidth, true)
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/ai-coach-composer-mobile.png` })
   } finally {
     if (browser.connected) await browser.close()
   }
