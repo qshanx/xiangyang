@@ -102,12 +102,12 @@ h1, h2, h3, h4, h5 {
   --el-color-danger: #F56C6C;
   --el-color-info: #A3B894;
 
-  --el-text-color-primary: #2C4420;
-  --el-text-color-regular: #6B8460;
-  --el-text-color-secondary: #A3B894;
-  --el-text-color-placeholder: #C6E39A;
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-regular: var(--color-text-regular);
+  --el-text-color-secondary: var(--color-text-secondary);
+  --el-text-color-placeholder: var(--color-text-placeholder);
 
-  --el-border-color: #DFEECB;
+  --el-border-color: var(--color-control-border);
   --el-border-color-light: #EAF4DA;
   --el-border-color-lighter: #EDF6E0;
   --el-fill-color-light: #F0F7E4;
@@ -127,6 +127,7 @@ h1, h2, h3, h4, h5 {
   background: linear-gradient(135deg, #FFB400, #FF7A00);
   border-color: transparent;
   box-shadow: 0 6px 16px rgba(255, 149, 0, 0.26);
+  color: var(--color-text-on-bright);
 
   &:hover, &:focus {
     background: linear-gradient(135deg, #FFC233, #FF8A1A);

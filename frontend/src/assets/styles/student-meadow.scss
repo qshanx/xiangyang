@@ -46,7 +46,7 @@
   background: var(--gradient-sun) !important;
   border-color: transparent !important;
   box-shadow: var(--shadow-primary) !important;
-  color: var(--color-text-inverse) !important;
+  color: var(--color-text-on-bright) !important;
 }
 
 [data-student-meadow] :is(
@@ -114,6 +114,18 @@
 
 [data-student-meadow] :is(.page-header, .course-header, .lesson-header, .practice-topbar) {
   border-color: var(--color-border);
+}
+
+[data-student-meadow] :is(.el-input__wrapper, .el-select__wrapper) {
+  box-shadow: 0 0 0 1px var(--color-control-border) inset;
+}
+
+[data-student-meadow] :is(.el-input__wrapper, .el-select__wrapper):hover {
+  box-shadow: 0 0 0 1px var(--color-focus-ring) inset;
+}
+
+[data-student-meadow] :is(.el-input__wrapper, .el-select__wrapper):is(.is-focus, .is-focused, :focus-within) {
+  box-shadow: 0 0 0 2px var(--color-focus-ring) inset;
 }
 
 @media (max-width: 768px) {

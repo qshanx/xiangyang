@@ -298,7 +298,7 @@ async function handleRoleSwitch(event: Event) {
   justify-content: center;
   cursor: pointer;
   background: var(--color-bg);
-  border: 1px solid var(--color-border-light);
+  border: 1px solid var(--color-control-border, var(--color-border-light));
   border-radius: var(--radius-md);
   color: var(--color-text-regular);
   font-size: 14px;
@@ -353,7 +353,7 @@ async function handleRoleSwitch(event: Event) {
 .role-switcher select {
   height: 32px;
   padding: 0 28px 0 10px;
-  border: 1px solid var(--color-border-light);
+  border: 1px solid var(--color-control-border, var(--color-border-light));
   border-radius: var(--radius-md);
   background: #fff;
   color: var(--color-text-primary);
@@ -402,7 +402,7 @@ async function handleRoleSwitch(event: Event) {
   padding: 6px 14px;
   font-size: 13px;
   color: var(--color-text-secondary);
-  border: 1px solid var(--color-border-light);
+  border: 1px solid var(--color-control-border, var(--color-border-light));
   border-radius: var(--radius-md);
   background: none;
   cursor: pointer;
@@ -413,6 +413,13 @@ async function handleRoleSwitch(event: Event) {
   color: var(--color-danger);
   border-color: var(--color-danger);
   background: #fef0f0;
+}
+
+.collapse-btn:focus-visible,
+.role-switcher select:focus-visible,
+.logout-btn:focus-visible {
+  outline: 3px solid var(--color-focus-ring, var(--color-primary-dark));
+  outline-offset: 2px;
 }
 
 /* ─── 内容区 ─── */
