@@ -157,3 +157,5 @@
 ## [2026-08-31] test | 收口本地多 worktree 历史现场：先以 `origin/main` 祖先关系、`git cherry` 补丁等价和历史 Issue/PR 为证据，清理已 squash 合并或被正式实现替代的干净分支；含未提交改动、detached 演示现场与根工作区 `benchmark/`、`skills/` 均保留。两条主线尚未吸收的测试提交不随清理丢弃，正式补入家长—学生协作提醒 happy path 与教师发布任务—学生完成—教师回读的跨角色 smoke 覆盖；不改生产源码、Schema、HTTP 或架构边界。
 
 ## [2026-09-03] feat | AI 学习教练保留既有课程选择—课前测—学习轮次—课后测闭环：讲解阶段的学生消息以受限 `socratic_guidance` 触发模型的单问题启发式规则，普通问答不受影响；正式课前/课后测若已审核题库缺少所需题型，才在学生本人已获教材知识库授权后生成可追溯、带完整 hash 和 `published_ready` 状态的补充题，再继续走原评测快照、作答和批改链。题库足够时不调用模型、不写入题目；未改 Schema 或另开测试入口。
+
+## [2026-09-03] fix | 修复 AI 教练“开始选择课程”入口错误挂载旧 `Courses.vue` 的回归；`StudentLearningCourses` 现使用 canonical `LearningCourses.vue`，与后续 courseRef/lessonRef 学习旅程一致。新增路由回归，防止入口再次绕开课程—课时—知识点选择；未改 API、学习事实或 Schema。

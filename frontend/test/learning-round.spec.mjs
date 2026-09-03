@@ -30,6 +30,11 @@ test('无学习轮次上下文时，AI 教练提供显式的开始学习入口',
   assert.match(teacher, /name: 'StudentLearningCourses'/)
 })
 
+test('开始选择课程必须进入课程—课时—知识点学习旅程', () => {
+  const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
+  assert.match(router, /path: 'learning-courses', name: 'StudentLearningCourses', component: \(\) => import\('@\/views\/student\/LearningCourses\.vue'\)/)
+})
+
 test('开始学习后先呈现苏格拉底式问题，而不是要求口令触发', () => {
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   assert.match(teacher, /aria-label="苏格拉底式引导"/)

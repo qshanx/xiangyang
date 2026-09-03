@@ -87,7 +87,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: 'dashboard', name: 'StudentDashboard', component: () => import('@/views/student/Dashboard.vue'), meta: { title: '今日学习' } },
       { path: 'learn', name: 'StudentSelfDirectedLearning', component: () => import('@/views/student/SelfDirectedLearning.vue'), meta: { title: '自主学习' } },
-      { path: 'learning-courses', name: 'StudentLearningCourses', component: () => import('@/views/student/Courses.vue'), meta: { title: '我的课程' } },
+      { path: 'learning-courses', name: 'StudentLearningCourses', component: () => import('@/views/student/LearningCourses.vue'), meta: { title: '我的课程' } },
       { path: 'learning-courses/:courseRef', name: 'StudentLearningCourseDetail', component: () => import('@/views/student/LearningCourseDetail.vue'), meta: { title: '课程详情' } },
       { path: 'learning-lessons/:lessonRef', name: 'StudentLearningLesson', component: () => import('@/views/student/LearningLesson.vue'), meta: { title: '课时学习' } },
       { path: 'courses', name: 'StudentCourses', component: () => import('@/views/student/Courses.vue'), meta: { title: '我的课程' } },
