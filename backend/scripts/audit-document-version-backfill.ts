@@ -328,7 +328,9 @@ export class PrismaDocumentVersionBackfillReadStore implements BackfillAuditRead
 export class LocalSourceHashReader implements SourceHashReader {
   constructor(
     private readonly trustedRoot: string | undefined,
-    private readonly maxFileSizeBytes = 2_000 * 1024 * 1024,
+    // Textbook PDFs are materially larger than ordinary attachments. Keep a
+    // bounded trusted-root reader while allowing the approved 36 MB textbook.
+    private readonly maxFileSizeBytes = 64 * 1024 * 1024,
   ) {}
 
   async read(document: Pick<LegacyBackfillDocument, 'id' | 'filePath' | 'fileSizeBytes'>): Promise<{ sha256: string; sizeBytes: number }> {
