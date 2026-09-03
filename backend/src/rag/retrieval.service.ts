@@ -303,7 +303,7 @@ export class RetrievalService {
     const scored: Array<{ result: ChunkResult; score: number }> = []
     const scoreLexically = async () => {
       const chunks = await this.prisma.knowledgeChunk.findMany({
-        where: { document: docFilter },
+        where: { document: this.legacyDocumentFilter(docFilter) },
         include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
       })
       for (const chunk of chunks) {
@@ -322,6 +322,15 @@ export class RetrievalService {
           },
           score,
         })
+      }
+      for (const chunk of await this.readyVersionChunks(docFilter)) {
+        const score = this.keywordMatchScore(chunk.content, keywords)
+          + this.structureMatchScore(chunk.metadata, keywords, question)
+        if (score <= 0 || !this.isChunkInScope(chunk, scope)) continue
+        scored.push({ result: {
+          chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.fileName, content: chunk.content,
+          score, knowledgeBaseId: chunk.knowledgeBaseId, ...this.readChunkStructureMetadata(chunk.metadata),
+        }, score })
       }
       this.logger.log(`[RAG_LEXICAL] candidates=${chunks.length} matched=${scored.length}`)
     }
@@ -373,6 +382,21 @@ export class RetrievalService {
             })
           } catch { /* skip */ }
         }
+      const versionVectors = await this.readyVersionVectors(docFilter, target.model, target.dimension)
+      if (embeddings.length === 0 && versionVectors.length === 0) {
+        throw new ServiceUnavailableException('知识库语义索引尚未就绪')
+      }
+      for (const vector of versionVectors) {
+        const cosScore = this.embedder.cosineSimilarity(queryVec, vector.vector)
+        const kwScore = this.keywordMatchScore(vector.content, keywords)
+          + this.structureMatchScore(vector.metadata, keywords, question)
+        if (!this.isChunkInScope(vector, scope)) continue
+        scored.push({ result: {
+          chunkId: vector.id, documentId: vector.documentId, fileName: vector.fileName, content: vector.content,
+          score: kwScore * 10000 + cosScore, knowledgeBaseId: vector.knowledgeBaseId,
+          ...this.readChunkStructureMetadata(vector.metadata),
+        }, score: kwScore * 10000 + cosScore })
+      }
       }
     }
 
@@ -449,14 +473,15 @@ export class RetrievalService {
       }
       this.logger.log("[RAG_FULL_READ] direct KB full read, bypassing semantic ranking")
       const allChunks = await this.prisma.knowledgeChunk.findMany({
-        where: { document: { knowledgeBaseId: { in: knowledgeBaseIds } } },
+        where: { document: this.legacyDocumentFilter({ knowledgeBaseId: { in: knowledgeBaseIds } }) },
         include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
         orderBy: [ { documentId: "asc" }, { chunkIndex: "asc" } ],
         take: 100,
       })
-      if (allChunks.length > 0) {
-        this.logger.log(`[RAG_FULL_READ] directly read ${allChunks.length} chunks from KB`)
-        return allChunks.map(c => ({
+      const versionedChunks = await this.readyVersionChunks({ knowledgeBaseId: { in: knowledgeBaseIds } })
+      if (allChunks.length > 0 || versionedChunks.length > 0) {
+        this.logger.log(`[RAG_FULL_READ] directly read ${allChunks.length + versionedChunks.length} chunks from KB`)
+        return [...allChunks.map(c => ({
           chunkId: c.id,
           documentId: c.documentId,
           fileName: c.document.fileName,
@@ -464,7 +489,10 @@ export class RetrievalService {
           score: 999900,
           knowledgeBaseId: c.document.knowledgeBaseId,
           ...this.readChunkStructureMetadata(c.metadata),
-        }))
+        })), ...versionedChunks.map(c => ({
+          chunkId: c.id, documentId: c.documentId, fileName: c.fileName, content: c.content,
+          score: 999900, knowledgeBaseId: c.knowledgeBaseId, ...this.readChunkStructureMetadata(c.metadata),
+        }))].slice(0, 100)
       }
     }
 
@@ -537,6 +565,81 @@ export class RetrievalService {
       ...(page('pageStart') ? { pageStart: page('pageStart') } : {}),
       ...(page('pageEnd') ? { pageEnd: page('pageEnd') } : {}),
     }
+  }
+
+  /** Default-off read cutover. A ready document version replaces only that
+   * document's legacy rows; untouched documents remain entirely legacy. */
+  private versionedReadEnabled(): boolean {
+    return String(process.env.DOCUMENT_VERSION_RETRIEVAL_READ || '').trim().toLowerCase() === 'enabled'
+  }
+
+  private legacyDocumentFilter(filter: Record<string, unknown>) {
+    return this.versionedReadEnabled() ? { ...filter, currentReadyVersionId: null } : filter
+  }
+
+  private async readyVersionChunks(docFilter: Record<string, unknown>) {
+    if (!this.versionedReadEnabled()) return [] as Array<any>
+    const rows = await (this.prisma as any).documentVersionChunk.findMany({
+      where: { documentVersion: { status: 'ready', document: docFilter } },
+      include: {
+        documentVersion: {
+          select: {
+            id: true,
+            documentId: true,
+            document: { select: { fileName: true, knowledgeBaseId: true, currentReadyVersionId: true } },
+          },
+        },
+      },
+    })
+    return rows
+      .filter((row: any) => row.documentVersion.document.currentReadyVersionId === row.documentVersion.id)
+      .map((row: any) => ({
+        id: row.id,
+        documentId: row.documentVersion.documentId,
+        chunkIndex: row.chunkIndex,
+        content: row.content,
+        metadata: row.metadata,
+        fileName: row.documentVersion.document.fileName,
+        knowledgeBaseId: row.documentVersion.document.knowledgeBaseId,
+      }))
+  }
+
+  private async readyVersionVectors(docFilter: Record<string, unknown>, modelAlias: string, dimension: number) {
+    if (!this.versionedReadEnabled()) return [] as Array<any>
+    const rows = await (this.prisma as any).documentEmbeddingVector.findMany({
+      where: {
+        dimension,
+        embeddingGeneration: { modelAlias, dimension, status: 'ready' },
+        documentVersion: { status: 'ready', document: docFilter },
+      },
+      include: {
+        chunk: { select: { id: true, chunkIndex: true, content: true, metadata: true } },
+        embeddingGeneration: { select: { id: true } },
+        documentVersion: {
+          select: {
+            id: true,
+            documentId: true,
+            retrievalPointer: { select: { embeddingGenerationId: true } },
+            document: { select: { fileName: true, knowledgeBaseId: true, currentReadyVersionId: true } },
+          },
+        },
+      },
+    })
+    return rows
+      .filter((row: any) => row.documentVersion.document.currentReadyVersionId === row.documentVersion.id
+        && row.documentVersion.retrievalPointer?.embeddingGenerationId === row.embeddingGeneration.id
+        && Array.isArray(row.vector) && row.vector.length === dimension
+        && row.vector.every((value: unknown) => typeof value === 'number' && Number.isFinite(value)))
+      .map((row: any) => ({
+        id: row.chunk.id,
+        documentId: row.documentVersion.documentId,
+        chunkIndex: row.chunk.chunkIndex,
+        content: row.chunk.content,
+        metadata: row.chunk.metadata,
+        vector: row.vector as number[],
+        fileName: row.documentVersion.document.fileName,
+        knowledgeBaseId: row.documentVersion.document.knowledgeBaseId,
+      }))
   }
 
   private isChunkInScope(
@@ -823,11 +926,13 @@ export class RetrievalService {
     if (strongestCandidates.length !== 1) return null
 
     const candidate = strongestCandidates[0]
-    const chunks = await this.prisma.knowledgeChunk.findMany({
-      where: { documentId: candidate.document.id },
-      orderBy: { chunkIndex: 'asc' },
-      select: { id: true, documentId: true, content: true, metadata: true },
-    })
+    const chunks = this.versionedReadEnabled()
+      ? await this.readyVersionChunks({ id: candidate.document.id })
+      : await this.prisma.knowledgeChunk.findMany({
+        where: { documentId: candidate.document.id },
+        orderBy: { chunkIndex: 'asc' },
+        select: { id: true, documentId: true, chunkIndex: true, content: true, metadata: true },
+      })
     const exactChunk = chunks.find(chunk => {
       const metadata = this.readChunkStructureMetadata(chunk.metadata)
       return metadata.pageStart === candidate.pageStart
@@ -1081,7 +1186,7 @@ export class RetrievalService {
     const keywords = question.replace(/[？?。，、！!；;：:""''（）()\s]/g, ' ').split(/\s+/).filter(k => k.length >= 2)
     if (keywords.length === 0) return []
     const chunks = await this.prisma.knowledgeChunk.findMany({
-      where: { document: { knowledgeBaseId: { in: knowledgeBaseIds } }, OR: keywords.map(kw => ({ content: { contains: kw } })) },
+      where: { document: this.legacyDocumentFilter({ knowledgeBaseId: { in: knowledgeBaseIds } }), OR: keywords.map(kw => ({ content: { contains: kw } })) },
       include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
       orderBy: { chunkIndex: 'asc' },
       take: topK * 3,
@@ -1091,6 +1196,12 @@ export class RetrievalService {
       for (const kw of keywords) { let pos = 0; while (true) { pos = chunk.content.indexOf(kw, pos); if (pos === -1) break; matches++; pos += kw.length } }
       return { result: { chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.document.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.document.knowledgeBaseId }, score: matches }
     })
+    for (const chunk of await this.readyVersionChunks({ knowledgeBaseId: { in: knowledgeBaseIds } })) {
+      if (!keywords.some(keyword => chunk.content.includes(keyword))) continue
+      let matches = 0
+      for (const keyword of keywords) { let pos = 0; while (true) { pos = chunk.content.indexOf(keyword, pos); if (pos === -1) break; matches++; pos += keyword.length } }
+      scored.push({ result: { chunkId: chunk.id, documentId: chunk.documentId, fileName: chunk.fileName, content: chunk.content, score: matches, knowledgeBaseId: chunk.knowledgeBaseId }, score: matches })
+    }
     scored.sort((a, b) => b.score - a.score)
     return scored.slice(0, topK).map(s => s.result)
   }

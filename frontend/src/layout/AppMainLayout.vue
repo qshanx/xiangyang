@@ -421,6 +421,7 @@ async function handleRoleSwitch(event: Event) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  container-type: inline-size;
 }
 
 .content-body {
