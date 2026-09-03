@@ -149,18 +149,24 @@ if [[ -f "$backfill_request" ]]; then
   backfill_ref="$(node -e "const value=require(process.argv[1]); if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(value.requestRef) || !['dry-run','apply'].includes(value.mode)) process.exit(1); process.stdout.write(value.requestRef + '-' + value.mode)" "$backfill_request")"
   backfill_marker="$BACKUP_PATH/${backfill_ref}.done"
   if [[ ! -f "$backfill_marker" ]]; then
-    DOTENV_CONFIG_PATH="$backend_dir/.env" DOCUMENT_VERSIONING_CUTOVER_ENABLED="$([[ "$backfill_ref" == *-apply ]] && echo true || echo false)" \
-      node -r dotenv/config -r ts-node/register "$PROJECT_DIR/backend/scripts/grade8-math-legacy-backfill.ts" \
-        --request-file="$backfill_request" --workspace="$backup_dir/grade8-math-legacy-backfill" --backup-ref="backup:${timestamp}-pre-${DEPLOY_SHA}"
+    (
+      cd "$release_dir/backend"
+      DOTENV_CONFIG_PATH="$backend_dir/.env" DOCUMENT_VERSIONING_CUTOVER_ENABLED="$([[ "$backfill_ref" == *-apply ]] && echo true || echo false)" \
+        node -r dotenv/config -r ts-node/register scripts/grade8-math-legacy-backfill.ts \
+          --request-file="$backfill_request" --workspace="$backup_dir/grade8-math-legacy-backfill" --backup-ref="backup:${timestamp}-pre-${DEPLOY_SHA}"
+    )
     install -m 600 /dev/null "$backfill_marker"
   fi
 fi
 
 grade8_course_marker="$BACKUP_PATH/grade8-math-course-kb56-20260903.done"
 if [[ -f "$backfill_request" && ! -f "$grade8_course_marker" ]]; then
-  DOTENV_CONFIG_PATH="$backend_dir/.env" \
-    node -r dotenv/config -r ts-node/register "$PROJECT_DIR/backend/scripts/ensure-grade8-math-course.ts" \
-      --request-file="$backfill_request"
+  (
+    cd "$release_dir/backend"
+    DOTENV_CONFIG_PATH="$backend_dir/.env" \
+      node -r dotenv/config -r ts-node/register scripts/ensure-grade8-math-course.ts \
+        --request-file="$backfill_request"
+  )
   install -m 600 /dev/null "$grade8_course_marker"
 fi
 
