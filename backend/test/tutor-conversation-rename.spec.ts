@@ -511,28 +511,17 @@ test('the V1 message GET adapter aggregates the legacy array and exposes explici
   assert.equal(reads[2].cursor, 'next-page')
 })
 
-test('TutorConversation creation-time KB access preserves active admin and ordinary-student compatibility rules', async () => {
-  const admin = new PrismaTutorConversationKnowledgeBaseAccess({
-    userRole: { findMany: async () => [{ roleId: 3, role: { name: 'admin_regular' } }] },
-    knowledgeBase: { findMany: async () => [{ id: 7 }] },
-    knowledgeBasePermission: { findMany: async () => assert.fail('admin must not require a direct grant') },
-    projectStudent: { findMany: async () => assert.fail('admin must not require a project') },
-    classStudent: { findMany: async () => assert.fail('admin must not require a class') },
-    projectClass: { findMany: async () => assert.fail('admin must not require a class') },
-    projectKnowledgeBase: { findMany: async () => assert.fail('admin must not require a project binding') },
-  } as any)
-  assert.deepEqual(await admin.filterActiveAccessible({ actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:9'] }), ['knowledge-base:7'])
-
+test('TutorConversation creation-time KB access exposes every active textbook to students', async () => {
   const student = new PrismaTutorConversationKnowledgeBaseAccess({
-    userRole: { findMany: async () => [{ roleId: 4, role: { name: 'student' } }] },
-    knowledgeBase: { findMany: async () => [{ id: 7 }, { id: 8 }] },
-    knowledgeBasePermission: { findMany: async () => [{ knowledgeBaseId: 7 }] },
-    projectStudent: { findMany: async () => [{ projectId: 11 }] },
-    classStudent: { findMany: async () => [] },
-    projectClass: { findMany: async () => assert.fail('no class membership must not query project classes') },
-    projectKnowledgeBase: { findMany: async () => [{ knowledgeBaseId: 8 }] },
+    userRole: { findMany: async () => assert.fail('student textbook access must not require role lookup') },
+    knowledgeBase: { findMany: async () => [{ id: 7 }] },
+    knowledgeBasePermission: { findMany: async () => assert.fail('student textbook access must not require direct grants') },
+    projectStudent: { findMany: async () => assert.fail('student textbook access must not require a project') },
+    classStudent: { findMany: async () => assert.fail('student textbook access must not require a class') },
+    projectClass: { findMany: async () => assert.fail('student textbook access must not require a class') },
+    projectKnowledgeBase: { findMany: async () => assert.fail('student textbook access must not require project bindings') },
   } as any)
-  assert.deepEqual(await student.filterActiveAccessible({ actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:8', 'knowledge-base:9'] }), ['knowledge-base:7', 'knowledge-base:8'])
+  assert.deepEqual(await student.filterActiveAccessible({ actorRef: 'student:8', knowledgeBaseRefs: ['knowledge-base:7', 'knowledge-base:9'] }), ['knowledge-base:7'])
 })
 
 test('TutorConversation owns V1 creation defaults and initial authorized KB context', async () => {
