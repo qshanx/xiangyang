@@ -1,6 +1,7 @@
 export type LearnerCourseSummary = {
   courseRef: string
-  projectRef: string
+  /** Present only when the course comes from a student project assignment. */
+  projectRef?: string
   name: string
   subject: string
   grade: string

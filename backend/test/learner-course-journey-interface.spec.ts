@@ -217,6 +217,8 @@ test('a future Module reads course and lesson detail through the same journey In
           title: '有理数',
           content: '# 有理数',
           durationMinutes: 15,
+          lessonSourceVersion: 'a'.repeat(64),
+          progressVersion: 'b'.repeat(64),
           courseName: '七年级数学',
           chapterTitle: '第一章',
           completed: true,

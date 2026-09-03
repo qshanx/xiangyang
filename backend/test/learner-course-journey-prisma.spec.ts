@@ -153,6 +153,114 @@ test('the Prisma journey Adapter includes courses assigned through an active cla
   }])
 })
 
+test('the Prisma journey Adapter lists a published textbook course for every student without a project assignment', async () => {
+  const prisma: any = {
+    projectStudent: { findMany: async () => [] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: { findMany: async () => [] },
+    course: {
+      findMany: async () => [{
+        id: 8,
+        name: '八年级上册数学（鲁教版）',
+        status: 1,
+        defaultKnowledgeBaseId: 80,
+        grade: { id: 8, name: '八年级' },
+        subject: { id: 2, name: '数学' },
+      }],
+    },
+    studyRecord: { findMany: async () => [] },
+    chapter: { findMany: async () => [{ id: 81, courseId: 8, type: 'lesson', title: '因式分解', content: '学习目标' }] },
+  }
+  const journey = new LearnerCourseJourneyHandler(new PrismaLearnerCourseJourneyReader(prisma))
+
+  const result = await journey.read({ view: 'courses', actorRef: 'student:9001' })
+
+  assert.equal(result.view, 'courses')
+  assert.equal(result.courses.length, 1)
+  assert.equal(result.courses[0].courseRef, 'course:8')
+  assert.equal(result.courses[0].name, '八年级上册数学（鲁教版）')
+})
+
+test('a published textbook course is readable and supplies its RAG scope without a project assignment', async () => {
+  const prisma: any = {
+    projectStudent: { findMany: async () => [] },
+    classStudent: { findMany: async () => [] },
+    projectClass: { findMany: async () => [] },
+    projectCourse: {
+      findMany: async () => [],
+      findFirst: async () => null,
+    },
+    projectKnowledgeBase: { findMany: async () => [] },
+    course: {
+      findMany: async () => [{ id: 8 }],
+      findUnique: async () => ({
+        id: 8,
+        name: '八年级上册数学（鲁教版）',
+        status: 1,
+        grade: { name: '八年级' },
+        subject: { name: '数学' },
+        chapters: [{ id: 80, title: '第七章', type: 'unit', durationMinutes: 0, isFree: 1 }],
+      }),
+    },
+    chapter: {
+      findUnique: async () => ({
+        id: 81,
+        courseId: 8,
+        parentId: 80,
+        sortOrder: 1,
+        title: '因式分解',
+        type: 'lesson',
+        content: '因式分解内容',
+        lessonContent: null,
+        durationMinutes: 15,
+        updatedAt: new Date('2026-09-03T00:00:00.000Z'),
+        parent: { title: '第七章' },
+        course: {
+          id: 8,
+          name: '八年级上册数学（鲁教版）',
+          subjectId: 2,
+          gradeId: 8,
+          status: 1,
+          defaultKnowledgeBaseId: 800,
+        },
+      }),
+      findMany: async () => [{
+        id: 81,
+        courseId: 8,
+        parentId: 80,
+        sortOrder: 1,
+        title: '因式分解',
+        type: 'lesson',
+        durationMinutes: 15,
+        isFree: 1,
+        content: '因式分解内容',
+      }],
+    },
+    studyRecord: {
+      findMany: async () => [],
+      findFirst: async () => null,
+    },
+  }
+  const reader = new PrismaLearnerCourseJourneyReader(prisma)
+  const journey = new LearnerCourseJourneyHandler(reader)
+
+  const course = await journey.read({ view: 'course', actorRef: 'student:9001', courseRef: 'course:8' })
+  const lesson = await journey.read({ view: 'lesson', actorRef: 'student:9001', lessonRef: 'lesson:81' })
+  const source = await reader.readGoalSource({ actorRef: 'student:9001', lessonRef: 'lesson:81' })
+  const bound = await reader.checkBoundSource({
+    actorRef: 'student:9001',
+    binding: { courseRef: 'course:8', lessonRef: 'lesson:81' },
+  })
+
+  assert.equal(course.view, 'course')
+  assert.equal(course.course.courseRef, 'course:8')
+  assert.equal(lesson.view, 'lesson')
+  assert.equal(lesson.lesson.courseRef, 'course:8')
+  assert.deepEqual(source.contentRefs, ['knowledge-base:800'])
+  assert.equal(bound, 'authorized')
+})
+
 test('the Prisma journey Adapter exposes one authorized continuation with progress and opaque versions', async () => {
   let lessonContent = '数轴内容 v1'
   let completedLessonIds = [21]
@@ -220,6 +328,7 @@ test('the Prisma journey Adapter assembles authorized course and lesson detail',
       findMany: async () => [{ projectId: 5, courseId: 3 }],
     },
     course: {
+      findMany: async () => [],
       findUnique: async () => ({
         id: 3,
         name: '七年级数学',
@@ -337,7 +446,16 @@ test('the Prisma journey Adapter assembles authorized course and lesson detail',
       }],
     },
   })
-  assert.deepEqual(lesson, {
+  assert.match(lesson.lesson.lessonSourceVersion, /^[a-f0-9]{64}$/)
+  assert.match(lesson.lesson.progressVersion, /^[a-f0-9]{64}$/)
+  assert.deepEqual({
+    ...lesson,
+    lesson: {
+      ...lesson.lesson,
+      lessonSourceVersion: undefined,
+      progressVersion: undefined,
+    },
+  }, {
     view: 'lesson',
     lesson: {
       lessonRef: 'lesson:21',
@@ -345,6 +463,8 @@ test('the Prisma journey Adapter assembles authorized course and lesson detail',
       title: '有理数',
       content: '📌 从数轴认识有理数',
       durationMinutes: 15,
+      lessonSourceVersion: undefined,
+      progressVersion: undefined,
       courseName: '七年级数学',
       chapterTitle: '第一章',
       completed: true,
@@ -364,6 +484,7 @@ test('the Prisma journey Adapter does not reveal unassigned course or lesson det
     projectClass: { findMany: async () => [] },
     projectCourse: { findMany: async () => [{ projectId: 5, courseId: 3 }] },
     course: {
+      findMany: async () => [],
       findUnique: async () => {
         courseReads += 1
         return null

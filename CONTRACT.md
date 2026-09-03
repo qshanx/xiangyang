@@ -447,8 +447,8 @@ interface LearnerCourseJourney {
 ```
 
 - 对外只有一个 `read` 行为，用 `view` 区分课程列表、课程详情和课时详情。当前只接受合法安全整数 `student:<id>`；非学生、畸形 actor 或畸形目标引用在进入 Reader 前失败。
-- 公共结果只使用 `courseRef/projectRef/unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。
-- 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权，并拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
+- 公共结果只使用 `courseRef`、可选的 `projectRef`、`unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。`projectRef` 缺席表示全员可读的教材课程，而非伪造项目归属。
+- 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权；另将“已发布且有 `defaultKnowledgeBaseId`”的正式教材课程作为全体学生可读范围，并以其默认教材作为轮次只读 RAG scope。项目专属且未绑定教材的课程仍须项目授权。Reader 拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
 - `GET /student/learning-entry`、`/student/learning-courses`、`/student/learning-courses/:courseRef` 与 `/student/learning-lessons/:lessonRef` 是学生自主学习的 canonical HTTP 边界，只接受 `activeRole=student` 和稳定引用，并白名单输出安全 DTO。课程浏览固定以服务端进度时间、课程引用排序，续页 cursor 绑定学生、筛选、首屏 `asOf` 和 `browseVersion`；它只检测版本变化，不宣称跨请求的数据库快照。`GET /student/courses`、`/student/courses/:id` 和 `/student/lessons/:id` 仍是兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`；兼容课时详情另携带服务端授权的 `lessonRef`，仅供跳转 V1 学习教练后再次预览校验，前端不得由数字路由 ID 组装它。未删除，待旧调用观察后另票退役。
 - 这一 Interface 目前不向家长或教师开放学生原始课时内容；三端后续复用必须在角色授权与字段裁剪之后进行，不能绕过 LearningAccess/LearningProjection 边界。
 
