@@ -1619,6 +1619,10 @@ async function sendMessage(skipUserPush?: boolean) {
   const content = sendContent
   const sendingSessionId = currentSessionId.value
   const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
+  const learningMode = roundState.value.round?.phase === 'explanation'
+    && roundState.value.round.target.kind === 'knowledge_point'
+    ? 'socratic_guidance'
+    : undefined
   const sendingMessages = messages.value
 
   // Push user message (with attachments if any) — skip when editing existing message
@@ -1671,7 +1675,7 @@ async function sendMessage(skipUserPush?: boolean) {
       method: 'POST',
       signal: operation.signal,
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds }),
+      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds, ...(learningMode ? { learningMode } : {}) }),
     });
 
     if (!response.ok || !response.body) {
@@ -1753,6 +1757,7 @@ async function sendMessage(skipUserPush?: boolean) {
         content,
         attachments,
         kbIds: sendingKbIds,
+        ...(learningMode ? { learningMode } : {}),
       }, { signal: operation.signal, timeout: 60000 })
       if (!isCurrentOperation()) return
       const msg = (res as any).data || {};

@@ -3,18 +3,24 @@ import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { throwLearningCoreHttpException } from '../common/learning-core-http'
 import { LearningCoreError } from '../learning-core/public/v1'
 import { LearningAssessmentHandler } from '../learning-core/assessment/implementation/learning-assessment-handler'
+import { StudentLearningAssessmentQuestionBootstrapService } from './student-learning-assessment-question-bootstrap.service'
 
 /** Student-only HTTP edge. It derives all post-class scope from the completed round. */
 @ActiveRole('student')
 @Controller('student')
 export class StudentLearningAssessmentController {
-  constructor(@Inject(LearningAssessmentHandler) private readonly assessments: LearningAssessmentHandler, @Inject('PRISMA') private readonly prisma: any) {}
+  constructor(
+    @Inject(LearningAssessmentHandler) private readonly assessments: LearningAssessmentHandler,
+    @Inject('PRISMA') private readonly prisma: any,
+    private readonly questionBootstrap: StudentLearningAssessmentQuestionBootstrapService,
+  ) {}
 
   @Post('learning-assessments/pre-class')
   async createPreClass(@Body() body: unknown, @Req() req: any) {
     try {
       const input = this.preClass(body)
       const scope = await this.lessonScope(input.lessonId, input.knowledgePointId)
+      await this.questionBootstrap.ensure({ learnerId: this.learnerId(req), lessonId: input.lessonId, knowledgePointId: input.knowledgePointId, kind: 'pre_class' })
       return await this.assessments.create({ learnerRef: this.learner(req), lessonRef: `lesson:${input.lessonId}`, knowledgePointRef: `knowledge-point:${input.knowledgePointId}`, courseRef: `course:${scope.courseId}`, kind: 'pre_class' })
     } catch (error) { throwLearningCoreHttpException(error) }
   }
@@ -26,6 +32,7 @@ export class StudentLearningAssessmentController {
       const learnerId = this.learnerId(req)
       const round = await this.prisma.learningRound.findFirst({ where: { id: roundId, learnerId, state: 'completed' }, select: { lessonId: true, knowledgePointId: true, courseId: true } })
       if (!round?.lessonId || !round.knowledgePointId || !round.courseId) throw new LearningCoreError('not_found', '已完成的学习轮次不存在')
+      await this.questionBootstrap.ensure({ learnerId, lessonId: round.lessonId, knowledgePointId: round.knowledgePointId, kind: 'post_class' })
       return await this.assessments.create({ learnerRef: `student:${learnerId}`, lessonRef: `lesson:${round.lessonId}`, knowledgePointRef: `knowledge-point:${round.knowledgePointId}`, courseRef: `course:${round.courseId}`, kind: 'post_class', learningRoundRef: `learning-round:${roundId}` })
     } catch (error) { throwLearningCoreHttpException(error) }
   }

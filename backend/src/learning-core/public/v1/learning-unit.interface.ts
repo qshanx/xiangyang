@@ -47,6 +47,8 @@ export type AskLearningCommand = {
    */
   taskRef?: string
   attachments?: LearningAttachment[]
+  /** 受限的学习呈现模式；普通问答不携带该字段。 */
+  learningMode?: 'socratic_guidance'
 }
 
 /** A distinct non-stream Ask so ordinary Ask callers retain their precise outcome type. */

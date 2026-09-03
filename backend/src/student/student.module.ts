@@ -28,7 +28,9 @@ import { StudentSelfAccountController } from './student-self-account.controller'
 import { StudentAttentionCenterController } from './student-attention-center.controller'
 import { StudentLearningMaterialCatalogController, StudentLearningSourceAvailabilityController } from './student-learning-material-catalog.controller'
 import { StudentLearningAssessmentController } from './student-learning-assessment.controller'
+import { StudentLearningAssessmentQuestionBootstrapService } from './student-learning-assessment-question-bootstrap.service'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
+import { CoursesAdminModule } from '../courses-admin/courses-admin.module'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMastery,
@@ -64,6 +66,7 @@ import {
     StudentWrongQuestionAiAnalysisService,
     SourceFileTicketService,
     StudentPaperUploadGuard,
+    StudentLearningAssessmentQuestionBootstrapService,
     {
       provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
       useFactory: (prisma: PrismaClient) => new PrismaStudentWrongQuestionLegacyMastery(
@@ -73,6 +76,6 @@ import {
     },
   ],
   exports: [StudentService],
-  imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule],
+  imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
 })
 export class StudentModule {}

@@ -42,7 +42,7 @@ type LegacyV1Tutor = {
   sendMessage(
     sessionId: number,
     userId: number,
-    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; taskRef?: string },
+    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; taskRef?: string; learningMode?: 'socratic_guidance' },
     studentName?: string,
     evidenceContext?: LearningUnitEvidenceContext,
   ): Promise<LegacyV1Response>
@@ -51,7 +51,7 @@ type LegacyV1Tutor = {
     sessionId: number,
     userId: number,
     studentName: string | undefined,
-    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope },
+    dto: { content: string; attachments?: LearningAttachment[]; kbIds?: number[]; contentScope?: ContentScope; learningMode?: 'socratic_guidance' },
     evidenceContext?: LearningUnitEvidenceContext,
   ): AsyncIterable<
     | { type: 'text_delta'; text: string }
@@ -146,6 +146,7 @@ export class LegacyTutorLearningUnit {
             : {}),
           ...(command.contentScope ? { contentScope: command.contentScope } : {}),
           ...(command.taskRef ? { taskRef: command.taskRef } : {}),
+          ...(command.learningMode ? { learningMode: command.learningMode } : {}),
         },
         command.studentName,
         this.toEvidenceContext(command),
@@ -248,6 +249,7 @@ export class LegacyTutorLearningUnit {
             : {}),
           ...(command.contentScope ? { contentScope: command.contentScope } : {}),
           ...(command.taskRef ? { taskRef: command.taskRef } : {}),
+          ...(command.learningMode ? { learningMode: command.learningMode } : {}),
         },
         this.toEvidenceContext(command),
       )) {

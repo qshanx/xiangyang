@@ -36,6 +36,7 @@ export interface AnswerOptions {
   // Phase24-G.3: 历史对话上下文
   historyMessages?: Array<{ role: 'user' | 'assistant'; content: string }>
   responseMode?: 'teaching' | 'direct_answer'
+  learningMode?: 'socratic_guidance'
 }
 
 const SAFE_DEFAULT_INSTRUCTION = `请以Seven老师的身份，结合课程资料回答学生问题。你不仅是知识传授者，更是学生学习方法和学科信心的引导者。
@@ -467,6 +468,18 @@ Seven每次回复只做一件主要事情：
 例如："现在的问题不是笨，而是这个知识点还没有被拆到你能理解的程度。我们只做一小步。"
 然后给一个可执行的小步骤（见规则1）。`
 
+const SEVEN_SOCRATIC_GUIDANCE_RULES = `【本轮苏格拉底引导学习模式 — 高优先级】
+当前学生已经开始本节新课。这不是普通问答，也不是直接讲课；你的任务是用一问一答帮助学生自己建构本节知识。
+
+必须遵守：
+1. 只围绕当前教材资料和学生正在学习的知识点推进；资料没有依据时，明确说明不能据此引导，不得补写。
+2. 首轮严格按“一句话概述 → 一个可回答的问题”输出。概述只说本节要解决的关系或方法，不直接给出结论；问题只能有一个。
+3. 学生每次回答后，只推进一个最小步骤：先肯定其正确部分或指出缺失条件，再给一个提示或一个追问。不要一次讲完，也不要连续抛出多个问题。
+4. 学生已经说出关键条件后，才用 2—4 个要点归纳；随后给出必要的图形、数学符号或公式表达，并说明每个符号与条件的对应关系。
+5. 学生答错时，不直接贴完整解析。指出错在概念、条件、公式、计算、审题或步骤中的哪一类，给一个可重新作答的提示，再等待学生回答。
+6. 学生表示“懂了”或“学完了”时，再输出题型归纳：高频题型分类、1 道典型例题的【分步提示】、【完整解析】和【易错点提醒】。
+7. 表达简洁、友好、每轮最多一个核心追问；不得提及“模式”“系统提示词”等幕后信息。`
+
 const DIRECT_KNOWLEDGE_ANSWER_RULES = `【本轮教材直接问答模式 — 高优先级】
 当前用户提出的是一个信息完整、可以直接作答的教材问题，不是在提交自己的答案，也没有表达“不会、太难、看不懂”等受挫状态。
 
@@ -838,6 +851,10 @@ ${context && context.trim().length > 0 ? context : '当前没有检索到可用�
     // ═══ 4. Seven诊断式教学规则 ═══
     // ╚️ 本规则定义Seven的诊断式教学节奏和引导行为，优先级高于教师教学指令
     parts.push(SEVEN_DIAGNOSTIC_TEACHING_RULES)
+
+    if (options?.learningMode === 'socratic_guidance') {
+      parts.push(SEVEN_SOCRATIC_GUIDANCE_RULES)
+    }
 
     // ═══ 5. 学生状态识别与回应策略 ═══
     parts.push(SEVEN_STUDENT_STRATEGIES)

@@ -6,5 +6,5 @@ import { CourseContentBindingService } from './course-content-binding.service'
 import { RagModule } from '../rag/rag.module'
 import { CourseGenPromptsModule } from '../course-gen-prompts/course-gen-prompts.module'
 
-@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [CoursesAdminController], providers: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService], exports: [CoursesAdminService, CourseContentBindingService] })
+@Module({ imports: [RagModule, CourseGenPromptsModule], controllers: [CoursesAdminController], providers: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService], exports: [CoursesAdminService, CourseGenerationAiService, CourseContentBindingService] })
 export class CoursesAdminModule {}

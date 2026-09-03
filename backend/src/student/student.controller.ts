@@ -473,6 +473,7 @@ export class StudentController {
       ...(dto.kbIds ? { knowledgeBaseRefs: dto.kbIds.map(kbId => `knowledge-base:${kbId}`) } : {}),
       ...(contentScope ? { contentScope } : {}),
       ...(dto.taskId !== undefined ? { taskRef: `daily-task:${dto.taskId}` } : {}),
+      ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
     }
   }
 
