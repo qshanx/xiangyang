@@ -334,7 +334,7 @@ async function mockAssessmentFeedbackApi(request) {
   const path = decodeURIComponent(url.pathname)
   let data = []
   if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
-  else if (path === '/api/student/learning-answer-workspaces/micro_assessment/learning-round:6' && request.method() === 'GET') {
+  else if (path === '/api/student/learning-answer-workspaces/micro-assessment/learning-round:6' && request.method() === 'GET') {
     data = {
       schemaVersion: 1,
       locator: { workspaceKind: 'micro_assessment', ownerRef: 'learning-round:6' },
@@ -346,7 +346,7 @@ async function mockAssessmentFeedbackApi(request) {
       })),
       primaryAction: { type: 'submit_micro_assessment' }, secondaryAction: { type: 'return_to_learn' },
     }
-  } else if (path === '/api/student/learning-answer-workspaces/micro_assessment/learning-round:6' && request.method() === 'POST') {
+  } else if (path === '/api/student/learning-answer-workspaces/micro-assessment/learning-round:6' && request.method() === 'POST') {
     data = { accepted: true, assessmentFeedback: { total: 3, correct: 1, score: 33, nextAction: 'correction' } }
   } else if (path === '/api/student/subjects') data = []
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })

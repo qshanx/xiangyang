@@ -212,7 +212,7 @@ const activeQuestionIndex = ref(0)
 let workspaceLoadRun = 0
 
 function workspaceEndpointKind(kind: LearningAnswerWorkspace['workspaceKind']): string {
-  return kind === 'variant_practice' ? 'variant-practice' : kind === 'spaced_retest' ? 'spaced-retest' : kind
+  return kind === 'micro_assessment' ? 'micro-assessment' : kind === 'variant_practice' ? 'variant-practice' : kind === 'spaced_retest' ? 'spaced-retest' : kind
 }
 
 function typeLabel(q: PracticeQuestion): string {
