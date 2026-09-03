@@ -189,3 +189,5 @@
 ## [2026-09-03] feat | 新增国内“仅前端静态发布”受限通道：GitHub 工作流只接受 main 上的完整 SHA，先运行前端回归和构建；服务器固定入口仅归档 `frontend/`、备份并替换两处静态 `dist`，不读取运行时 `.env`、不访问数据库、Prisma、PM2 或后端。前端资源验收失败会自动恢复静态文件；首次启用仍需服务器管理员安装更新后的固定入口并仅增加该目标的 sudo 白名单。
 
 ## [2026-09-03] refactor | 修正 meadow 重构范围：学生 `/student/learn` 自主学习页的真实课程入口改为白色学习面板、叶绿课程身份/进度和暖橙进入课程行动；课程授权、加载/空态、进入课程及“查看全部”导航行为不变。新增窄屏课程单列和进度展示门禁，前端 build 通过；待发布。
+
+## [2026-09-03] feat | 新增一次性教材 OCR/向量重建受限操作员：独立 `rag_rebuild_operator` activeRole 只持有 `rag_rebuild:execute`，每次调用还必须匹配管理员预先写入的用户—文档—动作—到期时间 grant；每条 grant 强制记录非空签发来源。CAS 将 grant 从 pending 领取为 running；调用既有单文档 OCR 或 reembed 后终态化为 completed，异常锁定为 failed，不能静默重试。数据库 trigger 在该操作员所有 grant 均为终态后禁用账号并递增 tokenVersion，令已有会话立即失效。该入口没有教材列表、上传、删除、内容编辑或通用知识库权限，也不读取模型 Key、JWT Secret 或教材正文；Schema 仅新增 grant 审计表，账号与具体生产授权另行受控创建。
