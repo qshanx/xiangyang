@@ -156,12 +156,14 @@ function assetName(file: string) { return `${sha256(readFileSync(file)).slice(0,
 async function main() {
   const sourceRoot = argument('source-root')
   const office = argument('soffice-bin')
+  const publicUploadRoot = argument('public-upload-root')
   const execute = process.argv.includes('--execute')
   const publish = process.argv.includes('--publish-validated')
   const courseId = requiredPositive('course-id')
   const actorId = requiredPositive('actor-id')
   if (!sourceRoot || !existsSync(sourceRoot)) throw new Error('SOURCE_ROOT_REQUIRED')
   if (!office || !existsSync(office)) throw new Error('SOFFICE_BIN_REQUIRED')
+  if (execute && (!publicUploadRoot || !resolve(publicUploadRoot).startsWith('/'))) throw new Error('PUBLIC_UPLOAD_ROOT_REQUIRED')
   if (execute && process.env.GRADE8_QUESTION_IMPORT_ENABLED !== 'true') throw new Error('GRADE8_QUESTION_IMPORT_DISABLED')
   if (publish && !execute) throw new Error('PUBLISH_REQUIRES_EXECUTE')
   if (publish && process.env.GRADE8_QUESTION_IMPORT_PUBLISH_ENABLED !== 'true') throw new Error('GRADE8_QUESTION_IMPORT_PUBLISH_DISABLED')
@@ -207,14 +209,14 @@ async function main() {
           if (await tx.question.findFirst({ where: { sourceRef }, select: { id: true } })) { existing++; continue }
           const placement = placementFor(candidate.topic)
           if (!placement) { unplaced++; continue }
-          const assetDirectory = join(resolve(__dirname, '..'), 'uploads', 'question-import', candidate.sourceHash)
+          const assetDirectory = join(resolve(publicUploadRoot as string), 'question-import', candidate.sourceHash)
           mkdirSync(assetDirectory, { recursive: true })
           const assetUrls = new Map<string, string>()
           for (const asset of candidate.assets) {
             const file = join(staging, candidate.sourceHash, asset)
             if (!existsSync(file)) throw new Error(`QUESTION_ASSET_MISSING:${sourceRef}`)
             const url = `/uploads/question-import/${candidate.sourceHash}/${assetName(file)}`
-            copyFileSync(file, join(resolve(__dirname, '..'), url.replace(/^\/uploads\//, 'uploads/')))
+            copyFileSync(file, join(resolve(publicUploadRoot as string), url.replace(/^\/uploads\//, '')))
             assetUrls.set(asset, url)
           }
           const state = publish ? 'approved' : 'pending_review'
