@@ -26,18 +26,31 @@
       <section class="course-section" aria-labelledby="course-section-title">
         <div class="section-heading">
           <div>
+            <p class="section-kicker">LEARNING PATH</p>
             <h2 id="course-section-title">我的课程</h2>
             <p>选择一门课程，进入章节目录开始学习。</p>
           </div>
-          <button v-if="courses.length > 3" class="text-button" type="button" @click="viewAllCourses">查看全部课程</button>
+          <div class="section-actions">
+            <span class="course-count">{{ courses.length }} 门已授权</span>
+            <button v-if="courses.length > 3" class="text-button" type="button" @click="viewAllCourses">查看全部课程</button>
+          </div>
         </div>
 
         <div class="course-grid">
-          <article v-for="course in featuredCourses" :key="course.courseRef" class="course-card">
-            <div>
+          <article v-for="(course, index) in featuredCourses" :key="course.courseRef" class="course-card">
+            <div class="course-card-topline">
               <p class="course-subject">{{ course.safeGradeName || '未设置年级' }} · {{ course.safeSubjectName }}</p>
+              <span class="course-index" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
+            </div>
+            <div class="course-card-content">
               <h3>{{ course.safeTitle }}</h3>
-              <p class="course-progress">已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课</p>
+              <div class="course-progress" :aria-label="`学习进度 ${course.progressPercent}%`">
+                <div class="course-progress-copy">
+                  <span>已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课</span>
+                  <strong>{{ course.progressPercent }}%</strong>
+                </div>
+                <span class="course-progress-track"><span class="course-progress-fill" :style="{ width: `${course.progressPercent}%` }"></span></span>
+              </div>
             </div>
             <button class="primary-button" type="button" @click="openCourse(course.courseRef)">进入课程</button>
           </article>
@@ -86,15 +99,26 @@ onUnmounted(() => { ++run; controller?.abort(); courses.value = []; courseBrowse
 </script>
 
 <style scoped>
-.self-directed-page { max-width: 960px; }
-.page-state, .course-section { background: var(--color-bg-card); border: 1px solid var(--color-border-light); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.self-directed-page {
+  max-width: 1120px;
+  --meadow-deep: #315f2d;
+  --meadow-green: #79aa42;
+  --meadow-green-soft: #eaf5dd;
+  --meadow-line: #d6e8c1;
+  --meadow-orange: #f28d1d;
+  --meadow-orange-dark: #d97411;
+  --meadow-orange-soft: #fff0d8;
+}
+.page-state, .course-section { border: 1px solid var(--meadow-line); border-radius: 20px; background: var(--color-bg-card); box-shadow: 0 14px 34px rgba(71, 113, 31, .08); }
 .page-state { min-height: 152px; padding: var(--space-xl); display: grid; align-content: center; gap: var(--space-sm); color: var(--color-text-secondary); }
-.page-state h2, .page-state p { margin: 0; }.page-state h2 { color: var(--color-text-primary); font-size: var(--font-size-lg); }
-.skeleton { display: block; width: 72%; height: 14px; border-radius: var(--radius-sm); background: var(--color-bg-secondary); }.skeleton-title { width: 42%; height: 22px; }
-.course-section { padding: var(--space-lg); }.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-lg); }
-.section-heading h2 { color: var(--color-text-primary); font-size: var(--font-size-lg); margin: 0; }.section-heading p, .course-progress { color: var(--color-text-secondary); font-size: var(--font-size-sm); margin: var(--space-xs) 0 0; }
-.course-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-md); }.course-card { min-width: 0; display: flex; min-height: 184px; flex-direction: column; justify-content: space-between; gap: var(--space-lg); padding: var(--space-lg); border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: var(--color-primary-bg); }
-.course-subject { color: var(--color-primary-dark); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); margin: 0 0 var(--space-xs); }.course-card h3 { color: var(--color-text-primary); font-size: var(--font-size-base); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
-.primary-button, .text-button { min-height: 36px; border-radius: var(--radius-button); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); cursor: pointer; }.primary-button { justify-self: start; border: 0; padding: 8px 16px; background: var(--color-primary); color: #fff; }.primary-button:hover { background: var(--color-primary-dark); }.text-button { border: 0; padding: 8px 0; background: transparent; color: var(--color-primary-dark); white-space: nowrap; }.primary-button:focus-visible, .text-button:focus-visible { outline: 3px solid var(--color-secondary); outline-offset: 2px; }
-@media (max-width: 760px) { .course-section, .page-state { padding: var(--space-md); }.section-heading { align-items: stretch; flex-direction: column; }.text-button { align-self: flex-start; }.course-grid { grid-template-columns: minmax(0, 1fr); }.course-card { min-height: 0; padding: var(--space-md); }.primary-button { width: 100%; } }
+.page-state h2, .page-state p { margin: 0; }.page-state h2 { color: var(--meadow-deep); font-size: var(--font-size-lg); }
+.skeleton { display: block; width: 72%; height: 14px; border-radius: 999px; background: var(--meadow-green-soft); }.skeleton-title { width: 42%; height: 22px; }
+.course-section { padding: clamp(20px, 3vw, 32px); }.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-lg); margin-bottom: 24px; }
+.section-kicker { margin: 0 0 6px; color: var(--meadow-green); font-size: 11px; font-weight: 800; letter-spacing: .12em; }.section-heading h2 { color: var(--meadow-deep); font-size: 22px; margin: 0; }.section-heading > div > p:not(.section-kicker) { color: var(--color-text-secondary); font-size: var(--font-size-sm); margin: 6px 0 0; }
+.section-actions { display: flex; align-items: center; gap: 16px; }.course-count { flex: none; border: 1px solid var(--meadow-line); border-radius: 999px; padding: 7px 11px; color: var(--meadow-green); background: var(--meadow-green-soft); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.course-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }.course-card { min-width: 0; display: flex; min-height: 264px; flex-direction: column; gap: 22px; padding: 22px; border: 1px solid var(--meadow-line); border-radius: 16px; background: linear-gradient(150deg, #fff 0%, #fbfef7 100%); transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
+.course-card:hover { border-color: var(--meadow-green); transform: translateY(-2px); box-shadow: 0 12px 24px rgba(71, 113, 31, .1); }.course-card-topline { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }.course-subject { margin: 0; color: var(--meadow-green); font-size: var(--font-size-xs); font-weight: 800; line-height: 1.5; }.course-index { color: #accb88; font-size: 18px; font-weight: 800; line-height: 1; }
+.course-card-content { display: grid; gap: 18px; }.course-card h3 { color: var(--meadow-deep); font-size: 18px; line-height: 1.55; margin: 0; overflow-wrap: anywhere; }.course-progress { display: grid; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }.course-progress-copy { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.course-progress-copy strong { color: var(--meadow-green); font-size: 13px; }.course-progress-track { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--meadow-green-soft); }.course-progress-fill { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--meadow-green); transition: width 180ms ease; }
+.primary-button, .text-button { min-height: 40px; border-radius: 12px; font-size: var(--font-size-sm); font-weight: 800; cursor: pointer; }.primary-button { width: 100%; margin-top: auto; border: 0; padding: 9px 16px; background: var(--meadow-orange); box-shadow: 0 6px 12px rgba(242, 141, 29, .2); color: #fff; }.primary-button:hover { background: var(--meadow-orange-dark); }.primary-button:active { transform: translateY(1px); box-shadow: none; }.text-button { border: 0; padding: 8px 0; background: transparent; color: var(--meadow-green); white-space: nowrap; }.primary-button:focus-visible, .text-button:focus-visible { outline: 3px solid var(--meadow-orange-soft); outline-offset: 2px; }
+@media (max-width: 760px) { .course-section, .page-state { padding: 20px; }.section-heading { align-items: stretch; flex-direction: column; }.section-actions { justify-content: space-between; }.text-button { align-self: flex-start; }.course-grid { grid-template-columns: minmax(0, 1fr); }.course-card { min-height: 0; padding: 20px; }.primary-button { width: 100%; } }
 </style>
