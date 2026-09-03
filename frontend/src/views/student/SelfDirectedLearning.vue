@@ -26,7 +26,6 @@
       <section class="course-section" aria-labelledby="course-section-title">
         <div class="section-heading">
           <div>
-            <p class="section-kicker">LEARNING PATH</p>
             <h2 id="course-section-title">我的课程</h2>
             <p>选择一门课程，进入章节目录开始学习。</p>
           </div>
@@ -37,10 +36,9 @@
         </div>
 
         <div class="course-grid">
-          <article v-for="(course, index) in featuredCourses" :key="course.courseRef" class="course-card">
+          <article v-for="course in featuredCourses" :key="course.courseRef" class="course-card">
             <div class="course-card-topline">
               <p class="course-subject">{{ course.safeGradeName || '未设置年级' }} · {{ course.safeSubjectName }}</p>
-              <span class="course-index" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
             </div>
             <div class="course-card-content">
               <h3>{{ course.safeTitle }}</h3>
@@ -119,4 +117,25 @@ onUnmounted(() => { ++run; controller?.abort(); courses.value = []; courseBrowse
 .course-card-content { display: grid; gap: 18px; }.course-card h3 { color: var(--learning-text); font-size: 18px; line-height: 1.55; margin: 0; overflow-wrap: anywhere; }.course-progress { display: grid; gap: 8px; color: var(--learning-muted); font-size: 12px; }.course-progress-copy { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.course-progress-copy strong { color: var(--learning-growth); font-size: 13px; }.course-progress-track { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--color-bg-secondary); }.course-progress-fill { display: block; height: 100%; min-width: 0; border-radius: inherit; background: var(--gradient-green); transition: width 180ms ease; }
 .primary-button, .text-button { min-height: 40px; border-radius: var(--radius-button); font-size: var(--font-size-sm); font-weight: 800; cursor: pointer; }.primary-button { width: 100%; margin-top: auto; border: 0; padding: 9px 16px; background: var(--gradient-sun); box-shadow: var(--shadow-primary); color: var(--color-text-inverse); }.primary-button:hover { filter: brightness(.96); }.primary-button:active { transform: translateY(1px); }.text-button { border: 0; padding: 8px 0; background: transparent; color: var(--learning-info); white-space: nowrap; }.primary-button:focus-visible, .text-button:focus-visible { outline: 3px solid var(--color-primary-light); outline-offset: 2px; }
 @media (max-width: 760px) { .course-section, .page-state { padding: 20px; }.section-heading { align-items: stretch; flex-direction: column; }.section-actions { justify-content: space-between; }.text-button { align-self: flex-start; }.course-grid { grid-template-columns: minmax(0, 1fr); }.course-card { min-height: 0; padding: 20px; }.primary-button { width: 100%; } }
+
+/* 课程选择页只保留一层白卡，课程数量不足时也不拉成半屏宽。 */
+.self-directed-page { max-width: 1180px; }
+.course-section { padding: 4px 0 0; border: 0; background: transparent; box-shadow: none; }
+.section-heading { margin-bottom: 18px; }
+.section-heading h2 { color: var(--learning-text); }
+.section-heading > div > p:not(.section-kicker) { color: var(--learning-muted); }
+.course-count { padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--learning-muted); font-size: var(--font-size-sm); font-weight: 600; }
+.course-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 360px)); justify-content: start; gap: 18px; }
+.course-card { min-height: 248px; gap: 20px; padding: 24px; border-color: rgba(44, 68, 32, .12) !important; box-shadow: 0 1px 2px rgba(44, 68, 32, .04) !important; }
+.course-card:hover { border-color: var(--course-tone) !important; box-shadow: var(--shadow-card-hover) !important; transform: translateY(-2px); }
+.course-card-topline { justify-content: flex-start; }
+.course-card-content { gap: 16px; }
+.course-card h3 { font-size: 17px; }
+.course-progress-track { height: 5px; }
+.primary-button, .text-button { min-height: 42px; }
+
+@media (max-width: 760px) {
+  .course-section { padding: 4px 0 0; }
+  .page-state { padding: 20px; }
+}
 </style>
