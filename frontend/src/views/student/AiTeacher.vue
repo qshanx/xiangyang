@@ -2340,12 +2340,14 @@ onUnmounted(() => {
   --meadow-blue-deep: #1778C7;
   --meadow-sun: #FF9500;
   --meadow-sun-deep: #FF7A00;
+  --meadow-sun-hover: #E86E00;
   --meadow-bg: #F3FAE9;
   --meadow-panel: #FFFFFF;
   --meadow-line: #DFEECB;
   --meadow-green-soft: #F0F7E4;
   --meadow-green-wash: #F7FBEF;
   --meadow-green-line: #C6E39A;
+  --meadow-green-muted-line: #BBD89A;
   --meadow-top: #F8FCF3;
   --meadow-avatar: #EAF4DA;
   --coach-accent: var(--meadow-green-deep);
@@ -2475,11 +2477,13 @@ onUnmounted(() => {
 .assessment-unavailable { border-color: var(--meadow-line); background: var(--meadow-top); }
 .assessment-unavailable h2 { color: var(--meadow-green-ink); }
 .send-btn { background: var(--meadow-sun-deep); }
-.send-btn:hover { background: #E86E00; }
+.send-btn:hover { background: var(--meadow-sun-hover); }
 
 .learning-round-panel { border-color: var(--meadow-green-line); background: var(--meadow-green-soft); }
 .round-button.primary { border-color: var(--meadow-sun-deep); background: var(--meadow-sun-deep); }
-.round-button.secondary, .round-link-button { border-color: #BBD89A; color: var(--meadow-green-ink); }
+.round-button.secondary, .round-link-button { border-color: var(--meadow-green-muted-line); color: var(--meadow-green-ink); }
+.chat-practice-entry { border-color: var(--meadow-green-line); background: var(--meadow-top); color: var(--meadow-green-ink); }
+.chat-practice-entry p { color: var(--coach-muted); }
 
 .input-area {
   padding: 10px 0 12px;
