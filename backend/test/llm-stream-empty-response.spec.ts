@@ -50,6 +50,21 @@ test('ordinary chat never treats a formal exercise as an untracked chat reply', 
   assert.match(prompt, /不得要求学生“做完后把答案发给我”/)
 })
 
+test('learning-round guidance overrides direct-answer mode and stays bound to the selected knowledge point', () => {
+  const service = new LlmService({} as any, {} as any, {} as any)
+  const prompt = (service as any).buildSystemPrompt('[S1] 因式分解资料', {
+    subject: '数学',
+    responseMode: 'direct_answer',
+    learningMode: 'socratic_guidance',
+    learningTarget: '因式分解',
+  }) as string
+
+  assert.match(prompt, /本轮苏格拉底引导学习模式/)
+  assert.match(prompt, /当前学习知识点：因式分解/)
+  assert.match(prompt, /一句话概述 → 一个可回答的问题/)
+  assert.doesNotMatch(prompt, /本轮教材直接问答模式/)
+})
+
 test('an empty provider stream rejects so the tutor can use its non-streaming recovery', async () => {
   const service = new LlmService(
     { aiModel: { findUnique: async () => ({ id: 7, provider: 'ollama', modelCode: 'test-model', maxTokensLimit: 256, encryptedApiKey: '' }) } } as any,

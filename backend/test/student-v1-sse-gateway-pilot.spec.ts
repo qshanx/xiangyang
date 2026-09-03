@@ -32,6 +32,7 @@ function createFixture(options?: {
   let domesticDirectCalls = 0
   const domesticDirectModelIds: number[] = []
   let lastAnswerOptions: Record<string, unknown> | undefined
+  let lastRetrievalQuestion: string | undefined
   const session = {
     id: 41,
     userId: 8,
@@ -148,14 +149,17 @@ function createFixture(options?: {
   const service = new StudentService(
     prisma,
     {
-      retrieve: async () => [{
+      retrieve: async (question: string) => {
+        lastRetrievalQuestion = question
+        return [{
         chunkId: 11,
         documentId: 9,
         fileName: '数学七年级下册.pdf',
         content: source.snippet,
         score: 0.91,
         knowledgeBaseId: 6,
-      }],
+        }]
+      },
     } as any,
     llm,
     {
@@ -183,6 +187,7 @@ function createFixture(options?: {
     getDomesticDirectCalls: () => domesticDirectCalls,
     getDomesticDirectModelIds: () => domesticDirectModelIds,
     getLastAnswerOptions: () => lastAnswerOptions,
+    getLastRetrievalQuestion: () => lastRetrievalQuestion,
   }
 }
 
@@ -242,6 +247,23 @@ test('LearningUnit V1 stream keeps an unmapped DeepSeek selection on the domesti
   assert.equal(fixture.getDomesticDirectCalls(), 1)
   assert.deepEqual(fixture.getDomesticDirectModelIds(), [7])
   assert.equal(fixture.getLastAnswerOptions()?.responseMode, 'direct_answer')
+})
+
+test('learning round stream retrieves and teaches from the selected knowledge point in Socratic mode', async () => {
+  const fixture = createFixture({ gatewayAliases: { 'openai:gpt-4o-mini': 'teacher-primary' } })
+  const events: LearningStreamEvent[] = []
+
+  for await (const event of fixture.learningUnit.stream({
+    ...command,
+    learningMode: 'socratic_guidance',
+    learningTarget: '因式分解',
+  })) events.push(event)
+
+  assert.deepEqual(events.map(event => event.type), ['text_delta', 'completed'])
+  assert.equal(fixture.getLastRetrievalQuestion(), '因式分解\n代入消元法怎么用？')
+  assert.equal(fixture.getLastAnswerOptions()?.responseMode, 'teaching')
+  assert.equal(fixture.getLastAnswerOptions()?.learningMode, 'socratic_guidance')
+  assert.equal(fixture.getLastAnswerOptions()?.learningTarget, '因式分解')
 })
 
 test('a greeting emits immediately without waiting for the model or RAG readiness', async () => {

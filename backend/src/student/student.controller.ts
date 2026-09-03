@@ -474,6 +474,7 @@ export class StudentController {
       ...(contentScope ? { contentScope } : {}),
       ...(dto.taskId !== undefined ? { taskRef: `daily-task:${dto.taskId}` } : {}),
       ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
+      ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
     }
   }
 

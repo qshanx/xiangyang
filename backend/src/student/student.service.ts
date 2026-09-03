@@ -502,13 +502,16 @@ export class StudentService {
         answer = '当前选择的知识库未能完整读取，暂时无法准确回答。'
       } else {
         this.logger.log(`[sendMessage] 可用文档 ${validIdList.length} 个（排除 qualityStatus=3）`)
+        const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
+          ? `${dto.learningTarget}\n${dto.content}`
+          : dto.content
         const retrievalStartedAt = Date.now()
         const scoped = dto.contentScope
-          ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 10)
+          ? await this.resolveScopedContent(userId, selectedKbIds, retrievalQuestion, dto.contentScope, 10)
           : null
         const chunks = dto.contentScope
           ? scoped?.chunks || []
-          : await this.retrieval.retrieve(dto.content, selectedKbIds, 10, validIdList.length > 0 ? validIdList : undefined)
+          : await this.retrieval.retrieve(retrievalQuestion, selectedKbIds, 10, validIdList.length > 0 ? validIdList : undefined)
         this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=chat stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
         candidateSources = dto.contentScope
           ? scoped?.sources || []
@@ -531,7 +534,18 @@ export class StudentService {
               : 'AI老师'
             const llmStartTime = Date.now()
             try {
-              const answerOptions = { instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined, instructionNames: instructionNames.length > 0 ? instructionNames : undefined, instructionPromptSource, subject: subjectInfo, teacherName: modelLabel, studentName, historyMessages: historyMessages.length > 0 ? historyMessages : undefined }
+              const answerOptions = {
+                instructionPrompts: instructionPrompts.length > 0 ? instructionPrompts : undefined,
+                instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
+                instructionPromptSource,
+                subject: subjectInfo,
+                teacherName: modelLabel,
+                studentName,
+                historyMessages: historyMessages.length > 0 ? historyMessages : undefined,
+                responseMode: dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
+                ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
+                ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
+              }
               const result = await this.llm.answerWithModel(llmQuestion, chunks, activeModelId, answerOptions)
               answer = result.content
               llmCalled = true
@@ -843,6 +857,8 @@ export class StudentService {
       attachments: dto.attachments || [],
       contentScope: dto.contentScope || null,
       taskRef: dto.taskRef || null,
+      learningMode: dto.learningMode || null,
+      learningTarget: dto.learningTarget || null,
       studentName: studentName || null,
     })).digest('hex')
   }
@@ -2075,13 +2091,16 @@ if (content && content.length > 0) {
           ' validDocs=' + JSON.stringify(validDocIds.map(d => ({ id: d.id, file: d.fileName?.substring(0, 40) }))) +
           ' question=' + (dto.content || '').substring(0, 100))
         const validIdList = validDocIds.map(d => d.id)
+        const retrievalQuestion = dto.learningMode === 'socratic_guidance' && dto.learningTarget
+          ? `${dto.learningTarget}\n${dto.content}`
+          : dto.content
         const retrievalStartedAt = Date.now()
         const scoped = dto.contentScope
-          ? await this.resolveScopedContent(userId, selectedKbIds, dto.content, dto.contentScope, 5)
+          ? await this.resolveScopedContent(userId, selectedKbIds, retrievalQuestion, dto.contentScope, 5)
           : null
         chunks = dto.contentScope
           ? scoped?.chunks || []
-          : await this.retrieval.retrieve(dto.content, selectedKbIds, 5, validIdList.length > 0 ? validIdList : undefined)
+          : await this.retrieval.retrieve(retrievalQuestion, selectedKbIds, 5, validIdList.length > 0 ? validIdList : undefined)
         this.logger.log(`[STUDENT_AI_LATENCY] sessionId=${sessionId} mode=stream stage=retrieval_complete elapsedMs=${Date.now() - retrievalStartedAt} chunks=${chunks.length}`)
         candidateSources = dto.contentScope
           ? scoped?.sources || []
@@ -2105,7 +2124,9 @@ if (content && content.length > 0) {
       instructionNames: instructionNames.length > 0 ? instructionNames : undefined,
       subject: subjectInfo,
       studentName,
-      responseMode: 'direct_answer' as const,
+      responseMode: dto.learningMode === 'socratic_guidance' ? 'teaching' as const : 'direct_answer' as const,
+      ...(dto.learningMode ? { learningMode: dto.learningMode } : {}),
+      ...(dto.learningTarget ? { learningTarget: dto.learningTarget } : {}),
     }
 
     let fullAnswer = ''

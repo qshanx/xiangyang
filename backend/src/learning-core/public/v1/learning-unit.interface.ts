@@ -49,6 +49,8 @@ export type AskLearningCommand = {
   attachments?: LearningAttachment[]
   /** 受限的学习呈现模式；普通问答不携带该字段。 */
   learningMode?: 'socratic_guidance'
+  /** 当前轮次的知识点标题，用于限定检索与苏格拉底引导主题。 */
+  learningTarget?: string
 }
 
 /** A distinct non-stream Ask so ordinary Ask callers retain their precise outcome type. */

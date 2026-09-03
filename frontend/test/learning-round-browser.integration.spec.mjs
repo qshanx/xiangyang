@@ -161,6 +161,8 @@ test('AI 教练恢复旧轮次后仍允许学生重新选择课程和知识点',
 
     assert.equal(await page.evaluate(() => document.body.innerText.includes('1. 选择课程')), true)
     assert.equal(await page.evaluate(() => document.body.innerText.includes('八年级上册数学')), true)
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.learning-round-panel').length), 0)
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.messages-area')).display), 'none')
     assert.equal(apiRequests.some(entry => entry === 'GET /api/student/learning-courses'), true)
 
     await page.evaluate(() => {
@@ -174,6 +176,53 @@ test('AI 教练恢复旧轮次后仍允许学生重新选择课程和知识点',
     })
     await page.waitForSelector('.knowledge-point-cards .scope-card', { timeout: 10_000 })
     assert.equal(await page.evaluate(() => document.body.innerText.includes('3. 选择知识点')), true)
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.learning-round-panel').length), 0)
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.coach-context-entry .knowledge-point-cards').length), 1)
+    assert.equal(await page.evaluate(() => {
+      const picker = document.querySelector('.coach-context-entry')?.getBoundingClientRect()
+      const cards = document.querySelector('.coach-context-entry .knowledge-point-cards')?.getBoundingClientRect()
+      return Boolean(picker && cards && cards.left >= picker.left && cards.right <= picker.right)
+    }), true)
+  } finally {
+    await browser.close()
+  }
+})
+
+test('学生确认知识点后自动绑定教材，并把知识点传入苏格拉底对话', { skip: skipReason }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    const calls = []
+    const chatBodies = []
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'learning-round-binding-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockKnowledgePointBindingApi(request, calls, chatBodies))
+
+    await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForSelector('.scope-picker .scope-card', { timeout: 10_000 })
+    await page.waitForFunction(() => document.body.innerText.includes('旧会话中的教材习题原文'))
+    await page.evaluate(() => (document.querySelector('.scope-picker .scope-card'))?.click())
+    await page.waitForSelector('.scope-picker .lesson-card', { timeout: 10_000 })
+    await page.evaluate(() => (document.querySelector('.scope-picker .lesson-card'))?.click())
+    await page.waitForSelector('.coach-context-entry .knowledge-point-cards .scope-card', { timeout: 10_000 })
+    await focusAndClick(page, '跳过，开始本节学习')
+
+    await page.waitForFunction(() => document.querySelector('.kb-tag-name')?.textContent?.includes('八年级上册数学鲁教版'))
+    await waitForCondition(() => calls.includes('POST /api/student/chat-sessions'))
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('未引用知识库')), false)
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('旧会话中的教材习题原文')), false)
+    assert.equal(calls.includes('POST /api/student/chat-sessions'), true)
+
+    await page.type('textarea[aria-label="输入问题"]', '我觉得因式分解是把多项式写成乘积。')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.body.innerText.includes('先说说你准备先找哪一个公因式？'))
+
+    assert.equal(chatBodies.length, 1)
+    assert.deepEqual(chatBodies[0].kbIds, [4])
+    assert.equal(chatBodies[0].learningMode, 'socratic_guidance')
+    assert.equal(chatBodies[0].learningTarget, '分子与分母')
   } finally {
     await browser.close()
   }
@@ -225,6 +274,8 @@ test('student-confirmed previous-lesson review opens the public saved answer car
 
     await page.goto(`${baseUrl}/student/ai-teacher?lessonRef=${encodeURIComponent('lesson:21')}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
     await page.waitForSelector('.round-entry-assessment', { timeout: 10_000 })
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.learning-round-panel').length), 0)
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.coach-context-entry .knowledge-point-cards').length), 1)
     await page.waitForFunction(() => document.body.innerText.includes('数学'))
     await focusAndClick(page, '进行昨日内容小测')
     try {
@@ -348,6 +399,71 @@ async function mockApi(request, state) {
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }
 
+async function mockKnowledgePointBindingApi(request, calls, chatBodies) {
+  const url = new URL(request.url())
+  if (!url.pathname.startsWith('/api/')) return request.continue()
+  const path = url.pathname
+  calls.push(`${request.method()} ${path}`)
+  let data = []
+  if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+  else if (path === '/api/student/subjects') data = [{ isActive: true, name: '数学' }]
+  else if (path === '/api/student/learning-rounds/current') data = { view: 'learning_round', round: null }
+  else if (path === '/api/student/learning-courses') {
+    return request.respond({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(learningCourseEnvelope({
+        schemaVersion: 1, asOf: '2026-09-03T00:00:00.000Z', browseVersion: 'b'.repeat(64),
+        items: [{
+          courseRef: 'course:3', safeTitle: '八年级上册数学', subjectRef: 'subject:1', safeSubjectName: '数学',
+          gradeRef: 'grade:8', safeGradeName: '八年级', completedLessons: 0, totalLessons: 1,
+          progressPercent: 0, lastCompletedAt: null, nextLessonRef: 'lesson:21', nextLessonTitle: '分数的意义',
+        }], nextCursor: null,
+      })),
+    })
+  } else if (path === '/api/student/learning-courses/course%3A3') {
+    return request.respond({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(learningCourseEnvelope({
+        schemaVersion: 1,
+        course: {
+          courseRef: 'course:3', name: '八年级上册数学', subject: '数学', grade: '八年级',
+          totalLessons: 1, completedLessons: 0, progress: 0,
+          units: [{
+            unitRef: 'chapter:1', title: '第一章 分数', type: 'chapter', durationMinutes: 45, isFree: true,
+            lessons: [{ lessonRef: 'lesson:21', title: '分数的意义', type: 'lesson', durationMinutes: 45, isFree: true, completed: false, hasContent: true }],
+          }],
+        },
+      })),
+    })
+  } else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round' && request.method() === 'GET') data = { view: 'learning_round', round: null }
+  else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round-preview') data = preview
+  else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round' && request.method() === 'POST') data = { ...active, target }
+  else if (path === '/api/student/knowledge-bases') {
+    data = [{ id: 4, name: '【教材】八年级上册数学鲁教版（五·四学制）', subjectName: '数学', gradeName: '八年级', textbookName: '鲁教版', studentUsable: true }]
+  } else if (path === '/api/student/chat-sessions' && request.method() === 'GET') {
+    data = [{ id: 70, title: '旧对话', subject: '数学', grade: '八年级', selectedKbIds: '[4]', totalMessages: 2 }]
+  } else if (path === '/api/student/chat-sessions/70/messages') {
+    data = [
+      { id: 1, role: 'user', content: '给我出题', createdAt: '2026-09-03T00:00:00.000Z' },
+      { id: 2, role: 'assistant', content: '旧会话中的教材习题原文', createdAt: '2026-09-03T00:00:01.000Z' },
+    ]
+  } else if (path === '/api/student/chat-sessions' && request.method() === 'POST') {
+    const body = JSON.parse(request.postData() || '{}')
+    assert.deepEqual(body.kbIds, [4])
+    data = { id: 71, title: '关于数学的对话', subject: '数学', grade: '八年级', selectedKbIds: '[4]', totalMessages: 0 }
+  } else if (path === '/api/student/chat-sessions/71/messages/stream') {
+    chatBodies.push(JSON.parse(request.postData() || '{}'))
+    return request.respond({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: 'data: {"t":"先说说你准备先找哪一个公因式？"}\n\nevent: done\ndata: {"sources":[]}\n\n',
+    })
+  } else if (path === '/api/health') return request.respond({ status: 200, contentType: 'application/json', body: '{}' })
+  return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+}
+
 const previousLessonAssessment = {
   assessmentRef: 'learning-assessment:20', kind: 'pre_class', state: 'in_progress', lessonRef: 'lesson:20', knowledgePointRef: 'knowledge-point:6',
   questions: [1, 2, 3].map(ordinal => ({ questionRef: `question:${ordinal}`, type: 'single_choice', stem: `昨日小测题 ${ordinal}`, sourceLabel: '课程题库', options: [{ label: 'A', content: '选项 A' }, { label: 'B', content: '选项 B' }] })),
@@ -400,6 +516,14 @@ async function waitForButton(page, label) {
 
 async function hasButton(page, label) {
   return page.evaluate(value => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === value), label)
+}
+
+async function waitForCondition(check, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error('timed out waiting for browser request')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
 }
 
 async function focusAndClick(page, label) {

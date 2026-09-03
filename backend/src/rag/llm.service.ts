@@ -37,6 +37,7 @@ export interface AnswerOptions {
   historyMessages?: Array<{ role: 'user' | 'assistant'; content: string }>
   responseMode?: 'teaching' | 'direct_answer'
   learningMode?: 'socratic_guidance'
+  learningTarget?: string
 }
 
 const SAFE_DEFAULT_INSTRUCTION = `请以Seven老师的身份，结合课程资料回答学生问题。你不仅是知识传授者，更是学生学习方法和学科信心的引导者。
@@ -796,7 +797,7 @@ export class LlmService {
     const teacherLabel = options?.teacherName || 'Seven'
     const studentName = options?.studentName || ''
 
-    if (options?.responseMode === 'direct_answer') {
+    if (options?.responseMode === 'direct_answer' && options?.learningMode !== 'socratic_guidance') {
       const teachingInfo = [
         subject ? `学科：${subject}` : '',
         grade ? `年级：${grade}` : '',
@@ -848,6 +849,7 @@ ${context && context.trim().length > 0 ? context : '当前没有检索到可用�
 
     if (options?.learningMode === 'socratic_guidance') {
       parts.push(SEVEN_SOCRATIC_GUIDANCE_RULES)
+      if (options.learningTarget) parts.push(`【当前学习目标】\n当前学习知识点：${options.learningTarget}`)
     }
 
     // ═══ 5. 学生状态识别与回应策略 ═══
