@@ -50,6 +50,12 @@ GitHub 不再对日常推送运行 CI。发布前的代码回归在本地执行�
 
 国内服务器只从 `/data/xiangyang-source` 读取已验证的 main SHA；GitHub Actions 不再经 SSH 输入任意脚本。
 
+### 仅前端静态发布
+
+`国内前端静态发布` 工作流只接受一个已在 `main` 的完整 SHA。它在 GitHub 先锁定依赖、运行前端回归并构建，再通过 `domestic-frontend <SHA>` 调用服务器固定程序。服务器只归档该 SHA 的 `frontend/` 目录，备份并替换 `/data/xiangyang/frontend/dist` 与 `/var/www/xiangyang/frontend/dist`，不读取运行时 `.env`，不连接数据库，不运行 Prisma，不重启 PM2。
+
+该通道的信任前提是：受保护 `main` 上、经 `production` 审批的发布源码可信；它隔离业务运行时操作，不把已获仓库维护权限的恶意代码视为可防御的攻击者。首次启用必须由服务器管理员将仓库内更新后的 `deploy/server-bootstrap/domestic-release.sh` 安装到固定路径，并在 sudoers 中仅额外放行 `xiangyang-deploy` 对 `xiangyang-release domestic-frontend *` 的调用；不得把 GitHub 或部署账号扩展为通用 root Shell。发布失败时脚本只恢复前端静态文件恢复点。
+
 ## 测试环境现状与目标
 
 **当前没有一套独立、可部署的测试环境。** 本地 `scripts/pre-release-check.sh --ci` 是代码验证；`release-gate.yml` 是对已发布 main SHA 的真实验收，二者都不等于独立 staging 服务器。
