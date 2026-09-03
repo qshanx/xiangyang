@@ -3,7 +3,7 @@
 | TEST-ID | 目标 | 文件 | 当前证据 |
 | --- | --- | --- | --- |
 | TEST-COLLABORATION-REMINDER-001 | #12：parent/head_teacher 私密发送、student 固定回执、same-user 跨角色 own-outbox 隔离、timeline exact whitelist、head-teacher-only Access 与三端 HTTP 映射 | `collaboration-reminder-core.spec.ts`、`collaboration-reminder-http.spec.ts`、`learning-access-interface.spec.ts` | 最小定向通过；真实 migration/PG 与前端渲染未执行 |
-| TEST-AI-COACH-PROMPT-001 | AI 教练独立提示词、整本教材入口、授权知识点直达、ABCD/填空题与作答标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 2026-09-04：后端定向 25/25、前端定向 9/9，通过前后端生产构建；全量结果与未改动主线对照无新增失败（后端基线 126、本分支 125；前端均为 10） |
+| TEST-AI-COACH-PROMPT-001 | AI 教练独立提示词、整本教材入口、课程 `lessonRef` 到授权知识点直达、ABCD/填空题与作答标记 | `llm-learning-coach-prompt.spec.ts`、`learner-knowledge-scope.spec.ts`、`ai-coach-question.spec.mjs`、`student-ai-entry.spec.mjs` | 2026-09-04：知识点入口缺参用例先红后绿，前端定向 10/10、生产构建通过；初始发布后端定向 25/25，且全量结果与未改动主线对照无新增失败（后端基线 126、本分支 125；前端均为 10） |
 
 ## #28 PeriodicLearningSummary 自动化
 

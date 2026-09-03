@@ -617,6 +617,10 @@ const routeCoachKnowledgePointRef = computed(() => {
   const value = route.query.knowledgePointRef
   return typeof value === 'string' && /^knowledge-point:[1-9]\d*$/.test(value) ? value : undefined
 })
+const routeCoachLessonRef = computed(() => {
+  const value = route.query.lessonRef
+  return typeof value === 'string' && /^lesson:[1-9]\d*$/.test(value) ? value : undefined
+})
 const routeCoachSubject = computed(() => typeof route.query.subject === 'string' ? route.query.subject.trim() : '')
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
 const suggestedGoalCandidate = ref<GoalSuggestionCandidate | null>(null)
@@ -1934,25 +1938,45 @@ async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledg
 async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
   const contentRef = routeCoachContentRef.value
   const knowledgePointRef = routeCoachKnowledgePointRef.value
-  if (!contentRef || !knowledgePointRef) return false
-  const knowledgeBaseId = Number(contentRef.slice('knowledge-base:'.length))
-  const knowledgeBase = availableKBs.value.find(kb => kb.id === knowledgeBaseId)
-  if (!knowledgeBase) {
-    ElMessage.error('该知识点的教材当前不可用')
-    return false
-  }
+  const lessonRef = routeCoachLessonRef.value
+  if ((!contentRef || !knowledgePointRef) && !lessonRef) return false
   try {
-    const res = await request.get(`/student/knowledge-bases/${knowledgeBaseId}/learning-scope`)
-    const topic = ((res.data || []) as CoachTopicOption[]).find(item => item.knowledgePointRef === knowledgePointRef)
-    if (!topic) {
+    let resolved: { knowledgeBase: any; topic: CoachTopicOption } | undefined
+    if (contentRef && knowledgePointRef) {
+      const knowledgeBaseId = Number(contentRef.slice('knowledge-base:'.length))
+      const knowledgeBase = availableKBs.value.find(kb => kb.id === knowledgeBaseId)
+      if (knowledgeBase) {
+        const res = await request.get(`/student/knowledge-bases/${knowledgeBaseId}/learning-scope`)
+        const topic = ((res.data || []) as CoachTopicOption[]).find(item => item.knowledgePointRef === knowledgePointRef)
+        if (topic) resolved = { knowledgeBase, topic }
+      }
+    } else if (lessonRef) {
+      const scopes = await Promise.all(availableKBs.value.map(async knowledgeBase => {
+        try {
+          const res = await request.get(`/student/knowledge-bases/${knowledgeBase.id}/learning-scope`)
+          return { knowledgeBase, topics: (res.data || []) as CoachTopicOption[] }
+        } catch {
+          return undefined
+        }
+      }))
+      for (const scope of scopes) {
+        const topic = scope?.topics.find(item => item.lessonRef === lessonRef)
+        if (scope && topic) {
+          resolved = { knowledgeBase: scope.knowledgeBase, topic }
+          break
+        }
+      }
+    }
+    if (!resolved) {
       ElMessage.error('该知识点当前不可用')
       return false
     }
-    const entered = await enterKnowledgePointConversation(topic, knowledgeBase)
+    const entered = await enterKnowledgePointConversation(resolved.topic, resolved.knowledgeBase)
     if (entered) {
       const query = { ...route.query }
       delete query.contentRef
       delete query.knowledgePointRef
+      delete query.lessonRef
       delete query.subject
       await router.replace({ query })
     }

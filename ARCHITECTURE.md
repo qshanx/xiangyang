@@ -6,7 +6,7 @@
 
 学生可在学习入口选择任一已启用且已完成解析、向量化并含合格文档的教材；学生读取不再依赖项目、班级、课程或单独知识库授权。课程学习轮次仍可将项目显式知识库绑定与课程 `defaultKnowledgeBaseId` 作为本轮优先范围；它不按名称猜测、扫描或复制知识库，也不写入教材或学生数据。
 
-学生 V1 AI 教练入口由独立系统提示词驱动：页内选择教材时直接把整本教材绑定到新会话；外部知识点入口以稳定 `contentRef + knowledgePointRef` 调用同一页面，经 `ContentCatalog.listLearnerKnowledgeScopes` 授权解析后直接创建以知识点命名的会话。AI 生成的选择题或填空题及学生作答通过受限标记保存在既有聊天消息中，供后续统计；不直接写入掌握度、错题、任务或 LearningRound 状态。AI 教练页不再开放旧 LearningRound、测试中心或订正练习界面。
+学生 V1 AI 教练入口由独立系统提示词驱动：页内选择教材时直接把整本教材绑定到新会话；外部知识点入口以稳定 `contentRef + knowledgePointRef` 调用同一页面，既有课程入口的稳定 `lessonRef` 也必须经 `ContentCatalog.listLearnerKnowledgeScopes` 解析为已授权教材和正式知识点，随后直接创建以知识点命名的会话。AI 生成的选择题或填空题及学生作答通过受限标记保存在既有聊天消息中，供后续统计；不直接写入掌握度、错题、任务或 LearningRound 状态。AI 教练页不再开放旧 LearningRound、测试中心或订正练习界面。
 
 > 修正：本文件下方历史文字中 “V2 继续兼容原有私表 upsert” 已失效。TutorQualityFeedback 的 V1/V2 提交现共用 context reader 与 sanitizer，唯一写入 canonical aggregate、不可变 revision 和 submit receipt；`chat_message_feedback_v2` 只在 V2 历史 canonical 缺失时作批量只读兼容回退。
 

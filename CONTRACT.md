@@ -4,7 +4,7 @@
 
 ## 学生 AI 教练提示词入口
 
-- AI 教练页点选教材时，新会话直接绑定整本教材。外部知识点入口以 `contentRef + knowledgePointRef + subject` 调用同一页面；客户端必须经 `GET /student/knowledge-bases/:id/learning-scope` 重新解析已授权展示名，再以知识点命名会话，不信任路由传入名称。
+- AI 教练页点选教材时，新会话直接绑定整本教材。外部知识点入口优先以 `contentRef + knowledgePointRef + subject` 调用同一页面；既有课程入口的 `lessonRef + subject` 由客户端经 `GET /student/knowledge-bases/:id/learning-scope` 解析为已授权教材与正式知识点，再以知识点命名会话并自动发起学习，不信任路由传入名称。
 - AI 可在助手消息中输出单个 `[AI_COACH_QUESTION]` JSON 标记，类型仅为恰好 A—D 四选项的 `single_choice` 或 `fill_blank`；客户端作答以可见文字和 `[AI_COACH_ANSWER]` JSON 一起进入既有聊天记录。
 - 教材与知识点入口共用 `ai_learning_coach` 系统提示词；AI 教练页不展示旧 LearningRound、测试中心或订正练习界面。
 
