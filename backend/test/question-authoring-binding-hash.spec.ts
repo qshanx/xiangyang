@@ -23,7 +23,7 @@ test('binding a reviewed question rehashes its now-persisted lesson and knowledg
       questionKnowledgePoint: { create: async () => ({}) },
       auditLog: { create: async () => ({}) },
     } as any),
-  }, { authorizePlacementScopeInTransaction: async (_tx: unknown, command: any) => ({
+  } as any, { authorizePlacementScopeInTransaction: async (_tx: unknown, command: any) => ({
     teacherRef: command.actor.actorId,
     classRef: command.classRef,
     bindingRef: command.bindingRef,
