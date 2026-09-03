@@ -18,6 +18,7 @@ release_dir="$RELEASE_PATH/$DEPLOY_SHA"
 backup_dir="$BACKUP_PATH/${timestamp}-pre-$DEPLOY_SHA"
 backend_dir="$DEPLOY_PATH/backend"
 frontend_dir="$DEPLOY_PATH/frontend"
+public_frontend_dir="${PUBLIC_FRONTEND_DIR:-$frontend_dir}"
 switched=0
 
 backup_path() {
@@ -44,6 +45,9 @@ rollback() {
     restore_path "$backup_dir/backend-node_modules" "$backend_dir/node_modules"
     restore_path "$backup_dir/backend-prisma" "$backend_dir/prisma"
     restore_path "$backup_dir/frontend-dist" "$frontend_dir/dist"
+    if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+      restore_path "$backup_dir/public-frontend-dist" "$public_frontend_dir/dist"
+    fi
     restore_path "$backup_dir/backend-package.json" "$backend_dir/package.json"
     restore_path "$backup_dir/backend-package-lock.json" "$backend_dir/package-lock.json"
     pm2 restart "$BACKEND_PM2_NAME" --update-env || true
@@ -57,6 +61,7 @@ chmod 700 "$backup_dir"
 git -C "$PROJECT_DIR" archive "$DEPLOY_SHA" | tar -x -C "$release_dir"
 
 mkdir -p "$backend_dir" "$frontend_dir"
+mkdir -p "$public_frontend_dir"
 if [[ ! -f "$backend_dir/.env" ]]; then
   env_backup="$({
     find "$BACKUP_PATH" -type f -name 'backend.env.before-*' -printf '%T@ %p\n' 2>/dev/null || true
@@ -106,6 +111,9 @@ backup_path "$backend_dir/prisma" "$backup_dir/backend-prisma"
 backup_path "$backend_dir/package.json" "$backup_dir/backend-package.json"
 backup_path "$backend_dir/package-lock.json" "$backup_dir/backend-package-lock.json"
 backup_path "$frontend_dir/dist" "$backup_dir/frontend-dist"
+if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+  backup_path "$public_frontend_dir/dist" "$backup_dir/public-frontend-dist"
+fi
 
 (
   cd "$release_dir/backend"
@@ -159,11 +167,14 @@ fi
   exit 1
 )
 
-rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next" "$frontend_dir/dist.next"
+rm -rf "$backend_dir/dist.next" "$backend_dir/node_modules.next" "$backend_dir/prisma.next" "$frontend_dir/dist.next" "$public_frontend_dir/dist.next"
 cp -a "$release_dir/backend/dist" "$backend_dir/dist.next"
 cp -a "$release_dir/backend/node_modules" "$backend_dir/node_modules.next"
 cp -a "$release_dir/backend/prisma" "$backend_dir/prisma.next"
 cp -a "$release_dir/frontend/dist" "$frontend_dir/dist.next"
+if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+  cp -a "$release_dir/frontend/dist" "$public_frontend_dir/dist.next"
+fi
 
 switched=1
 rm -rf "$backend_dir/dist" "$backend_dir/node_modules" "$backend_dir/prisma" "$frontend_dir/dist"
@@ -171,6 +182,10 @@ mv "$backend_dir/dist.next" "$backend_dir/dist"
 mv "$backend_dir/node_modules.next" "$backend_dir/node_modules"
 mv "$backend_dir/prisma.next" "$backend_dir/prisma"
 mv "$frontend_dir/dist.next" "$frontend_dir/dist"
+if [[ "$public_frontend_dir" != "$frontend_dir" ]]; then
+  rm -rf "$public_frontend_dir/dist"
+  mv "$public_frontend_dir/dist.next" "$public_frontend_dir/dist"
+fi
 cp -a "$release_dir/backend/package.json" "$backend_dir/package.json"
 cp -a "$release_dir/backend/package-lock.json" "$backend_dir/package-lock.json"
 
