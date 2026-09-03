@@ -14,9 +14,63 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
     { subject: '数学', grade: '七年级', promptProfile: 'ai_learning_coach' },
   )
   const systemPrompt = adapter.requests[0].messages[0].content
-  assert.match(systemPrompt, /初中数学 AI 学习教练/)
+  assert.match(systemPrompt, /初中数学AI 学习教练/)
+  assert.match(systemPrompt, /每节课遵循"课前小测 → 引导学习 → 题型归纳 → 课后小测"的四步流程/)
+  assert.match(systemPrompt, /每节前自动问："是否要进行昨日内容小测\?"/)
+  assert.match(systemPrompt, /练习与错题管理闭环/)
+  assert.match(systemPrompt, /行动复盘/)
+  assert.match(systemPrompt, /上传题目/)
+  assert.doesNotMatch(systemPrompt, /默认按“课前小测/)
   assert.match(systemPrompt, /single_choice/)
   assert.match(systemPrompt, /fill_blank/)
   assert.match(systemPrompt, /\[AI_COACH_QUESTION\]/)
-  assert.match(systemPrompt, /不得声称已写入掌握度/)
+  assert.match(systemPrompt, /没有专用持久化能力时，不得声称已写入独立错题本/)
+})
+
+test('学生端直连流式模型实际收到完整 AI 学习教练提示词', async () => {
+  let requestParams: any
+  const service = new LlmService(
+    {
+      aiModel: {
+        findUnique: async () => ({
+          id: 7,
+          provider: 'ollama',
+          modelCode: 'test-model',
+          maxTokensLimit: 256,
+          encryptedApiKey: '',
+        }),
+      },
+    } as any,
+    {
+      get: () => ({
+        displayName: 'Test provider',
+        supportsStreaming: () => true,
+        buildStreamRequest: (_apiKey: string, params: any) => {
+          requestParams = params
+          return { url: 'http://127.0.0.1:11434/api/chat', method: 'POST', headers: {}, body: {} }
+        },
+        parseStreamLine: (line: string) => line === 'done' ? { done: true } : { content: line },
+      }),
+    } as any,
+    {} as any,
+  )
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('开始\ndone\n', { status: 200 })
+  try {
+    const result = await service.answerWithModelStream(
+      '我想学习知识点「因式分解」',
+      [{ knowledgeBaseId: 1, documentId: 1, chunkId: 1, fileName: '鲁教版数学.pdf', content: '因式分解资料。', score: 1 }],
+      7,
+      { subject: '数学', grade: '八年级', promptProfile: 'ai_learning_coach' },
+    )
+    for await (const _chunk of result.stream) {}
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+
+  assert.match(requestParams.system, /每节前自动问："是否要进行昨日内容小测\?"/)
+  assert.match(requestParams.system, /练习与错题管理闭环/)
+  assert.match(requestParams.system, /行动复盘/)
+  assert.equal(requestParams.messages[0].role, 'system')
+  assert.equal(requestParams.messages[0].content, requestParams.system)
 })
