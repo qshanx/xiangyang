@@ -277,6 +277,26 @@ export class DocumentVersioningService {
     return { ...inspected, fileName: document.fileName, mediaType: document.fileType }
   }
 
+  /** Internal-only bridge for explicitly allowlisted legacy roots.  The
+   * adapter verifies containment and hash before a compiler can see bytes. */
+  async stageBackfillSource(documentId: number) {
+    if (!Number.isInteger(documentId) || documentId < 1 || !this.sourceStorage?.acceptBackfillSource) {
+      throw new ConflictException('legacy source backfill capability 未装配或输入不合法')
+    }
+    const document = await (this.prisma as any).knowledgeDocument.findUnique({
+      where: { id: documentId },
+      select: { id: true, filePath: true, fileHash: true, fileSizeBytes: true },
+    })
+    if (!document) throw new NotFoundException('文档不存在')
+    const staged = await this.sourceStorage.acceptBackfillSource({ legacyPath: document.filePath, receiptScope: `backfill:${documentId}` })
+    if (staged.sha256 !== document.fileHash || staged.sizeBytes !== document.fileSizeBytes) {
+      const authorization = await this.sourceStorage.authorizeStagingCleanup(staged.storageObjectRef)
+      await this.sourceStorage.cleanupStaging({ storageObjectRef: staged.storageObjectRef, authorization }).catch(() => undefined)
+      throw new ConflictException('legacy source hash 或大小已漂移')
+    }
+    return staged
+  }
+
   async markFailed(versionRef: string, attemptToken: string, expectedStateVersion: number, failureCode: string, receiptGuard?: ReceiptAttemptGuard) {
     if (!receiptGuard) {
       return (this.prisma as any).knowledgeDocumentVersion.updateMany({
@@ -372,6 +392,17 @@ export class DocumentVersioningService {
       await tx.$executeRawUnsafe?.('SELECT "id" FROM "knowledge_document_versions" WHERE "id" = $1 FOR UPDATE', version.id)
       version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef }, include: { source: true, document: { select: { knowledgeBaseId: true } } } })
       if (!version || version.status !== 'building' || version.stateVersion !== input.expectedStateVersion || version.attemptTokenHash !== sha256(input.attemptToken)) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
+      if (version.retrievalMode === 'vector') {
+        const [review, pointer] = await Promise.all([
+          tx.documentVersionQualityReview?.findUnique?.({ where: { documentVersionId: version.id } }),
+          tx.documentVersionRetrievalPointer.findUnique({ where: { documentVersionId: version.id } }),
+        ])
+        if (!review || review.status !== 'approved' || !pointer) throw new ConflictException('版本模型复核或向量门禁未通过')
+        const generation = await tx.documentEmbeddingGeneration.findUnique({ where: { id: pointer.embeddingGenerationId } })
+        if (!generation || generation.status !== 'ready' || generation.documentVersionId !== version.id || generation.modelAlias !== version.retrievalModelAlias || generation.dimension !== version.retrievalDimension) {
+          throw new ConflictException('版本向量 generation 未就绪')
+        }
+      }
       const [contentRows, blockRows, chunkRows, outlineRows, sectionRows, badBlocks] = await Promise.all([
         tx.documentVersionContent.findMany({ where: { documentVersionId: version.id }, select: { contentRef: true, sortOrder: true, contentHash: true, content: true, pageNumber: true, sheetName: true, rowIndex: true } }),
         tx.documentVersionBlock.findMany({ where: { documentVersionId: version.id }, select: { blockRef: true, blockIndex: true, contentHash: true, content: true, normalizedContent: true, qualityLevel: true } }),
@@ -419,7 +450,7 @@ export class DocumentVersioningService {
     return db.$transaction(async (tx: any) => {
       const version = await tx.knowledgeDocumentVersion.findUnique({ where: { versionRef: input.versionRef } })
       if (!version) throw new NotFoundException('文档版本不存在')
-      if (version.status !== 'ready' || version.retrievalMode !== 'vector' || version.retrievalModelAlias !== input.modelAlias || version.retrievalDimension !== input.dimension) throw new ConflictException('版本 retrieval 策略不匹配')
+      if (!['building', 'ready'].includes(version.status) || version.retrievalMode !== 'vector' || version.retrievalModelAlias !== input.modelAlias || version.retrievalDimension !== input.dimension) throw new ConflictException('版本 retrieval 策略不匹配')
       await tx.$executeRawUnsafe?.('SELECT pg_advisory_xact_lock($1)', version.id)
       const fingerprint = sha256(stableJson({ versionRef: input.versionRef, modelAlias: input.modelAlias, dimension: input.dimension, inputContentHash: input.inputContentHash }))
       const existing = await tx.documentEmbeddingGeneration.findFirst({ where: { documentVersionId: version.id, idempotencyKey: input.idempotencyKey } })

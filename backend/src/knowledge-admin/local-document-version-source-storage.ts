@@ -74,6 +74,52 @@ export class LocalDocumentVersionSourceStorage implements DocumentVersionSourceS
     }
   }
 
+  async acceptBackfillSource(input: { legacyPath: string; receiptScope: string }) {
+    if (typeof input.legacyPath !== 'string' || !input.legacyPath || !/^[a-z0-9:-]{1,120}$/.test(input.receiptScope)) {
+      throw new Error('DOCUMENT_VERSION_BACKFILL_SOURCE_INVALID')
+    }
+    const legacyRoot = await this.realRoot(process.env.DOCUMENT_VERSION_LEGACY_UPLOAD_ROOT || '', 'DOCUMENT_VERSION_LEGACY_UPLOAD_ROOT_REQUIRED')
+    const stagingRoot = await this.realRoot(this.stagingRoot, 'DOCUMENT_VERSION_SOURCE_STAGING_ROOT_REQUIRED')
+    const source = await this.resolveIncomingFile(legacyRoot, input.legacyPath)
+    const stagingRef = `staging/${input.receiptScope}/${randomUUID()}`
+    const target = await this.resolveInside(stagingRoot, stagingRef.slice('staging/'.length))
+    await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 })
+    const temporary = `${target}.tmp-${randomUUID()}`
+    let sourceHandle: any
+    let targetHandle: any
+    try {
+      sourceHandle = await fs.open(source, 'r')
+      targetHandle = await fs.open(temporary, 'wx', 0o600)
+      const digest = createHash('sha256')
+      const buffer = Buffer.allocUnsafe(64 * 1024)
+      let offset = 0
+      let sizeBytes = 0
+      for (;;) {
+        const { bytesRead } = await sourceHandle.read(buffer, 0, buffer.length, offset)
+        if (bytesRead === 0) break
+        sizeBytes += bytesRead
+        if (sizeBytes > this.maxBytes) throw new Error('DOCUMENT_VERSION_SOURCE_TOO_LARGE')
+        digest.update(buffer.subarray(0, bytesRead))
+        let written = 0
+        while (written < bytesRead) {
+          const result = await targetHandle.write(buffer, written, bytesRead - written, null)
+          written += result.bytesWritten
+        }
+        offset += bytesRead
+      }
+      await targetHandle.sync()
+      await targetHandle.close(); targetHandle = undefined
+      await sourceHandle.close(); sourceHandle = undefined
+      await fs.rename(temporary, target)
+      return { storageObjectRef: stagingRef, sha256: digest.digest('hex'), sizeBytes }
+    } catch (error) {
+      await targetHandle?.close().catch(() => undefined)
+      await sourceHandle?.close().catch(() => undefined)
+      await fs.unlink(temporary).catch(() => undefined)
+      throw error
+    }
+  }
+
   async stageImmutable(input: { storageObjectRef: string; sha256: string; sizeBytes: number; bytes?: Buffer }) {
     if (!HASH.test(input.sha256) || !Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 0 || input.sizeBytes > this.maxBytes) {
       throw new Error('DOCUMENT_VERSION_SOURCE_INVALID_METADATA')

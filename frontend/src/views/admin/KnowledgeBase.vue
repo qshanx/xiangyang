@@ -278,6 +278,16 @@
                 </template>
               </el-table-column>
               <el-table-column prop="totalChunks" label="片段" width="55" align="center" />
+              <el-table-column label="后台任务" width="120" align="center">
+                <template #default="{row}">
+                  <el-tooltip v-if="processingByDocument[row.id]" :content="processingDetail(processingByDocument[row.id])" placement="top">
+                    <el-tag :type="processingTagType(processingByDocument[row.id])" size="small" effect="plain">
+                      {{ processingLabel(processingByDocument[row.id]) }}
+                    </el-tag>
+                  </el-tooltip>
+                  <span v-else class="no-val">-</span>
+                </template>
+              </el-table-column>
               <el-table-column label="操作" width="210" align="center">
                 <template #default="{row}">
                   <el-button type="primary" link size="small" @click="previewFile(row)">预览</el-button>
@@ -496,6 +506,8 @@ const readerLoading = ref(false)
 const rawText = ref('')
 const previewBlocks = ref<any[]>([])
 const reparsingDocId = ref<number | null>(null)
+const processingByDocument = ref<Record<number, any>>({})
+let processingPollTimer: ReturnType<typeof setTimeout> | undefined
 const detail = ref<any>(null)
 const list = ref<any[]>([])
 const loading = ref(false)
@@ -697,11 +709,52 @@ async function openDetail(id: number) {
     selectedOutlineDocId.value = preferredOutlineDocument(data.documents || [])?.id || null
     const defaultInst = data.instructions?.find((i: any) => i.isDefault) || data.instructions?.[0]
     selectedPromptId.value = defaultInst?.id || null
+    await refreshProcessing(data.documents || [])
   } catch (e: any) {
     detail.value = null; view.value = 'list'
     ElMessage.error(e?.response?.data?.message || '加载失败')
   }
   loading.value = false
+}
+
+function processingLabel(job: any) {
+  const labels: Record<string, string> = {
+    queued: '等待处理', recognizing: '识别中', validating: '结构校验中', quality_review: '模型复核中', embedding: '向量化中', retrieval_validation: '检索验收中',
+    published: '已发布', deduplicated: '已复用', failed: '失败',
+  }
+  return labels[job?.stage] || job?.status || '处理中'
+}
+
+function processingDetail(job: any) {
+  if (job?.failureCode) return `失败原因：${job.failureCode}`
+  const result = job?.result || {}
+  const parts = [
+    result.versionRef ? `版本：${result.versionRef}` : '',
+    Number.isInteger(result.totalChunks) ? `切片：${result.totalChunks}` : '',
+    Number.isInteger(result.totalEmbeddings) ? `向量：${result.totalEmbeddings}` : '',
+    result.retrievalValidation ? `检索：${result.retrievalValidation}` : '',
+  ].filter(Boolean)
+  return parts.join(' ｜ ') || processingLabel(job)
+}
+
+function processingTagType(job: any) {
+  if (job?.status === 'failed') return 'danger'
+  if (job?.status === 'completed' || job?.status === 'deduplicated') return 'success'
+  return 'warning'
+}
+
+async function refreshProcessing(documents = detail.value?.documents || []) {
+  const entries = await Promise.all(documents.map(async (document: any) => {
+    try {
+      const response: any = await request.get(`/knowledge-admin/documents/${document.id}/processing`)
+      return [document.id, response?.data || response] as const
+    } catch { return [document.id, null] as const }
+  }))
+  processingByDocument.value = Object.fromEntries(entries.filter(([, job]) => job !== null))
+  if (entries.some(([, job]) => job?.status === 'pending' || job?.status === 'processing')) {
+    if (processingPollTimer) clearTimeout(processingPollTimer)
+    processingPollTimer = setTimeout(() => { void refreshProcessing() }, 5_000)
+  }
 }
 
 async function openOutlinePage(document: any, pageNumber: number) {
@@ -741,6 +794,7 @@ watch([activeTab, selectedOutlineDocument], ([tab, document]) => {
 
 onBeforeUnmount(() => {
   if (readerBlobUrl.value) URL.revokeObjectURL(readerBlobUrl.value)
+  if (processingPollTimer) clearTimeout(processingPollTimer)
 })
 
 function openCreate() { loadOptions(); isEdit.value = false; editingId.value = 0; form.name = ''; form.description = ''; form.subjectId = null; form.gradeId = null; form.textbookId = null; form.isActive = 1; dialogVisible.value = true }
@@ -852,9 +906,11 @@ async function reparseDoc(row: any) {
       { type: 'warning', confirmButtonText: '开始解析', cancelButtonText: '取消' },
     )
     reparsingDocId.value = row.id
-    const result: any = await request.post(`/knowledge-admin/documents/${row.id}/reparse`)
-    ElMessage.success(result?.message || '重新解析完成')
-    await openDetail(detail.value?.id)
+    const response: any = await request.post(`/knowledge-admin/documents/${row.id}/reparse`)
+    const result = response?.data || response
+    processingByDocument.value = { ...processingByDocument.value, [row.id]: result }
+    ElMessage.success(result?.status === 'deduplicated' ? '已复用相同来源的已完成任务' : '已进入后台处理队列')
+    void refreshProcessing()
     activeTab.value = 'docs'
   } catch (e: any) {
     if (e !== 'cancel' && e !== 'close') {

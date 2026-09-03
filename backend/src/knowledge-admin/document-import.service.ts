@@ -13,6 +13,8 @@ import {
   RootCompatibilityProjection,
   WriteArtifactsInput,
 } from './document-versioning.service'
+import { EmbeddingService } from '../rag/embedding.service'
+import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
 
 export type DocumentImportStrategy = 'standard' | 'automatic' | 'ocr'
 
@@ -30,7 +32,7 @@ export type DocumentImportResult = {
   textLength?: number
 }
 
-type VersionedCandidateCompileResult =
+export type VersionedCandidateCompileResult =
   | { status: 'ready'; versionRef: string }
   | { status: 'candidate_failed'; failureCode: string }
 
@@ -38,6 +40,7 @@ type VersionedCandidateCompileInput = {
   documentId: number
   stagingObjectRef: string
   receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean }
+  onStage?: (stage: 'validating' | 'quality_review' | 'embedding' | 'retrieval_validation') => Promise<void>
 }
 
 /**
@@ -58,6 +61,8 @@ export class DocumentImportService {
     private readonly ocr: OcrService,
     @Optional() private readonly versioning?: DocumentVersioningService,
     @Optional() @Inject(DOCUMENT_VERSION_ARTIFACT_COMPILER) private readonly artifactCompiler?: DocumentVersionArtifactCompiler,
+    @Optional() private readonly embedder?: EmbeddingService,
+    @Optional() private readonly qualityReview?: DocumentVersionQualityReviewService,
   ) {}
 
   runInBackground(documentId: number, strategy: DocumentImportStrategy = 'standard') {
@@ -75,6 +80,15 @@ export class DocumentImportService {
     })
     this.running.set(documentId, task)
     return task
+  }
+
+  /** Rebuild one pre-existing root through the version-private pipeline.
+   * Caller selection is deliberately outside this service; this method never
+   * accepts a filesystem path or an arbitrary source hash. */
+  async rebuildExistingVersion(documentId: number, onStage?: VersionedCandidateCompileInput['onStage']): Promise<VersionedCandidateCompileResult> {
+    if (!this.versioning) throw new ConflictException('版本化 backfill capability 未装配')
+    const staged = await this.versioning.stageBackfillSource(documentId)
+    return this.compileVersionedCandidate({ documentId, stagingObjectRef: staged.storageObjectRef, onStage })
   }
 
   private async execute(documentId: number, strategy: DocumentImportStrategy): Promise<DocumentImportResult> {
@@ -194,14 +208,19 @@ export class DocumentImportService {
     }
     const compiled = await this.artifactCompiler.compile({ documentId: input.documentId, documentKind, source })
     if (!compiled.ok) return { status: 'candidate_failed', failureCode: compiled.failureCode }
+    await input.onStage?.('validating')
 
-    const policyFingerprint = this.versionedPolicyFingerprint(documentKind)
+    const retrieval = this.versionedRetrievalTarget()
+    const policyFingerprint = retrieval.mode === 'vector'
+      ? this.versionedPolicyFingerprint(documentKind, retrieval.mode, retrieval.model, retrieval.dimension)
+      : this.versionedPolicyFingerprint(documentKind, retrieval.mode)
     const beginInput = {
       documentId: input.documentId,
       createdById: document.uploadedById,
       idempotencyKey: `document-version-import:v1:${input.documentId}:${source.sha256}:${policyFingerprint}`,
       documentKind,
-      retrievalMode: 'lexical' as const,
+      retrievalMode: retrieval.mode,
+      ...(retrieval.mode === 'vector' ? { retrievalModelAlias: retrieval.model, retrievalDimension: retrieval.dimension } : {}),
       parserVersion: this.parserVersion(compiled.candidate),
       displayTitleSnapshot: document.fileName,
       policyFingerprint,
@@ -230,6 +249,26 @@ export class DocumentImportService {
     )
     if (input.receipt) writeInput.receiptGuard = { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 1, leaseToken: attempt.attemptToken }
     const written = await this.versioning.writeArtifacts(writeInput)
+    if (retrieval.mode === 'vector') {
+      try {
+        await input.onStage?.('quality_review')
+        await this.completeVersionedVectorGate({
+          versionRef: attempt.versionRef,
+          attemptToken: attempt.attemptToken,
+          chunks: writeInput.chunks,
+          modelAlias: retrieval.model,
+          dimension: retrieval.dimension,
+          onStage: input.onStage,
+        })
+      } catch (error: any) {
+        const failureCode = this.versionedFailureCode(error)
+        const receiptGuard = input.receipt
+          ? { commandRef: input.receipt.commandRef, expectedReceiptStateVersion: input.receipt.expectedStateVersion + 2, leaseToken: attempt.attemptToken }
+          : undefined
+        await this.versioning.markFailed(attempt.versionRef, attempt.attemptToken, written.stateVersion, failureCode, receiptGuard).catch(() => undefined)
+        return { status: 'candidate_failed', failureCode }
+      }
+    }
     const promoteInput: any = {
       versionRef: attempt.versionRef,
       attemptToken: attempt.attemptToken,
@@ -241,10 +280,100 @@ export class DocumentImportService {
     return { status: promoted.status, versionRef: promoted.versionRef }
   }
 
-  private versionedPolicyFingerprint(documentKind: 'textbook' | 'generic'): string {
+  private versionedRetrievalTarget(): { mode: 'lexical' } | { mode: 'vector'; model: string; dimension: number } {
+    if (!this.embedder || this.embedder.isLexicalMode()) return { mode: 'lexical' }
+    const target = this.embedder.getTarget()
+    if (!target.model || !Number.isInteger(target.dimension) || target.dimension < 1) throw new ConflictException('版本化向量模型配置不合法')
+    return { mode: 'vector', model: target.model, dimension: target.dimension }
+  }
+
+  private versionedPolicyFingerprint(documentKind: 'textbook' | 'generic', mode: 'lexical' | 'vector', model?: string, dimension?: number): string {
     return createHash('sha256')
-      .update(`document-version-import/v1|${documentKind}|lexical`)
+      .update(`document-version-import/v2|${documentKind}|${mode}|${model || ''}|${dimension || ''}|textbook-semantic-quality/v1`)
       .digest('hex')
+  }
+
+  private async completeVersionedVectorGate(input: { versionRef: string; attemptToken: string; chunks: Array<{ chunkIndex: number; contentHash: string; content: string }>; modelAlias: string; dimension: number; onStage?: VersionedCandidateCompileInput['onStage'] }) {
+    if (!this.embedder || !this.qualityReview || !this.versioning) throw new ConflictException('版本化质量或向量 capability 未装配')
+    const review = await this.qualityReview.review(input.versionRef)
+    if (review.status !== 'approved') throw new ConflictException(review.failureCode || 'QUALITY_REVIEW_REJECTED')
+    const inputContentHash = createHash('sha256').update(JSON.stringify(input.chunks.slice().sort((left, right) => left.chunkIndex - right.chunkIndex).map(chunk => ({ chunkIndex: chunk.chunkIndex, contentHash: chunk.contentHash })))).digest('hex')
+    const attempt = await this.versioning.beginRetrieval({
+      versionRef: input.versionRef,
+      idempotencyKey: `document-version-embedding:v1:${input.versionRef}:${input.modelAlias}:${input.dimension}:${inputContentHash}`,
+      modelAlias: input.modelAlias,
+      dimension: input.dimension,
+      inputContentHash,
+    })
+    if (attempt.status !== 'building' || !attempt.attemptToken) {
+      if (attempt.status !== 'ready') throw new ConflictException('VECTOR_GENERATION_NOT_READY')
+      return
+    }
+    await input.onStage?.('embedding')
+    const vectors = await this.embedder.embedTexts(input.chunks.map(chunk => chunk.content), 'document')
+    if (vectors.length !== input.chunks.length || vectors.some(vector => vector.length !== input.dimension)) throw new ConflictException('VECTOR_INTEGRITY_MISMATCH')
+    const rows = await this.versioningVectorRows(input.versionRef, input.modelAlias, input.dimension)
+    const chunkIds = new Map(rows.map((row: any) => [row.chunkIndex, row.id]))
+    const vectorRows = input.chunks.map((chunk, index) => {
+      const chunkId = chunkIds.get(chunk.chunkIndex)
+      if (!Number.isInteger(chunkId)) throw new ConflictException('VECTOR_SOURCE_DRIFT')
+      return {
+        chunkId: Number(chunkId),
+        vector: vectors[index],
+        vectorHash: createHash('sha256').update(JSON.stringify(vectors[index])).digest('hex'),
+        inputContentHash: chunk.contentHash,
+        dimension: input.dimension,
+      }
+    })
+    const written = await this.versioning.writeRetrievalVectors({
+      embeddingGenerationRef: attempt.embeddingGenerationRef,
+      attemptToken: attempt.attemptToken,
+      expectedStateVersion: attempt.stateVersion,
+      vectors: vectorRows,
+    })
+    await input.onStage?.('retrieval_validation')
+    await this.assertVersionedRetrieval(input, rows, vectors)
+    await this.versioning.promoteRetrieval({
+      embeddingGenerationRef: attempt.embeddingGenerationRef,
+      attemptToken: attempt.attemptToken,
+      expectedStateVersion: written.stateVersion,
+      expectedPointerStateVersion: null,
+    })
+  }
+
+  private async versioningVectorRows(versionRef: string, modelAlias: string, dimension: number) {
+    const version = await (this.prisma as any).knowledgeDocumentVersion.findUnique({
+      where: { versionRef },
+      select: { id: true, retrievalModelAlias: true, retrievalDimension: true, chunks: { orderBy: { chunkIndex: 'asc' }, select: { id: true, chunkIndex: true, content: true, contentHash: true } } },
+    })
+    if (!version || version.retrievalModelAlias !== modelAlias || version.retrievalDimension !== dimension || version.chunks.length === 0) throw new ConflictException('VECTOR_SOURCE_DRIFT')
+    return version.chunks
+  }
+
+  private async assertVersionedRetrieval(input: { chunks: Array<{ chunkIndex: number; content: string }> }, rows: Array<{ chunkIndex: number; content: string }>, documentVectors?: number[][]) {
+    if (!this.embedder || rows.length !== input.chunks.length) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
+    const anchors = rows.length <= 3 ? rows : [rows[0], rows[Math.floor(rows.length / 2)], rows.at(-1)!]
+    for (const anchor of anchors) {
+      const query = anchor.content.slice(0, 180)
+      if (!query.trim()) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
+      const queryVector = await this.embedder.embedText(query, 'query')
+      const vectors = documentVectors || await this.embedder.embedTexts(rows.map(row => row.content), 'document')
+      let bestIndex = -1
+      let bestScore = Number.NEGATIVE_INFINITY
+      for (let index = 0; index < vectors.length; index++) {
+        const score = this.embedder.cosineSimilarity(queryVector, vectors[index])
+        if (score > bestScore) { bestScore = score; bestIndex = index }
+      }
+      if (bestIndex < 0 || rows[bestIndex].chunkIndex !== anchor.chunkIndex) throw new ConflictException('RETRIEVAL_VALIDATION_FAILED')
+    }
+  }
+
+  private versionedFailureCode(error: unknown): string {
+    const message = error instanceof Error ? error.message : 'VERSIONED_PIPELINE_FAILED'
+    if (/QUALITY_REVIEW/.test(message)) return message.slice(0, 100)
+    if (/VECTOR_/.test(message)) return message.slice(0, 100)
+    if (/RETRIEVAL_/.test(message)) return message.slice(0, 100)
+    return 'VERSIONED_PIPELINE_FAILED'
   }
 
   private parserVersion(candidate: DocumentVersionArtifactCandidate): string | undefined {

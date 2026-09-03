@@ -20,6 +20,9 @@ import { DocumentParserService } from '../document-parser/document-parser.servic
 import { OcrService } from '../ocr/ocr.service'
 import { DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 import { LearningCoreNestModule } from '../learning-core/learning-core.nest-module'
+import { KnowledgeDocumentProcessingService } from './knowledge-document-processing.service'
+import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
+import { DocumentVersionPilotService } from './document-version-pilot.service'
 
 @Module({
   imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule, LearningCoreNestModule],
@@ -27,6 +30,9 @@ import { LearningCoreNestModule } from '../learning-core/learning-core.nest-modu
   providers: [
     KnowledgeAdminService,
     DocumentImportService,
+    KnowledgeDocumentProcessingService,
+    DocumentVersionQualityReviewService,
+    DocumentVersionPilotService,
     DocumentVersionReaderService,
     DocumentVersioningService,
     DocumentVersionWriteCutover,

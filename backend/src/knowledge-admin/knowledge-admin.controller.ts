@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger, Inject, Header } from '@nestjs/common'
+import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger, Inject, Header, HttpCode, Optional } from '@nestjs/common'
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express'
 import { KnowledgeAdminService } from './knowledge-admin.service'
 import { Permission } from '../auth/decorators/permission.decorator'
@@ -11,6 +11,8 @@ import { Response } from 'express'
 import { DocumentVersionReaderService } from './document-version-reader.service'
 import { TUTOR_QUALITY_FEEDBACK, type TutorQualityFeedback } from '../learning-core/public/v1'
 import { requiredLearningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
+import { KnowledgeDocumentProcessingService } from './knowledge-document-processing.service'
+import { DocumentVersionPilotService } from './document-version-pilot.service'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
@@ -44,6 +46,8 @@ export class KnowledgeAdminController {
     private readonly service: KnowledgeAdminService,
     private readonly documentVersionReader: DocumentVersionReaderService,
     @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
+    @Optional() private readonly processing?: KnowledgeDocumentProcessingService,
+    @Optional() private readonly versionedPilot?: DocumentVersionPilotService,
   ) {}
 
   @Get() @Permission('knowledge_base:view')
@@ -64,6 +68,18 @@ export class KnowledgeAdminController {
   @Get('available-for-instruction') @Permission('knowledge_base:view')
   getAvailableForInstruction(@Query('instructionId') instructionId?: string) {
     return this.service.getAvailableForInstruction(instructionId ? Number(instructionId) : undefined)
+  }
+
+  @Get('versioned-pilot/dry-run') @Permission('knowledge_base:edit')
+  getVersionedPilotDryRun() {
+    if (!this.versionedPilot) throw new HttpException({ code: 'dependency_unavailable', message: '版本化试运行暂不可用' }, 503)
+    return this.versionedPilot.dryRun()
+  }
+
+  @Post('versioned-pilot/execute') @HttpCode(202) @Permission('knowledge_base:edit')
+  executeVersionedPilot(@Req() req: any) {
+    if (!this.versionedPilot) throw new HttpException({ code: 'dependency_unavailable', message: '版本化试运行暂不可用' }, 503)
+    return this.versionedPilot.enqueue(req.user.id)
   }
 
   /** Legacy path is retained only as the canonical, privacy-safe review projection. */
@@ -285,13 +301,15 @@ export class KnowledgeAdminController {
   // ─── 单文档操作 ───
 
   @Post('documents/:docId/reparse') @Permission('knowledge_base:edit')
-  reparseDocument(@Param('docId', ParseIntPipe) docId: number) {
-    return this.service.reparseDocument(docId)
+  @HttpCode(202)
+  reparseDocument(@Param('docId', ParseIntPipe) docId: number, @Req() req: any) {
+    return this.enqueueDocumentProcessing({ documentId: docId, requestedById: req.user.id, strategy: 'automatic' })
   }
 
   @Post('documents/:docId/reembed') @Permission('knowledge_base:edit')
-  reembedDocument(@Param('docId', ParseIntPipe) docId: number) {
-    return this.service.reembedDocument(docId)
+  @HttpCode(202)
+  reembedDocument(@Param('docId', ParseIntPipe) docId: number, @Req() req: any) {
+    return this.enqueueDocumentProcessing({ documentId: docId, requestedById: req.user.id, strategy: 'reembed' })
   }
 
   @Post('documents/:docId/reoutline') @Permission('knowledge_base:edit')
@@ -300,8 +318,20 @@ export class KnowledgeAdminController {
   }
 
   @Post('documents/:docId/ocr') @Permission('knowledge_base:edit')
-  async ocrDocument(@Param('docId', ParseIntPipe) docId: number) {
-    return this.service.ocrDocument(docId)
+  @HttpCode(202)
+  ocrDocument(@Param('docId', ParseIntPipe) docId: number, @Req() req: any) {
+    return this.enqueueDocumentProcessing({ documentId: docId, requestedById: req.user.id, strategy: 'ocr' })
+  }
+
+  @Get('documents/:docId/processing') @Permission('knowledge_base:view')
+  processingStatus(@Param('docId', ParseIntPipe) docId: number) {
+    if (!this.processing) throw new HttpException('教材后台处理 capability 未装配', 503)
+    return this.processing.latest(docId)
+  }
+
+  private enqueueDocumentProcessing(input: { documentId: number; requestedById: number; strategy: 'automatic' | 'ocr' | 'reembed' }) {
+    if (!this.processing) throw new HttpException('教材后台处理 capability 未装配', 503)
+    return this.processing.enqueue(input)
   }
 
   @Post('documents/:docId/replace')

@@ -47,6 +47,7 @@ model User {
   createdDocumentVersions KnowledgeDocumentVersion[]
   createdDocumentVersionSourceReservations DocumentVersionSourceReservation[]
   documentVersionWriteReceipts DocumentVersionWriteReceipt[]
+  processingJobs KnowledgeDocumentProcessingJob[]
   createdCourseContentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingCreator")
   retiredCourseContentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingRetirer")
   courseContentScopeBindingIdempotencies CourseContentScopeBindingIdempotency[]
@@ -635,10 +636,45 @@ model KnowledgeDocument {
   currentReadyVersion KnowledgeDocumentVersion? @relation("KnowledgeDocumentCurrentReadyVersion", fields: [currentReadyVersionDocumentId, currentReadyVersionId], references: [documentId, id], onDelete: Restrict)
   sourceReservation DocumentVersionSourceReservation?
   documentVersionWriteReceipts DocumentVersionWriteReceipt[]
+  processingJobs KnowledgeDocumentProcessingJob[]
 
   @@index([knowledgeBaseId])
   @@index([fileHash])
   @@map("knowledge_documents")
+}
+
+/// Durable control-plane receipt for textbook ingestion. The administrator
+/// creates a request; a leased worker performs OCR, validation and embeddings.
+/// It deliberately stores no textbook text, OCR output or vectors.
+model KnowledgeDocumentProcessingJob {
+  id              Int      @id @default(autoincrement())
+  jobRef          String   @unique @map("job_ref") @db.VarChar(120)
+  requestKey      String   @unique @map("request_key") @db.Char(64)
+  documentId      Int      @map("document_id")
+  requestedById   Int      @map("requested_by_id")
+  strategy        String   @db.VarChar(20) // automatic | ocr | reembed
+  sourceHash      String   @map("source_hash") @db.Char(64)
+  /// Set only on the source-owning job. Duplicate source receipts leave this
+  /// null, so this unique key prevents concurrent duplicate OCR/model work.
+  sourceRunKey    String?  @unique @map("source_run_key") @db.Char(64)
+  status          String   @default("pending") @db.VarChar(20) // pending | processing | completed | deduplicated | failed
+  stage           String   @default("queued") @db.VarChar(30) // queued | recognizing | validating | embedding | published | deduplicated
+  attempts        Int      @default(0)
+  leaseOwner      String?  @map("lease_owner") @db.VarChar(120)
+  leaseExpiresAt  DateTime? @map("lease_expires_at")
+  nextAttemptAt   DateTime @default(now()) @map("next_attempt_at")
+  failureCode     String?  @map("failure_code") @db.VarChar(80)
+  result          Json?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  completedAt     DateTime? @map("completed_at")
+
+  document        KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  requester       User      @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@index([documentId, createdAt])
+  @@index([status, nextAttemptAt, id])
+  @@map("knowledge_document_processing_jobs")
 }
 
 /// Online write ownership for the B2 creation entrypoints. A hash reservation
@@ -737,6 +773,7 @@ model KnowledgeDocumentVersion {
   embeddingGenerations DocumentEmbeddingGeneration[]
   vectors      DocumentEmbeddingVector[] @relation("DocumentVersionVectors")
   retrievalPointer DocumentVersionRetrievalPointer? @relation("DocumentVersionRetrievalPointer")
+  qualityReview DocumentVersionQualityReview?
   auditItems   DocumentVersionBackfillAuditItem[]
   contentScopeBindings CourseContentScopeBinding[]
 
@@ -997,6 +1034,26 @@ model DocumentVersionRetrievalPointer {
   embeddingGeneration DocumentEmbeddingGeneration @relation("DocumentEmbeddingGenerationRetrievalPointers", fields: [documentVersionId, embeddingGenerationId], references: [documentVersionId, id], onDelete: Restrict)
 
   @@map("document_version_retrieval_pointers")
+}
+
+/// Immutable outcome of the AI Gateway semantic-quality gate for one
+/// candidate generation. The sampled textbook text stays in the version
+/// artifacts; this record keeps only stable references and the judgement.
+model DocumentVersionQualityReview {
+  id                Int      @id @default(autoincrement())
+  documentVersionId Int      @unique @map("document_version_id")
+  modelAlias        String   @map("model_alias") @db.VarChar(100)
+  policyVersion     String   @map("policy_version") @db.VarChar(80)
+  status            String   @db.VarChar(20) // approved | rejected
+  sampleRefs        Json     @map("sample_refs")
+  result            Json
+  failureCode       String?  @map("failure_code") @db.VarChar(100)
+  reviewedAt        DateTime @default(now()) @map("reviewed_at")
+
+  documentVersion KnowledgeDocumentVersion @relation(fields: [documentVersionId], references: [id], onDelete: Restrict)
+
+  @@index([status, reviewedAt])
+  @@map("document_version_quality_reviews")
 }
 
 model DocumentVersionBackfillAuditRun {
