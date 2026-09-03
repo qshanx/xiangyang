@@ -5,6 +5,11 @@ type ContentAccessStore = {
   userRole: { findMany(args: unknown): Promise<any[]> }
   knowledgeBase: { findMany(args: unknown): Promise<Array<{ id: number }>> }
   knowledgeBasePermission: { findMany(args: unknown): Promise<Array<{ knowledgeBaseId: number }>> }
+  // Retain the legacy fixture surface while student access no longer reads these relations.
+  projectStudent?: { findMany(args: unknown): Promise<unknown[]> }
+  classStudent?: { findMany(args: unknown): Promise<unknown[]> }
+  projectClass?: { findMany(args: unknown): Promise<unknown[]> }
+  projectKnowledgeBase?: { findMany(args: unknown): Promise<unknown[]> }
 }
 
 const administrativeRoles = new Set(['admin_super', 'admin_authorized', 'admin_regular'])
