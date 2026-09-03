@@ -11,6 +11,7 @@ import { BlockifyService } from '../blockify/blockify.service'
 import { EmbeddingService } from '../rag/embedding.service'
 import { OutlineService } from '../outline/outline.service'
 import { DocumentImportService } from './document-import.service'
+import { KnowledgeDocumentProcessingService } from './knowledge-document-processing.service'
 import { buildFeedbackEvidenceBundle } from './benchmark-feedback-evidence'
 import { AcceptedWriteCommand, DocumentVersionWriteCutover } from './document-version-write-cutover.service'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
@@ -168,6 +169,7 @@ export class KnowledgeAdminService {
     private readonly documentImport: DocumentImportService,
     @Optional() private readonly documentVersionWriteCutover?: DocumentVersionWriteCutover,
     @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly documentVersionSourceStorage?: DocumentVersionSourceStorage,
+    @Optional() private readonly documentProcessing?: KnowledgeDocumentProcessingService,
   ) {}
 
   async getBenchmarkFeedback(page = 1, pageSize = 20, reviewStatus = 'PENDING') {
@@ -818,12 +820,12 @@ export class KnowledgeAdminService {
       docs.push(doc)
     }
 
-    // 上传后进入统一导入流程；状态保存在文档记录，可由重试接口恢复。
-    for (const doc of docs) {
-      this.documentImport.runInBackground(doc.id)
-    }
+    // HTTP 只保存原始文件并落任务；重解析、OCR、校验和向量化由可恢复 worker 执行。
+    const jobs = await Promise.all(docs.map(doc => this.enqueueDocumentProcessing({
+      documentId: doc.id, requestedById: userId, strategy: 'automatic',
+    })))
 
-    const result: any = { total: docs.length, docs }
+    const result: any = { total: docs.length, docs, jobs, message: `已受理 ${docs.length} 个文件，正在后台解析、校验并生成向量` }
     if (duplicates.length > 0) {
       result.duplicates = duplicates
       result.message = `成功上传 ${docs.length} 个文件，${duplicates.length} 个重复文件已跳过：${duplicates.join('、')}`
@@ -1076,12 +1078,11 @@ export class KnowledgeAdminService {
     // Clean up ZIP file
     try { fs.unlinkSync(file.path) } catch {}
 
-    // ZIP 内每个文档也走同一导入入口，避免与普通上传产生不同状态语义。
-    for (const doc of docs) {
-      this.documentImport.runInBackground(doc.id)
-    }
+    const jobs = await Promise.all(docs.map(doc => this.enqueueDocumentProcessing({
+      documentId: doc.id, requestedById: userId, strategy: 'automatic',
+    })))
 
-    return { total: docs.length, docs }
+    return { total: docs.length, docs, jobs, message: `已受理 ${docs.length} 个文件，正在后台解析、校验并生成向量` }
   }
 
   async deleteDocument(docId: number) {
@@ -1450,47 +1451,32 @@ export class KnowledgeAdminService {
       },
     })
 
-    // 预览确认采用自动策略：先标准解析，只有 PDF 结果不足时才尝试 OCR。
-    const importResult = await this.documentImport.run(doc.id, 'automatic')
-    const updated = {
-      chunkStatus: importResult.chunkStatus,
-      totalChunks: importResult.totalChunks,
-      qualityStatus: importResult.qualityStatus,
-    }
-
-    // ═══ 推送逻辑 V2：解析成功后自动生成 embedding ═══
-    // 使文件对学生端立即可用，无需等待首次提问才生成
-    let embedStatus = 0  // 0=未执行 1=完成 2=失败
-    let embedCreated = 0
-    const canEmbed = (updated?.totalChunks || 0) > 0 && updated?.qualityStatus !== 3
-    if (canEmbed) {
-      try {
-        const embedResult = await this.embedder.embedKnowledgeBase(kbId)
-        embedCreated = embedResult.created
-        embedStatus = 1
-        this.logger.log(`[ConfirmUpload] Auto-embedding done: ${embedResult.created} new embeddings for doc ${doc.id}`)
-      } catch (embedErr: any) {
-        embedStatus = 2
-        this.logger.warn(`[ConfirmUpload] Auto-embedding failed: ${embedErr.message}`)
-      }
-    }
+    const job = await this.enqueueDocumentProcessing({
+      documentId: doc.id,
+      requestedById: actorId || doc.uploadedById,
+      strategy: 'automatic',
+    })
 
     // 清理临时资源
     try { fs.unlinkSync(stored.filePath) } catch {}
     this.previewTokens.delete(previewToken)
-    this.logger.log(`[ConfirmUpload] doc ${doc.id}: ${realName} (chunks: ${updated?.totalChunks || "?"})`)
+    this.logger.log(`[ConfirmUpload] queued doc ${doc.id}: ${realName} (${job.jobRef})`)
 
     return {
-      message: "文档已保存并解析完成" + (embedStatus === 1 ? "，向量已就绪，学生端立即可用" : embedStatus === 2 ? "，向量生成失败（首次提问会自动生成）" : ""),
+      message: '文档已保存，正在后台解析、校验并生成向量',
       documentId: doc.id,
       fileName: realName,
-      totalChunks: updated?.totalChunks || 0,
+      totalChunks: 0,
       totalBlocks: 0,
-      chunkStatus: updated?.chunkStatus,
-      qualityStatus: updated?.qualityStatus,
-      embedStatus,
-      embedCreated,
+      chunkStatus: 0,
+      qualityStatus: 0,
+      job,
     }
+  }
+
+  private async enqueueDocumentProcessing(input: { documentId: number; requestedById: number; strategy: 'automatic' | 'ocr' | 'reembed' }) {
+    if (!this.documentProcessing) throw new ConflictException('教材后台处理 capability 未装配')
+    return this.documentProcessing.enqueue(input)
   }
 
   /** 重新解析单个文档 */

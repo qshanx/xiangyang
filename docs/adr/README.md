@@ -18,3 +18,4 @@
 | [0014](./0014-learning-asset-owns-private-chat-attachment-lifecycle.md) | accepted | LearningAsset 拥有私有聊天附件、单 usage 撤权与 intent-only cleanup；#49B 才接入会话 UoW |
 | [0015](./0015-wrong-question-lifecycle-owner.md) | accepted | WrongQuestion 生命周期由单一聚合 owner 管理 |
 | [0016](./0016-audited-legacy-textbook-backfill-uses-document-versioning.md) | accepted | 旧教材经审计快照进入 DocumentVersioning，课程只绑定 ready stable refs |
+| [0017](./0017-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由数据库租约任务承接；原子版本发布留待 DocumentVersioning B2 |

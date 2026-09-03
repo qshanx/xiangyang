@@ -21,6 +21,8 @@ export interface DocumentVersionSourceStorage {
    * outside the configured incoming root.
    */
   acceptStaging?(input: { incomingPath: string; receiptScope: string }): Promise<{ storageObjectRef: string; sha256: string; sizeBytes: number }>
+  /** Copy an already-registered legacy source into staging without deleting it. */
+  acceptBackfillSource?(input: { legacyPath: string; receiptScope: string }): Promise<{ storageObjectRef: string; sha256: string; sizeBytes: number }>
   inspectStaging(input: { storageObjectRef: string; sha256: string; sizeBytes: number }): Promise<{ trustedPath: string; expectedStorageObjectRef: string; sha256: string; sizeBytes: number }>
   authorizeStagingCleanup(storageObjectRef: string): Promise<DocumentVersionStagingCleanupAuthorization>
   cleanupStaging(input: { storageObjectRef: string; authorization: DocumentVersionStagingCleanupAuthorization }): Promise<void>

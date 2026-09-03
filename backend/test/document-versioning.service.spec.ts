@@ -89,7 +89,7 @@ test('begin compensates a newly staged unbound source when the version create fa
     stageImmutable: async () => ({ storageObjectRef: 'immutable/math.pdf', sha256: 'a'.repeat(64), sizeBytes: 12 }),
     inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }),
     cleanupUnbound: async ({ storageObjectRef }: any) => { cleaned.push(storageObjectRef) },
-  })
+  } as any)
   await assert.rejects(service.begin({
     documentId: 9, createdById: 7, idempotencyKey: 'create-failure', documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: 'c'.repeat(64),
     source: { storageObjectRef: 'staging/math.pdf', sha256: 'a'.repeat(64), sizeBytes: 12, mediaType: 'application/pdf', fileName: 'math.pdf' },
@@ -112,7 +112,7 @@ test('a same-key begin loser cleans only its different staged object after the w
     stageImmutable: async () => ({ storageObjectRef: 'immutable/loser', sha256: 'a'.repeat(64), sizeBytes: 12 }),
     inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }),
     cleanupUnbound: async ({ storageObjectRef }: any) => { cleaned.push(storageObjectRef) },
-  })
+  } as any)
   const result = await service.begin({
     documentId: 9, createdById: 7, idempotencyKey: 'race-key', documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: 'c'.repeat(64),
     source: { storageObjectRef: 'staging/math.pdf', sha256: 'a'.repeat(64), sizeBytes: 12, mediaType: 'application/pdf', fileName: 'math.pdf' },
@@ -130,7 +130,7 @@ test('a different-fingerprint begin loser cleans its different staged object bef
   }
   const service = new DocumentVersioningService({ $transaction: async (callback: any) => callback(tx) } as any, {
     stageImmutable: async () => ({ storageObjectRef: 'immutable/loser', sha256: 'a'.repeat(64), sizeBytes: 12 }), inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async ({ storageObjectRef }: any) => { cleaned.push(storageObjectRef) },
-  })
+  } as any)
   await assert.rejects(service.begin({ documentId: 9, createdById: 7, idempotencyKey: 'race-conflict', documentKind: 'generic', retrievalMode: 'lexical', policyFingerprint: 'c'.repeat(64), source: { storageObjectRef: 'staging/math.pdf', sha256: 'a'.repeat(64), sizeBytes: 12, mediaType: 'application/pdf', fileName: 'math.pdf' } }), ConflictException)
   assert.deepEqual(cleaned, ['immutable/loser'])
 })
@@ -210,7 +210,7 @@ test('non-ready cleanup audits first, deletes the blob, then removes version-pri
     documentVersionSource: { deleteMany: async () => { calls.push('source') } },
   }
   const prisma: any = { ...tx, $transaction: async (callback: any) => callback(tx), documentVersionCleanupAudit: { update: async () => { calls.push('audit:storage-deleted') } } }
-  const service = new DocumentVersioningService(prisma, { stageImmutable: async (source: any) => source, inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async () => { calls.push('blob') } })
+  const service = new DocumentVersioningService(prisma, { stageImmutable: async (source: any) => source, inspectStaging: async () => { throw new Error('unused') }, authorizeCleanup: async (storageObjectRef: string) => ({ storageObjectRef, authorizationRef: 'test' }), cleanupUnbound: async () => { calls.push('blob') } } as any)
   await service.cleanupNonReady('document-version:9:2', 7, 'retention elapsed', new Date(1))
   assert.deepEqual(calls, ['blob', 'audit:storage-deleted', 'pointer', 'vectors', 'generations', 'sections', 'outlines', 'chunks', 'blocks', 'contents', 'source', 'version', 'audit:completed'])
 })
@@ -262,7 +262,7 @@ test('cleanup claims a building version before blob deletion so a live worker ca
       assert.equal(version.status, 'failed')
       await assert.rejects(service.promoteDocument({ versionRef: version.versionRef, attemptToken: oldToken, expectedStateVersion: 4 }), ConflictException)
     },
-  })
+  } as any)
   await service.cleanupNonReady(version.versionRef, 7, 'retention elapsed', new Date(1))
   assert.equal(version.failureCode, 'cleanup_pending')
   assert.equal(version.stateVersion, 5)
@@ -369,10 +369,10 @@ test('failed CAS beats a late promote and leaves the current pointer unchanged',
   assert.equal(root.currentReadyVersionId, 17)
 })
 
-test('retrieval promotion appends a complete vector generation and leaves the former ready generation intact', async () => {
+test('a building candidate can complete a vector generation before document publication', async () => {
   const contentHash = 'a'.repeat(64)
   const inputHash = createHash('sha256').update(JSON.stringify([{ chunkIndex: 0, contentHash }])).digest('hex')
-  const version = { id: 12, versionRef: 'document-version:9:4', status: 'ready', retrievalMode: 'vector', retrievalModelAlias: 'embed-a', retrievalDimension: 2 }
+  const version = { id: 12, versionRef: 'document-version:9:4', status: 'building', retrievalMode: 'vector', retrievalModelAlias: 'embed-a', retrievalDimension: 2 }
   const chunks = [{ id: 22, chunkIndex: 0, contentHash }]
   const generations: any[] = []
   const vectors: any[] = []

@@ -68,16 +68,15 @@ test('standard document import does not trigger OCR and concurrent requests shar
   assert.equal(result.ocrAttempted, false)
 })
 
-test('Knowledge Administration enters parser and OCR only through the import lifecycle', () => {
+test('Knowledge Administration records durable processing work instead of starting OCR in the upload request', () => {
   const source = readFileSync(join(process.cwd(), 'src/knowledge-admin/knowledge-admin.service.ts'), 'utf8')
   const importSource = readFileSync(join(process.cwd(), 'src/knowledge-admin/document-import.service.ts'), 'utf8')
 
-  assert.match(source, /documentImport\.runInBackground\(/)
-  assert.match(source, /documentImport\.run\(doc\.id, 'automatic'\)/)
-  assert.match(source, /documentImport\.run\(docId, 'ocr'\)/)
+  assert.match(source, /enqueueDocumentProcessing\(/)
+  assert.doesNotMatch(source, /documentImport\.runInBackground\(/)
   assert.doesNotMatch(source, /this\.parser\.parseDocument\(/)
   assert.doesNotMatch(source, /this\.ocrService\./)
-  assert.equal((importSource.match(/compileVersionedCandidate\(/g) || []).length, 1)
+  assert.match(importSource, /rebuildExistingVersion\([\s\S]*stageBackfillSource\(documentId\)/)
 })
 
 function sha(value: string) {
