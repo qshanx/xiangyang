@@ -1,6 +1,11 @@
 <template>
 <PageHeader title="练习中心" description="同步练习、专项突破与智能训练" />
-  <div class="practice-grid">
+  <section v-if="loading" class="page-state" aria-busy="true">练习数据加载中…</section>
+  <section v-else-if="loadFailed" class="page-state page-state-failed" role="alert">
+    <p>练习数据暂时无法加载，请稍后重试。</p>
+    <button type="button" class="retry-button" @click="loadData">重新加载</button>
+  </section>
+  <div v-else class="practice-grid">
     <!-- ═══ 左侧主区域 ═══ -->
     <div class="practice-main">
       <!-- 今日练习概览 -->
@@ -18,7 +23,7 @@
           <div class="to-stat">
             <span class="to-label">连续学习</span>
             <span class="to-value">{{ todayStats.streakDays }}<small> 天</small></span>
-            <span class="to-rate">最近练习：{{ todayStats.lastPracticeTime || '暂无' }}</span>
+            <span class="to-rate">{{ dashboardLoadFailed ? '连续学习数据暂不可用' : `最近练习：${todayStats.lastPracticeTime || '暂无'}` }}</span>
           </div>
         </div>
         <div class="to-ring">
@@ -34,7 +39,7 @@
       </div>
 
       <!-- ═══ 主入口：智能练习（大卡片） ═══ -->
-      <div class="mode-primary" @click="startMode('smart')">
+      <button type="button" class="mode-primary" @click="startMode('smart')">
         <div class="mp-icon">🤖</div>
         <div class="mp-body">
           <h3>薄弱项智能练习</h3>
@@ -42,26 +47,26 @@
           <span v-if="smartInfo.reason" class="mp-reason">推荐理由：{{ smartInfo.reason }}</span>
         </div>
         <span class="mp-arrow">开始 →</span>
-      </div>
+      </button>
 
       <!-- ═══ 次要入口：两列布局 ═══ -->
       <div class="mode-secondary">
-        <div class="mode-card" @click="startMode('sync')">
+        <button type="button" class="mode-card" @click="startMode('sync')">
           <div class="mc-icon mc-icon-sync">📖</div>
           <div class="mc-body">
             <h4>同步练习</h4>
             <p>紧跟教材进度，巩固课堂所学</p>
           </div>
           <span class="mc-arrow">→</span>
-        </div>
-        <div class="mode-card" @click="startMode('special')">
+        </button>
+        <button type="button" class="mode-card" @click="startMode('special')">
           <div class="mc-icon mc-icon-special">🎯</div>
           <div class="mc-body">
             <h4>专项突破</h4>
             <p>针对薄弱知识点集中训练</p>
           </div>
           <span class="mc-arrow">→</span>
-        </div>
+        </button>
       </div>
 
       <!-- ═══ 累计练习记录 ═══ -->
@@ -105,8 +110,8 @@
           </div>
         </div>
         <div v-else class="sc-body sc-empty">
-          <p class="sc-empty-text">暂无推荐</p>
-          <p class="sc-empty-sub">完成更多练习后，将根据你的薄弱知识点推荐复习内容</p>
+          <p class="sc-empty-text">{{ recommendationLoadFailed ? '推荐暂不可用' : '暂无推荐' }}</p>
+          <p class="sc-empty-sub">{{ recommendationLoadFailed ? '推荐服务暂时没有响应，请稍后重试。' : '完成更多练习后，将根据你的薄弱知识点推荐复习内容' }}</p>
         </div>
       </div>
 
@@ -146,6 +151,9 @@ import request from '@/api/request'
 
 const router = useRouter()
 const loading = ref(true)
+const loadFailed = ref(false)
+const dashboardLoadFailed = ref(false)
+const recommendationLoadFailed = ref(false)
 
 const todayStats = ref({
   completed: 0,
@@ -176,6 +184,9 @@ function rateClass(rate: number): string {
 
 async function loadData() {
   loading.value = true
+  loadFailed.value = false
+  dashboardLoadFailed.value = false
+  recommendationLoadFailed.value = false
   try {
     // 练习统计
     const statsRes: any = await request.get('/student/practice-stats')
@@ -208,7 +219,7 @@ async function loadData() {
       todayStats.value.streakDays = dd.summary?.streakDays || 0
       weakPoints.value = dd.weakPoints || []
     } catch {
-      // dashboard 接口失败不影响练习页面主功能
+      dashboardLoadFailed.value = true
     }
 
     // 今日建议 — 来自后端推荐接口
@@ -226,11 +237,11 @@ async function loadData() {
         smartInfo.value.estimateMinutes = rec.estimateMinutes || 0
       }
     } catch {
-      // 推荐接口失败不影响主功能
+      recommendationLoadFailed.value = true
     }
 
   } catch {
-    // 主接口失败，所有值保持默认 0 / 暂无
+    loadFailed.value = true
   }
   loading.value = false
 }
@@ -249,6 +260,9 @@ onMounted(() => { loadData() })
 .practice-grid { display: flex; gap: 24px; align-items: flex-start; max-width: 1200px; }
 .practice-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .practice-sidebar { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; }
+.page-state { max-width: 1200px; padding: 40px 24px; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-bg-card); color: var(--color-text-secondary); text-align: center; }
+.page-state-failed { color: var(--color-danger); }
+.retry-button { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: var(--radius-button); background: var(--gradient-sun); color: #fff; cursor: pointer; }
 
 /* ═══ 今日概览 ═══ */
 .today-overview { display: flex; justify-content: space-between; align-items: center; background: var(--color-bg-card); border-radius: var(--radius-lg); padding: 20px 24px; box-shadow: var(--shadow-sm); }
@@ -265,7 +279,7 @@ onMounted(() => { loadData() })
 .to-ring { flex-shrink: 0; position: relative; }
 
 /* ═══ 主入口卡片（智能练习） ═══ */
-.mode-primary { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, #E8F5FD, #E8F5FD); border: 2px solid #B3D9F2; border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
+.mode-primary { display: flex; width: 100%; align-items: center; gap: 20px; font: inherit; text-align: left; background: linear-gradient(135deg, #E8F5FD, #E8F5FD); border: 2px solid #B3D9F2; border-radius: var(--radius-lg); padding: 24px; cursor: pointer; transition: all var(--transition-normal); box-shadow: var(--shadow-sm); }
 .mode-primary:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); border-color: #1E9BE0; }
 .mp-icon { width: 64px; height: 64px; border-radius: var(--radius-md); background: var(--color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 32px; flex-shrink: 0; box-shadow: 0 4px 12px rgba(64,158,255,0.3); }
 .mp-body { flex: 1; }
@@ -276,7 +290,7 @@ onMounted(() => { loadData() })
 
 /* ═══ 次要入口 ═══ */
 .mode-secondary { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.mode-card { display: flex; align-items: center; gap: 14px; background: var(--color-bg-card); border-radius: var(--radius-lg); padding: 16px; cursor: pointer; box-shadow: var(--shadow-sm); transition: all var(--transition-normal); }
+.mode-card { display: flex; width: 100%; align-items: center; gap: 14px; font: inherit; text-align: left; background: var(--color-bg-card); border: 0; border-radius: var(--radius-lg); padding: 16px; cursor: pointer; box-shadow: var(--shadow-sm); transition: all var(--transition-normal); }
 .mode-card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); }
 .mc-icon { width: 44px; height: 44px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
 .mc-icon-sync { background: #FFF6E0; }
@@ -327,6 +341,11 @@ onMounted(() => { loadData() })
 .sc-link:hover { background: var(--color-primary-bg); color: var(--color-primary); }
 
 @media (max-width: 900px) {
+  .practice-grid { flex-direction: column; }
+  .practice-sidebar { width: 100%; position: static; }
+  .mode-secondary { grid-template-columns: 1fr; }
+}
+@container (max-width: 900px) {
   .practice-grid { flex-direction: column; }
   .practice-sidebar { width: 100%; position: static; }
   .mode-secondary { grid-template-columns: 1fr; }

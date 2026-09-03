@@ -8,7 +8,8 @@
 }
 
 [data-student-meadow] .content-body {
-  max-width: 1200px;
+  width: 100%;
+  max-width: none;
 }
 
 [data-student-meadow] :is(
