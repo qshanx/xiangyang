@@ -41,6 +41,15 @@ test('student chat prompt preserves teaching contracts and configured instructio
   assert.match(prompt, new RegExp(criticalTeacherRule))
 })
 
+test('ordinary chat never treats a formal exercise as an untracked chat reply', () => {
+  const service = new LlmService({} as any, {} as any, {} as any)
+  const prompt = (service as any).buildSystemPrompt('[S1] 因式分解资料', { subject: '数学' }) as string
+
+  assert.match(prompt, /不得把正式练习题直接发在聊天里/)
+  assert.match(prompt, /进入可保存答题卡/)
+  assert.match(prompt, /不得要求学生“做完后把答案发给我”/)
+})
+
 test('an empty provider stream rejects so the tutor can use its non-streaming recovery', async () => {
   const service = new LlmService(
     { aiModel: { findUnique: async () => ({ id: 7, provider: 'ollama', modelCode: 'test-model', maxTokensLimit: 256, encryptedApiKey: '' }) } } as any,

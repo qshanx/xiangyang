@@ -30,6 +30,16 @@ test('无学习轮次上下文时，AI 教练提供显式的开始学习入口',
   assert.match(teacher, /name: 'StudentLearningCourses'/)
 })
 
+test('普通对话出现练习指令时，AI 教练提供可保存答题卡入口而不要求在聊天里回传答案', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+
+  assert.match(teacher, /进入可保存答题卡/)
+  assert.match(teacher, /isChatPracticePrompt/)
+  assert.match(teacher, /openFormalPracticeCard/)
+  assert.match(teacher, /requestLearningRoundMicroAssessment/)
+  assert.match(teacher, /name: 'StudentLearningCourses'/)
+})
+
 test('开始选择课程必须进入课程—课时—知识点学习旅程', () => {
   const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
   assert.match(router, /path: 'learning-courses', name: 'StudentLearningCourses', component: \(\) => import\('@\/views\/student\/LearningCourses\.vue'\)/)
