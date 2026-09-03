@@ -62,7 +62,7 @@
 
       <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
 
-      <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && !hasLearningRoundContext" class="coach-context-entry" aria-label="结构化学习入口">
+      <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && (!hasLearningRoundContext || scopePickerForcedOpen)" class="coach-context-entry" aria-label="结构化学习入口">
         <div>
           <strong>选择本次学习范围</strong>
           <p>依次选择课程、课时和知识点。确认后，Seven 会先安排课前小测，再开始本节的苏格拉底式学习。</p>
@@ -148,6 +148,7 @@
           <template v-else-if="roundState.round">
             <p>{{ roundTargetText(roundState.round.target) }} · {{ roundPhaseText(roundState.round.phase) }}</p>
             <p>学习路线：{{ completionPathText(roundState.round.target.completionPath) }}</p>
+            <button type="button" class="round-link-button" @click="openScopePicker">选择其他知识点</button>
             <p v-if="roundResultNotice" class="round-result-notice">{{ roundResultNotice }}</p>
             <div class="round-actions">
               <button v-if="roundState.round.primaryAction.code === 'pause_learning'" type="button" class="round-button secondary" @click="pauseLearningRound">暂停本轮</button>
@@ -555,6 +556,7 @@ const goalSuggestionResource = createGoalSuggestionResource()
 const roundState = learningRound.state
 const selectedRoundKnowledgePoint = ref<string | undefined>()
 const scopePickerState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+const scopePickerForcedOpen = ref(false)
 const scopeCourses = ref<readonly LearningCourseBrowseItem[]>([])
 const selectedScopeCourseRef = ref<string>()
 const selectedScopeCourse = ref<LearningCourseDetail>()
@@ -707,6 +709,11 @@ async function loadScopeCourses() {
   }
 }
 
+async function openScopePicker() {
+  scopePickerForcedOpen.value = true
+  if (scopePickerState.value === 'idle' || scopeCourses.value.length === 0) await loadScopeCourses()
+}
+
 async function selectScopeCourse(courseRef: string) {
   if (selectedScopeCourseRef.value === courseRef && selectedScopeCourse.value) return
   selectedScopeCourseRef.value = courseRef
@@ -721,6 +728,7 @@ async function selectScopeCourse(courseRef: string) {
 }
 
 function selectScopeLesson(lessonRef: string) {
+  scopePickerForcedOpen.value = false
   void router.push({ name: 'StudentAiTeacher', query: { lessonRef } })
 }
 

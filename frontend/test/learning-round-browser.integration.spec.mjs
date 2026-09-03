@@ -138,6 +138,47 @@ test('AI 教练在未选课时先以课程、课时卡片收集学习范围', { 
   }
 })
 
+test('AI 教练恢复旧轮次后仍允许学生重新选择课程和知识点', { skip: skipReason }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    const apiRequests = []
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'learning-round-reselect-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, {
+      recoveryMode: false,
+      previewOnly: false,
+      previewRequests: [],
+      apiRequests,
+    }))
+
+    await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForFunction(() => document.body.innerText.includes('分数的意义 · 分数表示的意义'))
+    await focusAndClick(page, '选择其他知识点')
+    await page.waitForSelector('.scope-picker .scope-card', { timeout: 10_000 })
+
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('1. 选择课程')), true)
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('八年级上册数学')), true)
+    assert.equal(apiRequests.some(entry => entry === 'GET /api/student/learning-courses'), true)
+
+    await page.evaluate(() => {
+      const card = document.querySelector('.scope-picker .scope-card')
+      if (card instanceof HTMLButtonElement) card.click()
+    })
+    await page.waitForSelector('.scope-picker .lesson-card', { timeout: 10_000 })
+    await page.evaluate(() => {
+      const card = document.querySelector('.scope-picker .lesson-card')
+      if (card instanceof HTMLButtonElement) card.click()
+    })
+    await page.waitForSelector('.knowledge-point-cards .scope-card', { timeout: 10_000 })
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('3. 选择知识点')), true)
+  } finally {
+    await browser.close()
+  }
+})
+
 test('entry assessment presents the server-issued previous-lesson choice at 1440 and 390', { skip: skipReason }, async () => {
   const { default: puppeteer } = await import('puppeteer-core')
   const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
@@ -276,6 +317,7 @@ async function mockApi(request, state) {
       })),
     })
   }
+  else if (path === '/api/student/learning-rounds/current') data = { view: 'learning_round', round: state.previewOnly ? null : active }
   else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round' && request.method() === 'POST') {
     const body = JSON.parse(request.postData() || '{}')
     data = body.confirmSwitch
