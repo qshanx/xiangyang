@@ -1,0 +1,126 @@
+// 学生端 Meadow 主题层：只挂在 StudentLayout，避免影响家长、教师和管理端。
+// 语义固定：橙色行动、绿色成长、蓝色信息、红色错误。
+[data-student-meadow] {
+  --student-sun-bg: var(--color-primary-bg);
+  --student-growth-bg: var(--color-secondary-bg);
+  --student-info-bg: var(--color-brand-blue-bg);
+  --student-surface: var(--color-bg-card);
+}
+
+[data-student-meadow] .content-body {
+  max-width: 1200px;
+}
+
+[data-student-meadow] :is(
+  .course-card, .course-header, .chapter-item, .lesson-item, .lesson-card,
+  .lesson-section-card, .lesson-practice-card, .sidebar-card, .question-card,
+  .answer-sheet, .mode-card, .smart-card, .weak-card, .wrong-card,
+  .record-card, .summary-card, .trend-card, .suggestion-card, .report-notification,
+  .bc-badge-card, .bc-next-card, .sg-card, .source-card, .coach-assessment-surface,
+  .chat-practice-entry, .goal-suggestion-card, .paper-review-page, .paper-upload-page,
+  .notifications-page .card, .profile-page .el-card, .reminder-page .el-card
+) {
+  border-color: var(--color-border) !important;
+  border-radius: var(--radius-lg) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+[data-student-meadow] :is(
+  .course-card, .chapter-item, .lesson-item, .lesson-card, .lesson-section-card,
+  .question-card, .mode-card, .smart-card, .weak-card, .wrong-card, .record-card,
+  .summary-card, .trend-card, .suggestion-card, .bc-badge-card, .bc-next-card,
+  .sg-card, .source-card, .chat-practice-entry, .goal-suggestion-card
+):hover {
+  border-color: var(--color-secondary-light) !important;
+  box-shadow: var(--shadow-card-hover) !important;
+}
+
+/* 直接推动学习进入下一步的按钮统一为朝阳橙。 */
+[data-student-meadow] :is(
+  .primary-button, .submit-btn, .next-btn, .practice-btn, .paper-btn,
+  .feedback-submit, .kb-save-btn, .round-button, .empty-btn, .action-btn,
+  .sc-btn:not(.sc-btn-outline), .wc-btn, .sugg-btn, .lesson-btn:not(.btn-disabled),
+  .file-picker .el-button--primary, .paper-upload-page .el-button--primary
+) {
+  background: var(--gradient-sun) !important;
+  border-color: transparent !important;
+  box-shadow: var(--shadow-primary) !important;
+  color: var(--color-text-inverse) !important;
+}
+
+[data-student-meadow] :is(
+  .primary-button, .submit-btn, .next-btn, .practice-btn, .paper-btn,
+  .feedback-submit, .kb-save-btn, .round-button, .empty-btn, .action-btn,
+  .sc-btn:not(.sc-btn-outline), .wc-btn, .sugg-btn, .lesson-btn:not(.btn-disabled)
+):hover {
+  filter: brightness(.97);
+  transform: translateY(-1px);
+}
+
+[data-student-meadow] :is(
+  .primary-button, .submit-btn, .next-btn, .practice-btn, .paper-btn,
+  .feedback-submit, .kb-save-btn, .round-button, .empty-btn, .action-btn,
+  .sc-btn:not(.sc-btn-outline), .wc-btn, .sugg-btn, .lesson-btn:not(.btn-disabled)
+):active {
+  transform: translateY(1px);
+}
+
+/* 完成度、正确率和学习状态使用新叶绿，避免与行动色混淆。 */
+[data-student-meadow] :is(
+  .progress-fill, .progress-bar-fill, .course-progress-fill, .lesson-progress-bar .lp-fill,
+  .sc-progress-fill, .tp-fill, .rec-fill, .bc-progress-bar, .bc-next-bar,
+  .v6-hero-exp-fill, .v6-quest-bar, .rate-ok, .rate-good, .status-done,
+  .ls-done, .q-status-tag, .answer-feedback-thanks
+) {
+  background: var(--gradient-green) !important;
+  color: var(--color-text-inverse) !important;
+}
+
+[data-student-meadow] :is(
+  .progress-text, .course-pct, .rate-ok, .rate-good, .status-done, .ls-done,
+  .bc-next-percent, .bc-progress-text, .sc-rate, .sc-avail
+) {
+  color: var(--color-secondary-dark);
+}
+
+/* 资料、知识库、复测和报告属于信息类，统一使用书本蓝。 */
+[data-student-meadow] :is(
+  .tag-blue, .source-card, .source-label, .source-heading, .source-preview-panel,
+  .kb-tag, .kb-doc-badge, .kb-mode-badge, .conv-kb-name, .footer-kb,
+  .subject-badge, .report-page .module-diagnosis, .analysis-page .trend-card,
+  .record-icon, .quick-icon-report
+) {
+  border-color: rgba(30, 155, 224, .3);
+  color: var(--color-brand-blue-dark);
+}
+
+[data-student-meadow] :is(
+  .tag-blue, .kb-tag, .kb-doc-badge, .kb-mode-badge, .conv-kb-name,
+  .footer-kb, .subject-badge, .record-icon, .quick-icon-report
+) {
+  background: var(--student-info-bg);
+}
+
+/* 错题和失败态保留红色，待处理保持暖黄。 */
+[data-student-meadow] :is(.quick-icon-wrong, .rate-danger, .answer-feedback-error, .action-error) {
+  color: var(--color-danger);
+}
+
+[data-student-meadow] :is(.rate-warn, .bb-remain, .ts-item.pending, .status-not-started) {
+  color: var(--color-primary-dark);
+  background-color: var(--student-sun-bg);
+}
+
+[data-student-meadow] :is(.page-header, .course-header, .lesson-header, .practice-topbar) {
+  border-color: var(--color-border);
+}
+
+@media (max-width: 768px) {
+  [data-student-meadow] :is(.course-card, .lesson-card, .question-card, .wrong-card, .record-card, .summary-card) {
+    border-radius: var(--radius-md);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-student-meadow] * { transition-duration: .01ms !important; }
+}
