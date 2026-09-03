@@ -28,3 +28,16 @@ test('AI coach composer groups context and input in one responsive surface', () 
   assert.match(coach, /\.composer-shell:focus-within/)
   assert.match(coach, /@media \(max-width: 768px\)[\s\S]*\.composer-shell \{ width: calc\(100% - 28px\);/)
 })
+
+test('AI coach applies the meadow palette without changing the learning flow', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+
+  assert.match(coach, /--meadow-green: #7CB518;/)
+  assert.match(coach, /--meadow-blue: #1E9BE0;/)
+  assert.match(coach, /--meadow-sun: #FF9500;/)
+  assert.match(coach, /--meadow-bg: #F3FAE9;/)
+  assert.match(coach, /\.round-button\.primary \{[\s\S]*background: var\(--meadow-sun-deep\);/)
+  assert.match(coach, /\.source-label,[\s\S]*color: var\(--meadow-blue-deep\);/)
+  assert.match(coach, /\.coach-context-entry \{[\s\S]*background: var\(--meadow-top\);/)
+  assert.match(coach, /\.composer-shell \{[\s\S]*border-color: var\(--meadow-line\);/)
+})

@@ -133,6 +133,8 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.equal(countRequests(requests, 'PUT', '/api/student/chat-sessions/31/model'), 1, 'model switch sends one guarded request')
 
     await page.setViewport({ width: 390, height: 844 })
+    await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForSelector('.input-area', { timeout: 15_000 })
     const mobileComposer = await page.$eval('.composer-shell', shell => {
       const rect = shell.getBoundingClientRect()
       return { left: rect.left, right: rect.right, viewportWidth: window.innerWidth, bodyWidth: document.body.scrollWidth }
