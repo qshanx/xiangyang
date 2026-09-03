@@ -194,6 +194,18 @@ if [[ "$health_ok" -ne 1 ]]; then
   false
 fi
 
+# The browser sends V1 messages through SSE first and then falls back to a
+# normal POST. Health alone cannot catch a failure in that persisted chat path.
+# Keep this after the public health check but before success is announced so a
+# failed acceptance run uses the existing application-file rollback trap.
+acceptance_base_url="${RELEASE_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
+(
+  cd "$release_dir/backend"
+  node scripts/run-ai-coach-release-smoke.js \
+    --base-url "$acceptance_base_url" \
+    --report "$backup_dir/ai-coach-release-smoke-report.json"
+)
+
 trap - ERR
 echo "✅ 国内业务服务发布成功: $DEPLOY_SHA"
 echo "备份与数据库恢复点: $backup_dir"

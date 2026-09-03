@@ -1,0 +1,90 @@
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const { runAiCoachReleaseSmoke } = require('../scripts/run-ai-coach-release-smoke.js')
+
+test('release smoke registers a student and verifies both streamed and normal coach replies', async () => {
+  const requests: Array<{ method: string; path: string; body?: unknown }> = []
+  const response = (data: unknown, init?: ResponseInit) => new Response(JSON.stringify({ code: 200, data }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+    ...init,
+  })
+  const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input.toString())
+    const method = init?.method || 'GET'
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+    requests.push({ method, path: url.pathname, body })
+    if (url.pathname === '/api/auth/register') return response({ accessToken: 'temporary-test-token' })
+    if (url.pathname === '/api/student/knowledge-bases') return response([{
+      id: 11,
+      name: '八年级数学教材',
+      subjectName: '数学',
+      studentUsable: true,
+    }])
+    if (url.pathname === '/api/student/chat-sessions') return response({ id: 27, selectedKbIds: '[11]' })
+    if (url.pathname === '/api/student/chat-sessions/27/messages/stream') {
+      return new Response('event: start\ndata: {}\n\ndata: {"t":"你好，我是Seven老师。"}\n\nevent: done\ndata: {}\n\n', {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    if (url.pathname === '/api/student/chat-sessions/27/messages') {
+      return response({ content: '你好，我是Seven老师。' })
+    }
+    return response({ message: 'unexpected request' }, { status: 404 })
+  }
+
+  const report = await runAiCoachReleaseSmoke({
+    baseUrl: 'https://acceptance.example.com',
+    fetchImpl,
+    randomBytes: () => Buffer.from('a1b2c3d4', 'hex'),
+    now: () => 1_788_400_000_000,
+  })
+
+  assert.deepEqual(report, {
+    status: 'PASS',
+    summary: {
+      registeredStudent: true,
+      selectedKnowledgeBase: true,
+      streamedGreeting: true,
+      normalGreeting: true,
+    },
+  })
+  assert.deepEqual(requests.map(request => `${request.method} ${request.path}`), [
+    'POST /api/auth/register',
+    'GET /api/student/knowledge-bases',
+    'POST /api/student/chat-sessions',
+    'POST /api/student/chat-sessions/27/messages/stream',
+    'POST /api/student/chat-sessions/27/messages',
+  ])
+  assert.deepEqual(requests[2].body, { subject: '数学', grade: '八年级', kbIds: [11] })
+  assert.equal((requests[3].body as any).content, '你好')
+  assert.equal((requests[4].body as any).content, '你好')
+})
+
+test('release smoke rejects an SSE error instead of accepting the generic fallback symptom', async () => {
+  const response = (data: unknown, init?: ResponseInit) => new Response(JSON.stringify({ code: 200, data }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+    ...init,
+  })
+  const fetchImpl = async (input: string | URL | Request) => {
+    const path = new URL(typeof input === 'string' ? input : input.toString()).pathname
+    if (path === '/api/auth/register') return response({ accessToken: 'temporary-test-token' })
+    if (path === '/api/student/knowledge-bases') return response([{ id: 11, name: '八年级数学教材', studentUsable: true }])
+    if (path === '/api/student/chat-sessions') return response({ id: 27, selectedKbIds: '[11]' })
+    if (path.endsWith('/messages/stream')) {
+      return new Response('event: error\ndata: {"errorCode":"STREAM_REQUEST_FAILED","message":"learning evidence unavailable"}\n\n', {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }
+    throw new Error(`unexpected request: ${path}`)
+  }
+
+  await assert.rejects(
+    () => runAiCoachReleaseSmoke({ baseUrl: 'https://acceptance.example.com', fetchImpl }),
+    /STREAM_REQUEST_FAILED/,
+  )
+})
