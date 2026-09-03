@@ -23,14 +23,18 @@ test('国内生产构建显式启用 AI 教练学习轮次入口', () => {
   assert.match(backendEntry, /process\.env\.AI_LEARNING_ROUND_ENABLED = 'true'/)
 })
 
-test('无学习轮次上下文时，AI 教练提供显式的开始学习入口', () => {
+test('无学习轮次上下文时，AI 教练直接提供课程、课时与知识点选择卡', () => {
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
-  assert.match(teacher, /我们一起学习/)
-  assert.match(teacher, /开始选择课程/)
-  assert.match(teacher, /name: 'StudentLearningCourses'/)
+  assert.match(teacher, /选择本次学习范围/)
+  assert.match(teacher, /1\. 选择课程/)
+  assert.match(teacher, /2\. 选择课时/)
+  assert.match(teacher, /3\. 选择知识点/)
+  assert.match(teacher, /selectScopeCourse/)
+  assert.match(teacher, /selectScopeLesson/)
+  assert.match(teacher, /selectRoundKnowledgePoint/)
 })
 
-test('公共答题卡只消费服务端评测引用，AI 对话不再内嵌正式练习入口', () => {
+test('公共答题卡只消费服务端评测引用，并由 AI 对话的显式评测动作嵌入', () => {
   const card = readFileSync(new URL('../src/components/student/AssessmentAnswerCard.vue', import.meta.url), 'utf8')
   assert.match(card, /assessmentRef/)
   assert.match(card, /learningAssessmentApi\.read/)
@@ -56,11 +60,13 @@ test('公共答题卡只消费服务端评测引用，AI 对话不再内嵌正�
   assert.doesNotMatch(teacher, /isChatPracticePrompt/)
   assert.doesNotMatch(teacher, /openFormalPracticeCard/)
   assert.doesNotMatch(teacher, /进入可保存答题卡/)
-  assert.match(teacher, /name: 'StudentLearningCourses'/)
+  assert.match(teacher, /learnerCourseJourneyApi\.courses/)
   assert.match(teacher, /AssessmentAnswerCard/)
   assert.match(teacher, /startPreviousLessonAssessment/)
-  assert.match(teacher, /completion-action-label="查看结果后进入学习"/)
-  assert.match(teacher, /continueAfterPreClassAssessment/)
+  assert.match(teacher, /assessmentCard:/)
+  assert.match(teacher, /msg\.assessmentCard/)
+  assert.match(teacher, /completion-action-label="msg\.assessmentCard\.continued \? undefined : '查看结果后开始学习'"/)
+  assert.match(teacher, /continueAfterInlineAssessment/)
 })
 
 test('开始选择课程必须进入课程—课时—知识点学习旅程', () => {

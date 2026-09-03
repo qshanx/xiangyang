@@ -63,14 +63,21 @@ test('opt-in browser integration keeps the learning-scope selector and switch co
 
       await page.goto(`${baseUrl}/student/ai-teacher?lessonRef=${encodeURIComponent('lesson:21')}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
       try {
-        await page.waitForSelector('#round-knowledge-point', { timeout: 15_000 })
+        await page.waitForSelector('.knowledge-point-cards .scope-card', { timeout: 15_000 })
       } catch (error) {
         t.diagnostic(`${name}: initial URL=${page.url()} requests=${apiRequests.join(',')} body=${(await page.evaluate(() => document.body.innerText)).slice(0, 1_000)}`)
         throw error
       }
-      await page.select('#round-knowledge-point', 'knowledge-point:7')
-      await page.waitForSelector('#round-knowledge-point', { timeout: 5_000 })
-      await page.select('#round-knowledge-point', 'knowledge-point:8')
+      await page.evaluate(() => {
+        const card = document.querySelectorAll('.knowledge-point-cards .scope-card')[0]
+        if (card instanceof HTMLButtonElement) card.click()
+      })
+      await page.waitForFunction(() => document.querySelector('.knowledge-point-cards .scope-card.active')?.textContent?.includes('分数表示的意义'))
+      await page.evaluate(() => {
+        const card = document.querySelectorAll('.knowledge-point-cards .scope-card')[1]
+        if (card instanceof HTMLButtonElement) card.click()
+      })
+      await page.waitForFunction(() => document.querySelector('.knowledge-point-cards .scope-card.active')?.textContent?.includes('分子与分母'))
       await focusAndClick(page, '跳过，开始本节学习')
       await page.waitForSelector('[role="dialog"]', { timeout: 5_000 })
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '确认切换')
@@ -84,6 +91,48 @@ test('opt-in browser integration keeps the learning-scope selector and switch co
       t.diagnostic(`${name}: previewRequests=${previewRequests.join(',')}`)
       await page.close()
     }
+  } finally {
+    await browser.close()
+  }
+})
+
+test('AI 教练在未选课时先以课程、课时卡片收集学习范围', { skip: skipReason }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    await page.setViewport({ width: 1440, height: 1000 })
+    page.on('pageerror', error => errors.push(`pageerror: ${error.message}`))
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'learning-round-scope-picker-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, {
+      recoveryMode: false,
+      previewOnly: true,
+      previewRequests: [],
+      apiRequests: [],
+    }))
+
+    await page.goto(`${baseUrl}/student/ai-teacher`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForSelector('.scope-picker .scope-card', { timeout: 10_000 })
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('1. 选择课程')), true)
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('八年级上册数学')), true)
+
+    await page.evaluate(() => {
+      const card = document.querySelector('.scope-picker .scope-card')
+      if (card instanceof HTMLButtonElement) card.click()
+    })
+    await page.waitForSelector('.scope-picker .lesson-card', { timeout: 10_000 })
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('2. 选择课时')), true)
+    assert.equal(await page.evaluate(() => document.body.innerText.includes('分数的意义')), true)
+
+    await page.evaluate(() => {
+      const card = document.querySelector('.scope-picker .lesson-card')
+      if (card instanceof HTMLButtonElement) card.click()
+    })
+    await page.waitForSelector('.knowledge-point-cards .scope-card', { timeout: 10_000 })
+    assert.equal(new URL(page.url()).searchParams.get('lessonRef'), 'lesson:21')
+    assert.deepEqual(errors, [])
   } finally {
     await browser.close()
   }
@@ -142,6 +191,14 @@ test('student-confirmed previous-lesson review opens the public saved answer car
     } catch (error) {
       throw new Error(`${error.message}; calls=${calls.join(',')}; body=${(await page.evaluate(() => document.body.innerText)).slice(0, 800)}`)
     }
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.message-row.assistant .assessment-answer-card').length), 1)
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.coach-assessment-surface .assessment-answer-card').length), 0)
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.assessment-answer-card .question-card .option').length), 6)
+    await page.evaluate(() => {
+      const option = document.querySelector('.assessment-answer-card .question-card .option')
+      if (option instanceof HTMLButtonElement) option.click()
+    })
+    await page.waitForSelector('.assessment-answer-card .question-card .option.selected')
   } finally {
     await browser.close()
   }
@@ -186,6 +243,39 @@ async function mockApi(request, state) {
   state.apiRequests.push(`${request.method()} ${path}`)
   let data = []
   if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+  else if (path === '/api/student/learning-courses') {
+    return request.respond({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(learningCourseEnvelope({
+        schemaVersion: 1,
+        asOf: '2026-09-03T00:00:00.000Z',
+        browseVersion: 'b'.repeat(64),
+        items: [{
+          courseRef: 'course:3', safeTitle: '八年级上册数学', subjectRef: 'subject:1', safeSubjectName: '数学',
+          gradeRef: 'grade:8', safeGradeName: '八年级', completedLessons: 0, totalLessons: 1,
+          progressPercent: 0, lastCompletedAt: null, nextLessonRef: 'lesson:21', nextLessonTitle: '分数的意义',
+        }],
+        nextCursor: null,
+      })),
+    })
+  } else if (path === '/api/student/learning-courses/course%3A3') {
+    return request.respond({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(learningCourseEnvelope({
+        schemaVersion: 1,
+        course: {
+          courseRef: 'course:3', name: '八年级上册数学', subject: '数学', grade: '八年级',
+          totalLessons: 1, completedLessons: 0, progress: 0,
+          units: [{
+            unitRef: 'chapter:1', title: '第一章 分数', type: 'chapter', durationMinutes: 45, isFree: true,
+            lessons: [{ lessonRef: 'lesson:21', title: '分数的意义', type: 'lesson', durationMinutes: 45, isFree: true, completed: false, hasContent: true }],
+          }],
+        },
+      })),
+    })
+  }
   else if (path === '/api/student/learning-lessons/lesson%3A21/learning-round' && request.method() === 'POST') {
     const body = JSON.parse(request.postData() || '{}')
     data = body.confirmSwitch
@@ -282,4 +372,8 @@ async function focusAndClick(page, label) {
 
 async function maybeScreenshot(page, name) {
   if (evidenceDir) await page.screenshot({ path: join(evidenceDir, name), fullPage: true })
+}
+
+function learningCourseEnvelope(data) {
+  return { code: 200, message: 'ok', data, timestamp: '2026-09-03T00:00:00.000Z' }
 }

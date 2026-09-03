@@ -64,10 +64,54 @@
 
       <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && !hasLearningRoundContext" class="coach-context-entry" aria-label="结构化学习入口">
         <div>
-          <strong>我们一起学习</strong>
-          <p>选择课程、课时和知识点后，Seven 会先用问题引导你思考；学习完成后，再进入可保存的课后小测。</p>
+          <strong>选择本次学习范围</strong>
+          <p>依次选择课程、课时和知识点。确认后，Seven 会先安排课前小测，再开始本节的苏格拉底式学习。</p>
         </div>
-        <button type="button" class="round-button primary" @click="router.push({ name: 'StudentLearningCourses' })">开始选择课程</button>
+        <div v-if="scopePickerState === 'loading'" class="scope-picker-status" aria-busy="true">正在加载可学习课程…</div>
+        <div v-else-if="scopePickerState === 'failed'" class="scope-picker-status" role="status">
+          <span>课程暂时无法加载。</span>
+          <button type="button" class="round-button secondary" @click="loadScopeCourses">重新加载</button>
+        </div>
+        <div v-else class="scope-picker" aria-label="选择课程和课时">
+          <div class="scope-picker-step">
+            <span class="scope-picker-label">1. 选择课程</span>
+            <div class="scope-card-grid">
+              <button
+                v-for="course in scopeCourses"
+                :key="course.courseRef"
+                type="button"
+                class="scope-card"
+                :class="{ active: selectedScopeCourseRef === course.courseRef }"
+                :aria-pressed="selectedScopeCourseRef === course.courseRef"
+                @click="selectScopeCourse(course.courseRef)"
+              >
+                <strong>{{ course.safeTitle }}</strong>
+                <span>{{ course.safeGradeName || '未设置年级' }} · {{ course.safeSubjectName }}</span>
+                <small>已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课</small>
+              </button>
+            </div>
+          </div>
+          <div v-if="selectedScopeCourse" class="scope-picker-step">
+            <span class="scope-picker-label">2. 选择课时</span>
+            <p class="scope-picker-course-title">{{ selectedScopeCourse.name }}</p>
+            <div v-for="unit in selectedScopeCourse.units" :key="unit.unitRef" class="scope-lesson-unit">
+              <strong>{{ unit.title }}</strong>
+              <div class="scope-card-grid lessons">
+                <button
+                  v-for="lesson in unit.lessons"
+                  :key="lesson.lessonRef"
+                  type="button"
+                  class="scope-card lesson-card"
+                  :disabled="!lesson.hasContent"
+                  @click="selectScopeLesson(lesson.lessonRef)"
+                >
+                  <strong>{{ lesson.completed ? '✓ ' : '' }}{{ lesson.title }}</strong>
+                  <span>{{ lesson.hasContent ? `${lesson.durationMinutes} 分钟` : '内容暂不可用' }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <nav v-if="isLearningRoundReleased && hasLearningRoundContext" class="coach-surface-tabs" aria-label="学习方式">
@@ -76,17 +120,8 @@
       </nav>
 
       <section v-if="activeCoachSurface === 'assessment' && isLearningRoundReleased && hasLearningRoundContext" class="coach-assessment-surface" aria-label="测试中心">
-        <AssessmentAnswerCard
-          v-if="preClassAssessmentContext"
-          :assessment-ref="preClassAssessmentContext.assessmentRef"
-          :title="`${preClassAssessmentContext.lessonTitle} · 课前小测`"
-          :description="`围绕「${preClassAssessmentContext.knowledgePointTitle}」从课程题库抽取基础题；提交后会进入本节苏格拉底式学习。`"
-          completion-action-label="查看结果后进入学习"
-          @close="closePreClassAssessment"
-          @continue="continueAfterPreClassAssessment"
-        />
         <LearningAssessmentWorkspace
-          v-else-if="completedAssessmentContext"
+          v-if="completedAssessmentContext"
           kind="post_class"
           :title="`${completedAssessmentContext.lessonTitle} · 课后小测`"
           :description="`围绕「${completedAssessmentContext.knowledgePointTitle}」从课程题库抽取选择、填空和解答题；作答与批改会保存。`"
@@ -163,6 +198,23 @@
           </template>
           <p v-else-if="roundState.preview">学习路线：{{ completionPathText(roundState.preview.target.completionPath) }}</p>
           <template v-if="showRoundPreview">
+            <template v-if="roundState.preview?.target.kind === 'knowledge_point'">
+              <span class="scope-picker-label">3. 选择知识点</span>
+              <div class="scope-card-grid knowledge-point-cards" aria-label="选择知识点">
+                <button
+                  v-for="candidate in roundState.preview?.knowledgePointCandidates"
+                  :key="candidate.knowledgePointRef"
+                  type="button"
+                  class="scope-card"
+                  :class="{ active: selectedRoundKnowledgePoint === candidate.knowledgePointRef }"
+                  :aria-pressed="selectedRoundKnowledgePoint === candidate.knowledgePointRef"
+                  @click="selectRoundKnowledgePoint(candidate.knowledgePointRef)"
+                >
+                  <strong>{{ candidate.title }}</strong>
+                  <span>作为本节学习目标</span>
+                </button>
+              </div>
+            </template>
             <section
               v-if="roundState.preview?.entryAssessment.kind === 'previous_learning_review_available' && roundState.preview.target.kind === 'knowledge_point' && roundState.preview.target.source === 'self_lesson'"
               class="round-entry-assessment"
@@ -175,12 +227,6 @@
               </div>
             </section>
             <p v-else-if="roundState.preview?.entryAssessment.kind === 'first_learning'" class="round-entry-assessment">这是首次学习本课，我们从本节知识点开始。</p>
-            <template v-if="roundState.preview?.target.kind === 'knowledge_point'">
-            <label class="round-target-label" for="round-knowledge-point">本轮目标</label>
-            <select id="round-knowledge-point" v-model="selectedRoundKnowledgePoint" class="round-target-select" @change="refreshLearningRoundPreview">
-              <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="candidate.knowledgePointRef">{{ candidate.title }}</option>
-            </select>
-            </template>
             <button v-if="canStartLearningRound && roundState.preview?.entryAssessment.kind !== 'previous_learning_review_available'" type="button" class="round-button primary" @click="startLearningRound($event)">开始本节学习</button>
           </template>
         </div>
@@ -207,6 +253,16 @@
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
               <div class="msg-text" v-else v-html="renderMarkdown(msg.content)"></div>
             </template>
+            <AssessmentAnswerCard
+              v-if="msg.role === 'assistant' && msg.assessmentCard"
+              class="message-assessment-card"
+              :assessment-ref="msg.assessmentCard.assessmentRef"
+              :title="msg.assessmentCard.title"
+              :description="msg.assessmentCard.description"
+              :completion-action-label="msg.assessmentCard.continued ? undefined : '查看结果后开始学习'"
+              @close="closeInlineAssessmentCard(msg)"
+              @continue="continueAfterInlineAssessment(msg)"
+            />
             <!-- Phase26-A: 消息附件渲染 -->
             <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
               <div v-for="(att, j) in msg.attachments" :key="j" class="msg-att-item" :class="'att-' + att.type">
@@ -470,6 +526,8 @@ import LearningAssessmentWorkspace from '@/components/student/LearningAssessment
 import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
 import { numericReference } from '@/modules/learning-assessment'
+import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
+import { decodeLearningCourse, decodeLearningCourseBrowsePage, type LearningCourseBrowseItem, type LearningCourseDetail } from '@/modules/learner-course-journey'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
@@ -496,6 +554,10 @@ const learningRound = createLearningRoundResource(learningRoundApi)
 const goalSuggestionResource = createGoalSuggestionResource()
 const roundState = learningRound.state
 const selectedRoundKnowledgePoint = ref<string | undefined>()
+const scopePickerState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+const scopeCourses = ref<readonly LearningCourseBrowseItem[]>([])
+const selectedScopeCourseRef = ref<string>()
+const selectedScopeCourse = ref<LearningCourseDetail>()
 const teachbackExplanation = ref('')
 const showReflectionCard = ref(false)
 const reflectionLearned = ref('')
@@ -634,6 +696,40 @@ async function refreshLearningRoundPreview() {
   }
 }
 
+async function loadScopeCourses() {
+  scopePickerState.value = 'loading'
+  try {
+    scopeCourses.value = decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses()).items
+    scopePickerState.value = 'ready'
+  } catch {
+    scopeCourses.value = []
+    scopePickerState.value = 'failed'
+  }
+}
+
+async function selectScopeCourse(courseRef: string) {
+  if (selectedScopeCourseRef.value === courseRef && selectedScopeCourse.value) return
+  selectedScopeCourseRef.value = courseRef
+  selectedScopeCourse.value = undefined
+  scopePickerState.value = 'loading'
+  try {
+    selectedScopeCourse.value = decodeLearningCourse(await learnerCourseJourneyApi.course(courseRef))
+    scopePickerState.value = 'ready'
+  } catch {
+    scopePickerState.value = 'failed'
+  }
+}
+
+function selectScopeLesson(lessonRef: string) {
+  void router.push({ name: 'StudentAiTeacher', query: { lessonRef } })
+}
+
+async function selectRoundKnowledgePoint(knowledgePointRef: string) {
+  if (selectedRoundKnowledgePoint.value === knowledgePointRef) return
+  selectedRoundKnowledgePoint.value = knowledgePointRef
+  await refreshLearningRoundPreview()
+}
+
 function clearGoalSuggestions() {
   const hadSuggestedPreview = suggestedGoalCandidate.value !== null
   for (const message of messages.value) delete message.goalSuggestion
@@ -721,7 +817,17 @@ async function startPreviousLessonAssessment(event?: Event) {
       lessonTitle: '昨日内容',
       knowledgePointTitle: '上一课知识点',
     }
-    activeCoachSurface.value = 'assessment'
+    messages.value.push({
+      role: 'assistant',
+      content: '好的，昨日内容小测已经准备好。请直接在下面的答题卡作答，提交后我会带你进入本节学习。',
+      assessmentCard: {
+        assessmentRef: assessment.assessmentRef,
+        title: '昨日内容 · 课前小测',
+        description: '题目来自上一课对应知识点的课程题库；作答与批改结果会保存。',
+      },
+    })
+    activeCoachSurface.value = 'dialogue'
+    scrollToBottom(false)
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.message || '昨日内容小测暂时无法生成，请稍后重试。')
   } finally {
@@ -729,11 +835,13 @@ async function startPreviousLessonAssessment(event?: Event) {
   }
 }
 
-function closePreClassAssessment() {
-  activeCoachSurface.value = 'dialogue'
+function closeInlineAssessmentCard(message: Record<string, any>) {
+  if (message.assessmentCard?.assessmentRef === preClassAssessmentContext.value?.assessmentRef) preClassAssessmentContext.value = undefined
+  delete message.assessmentCard
 }
 
-async function continueAfterPreClassAssessment() {
+async function continueAfterInlineAssessment(message: Record<string, any>) {
+  if (message.assessmentCard) message.assessmentCard.continued = true
   preClassAssessmentContext.value = undefined
   activeCoachSurface.value = 'dialogue'
   await startLearningRound()
@@ -1961,7 +2069,10 @@ async function sendMessage(skipUserPush?: boolean) {
 }
 
 onMounted(async () => {
-  if (isLearningRoundReleased) void initializeLearningRound()
+  if (isLearningRoundReleased) {
+    void initializeLearningRound()
+    if (!hasLearningRoundContext.value) void loadScopeCourses()
+  }
   await loadStudentGrade()
   await loadAvailableModels()
   await loadSubjects()
@@ -1989,9 +2100,24 @@ onUnmounted(() => {
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
 .ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
-.coach-context-entry { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 12px 20px 0; border: 1px solid #d8e9ca; border-radius: 13px; padding: 13px 16px; background: #f8fcf4; color: #617b5b; }
+.coach-context-entry { display: grid; gap: 14px; margin: 12px 20px 0; border: 1px solid #d8e9ca; border-radius: 13px; padding: 16px; background: #f8fcf4; color: #617b5b; }
 .coach-context-entry strong { color: #355d29; }
 .coach-context-entry p { margin: 5px 0 0; font-size: 13px; line-height: 1.5; }
+.scope-picker-status { display: flex; align-items: center; gap: 10px; color: #617b5b; font-size: 13px; }
+.scope-picker { display: grid; gap: 14px; }
+.scope-picker-step { display: grid; gap: 8px; }
+.scope-picker-label { color: #426536; font-size: 12px; font-weight: 800; }
+.scope-picker-course-title { margin: 0 !important; color: #426536 !important; font-weight: 800; }
+.scope-lesson-unit { display: grid; gap: 7px; padding: 10px; border: 1px solid #e2eed6; border-radius: 10px; background: #fff; color: #426536; font-size: 12px; }
+.scope-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.scope-card { display: grid; min-height: 78px; gap: 4px; align-content: start; border: 1px solid #d4e7c4; border-radius: 10px; padding: 11px; background: #fff; color: #5f7a59; text-align: left; cursor: pointer; font: inherit; }
+.scope-card:hover:not(:disabled), .scope-card.active { border-color: #74af39; background: #f0f9e7; color: #355d29; box-shadow: 0 3px 10px rgb(73 125 28 / 10%); }
+.scope-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.scope-card:disabled { cursor: not-allowed; opacity: .55; }
+.scope-card strong { color: inherit; font-size: 13px; }
+.scope-card span, .scope-card small { color: #78916e; font-size: 11px; line-height: 1.4; }
+.scope-card.lesson-card { min-height: 58px; }
+.knowledge-point-cards { width: min(100%, 680px); }
 .coach-surface-tabs { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid #e6f0dd; background: #fff; }
 .coach-surface-tabs button { border: 1px solid #d7e7c8; border-radius: 9px; padding: 7px 13px; background: #fff; color: #66805f; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
 .coach-surface-tabs button.active { border-color: #7eb842; background: #eff8e4; color: #477a20; }
@@ -2066,6 +2192,7 @@ onUnmounted(() => {
 .message-row { display: flex; gap: 11px; width: min(780px, 100%); max-width: 100%; }
 .message-row.user { align-self: flex-end; flex-direction: row-reverse; }
 .message-row.assistant { align-self: flex-start; }
+.message-assessment-card { display: block; width: 100%; margin-top: 14px; }
 .msg-avatar { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 11px; background: #f3fae9; font-size: 17px; flex-shrink: 0; }
 .msg-bubble { padding: 13px 16px; border-radius: 13px; }
 .message-row.assistant .msg-bubble { max-width: 100%; border: 1px solid #dcebc9; background: #fbfdf8; box-shadow: 0 3px 10px rgb(64 100 31 / 4%); }
@@ -2222,7 +2349,8 @@ onUnmounted(() => {
   .task-learning-banner, .learning-round-panel { padding-right: 16px; padding-left: 16px; }
   .chat-main { min-height: 0; overflow: hidden; }
   .messages-area { min-height: 0; padding: 22px 16px 28px; overflow-y: auto; }
-  .coach-context-entry { align-items: stretch; flex-direction: column; margin: 10px 14px 0; }
+  .coach-context-entry { margin: 10px 14px 0; }
+  .scope-card-grid { grid-template-columns: 1fr; }
   .message-row { width: 100%; }
   .input-row { padding: 0 16px 14px; }
   .learning-round-copy { align-items: flex-start; }
