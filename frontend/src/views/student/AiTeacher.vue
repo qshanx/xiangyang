@@ -282,6 +282,7 @@
       </div>
 
       <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+        <div class="composer-shell">
 
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -300,18 +301,48 @@
           </div>
         </div>
 
-        <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
-          <span class="kb-bar-label">已引用：</span>
-          <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '+ 添加知识库' }}</button>
-          <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">
-            <span class="kb-tag-name">{{ kb.name }}</span>
-            <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeKb(kb.id)">✕</button>
-          </span>
-          <span class="kb-count">{{ selectedKBs.length }} 个知识库</span>
-        </div>
-        <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
-          <span class="kb-bar-label">未引用知识库</span>
-          <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '引用知识库' }}</button>
+        <div class="composer-toolbar">
+          <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
+            <span class="kb-bar-label">已引用：</span>
+            <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '+ 添加知识库' }}</button>
+            <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">
+              <span class="kb-tag-name">{{ kb.name }}</span>
+              <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeKb(kb.id)">✕</button>
+            </span>
+            <span class="kb-count">{{ selectedKBs.length }} 个知识库</span>
+          </div>
+          <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
+            <span class="kb-bar-label">未引用知识库</span>
+            <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '引用知识库' }}</button>
+          </div>
+
+          <div class="model-selector-row">
+            <button
+              ref="modelSelectorRef"
+              type="button"
+              class="model-selector"
+              aria-haspopup="listbox"
+              aria-controls="teacher-model-list"
+              :aria-expanded="showModelPanel"
+              :disabled="modelSwitchPending || isSwitchingSubject"
+              @click="showModelPanel = !showModelPanel"
+              @keydown.down.prevent="openModelPanelFromKeyboard"
+            >
+              <span class="model-label">当前老师：</span>
+              <span class="model-name">{{ modelSwitchPending ? '切换中…' : currentModelLabel }}</span>
+              <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
+            </button>
+            <div v-if="showModelPanel" id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="选择老师" @keydown="onModelPanelKeydown">
+              <div class="model-panel-title">选择老师</div>
+              <div class="model-list">
+                <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
+                  <div class="model-item-name">{{ m.displayName || m.label }}</div>
+                  <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
+                </button>
+                <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div v-if="showKbSelector && currentSessionId" class="kb-selector-dropdown">
@@ -354,36 +385,9 @@
           </div>
         </div>
 
-        <div class="model-selector-row">
-          <button
-            ref="modelSelectorRef"
-            type="button"
-            class="model-selector"
-            aria-haspopup="listbox"
-            aria-controls="teacher-model-list"
-            :aria-expanded="showModelPanel"
-            :disabled="modelSwitchPending || isSwitchingSubject"
-            @click="showModelPanel = !showModelPanel"
-            @keydown.down.prevent="openModelPanelFromKeyboard"
-          >
-            <span class="model-label">当前老师：</span>
-            <span class="model-name">{{ modelSwitchPending ? '切换中…' : currentModelLabel }}</span>
-            <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
-          </button>
-          <div v-if="showModelPanel" id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="选择老师" @keydown="onModelPanelKeydown">
-            <div class="model-panel-title">选择老师</div>
-            <div class="model-list">
-              <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
-                <div class="model-item-name">{{ m.displayName || m.label }}</div>
-                <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
-              </button>
-              <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
-            </div>
-          </div>
-        </div>
         <div class="input-row">
           <!-- Phase26-A: 上传按钮 -->
-          <button class="upload-btn" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传文件'">
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传文件'" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传文件'">
             <svg v-if="!isUploading" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span v-else class="upload-spinner"></span>
           </button>
@@ -396,6 +400,7 @@
           <button type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
+        </div>
         </div>
       </div>
     </div>
@@ -2413,34 +2418,58 @@ onUnmounted(() => {
 .welcome-message { border-color: var(--coach-border); background: #fafbf9; box-shadow: none; }
 
 .input-area {
+  padding: 10px 0 12px;
   border-color: var(--coach-border);
   box-shadow: 0 -8px 20px rgb(32 41 32 / 3%);
-  background: #fff;
+  background: #f5f6f4;
 }
 
-.selected-kb-bar,
-.kb-bar-empty,
-.pending-attachments {
-  border-color: var(--coach-border);
-  background: #f8f9f7;
-}
-
-.selected-kb-bar,
-.kb-bar-empty,
-.pending-attachments,
-.model-selector-row,
-.input-row {
+.composer-shell {
+  position: relative;
   width: min(920px, calc(100% - 48px));
   box-sizing: border-box;
   margin-inline: auto;
+  overflow: visible;
+  border: 1px solid #d8ded5;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(32 41 32 / 8%);
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.composer-shell:focus-within {
+  border-color: #9bad95;
+  box-shadow: 0 8px 28px rgb(47 77 46 / 12%), 0 0 0 3px rgb(65 99 59 / 10%);
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--coach-border);
+  border-radius: 15px 15px 0 0;
+  background: #f7f9f6;
 }
 
 .selected-kb-bar,
-.kb-bar-empty,
+.kb-bar-empty {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
 .pending-attachments {
-  margin-top: 8px;
-  border: 1px solid var(--coach-border);
-  border-radius: 10px;
+  width: auto;
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--coach-border);
+  border-radius: 15px 15px 0 0;
+  background: #f7f9f6;
 }
 
 .kb-tag,
@@ -2463,12 +2492,17 @@ onUnmounted(() => {
 }
 
 .model-name { color: var(--coach-accent); }
-.model-selector-row { padding: 10px 0 6px; }
-.input-row { padding: 2px 0 16px; }
-.chat-input { border-color: #ced6ca; color: var(--coach-text); }
-.chat-input:focus { border-color: var(--coach-accent); box-shadow: 0 0 0 3px rgb(65 99 59 / 14%); }
-.upload-btn { border-color: #d8ded5; background: #fff; }
-.send-btn { background: var(--coach-accent-strong); }
+.model-selector-row { position: relative; flex: 0 0 auto; padding: 0; }
+.model-selector { min-height: 32px; padding: 4px 9px; border-radius: 8px; }
+.model-panel { right: 0; left: auto; }
+.kb-selector-dropdown { bottom: calc(100% + 8px); border-radius: 12px; box-shadow: 0 14px 36px rgb(32 41 32 / 16%); }
+.input-row { width: auto; margin: 0; padding: 10px; gap: 8px; background: transparent; }
+.chat-input-field { overflow: hidden; border: 1px solid #ced6ca; border-radius: 11px; background: #fff; transition: border-color .15s, box-shadow .15s; }
+.chat-input-field:focus-within { border-color: var(--coach-accent); box-shadow: 0 0 0 3px rgb(65 99 59 / 12%); }
+.chat-input { border: 0; border-radius: 0; color: var(--coach-text); box-shadow: none; }
+.chat-input:focus { border-color: transparent; box-shadow: none; }
+.upload-btn { width: 44px; height: 44px; border-color: #d8ded5; border-radius: 10px; background: #f7f9f6; }
+.send-btn { width: 44px; height: 44px; border-radius: 10px; background: var(--coach-accent-strong); }
 .send-btn:hover { background: #243e25; }
 
 .source-card,
@@ -2551,12 +2585,17 @@ onUnmounted(() => {
   .chat-header-right { max-width: none; }
   .subject-select-label { display: none; }
   .messages-area { padding: 20px 14px 28px; }
-  .selected-kb-bar,
-  .kb-bar-empty,
-  .pending-attachments,
-  .model-selector-row,
-  .input-row { width: calc(100% - 28px); }
-  .input-row { padding: 2px 0 14px; }
+  .input-area { padding: 8px 0 10px; }
+  .composer-shell { width: calc(100% - 28px); border-radius: 14px; }
+  .composer-toolbar { align-items: flex-start; flex-wrap: wrap; padding: 7px 8px; border-radius: 13px 13px 0 0; }
+  .selected-kb-bar, .kb-bar-empty { flex-basis: calc(100% - 150px); }
+  .model-selector { max-width: 100%; }
+  .model-label { display: none; }
+  .model-panel { right: 0; width: min(280px, calc(100vw - 44px)); }
+  .input-row { padding: 8px; gap: 6px; }
+  .upload-btn, .send-btn { width: 44px; height: 44px; }
+  .chat-input { min-height: 44px; padding: 10px 11px 3px; }
+  .chat-input-hint { padding-right: 10px; }
 }
 
 </style>
