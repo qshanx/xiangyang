@@ -3,8 +3,7 @@ import 'dotenv/config'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PrismaClient } from '@prisma/client'
-import { CourseContentBindingService } from '../src/courses-admin/course-content-binding.service'
-import { Grade8MathCourseBootstrapService } from '../src/courses-admin/grade8-math-course-bootstrap.service'
+import { Grade8MathLegacyRagCourseBootstrap } from '../src/courses-admin/grade8-math-legacy-rag-course-bootstrap'
 import { parseRequest } from './grade8-math-legacy-backfill'
 
 function argument(name: string): string | undefined {
@@ -26,30 +25,21 @@ async function main() {
   try {
     const knowledgeBase = await prisma.knowledgeBase.findUnique({
       where: { id: request.knowledgeBaseId },
-      select: { id: true, name: true, createdById: true },
+      select: { id: true, name: true },
     })
     if (!knowledgeBase) throw new Error('GRADE8_MATH_COURSE_KNOWLEDGE_BASE_NOT_FOUND')
 
-    // Bindings are an auditable publication of this exact textbook. Attribute
-    // them to the textbook's existing creator instead of depending on a seeded
-    // super-admin account that production may not have.
-    const actorId = knowledgeBase.createdById
-
     const courseName = `【教材】${knowledgeBase.name.replace(/^【教材】/, '')}`
-    const result = await new Grade8MathCourseBootstrapService(
-      prisma,
-      new CourseContentBindingService(prisma),
-    ).run(knowledgeBase.id, courseName, actorId)
+    const result = await new Grade8MathLegacyRagCourseBootstrap(prisma).run(knowledgeBase.id, courseName)
 
-    const [course, lessonCount, bindingCount] = await Promise.all([
+    const [course, lessonCount] = await Promise.all([
       prisma.course.findUnique({ where: { id: result.courseId }, select: { id: true, status: true, defaultKnowledgeBaseId: true } }),
       prisma.chapter.count({ where: { courseId: result.courseId, type: 'lesson' } }),
-      (prisma as any).courseContentScopeBinding.count({ where: { lesson: { courseId: result.courseId }, status: 'active' } }),
     ])
-    if (!course || course.status !== 1 || course.defaultKnowledgeBaseId !== knowledgeBase.id || lessonCount < 1 || bindingCount !== lessonCount) {
+    if (!course || course.status !== 1 || course.defaultKnowledgeBaseId !== knowledgeBase.id || lessonCount < 1) {
       throw new Error('GRADE8_MATH_COURSE_PUBLICATION_INVALID')
     }
-    process.stdout.write(`${JSON.stringify({ status: 'published', courseId: course.id, lessons: lessonCount, bindings: bindingCount })}\n`)
+    process.stdout.write(`${JSON.stringify({ status: 'published', courseId: course.id, lessons: lessonCount, sourceDocumentId: result.sourceDocumentId, mode: 'legacy-rag-read-only' })}\n`)
   } finally {
     await prisma.$disconnect()
   }

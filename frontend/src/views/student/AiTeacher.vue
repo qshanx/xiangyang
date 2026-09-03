@@ -237,6 +237,11 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
+            <section v-if="msg.role === 'assistant' && isChatPracticePrompt(msg.content)" class="chat-practice-entry" aria-label="可保存答题卡入口">
+              <strong>这类练习请在答题卡中完成</strong>
+              <p>选项、填空和解答过程都会保存，提交后才能批改与追踪错题。</p>
+              <button type="button" class="round-button primary" @click="openFormalPracticeCard">进入可保存答题卡</button>
+            </section>
             <div v-if="msg.role === 'assistant' && msg.answerRef" class="answer-feedback" aria-label="回答反馈">
               <span v-if="msg.feedbackSubmitted" class="answer-feedback-thanks">已收到你的反馈</span>
               <template v-else>
@@ -964,6 +969,27 @@ const chatInput = ref<HTMLTextAreaElement | null>(null)
 
 function focusCoachComposer() {
   void nextTick(() => chatInput.value?.focus())
+}
+
+function isChatPracticePrompt(content: unknown) {
+  if (typeof content !== 'string') return false
+  return /(?:请(?:先)?(?:做|完成).{0,24}(?:题|练习)|(?:做完|完成后).{0,24}(?:答案|发给我)|进入.{0,12}(?:测试中心|答题卡)|(?:测试|练习).{0,8}(?:作答|答题))/u.test(content)
+}
+
+async function openFormalPracticeCard() {
+  const current = roundState.value.round
+  if (current?.primaryAction.code === 'continue_explanation' && current.microAssessment) {
+    if (await requestLearningRoundMicroAssessment()) return
+  }
+  if (current?.primaryAction.code === 'submit_micro_assessment' && current.microAssessment) {
+    openLearningRoundWorkspace('micro_assessment')
+    return
+  }
+  if (completedAssessmentContext.value) {
+    activeCoachSurface.value = 'assessment'
+    return
+  }
+  await router.push({ name: 'StudentLearningCourses' })
 }
 
 async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
@@ -1995,6 +2021,7 @@ onUnmounted(() => {
 .coach-surface-tabs button.active { border-color: #7eb842; background: #eff8e4; color: #477a20; }
 .coach-assessment-surface { display: flex; min-height: 0; flex: 1; overflow: hidden; }
 .coach-assessment-surface :deep(.assessment-workspace) { width: 100%; }
+.chat-practice-entry { margin-top: 14px; max-width: 680px; border: 1px solid #c9dfb8; border-radius: 12px; padding: 14px; background: #f6fbf1; color: #365a30; }.chat-practice-entry strong { display: block; font-size: 15px; }.chat-practice-entry p { margin: 6px 0 12px; line-height: 1.55; color: #60765a; }.chat-practice-entry .round-button { min-height: 36px; }
 .assessment-unavailable { align-self: center; width: min(620px, calc(100% - 32px)); margin: 0 auto; border: 1px solid #d8e9ca; border-radius: 16px; padding: 24px; background: #f8fcf4; }
 .assessment-unavailable h2,.assessment-unavailable p { margin: 0; }
 .assessment-unavailable h2 { color: #294326; font-size: 20px; }
