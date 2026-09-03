@@ -1,5 +1,5 @@
 <template>
-  <AppMainLayout user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute">
+  <AppMainLayout data-student-meadow user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute">
     <template #sidebar>
       <div class="nav-section">
         <p class="nav-section-title">学习 · STUDY</p>
