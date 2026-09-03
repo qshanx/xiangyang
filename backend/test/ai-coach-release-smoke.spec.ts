@@ -17,6 +17,10 @@ test('release smoke registers a student and verifies both streamed and normal co
     const idempotencyKey = new Headers(init?.headers).get('idempotency-key')
     requests.push({ method, path: url.pathname, body, idempotencyKey })
     if (url.pathname === '/api/auth/register') return response({ accessToken: 'temporary-test-token' })
+    if (url.pathname === '/api/student/learning-courses') return response({
+      schemaVersion: 1, asOf: '2026-09-03T00:00:00.000Z', browseVersion: 'a'.repeat(64), nextCursor: null,
+      items: [{ courseRef: 'course:56', safeTitle: '八年级数学', subjectRef: 'subject:2', safeSubjectName: '数学', gradeRef: 'grade:8', safeGradeName: '八年级', completedLessons: 0, totalLessons: 1, progressPercent: 0, lastCompletedAt: null, nextLessonRef: 'lesson:1', nextLessonTitle: '第一课' }],
+    })
     if (url.pathname === '/api/student/knowledge-bases') return response([{
       id: 11,
       name: '八年级数学教材',
@@ -50,6 +54,7 @@ test('release smoke registers a student and verifies both streamed and normal co
     status: 'PASS',
     summary: {
       registeredStudent: true,
+      grade8MathCourseVisible: true,
       unscopedConversation: true,
       streamedGreeting: true,
       normalGreeting: true,
@@ -57,14 +62,15 @@ test('release smoke registers a student and verifies both streamed and normal co
   })
   assert.deepEqual(requests.map(request => `${request.method} ${request.path}`), [
     'POST /api/auth/register',
+    'GET /api/student/learning-courses',
     'POST /api/student/chat-sessions',
     'POST /api/student/chat-sessions/27/messages/stream',
     'POST /api/student/chat-sessions/27/messages',
   ])
-  assert.deepEqual(requests[1].body, { subject: '数学', grade: '八年级', kbIds: [] })
-  assert.match(requests[1].idempotencyKey || '', /^coach-release-smoke-session-/)
-  assert.equal((requests[2].body as any).content, '你好')
+  assert.deepEqual(requests[2].body, { subject: '数学', grade: '八年级', kbIds: [] })
+  assert.match(requests[2].idempotencyKey || '', /^coach-release-smoke-session-/)
   assert.equal((requests[3].body as any).content, '你好')
+  assert.equal((requests[4].body as any).content, '你好')
 })
 
 test('release smoke rejects an SSE error instead of accepting the generic fallback symptom', async () => {
@@ -76,6 +82,7 @@ test('release smoke rejects an SSE error instead of accepting the generic fallba
   const fetchImpl = async (input: string | URL | Request) => {
     const path = new URL(typeof input === 'string' ? input : input.toString()).pathname
     if (path === '/api/auth/register') return response({ accessToken: 'temporary-test-token' })
+    if (path === '/api/student/learning-courses') return response({ items: [{ safeGradeName: '八年级', safeSubjectName: '数学' }] })
     if (path === '/api/student/knowledge-bases') return response([{ id: 11, name: '八年级数学教材', studentUsable: true }])
     if (path === '/api/student/chat-sessions') return response({ id: 27, selectedKbIds: '[11]' })
     if (path.endsWith('/messages/stream')) {
@@ -104,6 +111,7 @@ test('release smoke does not require a new student to have a textbook grant', as
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
     requests.push({ path, body })
     if (path === '/api/auth/register') return response({ accessToken: 'temporary-test-token' })
+    if (path === '/api/student/learning-courses') return response({ items: [{ safeGradeName: '八年级', safeSubjectName: '数学' }] })
     if (path === '/api/student/knowledge-bases') return response([])
     if (path === '/api/student/chat-sessions') return response({ id: 27, selectedKbIds: '[]' })
     if (path.endsWith('/messages/stream')) {

@@ -84,6 +84,15 @@ async function runAiCoachReleaseSmoke(input) {
     },
   }), `${init.method || 'GET'} ${apiPath}`)
 
+  // A published textbook course is deliberately global for new students.  Do
+  // not treat a successful chat request as proof that the learning entry is
+  // usable: it must also be visible from the student's course browser.
+  const coursePage = await authorized('/api/student/learning-courses?limit=50')
+  const hasGrade8Math = Array.isArray(coursePage?.items) && coursePage.items.some(item => (
+    item?.safeGradeName === '八年级' && item?.safeSubjectName === '数学'
+  ))
+  if (!hasGrade8Math) throw new Error('GRADE8_MATH_COURSE_UNAVAILABLE: 新注册学生未看到八年级数学教材课程')
+
   const session = await authorized('/api/student/chat-sessions', {
     method: 'POST',
     headers: {
@@ -126,6 +135,7 @@ async function runAiCoachReleaseSmoke(input) {
     status: 'PASS',
     summary: {
       registeredStudent: true,
+      grade8MathCourseVisible: true,
       unscopedConversation: true,
       streamedGreeting: true,
       normalGreeting: true,

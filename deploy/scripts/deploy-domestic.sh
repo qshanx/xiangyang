@@ -142,7 +142,6 @@ fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
   npx prisma migrate deploy
-  npm prune --omit=dev
 )
 
 backfill_request="$PROJECT_DIR/deploy/requests/grade8-math-legacy-backfill.json"
@@ -156,6 +155,19 @@ if [[ -f "$backfill_request" ]]; then
     install -m 600 /dev/null "$backfill_marker"
   fi
 fi
+
+grade8_course_marker="$BACKUP_PATH/grade8-math-course-kb56-20260903.done"
+if [[ -f "$backfill_request" && ! -f "$grade8_course_marker" ]]; then
+  DOTENV_CONFIG_PATH="$backend_dir/.env" \
+    node -r dotenv/config -r ts-node/register "$PROJECT_DIR/backend/scripts/ensure-grade8-math-course.ts" \
+      --request-file="$backfill_request"
+  install -m 600 /dev/null "$grade8_course_marker"
+fi
+
+(
+  cd "$release_dir/backend"
+  npm prune --omit=dev
+)
 
 smoke_port="${RELEASE_SMOKE_PORT:-3002}"
 smoke_log="$release_dir/backend-startup-smoke.log"
