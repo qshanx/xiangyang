@@ -102,7 +102,7 @@ class FailOnceOnCreateStore implements LearningRoundStore {
 
   readRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound | null> { return this.delegate.readRound(learnerRef, roundRef) }
   readActive(learnerRef: string): Promise<StoredLearningRound | null> { return this.delegate.readActive(learnerRef) }
-  readLatestCompletedLesson(learnerRef: string): Promise<Pick<StoredLearningRound, 'lessonRef' | 'updatedAt'> | null> {
+  readLatestCompletedLesson(learnerRef: string): Promise<Pick<StoredLearningRound, 'lessonRef' | 'knowledgePointRef' | 'updatedAt'> | null> {
     return this.delegate.readLatestCompletedLesson(learnerRef)
   }
 }

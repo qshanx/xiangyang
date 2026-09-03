@@ -145,6 +145,7 @@ test('lesson preview distinguishes a first learning session from a returning lea
   assert.deepEqual(returning.entryAssessment, {
     kind: 'previous_learning_review_available',
     previousLessonRef: 'lesson:9',
+    previousKnowledgePointRef: 'knowledge-point:7',
     prompt: '是否要进行昨日内容小测？',
   })
 })

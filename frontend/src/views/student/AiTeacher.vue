@@ -76,8 +76,17 @@
       </nav>
 
       <section v-if="activeCoachSurface === 'assessment' && isLearningRoundReleased && hasLearningRoundContext" class="coach-assessment-surface" aria-label="测试中心">
+        <AssessmentAnswerCard
+          v-if="preClassAssessmentContext"
+          :assessment-ref="preClassAssessmentContext.assessmentRef"
+          :title="`${preClassAssessmentContext.lessonTitle} · 课前小测`"
+          :description="`围绕「${preClassAssessmentContext.knowledgePointTitle}」从课程题库抽取基础题；提交后会进入本节苏格拉底式学习。`"
+          completion-action-label="查看结果后进入学习"
+          @close="closePreClassAssessment"
+          @continue="continueAfterPreClassAssessment"
+        />
         <LearningAssessmentWorkspace
-          v-if="completedAssessmentContext"
+          v-else-if="completedAssessmentContext"
           kind="post_class"
           :title="`${completedAssessmentContext.lessonTitle} · 课后小测`"
           :description="`围绕「${completedAssessmentContext.knowledgePointTitle}」从课程题库抽取选择、填空和解答题；作答与批改会保存。`"
@@ -154,16 +163,15 @@
           </template>
           <p v-else-if="roundState.preview">学习路线：{{ completionPathText(roundState.preview.target.completionPath) }}</p>
           <template v-if="showRoundPreview">
-            <p v-if="entryReviewBusy" class="round-entry-assessment" role="status">正在进入上一课三题小测…</p>
             <section
-              v-else-if="roundState.preview?.entryAssessment.kind === 'previous_learning_review_available' && roundState.preview.target.kind === 'knowledge_point' && roundState.preview.target.source === 'self_lesson'"
+              v-if="roundState.preview?.entryAssessment.kind === 'previous_learning_review_available' && roundState.preview.target.kind === 'knowledge_point' && roundState.preview.target.source === 'self_lesson'"
               class="round-entry-assessment"
               aria-label="上一课复习选择"
             >
               <p>{{ roundState.preview.entryAssessment.prompt }}</p>
               <div class="round-actions">
-                <button type="button" class="round-button secondary" @click="openPreviousLessonReview">先回顾上一课</button>
-                <button v-if="canStartLearningRound" type="button" class="round-button primary" @click="startLearningRound($event)">直接开始本课</button>
+                <button v-if="canStartLearningRound" type="button" class="round-button secondary" @click="startLearningRound($event)">跳过，开始本节学习</button>
+                <button v-if="canStartLearningRound" type="button" class="round-button primary" :disabled="preClassStarting" @click="startPreviousLessonAssessment($event)">{{ preClassStarting ? '正在准备…' : '进行昨日内容小测' }}</button>
               </div>
             </section>
             <p v-else-if="roundState.preview?.entryAssessment.kind === 'first_learning'" class="round-entry-assessment">这是首次学习本课，我们从本节知识点开始。</p>
@@ -173,7 +181,7 @@
               <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="candidate.knowledgePointRef">{{ candidate.title }}</option>
             </select>
             </template>
-            <button v-if="canStartLearningRound && roundState.preview?.entryAssessment.kind !== 'previous_learning_review_available'" type="button" class="round-button primary" @click="startLearningRound($event)">开始学习</button>
+            <button v-if="canStartLearningRound && roundState.preview?.entryAssessment.kind !== 'previous_learning_review_available'" type="button" class="round-button primary" @click="startLearningRound($event)">开始本节学习</button>
           </template>
         </div>
       </section>
@@ -237,11 +245,6 @@
                 <span class="source-open">查看原文 →</span>
               </button>
             </div>
-            <section v-if="msg.role === 'assistant' && isChatPracticePrompt(msg.content)" class="chat-practice-entry" aria-label="可保存答题卡入口">
-              <strong>这类练习请在答题卡中完成</strong>
-              <p>选项、填空和解答过程都会保存，提交后才能批改与追踪错题。</p>
-              <button type="button" class="round-button primary" @click="openFormalPracticeCard">进入可保存答题卡</button>
-            </section>
             <div v-if="msg.role === 'assistant' && msg.answerRef" class="answer-feedback" aria-label="回答反馈">
               <span v-if="msg.feedbackSubmitted" class="answer-feedback-thanks">已收到你的反馈</span>
               <template v-else>
@@ -464,7 +467,9 @@ import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/mo
 import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
 import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
 import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
+import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
 import { learningAssessmentApi } from '@/api/learning-assessment'
+import { numericReference } from '@/modules/learning-assessment'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
@@ -499,9 +504,9 @@ const reflectionAction = ref<LearningCoachTodayAction | null>(null)
 const reflectionSubmitting = ref(false)
 const reflectionIdempotencyKey = ref<string | null>(null)
 const roundResultNotice = ref('')
-const entryReviewBusy = ref(false)
-const entryReviewRequested = computed(() => route.query.entryReview === 'previous_lesson')
 const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundWrongQuestionRef.value || roundState.value.round))
+const preClassAssessmentContext = ref<{ assessmentRef: string; lessonTitle: string; knowledgePointTitle: string }>()
+const preClassStarting = ref(false)
 const completedAssessmentContext = computed(() => {
   const round = roundState.value.round
   if (!round || round.state !== 'completed' || round.target.kind !== 'knowledge_point') return undefined
@@ -601,11 +606,11 @@ async function initializeLearningRound() {
   await learningRound.loadCurrent(lessonRef)
   if (roundState.value.status === 'ready') {
     await refreshLearningRoundPreview()
-    await startPreviousLessonMicroAssessment()
   }
 }
 
 async function refreshLearningRoundPreview() {
+  preClassAssessmentContext.value = undefined
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   if (taskRef) {
@@ -693,54 +698,45 @@ async function startLearningRound(event?: Event) {
   })
 }
 
-function openPreviousLessonReview() {
+async function startPreviousLessonAssessment(event?: Event) {
+  captureSwitchTrigger(event)
+  if (preClassAssessmentContext.value) {
+    activeCoachSurface.value = 'assessment'
+    return
+  }
+  if (preClassStarting.value) return
   const preview = roundState.value.preview
   if (!preview
     || preview.target.kind !== 'knowledge_point'
     || preview.target.source !== 'self_lesson'
     || preview.entryAssessment.kind !== 'previous_learning_review_available') return
-  selectedRoundKnowledgePoint.value = undefined
-  clearGoalSuggestions()
-  void router.push({
-    name: 'StudentAiTeacher',
-    query: { lessonRef: preview.entryAssessment.previousLessonRef, entryReview: 'previous_lesson' },
-  })
-}
-
-async function startPreviousLessonMicroAssessment() {
-  if (!entryReviewRequested.value || entryReviewBusy.value) return
-  const preview = roundState.value.preview
-  const lessonRef = roundLessonRef.value
-  if (!preview
-    || !lessonRef
-    || preview.target.kind !== 'knowledge_point'
-    || preview.target.source !== 'self_lesson'
-    || preview.target.lessonRef !== lessonRef) return
-
-  entryReviewBusy.value = true
+  const lessonId = numericReference(preview.entryAssessment.previousLessonRef, 'lesson')
+  const knowledgePointId = numericReference(preview.entryAssessment.previousKnowledgePointRef, 'knowledge-point')
+  if (!lessonId || !knowledgePointId) return
+  preClassStarting.value = true
   try {
-    if (!roundState.value.round) {
-      await learningRound.start({ lessonRef, ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}), expectedGoalVersion: preview.goalVersion })
+    const assessment = await learningAssessmentApi.createPreClass({ lessonId, knowledgePointId })
+    preClassAssessmentContext.value = {
+      assessmentRef: assessment.assessmentRef,
+      lessonTitle: '昨日内容',
+      knowledgePointTitle: '上一课知识点',
     }
-    if (roundState.value.confirmation) return
-    const current = roundState.value.round
-    if (!current || current.target.kind !== 'knowledge_point' || current.target.lessonRef !== lessonRef || current.primaryAction.code !== 'continue_explanation' || !current.microAssessment) {
-      roundResultNotice.value = '上一课三题小测暂时不可用，请从本课学习入口重试。'
-      return
-    }
-    if (!(await requestLearningRoundMicroAssessment())) {
-      await clearEntryReviewIntent()
-      roundResultNotice.value = '上一课三题小测暂时不可用，请重试。'
-    }
+    activeCoachSurface.value = 'assessment'
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '昨日内容小测暂时无法生成，请稍后重试。')
   } finally {
-    entryReviewBusy.value = false
+    preClassStarting.value = false
   }
 }
 
-async function clearEntryReviewIntent() {
-  if (!entryReviewRequested.value) return
-  const { entryReview: _entryReview, ...query } = route.query
-  await router.replace({ name: 'StudentAiTeacher', query })
+function closePreClassAssessment() {
+  activeCoachSurface.value = 'dialogue'
+}
+
+async function continueAfterPreClassAssessment() {
+  preClassAssessmentContext.value = undefined
+  activeCoachSurface.value = 'dialogue'
+  await startLearningRound()
 }
 
 async function pauseLearningRound() {
@@ -871,7 +867,6 @@ async function confirmLearningRoundSwitch() {
     expectedGoalVersion: preview.goalVersion,
     confirmSwitch: confirmation.action,
   })
-  await startPreviousLessonMicroAssessment()
 }
 
 function cancelLearningRoundSwitch() {
@@ -946,6 +941,8 @@ watch(
 watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRef.value], (next, previous) => {
   if (next[0] === previous[0] && next[1] === previous[1] && next[2] === previous[2]) return
   selectedRoundKnowledgePoint.value = undefined
+  preClassAssessmentContext.value = undefined
+  preClassStarting.value = false
   learningRound.reset()
   if (isLearningRoundReleased && next) void initializeLearningRound()
 })
@@ -969,27 +966,6 @@ const chatInput = ref<HTMLTextAreaElement | null>(null)
 
 function focusCoachComposer() {
   void nextTick(() => chatInput.value?.focus())
-}
-
-function isChatPracticePrompt(content: unknown) {
-  if (typeof content !== 'string') return false
-  return /(?:请(?:先)?(?:做|完成).{0,24}(?:题|练习)|(?:做完|完成后).{0,24}(?:答案|发给我)|进入.{0,12}(?:测试中心|答题卡)|(?:测试|练习).{0,8}(?:作答|答题))/u.test(content)
-}
-
-async function openFormalPracticeCard() {
-  const current = roundState.value.round
-  if (current?.primaryAction.code === 'continue_explanation' && current.microAssessment) {
-    if (await requestLearningRoundMicroAssessment()) return
-  }
-  if (current?.primaryAction.code === 'submit_micro_assessment' && current.microAssessment) {
-    openLearningRoundWorkspace('micro_assessment')
-    return
-  }
-  if (completedAssessmentContext.value) {
-    activeCoachSurface.value = 'assessment'
-    return
-  }
-  await router.push({ name: 'StudentLearningCourses' })
 }
 
 async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
@@ -2021,7 +1997,6 @@ onUnmounted(() => {
 .coach-surface-tabs button.active { border-color: #7eb842; background: #eff8e4; color: #477a20; }
 .coach-assessment-surface { display: flex; min-height: 0; flex: 1; overflow: hidden; }
 .coach-assessment-surface :deep(.assessment-workspace) { width: 100%; }
-.chat-practice-entry { margin-top: 14px; max-width: 680px; border: 1px solid #c9dfb8; border-radius: 12px; padding: 14px; background: #f6fbf1; color: #365a30; }.chat-practice-entry strong { display: block; font-size: 15px; }.chat-practice-entry p { margin: 6px 0 12px; line-height: 1.55; color: #60765a; }.chat-practice-entry .round-button { min-height: 36px; }
 .assessment-unavailable { align-self: center; width: min(620px, calc(100% - 32px)); margin: 0 auto; border: 1px solid #d8e9ca; border-radius: 16px; padding: 24px; background: #f8fcf4; }
 .assessment-unavailable h2,.assessment-unavailable p { margin: 0; }
 .assessment-unavailable h2 { color: #294326; font-size: 20px; }
@@ -2482,8 +2457,6 @@ onUnmounted(() => {
 .learning-round-panel { border-color: var(--meadow-green-line); background: var(--meadow-green-soft); }
 .round-button.primary { border-color: var(--meadow-sun-deep); background: var(--meadow-sun-deep); }
 .round-button.secondary, .round-link-button { border-color: var(--meadow-green-muted-line); color: var(--meadow-green-ink); }
-.chat-practice-entry { border-color: var(--meadow-green-line); background: var(--meadow-top); color: var(--meadow-green-ink); }
-.chat-practice-entry p { color: var(--coach-muted); }
 
 .input-area {
   padding: 10px 0 12px;

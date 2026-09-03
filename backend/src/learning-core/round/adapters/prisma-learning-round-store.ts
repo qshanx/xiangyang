@@ -118,7 +118,9 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
         select: ROUND_SELECT,
       })
       const round = row ? this.toRound(row) : null
-      return round?.lessonRef ? { lessonRef: round.lessonRef, updatedAt: round.updatedAt } : null
+      return round?.lessonRef && round.knowledgePointRef
+        ? { lessonRef: round.lessonRef, knowledgePointRef: round.knowledgePointRef, updatedAt: round.updatedAt }
+        : null
     } catch {
       throw new LearningCoreError('dependency_unavailable', '学习轮次暂时无法读取')
     }

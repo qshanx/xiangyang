@@ -88,7 +88,7 @@ export type LearningRoundPreview = {
 export type LearningRoundEntryAssessment =
   | { kind: 'first_learning' }
   | { kind: 'previous_learning_review_unavailable' }
-  | { kind: 'previous_learning_review_available'; previousLessonRef: string; prompt: '是否要进行昨日内容小测？' }
+  | { kind: 'previous_learning_review_available'; previousLessonRef: string; previousKnowledgePointRef: string; prompt: '是否要进行昨日内容小测？' }
 
 export type LearningRoundConfirmSwitch = {
   activeRoundRef: string
@@ -420,13 +420,15 @@ function decodeEntryAssessment(value: unknown): LearningRoundEntryAssessment {
     return { kind: 'previous_learning_review_unavailable' }
   }
   if (assessment
-    && exactKeys(assessment, ['kind', 'previousLessonRef', 'prompt'])
+    && exactKeys(assessment, ['kind', 'previousLessonRef', 'previousKnowledgePointRef', 'prompt'])
     && assessment.kind === 'previous_learning_review_available'
     && isRef(assessment.previousLessonRef, 'lesson')
+    && isRef(assessment.previousKnowledgePointRef, 'knowledge-point')
     && assessment.prompt === '是否要进行昨日内容小测？') {
     return {
       kind: 'previous_learning_review_available',
       previousLessonRef: assessment.previousLessonRef,
+      previousKnowledgePointRef: assessment.previousKnowledgePointRef,
       prompt: '是否要进行昨日内容小测？',
     }
   }

@@ -3,20 +3,27 @@ import { decodeLearningAssessment, type LearningAssessment } from '@/modules/lea
 
 export const learningAssessmentApi = {
   async createPreClass(input: { lessonId: number; knowledgePointId: number }): Promise<LearningAssessment> {
-    return decodeLearningAssessment(await request.post('/student/learning-assessments/pre-class', input))
+    return decodeLearningAssessment(unwrapApiResponse(await request.post('/student/learning-assessments/pre-class', input)))
   },
   async createPostClass(input: { learningRoundId: number }): Promise<LearningAssessment> {
-    return decodeLearningAssessment(await request.post('/student/learning-assessments/post-class', input))
+    return decodeLearningAssessment(unwrapApiResponse(await request.post('/student/learning-assessments/post-class', input)))
   },
   async read(assessmentRef: string): Promise<LearningAssessment> {
-    return decodeLearningAssessment(await request.get(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}`))
+    return decodeLearningAssessment(unwrapApiResponse(await request.get(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}`)))
   },
   async saveDraft(assessmentRef: string, answers: ReadonlyArray<{ questionRef: string; answer: string }>): Promise<LearningAssessment> {
-    return decodeLearningAssessment(await request.patch(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/answers`, { answers }))
+    return decodeLearningAssessment(unwrapApiResponse(await request.patch(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/answers`, { answers })))
   },
   async submit(assessmentRef: string, answers: ReadonlyArray<{ questionRef: string; answer: string }>) {
-    return decodeLearningAssessmentResult(await request.post(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/submit`, { answers }))
+    return decodeLearningAssessmentResult(unwrapApiResponse(await request.post(`/student/learning-assessments/${encodeURIComponent(assessmentRef)}/submit`, { answers })))
   },
+}
+
+function unwrapApiResponse(value: unknown): unknown {
+  if (value && typeof value === 'object' && !Array.isArray(value)
+    && typeof (value as Record<string, unknown>).code === 'number'
+    && Object.prototype.hasOwnProperty.call(value, 'data')) return (value as Record<string, unknown>).data
+  return value
 }
 
 type LearningAssessmentResult = Readonly<{

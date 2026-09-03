@@ -725,6 +725,7 @@ export type LearningRoundPreview = {
   } | {
     kind: 'previous_learning_review_available'
     previousLessonRef: string
+    previousKnowledgePointRef: string
     prompt: '是否要进行昨日内容小测？'
   }
   recommendedKnowledgePointRef?: string

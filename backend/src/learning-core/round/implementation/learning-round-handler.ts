@@ -196,7 +196,7 @@ export interface LearningRoundStore {
   transaction<T>(learnerRef: string, work: (transaction: LearningRoundTransaction) => Promise<T>): Promise<T>
   readRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound | null>
   readActive(learnerRef: string): Promise<StoredLearningRound | null>
-  readLatestCompletedLesson(learnerRef: string): Promise<Pick<StoredLearningRound, 'lessonRef' | 'updatedAt'> | null>
+  readLatestCompletedLesson(learnerRef: string): Promise<Pick<StoredLearningRound, 'lessonRef' | 'knowledgePointRef' | 'updatedAt'> | null>
 }
 
 type RoundGoal = {
@@ -293,7 +293,7 @@ export class LearningRoundHandler {
 
   private async entryAssessment(learnerRef: string, occurredAt: string): Promise<LearningRoundPreview['entryAssessment']> {
     const previous = await this.dependencies.store.readLatestCompletedLesson(learnerRef)
-    if (!previous?.lessonRef) return { kind: 'first_learning' }
+    if (!previous?.lessonRef || !previous.knowledgePointRef) return { kind: 'first_learning' }
 
     const [currentDay, previousDay] = await Promise.all([
       this.dependencies.calendar.localDate({ learnerRef: learnerRef as `student:${number}`, occurredAt }),
@@ -310,6 +310,7 @@ export class LearningRoundHandler {
     return {
       kind: 'previous_learning_review_available',
       previousLessonRef: previous.lessonRef,
+      previousKnowledgePointRef: previous.knowledgePointRef,
       prompt: '是否要进行昨日内容小测？',
     }
   }
@@ -2268,7 +2269,7 @@ export class InMemoryLearningRoundStore implements LearningRoundStore, LearningR
   async readLatestCompletedLesson(learnerRef: string) {
     const candidates = this.rounds.filter(round => round.learnerRef === learnerRef && round.state === 'completed' && Boolean(round.lessonRef))
     const latest = candidates.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0]
-    return latest ? this.clone({ lessonRef: latest.lessonRef, updatedAt: latest.updatedAt }) : null
+    return latest ? this.clone({ lessonRef: latest.lessonRef, knowledgePointRef: latest.knowledgePointRef, updatedAt: latest.updatedAt }) : null
   }
 
   async readByTarget(request: { learnerRef: string; source: StoredLearningRound['source']; taskRef?: string; wrongQuestionRef?: string; lessonRef?: string; knowledgePointRef?: string }) {
