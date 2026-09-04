@@ -61,12 +61,14 @@ test('Prisma teacher task store reads a bounded repeatable batch page with sourc
     targetCount: 2,
     followUpProjectionCount: 2,
     feedbackCount: 1,
+    correctionRoundCount: 0,
     maxPublicationStateVersion: 3,
     updatedAt,
   }
   const store = new PrismaTeacherTaskStore({
     $transaction: async (callback: any) => callback({
       $queryRawUnsafe: async (query: string) => {
+        if (query.includes('SELECT DISTINCT t."daily_task_id"')) return []
         if (query.includes('"publicationCount"')) return [fence]
         if (query.includes('"targetDenominator"')) return [{
           active: 1, needsAction: 1, ended: 0, targetDenominator: null, completeness: 'partial', updatedAt,
@@ -109,12 +111,14 @@ test('Prisma teacher task store retains known summary lower bounds when a fixed-
     targetCount: 3,
     followUpProjectionCount: 2,
     feedbackCount: 1,
+    correctionRoundCount: 0,
     maxPublicationStateVersion: 3,
     updatedAt,
   }
   const store = new PrismaTeacherTaskStore({
     $transaction: async (callback: any) => callback({
       $queryRawUnsafe: async (query: string) => {
+        if (query.includes('SELECT DISTINCT t."daily_task_id"')) return []
         if (query.includes('"publicationCount"')) return [fence]
         if (query.includes('"targetDenominator"')) return [{
           active: 0,
@@ -127,6 +131,7 @@ test('Prisma teacher task store retains known summary lower bounds when a fixed-
           incompleteFollowUp: 0,
           temporarilyUnavailable: 0,
           feedbackPending: 1,
+          correctionPending: 1,
           projectionUnknown: 1,
           completeness: 'partial',
           updatedAt,
@@ -167,6 +172,12 @@ test('Prisma teacher task store retains known summary lower bounds when a fixed-
     unknown: 0,
     completeness: 'partial',
   })
+  assert.deepEqual(summary.targets.correctionPending, {
+    denominator: 3,
+    values: { matching: 1, notMatching: 2 },
+    unknown: 0,
+    completeness: 'partial',
+  })
 })
 
 function batchPublication(id: number, createdAt: Date, updatedAt: Date) {
@@ -196,3 +207,34 @@ function batchPublication(id: number, createdAt: Date, updatedAt: Date) {
     feedbacks: [{ dailyTaskId: 77, createdAt: updatedAt }],
   }
 }
+
+
+test('Prisma teacher task store marks only active teacher-task correction rounds as pending correction', async () => {
+  const createdAt = new Date('2026-08-29T07:00:00.000Z')
+  const correctionUpdatedAt = new Date('2026-08-29T10:00:00.000Z')
+  const fence = { publicationCount: 1, targetCount: 3, followUpProjectionCount: 3, feedbackCount: 0, correctionRoundCount: 1, maxPublicationStateVersion: 1, updatedAt: correctionUpdatedAt }
+  const publication = batchPublication(12, createdAt, createdAt)
+  publication.targets = [
+    { ...publication.targets[0], learnerId: 8, dailyTaskId: 101, dailyTask: { status: 'pending', updatedAt: createdAt } },
+    { ...publication.targets[0], learnerId: 9, dailyTaskId: 102, dailyTask: { status: 'pending', updatedAt: createdAt } },
+    { ...publication.targets[0], learnerId: 10, dailyTaskId: 103, dailyTask: { status: 'completed', updatedAt: createdAt } },
+  ]
+  const store = new PrismaTeacherTaskStore({
+    $transaction: async (callback: any) => callback({
+      $queryRawUnsafe: async (query: string) => {
+        if (query.includes('SELECT DISTINCT t."daily_task_id"')) return [{ dailyTaskId: 102, updatedAt: correctionUpdatedAt }]
+        if (query.includes('"publicationCount"')) return [fence]
+        if (query.includes('"targetDenominator"')) return [{ active: 0, needsAction: 1, ended: 0, targetDenominator: 3, pending: 2, correctionPending: 1, followUpInProgress: 0, needsReinforcement: 0, incompleteFollowUp: 0, temporarilyUnavailable: 0, feedbackPending: 1, projectionUnknown: 0, completeness: 'complete', updatedAt: correctionUpdatedAt }]
+        return [{ id: 12 }]
+      },
+      teacherTaskPublication: { findMany: async () => [publication] },
+    }),
+    teacherTaskPublication: {} as any, teacherTaskFeedback: {} as any, studyTasksDaily: {} as any, teacherTaskTarget: {} as any,
+    learningEvidenceRecord: {} as any, user: {} as any, $queryRawUnsafe: async () => { throw new Error('not_used') },
+  } as any, () => { throw new Error('not_used') })
+
+  const page = await store.listBatchWorklistV2({ classId: 12, limit: 1 })
+  assert.deepEqual(page.rows[0].targets.map(target => target.correctionPending), [false, true, false])
+  assert.equal(page.rows[0].updatedAt.toISOString(), correctionUpdatedAt.toISOString())
+  assert.deepEqual(page.summary.targets.correctionPending.values, { matching: 1, notMatching: 2 })
+})

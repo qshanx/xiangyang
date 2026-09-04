@@ -6,6 +6,7 @@ import { decodeTeacherTaskRecovery, decodeTeacherTaskWorklist } from '../src/mod
 const iso = '2026-08-29T08:00:00.000Z'
 const count = values => ({ denominator: 2, values, unknown: 0, completeness: 'complete' })
 const targets = {
+  correctionPending: count({ matching: 0, notMatching: 2 }),
   pending: count({ matching: 1, notMatching: 1 }), followUpInProgress: count({ matching: 1, notMatching: 1 }),
   needsReinforcement: count({ matching: 0, notMatching: 2 }), incompleteFollowUp: count({ matching: 0, notMatching: 2 }),
   temporarilyUnavailable: count({ matching: 0, notMatching: 2 }), feedbackPending: count({ matching: 0, notMatching: 2 }),
@@ -15,7 +16,7 @@ const card = {
   guidance: { reason: '巩固基础', estimatedMinutes: 20, completionCriteria: '完成练习', nextStep: '查看回收' }, scheduledFor: iso, dueAt: null,
   stateVersion: 1, createdAt: iso, publisher: { displayName: '王老师' }, targetSummary: { kind: 'learners', learnerCount: 2, provenance: 'fixed_target' },
   knowledgePointSummary: { total: 0, items: [], truncated: false }, publicationStatus: 'active', bucket: 'active',
-  execution: count({ pending: 1, completed: 1, skipped: 0 }), followUp: count({ awaitingCompletion: 1, awaitingAssessment: 0, awaitingTeachback: 0, awaitingRetest: 0, finished: 1 }),
+  execution: count({ pending: 1, completed: 1, skipped: 0 }), closure: count({ unsubmitted: 1, correctionPending: 0, completed: 1, skipped: 0 }), followUp: count({ awaitingCompletion: 1, awaitingAssessment: 0, awaitingTeachback: 0, awaitingRetest: 0, finished: 1 }),
   effect: count({ notMeasurable: 0, pending: 0, inProgress: 1, needsReinforcement: 0, verifiedEffective: 1, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 }),
   feedbackPending: count({ matching: 0, notMatching: 2 }), completeness: 'complete', updatedAt: iso,
   allowedActions: { readRecovery: true, cancel: false, reissue: false, sendFeedback: false, addPrivateNote: false },
@@ -32,6 +33,7 @@ test('教师 V2 任务清单只接收授权班级的 canonical 投影', () => {
     targetSummary: { kind: 'learners', learnerCount: 2, provenance: 'fixed_target' },
     knowledgePoints: { displayNames: [], total: 0, truncated: false },
     execution: { completeness: 'complete', hasExactCounts: true, counts: [{ key: 'pending', count: 1 }, { key: 'completed', count: 1 }, { key: 'skipped', count: 0 }] },
+    closure: { completeness: 'complete', hasExactCounts: true, counts: [{ key: 'unsubmitted', count: 1 }, { key: 'correctionPending', count: 0 }, { key: 'completed', count: 1 }, { key: 'skipped', count: 0 }] },
     followUp: { completeness: 'complete', hasExactCounts: true, counts: [{ key: 'awaitingCompletion', count: 1 }, { key: 'awaitingAssessment', count: 0 }, { key: 'awaitingTeachback', count: 0 }, { key: 'awaitingRetest', count: 0 }, { key: 'finished', count: 1 }] },
     effect: { completeness: 'complete', hasExactCounts: true, counts: [{ key: 'notMeasurable', count: 0 }, { key: 'pending', count: 0 }, { key: 'inProgress', count: 1 }, { key: 'needsReinforcement', count: 0 }, { key: 'verifiedEffective', count: 1 }, { key: 'incompleteFollowUp', count: 0 }, { key: 'notApplicable', count: 0 }, { key: 'temporarilyUnavailable', count: 0 }] },
     completeness: 'complete', updatedAt: iso, canReadRecovery: true,

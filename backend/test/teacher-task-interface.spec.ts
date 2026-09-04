@@ -784,8 +784,8 @@ test('V2 worklist reads fixed targets for every authorized class publication and
     targets: [{ learnerId: 8, dailyTaskId: 100, dailyTask: { status: 'pending' }, knowledgeTargets: [{ knowledgePointRef: 'knowledge-point:1', knowledgePointDisplayNameSnapshot: '分数' }], followUpProjections: [{ followUpStep: 'awaiting_completion', effect: 'pending', updatedAt: new Date('2026-08-27T00:00:00.000Z') }] }],
   }]
   ;(store as any).listBatchWorklistV2 = async () => ({
-    asOf: batchRows[0].updatedAt, sourceFence: { publicationCount: 1, targetCount: 1, followUpProjectionCount: 1, feedbackCount: 0, maxPublicationStateVersion: 2, updatedAt: batchRows[0].updatedAt },
-    summary: { batches: { active: 1, needsAction: 0, ended: 0 }, targetDenominator: 1, targets: Object.fromEntries(['pending', 'followUpInProgress', 'needsReinforcement', 'incompleteFollowUp', 'temporarilyUnavailable', 'feedbackPending'].map(key => [key, { denominator: 1, values: { matching: key === 'pending' ? 1 : 0, notMatching: key === 'pending' ? 0 : 1 }, unknown: 0, completeness: 'complete' }])), completeness: 'complete', updatedAt: batchRows[0].updatedAt },
+    asOf: batchRows[0].updatedAt, sourceFence: { publicationCount: 1, targetCount: 1, followUpProjectionCount: 1, feedbackCount: 0, correctionRoundCount: 0, maxPublicationStateVersion: 2, updatedAt: batchRows[0].updatedAt },
+    summary: { batches: { active: 1, needsAction: 0, ended: 0 }, targetDenominator: 1, targets: Object.fromEntries(['pending', 'correctionPending', 'followUpInProgress', 'needsReinforcement', 'incompleteFollowUp', 'temporarilyUnavailable', 'feedbackPending'].map(key => [key, { denominator: 1, values: { matching: key === 'pending' ? 1 : 0, notMatching: key === 'pending' ? 0 : 1 }, unknown: 0, completeness: 'complete' }])), completeness: 'complete', updatedAt: batchRows[0].updatedAt },
     rows: batchRows, hasMore: true,
   })
   const query: any = { view: 'teacher_task_worklist', contractVersion: 2, actor: { actorId: 'teacher:4', role: 'teacher' }, classRef: 'class:12', context: { requestId: 'v2-read', correlationId: 'v2-cycle', occurredAt: '2026-08-27T00:00:00.000Z' } }

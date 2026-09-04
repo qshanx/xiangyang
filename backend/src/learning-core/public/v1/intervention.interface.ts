@@ -526,6 +526,7 @@ export type TeacherTaskBatchCardV2 = {
   publicationStatus: 'active' | 'cancelled'
   bucket: TeacherTaskWorklistBucket
   execution: CountProjection<{ pending: number; completed: number; skipped: number }>
+  closure: CountProjection<{ unsubmitted: number; correctionPending: number; completed: number; skipped: number }>
   followUp: CountProjection<{ awaitingCompletion: number; awaitingAssessment: number; awaitingTeachback: number; awaitingRetest: number; finished: number }>
   effect: CountProjection<{ notMeasurable: number; pending: number; inProgress: number; needsReinforcement: number; verifiedEffective: number; incompleteFollowUp: number; notApplicable: number; temporarilyUnavailable: number }>
   feedbackPending: CountProjection<{ matching: number; notMatching: number }>
@@ -545,6 +546,7 @@ export type TeacherTaskWorklistProgressV2 = {
     targetDenominator: number | null
     targets: {
       pending: CountProjection<{ matching: number; notMatching: number }>
+      correctionPending: CountProjection<{ matching: number; notMatching: number }>
       followUpInProgress: CountProjection<{ matching: number; notMatching: number }>
       needsReinforcement: CountProjection<{ matching: number; notMatching: number }>
       incompleteFollowUp: CountProjection<{ matching: number; notMatching: number }>

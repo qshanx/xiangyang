@@ -397,6 +397,7 @@ flowchart LR
 #43 将 `Intervention.progress(teacher_task_worklist)` 扩展为单独门禁的 V2 班级批次只读模型：每页先以 `LearningAccess.listAuthorizedClasses(teacher_class_context.read)` 重验班主任班级，私有 Prisma Store 在 read-only repeatable-read snapshot 内同时取得 `transaction_timestamp()`、source fence、摘要、keyset page 和卡片集合，禁止读取 LearningUnit 私表或从 roster/evidence 推断分母。V1 保持原回收字段。V2 cursor 仅由 active/previous 两把 HMAC key 验证，绑定 class、bucket、15 分钟 `issuedAt/expiresAt`、revision 与精确 fence；fence 改变稳定返回 `worklist_view_changed`。`TEACHER_TASK_BATCH_WORKLIST_V2_MODE` 默认/非法 `off`，显式 V2 仅 `enabled` 可读；`shadow` 仅 allowlist 的省略-contract V1 请求内部计算 V2、外部字节语义仍为 V1，并写入不含学生/标题/反馈/note/ref 的比较审计。migration 先增加 nullable `publisherDisplayNameSnapshot` 与索引，再部署兼容读写二进制且 mode 保持 off；历史 publication snapshot 不回填，按 NULL/unavailable 失败关闭。回滚先将 mode 置 off、再回退兼容二进制，保留 additive 列与索引，不执行破坏性 down migration。
 
 - 新增、删除、拆分或合并 Module，或改变状态拥有者、Interface、依赖和核心流转时，同次更新本文。
+- 教师任务 V2 的批次卡片另输出只读 `closure`：以 `StudyTasksDaily` 的 pending/completed/skipped 为基线，并仅在同一 target 存在 active `teacher_task` LearningRound 且 phase 为 correction 或 variant_practice 时标为 `correctionPending`；该状态只影响教师回收投影与 cursor source fence，不转移任务状态。固定教师题组可为 5 题，学习轮次微测提交校验接受冻结的 3—5 题。
 - `ParentTaskSummary.calendar_future` 是同一深 Module 的只读用例：LearningCalendarPolicy 唯一给出 Shanghai 今天及未来第 6 日，Intervention 既有 calendar reader Port 扩展 future summary/day/overdue 三个读操作并校验 canonical task 来源；Owner 在每个详情页重新授权、重新解析 policy/revision 后才读 reader。该用例不创建第二 reader 或第二 Module，不写任务状态。
 - 未来方案不得提前画入当前依赖图；完成一阶段迁移后再把对应边改成事实。
 - 审计时抽查 `app.module.ts`、各 `*.module.ts`、构造器注入、Controller 路由、Prisma 写入和环境配置。

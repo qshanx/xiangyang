@@ -154,8 +154,8 @@ export class MicroAssessmentHandler {
       ))) {
       throw new LearningCoreError('invalid_command', '微测引用格式错误')
     }
-    if (command.responses.length !== 3) {
-      throw new LearningCoreError('invalid_command', '每次微测必须提交 3 道题')
+    if (command.responses.length < 3 || command.responses.length > 5) {
+      throw new LearningCoreError('invalid_command', '每次微测必须提交 3 至 5 道题')
     }
     const questionRefs = command.responses.map(response => response.questionRef)
     if (new Set(questionRefs).size !== questionRefs.length) {

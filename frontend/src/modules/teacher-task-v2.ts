@@ -14,6 +14,7 @@ export type TeacherTaskWorklistItem = {
   targetSummary: { kind: 'class' | 'learners' | 'legacy'; learnerCount: number | null; provenance: 'fixed_target' | 'legacy_daily_task' | 'unavailable' }
   knowledgePoints: { displayNames: readonly string[]; total: number; truncated: boolean }
   execution: TeacherTaskAxis
+  closure: TeacherTaskAxis
   followUp: TeacherTaskAxis
   effect: TeacherTaskAxis
   completeness: 'complete' | 'partial' | 'unavailable'
@@ -106,12 +107,13 @@ export function decodeTeacherTaskRecovery(value: unknown, publicationId: number)
 }
 
 function decodeWorklistItem(value: unknown, classId: number, expectedBucket: Bucket): TeacherTaskWorklistItem {
-  if (!isRecord(value) || !exactKeys(value, ['allowedActions', 'bucket', 'classRef', 'completeness', 'createdAt', 'dueAt', 'effect', 'execution', 'feedbackPending', 'followUp', 'guidance', 'knowledgePointSummary', 'publicationRef', 'publicationStatus', 'publisher', 'scheduledFor', 'stateVersion', 'targetSummary', 'taskType', 'title', 'updatedAt'])
+  if (!isRecord(value) || !exactKeys(value, ['allowedActions', 'bucket', 'classRef', 'completeness', 'closure', 'createdAt', 'dueAt', 'effect', 'execution', 'feedbackPending', 'followUp', 'guidance', 'knowledgePointSummary', 'publicationRef', 'publicationStatus', 'publisher', 'scheduledFor', 'stateVersion', 'targetSummary', 'taskType', 'title', 'updatedAt'])
     || !publicationRef(value.publicationRef) || value.classRef !== `class:${classId}` || value.bucket !== expectedBucket
     || (value.publicationStatus !== 'active' && value.publicationStatus !== 'cancelled') || !nonBlank(value.title, 300)
     || !utc(value.scheduledFor) || !(value.dueAt === null || utc(value.dueAt)) || !utc(value.createdAt) || !utc(value.updatedAt)
     || !safePositive(value.stateVersion) || !taskType(value.taskType) || !guidance(value.guidance) || !publisher(value.publisher)
     || !targetSummary(value.targetSummary) || !knowledgeSummary(value.knowledgePointSummary) || !countProjection(value.execution, ['pending', 'completed', 'skipped'])
+    || !countProjection(value.closure, ['unsubmitted', 'correctionPending', 'completed', 'skipped'])
     || !countProjection(value.followUp, ['awaitingCompletion', 'awaitingAssessment', 'awaitingTeachback', 'awaitingRetest', 'finished'])
     || !countProjection(value.effect, ['notMeasurable', 'pending', 'inProgress', 'needsReinforcement', 'verifiedEffective', 'incompleteFollowUp', 'notApplicable', 'temporarilyUnavailable'])
     || !countProjection(value.feedbackPending, ['matching', 'notMatching']) || !completeness(value.completeness) || !allowedActions(value.allowedActions)) throw new Error('teacher_task_worklist_item_invalid')
@@ -123,6 +125,7 @@ function decodeWorklistItem(value: unknown, classId: number, expectedBucket: Buc
     targetSummary: value.targetSummary as TeacherTaskWorklistItem['targetSummary'],
     knowledgePoints: knowledgePointSummary(value.knowledgePointSummary as Record<string, unknown>),
     execution: axis(value.execution as CountProjection, ['pending', 'completed', 'skipped']),
+    closure: axis(value.closure as CountProjection, ['unsubmitted', 'correctionPending', 'completed', 'skipped']),
     followUp: axis(value.followUp as CountProjection, ['awaitingCompletion', 'awaitingAssessment', 'awaitingTeachback', 'awaitingRetest', 'finished']),
     effect: axis(value.effect as CountProjection, ['notMeasurable', 'pending', 'inProgress', 'needsReinforcement', 'verifiedEffective', 'incompleteFollowUp', 'notApplicable', 'temporarilyUnavailable']),
     completeness: value.completeness as TeacherTaskWorklistItem['completeness'],
@@ -143,8 +146,8 @@ function isWorklistSummary(value: unknown) {
     || !isRecord(value.batches) || !exactKeys(value.batches, ['active', 'ended', 'needsAction']) || !safeCount(value.batches.active) || !safeCount(value.batches.ended) || !safeCount(value.batches.needsAction)
     || !(value.targetDenominator === null || safeCount(value.targetDenominator)) || !completeness(value.completeness) || !(value.updatedAt === null || utc(value.updatedAt))) return false
   const targets = value.targets
-  if (!isRecord(targets) || !exactKeys(targets, ['feedbackPending', 'followUpInProgress', 'incompleteFollowUp', 'needsReinforcement', 'pending', 'temporarilyUnavailable'])) return false
-  return ['feedbackPending', 'followUpInProgress', 'incompleteFollowUp', 'needsReinforcement', 'pending', 'temporarilyUnavailable'].every(key => countProjection(targets[key], ['matching', 'notMatching']))
+  if (!isRecord(targets) || !exactKeys(targets, ['correctionPending', 'feedbackPending', 'followUpInProgress', 'incompleteFollowUp', 'needsReinforcement', 'pending', 'temporarilyUnavailable'])) return false
+  return ['correctionPending', 'feedbackPending', 'followUpInProgress', 'incompleteFollowUp', 'needsReinforcement', 'pending', 'temporarilyUnavailable'].every(key => countProjection(targets[key], ['matching', 'notMatching']))
 }
 
 type CountProjection = {

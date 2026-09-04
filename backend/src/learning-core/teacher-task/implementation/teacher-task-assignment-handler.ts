@@ -74,6 +74,7 @@ type BatchTargetRow = {
   learnerId: number
   dailyTaskId: number
   dailyTask: { status: string }
+  correctionPending?: boolean
   knowledgeTargets: Array<{ knowledgePointRef: string; knowledgePointDisplayNameSnapshot: string }>
   followUpProjections: Array<{ followUpStep: string; effect: string; updatedAt: Date }>
 }
@@ -87,7 +88,7 @@ type BatchPublicationRow = PublicationRow & {
   feedbacks: Array<{ dailyTaskId: number }>
 }
 
-type WorklistFence = { publicationCount: number; targetCount: number; followUpProjectionCount: number; feedbackCount: number; maxPublicationStateVersion: number; updatedAt: Date | null }
+type WorklistFence = { publicationCount: number; targetCount: number; followUpProjectionCount: number; feedbackCount: number; correctionRoundCount: number; maxPublicationStateVersion: number; updatedAt: Date | null }
 type WorklistPage = { asOf: Date; sourceFence: WorklistFence; summary: { batches: { active: number; needsAction: number; ended: number }; targetDenominator: number | null; targets: TeacherTaskWorklistProgressV2['summary']['targets']; completeness: ProjectionCompleteness; updatedAt: Date | null }; rows: BatchPublicationRow[]; hasMore: boolean }
 
 export type TeacherTaskStore = {
@@ -537,12 +538,12 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
   private readCursorFence(value: unknown): WorklistFence {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new LearningCoreError('invalid_command', '教师任务批次游标无效')
     const fence = value as Record<string, unknown>
-    const fields = ['feedbackCount', 'followUpProjectionCount', 'maxPublicationStateVersion', 'publicationCount', 'targetCount', 'updatedAt']
-    if (Object.keys(fence).sort().join(',') !== fields.join(',') || !['publicationCount', 'targetCount', 'followUpProjectionCount', 'feedbackCount', 'maxPublicationStateVersion'].every(key => Number.isSafeInteger(fence[key]) && (fence[key] as number) >= 0)
+    const fields = ['correctionRoundCount', 'feedbackCount', 'followUpProjectionCount', 'maxPublicationStateVersion', 'publicationCount', 'targetCount', 'updatedAt']
+    if (Object.keys(fence).sort().join(',') !== fields.join(',') || !['publicationCount', 'targetCount', 'followUpProjectionCount', 'feedbackCount', 'correctionRoundCount', 'maxPublicationStateVersion'].every(key => Number.isSafeInteger(fence[key]) && (fence[key] as number) >= 0)
       || (fence.updatedAt !== null && this.readCursorDate(fence.updatedAt) === null)) throw new LearningCoreError('invalid_command', '教师任务批次游标无效')
     return {
       publicationCount: fence.publicationCount as number, targetCount: fence.targetCount as number,
-      followUpProjectionCount: fence.followUpProjectionCount as number, feedbackCount: fence.feedbackCount as number,
+      followUpProjectionCount: fence.followUpProjectionCount as number, feedbackCount: fence.feedbackCount as number, correctionRoundCount: fence.correctionRoundCount as number,
       maxPublicationStateVersion: fence.maxPublicationStateVersion as number,
       updatedAt: fence.updatedAt === null ? null : new Date(fence.updatedAt as string),
     }
@@ -553,6 +554,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     const denominator = row.targets.length || null
     const execution = { pending: 0, completed: 0, skipped: 0 }
     const followUp = { awaitingCompletion: 0, awaitingAssessment: 0, awaitingTeachback: 0, awaitingRetest: 0, finished: 0 }
+    const closure = { unsubmitted: 0, correctionPending: 0, completed: 0, skipped: 0 }
     const effect = { notMeasurable: 0, pending: 0, inProgress: 0, needsReinforcement: 0, verifiedEffective: 0, incompleteFollowUp: 0, notApplicable: 0, temporarilyUnavailable: 0 }
     const knowledge = new Map<string, string>()
     let missingProjectionCount = 0
@@ -561,6 +563,9 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
     for (const target of row.targets) {
       const executionKey = target.dailyTask.status === 'completed' ? 'completed' : target.dailyTask.status === 'skipped' ? 'skipped' : 'pending'
       execution[executionKey]++
+      if (executionKey === 'pending' && target.correctionPending) closure.correctionPending++
+      else if (executionKey === 'pending') closure.unsubmitted++
+      else closure[executionKey]++
       target.knowledgeTargets.forEach(item => knowledge.set(item.knowledgePointRef, item.knowledgePointDisplayNameSnapshot))
       if (target.dailyTask.status === 'completed' && !feedbackTaskIds.has(target.dailyTaskId)) feedbackPending++
       const projection = target.followUpProjections[0]
@@ -588,7 +593,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       stateVersion: row.stateVersion, createdAt: row.createdAt.toISOString(), publisher: { displayName: row.publisherDisplayNameSnapshot || '教师' },
       targetSummary: { kind: denominator === null ? 'legacy' : 'learners', learnerCount: denominator, provenance: denominator === null ? 'unavailable' : 'fixed_target' },
       knowledgePointSummary: { total: knowledge.size, items, truncated: knowledge.size > items.length }, publicationStatus: status, bucket,
-      execution: exact(execution), followUp: projected(followUp), effect: projected(effect), feedbackPending: exact(feedback), completeness,
+      execution: exact(execution), closure: exact(closure), followUp: projected(followUp), effect: projected(effect), feedbackPending: exact(feedback), completeness,
       updatedAt: row.updatedAt.toISOString(), allowedActions,
     }
   }

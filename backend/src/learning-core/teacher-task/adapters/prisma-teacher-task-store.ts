@@ -55,6 +55,7 @@ type PrismaBatchPublication = PrismaPublication & {
     learnerId: number
     dailyTaskId: number
     dailyTask: { status: string; updatedAt: Date }
+    correctionPending?: boolean
     knowledgeTargets: Array<{
       knowledgePointRef: string
       knowledgePointDisplayNameSnapshot: string
@@ -73,6 +74,7 @@ export type TeacherTaskBatchWorklistSourceFence = {
   targetCount: number
   followUpProjectionCount: number
   feedbackCount: number
+  correctionRoundCount: number
   maxPublicationStateVersion: number
   updatedAt: Date | null
 }
@@ -85,7 +87,7 @@ export type TeacherTaskBatchWorklistKeyset = {
 export type TeacherTaskBatchWorklistSummary = {
   batches: { active: number; needsAction: number; ended: number }
   targetDenominator: number | null
-  targets: Record<'pending' | 'followUpInProgress' | 'needsReinforcement' | 'incompleteFollowUp' | 'temporarilyUnavailable' | 'feedbackPending', { denominator: number | null; values: { matching: number; notMatching: number }; unknown: number | null; completeness: 'complete' | 'partial' | 'unavailable' }>
+  targets: Record<'pending' | 'correctionPending' | 'followUpInProgress' | 'needsReinforcement' | 'incompleteFollowUp' | 'temporarilyUnavailable' | 'feedbackPending', { denominator: number | null; values: { matching: number; notMatching: number }; unknown: number | null; completeness: 'complete' | 'partial' | 'unavailable' }>
   completeness: 'complete' | 'partial' | 'unavailable'
   updatedAt: Date | null
 }
@@ -301,7 +303,18 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
         where: { id: { in: pageIds } },
         select: batchPublicationSelect(),
       }) as unknown as PrismaBatchPublication[]
-      const rowsById = new Map(publications.map(row => [row.id, { ...row, updatedAt: batchUpdatedAt(row) }]))
+      const correctionRows = pageIds.length === 0 ? [] : await transaction.$queryRawUnsafe<Array<{ dailyTaskId: number; updatedAt: Date }>>(ACTIVE_CORRECTION_TASKS_SQL, input.classId, pageIds)
+      const corrections = new Map(correctionRows.map(row => [Number(row.dailyTaskId), row.updatedAt]))
+      const rowsById = new Map(publications.map(row => {
+        const correctionUpdatedAt = row.targets.reduce<Date | null>((latest, target) => {
+          const candidate = corrections.get(target.dailyTaskId)
+          return candidate && (!latest || candidate.getTime() > latest.getTime()) ? candidate : latest
+        }, null)
+        const updatedAt = [batchUpdatedAt(row), correctionUpdatedAt].reduce<Date>((latest, candidate) => (
+          candidate instanceof Date && candidate.getTime() > latest.getTime() ? candidate : latest
+        ), row.createdAt)
+        return [row.id, { ...row, updatedAt, targets: row.targets.map(target => ({ ...target, correctionPending: corrections.has(target.dailyTaskId) })) }]
+      }))
       const after = await readSourceFence(transaction, input.classId)
       if (!sameSourceFence(sourceFence, after)) throw new WorklistViewChangedError()
       return {
@@ -501,6 +514,7 @@ type SqlSourceFence = {
   targetCount: number
   followUpProjectionCount: number
   feedbackCount: number
+  correctionRoundCount: number
   maxPublicationStateVersion: number
   updatedAt: Date | null
 }
@@ -516,6 +530,7 @@ type SqlSummaryRow = {
   incompleteFollowUp: number
   temporarilyUnavailable: number
   feedbackPending: number
+  correctionPending: number
   projectionUnknown: number
   completeness: 'complete' | 'partial' | 'unavailable'
   updatedAt: Date | null
@@ -528,6 +543,7 @@ async function readSourceFence(store: PrismaStore, classId: number): Promise<Tea
     targetCount: Number(row?.targetCount || 0),
     followUpProjectionCount: Number(row?.followUpProjectionCount || 0),
     feedbackCount: Number(row?.feedbackCount || 0),
+    correctionRoundCount: Number(row?.correctionRoundCount || 0),
     maxPublicationStateVersion: Number(row?.maxPublicationStateVersion || 0),
     updatedAt: row?.updatedAt || null,
   }
@@ -538,6 +554,7 @@ function sameSourceFence(left: TeacherTaskBatchWorklistSourceFence, right: Teach
     && left.targetCount === right.targetCount
     && left.followUpProjectionCount === right.followUpProjectionCount
     && left.feedbackCount === right.feedbackCount
+    && left.correctionRoundCount === right.correctionRoundCount
     && left.maxPublicationStateVersion === right.maxPublicationStateVersion
     && left.updatedAt?.getTime() === right.updatedAt?.getTime()
 }
@@ -563,6 +580,7 @@ function readBatchSummary(row: SqlSummaryRow | undefined): TeacherTaskBatchWorkl
       pending: metric(row?.pending || 0), followUpInProgress: metric(row?.followUpInProgress || 0, projectionUnknown),
       needsReinforcement: metric(row?.needsReinforcement || 0, projectionUnknown), incompleteFollowUp: metric(row?.incompleteFollowUp || 0, projectionUnknown),
       temporarilyUnavailable: metric(row?.temporarilyUnavailable || 0, projectionUnknown), feedbackPending: metric(row?.feedbackPending || 0),
+      correctionPending: metric(row?.correctionPending || 0),
     },
     completeness,
     updatedAt: row?.updatedAt || null,
@@ -595,12 +613,23 @@ WITH target_metrics AS (
       SELECT 1 FROM "teacher_task_follow_up_projections" f
       WHERE f."target_id" = t."id" AND f."effect" = 'temporarily_unavailable'
     ))::int AS temporarily_unavailable_count,
+    COUNT(DISTINCT t."id") FILTER (WHERE d."status" = 'pending' AND EXISTS (
+      SELECT 1 FROM "learning_rounds" r
+      WHERE r."task_ref" = ('daily-task:' || t."daily_task_id"::text)
+        AND r."source" = 'teacher_task' AND r."state" = 'active'
+        AND r."phase" IN ('correction', 'variant_practice')
+    ))::int AS correction_pending_count,
     COUNT(DISTINCT t."id") FILTER (WHERE d."status" = 'completed' AND NOT EXISTS (
       SELECT 1 FROM "teacher_task_feedbacks" fb WHERE fb."daily_task_id" = t."daily_task_id"
     ))::int AS feedback_pending_count,
     MAX(d."updated_at") AS daily_task_updated_at,
     MAX(f."updated_at") AS follow_up_updated_at,
-    MAX(fb."created_at") AS feedback_updated_at
+    MAX(fb."created_at") AS feedback_updated_at,
+    MAX((SELECT MAX(r."updated_at") FROM "learning_rounds" r
+      WHERE r."task_ref" = ('daily-task:' || t."daily_task_id"::text)
+        AND r."source" = 'teacher_task' AND r."state" = 'active'
+        AND r."phase" IN ('correction', 'variant_practice')
+    )) AS correction_round_updated_at
   FROM "teacher_task_targets" t
   JOIN "study_tasks_daily" d ON d."id" = t."daily_task_id" AND d."user_id" = t."learner_id"
   LEFT JOIN "teacher_task_follow_up_projections" f ON f."target_id" = t."id"
@@ -618,14 +647,15 @@ WITH target_metrics AS (
     COALESCE(m.in_progress_count, 0)::int AS in_progress_count,
     COALESCE(m.temporarily_unavailable_count, 0)::int AS temporarily_unavailable_count,
     COALESCE(m.feedback_pending_count, 0)::int AS feedback_pending_count,
-    GREATEST(p."created_at", COALESCE(p."cancelled_at", p."created_at"), COALESCE(m.daily_task_updated_at, p."created_at"), COALESCE(m.follow_up_updated_at, p."created_at"), COALESCE(m.feedback_updated_at, p."created_at")) AS updated_at
+    COALESCE(m.correction_pending_count, 0)::int AS correction_pending_count,
+    GREATEST(p."created_at", COALESCE(p."cancelled_at", p."created_at"), COALESCE(m.daily_task_updated_at, p."created_at"), COALESCE(m.follow_up_updated_at, p."created_at"), COALESCE(m.feedback_updated_at, p."created_at"), COALESCE(m.correction_round_updated_at, p."created_at")) AS updated_at
   FROM "teacher_task_publications" p
   LEFT JOIN target_metrics m ON m."publication_id" = p."id"
   WHERE p."class_id" = $1
 ), classified AS (
   SELECT *, CASE
     WHEN "publication_status" = 'cancelled' THEN 'ended'
-    WHEN target_count = 0 OR missing_projection_count > 0 OR needs_reinforcement_count > 0 OR incomplete_follow_up_count > 0 OR feedback_pending_count > 0 THEN 'needs_action'
+    WHEN target_count = 0 OR missing_projection_count > 0 OR needs_reinforcement_count > 0 OR incomplete_follow_up_count > 0 OR feedback_pending_count > 0 OR correction_pending_count > 0 THEN 'needs_action'
     WHEN pending_count > 0 OR in_progress_count > 0 OR temporarily_unavailable_count > 0 THEN 'active'
     ELSE 'ended'
   END AS bucket,
@@ -652,6 +682,7 @@ SELECT
   COALESCE(SUM(incomplete_follow_up_count), 0)::int AS "incompleteFollowUp",
   COALESCE(SUM(temporarily_unavailable_count), 0)::int AS "temporarilyUnavailable",
   COALESCE(SUM(feedback_pending_count), 0)::int AS "feedbackPending",
+  COALESCE(SUM(correction_pending_count), 0)::int AS "correctionPending",
   COALESCE(SUM(missing_projection_count), 0)::int AS "projectionUnknown",
   CASE WHEN COUNT(*) = 0 THEN 'complete' WHEN BOOL_AND(completeness = 'complete') THEN 'complete' WHEN BOOL_OR(completeness = 'partial') THEN 'partial' ELSE 'unavailable' END AS "completeness",
   MAX(updated_at) AS "updatedAt"
@@ -663,20 +694,33 @@ SELECT
   COUNT(DISTINCT t."id")::int AS "targetCount",
   COUNT(DISTINCT f."id")::int AS "followUpProjectionCount",
   COUNT(DISTINCT fb."id")::int AS "feedbackCount",
+  COUNT(DISTINCT r."id") FILTER (WHERE r."source" = 'teacher_task' AND r."state" = 'active' AND r."phase" IN ('correction', 'variant_practice'))::int AS "correctionRoundCount",
   COALESCE(MAX(p."state_version"), 0)::int AS "maxPublicationStateVersion",
   GREATEST(
     MAX(p."created_at"),
     MAX(p."cancelled_at"),
     MAX(d."updated_at"),
     MAX(f."updated_at"),
-    MAX(fb."created_at")
+    MAX(fb."created_at"),
+    MAX(r."updated_at") FILTER (WHERE r."source" = 'teacher_task' AND r."state" = 'active' AND r."phase" IN ('correction', 'variant_practice'))
   ) AS "updatedAt"
 FROM "teacher_task_publications" p
 LEFT JOIN "teacher_task_targets" t ON t."publication_id" = p."id"
 LEFT JOIN "study_tasks_daily" d ON d."id" = t."daily_task_id" AND d."user_id" = t."learner_id"
 LEFT JOIN "teacher_task_follow_up_projections" f ON f."target_id" = t."id"
 LEFT JOIN "teacher_task_feedbacks" fb ON fb."publication_id" = p."id"
+LEFT JOIN "learning_rounds" r ON r."task_ref" = ('daily-task:' || t."daily_task_id"::text)
 WHERE p."class_id" = $1`
+
+const ACTIVE_CORRECTION_TASKS_SQL = `
+SELECT DISTINCT t."daily_task_id" AS "dailyTaskId", r."updated_at" AS "updatedAt"
+FROM "teacher_task_targets" t
+JOIN "teacher_task_publications" p ON p."id" = t."publication_id"
+JOIN "learning_rounds" r ON r."task_ref" = ('daily-task:' || t."daily_task_id"::text)
+WHERE p."class_id" = $1 AND p."id" = ANY($2::int[])
+  AND r."source" = 'teacher_task' AND r."state" = 'active'
+  AND r."phase" IN ('correction', 'variant_practice')
+`
 
 export function createPrismaTeacherTaskStore(
   prisma: PrismaClient,
