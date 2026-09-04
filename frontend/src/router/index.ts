@@ -35,6 +35,12 @@ const routes: RouteRecordRaw[] = [
           component: () => import('@/views/prototype/AiAssessmentDemo.vue'),
           meta: { title: 'AI 课后小测原型', isPublic: true },
         },
+        {
+          path: '/prototype/prompt-scope-config',
+          name: 'PromptScopeConfigPrototype',
+          component: () => import('@/views/teacher/prototype/PromptScopeConfigPrototype.vue'),
+          meta: { title: '学习教练指令范围原型', isPublic: true },
+        },
       ]
     : []),
   // ═══════════════ 官网 ═══════════════
