@@ -25,6 +25,21 @@ test('Kimi K2.6 requests disable thinking for responsive student answers', () =>
   assert.deepEqual((chatRequest.body as any).thinking, { type: 'disabled' })
 })
 
+test('Kimi K3 uses its required temperature of 1', () => {
+  const testRequest = adapter.buildTestConnectionRequest('test-key', 'kimi-k3')
+  assert.equal((testRequest.body as any).temperature, 1)
+
+  const chatRequest = adapter.buildChatRequest('test-key', {
+    model: 'kimi-k3',
+    messages: [{ role: 'user', content: '测试' }],
+    maxTokens: 100,
+    temperature: 0.3,
+    topP: 1,
+  })
+  assert.equal((chatRequest.body as any).temperature, 1)
+  assert.equal((chatRequest.body as any).thinking, undefined)
+})
+
 test('other OpenAI-compatible models keep their configured temperature', () => {
   const chatRequest = adapter.buildChatRequest('test-key', {
     model: 'deepseek-chat',
