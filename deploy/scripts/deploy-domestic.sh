@@ -142,7 +142,12 @@ fi
   fi
   npx ts-node scripts/backup-postgres.ts \
     --output="$backup_dir/database.dump"
-  npx prisma migrate deploy
+  if ! npx prisma migrate deploy; then
+    echo "Prisma 迁移失败；以下为只读诊断，不会修改数据库或迁移记录：" >&2
+    node -r dotenv/config scripts/inspect-prisma-migration.cjs \
+      20260904150000_student_uploaded_wrong_questions >&2 || true
+    exit 1
+  fi
 )
 
 backfill_request="$PROJECT_DIR/deploy/requests/grade8-math-legacy-backfill.json"

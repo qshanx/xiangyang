@@ -100,6 +100,8 @@ Environment Variables（无敏感值）：
 
 国内发布前自动生成 PostgreSQL custom dump 和应用文件备份。数据库备份位于 `/data/xiangyang-backups/<UTC时间>-pre-<SHA>/database.dump`，同目录包含 `database.dump.manifest.json`，记录大小和 SHA256。发布脚本在执行 Prisma 迁移前，会要求备份成功、备份大于 1 KiB，并通过与数据库同版本的 `pg_restore --list` 归档结构检查。
 
+若 Prisma 报出未完成的“学生上传错题”迁移，发布会保持失败、不会切换应用文件，并输出该迁移记录及相关表、索引、外键的只读状态。诊断不执行 `prisma migrate resolve`，由发布负责人根据失败日志和对象状态决定后续恢复动作。
+
 手工生成一个不覆盖旧文件的数据库备份：
 
 ```bash
