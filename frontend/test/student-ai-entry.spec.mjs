@@ -23,7 +23,6 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
   const dashboard = source('../src/views/student/Dashboard.vue')
   const lesson = source('../src/views/student/LearningLesson.vue')
   const courseDetail = source('../src/views/student/LearningCourseDetail.vue')
-  const wrongBook = source('../src/views/student/WrongBook.vue')
   const coach = source('../src/views/student/AiTeacher.vue')
   const v2 = source('../src/views/student/AiTeacherV2.vue')
 
@@ -36,7 +35,6 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
   assert.match(courseDetail, /query: \{ lessonRef, subject: course\.value\.subject \}/)
   assert.match(coach, /const routeCoachLessonRef = computed/)
   assert.match(coach, /item\.lessonRef === lessonRef/)
-  assert.match(wrongBook, /query: \{ wrongQuestionRef \}/)
   assert.match(coach, /learningRound\.loadTaskPreview\(taskRef\)/)
   assert.match(coach, /learningRound\.loadWrongQuestionPreview\(wrongQuestionRef/)
   assert.match(coach, /learningRound\.loadPreview\(candidate\.lessonRef, candidate\.knowledgePointRef\)/)
@@ -99,4 +97,12 @@ test('AI coach keeps the legacy LearningRound surface disabled', () => {
   assert.match(coach, /const isLearningRoundReleased = false/)
   assert.doesNotMatch(coach, /from '@\/config\/learning-round-release'/)
   assert.match(coach, /<section v-if="!currentSessionId" class="coach-scope-panel"/)
+})
+
+test('wrong-book correction remains on its working review surface when the legacy coach round is disabled', () => {
+  const wrongBook = source('../src/views/student/WrongBook.vue')
+
+  assert.doesNotMatch(wrongBook, /isLearningRoundReleased|StudentAiTeacher/)
+  assert.match(wrongBook, /request\.get\(`\/student\/questions\/\$\{question\.questionId\}`\)/)
+  assert.match(wrongBook, /request\.post\(`\/student\/wrong-questions\/\$\{question\.id\}\/review`/)
 })
