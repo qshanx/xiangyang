@@ -146,7 +146,14 @@ fi
     echo "Prisma 迁移失败；以下为只读诊断，不会修改数据库或迁移记录：" >&2
     node -r dotenv/config scripts/inspect-prisma-migration.cjs \
       20260904150000_student_uploaded_wrong_questions >&2 || true
-    exit 1
+    if node -r dotenv/config scripts/inspect-prisma-migration.cjs \
+      20260904150000_student_uploaded_wrong_questions --assert-recoverable; then
+      echo "已确认失败迁移未写入目标对象，恢复其迁移记录后重试。" >&2
+      npx prisma migrate resolve --rolled-back 20260904150000_student_uploaded_wrong_questions
+      npx prisma migrate deploy
+    else
+      exit 1
+    fi
   fi
 )
 

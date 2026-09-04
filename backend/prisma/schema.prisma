@@ -3925,8 +3925,8 @@ model StudentUploadedWrongQuestionTrainingSet {
   updatedAt        DateTime @updatedAt @map("updated_at")
   wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@unique([wrongQuestionId, attempt])
-  @@index([wrongQuestionId, status])
+  @@unique([wrongQuestionId, attempt], map: "student_upload_wrong_training_wq_attempt_key")
+  @@index([wrongQuestionId, status], map: "student_upload_wrong_training_wq_status_idx")
   @@map("student_uploaded_wrong_question_training_sets")
 }
 

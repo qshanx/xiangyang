@@ -23,7 +23,7 @@ CREATE TABLE "student_uploaded_wrong_question_training_sets" (
   "updated_at" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "student_uploaded_wrong_question_training_sets_pkey" PRIMARY KEY ("id")
 );
-CREATE UNIQUE INDEX "student_uploaded_wrong_question_training_sets_wrong_question_id_attempt_key" ON "student_uploaded_wrong_question_training_sets"("wrong_question_id", "attempt");
-CREATE INDEX "student_uploaded_wrong_question_training_sets_wrong_question_id_status_idx" ON "student_uploaded_wrong_question_training_sets"("wrong_question_id", "status");
+CREATE UNIQUE INDEX "student_upload_wrong_training_wq_attempt_key" ON "student_uploaded_wrong_question_training_sets"("wrong_question_id", "attempt");
+CREATE INDEX "student_upload_wrong_training_wq_status_idx" ON "student_uploaded_wrong_question_training_sets"("wrong_question_id", "status");
 ALTER TABLE "student_uploaded_wrong_question_training_sets" ADD CONSTRAINT "student_uploaded_wrong_question_training_sets_wrong_question_id_fkey" FOREIGN KEY ("wrong_question_id") REFERENCES "wrong_questions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "student_uploaded_wrong_question_training_sets" ADD CONSTRAINT "student_uploaded_wrong_question_training_sets_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
