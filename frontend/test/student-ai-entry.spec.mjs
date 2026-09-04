@@ -91,10 +91,10 @@ test('AI coach attaches a whole textbook or directly starts one routed knowledge
   assert.match(coach, /kbIds: \[knowledgeBase\.id\]/)
 })
 
-test('AI coach keeps the legacy LearningRound surface disabled', () => {
+test('AI coach gates the LearningRound surface on an active teacher task', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
 
-  assert.match(coach, /const isLearningRoundReleased = false/)
+  assert.match(coach, /const isLearningRoundReleased = computed\(\(\) => Boolean\(roundTaskRef\.value\)\)/)
   assert.doesNotMatch(coach, /from '@\/config\/learning-round-release'/)
   assert.match(coach, /<section v-if="!currentSessionId" class="coach-scope-panel"/)
 })
