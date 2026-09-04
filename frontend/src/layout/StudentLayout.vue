@@ -31,8 +31,8 @@ const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || 
 const studentPageKey = computed(() => `${route.path}:${navigationResetVersion.value}`)
 const navigationGroups = [
   { title: '学习', titleEn: 'STUDY', tone: 'study', items: [
-    { path: '/student/dashboard', label: '我的课程', icon: '🏠' },
-    { path: '/student/learn', label: '自主学习', icon: '📚' },
+    { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
+    { path: '/student/learn', label: '我的课程', icon: '📚' },
     { path: '/student/ai-teacher', label: 'AI 学习教练', icon: '🤖' },
     ...(!isStudentAiV1EntryMode ? [{ path: '/student/ai-teacher-v2', label: 'AI对话新版', icon: '✨' }] : []),
     { path: '/student/wrong-book', label: '错题本', icon: '📕' },
