@@ -43,6 +43,16 @@ test('ordinary registration no longer offers an independent parent account', () 
   assert.doesNotMatch(register, /ParentRegisterForm/)
 })
 
+test('登录和注册页面不再提供短信验证码流程', () => {
+  const login = read('../src/views/auth/login.vue')
+  const studentRegister = read('../src/views/auth/components/StudentRegisterForm.vue')
+  const teacherRegister = read('../src/views/auth/components/TeacherRegisterForm.vue')
+
+  assert.doesNotMatch(login, /SmsLoginForm|手机验证码|handleSmsLogin/)
+  assert.doesNotMatch(studentRegister, /验证码|sendCode|countdown/)
+  assert.doesNotMatch(teacherRegister, /验证码|sendCode|countdown|短信通知/)
+})
+
 test('role switch UI replaces server credentials before reloading the new role side', () => {
   const layout = read('../src/layout/AppMainLayout.vue')
 
