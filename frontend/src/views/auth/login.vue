@@ -6,33 +6,11 @@
 
     <RoleSelector v-model="selectedRole" />
 
-    <div class="login-methods">
-      <span
-        class="method-tab"
-        :class="{ 'method-active': loginMethod === 'password' }"
-        @click="loginMethod = 'password'"
-      >📧 账号密码</span>
-      <span
-        class="method-tab"
-        :class="{ 'method-active': loginMethod === 'sms' }"
-        @click="loginMethod = 'sms'"
-      >📱 手机验证码</span>
-    </div>
-
     <PasswordLoginForm
-      v-if="loginMethod === 'password'"
       ref="passwordFormRef"
       :role="selectedRole"
       @clear-error="errorMsg = ''"
       @login="handlePasswordLogin"
-    />
-
-    <SmsLoginForm
-      v-else
-      ref="smsFormRef"
-      :role="selectedRole"
-      @clear-error="errorMsg = ''"
-      @login="handleSmsLogin"
     />
 
     <div class="register-entry">
@@ -53,18 +31,15 @@ import logoFull from '@/assets/brand/logo.png'
 import type { UserRole } from '@/types'
 import RoleSelector from './components/RoleSelector.vue'
 import PasswordLoginForm from './components/PasswordLoginForm.vue'
-import SmsLoginForm from './components/SmsLoginForm.vue'
 
 const router = useRouter()
 const route_ = useRoute()
 const authStore = useAuthStore()
 
 const selectedRole = ref<UserRole>('student')
-const loginMethod = ref<'password' | 'sms'>('password')
 const errorMsg = ref('')
 
 const passwordFormRef = ref<InstanceType<typeof PasswordLoginForm> | null>(null)
-const smsFormRef = ref<InstanceType<typeof SmsLoginForm> | null>(null)
 
 /** 根据角色和 redirect 参数计算登录后跳转地址 */
 function getRedirectPath(role: string): string {
@@ -100,22 +75,6 @@ async function handlePasswordLogin(params: {
   }
 }
 
-async function handleSmsLogin(params: {
-  phone: string
-  code: string
-  role: UserRole
-}) {
-  try {
-    await authStore.login({
-      account: params.phone,
-      password: params.code,
-      role: params.role,
-    })
-    router.push(getRedirectPath(authStore.activeRole))
-  } catch {
-    smsFormRef.value?.setError('账号信息需要再确认一下')
-  }
-}
 </script>
 
 <style scoped>
@@ -151,32 +110,6 @@ async function handleSmsLogin(params: {
 .auth-brand-slogan {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
-}
-
-.login-methods {
-  display: flex;
-  gap: var(--space-lg);
-  margin-bottom: var(--space-lg);
-  width: 100%;
-  border-bottom: 1px solid var(--color-border-light);
-  padding-bottom: var(--space-sm);
-}
-
-.method-tab {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  padding-bottom: var(--space-sm);
-  border-bottom: 2px solid transparent;
-  transition: all var(--transition-fast);
-}
-
-.method-tab:hover { color: var(--color-primary); }
-
-.method-active {
-  color: var(--color-primary) !important;
-  border-bottom-color: var(--color-primary) !important;
-  font-weight: var(--font-weight-medium);
 }
 
 .register-entry {
