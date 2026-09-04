@@ -5,10 +5,11 @@ type ContentAccessStore = {
   userRole: { findMany(args: unknown): Promise<any[]> }
   knowledgeBase: { findMany(args: unknown): Promise<Array<{ id: number }>> }
   knowledgeBasePermission: { findMany(args: unknown): Promise<Array<{ knowledgeBaseId: number }>> }
-  projectStudent: { findMany(args: unknown): Promise<Array<{ projectId: number }>> }
-  classStudent: { findMany(args: unknown): Promise<Array<{ classId: number }>> }
-  projectClass: { findMany(args: unknown): Promise<Array<{ projectId: number }>> }
-  projectKnowledgeBase: { findMany(args: unknown): Promise<Array<{ knowledgeBaseId: number }>> }
+  // Retain the legacy fixture surface while student access no longer reads these relations.
+  projectStudent?: { findMany(args: unknown): Promise<unknown[]> }
+  classStudent?: { findMany(args: unknown): Promise<unknown[]> }
+  projectClass?: { findMany(args: unknown): Promise<unknown[]> }
+  projectKnowledgeBase?: { findMany(args: unknown): Promise<unknown[]> }
 }
 
 const administrativeRoles = new Set(['admin_super', 'admin_authorized', 'admin_regular'])
@@ -27,6 +28,14 @@ export class PrismaContentAccessAdapter implements ContentAccess {
     const actor = this.readActor(request.actorRef)
     const contentId = readCanonicalNumericLearningRef(request.targetRef, 'knowledge-base')
     if (!actor || !contentId) return false
+
+    if (actor.kind === 'student') {
+      const content = await this.store.knowledgeBase.findMany({
+        where: { id: contentId, isActive: 1 },
+        select: { id: true },
+      })
+      return content.length > 0
+    }
 
     const userRoles = await this.store.userRole.findMany({
       where: { userId: actor.id },
@@ -53,37 +62,7 @@ export class PrismaContentAccessAdapter implements ContentAccess {
       select: { knowledgeBaseId: true },
     })
     if (directPermissions.length > 0) return true
-    if (actor.kind !== 'student') return false
-
-    const [projectMemberships, classMemberships] = await Promise.all([
-      this.store.projectStudent.findMany({
-        where: { studentId: actor.id, status: 1 },
-        select: { projectId: true },
-      }),
-      this.store.classStudent.findMany({
-        where: { studentId: actor.id, status: 1 },
-        select: { classId: true },
-      }),
-    ])
-
-    const projectIds = projectMemberships.map(item => item.projectId)
-    if (classMemberships.length > 0) {
-      const projectClasses = await this.store.projectClass.findMany({
-        where: { classId: { in: classMemberships.map(item => item.classId) }, status: 1 },
-        select: { projectId: true },
-      })
-      projectIds.push(...projectClasses.map(item => item.projectId))
-    }
-    if (projectIds.length === 0) return false
-
-    const bindings = await this.store.projectKnowledgeBase.findMany({
-      where: {
-        projectId: { in: [...new Set(projectIds)] },
-        knowledgeBaseId: contentId,
-      },
-      select: { knowledgeBaseId: true },
-    })
-    return bindings.length > 0
+    return false
   }
 
   private readActor(ref: string): ContentActor | null {

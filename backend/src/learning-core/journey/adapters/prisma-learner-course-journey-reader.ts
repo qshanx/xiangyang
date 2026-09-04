@@ -46,7 +46,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
         courseId: true,
         title: true,
         type: true,
-        course: { select: { id: true, status: true } },
+        course: { select: { id: true, status: true, defaultKnowledgeBaseId: true } },
       },
     })
     if (!lesson || lesson.type !== 'lesson' || lesson.course?.status !== 1) {
@@ -54,18 +54,26 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
     }
     const access = await readLearnerCourseProjectAccess(this.store, userId)
     const projectIds = access.map(item => item.projectId)
-    if (projectIds.length === 0) throw new LearnerCourseJourneyNotFound('lesson')
-    const courseAssignments = await this.store.projectCourse.findMany({
+    const courseAssignments = projectIds.length === 0 ? [] : await this.store.projectCourse.findMany({
       where: { projectId: { in: projectIds }, courseId: lesson.courseId },
       select: { projectId: true, courseId: true },
     })
-    if (courseAssignments.length === 0) throw new LearnerCourseJourneyNotFound('lesson')
+    const isPublishedTextbookCourse = typeof lesson.course.defaultKnowledgeBaseId === 'number'
+    if (courseAssignments.length === 0 && !isPublishedTextbookCourse) {
+      throw new LearnerCourseJourneyNotFound('lesson')
+    }
     const assignedProjectIds = [...new Set(courseAssignments.map(item => item.projectId))].sort((a, b) => a - b)
-    const bindings = await this.store.projectKnowledgeBase.findMany({
+    const bindings = assignedProjectIds.length === 0 ? [] : await this.store.projectKnowledgeBase.findMany({
       where: { projectId: { in: assignedProjectIds } },
       select: { projectId: true, knowledgeBaseId: true, isPrimary: true, createdAt: true },
     })
-    const contentRefs = [...new Set(bindings.map(item => item.knowledgeBaseId))]
+    // A course's configured textbook is part of its published learning scope.
+    // Older projects may predate the project-level inherited binding, so keep
+    // this read-only course mapping alongside any project supplements.
+    const contentRefs = [...new Set([
+      ...bindings.map(item => item.knowledgeBaseId),
+      ...(typeof lesson.course.defaultKnowledgeBaseId === 'number' ? [lesson.course.defaultKnowledgeBaseId] : []),
+    ])]
       .sort((a, b) => a - b)
       .map(id => `knowledge-base:${id}`)
     const assignmentByProject = new Map(access.map(item => [item.projectId, item.receivedAt?.toISOString() || null]))
@@ -73,6 +81,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       lessonId,
       courseId: lesson.courseId,
       courseStatus: lesson.course.status,
+      courseDefaultKnowledgeBaseId: lesson.course.defaultKnowledgeBaseId,
       projects: assignedProjectIds.map(projectId => [projectId, assignmentByProject.get(projectId) || null]),
       contentBindings: bindings
         .map(item => [item.projectId, item.knowledgeBaseId, item.isPrimary, item.createdAt.toISOString()])
@@ -94,11 +103,17 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
     const courseId = requireCanonicalNumericLearningRef(request.binding.courseRef, 'course')
     const lesson = await this.store.chapter.findUnique({
       where: { id: lessonId },
-      select: { id: true, courseId: true, type: true, course: { select: { status: true } } },
+      select: {
+        id: true,
+        courseId: true,
+        type: true,
+        course: { select: { status: true, defaultKnowledgeBaseId: true } },
+      },
     })
     if (!lesson || lesson.courseId !== courseId || lesson.type !== 'lesson' || lesson.course?.status !== 1) {
       return 'missing' as const
     }
+    if (typeof lesson.course.defaultKnowledgeBaseId === 'number') return 'authorized' as const
     const projectIds = (await readLearnerCourseProjectAccess(this.store, userId)).map(item => item.projectId)
     if (projectIds.length === 0) return 'revoked' as const
     const assignment = await this.store.projectCourse.findFirst({
@@ -112,7 +127,6 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
     const projectEntries = await readLearnerCourseProjectAccess(this.store, userId)
     const projectIds = projectEntries.map(entry => entry.projectId)
-    if (projectIds.length === 0) return { view: 'courses', courses: [] }
 
     const receivedAtByProject = new Map<number, string>()
     for (const entry of projectEntries) {
@@ -120,19 +134,21 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
         receivedAtByProject.set(entry.projectId, entry.receivedAt.toISOString())
       }
     }
-    const projectCourses = await this.store.projectCourse.findMany({
+    const projectCourses = projectIds.length === 0 ? [] : await this.store.projectCourse.findMany({
       where: { projectId: { in: projectIds } },
       select: { projectId: true, courseId: true },
     })
     const courseIds = [...new Set(projectCourses.map(entry => entry.courseId))]
-    const courses = courseIds.length === 0
-      ? []
-      : await this.store.course.findMany({
-          where: { id: { in: courseIds }, status: 1 },
+    const courses = await this.store.course.findMany({
+          where: {
+            status: 1,
+            OR: [{ id: { in: courseIds } }, { defaultKnowledgeBaseId: { not: null } }],
+          },
           select: {
             id: true,
             name: true,
             status: true,
+            defaultKnowledgeBaseId: true,
             updatedAt: true,
             grade: { select: { id: true, name: true } },
             subject: { select: { id: true, name: true } },
@@ -148,7 +164,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
       record.contentId === null ? [] : [record.contentId]
     )))
     const lessons = await this.store.chapter.findMany({
-      where: { type: 'lesson', courseId: { in: courseIds } },
+      where: { type: 'lesson', courseId: { in: courses.map(course => course.id) } },
       orderBy: [{ courseId: 'asc' }, { parentId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
@@ -192,14 +208,19 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
 
     return {
       view: 'courses',
-      courses: projectCourses.flatMap(entry => {
+      courses: [
+        ...projectCourses,
+        ...courses
+          .filter(course => !projectCourses.some(entry => entry.courseId === course.id))
+          .map(course => ({ courseId: course.id, projectId: null })),
+      ].flatMap(entry => {
         const course = courseById.get(entry.courseId)
         if (!course || course.status !== 1) return []
         const totalLessons = totals.get(course.id) ?? 0
         const completedLessons = completed.get(course.id) ?? 0
         return [{
           courseRef: `course:${course.id}`,
-          projectRef: `project:${entry.projectId}`,
+          ...(entry.projectId ? { projectRef: `project:${entry.projectId}` } : {}),
           name: course.name,
           subject: course.subject?.name ?? '',
           grade: course.grade?.name ?? '',
@@ -237,7 +258,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
               nextLessonTitle: nextLesson.title,
             } : {}
           })(),
-          ...(receivedAtByProject.has(entry.projectId)
+          ...(entry.projectId && receivedAtByProject.has(entry.projectId)
             ? { receivedAt: receivedAtByProject.get(entry.projectId) }
             : {}),
         }]
@@ -247,15 +268,7 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
 
   private async readContinuation(actorRef: string): Promise<LearnerCourseJourneyResult> {
     const userId = requireCanonicalNumericLearningRef(actorRef, 'student')
-    const projectIds = (await readLearnerCourseProjectAccess(this.store, userId))
-      .map(entry => entry.projectId)
-    if (projectIds.length === 0) return { view: 'continuation', continuation: null }
-
-    const assignments = await this.store.projectCourse.findMany({
-      where: { projectId: { in: projectIds } },
-      select: { courseId: true },
-    })
-    const courseIds = [...new Set(assignments.map(assignment => assignment.courseId))]
+    const courseIds = [...await this.readAuthorizedCourseIds(userId)]
     if (courseIds.length === 0) return { view: 'continuation', continuation: null }
 
     const courses = await this.store.course.findMany({
@@ -583,12 +596,15 @@ export class PrismaLearnerCourseJourneyReader implements LearnerCourseJourneyRea
   private async readAuthorizedCourseIds(userId: number): Promise<Set<number>> {
     const projectIds = (await readLearnerCourseProjectAccess(this.store, userId))
       .map(item => item.projectId)
-    if (projectIds.length === 0) return new Set()
-    const projectCourses = await this.store.projectCourse.findMany({
+    const projectCourses = projectIds.length === 0 ? [] : await this.store.projectCourse.findMany({
       where: { projectId: { in: projectIds } },
       select: { projectId: true, courseId: true },
     })
-    return new Set(projectCourses.map(item => item.courseId))
+    const textbookCourses = await this.store.course.findMany({
+      where: { status: 1, defaultKnowledgeBaseId: { not: null } },
+      select: { id: true },
+    })
+    return new Set([...projectCourses.map(item => item.courseId), ...textbookCourses.map(item => item.id)])
   }
 
   private buildLessonDisplayContent(value: unknown): string {

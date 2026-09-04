@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "documents": [
+    {
+      "documentId": 467,
+      "documentKind": "textbook",
+      "retrievalMode": "lexical"
+    },
+    {
+      "documentId": 483,
+      "documentKind": "textbook",
+      "retrievalMode": "lexical"
+    }
+  ]
+}

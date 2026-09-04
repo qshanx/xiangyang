@@ -295,6 +295,16 @@ test('resume rotates state/token and rejects a late worker artifact write', asyn
   } as any), ConflictException)
 })
 
+test('build inspection exposes only resumable state and artifact fence, never the worker token', async () => {
+  const service = new DocumentVersioningService({
+    knowledgeDocumentVersion: {
+      findUnique: async () => ({ versionRef: 'document-version:9:1', status: 'building', stateVersion: 2, structureContentHash: 'a'.repeat(64), attemptTokenHash: 'secret' }),
+    },
+  } as any)
+  const result: any = await service.inspectBuild('document-version:9:1')
+  assert.deepEqual(result, { versionRef: 'document-version:9:1', status: 'building', stateVersion: 2, structureContentHash: 'a'.repeat(64) })
+})
+
 test('partial generic artifact manifest cannot promote or move the current pointer', async () => {
   const token = 'artifact-token'
   const version: any = { id: 4, versionRef: 'document-version:9:2', documentId: 9, documentKind: 'generic', status: 'building', stateVersion: 1, attemptTokenHash: createHash('sha256').update(token).digest('hex'), sourceFileNameSnapshot: 'math.pdf', sourceFileType: 'application/pdf', sourceFileHash: 'a'.repeat(64), sourceFileSizeBytes: 2, source: { storageObjectRef: 'sha256/aa/' + 'a'.repeat(64), sha256: 'a'.repeat(64), sizeBytes: 2 }, artifactManifest: null }

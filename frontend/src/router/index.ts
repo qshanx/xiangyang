@@ -17,6 +17,24 @@ const routes: RouteRecordRaw[] = [
           component: () => import('@/views/prototype/LearningCoachDemo.vue'),
           meta: { title: 'AI 学习教练原型', isPublic: true },
         },
+        {
+          path: '/prototype/ai-question-bank-conversation',
+          name: 'AiQuestionBankConversationPrototype',
+          component: () => import('@/views/prototype/AiQuestionBankConversationDemo.vue'),
+          meta: { title: 'AI 自动出题对话原型', isPublic: true },
+        },
+        {
+          path: '/prototype/knowledge-learning-entry',
+          name: 'KnowledgeLearningEntryPrototype',
+          component: () => import('@/views/prototype/KnowledgeLearningEntryDemo.vue'),
+          meta: { title: '知识学习入口原型', isPublic: true },
+        },
+        {
+          path: '/prototype/ai-question-bank-assessment',
+          name: 'AiAssessmentPrototype',
+          component: () => import('@/views/prototype/AiAssessmentDemo.vue'),
+          meta: { title: 'AI 课后小测原型', isPublic: true },
+        },
       ]
     : []),
   // ═══════════════ 官网 ═══════════════
@@ -48,6 +66,21 @@ const routes: RouteRecordRaw[] = [
     ],
   },
   {
+    path: '/admin/login',
+    component: () => import('@/layout/AuthLayout.vue'),
+    meta: { isPublic: true },
+    children: [
+      {
+        path: '',
+        name: 'AdminLogin',
+        component: () => import('@/views/auth/AdminLogin.vue'),
+        meta: { title: '管理员登录' },
+      },
+    ],
+  },
+  // Preserve legacy administrator bookmarks while the management workspace lives under /teacher.
+  { path: '/admin/dashboard', redirect: '/teacher/management' },
+  {
     path: '/register',
     component: () => import('@/layout/AuthLayout.vue'),
     meta: { isPublic: true },
@@ -69,7 +102,7 @@ const routes: RouteRecordRaw[] = [
     children: [
       { path: 'dashboard', name: 'StudentDashboard', component: () => import('@/views/student/Dashboard.vue'), meta: { title: '今日学习' } },
       { path: 'learn', name: 'StudentSelfDirectedLearning', component: () => import('@/views/student/SelfDirectedLearning.vue'), meta: { title: '自主学习' } },
-      { path: 'learning-courses', name: 'StudentLearningCourses', component: () => import('@/views/student/Courses.vue'), meta: { title: '我的课程' } },
+      { path: 'learning-courses', name: 'StudentLearningCourses', component: () => import('@/views/student/LearningCourses.vue'), meta: { title: '我的课程' } },
       { path: 'learning-courses/:courseRef', name: 'StudentLearningCourseDetail', component: () => import('@/views/student/LearningCourseDetail.vue'), meta: { title: '课程详情' } },
       { path: 'learning-lessons/:lessonRef', name: 'StudentLearningLesson', component: () => import('@/views/student/LearningLesson.vue'), meta: { title: '课时学习' } },
       { path: 'courses', name: 'StudentCourses', component: () => import('@/views/student/Courses.vue'), meta: { title: '我的课程' } },

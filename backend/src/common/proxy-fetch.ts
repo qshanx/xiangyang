@@ -57,7 +57,11 @@ export async function proxyFetch(
 ): Promise<Response> {
   const hostname = new URL(url).hostname.replace(/^\[|\]$/g, '')
   const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1'
-  const proxyUrl = isLoopback ? undefined : (options?.proxyUrl || getProxyUrl())
+  // DeepSeek is configured as a domestic direct provider. Sending its official
+  // endpoint through the foreign HTTPS proxy adds an avoidable hop and can
+  // buffer the first SSE chunk.
+  const isOfficialDeepSeek = hostname === 'api.deepseek.com'
+  const proxyUrl = isLoopback || isOfficialDeepSeek ? undefined : (options?.proxyUrl || getProxyUrl())
   const timeout = options?.timeout ?? 15000
 
   if (!proxyUrl) {
@@ -65,7 +69,18 @@ export async function proxyFetch(
     const timer = setTimeout(() => controller.abort(), timeout)
     const { proxyUrl: _proxyUrl, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
     try {
-      return await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
+      const response = await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
+      if (options?.streamResponse) return response
+
+      // Keep the timeout active until the non-streaming body is fully read.  Some
+      // providers send headers promptly and then stall while producing JSON; clearing
+      // the timer after headers leaves callers waiting forever on response.json().
+      const body = await response.arrayBuffer()
+      return new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      })
     } finally {
       clearTimeout(timer)
     }

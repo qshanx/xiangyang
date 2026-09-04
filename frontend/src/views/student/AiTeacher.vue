@@ -1,10 +1,12 @@
 <template>
 <div class="ai-teacher-page" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
   <div class="ai-teacher-layout">
-    <button v-if="mobileHistoryOpen" class="mobile-history-backdrop" type="button" aria-label="关闭会话列表" @click="mobileHistoryOpen = false"></button>
-    <div class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }">
+    <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
+    <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
       <div class="sidebar-header">
+        <router-link to="/student/learn" class="coach-return">← 自主学习</router-link>
         <button
+          ref="historyToggle"
           class="mobile-history-toggle"
           type="button"
           :aria-expanded="mobileHistoryOpen"
@@ -13,33 +15,38 @@
         >
           {{ mobileHistoryOpen ? '收起会话' : '会话' }}
         </button>
-        <button class="new-chat-btn" @click="createNewSession">+ 新建对话</button>
+        <button type="button" class="new-chat-btn mobile-new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft">
+          {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
+        </button>
       </div>
-      <div id="mobile-conversation-drawer" class="conversation-list">
+      <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
         <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
-          <div class="conv-main" @click="switchSession(session.id)">
-            <div class="conv-icon">💬</div>
-            <div class="conv-info">
-              <div v-if="editingId === session.id" class="rename-input-wrap">
-                <input v-model="renameTitle" class="rename-input" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keyup.esc="cancelRename" @click.stop autofocus />
-              </div>
-              <div v-else class="conv-title">{{ session.title || '新对话' }}</div>
-              <div class="conv-time">{{ formatTime(session.updatedAt) }}</div>
-            </div>
+          <div class="conv-main">
+            <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
+            <button v-else type="button" class="conv-select" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isLoading" @click="switchSession(session.id)">
+            <span class="conv-icon" aria-hidden="true">💬</span>
+            <span class="conv-info">
+              <span class="conv-title">{{ session.title || '新对话' }}</span>
+              <span class="conv-time">{{ formatTime(session.updatedAt) }}</span>
+            </span>
+            </button>
           </div>
           <div class="conv-actions">
             <button class="conv-btn" @click.stop="startRename(session)" title="重命名">✏️</button>
             <button class="conv-btn del" @click.stop="deleteSession(session.id)" title="删除">🗑️</button>
           </div>
         </div>
-        <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选择一个学科，新建对话</div>
+        <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选教材或直接提问，开始第一次学习</div>
       </div>
-      <div class="sidebar-footer">
+      <button type="button" class="new-chat-btn sidebar-footer-new-chat" :disabled="isCreatingSession" @click="startNewSessionDraft">
+        {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
+      </button>
+      <div v-if="sessions.length > 0" class="sidebar-footer">
         <button class="clear-all-btn" @click="clearAllSessions" :disabled="sessions.length === 0">🗑️ 清空所有对话</button>
       </div>
     </div>
 
-    <div class="chat-main">
+    <div class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
           <span class="chat-header-icon">🤖</span>
@@ -51,16 +58,159 @@
         <div class="chat-header-right">
           <label class="subject-select-wrap">
             <span class="subject-select-label">学科</span>
-            <select class="subject-select" :value="currentSubject" aria-label="切换学科" @change="handleSubjectChange">
+            <select class="subject-select" :value="currentSubject" aria-label="切换学科" :disabled="isLoading || isSwitchingSubject" @change="handleSubjectChange">
               <option v-for="sub in subjects" :key="sub" :value="sub">{{ sub }}</option>
             </select>
           </label>
         </div>
       </div>
 
-      <div v-if="activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
+      <div v-if="isLearningRoundReleased && activeTaskId" class="task-learning-banner">正在完成老师任务：已自动锁定任务教材范围与学习周期。</div>
 
-      <section ref="learningRoundPanel" v-if="isLearningRoundReleased && hasLearningRoundContext && roundState.status !== 'disabled'" class="learning-round-panel" aria-live="polite" aria-label="AI 教练学习轮次" tabindex="-1">
+      <section v-if="!currentSessionId" class="coach-scope-panel" aria-label="选择学习教材">
+        <div class="coach-scope-copy">
+          <strong>选择教材</strong>
+          <span>选一本教材开始学习，也可以直接在下方提问。</span>
+        </div>
+        <template v-if="routedCoachEntryState === 'resolving'">
+          <div class="coach-scope-empty" aria-live="polite" aria-busy="true">
+            <span>正在进入知识点，请稍候…</span>
+          </div>
+        </template>
+        <template v-else-if="routedCoachEntryState === 'unavailable' || routedCoachEntryState === 'failed'">
+          <div class="coach-scope-empty" role="status">
+            <span>{{ routedCoachEntryState === 'unavailable' ? '没有找到这个知识点对应的教材范围。' : '进入知识点时出现问题。' }}</span>
+            <button type="button" :disabled="isCreatingSession || isLoading" @click="retryRoutedKnowledgePointConversation">重试</button>
+          </div>
+        </template>
+        <div v-else-if="kbLoadState === 'loading'" class="coach-scope-empty" role="status">教材加载中…</div>
+        <div v-else-if="kbLoadState === 'failed'" class="coach-scope-empty" role="status">
+          <span>教材暂时没有加载出来。</span><button type="button" @click="refreshCoachKnowledgeBases">重新加载</button>
+        </div>
+        <template v-else-if="availableKBs.length">
+          <input v-model="kbSearchQuery" type="search" class="coach-material-search" aria-label="搜索教材名称或年级" placeholder="搜索教材名称或年级" maxlength="50" />
+          <div class="coach-scope-step">
+            <span class="coach-scope-step-label">教材</span>
+            <div class="coach-scope-cards">
+              <button v-for="kb in filteredCoachKBs" :key="kb.id" type="button" class="coach-scope-card" :disabled="isCreatingSession || isLoading || kb.studentUsable === false" @click="enterTextbookConversation(kb)">{{ getKbDisplayName(kb) }}</button>
+            </div>
+            <p v-if="filteredCoachKBs.length === 0" class="coach-scope-empty" role="status">没有匹配教材，换个名称或年级试试。</p>
+          </div>
+        </template>
+        <div v-else class="coach-scope-empty">
+          <span>当前学科暂无就绪教材。可以切换学科，或直接提问。</span>
+          <button type="button" @click="refreshCoachKnowledgeBases">刷新</button>
+        </div>
+      </section>
+
+      <section v-if="isLearningRoundReleased && activeCoachSurface === 'dialogue' && hasLearningRoundContext && scopePickerForcedOpen" class="coach-context-entry" aria-label="结构化学习入口">
+        <div class="scope-picker-heading">
+          <div>
+          <strong>选择本次学习范围</strong>
+          <p>依次选择课程、课时和知识点。确认后，Seven 会先安排课前小测，再开始本节的苏格拉底式学习。</p>
+          </div>
+          <button v-if="scopePickerForcedOpen && roundState.round" type="button" class="round-button secondary" @click="closeScopePicker">取消更换</button>
+        </div>
+        <div v-if="scopePickerState === 'loading'" class="scope-picker-status" aria-busy="true">正在加载可学习课程…</div>
+        <div v-else-if="scopePickerState === 'failed'" class="scope-picker-status" role="status">
+          <span>课程暂时无法加载。</span>
+          <button type="button" class="round-button secondary" @click="loadScopeCourses">重新加载</button>
+        </div>
+        <div v-else class="scope-picker" aria-label="选择课程和课时">
+          <div v-if="!selectedScopeLessonRef || selectedScopeCourse" class="scope-picker-step">
+            <span class="scope-picker-label">1. 选择课程</span>
+            <div class="scope-card-grid">
+              <button
+                v-for="course in scopeCourses"
+                :key="course.courseRef"
+                type="button"
+                class="scope-card"
+                :class="{ active: selectedScopeCourseRef === course.courseRef }"
+                :aria-pressed="selectedScopeCourseRef === course.courseRef"
+                @click="selectScopeCourse(course.courseRef)"
+              >
+                <strong>{{ course.safeTitle }}</strong>
+                <span>{{ course.safeGradeName || '未设置年级' }} · {{ course.safeSubjectName }}</span>
+                <small>已完成 {{ course.completedLessons }}/{{ course.totalLessons }} 课</small>
+              </button>
+            </div>
+          </div>
+          <div v-if="selectedScopeCourse" class="scope-picker-step">
+            <span class="scope-picker-label">2. 选择课时</span>
+            <p class="scope-picker-course-title">{{ selectedScopeCourse.name }}</p>
+            <div v-for="unit in selectedScopeCourse.units" :key="unit.unitRef" class="scope-lesson-unit">
+              <strong>{{ unit.title }}</strong>
+              <div class="scope-card-grid lessons">
+                <button
+                  v-for="lesson in unit.lessons"
+                  :key="lesson.lessonRef"
+                  type="button"
+                  class="scope-card lesson-card"
+                  :disabled="!lesson.hasContent"
+                  @click="selectScopeLesson(lesson.lessonRef)"
+                >
+                  <strong>{{ lesson.completed ? '✓ ' : '' }}{{ lesson.title }}</strong>
+                  <span>{{ lesson.hasContent ? `${lesson.durationMinutes} 分钟` : '内容暂不可用' }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div v-if="scopePickerForcedOpen && selectedScopeLessonRef === roundLessonRef && showRoundPreview" class="scope-picker-step scope-knowledge-step">
+            <span class="scope-picker-label">3. 选择知识点</span>
+            <div class="scope-card-grid knowledge-point-cards" aria-label="选择知识点">
+              <button
+                v-for="candidate in roundState.preview?.knowledgePointCandidates"
+                :key="candidate.knowledgePointRef"
+                type="button"
+                class="scope-card"
+                :class="{ active: selectedRoundKnowledgePoint === candidate.knowledgePointRef }"
+                :aria-pressed="selectedRoundKnowledgePoint === candidate.knowledgePointRef"
+                @click="selectRoundKnowledgePoint(candidate.knowledgePointRef)"
+              >
+                <strong>{{ candidate.title }}</strong>
+                <span>作为本节学习目标</span>
+              </button>
+            </div>
+            <section
+              v-if="roundState.preview?.entryAssessment.kind === 'previous_learning_review_available' && roundState.preview.target.kind === 'knowledge_point' && roundState.preview.target.source === 'self_lesson'"
+              class="round-entry-assessment"
+              aria-label="上一课复习选择"
+            >
+              <p>{{ roundState.preview.entryAssessment.prompt }}</p>
+              <div class="round-actions">
+                <button v-if="canStartLearningRound" type="button" class="round-button secondary" @click="startLearningRound($event)">跳过，开始本节学习</button>
+                <button v-if="canStartLearningRound" type="button" class="round-button primary" :disabled="preClassStarting" @click="startPreviousLessonAssessment($event)">{{ preClassStarting ? '正在准备…' : '进行昨日内容小测' }}</button>
+              </div>
+            </section>
+            <p v-else-if="roundState.preview?.entryAssessment.kind === 'first_learning'" class="round-entry-assessment">这是首次学习本课，我们从本节知识点开始。</p>
+            <button v-if="canStartLearningRound && roundState.preview?.entryAssessment.kind !== 'previous_learning_review_available'" type="button" class="round-button primary scope-start-button" @click="startLearningRound($event)">确认知识点并开始学习</button>
+          </div>
+        </div>
+      </section>
+
+      <nav v-if="isLearningRoundReleased && hasLearningRoundContext && !scopePickerForcedOpen" class="coach-surface-tabs" aria-label="学习方式">
+        <button type="button" :class="{ active: activeCoachSurface === 'dialogue' }" @click="activeCoachSurface = 'dialogue'">对话学习</button>
+        <button type="button" :class="{ active: activeCoachSurface === 'assessment' }" @click="activeCoachSurface = 'assessment'">测试中心</button>
+      </nav>
+
+      <section v-if="activeCoachSurface === 'assessment' && isLearningRoundReleased && hasLearningRoundContext" class="coach-assessment-surface" aria-label="测试中心">
+        <LearningAssessmentWorkspace
+          v-if="completedAssessmentContext"
+          kind="post_class"
+          :title="`${completedAssessmentContext.lessonTitle} · 课后小测`"
+          :description="`围绕「${completedAssessmentContext.knowledgePointTitle}」从课程题库抽取选择、填空和解答题；作答与批改会保存。`"
+          :learning-round-ref="completedAssessmentContext.roundRef"
+          @close="activeCoachSurface = 'dialogue'"
+          @completed="handleAssessmentCompleted"
+        />
+        <section v-else class="assessment-unavailable" role="status">
+          <h2>完成本节学习后开启课后小测</h2>
+          <p>正式测试会从当前课程、课时和知识点对应的题库中取题，不会占用对话窗口。</p>
+          <button type="button" class="round-button primary" @click="activeCoachSurface = 'dialogue'">返回对话学习</button>
+        </section>
+      </section>
+
+      <section ref="learningRoundPanel" v-if="activeCoachSurface === 'dialogue' && isLearningRoundReleased && hasLearningRoundContext && !scopePickerForcedOpen && roundState.status !== 'disabled'" class="learning-round-panel" aria-live="polite" aria-label="AI 教练学习轮次" tabindex="-1">
         <div class="learning-round-copy">
           <strong>AI 教练学习轮次</strong>
           <p v-if="roundState.status === 'loading'">正在同步本课学习目标…</p>
@@ -72,71 +222,97 @@
           <template v-else-if="roundState.round">
             <p>{{ roundTargetText(roundState.round.target) }} · {{ roundPhaseText(roundState.round.phase) }}</p>
             <p>学习路线：{{ completionPathText(roundState.round.target.completionPath) }}</p>
+            <button type="button" class="round-link-button" @click="openScopePicker">选择其他知识点</button>
             <p v-if="roundResultNotice" class="round-result-notice">{{ roundResultNotice }}</p>
             <div class="round-actions">
               <button v-if="roundState.round.primaryAction.code === 'pause_learning'" type="button" class="round-button secondary" @click="pauseLearningRound">暂停本轮</button>
               <button v-else-if="roundState.round.primaryAction.code === 'resume_learning'" type="button" class="round-button primary" @click="resumeLearningRound($event)">继续本轮</button>
             </div>
-            <p v-if="roundState.round.primaryAction.code === 'continue_explanation' && !hasLearningRoundMicroAssessmentAction" class="round-action-hint">
+            <p v-if="roundState.round.primaryAction.code === 'continue_explanation'" class="round-action-hint">
               请继续在下方和老师交流本课内容。
               <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
             </p>
-            <form v-else-if="(roundState.round.primaryAction.code === 'submit_micro_assessment' || hasLearningRoundMicroAssessmentAction) && roundState.round.microAssessment" class="round-micro-assessment" @submit.prevent="submitLearningRoundMicroAssessment">
-              <fieldset v-for="question in roundState.round.microAssessment.questions" :key="question.ordinal" class="round-question">
-                <legend>第 {{ question.ordinal }} 题：{{ question.stem }}</legend>
-                <label v-for="option in question.options" :key="option.label" class="round-option">
-                  <input v-model="microAssessmentAnswers[question.ordinal]" type="radio" :name="`round-question-${roundState.round.roundVersion}-${question.ordinal}`" :value="option.content" />
-                  <span>{{ option.label }}. {{ option.content }}</span>
-                </label>
-              </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitMicroAssessment">提交微测</button>
-            </form>
-            <form v-else-if="roundState.round.primaryAction.code === 'submit_correction' && roundState.round.correction" class="round-micro-assessment" @submit.prevent="submitLearningRoundCorrection">
-              <fieldset class="round-question">
-                <legend>订正第 {{ roundState.round.correction.ordinal }} 题：{{ roundState.round.correction.stem }}</legend>
-                <label v-for="option in roundState.round.correction.options" :key="option.label" class="round-option">
-                  <input v-model="correctionAnswer" type="radio" :name="`round-correction-${roundState.round.roundVersion}`" :value="option.content" />
-                  <span>{{ option.label }}. {{ option.content }}</span>
-                </label>
-              </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitCorrection">提交订正</button>
-            </form>
-            <form v-else-if="roundState.round.primaryAction.code === 'submit_variant_practice' && roundState.round.variantPractice" class="round-micro-assessment" @submit.prevent="submitLearningRoundVariantPractice">
-              <fieldset class="round-question">
-                <legend>变式练习：{{ roundState.round.variantPractice.title }}</legend>
-                <label v-for="option in roundState.round.variantPractice.options" :key="option.label" class="round-option">
-                  <input v-model="variantPracticeAnswer" type="radio" :name="`round-variant-${roundState.round.roundVersion}`" :value="option.content" />
-                  <span>{{ option.label }}. {{ option.content }}</span>
-                </label>
-              </fieldset>
-              <button type="submit" class="round-button primary" :disabled="!canSubmitVariantPractice">提交变式练习</button>
-            </form>
+            <section v-if="roundState.round.primaryAction.code === 'continue_explanation' && roundState.round.target.kind === 'knowledge_point'" class="round-socratic-starter" aria-label="苏格拉底式引导">
+              <strong>先想一想</strong>
+              <p>先不急着看结论。关于「{{ roundState.round.target.knowledgePointTitle }}」，你觉得它要解决什么问题？请先说出你的一个想法。</p>
+              <button type="button" class="round-button secondary" @click="focusCoachComposer">写下我的想法</button>
+            </section>
+            <section v-else-if="roundState.round.primaryAction.code === 'submit_micro_assessment' && roundState.round.microAssessment" class="round-micro-assessment" aria-label="课时微测">
+              <p>本次微测将在独立答题页完成，支持选择、填空和判断题。</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('micro_assessment')">进入三题微测</button>
+            </section>
+            <section v-else-if="roundState.round.primaryAction.code === 'submit_correction' && roundState.round.correction" class="round-micro-assessment" aria-label="订正练习">
+              <p>订正题将在独立答题页完成。</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('correction')">进入订正练习</button>
+            </section>
+            <section v-else-if="roundState.round.primaryAction.code === 'submit_variant_practice' && roundState.round.variantPractice" class="round-micro-assessment" aria-label="变式练习">
+              <p>变式题将在独立答题页完成。</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('variant_practice')">进入变式练习</button>
+            </section>
             <form v-else-if="roundState.round.primaryAction.code === 'explain_reasoning'" class="round-teachback" @submit.prevent="submitLearningRoundTeachback">
               <label class="round-target-label" for="round-teachback">请用自己的话解释本课要点</label>
               <textarea id="round-teachback" v-model="teachbackExplanation" class="round-teachback-input" rows="4" maxlength="12000" placeholder="写下你的理解" />
               <button type="submit" class="round-button primary" :disabled="!canSubmitTeachback">提交阐述</button>
             </form>
-            <p v-else-if="roundState.round.primaryAction.code === 'view_spaced_retest'" class="round-action-hint">本轮已结束，请按服务端安排返回当前学习步骤。</p>
+            <section v-else-if="roundState.round.primaryAction.code === 'view_spaced_retest'" class="round-micro-assessment" aria-label="课后反思卡">
+              <p>本轮已结束。填写反思卡后，系统会生成一条可追踪的行动。</p>
+              <button v-if="!showReflectionCard && !reflectionAction" type="button" class="round-button primary" @click="showReflectionCard = true">填写反思卡</button>
+              <form v-if="showReflectionCard && !reflectionAction" class="round-teachback" @submit.prevent="submitLearningRoundReflection">
+                <label class="round-target-label" for="round-reflection-learned">我学会了什么？</label>
+                <textarea id="round-reflection-learned" v-model="reflectionLearned" class="round-teachback-input" rows="3" maxlength="12000" placeholder="用自己的话写下本节最重要的收获" />
+                <label class="round-target-label" for="round-reflection-uncertain">我还不确定什么？</label>
+                <textarea id="round-reflection-uncertain" v-model="reflectionUncertain" class="round-teachback-input" rows="3" maxlength="12000" placeholder="写下仍需确认的地方" />
+                <button type="submit" class="round-button primary" :disabled="!canSubmitReflection || reflectionSubmitting">{{ reflectionSubmitting ? '保存中…' : '生成行动卡' }}</button>
+              </form>
+              <div v-if="reflectionAction" class="round-reflection-result" role="status">
+                <strong>行动卡已生成：{{ reflectionAction.title }}</strong>
+                <p>{{ reflectionAction.description }}</p>
+                <button type="button" class="round-button secondary" @click="router.push('/student/dashboard')">到今日学习追踪</button>
+              </div>
+            </section>
           </template>
           <p v-else-if="roundState.preview">学习路线：{{ completionPathText(roundState.preview.target.completionPath) }}</p>
-          <template v-if="showRoundPreview">
+          <template v-if="showRoundPreview && !scopePickerForcedOpen">
             <template v-if="roundState.preview?.target.kind === 'knowledge_point'">
-            <label class="round-target-label" for="round-knowledge-point">本轮目标</label>
-            <select id="round-knowledge-point" v-model="selectedRoundKnowledgePoint" class="round-target-select" @change="refreshLearningRoundPreview">
-              <option v-for="candidate in roundState.preview?.knowledgePointCandidates" :key="candidate.knowledgePointRef" :value="candidate.knowledgePointRef">{{ candidate.title }}</option>
-            </select>
+              <span class="scope-picker-label">3. 选择知识点</span>
+              <div class="scope-card-grid knowledge-point-cards" aria-label="选择知识点">
+                <button
+                  v-for="candidate in roundState.preview?.knowledgePointCandidates"
+                  :key="candidate.knowledgePointRef"
+                  type="button"
+                  class="scope-card"
+                  :class="{ active: selectedRoundKnowledgePoint === candidate.knowledgePointRef }"
+                  :aria-pressed="selectedRoundKnowledgePoint === candidate.knowledgePointRef"
+                  @click="selectRoundKnowledgePoint(candidate.knowledgePointRef)"
+                >
+                  <strong>{{ candidate.title }}</strong>
+                  <span>作为本节学习目标</span>
+                </button>
+              </div>
             </template>
-            <button v-if="canStartLearningRound" type="button" class="round-button primary" @click="startLearningRound($event)">开始学习</button>
+            <section
+              v-if="roundState.preview?.entryAssessment.kind === 'previous_learning_review_available' && roundState.preview.target.kind === 'knowledge_point' && roundState.preview.target.source === 'self_lesson'"
+              class="round-entry-assessment"
+              aria-label="上一课复习选择"
+            >
+              <p>{{ roundState.preview.entryAssessment.prompt }}</p>
+              <div class="round-actions">
+                <button v-if="canStartLearningRound" type="button" class="round-button secondary" @click="startLearningRound($event)">跳过，开始本节学习</button>
+                <button v-if="canStartLearningRound" type="button" class="round-button primary" :disabled="preClassStarting" @click="startPreviousLessonAssessment($event)">{{ preClassStarting ? '正在准备…' : '进行昨日内容小测' }}</button>
+              </div>
+            </section>
+            <p v-else-if="roundState.preview?.entryAssessment.kind === 'first_learning'" class="round-entry-assessment">这是首次学习本课，我们从本节知识点开始。</p>
+            <button v-if="canStartLearningRound && roundState.preview?.entryAssessment.kind !== 'previous_learning_review_available'" type="button" class="round-button primary" @click="startLearningRound($event)">开始本节学习</button>
           </template>
         </div>
       </section>
 
-      <div v-if="connectionError" class="connection-error-banner">
+      <div v-if="activeCoachSurface === 'dialogue' && connectionError" class="connection-error-banner">
         ⚠️ 网络连接异常，正在尝试重新连接...
         <button class="retry-btn" @click="retryConnection">立即重试</button>
       </div>
 
-      <div class="messages-area" ref="messagesRef">
+      <div v-show="activeCoachSurface === 'dialogue'" class="messages-area" ref="messagesRef">
         <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
           <div class="msg-avatar">{{ msg.role === 'assistant' ? '🤖' : '👤' }}</div>
           <div class="msg-bubble">
@@ -150,8 +326,39 @@
             </div>
             <template v-else>
               <div class="msg-text loading-text" v-if="msg.streaming && !msg.content"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></div>
-              <div class="msg-text" v-else v-html="renderMarkdown(msg.content)"></div>
+              <div class="msg-text" v-else v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown)"></div>
             </template>
+            <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
+              <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
+              <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
+                <div class="ai-coach-options">
+                  <button
+                    v-for="option in coachChoiceOptions(msg)"
+                    :key="option.label"
+                    type="button"
+                    :class="{ selected: coachAnswerDraft(i, msg) === option.label }"
+                    :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading"
+                    @click="setCoachAnswerDraft(i, msg, option.label)"
+                  ><span>{{ option.label }}.</span><span v-html="renderQuestionMath(option.text)"></span></button>
+                </div>
+                <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
+              </template>
+              <form v-else class="ai-coach-fill" @submit.prevent="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">
+                <input :value="coachAnswerDraft(i, msg)" :placeholder="coachFillPlaceholder(msg)" :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @input="setCoachAnswerDraft(i, msg, ($event.target as HTMLInputElement).value)" />
+                <button type="submit" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading">提交答案</button>
+              </form>
+              <small v-if="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id)">已作答，Seven 老师的批改见下方对话。</small>
+            </section>
+            <AssessmentAnswerCard
+              v-if="msg.role === 'assistant' && msg.assessmentCard"
+              class="message-assessment-card"
+              :assessment-ref="msg.assessmentCard.assessmentRef"
+              :title="msg.assessmentCard.title"
+              :description="msg.assessmentCard.description"
+              :completion-action-label="msg.assessmentCard.continued ? undefined : '查看结果后开始学习'"
+              @close="closeInlineAssessmentCard(msg)"
+              @continue="continueAfterInlineAssessment(msg)"
+            />
             <!-- Phase26-A: 消息附件渲染 -->
             <div v-if="msg.attachments && msg.attachments.length > 0" class="msg-attachments">
               <div v-for="(att, j) in msg.attachments" :key="j" class="msg-att-item" :class="'att-' + att.type">
@@ -214,7 +421,7 @@
                 <span class="goal-suggestion-reason">{{ goalSuggestionReasonText(candidate.reasonCode) }}</span>
               </button>
             </section>
-            <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId">
+            <div class="msg-row-actions" v-if="msg.role === 'user' && !editingMessageId && !parseAiCoachAnswer(msg.content)">
               <button class="msg-action-btn" @click="startEdit(i, msg.content)" title="编辑问题">✏️</button>
             </div>
             <details v-if="msg.debug" class="msg-debug">
@@ -229,12 +436,13 @@
         
         <div v-if="!currentSessionId" class="welcome-message">
           <div class="welcome-icon">🤖</div>
-          <h3>你好！我是Seven老师</h3>
-          <p>选择学科后新建对话，开始学习之旅</p>
+          <h3>{{ isNewSessionDraft ? '新对话草稿' : '你好！我是Seven老师' }}</h3>
+          <p>{{ isNewSessionDraft ? '输入第一个问题后才会创建对话' : '写下题目、卡住的步骤，或上传题目图片。' }}</p>
         </div>
       </div>
 
-      <div class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+      <div v-show="activeCoachSurface === 'dialogue'" class="input-area" @paste="handlePaste" @dragover.prevent @drop.prevent="handleDrop">
+        <div class="composer-shell">
 
         <!-- Phase26-A: 附件预览（发送前） -->
         <div v-if="pendingAttachments.length > 0" class="pending-attachments">
@@ -253,15 +461,47 @@
           </div>
         </div>
 
-        <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
-          <span class="kb-bar-label">已引用：</span>
-          <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '+ 添加知识库' }}</button>
-          <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeKb(kb.id)">✕</span></span>
-          <span class="kb-count">{{ selectedKBs.length }} 个知识库</span>
-        </div>
-        <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
-          <span class="kb-bar-label">未引用知识库</span>
-          <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '引用知识库' }}</button>
+        <div class="composer-toolbar">
+          <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
+            <span class="kb-bar-label">教材 · {{ selectedKBs.length }} 本</span>
+            <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">
+              <span class="kb-tag-name">{{ kb.name }}</span>
+              <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeKb(kb.id)">✕</button>
+            </span>
+            <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '管理教材' }}</button>
+          </div>
+          <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
+            <span class="kb-bar-label">未引用知识库</span>
+            <button class="kb-add-btn" @click="openKbSelector">{{ showKbSelector ? '收起' : '引用知识库' }}</button>
+          </div>
+
+          <div class="model-selector-row">
+            <button
+              ref="modelSelectorRef"
+              type="button"
+              class="model-selector"
+              aria-haspopup="listbox"
+              aria-controls="teacher-model-list"
+              :aria-expanded="showModelPanel"
+              :disabled="modelSwitchPending || isSwitchingSubject"
+              @click="showModelPanel = !showModelPanel"
+              @keydown.down.prevent="openModelPanelFromKeyboard"
+            >
+              <span class="model-label">当前老师：</span>
+              <span class="model-name">{{ modelSwitchPending ? '切换中…' : currentModelLabel }}</span>
+              <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
+            </button>
+            <div v-if="showModelPanel" id="teacher-model-list" ref="modelPanelRef" class="model-panel" role="listbox" aria-label="选择老师" @keydown="onModelPanelKeydown">
+              <div class="model-panel-title">选择老师</div>
+              <div class="model-list">
+                <button v-for="m in availableModels" :key="m.id" type="button" role="option" class="model-item" :class="{ active: selectedModelId === m.id }" :aria-selected="selectedModelId === m.id" :disabled="modelSwitchPending" @click="selectModel(m.id)">
+                  <div class="model-item-name">{{ m.displayName || m.label }}</div>
+                  <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
+                </button>
+                <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div v-if="showKbSelector && currentSessionId" class="kb-selector-dropdown">
@@ -272,7 +512,10 @@
           <div v-if="draftSelectedKBs.length > 0" class="kb-selected-summary">
             <div class="kb-selected-label">已引用知识库：</div>
             <div class="kb-selected-tags">
-              <span class="kb-tag" v-for="kb in draftSelectedKBs" :key="kb.id">{{ kb.name }} <span class="kb-remove" @click="removeDraftKb(kb.id)">✕</span></span>
+              <span class="kb-tag" v-for="kb in draftSelectedKBs" :key="kb.id">
+                <span class="kb-tag-name">{{ kb.name }}</span>
+                <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeDraftKb(kb.id)">✕</button>
+              </span>
             </div>
           </div>
           <div class="kb-list-scroll">
@@ -301,35 +544,23 @@
           </div>
         </div>
 
-        <div class="model-selector-row">
-          <div class="model-selector" @click="showModelPanel = !showModelPanel">
-            <span class="model-label">当前老师：</span>
-            <span class="model-name">{{ currentModelLabel }}</span>
-            <span class="model-arrow">{{ showModelPanel ? '▲' : '▼' }}</span>
-          </div>
-          <div v-if="showModelPanel" class="model-panel">
-            <div class="model-panel-title">选择老师</div>
-            <div class="model-list">
-              <div v-for="m in availableModels" :key="m.id" class="model-item" :class="{ active: selectedModelId === m.id }" @click="selectModel(m.id)">
-                <div class="model-item-name">{{ m.displayName }}</div>
-                <div class="model-item-tag" v-if="m.usageTag">{{ m.usageTag }}</div>
-              </div>
-              <div v-if="availableModels.length === 0" class="model-empty">暂无可用老师，请联系老师配置AI模型</div>
-            </div>
-          </div>
-        </div>
         <div class="input-row">
           <!-- Phase26-A: 上传按钮 -->
-          <button class="upload-btn" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传文件'">
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传题目或图片'">
             <svg v-if="!isUploading" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span v-else class="upload-spinner"></span>
+            <span class="upload-btn-label">{{ isUploading ? '上传中' : '上传题目' }}</span>
           </button>
           <!-- Phase26-A: 隐藏的文件输入 -->
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
-          <input v-model="userInput" type="text" class="chat-input" placeholder="输入你想问的问题..." @keydown="handleKeydown" />
-          <button class="send-btn" @click="sendMessage()" :disabled="kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
+          <div class="chat-input-field">
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
+            <span class="chat-input-hint">回车发送 · Shift+回车换行</span>
+          </div>
+          <button type="button" class="send-btn" :aria-label="isLoading ? '正在回复' : '发送'" @click="sendMessage()" :disabled="isLoading || isUploading || isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
+        </div>
         </div>
       </div>
     </div>
@@ -370,25 +601,53 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { getChatSessions, createChatSession, updateChatSession, deleteChatSession, clearAllChatSessions, getChatMessages, uploadFile, getStudentAccount, learningRoundApi } from '@/api/student'
 import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import 'katex/dist/katex.min.css'
-import { renderRichMarkdown } from '@/utils/richMarkdown'
-import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction, type LearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
+import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
+import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
-import { isLearningRoundReleased } from '@/config/learning-round-release'
 import { learningMaterialsHttpAdapter } from '@/api/learning-materials'
 import { decodeLearningSourceCitations, type LearningSourceCitation } from '@/modules/learning-materials'
+import { learningCoachActionHttpAdapter } from '@/api/learning-coach-action'
+import type { LearningCoachTodayAction } from '@/modules/learning-coach-action'
+import LearningAssessmentWorkspace from '@/components/student/LearningAssessmentWorkspace.vue'
+import AssessmentAnswerCard from '@/components/student/AssessmentAnswerCard.vue'
+import { learningAssessmentApi } from '@/api/learning-assessment'
+import { numericReference } from '@/modules/learning-assessment'
+import { learnerCourseJourneyApi } from '@/api/learner-course-journey'
+import { decodeLearningCourse, decodeLearningCourseBrowsePage, type LearningCourseBrowseItem, type LearningCourseDetail } from '@/modules/learner-course-journey'
+import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, type AiCoachQuestion } from '@/utils/aiCoachQuestion'
 
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
+// AI 教练入口只由教材/知识点上下文和系统提示词驱动；旧 LearningRound UI 保持关闭。
+const isLearningRoundReleased = false
+const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
+const routeCoachContentRef = computed(() => {
+  const value = route.query.contentRef
+  return typeof value === 'string' && /^knowledge-base:[1-9]\d*$/.test(value) ? value : undefined
+})
+const routeCoachKnowledgePointRef = computed(() => {
+  const value = route.query.knowledgePointRef
+  return typeof value === 'string' && /^knowledge-point:[1-9]\d*$/.test(value) ? value : undefined
+})
+const routeCoachLessonRef = computed(() => {
+  const value = route.query.lessonRef
+  return typeof value === 'string' && /^lesson:[1-9]\d*$/.test(value) ? value : undefined
+})
+const routeCoachSubject = computed(() => typeof route.query.subject === 'string' ? route.query.subject.trim() : '')
+const hasRoutedCoachTarget = computed(() => Boolean(
+  (routeCoachContentRef.value && routeCoachKnowledgePointRef.value) || routeCoachLessonRef.value,
+))
+const routedCoachEntryState = ref<'idle' | 'resolving' | 'unavailable' | 'failed'>('idle')
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
 const suggestedGoalCandidate = ref<GoalSuggestionCandidate | null>(null)
 const routeRoundLessonRef = computed(() => {
@@ -410,13 +669,28 @@ const learningRound = createLearningRoundResource(learningRoundApi)
 const goalSuggestionResource = createGoalSuggestionResource()
 const roundState = learningRound.state
 const selectedRoundKnowledgePoint = ref<string | undefined>()
-const microAssessmentAnswers = ref<Record<number, string>>({})
-const correctionAnswer = ref('')
-const variantPracticeAnswer = ref('')
+const scopePickerState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+const scopePickerForcedOpen = ref(false)
+const scopeCourses = ref<readonly LearningCourseBrowseItem[]>([])
+const selectedScopeCourseRef = ref<string>()
+const selectedScopeCourse = ref<LearningCourseDetail>()
+const selectedScopeLessonRef = ref<string>()
 const teachbackExplanation = ref('')
-const learningRoundMicroAssessmentAction = ref<LearningRoundStartMicroAssessmentAction | null>(null)
+const showReflectionCard = ref(false)
+const reflectionLearned = ref('')
+const reflectionUncertain = ref('')
+const reflectionAction = ref<LearningCoachTodayAction | null>(null)
+const reflectionSubmitting = ref(false)
+const reflectionIdempotencyKey = ref<string | null>(null)
 const roundResultNotice = ref('')
 const hasLearningRoundContext = computed(() => isLearningRoundReleased && Boolean(roundLessonRef.value || roundTaskRef.value || roundWrongQuestionRef.value || roundState.value.round))
+const preClassAssessmentContext = ref<{ assessmentRef: string; lessonTitle: string; knowledgePointTitle: string }>()
+const preClassStarting = ref(false)
+const completedAssessmentContext = computed(() => {
+  const round = roundState.value.round
+  if (!round || round.state !== 'completed' || round.target.kind !== 'knowledge_point') return undefined
+  return { roundRef: round.roundRef, lessonTitle: round.target.lessonTitle, knowledgePointTitle: round.target.knowledgePointTitle }
+})
 const learningRoundPanel = ref<HTMLElement | null>(null)
 const switchDialog = ref<HTMLElement | null>(null)
 const confirmSwitchButton = ref<HTMLButtonElement | null>(null)
@@ -436,19 +710,28 @@ const canStartLearningRound = computed(() => {
   return !current || current.target.kind !== 'knowledge_point' || preview.target.kind !== 'knowledge_point' || current.target.lessonRef !== preview.target.lessonRef
     || current.target.knowledgePointRef !== preview.target.knowledgePointRef
 })
-const canSubmitMicroAssessment = computed(() => {
-  const assessment = roundState.value.round?.microAssessment
-  return Boolean(assessment && assessment.questions.every(question => microAssessmentAnswers.value[question.ordinal]?.trim()))
-})
 const canSubmitTeachback = computed(() => teachbackExplanation.value.trim().length > 0)
-const canSubmitCorrection = computed(() => correctionAnswer.value.trim().length > 0)
-const canSubmitVariantPractice = computed(() => variantPracticeAnswer.value.trim().length > 0)
-const hasLearningRoundMicroAssessmentAction = computed(() => {
-  const round = roundState.value.round
-  const action = learningRoundMicroAssessmentAction.value
-  return Boolean(round && action && action.roundRef === round.roundRef
-    && action.expectedRoundVersion === round.roundVersion && action.phase === round.phase)
-})
+const canSubmitReflection = computed(() => reflectionLearned.value.trim().length > 0 && reflectionUncertain.value.trim().length > 0)
+
+async function handleAssessmentCompleted(assessmentRef: string) {
+  try {
+    const assessment = await learningAssessmentApi.read(assessmentRef)
+    const outcome = assessment.outcome
+    if (!outcome) return
+    const incorrect = outcome.items.filter(item => item.status === 'incorrect').length
+    activeCoachSurface.value = 'dialogue'
+    messages.value.push({
+      role: 'assistant',
+      content: incorrect
+        ? `课后小测结果已保存：客观题答对 ${outcome.objectiveScore}，有 ${incorrect} 道需要复盘。你可以告诉我想先复盘哪一题，我会结合本次测试记录继续引导。`
+        : `课后小测结果已保存：客观题答对 ${outcome.objectiveScore}。我们可以继续做本节归纳，或开始下一节学习。`,
+    })
+    scrollToBottom(true)
+  } catch {
+    activeCoachSurface.value = 'dialogue'
+    ElMessage.warning('测试已提交；返回对话后可重新打开测试中心查看结果。')
+  }
+}
 
 function readRoundRefId(value: string) {
   const match = /:[1-9]\d*$/.exec(value)
@@ -500,10 +783,17 @@ async function initializeLearningRound() {
     return
   }
   await learningRound.loadCurrent(lessonRef)
-  if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
+  if (roundState.value.status === 'ready') {
+    await refreshLearningRoundPreview()
+    if (!roundState.value.round && roundState.value.preview) {
+      scopePickerForcedOpen.value = true
+      selectedScopeLessonRef.value = lessonRef
+    }
+  }
 }
 
 async function refreshLearningRoundPreview() {
+  preClassAssessmentContext.value = undefined
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   if (taskRef) {
@@ -525,6 +815,97 @@ async function refreshLearningRoundPreview() {
   if (roundState.value.preview && selectedRoundKnowledgePoint.value === undefined) {
     selectedRoundKnowledgePoint.value = roundState.value.preview.recommendedKnowledgePointRef
   }
+}
+
+async function loadScopeCourses() {
+  scopePickerState.value = 'loading'
+  try {
+    scopeCourses.value = decodeLearningCourseBrowsePage(await learnerCourseJourneyApi.courses()).items
+    scopePickerState.value = 'ready'
+  } catch {
+    scopeCourses.value = []
+    scopePickerState.value = 'failed'
+  }
+}
+
+async function openScopePicker() {
+  scopePickerForcedOpen.value = true
+  selectedScopeLessonRef.value = undefined
+  if (scopePickerState.value === 'idle' || scopeCourses.value.length === 0) await loadScopeCourses()
+}
+
+function closeScopePicker() {
+  scopePickerForcedOpen.value = false
+  selectedScopeLessonRef.value = undefined
+}
+
+async function selectScopeCourse(courseRef: string) {
+  if (selectedScopeCourseRef.value === courseRef && selectedScopeCourse.value) return
+  selectedScopeCourseRef.value = courseRef
+  selectedScopeCourse.value = undefined
+  scopePickerState.value = 'loading'
+  try {
+    selectedScopeCourse.value = decodeLearningCourse(await learnerCourseJourneyApi.course(courseRef))
+    scopePickerState.value = 'ready'
+  } catch {
+    scopePickerState.value = 'failed'
+  }
+}
+
+function selectScopeLesson(lessonRef: string) {
+  scopePickerForcedOpen.value = true
+  selectedScopeLessonRef.value = lessonRef
+  void router.push({ name: 'StudentAiTeacher', query: { lessonRef } })
+}
+
+function roundKnowledgeBaseIds(target: { contentRefs: readonly string[] }) {
+  return normalizeKbIds(target.contentRefs.flatMap(refValue => {
+    const match = /^knowledge-base:([1-9]\d*)$/.exec(refValue)
+    return match ? [Number(match[1])] : []
+  }))
+}
+
+async function bindLearningRoundKnowledgeBases(target: { contentRefs: readonly string[] }): Promise<boolean> {
+  const targetIds = roundKnowledgeBaseIds(target)
+  if (targetIds.length === 0) {
+    ElMessage.error('当前知识点没有绑定教材知识库，无法开始学习。')
+    return false
+  }
+  await loadKBs(currentSubject.value)
+  const targetKnowledgeBases = availableKBs.value.filter(kb => targetIds.includes(kb.id))
+  if (targetKnowledgeBases.length !== targetIds.length) {
+    ElMessage.error('当前知识点绑定的教材暂不可用，请联系管理员检查课程资料。')
+    return false
+  }
+  try {
+    const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
+    const messageCount = Math.max(
+      messages.value.length,
+      Number(currentSession?.totalMessages || 0),
+      Number(currentSession?._count?.messages || 0),
+    )
+    if (!currentSessionId.value || messageCount > 0) {
+      await createSessionForKnowledgeBases(targetKnowledgeBases)
+      return true
+    }
+    return await applyKnowledgeBaseSelection(targetKnowledgeBases)
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '教材知识库绑定失败，请重试。')
+    return false
+  }
+}
+
+async function completeStartedLearningRound() {
+  const current = roundState.value.round
+  if (!current || current.target.kind !== 'knowledge_point') return
+  if (!(await bindLearningRoundKnowledgeBases(current.target))) return
+  closeScopePicker()
+}
+
+async function selectRoundKnowledgePoint(knowledgePointRef: string) {
+  if (selectedRoundKnowledgePoint.value === knowledgePointRef) return
+  selectedRoundKnowledgePoint.value = knowledgePointRef
+  await refreshLearningRoundPreview()
 }
 
 function clearGoalSuggestions() {
@@ -577,10 +958,12 @@ async function startLearningRound(event?: Event) {
   pendingResume.value = null
   if (taskRef) {
     await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion })
+    if (!roundState.value.confirmation) await completeStartedLearningRound()
     return
   }
   if (wrongQuestionRef) {
     await learningRound.startWrongQuestion({ wrongQuestionRef, ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}), expectedGoalVersion: preview.goalVersion })
+    if (!roundState.value.confirmation) await completeStartedLearningRound()
     return
   }
   if (!lessonRef) return
@@ -589,6 +972,60 @@ async function startLearningRound(event?: Event) {
     ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}),
     expectedGoalVersion: preview.goalVersion,
   })
+  if (!roundState.value.confirmation) await completeStartedLearningRound()
+}
+
+async function startPreviousLessonAssessment(event?: Event) {
+  captureSwitchTrigger(event)
+  if (preClassAssessmentContext.value) {
+    activeCoachSurface.value = 'assessment'
+    return
+  }
+  if (preClassStarting.value) return
+  const preview = roundState.value.preview
+  if (!preview
+    || preview.target.kind !== 'knowledge_point'
+    || preview.target.source !== 'self_lesson'
+    || preview.entryAssessment.kind !== 'previous_learning_review_available') return
+  const lessonId = numericReference(preview.entryAssessment.previousLessonRef, 'lesson')
+  const knowledgePointId = numericReference(preview.entryAssessment.previousKnowledgePointRef, 'knowledge-point')
+  if (!lessonId || !knowledgePointId) return
+  preClassStarting.value = true
+  try {
+    const assessment = await learningAssessmentApi.createPreClass({ lessonId, knowledgePointId })
+    preClassAssessmentContext.value = {
+      assessmentRef: assessment.assessmentRef,
+      lessonTitle: '昨日内容',
+      knowledgePointTitle: '上一课知识点',
+    }
+    messages.value.push({
+      role: 'assistant',
+      content: '好的，昨日内容小测已经准备好。请直接在下面的答题卡作答，提交后我会带你进入本节学习。',
+      assessmentCard: {
+        assessmentRef: assessment.assessmentRef,
+        title: '昨日内容 · 课前小测',
+        description: '题目来自上一课对应知识点的课程题库；作答与批改结果会保存。',
+      },
+    })
+    activeCoachSurface.value = 'dialogue'
+    scrollToBottom(false)
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '昨日内容小测暂时无法生成，请稍后重试。')
+  } finally {
+    preClassStarting.value = false
+  }
+}
+
+function closeInlineAssessmentCard(message: Record<string, any>) {
+  if (message.assessmentCard?.assessmentRef === preClassAssessmentContext.value?.assessmentRef) preClassAssessmentContext.value = undefined
+  delete message.assessmentCard
+}
+
+async function continueAfterInlineAssessment(message: Record<string, any>) {
+  if (message.assessmentCard) message.assessmentCard.continued = true
+  preClassAssessmentContext.value = undefined
+  activeCoachSurface.value = 'dialogue'
+  await startLearningRound()
 }
 
 async function pauseLearningRound() {
@@ -605,24 +1042,32 @@ async function resumeLearningRound(event?: Event) {
   await learningRound.resume(readRoundRefId(current.roundRef), current.roundVersion)
 }
 
-async function submitLearningRoundMicroAssessment() {
+type LearningRoundWorkspaceKind = 'micro_assessment' | 'correction' | 'variant_practice'
+
+function openLearningRoundWorkspace(workspaceKind: LearningRoundWorkspaceKind) {
   const current = roundState.value.round
-  const assessment = current?.microAssessment
-  if (!current || !assessment || current.primaryAction.code !== 'submit_micro_assessment') return
-  const answers = assessment.questions.map(question => microAssessmentAnswers.value[question.ordinal] || '')
-  if (answers.some(answer => !answer.trim())) return
-  const result = await learningRound.submitMicroAssessment(
-    readRoundRefId(current.roundRef), current.roundVersion, assessment.selectionRef, answers,
-  )
-  if (result !== undefined) roundResultNotice.value = '微测已提交，已返回当前步骤。'
+  if (!current) return
+  const actionMatches = (workspaceKind === 'micro_assessment'
+    && current.microAssessment
+    && (current.primaryAction.code === 'continue_explanation' || current.primaryAction.code === 'submit_micro_assessment'))
+    || (workspaceKind === 'correction' && current.primaryAction.code === 'submit_correction' && current.correction)
+    || (workspaceKind === 'variant_practice' && current.primaryAction.code === 'submit_variant_practice' && current.variantPractice)
+  if (!actionMatches) return
+  const query: Record<string, string> = { returnTo: 'ai-coach' }
+  if (roundLessonRef.value) query.lessonRef = roundLessonRef.value
+  void router.push({
+    name: 'StudentLearningAnswerWorkspace',
+    params: { workspaceKind, ownerRef: current.roundRef },
+    query,
+  })
 }
 
-async function requestLearningRoundMicroAssessment() {
+async function requestLearningRoundMicroAssessment(): Promise<boolean> {
   const current = roundState.value.round
-  if (!current || current.phase !== 'explanation' || current.primaryAction.code !== 'continue_explanation' || !current.microAssessment) return
+  if (!current || current.phase !== 'explanation' || current.primaryAction.code !== 'continue_explanation' || !current.microAssessment) return false
   if (!currentSessionId.value) {
     await createNewSession()
-    if (!currentSessionId.value) return
+    if (!currentSessionId.value) return false
   }
   const sessionId = currentSessionId.value
   try {
@@ -632,18 +1077,24 @@ async function requestLearningRoundMicroAssessment() {
       expectedRoundVersion: current.roundVersion,
       coachIntent: 'start_micro_assessment',
     })
-    if (currentSessionId.value !== sessionId || roundState.value.round !== current) return
+    if (currentSessionId.value !== sessionId || !isSameLearningRound(roundState.value.round, current)) return false
     const action = decodeLearningRoundStartMicroAssessmentAction(response.data)
     if (!action || action.roundRef !== current.roundRef || action.expectedRoundVersion !== current.roundVersion) {
       await learningRound.loadCurrent(roundLessonRef.value)
-      return
+      return false
     }
-    learningRoundMicroAssessmentAction.value = action
+    openLearningRoundWorkspace('micro_assessment')
+    return true
   } catch {
-    if (currentSessionId.value === sessionId && roundState.value.round === current) {
+    if (currentSessionId.value === sessionId && isSameLearningRound(roundState.value.round, current)) {
       await learningRound.loadCurrent(roundLessonRef.value)
     }
+    return false
   }
+}
+
+function isSameLearningRound(current: typeof roundState.value.round, expected: NonNullable<typeof roundState.value.round>) {
+  return current?.roundRef === expected.roundRef && current.roundVersion === expected.roundVersion
 }
 
 async function submitLearningRoundTeachback() {
@@ -656,20 +1107,24 @@ async function submitLearningRoundTeachback() {
   if (result !== undefined) roundResultNotice.value = '阐述已提交，已返回当前步骤。'
 }
 
-async function submitLearningRoundCorrection() {
+async function submitLearningRoundReflection() {
   const current = roundState.value.round
-  const answer = correctionAnswer.value.trim()
-  if (!current || current.primaryAction.code !== 'submit_correction' || !current.correction || !answer) return
-  const result = await learningRound.submitCorrection(readRoundRefId(current.roundRef), current.roundVersion, answer)
-  if (result !== undefined) roundResultNotice.value = '订正已提交，已返回当前步骤。'
-}
-
-async function submitLearningRoundVariantPractice() {
-  const current = roundState.value.round
-  const answer = variantPracticeAnswer.value.trim()
-  if (!current || current.primaryAction.code !== 'submit_variant_practice' || !current.variantPractice || !answer) return
-  const result = await learningRound.submitVariantPractice(readRoundRefId(current.roundRef), current.roundVersion, answer)
-  if (result !== undefined) roundResultNotice.value = '变式练习已提交，已返回当前步骤。'
+  if (!current || current.primaryAction.code !== 'view_spaced_retest' || !canSubmitReflection.value || reflectionSubmitting.value) return
+  reflectionSubmitting.value = true
+  try {
+    reflectionIdempotencyKey.value ||= `learning-round-reflection-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`}`
+    const result = await learningCoachActionHttpAdapter.submitReflection(
+      current.roundRef,
+      { learned: reflectionLearned.value, uncertain: reflectionUncertain.value },
+      reflectionIdempotencyKey.value,
+    )
+    reflectionAction.value = result.action
+    showReflectionCard.value = false
+  } catch (cause: any) {
+    ElMessage.error(cause?.response?.data?.message || '反思卡暂时没有保存，请重试')
+  } finally {
+    reflectionSubmitting.value = false
+  }
 }
 
 async function confirmLearningRoundSwitch() {
@@ -688,10 +1143,12 @@ async function confirmLearningRoundSwitch() {
   if (!preview || (!lessonRef && !taskRef && !wrongQuestionRef)) return
   if (taskRef) {
     await learningRound.startTask({ taskRef, expectedGoalVersion: preview.goalVersion, confirmSwitch: confirmation.action })
+    await completeStartedLearningRound()
     return
   }
   if (wrongQuestionRef) {
     await learningRound.startWrongQuestion({ wrongQuestionRef, ...(selectedRoundKnowledgePoint.value ? { knowledgePointRef: selectedRoundKnowledgePoint.value } : {}), expectedGoalVersion: preview.goalVersion, confirmSwitch: confirmation.action })
+    await completeStartedLearningRound()
     return
   }
   if (!lessonRef) return
@@ -701,6 +1158,7 @@ async function confirmLearningRoundSwitch() {
     expectedGoalVersion: preview.goalVersion,
     confirmSwitch: confirmation.action,
   })
+  await completeStartedLearningRound()
 }
 
 function cancelLearningRoundSwitch() {
@@ -761,11 +1219,13 @@ watch(() => roundState.value.confirmation, async (confirmation, previous) => {
 watch(
   () => [roundState.value.round?.roundRef, roundState.value.round?.roundVersion, roundState.value.round?.phase],
   () => {
-    microAssessmentAnswers.value = {}
-    correctionAnswer.value = ''
-    variantPracticeAnswer.value = ''
     teachbackExplanation.value = ''
-    learningRoundMicroAssessmentAction.value = null
+    showReflectionCard.value = false
+    reflectionLearned.value = ''
+    reflectionUncertain.value = ''
+    reflectionAction.value = null
+    reflectionSubmitting.value = false
+    reflectionIdempotencyKey.value = null
     roundResultNotice.value = ''
   },
 )
@@ -773,6 +1233,8 @@ watch(
 watch(() => [routeRoundLessonRef.value, roundTaskRef.value, roundWrongQuestionRef.value], (next, previous) => {
   if (next[0] === previous[0] && next[1] === previous[1] && next[2] === previous[2]) return
   selectedRoundKnowledgePoint.value = undefined
+  preClassAssessmentContext.value = undefined
+  preClassStarting.value = false
   learningRound.reset()
   if (isLearningRoundReleased && next) void initializeLearningRound()
 })
@@ -783,11 +1245,88 @@ const currentSubject = ref('')
 const currentGrade = ref('')
 const sessions = ref<any[]>([])
 const currentSessionId = ref<number | null>(null)
+const isNewSessionDraft = ref(false)
+const isCreatingSession = ref(false)
+const isSwitchingSubject = ref(false)
+let createSessionRequest: Promise<boolean> | null = null
 const messages = ref<any[]>([])
 const mobileHistoryOpen = ref(false)
+const historyPanel = ref<HTMLElement | null>(null)
+const historyToggle = ref<HTMLButtonElement | null>(null)
+const historyViewport = window.matchMedia('(max-width: 768px)')
+function resetHistoryOnResize() { mobileHistoryOpen.value = false }
+onMounted(() => historyViewport.addEventListener('change', resetHistoryOnResize))
+onUnmounted(() => historyViewport.removeEventListener('change', resetHistoryOnResize))
+watch(mobileHistoryOpen, async () => { await nextTick(); if (historyToggle.value?.getClientRects().length) historyToggle.value.focus() })
+function handleHistoryKeydown(event: KeyboardEvent) {
+  if (!mobileHistoryOpen.value) return
+  if (event.key === 'Escape') { event.preventDefault(); mobileHistoryOpen.value = false; return }
+  if (event.key !== 'Tab') return
+  const items = Array.from(historyPanel.value?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled)') ?? []).filter(item => item.getClientRects().length > 0)
+  const first = items[0]; const last = items[items.length - 1]
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+}
 const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
+const chatInput = ref<HTMLTextAreaElement | null>(null)
+
+type CoachTopicOption = {
+  courseRef: string
+  courseTitle: string
+  lessonRef: string
+  lessonTitle: string
+  knowledgePointRef: string
+  displayName: string
+}
+const coachAnswerDrafts = reactive<Record<string, string>>({})
+
+function coachQuestionForMessage(message: any): AiCoachQuestion | undefined {
+  return splitAiCoachMessage(typeof message?.content === 'string' ? message.content : '').question
+}
+
+function coachChoiceOptions(message: any) {
+  const question = coachQuestionForMessage(message)
+  return question?.type === 'single_choice' ? question.options : []
+}
+
+function coachFillPlaceholder(message: any) {
+  const question = coachQuestionForMessage(message)
+  return question?.type === 'fill_blank' ? question.placeholder || '请输入答案' : '请输入答案'
+}
+
+function coachAnswerKey(index: number, message: any) {
+  return `${index}:${coachQuestionForMessage(message)?.id || 'unknown'}`
+}
+
+function coachAnswerDraft(index: number, message: any) {
+  return coachAnswerDrafts[coachAnswerKey(index, message)] || ''
+}
+
+function setCoachAnswerDraft(index: number, message: any, answer: string) {
+  coachAnswerDrafts[coachAnswerKey(index, message)] = answer
+}
+
+function isAiCoachQuestionAnswered(index: number, questionId?: string) {
+  if (!questionId) return false
+  return messages.value.slice(index + 1).some(message => {
+    if (message.role !== 'user') return false
+    return parseAiCoachAnswer(message.content || '')?.questionId === questionId
+  })
+}
+
+async function submitAiCoachAnswer(index: number, question?: AiCoachQuestion) {
+  if (!question || isAiCoachQuestionAnswered(index, question.id)) return
+  const answer = coachAnswerDrafts[`${index}:${question.id}`]?.trim()
+  if (!answer) return
+  userInput.value = buildAiCoachAnswerMessage(question, answer)
+  await sendMessage()
+}
+
+function focusCoachComposer() {
+  void nextTick(() => chatInput.value?.focus())
+}
 
 async function submitAnswerFeedback(message: any, rating: 'HELPFUL' | 'NOT_HELPFUL') {
   if (!message?.answerRef || message.feedbackSubmitting || message.feedbackSubmitted) return
@@ -874,6 +1413,9 @@ async function retryConnection() {
 const availableModels = ref<any[]>([])
 const selectedModelId = ref<number | null>(null)
 const showModelPanel = ref(false)
+const modelSwitchPending = ref(false)
+const modelSelectorRef = ref<HTMLButtonElement | null>(null)
+const modelPanelRef = ref<HTMLElement | null>(null)
 
 const currentModelLabel = computed(() => {
   if (availableModels.value.length === 0) return '暂无可用老师'
@@ -1076,7 +1618,10 @@ async function openKbSelector() {
     closeKbSelector()
     return
   }
-  draftSelectedKBs.value = [...selectedKBs.value]
+  await showKbSelectorWithDraft([...selectedKBs.value])
+}
+async function showKbSelectorWithDraft(nextDraft: any[]) {
+  draftSelectedKBs.value = nextDraft
   await loadKBs(currentSubject.value)
   const keys = Object.keys(groupedKBs.value)
   expandedGroups.value = new Set<string>()
@@ -1099,8 +1644,9 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   if (selectedModelId.value) payload.modelId = selectedModelId.value
   const res = await createChatSession(payload)
   const session = res.data
-  sessions.value.unshift(session)
+  if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
   currentSessionId.value = session.id
+  isNewSessionDraft.value = false
   messages.value = []
   const persistedIds = parseSessionKbIds(session.selectedKbIds)
   selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
@@ -1108,18 +1654,18 @@ async function createSessionForKnowledgeBases(nextKBs: any[]) {
   ElMessage.success('已为新知识库新建对话，旧记录已保留')
 }
 
-async function applyKnowledgeBaseSelection(nextKBs: any[]) {
+async function applyKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
   if (isLoading.value) {
     ElMessage.warning('请等待当前回答完成后再切换知识库')
-    return
+    return false
   }
-  if (kbSwitchPending.value) return
+  if (kbSwitchPending.value) return false
   kbSwitchPending.value = true
   closeKbSelector()
   if (!currentSessionId.value) {
     selectedKBs.value = nextKBs
     kbSwitchPending.value = false
-    return
+    return true
   }
 
   const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
@@ -1127,7 +1673,7 @@ async function applyKnowledgeBaseSelection(nextKBs: any[]) {
   const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
   if (sameKbIds(currentIds, nextIds)) {
     kbSwitchPending.value = false
-    return
+    return true
   }
 
   const messageCount = Math.max(
@@ -1138,26 +1684,52 @@ async function applyKnowledgeBaseSelection(nextKBs: any[]) {
   try {
     if (messageCount > 0) {
       await createSessionForKnowledgeBases(nextKBs)
-      return
+      return true
     }
     const res = await updateChatSession(currentSessionId.value, { kbIds: nextIds })
     const persistedSession = res.data || res
     const persistedIds = parseSessionKbIds(persistedSession.selectedKbIds)
     selectedKBs.value = availableKBs.value.filter(kb => persistedIds.includes(kb.id))
     if (currentSession) currentSession.selectedKbIds = JSON.stringify(persistedIds)
+    return true
   } catch (error: any) {
     if (error?.response?.data?.errorCode === 'KB_CONTEXT_SWITCH_REQUIRES_NEW_SESSION') {
       try {
         await createSessionForKnowledgeBases(nextKBs)
+        return true
       } catch (createError: any) {
         ElMessage.error(createError?.response?.data?.message || '新建对话失败，知识库未切换')
       }
-      return
+      return false
     }
     ElMessage.error(error?.response?.data?.message || '知识库切换失败')
+    return false
   } finally {
     kbSwitchPending.value = false
   }
+}
+
+async function requestKnowledgeBaseSelection(nextKBs: any[]): Promise<boolean> {
+  const currentSession = sessions.value.find(session => session.id === currentSessionId.value)
+  const currentIds = parseSessionKbIds(currentSession?.selectedKbIds)
+  const nextIds = normalizeKbIds(nextKBs.map(kb => kb.id))
+  const messageCount = Math.max(
+    messages.value.length,
+    Number(currentSession?.totalMessages || 0),
+    Number(currentSession?._count?.messages || 0),
+  )
+  if (currentSessionId.value && !sameKbIds(currentIds, nextIds) && messageCount > 0) {
+    try {
+      await ElMessageBox.confirm(
+        '切换后将创建新对话，当前对话和历史记录会保留。',
+        '确认切换知识库',
+        { confirmButtonText: '创建新对话', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      return false
+    }
+  }
+  return applyKnowledgeBaseSelection(nextKBs)
 }
 
 async function removeKb(id: number) {
@@ -1165,10 +1737,10 @@ async function removeKb(id: number) {
     ElMessage.warning('请等待当前回答完成后再切换知识库')
     return
   }
-  await applyKnowledgeBaseSelection(selectedKBs.value.filter(k => k.id !== id))
+  await showKbSelectorWithDraft(selectedKBs.value.filter(k => k.id !== id))
 }
 async function confirmKbSelection() {
-  await applyKnowledgeBaseSelection([...draftSelectedKBs.value])
+  await requestKnowledgeBaseSelection([...draftSelectedKBs.value])
 }
 
 // ─── Phase26-A: 文件上传 ───
@@ -1276,6 +1848,10 @@ function scrollToBottom(force: boolean) {
 function renderMarkdown(text: string): string {
   return renderRichMarkdown(text)
 }
+
+function renderQuestionMath(text: string): string {
+  return renderRichInline(text)
+}
 // ─── API calls ───
 async function loadStudentGrade() {
   try {
@@ -1290,32 +1866,204 @@ async function loadAvailableModels() {
   catch { availableModels.value = []; connectionError.value = true }
 }
 async function selectModel(modelId: number) {
-  if (!currentSessionId.value) {
-    selectedModelId.value = modelId; showModelPanel.value = false; return
+  if (modelSwitchPending.value) return
+  const model = availableModels.value.find(item => item.id === modelId)
+  if (selectedModelId.value === modelId) {
+    showModelPanel.value = false
+    modelSelectorRef.value?.focus()
+    return
   }
+  if (!currentSessionId.value) {
+    selectedModelId.value = modelId
+    showModelPanel.value = false
+    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    modelSelectorRef.value?.focus()
+    return
+  }
+  modelSwitchPending.value = true
   try {
     await request.put('/student/chat-sessions/' + currentSessionId.value + '/model', { modelId })
-    selectedModelId.value = modelId; showModelPanel.value = false
-  } catch (err: any) { ElMessage.error(err?.response?.data?.message || '切换模型失败') }
+    selectedModelId.value = modelId
+    showModelPanel.value = false
+    ElMessage.success(`已切换为${model?.label || '所选老师'}`)
+    await nextTick()
+    modelSelectorRef.value?.focus()
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message || '切换老师失败')
+  } finally {
+    modelSwitchPending.value = false
+  }
+}
+async function openModelPanelFromKeyboard() {
+  showModelPanel.value = true
+  await nextTick()
+  modelPanelRef.value?.querySelector<HTMLButtonElement>('.model-item:not(:disabled)')?.focus()
+}
+function onModelPanelKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    showModelPanel.value = false
+    nextTick(() => modelSelectorRef.value?.focus())
+    return
+  }
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
+  const options = Array.from(modelPanelRef.value?.querySelectorAll<HTMLButtonElement>('.model-item:not(:disabled)') || [])
+  if (options.length === 0) return
+  event.preventDefault()
+  const currentIndex = options.indexOf(document.activeElement as HTMLButtonElement)
+  const direction = event.key === 'ArrowDown' ? 1 : -1
+  const nextIndex = currentIndex < 0 ? 0 : (currentIndex + direction + options.length) % options.length
+  options[nextIndex].focus()
 }
 async function loadSubjects() {
   try {
     const res = await request.get('/student/subjects')
     const list = res.data || []
     const names = list.filter((s: any) => s.isActive).map((s: any) => s.name)
-    subjects.value = names
+    // A knowledge-point deep link already carries its canonical subject.  Do
+    // not let a temporarily empty subject list prevent its textbook scope
+    // from loading.
+    const routeSubject = routeCoachSubject.value
+    subjects.value = routeSubject && !names.includes(routeSubject) ? [routeSubject, ...names] : names
+    if (routeSubject && hasRoutedCoachTarget.value) currentSubject.value = routeSubject
     if (names.length > 0 && !currentSubject.value) currentSubject.value = names[0]
-    if (names.length > 0 && names.indexOf(currentSubject.value) === -1) currentSubject.value = names[0]
+    if (names.length > 0 && !hasRoutedCoachTarget.value && names.indexOf(currentSubject.value) === -1) currentSubject.value = names[0]
   } catch {
-    subjects.value = ['数学', '英语', '语文']
-    currentSubject.value = '数学'
+    const routeSubject = routeCoachSubject.value
+    subjects.value = routeSubject && hasRoutedCoachTarget.value ? [routeSubject] : ['数学', '英语', '语文']
+    currentSubject.value = routeSubject && hasRoutedCoachTarget.value ? routeSubject : '数学'
     connectionError.value = true
   }
 }
+const kbLoadState = ref<'loading' | 'loaded' | 'failed'>('loading')
+const kbSearchQuery = ref('')
+const filteredCoachKBs = computed(() => {
+  const query = kbSearchQuery.value.trim().toLocaleLowerCase()
+  return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(query))
+})
+let kbLoadRun = 0
 async function loadKBs(subject: string) {
-  if (!subject) return
-  try { const res = await request.get('/student/knowledge-bases', { params: { subject } }); availableKBs.value = res.data || [] }
-  catch { availableKBs.value = []; connectionError.value = true }
+  const current = ++kbLoadRun
+  kbLoadState.value = 'loading'; availableKBs.value = []; kbSearchQuery.value = ''
+  if (!subject) { kbLoadState.value = 'loaded'; return }
+  try {
+    const res = await request.get('/student/knowledge-bases', { params: { subject } })
+    if (current !== kbLoadRun || currentSubject.value !== subject) return
+    availableKBs.value = res.data || []; kbLoadState.value = 'loaded'
+  } catch {
+    if (current !== kbLoadRun || currentSubject.value !== subject) return
+    availableKBs.value = []; kbLoadState.value = 'failed'; connectionError.value = true
+  }
+}
+async function refreshCoachKnowledgeBases() {
+  await loadKBs(currentSubject.value)
+}
+
+async function createScopedCoachConversation(title: string, knowledgeBase: any): Promise<boolean> {
+  if (isCreatingSession.value || isLoading.value || !currentSubject.value) return false
+  isCreatingSession.value = true
+  try {
+    const res = await createChatSession({
+      title,
+      subject: currentSubject.value,
+      grade: currentGrade.value,
+      kbIds: [knowledgeBase.id],
+      ...(selectedModelId.value ? { modelId: selectedModelId.value } : {}),
+    })
+    const session = res.data
+    if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
+    currentSessionId.value = session.id
+    isNewSessionDraft.value = false
+    selectedKBs.value = [knowledgeBase]
+    messages.value = []
+    showKbSelector.value = false
+    if (session.selectedModel?.id) selectedModelId.value = session.selectedModel.id
+    return true
+  } catch {
+    connectionError.value = true
+    ElMessage.error('进入 AI 教练对话失败，请重试')
+    return false
+  } finally {
+    isCreatingSession.value = false
+  }
+}
+
+async function enterTextbookConversation(knowledgeBase: any) {
+  const created = await createScopedCoachConversation(getKbDisplayName(knowledgeBase), knowledgeBase)
+  if (!created) return
+  focusCoachComposer()
+}
+
+async function enterKnowledgePointConversation(topic: CoachTopicOption, knowledgeBase: any) {
+  const created = await createScopedCoachConversation(topic.displayName, knowledgeBase)
+  if (!created) return false
+  userInput.value = `我想学习知识点「${topic.displayName}」（所属课时：${topic.lessonTitle}）。请基于当前教材，从这个知识点开始引导我。`
+  await sendMessage()
+  return true
+}
+
+async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
+  const contentRef = routeCoachContentRef.value
+  const knowledgePointRef = routeCoachKnowledgePointRef.value
+  const lessonRef = routeCoachLessonRef.value
+  if ((!contentRef || !knowledgePointRef) && !lessonRef) return false
+  if (isCreatingSession.value || currentSessionId.value) return false
+  routedCoachEntryState.value = 'resolving'
+  try {
+    let resolved: { knowledgeBase: any; topic: CoachTopicOption } | undefined
+    if (contentRef && knowledgePointRef) {
+      const knowledgeBaseId = Number(contentRef.slice('knowledge-base:'.length))
+      const knowledgeBase = availableKBs.value.find(kb => kb.id === knowledgeBaseId)
+      if (knowledgeBase) {
+        const res = await request.get(`/student/knowledge-bases/${knowledgeBaseId}/learning-scope`)
+        const topic = ((res.data || []) as CoachTopicOption[]).find(item => item.knowledgePointRef === knowledgePointRef)
+        if (topic) resolved = { knowledgeBase, topic }
+      }
+    } else if (lessonRef) {
+      const scopes = await Promise.all(availableKBs.value.map(async knowledgeBase => {
+        try {
+          const res = await request.get(`/student/knowledge-bases/${knowledgeBase.id}/learning-scope`)
+          return { knowledgeBase, topics: (res.data || []) as CoachTopicOption[] }
+        } catch {
+          return undefined
+        }
+      }))
+      for (const scope of scopes) {
+        const topic = scope?.topics.find(item => item.lessonRef === lessonRef)
+        if (scope && topic) {
+          resolved = { knowledgeBase: scope.knowledgeBase, topic }
+          break
+        }
+      }
+    }
+    if (!resolved) {
+      routedCoachEntryState.value = 'unavailable'
+      return false
+    }
+    const entered = await enterKnowledgePointConversation(resolved.topic, resolved.knowledgeBase)
+    if (entered) {
+      const query = { ...route.query }
+      delete query.contentRef
+      delete query.knowledgePointRef
+      delete query.lessonRef
+      delete query.subject
+      await router.replace({ query })
+      routedCoachEntryState.value = 'idle'
+    } else {
+      routedCoachEntryState.value = 'failed'
+    }
+    return entered
+  } catch {
+    routedCoachEntryState.value = 'failed'
+    return false
+  }
+}
+
+async function retryRoutedKnowledgePointConversation() {
+  if (!hasRoutedCoachTarget.value || isCreatingSession.value || isLoading.value) return
+  await loadKBs(currentSubject.value)
+  const entered = await enterRoutedKnowledgePointConversation()
+  if (!entered) await loadSessions()
 }
 async function loadSessions() {
   if (!currentSubject.value) return
@@ -1327,7 +2075,7 @@ async function loadSessions() {
       currentSessionId.value = null; messages.value = []; selectedKBs.value = []
     }
     // 如果有历史对话且未选中任何对话，默认选中最近一次
-    if (!currentSessionId.value && sessions.value.length > 0) {
+    if (!currentSessionId.value && !isNewSessionDraft.value && sessions.value.length > 0) {
       await switchSession(sessions.value[0].id)
       return
     }
@@ -1344,6 +2092,7 @@ async function loadSessions() {
 async function switchSession(id: number) {
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
+  isNewSessionDraft.value = false
   currentSessionId.value = id; messages.value = []; selectedKBs.value = []; showKbSelector.value = false; showModelPanel.value = false
   try {
     const res = await getChatMessages(id)
@@ -1367,24 +2116,51 @@ async function switchSession(id: number) {
     connectionError.value = true
   }
 }
-async function createNewSession() {
-  if (!currentSubject.value) return
+function startNewSessionDraft() {
+  if (isLoading.value) {
+    ElMessage.warning('请等待当前回答完成后再新建对话')
+    return
+  }
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
-  try {
+  isNewSessionDraft.value = true
+  currentSessionId.value = null
+  messages.value = []
+  showKbSelector.value = false
+  showModelPanel.value = false
+}
+async function createNewSession(): Promise<boolean> {
+  if (currentSessionId.value) return true
+  if (!currentSubject.value) return false
+  if (createSessionRequest) return createSessionRequest
+  isCreatingSession.value = true
+  createSessionRequest = (async () => {
+    mobileHistoryOpen.value = false
+    invalidateGoalSuggestion()
     const payload: any = { subject: currentSubject.value, grade: currentGrade.value }
     if (selectedKBs.value.length > 0) payload.kbIds = selectedKBs.value.map(k => k.id)
     if (selectedModelId.value) payload.modelId = selectedModelId.value
-    const res = await createChatSession(payload)
-    const session = res.data
-    sessions.value.unshift(session)
-    currentSessionId.value = session.id
-    messages.value = []
-    showKbSelector.value = false
-    if (session.selectedModel) selectedModelId.value = session.selectedModel.id
-  } catch {
-    connectionError.value = true
-    ElMessage.error('创建对话失败，请检查网络连接')
+    try {
+      const res = await createChatSession(payload)
+      const session = res.data
+      if (!sessions.value.some(item => item.id === session.id)) sessions.value.unshift(session)
+      currentSessionId.value = session.id
+      isNewSessionDraft.value = false
+      messages.value = []
+      showKbSelector.value = false
+      if (session.selectedModel) selectedModelId.value = session.selectedModel.id
+      return true
+    } catch {
+      connectionError.value = true
+      ElMessage.error('创建对话失败，请检查网络连接')
+      return false
+    }
+  })()
+  try {
+    return await createSessionRequest
+  } finally {
+    createSessionRequest = null
+    isCreatingSession.value = false
   }
 }
 function startRename(session: any) { editingId.value = session.id; renameTitle.value = session.title || '' }
@@ -1426,19 +2202,56 @@ async function clearAllSessions() {
   }
 }
 async function switchSubject(sub: string) {
+  if (isSwitchingSubject.value) return
+  isSwitchingSubject.value = true
   mobileHistoryOpen.value = false
   invalidateGoalSuggestion()
-  currentSubject.value = sub
-  currentSessionId.value = null; messages.value = []; selectedKBs.value = []; showKbSelector.value = false
-  await loadKBs(sub); await loadSessions()
+  try {
+    currentSubject.value = sub
+    isNewSessionDraft.value = false
+    currentSessionId.value = null
+    messages.value = []
+    selectedKBs.value = []
+    showKbSelector.value = false
+    showModelPanel.value = false
+    userInput.value = ''
+    pendingAttachments.value = []
+    await loadKBs(sub)
+    await loadSessions()
+  } finally {
+    isSwitchingSubject.value = false
+  }
 }
 
-function handleSubjectChange(event: Event) {
-  const nextSubject = (event.target as HTMLSelectElement).value
-  if (nextSubject && nextSubject !== currentSubject.value) void switchSubject(nextSubject)
+async function handleSubjectChange(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const nextSubject = select.value
+  if (!nextSubject || nextSubject === currentSubject.value) return
+  if (userInput.value.trim() || pendingAttachments.value.length > 0) {
+    try {
+      await ElMessageBox.confirm(
+        '切换学科会丢弃当前未发送的内容和附件。',
+        '确认切换学科',
+        { confirmButtonText: '继续切换', cancelButtonText: '取消', type: 'warning' },
+      )
+    } catch {
+      select.value = currentSubject.value
+      return
+    }
+  }
+  await switchSubject(nextSubject)
 }
 
 // ─── Send message ───
+function resizeChatInput() {
+  const element = chatInput.value
+  if (!element) return
+  element.style.height = 'auto'
+  element.style.height = `${Math.min(element.scrollHeight, 132)}px`
+}
+
+watch(userInput, () => nextTick(resizeChatInput))
+
 function handleKeydown(e: KeyboardEvent) {
   if (e.isComposing) return
   if (e.key === 'Enter' && !e.shiftKey) {
@@ -1448,6 +2261,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 async function sendMessage(skipUserPush?: boolean) {
+  if (isCreatingSession.value || isSwitchingSubject.value) return
   if (kbSwitchPending.value) {
     ElMessage.warning('知识库正在切换，请稍后再发送')
     return
@@ -1456,9 +2270,8 @@ async function sendMessage(skipUserPush?: boolean) {
   const hasAttachments = pendingAttachments.value.length > 0
   if (!sendContent && !hasAttachments) return
   if (!currentSessionId.value) {
-    console.warn('[sendMessage] No session, auto-creating...')
-    await createNewSession()
-    if (!currentSessionId.value) {
+    const created = await createNewSession()
+    if (!created || !currentSessionId.value) {
       ElMessage.error('当前没有可用对话，请新建对话后再发送')
       return
     }
@@ -1472,6 +2285,13 @@ async function sendMessage(skipUserPush?: boolean) {
   const content = sendContent
   const sendingSessionId = currentSessionId.value
   const sendingKbIds = normalizeKbIds(selectedKBs.value.map(kb => kb.id))
+  const learningMode = roundState.value.round?.phase === 'explanation'
+    && roundState.value.round.target.kind === 'knowledge_point'
+    ? 'socratic_guidance'
+    : undefined
+  const learningTarget = learningMode && roundState.value.round?.target.kind === 'knowledge_point'
+    ? roundState.value.round.target.knowledgePointTitle
+    : undefined
   const sendingMessages = messages.value
 
   // Push user message (with attachments if any) — skip when editing existing message
@@ -1481,7 +2301,11 @@ async function sendMessage(skipUserPush?: boolean) {
   scrollToBottom(true)
   isLoading.value = true
 
-  const assistantMessage: Record<string, unknown> = { role: 'assistant', content: '', streaming: true }
+  const assistantMessage = reactive<Record<string, unknown>>({
+    role: 'assistant',
+    content: '正在检索教材并生成回答…',
+    streaming: true,
+  })
   sendingMessages.push(assistantMessage)
   scrollToBottom(true)
   const operation = goalSuggestionResource.begin()
@@ -1490,8 +2314,26 @@ async function sendMessage(skipUserPush?: boolean) {
   const isActiveOperation = () => goalSuggestionResource.isActive(operation)
     && currentSessionId.value === sendingSessionId && messages.value === sendingMessages
 
-  // SSE 流式输出 — 添加60秒总超时，防止永久挂起
-  const sseTimeout = setTimeout(() => goalSuggestionResource.abort(), 60000)
+  // SSE 流式输出 — Safari/Firefox 在响应头已返回后不一定会因 AbortSignal
+  // 终止 reader.read()，因此同时主动取消 reader，避免界面永久转圈。
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  let streamTimedOut = false
+  let responseDeadline: ReturnType<typeof setTimeout> | undefined
+  const clearResponseDeadline = () => {
+    if (responseDeadline) clearTimeout(responseDeadline)
+    responseDeadline = undefined
+  }
+  responseDeadline = setTimeout(() => {
+    streamTimedOut = true
+    delete assistantMessage.streaming
+    assistantMessage.content = '回答请求已超时，请重新提问。'
+    if (currentSessionId.value === sendingSessionId && messages.value === sendingMessages) {
+      isLoading.value = false
+      scrollToBottom(false)
+    }
+    goalSuggestionResource.abort()
+    void reader?.cancel().catch(() => undefined)
+  }, 75000)
 
   try {
     const token = localStorage.getItem('xy-token');
@@ -1502,14 +2344,20 @@ async function sendMessage(skipUserPush?: boolean) {
       method: 'POST',
       signal: operation.signal,
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({ content, attachments, kbIds: sendingKbIds }),
+      body: JSON.stringify({
+        content,
+        attachments,
+        kbIds: sendingKbIds,
+        ...(learningMode ? { learningMode } : {}),
+        ...(learningTarget ? { learningTarget } : {}),
+      }),
     });
 
     if (!response.ok || !response.body) {
       throw new Error('SSE not available (status=' + response.status + ')');
     }
 
-    const reader = response.body.getReader();
+    reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     let fullContent = '';
@@ -1562,25 +2410,31 @@ async function sendMessage(skipUserPush?: boolean) {
       }
     }
 
+    if (streamTimedOut) throw new Error('SSE stream timed out')
     if (!isCurrentOperation()) return
     assistantMessage.content = fullContent
     delete assistantMessage.streaming
   } catch (err) {
+    if (streamTimedOut) return
     if (!isActiveOperation()) return
     if (operation.signal.aborted) {
       delete assistantMessage.streaming
-      assistantMessage.content = '回答请求已超时，请重新提问。'
+      assistantMessage.content = '回答请求已取消。'
       return
     }
+    clearResponseDeadline()
     console.warn('[sendMessage] SSE failed, falling back:', (err as any)?.message || err);
     delete assistantMessage.streaming
+    assistantMessage.content = '流式响应较慢，正在切换备用方式…'
 
     try {
       const res = await request.post('/student/chat-sessions/' + sendingSessionId + '/messages', {
         content,
         attachments,
         kbIds: sendingKbIds,
-      }, { signal: operation.signal })
+        ...(learningMode ? { learningMode } : {}),
+        ...(learningTarget ? { learningTarget } : {}),
+      }, { signal: operation.signal, timeout: 60000 })
       if (!isCurrentOperation()) return
       const msg = (res as any).data || {};
       assistantMessage.content = msg.content || ''
@@ -1606,19 +2460,23 @@ async function sendMessage(skipUserPush?: boolean) {
       scrollToBottom(false);
     }
   } finally {
-    clearTimeout(sseTimeout)
+    clearResponseDeadline()
     if (isActiveOperation()) isLoading.value = false
   }
 }
 
 onMounted(async () => {
-  if (isLearningRoundReleased) void initializeLearningRound()
+  if (isLearningRoundReleased) {
+    void initializeLearningRound()
+  }
   await loadStudentGrade()
   await loadAvailableModels()
   await loadSubjects()
+  if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
   if (currentSubject.value) {
     await loadKBs(currentSubject.value)
-    await loadSessions()
+    const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()
+    if (!enteredKnowledgePoint) await loadSessions()
   }
   if (!selectedModelId.value && availableModels.value.length > 0) {
     selectedModelId.value = availableModels.value[0].id
@@ -1628,6 +2486,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  ++kbLoadRun
   stopHealthCheck()
   stopGoalSuggestionSession()
   invalidateGoalSuggestion()
@@ -1640,11 +2499,42 @@ onUnmounted(() => {
 /* Meadow 对话画布：保留既有数据/命令，仅调整密度、色彩与阅读宽度。 */
 .ai-teacher-page { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: #294326; }
 .ai-teacher-layout { display: flex; flex: 1; min-height: 0; gap: 0; overflow: hidden; background: #fff; }
+.coach-context-entry { display: grid; gap: 14px; margin: 12px 20px 0; border: 1px solid #d8e9ca; border-radius: 13px; padding: 16px; background: #f8fcf4; color: #617b5b; }
+.coach-context-entry strong { color: #355d29; }
+.coach-context-entry p { margin: 5px 0 0; font-size: 13px; line-height: 1.5; }
+.scope-picker-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.scope-picker-status { display: flex; align-items: center; gap: 10px; color: #617b5b; font-size: 13px; }
+.scope-picker { display: grid; gap: 14px; }
+.scope-picker-step { display: grid; gap: 8px; }
+.scope-picker-label { color: #426536; font-size: 12px; font-weight: 800; }
+.scope-picker-course-title { margin: 0 !important; color: #426536 !important; font-weight: 800; }
+.scope-lesson-unit { display: grid; gap: 7px; padding: 10px; border: 1px solid #e2eed6; border-radius: 10px; background: #fff; color: #426536; font-size: 12px; }
+.scope-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.scope-card { display: grid; min-height: 78px; gap: 4px; align-content: start; border: 1px solid #d4e7c4; border-radius: 10px; padding: 11px; background: #fff; color: #5f7a59; text-align: left; cursor: pointer; font: inherit; }
+.scope-card:hover:not(:disabled), .scope-card.active { border-color: #74af39; background: #f0f9e7; color: #355d29; box-shadow: 0 3px 10px rgb(73 125 28 / 10%); }
+.scope-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.scope-card:disabled { cursor: not-allowed; opacity: .55; }
+.scope-card strong { color: inherit; font-size: 13px; }
+.scope-knowledge-step { border-top: 1px solid #dcebcf; padding-top: 14px; }
+.scope-start-button { justify-self: start; }
+.scope-card span, .scope-card small { color: #78916e; font-size: 11px; line-height: 1.4; }
+.scope-card.lesson-card { min-height: 58px; }
+.knowledge-point-cards { width: min(100%, 680px); }
+.coach-surface-tabs { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid #e6f0dd; background: #fff; }
+.coach-surface-tabs button { border: 1px solid #d7e7c8; border-radius: 9px; padding: 7px 13px; background: #fff; color: #66805f; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.coach-surface-tabs button.active { border-color: #7eb842; background: #eff8e4; color: #477a20; }
+.coach-assessment-surface { display: flex; min-height: 0; flex: 1; overflow: hidden; }
+.coach-assessment-surface :deep(.assessment-workspace) { width: 100%; }
+.assessment-unavailable { align-self: center; width: min(620px, calc(100% - 32px)); margin: 0 auto; border: 1px solid #d8e9ca; border-radius: 16px; padding: 24px; background: #f8fcf4; }
+.assessment-unavailable h2,.assessment-unavailable p { margin: 0; }
+.assessment-unavailable h2 { color: #294326; font-size: 20px; }
+.assessment-unavailable p { margin: 8px 0 18px; color: #6d8367; line-height: 1.6; }
 
 .conversation-sidebar { width: 246px; border-right: 1px solid #dcebc9; display: flex; flex-direction: column; background: #fff; flex-shrink: 0; }
 .sidebar-header { padding: 16px 12px 10px; border-bottom: 1px solid #edf4e4; display: grid; gap: 10px; }
 .new-chat-btn { width: 100%; padding: 10px 12px; border: 1px solid #d7e9bc; border-radius: 11px; background: #f4faeb; color: #53851d; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; transition: background-color .15s, border-color .15s; }
 .new-chat-btn:hover { border-color: #aeca85; background: #eaf6dc; }
+.new-chat-btn:disabled { cursor: wait; opacity: .62; }
 .conversation-list { flex: 1; overflow-y: auto; padding: 8px; }
 .conversation-item { display: flex; align-items: center; padding: 3px 4px; border: 1px solid transparent; border-radius: 10px; margin-bottom: 4px; transition: background-color .15s, border-color .15s; }
 .conversation-item:hover { background: #f8fcf3; }
@@ -1667,6 +2557,18 @@ onUnmounted(() => {
 .chat-header-title { color: #294326; font-size: 16px; font-weight: 800; }
 .chat-header-sub { margin-top: 2px; color: #649f18; font-size: 12px; font-weight: 700; }
 .chat-header-right { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.coach-scope-panel { display: grid; gap: 12px; padding: 14px clamp(24px, 5vw, 76px); border-bottom: 1px solid #dcebc9; background: #f8fcf3; }
+.coach-scope-copy { display: grid; gap: 3px; align-self: center; }
+.coach-scope-copy strong { color: #426536; font-size: 13px; }
+.coach-scope-copy span { color: #7d9674; font-size: 11px; line-height: 1.45; }
+.coach-scope-step { display: grid; gap: 6px; }
+.coach-scope-step-label { color: #6b8460; font-size: 11px; font-weight: 800; }
+.coach-scope-cards { display: flex; flex-wrap: wrap; gap: 7px; }
+.coach-scope-card { max-width: 280px; border: 1px solid #cfe6b6; border-radius: 9px; padding: 8px 11px; background: #fff; color: #426536; font-size: 12px; line-height: 1.35; text-align: left; cursor: pointer; }
+.coach-scope-card:hover:not(:disabled) { border-color: #7bb33a; background: #f4faec; }
+.coach-scope-card:disabled { cursor: not-allowed; }
+.coach-scope-empty { display: flex; grid-column: 1 / -1; align-items: center; gap: 10px; color: #7d9674; font-size: 12px; }
+.coach-scope-empty button { border: 1px solid #aeca85; border-radius: 7px; padding: 4px 9px; background: #fff; color: #53851d; font-size: 12px; cursor: pointer; }
 .task-learning-banner { padding: 9px clamp(24px, 5vw, 76px); border-bottom: 1px solid #ffe1a8; background: #fff8ed; color: #9a6200; font-size: 13px; }
 .learning-round-panel { padding: 12px clamp(24px, 5vw, 76px); border-bottom: 1px solid #cfe6b6; background: #f5fbed; color: #294326; }
 .learning-round-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
@@ -1680,12 +2582,14 @@ onUnmounted(() => {
 .round-button:disabled { cursor: not-allowed; opacity: .55; }
 .round-button.primary { border-color: #649f18; background: #649f18; color: #fff; }
 .round-button.secondary, .round-link-button { background: #fff; color: #53851d; }
+.round-entry-assessment { margin: 8px 0; color: var(--color-text-secondary); }
+.round-socratic-starter { display: grid; width: min(100%, 680px); gap: 7px; margin-top: 8px; padding: 12px; border: 1px solid #cfe6b6; border-radius: var(--radius-md); background: #fbfdf8; }
+.round-socratic-starter strong { color: #426536; font-size: 13px; }
+.round-socratic-starter p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.65; }
+.round-socratic-starter .round-button { justify-self: start; }
 .round-link-button { padding: 1px 5px; }
 .round-micro-assessment, .round-teachback { display: grid; width: min(100%, 680px); gap: 10px; margin-top: 6px; }
-.round-question { display: grid; gap: 6px; margin: 0; padding: 10px; border: 1px solid var(--color-border-light); border-radius: var(--radius-md); background: #fff; }
-.round-question legend { padding: 0 4px; color: var(--color-text-primary); font-size: 13px; font-weight: var(--font-weight-semibold); }
-.round-option { display: flex; align-items: flex-start; gap: 7px; color: var(--color-text-primary); font-size: 13px; line-height: 1.5; cursor: pointer; }
-.round-option input { margin-top: 3px; accent-color: var(--color-primary); }
+.round-reflection-result { display: grid; gap: 6px; padding: 12px; border: 1px solid rgba(124,181,24,.35); border-radius: var(--radius-md); background: #f6fbe9; }.round-reflection-result p { margin: 0; color: var(--color-text-secondary); font-size: 13px; }
 .round-teachback-input { width: 100%; resize: vertical; border: 1px solid var(--color-border); border-radius: 6px; padding: 8px; color: var(--color-text-primary); font: inherit; line-height: 1.5; }
 .round-teachback-input:focus, .round-target-select:focus { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .round-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / 45%); }
@@ -1702,12 +2606,23 @@ onUnmounted(() => {
 .message-row { display: flex; gap: 11px; width: min(780px, 100%); max-width: 100%; }
 .message-row.user { align-self: flex-end; flex-direction: row-reverse; }
 .message-row.assistant { align-self: flex-start; }
+.message-assessment-card { display: block; width: 100%; margin-top: 14px; }
 .msg-avatar { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 11px; background: #f3fae9; font-size: 17px; flex-shrink: 0; }
 .msg-bubble { padding: 13px 16px; border-radius: 13px; }
 .message-row.assistant .msg-bubble { max-width: 100%; border: 1px solid #dcebc9; background: #fbfdf8; box-shadow: 0 3px 10px rgb(64 100 31 / 4%); }
 .message-row.user .msg-bubble { background: #649f18; color: #fff; box-shadow: 0 4px 12px rgb(73 125 28 / 16%); }
 .msg-name { margin-bottom: 4px; color: #819d76; font-size: 11px; font-weight: 700; }
 .message-row.user .msg-name { color: rgb(255 255 255 / 78%); }
+.ai-coach-question-card { display: grid; gap: 12px; margin-top: 14px; border: 1px solid #cfe3b3; border-radius: 12px; padding: 14px; background: #f8fcf3; }
+.ai-coach-question-card > strong { color: #294326; line-height: 1.6; }
+.ai-coach-question-card > small { color: #718a69; }
+.ai-coach-options { display: grid; gap: 8px; }
+.ai-coach-options button { border: 1px solid #cfe3b3; border-radius: 9px; padding: 9px 11px; background: #fff; color: #426536; font: inherit; text-align: left; cursor: pointer; }
+.ai-coach-options button:hover:not(:disabled), .ai-coach-options button.selected { border-color: #e9a13a; background: #fff7e9; color: #8a550f; }
+.ai-coach-fill { display: flex; gap: 8px; }
+.ai-coach-fill input { flex: 1; min-width: 0; border: 1px solid #cfe3b3; border-radius: 9px; padding: 9px 11px; color: #294326; font: inherit; }
+.ai-coach-submit { width: fit-content; border: 1px solid #649f18; border-radius: 9px; padding: 8px 12px; background: #649f18; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.ai-coach-submit:disabled, .ai-coach-options button:disabled { cursor: not-allowed; opacity: .55; }
 .loading-text .dot { display: inline-block; font-size: 24px; animation: blink 1.4s infinite; }
 .loading-text .dot:nth-child(2) { animation-delay: 0.2s; }
 .loading-text .dot:nth-child(3) { animation-delay: 0.4s; }
@@ -1720,8 +2635,10 @@ onUnmounted(() => {
 .selected-kb-bar { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-lg); background: var(--color-primary-bg); flex-wrap: wrap; }
 .kb-bar-empty { background: var(--color-bg); }
 .kb-bar-label { font-size: 11px; color: var(--color-text-secondary); }
-.kb-tag { font-size: 11px; background: #fff; border: 1px solid var(--color-primary); border-radius: 12px; padding: 2px 10px; color: var(--color-primary); display: inline-flex; align-items: center; gap: 4px; }
-.kb-remove { cursor: pointer; font-size: 10px; opacity: 0.6; }
+.kb-tag { max-width: min(62vw, 520px); font-size: 11px; background: #fff; border: 1px solid var(--color-primary); border-radius: 12px; padding: 2px 6px 2px 10px; color: var(--color-primary); display: inline-flex; align-items: center; gap: 4px; }
+.kb-tag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-remove { width: 24px; height: 24px; flex: 0 0 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: currentColor; cursor: pointer; font: inherit; font-size: 10px; opacity: .68; }
+.kb-remove:hover, .kb-remove:focus-visible { background: var(--color-primary-bg); opacity: 1; outline: none; }
 .kb-count { font-size: 10px; color: var(--color-text-placeholder); }
 .kb-add-btn, .kb-add-btn-first { font-size: 11px; color: var(--color-primary); background: none; border: 1px dashed var(--color-primary); border-radius: 12px; padding: 2px 10px; cursor: pointer; flex-shrink: 0; }
 .kb-add-btn-first { border-style: solid; background: var(--color-primary); color: #fff; margin-right: 4px; }
@@ -1754,23 +2671,28 @@ onUnmounted(() => {
 .kb-selector-footer { padding: var(--space-sm) var(--space-lg); border-top: 1px solid var(--color-border-light); display: flex; justify-content: flex-end; flex-shrink: 0; }
 .kb-save-btn { padding: 8px 24px; background: var(--color-primary); color: #fff; border: none; border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; }
 .model-selector-row { position: relative; padding: var(--space-xs) var(--space-lg); }
-.model-selector { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); user-select: none; }
-.model-selector:hover { border-color: var(--color-primary); }
+.model-selector { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); font: inherit; user-select: none; }
+.model-selector:hover:not(:disabled) { border-color: var(--color-primary); }
+.model-selector:focus-visible, .model-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.model-selector:disabled { cursor: wait; opacity: .65; }
 .model-label { font-size: 12px; color: var(--color-text-secondary); }
 .model-name { font-size: 13px; color: var(--color-primary); font-weight: 600; }
 .model-arrow { font-size: 10px; color: var(--color-text-placeholder); }
 .model-panel { position: absolute; bottom: 100%; left: 16px; width: 280px; background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 -4px 20px rgba(0,0,0,0.12); z-index: 20; margin-bottom: 8px; }
 .model-panel-title { padding: 12px 16px; font-size: 14px; font-weight: 600; border-bottom: 1px solid var(--color-border-light); }
 .model-list { max-height: 260px; overflow-y: auto; padding: 4px; }
-.model-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: var(--radius-md); cursor: pointer; }
-.model-item:hover { background: var(--color-primary-bg); }
+.model-item { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border: 0; border-radius: var(--radius-md); background: #fff; font: inherit; text-align: left; cursor: pointer; }
+.model-item:hover:not(:disabled) { background: var(--color-primary-bg); }
 .model-item.active { background: var(--color-primary-bg); border: 1px solid var(--color-primary); }
+.model-item:disabled { cursor: wait; opacity: .65; }
 .model-item-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
 .model-item-tag { font-size: 11px; color: var(--color-text-secondary); }
 .model-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 13px; }
-.input-row { display: flex; gap: 10px; padding: 0 clamp(24px, 7vw, 108px) 18px; background: #fff; }
-.chat-input { flex: 1; height: 46px; padding: 0 15px; border: 1px solid #d5e8ba; border-radius: 11px; outline: none; color: #294326; font-size: 14px; }
+.input-row { display: flex; align-items: flex-start; gap: 10px; padding: 0 clamp(24px, 7vw, 108px) 18px; background: #fff; }
+.chat-input-field { min-width: 0; flex: 1; display: grid; }
+.chat-input { box-sizing: border-box; width: 100%; min-height: 46px; max-height: 132px; resize: none; overflow-y: auto; padding: 11px 15px 4px; border: 1px solid #d5e8ba; border-radius: 11px; outline: none; color: #294326; font: inherit; font-size: 14px; line-height: 1.45; }
 .chat-input:focus { border-color: #8ab653; box-shadow: 0 0 0 3px rgb(138 182 83 / 18%); }
+.chat-input-hint { padding: 2px 12px 5px; color: var(--color-text-placeholder); font-size: 10px; text-align: right; pointer-events: none; }
 .send-btn { width: 46px; height: 46px; border: none; border-radius: 11px; background: #f78d00; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color .15s, transform .15s; }
 .send-btn:hover { background: #de7c00; transform: translateY(-1px); }
 .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -1851,12 +2773,16 @@ onUnmounted(() => {
   .task-learning-banner, .learning-round-panel { padding-right: 16px; padding-left: 16px; }
   .chat-main { min-height: 0; overflow: hidden; }
   .messages-area { min-height: 0; padding: 22px 16px 28px; overflow-y: auto; }
+  .coach-scope-panel { grid-template-columns: 1fr; align-items: stretch; padding: 12px 16px; }
+  .coach-context-entry { margin: 10px 14px 0; }
+  .scope-picker-heading { align-items: stretch; flex-direction: column; }
+  .scope-card-grid { grid-template-columns: 1fr; }
   .message-row { width: 100%; }
   .input-row { padding: 0 16px 14px; }
   .learning-round-copy { align-items: flex-start; }
   .round-target-select { width: 100%; max-width: none; }
   .round-micro-assessment, .round-teachback { width: 100%; }
-  .round-question { padding: 9px; }
+  .ai-coach-fill { align-items: stretch; flex-direction: column; }
   .msg-text :deep(table) { min-width: 480px; font-size: 13px; }
   .msg-text :deep(th),
   .msg-text :deep(td) { padding: 8px 10px; }
@@ -1935,24 +2861,41 @@ onUnmounted(() => {
 .clear-all-btn:hover:not(:disabled) { background: #fef0f0; }
 .clear-all-btn:disabled { border-color: var(--color-border); color: var(--color-text-placeholder); cursor: not-allowed; }
 
-/* GPT 式学习工作台：一层页头、中性画布、单一品牌绿。 */
+/* 青苗绿野学习工作台：绿为学习状态，橙为行动，蓝为资料。 */
 .ai-teacher-page {
-  --coach-accent: #41633b;
-  --coach-accent-strong: #2f4d2e;
-  --coach-accent-soft: #eef3eb;
-  --coach-border: #e1e6df;
-  --coach-text: #202920;
-  --coach-muted: #737d70;
+  --meadow-green: #7CB518;
+  --meadow-green-deep: #5E9A0E;
+  --meadow-green-ink: #3F6212;
+  --meadow-blue: #1E9BE0;
+  --meadow-blue-deep: #1778C7;
+  --meadow-sun: #FF9500;
+  --meadow-sun-deep: #FF7A00;
+  --meadow-sun-hover: #E86E00;
+  --meadow-bg: #F3FAE9;
+  --meadow-panel: #FFFFFF;
+  --meadow-line: #DFEECB;
+  --meadow-green-soft: #F0F7E4;
+  --meadow-green-wash: #F7FBEF;
+  --meadow-green-line: #C6E39A;
+  --meadow-green-muted-line: #BBD89A;
+  --meadow-top: #F8FCF3;
+  --meadow-avatar: #EAF4DA;
+  --coach-accent: var(--meadow-green-deep);
+  --coach-accent-strong: var(--meadow-green-ink);
+  --coach-accent-soft: var(--meadow-green-soft);
+  --coach-border: var(--meadow-line);
+  --coach-text: #2C4420;
+  --coach-muted: #6B8460;
   color: var(--coach-text);
-  background: #f5f6f4;
+  background: var(--meadow-bg);
 }
 
-.ai-teacher-layout { background: #fff; }
+.ai-teacher-layout { background: var(--meadow-bg); }
 
 .conversation-sidebar {
   width: 272px;
   border-color: var(--coach-border);
-  background: #f8f9f7;
+  background: var(--meadow-panel);
 }
 
 .sidebar-header {
@@ -1963,24 +2906,36 @@ onUnmounted(() => {
 
 .new-chat-btn {
   padding: 9px 12px;
-  border-color: #d8ded5;
+  border-color: var(--meadow-line);
   border-radius: 9px;
-  background: #fff;
+  background: var(--meadow-panel);
   color: var(--coach-text);
   font-weight: 650;
 }
 
 .new-chat-btn:hover {
-  border-color: #aebaa9;
-  background: #f0f3ee;
+  border-color: var(--meadow-green);
+  background: var(--coach-accent-soft);
 }
 
 .conversation-list { padding: 8px; }
+.conversation-list.is-empty { display: flex; }
+.conversation-list.is-empty .no-conv { display: flex; flex: 1; align-items: center; justify-content: center; padding: 24px 16px; text-align: center; }
 .conversation-item { border-radius: 8px; }
-.conversation-item:hover { background: #eef1ec; }
-.conversation-item.active { border-color: #d8ded5; background: #e8ede5; }
+.conversation-item:hover { background: var(--meadow-green-wash); }
+.conversation-item.active { border-color: var(--color-control-border); background: var(--meadow-green-soft); box-shadow: none; }
 .conv-title { color: var(--coach-text); font-weight: 650; }
 .conv-time, .no-conv { color: var(--coach-muted); }
+
+.mobile-new-chat-btn { display: none; }
+.sidebar-footer-new-chat {
+  flex-shrink: 0;
+  width: calc(100% - 24px);
+  min-height: 44px;
+  margin: 0 12px 12px;
+  background: var(--coach-accent-soft);
+  border-color: var(--meadow-green-line);
+}
 
 .chat-header {
   min-height: 58px;
@@ -1992,7 +2947,7 @@ onUnmounted(() => {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: var(--coach-accent-soft);
+  background: var(--meadow-avatar);
   font-size: 18px;
 }
 
@@ -2012,7 +2967,7 @@ onUnmounted(() => {
   min-width: 92px;
   height: 34px;
   padding: 0 28px 0 10px;
-  border: 1px solid #d8ded5;
+  border: 1px solid var(--meadow-line);
   border-radius: 9px;
   background: #fff;
   color: var(--coach-text);
@@ -2021,68 +2976,114 @@ onUnmounted(() => {
 }
 
 .subject-select:focus-visible {
-  outline: 2px solid rgb(65 99 59 / 22%);
+  outline: 2px solid rgb(124 181 24 / 28%);
   outline-offset: 2px;
 }
 
 .messages-area {
   padding: 32px clamp(24px, 4vw, 72px) 36px;
   gap: 20px;
-  background: #fff;
+  background: var(--meadow-bg);
 }
 
 .message-row { width: min(920px, 100%); }
-.msg-avatar { background: var(--coach-accent-soft); border-radius: 9px; }
+.msg-avatar { background: var(--meadow-avatar); border-radius: 9px; }
 .message-row.assistant .msg-bubble {
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--meadow-line);
+  background: var(--meadow-panel);
   box-shadow: none;
-  padding: 6px 4px;
+  padding: 12px 14px;
 }
 
 .message-row.user .msg-bubble {
   background: var(--coach-accent-strong);
-  box-shadow: none;
+  box-shadow: 0 8px 18px rgb(63 98 18 / 16%);
 }
 
 .msg-name { color: var(--coach-muted); }
-.welcome-message { border-color: var(--coach-border); background: #fafbf9; box-shadow: none; }
+.welcome-message { border-color: var(--meadow-line); background: var(--meadow-panel); box-shadow: none; }
+
+.coach-context-entry {
+  margin: 12px clamp(24px, 4vw, 64px) 0;
+  border-color: var(--meadow-line);
+  background: var(--meadow-top);
+  color: var(--coach-muted);
+}
+.coach-context-entry strong { color: var(--meadow-green-ink); }
+.coach-surface-tabs {
+  border-color: var(--meadow-line);
+  background: var(--meadow-panel);
+}
+.coach-surface-tabs button { border-color: var(--meadow-line); color: var(--coach-muted); }
+.coach-surface-tabs button.active { border-color: var(--meadow-green); background: var(--meadow-green-soft); color: var(--meadow-green-ink); }
+.assessment-unavailable { border-color: var(--meadow-line); background: var(--meadow-top); }
+.assessment-unavailable h2 { color: var(--meadow-green-ink); }
+.send-btn { background: var(--meadow-sun-deep); }
+.send-btn:hover { background: var(--meadow-sun-hover); }
+
+.learning-round-panel { border-color: var(--meadow-green-line); background: var(--meadow-green-soft); }
+.round-button.primary { border-color: var(--meadow-sun-deep); background: var(--meadow-sun-deep); }
+.round-button.secondary, .round-link-button { border-color: var(--meadow-green-muted-line); color: var(--meadow-green-ink); }
 
 .input-area {
+  padding: 10px 0 12px;
   border-color: var(--coach-border);
   box-shadow: 0 -8px 20px rgb(32 41 32 / 3%);
-  background: #fff;
+  background: var(--meadow-top);
 }
 
-.selected-kb-bar,
-.kb-bar-empty,
-.pending-attachments {
-  border-color: var(--coach-border);
-  background: #f8f9f7;
-}
-
-.selected-kb-bar,
-.kb-bar-empty,
-.pending-attachments,
-.model-selector-row,
-.input-row {
+.composer-shell {
+  position: relative;
   width: min(920px, calc(100% - 48px));
   box-sizing: border-box;
   margin-inline: auto;
+  overflow: visible;
+  border: 1px solid var(--meadow-line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(63 98 18 / 9%);
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.composer-shell:focus-within {
+  border-color: var(--meadow-green);
+  box-shadow: 0 8px 28px rgb(94 154 14 / 14%), 0 0 0 3px rgb(124 181 24 / 14%);
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--coach-border);
+  border-radius: 15px 15px 0 0;
+  background: var(--meadow-green-wash);
 }
 
 .selected-kb-bar,
-.kb-bar-empty,
+.kb-bar-empty {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
 .pending-attachments {
-  margin-top: 8px;
-  border: 1px solid var(--coach-border);
-  border-radius: 10px;
+  width: auto;
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--coach-border);
+  border-radius: 15px 15px 0 0;
+  background: var(--meadow-green-wash);
 }
 
 .kb-tag,
 .model-selector {
-  border-color: #d8ded5;
-  background: #fff;
+  border-color: var(--meadow-line);
+  background: var(--meadow-panel);
 }
 
 .kb-add-btn,
@@ -2092,32 +3093,36 @@ onUnmounted(() => {
 }
 
 .kb-add-btn-first,
-.kb-save-btn,
-.round-button.primary {
-  background: var(--coach-accent);
+.kb-save-btn {
+  background: var(--meadow-green-deep);
   color: #fff;
 }
 
-.model-name { color: var(--coach-accent); }
-.model-selector-row { padding: 10px 0 6px; }
-.input-row { padding: 2px 0 16px; }
-.chat-input { border-color: #ced6ca; color: var(--coach-text); }
-.chat-input:focus { border-color: var(--coach-accent); box-shadow: 0 0 0 3px rgb(65 99 59 / 14%); }
-.upload-btn { border-color: #d8ded5; background: #fff; }
-.send-btn { background: var(--coach-accent-strong); }
-.send-btn:hover { background: #243e25; }
+.model-name { color: var(--meadow-green-deep); }
+.model-selector-row { position: relative; flex: 0 0 auto; padding: 0; }
+.model-selector { min-height: 32px; padding: 4px 9px; border-radius: 8px; }
+.model-panel { right: 0; left: auto; }
+.kb-selector-dropdown { bottom: calc(100% + 8px); border-radius: 12px; box-shadow: 0 14px 36px rgb(32 41 32 / 16%); }
+.input-row { width: auto; margin: 0; padding: 10px; gap: 8px; background: transparent; }
+.chat-input-field { overflow: hidden; border: 1px solid var(--meadow-green-line); border-radius: 11px; background: var(--meadow-panel); transition: border-color .15s, box-shadow .15s; }
+.chat-input-field:focus-within { border-color: var(--meadow-green); box-shadow: 0 0 0 3px rgb(124 181 24 / 14%); }
+.chat-input { border: 0; border-radius: 0; color: var(--coach-text); box-shadow: none; }
+.chat-input:focus { border-color: transparent; box-shadow: none; }
+.upload-btn { width: 44px; height: 44px; border-color: var(--meadow-green-line); border-radius: 10px; background: var(--meadow-green-soft); color: var(--meadow-green-deep); }
+.send-btn { width: 44px; height: 44px; border-radius: 10px; }
 
 .source-card,
 .msg-text :deep(table),
 .msg-text :deep(tbody tr:nth-child(even)) {
   border-color: var(--coach-border);
-  background: #f7f8f6;
+  background: var(--meadow-green-wash);
   box-shadow: none;
 }
 
-.source-card:hover { border-color: #aebaa9; box-shadow: none; }
-.source-label, .source-open { color: var(--coach-accent); }
-.msg-text :deep(thead) { background: #edf1ea; }
+.source-card:hover { border-color: #8BC7EC; box-shadow: none; }
+.source-label,
+.source-open { color: var(--meadow-blue-deep); }
+.msg-text :deep(thead) { background: #EAF6FC; }
 .msg-text :deep(th), .msg-text :deep(td) { border-color: var(--coach-border); }
 
 .source-section { margin-top: 16px; padding-top: 12px; }
@@ -2133,7 +3138,7 @@ onUnmounted(() => {
     width: 100%;
     height: 54px;
     max-height: 54px;
-    background: #f7f8f6;
+    background: var(--meadow-panel);
   }
   .sidebar-header {
     display: grid;
@@ -2147,7 +3152,7 @@ onUnmounted(() => {
     width: fit-content;
     min-height: 34px;
     padding: 0 10px;
-    border: 1px solid #d8ded5;
+    border: 1px solid var(--meadow-line);
     border-radius: 8px;
     background: #fff;
     color: var(--coach-text);
@@ -2156,7 +3161,8 @@ onUnmounted(() => {
     font-weight: 650;
     cursor: pointer;
   }
-  .conversation-sidebar .new-chat-btn { width: auto; }
+  .conversation-sidebar .mobile-new-chat-btn { display: inline-flex; width: auto; }
+  .sidebar-footer-new-chat { display: none; }
   .conversation-sidebar .conversation-list,
   .conversation-sidebar .sidebar-footer { display: none; }
   .conversation-sidebar.mobile-open {
@@ -2187,12 +3193,91 @@ onUnmounted(() => {
   .chat-header-right { max-width: none; }
   .subject-select-label { display: none; }
   .messages-area { padding: 20px 14px 28px; }
-  .selected-kb-bar,
-  .kb-bar-empty,
-  .pending-attachments,
-  .model-selector-row,
-  .input-row { width: calc(100% - 28px); }
-  .input-row { padding: 2px 0 14px; }
+  .input-area { padding: 8px 0 10px; }
+  .composer-shell { width: calc(100% - 28px); border-radius: 14px; }
+  .composer-toolbar { align-items: flex-start; flex-wrap: wrap; padding: 7px 8px; border-radius: 13px 13px 0 0; }
+  .selected-kb-bar, .kb-bar-empty { flex-basis: calc(100% - 150px); }
+  .model-selector { max-width: 100%; }
+  .model-label { display: none; }
+  .model-panel { right: 0; width: min(280px, calc(100vw - 44px)); }
+  .input-row { padding: 8px; gap: 6px; }
+  .upload-btn, .send-btn { width: 44px; height: 44px; }
+  .chat-input { min-height: 44px; padding: 10px 11px 3px; }
+  .chat-input-hint { padding-right: 10px; }
 }
 
+.conv-select { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.conv-select .conv-info { display: block; }
+.conv-select .conv-title, .conv-select .conv-time { display: block; }
+.conversation-item:focus-within .conv-actions { opacity: 1; }
+.conv-btn { min-width: 32px; min-height: 32px; }
+.conv-time, .no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); }
+.coach-scope-panel { max-height: min(38dvh, 360px); overflow-y: auto; flex-shrink: 1; }
+.coach-material-search { width: min(100%, 360px); min-height: 44px; padding: 9px 12px; border: 1px solid var(--color-control-border); border-radius: 9px; background: #fff; color: var(--color-text-primary); font: inherit; font-size: 14px; }
+.coach-material-search::placeholder { color: var(--color-text-placeholder); }
+.coach-scope-card { min-height: 44px; }
+.coach-return { display: none; }
+.coach-material-search:focus-visible, .coach-scope-card:focus-visible, .conv-select:focus-visible, .conv-btn:focus-visible, .mobile-history-toggle:focus-visible, .coach-return:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.send-btn { color: var(--color-text-on-bright); }
+.model-name { color: var(--color-brand-ink); }
+.chat-input::placeholder { color: var(--color-text-placeholder); }
+
+/* 对话是孩子持续阅读的主界面：正文、重点和题目按明确层级展开。 */
+.messages-area { gap: 1.75rem; }
+.message-row { gap: .875rem; }
+.msg-bubble,
+.message-row.assistant .msg-bubble { padding: 1.125rem 1.25rem; }
+.msg-name { margin-bottom: .5rem; font-size: .75rem; }
+.msg-text { max-width: 68ch; overflow-x: auto; font-size: 1.0625rem; line-height: 1.8; font-kerning: normal; }
+.message-row.user .msg-text { font-size: 1rem; line-height: 1.7; }
+.msg-text :deep(h1),
+.msg-text :deep(h2),
+.msg-text :deep(h3) { color: var(--coach-text); font-weight: 750; text-wrap: balance; }
+.msg-text :deep(h1) { margin: 1.5rem 0 .75rem; font-size: 1.5rem; line-height: 1.28; }
+.msg-text :deep(h2) { margin: 1.25rem 0 .625rem; font-size: 1.25rem; line-height: 1.35; }
+.msg-text :deep(h3) { margin: 1rem 0 .5rem; font-size: 1.125rem; line-height: 1.45; }
+.msg-text :deep(p) { margin: 0 0 .875rem; line-height: 1.8; }
+.msg-text :deep(p:last-child) { margin-bottom: 0; }
+.msg-text :deep(ul),
+.msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
+.msg-text :deep(li) { margin: .45rem 0; line-height: 1.72; }
+.msg-text :deep(strong) { color: var(--coach-text); font-weight: 750; letter-spacing: .01em; }
+.ai-coach-question-card { gap: .875rem; margin-top: 1.125rem; padding: 1.125rem; font-size: 1rem; line-height: 1.65; }
+.ai-coach-question-card > strong { font-size: 1.125rem; font-weight: 750; line-height: 1.6; }
+.ai-coach-options { gap: .625rem; }
+.ai-coach-options button,
+.ai-coach-fill input { min-height: 2.875rem; padding: .75rem .875rem; font-size: 1rem; line-height: 1.55; }
+.ai-coach-submit { min-height: 2.75rem; padding: .625rem 1rem; font-size: 1rem; }
+.chat-input { font-size: 1rem; line-height: 1.55; }
+.selected-kb-bar { gap: .5rem; }
+.kb-bar-label { color: var(--coach-muted); font-size: .8125rem; font-weight: 700; white-space: nowrap; }
+.kb-add-btn-first { min-height: 2rem; padding: .25rem .625rem; font-size: .8125rem; }
+.kb-tag { max-width: min(44vw, 28rem); min-height: 2rem; padding-left: .625rem; font-size: .8125rem; }
+.upload-btn { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; width: auto; min-width: 6rem; padding: 0 .75rem; font-size: .875rem; font-weight: 700; white-space: nowrap; }
+.upload-btn-label { line-height: 1; }
+.chat-input-hint { color: var(--color-text-secondary); font-size: .6875rem; }
+.send-btn:disabled { opacity: 1; background: #f4d3a3; color: #8a560f; cursor: not-allowed; }
+@media (max-width: 768px) {
+  .messages-area { gap: 1.25rem; padding-top: 1.375rem; }
+  .message-row { gap: .625rem; }
+  .msg-bubble,
+  .message-row.assistant .msg-bubble { padding: 1rem; }
+  .msg-text { font-size: 1rem; line-height: 1.78; }
+  .msg-text :deep(h1) { font-size: 1.375rem; }
+  .msg-text :deep(h2) { font-size: 1.1875rem; }
+  .msg-text :deep(h3) { font-size: 1.0625rem; }
+  .ai-coach-question-card { padding: 1rem; }
+  .kb-tag { max-width: min(50vw, 13rem); }
+  .upload-btn { min-width: 5.25rem; padding: 0 .625rem; }
+  .coach-return { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-text-primary); text-decoration: none; font-size: 13px; white-space: nowrap; }
+  .sidebar-header { grid-template-columns: minmax(0, 1fr) auto auto; padding: 5px 12px; gap: 8px; }
+  .mobile-history-toggle, .conversation-sidebar .new-chat-btn { min-height: 44px; }
+  .conv-actions { opacity: 1; }
+  .conv-btn { min-width: 44px; min-height: 44px; }
+  .coach-scope-panel { max-height: 30dvh; min-height: 80px; }
+  .coach-scope-card { width: 100%; max-width: none; }
+  .welcome-message { padding: 16px; }
+  .welcome-icon { display: none; }
+  .input-area { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+}
 </style>

@@ -10,6 +10,9 @@ case "$TARGET" in
   domestic)
     exec bash "$SCRIPT_DIR/deploy-domestic.sh" "$DEPLOY_SHA"
     ;;
+  domestic-frontend)
+    exec bash "$SCRIPT_DIR/deploy-domestic-frontend.sh" "$DEPLOY_SHA"
+    ;;
   ai-gateway)
     exec bash "$SCRIPT_DIR/deploy-ai-gateway.sh" "$DEPLOY_SHA"
     ;;

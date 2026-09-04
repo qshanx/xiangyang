@@ -55,6 +55,7 @@ model User {
   createdPrompts        KnowledgePrompt[]
   createdPromptVersions KnowledgePromptVersion[]
   createdKbPermissions  KnowledgeBasePermission[]
+  ragRebuildGrants      RagRebuildGrant[]
 
   // 项目关联
   createdProjects         Project[]
@@ -636,11 +637,37 @@ model KnowledgeDocument {
   currentReadyVersion KnowledgeDocumentVersion? @relation("KnowledgeDocumentCurrentReadyVersion", fields: [currentReadyVersionDocumentId, currentReadyVersionId], references: [documentId, id], onDelete: Restrict)
   sourceReservation DocumentVersionSourceReservation?
   documentVersionWriteReceipts DocumentVersionWriteReceipt[]
+  ragRebuildGrants RagRebuildGrant[]
   processingJobs KnowledgeDocumentProcessingJob[]
 
   @@index([knowledgeBaseId])
   @@index([fileHash])
   @@map("knowledge_documents")
+}
+
+/// 一次性教材重建授权。它不授予通用知识库编辑能力，只绑定到单一用户、文档和动作。
+model RagRebuildGrant {
+  id          Int       @id @default(autoincrement())
+  userId      Int       @map("user_id")
+  documentId  Int       @map("document_id")
+  operation   String    @db.VarChar(20) // ocr / reembed
+  status      String    @default("pending") @db.VarChar(20) // pending / running / completed / failed / revoked
+  issuedByRef String    @map("issued_by_ref") @db.VarChar(100)
+  expiresAt   DateTime  @map("expires_at")
+  startedAt   DateTime? @map("started_at")
+  completedAt DateTime? @map("completed_at")
+  failedAt    DateTime? @map("failed_at")
+  failureCode String?   @map("failure_code") @db.VarChar(100)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, documentId, operation])
+  @@index([userId, status, expiresAt])
+  @@index([documentId])
+  @@map("rag_rebuild_grants")
 }
 
 /// Durable control-plane receipt for textbook ingestion. The administrator
@@ -2671,12 +2698,68 @@ model LearningRound {
   commandReceipts     LearningRoundCommandReceipt[]
   streamJournal       LearningRoundStreamJournal[]
   streamAttempts      LearningRoundStreamAttempt[]
+  assessments         LearningAssessment[]
+  coachActionCards    ActionCard[] @relation("CoachActionSourceRound")
+  coachReflectionCards ReflectionCard[] @relation("CoachReflectionSourceRound")
 
   @@unique([learnerId, taskRef], map: "learning_rounds_learner_id_task_ref_key")
   @@index([learnerId, wrongQuestionRef], map: "learning_rounds_learner_id_wrong_question_ref_idx")
   @@index([learnerId, source, lessonId, knowledgePointId])
   @@index([learnerId, state])
   @@map("learning_rounds")
+}
+
+/// One server-owned pre-class or post-class assessment. It is deliberately
+/// separate from LearningRound: a pre-class assessment can diagnose a past
+/// lesson before a new learning round exists, while a post-class assessment
+/// may return to the round that initiated it.
+model LearningAssessment {
+  id               Int      @id @default(autoincrement())
+  assessmentRef    String   @unique @map("assessment_ref") @db.VarChar(100)
+  learnerId        Int      @map("learner_id")
+  learningRoundId  Int?     @map("learning_round_id")
+  lessonId         Int      @map("lesson_id")
+  courseId         Int      @map("course_id")
+  knowledgePointId Int?     @map("knowledge_point_id")
+  kind             String   @db.VarChar(20) // pre_class / post_class
+  state            String   @db.VarChar(20) // created / in_progress / checking / completed
+  businessKey      String   @map("business_key") @db.VarChar(160)
+  selectionRef     String?  @map("selection_ref") @db.VarChar(100)
+  questionSnapshot Json     @map("question_snapshot")
+  answerSnapshot   Json?    @map("answer_snapshot")
+  outcomeSnapshot  Json?    @map("outcome_snapshot")
+  evidenceRef      String?  @map("evidence_ref") @db.VarChar(100)
+  stateVersion     Int      @default(1) @map("state_version")
+  startedAt        DateTime? @map("started_at")
+  completedAt      DateTime? @map("completed_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  learningRound    LearningRound? @relation(fields: [learningRoundId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  commandReceipts  LearningAssessmentCommandReceipt[]
+
+  @@unique([learnerId, businessKey], map: "learning_assessments_learner_id_business_key_key")
+  @@index([learnerId, state, updatedAt], map: "learning_assessments_learner_id_state_updated_at_idx")
+  @@index([learningRoundId, kind], map: "learning_assessments_learning_round_id_kind_idx")
+  @@index([learnerId, lessonId, kind, completedAt], map: "learning_assessments_learner_lesson_kind_completed_at_idx")
+  @@map("learning_assessments")
+}
+
+/// Durable idempotency receipts for assessment creation and answer submission.
+/// The immutable receipt snapshot lets retrying either UI recover the same
+/// server result without creating another score record.
+model LearningAssessmentCommandReceipt {
+  id                 Int      @id @default(autoincrement())
+  learnerId          Int      @map("learner_id")
+  idempotencyKey     String   @map("idempotency_key") @db.VarChar(100)
+  commandFingerprint String   @map("command_fingerprint") @db.Char(64)
+  assessmentId       Int      @map("assessment_id")
+  resultSnapshot     Json     @map("result_snapshot")
+  createdAt          DateTime @default(now()) @map("created_at")
+  assessment         LearningAssessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([learnerId, idempotencyKey], map: "learning_assessment_receipts_learner_idempotency_key")
+  @@index([assessmentId], map: "learning_assessment_command_receipts_assessment_id_idx")
+  @@map("learning_assessment_command_receipts")
 }
 
 /// Private safe replay journal for the round-aware V1 SSE adapter. It never stores prompts or model metadata.
@@ -3874,6 +3957,7 @@ model ActionCard {
   id          Int       @id @default(autoincrement())
   userId      Int       @map("user_id")
   taskId      Int?      @map("task_id")
+  sourceRoundId Int?    @unique @map("source_round_id")
   title       String    @db.VarChar(200)
   description String?   @db.Text
   targetType  String?   @map("target_type") @db.VarChar(30) // practice_count / duration / score
@@ -3881,11 +3965,14 @@ model ActionCard {
   status      Int       @default(0) // 0=待执行 1=进行中 2=已完成 3=已放弃
   startedAt   DateTime? @map("started_at")
   completedAt DateTime? @map("completed_at")
+  scheduleStartLocalDate String? @map("schedule_start_local_date") @db.VarChar(10)
+  learningTimezone String? @map("learning_timezone") @db.VarChar(64)
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
   user User       @relation(fields: [userId], references: [id])
   task StudyTask? @relation(fields: [taskId], references: [id])
+  sourceRound LearningRound? @relation("CoachActionSourceRound", fields: [sourceRoundId], references: [id], onDelete: SetNull)
 
   records ActionCardRecord[]
 
@@ -3913,6 +4000,7 @@ model ReflectionCard {
   id        Int      @id @default(autoincrement())
   userId    Int      @map("user_id")
   taskId    Int?     @map("task_id")
+  sourceRoundId Int? @unique @map("source_round_id")
   title     String   @db.VarChar(200)
   questions Json // 反思问题列表
   status    Int      @default(0) // 0=待填写 1=已完成
@@ -3921,6 +4009,7 @@ model ReflectionCard {
 
   user User       @relation(fields: [userId], references: [id])
   task StudyTask? @relation(fields: [taskId], references: [id])
+  sourceRound LearningRound? @relation("CoachReflectionSourceRound", fields: [sourceRoundId], references: [id], onDelete: SetNull)
 
   records ReflectionRecord[]
 

@@ -41,6 +41,7 @@ const todayPlanPayload = {
   changeReason: 'urgent_teacher_task',
   mainItem: planItem,
   optionalItems: [taskItem],
+  coachAction: null,
 }
 
 function httpStub(routes) {
@@ -66,6 +67,18 @@ test('今日学习响应严格解码：main/optional 角色与顺序原样保留
   assert.equal(plan.optionalItems.length, 1)
   assert.equal(plan.optionalItems[0].itemRef, 'plan-item:42')
   assert.equal(plan.optionalItems[0].taskRef, 'daily-task:51')
+  assert.equal(plan.coachAction, null)
+})
+
+test('今日学习只显示服务端行动事实，并拒绝缺失或伪造提醒', async () => {
+  const coachAction = {
+    actionRef: 'action-card:8', title: '复述提公因式法', description: '用两句话说清步骤。',
+    status: 'needs_execution', scheduledForLocalDate: '2026-08-31', missedStreak: 3, reminder: '需要执行行动计划',
+  }
+  const plan = await createLearningPlanHttpAdapter(httpStub({ get: { ...todayPlanPayload, coachAction } })).readTodayPlan()
+  assert.deepEqual(plan.coachAction, coachAction)
+  await assert.rejects(createLearningPlanHttpAdapter(httpStub({ get: { ...todayPlanPayload, coachAction: { ...coachAction, reminder: '立即执行' } } })).readTodayPlan(), /learning_coach_action_invalid_response/)
+  await assert.rejects(createLearningPlanHttpAdapter(httpStub({ get: (() => { const { coachAction: _unused, ...withoutCoachAction } = todayPlanPayload; return withoutCoachAction })() })).readTodayPlan(), /learning_plan_invalid_response/)
 })
 
 test('畸形响应一律拒绝，不进入视图', async () => {
@@ -173,23 +186,15 @@ test('家长约定严格拒绝不一致 confirmed 字段、改期位和超安全
   }
 })
 
-test('家长概览只读消费既有 selectedChildId 的家庭约定读取，不新增约定 mutation', () => {
+test('家长概览只消费授权后的安全投影，不在首页承担家庭约定读写', () => {
   const source = readFileSync(new URL('../src/views/parent/Dashboard.vue', import.meta.url), 'utf8')
-  assert.match(source, /listGuardianFamilyAgreements\(childId, cursor\)/)
-  assert.match(source, /家庭约定状态/)
-  assert.match(source, /原提议/)
-  assert.match(source, /提议学习时间/)
-  assert.match(source, /确认发生时间/)
-  assert.match(source, /最终学习时间/)
-  assert.match(source, /最近状态变更/)
-  assert.match(source, /void loadGuardianFamilyAgreements\(expectedDashboardRun, expectedSessionEpoch\)/)
-  assert.match(source, /items: \[\], nextCursor: null, loadingMore: false/)
-  assert.match(source, /加载更多约定/)
-  assert.match(source, /subscribeSessionEpoch/)
-  assert.match(source, /guardianFamilyAgreementLoadFailedState\(\)/)
-  assert.match(source, /需从可用候选另行发起新约定/)
-  const section = source.slice(source.indexOf('async function loadGuardianFamilyAgreements'), source.indexOf('function isCurrentDashboardRun'))
-  assert.doesNotMatch(section, /proposeFamilyAgreement|respondFamilyAgreement|fetch\(|request\.(post|patch)/)
+  assert.match(source, /createParentTaskSummaryChildrenResource/)
+  assert.match(source, /createParentFutureCalendarResource/)
+  assert.match(source, /createParentNotificationResource/)
+  assert.match(source, /createLearningInsightPageResource/)
+  assert.match(source, /activeRole !== 'parent'[\s\S]*childResource\.clear\(\)/)
+  assert.doesNotMatch(source, /listGuardianFamilyAgreements|proposeFamilyAgreement|respondFamilyAgreement/)
+  assert.doesNotMatch(source, /request\.(?:post|patch)/)
 })
 
 test('今日学习结果只携带领域动作，不携带 Vue 路由', async () => {

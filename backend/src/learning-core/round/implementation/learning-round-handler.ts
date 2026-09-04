@@ -39,6 +39,7 @@ import { isCanonicalNumericLearningRef } from '../../implementation/canonical-le
 import type { InterventionLearningRoundTaskSource } from '../../intervention/implementation/task-learning-round-source'
 import type { LearningRoundQuestionSelectionOwner } from '../../content/implementation/learning-round-question-selection-owner'
 import type { WrongQuestionBook, WrongQuestionLifecycleView } from '../../correction/public/v1'
+import type { LearningCalendarPolicy } from '../../plan/public/v1'
 import { DeterministicCoachingPolicy, type CoachingDecision } from './coaching-policy'
 
 type GoalSource = {
@@ -95,7 +96,7 @@ export type StoredLearningRound = {
   state: 'active' | 'paused' | 'completed'
   phase: 'explanation' | 'micro_assessment' | 'correction' | 'variant_practice' | 'teachback' | 'spaced_retest_reteach' | 'completed'
   microAssessment?: RoundMicroAssessmentSnapshot
-  pendingMicroAssessment?: { idempotencyKey: string; fingerprint: string }
+  pendingMicroAssessment?: { idempotencyKey: string; fingerprint: string; occurredAt?: string }
   pendingCorrection?: { idempotencyKey: string; fingerprint: string }
   pendingVariantPractice?: { idempotencyKey: string; fingerprint: string }
   pendingTeachback?: { idempotencyKey: string; fingerprint: string }
@@ -195,6 +196,7 @@ export interface LearningRoundStore {
   transaction<T>(learnerRef: string, work: (transaction: LearningRoundTransaction) => Promise<T>): Promise<T>
   readRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound | null>
   readActive(learnerRef: string): Promise<StoredLearningRound | null>
+  readLatestCompletedLesson(learnerRef: string): Promise<Pick<StoredLearningRound, 'lessonRef' | 'knowledgePointRef' | 'updatedAt'> | null>
 }
 
 type RoundGoal = {
@@ -220,6 +222,8 @@ export class LearningRoundHandler {
     lessonSource: LearningRoundLessonSource
     content: LearningRoundGoalContent
     catalog: LearningRoundGoalCatalog
+    /** Calendar ownership stays in LearningPlan; rounds only compare its canonical local dates. */
+    calendar: Pick<LearningCalendarPolicy, 'localDate'>
     questions?: LearningRoundQuestionSelectionOwner
     taskSource?: InterventionLearningRoundTaskSource
     wrongQuestionBook?: WrongQuestionBook
@@ -245,6 +249,7 @@ export class LearningRoundHandler {
         view: 'learning_round_preview',
         target: goal.target,
         goalVersion: goal.goalVersion,
+        entryAssessment: await this.entryAssessment(learnerRef, query.context.occurredAt),
         recommendedKnowledgePointRef: selected,
         knowledgePointCandidates: goal.candidates,
         primaryAction: { code: 'start_learning' },
@@ -284,6 +289,30 @@ export class LearningRoundHandler {
     }
     const goal = await this.validateStoredRound(learnerRef, round)
     return { view: 'learning_round', round: this.toResult(round, goal, query.context.correlationId) }
+  }
+
+  private async entryAssessment(learnerRef: string, occurredAt: string): Promise<LearningRoundPreview['entryAssessment']> {
+    const previous = await this.dependencies.store.readLatestCompletedLesson(learnerRef)
+    if (!previous?.lessonRef || !previous.knowledgePointRef) return { kind: 'first_learning' }
+
+    const [currentDay, previousDay] = await Promise.all([
+      this.dependencies.calendar.localDate({ learnerRef: learnerRef as `student:${number}`, occurredAt }),
+      this.dependencies.calendar.localDate({ learnerRef: learnerRef as `student:${number}`, occurredAt: previous.updatedAt }),
+    ])
+    if (!this.isCalendarDate(currentDay.localDate)
+      || !this.isCalendarDate(previousDay.localDate)
+      || currentDay.timezone !== previousDay.timezone) {
+      throw new LearningCoreError('dependency_unavailable', '学习日历日期策略无效')
+    }
+    if (previousDay.localDate !== this.previousCalendarDate(currentDay.localDate)) {
+      return { kind: 'previous_learning_review_unavailable' }
+    }
+    return {
+      kind: 'previous_learning_review_available',
+      previousLessonRef: previous.lessonRef,
+      previousKnowledgePointRef: previous.knowledgePointRef,
+      prompt: '是否要进行昨日内容小测？',
+    }
   }
 
   async execute(command: StartLearningRoundCommand): Promise<LearningRoundCommandResult>
@@ -366,7 +395,7 @@ export class LearningRoundHandler {
       const claimed = await transaction.updateRound({
         ...round,
         phase: 'micro_assessment',
-        pendingMicroAssessment: { idempotencyKey: command.context.idempotencyKey, fingerprint },
+        pendingMicroAssessment: { idempotencyKey: command.context.idempotencyKey, fingerprint, occurredAt: command.context.occurredAt },
         roundVersion: round.roundVersion + 1,
         updatedAt: command.context.occurredAt,
       })
@@ -1524,7 +1553,15 @@ export class LearningRoundHandler {
       command: {
         type: 'submit_micro_assessment',
         actor: command.actor,
-        context: command.context,
+        // The pending claim is the durable boundary for this submission.  A
+        // transport retry has a new request timestamp, but must replay the
+        // same evidence fact if the evidence write committed before the round
+        // receipt did.  Legacy pending rows did not persist this timestamp;
+        // their claim write time is the compatible fallback.
+        context: {
+          ...command.context,
+          occurredAt: round.pendingMicroAssessment?.occurredAt || round.updatedAt,
+        },
         unitRef: round.lessonRef!,
         assessmentRef: round.roundRef,
         contentRefs: snapshot.contentRefs,
@@ -1719,6 +1756,18 @@ export class LearningRoundHandler {
     if (!this.dependencies.isEnabled()) {
       throw new LearningCoreError('feature_disabled', 'AI 学习教练轮次尚未启用')
     }
+  }
+
+  private isCalendarDate(value: unknown): value is string {
+    return typeof value === 'string'
+      && /^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(value)
+      && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value
+  }
+
+  private previousCalendarDate(localDate: string): string {
+    const timestamp = Date.parse(`${localDate}T00:00:00.000Z`)
+    if (!Number.isFinite(timestamp)) throw new LearningCoreError('dependency_unavailable', '学习日历日期策略无效')
+    return new Date(timestamp - 86_400_000).toISOString().slice(0, 10)
   }
 
   private assertStudent(actor: { actorId: string; role: string }): string {
@@ -2215,6 +2264,12 @@ export class InMemoryLearningRoundStore implements LearningRoundStore, LearningR
 
   async readActive(learnerRef: string) {
     return this.clone(this.rounds.find(round => round.learnerRef === learnerRef && round.state === 'active') || null)
+  }
+
+  async readLatestCompletedLesson(learnerRef: string) {
+    const candidates = this.rounds.filter(round => round.learnerRef === learnerRef && round.state === 'completed' && Boolean(round.lessonRef))
+    const latest = candidates.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0]
+    return latest ? this.clone({ lessonRef: latest.lessonRef, knowledgePointRef: latest.knowledgePointRef, updatedAt: latest.updatedAt }) : null
   }
 
   async readByTarget(request: { learnerRef: string; source: StoredLearningRound['source']; taskRef?: string; wrongQuestionRef?: string; lessonRef?: string; knowledgePointRef?: string }) {

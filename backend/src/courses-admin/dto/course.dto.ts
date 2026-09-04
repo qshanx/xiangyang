@@ -44,6 +44,14 @@ export class CreateCourseDto {
   defaultExamStrategy?: string
 }
 
+export class BootstrapGrade8MathCourseDto {
+  @IsInt()
+  knowledgeBaseId!: number
+
+  @IsString() @MinLength(1) @MaxLength(200)
+  courseName!: string
+}
+
 export class UpdateCourseDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(200)
   name?: string

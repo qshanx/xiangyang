@@ -10,6 +10,8 @@ import {
 } from '../src/learning-core/round/implementation/learning-round-handler'
 import type { InterventionLearningRoundTaskSource } from '../src/learning-core/intervention/implementation/task-learning-round-source'
 import type { LearningRoundQuestionSelectionOwner } from '../src/learning-core/content/implementation/learning-round-question-selection-owner'
+import { InMemoryLearningEvidence } from '../src/learning-core/evidence/adapters/in-memory-learning-evidence'
+import { MicroAssessmentHandler } from '../src/learning-core/implementation/micro-assessment-handler'
 
 const context = (key: string) => ({
   requestId: `request-${key}`,
@@ -21,6 +23,13 @@ const context = (key: string) => ({
 function asRound(result: LearningRoundCommandResult): LearningRoundResult {
   if ('view' in result) assert.fail('this command is not expected to require a switch confirmation')
   return result
+}
+
+const shanghaiCalendar = {
+  async localDate({ occurredAt }: { learnerRef: `student:${number}`; occurredAt: string }) {
+    const localDate = new Date(new Date(occurredAt).getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    return { localDate, timezone: 'Asia/Shanghai', dayStartAt: `${localDate}T00:00:00.000+08:00` }
+  },
 }
 
 function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' | 'revoked' | 'missing'; taskSource?: InterventionLearningRoundTaskSource } = {}) {
@@ -105,14 +114,58 @@ function createHandler(options: { enabled?: boolean; sourceState?: 'authorized' 
     handler: new LearningRoundHandler({
       store,
       lessonSource: source,
-      content,
-      catalog,
-      questions,
+    content,
+    catalog,
+    calendar: shanghaiCalendar,
+    questions,
       ...(options.taskSource ? { taskSource: options.taskSource } : {}),
       isEnabled: () => options.enabled !== false,
     }),
   }
 }
+
+test('lesson preview distinguishes a first learning session from a returning learner and offers the prior lesson review', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+
+  const first = await fixture.handler.read({
+    view: 'learning_round_preview', actor, context: context('coach-entry-first'), lessonRef: 'lesson:10',
+  })
+  assert.deepEqual(first.entryAssessment, { kind: 'first_learning' })
+
+  await fixture.store.transaction('student:1', transaction => transaction.createRound({
+    learnerRef: 'student:1', source: 'self_lesson', lessonRef: 'lesson:9', courseRef: 'course:2', knowledgePointRef: 'knowledge-point:7',
+    goalVersion: 'a'.repeat(64), state: 'completed', phase: 'completed', roundVersion: 4,
+    createdAt: '2026-08-27T00:00:00.000Z', updatedAt: '2026-08-27T00:10:00.000Z',
+  }))
+
+  const returning = await fixture.handler.read({
+    view: 'learning_round_preview', actor, context: context('coach-entry-returning'), lessonRef: 'lesson:10',
+  })
+  assert.deepEqual(returning.entryAssessment, {
+    kind: 'previous_learning_review_available',
+    previousLessonRef: 'lesson:9',
+    previousKnowledgePointRef: 'knowledge-point:7',
+    prompt: '是否要进行昨日内容小测？',
+  })
+})
+
+test('lesson preview only offers a review when the latest completed lesson was on the prior Shanghai calendar day', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+
+  await fixture.store.transaction('student:1', transaction => transaction.createRound({
+    learnerRef: 'student:1', source: 'self_lesson', lessonRef: 'lesson:8', courseRef: 'course:2', knowledgePointRef: 'knowledge-point:7',
+    goalVersion: 'a'.repeat(64), state: 'completed', phase: 'completed', roundVersion: 4,
+    // 2026-08-27 16:10Z is already 2026-08-28 in Shanghai, the same local day as the preview.
+    createdAt: '2026-08-27T16:00:00.000Z', updatedAt: '2026-08-27T16:10:00.000Z',
+  }))
+
+  const preview = await fixture.handler.read({
+    view: 'learning_round_preview', actor, context: context('coach-entry-not-yesterday'), lessonRef: 'lesson:10',
+  })
+  assert.deepEqual(preview.entryAssessment, { kind: 'previous_learning_review_unavailable' })
+})
 
 test('teacher task sources fail closed until Intervention exposes an explicit completion proof contract', async () => {
   const taskSource: InterventionLearningRoundTaskSource = {
@@ -199,6 +252,56 @@ test('an ordinary micro-assessment receipt leaves the narrow retest replay reade
     () => fixture.handler.replaySpacedRetestReceipt({ ...submit, answers: ['B', 'A', 'A'] }),
     (error: unknown) => error instanceof LearningCoreError && error.code === 'idempotency_conflict',
   )
+})
+
+test('a pending micro-assessment retries its original occurrence time after evidence commits before round completion', async () => {
+  const fixture = createHandler()
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('micro-recovery-preview'), lessonRef: 'lesson:10' })
+  const started = asRound(await fixture.handler.execute({
+    type: 'start_learning_round', actor, context: context('micro-recovery-start'), lessonRef: 'lesson:10', expectedGoalVersion: preview.goalVersion,
+  }))
+  const submit = {
+    type: 'submit_learning_round_micro_assessment' as const,
+    actor,
+    context: { ...context('micro-recovery-submit'), occurredAt: '2026-08-28T08:00:00.000Z' },
+    roundRef: started.roundRef,
+    expectedRoundVersion: started.roundVersion,
+    selectionRef: started.microAssessment!.selectionRef,
+    answers: ['A', 'A', 'A'],
+  }
+  const first = await fixture.handler.prepareMicroAssessment(submit)
+  if (first.kind !== 'micro_assessment') assert.fail('expected ordinary micro assessment')
+  const evidence = new InMemoryLearningEvidence()
+  const assessment = new MicroAssessmentHandler({ grade: async () => assert.fail('fixed grading snapshot must be used') }, evidence)
+  const firstOutcome = await assessment.executeWithGrader(first.command, { grade: async () => first.grade }, {
+    trustedGradingSnapshot: () => first.gradingSnapshot,
+  })
+
+  // Simulate a crash between the durable evidence writer and round completion.
+  const retry = await fixture.handler.prepareMicroAssessment({
+    ...submit,
+    context: {
+      ...submit.context,
+      requestId: 'request-micro-recovery-retry',
+      correlationId: 'correlation-micro-recovery-retry',
+      occurredAt: '2026-08-28T08:05:00.000Z',
+    },
+  })
+  if (retry.kind !== 'micro_assessment') assert.fail('expected ordinary micro assessment')
+  assert.equal(retry.command.context.occurredAt, submit.context.occurredAt)
+  const retryOutcome = await assessment.executeWithGrader(retry.command, { grade: async () => retry.grade }, {
+    trustedGradingSnapshot: () => retry.gradingSnapshot,
+  })
+  assert.deepEqual(retryOutcome.evidenceRefs, firstOutcome.evidenceRefs)
+  await fixture.handler.completeMicroAssessment({
+    ...submit,
+    context: retry.command.context,
+  }, retryOutcome)
+  const round = await fixture.handler.read({
+    view: 'learning_round', actor, context: context('micro-recovery-round-read'), roundRef: started.roundRef,
+  })
+  assert.equal(round.round?.phase, 'teachback')
 })
 
 test('a due spaced retest start snapshots the existing fixed three questions instead of selecting a new round pool', async () => {

@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+
+test('domestic frontend release is a fixed static-only target', () => {
+  const target = source('../../deploy/scripts/deploy-target.sh')
+  const release = source('../../deploy/scripts/deploy-domestic-frontend.sh')
+  const bootstrap = source('../../deploy/server-bootstrap/domestic-release.sh')
+  const workflow = source('../../.github/workflows/deploy-domestic-frontend.yml')
+
+  assert.match(target, /domestic-frontend\)/)
+  assert.match(target, /deploy-domestic-frontend\.sh/)
+  assert.match(bootstrap, /"\$TARGET" != domestic && "\$TARGET" != domestic-frontend/)
+  assert.match(bootstrap, /\^\[0-9a-f\]\{40\}\$/)
+  assert.match(bootstrap, /merge-base --is-ancestor "\$DEPLOY_SHA" origin\/main/)
+  assert.match(release, /PUBLIC_FRONTEND_DIR/)
+  assert.match(release, /frontend-dist/)
+  assert.match(release, /public-frontend-dist/)
+  assert.match(release, /npm ci/)
+  assert.match(release, /npm run build/)
+  assert.match(release, /dist\.next/)
+  assert.match(release, /trap rollback EXIT/)
+  assert.match(release, /trap 'exit 1' HUP INT QUIT TERM/)
+  assert.match(release, /had_frontend_dist/)
+  assert.match(release, /had_public_frontend_dist/)
+  assert.doesNotMatch(release, /backend\//)
+  assert.match(release, /deploy\/targets\/domestic-production\.env/)
+  assert.doesNotMatch(release, /backend\/\.env|frontend\/\.env/)
+  assert.doesNotMatch(release, /prisma/)
+  assert.doesNotMatch(release, /pm2/)
+  assert.doesNotMatch(release, /systemctl|docker|service\b/i)
+  assert.doesNotMatch(release, /pg_dump|pg_restore|postgres/i)
+  assert.doesNotMatch(release, /retry-all-errors/)
+  assert.match(workflow, /commit_sha/)
+  assert.match(workflow, /domestic-frontend/)
+  assert.match(workflow, /npm run test:ci/)
+  assert.match(workflow, /npm run build/)
+  assert.match(workflow, /非法 Git SHA/)
+  assert.doesNotMatch(workflow, /xiangyang-release domestic '\$DEPLOY_SHA'/)
+})

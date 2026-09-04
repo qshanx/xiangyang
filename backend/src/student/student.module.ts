@@ -21,12 +21,16 @@ import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentPaperAssessmentController } from './student-paper-assessment.controller'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
 import { StudentLearningRoundController } from './student-learning-round.controller'
+import { StudentLearningCoachActionController } from './student-learning-coach-action.controller'
 import { StudentTeacherTaskFollowUpController } from './student-teacher-task-follow-up.controller'
 import { StudentCollaborationReminderController } from './student-collaboration-reminder.controller'
 import { StudentSelfAccountController } from './student-self-account.controller'
 import { StudentAttentionCenterController } from './student-attention-center.controller'
 import { StudentLearningMaterialCatalogController, StudentLearningSourceAvailabilityController } from './student-learning-material-catalog.controller'
+import { StudentLearningAssessmentController } from './student-learning-assessment.controller'
+import { StudentLearningAssessmentQuestionBootstrapService } from './student-learning-assessment-question-bootstrap.service'
 import { IdentitySelfAccountNestModule } from '../identity-self-account/identity-self-account.nest-module'
+import { CoursesAdminModule } from '../courses-admin/courses-admin.module'
 import {
   createPrismaLegacyMasteryStore,
   PrismaStudentWrongQuestionLegacyMastery,
@@ -47,12 +51,14 @@ import {
     StudentPeriodicSummaryNotificationController,
     StudentPaperAssessmentController,
     StudentLearningRoundController,
+    StudentLearningCoachActionController,
     StudentTeacherTaskFollowUpController,
     StudentCollaborationReminderController,
     StudentSelfAccountController,
     StudentAttentionCenterController,
     StudentLearningMaterialCatalogController,
     StudentLearningSourceAvailabilityController,
+    StudentLearningAssessmentController,
   ],
   providers: [
     StudentService,
@@ -60,6 +66,7 @@ import {
     StudentWrongQuestionAiAnalysisService,
     SourceFileTicketService,
     StudentPaperUploadGuard,
+    StudentLearningAssessmentQuestionBootstrapService,
     {
       provide: STUDENT_WRONG_QUESTION_LEGACY_MASTERY,
       useFactory: (prisma: PrismaClient) => new PrismaStudentWrongQuestionLegacyMastery(
@@ -69,6 +76,6 @@ import {
     },
   ],
   exports: [StudentService],
-  imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule],
+  imports: [RagModule, AiModule, AuthModule, LearningCoreNestModule, IdentitySelfAccountNestModule, CoursesAdminModule],
 })
 export class StudentModule {}

@@ -10,12 +10,62 @@ const hash = (value: Buffer | string) => createHash('sha256').update(value).dige
 
 async function fixture() {
   const root = await fs.mkdtemp(join(tmpdir(), 'issue107-source-'))
+  const legacy = join(root, 'legacy')
   const staging = join(root, 'staging')
   const objects = join(root, 'objects')
-  await fs.mkdir(staging); await fs.mkdir(objects)
-  const storage = new LocalDocumentVersionSourceStorage({ stagingRoot: staging, sourceRoot: objects, maxBytes: 32 })
-  return { root, staging, objects, storage, dispose: () => fs.rm(root, { recursive: true, force: true }) }
+  await fs.mkdir(legacy); await fs.mkdir(staging); await fs.mkdir(objects)
+  const storage = new LocalDocumentVersionSourceStorage({ legacySourceRoot: legacy, stagingRoot: staging, sourceRoot: objects, maxBytes: 32 })
+  return { root, legacy, staging, objects, storage, dispose: () => fs.rm(root, { recursive: true, force: true }) }
 }
+
+test('backfill copies an audited legacy source into staging without deleting the original', async () => {
+  const f = await fixture()
+  try {
+    const bytes = Buffer.from('legacy textbook')
+    const digest = hash(bytes)
+    const source = join(f.legacy, 'grade-8.pdf')
+    await fs.writeFile(source, bytes)
+
+    const staged = await f.storage.copyLegacyToStaging({
+      legacyPath: 'grade-8.pdf', receiptScope: 'backfill-467', sha256: digest, sizeBytes: bytes.length,
+    })
+
+    assert.equal(staged.sha256, digest)
+    assert.equal(staged.sizeBytes, bytes.length)
+    assert.match(staged.storageObjectRef, /^staging\/backfill-467\/[0-9a-f-]+$/)
+    assert.deepEqual(await fs.readFile(source), bytes)
+    assert.deepEqual(await fs.readFile(join(f.staging, staged.storageObjectRef.slice('staging/'.length))), bytes)
+  } finally { await f.dispose() }
+})
+
+test('backfill source copy fails closed on path escape, symlink, or audited hash drift', async () => {
+  const f = await fixture()
+  try {
+    const bytes = Buffer.from('legacy textbook')
+    const source = join(f.legacy, 'grade-8.pdf')
+    await fs.writeFile(source, bytes)
+    await fs.writeFile(join(f.root, 'outside.pdf'), bytes)
+    await fs.symlink(source, join(f.legacy, 'linked.pdf'))
+    const input = { receiptScope: 'backfill-467', sha256: hash(bytes), sizeBytes: bytes.length }
+
+    await assert.rejects(f.storage.copyLegacyToStaging({ ...input, legacyPath: '../grade-8.pdf' }))
+    await assert.rejects(f.storage.copyLegacyToStaging({ ...input, legacyPath: join(f.root, 'outside.pdf') }))
+    await assert.rejects(f.storage.copyLegacyToStaging({ ...input, legacyPath: 'linked.pdf' }))
+    await assert.rejects(f.storage.copyLegacyToStaging({ ...input, legacyPath: 'grade-8.pdf', sha256: '0'.repeat(64) }))
+  } finally { await f.dispose() }
+})
+
+test('backfill accepts an audited absolute legacy path only when it remains inside the trusted root', async () => {
+  const f = await fixture()
+  try {
+    const bytes = Buffer.from('legacy textbook')
+    const source = join(f.legacy, 'grade-8.pdf')
+    await fs.writeFile(source, bytes)
+    const staged = await f.storage.copyLegacyToStaging({ legacyPath: source, receiptScope: 'backfill-467', sha256: hash(bytes), sizeBytes: bytes.length })
+    assert.deepEqual(await fs.readFile(source), bytes)
+    assert.deepEqual(await fs.readFile(join(f.staging, staged.storageObjectRef.slice('staging/'.length))), bytes)
+  } finally { await f.dispose() }
+})
 
 test('local source storage only stages a trusted regular staging file into its content-addressed immutable ref', async () => {
   const f = await fixture()

@@ -192,7 +192,7 @@ test('canonical course routes keep stable refs and require the server active stu
       }
       if (query.view === 'course') return { view: 'course', course: { courseRef: 'course:3', name: '数学', subject: '数学', grade: '初一', totalLessons: 1, completedLessons: 0, progress: 0, units: [], projectRef: 'must-not-leak' } as any }
       if (query.view === 'continuation') return { view: 'continuation', continuation }
-      return { view: 'lesson', lesson: { lessonRef: 'lesson:21', courseRef: 'course:3', title: '有理数', content: '内容', durationMinutes: 15, courseName: '数学', chapterTitle: '第一章', completed: false, progress: { totalLessons: 1, completedLessons: 0, percent: 0 } } }
+      return { view: 'lesson', lesson: { lessonRef: 'lesson:21', courseRef: 'course:3', title: '有理数', content: '内容', durationMinutes: 15, lessonSourceVersion: 's'.repeat(64), progressVersion: 'p'.repeat(64), courseName: '数学', chapterTitle: '第一章', completed: false, progress: { totalLessons: 1, completedLessons: 0, percent: 0 } } }
     },
   } as unknown as LearnerCourseJourney)
   const request = { user: { id: 8, activeRole: 'student' } }
@@ -217,7 +217,7 @@ test('canonical course routes keep stable refs and require the server active stu
     nextCursor: null,
   })
   assert.deepEqual(await controller.getCanonicalCourseDetail('course:3', request), { schemaVersion: 1, course: { courseRef: 'course:3', name: '数学', subject: '数学', grade: '初一', totalLessons: 1, completedLessons: 0, progress: 0, units: [] } })
-  assert.deepEqual(await controller.getCanonicalLessonDetail('lesson:21', request), { schemaVersion: 1, lesson: { lessonRef: 'lesson:21', courseRef: 'course:3', title: '有理数', content: '内容', durationMinutes: 15, courseName: '数学', chapterTitle: '第一章', completed: false, progress: { totalLessons: 1, completedLessons: 0, percent: 0 } } })
+  assert.deepEqual(await controller.getCanonicalLessonDetail('lesson:21', request), { schemaVersion: 1, lesson: { lessonRef: 'lesson:21', courseRef: 'course:3', title: '有理数', content: '内容', durationMinutes: 15, lessonSourceVersion: 's'.repeat(64), progressVersion: 'p'.repeat(64), courseName: '数学', chapterTitle: '第一章', completed: false, progress: { totalLessons: 1, completedLessons: 0, percent: 0 } } })
   await assert.rejects(() => controller.getCanonicalLessonDetail('21', request), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.getCanonicalCourseDetail('course:03', request), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)
   await assert.rejects(() => controller.getCanonicalLessonDetail('lesson:9007199254740992', request), (error: unknown) => error instanceof HttpException && error.getStatus() === 400)

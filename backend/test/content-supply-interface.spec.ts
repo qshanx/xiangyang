@@ -345,16 +345,10 @@ test('the Prisma Adapter returns stable unavailable results before retrieval', a
 test('non-student actors cannot inherit student content access through a numeric ID collision', async () => {
   let retrievalCalls = 0
   let directPermissions: Array<{ knowledgeBaseId: number }> = []
-  let projectMemberships: Array<{ projectId: number }> = []
-  let classMemberships: Array<{ classId: number }> = [{ classId: 12 }]
   const access = new PrismaContentAccessAdapter({
     userRole: { findMany: async () => [] },
     knowledgeBase: { findMany: async () => [{ id: 46 }] },
     knowledgeBasePermission: { findMany: async () => directPermissions },
-    projectStudent: { findMany: async () => projectMemberships },
-    classStudent: { findMany: async () => classMemberships },
-    projectClass: { findMany: async () => [{ projectId: 55 }] },
-    projectKnowledgeBase: { findMany: async () => [{ knowledgeBaseId: 46 }] },
   })
   const supply = new PrismaContentSupplyAdapter({
     store: {
@@ -409,15 +403,20 @@ test('non-student actors cannot inherit student content access through a numeric
     query: '这一节讲了什么？',
   })).status, 'ready')
   assert.equal(retrievalCalls, 3)
+})
 
-  classMemberships = []
-  projectMemberships = [{ projectId: 55 }]
-  assert.equal((await supply.resolve({
-    requesterRef: 'student:8',
-    contentRef: 'knowledge-base:46',
-    query: '这一节讲了什么？',
-  })).status, 'ready')
-  assert.equal(retrievalCalls, 4)
+test('a student can read an active textbook without an assigned course', async () => {
+  const access = new PrismaContentAccessAdapter({
+    userRole: { findMany: async () => [] },
+    knowledgeBase: { findMany: async () => [{ id: 46 }] },
+    knowledgeBasePermission: { findMany: async () => [] },
+  })
+
+  assert.equal(await access.canAccess({
+    actorRef: 'student:8',
+    action: 'content.read',
+    targetRef: 'knowledge-base:46',
+  }), true)
 })
 
 test('admin content access requires an admin actor, a persisted admin role and active content', async () => {
@@ -439,10 +438,6 @@ test('admin content access requires an admin actor, a persisted admin role and a
         ? [{ knowledgeBaseId: 46 }]
         : [],
     },
-    projectStudent: { findMany: async () => [] },
-    classStudent: { findMany: async () => [] },
-    projectClass: { findMany: async () => [] },
-    projectKnowledgeBase: { findMany: async () => [] },
   })
   const request = (actorRef: string) => access.canAccess({
     actorRef,

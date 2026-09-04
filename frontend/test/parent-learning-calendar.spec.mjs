@@ -89,10 +89,13 @@ test('calendar resource rejects non-parent and 401/403, appends pages, then fail
 
 function tick() { return new Promise(resolve => setImmediate(resolve)) }
 
-test('Dashboard only keeps the authorized future calendar preview', () => {
+test('Dashboard combines the authorized future preview with current-day progress only', () => {
   const source = readFileSync(new URL('../src/views/parent/Dashboard.vue', import.meta.url), 'utf8')
   assert.match(source, /getParentLearningCalendarFuture/)
-  assert.doesNotMatch(source, /getParentLearningCalendar\b(?!Future)/)
+  assert.match(source, /createParentTaskCalendarResource/)
+  assert.match(source, /getParentLearningCalendar\(learnerId, month, signal\)/)
+  assert.match(source, /taskCalendar\.loadMonth\(\{ \.\.\.context\(\), month: shanghaiLocalDate\(\)\.slice\(0, 7\) \}\)/)
+  assert.match(source, /todayTaskProgress/)
   assert.doesNotMatch(source, /getChildLearningOverview/)
   assert.doesNotMatch(source, /sendTaskReminder|latestScore|v-html/)
   assert.match(source, /activeRole !== 'parent'[\s\S]*childResource\.clear\(\)/)

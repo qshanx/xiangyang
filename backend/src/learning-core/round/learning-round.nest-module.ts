@@ -9,6 +9,8 @@ import { LearnerCourseJourneyNestModule } from '../journey/learner-course-journe
 import { InterventionNestModule } from '../intervention/intervention.nest-module'
 import { WrongQuestionBookNestModule } from '../correction/wrong-question-book.nest-module'
 import { WRONG_QUESTION_BOOK, type WrongQuestionBook } from '../correction/public/v1'
+import { LearningCalendarPolicyNestModule } from '../plan/learning-calendar-policy.nest-module'
+import { LEARNING_CALENDAR_POLICY, type LearningCalendarPolicy } from '../plan/public/v1'
 import { INTERVENTION_LEARNING_ROUND_TASK_SOURCE, type InterventionLearningRoundTaskSource } from '../intervention/implementation/task-learning-round-source'
 import { LEARNER_COURSE_GOAL_SOURCE, type LearnerCourseGoalSource } from '../journey/implementation/learner-course-goal-source'
 import { PrismaLearningRoundStore } from './adapters/prisma-learning-round-store'
@@ -16,7 +18,7 @@ import { LearningRoundHandler } from './implementation/learning-round-handler'
 import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant } from './implementation/learning-round-stream-participant'
 
 @Module({
-  imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule, InterventionNestModule, WrongQuestionBookNestModule],
+  imports: [LearnerCourseJourneyNestModule, ContentSupplyNestModule, CoursesAdminLearningRoundOwnerNestModule, InterventionNestModule, WrongQuestionBookNestModule, LearningCalendarPolicyNestModule],
   providers: [
     { provide: LEARNING_ROUND_STREAM_PARTICIPANT, useFactory: () => new PrismaLearningRoundStreamParticipant() },
     {
@@ -34,6 +36,7 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
         catalog: TeachingLearningRoundGoalCatalog,
         questions: LearningRoundQuestionSelectionOwner,
         wrongQuestionBook: WrongQuestionBook,
+        calendar: LearningCalendarPolicy,
       ) => new LearningRoundHandler({
         store,
         taskSource,
@@ -42,6 +45,7 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
         catalog,
         questions,
         wrongQuestionBook,
+        calendar,
         isEnabled: () => process.env.AI_LEARNING_ROUND_ENABLED === 'true',
       }),
       inject: [
@@ -52,6 +56,7 @@ import { LEARNING_ROUND_STREAM_PARTICIPANT, PrismaLearningRoundStreamParticipant
         TEACHING_LEARNING_ROUND_GOAL_CATALOG,
         LEARNING_ROUND_QUESTION_SELECTION_OWNER,
         WRONG_QUESTION_BOOK,
+        LEARNING_CALENDAR_POLICY,
       ],
     },
   ],

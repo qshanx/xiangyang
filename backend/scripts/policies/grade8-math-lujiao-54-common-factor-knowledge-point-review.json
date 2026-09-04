@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "reviewStatus": "approved",
+  "approvalRef": "approval:user-approved-grade8-common-factor-20260831",
+  "entries": [
+    {
+      "sectionVersionRef": "document-section-version:document-outline-version:document-version:467:1:1:2",
+      "name": "提公因式法",
+      "description": "当多项式的各项含有公因式时，把这个公因式提到括号外，将多项式写成公因式与另一个多项式的乘积。",
+      "difficulty": 1,
+      "sortOrder": 0
+    }
+  ]
+}

@@ -77,11 +77,18 @@ export type LearningRoundVariantPracticeQuestion = {
 export type LearningRoundPreview = {
   target: LearningRoundTarget
   goalVersion: string
+  entryAssessment: LearningRoundEntryAssessment
   recommendedKnowledgePointRef?: string
   knowledgePointCandidates: Array<{ knowledgePointRef: string; title: string }>
   primaryAction: { code: 'start_learning' }
   recoveryAction: LearningRoundRecoveryAction
 }
+
+/** The server alone decides whether a prior lesson can be reviewed before this round. */
+export type LearningRoundEntryAssessment =
+  | { kind: 'first_learning' }
+  | { kind: 'previous_learning_review_unavailable' }
+  | { kind: 'previous_learning_review_available'; previousLessonRef: string; previousKnowledgePointRef: string; prompt: '是否要进行昨日内容小测？' }
 
 export type LearningRoundConfirmSwitch = {
   activeRoundRef: string
@@ -371,6 +378,7 @@ function decodePreview(value: unknown): LearningRoundPreview {
   const payload = asRecord(unwrap(value))
   if (!payload || payload.view !== 'learning_round_preview') throw new Error('learning_round_invalid_response')
   const target = decodeTarget(payload.target)
+  const entryAssessment = decodeEntryAssessment(payload.entryAssessment)
   const primaryAction = asRecord(payload.primaryAction)
   const recoveryAction = asRecord(payload.recoveryAction)
   if (!isHash(payload.goalVersion)
@@ -395,11 +403,36 @@ function decodePreview(value: unknown): LearningRoundPreview {
   return {
     target,
     goalVersion: payload.goalVersion,
+    entryAssessment,
     ...(isKnowledgeTarget ? { recommendedKnowledgePointRef: payload.recommendedKnowledgePointRef as string } : {}),
     knowledgePointCandidates: candidates,
     primaryAction: { code: 'start_learning' },
     recoveryAction: decodedRecovery,
   }
+}
+
+function decodeEntryAssessment(value: unknown): LearningRoundEntryAssessment {
+  const assessment = asRecord(value)
+  if (assessment && exactKeys(assessment, ['kind']) && assessment.kind === 'first_learning') {
+    return { kind: 'first_learning' }
+  }
+  if (assessment && exactKeys(assessment, ['kind']) && assessment.kind === 'previous_learning_review_unavailable') {
+    return { kind: 'previous_learning_review_unavailable' }
+  }
+  if (assessment
+    && exactKeys(assessment, ['kind', 'previousLessonRef', 'previousKnowledgePointRef', 'prompt'])
+    && assessment.kind === 'previous_learning_review_available'
+    && isRef(assessment.previousLessonRef, 'lesson')
+    && isRef(assessment.previousKnowledgePointRef, 'knowledge-point')
+    && assessment.prompt === '是否要进行昨日内容小测？') {
+    return {
+      kind: 'previous_learning_review_available',
+      previousLessonRef: assessment.previousLessonRef,
+      previousKnowledgePointRef: assessment.previousKnowledgePointRef,
+      prompt: '是否要进行昨日内容小测？',
+    }
+  }
+  throw new Error('learning_round_invalid_response')
 }
 
 function decodeSwitchConfirmation(value: unknown): LearningRoundSwitchConfirmation | null {
@@ -485,8 +518,8 @@ function decodeMicroAssessment(value: unknown): LearningRoundMicroAssessment {
   const questions = assessment.questions.map((value, index) => {
     const question = asRecord(value)
     if (!question || !exactKeys(question, ['ordinal', 'type', 'stem', 'options'])
-      || question.ordinal !== index + 1 || !isText(question.type) || !isText(question.stem)
-      || !Array.isArray(question.options) || question.options.length === 0) throw new Error('learning_round_invalid_response')
+      || question.ordinal !== index + 1 || !isSupportedRoundQuestionType(question.type) || !isText(question.stem)
+      || !Array.isArray(question.options) || (question.type !== 'fill_blank' && question.options.length === 0)) throw new Error('learning_round_invalid_response')
     const options = question.options.map(value => {
       const option = asRecord(value)
       if (!option || !exactKeys(option, ['label', 'content']) || !isText(option.label) || !isText(option.content)) {
@@ -504,19 +537,19 @@ function decodeCorrection(value: unknown): LearningRoundCorrectionQuestion {
   const question = asRecord(value)
   if (!question || !exactKeys(question, ['ordinal', 'type', 'stem', 'options'])
     || typeof question.ordinal !== 'number' || !Number.isSafeInteger(question.ordinal) || question.ordinal < 1
-    || !isText(question.type) || !isText(question.stem)) throw new Error('learning_round_invalid_response')
+    || !isSupportedRoundQuestionType(question.type) || !isText(question.stem)) throw new Error('learning_round_invalid_response')
   return {
     ordinal: question.ordinal,
     type: question.type,
     stem: question.stem,
-    options: decodeQuestionOptions(question.options),
+    options: decodeQuestionOptions(question.options, question.type),
   }
 }
 
 function decodeVariantPractice(value: unknown): LearningRoundVariantPracticeQuestion {
   const question = asRecord(value)
   if (!question || !exactKeys(question, ['type', 'title', 'difficulty', 'options'])
-    || !isText(question.type) || !isText(question.title)
+    || !isSupportedRoundQuestionType(question.type) || !isText(question.title)
     || typeof question.difficulty !== 'number' || !Number.isSafeInteger(question.difficulty) || question.difficulty < 1) {
     throw new Error('learning_round_invalid_response')
   }
@@ -524,12 +557,12 @@ function decodeVariantPractice(value: unknown): LearningRoundVariantPracticeQues
     type: question.type,
     title: question.title,
     difficulty: question.difficulty,
-    options: decodeQuestionOptions(question.options),
+    options: decodeQuestionOptions(question.options, question.type),
   }
 }
 
-function decodeQuestionOptions(value: unknown): ReadonlyArray<{ label: string; content: string }> {
-  if (!Array.isArray(value) || value.length === 0) throw new Error('learning_round_invalid_response')
+function decodeQuestionOptions(value: unknown, type: string): ReadonlyArray<{ label: string; content: string }> {
+  if (!Array.isArray(value) || (type !== 'fill_blank' && value.length === 0)) throw new Error('learning_round_invalid_response')
   const options = value.map(value => {
     const option = asRecord(value)
     if (!option || !exactKeys(option, ['label', 'content']) || !isText(option.label) || !isText(option.content)) {
@@ -539,6 +572,10 @@ function decodeQuestionOptions(value: unknown): ReadonlyArray<{ label: string; c
   })
   if (new Set(options.map(option => option.label)).size !== options.length) throw new Error('learning_round_invalid_response')
   return options
+}
+
+function isSupportedRoundQuestionType(value: unknown): value is 'choice' | 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' {
+  return value === 'choice' || value === 'single_choice' || value === 'multiple_choice' || value === 'true_false' || value === 'fill_blank'
 }
 
 function requireCommandResult(value: unknown): void {

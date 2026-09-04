@@ -1,5 +1,6 @@
 import { readonly, ref, type DeepReadonly, type Ref } from 'vue'
 import { captureSessionEpoch, isSessionEpochCurrent } from './auth-session.ts'
+import { decodeLearningCoachTodayAction, type LearningCoachTodayAction } from './learning-coach-action.ts'
 
 /**
  * 今日学习（LearningPlan）前端契约。
@@ -55,6 +56,8 @@ export type LearnerTodayPlan = {
   changeReason: LearningPlanChangeReason
   mainItem: TodayPlanItem | null
   optionalItems: TodayPlanItem[]
+  /** 反思卡生成的行动是独立事实，不混入 LearningPlan item。 */
+  coachAction: LearningCoachTodayAction | null
 }
 
 export type FamilyAgreementStatus = 'proposed' | 'confirmed' | 'rejected' | 'invalidated'
@@ -338,11 +341,13 @@ function decodeLearnerTodayPlan(value: unknown): LearnerTodayPlan {
     || !isPositiveInt(value.version)
     || !isChangeReason(value.changeReason)
     || !Array.isArray(value.optionalItems)
+    || !('coachAction' in value)
   ) {
     throw new Error('learning_plan_invalid_response')
   }
   const mainItem = value.mainItem === null ? null : decodeTodayPlanItem(value.mainItem)
   const optionalItems = value.optionalItems.map(decodeTodayPlanItem)
+  const coachAction = value.coachAction === null ? null : decodeLearningCoachTodayAction(value.coachAction)
   if ((mainItem !== null && mainItem.role !== 'main')
     || optionalItems.some(item => item.role !== 'optional')) {
     throw new Error('learning_plan_invalid_response')
@@ -355,6 +360,7 @@ function decodeLearnerTodayPlan(value: unknown): LearnerTodayPlan {
     changeReason: value.changeReason,
     mainItem,
     optionalItems,
+    coachAction,
   }
 }
 

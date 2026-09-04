@@ -25,6 +25,8 @@ import { JourneyPlanCandidateSource } from './adapters/journey-plan-candidate'
 import { LearningPlanHandler } from './implementation/learning-plan-handler'
 import { LEARNING_PLAN } from './public/v1'
 import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nest-module'
+import { LearningCoachActionNestModule } from '../coach-action/learning-coach-action.nest-module'
+import { LEARNING_COACH_ACTION, type LearningCoachAction } from '../coach-action/public/v1'
 
 @Module({
   imports: [
@@ -34,6 +36,7 @@ import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nes
     InterventionNestModule,
     LearningCalendarPolicyNestModule,
     LearnerCourseJourneyNestModule,
+    LearningCoachActionNestModule,
   ],
   providers: [
     {
@@ -45,6 +48,7 @@ import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nes
         insight: LearnerInsightReader,
         journey: LearnerCourseJourney,
         moduleRef: ModuleRef,
+        coachAction: LearningCoachAction,
       ) => new LearningPlanHandler(
         createPrismaLearningPlanStore(prisma),
         [
@@ -67,6 +71,7 @@ import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nes
             return undefined
           }
         },
+        coachAction,
       ),
       inject: [
         'PRISMA',
@@ -75,6 +80,7 @@ import { LearningCalendarPolicyNestModule } from './learning-calendar-policy.nes
         LEARNER_INSIGHT_READER,
         LEARNER_COURSE_JOURNEY,
         ModuleRef,
+        LEARNING_COACH_ACTION,
       ],
     },
     {

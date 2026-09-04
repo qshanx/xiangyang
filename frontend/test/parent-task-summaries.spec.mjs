@@ -37,11 +37,12 @@ test('会话 epoch 变化与新刷新会 abort、清空并丢弃旧响应', asyn
   assert.equal(resource.state.value.status, 'failed')
 })
 
-test('通知中心只接入安全摘要入口，不再读取兼容 reminder outbox', () => {
+test('通知中心只接入授权孩子与安全通知摘要，不再读取兼容 reminder outbox', () => {
   const source = readFileSync(new URL('../src/views/parent/Notifications.vue', import.meta.url), 'utf8')
-  assert.match(source, /getParentTaskSummaries/)
+  assert.match(source, /getParentNotifications/)
   assert.match(source, /getParentTaskSummaryChildren/)
-  assert.match(source, /createParentTaskSummaryResource/)
+  assert.match(source, /createParentNotificationResource/)
+  assert.match(source, /createParentTaskSummaryChildrenResource/)
   assert.doesNotMatch(source, /getParentChildren|getParentReminders|taskTitle|item\.message|item\.reply|supportRef/)
 })
 

@@ -24,4 +24,12 @@ _Avoid_: 网关、老师
 
 **follow-up cycle**：LearningUnit 拥有的每 target × knowledge point × attempt 验证链，包含初测、teachback、复测及其窗口。Intervention 只消费白名单 lifecycle event 形成读投影，不拥有题目、评分或答案。
 
+## AI 教练评测会话 V1
+
+**学习轮次（LearningRound）**：一次正式知识点学习过程的状态拥有者，负责目标、阶段、暂停/恢复和版本。它不是前测或课后测的题目与成绩容器。
+
+**评测会话（LearningAssessment）**：一次课前或课后评测的状态拥有者，保存不可变题目快照、学生作答、逐题批改、错因、补救、幂等和恢复。`pre_class` 可关联被诊断的最近已完成内容；`post_class` 必须关联完成它的 `LearningRound`。对话和测试中心都只读取、提交到同一评测会话。
+
+**学习证据（LearningEvidence）**：评测完成后由学习核心追加的事实流，用于洞察和后续行动；它不承载评测进行中的题目、作答或页面状态。
+
 **共享反馈与私有备注**：共享反馈可在授权范围内投影；私有备注只属于教师任务 owner，绝不进入 Evidence、Insight、角色事件或学生/家长 payload。`feedbackRef` 是不可变公开引用；更正必须产生新引用。

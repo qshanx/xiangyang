@@ -630,7 +630,9 @@ test('学生成长档案只通过共享画像 Module 表达掌握阶段', () => 
 
   assert.match(source, /<LearningInsightCard :state="insightState" \/>/)
   assert.match(source, /createLearningInsightPageResource\(\(\) => learningInsightHttpAdapter\.read\(\{ role: 'student' \}\)\)/)
-  assert.match(source, /loadReportWithInsight\(async \(\) =>/)
+  assert.match(source, /const insightState = learningInsight\.state/)
+  assert.match(source, /learningInsight\.refresh\(\)/)
+  assert.doesNotMatch(source, /loadReportWithInsight/)
   assert.doesNotMatch(source, /\babilityChanges\b/)
   assert.equal(source.match(/learningInsightHttpAdapter\.read/g)?.length, 1)
 })
@@ -650,51 +652,45 @@ test('教师学情页通过工作清单 Module 呈现班级优先级，而不在
   assert.doesNotMatch(source, /knowledgePoints\.filter/)
 })
 
-test('教师工作台把当前授权班级作为只读名册与学情入口', () => {
+test('教师工作台只从授权班级投影生成名册与学情入口', () => {
   const source = readFileSync(
     new URL('../src/views/teacher/Dashboard.vue', import.meta.url),
     'utf8',
   )
 
-  assert.match(source, /class="card current-class-card"/)
-  assert.match(source, /currentClassLearnerCount/)
-  assert.match(source, /assignment\.classRef === `class:\$\{current\.id\}`/)
-  assert.match(source, /查看班级学情/)
-  assert.match(source, /`\/teacher\/analytics\?classId=\$\{c\.id\}`/)
+  assert.match(source, /class="card class-summary"/)
+  assert.match(source, /selectedClass\.learnerCount/)
+  assert.match(source, /createAuthorizedTeachingClassListResource/)
+  assert.match(source, /learningInsightHttpAdapter\.listAuthorizedClasses/)
+  assert.match(source, /<strong>学生名册<\/strong>/)
+  assert.match(source, /goTo\(`\/teacher\/analytics\?classId=\$\{selectedClass\.id\}`\)/)
 })
 
-test('教师工作台只展示班级教学复盘的安全聚合计数和已结束周期', () => {
+test('教师工作台只提供授权班级的教学复盘入口，不在首页读取复盘明细', () => {
   const source = readFileSync(
     new URL('../src/views/teacher/Dashboard.vue', import.meta.url),
     'utf8',
   )
 
-  assert.match(source, /class="card teaching-review-card"/)
-  assert.match(source, /completedSevenDayPeriod/)
-  assert.match(source, /\/teacher\/classes\/\$\{current\.id\}\/teaching-review/)
-  assert.match(source, /const response = await request\.post\(`\/teacher\/classes\/\$\{current\.id\}\/teaching-review`, reviewPeriod\.value\)/)
-  assert.match(source, /isRecord\(response\) \? response\.data : undefined/)
-  assert.match(source, /coveredLearnerCount/)
-  assert.match(source, /insufficientDataCount/)
-  assert.match(source, /activityCount/)
-  assert.doesNotMatch(source, /teachingReviewState\.result\.(?:displayName|learnerRef|learner|student)/)
+  assert.match(source, /<strong>教学复盘<\/strong>/)
+  assert.match(source, /goTo\(`\/teacher\/reviews\?classId=\$\{selectedClass\.id\}`\)/)
+  assert.doesNotMatch(source, /request\.(?:get|post)/)
+  assert.doesNotMatch(source, /completedSevenDayPeriod|coveredLearnerCount|insufficientDataCount|activityCount/)
 })
 
-test('教师工作台用已授权班级工作清单提供只读备课概览', () => {
+test('教师工作台只提供授权班级任务入口，不在首页拼装工作清单', () => {
   const source = readFileSync(
     new URL('../src/views/teacher/Dashboard.vue', import.meta.url),
     'utf8',
   )
 
-  assert.match(source, /当前班级备课工作区/)
-  assert.match(source, /v-if="worklistLoaded" class="preparation-summary"/)
-  assert.match(source, /attentionCounts\.reinforcement/)
-  assert.match(source, /attentionCounts\.teachback/)
-  assert.match(source, /stageTotals\.stableMastery/)
-  assert.match(source, /查看班级学情与备课概览/)
+  assert.match(source, /<strong>班级任务<\/strong>/)
+  assert.match(source, /goTo\(`\/teacher\/tasks\?classId=\$\{selectedClass\.id\}`\)/)
+  assert.match(source, /goTo\(`\/teacher\/analytics\?classId=\$\{selectedClass\.id\}`\)/)
   assert.doesNotMatch(source, /\/courses-admin/)
   assert.doesNotMatch(source, /assignable-learning-scopes/)
   assert.doesNotMatch(source, /learning-tasks\/worklist/)
+  assert.doesNotMatch(source, /attentionCounts|stageTotals/)
 })
 
 test('家长学习报告只通过授权孩子清单和共享画像 Module 展示学习状态', () => {

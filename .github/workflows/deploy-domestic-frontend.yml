@@ -1,0 +1,110 @@
+name: 国内前端静态发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "要发布的 main 提交 SHA（40 位小写十六进制）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xiangyang-domestic-frontend-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: 校验指定版本并构建前端
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit_sha }}
+          fetch-depth: 0
+
+      - id: version
+        name: 验证 main SHA
+        env:
+          DEPLOY_SHA: ${{ inputs.commit_sha }}
+        run: |
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --force origin main
+          test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+          git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
+          echo "sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: 锁定依赖并验证前端
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run test:ci
+          npm run build
+
+  preflight:
+    name: 前端受限发布通道预检
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - name: 验证生产参数和受限入口
+        env:
+          SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
+          BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+        run: |
+          for name in SSH_KEY KNOWN_HOSTS HOST PORT USER BASE_URL; do
+            test -n "${!name}" || { echo "缺少生产参数: $name" >&2; exit 1; }
+          done
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$PORT" =~ ^[0-9]+$ ]]
+          [[ "$USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$BASE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
+          set +e
+          release_output="$(ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/domestic_deploy \
+            -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release domestic-frontend invalid" 2>&1)"
+          release_status=$?
+          ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/domestic_deploy \
+            -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release forbidden-target invalid" >/dev/null 2>&1
+          sudo_status=$?
+          set -e
+          test "$release_status" -eq 2
+          grep -F "非法 Git SHA" <<< "$release_output" >/dev/null
+          test "$sudo_status" -eq 1
+
+  deploy:
+    name: 构建、备份并替换前端静态资源
+    needs: [verify, preflight]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: 按 Git SHA 发布前端
+        env:
+          SSH_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
+          HOST: ${{ vars.DOMESTIC_SSH_HOST }}
+          PORT: ${{ vars.DOMESTIC_SSH_PORT }}
+          USER: ${{ vars.DOMESTIC_SSH_USER }}
+          DEPLOY_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/domestic_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
+          ssh -i ~/.ssh/domestic_deploy -p "$PORT" "$USER@$HOST" \
+            "sudo -n /usr/local/sbin/xiangyang-release domestic-frontend '$DEPLOY_SHA'"

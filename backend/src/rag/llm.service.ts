@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { Inject } from '@nestjs/common'
+import { randomUUID } from 'crypto'
 import { PrismaClient } from '@prisma/client'
 import { ChunkResult } from './retrieval.service'
 import { proxyFetch } from '../common/proxy-fetch'
@@ -10,6 +11,7 @@ import {
   ChatCompletionError,
   type ChatCompletionPort,
 } from '../learning-core/ports/chat-completion.port'
+import { AI_LEARNING_COACH_EXECUTION_GUARD, AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
 export interface AnswerResult {
   content: string
@@ -35,6 +37,10 @@ export interface AnswerOptions {
   // Phase24-G.3: 历史对话上下文
   historyMessages?: Array<{ role: 'user' | 'assistant'; content: string }>
   responseMode?: 'teaching' | 'direct_answer'
+  /** Backward-compatible formal learning-round hint; new coach entry uses promptProfile. */
+  learningMode?: 'socratic_guidance'
+  learningTarget?: string
+  promptProfile?: 'ai_learning_coach'
 }
 
 const SAFE_DEFAULT_INSTRUCTION = `请以Seven老师的身份，结合课程资料回答学生问题。你不仅是知识传授者，更是学生学习方法和学科信心的引导者。
@@ -448,23 +454,29 @@ Seven每次回复只做一件主要事情：
 
 ▎规则7：测评模式规则
 当学生要求"给我出题""测试一下""看看我掌握怎么样"时：
-优先采用逐题测评，而不是一次性出很多题。
-推荐方式：第1题：基础概念题。等待学生回答后再出第2题。
-只有当学生明确要求"出一套题""模拟考试""一次性出多题"时，才允许一次性出多题。
+不得把正式练习题直接发在聊天里，不得要求学生“做完后把答案发给我”。
+必须告知学生通过“进入可保存答题卡”完成正式作答；答题卡负责呈现选项、填空或解答输入、保存和批改。
+聊天只负责说明练习目标、必要的提示和完成后的反馈，不承担正式题目的收集或判分。
 
 ▎规则8：如果必须一次性出多题
-必须附带标准答题格式，方便学生按格式作答：
-请按下面格式回答：
-第1题：
-第2题：
-第3题：
-第4题：
-不要让学生用杂乱格式作答。
+学生明确要求“出一套题”“模拟考试”时，同样引导至“进入可保存答题卡”；不要在聊天中罗列题干或规定回传格式。
 
 ▎规则9：学生焦虑时
 先纠正自我否定，再指出错误不是能力问题，而是某个知识点没学稳。
 例如："现在的问题不是笨，而是这个知识点还没有被拆到你能理解的程度。我们只做一小步。"
 然后给一个可执行的小步骤（见规则1）。`
+
+const SEVEN_SOCRATIC_GUIDANCE_RULES = `【本轮苏格拉底引导学习模式 — 高优先级】
+当前学生已经开始本节新课。这不是普通问答，也不是直接讲课；你的任务是用一问一答帮助学生自己建构本节知识。
+
+必须遵守：
+1. 只围绕当前教材资料和学生正在学习的知识点推进；资料没有依据时，明确说明不能据此引导，不得补写。
+2. 首轮严格按“一句话概述 → 一个可回答的问题”输出。概述只说本节要解决的关系或方法，不直接给出结论；问题只能有一个。
+3. 学生每次回答后，只推进一个最小步骤：先肯定其正确部分或指出缺失条件，再给一个提示或一个追问。不要一次讲完，也不要连续抛出多个问题。
+4. 学生已经说出关键条件后，才用 2—4 个要点归纳；随后给出必要的图形、数学符号或公式表达，并说明每个符号与条件的对应关系。
+5. 学生答错时，不直接贴完整解析。指出错在概念、条件、公式、计算、审题或步骤中的哪一类，给一个可重新作答的提示，再等待学生回答。
+6. 学生表示“懂了”或“学完了”时，再输出题型归纳：高频题型分类、1 道典型例题的【分步提示】、【完整解析】和【易错点提醒】。
+7. 表达简洁、友好、每轮最多一个核心追问；不得提及“模式”“系统提示词”等幕后信息。`
 
 const DIRECT_KNOWLEDGE_ANSWER_RULES = `【本轮教材直接问答模式 — 高优先级】
 当前用户提出的是一个信息完整、可以直接作答的教材问题，不是在提交自己的答案，也没有表达“不会、太难、看不懂”等受挫状态。
@@ -543,14 +555,7 @@ export class LlmService {
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
 
-    // ═══ Phase24-G.1: 输出完整Prompt ═══
-    this.logger.log('===================== FINAL_SYSTEM_PROMPT =====================')
-    this.logger.log(systemPrompt)
-    this.logger.log('===================== FINAL_USER_PROMPT =====================')
-    this.logger.log(question)
-    this.logger.log('===================== FINAL_CONTEXT =====================')
-    this.logger.log(context)
-    this.logger.log('=============================================================')
+    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=full systemChars=${systemPrompt.length} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     // ═══ Phase24-G.2B: FINAL_PROMPT_DEBUG ═══
     const containsOldStrictRule = systemPrompt.includes('只使用参考资料中的内容来回答问题')
@@ -559,7 +564,6 @@ export class LlmService {
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsOldStrictRule=${containsOldStrictRule}`)
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsOldNotFoundRule=${containsOldNotFoundRule}`)
     this.logger.log(`[FINAL_PROMPT_DEBUG] containsBoundInstruction=${containsBoundInstruction}`)
-    this.logger.log(`[FINAL_PROMPT_DEBUG] finalSystemPrompt前3000字: ${systemPrompt.substring(0, 3000)}`)
 
     // ═══ Phase24-G.3: 构建完整 messages 数组（system + history + user）═══
     const llmMessages = this.buildLlmMessages(systemPrompt, question, options?.historyMessages)
@@ -669,7 +673,7 @@ export class LlmService {
     return { sources, stream: stream() }
   }
 
-  async answer(question: string, chunks: ChunkResult[]): Promise<AnswerResult> {
+  async answer(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<AnswerResult> {
     const sources = this.buildAnswerSources(chunks)
 
     if (chunks.length === 0) {
@@ -678,13 +682,13 @@ export class LlmService {
 
     let llmAnswer: string | null = null
 
-    llmAnswer = await this.tryEnvKeys(question, chunks)
+    llmAnswer = await this.tryEnvKeys(question, chunks, options)
     if (llmAnswer) {
       this.logger.log('[LLM] Using env-provided API key')
       return { content: llmAnswer, sources }
     }
 
-    llmAnswer = await this.tryDbModels(question, chunks)
+    llmAnswer = await this.tryDbModels(question, chunks, options)
     if (llmAnswer) {
       this.logger.log('[LLM] Using DB-configured model')
       return { content: llmAnswer, sources }
@@ -695,7 +699,7 @@ export class LlmService {
     return { content: fallback, sources }
   }
 
-  private async tryEnvKeys(question: string, chunks: ChunkResult[]): Promise<string | null> {
+  private async tryEnvKeys(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<string | null> {
     const envProviders: Array<{ key: string; provider: string; endpoint: string; model: string }> = [
       { key: process.env.DEEPSEEK_API_KEY || '', provider: 'deepseek', endpoint: 'https://api.deepseek.com/v1/chat/completions', model: 'deepseek-chat' },
       { key: process.env.DASHSCOPE_API_KEY || '', provider: 'alibaba', endpoint: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation', model: 'qwen-plus' },
@@ -706,7 +710,7 @@ export class LlmService {
       if (!cfg.key || cfg.key.includes('placeholder') || cfg.key.length < 10) continue
       try {
         const context = this.buildContext(chunks)
-        const systemPrompt = this.buildSystemPrompt(context)
+        const systemPrompt = this.buildSystemPrompt(context, options)
         let result: string
         result = await this.callAdapterChat(question, systemPrompt, { provider: cfg.provider, modelCode: cfg.model, apiEndpoint: cfg.endpoint }, cfg.key, 65536)
         if (result && result !== '（模型返回为空）' && result.length > 10) return result
@@ -717,7 +721,7 @@ export class LlmService {
     return null
   }
 
-  private async tryDbModels(question: string, chunks: ChunkResult[]): Promise<string | null> {
+  private async tryDbModels(question: string, chunks: ChunkResult[], options?: AnswerOptions): Promise<string | null> {
     try {
       const models = await this.prisma.aiModel.findMany({
         where: { isActive: 1, provider: { not: 'test' } },
@@ -728,7 +732,7 @@ export class LlmService {
         if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) continue
         try {
           const context = this.buildContext(chunks)
-          const systemPrompt = this.buildSystemPrompt(context)
+          const systemPrompt = this.buildSystemPrompt(context, options)
           let result: string
           result = await this.callAdapterChat(question, systemPrompt, model, apiKey, 65536)
           if (result && result !== '（模型返回为空）' && result.length > 10) return result
@@ -742,12 +746,12 @@ export class LlmService {
     return null
   }
 
-  private buildContext(chunks: ChunkResult[]): string {
+  private buildContext(chunks: ChunkResult[], maxChars = this.MAX_CHARS): string {
     let totalChars = 0
     const parts: string[] = []
     const docNames = new Set<string>()
     for (const chunk of chunks) {
-      const needChars = this.MAX_CHARS - totalChars
+      const needChars = maxChars - totalChars
       if (needChars <= 0) break
       const content = chunk.content.length > needChars ? chunk.content.substring(0, needChars) : chunk.content
       const location = [
@@ -796,7 +800,29 @@ export class LlmService {
     const teacherLabel = options?.teacherName || 'Seven'
     const studentName = options?.studentName || ''
 
-    if (options?.responseMode === 'direct_answer') {
+    if (options?.promptProfile === 'ai_learning_coach') {
+      const teachingInfo = [
+        subject ? `学科：${subject}` : '',
+        grade ? `年级：${grade}` : '',
+        `老师：${teacherLabel}`,
+        studentName ? `当前学生：${studentName}` : '',
+      ].filter(Boolean).join('\n')
+      return `${AI_LEARNING_COACH_SYSTEM_PROMPT}
+
+${AI_LEARNING_COACH_EXECUTION_GUARD}
+
+【当前教学信息】
+${teachingInfo}
+
+${RICH_CONTENT_OUTPUT_RULES}
+
+${MATH_DIAGRAM_OUTPUT_RULES}
+
+【参考资料】
+${context && context.trim().length > 0 ? context : '当前没有检索到可用的教材资料。'}`
+    }
+
+    if (options?.responseMode === 'direct_answer' && options?.learningMode !== 'socratic_guidance') {
       const teachingInfo = [
         subject ? `学科：${subject}` : '',
         grade ? `年级：${grade}` : '',
@@ -845,6 +871,11 @@ ${context && context.trim().length > 0 ? context : '当前没有检索到可用�
     // ═══ 4. Seven诊断式教学规则 ═══
     // ╚️ 本规则定义Seven的诊断式教学节奏和引导行为，优先级高于教师教学指令
     parts.push(SEVEN_DIAGNOSTIC_TEACHING_RULES)
+
+    if (options?.learningMode === 'socratic_guidance') {
+      parts.push(SEVEN_SOCRATIC_GUIDANCE_RULES)
+      if (options.learningTarget) parts.push(`【当前学习目标】\n当前学习知识点：${options.learningTarget}`)
+    }
 
     // ═══ 5. 学生状态识别与回应策略 ═══
     parts.push(SEVEN_STUDENT_STRATEGIES)
@@ -1061,6 +1092,8 @@ ${context}`)
   ): AsyncGenerator<string> {
     const adapter = this.adapterRegistry.get(model.provider)
     const messages = this.buildLlmMessages(systemPrompt, question, historyMessages)
+    const requestId = randomUUID()
+    const requestStartedAt = Date.now()
 
     const request = adapter.buildStreamRequest(apiKey, {
       model: model.modelCode,
@@ -1070,25 +1103,23 @@ ${context}`)
       temperature: 0.3,
       topP: 1,
     })
+    const firstContentTimeoutMs = Number(process.env.DIRECT_STREAM_FIRST_CONTENT_TIMEOUT_MS)
+      || Math.min(request.timeout || 15000, 20000)
 
     if (model.apiEndpoint) {
       request.url = model.apiEndpoint
     }
 
-    // 使用原生 fetch 做流式（proxyFetch 不支持流式读取）
-    const controller = new AbortController()
-    const fetchTimeout = setTimeout(() => controller.abort(), 60000)
-    let res: Response
-    try {
-      res = await fetch(request.url, {
-        signal: controller.signal,
-        method: request.method,
-        headers: request.headers,
-        body: request.body ? JSON.stringify(request.body) : undefined,
-      })
-    } finally {
-      clearTimeout(fetchTimeout)
-    }
+    // 流式请求也必须走 proxyFetch；生产环境的模型连通性与非流式请求均依赖该出口。
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=request_sent elapsedMs=0`)
+    const res = await proxyFetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body ? JSON.stringify(request.body) : undefined,
+      timeout: firstContentTimeoutMs,
+      streamResponse: true,
+    })
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
     if (!res.ok) {
       const errText = await res.text()
       throw new Error(`${adapter.displayName} API ${res.status}: ${errText.substring(0, 100)}`)
@@ -1100,19 +1131,29 @@ ${context}`)
     const decoder = new TextDecoder()
     let buffer = ''
 
-    // 流式读取30秒无数据超时，防止SSE卡死后永久挂起
+    // 首段正文不能被心跳伪装成响应；正文开始后仍允许30秒的正常流读取间隔。
     let streamDone = false
+    let receivedContent = false
+    const firstContentDeadline = Date.now() + firstContentTimeoutMs
     while (!streamDone) {
       const readPromise = reader.read()
+      const timeoutMs = receivedContent ? 30000 : firstContentDeadline - Date.now()
+      if (timeoutMs <= 0) {
+        this.logger.warn('[callAdapterStream] 首段正文超时，强制断开')
+        reader.cancel()
+        throw new Error('Provider returned an empty stream after initial content timeout')
+      }
+      let timeout: ReturnType<typeof setTimeout> | undefined
       const timeoutPromise = new Promise<null>((resolve) => {
-        setTimeout(() => resolve(null), 30000)
+        timeout = setTimeout(() => resolve(null), timeoutMs)
       })
 
       const result = await Promise.race([readPromise, timeoutPromise])
+      if (timeout) clearTimeout(timeout)
       if (result === null) {
-        this.logger.warn('[callAdapterStream] 流式读取超时(30s无数据)，强制断开')
+        this.logger.warn('[callAdapterStream] 流式读取超时，强制断开')
         reader.cancel()
-        break
+        throw new Error('Provider returned an empty stream after idle timeout')
       }
 
       const { done, value } = result
@@ -1128,9 +1169,16 @@ ${context}`)
         const chunk = adapter.parseStreamLine(trimmed)
         if (!chunk) continue
         if (chunk.done) { streamDone = true; break }
-        if (chunk.content) yield chunk.content
+        if (chunk.content) {
+          if (!receivedContent) {
+            this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=stream provider=${model.provider} modelCode=${model.modelCode} stage=first_content elapsedMs=${Date.now() - requestStartedAt}`)
+          }
+          receivedContent = true
+          yield chunk.content
+        }
       }
     }
+    if (!receivedContent) throw new Error('Provider returned an empty stream')
   }
 
   /**
@@ -1155,11 +1203,7 @@ ${context}`)
     const context = this.buildContext(chunks)
     const systemPrompt = this.buildSystemPrompt(context, options)
 
-    this.logger.log('===================== FINAL_SYSTEM_PROMPT (STREAM) =====================')
-    this.logger.log(systemPrompt)
-    this.logger.log('===================== FINAL_USER_PROMPT (STREAM) =====================')
-    this.logger.log(question)
-    this.logger.log('[LLM_MESSAGES_DEBUG] (stream) historyMessagesCount=' + (options?.historyMessages?.length || 0))
+    this.logger.log(`[LLM_PROMPT_SUMMARY] mode=full-stream systemChars=${systemPrompt.length} contextChars=${context.length} questionChars=${question.length} historyMessages=${options?.historyMessages?.length || 0}`)
 
     const model = await this.prisma.aiModel.findUnique({ where: { id: modelId } })
     if (!model) throw new Error(`模型 ID ${modelId} 不存在`)
@@ -1171,10 +1215,13 @@ ${context}`)
       throw new Error(`模型 ${model.name} (ID=${modelId}) API Key 无效`)
     }
 
-    // 通过 adapter 判断该 provider 是否支持流式
+    // 官方 DeepSeek 端点已在 proxyFetch 中绕过境外代理，保留 SSE 才能让学生端
+    // 在完整回答生成前看到首段正文。
     const adapter = this.adapterRegistry.get(model.provider)
 
-    if (adapter.supportsStreaming()) {
+    const useStreaming = adapter.supportsStreaming()
+
+    if (useStreaming) {
       const stream = this.callAdapterStream(question, systemPrompt, model, apiKey, streamMaxTokens, options?.historyMessages)
       return { sources, stream }
     }
@@ -1198,6 +1245,8 @@ ${context}`)
     temperature: number = 0.3,
   ): Promise<string> {
     const adapter = this.adapterRegistry.get(model.provider)
+    const requestId = randomUUID()
+    const requestStartedAt = Date.now()
     const request = adapter.buildChatRequest(apiKey, {
       model: model.modelCode,
       messages: this.buildLlmMessages(systemPrompt, question, historyMessages),
@@ -1212,12 +1261,14 @@ ${context}`)
       request.url = model.apiEndpoint
     }
 
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=request_sent elapsedMs=0`)
     const res = await proxyFetch(request.url, {
       method: request.method,
       headers: request.headers,
       body: request.body ? JSON.stringify(request.body) : undefined,
       timeout: model.timeoutMs || (request as any).timeout || 30000,
     })
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_headers elapsedMs=${Date.now() - requestStartedAt} status=${res.status}`)
 
     if (!res.ok) {
       const errText = await res.text()
@@ -1225,6 +1276,7 @@ ${context}`)
     }
 
     const data = await res.json()
+    this.logger.log(`[LLM_PROVIDER_LATENCY] requestId=${requestId} mode=chat provider=${model.provider} modelCode=${model.modelCode} stage=response_body elapsedMs=${Date.now() - requestStartedAt}`)
     const content = adapter.parseChatResponse(data)
     return content || '（模型返回为空）'
   }

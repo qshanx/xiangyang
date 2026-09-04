@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 import { LearningCoreError, type LearningRoundResult, type MicroAssessmentOutcome, type TeachbackOutcome, type CorrectionOutcome, type VariantPracticeOutcome, type SpacedRetestOutcome } from '../../public/v1'
 import { isCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
@@ -109,6 +109,23 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
     }
   }
 
+  async readLatestCompletedLesson(learnerRef: string) {
+    const learnerId = requireCanonicalNumericLearningRef(learnerRef, 'student')
+    try {
+      const row = await this.prisma.learningRound.findFirst({
+        where: { learnerId, state: 'completed', lessonId: { not: null } },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        select: ROUND_SELECT,
+      })
+      const round = row ? this.toRound(row) : null
+      return round?.lessonRef && round.knowledgePointRef
+        ? { lessonRef: round.lessonRef, knowledgePointRef: round.knowledgePointRef, updatedAt: round.updatedAt }
+        : null
+    } catch {
+      throw new LearningCoreError('dependency_unavailable', '学习轮次暂时无法读取')
+    }
+  }
+
   private bind(transaction: RoundPrisma, learnerId: number): LearningRoundTransaction {
     const readRound = async (roundRef: string) => {
       const row = await transaction.learningRound.findFirst({
@@ -192,7 +209,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
             wrongQuestionRef: round.wrongQuestionRef ?? null,
             sourceRevision: round.sourceRevision ?? null,
             cycleRef: round.cycleRef ?? null,
-            taskEffectReceipt: round.taskEffectReceipt ?? null,
+            taskEffectReceipt: round.taskEffectReceipt === undefined ? Prisma.DbNull : round.taskEffectReceipt,
             lessonId: round.lessonRef === undefined ? null : requireCanonicalNumericLearningRef(round.lessonRef, 'lesson'),
             courseId: round.courseRef === undefined ? null : requireCanonicalNumericLearningRef(round.courseRef, 'course'),
             knowledgePointId: round.knowledgePointRef === undefined ? null : requireCanonicalNumericLearningRef(round.knowledgePointRef, 'knowledge-point'),
@@ -228,7 +245,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
             wrongQuestionRef: round.wrongQuestionRef ?? null,
             sourceRevision: round.sourceRevision ?? null,
             cycleRef: round.cycleRef ?? null,
-            taskEffectReceipt: round.taskEffectReceipt ?? null,
+            taskEffectReceipt: round.taskEffectReceipt === undefined ? Prisma.DbNull : round.taskEffectReceipt,
             state: round.state,
             phase: round.phase,
             microAssessmentSelectionRef: round.microAssessment?.selectionRef ?? null,
@@ -254,7 +271,7 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
             commandFingerprint: receipt.fingerprint,
             roundId: requireCanonicalNumericLearningRef(receipt.roundRef, 'learning-round'),
             resultSnapshot: receipt.microOutcome || receipt.correctionOutcome || receipt.variantPracticeOutcome || receipt.teachbackOutcome || receipt.spacedRetestOutcome
-              ? { result: receipt.result, ...(receipt.microOutcome ? { microOutcome: receipt.microOutcome } : {}), ...(receipt.correctionOutcome ? { correctionOutcome: receipt.correctionOutcome } : {}), ...(receipt.variantPracticeOutcome ? { variantPracticeOutcome: receipt.variantPracticeOutcome } : {}), ...(receipt.teachbackOutcome ? { teachbackOutcome: receipt.teachbackOutcome } : {}), ...(receipt.spacedRetestOutcome ? { spacedRetestOutcome: receipt.spacedRetestOutcome } : {}) }
+              ? { roundRef: receipt.result.roundRef, result: receipt.result, ...(receipt.microOutcome ? { microOutcome: receipt.microOutcome } : {}), ...(receipt.correctionOutcome ? { correctionOutcome: receipt.correctionOutcome } : {}), ...(receipt.variantPracticeOutcome ? { variantPracticeOutcome: receipt.variantPracticeOutcome } : {}), ...(receipt.teachbackOutcome ? { teachbackOutcome: receipt.teachbackOutcome } : {}), ...(receipt.spacedRetestOutcome ? { spacedRetestOutcome: receipt.spacedRetestOutcome } : {}) }
               : receipt.result as object,
           },
           select: { learnerId: true },
@@ -478,7 +495,8 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
     if (this.isResult(value)) return { result: value }
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null
     const snapshot = value as Record<string, unknown>
-    if (!this.isResult(snapshot.result)
+    if (typeof snapshot.roundRef !== 'string' || !this.isResult(snapshot.result)
+      || snapshot.roundRef !== snapshot.result.roundRef
       || (snapshot.microOutcome !== undefined && !this.isMicroOutcome(snapshot.microOutcome))
       || (snapshot.correctionOutcome !== undefined && !this.isCorrectionOutcome(snapshot.correctionOutcome))
       || (snapshot.variantPracticeOutcome !== undefined && !this.isVariantPracticeOutcome(snapshot.variantPracticeOutcome))
@@ -609,7 +627,15 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
       || !/^[a-f0-9]{64}$/.test(pending.fingerprint)) {
       throw new LearningCoreError('dependency_unavailable', '学习轮次微测收据无效')
     }
-    return { idempotencyKey: pending.idempotencyKey, fingerprint: pending.fingerprint }
+    if (pending.occurredAt !== undefined
+      && (typeof pending.occurredAt !== 'string' || !Number.isFinite(Date.parse(pending.occurredAt)))) {
+      throw new LearningCoreError('dependency_unavailable', '学习轮次微测收据无效')
+    }
+    return {
+      idempotencyKey: pending.idempotencyKey,
+      fingerprint: pending.fingerprint,
+      ...(typeof pending.occurredAt === 'string' ? { occurredAt: pending.occurredAt } : {}),
+    }
   }
 
   private record(value: unknown): Record<string, unknown> | null {

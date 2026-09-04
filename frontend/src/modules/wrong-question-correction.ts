@@ -6,6 +6,28 @@ export type CorrectionResult = Record<string, unknown> & {
   resolved: boolean
 }
 
+export type WrongQuestionOption = { label: string; content: string }
+export type WrongQuestionItem = {
+  id: number
+  questionId: number
+  title: string
+  questionType: string
+  subject: string
+  sourceCourseName: string
+  sourceLessonTitle: string
+  knowledgePoints: string[]
+  options: WrongQuestionOption[]
+  userAnswer: string
+  correctAnswer: string
+  analysis: string
+  errorReason: string
+  createdAt: string
+  wrongCount: number
+  isResolved: boolean
+}
+export type ReviewQuestion = { id: number; type: string; title: string; options: WrongQuestionOption[] }
+export type ReviewOutcome = { isCorrect: boolean; resolved: boolean; wrongCount: number; correctAnswer: string; analysis: string }
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -36,4 +58,100 @@ export function toCorrectionResult(value: unknown): CorrectionResult {
 
   const { isMastered: _legacyMastery, ...result } = value
   return { ...result, resolved }
+}
+
+function optionalText(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value !== 'string') invalidResponse()
+  return value
+}
+
+function positiveId(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) invalidResponse()
+  return value
+}
+
+function count(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) invalidResponse()
+  return value
+}
+
+function decodeOptions(value: unknown): WrongQuestionOption[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) invalidResponse()
+  const labels = new Set<string>()
+  return value.map(option => {
+    if (!isRecord(option) || typeof option.label !== 'string' || !option.label.trim()
+      || typeof option.content !== 'string' || labels.has(option.label)) invalidResponse()
+    labels.add(option.label)
+    return { label: option.label, content: option.content }
+  })
+}
+
+export function decodeWrongQuestionList(value: unknown): WrongQuestionItem[] {
+  if (!Array.isArray(value)) invalidResponse()
+  const ids = new Set<number>()
+  return value.map(item => {
+    const view = toWrongQuestionView(item)
+    const id = positiveId(view.id)
+    if (ids.has(id)) invalidResponse()
+    ids.add(id)
+    const knowledgePoints = view.knowledgePoints ?? []
+    if (!Array.isArray(knowledgePoints) || knowledgePoints.some(point => typeof point !== 'string')) invalidResponse()
+    return {
+      id, questionId: positiveId(view.questionId), isResolved: view.isResolved,
+      title: optionalText(view.title), questionType: optionalText(view.questionType),
+      subject: optionalText(view.subject), sourceCourseName: optionalText(view.sourceCourseName),
+      sourceLessonTitle: optionalText(view.sourceLessonTitle), knowledgePoints: [...knowledgePoints],
+      options: decodeOptions(view.options), userAnswer: optionalText(view.userAnswer),
+      correctAnswer: optionalText(view.correctAnswer), analysis: optionalText(view.analysis),
+      errorReason: optionalText(view.errorReason), createdAt: optionalText(view.createdAt),
+      wrongCount: count(view.wrongCount),
+    }
+  })
+}
+
+export function decodeReviewQuestion(value: unknown, expectedId: number): ReviewQuestion {
+  if (!isRecord(value) || positiveId(value.id) !== expectedId || typeof value.title !== 'string') invalidResponse()
+  return { id: expectedId, title: value.title, type: optionalText(value.type), options: decodeOptions(value.options) }
+}
+
+export function decodeReviewOutcome(value: unknown): ReviewOutcome {
+  const result = toCorrectionResult(value)
+  if (typeof result.isCorrect !== 'boolean') invalidResponse()
+  return {
+    isCorrect: result.isCorrect, resolved: result.resolved, wrongCount: count(result.wrongCount),
+    correctAnswer: optionalText(result.correctAnswer), analysis: optionalText(result.analysis),
+  }
+}
+
+export function wrongQuestionTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    choice: '单选题', single_choice: '单选题', multiple_choice: '多选题',
+    true_false: '判断题', judgment: '判断题', blank: '填空题', fill_blank: '填空题',
+    short_answer: '简答题', essay: '解答题', calculation: '计算题',
+  }
+  return labels[type] || '题目'
+}
+
+export function formatWrongQuestionAnswer(answer: string, options: WrongQuestionOption[]): string {
+  const option = options.find(item => item.label === answer.trim())
+  return option ? `${option.label}. ${option.content}` : answer || '未作答'
+}
+
+/** Legacy correction compares strings. Preserve its authored encoding without adding or dropping selected labels. */
+export function encodeLegacyMultiChoiceAnswer(selected: string[], options: WrongQuestionOption[], reference: string): string {
+  const labels = options.map(option => option.label)
+  const authored = reference.trim().toUpperCase()
+  const order: string[] = authored.match(/[A-Z]/g) || []
+  const gaps = authored.split(/[A-Z]/).slice(1, -1)
+  if (!labels.length || labels.some(label => !/^[A-Z]$/.test(label))
+    || !/^[A-Z](?:[^A-Z]*[A-Z])*$/.test(authored)
+    || order.some(label => !labels.includes(label)) || new Set(order).size !== order.length
+    || selected.some(label => !labels.includes(label)) || new Set(selected).size !== selected.length
+    || gaps.some(gap => gap !== gaps[0] || !/^(?:[,，、;；]\s*|\s+)?$/.test(gap))) {
+    throw new Error('wrong_question_unsupported_answer_format')
+  }
+  return [...order, ...labels.filter(label => !order.includes(label))]
+    .filter(label => selected.includes(label)).join(gaps[0] || '')
 }

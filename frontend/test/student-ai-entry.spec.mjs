@@ -15,14 +15,14 @@ test('student AI entry mode has one safe build-time parser', () => {
   const layout = source('../src/layout/StudentLayout.vue')
   assert.match(layout, /isStudentAiV1EntryMode/)
   assert.match(layout, /AI 学习教练/)
-  assert.match(layout, /v-if="!isStudentAiV1EntryMode"/)
+  assert.match(layout, /!isStudentAiV1EntryMode \? \[\{ path: '\/student\/ai-teacher-v2'/)
 })
 
 test('all released learning-coach sources use V1 stable hints and V2 remains a deep-link compatibility page', () => {
   const router = source('../src/router/index.ts')
   const dashboard = source('../src/views/student/Dashboard.vue')
   const lesson = source('../src/views/student/LearningLesson.vue')
-  const wrongBook = source('../src/views/student/WrongBook.vue')
+  const courseDetail = source('../src/views/student/LearningCourseDetail.vue')
   const coach = source('../src/views/student/AiTeacher.vue')
   const v2 = source('../src/views/student/AiTeacherV2.vue')
 
@@ -32,7 +32,9 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
 
   assert.match(dashboard, /query: \{ taskRef: target\.taskRef \}/)
   assert.match(lesson, /query: \{ lessonRef: lesson\.value\.lessonRef \}/)
-  assert.match(wrongBook, /query: \{ wrongQuestionRef \}/)
+  assert.match(courseDetail, /query: \{ lessonRef, subject: course\.value\.subject \}/)
+  assert.match(coach, /const routeCoachLessonRef = computed/)
+  assert.match(coach, /item\.lessonRef === lessonRef/)
   assert.match(coach, /learningRound\.loadTaskPreview\(taskRef\)/)
   assert.match(coach, /learningRound\.loadWrongQuestionPreview\(wrongQuestionRef/)
   assert.match(coach, /learningRound\.loadPreview\(candidate\.lessonRef, candidate\.knowledgePointRef\)/)
@@ -43,13 +45,15 @@ test('all released learning-coach sources use V1 stable hints and V2 remains a d
   assert.match(v2, /历史会话不会自动合并/)
 })
 
-test('AI coach keeps one readable desktop column and a visible mobile composer', () => {
+test('AI coach keeps one readable desktop column and one visible mobile composer surface', () => {
   const coach = source('../src/views/student/AiTeacher.vue')
 
   assert.match(coach, /\.message-row \{ width: min\(920px, 100%\); \}/)
-  assert.match(coach, /\.selected-kb-bar,\n\.kb-bar-empty,\n\.pending-attachments,\n\.model-selector-row,\n\.input-row \{\n  width: min\(920px, calc\(100% - 48px\)\);/)
+  assert.match(coach, /\.composer-shell \{[\s\S]*width: min\(920px, calc\(100% - 48px\)\);/)
+  assert.match(coach, /\.composer-toolbar \{[\s\S]*display: flex;[\s\S]*border-bottom: 1px solid var\(--coach-border\);/)
   assert.match(coach, /\.ai-teacher-page \{ height: 100%; min-height: 0; overflow: hidden; \}/)
   assert.match(coach, /\.messages-area \{ min-height: 0; padding: 22px 16px 28px; overflow-y: auto; \}/)
+  assert.match(coach, /@media \(max-width: 768px\)[\s\S]*\.composer-shell \{ width: calc\(100% - 28px\);/)
 })
 
 test('AI coach collapses mobile history into a dismissible drawer', () => {
@@ -62,4 +66,43 @@ test('AI coach collapses mobile history into a dismissible drawer', () => {
   assert.match(coach, /mobileHistoryOpen\.value = false/)
   assert.match(coach, /\.conversation-sidebar\.mobile-open \{[\s\S]*height: min\(62dvh, 520px\)/)
   assert.match(coach, /\.mobile-history-backdrop \{[\s\S]*inset: 54px 0 0/)
+})
+
+test('AI coach attaches a whole textbook or directly starts one routed knowledge point', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+  const textbookEntry = coach.slice(
+    coach.indexOf('async function enterTextbookConversation'),
+    coach.indexOf('async function enterKnowledgePointConversation'),
+  )
+  const knowledgePointEntry = coach.slice(
+    coach.indexOf('async function enterKnowledgePointConversation'),
+    coach.indexOf('async function enterRoutedKnowledgePointConversation'),
+  )
+
+  assert.match(coach, /@click="enterTextbookConversation\(kb\)"/)
+  assert.match(textbookEntry, /createScopedCoachConversation\(getKbDisplayName\(knowledgeBase\), knowledgeBase\)/)
+  assert.doesNotMatch(textbookEntry, /sendMessage\(/)
+  assert.match(coach, /route\.query\.contentRef/)
+  assert.match(coach, /route\.query\.knowledgePointRef/)
+  assert.match(coach, /enterKnowledgePointConversation\(resolved\.topic, resolved\.knowledgeBase\)/)
+  assert.match(knowledgePointEntry, /createScopedCoachConversation\(topic\.displayName, knowledgeBase\)/)
+  assert.match(knowledgePointEntry, /await sendMessage\(\)/)
+  assert.match(coach, /subject: currentSubject\.value/)
+  assert.match(coach, /kbIds: \[knowledgeBase\.id\]/)
+})
+
+test('AI coach keeps the legacy LearningRound surface disabled', () => {
+  const coach = source('../src/views/student/AiTeacher.vue')
+
+  assert.match(coach, /const isLearningRoundReleased = false/)
+  assert.doesNotMatch(coach, /from '@\/config\/learning-round-release'/)
+  assert.match(coach, /<section v-if="!currentSessionId" class="coach-scope-panel"/)
+})
+
+test('wrong-book correction remains on its working review surface when the legacy coach round is disabled', () => {
+  const wrongBook = source('../src/views/student/WrongBook.vue')
+
+  assert.doesNotMatch(wrongBook, /isLearningRoundReleased|StudentAiTeacher/)
+  assert.match(wrongBook, /request\.get\(`\/student\/questions\/\$\{question\.questionId\}`\)/)
+  assert.match(wrongBook, /request\.post\(`\/student\/wrong-questions\/\$\{question\.id\}\/review`/)
 })

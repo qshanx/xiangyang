@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, Inject, Param, Patch, Post, Query, Req } from '@nestjs/common'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { learningCoreHttpContext, requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
-import { LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, LEARNING_UNIT, LearningCoreError, type LearningAnswerWorkspaceAnswer, type LearningUnit } from '../learning-core/public/v1'
+import { LEARNING_ANSWER_WORKSPACE_FILL_BLANK_MAX_LENGTH, LEARNING_UNIT, LearningCoreError, type LearningAnswerWorkspaceAnswer, type LearningRoundAssessmentFeedback, type LearningUnit, type MicroAssessmentOutcome } from '../learning-core/public/v1'
 import {
   ChangeLearningRoundDto,
   CompleteTeacherTaskLearningRoundDto,
@@ -358,12 +358,12 @@ export class StudentLearningRoundController {
   async submitMicroAssessmentWorkspace(@Param('roundRef') roundRef: string, @Body() body: unknown, @Req() req: any) {
     try {
       const parsed = this.readWorkspaceSubmission(body)
-      await this.learningUnit.execute({
+      const outcome = await this.learningUnit.execute({
         type: 'submit_learning_round_micro_assessment', actor: this.actor(req), context: requiredLearningCoreCommandHttpContext(req),
         roundRef: this.requireCanonicalRef(roundRef, 'learning-round'), expectedRoundVersion: parsed.expectedRoundVersion,
         workspaceAnswers: parsed.answers,
       })
-      return { accepted: true }
+      return { accepted: true, assessmentFeedback: this.microAssessmentFeedback(outcome) }
     } catch (error) { throwLearningCoreHttpException(error) }
   }
 
@@ -537,6 +537,19 @@ export class StudentLearningRoundController {
 
   private invalidWorkspaceSubmission(): never {
     throw new LearningCoreError('invalid_command', '学习答题工作台提交格式错误')
+  }
+
+  private microAssessmentFeedback(outcome: unknown): LearningRoundAssessmentFeedback {
+    const value = outcome as Partial<MicroAssessmentOutcome>
+    const assessment = value?.assessment
+    if (!assessment
+      || !Number.isSafeInteger(assessment.total) || assessment.total < 1
+      || !Number.isSafeInteger(assessment.correct) || assessment.correct < 0 || assessment.correct > assessment.total
+      || !Number.isSafeInteger(assessment.score) || assessment.score < 0 || assessment.score > 100
+      || !['reteach', 'correction', 'explain_reasoning'].includes(String(value.nextAction))) {
+      throw new LearningCoreError('dependency_unavailable', '微测反馈暂时不可用')
+    }
+    return { total: assessment.total, correct: assessment.correct, score: assessment.score, nextAction: value.nextAction as LearningRoundAssessmentFeedback['nextAction'] }
   }
 
   private invalidTaskBoundTargetedPracticeSubmission(): never {

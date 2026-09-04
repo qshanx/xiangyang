@@ -2,6 +2,12 @@
 
 > 本文档记录从当前代码反推并验证的对外基线。LearningUnit、LearningEvidence、ContentSupply、LearningAccess、LearningProjection 与内部 LearnerInsight 已激活；学生、家长与教师端已开放授权画像读取 Adapter，对外 HTTP 路由、字段和 V1/V2 存储语义仍以本文兼容线为准。
 
+## 学生 AI 教练提示词入口
+
+- AI 教练页点选教材时，新会话直接绑定整本教材。外部知识点入口优先以 `contentRef + knowledgePointRef + subject` 调用同一页面；既有课程入口的 `lessonRef + subject` 由客户端经 `GET /student/knowledge-bases/:id/learning-scope` 解析为已授权教材与正式知识点，再以知识点命名会话并自动发起学习，不信任路由传入名称。
+- AI 可在助手消息中输出单个 `[AI_COACH_QUESTION]` JSON 标记，类型仅为恰好 A—D 四选项的 `single_choice` 或 `fill_blank`；客户端作答以可见文字和 `[AI_COACH_ANSWER]` JSON 一起进入既有聊天记录。
+- 教材与知识点入口共用 `ai_learning_coach` 系统提示词；AI 教练页不展示旧 LearningRound、测试中心或订正练习界面。
+
 ## CollaborationReminder（#12，后端）
 
 根 `learning-core/public/v1` 的 `COLLABORATION_REMINDER` 是三端 HTTP Adapter 唯一依赖。`send/listInbox/reply/listOwnOutbox/listTimeline/listParentNotificationSafe` 均只接受稳定 ref 与服务端 actor；发送者正文只返回学生和同角色 senderKind 的 own-outbox。timeline 是严格白名单 `{senderKind,sentAt,reminderType,task:{title,destination},receiptStatus,receipt?,repliedAt?}`，不含 reminder/learner/task/sender ID 或正文。cursor 是受密钥配置的 opaque token，跨 actor/role/learner/view 复用或篡改均为 `invalid_command`。
@@ -447,8 +453,8 @@ interface LearnerCourseJourney {
 ```
 
 - 对外只有一个 `read` 行为，用 `view` 区分课程列表、课程详情和课时详情。当前只接受合法安全整数 `student:<id>`；非学生、畸形 actor 或畸形目标引用在进入 Reader 前失败。
-- 公共结果只使用 `courseRef/projectRef/unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。
-- 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权，并拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
+- 公共结果只使用 `courseRef`、可选的 `projectRef`、`unitRef/lessonRef`、布尔值、分钟数、日期和 canonical ISO 时间；不暴露 Prisma Model、数字主键、`duration: "15min"` 或数字型 `isFree`。`projectRef` 缺席表示全员可读的教材课程，而非伪造项目归属。
+- 生产 `PrismaLearnerCourseJourneyReader` 内部统一本人直接项目和活跃班级项目授权；另将“已发布且有 `defaultKnowledgeBaseId`”的正式教材课程作为全体学生可读范围，并以其默认教材作为轮次只读 RAG scope。项目专属且未绑定教材的课程仍须项目授权。Reader 拼装目录、进度、内容与跨章导航；测试使用 In-memory Reader。缺失与越权详情都映射为 `not_found`，未知读依赖异常收敛为 `dependency_unavailable`。
 - `GET /student/learning-entry`、`/student/learning-courses`、`/student/learning-courses/:courseRef` 与 `/student/learning-lessons/:lessonRef` 是学生自主学习的 canonical HTTP 边界，只接受 `activeRole=student` 和稳定引用，并白名单输出安全 DTO。课程浏览固定以服务端进度时间、课程引用排序，续页 cursor 绑定学生、筛选、首屏 `asOf` 和 `browseVersion`；它只检测版本变化，不宣称跨请求的数据库快照。`GET /student/courses`、`/student/courses/:id` 和 `/student/lessons/:id` 仍是兼容 Adapter：把稳定引用转回数字 ID，把分钟转回 `"Nmin"`，把布尔 `isFree` 转回 `0 | 1`；兼容课时详情另携带服务端授权的 `lessonRef`，仅供跳转 V1 学习教练后再次预览校验，前端不得由数字路由 ID 组装它。未删除，待旧调用观察后另票退役。
 - 这一 Interface 目前不向家长或教师开放学生原始课时内容；三端后续复用必须在角色授权与字段裁剪之后进行，不能绕过 LearningAccess/LearningProjection 边界。
 
@@ -582,11 +588,11 @@ interface LearningPlan {
 - 同一进程内同一文档的并发导入请求复用同一个执行结果；每次结束后由协调器统一回写 KnowledgeBase 的 `totalChunks/parseStatus`。Parser/OCR 本身保留可重复执行的清理/原子替换语义，因此可从 `KnowledgeDocument` 的持久状态由既有重解析/OCR端点恢复。
 - 上传后的后台执行仍是进程内 best-effort，不宣称为持久队列；若进程在后台执行前或中途退出，应以文档状态和显式重试恢复，而不是将其误认为已完成的异步任务。
 
-## DocumentVersioning B1 管理读侧契约：`/api/knowledge-admin`
+## DocumentVersioning 管理读侧契约：`/api/knowledge-admin`
 
 `KnowledgeDocument` 仍是 legacy 兼容根。B1 新增版本私有表和 `DocumentVersioning` 生命周期能力：同一 `(documentId, idempotencyKey)` 仅可重放相同 canonical input fingerprint；`building → ready | failed`、失败标记、attempt token 与 `stateVersion` 都经预期版本 CAS 失败关闭。`ready` document version、其 source/artifact 和 ready retrieval generation/vector 不可原地修改或删除；root current 与 retrieval current 分别由同根复合外键保护的 pointer 派生。generation 固化 `documentKind`、`retrievalMode` 以及适用的 model alias/dimension 策略快照，不能从文件名或进程配置推断。
 
-本票不为该生命周期开放写 HTTP：上传、确认、重解析、OCR、reoutline、内容保存和文件替换仍是 legacy 路径；B1 migration 只 expand，不能创建/激活 generation 1、`ready` 或 root current pointer。`audit-document-version-backfill.ts` 强制 policy manifest，默认且在 B1 唯一允许的模式为 `--dry-run`；`--apply` 无论开关值都由 B1 拒绝。#107 才能在审计批准后负责 apply、切写和指针激活；本票没有前端或课程 binding 契约。
+B1 历史迁移只 expand；`audit-document-version-backfill.ts` 继续强制 policy manifest，并且始终只允许 `--dry-run`。#128 已提供默认关闭的在线写切换；旧教材 generation 1 使用 ADR-0016 的独立内部 apply 入口，不新增写 HTTP，也不允许 Controller 或脚本直接设置 `ready`/root current pointer。
 
 以下 API 都要求全局 `knowledge_base:view`，并在读取版本表前按 actor 对目标 logical document 所属知识库重新执行资源级授权；`admin_super` 可管理全部知识库，其余 actor 必须持有目标知识库的 user/role `view|edit|manage|audit` grant，续页逐次复核。Controller 仅做认证 actor、参数/DTO 与 HTTP 适配；不返回正文、source object/path、向量、Parser/Store/Prisma 细节或自动匹配结果。
 
@@ -604,9 +610,20 @@ DOCUMENT_VERSIONING_WRITE_CUTOVER 只有精确 enabled 才打开；缺失、空�
 
 enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路径，文件读取不可直接传给 sendFile。versioned root delete 在任何 source cleanup 前稳定返回 409 versioned_document_delete_not_supported；完整删除生命周期不在本票。
 
+### 受控 generation-1 回填
+
+`apply-document-version-backfill.ts` 不是 HTTP/API 契约，默认关闭。执行时必须同时提供原 policy、原 dry-run report、audit run ref、备份引用、批准候选数与失败数，并显式设置 `DOCUMENT_VERSIONING_CUTOVER_ENABLED=true`；任一缺失或 drift 失败关闭。
+
+- source 只从 `DOCUMENT_VERSION_BACKFILL_SOURCE_ROOT` 读取并复制到私有 staging，必须匹配审计 hash/size，原文件不移动、不删除；
+- legacy artifact 在 repeatable-read 快照中重新计算完整 digest，再转换成 generation stable refs；
+- `FAILED` block 默认拒绝；只有未展示、未进入 RAG、类型为 `noise` 且未被 chunk 引用的 block 才可被确定性排除，新 root quality 仅从保留 block 派生；
+- apply 只调用 `begin/inspectBuild/resumeBuilding/writeArtifacts/promoteDocument`，中断重放仍复用 generation 1；
+- audit run/item 记录备份引用、artifact manifest、ready version 或失败码；公开输出只含 documentId、versionRef 和状态，不含文件路径或正文；
+- 八年级整本书 bootstrap 只接受两个同知识库的 ready version，所有 Lesson 必须经 `CourseContentScopeBinding` 固定 outline/section；全部绑定成功前课程保持 draft。无 section 的总复习范围绑定 outline。该 bootstrap 不自动创建 `KnowledgePoint`。
+
 ## #108 Courses Admin 正式内容绑定契约
 
-以下 `/api/courses-admin` 路由沿用管理权限；写请求必须同时携带 `Idempotency-Key`、`X-Request-Id` 与 `X-Correlation-Id`。Controller 只做权限、严格参数、追踪与响应白名单，不注入 Prisma。
+以下 `/api/courses-admin` 路由沿用管理权限；写请求必须同时携带 `Idempotency-Key`、`X-Request-Id` 与 `X-Correlation-Id`，唯一例外是下述受控的八年级数学建课命令：它只允许同时拥有 `course:edit` 与 `knowledge_base:view` 的管理会话调用，并以知识库、课程名与每课固定 binding 的持久化唯一性安全复用。Controller 只做权限、严格参数、追踪与响应白名单，不注入 Prisma。
 
 | 方法 | 路径 | 输入 | 返回与语义 |
 |---|---|---|---|
@@ -615,6 +632,7 @@ enabled 版本化 root 的 opaque immutable object ref 不属于文件系统路�
 | POST | `/content-bindings/:bindingRef/replace` | 上述范围 + `{ reason }` | 显式创建 successor 并退役 predecessor；新 ready 绝不自动替代，历史 scope 保留 |
 | POST | `/content-bindings/:bindingRef/retire` | `{ reason }` | 幂等退役 active binding，保留历史与审计 |
 | POST | `/knowledge-points/:id/reassign-lesson` | `{ lessonId, expectedUpdatedAt, reason }` | 只改未来父 lesson；严格 UTC 毫秒乐观并发，不回填历史 publication |
+| POST | `/grade8-math-bootstrap` | `{ knowledgeBaseId, courseName }` | 仅同时具有 `course:edit`、`knowledge_base:view` 的管理会话；仅接受八年级数学知识库内 current-ready 且已提取目录的 1–2 个版本，创建或复用整本书课程、每课 immutable scope binding 后才发布；actor 固定为当前认证用户，不接收版本 ref 或 actorId |
 
 binding 输出只可含 `bindingRef/lessonRef/documentVersionRef/outlineVersionRef?/sectionVersionRef?/generation/status/stateVersion/createdAt/retiredAt?/retireReason?/supersedesBindingRef?`。数据库以同源复合 FK、Restrict、永久 `(scopeFingerprint,generation)` unique、active partial unique、lesson/ready/course trigger 和 actor+idempotency unique 失败关闭；写事务先锁 actor+key，再按 lesson root → active binding → target ready range 固定顺序执行。
 

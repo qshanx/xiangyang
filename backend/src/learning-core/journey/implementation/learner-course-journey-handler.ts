@@ -202,7 +202,7 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
     const sources = courses
       .map(course => ({
         courseRef: course.courseRef,
-        projectRef: course.projectRef,
+        projectRef: course.projectRef ?? null,
         receivedAt: course.receivedAt ?? null,
         catalogVersion: course.catalogVersion ?? null,
       }))
@@ -288,7 +288,8 @@ export class LearnerCourseJourneyHandler implements LearnerCourseJourney, Learne
       return Array.isArray(result.courses)
         && result.courses.every(course => (
           isCanonicalNumericLearningRef(course.courseRef, 'course')
-          && isCanonicalNumericLearningRef(course.projectRef, 'project')
+          && (course.projectRef === undefined
+            || isCanonicalNumericLearningRef(course.projectRef, 'project'))
           && this.isText(course.name)
           && this.isText(course.subject)
           && this.isText(course.grade)

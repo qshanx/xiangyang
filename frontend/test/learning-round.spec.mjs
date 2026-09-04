@@ -5,6 +5,86 @@ import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAct
 import { isExplicitLearningRoundSurface } from '../src/config/learning-round-release.ts'
 import { parseStudentAiEntryMode } from '../src/config/student-ai-entry-mode.ts'
 
+test('国内生产构建显式启用 AI 教练学习轮次入口', () => {
+  const target = readFileSync(new URL('../../deploy/targets/domestic-production.env', import.meta.url), 'utf8')
+  const deploy = readFileSync(new URL('../../deploy/scripts/deploy-domestic.sh', import.meta.url), 'utf8')
+  assert.match(target, /^VITE_AI_LEARNING_ROUND_SURFACE=true$/m)
+  assert.match(target, /^AI_LEARNING_ROUND_ENABLED=true$/m)
+  assert.match(deploy, /VITE_AI_LEARNING_ROUND_SURFACE="\$\{VITE_AI_LEARNING_ROUND_SURFACE:-false\}" npm run build/)
+  assert.match(deploy, /export AI_LEARNING_ROUND_ENABLED="\$\{AI_LEARNING_ROUND_ENABLED:-false\}"/)
+  assert.match(deploy, /ensure-learning-round-release-flag\.cjs/)
+  assert.match(deploy, /AI_LEARNING_ROUND_ENABLED="\$AI_LEARNING_ROUND_ENABLED" pm2 restart "\$BACKEND_PM2_NAME" --update-env/)
+  assert.match(deploy, /assert-pm2-learning-round-flag\.cjs/)
+  const runtimeFlag = readFileSync(new URL('../../deploy/scripts/ensure-learning-round-release-flag.cjs', import.meta.url), 'utf8')
+  assert.match(runtimeFlag, /AI_LEARNING_ROUND_ENABLED/)
+  assert.match(runtimeFlag, /<true\|false>/)
+  const backendEntry = readFileSync(new URL('../../backend/src/main.ts', import.meta.url), 'utf8')
+  assert.match(backendEntry, /runtimeConfig\.parsed\?\.AI_LEARNING_ROUND_ENABLED === 'true'/)
+  assert.match(backendEntry, /process\.env\.AI_LEARNING_ROUND_ENABLED = 'true'/)
+})
+
+test('无学习轮次上下文时，AI 教练直接提供课程、课时与知识点选择卡', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /选择本次学习范围/)
+  assert.match(teacher, /1\. 选择课程/)
+  assert.match(teacher, /2\. 选择课时/)
+  assert.match(teacher, /3\. 选择知识点/)
+  assert.match(teacher, /selectScopeCourse/)
+  assert.match(teacher, /selectScopeLesson/)
+  assert.match(teacher, /selectRoundKnowledgePoint/)
+})
+
+test('公共答题卡只消费服务端评测引用，并由 AI 对话的显式评测动作嵌入', () => {
+  const card = readFileSync(new URL('../src/components/student/AssessmentAnswerCard.vue', import.meta.url), 'utf8')
+  assert.match(card, /assessmentRef/)
+  assert.match(card, /learningAssessmentApi\.read/)
+  assert.match(card, /learningAssessmentApi\.saveDraft/)
+  assert.match(card, /learningAssessmentApi\.submit/)
+  assert.match(card, /class="question-card"/)
+  assert.match(card, /class="option"/)
+  assert.doesNotMatch(card, /createPreClass/)
+  assert.doesNotMatch(card, /createPostClass/)
+  assert.doesNotMatch(card, /knowledgePointRef/)
+  assert.doesNotMatch(card, /learningRoundRef/)
+
+  const workspace = readFileSync(new URL('../src/components/student/LearningAssessmentWorkspace.vue', import.meta.url), 'utf8')
+  assert.match(workspace, /AssessmentAnswerCard/)
+  assert.match(workspace, /createPreClass/)
+  assert.match(workspace, /createPostClass/)
+
+  const assessmentApi = readFileSync(new URL('../src/api/learning-assessment.ts', import.meta.url), 'utf8')
+  assert.match(assessmentApi, /unwrapApiResponse/)
+  assert.match(assessmentApi, /Object\.prototype\.hasOwnProperty\.call\(value, 'data'\)/)
+
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(teacher, /isChatPracticePrompt/)
+  assert.doesNotMatch(teacher, /openFormalPracticeCard/)
+  assert.doesNotMatch(teacher, /进入可保存答题卡/)
+  assert.match(teacher, /learnerCourseJourneyApi\.courses/)
+  assert.match(teacher, /AssessmentAnswerCard/)
+  assert.match(teacher, /startPreviousLessonAssessment/)
+  assert.match(teacher, /assessmentCard:/)
+  assert.match(teacher, /msg\.assessmentCard/)
+  assert.match(teacher, /completion-action-label="msg\.assessmentCard\.continued \? undefined : '查看结果后开始学习'"/)
+  assert.match(teacher, /continueAfterInlineAssessment/)
+})
+
+test('开始选择课程必须进入课程—课时—知识点学习旅程', () => {
+  const router = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
+  assert.match(router, /path: 'learning-courses', name: 'StudentLearningCourses', component: \(\) => import\('@\/views\/student\/LearningCourses\.vue'\)/)
+  const courseDetail = readFileSync(new URL('../src/views/student/LearningCourseDetail.vue', import.meta.url), 'utf8')
+  assert.match(courseDetail, /name: 'StudentAiTeacher', query: \{ lessonRef, subject: course\.value\.subject \}/)
+})
+
+test('开始学习后先呈现苏格拉底式问题，而不是要求口令触发', () => {
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /aria-label="苏格拉底式引导"/)
+  assert.match(teacher, /先不急着看结论/)
+  assert.match(teacher, /写下我的想法/)
+  assert.match(teacher, /focusCoachComposer/)
+  assert.doesNotMatch(teacher, /我们开始学习吧/)
+})
+
 const target = {
   contract: 'goal-contract.v1', kind: 'knowledge_point', source: 'self_lesson', lessonRef: 'lesson:21', courseRef: 'course:3',
   lessonTitle: '分数的意义', knowledgePointRef: 'knowledge-point:7', knowledgePointTitle: '分数表示的意义',
@@ -17,6 +97,7 @@ const round = {
 }
 const preview = {
   view: 'learning_round_preview', target, goalVersion: 'a'.repeat(64),
+  entryAssessment: { kind: 'previous_learning_review_available', previousLessonRef: 'lesson:20', previousKnowledgePointRef: 'knowledge-point:6', prompt: '是否要进行昨日内容小测？' },
   recommendedKnowledgePointRef: 'knowledge-point:7',
   knowledgePointCandidates: [{ knowledgePointRef: 'knowledge-point:7', title: '分数表示的意义', revision: 'rev-7' }],
   primaryAction: { code: 'start_learning' }, recoveryAction: { code: 'return_to_lesson', lessonRef: 'lesson:21' },
@@ -36,6 +117,9 @@ test('学习轮次 resource 只接收服务端权威预览和轮次字段', asyn
   await resource.loadPreview('lesson:21', 'knowledge-point:7')
   assert.equal(resource.state.value.status, 'ready')
   assert.equal(resource.state.value.preview?.target.knowledgePointRef, 'knowledge-point:7')
+  assert.deepEqual(resource.state.value.preview?.entryAssessment, {
+    kind: 'previous_learning_review_available', previousLessonRef: 'lesson:20', previousKnowledgePointRef: 'knowledge-point:6', prompt: '是否要进行昨日内容小测？',
+  })
   await resource.start({ lessonRef: 'lesson:21', knowledgePointRef: 'knowledge-point:7', expectedGoalVersion: preview.goalVersion })
   assert.equal(resource.state.value.round?.roundRef, 'learning-round:6')
   assert.equal(JSON.stringify(resource.state.value).includes('userId'), false)
@@ -43,6 +127,38 @@ test('学习轮次 resource 只接收服务端权威预览和轮次字段', asyn
   assert.equal(typeof calls[2][2], 'string')
   assert.deepEqual(calls[0].slice(0, 2), ['current', 'lesson:21'])
   assert.deepEqual(calls[1].slice(0, 3), ['preview', 'lesson:21', 'knowledge-point:7'])
+})
+
+test('学习轮次预览只接受服务端签发的首次、非昨日或上一课复习入口，并由 AI 教练呈现两个选择', async () => {
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: null } }),
+    preview: async () => ({ data: {
+      ...preview,
+      entryAssessment: { kind: 'first_learning' },
+    } }),
+    start: async () => ({ data: round }),
+    pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+
+  await resource.loadPreview('lesson:21', 'knowledge-point:7')
+  assert.deepEqual(resource.state.value.preview?.entryAssessment, { kind: 'first_learning' })
+
+  const nonYesterday = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: null } }),
+    preview: async () => ({ data: { ...preview, entryAssessment: { kind: 'previous_learning_review_unavailable' } } }),
+    start: async () => ({ data: round }), pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  await nonYesterday.loadPreview('lesson:21', 'knowledge-point:7')
+  assert.deepEqual(nonYesterday.state.value.preview?.entryAssessment, { kind: 'previous_learning_review_unavailable' })
+
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /entryAssessment\.kind === 'previous_learning_review_available'/)
+  assert.match(teacher, /跳过，开始本节学习/)
+  assert.match(teacher, /进行昨日内容小测/)
+  assert.match(teacher, /startPreviousLessonAssessment/)
+  assert.doesNotMatch(teacher, /startPreviousLessonMicroAssessment/)
+  resource.dispose()
+  nonYesterday.dispose()
 })
 
 test('教师任务和到期复测共用 task source，即使与当前课时目标相同仍交由服务端开始', async () => {
@@ -170,6 +286,30 @@ test('自主课时从 preview、start、服务端微测提议到微测和阐述�
   assert.match(teacher, /requestLearningRoundMicroAssessment/)
   assert.match(teacher, /coachIntent:\s*'start_micro_assessment'/)
   assert.match(teacher, /expectedRoundVersion:\s*current\.roundVersion/)
+  resource.dispose()
+})
+
+test('学习轮次允许服务端签发填空题，并从 AI 教练进入安全答题工作区', async () => {
+  const fillBlankAssessment = {
+    selectionRef: `learning-round-selection:${'b'.repeat(40)}`,
+    questions: [1, 2, 3].map(ordinal => ({ ordinal, type: 'fill_blank', stem: `填空题 ${ordinal}`, options: [] })),
+  }
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: { ...round, microAssessment: fillBlankAssessment } } }),
+    preview: async () => ({ data: preview }), start: async () => ({ data: round }),
+    pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+
+  await resource.loadCurrent('lesson:21')
+  assert.equal(resource.state.value.status, 'ready')
+  assert.equal(resource.state.value.round?.microAssessment?.questions[0].options.length, 0)
+
+  const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
+  assert.match(teacher, /name:\s*'StudentLearningAnswerWorkspace'/)
+  assert.match(teacher, /openLearningRoundWorkspace\('micro_assessment'\)/)
+  assert.match(teacher, /openLearningRoundWorkspace\('correction'\)/)
+  assert.match(teacher, /openLearningRoundWorkspace\('variant_practice'\)/)
+  assert.doesNotMatch(teacher, /@submit\.prevent="submitLearningRoundMicroAssessment"/)
   resource.dispose()
 })
 

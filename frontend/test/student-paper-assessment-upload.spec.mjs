@@ -9,14 +9,14 @@ test('学生上传试卷后展示安全识别候选', async () => {
     assert.equal(typeof requestId, 'string')
     return {
       attemptRef: 'paper-assessment:11', learnerRef: 'student:8', unitRef: 'lesson:41', source: 'student_self_upload', authorizationScope: 'self',
-      ocr: { status: 'completed', confirmationRequired: true, candidates: [{ candidateRef: 'ocr-candidate:1', text: '1. 计算 2 + 2', page: 1 }] },
+      ocr: { status: 'completed', confirmationRequired: true, candidates: [{ candidateRef: 'ocr-candidate:1', text: '1. 计算 2 + 2', clarity: 'clear', page: 1 }] },
     }
   })
   upload.upload({ name: 'paper.pdf', type: 'application/pdf', size: 1024 } )
-  await Promise.resolve()
+  await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(upload.state.value, {
     status: 'prepared',
-    preparation: { attemptRef: 'paper-assessment:11', ocr: { status: 'completed', candidates: [{ text: '1. 计算 2 + 2', page: 1 }] } },
+    preparation: { attemptRef: 'paper-assessment:11', ocr: { status: 'completed', candidates: [{ text: '1. 计算 2 + 2', clarity: 'clear', page: 1 }] } },
   })
   upload.dispose()
 })

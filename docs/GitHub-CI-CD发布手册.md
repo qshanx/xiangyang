@@ -50,6 +50,12 @@ GitHub 不再对日常推送运行 CI。发布前的代码回归在本地执行�
 
 国内服务器只从 `/data/xiangyang-source` 读取已验证的 main SHA；GitHub Actions 不再经 SSH 输入任意脚本。
 
+### 仅前端静态发布
+
+`国内前端静态发布` 工作流只接受一个已在 `main` 的完整 SHA。它在 GitHub 先锁定依赖、运行前端回归并构建，再通过 `domestic-frontend <SHA>` 调用服务器固定程序。服务器只归档该 SHA 的 `frontend/` 目录，备份并替换 `/data/xiangyang/frontend/dist` 与 `/var/www/xiangyang/frontend/dist`，不读取运行时 `.env`，不连接数据库，不运行 Prisma，不重启 PM2。
+
+该通道的信任前提是：受保护 `main` 上、经 `production` 审批的发布源码可信；它隔离业务运行时操作，不把已获仓库维护权限的恶意代码视为可防御的攻击者。首次启用必须由服务器管理员将仓库内更新后的 `deploy/server-bootstrap/domestic-release.sh` 安装到固定路径，并在 sudoers 中仅额外放行 `xiangyang-deploy` 对 `xiangyang-release domestic-frontend *` 的调用；不得把 GitHub 或部署账号扩展为通用 root Shell。发布失败时脚本只恢复前端静态文件恢复点。
+
 ## 测试环境现状与目标
 
 **当前没有一套独立、可部署的测试环境。** 本地 `scripts/pre-release-check.sh --ci` 是代码验证；`release-gate.yml` 是对已发布 main SHA 的真实验收，二者都不等于独立 staging 服务器。
@@ -96,7 +102,7 @@ Environment Variables（无敏感值）：
 
 发布人员在本地完成检查后，从 `main` 创建并推送唯一的 `release-*` 标签。“国内生产发布”会验证标签最终指向 main 的固定 SHA，并按该 SHA 发布；不会使用服务器上的未提交文件。发布完成后，从 `main` 手工运行“上线 RAG 真实验收”，输入同一完整 SHA，保存带 SHA 的脱敏报告。
 
-国内发布前自动生成 PostgreSQL custom dump 和应用文件备份。数据库备份位于 `/data/xiangyang-backups/<UTC时间>-pre-<SHA>/database.dump`，同目录包含 `database.dump.manifest.json`，记录大小和 SHA256。发布脚本在执行 Prisma 迁移前，会要求 `pg_dump` 成功、备份大于 1 KiB，并通过 `pg_restore --list` 归档结构检查。
+国内发布前自动生成 PostgreSQL custom dump 和应用文件备份。数据库备份位于 `/data/xiangyang-backups/<UTC时间>-pre-<SHA>/database.dump`，同目录包含 `database.dump.manifest.json`，记录大小和 SHA256。发布脚本在执行 Prisma 迁移前，会要求备份成功、备份大于 1 KiB，并通过与数据库同版本的 `pg_restore --list` 归档结构检查。
 
 手工生成一个不覆盖旧文件的数据库备份：
 
@@ -109,6 +115,8 @@ pg_restore --list "$backup_dir/database.dump" >/dev/null
 ```
 
 `DATABASE_URL` 从服务器的 `backend/.env` 读取，不应出现在命令行、GitHub 或文档中。
+
+若生产数据库运行在 Docker，而服务器系统自带的 PostgreSQL 客户端版本较低，则由服务器管理员在同一份受限 `backend/.env` 中设置 `PG_BACKUP_DOCKER_CONTAINER=<postgres-container-name>`。发布入口以 root 身份调用该容器内的同版本 `pg_dump`/`pg_restore`，但 GitHub 和 `xiangyang-deploy` 均不会获得 Docker 或 root 权限。容器名不是密钥；不要把 `DATABASE_URL`、密码或 Docker inspect 输出提交到仓库。
 
 应用或健康检查失败时会自动回滚应用文件；数据库迁移不自动逆转，因为自动恢复数据库会覆盖发布期间的新业务数据。恢复前必须停写、对当前库再做一份紧急备份，先在隔离数据库完成 `pg_restore --clean --if-exists --no-owner --no-privileges` 演练，再单独批准生产恢复。
 

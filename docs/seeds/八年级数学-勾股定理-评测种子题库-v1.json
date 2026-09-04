@@ -1,0 +1,144 @@
+{
+  "schemaVersion": "question-bank-draft.v1",
+  "status": "draft_only",
+  "title": "八年级数学·勾股定理·评测种子题库 V1",
+  "scope": {
+    "grade": "八年级",
+    "subject": "数学",
+    "textbook": "鲁教版五四制",
+    "lessonTitle": "勾股定理",
+    "knowledgePointTitle": "勾股定理及其应用",
+    "mappingRequired": ["courseId", "lessonId", "knowledgePointId", "bindingRef", "documentVersionRef", "chunkRefs"]
+  },
+  "provenance": {
+    "origin": "ai_generated_draft",
+    "label": "AI 生成草稿·待教材片段核对",
+    "rule": "导入前必须由八年级数学教材 RAG 证据核对；未完成教材范围绑定不得发布为正式题。"
+  },
+  "questions": [
+    {
+      "draftKey": "pre-01-right-triangle-condition",
+      "recommendedUse": ["pre_class"],
+      "type": "choice",
+      "title": "下列三角形中，可以直接应用勾股定理的是（  ）。",
+      "options": [
+        { "label": "A", "content": "等边三角形" },
+        { "label": "B", "content": "直角三角形" },
+        { "label": "C", "content": "等腰三角形" },
+        { "label": "D", "content": "任意三角形" }
+      ],
+      "correctAnswer": "B",
+      "analysis": "勾股定理只适用于直角三角形，直角边平方和等于斜边平方。",
+      "difficulty": 1,
+      "errorCategory": "概念",
+      "remedy": "先确认题图或题干中是否存在直角，再决定能否使用勾股定理。"
+    },
+    {
+      "draftKey": "pre-02-3-4-5",
+      "recommendedUse": ["pre_class", "post_class"],
+      "type": "choice",
+      "title": "一个直角三角形的两条直角边长分别为 3 和 4，它的斜边长为（  ）。",
+      "options": [
+        { "label": "A", "content": "5" },
+        { "label": "B", "content": "6" },
+        { "label": "C", "content": "7" },
+        { "label": "D", "content": "25" }
+      ],
+      "correctAnswer": "A",
+      "analysis": "设斜边为 c，则 c²=3²+4²=25，因此 c=5。",
+      "difficulty": 1,
+      "errorCategory": "计算",
+      "remedy": "按“平方—相加—开方”三步书写，避免把 25 当作边长。"
+    },
+    {
+      "draftKey": "pre-03-6-8-fill",
+      "recommendedUse": ["pre_class"],
+      "type": "fill_blank",
+      "title": "一个直角三角形的两条直角边长分别为 6 和 8，则斜边长为____。",
+      "options": [],
+      "correctAnswer": "10",
+      "analysis": "斜边 c 满足 c²=6²+8²=36+64=100，所以 c=10。",
+      "difficulty": 1,
+      "errorCategory": "计算",
+      "remedy": "计算平方和后，检查最后是否做了开平方。"
+    },
+    {
+      "draftKey": "post-01-hypotenuse-identification",
+      "recommendedUse": ["post_class"],
+      "type": "choice",
+      "title": "在直角三角形 ABC 中，∠C=90°。下列说法正确的是（  ）。",
+      "options": [
+        { "label": "A", "content": "AC 是斜边" },
+        { "label": "B", "content": "BC 是斜边" },
+        { "label": "C", "content": "AB 是斜边" },
+        { "label": "D", "content": "三条边都可以看作斜边" }
+      ],
+      "correctAnswer": "C",
+      "analysis": "直角所对的边是斜边。∠C 是直角，因此 AB 是斜边。",
+      "difficulty": 1,
+      "errorCategory": "审题",
+      "remedy": "先圈出直角顶点，再找它的对边作为斜边。"
+    },
+    {
+      "draftKey": "post-02-5-12-13",
+      "recommendedUse": ["post_class"],
+      "type": "choice",
+      "title": "一个直角三角形的两条直角边长分别为 5 和 12，则斜边长为（  ）。",
+      "options": [
+        { "label": "A", "content": "7" },
+        { "label": "B", "content": "13" },
+        { "label": "C", "content": "17" },
+        { "label": "D", "content": "144" }
+      ],
+      "correctAnswer": "B",
+      "analysis": "c²=5²+12²=25+144=169，所以 c=13。",
+      "difficulty": 2,
+      "errorCategory": "方法",
+      "remedy": "不要把两条直角边直接相加；先写 c²=a²+b²。"
+    },
+    {
+      "draftKey": "post-03-known-hypotenuse",
+      "recommendedUse": ["post_class"],
+      "type": "fill_blank",
+      "title": "在直角三角形中，斜边长为 13，一条直角边长为 5，另一条直角边长为____。",
+      "options": [],
+      "correctAnswer": "12",
+      "analysis": "设另一条直角边为 b，则 b²=13²-5²=169-25=144，所以 b=12。",
+      "difficulty": 2,
+      "errorCategory": "方法",
+      "remedy": "已知斜边时应变形为直角边平方=斜边平方−另一条直角边平方。"
+    },
+    {
+      "draftKey": "post-04-9-12-fill",
+      "recommendedUse": ["post_class"],
+      "type": "fill_blank",
+      "title": "一个直角三角形的两条直角边长分别为 9 和 12，则斜边长为____。",
+      "options": [],
+      "correctAnswer": "15",
+      "analysis": "c²=9²+12²=81+144=225，所以 c=15。",
+      "difficulty": 2,
+      "errorCategory": "计算",
+      "remedy": "先分步核对平方数，再判断 225 的平方根。"
+    },
+    {
+      "draftKey": "post-05-rectangle-diagonal-written",
+      "recommendedUse": ["post_class"],
+      "type": "written_response",
+      "title": "一个长方形的长为 9 cm、宽为 12 cm。求它的对角线长度，并写出计算依据和过程。",
+      "content": {
+        "scoringRubric": [
+          { "criterion": "把长方形对角线与两条相邻边识别为直角三角形，并说明对角线是斜边", "points": 2 },
+          { "criterion": "正确列出 d²=9²+12²", "points": 2 },
+          { "criterion": "正确计算 d²=225 并得到 d=15 cm", "points": 2 },
+          { "criterion": "结论带有长度单位且表达完整", "points": 1 }
+        ]
+      },
+      "options": [],
+      "correctAnswer": "设长方形对角线为 d。由长方形相邻边垂直，d 是直角三角形的斜边。d²=9²+12²=81+144=225，所以 d=15 cm。",
+      "analysis": "将长方形的一条对角线与两条相邻边组成直角三角形；长和宽是直角边，对角线是斜边，应用勾股定理即可。",
+      "difficulty": 2,
+      "errorCategory": "建模表达",
+      "remedy": "遇到矩形对角线时先画出由对角线分成的直角三角形，再标清斜边。"
+    }
+  ]
+}

@@ -134,6 +134,32 @@ test('QuestionSupply approval requires a complete objective question and advance
   assert.equal(selected.status, 'ready')
 })
 
+test('QuestionSupply can approve an import-ready written response but never sends it to objective practice', async () => {
+  const written = {
+    ...question(19, 2, 'pending_review'),
+    type: 'written_response',
+    stem: '说明如何使用勾股定理求斜边。',
+    correctAnswer: '写出 a²+b²=c²，代入计算后取正平方根。',
+    analysis: '先识别两条直角边和斜边。',
+    options: [],
+    content: {
+      scoringRubric: [
+        { criterion: '写出勾股定理', points: 2 },
+        { criterion: '代入并求出结论', points: 3 },
+      ],
+    },
+  }
+  const review = new InMemoryQuestionReviewOwner([written])
+  const approved = await review.review({ actorRef: 'admin:3', questionRef: 'question:19', decision: 'approve', expectedReviewVersion: 1, idempotencyKey: 'review-written-19' })
+  assert.equal(approved.reviewStatus, 'approved')
+
+  const selected = await new InMemoryQuestionSupply([written]).select({
+    requesterRef: 'student:5', learnerRef: 'student:5', chapterRef: 'chapter:7', knowledgePointRef: 'knowledge-point:8',
+    targetDifficulty: 2, count: 1, purpose: 'targeted_practice', selectionBusinessKey: 'written-is-not-objective',
+  })
+  assert.deepEqual(selected, { status: 'insufficient', required: 1, available: 0 })
+})
+
 test('QuestionSupply rejects a stored snapshot that carries grading data in its public item', async () => {
   const request = { requesterRef: 'student:5', learnerRef: 'student:5', chapterRef: 'chapter:7', knowledgePointRef: 'knowledge-point:8', targetDifficulty: 2 as const, count: 1, purpose: 'targeted_practice' as const, selectionBusinessKey: 'stored-1' }
   const fingerprint = createHash('sha256').update(JSON.stringify({ ...request, excludeQuestionRefs: [] })).digest('hex')

@@ -3,6 +3,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
 
+type DocumentVersioningSourceStorage = Pick<DocumentVersionSourceStorage,
+  'acceptBackfillSource' | 'authorizeStagingCleanup' | 'cleanupStaging'
+  | 'stageImmutable' | 'inspectStaging' | 'authorizeCleanup' | 'cleanupUnbound'
+>
+
 type DocumentKind = 'textbook' | 'generic'
 type RetrievalMode = 'lexical' | 'vector'
 
@@ -74,7 +79,7 @@ const stableJson = (value: unknown): string => {
 export class DocumentVersioningService {
   constructor(
     @Inject('PRISMA') private readonly prisma: PrismaClient,
-    @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly sourceStorage?: DocumentVersionSourceStorage,
+    @Optional() @Inject(DOCUMENT_VERSION_SOURCE_STORAGE) private readonly sourceStorage?: DocumentVersioningSourceStorage,
   ) {}
 
   async begin(input: BeginDocumentVersionInput): Promise<VersionAttempt> {
@@ -339,6 +344,15 @@ export class DocumentVersioningService {
       if (result.count !== 1) throw new ConflictException('版本 worker attempt 已过期或状态已变化')
       return { versionRef, generation: version.generation, stateVersion: expectedStateVersion + 1, attemptToken: token, status: 'building' }
     })
+  }
+
+  async inspectBuild(versionRef: string): Promise<{ versionRef: string; status: VersionAttempt['status']; stateVersion: number; structureContentHash: string | null }> {
+    const version = await (this.prisma as any).knowledgeDocumentVersion.findUnique({
+      where: { versionRef },
+      select: { versionRef: true, status: true, stateVersion: true, structureContentHash: true },
+    })
+    if (!version) throw new NotFoundException('文档版本不存在')
+    return { versionRef: version.versionRef, status: version.status, stateVersion: version.stateVersion, structureContentHash: version.structureContentHash }
   }
 
   async writeArtifacts(input: WriteArtifactsInput) {

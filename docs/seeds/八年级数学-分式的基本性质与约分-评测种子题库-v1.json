@@ -1,0 +1,126 @@
+{
+  "schemaVersion": "question-bank-draft.v1",
+  "status": "draft_only",
+  "title": "八年级数学·分式的基本性质与约分·评测种子题库 V1",
+  "scope": {
+    "grade": "八年级",
+    "subject": "数学",
+    "textbook": "鲁教版五四制",
+    "lessonTitle": "分式与分式方程",
+    "knowledgePointTitle": "分式的基本性质与约分",
+    "mappingRequired": ["courseId", "lessonId", "knowledgePointId", "bindingRef", "documentVersionRef", "chunkRefs"]
+  },
+  "provenance": {
+    "origin": "ai_generated_draft",
+    "label": "AI 生成草稿·待教材片段核对",
+    "documentId": 467,
+    "chapterTitle": "第二章 分式与分式方程",
+    "rule": "当前仅确认章节目录；必须在教材分块检索确认该知识点的定义、例题和符号约定后，才能审核发布。"
+  },
+  "questions": [
+    {
+      "draftKey": "pre-01-denominator",
+      "recommendedUse": ["pre_class"],
+      "type": "choice",
+      "title": "分式 3/(x-2) 有意义时，x 应满足（  ）。",
+      "options": [{ "label": "A", "content": "x≠2" }, { "label": "B", "content": "x=2" }, { "label": "C", "content": "x≠3" }, { "label": "D", "content": "x 为任意实数" }],
+      "correctAnswer": "A",
+      "analysis": "分式的分母不能为 0，因此 x-2≠0，即 x≠2。",
+      "difficulty": 1,
+      "errorCategory": "概念",
+      "remedy": "处理分式先写“分母不为 0”，再解出未知数的取值限制。"
+    },
+    {
+      "draftKey": "pre-02-basic-property",
+      "recommendedUse": ["pre_class"],
+      "type": "choice",
+      "title": "下列变形中，正确运用了分式基本性质的是（  ）。",
+      "options": [{ "label": "A", "content": "a/b=(a+2)/(b+2)" }, { "label": "B", "content": "a/b=2a/(2b)" }, { "label": "C", "content": "a/b=a/(b+2)" }, { "label": "D", "content": "a/b=(a-1)/b" }],
+      "correctAnswer": "B",
+      "analysis": "分式的分子、分母同时乘以或除以同一个不为 0 的整式，分式的值不变。",
+      "difficulty": 1,
+      "errorCategory": "概念",
+      "remedy": "强调“分子和分母同时、同乘或同除、因式不为 0”三个条件。"
+    },
+    {
+      "draftKey": "pre-03-simple-reduction",
+      "recommendedUse": ["pre_class"],
+      "type": "fill_blank",
+      "title": "6x/9=____。",
+      "options": [],
+      "correctAnswer": "2x/3",
+      "analysis": "分子、分母同除以最大公因数 3，得到 2x/3。",
+      "difficulty": 1,
+      "errorCategory": "计算",
+      "remedy": "约分时先找分子、分母的公因数，不能只约分子或只约分母。"
+    },
+    {
+      "draftKey": "post-01-factor-before-cancel",
+      "recommendedUse": ["post_class"],
+      "type": "choice",
+      "title": "把 (x²-4)/(x-2) 约分，正确结果是（  ）。",
+      "options": [{ "label": "A", "content": "x+2（x≠2）" }, { "label": "B", "content": "x-2" }, { "label": "C", "content": "x+2" }, { "label": "D", "content": "x²+2" }],
+      "correctAnswer": "A",
+      "analysis": "x²-4=(x-2)(x+2)，约去公因式 x-2 后得 x+2；原分式要求 x≠2，限制必须保留。",
+      "difficulty": 2,
+      "errorCategory": "方法",
+      "remedy": "先因式分解再约分；约掉的是因式，不是加减项，并保留原式的取值限制。"
+    },
+    {
+      "draftKey": "post-02-no-term-cancel",
+      "recommendedUse": ["post_class"],
+      "type": "choice",
+      "title": "下列约分正确的是（  ）。",
+      "options": [{ "label": "A", "content": "(x+2)/x=2" }, { "label": "B", "content": "(x²+2x)/x=x+2（x≠0）" }, { "label": "C", "content": "(x+2)/(x+2)=x" }, { "label": "D", "content": "(2x+4)/2=x+4" }],
+      "correctAnswer": "B",
+      "analysis": "x²+2x=x(x+2)，约去公因式 x 后得 x+2，且 x≠0。其余选项把加法项或系数错误约去。",
+      "difficulty": 2,
+      "errorCategory": "方法",
+      "remedy": "只能约去分子、分母的公因式；含有加减的部分先分解成乘积。"
+    },
+    {
+      "draftKey": "post-03-reduction-fill",
+      "recommendedUse": ["post_class"],
+      "type": "fill_blank",
+      "title": "(4a²b)/(6ab²)=____。",
+      "options": [],
+      "correctAnswer": "2a/(3b)",
+      "analysis": "4 与 6 同除以 2；a²/a=a，b/b²=1/b，因此结果为 2a/(3b)。",
+      "difficulty": 2,
+      "errorCategory": "计算",
+      "remedy": "字母相除时指数相减；分母中的字母不能被约到消失。"
+    },
+    {
+      "draftKey": "post-04-domain-fill",
+      "recommendedUse": ["post_class"],
+      "type": "fill_blank",
+      "title": "分式 (x+1)/(x²-9) 有意义时，x 的取值为____。",
+      "options": [],
+      "correctAnswer": "x≠3且x≠-3",
+      "analysis": "x²-9=(x-3)(x+3)，分母不为 0，所以 x≠3 且 x≠-3。",
+      "difficulty": 2,
+      "errorCategory": "审题",
+      "remedy": "分母含平方差时先分解，分别排除每个使分母为 0 的值。"
+    },
+    {
+      "draftKey": "post-05-written",
+      "recommendedUse": ["post_class"],
+      "type": "written_response",
+      "title": "约分 (x²-9)/(x²-3x)，并写出原分式的取值限制和完整过程。",
+      "content": {
+        "scoringRubric": [
+          { "criterion": "正确分解 x²-9=(x-3)(x+3) 与 x²-3x=x(x-3)", "points": 2 },
+          { "criterion": "正确写出原分式的取值限制 x≠0 且 x≠3", "points": 2 },
+          { "criterion": "正确约去公因式 x-3，得到 (x+3)/x", "points": 2 },
+          { "criterion": "结论中保留取值限制且过程完整", "points": 1 }
+        ]
+      },
+      "options": [],
+      "correctAnswer": "(x²-9)/(x²-3x)=[(x-3)(x+3)]/[x(x-3)]=(x+3)/x，其中 x≠0 且 x≠3。",
+      "analysis": "先把分子、分母因式分解，再约去公因式 x-3。取值限制要由原分母 x(x-3)≠0 得到，不能在约分后丢失。",
+      "difficulty": 3,
+      "errorCategory": "表达",
+      "remedy": "把取值限制写在约分前；约分完成后用原式限制检查最终结论。"
+    }
+  ]
+}

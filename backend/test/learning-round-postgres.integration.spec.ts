@@ -73,7 +73,14 @@ function createHandler(store: LearningRoundStore) {
       }
     },
   }
-  return new LearningRoundHandler({ store, lessonSource, content, catalog, isEnabled: () => true })
+  return new LearningRoundHandler({
+    store, lessonSource, content, catalog,
+    calendar: { async localDate({ occurredAt }) {
+      const localDate = new Date(new Date(occurredAt).getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
+      return { localDate, timezone: 'Asia/Shanghai', dayStartAt: `${localDate}T00:00:00.000+08:00` }
+    } },
+    isEnabled: () => true,
+  })
 }
 
 class FailOnceOnCreateStore implements LearningRoundStore {
@@ -95,6 +102,9 @@ class FailOnceOnCreateStore implements LearningRoundStore {
 
   readRound(learnerRef: string, roundRef: string): Promise<StoredLearningRound | null> { return this.delegate.readRound(learnerRef, roundRef) }
   readActive(learnerRef: string): Promise<StoredLearningRound | null> { return this.delegate.readActive(learnerRef) }
+  readLatestCompletedLesson(learnerRef: string): Promise<Pick<StoredLearningRound, 'lessonRef' | 'knowledgePointRef' | 'updatedAt'> | null> {
+    return this.delegate.readLatestCompletedLesson(learnerRef)
+  }
 }
 
 test('opt-in dedicated PostgreSQL integration serializes durable round commands and rolls back a failed switch', { skip: !testDatabaseUrl }, async () => {

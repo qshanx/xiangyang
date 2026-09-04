@@ -3,8 +3,8 @@
     <PageHeader title="我的课程" description="查看已发布给你的课程" />
 
     <div class="courses-toolbar" aria-label="课程筛选">
-      <el-input v-model="searchKeyword" maxlength="50" placeholder="搜索课程名称或学科" clearable prefix-icon="Search" style="width:220px" size="small" @input="onSearchInput" />
-      <el-select v-model="filterSubject" clearable placeholder="全部学科" size="small" style="width:140px" @change="onFilterChange">
+      <el-input v-model="searchKeyword" aria-label="搜索课程" maxlength="50" placeholder="搜索课程名称或学科" clearable prefix-icon="Search" style="width:220px" size="small" @input="onSearchInput" />
+      <el-select v-model="filterSubject" aria-label="筛选学科" clearable placeholder="全部学科" size="small" style="width:140px" @change="onFilterChange">
         <el-option v-for="subject in subjectOptions" :key="subject.ref" :label="subject.name" :value="subject.ref" />
       </el-select>
     </div>
@@ -68,7 +68,7 @@
             </div>
           </div>
           <div class="course-action">
-            <button class="course-btn" :style="{ background: sc(course.safeSubjectName), color: '#fff' }" @click.stop="goToLearning(course)">
+            <button class="course-btn" @click.stop="goToLearning(course)">
               {{ course.completedLessons === 0 ? '开始学习' : (course.progressPercent >= 100 ? '查看课程' : '继续学习') }}
             </button>
           </div>
@@ -210,8 +210,9 @@ onUnmounted(() => { ++run; controller?.abort(); if (searchTimer) clearTimeout(se
 
 /* ─── Tabs ─── */
 .section-tabs { display: flex; gap: 0; margin-bottom: var(--space-xl); background: var(--color-bg-card); border-radius: var(--radius-lg); padding: 4px; box-shadow: var(--shadow-sm); }
-.tab { flex: 1; border: 0; text-align: center; padding: 10px 20px; border-radius: var(--radius-md); background: transparent; cursor: pointer; font-size: var(--font-size-sm); color: var(--color-text-secondary); transition: all var(--transition-fast); white-space: nowrap; }
-.tab.active { background: var(--color-primary); color: #fff; font-weight: var(--font-weight-medium); }
+.tab { flex: 1; border: 0; text-align: center; padding: 10px 20px; border-radius: var(--radius-md); background: transparent; cursor: pointer; font-size: var(--font-size-sm); color: var(--color-text-secondary); transition: background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast); white-space: nowrap; }
+.tab:hover:not(.active) { background: var(--color-secondary-bg); color: var(--color-text-primary); }
+.tab.active { background: var(--color-primary); color: var(--color-text-on-bright); font-weight: var(--font-weight-bold); }
 
 /* ─── 课程卡片 ─── */
 .course-card { display: flex; gap: var(--space-lg); align-items: flex-start; background: var(--color-bg-card); border-radius: var(--radius-lg); padding: var(--space-lg); margin-bottom: var(--space-md); box-shadow: var(--shadow-sm); transition: all var(--transition-normal); }
@@ -219,15 +220,15 @@ onUnmounted(() => { ++run; controller?.abort(); if (searchTimer) clearTimeout(se
 
 .course-left { flex-shrink: 0; cursor: pointer; }
 .course-cover { width: 80px; height: 80px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.course-subject-icon { width: 48px; height: 48px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 20px; font-weight: bold; }
+.course-subject-icon { width: 48px; height: 48px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; color: var(--color-text-on-bright); font-size: 20px; font-weight: bold; }
 
 .course-info { flex: 1; min-width: 0; cursor: pointer; }
 .ci-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; flex-wrap: wrap; }
 .course-name { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--color-text-primary); margin: 0; }
 .course-status-tag { font-size: 11px; padding: 2px 10px; border-radius: 10px; white-space: nowrap; flex-shrink: 0; }
-.status-not-started { background: #EAF4DA; color: var(--color-text-secondary); }
-.status-in-progress { background: #FFF6E0; color: #FF7A00; }
-.status-done { background: #F0F7E4; color: #5E9A0E; }
+.status-not-started { background: var(--color-bg-secondary) !important; color: var(--color-text-regular) !important; }
+.status-in-progress { background: var(--color-primary-bg); color: var(--color-focus-ring); }
+.status-done { background: var(--color-secondary-bg) !important; color: var(--color-brand-ink) !important; }
 
 .course-meta { font-size: var(--font-size-xs); color: var(--color-text-secondary); margin: 4px 0 2px; }
 .course-received { font-size: 11px; color: var(--color-text-placeholder); margin: 0 0 var(--space-sm); }
@@ -242,14 +243,22 @@ onUnmounted(() => { ++run; controller?.abort(); if (searchTimer) clearTimeout(se
 
 .course-next { font-size: 12px; color: var(--color-text-regular); margin-bottom: 0; }
 .next-label { color: var(--color-text-regular); }
-.done-label { color: #5E9A0E; font-weight: 500; }
+.done-label { color: var(--color-brand-ink); font-weight: 500; }
 .next-remaining { margin-left: 12px; font-size: 11px; color: var(--color-text-placeholder); }
 
 .course-action { flex-shrink: 0; display: flex; align-items: center; padding-top: 4px; }
-.course-btn { padding: 8px 20px; border: none; border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; transition: all var(--transition-fast); white-space: nowrap; }
-.course-btn:hover { opacity: 0.85; transform: scale(1.05); }
-.more-button { justify-self: center; min-height: 38px; border: 1px solid var(--color-border-light); border-radius: var(--radius-button); padding: 8px 14px; background: var(--color-bg-card); color: var(--color-primary-dark); font: inherit; font-weight: var(--font-weight-semibold); cursor: pointer; }
+.course-btn { padding: 8px 20px; border: none; border-radius: var(--radius-button); background: var(--gradient-sun); color: var(--color-text-on-bright); box-shadow: var(--shadow-primary); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); cursor: pointer; transition: filter var(--transition-fast), transform var(--transition-fast); white-space: nowrap; }
+.course-btn:hover { filter: brightness(.94); transform: translateY(-1px); }
+.course-btn:active { transform: translateY(0); }
+.more-button { justify-self: center; min-height: 38px; border: 1px solid var(--color-control-border); border-radius: var(--radius-button); padding: 8px 14px; background: var(--color-bg-card); color: var(--color-focus-ring); font: inherit; font-weight: var(--font-weight-semibold); cursor: pointer; }
 .more-button:disabled { cursor: wait; opacity: .65; }
+
+.tab:focus-visible,
+.course-btn:focus-visible,
+.more-button:focus-visible {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
 
 /* ─── 空状态 ─── */
 .empty-state { text-align: center; padding: var(--space-3xl); color: var(--color-text-secondary); }

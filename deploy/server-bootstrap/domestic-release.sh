@@ -10,7 +10,7 @@ SOURCE_DIR=/data/xiangyang-source
 REPOSITORY_SSH_URL=git@github.com:Seekers2001/xiangyang.git
 REPOSITORY_KEY=/root/.ssh/xiangyang-github-read
 
-if [[ "$TARGET" != domestic ]]; then
+if [[ "$TARGET" != domestic && "$TARGET" != domestic-frontend ]]; then
   echo "不支持的发布目标: $TARGET" >&2
   exit 2
 fi

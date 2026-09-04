@@ -47,6 +47,10 @@ export type AskLearningCommand = {
    */
   taskRef?: string
   attachments?: LearningAttachment[]
+  /** 受限的学习呈现模式；普通问答不携带该字段。 */
+  learningMode?: 'socratic_guidance'
+  /** 当前轮次的知识点标题，用于限定检索与苏格拉底引导主题。 */
+  learningTarget?: string
 }
 
 /** A distinct non-stream Ask so ordinary Ask callers retain their precise outcome type. */
@@ -715,6 +719,17 @@ export type LearningRoundPreview = {
   view: 'learning_round_preview'
   target: LearningRoundTarget
   goalVersion: string
+  entryAssessment: {
+    kind: 'first_learning'
+  } | {
+    /** A prior lesson exists, but it was not completed on the learner's previous calendar day. */
+    kind: 'previous_learning_review_unavailable'
+  } | {
+    kind: 'previous_learning_review_available'
+    previousLessonRef: string
+    previousKnowledgePointRef: string
+    prompt: '是否要进行昨日内容小测？'
+  }
   recommendedKnowledgePointRef?: string
   knowledgePointCandidates: Array<{
     knowledgePointRef: string
@@ -877,6 +892,14 @@ export type MicroAssessmentOutcome = {
   wrongQuestionRefs: string[]
   evidenceRefs: string[]
   nextAction: 'reteach' | 'correction' | 'explain_reasoning'
+}
+
+/** Student-safe post-assessment summary. It deliberately excludes answers, evidence and wrong-question identities. */
+export type LearningRoundAssessmentFeedback = {
+  total: number
+  correct: number
+  score: number
+  nextAction: MicroAssessmentOutcome['nextAction']
 }
 
 export type CorrectionOutcome = {

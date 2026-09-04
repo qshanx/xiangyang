@@ -1,5 +1,6 @@
 import type { ActorContext, CommandContext } from '../../../public/v1/learning-unit.interface'
 import type { LearningAccessContext } from '../../../access/public/v1'
+import type { LearningCoachTodayAction } from '../../../coach-action/public/v1'
 
 /**
  * LearningPlan 公共契约（ADR-0009）。
@@ -114,6 +115,8 @@ export type LearnerTodayPlanProjection = {
   changeReason: LearningPlanChangeReason
   mainItem: TodayPlanItem | null
   optionalItems: TodayPlanItem[]
+  /** 学习教练独占的反思/行动事实；不属于 LearningPlan 项或 Intervention 任务。 */
+  coachAction: LearningCoachTodayAction | null
 }
 
 export type GuardianActionCandidate = {

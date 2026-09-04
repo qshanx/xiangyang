@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { LearningCoreError } from '../../public/v1/errors'
+import { isCompleteReviewedQuestionContent } from '../implementation/reviewed-question-content'
 import type {
   PaperQuestionSuggestion,
   PaperQuestionSuggestionRequest,
@@ -12,8 +13,11 @@ import type {
 import type { FixPaperQuestionSelectionRequest, FixedPaperQuestionSelection, PaperQuestionSelectionOwner } from '../implementation/paper-question-selection-owner'
 import type { QuestionReviewOutcome, QuestionReviewOwner, ReviewQuestionCommand } from '../implementation/question-review-owner'
 import type { ReviewedWholePaperQuestionMatchRequest, ReviewedWholePaperQuestionSnapshotOwner } from '../implementation/reviewed-whole-paper-question-snapshot-owner'
+import type { LearningAssessmentQuestionSelectionOwner } from '../implementation/learning-assessment-question-selection-owner'
+import { isWrittenResponseContent } from '../implementation/written-response-content'
 
 export type InMemoryReviewedQuestion = Omit<ReviewedQuestionPresentation, 'snapshotRef' | 'snapshotHash'> & {
+  content?: unknown
   correctAnswer: string
   analysis: string
   origin: string
@@ -22,10 +26,15 @@ export type InMemoryReviewedQuestion = Omit<ReviewedQuestionPresentation, 'snaps
 }
 
 type StoredSelection = { fingerprint: string; result: Extract<ReviewedQuestionSupplyResult, { status: 'ready' }> }
+type StoredAssessmentSelection = {
+  fingerprint: string
+  result: Awaited<ReturnType<LearningAssessmentQuestionSelectionOwner['selectForLearningAssessment']>>
+}
 
 /** Deterministic adapter for contract tests; it intentionally never returns answers. */
-export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner {
+export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner, LearningAssessmentQuestionSelectionOwner {
   private readonly selections = new Map<string, StoredSelection>()
+  private readonly assessmentSelections = new Map<string, StoredAssessmentSelection>()
 
   constructor(private readonly questions: InMemoryReviewedQuestion[]) {}
 
@@ -54,6 +63,40 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
       items: candidates.slice(0, request.count).map(question => this.presentation(question)),
     }
     this.selections.set(key, { fingerprint, result })
+    return result
+  }
+
+  async selectForLearningAssessment(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLearningAssessment']>[0]) {
+    this.validateLearningAssessmentSelection(request)
+    const key = `${request.learnerRef}:${request.selectionBusinessKey}`
+    const fingerprint = this.hash(request)
+    const existing = this.assessmentSelections.get(key)
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) throw new LearningCoreError('idempotency_conflict', '课前课后测题目选择已变化')
+      return existing.result
+    }
+    const candidates = this.questions
+      .filter(question => this.isAssessmentUsable(question)
+        && this.id(question.chapterRef) === this.id(request.lessonRef)
+        && question.primaryKnowledgePointRef === request.knowledgePointRef)
+      .sort((left, right) => Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2) || this.id(left.questionRef) - this.id(right.questionRef))
+    const selected = request.kind === 'pre_class'
+      ? candidates.filter(question => this.isUsable(question)).slice(0, 3)
+      : this.postClassSelection(candidates)
+    const expected = request.kind === 'pre_class' ? 3 : 5
+    if (selected.length !== expected) {
+      throw new LearningCoreError('dependency_unavailable', request.kind === 'pre_class'
+        ? '题库暂不足以生成三题课前小测'
+        : '题库暂不足以生成两道选择、两道填空和一道解答题的课后测')
+    }
+    const result = {
+      selectionRef: `learning-assessment-selection:${this.hash({ request, questions: selected.map(item => [item.questionRef, item.reviewVersion]) }).slice(0, 40)}`,
+      items: selected.map(question => this.presentation(question)),
+      gradingSnapshot: selected.map(question => question.type === 'written_response'
+        ? { questionRef: question.questionRef, kind: 'written_response' as const, correctAnswer: question.correctAnswer, scoringRubric: [...(question.content as { scoringRubric: Array<{ criterion: string; points: number }> }).scoringRubric] }
+        : { questionRef: question.questionRef, kind: 'objective' as const, correctAnswer: question.correctAnswer }),
+    }
+    this.assessmentSelections.set(key, { fingerprint, result })
     return result
   }
 
@@ -140,6 +183,30 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
         : question.options.length >= 2 && question.options.every(option => option.label.trim() && option.content.trim()) && question.options.some(option => option.label === question.correctAnswer || option.content === question.correctAnswer))
   }
 
+  private isAssessmentUsable(question: InMemoryReviewedQuestion) {
+    return question.reviewStatus === 'approved' && [1, 2, 3].includes(question.difficulty)
+      && isCompleteReviewedQuestionContent({
+        type: question.type,
+        title: question.stem,
+        correctAnswer: question.correctAnswer,
+        analysis: question.analysis,
+        difficulty: question.difficulty,
+        chapterId: this.id(question.chapterRef),
+        knowledgePointId: this.id(question.primaryKnowledgePointRef),
+        origin: question.origin,
+        sourceLabel: question.sourceLabel,
+        content: question.content,
+        options: question.options.map(option => ({ label: option.label, content: option.content, isCorrect: option.label === question.correctAnswer || option.content === question.correctAnswer ? 1 : 0 })),
+      })
+  }
+
+  private postClassSelection(candidates: InMemoryReviewedQuestion[]) {
+    const choices = candidates.filter(question => ['choice', 'single_choice', 'multiple_choice', 'true_false'].includes(question.type)).slice(0, 2)
+    const blanks = candidates.filter(question => question.type === 'fill_blank').slice(0, 2)
+    const written = candidates.filter(question => question.type === 'written_response' && isWrittenResponseContent(question.content)).slice(0, 1)
+    return [...choices, ...blanks, ...written]
+  }
+
   private presentation(question: InMemoryReviewedQuestion): ReviewedQuestionPresentation {
     const snapshotHash = this.hash(question)
     return { questionRef: question.questionRef, snapshotRef: `question-snapshot:${this.id(question.questionRef)}:${question.reviewVersion}`, snapshotHash, chapterRef: question.chapterRef, primaryKnowledgePointRef: question.primaryKnowledgePointRef, sourceLabel: question.sourceLabel, type: question.type, difficulty: question.difficulty, stem: question.stem, options: question.options.map(option => ({ label: option.label, content: option.content })) }
@@ -150,6 +217,14 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
     if (!requesterIsStudent || !/^chapter:[1-9]\d*$/.test(request.chapterRef) || !/^knowledge-point:[1-9]\d*$/.test(request.knowledgePointRef)
       || ![1, 2, 3].includes(request.targetDifficulty) || !Number.isSafeInteger(request.count) || request.count < 1 || request.count > 8
       || !['targeted_practice', 'paper_assessment'].includes(request.purpose) || !this.bounded(request.selectionBusinessKey, 160) || (request.excludeQuestionRefs || []).some(ref => !/^question:[1-9]\d*$/.test(ref))) throw new LearningCoreError('invalid_command', '题目选择请求格式错误')
+  }
+
+  private validateLearningAssessmentSelection(request: Parameters<LearningAssessmentQuestionSelectionOwner['selectForLearningAssessment']>[0]) {
+    if (!/^student:[1-9]\d*$/.test(request?.learnerRef || '') || !/^lesson:[1-9]\d*$/.test(request?.lessonRef || '')
+      || !/^knowledge-point:[1-9]\d*$/.test(request?.knowledgePointRef || '')
+      || !['pre_class', 'post_class'].includes(request?.kind || '') || !this.bounded(request?.selectionBusinessKey, 160)) {
+      throw new LearningCoreError('invalid_command', '课前课后测题目选择请求格式错误')
+    }
   }
 
   private validatePaperSuggestion(request: PaperQuestionSuggestionRequest) {
@@ -193,7 +268,7 @@ export class InMemoryQuestionReviewOwner implements QuestionReviewOwner {
     const question = this.questions.find(item => item.questionRef === command.questionRef)
     if (!question) throw new LearningCoreError('not_found', '题目不存在')
     if (question.reviewVersion !== command.expectedReviewVersion) throw new LearningCoreError('invalid_state', '题目审核版本已变化')
-    if (command.decision === 'approve' && !this.isCompleteObjective(question)) {
+    if (command.decision === 'approve' && !this.isCompleteForReview(question)) {
       throw new LearningCoreError('invalid_state', '题目不完整，无法审核通过')
     }
     question.reviewStatus = command.decision === 'approve' ? 'approved' : command.decision === 'reject' ? 'rejected' : 'retired'
@@ -203,13 +278,26 @@ export class InMemoryQuestionReviewOwner implements QuestionReviewOwner {
     return outcome
   }
 
-  private isCompleteObjective(question: InMemoryReviewedQuestion) {
-    const objective = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank'].includes(question.type)
-    const completeOptions = question.type === 'fill_blank'
-      ? question.options.length === 0
-      : question.options.length >= 2 && question.options.every(option => option.label.trim() && option.content.trim()) && question.options.some(option => option.label === question.correctAnswer || option.content === question.correctAnswer)
-    return objective && [1, 2, 3].includes(question.difficulty) && Boolean(question.stem.trim() && question.correctAnswer.trim() && question.analysis.trim() && question.origin.trim() && question.sourceLabel.trim() && completeOptions)
+  private isCompleteForReview(question: InMemoryReviewedQuestion) {
+    return isCompleteReviewedQuestionContent({
+      type: question.type,
+      title: question.stem,
+      correctAnswer: question.correctAnswer,
+      analysis: question.analysis,
+      difficulty: question.difficulty,
+      chapterId: this.id(question.chapterRef),
+      knowledgePointId: this.id(question.primaryKnowledgePointRef),
+      origin: question.origin,
+      sourceLabel: question.sourceLabel,
+      content: question.content,
+      options: question.options.map(option => ({
+        label: option.label,
+        content: option.content,
+        isCorrect: option.label === question.correctAnswer || option.content === question.correctAnswer ? 1 : 0,
+      })),
+    })
   }
+  private id(ref: string) { return Number(ref.slice(ref.indexOf(':') + 1)) }
   private bounded(value: unknown, max: number) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max }
   private hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex') }
 }

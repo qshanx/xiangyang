@@ -301,7 +301,7 @@ export class RetrievalService {
     }
 
     const scored: Array<{ result: ChunkResult; score: number }> = []
-    if (this.embedder.isLexicalMode?.() === true) {
+    const scoreLexically = async () => {
       const chunks = await this.prisma.knowledgeChunk.findMany({
         where: { document: this.legacyDocumentFilter(docFilter) },
         include: { document: { select: { fileName: true, knowledgeBaseId: true } } },
@@ -333,41 +333,51 @@ export class RetrievalService {
         }, score })
       }
       this.logger.log(`[RAG_LEXICAL] candidates=${chunks.length} matched=${scored.length}`)
+    }
+    if (this.embedder.isLexicalMode?.() === true) {
+      await scoreLexically()
     } else {
-      const queryVec = await this.embedder.embedText(question, 'query')
-      const target = this.embedder.getTarget()
-      const embeddings = await this.prisma.knowledgeEmbedding.findMany({
-        where: {
-          embeddingModel: target.model,
-          dimension: target.dimension,
-          chunk: { document: this.legacyDocumentFilter(docFilter) },
-        },
-        include: { chunk: { include: { document: { select: { fileName: true, knowledgeBaseId: true } } } } },
-      })
-
-      for (const emb of embeddings) {
-        try {
-          const meta = emb.metadata as any
-          const vec = meta?.vector as number[]
-          if (!vec || vec.length === 0) continue
-          const cosScore = this.embedder.cosineSimilarity(queryVec, vec)
-          const kwScore = this.keywordMatchScore(emb.chunk.content, keywords)
-            + this.structureMatchScore(emb.chunk.metadata, keywords, question)
-          if (!this.isChunkInScope(emb.chunk, scope)) continue
-          scored.push({
-            result: {
-              chunkId: emb.chunk.id,
-              documentId: emb.chunk.documentId,
-              fileName: emb.chunk.document.fileName,
-              content: emb.chunk.content,
-              score: kwScore * 10000 + cosScore,
-              knowledgeBaseId: emb.chunk.document.knowledgeBaseId,
-              ...this.readChunkStructureMetadata(emb.chunk.metadata),
-            },
-            score: kwScore * 10000 + cosScore,
-          })
-        } catch { /* skip */ }
+      let queryVec: number[] | null = null
+      try {
+        queryVec = await this.embedder.embedText(question, 'query')
+      } catch (error: any) {
+        this.logger.warn(`[RAG_SEMANTIC_FALLBACK] query embedding unavailable; using lexical retrieval: ${error?.message || error}`)
+        await scoreLexically()
       }
+      if (queryVec) {
+        const target = this.embedder.getTarget()
+        const embeddings = await this.prisma.knowledgeEmbedding.findMany({
+          where: {
+            embeddingModel: target.model,
+            dimension: target.dimension,
+            chunk: { document: this.legacyDocumentFilter(docFilter) },
+          },
+          include: { chunk: { include: { document: { select: { fileName: true, knowledgeBaseId: true } } } } },
+        })
+
+        for (const emb of embeddings) {
+          try {
+            const meta = emb.metadata as any
+            const vec = meta?.vector as number[]
+            if (!vec || vec.length === 0) continue
+            const cosScore = this.embedder.cosineSimilarity(queryVec, vec)
+            const kwScore = this.keywordMatchScore(emb.chunk.content, keywords)
+              + this.structureMatchScore(emb.chunk.metadata, keywords, question)
+            if (!this.isChunkInScope(emb.chunk, scope)) continue
+            scored.push({
+              result: {
+                chunkId: emb.chunk.id,
+                documentId: emb.chunk.documentId,
+                fileName: emb.chunk.document.fileName,
+                content: emb.chunk.content,
+                score: kwScore * 10000 + cosScore,
+                knowledgeBaseId: emb.chunk.document.knowledgeBaseId,
+                ...this.readChunkStructureMetadata(emb.chunk.metadata),
+              },
+              score: kwScore * 10000 + cosScore,
+            })
+          } catch { /* skip */ }
+        }
       const versionVectors = await this.readyVersionVectors(docFilter, target.model, target.dimension)
       if (embeddings.length === 0 && versionVectors.length === 0) {
         throw new ServiceUnavailableException('知识库语义索引尚未就绪')
@@ -382,6 +392,7 @@ export class RetrievalService {
           score: kwScore * 10000 + cosScore, knowledgeBaseId: vector.knowledgeBaseId,
           ...this.readChunkStructureMetadata(vector.metadata),
         }, score: kwScore * 10000 + cosScore })
+      }
       }
     }
 

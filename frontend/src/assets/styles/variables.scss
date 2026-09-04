@@ -33,14 +33,18 @@
   --color-bg-card: #FFFFFF;
 
   --color-text-primary: #2C4420;
-  --color-text-regular: #6B8460;
-  --color-text-secondary: #A3B894;
-  --color-text-placeholder: #C6E39A;
+  // 原型的 ink2 / ink3 过浅；保留绿调，按实际浅绿与白色表面校准到 AA。
+  --color-text-regular: #40573A;
+  --color-text-secondary: #55694F;
+  --color-text-placeholder: #65775F;
   --color-text-inverse: #FFFFFF;
+  --color-text-on-bright: #1F3018;
 
   --color-border: #DFEECB;
   --color-border-light: #EAF4DA;
   --color-divider: #DFEECB;
+  --color-control-border: #819472;
+  --color-focus-ring: #9C4A00;
 
   // ─── 品牌渐变（原型 style-meadow 精确定义，勿改）─────
   --gradient-green: linear-gradient(135deg, #8CC63F, #5E9A0E);

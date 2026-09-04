@@ -81,6 +81,17 @@ export class SendMessageDto {
   @IsOptional()
   @IsString() @MaxLength(64)
   coachIntent?: string
+
+  /** 仅由学习轮次的讲解阶段传入，普通问答不改变原有行为。 */
+  @IsOptional()
+  @IsIn(['socratic_guidance'])
+  learningMode?: 'socratic_guidance'
+
+  /** 学习轮次预览返回的知识点标题，仅用于约束本轮检索与教学表达。 */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  learningTarget?: string
 }
 
 export class SetSessionModelDto {

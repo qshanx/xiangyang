@@ -1,6 +1,6 @@
 # 向阳学力 · 设计体系（Meadow 青苗绿野）
 
-> 版本：v1.1 · 2026-08-26 更新：接入官方 Logo 与营销主页面视觉（天空蓝 + 深蓝标题）
+> 版本：v1.2 · 2026-09-04 更新：保留 Meadow 品牌方向，完成可读性校准
 
 ## 0. 品牌资产（`frontend/src/assets/brand/`）
 
@@ -72,11 +72,14 @@ Logo 三色即设计系统的三根支柱：
 | `--color-bg-secondary` | `#EAF4DA` | 次级背景 / 徽章底 |
 | `--color-bg-card` | `#FFFFFF` | 卡片 |
 | `--color-text-primary` | `#2C4420` | 主文字（深绿墨） |
-| `--color-text-regular` | `#6B8460` | 正文辅助 |
-| `--color-text-secondary` | `#A3B894` | 次级说明（原型 `--ink3`） |
-| `--color-text-placeholder` | `#C6E39A` | 占位 |
+| `--color-text-regular` | `#40573A` | 正文辅助，浅绿/白底均达到 AA |
+| `--color-text-secondary` | `#55694F` | 次级说明，替代原型过浅的 `--ink3` |
+| `--color-text-placeholder` | `#65775F` | 占位，浅绿/白底均达到 AA |
+| `--color-text-on-bright` | `#1F3018` | 橙色行动与明亮学科色上的文字 |
 | `--color-border` | `#DFEECB` | 常规边框 |
 | `--color-border-light` | `#EAF4DA` | 浅边框 / 进度条轨道 |
+| `--color-control-border` | `#819472` | 输入框、选择器等控件边界，达到 3:1 |
+| `--color-focus-ring` | `#9C4A00` | 键盘焦点与橙色浅底上的强调文字 |
 
 ### 3.3 圆角 / 阴影
 
@@ -190,4 +193,5 @@ Logo 三色即设计系统的三根支柱：
 - **2026-08-26 阶段 7｜原型保真对齐**：学生 Dashboard 按 `style-meadow.html` 逐像素对齐——HERO 渐变改回暖黄→青绿（#FFF6E0→#F0F9DF→#DDF0C2）+ 太阳/田野装饰，大标题改绿墨 `#3F6212`，日期行改橙色 0.22em 字距 kicker；指数卡改原型锥形渐变绿环；统计卡改「标签 + 32px 大数字 + 渐变进度条」三段式；小节标题统一 🌱 前缀 + 绿墨；全部卡片改 1px `#DFEECB` 描边语言。`AppMainLayout` 顶栏新增页标题 + HOME/XXX 面包屑、品牌块加分组副标题、头像按角色分色（学生橙/家长绿/教师蓝），侧栏分组标签改「中文 · ENGLISH」大写格式。落地页 HERO 遮罩减淡露出田野、徽标改绿、数据带加描边与分隔线、大标题改绿墨、移动端标题按语义断行。
 - **2026-08-26 阶段 8｜字体字阶固化**：`variables.scss` 字栈升级为系统栈（苹方/雅黑/Noto Sans SC），字阶按原型重排（基准正文 16→14，新增 13/19/24/30/38 梯度，hero 48→52），新增 extrabold 800 / black 900 字重令牌；`global.scss` body 全局字体+抗锯齿、标题统一绿墨、Element Plus 字号映射（`--el-font-family` / `--el-font-size-base`）；落地页与学习中心字号全部接入令牌，design.md 新增 3.4 字体与字阶表。
 - **2026-08-26 阶段 9｜字体精修**：共享页头 `PageHeader.vue` 标题改 24px/800 绿墨 + 字距 .01em，描述改 13px 青灰正文色；全站 22 个页面残留的 Element 默认灰文字（`#303133`/`#606266`/`#909399`）批量替换为 meadow 文字令牌（`LessonPractice.vue` 因本地 WIP 除外，待后续单独处理）。
-- **2026-08-26 阶段 10｜色系校准与冻结（以 `style-meadow.html` 为唯一标准）**：令牌全面校正为原型精确值——`--color-primary-bg` #FFF3E0→`#FFF6E0`、`--color-secondary-light` #A8D55C→`#8CC63F`、`--color-text-secondary` #93A98A→`#A3B894`、`--color-text-placeholder` #B9CCAF→`#C6E39A`、`--color-border-light` #E9F3D9→`#EAF4DA`、`--color-divider`→`#DFEECB`；废弃 `--color-brand-navy`（深蓝非原型色），标题/图标分别并入 `--color-brand-ink` / `--color-brand-blue-dark`；新增 5 个原型渐变令牌（见 3.1b）；`global.scss` Element 映射同步校正；26 个 `.vue` 文件 333 处旧色值（Element 灰、旧暖橙、旧绿蓝）按映射表批量替换为原型色（脚本 `prototypes/tools/meadow-color-fix.py`，`LessonPractice.vue` 因用户 WIP 除外）；修复 `Report.vue` scoped 样式中 `:root` 变量失效导致的主按钮隐形问题，等级卡 C/D 级渐变从非原型色（#FFCC80/#FF8A65 珊瑚系）改为原型色。**色系自此冻结：颜色只允许引用本规范令牌，禁止再引入原型之外的新色值。**
+- **2026-08-26 阶段 10｜色系校准与冻结（以 `style-meadow.html` 为视觉方向）**：令牌全面校正为原型精确值，品牌三色、背景、渐变、标题色和圆角自此冻结；业务页面只能引用本规范令牌，不得自行引入颜色。
+- **2026-09-04 阶段 11｜可读性校准**：复核发现参考原型的 `ink2`、`ink3`、占位文字、控件边界以及橙色按钮白字不满足实际浅绿/白色表面的对比度要求。保持 Meadow 的色相、三色职责、渐变和形状不变，只新增或加深全局可读性令牌；原型继续作为视觉方向，不再作为低对比度色值的无条件标准。

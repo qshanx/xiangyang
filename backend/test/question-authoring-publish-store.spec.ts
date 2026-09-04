@@ -32,7 +32,7 @@ test('question authoring publishes a complete owned draft in one locked transact
       auditLog: { create: async args => { audits.push(args); return {} } },
       $queryRawUnsafe: async (sql: string, ...values: unknown[]) => { locks.push({ sql, values }); return [] },
     } as any) },
-  }, authorizedGuard())
+  } as any, authorizedGuard())
   const outcome = await store.publishDraft({ command })
   assert.equal(transactions, 1)
   assert.deepEqual(outcome, { questionRef: 'question:9', authoringState: 'published_unbound', contentVersion: 1, reviewVersion: 1, contentHash: outcome.contentHash })
@@ -56,9 +56,41 @@ test('question authoring rejects an incomplete draft without a state, event, or 
       auditLog: { create: async () => { writes += 1; return {} } },
       $queryRawUnsafe: async () => [],
     } as any),
-  }, authorizedGuard())
+  } as any, authorizedGuard())
   await assert.rejects(() => store.publishDraft({ command }), (error: any) => error?.code === 'invalid_state')
   assert.equal(writes, 0)
+})
+
+test('question authoring publishes a complete written-response draft with scoring criteria', async () => {
+  const writtenDraft = {
+    ...completeDraft,
+    type: 'written_response',
+    title: '说明勾股定理的使用步骤',
+    correctAnswer: '先列出 a²+b²=c²，再代入计算并写出结论。',
+    analysis: '识别直角边与斜边后，依据勾股定理求解。',
+    content: {
+      scoringRubric: [
+        { criterion: '写出勾股定理', points: 2 },
+        { criterion: '正确代入并计算', points: 2 },
+        { criterion: '写出结论', points: 1 },
+      ],
+    },
+    options: [],
+  }
+  let updates = 0
+  const store = new PrismaQuestionAuthoringDraftStore({
+    $transaction: async work => work({
+      question: { findUnique: async () => writtenDraft, updateMany: async () => { updates += 1; return { count: 1 } } },
+      questionBank: { findUnique: async () => ({ id: 11, courseId: 3 }), create: async () => assert.fail('not used') },
+      questionReviewEvent: { findUnique: async () => null, create: async () => ({}) },
+      auditLog: { create: async () => ({}) },
+      $queryRawUnsafe: async () => [],
+    } as any),
+  } as any, authorizedGuard())
+
+  const outcome = await store.publishDraft({ command })
+  assert.equal(updates, 1)
+  assert.match(outcome.contentHash, /^[a-f0-9]{64}$/)
 })
 
 test('question authoring replays the immutable teacher publish receipt and rejects a reused key with a different payload', async () => {
@@ -75,7 +107,7 @@ test('question authoring replays the immutable teacher publish receipt and rejec
       auditLog: { create: async () => ({}) },
       $queryRawUnsafe: async () => [],
     } as any),
-  }, authorizedGuard())
+  } as any, authorizedGuard())
   const first = await store.publishDraft({ command })
   const replay = await store.publishDraft({ command })
   assert.deepEqual(replay, first)

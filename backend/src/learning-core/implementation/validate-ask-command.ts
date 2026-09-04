@@ -22,6 +22,12 @@ export function validateAskCommand(command: AskLearningCommand): void {
       )))
     || (command.taskRef !== undefined
       && !isCanonicalNumericLearningRef(command.taskRef, 'daily-task'))
+    || (command.learningMode !== undefined && command.learningMode !== 'socratic_guidance')
+    || (command.learningTarget !== undefined
+      && (command.learningMode !== 'socratic_guidance'
+        || typeof command.learningTarget !== 'string'
+        || command.learningTarget.trim().length === 0
+        || command.learningTarget.length > 200))
     || (command.contentScope !== undefined
       && (!isCanonicalNumericLearningRef(command.contentScope.documentRef, 'document')
         || (command.contentScope.chapterRef !== undefined

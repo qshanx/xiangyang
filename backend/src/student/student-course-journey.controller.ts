@@ -285,7 +285,7 @@ export class StudentCourseJourneyController {
   private toLegacyCourseSummary(course: LearnerCourseSummary) {
     return {
       id: this.readRefId(course.courseRef, 'course'),
-      projectId: this.readRefId(course.projectRef, 'project'),
+      projectId: course.projectRef ? this.readRefId(course.projectRef, 'project') : null,
       name: course.name,
       subject: course.subject,
       grade: course.grade,

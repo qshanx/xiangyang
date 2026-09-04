@@ -13,6 +13,8 @@ export type DocumentVersionStagingCleanupAuthorization = Readonly<{
 }>
 
 export interface DocumentVersionSourceStorage {
+  /** Copy an audited legacy source into private staging without mutating it. */
+  copyLegacyToStaging?(input: { legacyPath: string; receiptScope: string; sha256: string; sizeBytes: number }): Promise<{ storageObjectRef: string; sha256: string; sizeBytes: number }>
   /**
    * Move a file already accepted by Multer/ZIP extraction into the private
    * staging area. Callers never manufacture a staging ref or pass a path
