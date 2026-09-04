@@ -1,9 +1,9 @@
 <template>
-  <AppMainLayout data-student-meadow user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute">
+  <AppMainLayout data-student-meadow class="student-layout" user-name="同学" brand-subtitle="学生端 · 家庭自主" avatar-variant="sun" :focus-mode="isAiTeacherRoute">
     <template #sidebar="{ compact }">
       <nav aria-label="学生导航" :class="{ 'compact-nav': compact }">
-        <div v-for="group in navigationGroups" :key="group.title" class="nav-section">
-          <p class="nav-section-title">{{ group.title }}</p>
+        <div v-for="group in navigationGroups" :key="group.title" class="nav-section" :class="`nav-section--${group.tone}`">
+          <p class="nav-section-title"><span>{{ group.title }}</span><span class="nav-section-en">· {{ group.titleEn }}</span></p>
           <el-tooltip v-for="item in group.items" :key="item.path" :content="item.label" :disabled="!compact" :trigger="['hover', 'focus']" placement="right">
             <a class="nav-item" :href="router.resolve(item.path).href" :aria-label="item.label" :class="{ 'router-link-active': isActive(item.path) }" :aria-current="isActive(item.path) ? 'page' : undefined" @click="goTo($event, item.path)">
               <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
@@ -30,7 +30,7 @@ const { navigateTo, navigationResetVersion } = useNavigationReset()
 const isAiTeacherRoute = computed(() => route.path === '/student/ai-teacher' || route.path.startsWith('/student/ai-teacher/'))
 const studentPageKey = computed(() => `${route.path}:${navigationResetVersion.value}`)
 const navigationGroups = [
-  { title: '学习 · STUDY', items: [
+  { title: '学习', titleEn: 'STUDY', tone: 'study', items: [
     { path: '/student/dashboard', label: '今日学习', icon: '🏠' },
     { path: '/student/learn', label: '自主学习', icon: '📚' },
     { path: '/student/ai-teacher', label: 'AI 学习教练', icon: '🤖' },
@@ -38,7 +38,7 @@ const navigationGroups = [
     { path: '/student/courses', label: '我的课程', icon: '📚' },
     { path: '/student/wrong-book', label: '错题本', icon: '📕' },
   ] },
-  { title: '成长 · GROWTH', items: [
+  { title: '成长', titleEn: 'GROWTH', tone: 'growth', items: [
     { path: '/student/report', label: '成长档案', icon: '📊' },
     { path: '/student/attention-center', label: '待回应', icon: '🔔' },
     { path: '/student/collaboration-reminders', label: '协作提醒', icon: '🤝' },
@@ -66,16 +66,28 @@ function isActive(basePath: string): boolean {
 </script>
 
 <style scoped>
-.nav-section { padding: 4px 12px; }
-.nav-section-title { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-text-secondary); margin: 20px 8px 8px; padding: 0; }
-.nav-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 11px; font: inherit; font-size: 14px; color: var(--color-text-regular); border: 1px solid transparent; border-radius: var(--radius-button); margin-bottom: 2px; transition: background-color var(--transition-fast), border-color var(--transition-fast); text-align: left; text-decoration: none; background: transparent; cursor: pointer; }
-.nav-item:hover { background: var(--color-secondary-bg); color: var(--color-brand-ink); }
-.nav-icon { font-size: 16px; width: 22px; text-align: center; flex-shrink: 0; }
+.student-layout:not(.focus-mode) :deep(.sidebar-menu) { padding: 16px 12px; }
+.nav-section { --nav-accent: var(--color-brand-ink); --nav-tint: var(--color-secondary-bg); padding: 10px; background: var(--nav-tint); border-radius: var(--radius-lg); }
+.nav-section + .nav-section { margin-top: 16px; }
+.nav-section--growth { --nav-accent: color-mix(in oklch, var(--color-brand-blue-dark) 85%, black); --nav-tint: var(--color-brand-blue-bg); }
+.nav-section-title { display: flex; align-items: baseline; gap: 6px; font-size: 15px; font-weight: var(--font-weight-extrabold); text-transform: uppercase; color: var(--nav-accent); border-bottom: 1px solid color-mix(in oklch, var(--nav-accent) 18%, white); margin: 0 0 5px; padding: 0 4px 9px; }
+.nav-section-en { font-size: 9px; font-weight: var(--font-weight-regular); letter-spacing: .02em; }
+.nav-item { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 44px; box-sizing: border-box; padding: 7px 8px; font: inherit; font-size: 13px; color: var(--color-text-regular); border: 1px solid transparent; border-radius: var(--radius-md); margin-bottom: 2px; transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast); text-align: left; text-decoration: none; background: transparent; cursor: pointer; }
+.nav-item:hover { background: var(--color-bg-card); color: var(--color-brand-ink); }
+.nav-icon { display: inline-flex; align-items: center; justify-content: center; font-size: 16px; width: 24px; height: 24px; border-radius: var(--radius-sm); flex-shrink: 0; }
 .nav-label { white-space: nowrap; }
-.nav-item.router-link-active { background: rgba(124,181,24,.12); border-color: rgba(94,154,14,.32); color: var(--color-brand-ink); font-weight: var(--font-weight-semibold); }
+.nav-item.router-link-active { background: var(--gradient-sun); color: var(--color-text-on-bright); font-weight: var(--font-weight-bold); }
+.nav-item.router-link-active::after { content: '›'; margin-left: auto; font-size: 20px; font-weight: var(--font-weight-regular); line-height: 1; }
 .nav-item:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
-.compact-nav .nav-section { padding: 4px 8px; }
-.compact-nav .nav-section-title { display: none; }
-.compact-nav .nav-item { justify-content: center; padding: 10px 0; min-height: 44px; }
+@media (min-width: 769px) {
+  .student-layout:not(.focus-mode) :deep(.sidebar:not(.collapsed)) { width: 260px; }
+  .student-layout:not(.focus-mode) :deep(.sidebar.collapsed .sidebar-menu) { padding: 16px 8px; }
+  .compact-nav .nav-section { padding: 0; background: transparent; }
+  .compact-nav .nav-section + .nav-section { margin-top: 12px; }
+  .compact-nav .nav-section-title,
+  .compact-nav .nav-item::after { display: none; }
+  .compact-nav .nav-item { justify-content: center; padding: 6px 0; margin-left: 0; }
+}
 .compact-nav .nav-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+@media (prefers-reduced-motion: reduce) { .nav-item { transition: none; } }
 </style>
