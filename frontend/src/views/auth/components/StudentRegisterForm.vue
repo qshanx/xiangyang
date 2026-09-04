@@ -4,10 +4,6 @@
     <div class="form-item">
       <input v-model="form.phone" type="text" placeholder="手机号" class="form-input" maxlength="11" />
     </div>
-    <div class="form-item form-item-code">
-      <input v-model="form.code" type="text" placeholder="验证码" class="form-input" maxlength="6" />
-      <button class="btn-code" :disabled="countdown > 0" @click="sendCode">{{ countdown > 0 ? `${countdown}s` : '获取验证码' }}</button>
-    </div>
     <div class="form-item">
       <input v-model="form.password" type="password" placeholder="至少 8 位，包含字母和数字" class="form-input" />
     </div>
@@ -49,19 +45,10 @@ const emit = defineEmits<{ submit: [data: any] }>()
 const grades = GRADES
 const loading = ref(false)
 const errorMsg = ref('')
-const countdown = ref(0)
-let timer: ReturnType<typeof setInterval> | null = null
-
 const form = reactive({
-  phone: '', code: '', password: '', passwordConfirm: '', name: '',
+  phone: '', password: '', passwordConfirm: '', name: '',
   gradeId: 0, agreement: false,
 })
-
-function sendCode() {
-  if (form.phone.length !== 11) { errorMsg.value = '手机号好像不太对，再检查一下'; return }
-  countdown.value = 60
-  timer = setInterval(() => { countdown.value--; if (countdown.value <= 0 && timer) { clearInterval(timer); timer = null } }, 1000)
-}
 
 function validate(): boolean {
   if (form.phone.length !== 11) { errorMsg.value = '手机号好像不太对，再检查一下'; return false }
@@ -91,11 +78,6 @@ defineExpose({ setLoading, setError })
 .form-input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--font-size-sm); color: var(--color-text-primary); background: var(--color-bg-card); outline: none; transition: border-color var(--transition-fast), box-shadow var(--transition-fast); }
 .form-input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary-bg); }
 .form-input::placeholder { color: var(--color-text-placeholder); }
-.form-item-code { display: flex; gap: var(--space-sm); }
-.form-item-code .form-input { flex: 1; }
-.btn-code { flex-shrink: 0; height: 46px; padding: 0 16px; background: var(--color-primary-bg); color: var(--color-primary); border: 1px solid var(--color-primary); border-radius: var(--radius-md); font-size: var(--font-size-sm); cursor: pointer; transition: all var(--transition-fast); white-space: nowrap; }
-.btn-code:hover:not(:disabled) { background: var(--color-primary); color: var(--color-text-inverse); }
-.btn-code:disabled { opacity: 0.5; cursor: not-allowed; }
 .grade-grid { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 .grade-option { padding: 8px 18px; border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--font-size-sm); color: var(--color-text-regular); cursor: pointer; transition: all var(--transition-fast); }
 .grade-option:hover { border-color: var(--color-primary); color: var(--color-primary); }

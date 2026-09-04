@@ -4,7 +4,7 @@
       <input
         v-model="form.account"
         type="text"
-        placeholder="手机号 / 用户名"
+        placeholder="手机号"
         class="form-input"
         @focus="emit('clearError')"
       />
