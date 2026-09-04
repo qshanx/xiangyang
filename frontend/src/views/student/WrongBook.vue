@@ -1,8 +1,8 @@
 <template>
   <StudentPageHeader class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }" title="错题本">
     <section class="review-summary" aria-label="订正概览">
-      <h2 v-if="loadState === 'ready'">待订正 <strong>{{ totalPending }}</strong> 题</h2><h2 v-else>待订正 —</h2>
-      <button type="button" class="primary" :disabled="loadState !== 'ready' || !totalPending || submitting" @click="beginPending">开始订正 <span aria-hidden="true">→</span></button>
+      <h2 v-if="loadState === 'ready'">{{ filterSubject || '全部学科' }} · {{ currentStatusLabel }} <strong>{{ filteredList.length }}</strong> 题</h2><h2 v-else>错题 —</h2>
+      <button type="button" class="primary" :disabled="loadState !== 'ready' || !filteredList.length || submitting" @click="beginPractice">{{ filterStatus === 'resolved' ? '开始回顾' : '开始订正' }} <span aria-hidden="true">→</span></button>
     </section>
 
     <section class="book-toolbar" aria-label="筛选错题">
@@ -28,17 +28,12 @@
       </aside>
 
       <article v-if="selected" class="question-detail" aria-label="错题详情">
-        <div class="detail-top"><button type="button" class="quiet back-button" :disabled="submitting" @click="mobileDetail = false">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
+        <div class="detail-top"><button type="button" class="quiet back-button" :disabled="submitting" @click="returnToList">← 返回列表</button><span>{{ selected.subject || '未分类' }} / {{ wrongQuestionTypeLabel(selected.questionType) }}</span><span class="status-pill" :class="{ resolved: selected.isResolved }">{{ selected.isResolved ? '已订正' : '待订正' }}</span></div>
         <div class="detail-content">
-          <div class="question-heading"><h2>{{ reviewState !== 'idle' ? '再独立做一遍' : '这道题，哪里没弄懂？' }}</h2><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span></div>
+          <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span></div>
           <div class="question-stem rich-copy" v-html="renderRichMarkdown(reviewQuestion?.title || selected.title || '题目内容暂缺')" />
 
-          <template v-if="reviewState === 'idle'">
-            <ol v-if="selected.options.length" class="read-options"><li v-for="option in selected.options" :key="option.label"><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></li></ol>
-            <div class="detail-actions"><button type="button" class="primary" @click="startReview(selected)">{{ selected.isResolved ? '再练一次' : '重新练习' }}</button><p class="answer-help">提交本次作答后可查看答案与解析。</p></div>
-          </template>
-
-          <section v-else class="review-workspace" aria-label="重新练习">
+          <section class="review-workspace" aria-label="重新练习">
             <p v-if="reviewState === 'loading'" role="status">正在加载题目…</p>
             <div v-else-if="reviewState === 'failed'" role="alert"><p>题目加载失败，请重试。</p><button type="button" class="secondary" @click="startReview(selected)">重新加载题目</button></div>
             <form v-else-if="!reviewResult && reviewQuestion" @submit.prevent="submitReview">
@@ -46,29 +41,34 @@
                 <div v-if="reviewQuestion.options.length" class="answer-options"><p class="answer-help">{{ reviewQuestion.type === 'multiple_choice' ? '选择所有符合题意的选项' : '选择一个答案' }}</p><label v-for="option in reviewQuestion.options" :key="option.label" class="answer-option" :class="{ chosen: reviewQuestion.type === 'multiple_choice' ? chosenAnswers.includes(option.label) : singleAnswer === option.label }"><input v-if="reviewQuestion.type === 'multiple_choice'" v-model="chosenAnswers" type="checkbox" :value="option.label" /><input v-else v-model="singleAnswer" type="radio" name="correction-answer" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div>
                 <label v-else class="text-answer">本次答案<textarea v-model="textAnswer" rows="5" placeholder="填写最终答案" /></label>
               </fieldset>
-              <p v-if="multiAnswer.unsupported" class="error-message" role="alert">这道题的多选答案格式暂不支持提交，请先返回详情回顾。</p>
+              <p v-if="multiAnswer.unsupported" class="error-message" role="alert">这道题的多选答案格式暂不支持提交，请先返回列表选择其他题目。</p>
               <p v-if="submitError" class="error-message" role="alert">{{ submitError }}</p>
-              <div class="detail-actions"><button type="submit" class="primary" :disabled="submitting || !answer.trim()">{{ submitting ? '正在提交…' : submitError ? '重试提交' : '提交答案' }}</button><button type="button" class="quiet" :disabled="submitting" @click="resetReview">暂不练习</button></div>
+              <div class="detail-actions practice-actions"><button type="submit" class="primary" :disabled="submitting || !answer.trim()">{{ submitting ? '正在提交…' : submitError ? '重试提交' : '提交答案' }}</button><button type="button" class="quiet" :disabled="submitting" @click="returnToList">返回列表</button></div>
             </form>
             <div v-if="reviewResult" class="review-result" aria-live="polite">
               <h3 :class="reviewResult.isCorrect ? 'result-correct' : 'result-wrong'">{{ reviewResult.isCorrect ? '这次答对了' : '还差一点，再看看思路' }}</h3>
               <p>{{ reviewResult.resolved ? '本题已订正，之后仍可在「已订正」中回顾。' : reviewResult.isCorrect ? '这次作答正确，本题当前仍为待订正。' : '本题仍在待订正中，你可以看完解析后再试一次。' }}</p>
-              <div class="original-answer"><span>原作答</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
+              <dl class="answer-comparison" aria-label="作答对照">
+                <div><dt>本次作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(answer, reviewQuestion?.options || []))" /></div>
+                <div class="correct-answer"><dt>正确答案</dt><dd class="rich-copy" v-html="renderRichMarkdown(reviewResult.correctAnswer ? formatWrongQuestionAnswer(reviewResult.correctAnswer, reviewQuestion?.options || []) : '暂未提供答案')" /></div>
+                <div class="original-answer"><dt>原作答</dt><dd class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
+              </dl>
               <p v-if="selected.errorReason && selected.errorReason !== '练习错误'">已记录错因：{{ selected.errorReason }}</p>
-              <h4>本次作答</h4><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(answer, reviewQuestion?.options || []))" />
-              <h4>正确答案</h4><div class="rich-copy" v-html="renderRichMarkdown(reviewResult.correctAnswer ? formatWrongQuestionAnswer(reviewResult.correctAnswer, reviewQuestion?.options || []) : '暂未提供答案')" />
-              <div class="detail-actions"><button type="button" class="secondary" :aria-expanded="showAnalysis" @click="showAnalysis = !showAnalysis">{{ showAnalysis ? '收起解析' : '查看解析' }}</button></div>
               <section v-if="showAnalysis" class="analysis-panel" aria-label="答案与解析">
                 <h3>题目解析</h3><div class="rich-copy" v-html="renderRichMarkdown(reviewResult.analysis || '这道题暂未提供解析。')" />
                 <button type="button" class="secondary" :disabled="aiState === 'loading'" @click="askAiAnalysis(selected)">{{ aiState === 'loading' ? '正在分析…' : aiState === 'failed' ? '重试 AI 分析' : 'AI 深度分析' }}</button>
                 <p v-if="aiState === 'failed'" role="alert">AI 分析暂时不可用，请稍后重试。</p><div v-if="aiAnalysis" class="ai-analysis rich-copy" v-html="renderRichMarkdown(aiAnalysis)" />
               </section>
-              <div class="detail-actions"><button type="button" class="primary" @click="nextQuestion">{{ nextPending ? '下一道待订正' : '返回错题本' }}</button><button type="button" class="secondary" @click="startReview(selected)">再做一次</button></div>
+              <div class="detail-actions practice-actions result-actions">
+                <button type="button" class="secondary" :aria-expanded="showAnalysis" @click="showAnalysis = !showAnalysis">{{ showAnalysis ? '收起解析' : '查看解析' }}</button>
+                <button type="button" class="quiet" @click="startReview(selected)">再做一次</button>
+                <button type="button" class="primary" @click="nextQuestion">{{ nextInFilter ? '下一题' : '返回列表' }}<span v-if="nextInFilter" aria-hidden="true"> →</span></button>
+              </div>
             </div>
-            <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="resetReview">返回详情</button>
+            <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="returnToList">返回列表</button>
           </section>
 
-          <section v-if="reviewState === 'idle'" class="question-context" aria-label="题目来源"><h3>题目档案</h3><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}</dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></section>
+          <details v-if="!reviewResult" class="question-context" aria-label="题目来源"><summary>题目来源与知识点</summary><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}</dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></details>
         </div>
       </article>
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
@@ -77,7 +77,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import request from '@/api/request'
@@ -98,11 +98,18 @@ const mobileDetail = ref(false)
 const showAnalysis = ref(false)
 const statuses: { value: Status; label: string }[] = [{ value: 'pending', label: '待订正' }, { value: 'resolved', label: '已订正' }, { value: 'all', label: '全部' }]
 const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject).filter(Boolean))])
-const totalPending = computed(() => wrongList.value.filter(q => !q.isResolved).length)
 const subjectQuestions = computed(() => wrongList.value.filter(q => !filterSubject.value || q.subject === filterSubject.value))
-const filteredList = computed(() => subjectQuestions.value.filter(q => (filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')) && [q.title, q.sourceCourseName, q.sourceLessonTitle, ...q.knowledgePoints].join(' ').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
+const matchingQuestions = computed(() => subjectQuestions.value.filter(q => [q.title, q.sourceCourseName, q.sourceLessonTitle, ...q.knowledgePoints].join(' ').toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
+const filteredList = computed(() => matchingQuestions.value.filter(q => filterStatus.value === 'all' || q.isResolved === (filterStatus.value === 'resolved')))
+const currentStatusLabel = computed(() => statuses.find(status => status.value === filterStatus.value)!.label)
 const selected = computed(() => wrongList.value.find(q => q.id === selectedId.value))
-const nextPending = computed(() => wrongList.value.find(q => !q.isResolved && q.id !== selectedId.value && (!filterSubject.value || q.subject === filterSubject.value)))
+const nextInFilter = computed(() => {
+  const index = wrongList.value.findIndex(q => q.id === selectedId.value)
+  const visibleIds = new Set(filteredList.value.map(q => q.id))
+  return wrongList.value.slice(index + 1).find(q => q.id !== selectedId.value && visibleIds.has(q.id))
+    || wrongList.value.slice(0, Math.max(0, index)).find(q => visibleIds.has(q.id))
+})
+const detailHeading = ref<HTMLElement | null>(null)
 const reviewState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 const reviewQuestion = ref<ReviewQuestion | null>(null)
 const singleAnswer = ref('')
@@ -130,7 +137,7 @@ function unwrap(value: unknown): unknown {
   return typeof value === 'object' && value !== null && 'data' in value ? value.data : value
 }
 function current(epoch: number) { return !disposed && isSessionEpochCurrent(epoch) }
-function statusCount(status: Status) { return subjectQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length }
+function statusCount(status: Status) { return matchingQuestions.value.filter(q => status === 'all' || q.isResolved === (status === 'resolved')).length }
 function formatDate(value: string) {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
@@ -155,7 +162,16 @@ function selectQuestion(id: number | null, openMobile = false) {
   resetReview()
   selectedId.value = id
   mobileDetail.value = openMobile && id !== null
+  if (selected.value) void startReview(selected.value)
+  if (openMobile) revealQuestion()
 }
+function revealQuestion() {
+  void nextTick(() => {
+    detailHeading.value?.scrollIntoView({ block: 'start' })
+    detailHeading.value?.focus({ preventScroll: true })
+  })
+}
+function returnToList() { selectQuestion(null) }
 function syncSelection() { selectQuestion(filteredList.value[0]?.id ?? null) }
 function changeSubject(subject: string) { filterSubject.value = subject; syncSelection() }
 function changeStatus(status: Status) { filterStatus.value = status; syncSelection() }
@@ -180,12 +196,16 @@ async function loadWrongQuestions() {
     loadState.value = 'failed'
   }
 }
-function beginPending() {
-  filterSubject.value = ''
-  filterStatus.value = 'pending'
-  search.value = ''
-  const question = wrongList.value.find(q => !q.isResolved)
-  if (question) { selectQuestion(question.id, true); void startReview(question) }
+function beginPractice() {
+  if (submitting.value || loadState.value !== 'ready') return
+  const question = filteredList.value.find(q => q.id === selectedId.value) || filteredList.value[0]
+  if (!question) return
+  if (selectedId.value !== question.id) selectQuestion(question.id, true)
+  else {
+    mobileDetail.value = true
+    if (reviewState.value === 'idle') void startReview(question)
+    revealQuestion()
+  }
 }
 async function startReview(question: WrongQuestionItem) {
   if (submitting.value) return
@@ -227,12 +247,9 @@ async function submitReview() {
   }
 }
 function nextQuestion() {
-  const next = nextPending.value
-  if (next) {
-    filterStatus.value = 'pending'
-    search.value = ''
-    selectQuestion(next.id, true)
-  } else { syncSelection(); mobileDetail.value = false }
+  const next = nextInFilter.value
+  if (next) selectQuestion(next.id, true)
+  else returnToList()
 }
 async function askAiAnalysis(question: WrongQuestionItem) {
   if (!reviewResult.value || selectedId.value !== question.id || aiState.value === 'loading') return
@@ -313,7 +330,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .status-pill { margin-left: auto; border-radius: 20px; background: #fff2db; color: #9a620a; padding: 4px 9px; white-space: nowrap; }
 .status-pill.resolved { background: #edf5e5; color: #527436; }
 .detail-content { padding: 24px; }
-.question-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.question-heading { scroll-margin-top: 18px; outline: none; display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
 .question-heading h2 { font-size: 16px; font-weight: 600; margin: 0; }
 .question-heading > span { margin-left: auto; font-size: 11px; color: #88937d; white-space: nowrap; }
 .question-stem { font-size: 17px; line-height: 1.85; margin-bottom: 20px; }
@@ -322,18 +339,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .rich-copy :deep(p:last-child) { margin-bottom: 0; }
 .rich-copy :deep(img) { max-width: 100%; height: auto; }
 .rich-copy :deep(pre), .rich-copy :deep(.katex-display) { overflow-x: auto; max-width: 100%; }
-.read-options { list-style: none; padding: 0; display: grid; gap: 10px; margin: 0 0 24px; }
-.read-options li { display: flex; gap: 12px; padding: 10px 13px; border: 1px solid #e7ecdf; border-radius: 8px; font-size: 14px; line-height: 1.6; }
 .option-letter { flex: 0 0 18px; font-weight: 600; color: #687e51; }
-.original-answer { display: flex; gap: 18px; padding: 15px; background: #fcf5ef; border-radius: 9px; font-size: 14px; color: #976040; }
-.original-answer > span { flex-shrink: 0; color: #8f7c6c; font-size: 12px; padding-top: 2px; }
+.answer-comparison { margin: 18px 0; border: 1px solid #e0e8d8; border-radius: 10px; overflow: hidden; }
+.answer-comparison > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 14px; padding: 12px 16px; }
+.answer-comparison > div + div { border-top: 1px solid #e0e8d8; }
+.answer-comparison dt { color: #68765d; font-size: 12px; }
+.answer-comparison dd { margin: 0; }
+.answer-comparison .correct-answer { background: #f2f7eb; }
+.answer-comparison .original-answer { color: #976040; background: #fcf5ef; }
 .detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
+.practice-actions { position: sticky; bottom: 0; z-index: 1; background: #fff; padding: 12px 0; border-top: 1px solid #e0e8d8; }
+.result-actions .primary { margin-left: auto; }
 .analysis-panel { margin-top: 24px; padding: 18px; border-radius: 10px; background: #f5f8ef; font-size: 14px; line-height: 1.8; }
 .analysis-panel h3, .question-context h3 { font-size: 13px; margin: 14px 0 10px; }
 .analysis-panel h3:first-child { margin-top: 0; }
 .analysis-panel button { margin-top: 18px; }
 .ai-analysis { margin-top: 18px; border-top: 1px solid #dce5cf; padding-top: 16px; }
 .question-context { border-top: 1px solid #edf0e8; padding-top: 10px; margin-top: 28px; font-size: 12px; color: #76826a; }
+.question-context summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .question-context dl { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px 14px; line-height: 1.7; }
 .question-context dt { color: #8e9883; }
 .question-context dd { margin: 0; overflow-wrap: anywhere; }
@@ -381,6 +404,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   .question-heading > span { font-size: 10px; }
   .question-stem { font-size: 16px; }
   .detail-placeholder { display: none; }
-  .original-answer { gap: 12px; }
+  .answer-comparison > div { gap: 10px; padding: 10px 12px; }
+  .result-actions { gap: 6px; }
+  .result-actions button { padding: 9px 10px; }
 }
 </style>
