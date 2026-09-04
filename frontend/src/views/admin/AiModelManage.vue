@@ -1,22 +1,10 @@
 <template>
 <div class="teacher-page model-management">
-  <PageHeader title="AI模型管理" description="超级管理员统一配置模型、API Key 和学生可用范围" />
-
-    <!-- 搜索栏 -->
-    <el-card class="search-bar">
-      <el-form :inline="true">
-        <el-form-item label="关键词"><el-input v-model="search.keyword" placeholder="名称/显示名称/提供商" clearable @keyup.enter="fetchData" /></el-form-item>
-        <el-form-item label="状态"><el-select v-model="search.status" clearable placeholder="全部" @change="fetchData"><el-option label="启用" value="active" /><el-option label="禁用" value="inactive" /></el-select></el-form-item>
-        <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
-      </el-form>
-    </el-card>
-
-    <div class="action-bar">
-      <p class="availability-hint">启用、允许学生选择且测试通过的模型，会出现在 AI 教练的选择列表中。</p>
-      <el-button v-if="canConfigure" type="primary" @click="openDialog()">+ 新增AI模型</el-button>
-    </div>
-
     <el-card class="model-table-card">
+      <div class="model-toolbar">
+        <p class="availability-hint">共 {{ p.total }} 个模型 · 测试通过后才会出现在学生的 AI 教练选择列表中</p>
+        <el-button v-if="canConfigure" type="primary" @click="openDialog()">+ 新增模型</el-button>
+      </div>
       <p class="mobile-table-hint">左右滑动表格，查看状态和操作。</p>
       <el-table ref="tableRef" :data="list" v-loading="loading || sortingLoading" row-key="id" border stripe style="width:100%">
         <!-- 顺序 — 拖拽手柄 + 序号 -->
@@ -24,7 +12,7 @@
           <template #default="{ row, $index }">
             <div class="drag-cell">
               <span v-if="canConfigure" class="drag-handle" title="拖拽调整顺序">☰</span>
-              <span class="drag-num">{{ (p.page - 1) * p.pageSize + $index + 1 }}</span>
+              <span class="drag-num">{{ $index + 1 }}</span>
             </div>
           </template>
         </el-table-column>
@@ -83,7 +71,6 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" class="model-pagination" />
     </el-card>
 
     <!-- ═══ 新增/编辑弹窗 ═══ -->
@@ -229,7 +216,6 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
@@ -244,8 +230,7 @@ const list = ref<any[]>([])
 const loading = ref(false)
 const sortingLoading = ref(false)
 const tableRef = ref<any>(null)
-const p = reactive({ page: 1, pageSize: 10, total: 0 })
-const search = reactive({ keyword: '', status: '' })
+const p = reactive({ total: 0 })
 const activeModels = ref<any[]>([])
 
 function canTestModel(row: any): boolean {
@@ -385,7 +370,7 @@ function onProviderChange() {
 async function fetchData() {
   loading.value = true
   try {
-    const res = await request.get('/ai-models', { params: { ...p, ...search } })
+    const res = await request.get('/ai-models', { params: { page: 1, pageSize: 100 } })
     list.value = res.data.list
     p.total = res.data.total
     await nextTick()
@@ -690,17 +675,12 @@ function formatShortTime(isoStr: string): string {
 <style scoped>
 .model-management { min-width: 0; max-width: 100%; }
 
-.search-bar { margin-bottom: 16px; }
-.search-bar :deep(.el-form) { display: flex; flex-wrap: wrap; gap: 12px 20px; }
-.search-bar :deep(.el-form-item) { margin: 0; }
-.search-bar :deep(.el-input) { width: 280px; }
-.search-bar :deep(.el-select) { width: 120px; }
-.action-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.model-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .availability-hint { margin: 0; font-size: 13px; color: var(--color-text-secondary); }
 .model-table-card { min-width: 0; }
 .model-table-card :deep(.el-card__body) { padding: 16px; }
 .model-table-card :deep(.el-table .cell) { padding: 4px 12px; }
-.model-table-card :deep(.el-table__cell) { padding-top: 10px; padding-bottom: 10px; }
+.model-table-card :deep(.el-table__cell) { padding-top: 8px; padding-bottom: 8px; }
 .model-identity, .model-status-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .model-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .model-display-name { font-size: 15px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
@@ -709,15 +689,11 @@ function formatShortTime(isoStr: string): string {
 .status-positive { color: #426b15; font-weight: 600; }
 .status-negative { color: #b63832; font-weight: 600; }
 .status-muted { color: var(--color-text-secondary); font-weight: 500; }
-.model-pagination { margin-top: 16px; flex-wrap: wrap; gap: 8px; }
 .mobile-table-hint { display: none; }
 
 @media (max-width: 600px) {
   .mobile-table-hint { display: block; margin: 0 0 10px; color: var(--color-text-secondary); font-size: 12px; }
-  .action-bar { align-items: flex-start; flex-direction: column; }
-  .search-bar :deep(.el-form-item:first-child) { width: 100%; }
-  .search-bar :deep(.el-form-item:first-child .el-form-item__content) { min-width: 0; }
-  .search-bar :deep(.el-input) { width: 100%; }
+  .model-toolbar { align-items: flex-start; flex-direction: column; }
   .model-table-card :deep(.el-card__body) { padding: 10px; }
 }
 
