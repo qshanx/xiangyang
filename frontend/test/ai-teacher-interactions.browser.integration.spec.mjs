@@ -106,6 +106,23 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.equal(composerGuidance.shortcut, '回车发送 · Shift+回车换行')
     assert.equal(composerGuidance.sendDisabled, true)
     assert.equal(composerGuidance.sendOpacity, '1')
+    const sidebarEmptyState = await page.$eval('.conversation-sidebar', sidebar => {
+      const list = sidebar.querySelector('.conversation-list')
+      const newChat = sidebar.querySelector('.sidebar-footer-new-chat')
+      const sidebarRect = sidebar.getBoundingClientRect()
+      const listRect = list.getBoundingClientRect()
+      const newChatRect = newChat.getBoundingClientRect()
+      return {
+        listIsEmpty: list.classList.contains('is-empty'),
+        newChatText: newChat.textContent.trim(),
+        newChatBelowList: newChatRect.top >= listRect.bottom,
+        newChatWithinSidebar: newChatRect.left >= sidebarRect.left && newChatRect.right <= sidebarRect.right,
+      }
+    })
+    assert.equal(sidebarEmptyState.listIsEmpty, false)
+    assert.equal(sidebarEmptyState.newChatText, '+ 新建对话')
+    assert.equal(sidebarEmptyState.newChatBelowList, true)
+    assert.equal(sidebarEmptyState.newChatWithinSidebar, true)
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/ai-coach-composer-desktop.png` })
 
     await clickButton(page, '+ 新建对话')
@@ -195,7 +212,7 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.equal(await page.evaluate(() => document.activeElement.classList.contains('mobile-history-toggle')), true)
     assert.equal(await page.$eval('.coach-return', e => e.getAttribute('href')), '/student/learn')
 
-    await page.click('.new-chat-btn')
+    await page.click('.mobile-new-chat-btn')
     await page.waitForSelector('.coach-material-search')
     await page.type('.coach-material-search', '不存在的教材')
     await page.waitForFunction(() => document.body.innerText.includes('没有匹配教材'))
@@ -217,9 +234,9 @@ async function openCoach(page) {
 }
 
 async function clickButton(page, label) {
-  await page.waitForFunction(value => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === value), {}, label)
+  await page.waitForFunction(value => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === value && getComputedStyle(button).display !== 'none'), {}, label)
   await page.evaluate(value => {
-    const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === value)
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === value && getComputedStyle(item).display !== 'none')
     if (!(button instanceof HTMLButtonElement)) throw new Error(`button not found: ${value}`)
     button.click()
   }, label)

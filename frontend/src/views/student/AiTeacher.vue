@@ -15,11 +15,11 @@
         >
           {{ mobileHistoryOpen ? '收起会话' : '会话' }}
         </button>
-        <button type="button" class="new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft">
+        <button type="button" class="new-chat-btn mobile-new-chat-btn" :disabled="isCreatingSession" @click="startNewSessionDraft">
           {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
         </button>
       </div>
-      <div id="mobile-conversation-drawer" class="conversation-list">
+      <div id="mobile-conversation-drawer" class="conversation-list" :class="{ 'is-empty': sessions.length === 0 }">
         <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
           <div class="conv-main">
             <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
@@ -38,7 +38,10 @@
         </div>
         <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选教材或直接提问，开始第一次学习</div>
       </div>
-      <div class="sidebar-footer">
+      <button type="button" class="new-chat-btn sidebar-footer-new-chat" :disabled="isCreatingSession" @click="startNewSessionDraft">
+        {{ isCreatingSession ? '正在创建…' : '+ 新建对话' }}
+      </button>
+      <div v-if="sessions.length > 0" class="sidebar-footer">
         <button class="clear-all-btn" @click="clearAllSessions" :disabled="sessions.length === 0">🗑️ 清空所有对话</button>
       </div>
     </div>
@@ -2916,11 +2919,23 @@ onUnmounted(() => {
 }
 
 .conversation-list { padding: 8px; }
+.conversation-list.is-empty { display: flex; }
+.conversation-list.is-empty .no-conv { display: flex; flex: 1; align-items: center; justify-content: center; padding: 24px 16px; text-align: center; }
 .conversation-item { border-radius: 8px; }
 .conversation-item:hover { background: var(--meadow-green-wash); }
 .conversation-item.active { border-color: var(--color-control-border); background: var(--meadow-green-soft); box-shadow: none; }
 .conv-title { color: var(--coach-text); font-weight: 650; }
 .conv-time, .no-conv { color: var(--coach-muted); }
+
+.mobile-new-chat-btn { display: none; }
+.sidebar-footer-new-chat {
+  flex-shrink: 0;
+  width: calc(100% - 24px);
+  min-height: 44px;
+  margin: 0 12px 12px;
+  background: var(--coach-accent-soft);
+  border-color: var(--meadow-green-line);
+}
 
 .chat-header {
   min-height: 58px;
@@ -3146,7 +3161,8 @@ onUnmounted(() => {
     font-weight: 650;
     cursor: pointer;
   }
-  .conversation-sidebar .new-chat-btn { width: auto; }
+  .conversation-sidebar .mobile-new-chat-btn { display: inline-flex; width: auto; }
+  .sidebar-footer-new-chat { display: none; }
   .conversation-sidebar .conversation-list,
   .conversation-sidebar .sidebar-footer { display: none; }
   .conversation-sidebar.mobile-open {
