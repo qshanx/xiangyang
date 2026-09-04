@@ -348,7 +348,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .answer-comparison .correct-answer { background: #f2f7eb; }
 .answer-comparison .original-answer { color: #976040; background: #fcf5ef; }
 .detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; }
-.practice-actions { position: sticky; bottom: 0; z-index: 1; background: #fff; padding: 12px 0; border-top: 1px solid #e0e8d8; }
+.practice-actions { background: #fff; padding: 12px 0; border-top: 1px solid #e0e8d8; }
 .result-actions .primary { margin-left: auto; }
 .analysis-panel { margin-top: 24px; padding: 18px; border-radius: 10px; background: #f5f8ef; font-size: 14px; line-height: 1.8; }
 .analysis-panel h3, .question-context h3 { font-size: 13px; margin: 14px 0 10px; }
