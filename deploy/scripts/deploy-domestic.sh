@@ -226,6 +226,28 @@ if [[ "$health_ok" -ne 1 ]]; then
   false
 fi
 
+# Health only proves that the API process is alive. Verify the public SPA and
+# its versioned entry asset as well, otherwise a partially switched frontend
+# would make the browser receive index.html for /assets/*.js.
+static_base_url="${FRONTEND_ACCEPTANCE_BASE_URL:-https://$HEALTH_HOST}"
+if [[ ! "$static_base_url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+  echo "前端静态资源验收地址必须是不带路径的 HTTPS 基础地址" >&2
+  false
+fi
+asset_path="$(sed -n 's#.*src="\(/assets/[^"]*\.js\)".*#\1#p' "$release_dir/frontend/dist/index.html" | head -n 1)"
+if [[ -z "$asset_path" ]]; then
+  echo "前端构建产物缺少入口脚本" >&2
+  false
+fi
+if ! curl --fail --silent --show-error --retry 3 "$static_base_url/" | grep -F "$asset_path" >/dev/null; then
+  echo "前端静态资源验收失败：首页未引用当前入口脚本" >&2
+  false
+fi
+if ! curl --fail --silent --show-error --retry 3 "$static_base_url$asset_path" >/dev/null; then
+  echo "前端静态资源验收失败：入口脚本不可访问" >&2
+  false
+fi
+
 # The browser sends V1 messages through SSE first and then falls back to a
 # normal POST. Health alone cannot catch a failure in that persisted chat path.
 # Keep this after the public health check but before success is announced so a

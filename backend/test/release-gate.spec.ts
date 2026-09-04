@@ -30,6 +30,22 @@ test('国内直发在公开健康检查后、宣布发布成功前必须验证�
   assert.ok(coachSmoke < releaseSucceeded, 'AI 教练验收失败时不得宣布发布成功')
 })
 
+test('国内直发在健康检查后必须确认生产首页引用的前端入口资源可用', () => {
+  const domesticRelease = readFileSync(resolve(projectRoot, 'deploy/scripts/deploy-domestic.sh'), 'utf8')
+  const healthCheck = domesticRelease.indexOf('健康检查未在 30 秒内通过')
+  const staticCheck = domesticRelease.indexOf('前端静态资源验收失败')
+  const coachSmoke = domesticRelease.indexOf('run-ai-coach-release-smoke.js')
+  const releaseSucceeded = domesticRelease.indexOf('✅ 国内业务服务发布成功')
+
+  assert.ok(staticCheck > healthCheck, '前端静态资源验收必须在健康检查通过后执行')
+  assert.ok(staticCheck < coachSmoke, '前端静态资源验收必须在 AI 教练验收前执行')
+  assert.ok(staticCheck < releaseSucceeded, '前端静态资源验收失败时不得宣布发布成功')
+  assert.match(domesticRelease, /FRONTEND_ACCEPTANCE_BASE_URL/)
+  assert.match(domesticRelease, /前端构建产物缺少入口脚本/)
+  assert.match(domesticRelease, /curl --fail --silent --show-error --retry 3 "\$static_base_url\/" \| grep -F "\$asset_path" >\/dev\/null/)
+  assert.match(domesticRelease, /curl --fail --silent --show-error --retry 3 "\$static_base_url\$asset_path" >\/dev\/null/)
+})
+
 test('真实验收工作流必须调用同一份上线检查脚本', () => {
   assert.equal(existsSync(liveGateWorkflow), true, '缺少上线 RAG 实测工作流')
 
