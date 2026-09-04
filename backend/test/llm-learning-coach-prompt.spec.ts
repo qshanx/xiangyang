@@ -27,6 +27,9 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
   assert.match(systemPrompt, /每次回复最多只出一道可作答题目/)
   assert.match(systemPrompt, /知识点首次进入时，先只问学生是否进行昨日内容小测/)
   assert.match(systemPrompt, /协议块必须位于回复末尾/)
+  assert.match(systemPrompt, /学生作答前，回复只能包含一个可回答的问题/)
+  assert.match(systemPrompt, /不得先讲定义、方法、公式、例题、结论或完整解析/)
+  assert.match(systemPrompt, /学生以“可以”“好”“要”等肯定回答昨日小测时，下一条必须直接给出第 1 题；只输出一个完整的题目协议块/)
   assert.match(systemPrompt, /没有专用持久化能力时，不得声称已写入独立错题本/)
 })
 
