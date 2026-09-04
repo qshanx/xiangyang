@@ -32,6 +32,7 @@
 | RAG 与模型调用链 | `backend/src/rag/`、`backend/src/ai-models/adapters/` | 仍有部分业务代码绕过 Adapter 直接请求模型 |
 | 教材导入编排 | `backend/src/knowledge-admin/` | 解析、Blockify、章节树、Embedding 和 OCR 在这里汇合 |
 | 产品需求当前真相 | `docs/向阳学习产品-PRD与决策过程/01-PRD/PRD-学生家长教师协同学习平台V1.md` | 历史 Phase 报告不自动代表当前产品范围 |
+| 错题本 A 方案与本地验收 | `docs/错题本A方案实施验收.md`、`frontend/src/views/student/WrongBook.vue` | 正式页面复用既有列表/订正接口；`frontend/prototypes/wrong-book.prototype.html` 仅为内存交互原型，不代表自动入库等工单已完成 |
 
 ## 树真实但会骗你的
 
