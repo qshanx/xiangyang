@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common'
 import type { PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -10,7 +10,7 @@ type UploadedImage = { path: string; filename: string; originalname: string; mim
 @Injectable()
 export class StudentUploadedWrongQuestionService {
   constructor(
-    private readonly prisma: PrismaClient,
+    @Inject('PRISMA') private readonly prisma: PrismaClient,
     private readonly coach: StudentWrongQuestionAiAnalysisService,
   ) {}
 
