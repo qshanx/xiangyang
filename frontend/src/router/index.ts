@@ -66,6 +66,21 @@ const routes: RouteRecordRaw[] = [
     ],
   },
   {
+    path: '/admin/login',
+    component: () => import('@/layout/AuthLayout.vue'),
+    meta: { isPublic: true },
+    children: [
+      {
+        path: '',
+        name: 'AdminLogin',
+        component: () => import('@/views/auth/AdminLogin.vue'),
+        meta: { title: '管理员登录' },
+      },
+    ],
+  },
+  // Preserve legacy administrator bookmarks while the management workspace lives under /teacher.
+  { path: '/admin/dashboard', redirect: '/teacher/management' },
+  {
     path: '/register',
     component: () => import('@/layout/AuthLayout.vue'),
     meta: { isPublic: true },

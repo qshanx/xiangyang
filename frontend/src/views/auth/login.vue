@@ -39,6 +39,9 @@
       还没有账号？
       <router-link to="/register" class="register-link">立即注册</router-link>
     </div>
+    <div class="admin-entry">
+      <router-link to="/admin/login" class="admin-link">管理员登录</router-link>
+    </div>
   </div>
 </template>
 
@@ -192,5 +195,19 @@ async function handleSmsLogin(params: {
 .register-link:hover {
   color: var(--color-primary-dark);
   text-decoration: underline;
+}
+
+.admin-entry {
+  margin-top: var(--space-md);
+  text-align: center;
+  font-size: var(--font-size-sm);
+}
+
+.admin-link {
+  color: var(--color-text-secondary);
+}
+
+.admin-link:hover {
+  color: var(--color-primary);
 }
 </style>
