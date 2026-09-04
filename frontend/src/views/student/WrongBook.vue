@@ -66,10 +66,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
 import request from '@/api/request'
-import { isLearningRoundReleased } from '@/config/learning-round-release'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
@@ -77,7 +76,6 @@ import 'katex/dist/katex.min.css'
 
 type Status = 'pending' | 'resolved' | 'all'
 const route = useRoute()
-const router = useRouter()
 const wrongList = ref<WrongQuestionItem[]>([])
 const loadState = ref<'loading' | 'ready' | 'failed'>('loading')
 const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.subject : '')
@@ -179,11 +177,6 @@ function beginPending() {
 }
 async function startReview(question: WrongQuestionItem) {
   if (submitting.value) return
-  const wrongQuestionRef = `wrong-question:${question.id}`
-  if (isLearningRoundReleased) {
-    await router.push({ name: 'StudentAiTeacher', query: { wrongQuestionRef } })
-    return
-  }
   resetReview()
   showAnalysis.value = false
   const run = ++reviewRun
