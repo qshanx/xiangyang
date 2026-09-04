@@ -10,7 +10,7 @@
       <div class="toolbar-bottom">
         <div class="statuses"><button v-for="status in statuses" :key="status.value" type="button" :aria-pressed="filterStatus === status.value" :class="{ active: filterStatus === status.value }" :disabled="submitting" @click="changeStatus(status.value)">{{ status.label }} <span>{{ loadState === 'ready' ? statusCount(status.value) : '—' }}</span></button></div>
         <label class="search"><span class="sr-only">搜索题目、知识点或来源</span><input v-model="search" type="search" placeholder="搜索题目、知识点或来源" :disabled="submitting" /></label>
-        <button type="button" class="quiet refresh" :disabled="submitting || loadState === 'loading'" @click="loadWrongQuestions">刷新</button>
+        <button type="button" class="quiet refresh" :disabled="submitting || loadState === 'loading'" @click="loadWrongQuestions">刷新</button><button type="button" class="primary upload" :disabled="submitting" @click="uploadOpen = true">上传错题</button>
       </div>
     </section>
 
@@ -33,7 +33,15 @@
           <div ref="detailHeading" class="question-heading" tabindex="-1"><h2>再独立做一遍</h2><span v-if="selected.createdAt">{{ formatDate(selected.createdAt) }} 收录</span></div>
           <div class="question-stem rich-copy" v-html="renderRichMarkdown(reviewQuestion?.title || selected.title || '题目内容暂缺')" />
 
-          <section class="review-workspace" aria-label="重新练习">
+          <section v-if="uploadedTraining" class="uploaded-training" aria-label="上传错题变式训练">
+            <p class="training-kicker">AI 变式训练 · 第 {{ uploadedTraining.attempt }} 轮</p><h3>完成 5 题，全部答对才算掌握</h3>
+            <form @submit.prevent="submitUploadedTraining">
+              <fieldset :disabled="trainingBusy"><article v-for="(item, index) in uploadedTraining.questions" :key="item.id" class="training-card"><strong>变式 {{ index + 1 }}</strong><div class="rich-copy" v-html="renderRichMarkdown(item.title)" /><div v-if="item.options.length" class="answer-options"><label v-for="option in item.options" :key="option.label" class="answer-option" :class="{ chosen: uploadedAnswers[item.id] === option.label }"><input v-model="uploadedAnswers[item.id]" type="radio" :name="`uploaded-${item.id}`" :value="option.label" /><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></label></div><label v-else class="text-answer">答案<textarea v-model="uploadedAnswers[item.id]" rows="3" /></label></article></fieldset>
+              <p v-if="trainingMessage" class="training-message" :class="{ success: trainingMastered }">{{ trainingMessage }}</p><button type="submit" class="primary" :disabled="trainingBusy || !allUploadedAnswered">{{ trainingBusy ? '正在判定…' : '提交本轮训练' }}</button>
+            </form>
+          </section>
+
+          <section v-if="!uploadedTraining" class="review-workspace" aria-label="重新练习">
             <p v-if="reviewState === 'loading'" role="status">正在加载题目…</p>
             <div v-else-if="reviewState === 'failed'" role="alert"><p>题目加载失败，请重试。</p><button type="button" class="secondary" @click="startReview(selected)">重新加载题目</button></div>
             <form v-else-if="!reviewResult && reviewQuestion" @submit.prevent="submitReview">
@@ -74,12 +82,14 @@
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
     </div>
   </StudentPageHeader>
+  <WrongQuestionUploadDialog :open="uploadOpen" @close="uploadOpen = false" @confirmed="onUploadConfirmed" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import StudentPageHeader from '@/components/StudentPageHeader.vue'
+import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { encodeLegacyMultiChoiceAnswer, decodeReviewOutcome, decodeReviewQuestion, decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type ReviewOutcome, type ReviewQuestion, type WrongQuestionItem } from '@/modules/wrong-question-correction'
@@ -93,6 +103,7 @@ const loadState = ref<'loading' | 'ready' | 'failed'>('loading')
 const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.subject : '')
 const filterStatus = ref<Status>('pending')
 const search = ref('')
+const uploadOpen = ref(false)
 const selectedId = ref<number | null>(null)
 const mobileDetail = ref(false)
 const showAnalysis = ref(false)
@@ -127,6 +138,12 @@ const submitting = ref(false)
 const submitError = ref('')
 const aiState = ref<'idle' | 'loading' | 'failed'>('idle')
 const aiAnalysis = ref('')
+const uploadedTraining = ref<{ attempt: number; questions: Array<{ id: number; title: string; options: Array<{ label: string; content: string }> }> } | null>(null)
+const uploadedAnswers = ref<Record<number, string>>({})
+const trainingBusy = ref(false)
+const trainingMessage = ref('')
+const trainingMastered = ref(false)
+const allUploadedAnswered = computed(() => !!uploadedTraining.value && uploadedTraining.value.questions.every(item => uploadedAnswers.value[item.id]?.trim()))
 const submissionKeys = new Map<string, string>()
 let listRun = 0
 let reviewRun = 0
@@ -156,6 +173,10 @@ function resetReview() {
   reviewResult.value = null
   submitError.value = ''
   submissionKeys.clear()
+  uploadedTraining.value = null
+  uploadedAnswers.value = {}
+  trainingMessage.value = ''
+  trainingMastered.value = false
 }
 function selectQuestion(id: number | null, openMobile = false) {
   if (submitting.value) return
@@ -207,6 +228,12 @@ function beginPractice() {
     revealQuestion()
   }
 }
+function onUploadConfirmed(result?: { wrongQuestionId?: number }) {
+  uploadOpen.value = false
+  void loadWrongQuestions().then(() => {
+    if (Number.isSafeInteger(result?.wrongQuestionId)) selectQuestion(result!.wrongQuestionId!, true)
+  })
+}
 async function startReview(question: WrongQuestionItem) {
   if (submitting.value) return
   resetReview()
@@ -218,9 +245,31 @@ async function startReview(question: WrongQuestionItem) {
     if (!current(epoch) || run !== reviewRun || selectedId.value !== question.id) return
     reviewQuestion.value = decodeReviewQuestion(unwrap(response), question.questionId)
     reviewState.value = 'ready'
+    void loadUploadedTraining(question.id)
   } catch {
     if (current(epoch) && run === reviewRun) reviewState.value = 'failed'
   }
+}
+async function loadUploadedTraining(wrongQuestionId: number) {
+  try {
+    const value = unwrap(await request.get(`/student/wrong-questions/${wrongQuestionId}/upload-training`)) as any
+    if (selectedId.value !== wrongQuestionId || !value || !Array.isArray(value.questions) || value.questions.length !== 5) return
+    uploadedTraining.value = value
+    uploadedAnswers.value = {}
+  } catch { /* Regular wrong questions do not have an upload-training set. */ }
+}
+async function submitUploadedTraining() {
+  const wrong = selected.value
+  if (!wrong || !uploadedTraining.value || trainingBusy.value || !allUploadedAnswered.value) return
+  trainingBusy.value = true
+  trainingMessage.value = ''
+  try {
+    const outcome = unwrap(await request.post(`/student/wrong-questions/${wrong.id}/upload-training`, { answers: uploadedTraining.value.questions.map(item => ({ questionId: item.id, answer: uploadedAnswers.value[item.id] })) })) as any
+    trainingMastered.value = outcome?.mastered === true
+    trainingMessage.value = trainingMastered.value ? '5 题全部正确，这道错题已标记为已掌握。' : '本轮已记录，AI 已生成下一轮 5 题，请继续练习。'
+    await loadWrongQuestions()
+    if (!trainingMastered.value) await loadUploadedTraining(wrong.id)
+  } catch { trainingMastered.value = false; trainingMessage.value = '提交失败，答案仍保留，请重试。' } finally { trainingBusy.value = false }
 }
 async function submitReview() {
   const question = selected.value
@@ -355,6 +404,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .analysis-panel h3:first-child { margin-top: 0; }
 .analysis-panel button { margin-top: 18px; }
 .ai-analysis { margin-top: 18px; border-top: 1px solid #dce5cf; padding-top: 16px; }
+.uploaded-training { margin: 0 0 24px; padding: 18px; border: 1px solid #d7e4c9; border-radius: 12px; background: #f5f9ee; }
+.uploaded-training h3 { margin: 4px 0 14px; font-size: 16px; }.training-kicker { margin: 0; color: #66854d; font-size: 12px; font-weight: 700; }.training-card { display: grid; gap: 10px; margin: 12px 0; padding: 14px; border: 1px solid #dfe7d6; border-radius: 10px; background: #fff; }.training-card > strong { color: #6c8058; font-size: 12px; }.training-message { color: #a04d31; }.training-message.success { color: #4b7b2a; }
 .question-context { border-top: 1px solid #edf0e8; padding-top: 10px; margin-top: 28px; font-size: 12px; color: #76826a; }
 .question-context summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .question-context dl { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px 14px; line-height: 1.7; }

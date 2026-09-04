@@ -4,7 +4,9 @@ import { createServer } from 'node:http'
 const host = process.env.HOST || '127.0.0.1'
 const port = Number(process.env.PORT || 3107)
 const gatewaySecret = process.env.GATEWAY_SECRET || ''
-const maxBodyBytes = 2 * 1024 * 1024
+// A 10 MiB image becomes roughly 13.4 MiB after data-URL base64 encoding.
+// The existing chat endpoint carries both text and multimodal requests.
+const maxBodyBytes = 14 * 1024 * 1024
 const upstreamTimeoutMs = readTimeout(process.env.AI_GATEWAY_TIMEOUT_MS)
 const modelRoutes = loadModelRoutes()
 const embeddingRoutes = loadEmbeddingRoutes()

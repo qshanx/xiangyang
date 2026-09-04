@@ -38,6 +38,12 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 
 ## Interface 级测试资产
 
+### 学生上传错题
+
+| TEST-ID | 要保护的行为 | 文件 | 当前证据 |
+|---|---|---|---|
+| TEST-UPLOADED-WRONG-QUESTION-001 | 题图仅经既有 Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；确认后公开入库 1+5 题、私有保存教练卡；五题全对才掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`chat-completion-multimodal.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 定向测试、Prisma validate、前端 build 待本次隔离构建复核 |
+
 | TEST-ID | 要保护的行为 | 现有证据 | 状态 |
 |---|---|---|---|
 | TEST-WRONG-SUMMARY-001 | 家长错题摘要必须先经专属 capability 授权；拒绝零 Source 调用，允许后的依赖异常统一 unavailable | `guardian-wrong-question-summary.spec.ts` | 已覆盖 |

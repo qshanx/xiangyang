@@ -17,6 +17,8 @@ import { StudentPeriodicLearningSummaryController } from './student-periodic-lea
 import { StudentPeriodicSummaryNotificationController } from './student-periodic-summary-notification.controller'
 import { StudentWrongQuestionLegacyMasteryController } from './student-wrong-question-legacy-mastery.controller'
 import { StudentWrongQuestionAiAnalysisService } from './student-wrong-question-ai-analysis.service'
+import { StudentUploadedWrongQuestionController } from './student-uploaded-wrong-question.controller'
+import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
 import { StudentChatSessionService } from './student-chat-session.service'
 import { StudentPaperAssessmentController } from './student-paper-assessment.controller'
 import { StudentPaperUploadGuard } from './student-paper-upload.guard'
@@ -44,6 +46,7 @@ import {
     StudentWrongQuestionBookController,
     StudentWrongQuestionLifecycleController,
     StudentWrongQuestionLegacyMasteryController,
+    StudentUploadedWrongQuestionController,
     StudentCourseJourneyController,
     StudentCourseProgressController,
     StudentTodayLearningController,
@@ -64,6 +67,7 @@ import {
     StudentService,
     StudentChatSessionService,
     StudentWrongQuestionAiAnalysisService,
+    StudentUploadedWrongQuestionService,
     SourceFileTicketService,
     StudentPaperUploadGuard,
     StudentLearningAssessmentQuestionBootstrapService,

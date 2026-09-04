@@ -110,6 +110,8 @@ model User {
   studyReports         StudyReport[]
   wrongQuestions       WrongQuestion[]
   wrongQuestionReviews WrongQuestionReview[]
+  uploadedWrongQuestionDrafts StudentUploadedWrongQuestionDraft[]
+  uploadedWrongQuestionTrainingSets StudentUploadedWrongQuestionTrainingSet[]
   wrongQuestionBookRevision WrongQuestionBookRevision?
   studyPlans           StudyPlan[]
   studyTasks           StudyTask[]
@@ -3879,6 +3881,7 @@ model WrongQuestion {
   sourceVersion     String?   @map("source_version") @db.Char(64)
   sourceContextRef  String?   @map("source_context_ref") @db.VarChar(120)
   sourceContentVersion String? @map("source_content_version") @db.Char(64)
+  uploadCoachCard   Json?    @map("upload_coach_card")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
@@ -3888,12 +3891,43 @@ model WrongQuestion {
   reviews           WrongQuestionReview[]
   lifecycleReceipts WrongQuestionLifecycleReceipt[]
   linkedRecords     StudyRecord[]
+  uploadedTrainingSets StudentUploadedWrongQuestionTrainingSet[]
 
   @@unique([userId, questionId])
   @@index([userId, isMastered, lastWrongAt])
   @@index([userId, correctionStatus, lastOccurredAt])
   @@index([errorReason])
   @@map("wrong_questions")
+}
+
+model StudentUploadedWrongQuestionDraft {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  recognized Json
+  status     String   @default("recognized") @db.VarChar(20)
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, status, expiresAt])
+  @@map("student_uploaded_wrong_question_drafts")
+}
+
+model StudentUploadedWrongQuestionTrainingSet {
+  id               Int      @id @default(autoincrement())
+  wrongQuestionId  Int      @map("wrong_question_id")
+  userId           Int      @map("user_id")
+  attempt          Int
+  questionIds      Json     @map("question_ids")
+  submittedAnswers Json?    @map("submitted_answers")
+  status           String   @default("active") @db.VarChar(20)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  wrongQuestion WrongQuestion @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([wrongQuestionId, attempt])
+  @@index([wrongQuestionId, status])
+  @@map("student_uploaded_wrong_question_training_sets")
 }
 
 model WrongQuestionReview {

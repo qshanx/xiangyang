@@ -292,7 +292,7 @@ flowchart LR
 
 ### 错题本读取与订正
 
-学生 `WrongBook.vue` 当前使用 A 方案：桌面目录与详情并列，手机点入题目后收起概览与筛选；题面/选项/解析复用共享安全数学富文本渲染。列表读取 `/student/wrong-questions`，重新作答固定在错题本内完成，由既有数字订正路由进入 LearningUnit；旧学习轮次开关不再使此入口跳转到已关闭轮次界面的 AI 教练。前端严格解码服务端 `isCorrect/resolved`，两者独立显示，网络重试复用本次答案的幂等键；不将会下降的兼容 `wrongCount` 说成历史错误累计。多选只兼容无歧义的旧标签序列化格式，不在前端判分。结构化 AI 错题自动入库、上传选五题、诊断档案和回顾排期不由该页面创建，验收边界见 `docs/错题本A方案实施验收.md`。
+学生 `WrongBook.vue` 使用 A 方案：桌面目录与详情并列，手机点入题目后收起概览与筛选；题面/选项/解析复用共享安全数学富文本渲染。列表读取 `/student/wrong-questions`。上传题图仅接受 JPEG/PNG/WebP（≤10MB），临时文件仅在请求内送至既有 `ChatCompletionPort` 的 GPT/Kimi 多模态 alias，随后立即删除；不调用 OCR。AI 返回私有、可编辑、30 分钟有效的识别卡，确认后才创建带“学生上传”归因的公共原题和五道变式题；学生答案、错因、讲解和训练结果只保存到本人 `WrongQuestion` / training set。知识点仅在学科目录中唯一匹配时关联，歧义则保持待确认。学生必须完成当前恰好五道训练（2 基础、2 中档、1 拔高）且全对，才将该上传错题标为 resolved；任一错题会生成下一组五题。旧数字订正入口对 `student_upload` 失败关闭，不能绕过该规则。
 
 ```mermaid
 flowchart LR
@@ -378,7 +378,7 @@ flowchart LR
 | 课时完成 Seam | 公共入口导出 `LearnerCourseProgress` 和 `LEARNER_COURSE_PROGRESS` | 当前学生完成课时 HTTP Adapter；未来任务/推荐等受信任 Module | 生产 `PrismaLearnerCourseProgressProcessor` + 显式窄 Store；测试 `InMemoryLearnerCourseProgress`，统一经 Handler | 只信任 `lessonRef` 并反查课程；直接/班级授权、事务锁、StudyRecord、LearningEvidence/Outbox 均私有；重放不二次写，越权失败关闭 |
 | 今日学习计划 Seam | 公共入口导出 `LearningPlan` 和 `LEARNING_PLAN` | 当前学生今日学习/家庭约定、家长行动候选与家长约定状态 HTTP Adapter；未来受信任学习 Module | 生产 `PrismaLearningPlanStore`（`pg_advisory_xact_lock` 串行 replan；私有约定分页为 PostgreSQL REPEATABLE READ snapshot）+ 候选源 Adapter + `LearningEvents` 订阅；强化项经根 `LearningUnit` 启动既有五题周期；测试 `InMemoryLearningPlan`，统一经 `LearningPlanHandler` | 优先级、本地日期与家庭约定规则只在核心实现；家长状态读取先经 `family_agreement.read`，私有快照仅保存白名单展示字段、按 TTL 级联清理；计划项不表达任务完成状态；普通项只经 Intervention `materialize_plan_item`，强化项不创建第二任务 |
 | V1 会话生命周期 Seam | `backend/src/student/student-chat-session.service.ts` 私有类 | 当前 Student V1 HTTP Adapter；未来同角色会话入口 | 生产 Prisma；LearningRuntime 仅经 `StudentService.getMessages` 薄转发兼容旧 Tutor Adapter | 归属、学生可选模型、可访问知识库过滤和“已有消息不得原地切换知识库”的并发比较全部内聚；不改变既有 HTTP JSON、V1 软删除或清空语义 |
-| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式、V1 SSE、V1 错题 AI 分析与可选费曼评估 Gateway | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | 调用方只传业务 alias、消息与生成参数；`TEACHBACK_AI_GATEWAY_ENABLED=false` 时费曼评估维持既有 `LlmService` 兼容路径，明确开启后只经 `TeachbackEvaluator → ChatCompletionPort`，失败不回退；ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
+| AI Chat 网络 Seam | `backend/src/learning-core/ports/chat-completion.port.ts` | V2 非流式、V1 SSE、V1 错题 AI 分析与可选费曼评估 Gateway | 生产 `HttpChatCompletionAdapter`；测试 `InMemoryChatCompletionAdapter` | 调用方只传业务 alias、消息与生成参数；OpenAI 兼容内容允许 `text + image_url`，但图片仅由错题上传的 GPT/Kimi alias 使用；`TEACHBACK_AI_GATEWAY_ENABLED=false` 时费曼评估维持既有 `LlmService` 兼容路径，明确开启后只经 `TeachbackEvaluator → ChatCompletionPort`，失败不回退；ADR-0001 + `docs/AI调用边界迁移清单-2026-08-23.md` |
 | 模型提供商适配 Interface | `backend/src/ai-models/adapters/provider-adapter.interface.ts` | RAG、AI 模型管理 | DeepSeek、OpenAI、Anthropic、Ollama 等 Adapter | 代码 Interface |
 | OCR 网络 Seam | `backend/src/ocr/ocr.service.ts` 的 OCR 请求行为 | Knowledge Ingestion | `ocr-service/server.js` 的 HTTP 实现 | 代码 + `OCR_SERVICE_URL` |
 | 数据库连接 Interface | `backend/src/database/database.module.ts` 的 `PRISMA` token | 多数后端 Module | Prisma/PostgreSQL | Prisma Schema |

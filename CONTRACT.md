@@ -841,6 +841,13 @@ ContentSupply 不拥有教材业务真相，也不把 OCR、解析、Blockify、
 
 V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解正文、私有备注、模型输出、文件路径或内部错误。家长 delivery 只允许 `{ contractVersion, feedbackRef, taskRef, deliveredAt, parentDestination }` 的安全元数据；反馈正文只可由独立详情路由在重新授权、核对 task 属于目标 learner 后返回。delivery/detail 由生产 V2 processor 执行这些授权与白名单约束。
 
+## 学生上传错题（2026-09-05）
+
+- `POST /api/student/wrong-question-uploads`：当前学生以 `multipart/form-data` 上传字段 `file`，仅 JPEG/PNG/WebP 且最大 10MB；返回私有 `{ draftId, recognized, warnings }`，`recognized` 为可编辑结构化识别卡，服务端草稿 30 分钟后失效。文件不进入公开题库，处理完成即删除。
+- `POST /api/student/wrong-question-uploads/confirm`：仅接收 `{ draftId, title?, userAnswer? }`。服务端原子消费有效草稿，创建一题原题与恰好五题（2 basic、2 intermediate、1 advanced）公共题库题目；公开归因仅为“学生上传”，学生作答、错因、教练卡与训练记录不公开。
+- `GET /api/student/wrong-questions/:id/upload-training` 返回当前学生当前轮次的五道无答案训练题；`POST` 同路径只接收五个唯一题目 ID 的答案。五题全对才 resolved；否则创建下一组五题。非本人、过期草稿、题目集合不完整或旧订正绕过均失败关闭。所有响应为 `Cache-Control: private, no-store`。
+- 图片识别和变式生成只走现有 Chat Gateway 的已配置 GPT/Kimi alias，传 OpenAI 兼容 `text + image_url`。缺少启用开关、alias 或可用模型时不可用；不调用 OCR、直连提供商或文本模型降级。
+
 ## 变更规则
 
 ### ParentTaskSummary calendar_future

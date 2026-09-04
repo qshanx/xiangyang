@@ -1,8 +1,13 @@
 export type ChatCompletionRole = 'system' | 'user' | 'assistant'
 
+/** OpenAI-compatible content blocks. Image data is only used by configured multimodal model aliases. */
+export type ChatCompletionContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
 export type ChatCompletionMessage = {
   role: ChatCompletionRole
-  content: string
+  content: string | ChatCompletionContentPart[]
 }
 
 export type ChatCompletionRequest = {

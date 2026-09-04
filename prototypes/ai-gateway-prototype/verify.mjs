@@ -23,6 +23,7 @@ function createUpstream(name, port) {
       authorization: request.headers.authorization,
       model: body.model,
       stream: body.stream,
+      messages: body.messages,
       apiKey: body.apiKey,
       providerKey: body.providerKey,
     })
@@ -214,6 +215,27 @@ try {
     throw new Error('Standard forwarding failed')
   }
 
+  const multimodal = await gatewayRequest({
+    model: 'teacher-primary',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: '识别错题图片' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,cXVlc3Rpb24taW1hZ2U=' } },
+      ],
+    }],
+    apiKey: 'client-key-must-not-pass-through',
+  })
+  if (multimodal.status !== 200) throw new Error('Multimodal forwarding failed')
+  const forwardedMultimodal = received.at(-1)
+  if (
+    forwardedMultimodal.model !== 'primary-model'
+    || forwardedMultimodal.messages?.[0]?.content?.[1]?.image_url?.url !== 'data:image/png;base64,cXVlc3Rpb24taW1hZ2U='
+    || forwardedMultimodal.apiKey !== undefined
+  ) {
+    throw new Error('Multimodal payload or credential replacement failed')
+  }
+
   const embeddingResponse = await gatewayEmbeddingRequest({
     model: 'textbook-embedding',
     input: ['第一段', '第二段'],
@@ -325,6 +347,7 @@ try {
     providerErrorContract: 'passed',
     timeoutContract: 'passed',
     streaming: 'passed',
+    multimodal: 'passed',
     embedding: 'passed',
     providerCredentialReplacement: 'passed',
   }))

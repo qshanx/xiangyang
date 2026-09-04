@@ -27,6 +27,27 @@ type WrongQuestionAnalysisInput = {
   analysis?: string
 }
 
+export type UploadedWrongQuestionVariant = {
+  title: string
+  type: 'choice' | 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'short_answer'
+  difficulty: 1 | 2 | 3
+  correctAnswer: string
+  analysis: string
+  options: Array<{ label: string; content: string }>
+  level?: 'basic' | 'intermediate' | 'advanced'
+}
+
+export type UploadedWrongQuestionCard = UploadedWrongQuestionVariant & {
+  subject: string | null
+  knowledgePoints: string[]
+  userAnswer: string
+  errorReason: string
+  remediation: string
+  stepHints: string[]
+  pitfalls: string[]
+  variants: UploadedWrongQuestionVariant[]
+}
+
 /**
  * Owns the entire wrong-question AI analysis workflow behind one operation.
  * The controller and StudentService neither build provider requests nor handle
@@ -51,7 +72,7 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!wrongQuestion) throw new NotFoundException('错题记录不存在')
 
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } })
-    const model = await this.prisma.aiModel.findFirst({ where: { isActive: 1 }, orderBy: { sortOrder: 'asc' } })
+    const model = await this.prisma.aiModel.findFirst({ where: { isActive: 1 }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }] })
     if (!model) return { analysis: 'AI 分析暂时不可用（无可用模型）' }
 
     const prompt = this.buildPrompt(user?.name || '同学', input)
@@ -73,6 +94,51 @@ export class StudentWrongQuestionAiAnalysisService {
       }
       return { analysis: `AI 分析暂时不可用：${error?.message || String(error)}` }
     }
+  }
+
+  /** Sends the original image to the configured GPT/Kimi-compatible model through the existing Chat Gateway. */
+  async recognizeUploadedQuestionImage(image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType) || image.data.length === 0 || image.data.length > 10 * 1024 * 1024) {
+      throw new WrongQuestionAnalysisUnavailableError('请上传一张不超过 10MB 的 JPEG、PNG 或 WebP 题图')
+    }
+    const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
+    if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
+    const model = await this.prisma.aiModel.findFirst({ where: { isActive: 1 }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }] })
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
+    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
+    if (!alias) throw new WrongQuestionAnalysisUnavailableError('上传识别仅支持已配置的 GPT 或 Kimi 视觉模型网关')
+    const content = (await this.chatCompletion.complete({
+      modelAlias: alias,
+      messages: [
+        { role: 'system', content: instruction.systemPrompt },
+        { role: 'user', content: [
+          { type: 'text', text: '请直接识别这张错题图片及学生作答；不要使用 OCR 转写稿。严格按提示词约定的 JSON Schema 输出。' },
+          { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
+        ] },
+      ],
+      maxTokens: Number(instruction.maxTokens || 4096),
+      temperature: Number(instruction.temperature || 0.3),
+      topP: 1,
+    })).content
+    return uploadCard(parseJson(content))
+  }
+
+  async generateUploadedVariants(card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
+    const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
+    if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
+    const model = await this.prisma.aiModel.findFirst({ where: { isActive: 1 }, orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }] })
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
+    const prompt = `${instruction.systemPrompt}\n\n【原错题卡】\n${JSON.stringify(card)}\n【上一轮训练结果】\n${JSON.stringify(feedback)}\n请重新生成恰好 5 道变式题（2 basic、2 intermediate、1 advanced），只输出 {"variants":[...]} JSON。`
+    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
+    if (!alias) throw new WrongQuestionAnalysisUnavailableError('上传训练仅支持已配置的 GPT 或 Kimi 模型网关')
+    const content = (await this.chatCompletion.complete({ modelAlias: alias, messages: [{ role: 'user', content: prompt }], maxTokens: Number(instruction.maxTokens || 4096), temperature: Number(instruction.temperature || 0.3), topP: 1 })).content
+    const parsed = parseJson(content) as { variants?: unknown } | null
+    if (!parsed || !Array.isArray(parsed.variants) || parsed.variants.length !== 5) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成完整的五道变式题，请稍后重试')
+    const variants = parsed.variants.map(uploadVariant)
+    if (!hasRequiredVariantMix(variants)) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成 2 道基础、2 道中档和 1 道拔高变式题，请稍后重试')
+    return variants
   }
 
   private buildPrompt(studentName: string, input: WrongQuestionAnalysisInput): string {
@@ -131,3 +197,32 @@ export class StudentWrongQuestionAiAnalysisService {
     return content
   }
 }
+
+function parseJson(content: string): unknown {
+  try { return JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()) }
+  catch { throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的结构化错题卡，请重新上传或调整提示词') }
+}
+function uploadCard(value: unknown): UploadedWrongQuestionCard {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的错题卡格式不正确')
+  const item = value as Record<string, unknown>
+  if (!Array.isArray(item.variants) || item.variants.length !== 5) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成完整的五道变式题，请重新识别')
+  const base = uploadVariant(item)
+  const variants = item.variants.map(uploadVariant)
+  if (!hasRequiredVariantMix(variants)) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成 2 道基础、2 道中档和 1 道拔高变式题，请重新识别')
+  return { ...base, subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls), variants }
+}
+function uploadVariant(value: unknown): UploadedWrongQuestionVariant {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的变式题格式不正确')
+  const item = value as Record<string, unknown>
+  const type = ['choice', 'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'short_answer'].includes(String(item.type)) ? String(item.type) as UploadedWrongQuestionVariant['type'] : 'single_choice'
+  const difficulty = Number(item.difficulty) === 1 || Number(item.difficulty) === 3 ? Number(item.difficulty) as 1 | 3 : 2
+  const options = Array.isArray(item.options) ? item.options.map(option => option && typeof option === 'object' ? { label: textOrNull((option as Record<string, unknown>).label), content: textOrNull((option as Record<string, unknown>).content) } : null).filter((option): option is { label: string; content: string } => !!option?.label && !!option?.content).slice(0, 8) : []
+  if (options.length === 1) throw new WrongQuestionAnalysisUnavailableError('AI 返回的选择题选项不完整')
+  const level = item.level === 'basic' || item.level === 'intermediate' || item.level === 'advanced' ? item.level : undefined
+  return { title: requiredText(item.title), type, difficulty, correctAnswer: requiredText(item.correctAnswer), analysis: textOrNull(item.analysis) || '', options, ...(level ? { level } : {}) }
+}
+function requiredText(value: unknown) { const text = textOrNull(value); if (!text) throw new WrongQuestionAnalysisUnavailableError('AI 返回的错题卡缺少必要内容'); return text }
+function textOrNull(value: unknown) { return typeof value === 'string' && value.trim() ? value.trim() : null }
+function textList(value: unknown) { return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map(item => item.trim()).slice(0, 8) : [] }
+function isUploadedCoachVisionModel(provider: unknown) { return ['openai', 'moonshot'].includes(String(provider || '').trim().toLowerCase()) }
+function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const counts = variants.reduce((result, item) => ({ ...result, [item.level || 'missing']: (result[item.level || 'missing'] || 0) + 1 }), {} as Record<string, number>); return counts.basic === 2 && counts.intermediate === 2 && counts.advanced === 1 && Object.keys(counts).length === 3 }

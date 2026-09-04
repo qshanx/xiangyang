@@ -73,6 +73,9 @@ export class PrismaCorrectionAttemptProcessor implements CorrectionAttemptProces
     try {
       const outcome = await this.store.$transaction(async transaction => {
         const target = await this.loadTarget(transaction, request)
+        if (target.sourceType === 'student_upload') {
+          throw new LearningCoreError('invalid_command', '学生上传错题必须完成当前五道变式训练')
+        }
         const evidenceContext = this.evidenceContext(target, lifecycleFence)
         const correct = request.answer === target.question.correctAnswer.trim().toUpperCase()
         const wrongCount = correct

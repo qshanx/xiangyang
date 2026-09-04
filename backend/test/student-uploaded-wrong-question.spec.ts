@@ -1,0 +1,78 @@
+import * as assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+
+const card = {
+  title: '分解因式：x²-6x+9 =（ ）', type: 'single_choice', subject: '数学', knowledgePoints: ['完全平方公式'], difficulty: 2,
+  userAnswer: 'B', correctAnswer: 'A', errorReason: '公式符号看错', remediation: '先识别完全平方结构。', stepHints: ['观察二次项'], analysis: 'x²-6x+9=(x-3)²', pitfalls: ['中间项符号'],
+  options: [{ label: 'A', content: '(x-3)²' }, { label: 'B', content: '(x+3)²' }],
+  variants: Array.from({ length: 5 }, (_, index) => ({ title: `变式题 ${index + 1}`, type: 'single_choice', difficulty: 2, level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced', correctAnswer: 'A', analysis: '解析', options: [{ label: 'A', content: '正确' }, { label: 'B', content: '错误' }] })),
+}
+
+test('upload recognition reads the original picture into the GPT/Kimi coach without calling OCR', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wrong-question-upload-'))
+  const imagePath = join(directory, 'question.png')
+  const imageBytes = Buffer.from('fixture-image-bytes')
+  await writeFile(imagePath, imageBytes)
+  let receivedImage: any = null
+  const service = new StudentUploadedWrongQuestionService(
+    { studentUploadedWrongQuestionDraft: { create: async () => ({ id: 101 }) } } as any,
+    { recognizeUploadedQuestionImage: async (image: any) => { receivedImage = image; return card } } as any,
+  )
+
+  try {
+    const result = await service.recognize(8, { path: imagePath, filename: 'question.png', originalname: 'question.png', mimetype: 'image/png', size: imageBytes.length })
+    assert.equal(result.draftId, 101)
+    assert.deepEqual(result.warnings, [])
+    assert.deepEqual(receivedImage, { mimeType: 'image/png', data: imageBytes })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('confirmation stores one private wrong-question record and six anonymously attributed public questions', async () => {
+  const created: any[] = []; const trainingSets: any[] = []; let bankTotalIncrement = 0
+  const tx: any = {
+    studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: card }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
+    subject: { findFirst: async () => ({ id: 3 }) }, knowledgePoint: { findMany: async () => [{ id: 9, chapterId: 12 }] },
+    questionBank: { findFirst: async () => null, create: async () => ({ id: 4 }), update: async ({ data }: any) => { bankTotalIncrement += data.totalQuestions.increment } },
+    question: { create: async ({ data }: any) => { created.push(data); return { id: 100 + created.length } }, update: async () => ({}) },
+    wrongQuestion: { create: async () => ({ id: 77 }) }, studentUploadedWrongQuestionTrainingSet: { create: async ({ data }: any) => trainingSets.push(data) },
+  }
+  const prisma: any = { $transaction: async (work: any) => work(tx) }
+  const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
+  const result = await service.confirm(8, { draftId: 101, title: card.title, userAnswer: 'B' })
+  assert.deepEqual(result, { wrongQuestionId: 77, trainingAttempt: 1 })
+  assert.equal(created.length, 6)
+  assert.equal(created[0].sourceLabel, '学生上传')
+  assert.equal(created[0].createdById, 8)
+  assert.equal(created[0].content.publicAttribution, '学生上传')
+  assert.equal('uploadCoachCard' in created[0].content, false)
+  assert.equal(trainingSets[0].questionIds.length, 5)
+  assert.equal(bankTotalIncrement, 6)
+})
+
+test('only a complete five-question submission can mark the uploaded wrong question mastered', async () => {
+  const updates: any[] = []
+  const tx: any = {
+    studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }), update: async ({ data }: any) => updates.push(data) },
+    question: { findMany: async () => [1, 2, 3, 4, 5].map(id => ({ id, correctAnswer: 'A', analysis: '解析' })) },
+    wrongQuestion: { update: async ({ data }: any) => updates.push(data) },
+  }
+  const prisma: any = { $transaction: async (work: any) => work(tx) }
+  const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
+  const result = await service.submitTraining(8, 77, { answers: [1, 2, 3, 4, 5].map(questionId => ({ questionId, answer: 'A' })) })
+  assert.equal(result.mastered, true)
+  assert.equal(result.retryRequired, false)
+  assert.equal(updates[0].status, 'mastered')
+  assert.equal(updates[1].isMastered, 1)
+})
+
+test('a partial five-question submission is rejected before changing training state', async () => {
+  const prisma: any = { $transaction: async (work: any) => work({ studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }) } }) }
+  const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
+  await assert.rejects(() => service.submitTraining(8, 77, { answers: [{ questionId: 1, answer: 'A' }] }), /全部五道训练题/)
+})
