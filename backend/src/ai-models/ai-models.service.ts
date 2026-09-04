@@ -28,20 +28,24 @@ export class AiModelsService {
     if (query.status === 'active') where.isActive = 1
     else if (query.status === 'inactive') where.isActive = 0
 
-    const [list, total] = await Promise.all([
+    const [models, total] = await Promise.all([
       this.prisma.aiModel.findMany({
         where,
         orderBy: { sortOrder: 'asc' },
-        skip: (page - 1) * pageSize,
-        take: pageSize,
         include: {
           fallbackModel: { select: { id: true, name: true, displayName: true, provider: true } },
         },
       }),
       this.prisma.aiModel.count({ where }),
     ])
+    const list = [...models].sort((left, right) => {
+      const leftPriority = left.connectionStatus === 1 ? 0 : 1
+      const rightPriority = right.connectionStatus === 1 ? 0 : 1
+      return leftPriority - rightPriority || left.sortOrder - right.sortOrder
+    })
+    const pageStart = (page - 1) * pageSize
     return {
-      list: list.map((m) => this.formatModel(m)),
+      list: list.slice(pageStart, pageStart + pageSize).map((m) => this.formatModel(m)),
       total, page, pageSize,
     }
   }

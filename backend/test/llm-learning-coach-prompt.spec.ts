@@ -1,9 +1,13 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 
 test('AI 学习教练通过独立系统提示词驱动选择题和填空题', async () => {
+  assert.match(AI_LEARNING_COACH_SYSTEM_PROMPT, /以下“苏格拉底单轮规则”和“四步闭环状态规则”优先于“讲解顺序”/)
+  assert.match(AI_LEARNING_COACH_SYSTEM_PROMPT, /课前小测固定为 3 题/)
+
   const adapter = new InMemoryChatCompletionAdapter({ 'student-coach': '我们先从教材内容开始做一道练习题。' })
   const service = new LlmService({} as any, {} as any, adapter)
   await service.answerWithGatewayModel(
@@ -14,12 +18,14 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
     { subject: '数学', grade: '七年级', promptProfile: 'ai_learning_coach' },
   )
   const systemPrompt = adapter.requests[0].messages[0].content
-  assert.match(systemPrompt, /初中数学AI 学习教练/)
+  assert.match(systemPrompt, /你是我的"AI 学习教练"，基于我指定的教材/)
+  assert.match(systemPrompt, /所有题目参考我上传的习题/)
+  assert.match(systemPrompt, /题目紧扣山东初中学生七年级考点/)
+  assert.doesNotMatch(systemPrompt, /山东高考/)
   assert.match(systemPrompt, /每节课遵循"课前小测 → 引导学习 → 题型归纳 → 课后小测"的四步流程/)
   assert.match(systemPrompt, /每节前自动问："是否要进行昨日内容小测\?"/)
-  assert.match(systemPrompt, /练习与错题管理闭环/)
   assert.match(systemPrompt, /行动复盘/)
-  assert.match(systemPrompt, /上传题目/)
+  assert.match(systemPrompt, /上传习题/)
   assert.doesNotMatch(systemPrompt, /默认按“课前小测/)
   assert.match(systemPrompt, /single_choice/)
   assert.match(systemPrompt, /fill_blank/)
@@ -32,9 +38,15 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
   assert.match(systemPrompt, /学生以“可以”“好”“要”等肯定回答昨日小测时，下一条必须直接给出第 1 题；只输出一个完整的题目协议块/)
   assert.match(systemPrompt, /课前小测固定为 3 题；未完成第 3 次作答前，不得进入引导学习、题型归纳或课后小测/)
   assert.match(systemPrompt, /每道课前或课后小测题都必须输出一个完整题目协议块，不得用普通聊天题代替题卡/)
+  assert.match(systemPrompt, /确认恰好只有一个选项正确/)
+  assert.match(systemPrompt, /存在零个或多个正确选项，必须改写题干或选项/)
+  assert.match(systemPrompt, /无法保证唯一正确时，改用 fill_blank/)
   assert.match(systemPrompt, /学生说“不知道”“不会”或“不明白”时，只能提出一个更小的提示性问题/)
+  assert.match(systemPrompt, /学生回答正确时，不得替学生重述完整定义、规则、公式或结论/)
+  assert.match(systemPrompt, /确认语最多一句，只指出学生抓住的线索，再提出下一个单一问题/)
   assert.match(systemPrompt, /学生连续正确表达当前知识点的两个关键关系后，才可进入题型归纳/)
-  assert.match(systemPrompt, /题型归纳结束后必须开始固定为 3 题的课后小测/)
+  assert.match(systemPrompt, /归纳结束后只能询问“是否开始课后小测？”，然后等待学生答复/)
+  assert.match(systemPrompt, /题型归纳结束后明确说“开始课后小测”“可以测验”“要小测”等肯定意思时/)
   assert.match(systemPrompt, /没有专用持久化能力时，不得声称已写入独立错题本/)
 })
 
@@ -80,11 +92,13 @@ test('学生端直连流式模型实际收到完整 AI 学习教练提示词', a
   }
 
   assert.match(requestParams.system, /每节前自动问："是否要进行昨日内容小测\?"/)
-  assert.match(requestParams.system, /练习与错题管理闭环/)
+  assert.match(requestParams.system, /基于我指定的教材/)
+  assert.match(requestParams.system, /所有题目参考我上传的习题/)
   assert.match(requestParams.system, /行动复盘/)
   assert.match(requestParams.system, /每次回复最多只出一道可作答题目/)
   assert.match(requestParams.system, /课前小测固定为 3 题/)
-  assert.match(requestParams.system, /题型归纳结束后必须开始固定为 3 题的课后小测/)
+  assert.match(requestParams.system, /归纳结束后只能询问“是否开始课后小测？”，然后等待学生答复/)
+  assert.match(requestParams.system, /确认恰好只有一个选项正确/)
   assert.match(requestParams.system, /所有数学公式都用 \$\.\.\.\$ 表示行内 KaTeX/)
   assert.equal(requestParams.messages[0].role, 'system')
   assert.equal(requestParams.messages[0].content, requestParams.system)
