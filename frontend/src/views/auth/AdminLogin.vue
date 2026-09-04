@@ -55,7 +55,7 @@ async function handleLogin() {
   loading.value = true; errorMsg.value = ''
   try {
     await authStore.login({ account: form.account, password: form.password, role: 'admin' })
-    router.push('/admin/dashboard')
+    router.push('/teacher/management')
   } catch {
     errorMsg.value = '账号信息需要再确认一下'
   } finally { loading.value = false }
