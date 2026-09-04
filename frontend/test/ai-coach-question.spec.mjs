@@ -32,3 +32,22 @@ test('AI 教练题目协议失真时不生成可交互题卡', () => {
   const malformed = '[AI_COACH_QUESTION]{"id":"q-3","type":"single_choice","stem":"选择","options":[{"label":"A","text":"一"}]}[/AI_COACH_QUESTION]'
   assert.equal(splitAiCoachMessage(malformed).question, undefined)
 })
+
+test('AI 教练回复出现多道题或无效协议时，只保留第一道有效题且不泄露协议原文', () => {
+  const first = '{"id":"q-4","type":"fill_blank","stem":"填入 $x^2$","placeholder":"请输入答案"}'
+  const second = '{"id":"q-5","type":"fill_blank","stem":"不应展示","placeholder":"请输入答案"}'
+  const content = `先完成这一题。\n[AI_COACH_QUESTION]${first}[/AI_COACH_QUESTION]\n第 2 题\n[AI_COACH_QUESTION]${second}[/AI_COACH_QUESTION]`
+  const parsed = splitAiCoachMessage(content)
+
+  assert.equal(parsed.markdown, '先完成这一题。')
+  assert.equal(parsed.question?.id, 'q-4')
+  assert.doesNotMatch(parsed.markdown, /AI_COACH_QUESTION|第 2 题/)
+
+  const malformed = splitAiCoachMessage('题目前言\n[AI_COACH_QUESTION]{not-json}[/AI_COACH_QUESTION]\n不应展示')
+  assert.equal(malformed.markdown, '题目前言')
+  assert.equal(malformed.question, undefined)
+
+  const streaming = splitAiCoachMessage('题目前言\n[AI_COACH_QUESTION]{"id":"q-6"')
+  assert.equal(streaming.markdown, '题目前言')
+  assert.equal(streaming.question, undefined)
+})

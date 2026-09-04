@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+const baseUrl = process.env.TEST_BASE_URL
+const chromeExecutablePath = process.env.CHROME_EXECUTABLE_PATH
+const skipReason = !baseUrl || !chromeExecutablePath
+  ? 'requires TEST_BASE_URL and CHROME_EXECUTABLE_PATH'
+  : false
+
+const account = {
+  username: 'student1', name: '小明', maskedPhone: '138****8000', createdAt: '2026-08-01T08:00:00.000Z', accountStateVersion: 'A'.repeat(43),
+  capabilities: { canEditDisplayName: true, canChangePassword: true, canEditPhone: false, canEditEnrollment: false },
+  enrollment: { status: 'available', gradeRef: 'grade:8', gradeName: '初二', schoolName: '向阳中学', enrollmentDate: null, viewVersion: 'B'.repeat(43) },
+}
+const knowledgeBase = { id: 11, name: '鲁教版数学八年级上册', subjectName: '数学', gradeName: '八年级', textbookName: '鲁教版八年级上册', studentUsable: true, documentStats: { pass: 1, warn: 0, fail: 0 } }
+const topic = { courseRef: 'course:1', courseTitle: '第一章', lessonRef: 'lesson:593', lessonTitle: '因式分解', knowledgePointRef: 'knowledge-point:2', displayName: '提公因式法' }
+
+test('AI 教练题卡只展示第一道结构题，并把题干和选项渲染成 KaTeX', { skip: skipReason, timeout: 20_000 }, async () => {
+  const multiQuestion = `先完成这一题。\n[AI_COACH_QUESTION]{"id":"q1","type":"single_choice","stem":"把 $x^2 + 12x + 36$ 分解因式，正确结果是？","options":[{"label":"A","text":"$(x+6)^2$"},{"label":"B","text":"$(x-6)^2$"},{"label":"C","text":"$(x+36)(x+1)$"},{"label":"D","text":"$x(x+12)+36$"}]}[/AI_COACH_QUESTION]\n第 2 题\n[AI_COACH_QUESTION]{"id":"q2","type":"fill_blank","stem":"不应展示","placeholder":"请输入答案"}[/AI_COACH_QUESTION]`
+  await withMockedCoach({ messages: [{ id: 1, role: 'assistant', content: multiQuestion }] }, async page => {
+    await page.waitForSelector('.ai-coach-question-card')
+    const result = await page.$eval('.ai-coach-question-card', card => ({
+      cards: document.querySelectorAll('.ai-coach-question-card').length,
+      hasKatex: Boolean(card.querySelector('.katex')),
+      text: card.innerText,
+      pageText: document.body.innerText,
+    }))
+    assert.equal(result.cards, 1)
+    assert.equal(result.hasKatex, true)
+    assert.doesNotMatch(result.text, /\$|\^/)
+    assert.doesNotMatch(result.pageText, /AI_COACH_QUESTION|第 2 题|不应展示/)
+  })
+})
+
+test('知识点深链在学科列表为空时仍只创建一次对应会话', { skip: skipReason, timeout: 20_000 }, async () => {
+  const requests = []
+  await withMockedCoach({ subjects: [], sessions: [], route: '?lessonRef=lesson:593&subject=%E6%95%B0%E5%AD%A6', requests }, async page => {
+    await page.waitForFunction(() => document.body.innerText.includes('请问是否要进行昨日内容小测？'))
+    assert.equal(requests.filter(item => item.method === 'POST' && item.path === '/api/student/chat-sessions').length, 1)
+    assert.equal(requests.filter(item => item.path === '/api/student/knowledge-bases/11/learning-scope').length > 0, true)
+    assert.equal(requests.find(item => item.path.endsWith('/messages/stream'))?.body.includes('我想学习知识点「提公因式法」'), true)
+    assert.doesNotMatch(new URL(page.url()).search, /lessonRef|subject/)
+  })
+})
+
+test('无匹配教材范围时保留知识点 URL 并给出可重试提示', { skip: skipReason, timeout: 20_000 }, async () => {
+  await withMockedCoach({ subjects: [], sessions: [], scope: [], route: '?lessonRef=lesson:593&subject=%E6%95%B0%E5%AD%A6' }, async page => {
+    await page.waitForFunction(() => document.body.innerText.includes('没有找到这个知识点对应的教材范围。'))
+    assert.equal(await page.$eval('.subject-select', element => element.value), '数学')
+    assert.equal(new URL(page.url()).searchParams.get('lessonRef'), 'lesson:593')
+    assert.equal(await page.$eval('.coach-scope-empty button', button => button.textContent?.trim()), '重试')
+  })
+})
+
+async function withMockedCoach(options, verify) {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'ai-coach-flow-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, options))
+    await page.goto(`${baseUrl}/student/ai-teacher${options.route || ''}`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    await page.waitForSelector('.input-area', { timeout: 15_000 })
+    await verify(page)
+  } finally {
+    await browser.close()
+  }
+}
+
+async function mockApi(request, options) {
+  const url = new URL(request.url())
+  if (!url.pathname.startsWith('/api/')) return request.continue()
+  const entry = { method: request.method(), path: url.pathname, body: request.postData() || '' }
+  options.requests?.push(entry)
+  const method = request.method()
+  const path = url.pathname
+  let data = []
+  if (path === '/api/auth/me') data = { activeRole: 'student', availableRoles: ['student'] }
+  else if (path === '/api/student/account') data = account
+  else if (path === '/api/student/available-ai-models') data = [{ id: 1, label: 'DeepSeek 直连', usageTag: '通用' }]
+  else if (path === '/api/student/subjects') data = options.subjects ?? [{ name: '数学', isActive: true }]
+  else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
+  else if (path === '/api/student/knowledge-bases/11/learning-scope') data = options.scope ?? [topic]
+  else if (path === '/api/student/chat-sessions' && method === 'GET') data = options.sessions ?? [{ id: 31, title: '因式分解', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 1 }]
+  else if (path === '/api/student/chat-sessions' && method === 'POST') data = { id: 77, title: '提公因式法', updatedAt: '2026-09-02T10:00:00.000Z', selectedKbIds: '[11]', selectedModel: { id: 1 }, totalMessages: 0 }
+  else if (path === '/api/student/chat-sessions/31/messages') data = options.messages ?? []
+  else if (path === '/api/student/chat-sessions/77/messages/stream') return request.respond({ status: 200, contentType: 'text/event-stream', body: 'data: {"t":"请问是否要进行昨日内容小测？"}\n\nevent: done\ndata: {}\n\n' })
+  else if (path === '/api/health') data = {}
+  return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
+}

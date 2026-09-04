@@ -12,7 +12,7 @@ for (const [name, file] of pages) {
   test(`${name}通过统一富文本边界接入数学图形渲染`, async () => {
     const source = await readFile(file, 'utf8')
 
-    assert.match(source, /import\s*\{\s*renderRichMarkdown\s*\}\s*from\s*['"]@\/utils\/richMarkdown['"]/)
+    assert.match(source, /import\s*\{[^}]*renderRichMarkdown[^}]*\}\s*from\s*['"]@\/utils\/richMarkdown['"]/)
     assert.match(source, /renderRichMarkdown\(/)
   })
 }

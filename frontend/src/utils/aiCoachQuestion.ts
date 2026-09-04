@@ -13,9 +13,9 @@ export type AiCoachAnswer = {
   answer: string
 }
 
-const QUESTION_PATTERN = /\[AI_COACH_QUESTION\]([\s\S]*?)\[\/AI_COACH_QUESTION\]/
 const ANSWER_PATTERN = /\[AI_COACH_ANSWER\]([\s\S]*?)\[\/AI_COACH_ANSWER\]/
 const QUESTION_START = '[AI_COACH_QUESTION]'
+const QUESTION_END = '[/AI_COACH_QUESTION]'
 const ID_PATTERN = /^[A-Za-z0-9:_-]{1,100}$/
 
 function text(value: unknown, maxLength: number): string | undefined {
@@ -55,19 +55,23 @@ function readQuestion(value: unknown): AiCoachQuestion | undefined {
 }
 
 export function splitAiCoachMessage(content: string): { markdown: string; question?: AiCoachQuestion } {
-  const match = content.match(QUESTION_PATTERN)
-  if (!match) {
-    const partialStart = content.indexOf(QUESTION_START)
-    const visible = partialStart >= 0 ? content.slice(0, partialStart) : content
-    return { markdown: visible.replace(ANSWER_PATTERN, '').trim() }
-  }
+  const start = content.indexOf(QUESTION_START)
+  if (start < 0) return { markdown: content.replace(ANSWER_PATTERN, '').trim() }
+
+  // A question block is required to be the final item in an AI response.
+  // While a stream is incomplete, malformed, or unexpectedly contains more
+  // blocks, retaining only the prefix prevents protocol JSON from reaching
+  // the student-facing Markdown renderer.
+  const markdown = content.slice(0, start).replace(ANSWER_PATTERN, '').trim()
+  const end = content.indexOf(QUESTION_END, start + QUESTION_START.length)
+  if (end < 0) return { markdown }
+
   let question: AiCoachQuestion | undefined
   try {
-    question = readQuestion(JSON.parse(match[1]))
+    question = readQuestion(JSON.parse(content.slice(start + QUESTION_START.length, end)))
   } catch {
     question = undefined
   }
-  const markdown = content.replace(match[0], '').replace(ANSWER_PATTERN, '').trim()
   return { markdown, ...(question ? { question } : {}) }
 }
 

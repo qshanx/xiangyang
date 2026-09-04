@@ -24,6 +24,9 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
   assert.match(systemPrompt, /single_choice/)
   assert.match(systemPrompt, /fill_blank/)
   assert.match(systemPrompt, /\[AI_COACH_QUESTION\]/)
+  assert.match(systemPrompt, /每次回复最多只出一道可作答题目/)
+  assert.match(systemPrompt, /知识点首次进入时，先只问学生是否进行昨日内容小测/)
+  assert.match(systemPrompt, /协议块必须位于回复末尾/)
   assert.match(systemPrompt, /没有专用持久化能力时，不得声称已写入独立错题本/)
 })
 
@@ -71,6 +74,8 @@ test('学生端直连流式模型实际收到完整 AI 学习教练提示词', a
   assert.match(requestParams.system, /每节前自动问："是否要进行昨日内容小测\?"/)
   assert.match(requestParams.system, /练习与错题管理闭环/)
   assert.match(requestParams.system, /行动复盘/)
+  assert.match(requestParams.system, /每次回复最多只出一道可作答题目/)
+  assert.match(requestParams.system, /所有数学公式都用 \$\.\.\.\$ 表示行内 KaTeX/)
   assert.equal(requestParams.messages[0].role, 'system')
   assert.equal(requestParams.messages[0].content, requestParams.system)
 })

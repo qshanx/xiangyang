@@ -67,7 +67,18 @@
           <strong>选择教材</strong>
           <span>从这里进入时直接带上整本教材；从知识点入口进入时，直接开始对应知识点的对话</span>
         </div>
-        <template v-if="availableKBs.length">
+        <template v-if="routedCoachEntryState === 'resolving'">
+          <div class="coach-scope-empty" aria-live="polite" aria-busy="true">
+            <span>正在进入知识点，请稍候…</span>
+          </div>
+        </template>
+        <template v-else-if="routedCoachEntryState === 'unavailable' || routedCoachEntryState === 'failed'">
+          <div class="coach-scope-empty" role="status">
+            <span>{{ routedCoachEntryState === 'unavailable' ? '没有找到这个知识点对应的教材范围。' : '进入知识点时出现问题。' }}</span>
+            <button type="button" :disabled="isCreatingSession || isLoading" @click="retryRoutedKnowledgePointConversation">重试</button>
+          </div>
+        </template>
+        <template v-else-if="availableKBs.length">
           <div class="coach-scope-step">
             <span class="coach-scope-step-label">教材</span>
             <div class="coach-scope-cards">
@@ -76,7 +87,7 @@
           </div>
         </template>
         <div v-else class="coach-scope-empty">
-          <span>当前学科暂无可用教材，请先由老师为当前学生授权知识库。</span>
+          <span>当前学科没有可用的已解析教材。</span>
           <button type="button" @click="refreshCoachKnowledgeBases">刷新</button>
         </div>
       </section>
@@ -307,7 +318,7 @@
               <div class="msg-text" v-else v-html="renderMarkdown(splitAiCoachMessage(msg.content).markdown)"></div>
             </template>
             <section v-if="msg.role === 'assistant' && coachQuestionForMessage(msg)" class="ai-coach-question-card" aria-label="AI 教练题目">
-              <strong>{{ coachQuestionForMessage(msg)?.stem }}</strong>
+              <strong v-html="renderQuestionMath(coachQuestionForMessage(msg)?.stem || '')"></strong>
               <template v-if="coachQuestionForMessage(msg)?.type === 'single_choice'">
                 <div class="ai-coach-options">
                   <button
@@ -317,7 +328,7 @@
                     :class="{ selected: coachAnswerDraft(i, msg) === option.label }"
                     :disabled="isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading"
                     @click="setCoachAnswerDraft(i, msg, option.label)"
-                  >{{ option.label }}. {{ option.text }}</button>
+                  ><span>{{ option.label }}.</span><span v-html="renderQuestionMath(option.text)"></span></button>
                 </div>
                 <button type="button" class="ai-coach-submit" :disabled="!coachAnswerDraft(i, msg) || isAiCoachQuestionAnswered(i, coachQuestionForMessage(msg)?.id) || isLoading" @click="submitAiCoachAnswer(i, coachQuestionForMessage(msg))">提交答案</button>
               </template>
@@ -587,7 +598,7 @@ import { decodeStudentAccount } from '@/modules/student-account'
 import type { Attachment } from '@/types/index'
 import request from '@/api/request'
 import 'katex/dist/katex.min.css'
-import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { renderRichInline, renderRichMarkdown } from '@/utils/richMarkdown'
 import { createLearningRoundResource, decodeLearningRoundStartMicroAssessmentAction } from '@/modules/learning-round'
 import { createGoalSuggestionResource, type GoalSuggestion, type GoalSuggestionCandidate } from '@/modules/goal-suggestion'
 import { subscribeSessionEpoch } from '@/modules/auth-session'
@@ -622,6 +633,10 @@ const routeCoachLessonRef = computed(() => {
   return typeof value === 'string' && /^lesson:[1-9]\d*$/.test(value) ? value : undefined
 })
 const routeCoachSubject = computed(() => typeof route.query.subject === 'string' ? route.query.subject.trim() : '')
+const hasRoutedCoachTarget = computed(() => Boolean(
+  (routeCoachContentRef.value && routeCoachKnowledgePointRef.value) || routeCoachLessonRef.value,
+))
+const routedCoachEntryState = ref<'idle' | 'resolving' | 'unavailable' | 'failed'>('idle')
 // 轮次不使用聊天消息或本地推导目标；所有状态都来自 LearningUnit HTTP 契约。
 const suggestedGoalCandidate = ref<GoalSuggestionCandidate | null>(null)
 const routeRoundLessonRef = computed(() => {
@@ -1806,6 +1821,10 @@ function scrollToBottom(force: boolean) {
 function renderMarkdown(text: string): string {
   return renderRichMarkdown(text)
 }
+
+function renderQuestionMath(text: string): string {
+  return renderRichInline(text)
+}
 // ─── API calls ───
 async function loadStudentGrade() {
   try {
@@ -1874,12 +1893,18 @@ async function loadSubjects() {
     const res = await request.get('/student/subjects')
     const list = res.data || []
     const names = list.filter((s: any) => s.isActive).map((s: any) => s.name)
-    subjects.value = names
+    // A knowledge-point deep link already carries its canonical subject.  Do
+    // not let a temporarily empty subject list prevent its textbook scope
+    // from loading.
+    const routeSubject = routeCoachSubject.value
+    subjects.value = routeSubject && !names.includes(routeSubject) ? [routeSubject, ...names] : names
+    if (routeSubject && hasRoutedCoachTarget.value) currentSubject.value = routeSubject
     if (names.length > 0 && !currentSubject.value) currentSubject.value = names[0]
-    if (names.length > 0 && names.indexOf(currentSubject.value) === -1) currentSubject.value = names[0]
+    if (names.length > 0 && !hasRoutedCoachTarget.value && names.indexOf(currentSubject.value) === -1) currentSubject.value = names[0]
   } catch {
-    subjects.value = ['数学', '英语', '语文']
-    currentSubject.value = '数学'
+    const routeSubject = routeCoachSubject.value
+    subjects.value = routeSubject && hasRoutedCoachTarget.value ? [routeSubject] : ['数学', '英语', '语文']
+    currentSubject.value = routeSubject && hasRoutedCoachTarget.value ? routeSubject : '数学'
     connectionError.value = true
   }
 }
@@ -1940,6 +1965,8 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
   const knowledgePointRef = routeCoachKnowledgePointRef.value
   const lessonRef = routeCoachLessonRef.value
   if ((!contentRef || !knowledgePointRef) && !lessonRef) return false
+  if (isCreatingSession.value || currentSessionId.value) return false
+  routedCoachEntryState.value = 'resolving'
   try {
     let resolved: { knowledgeBase: any; topic: CoachTopicOption } | undefined
     if (contentRef && knowledgePointRef) {
@@ -1968,7 +1995,7 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
       }
     }
     if (!resolved) {
-      ElMessage.error('该知识点当前不可用')
+      routedCoachEntryState.value = 'unavailable'
       return false
     }
     const entered = await enterKnowledgePointConversation(resolved.topic, resolved.knowledgeBase)
@@ -1979,12 +2006,22 @@ async function enterRoutedKnowledgePointConversation(): Promise<boolean> {
       delete query.lessonRef
       delete query.subject
       await router.replace({ query })
+      routedCoachEntryState.value = 'idle'
+    } else {
+      routedCoachEntryState.value = 'failed'
     }
     return entered
   } catch {
-    ElMessage.error('知识点读取失败，请重试')
+    routedCoachEntryState.value = 'failed'
     return false
   }
+}
+
+async function retryRoutedKnowledgePointConversation() {
+  if (!hasRoutedCoachTarget.value || isCreatingSession.value || isLoading.value) return
+  await loadKBs(currentSubject.value)
+  const entered = await enterRoutedKnowledgePointConversation()
+  if (!entered) await loadSessions()
 }
 async function loadSessions() {
   if (!currentSubject.value) return
@@ -2393,7 +2430,7 @@ onMounted(async () => {
   await loadStudentGrade()
   await loadAvailableModels()
   await loadSubjects()
-  if (routeCoachSubject.value && subjects.value.includes(routeCoachSubject.value)) currentSubject.value = routeCoachSubject.value
+  if (routeCoachSubject.value && hasRoutedCoachTarget.value) currentSubject.value = routeCoachSubject.value
   if (currentSubject.value) {
     await loadKBs(currentSubject.value)
     const enteredKnowledgePoint = await enterRoutedKnowledgePointConversation()

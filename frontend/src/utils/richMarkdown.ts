@@ -3,6 +3,7 @@ import { extractMathDiagrams, restoreMathDiagrams } from './mathDiagram.ts'
 import { extractMathExpressions, restoreMathExpressions } from './mathMarkdown.ts'
 
 const renderer = new MarkdownIt({ html: false, linkify: true, breaks: true })
+const inlineRenderer = renderer as unknown as { renderInline(source: string): string }
 
 /**
  * Single presentation boundary for model-authored teaching content.
@@ -18,4 +19,11 @@ export function renderRichMarkdown(source: string): string {
     restoreMathExpressions(markdown, math.expressions),
     diagrams.diagrams,
   )
+}
+
+/** Safe inline renderer for compact model-authored fields such as question cards. */
+export function renderRichInline(source: string): string {
+  if (!source) return ''
+  const math = extractMathExpressions(source)
+  return restoreMathExpressions(inlineRenderer.renderInline(math.markdown), math.expressions)
 }
