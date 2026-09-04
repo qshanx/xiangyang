@@ -34,6 +34,17 @@ async function main() {
         EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'student_uploaded_wrong_question_training_sets_wrong_question_id_fkey') AS "trainingSetWrongQuestionForeignKey",
         EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'student_uploaded_wrong_question_training_sets_user_id_fkey') AS "trainingSetUserForeignKey"
     `)
+    const conflicts = await prisma.$queryRawUnsafe(`
+      SELECT
+        n.nspname AS schema,
+        c.relname AS name,
+        c.relkind AS kind,
+        CASE WHEN c.relkind = 'i' THEN pg_get_indexdef(c.oid) END AS "indexDefinition"
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relname = 'student_uploaded_wrong_question_training_sets_wrong_question_id'
+    `)
     const record = records[0] || null
     console.log(JSON.stringify({
       migration: record && {
@@ -44,6 +55,7 @@ async function main() {
         failureLog: record.logs,
       },
       objects: objectStates[0],
+      conflictingRelations: conflicts,
     }, null, 2))
   } finally {
     await prisma.$disconnect()
