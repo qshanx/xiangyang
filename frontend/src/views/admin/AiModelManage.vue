@@ -1,6 +1,6 @@
 <template>
-<div class="teacher-page">
-  <PageHeader title="AI模型管理" description="管理AI模型、API密钥与连通状态" />
+<div class="teacher-page model-management">
+  <PageHeader title="AI模型管理" description="超级管理员统一配置模型、API Key 和学生可用范围" />
 
     <!-- 搜索栏 -->
     <el-card class="search-bar">
@@ -11,76 +11,67 @@
       </el-form>
     </el-card>
 
-    <div class="action-bar"><el-button type="primary" @click="openDialog()">+ 新增AI模型</el-button></div>
+    <div class="action-bar">
+      <p class="availability-hint">启用、允许学生选择且测试通过的模型，会出现在 AI 教练的选择列表中。</p>
+      <el-button v-if="canConfigure" type="primary" @click="openDialog()">+ 新增AI模型</el-button>
+    </div>
 
-    <!-- ═══ 模型列表 — 操作列固定右侧 ═══ -->
-    <el-card>
+    <el-card class="model-table-card">
+      <p class="mobile-table-hint">左右滑动表格，查看状态和操作。</p>
       <el-table ref="tableRef" :data="list" v-loading="loading || sortingLoading" row-key="id" border stripe style="width:100%">
         <!-- 顺序 — 拖拽手柄 + 序号 -->
-        <el-table-column label="顺序" width="80" align="center">
+        <el-table-column label="顺序" width="64" align="center">
           <template #default="{ row, $index }">
             <div class="drag-cell">
-              <span class="drag-handle" title="拖拽调整顺序">☰</span>
-              <span class="drag-num">{{ $index + 1 }}</span>
+              <span v-if="canConfigure" class="drag-handle" title="拖拽调整顺序">☰</span>
+              <span class="drag-num">{{ (p.page - 1) * p.pageSize + $index + 1 }}</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="显示名称" width="130" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.displayLabel }}</template>
-        </el-table-column>
-        <el-table-column label="提供商" width="100" show-overflow-tooltip>
-          <template #default="{ row }"><span class="no-wrap">{{ row.provider }}</span></template>
-        </el-table-column>
-        <el-table-column label="模型编码" width="150" show-overflow-tooltip>
-          <template #default="{ row }"><span class="no-wrap mono-text">{{ row.modelCode }}</span></template>
-        </el-table-column>
-        <el-table-column label="用途标签" width="130" align="center">
+        <el-table-column label="模型" min-width="260">
           <template #default="{ row }">
-            <el-tooltip v-if="row.usageTag && row.usageTag.length > 8" :content="row.usageTag" placement="top">
-              <el-tag size="small" effect="plain" class="usage-tag">{{ row.usageTag.substring(0, 6) + '…' }}</el-tag>
-            </el-tooltip>
-            <el-tag v-else-if="row.usageTag" size="small" effect="plain" class="usage-tag">{{ row.usageTag }}</el-tag>
-            <span v-else class="no-val">-</span>
+            <div class="model-identity">
+              <div class="model-title-row">
+                <span class="model-display-name">{{ row.displayLabel }}</span>
+                <el-tag v-if="row.isDefault" size="small" effect="plain">默认</el-tag>
+              </div>
+              <span class="model-code mono-text">{{ row.provider }} / {{ row.modelCode }}</span>
+              <span v-if="row.usageTag" class="model-usage">{{ row.usageTag }}</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="Key" width="80" align="center">
+        <el-table-column label="API 密钥" min-width="145">
           <template #default="{ row }">
-            <el-tag :type="row.hasKey ? 'success' : 'info'" size="small" effect="plain">{{ row.hasKey ? '已配置' : '未配置' }}</el-tag>
+            <div class="model-status-stack">
+              <span :class="row.hasKey || row.provider === 'ollama' ? 'status-positive' : 'status-muted'">{{ row.provider === 'ollama' ? '无需密钥' : row.hasKey ? '已配置' : '未配置' }}</span>
+              <span v-if="row.hasKey && row.keyFingerprint" class="fingerprint-text">{{ row.keyFingerprint }}</span>
+              <span v-else-if="row.provider !== 'ollama'" class="status-note">编辑后填写 API Key</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="Key 指纹" width="120" align="center">
+        <el-table-column label="最近测试" min-width="145">
           <template #default="{ row }">
-            <el-tooltip v-if="row.hasKey && row.keyFingerprint" :content="row.keyFingerprint" placement="top">
-              <span class="no-wrap fingerprint-text">{{ row.keyFingerprint }}</span>
-            </el-tooltip>
-            <span v-else class="no-val no-wrap">-</span>
+            <div class="model-status-stack">
+              <span v-if="testingIds.includes(row.id)" class="status-muted" role="status">正在测试…</span>
+              <span v-else :class="row.connectionStatus === 1 ? 'status-positive' : row.connectionStatus === 2 ? 'status-negative' : 'status-muted'">{{ row.connectionStatus === 1 ? '测试通过' : row.connectionStatus === 2 ? '测试失败' : '尚未测试' }}</span>
+              <span v-if="row.lastTestedAt" class="tested-time" :title="formatTime(row.lastTestedAt)">{{ formatShortTime(row.lastTestedAt) }}</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="连通" width="90" align="center">
+        <el-table-column label="学生选择" min-width="145">
           <template #default="{ row }">
-            <el-tag v-if="row.connectionStatus === 0" type="info" size="small" effect="plain">未测试</el-tag>
-            <el-tag v-else-if="row.connectionStatus === 1" type="success" size="small">成功</el-tag>
-            <el-tag v-else-if="row.connectionStatus === 2" type="danger" size="small">失败</el-tag>
+            <div class="model-status-stack">
+              <span :class="studentAvailability(row).available ? 'status-positive' : 'status-muted'">{{ studentAvailability(row).label }}</span>
+              <span class="status-note">{{ studentAvailability(row).hint }}</span>
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="最后测试" width="130" align="center">
-          <template #default="{ row }">
-            <span v-if="row.lastTestedAt" class="no-wrap tested-time">{{ formatShortTime(row.lastTestedAt) }}</span>
-            <span v-else class="no-val">-</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="70" align="center">
-          <template #default="{ row }">
-            <el-tag :type="row.isActive ? 'success' : 'danger'" size="small">{{ row.isActive ? '启用' : '禁用' }}</el-tag>
-          </template>
-        </el-table-column>
-        <!-- ═══ 操作列固定右侧 ═══ -->
-        <el-table-column label="操作" width="190" align="center">
+        <el-table-column v-if="canConfigure" label="操作" width="190" align="center">
           <template #default="{ row }">
             <div class="action-cell">
               <el-button type="primary" link size="small" @click="openDialog(row)">编辑</el-button>
-              <el-tooltip :content="!row.hasKey ? '请先配置 API Key' : ''" :disabled="row.hasKey" placement="top">
-                <span><el-button link size="small" :disabled="!row.hasKey" :style="!row.hasKey ? 'pointer-events:none;color:#DFEECB' : 'color:#7CB518'" @click="handleTestConnection(row)">测试</el-button></span>
+              <el-tooltip :content="!canTestModel(row) ? '请先配置 API Key' : ''" :disabled="canTestModel(row)" placement="top">
+                <span><el-button link size="small" :disabled="!canTestModel(row) || testingIds.includes(row.id)" @click="handleTestConnection(row)">{{ testingIds.includes(row.id) ? '测试中' : '测试' }}</el-button></span>
               </el-tooltip>
               <el-button :type="row.isActive ? 'warning' : 'success'" link size="small" @click="handleToggle(row)">{{ row.isActive ? '禁用' : '启用' }}</el-button>
               <el-popconfirm title="确认永久删除此模型？" confirm-button-text="确认" cancel-button-text="取消" @confirm="handleHardDelete(row)">
@@ -92,11 +83,11 @@
           </template>
         </el-table-column>
       </el-table>
-      <el-pagination v-model:page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" style="margin-top:16px" />
+      <el-pagination v-model:current-page="p.page" v-model:page-size="p.pageSize" :total="p.total" layout="total,sizes,prev,pager,next" @change="fetchData" class="model-pagination" />
     </el-card>
 
     <!-- ═══ 新增/编辑弹窗 ═══ -->
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑AI模型' : '新增AI模型'" width="640px" :close-on-click-modal="false" class="model-dialog">
+    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑AI模型' : '新增AI模型'" width="min(680px, 94vw)" append-to-body :close-on-click-modal="false" class="model-dialog">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="120px">
         <!-- 基础信息 -->
         <div class="form-section-title">基础信息</div>
@@ -140,6 +131,8 @@
           <span class="form-hint" style="margin-left:8px">{{ form.allowStudentSelect ? '此模型将出现在学生端老师选择器' : '不出现在学生端（需开启后学生才可用）' }}</span>
         </el-form-item>
 
+        <p class="form-hint">保存后点击「测试」，连接成功并开启「学生端可见」后，孩子即可选择此模型。</p>
+
         <!-- API Key -->
         <div class="form-section-title">API 密钥</div>
         <el-form-item label="API Key">
@@ -161,7 +154,7 @@
             <el-input v-model="form.apiKey" type="password" show-password placeholder="请输入 API Key" />
           </template>
         </el-form-item>
-        <el-form-item label="API 地址"><el-input v-model="form.apiBaseUrl" placeholder="https://api.deepseek.com/v1" /></el-form-item>
+        <el-form-item label="API 地址"><el-input v-model="form.apiBaseUrl" placeholder="自动填写完整接口地址，如 https://api.deepseek.com/v1/chat/completions" /></el-form-item>
 
         <!-- 高级配置 — 可折叠 -->
         <div class="form-section-title collapsible" @click="showAdvanced = !showAdvanced">
@@ -202,14 +195,20 @@
     </el-dialog>
 
     <!-- ═══ 测试连接结果弹窗 ═══ -->
-    <el-dialog v-model="testResultVisible" title="测试连接结果" width="620px" :close-on-click-modal="false">
+    <el-dialog v-model="testResultVisible" title="测试连接结果" width="min(620px, 94vw)" append-to-body :close-on-click-modal="false">
       <div v-if="testResult" class="test-result-body">
         <div class="test-status-banner" :class="testResult.success ? 'test-success' : 'test-fail'">
           <span class="test-icon">{{ testResult.success ? '✅' : '❌' }}</span>
           <span class="test-status-text">{{ testResult.success ? '连接成功' : '连接失败' }}</span>
         </div>
 
-        <el-descriptions :column="1" border class="test-details">
+        <div class="test-guidance" role="status">
+          <strong>{{ testGuidance.title }}</strong>
+          <p>{{ testGuidance.hint }}</p>
+        </div>
+        <details class="test-diagnostics">
+          <summary>查看技术详情</summary>
+          <el-descriptions :column="1" border class="test-details">
           <el-descriptions-item label="提供商">{{ testResult.provider }}</el-descriptions-item>
           <el-descriptions-item label="模型编码">{{ testResult.modelCode }}</el-descriptions-item>
           <el-descriptions-item label="请求地址">{{ testResult.finalRequestUrl }}</el-descriptions-item>
@@ -219,7 +218,8 @@
           <el-descriptions-item label="响应内容" v-if="testResult.responseBody">
             <pre class="response-body-text">{{ testResult.responseBody }}</pre>
           </el-descriptions-item>
-        </el-descriptions>
+          </el-descriptions>
+        </details>
       </div>
       <template #footer>
         <el-button type="primary" @click="testResultVisible = false">关闭</el-button>
@@ -230,10 +230,14 @@
 
 <script setup lang="ts">
 import PageHeader from '@/components/PageHeader.vue'
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 import Sortable from 'sortablejs'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
+const canConfigure = computed(() => auth.activeRole === 'admin_super')
 
 // ─── 列表 ───
 const list = ref<any[]>([])
@@ -243,6 +247,19 @@ const tableRef = ref<any>(null)
 const p = reactive({ page: 1, pageSize: 10, total: 0 })
 const search = reactive({ keyword: '', status: '' })
 const activeModels = ref<any[]>([])
+
+function canTestModel(row: any): boolean {
+  // 兼容尚未返回 canTest 字段的已部署后端。
+  return row.canTest ?? Boolean(row.hasKey || row.provider === 'ollama')
+}
+
+function studentAvailability(row: any) {
+  if (!row.isActive) return { available: false, label: '已禁用', hint: '学生端不显示' }
+  if (!row.allowStudentSelect) return { available: false, label: '未向学生开放', hint: '可在编辑中开启' }
+  if (row.connectionStatus !== 1 && !canTestModel(row)) return { available: false, label: '待配置', hint: '需要先填写 API Key' }
+  if (row.connectionStatus !== 1) return { available: false, label: '暂不可选', hint: row.connectionStatus === 2 ? '连接测试未通过' : '需要先测试连接' }
+  return { available: true, label: '学生可选', hint: '已加入 AI 教练列表' }
+}
 
 // ─── 提供商 & 模型列表 ───
 const providerList = ref<{ value: string; label: string }[]>([])
@@ -378,6 +395,10 @@ async function fetchData() {
 
 // ─── SortableJS 拖拽排序 ───
 let sortableInstance: Sortable | null = null
+onBeforeUnmount(() => {
+  sortableInstance?.destroy()
+  document.body.style.cursor = ''
+})
 
 function initSortable() {
   if (sortableInstance) {
@@ -385,7 +406,7 @@ function initSortable() {
     sortableInstance = null
   }
   const el = tableRef.value?.$el?.querySelector('.el-table__body-wrapper tbody')
-  if (!el || list.value.length === 0) return
+  if (!canConfigure.value || !el || list.value.length === 0) return
   sortableInstance = new Sortable(el, {
     handle: '.drag-handle',
     animation: 200,
@@ -592,14 +613,35 @@ async function handleSubmit() {
 // ─── 测试连接 ───
 const testResultVisible = ref(false)
 const testResult = ref<any>(null)
+const testingIds = ref<number[]>([])
+const testGuidance = computed(() => {
+  const result = testResult.value
+  if (result?.success) return { title: '模型接口已连通', hint: '保持模型启用，并开启「学生端可见」，即可加入 AI 教练的选择列表。' }
+  let errorCode = ''
+  for (const raw of [result?.responseBody, result?.message, result?.error]) {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+      if (parsed?.error?.code !== undefined) { errorCode = String(parsed.error.code); break }
+    } catch { /* 服务商也可能返回纯文本错误。 */ }
+  }
+  if (errorCode === '1113') return { title: 'API 账户余额不足', hint: '请在当前 API 服务商查看可用余额或适用的资源包，确认到账后重新测试。' }
+  if (result?.statusCode === 401) return { title: 'API Key 验证失败', hint: '请确认密钥有效，并且属于当前 API 地址对应的服务商，再保存重测。' }
+  if (result?.statusCode === 403) return { title: '当前账户无权调用', hint: '请在服务商后台确认该密钥的模型权限和访问限制。' }
+  if (result?.statusCode === 404 || errorCode === '1211') return { title: '接口或模型不存在', hint: '请核对完整 API 地址和模型编码；使用中转服务时，以中转服务提供的配置为准。' }
+  if (result?.statusCode === 429) return { title: '服务商暂时拒绝了请求', hint: '请查看服务商的额度与调用频率限制，稍后重试；具体原因见下方技术详情。' }
+  if (/timeout|timed out|aborted|超时/i.test(String(result?.message || result?.error || ''))) return { title: '连接等待超时', hint: '请检查 API 地址和服务商状态；必要时在高级配置中调整超时时间。' }
+  return { title: '连接尚未通过', hint: '请查看下方返回详情，核对 API 地址、密钥和模型编码后重新测试。' }
+})
 
 async function handleTestConnection(row: any) {
-  if (!row.hasKey && row.provider !== 'ollama') {
+  if (testingIds.value.includes(row.id)) return
+  if (!canTestModel(row)) {
     ElMessage.warning('请先配置 API Key')
     return
   }
 
-  const loadingMsg = ElMessage({ type: 'info', message: `正在测试 ${row.name} 的连接...`, duration: 0 })
+  testingIds.value = [...testingIds.value, row.id]
+  const loadingMsg = ElMessage({ type: 'info', message: `正在测试 ${row.displayLabel || row.name} 的连接...`, duration: 0 })
   try {
     const res = await request.post(`/ai-models/${row.id}/test`)
     testResult.value = res.data
@@ -609,6 +651,7 @@ async function handleTestConnection(row: any) {
     const errMsg = err?.response?.data?.message || err?.message || '测试连接请求失败'
     ElMessage.error(errMsg)
   } finally {
+    testingIds.value = testingIds.value.filter(id => id !== row.id)
     loadingMsg.close()
   }
 }
@@ -634,24 +677,50 @@ function formatShortTime(isoStr: string): string {
 </script>
 
 <style scoped>
+:global(.model-dialog .el-dialog__body) { max-height: 70vh; overflow-y: auto; }
+@media (max-width: 600px) {
+  :global(.model-dialog .el-form-item) { flex-direction: column; align-items: stretch; }
+  :global(.model-dialog .el-form-item__label) { justify-content: flex-start; width: auto !important; }
+  :global(.model-dialog .el-form-item__content) { margin-left: 0 !important; }
+}
+
 .model-code-wrap { display: flex; align-items: center; width: 100%; }
 .model-sync-hint { font-size: 11px; color: var(--color-text-placeholder); margin-top: 4px; }
 </style>
 <style scoped>
-.manage-page { padding: 4px; }
+.model-management { min-width: 0; max-width: 100%; }
 
 .search-bar { margin-bottom: 16px; }
-.action-bar { margin-bottom: 16px; }
+.search-bar :deep(.el-form) { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.search-bar :deep(.el-form-item) { margin: 0; }
+.search-bar :deep(.el-input) { width: 280px; }
+.search-bar :deep(.el-select) { width: 120px; }
+.action-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.availability-hint { margin: 0; font-size: 13px; color: var(--color-text-secondary); }
+.model-table-card { min-width: 0; }
+.model-table-card :deep(.el-card__body) { padding: 16px; }
+.model-table-card :deep(.el-table .cell) { padding: 4px 12px; }
+.model-table-card :deep(.el-table__cell) { padding-top: 10px; padding-bottom: 10px; }
+.model-identity, .model-status-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.model-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.model-display-name { font-size: 15px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.model-code { color: var(--color-text-secondary); overflow-wrap: anywhere; line-height: 1.5; }
+.model-usage, .status-note { font-size: 12px; line-height: 1.5; color: var(--color-text-secondary); }
+.status-positive { color: #426b15; font-weight: 600; }
+.status-negative { color: #b63832; font-weight: 600; }
+.status-muted { color: var(--color-text-secondary); font-weight: 500; }
+.model-pagination { margin-top: 16px; flex-wrap: wrap; gap: 8px; }
+.mobile-table-hint { display: none; }
 
-/* 不换行基类 */
-.no-wrap {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-  display: inline-block;
-  vertical-align: middle;
+@media (max-width: 600px) {
+  .mobile-table-hint { display: block; margin: 0 0 10px; color: var(--color-text-secondary); font-size: 12px; }
+  .action-bar { align-items: flex-start; flex-direction: column; }
+  .search-bar :deep(.el-form-item:first-child) { width: 100%; }
+  .search-bar :deep(.el-form-item:first-child .el-form-item__content) { min-width: 0; }
+  .search-bar :deep(.el-input) { width: 100%; }
+  .model-table-card :deep(.el-card__body) { padding: 10px; }
 }
+
 .mono-text {
   font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
   font-size: 12px;
@@ -662,10 +731,9 @@ function formatShortTime(isoStr: string): string {
   font-size: 12px;
   color: var(--color-text-primary);
   letter-spacing: 0.2px;
+  overflow-wrap: anywhere;
 }
-.no-val { color: var(--color-text-placeholder); font-size: 13px; }
 .tested-time { font-size: 13px; color: var(--color-text-secondary); }
-.usage-tag { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 拖拽顺序列 */
 .drag-cell {
@@ -714,9 +782,15 @@ function formatShortTime(isoStr: string): string {
   white-space: nowrap;
 }
 .action-cell .el-button {
-  padding: 0 6px;
+  margin-left: 0;
+  padding: 0 5px;
+  min-height: 32px;
   font-size: 12px;
 }
+.action-cell .el-button--primary { color: #914600; background: none; box-shadow: none; }
+.action-cell .el-button--warning { color: #815200; }
+.action-cell .el-button--danger { color: #b63832; }
+.action-cell .el-button--success { color: #426b15; }
 
 /* 弹窗表单分区标题 */
 .form-section-title {
@@ -765,6 +839,12 @@ function formatShortTime(isoStr: string): string {
 .test-status-banner.test-fail { background: #fef0f0; color: #f56c6c; }
 .test-icon { font-size: 22px; }
 .test-status-text { font-size: 16px; }
+.test-guidance { margin: 0 0 20px; line-height: 1.7; }
+.test-guidance strong { font-size: 17px; }
+.test-guidance p { margin: 6px 0 0; color: var(--color-text-secondary); }
+.test-diagnostics summary { cursor: pointer; padding: 8px 0; color: var(--color-text-secondary); }
+.test-diagnostics :deep(.el-descriptions__content) { overflow-wrap: anywhere; }
+.test-details { margin-top: 8px; }
 .response-body-text {
   max-height: 160px; overflow-y: auto;
   background: #EAF4DA; padding: 8px 12px; border-radius: 4px;
