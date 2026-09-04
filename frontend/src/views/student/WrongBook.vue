@@ -35,9 +35,7 @@
 
           <template v-if="reviewState === 'idle'">
             <ol v-if="selected.options.length" class="read-options"><li v-for="option in selected.options" :key="option.label"><span class="option-letter">{{ option.label }}</span><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></li></ol>
-            <div class="original-answer"><span>原作答</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
-            <div class="detail-actions"><button type="button" class="primary" @click="startReview(selected)">{{ selected.isResolved ? '再练一次' : '重新练习' }}</button><button type="button" class="secondary" :aria-expanded="showAnalysis" @click="showAnalysis = !showAnalysis">{{ showAnalysis ? '收起解析' : '查看解析' }}</button></div>
-            <section v-if="showAnalysis" class="analysis-panel" aria-label="答案与解析"><h3>正确答案</h3><div class="rich-copy" v-html="renderRichMarkdown(selected.correctAnswer ? formatWrongQuestionAnswer(selected.correctAnswer, selected.options) : '暂未提供答案')" /><h3>题目解析</h3><div class="rich-copy" v-html="renderRichMarkdown(selected.analysis || '这道题暂未提供解析。')" /><button type="button" class="secondary" :disabled="aiState === 'loading'" @click="askAiAnalysis(selected)">{{ aiState === 'loading' ? '正在分析…' : aiState === 'failed' ? '重试 AI 分析' : 'AI 深度分析' }}</button><p v-if="aiState === 'failed'" role="alert">AI 分析暂时不可用，请稍后重试。</p><div v-if="aiAnalysis" class="ai-analysis rich-copy" v-html="renderRichMarkdown(aiAnalysis)" /></section>
+            <div class="detail-actions"><button type="button" class="primary" @click="startReview(selected)">{{ selected.isResolved ? '再练一次' : '重新练习' }}</button><p class="answer-help">提交本次作答后可查看答案与解析。</p></div>
           </template>
 
           <section v-else class="review-workspace" aria-label="重新练习">
@@ -52,11 +50,25 @@
               <p v-if="submitError" class="error-message" role="alert">{{ submitError }}</p>
               <div class="detail-actions"><button type="submit" class="primary" :disabled="submitting || !answer.trim()">{{ submitting ? '正在提交…' : submitError ? '重试提交' : '提交答案' }}</button><button type="button" class="quiet" :disabled="submitting" @click="resetReview">暂不练习</button></div>
             </form>
-            <div v-if="reviewResult" class="review-result" aria-live="polite"><h3 :class="reviewResult.isCorrect ? 'result-correct' : 'result-wrong'">{{ reviewResult.isCorrect ? '这次答对了' : '还差一点，再看看思路' }}</h3><p>{{ reviewResult.resolved ? '本题已订正，之后仍可在「已订正」中回顾。' : reviewResult.isCorrect ? '这次作答正确，本题当前仍为待订正。' : '本题仍在待订正中，你可以看完解析后再试一次。' }}</p><h4>本次作答</h4><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(answer, reviewQuestion?.options || []))" /><h4>正确答案</h4><div class="rich-copy" v-html="renderRichMarkdown(reviewResult.correctAnswer ? formatWrongQuestionAnswer(reviewResult.correctAnswer, reviewQuestion?.options || []) : '暂未提供答案')" /><h4>解析</h4><div class="rich-copy" v-html="renderRichMarkdown(reviewResult.analysis || '暂未提供解析')" /><div class="detail-actions"><button type="button" class="primary" @click="nextQuestion">{{ nextPending ? '下一道待订正' : '返回错题本' }}</button><button type="button" class="secondary" @click="startReview(selected)">再做一次</button></div></div>
+            <div v-if="reviewResult" class="review-result" aria-live="polite">
+              <h3 :class="reviewResult.isCorrect ? 'result-correct' : 'result-wrong'">{{ reviewResult.isCorrect ? '这次答对了' : '还差一点，再看看思路' }}</h3>
+              <p>{{ reviewResult.resolved ? '本题已订正，之后仍可在「已订正」中回顾。' : reviewResult.isCorrect ? '这次作答正确，本题当前仍为待订正。' : '本题仍在待订正中，你可以看完解析后再试一次。' }}</p>
+              <div class="original-answer"><span>原作答</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
+              <p v-if="selected.errorReason && selected.errorReason !== '练习错误'">已记录错因：{{ selected.errorReason }}</p>
+              <h4>本次作答</h4><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(answer, reviewQuestion?.options || []))" />
+              <h4>正确答案</h4><div class="rich-copy" v-html="renderRichMarkdown(reviewResult.correctAnswer ? formatWrongQuestionAnswer(reviewResult.correctAnswer, reviewQuestion?.options || []) : '暂未提供答案')" />
+              <div class="detail-actions"><button type="button" class="secondary" :aria-expanded="showAnalysis" @click="showAnalysis = !showAnalysis">{{ showAnalysis ? '收起解析' : '查看解析' }}</button></div>
+              <section v-if="showAnalysis" class="analysis-panel" aria-label="答案与解析">
+                <h3>题目解析</h3><div class="rich-copy" v-html="renderRichMarkdown(reviewResult.analysis || '这道题暂未提供解析。')" />
+                <button type="button" class="secondary" :disabled="aiState === 'loading'" @click="askAiAnalysis(selected)">{{ aiState === 'loading' ? '正在分析…' : aiState === 'failed' ? '重试 AI 分析' : 'AI 深度分析' }}</button>
+                <p v-if="aiState === 'failed'" role="alert">AI 分析暂时不可用，请稍后重试。</p><div v-if="aiAnalysis" class="ai-analysis rich-copy" v-html="renderRichMarkdown(aiAnalysis)" />
+              </section>
+              <div class="detail-actions"><button type="button" class="primary" @click="nextQuestion">{{ nextPending ? '下一道待订正' : '返回错题本' }}</button><button type="button" class="secondary" @click="startReview(selected)">再做一次</button></div>
+            </div>
             <button v-if="reviewState === 'loading' || reviewState === 'failed'" type="button" class="quiet" @click="resetReview">返回详情</button>
           </section>
 
-          <section v-if="reviewState === 'idle'" class="question-context" aria-label="题目来源"><h3>题目档案</h3><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}</dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template><template v-if="selected.errorReason && selected.errorReason !== '练习错误'"><dt>已记录错因</dt><dd>{{ selected.errorReason }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></section>
+          <section v-if="reviewState === 'idle'" class="question-context" aria-label="题目来源"><h3>题目档案</h3><dl><template v-if="selected.knowledgePoints.length"><dt>知识点</dt><dd>{{ selected.knowledgePoints.join('、') }}</dd></template><template v-if="selected.sourceCourseName"><dt>来源课程</dt><dd>{{ selected.sourceCourseName }}</dd></template><template v-if="selected.sourceLessonTitle"><dt>来源课时</dt><dd>{{ selected.sourceLessonTitle }}</dd></template></dl><p v-if="!selected.knowledgePoints.length && !selected.sourceCourseName && !selected.sourceLessonTitle">这道题暂未提供来源信息。</p></section>
         </div>
       </article>
       <div v-else class="detail-placeholder"><p>从左侧选择一道题，开始回顾。</p></div>
@@ -124,6 +136,10 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
 function resetReview() {
+  ++aiRun
+  aiState.value = 'idle'
+  aiAnalysis.value = ''
+  showAnalysis.value = false
   ++reviewRun
   reviewState.value = 'idle'
   reviewQuestion.value = null
@@ -137,10 +153,6 @@ function resetReview() {
 function selectQuestion(id: number | null, openMobile = false) {
   if (submitting.value) return
   resetReview()
-  ++aiRun
-  aiState.value = 'idle'
-  aiAnalysis.value = ''
-  showAnalysis.value = false
   selectedId.value = id
   mobileDetail.value = openMobile && id !== null
 }
@@ -178,7 +190,6 @@ function beginPending() {
 async function startReview(question: WrongQuestionItem) {
   if (submitting.value) return
   resetReview()
-  showAnalysis.value = false
   const run = ++reviewRun
   const epoch = captureSessionEpoch()
   reviewState.value = 'loading'
@@ -224,13 +235,13 @@ function nextQuestion() {
   } else { syncSelection(); mobileDetail.value = false }
 }
 async function askAiAnalysis(question: WrongQuestionItem) {
-  if (aiState.value === 'loading') return
+  if (!reviewResult.value || selectedId.value !== question.id || aiState.value === 'loading') return
   const run = ++aiRun
   const epoch = captureSessionEpoch()
   aiState.value = 'loading'
   aiAnalysis.value = ''
   try {
-    const response = await request.post(`/student/wrong-questions/${question.id}/ai-analysis`, { questionTitle: question.title, questionType: question.questionType, userAnswer: question.userAnswer, correctAnswer: question.correctAnswer, options: question.options, analysis: question.analysis })
+    const response = await request.post(`/student/wrong-questions/${question.id}/ai-analysis`, { questionTitle: question.title, questionType: question.questionType, userAnswer: answer.value, correctAnswer: reviewResult.value.correctAnswer, options: reviewQuestion.value?.options || question.options, analysis: reviewResult.value.analysis })
     if (!current(epoch) || run !== aiRun || selectedId.value !== question.id) return
     const result = unwrap(response)
     if (!result || typeof result !== 'object' || !('analysis' in result) || typeof result.analysis !== 'string' || !result.analysis.trim()) throw new Error('empty_analysis')
