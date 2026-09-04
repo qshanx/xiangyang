@@ -4,6 +4,7 @@ import { readCanonicalNumericLearningRef } from '../../../implementation/canonic
 import type { InterventionLearningRoundTaskSource } from '../../implementation/task-learning-round-source'
 import type { SpacedRetestQuestionReader } from '../../../implementation/ports'
 import type { TaskCompletionProcessor } from '../../../implementation/intervention-ports'
+import type { QuestionSelectionSnapshotReader } from '../../../content/implementation/question-selection-snapshot-reader'
 
 type TaskRow = {
   id: number
@@ -33,7 +34,7 @@ type Store = {
     targetRef: string
     publicationId: number
     knowledgeTargets: Array<{ lessonRef: string; knowledgePointRef: string; bindingVersion: number; contentHash: string }>
-    publication: { classId: number; stateVersion: number; publicationStatus: string | null; cancelledAt: Date | null }
+    publication: { classId: number; stateVersion: number; publicationStatus: string | null; cancelledAt: Date | null; questionSelectionRef: string | null }
   } | null> }
   learningEvidenceRecord: { findMany(args: unknown): Promise<EvidenceRow[]> }
 }
@@ -47,6 +48,7 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     private readonly store: Store,
     private readonly retestQuestions?: SpacedRetestQuestionReader,
     private readonly completion?: TaskCompletionProcessor,
+    private readonly questionSelections?: QuestionSelectionSnapshotReader,
   ) {}
 
   async resolveTaskGoalSource(input: { actorRef: string; taskRef: string; occurredAt: string }) {
@@ -79,7 +81,7 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     if (!task.sourceId) throw new LearningCoreError('invalid_state', '教师任务发布关联无效')
     const target = await this.store.teacherTaskTarget.findFirst({
       where: { publicationId: task.sourceId, learnerId: task.userId, dailyTaskId: task.id },
-      include: { knowledgeTargets: true, publication: { select: { classId: true, stateVersion: true, publicationStatus: true, cancelledAt: true } } },
+      include: { knowledgeTargets: true, publication: { select: { classId: true, stateVersion: true, publicationStatus: true, cancelledAt: true, questionSelectionRef: true } } },
     })
     if (!target || target.publication.cancelledAt || target.publication.publicationStatus === 'cancelled') {
       throw new LearningCoreError('invalid_state', '教师任务当前不可开始')
@@ -87,7 +89,7 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     const sourceVersion = this.hash({
       task: [task.id, task.userId, task.status, task.updatedAt.toISOString(), task.sourceId],
       target: [target.targetRef, target.publicationId, target.publication.classId, target.publication.stateVersion,
-        target.knowledgeTargets.map(item => [item.lessonRef, item.knowledgePointRef, item.bindingVersion, item.contentHash])],
+        target.knowledgeTargets.map(item => [item.lessonRef, item.knowledgePointRef, item.bindingVersion, item.contentHash]), target.publication.questionSelectionRef],
     })
     if (target.knowledgeTargets.length === 0) return {
       taskRef, sourceKind: 'teacher_task' as const, targetKind: 'teacher_task' as const,
@@ -99,11 +101,30 @@ export class PrismaLearningRoundTaskSourceResolver implements InterventionLearni
     if (!this.isRef(knowledge.lessonRef, 'lesson') || !this.isRef(knowledge.knowledgePointRef, 'knowledge-point')) {
       throw new LearningCoreError('invalid_state', '教师任务知识点目标无效')
     }
+    const fixedQuestionSet = target.publication.questionSelectionRef
+      ? await this.readTeacherTaskQuestionSet(target.publication.questionSelectionRef)
+      : undefined
     return {
       taskRef, sourceKind: 'teacher_task' as const, targetKind: 'knowledge_point' as const,
       lessonRef: knowledge.lessonRef, knowledgePointRef: knowledge.knowledgePointRef,
       targetRef: target.targetRef, publicationRef: `teacher-task-publication:${target.publicationId}`,
       completionPolicy: 'learning_closure' as const, sourceVersion,
+      ...(fixedQuestionSet ? { fixedQuestionSet } : {}),
+    }
+  }
+
+  private async readTeacherTaskQuestionSet(selectionRef: string) {
+    if (!this.questionSelections) throw new LearningCoreError('dependency_unavailable', '教师任务题组快照暂时不可用')
+    const snapshot = await this.questionSelections.readForTeacherTask({ selectionRef })
+    if (snapshot.items.length !== 5 || snapshot.gradingSnapshot.length !== 5
+      || new Set(snapshot.items.map(item => item.questionRef)).size !== 5
+      || snapshot.items.some((item, index) => item.questionRef !== snapshot.gradingSnapshot[index]?.questionRef)) {
+      throw new LearningCoreError('invalid_state', '教师任务固定题组无效')
+    }
+    return {
+      selectionRef,
+      items: snapshot.items.map(item => ({ questionRef: item.questionRef, type: item.type, stem: item.stem, options: item.options.map(option => ({ ...option })) })),
+      gradingSnapshot: snapshot.gradingSnapshot.map(item => ({ ...item })),
     }
   }
 

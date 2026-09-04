@@ -43,6 +43,7 @@ type InMemoryLearningAccessSeed = {
     className?: string
     learnerCount: number
     assignmentRole: 'head_teacher' | 'subject'
+    subjectRefs?: string[]
     active?: boolean
   }>
 }
@@ -207,14 +208,10 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
     const learners = (this.seed.learners ?? []).flatMap(learner => {
       if (!learner.active) return []
       const assignments = (this.seed.teachingAssignments ?? [])
-        .filter(item => item.instructorRef === actorRef
-          && item.learnerRef === learner.learnerRef
-          && item.assignmentRole === 'head_teacher')
-        .map(item => ({
-          classRef: item.classRef,
-          className: item.className ?? item.classRef,
-          assignmentRole: 'head_teacher' as const,
-        }))
+        .filter(item => item.instructorRef === actorRef && item.learnerRef === learner.learnerRef)
+        .map(item => item.assignmentRole === 'head_teacher'
+          ? { classRef: item.classRef, className: item.className ?? item.classRef, assignmentRole: 'head_teacher' as const }
+          : { classRef: item.classRef, className: item.className ?? item.classRef, assignmentRole: 'subject' as const, subjectRefs: item.subjectRefs ?? [] })
       if (assignments.length === 0) return []
       return [{
         learnerRef: learner.learnerRef,
@@ -231,15 +228,26 @@ export class InMemoryLearningAccessRelations implements LearningAccessRelations,
 
   async listAuthorizedClasses(actorRef: string): Promise<LearningAccessClassListState> {
     const actor = this.seed.actors?.find(item => item.actorRef === actorRef)
-    const classes = (this.seed.teachingClasses ?? []).flatMap(item => {
-      if (item.instructorRef !== actorRef || item.assignmentRole !== 'head_teacher' || item.active === false) return []
-      return [{
+    const classes: LearningAccessClassListState['classes'] = []
+    for (const item of this.seed.teachingClasses ?? []) {
+      if (item.instructorRef !== actorRef || item.active === false) continue
+      if (item.assignmentRole === 'head_teacher') {
+        classes.push({
         classRef: item.classRef,
         displayName: item.className ?? item.classRef,
         learnerCount: item.learnerCount,
         assignmentRole: 'head_teacher' as const,
-      }]
-    })
+        })
+      } else {
+        classes.push({
+          classRef: item.classRef,
+          displayName: item.className ?? item.classRef,
+          learnerCount: item.learnerCount,
+          assignmentRole: 'subject' as const,
+          subjectRefs: item.subjectRefs ?? [],
+        })
+      }
+    }
     return {
       actorActive: actor?.active === true,
       actorRoles: actor?.roles ?? [],

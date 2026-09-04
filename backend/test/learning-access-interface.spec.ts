@@ -48,6 +48,41 @@ test('a student is authorized to read their own learner insight through the publ
   })
 })
 
+test('a subject teacher receives only their assigned class and subject through the public class context seam', async () => {
+  const access = new LearningAccessHandler(
+    new InMemoryLearningAccessRelations({
+      actors: [{ actorRef: 'teacher:21', roles: ['teacher'], active: true }],
+      teachingClasses: [{
+        instructorRef: 'teacher:21',
+        classRef: 'class:5',
+        className: '八年级一班',
+        learnerCount: 50,
+        assignmentRole: 'subject',
+        subjectRefs: ['subject:8'],
+      }],
+    }),
+    new InMemoryLearningAccessAudit(),
+    UNUSED_RELATION_CHANGES,
+  )
+
+  const result = await access.listAuthorizedClasses({
+    actor: { actorId: 'teacher:21', role: 'teacher' },
+    capability: 'teacher_class_context.read',
+    context: {
+      requestId: 'request:subject-class',
+      correlationId: 'correlation:subject-class',
+      occurredAt: '2026-09-04T08:00:00.000Z',
+    },
+  })
+
+  assert.deepEqual(result.classes, [{
+    classRef: 'class:5',
+    displayName: '八年级一班',
+    learnerCount: 50,
+    accessScope: { role: 'subject', coverage: 'subject_summary', subjectRefs: ['subject:8'] },
+  }])
+})
+
 test('a student can read only their own task list through the public access seam', async () => {
   const access = new LearningAccessHandler(
     new InMemoryLearningAccessRelations({

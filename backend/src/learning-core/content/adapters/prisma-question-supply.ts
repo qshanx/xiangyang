@@ -24,6 +24,7 @@ import type {
   ReviewedWholePaperQuestionMatchRequest,
   ReviewedWholePaperQuestionSnapshotOwner,
 } from '../implementation/reviewed-whole-paper-question-snapshot-owner'
+import type { TeacherTaskQuestionSelectionOwner } from '../implementation/teacher-task-question-selection-owner'
 
 type QuestionRow = {
   id: number
@@ -71,7 +72,7 @@ type StoredSnapshot = { policyVersion: 'reviewed-question-selection.v1'; items: 
  * decision is the immutable selection boundary; the safe projection never
  * includes the grading snapshot held by the question rows.
  */
-export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, LearningRoundQuestionSelectionOwner, LearningAssessmentQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner {
+export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, LearningRoundQuestionSelectionOwner, LearningAssessmentQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner, TeacherTaskQuestionSelectionOwner {
   constructor(private readonly store: QuestionSupplyStore) {}
 
   async select(request: ReviewedQuestionSelectionRequest): Promise<ReviewedQuestionSupplyResult> {
@@ -114,6 +115,42 @@ export class PrismaQuestionSupply implements QuestionSupply, PaperQuestionSelect
         if (existing) return this.readStored(existing, fingerprint)
       }
       throw new LearningCoreError('dependency_unavailable', '题目供给暂时不可用')
+    }
+  }
+
+  async selectForTeacherTask(request: Parameters<TeacherTaskQuestionSelectionOwner['selectForTeacherTask']>[0]) {
+    const learnerId = readCanonicalNumericLearningRef(request?.anchorLearnerRef, 'student')
+    const lessonId = readCanonicalNumericLearningRef(request?.lessonRef, 'lesson')
+    const knowledgePointId = readCanonicalNumericLearningRef(request?.knowledgePointRef, 'knowledge-point')
+    if (learnerId === null || lessonId === null || knowledgePointId === null
+      || !Number.isSafeInteger(request?.count) || request.count < 1 || request.count > 8
+      || !this.bounded(request.selectionBusinessKey, 160)) {
+      throw new LearningCoreError('invalid_command', '教师任务选题请求格式错误')
+    }
+    const selected = await this.select({
+      requesterRef: request.anchorLearnerRef,
+      learnerRef: request.anchorLearnerRef,
+      chapterRef: `chapter:${lessonId}`,
+      knowledgePointRef: `knowledge-point:${knowledgePointId}`,
+      targetDifficulty: 2,
+      count: request.count,
+      purpose: 'targeted_practice',
+      selectionBusinessKey: request.selectionBusinessKey,
+    })
+    if (selected.status === 'insufficient') return selected
+    const decision = await this.store.questionSelectionDecision.findUnique({
+      where: { selectionRef: selected.selectionRef },
+      select: { fingerprint: true, selectionRef: true, snapshot: true },
+    })
+    if (!decision || decision.selectionRef !== selected.selectionRef) {
+      throw new LearningCoreError('dependency_unavailable', '教师任务题组快照暂时不可用')
+    }
+    const snapshot = decodeReviewedQuestionSelectionSnapshot(decision.snapshot)
+    return {
+      status: 'ready' as const,
+      selectionRef: selected.selectionRef,
+      items: snapshot.items,
+      gradingSnapshot: snapshot.grades.map(item => ({ questionRef: item.questionRef, correctAnswer: item.answer })),
     }
   }
 

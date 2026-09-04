@@ -182,6 +182,33 @@ test('teacher task sources fail closed until Intervention exposes an explicit co
   assert.equal(store.writeCount, 0)
 })
 
+test('a teacher task preserves its reviewed five-question snapshot for the student answer workspace', async () => {
+  const taskSource: InterventionLearningRoundTaskSource = {
+    async resolveTaskGoalSource({ taskRef }) {
+      return {
+        taskRef, sourceKind: 'teacher_task', targetKind: 'knowledge_point', lessonRef: 'lesson:10', knowledgePointRef: 'knowledge-point:7',
+        targetRef: 'teacher-task-target:44', publicationRef: 'teacher-task-publication:19', sourceVersion: 'a'.repeat(64), completionPolicy: 'learning_closure',
+        fixedQuestionSet: {
+          selectionRef: `question-selection:${'b'.repeat(40)}`,
+          items: [1, 2, 3, 4, 5].map(ordinal => ({ questionRef: `question:${ordinal}`, type: 'single_choice', stem: `教师题卡 ${ordinal}`, options: [{ label: 'A', content: '选项 A' }, { label: 'B', content: '选项 B' }] })),
+          gradingSnapshot: [1, 2, 3, 4, 5].map(ordinal => ({ questionRef: `question:${ordinal}`, correctAnswer: 'A' })),
+        },
+      }
+    },
+  }
+  const fixture = createHandler({ taskSource })
+  const actor = { actorId: 'student:1', role: 'student' as const }
+  const preview = await fixture.handler.read({ view: 'learning_round_preview', actor, context: context('teacher-card-preview'), taskRef: 'daily-task:44' })
+  const started = asRound(await fixture.handler.execute({ type: 'start_learning_round', actor, context: context('teacher-card-start'), taskRef: 'daily-task:44', expectedGoalVersion: preview.goalVersion }))
+  const workspace = await fixture.handler.read({
+    view: 'learning_answer_workspace', actor, context: context('teacher-card-workspace'),
+    locator: { workspaceKind: 'micro_assessment', ownerRef: started.roundRef },
+  })
+  assert.equal(started.microAssessment?.questions.length, 5)
+  assert.equal(workspace.questions.length, 5)
+  assert.equal(JSON.stringify(workspace).includes('correctAnswer'), false)
+})
+
 test('answer workspace presents and enforces the 2000-code-point fill-blank limit', async () => {
   const fixture = createHandler()
   const select = (fixture.handler as any).dependencies.questions.selectForLearningRound

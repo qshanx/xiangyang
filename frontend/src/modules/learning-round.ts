@@ -51,7 +51,7 @@ export type LearningRoundPrimaryActionCode =
 export type LearningRoundMicroAssessment = {
   selectionRef: string
   questions: ReadonlyArray<{
-    ordinal: 1 | 2 | 3
+    ordinal: number
     type: string
     stem: string
     options: ReadonlyArray<{ label: string; content: string }>
@@ -512,7 +512,9 @@ function decodeTarget(value: unknown): LearningRoundTarget {
 
 function decodeMicroAssessment(value: unknown): LearningRoundMicroAssessment {
   const assessment = asRecord(value)
-  if (!assessment || !isSelectionRef(assessment.selectionRef) || !Array.isArray(assessment.questions) || assessment.questions.length !== 3) {
+  const teacherTaskSelection = typeof assessment?.selectionRef === 'string' && /^question-selection:[a-f0-9]{40}$/.test(assessment.selectionRef)
+  const expectedQuestionCount = teacherTaskSelection ? 5 : 3
+  if (!assessment || !isSelectionRef(assessment.selectionRef) || !Array.isArray(assessment.questions) || assessment.questions.length !== expectedQuestionCount) {
     throw new Error('learning_round_invalid_response')
   }
   const questions = assessment.questions.map((value, index) => {
@@ -528,7 +530,7 @@ function decodeMicroAssessment(value: unknown): LearningRoundMicroAssessment {
       return { label: option.label, content: option.content }
     })
     if (new Set(options.map(option => option.label)).size !== options.length) throw new Error('learning_round_invalid_response')
-    return { ordinal: question.ordinal as 1 | 2 | 3, type: question.type, stem: question.stem, options }
+    return { ordinal: question.ordinal, type: question.type, stem: question.stem, options }
   })
   return { selectionRef: assessment.selectionRef, questions }
 }
@@ -652,7 +654,7 @@ function isRef(value: unknown, prefix: string): value is string {
 
 function isHash(value: unknown): value is string { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) }
 function isText(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0 }
-function isSelectionRef(value: unknown): value is string { return typeof value === 'string' && /^(learning-round-selection:[a-f0-9]{40}|spaced-retest:daily-task:[1-9][0-9]*:[a-f0-9]{64})$/.test(value) }
+function isSelectionRef(value: unknown): value is string { return typeof value === 'string' && /^(learning-round-selection:[a-f0-9]{40}|question-selection:[a-f0-9]{40}|spaced-retest:daily-task:[1-9][0-9]*:[a-f0-9]{64})$/.test(value) }
 function isRoundState(value: unknown): value is LearningRound['state'] { return value === 'active' || value === 'paused' || value === 'completed' }
 function isRoundPhase(value: unknown): value is LearningRound['phase'] {
   return value === 'explanation' || value === 'micro_assessment' || value === 'correction'

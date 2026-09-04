@@ -585,13 +585,17 @@ export class PrismaLearningRoundStore implements LearningRoundStore {
   }
 
   private readMicroAssessment(selectionRef: string | null, value: unknown): NonNullable<StoredLearningRound['microAssessment']> {
-    if (typeof selectionRef !== 'string' || !/^learning-round-selection:[a-f0-9]{40}$/.test(selectionRef)
+    const teacherTaskSelection = typeof selectionRef === 'string' && /^question-selection:[a-f0-9]{40}$/.test(selectionRef)
+    const standardSelection = typeof selectionRef === 'string' && (/^learning-round-selection:[a-f0-9]{40}$/.test(selectionRef)
+      || /^spaced-retest:daily-task:[1-9]\d*:[a-f0-9]{64}$/.test(selectionRef))
+    if ((!teacherTaskSelection && !standardSelection)
       || !value || typeof value !== 'object' || Array.isArray(value)) {
       throw new LearningCoreError('dependency_unavailable', '学习轮次微测快照无效')
     }
     const snapshot = value as Record<string, unknown>
     if (snapshot.selectionRef !== selectionRef || !Array.isArray(snapshot.contentRefs) || !Array.isArray(snapshot.items) || !Array.isArray(snapshot.grades)
-      || snapshot.contentRefs.length === 0 || ![1, 3].includes(snapshot.items.length) || snapshot.grades.length !== snapshot.items.length) {
+      || snapshot.contentRefs.length === 0 || (teacherTaskSelection ? snapshot.items.length !== 5 : ![1, 3].includes(snapshot.items.length))
+      || snapshot.grades.length !== snapshot.items.length) {
       throw new LearningCoreError('dependency_unavailable', '学习轮次微测快照无效')
     }
     const contentRefs = snapshot.contentRefs.map(ref => {

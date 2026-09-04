@@ -29,8 +29,10 @@ export type LearningAccessLearnerListState = {
     assignments: Array<{
       classRef: string
       className: string
-      assignmentRole: 'head_teacher'
-    }>
+    } & (
+      | { assignmentRole: 'head_teacher' }
+      | { assignmentRole: 'subject'; subjectRefs: string[] }
+    )>
   }>
 }
 
@@ -41,8 +43,10 @@ export type LearningAccessClassListState = {
     classRef: string
     displayName: string
     learnerCount: number
-    assignmentRole: 'head_teacher'
-  }>
+  } & (
+    | { assignmentRole: 'head_teacher' }
+    | { assignmentRole: 'subject'; subjectRefs: string[] }
+  )>
 }
 
 export type LearningAccessTeachingReviewRosterState = {

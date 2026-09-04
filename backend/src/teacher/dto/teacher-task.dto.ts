@@ -45,6 +45,20 @@ export class PublishTeacherTaskDto {
 
   @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsInt({ each: true }) @Min(1, { each: true })
   learnerIds?: number[]
+
+  @IsOptional() @IsString() @Matches(/^teacher-task-question-preview:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
+  questionPreviewRef?: string
+}
+
+export class PreviewTeacherTaskQuestionsDto {
+  @IsString() @Matches(/^course-content-binding:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
+  bindingRef!: string
+
+  @IsString() @Matches(/^knowledge-point:[1-9]\d*$/)
+  knowledgePointRef!: string
+
+  @IsOptional() @IsArray() @ArrayNotEmpty() @ArrayMaxSize(200) @IsInt({ each: true }) @Min(1, { each: true })
+  learnerIds?: number[]
 }
 
 export class SendTeacherTaskFeedbackDto {

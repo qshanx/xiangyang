@@ -1,6 +1,7 @@
 import { LearningCoreError } from '../../public/v1/errors'
 import { createHash } from 'node:crypto'
-import type { BindPublishedQuestionCommand, BoundPublishedQuestion, CopyQuestionAsDraftCommand, CreateQuestionDraftCommand, CreatedQuestionDraft, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RetiredPublishedQuestion, RetirePublishedQuestionCommand, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
+import type { BindPublishedQuestionCommand, BoundPublishedQuestion, CopyQuestionAsDraftCommand, CreateQuestionDraftCommand, CreatedQuestionDraft, ImportQuestionBankMarkdownCommand, ImportedQuestionBank, PublishedQuestionDraft, PublishQuestionDraftCommand, QuestionAuthoringDetail, QuestionAuthoringDraftStore, QuestionAuthoringListItem, QuestionAuthoringListResult, QuestionDraftInput, RetiredPublishedQuestion, RetirePublishedQuestionCommand, RevisedQuestionDraft, ReviseQuestionDraftCommand } from '../implementation/question-authoring-owner'
+import type { MarkdownImportedQuestion } from '../implementation/question-bank-markdown'
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import type { QuestionContentAuthoringScopeCommand } from '../implementation/question-authoring-scope'
 import { PrismaQuestionAuthoringScopeGuard } from './prisma-question-authoring-scope-guard'
@@ -12,6 +13,7 @@ type QuestionAuthoringPrisma = {
   questionBank: {
     findUnique(args: unknown): Promise<{ id: number; courseId?: number | null } | null>
     create(args: unknown): Promise<{ id: number }>
+    update(args: unknown): Promise<unknown>
   }
   question: {
     create(args: unknown): Promise<{ id: number }>
@@ -146,6 +148,11 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
     }
   }
 
+  async importMarkdown(input: { command: ImportQuestionBankMarkdownCommand; questions: MarkdownImportedQuestion[]; sourceHash: string }): Promise<ImportedQuestionBank> {
+    try { return await this.prisma.$transaction(tx => this.importMarkdownInTransaction(tx, input)) }
+    catch (error) { throw dependency(error, '题库 Markdown 导入暂不可用') }
+  }
+
   async listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult> {
     try {
       const scope = await this.scopes.authorizeContentScope(input.command)
@@ -242,6 +249,43 @@ export class PrismaQuestionAuthoringDraftStore implements QuestionAuthoringDraft
       createdById: teacherId,
     } })
     return { bankRef: `question-bank:${questionBankId}`, questionRef: `question:${question.id}`, authoringState: 'draft', contentVersion: 1, placementVersion: 0 }
+  }
+
+  private async importMarkdownInTransaction(tx: QuestionAuthoringPrisma, input: { command: ImportQuestionBankMarkdownCommand; questions: MarkdownImportedQuestion[]; sourceHash: string }): Promise<ImportedQuestionBank> {
+    const scope = await this.scopes.authorizePlacementScopeInTransaction(tx, input.command)
+    const { teacherId, courseId } = idsForScope(scope, input.command)
+    const lessonId = readCanonicalNumericLearningRef(scope.lessonRef, 'lesson')
+    const knowledgePointId = readCanonicalNumericLearningRef(scope.primaryKnowledgePointRef, 'knowledge-point')
+    if (lessonId === null || knowledgePointId === null) throw new LearningCoreError('invalid_state', '教师题目发布授权范围已变化')
+    const existing = await tx.questionBank.findUnique({ where: { courseId }, select: { id: true } })
+    const bank = existing ?? await tx.questionBank.create({ data: { name: '课程题库', courseId, status: 1, createdById: teacherId } })
+    let imported = 0; let replayed = 0
+    for (const item of input.questions) {
+      const sourceRef = `teacher-markdown:${input.sourceHash}:question:${item.ordinal}`
+      const found = await tx.question.findFirst({ where: { sourceRef }, select: { id: true } })
+      if (found) { replayed += 1; continue }
+      const sourceLabel = input.command.sourceLabel
+      const contentHash = canonicalReviewedQuestionContentHash({
+        type: item.type, title: item.title, correctAnswer: item.correctAnswer, analysis: item.analysis, difficulty: item.difficulty,
+        chapterId: lessonId, knowledgePointId, origin: 'teacher_markdown_import', sourceLabel, options: item.options,
+      })
+      const created = await tx.question.create({ data: {
+        questionBankId: bank.id, type: item.type, title: item.title, content: { format: 'xiangyang-question-bank/v1' }, analysis: item.analysis,
+        correctAnswer: item.correctAnswer, difficulty: item.difficulty, status: 1, origin: 'teacher_markdown_import', sourceRef, sourceLabel,
+        reviewStatus: 'approved', reviewedById: teacherId, reviewedAt: new Date(), reviewVersion: 1, contentHash, authoringState: 'published_ready',
+        contentVersion: 1, placementVersion: 1, chapterId: lessonId, knowledgePointId, createdById: teacherId,
+      } })
+      if (item.options.length) await tx.questionOption.createMany({ data: item.options.map((option, index) => ({ questionId: created.id, label: option.label, content: option.content, isCorrect: option.isCorrect, sortOrder: index + 1 })) })
+      await tx.questionKnowledgePoint.create({ data: { questionId: created.id, knowledgePointId } })
+      await tx.questionReviewEvent.create({ data: { questionId: created.id, fromStatus: 'pending_review', toStatus: 'approved', contentHash, reviewVersion: 1, adminId: teacherId, adminRef: scope.teacherRef, reason: '教师本地题库整理后上传', idempotencyKey: `markdown:${input.sourceHash.slice(0, 40)}:${item.ordinal}`, commandHash: contentHash } })
+      await tx.auditLog.create({ data: { userId: teacherId, auditType: 'question_authoring', targetType: 'question', targetId: created.id, action: 'import_markdown_question', beforeValue: null, afterValue: { authoringState: 'published_ready', sourceRef }, isSuspicious: 0 } })
+      imported += 1
+    }
+    if (imported) {
+      const total = await tx.question.findMany({ where: { questionBankId: bank.id }, select: { id: true } })
+      await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: total.length } })
+    }
+    return { imported, replayed }
   }
 
   private async reviseInTransaction(tx: QuestionAuthoringPrisma, input: { command: ReviseQuestionDraftCommand; draft: QuestionDraftInput }): Promise<RevisedQuestionDraft> {

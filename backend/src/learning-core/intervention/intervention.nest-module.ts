@@ -54,6 +54,8 @@ import { PrismaLearningRoundTaskSourceResolver } from './adapters/prisma/prisma-
 import { INTERVENTION_LEARNING_ROUND_TASK_SOURCE } from './implementation/task-learning-round-source'
 import { SpacedRetestQuestionHandler } from '../implementation/spaced-retest-question-handler'
 import { createPrismaSpacedRetestQuestionSource } from '../adapters/prisma/prisma-spaced-retest-question-source'
+import { QUESTION_SELECTION_SNAPSHOT_READER } from '../content/implementation/question-selection-snapshot-reader'
+import type { QuestionSelectionSnapshotReader } from '../content/implementation/question-selection-snapshot-reader'
 
 const unavailableFollowUpEvaluation = {
   assessment: async () => { throw new LearningCoreError('dependency_unavailable', '教师任务测评依赖暂不可用') },
@@ -112,14 +114,15 @@ const unavailableFollowUpEvaluation = {
     inject: ['PRISMA', LEARNING_EVIDENCE, LEARNING_ACCESS, LEARNING_CALENDAR_POLICY, CONTENT_CATALOG],
   }, {
     provide: INTERVENTION_LEARNING_ROUND_TASK_SOURCE,
-    useFactory: (prisma: PrismaClient, evidence: PrismaLearningEvidenceAdapter) => new PrismaLearningRoundTaskSourceResolver(
+    useFactory: (prisma: PrismaClient, evidence: PrismaLearningEvidenceAdapter, questionSelections: QuestionSelectionSnapshotReader) => new PrismaLearningRoundTaskSourceResolver(
       prisma as any,
       new SpacedRetestQuestionHandler(evidence, createPrismaSpacedRetestQuestionSource(prisma)),
       new PrismaTaskCompletionProcessor(
         createPrismaTaskCompletionStore(prisma), evidence, transaction => evidence.inTransaction(transaction),
       ),
+      questionSelections,
     ),
-    inject: ['PRISMA', LEARNING_EVIDENCE],
+    inject: ['PRISMA', LEARNING_EVIDENCE, QUESTION_SELECTION_SNAPSHOT_READER],
   }, {
     provide: PARENT_TASK_SUMMARY_REMINDER_READER,
     useFactory: (prisma: PrismaClient) => new PrismaParentTaskSummaryReminderReader(prisma),

@@ -8,4 +8,10 @@ export interface QuestionSelectionSnapshotReader {
     policyVersion: 'reviewed-question-selection.v1'
     items: ReviewedQuestionPresentation[]
   }>
+  /** 已认领的教师任务可读取冻结题组；调用方必须先完成任务归属校验。 */
+  readForTeacherTask(input: { selectionRef: string }): Promise<{
+    policyVersion: 'reviewed-question-selection.v1'
+    items: ReviewedQuestionPresentation[]
+    gradingSnapshot: Array<{ questionRef: string; correctAnswer: string }>
+  }>
 }

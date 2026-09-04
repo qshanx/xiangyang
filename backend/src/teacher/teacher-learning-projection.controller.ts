@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Body, Controller, Get, Inject, Param, ParseIntPipe, Post, Query, Req } from '@nestjs/common'
 import {
   CONTENT_CATALOG,
@@ -11,6 +12,8 @@ import {
   type LearningProjection,
   INTERVENTION,
   type Intervention,
+  QUESTION_SUPPLY,
+  type QuestionSupply,
 } from '../learning-core/public/v1'
 import {
   learningCoreCommandHttpContext,
@@ -18,17 +21,26 @@ import {
   requiredLearningCoreCommandHttpContext,
   throwLearningCoreHttpException,
 } from '../common/learning-core-http'
-import { PublishTeacherTaskDto, SendTeacherTaskFeedbackDto } from './dto/teacher-task.dto'
+import { PublishTeacherTaskDto, PreviewTeacherTaskQuestionsDto, SendTeacherTaskFeedbackDto } from './dto/teacher-task.dto'
+import { PrismaTeacherTaskQuestionPreviewStore } from '../learning-core/teacher-task/adapters/prisma-teacher-task-question-preview-store'
+import type { TeacherTaskQuestionSelectionOwner } from '../learning-core/content/implementation/teacher-task-question-selection-owner'
+import type { PrismaClient } from '@prisma/client'
 
 @Controller('teacher')
 export class TeacherLearningProjectionController {
+  private readonly questionPreviews: PrismaTeacherTaskQuestionPreviewStore
+
   constructor(
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
     @Inject(LEARNING_ACCESS) private readonly access: LearningAccess,
     @Inject(INTERVENTION) private readonly intervention: Intervention,
     @Inject(CLASS_TEACHING_REVIEW) private readonly classTeachingReview?: ClassTeachingReviewReader,
     @Inject(CONTENT_CATALOG) private readonly contentCatalog?: ContentCatalog,
-  ) {}
+    @Inject(QUESTION_SUPPLY) private readonly questionSupply?: QuestionSupply & TeacherTaskQuestionSelectionOwner,
+    @Inject('PRISMA') prisma?: PrismaClient,
+  ) {
+    this.questionPreviews = new PrismaTeacherTaskQuestionPreviewStore(prisma as never)
+  }
 
   @Get('learning-students')
   async listAuthorizedLearners(@Req() req: any) {
@@ -203,8 +215,64 @@ export class TeacherLearningProjectionController {
           ...(scope.outlineVersionRef !== undefined ? { outlineVersionRef: scope.outlineVersionRef } : {}),
           ...(scope.sectionVersionRef !== undefined ? { sectionVersionRef: scope.sectionVersionRef } : {}),
         },
-        knowledgePointTargets: [{ bindingRef: scope.bindingRef, knowledgePointRef: dto.knowledgePointRef! }],
+          knowledgePointTargets: [{ bindingRef: scope.bindingRef, knowledgePointRef: dto.knowledgePointRef! }],
+        ...(dto.questionPreviewRef !== undefined ? { questionPreviewRef: dto.questionPreviewRef } : {}),
       })
+    } catch (error) {
+      throwLearningCoreHttpException(error)
+    }
+  }
+
+  @Post('classes/:classId/learning-task-question-previews')
+  async previewTeacherTaskQuestions(
+    @Param('classId', ParseIntPipe) classId: number,
+    @Body() dto: PreviewTeacherTaskQuestionsDto,
+    @Req() req: any,
+  ) {
+    try {
+      const actor = this.teacherActor(req)
+      const context = requiredLearningCoreCommandHttpContext(req)
+      const classRef = `class:${classId}`
+      const scope = await this.resolveAssignableScope({ actor, classRef, bindingRef: dto.bindingRef, knowledgePointRef: dto.knowledgePointRef, context })
+      const learnerIds = await this.authorizedTaskLearnerIds(actor, classRef, context, dto.learnerIds)
+      const anchorLearnerId = learnerIds[0]
+      const selection = await this.requireQuestionSupply().selectForTeacherTask({
+        anchorLearnerRef: `student:${anchorLearnerId}`,
+        lessonRef: scope.lessonRef,
+        knowledgePointRef: dto.knowledgePointRef,
+        count: 5,
+        selectionBusinessKey: `teacher-task-preview:${createHash('sha256').update(context.idempotencyKey).digest('hex')}`,
+      })
+      if (selection.status === 'insufficient') {
+        throw new LearningCoreError('invalid_state', `已审核题库不足 ${selection.required} 题，当前仅 ${selection.available} 题`)
+      }
+      const issued = await this.questionPreviews.issue({
+        teacherId: req.user.id,
+        classId,
+        anchorLearnerId,
+        lessonRef: scope.lessonRef,
+        knowledgePointRef: dto.knowledgePointRef,
+        questionSelectionRef: selection.selectionRef,
+        idempotencyKey: context.idempotencyKey,
+        requestFingerprint: createHash('sha256').update(JSON.stringify({
+          classRef, bindingRef: dto.bindingRef, knowledgePointRef: dto.knowledgePointRef, learnerIds,
+        })).digest('hex'),
+      })
+      req.res?.setHeader?.('Cache-Control', 'private, no-store')
+      return {
+        questionPreviewRef: issued.previewRef,
+        replayed: issued.replayed,
+        questions: selection.items.map((item, index) => {
+          const grade = selection.gradingSnapshot[index]
+          if (!grade || grade.questionRef !== item.questionRef) throw new LearningCoreError('dependency_unavailable', '教师任务题组答案暂时不可用')
+          return {
+            type: item.type,
+            stem: item.stem,
+            options: item.options.map(option => ({ ...option })),
+            correctAnswer: grade.correctAnswer,
+          }
+        }),
+      }
     } catch (error) {
       throwLearningCoreHttpException(error)
     }
@@ -312,6 +380,30 @@ export class TeacherLearningProjectionController {
   private requireContentCatalog(): ContentCatalog {
     if (!this.contentCatalog) throw new LearningCoreError('dependency_unavailable', '教师任务教材范围暂时不可用')
     return this.contentCatalog
+  }
+
+  private requireQuestionSupply(): QuestionSupply & TeacherTaskQuestionSelectionOwner {
+    if (!this.questionSupply) throw new LearningCoreError('dependency_unavailable', '教师任务题组暂时不可用')
+    return this.questionSupply
+  }
+
+  private async authorizedTaskLearnerIds(
+    actor: { actorId: `teacher:${number}`; role: 'teacher' },
+    classRef: string,
+    context: { requestId: string; correlationId: string; occurredAt: string },
+    requested: number[] | undefined,
+  ): Promise<number[]> {
+    const authorized = await this.access.listAuthorizedLearners({ actor, capability: 'teacher_task.assign', context })
+    const roster = authorized.learners
+      .filter(learner => learner.assignments.some(assignment => assignment.classRef === classRef))
+      .map(learner => Number(learner.learnerRef.slice('student:'.length)))
+      .filter(id => Number.isSafeInteger(id) && id > 0)
+      .sort((left, right) => left - right)
+    const selected = requested === undefined ? roster : [...new Set(requested)].sort((left, right) => left - right)
+    if (selected.length === 0 || selected.some(id => !roster.includes(id))) {
+      throw new LearningCoreError('forbidden', '教师无权向所选学生预览任务题组')
+    }
+    return selected
   }
 
   private publishTeacherTaskContract(dto: PublishTeacherTaskDto): 'v1' | 'v2' {

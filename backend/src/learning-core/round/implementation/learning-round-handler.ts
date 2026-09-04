@@ -1241,9 +1241,12 @@ export class LearningRoundHandler {
       throw new LearningCoreError('invalid_state', '任务学习来源返回无效')
     }
     const goal = await this.buildGoal(learnerRef, source.lessonRef, source.knowledgePointRef)
+    const contentRefs = this.knowledgePointTarget(goal.target).contentRefs
     const fixedMicroAssessment = source.sourceKind === 'spaced_retest_task'
-      ? await this.fixedRetestSnapshot(learnerRef, source, occurredAt, this.knowledgePointTarget(goal.target).contentRefs)
-      : undefined
+      ? await this.fixedRetestSnapshot(learnerRef, source, occurredAt, contentRefs)
+      : source.sourceKind === 'teacher_task' && source.fixedQuestionSet
+        ? this.fixedTeacherTaskSnapshot(source.fixedQuestionSet, contentRefs)
+        : undefined
     return {
       ...goal,
       target: { ...this.knowledgePointTarget(goal.target), source: source.sourceKind },
@@ -1452,6 +1455,28 @@ export class LearningRoundHandler {
         options: item.options.map(option => ({ ...option })),
       })),
       grades: selected.gradingSnapshot.map(item => ({ questionRef: item.questionRef, correctAnswer: item.correctAnswer })),
+    }
+    this.assertMicroAssessmentSnapshot(snapshot)
+    return snapshot
+  }
+
+  private fixedTeacherTaskSnapshot(
+    selection: NonNullable<Extract<RoundTaskSource, { sourceKind: 'teacher_task'; targetKind: 'knowledge_point' }>['fixedQuestionSet']>,
+    contentRefs: string[],
+  ): RoundMicroAssessmentSnapshot {
+    const snapshot: RoundMicroAssessmentSnapshot = {
+      selectionRef: selection.selectionRef,
+      contentRefs: [...contentRefs],
+      items: selection.items.map(item => ({
+        questionRef: item.questionRef,
+        type: item.type,
+        stem: item.stem,
+        options: item.options.map(option => ({ ...option })),
+      })),
+      grades: selection.gradingSnapshot.map(item => ({
+        questionRef: item.questionRef,
+        correctAnswer: item.correctAnswer,
+      })),
     }
     this.assertMicroAssessmentSnapshot(snapshot)
     return snapshot
@@ -2022,12 +2047,15 @@ export class LearningRoundHandler {
   }
 
   private assertMicroAssessmentSnapshot(snapshot: RoundMicroAssessmentSnapshot) {
-    if (!/^learning-round-selection:[a-f0-9]{40}$/.test(snapshot.selectionRef)
-      && !/^spaced-retest:daily-task:[1-9]\d*:[a-f0-9]{64}$/.test(snapshot.selectionRef)
+    const teacherTaskSelection = /^question-selection:[a-f0-9]{40}$/.test(snapshot.selectionRef)
+    const standardSelection = /^learning-round-selection:[a-f0-9]{40}$/.test(snapshot.selectionRef)
+      || /^spaced-retest:daily-task:[1-9]\d*:[a-f0-9]{64}$/.test(snapshot.selectionRef)
+    if ((!teacherTaskSelection && !standardSelection)
       || !Array.isArray(snapshot.contentRefs) || snapshot.contentRefs.length === 0
       || snapshot.contentRefs.some(ref => !isCanonicalNumericLearningRef(ref, 'knowledge-base'))
       || new Set(snapshot.contentRefs).size !== snapshot.contentRefs.length
-      || ![1, 3].includes(snapshot.items.length) || snapshot.grades.length !== snapshot.items.length
+      || (teacherTaskSelection ? snapshot.items.length !== 5 : ![1, 3].includes(snapshot.items.length))
+      || snapshot.grades.length !== snapshot.items.length
       || new Set(snapshot.items.map(item => item.questionRef)).size !== snapshot.items.length
       || snapshot.items.some(item => !isCanonicalNumericLearningRef(item.questionRef, 'question')
         || typeof item.type !== 'string' || item.type.length === 0

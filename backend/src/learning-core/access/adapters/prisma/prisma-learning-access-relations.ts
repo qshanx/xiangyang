@@ -22,6 +22,7 @@ type UserAccessRow = {
 type InstructorAssignmentRow = {
   classId: number
   role: string
+  subjectId: number | null
   class?: {
     name: string
     students: Array<{
@@ -33,6 +34,7 @@ type InstructorAssignmentRow = {
 type AuthorizedClassRow = {
   classId: number
   role: string
+  subjectId: number | null
   teacher: { id: number; status: number }
   class?: { name: string; _count: { students: number } }
 }
@@ -112,7 +114,7 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations, T
               students: { some: { studentId: learner.id, status: 1 } },
             },
           },
-          select: { classId: true, role: true },
+          select: { classId: true, role: true, subjectId: true },
         })
       : []
     const instructorAssignments: LearningAccessRelationState['instructorAssignments'] = []
@@ -121,6 +123,9 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations, T
       if (row.role === 'head_teacher') {
         instructorAssignments.push({ classRef, assignmentRole: 'head_teacher' })
         continue
+      }
+      if (row.role === 'subject' && Number.isSafeInteger(row.subjectId) && row.subjectId! > 0) {
+        instructorAssignments.push({ classRef, assignmentRole: 'subject', subjectRefs: [`subject:${row.subjectId}`] })
       }
     }
 
@@ -152,12 +157,10 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations, T
     const rows = await this.store.classTeacher.findMany({
       where: {
         teacherId: actor.id,
-        role: 'head_teacher',
         class: { status: 1 },
       },
       select: {
-        classId: true,
-        role: true,
+        classId: true, role: true, subjectId: true,
         class: {
           select: {
             name: true,
@@ -181,7 +184,8 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations, T
     }) as InstructorAssignmentRow[]
     const learners = new Map<string, LearningAccessLearnerListState['learners'][number]>()
     for (const row of rows) {
-      if (row.role !== 'head_teacher' || !row.class) continue
+      if ((row.role !== 'head_teacher' && row.role !== 'subject') || !row.class) continue
+      if (row.role === 'subject' && (!Number.isSafeInteger(row.subjectId) || row.subjectId! <= 0)) continue
       for (const membership of row.class.students) {
         const learnerRef = `student:${membership.student.id}`
         const learner = learners.get(learnerRef) ?? {
@@ -189,11 +193,9 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations, T
           displayName: membership.student.name?.trim() || membership.student.username,
           assignments: [],
         }
-        learner.assignments.push({
-          classRef: `class:${row.classId}`,
-          className: row.class.name,
-          assignmentRole: 'head_teacher',
-        })
+        learner.assignments.push(row.role === 'head_teacher'
+          ? { classRef: `class:${row.classId}`, className: row.class.name, assignmentRole: 'head_teacher' }
+          : { classRef: `class:${row.classId}`, className: row.class.name, assignmentRole: 'subject', subjectRefs: [`subject:${row.subjectId}`] })
         learners.set(learnerRef, learner)
       }
     }
@@ -210,13 +212,11 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations, T
     const rows = await this.store.classTeacher.findMany({
       where: {
         teacherId: actor.id,
-        role: 'head_teacher',
         teacher: { status: 1, roles: { some: { role: { name: 'teacher' } } } },
         class: { status: 1 },
       },
       select: {
-        classId: true,
-        role: true,
+        classId: true, role: true, subjectId: true,
         teacher: { select: { id: true, status: true } },
         class: {
           select: {
@@ -237,15 +237,19 @@ export class PrismaLearningAccessRelations implements LearningAccessRelations, T
       orderBy: { classId: 'asc' },
     }) as AuthorizedClassRow[]
     const actorAuthorized = rows.some(row => row.teacher.id === actor.id && row.teacher.status === 1)
+    const classes: LearningAccessClassListState['classes'] = []
+    for (const row of rows) {
+      if (!row.class) continue
+      if (row.role === 'head_teacher') {
+        classes.push({ classRef: `class:${row.classId}`, displayName: row.class.name, learnerCount: row.class._count.students, assignmentRole: 'head_teacher' })
+      } else if (row.role === 'subject' && Number.isSafeInteger(row.subjectId) && row.subjectId! > 0) {
+        classes.push({ classRef: `class:${row.classId}`, displayName: row.class.name, learnerCount: row.class._count.students, assignmentRole: 'subject', subjectRefs: [`subject:${row.subjectId}`] })
+      }
+    }
     return {
       actorActive: actorAuthorized,
       actorRoles: actorAuthorized ? ['teacher'] : [],
-      classes: rows.flatMap(row => row.role === 'head_teacher' && row.class ? [{
-        classRef: `class:${row.classId}`,
-        displayName: row.class.name,
-        learnerCount: row.class._count.students,
-        assignmentRole: 'head_teacher' as const,
-      }] : []),
+      classes,
     }
   }
 

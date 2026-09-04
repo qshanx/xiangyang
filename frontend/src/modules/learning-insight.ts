@@ -46,10 +46,9 @@ export type AuthorizedTeachingClass = {
   accessScope: AuthorizedTeachingClassAccessScope
 }
 
-export type AuthorizedTeachingClassAccessScope = {
-  role: 'head_teacher'
-  coverage: 'class_summary'
-}
+export type AuthorizedTeachingClassAccessScope =
+  | { role: 'head_teacher'; coverage: 'class_summary' }
+  | { role: 'subject'; coverage: 'subject_summary'; subjectRefs: string[] }
 
 export type AuthorizedTeachingClassList = {
   classes: AuthorizedTeachingClass[]
@@ -553,19 +552,24 @@ function decodeAuthorizedTeachingClassList(value: unknown): AuthorizedTeachingCl
       || !item.displayName.trim()
       || !isCount(item.learnerCount)
       || !isRecord(item.accessScope)
-      || item.accessScope.role !== 'head_teacher'
-      || item.accessScope.coverage !== 'class_summary'
     ) {
       throw new Error('learning_insight_invalid_response')
     }
+    const accessScope = item.accessScope.role === 'head_teacher' && item.accessScope.coverage === 'class_summary'
+      ? { role: 'head_teacher' as const, coverage: 'class_summary' as const }
+      : item.accessScope.role === 'subject'
+        && item.accessScope.coverage === 'subject_summary'
+        && Array.isArray(item.accessScope.subjectRefs)
+        && item.accessScope.subjectRefs.length > 0
+        && item.accessScope.subjectRefs.every(subjectRef => typeof subjectRef === 'string' && isCanonicalRef(subjectRef, 'subject'))
+          ? { role: 'subject' as const, coverage: 'subject_summary' as const, subjectRefs: [...new Set(item.accessScope.subjectRefs)].sort() }
+          : null
+    if (!accessScope) throw new Error('learning_insight_invalid_response')
     return {
       classRef: item.classRef,
       displayName: item.displayName.trim(),
       learnerCount: item.learnerCount,
-      accessScope: {
-        role: 'head_teacher' as const,
-        coverage: 'class_summary' as const,
-      },
+      accessScope,
     }
   })
   return { classes, auditRef: value.auditRef }
@@ -676,7 +680,7 @@ function isExactRecord(value: unknown, keys: readonly string[]): value is Record
   return isRecord(value) && Object.keys(value).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key))
 }
 
-function isCanonicalRef(value: unknown, prefix: 'student' | 'class'): value is string {
+function isCanonicalRef(value: unknown, prefix: 'student' | 'class' | 'subject'): value is string {
   return typeof value === 'string' && new RegExp(`^${prefix}:[1-9]\\d*$`).test(value)
 }
 

@@ -4,6 +4,7 @@ import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } fro
 export type TeacherAssignableScope = {
   bindingRef: string
   courseRef: string
+  lessonRef: string
   courseTitle: string
   lessonTitle: string
   documentTitle: string
@@ -23,6 +24,7 @@ export type TeacherTaskComposerInput = {
   scheduledFor: string
   dueAt?: string
   learnerIds?: number[]
+  questionPreviewRef?: string
 }
 
 export type TeacherTaskComposerScopeState =
@@ -143,17 +145,19 @@ function normalizeInput(value: TeacherTaskComposerInput): TeacherTaskComposerInp
   const learnerIds = value.learnerIds === undefined ? undefined : [...new Set(value.learnerIds)].sort((left, right) => left - right)
   if (!bindingRef(value.bindingRef) || !knowledgePointRef(value.knowledgePointRef) || !title || !reason || !completionCriteria || !nextStep
     || !taskType(value.taskType) || !safeMinutes(value.estimatedMinutes) || !utc(value.scheduledFor) || dueAt === null
-    || (description === null) || (learnerIds !== undefined && (!learnerIds.length || learnerIds.length > 200 || learnerIds.some(id => !safeId(id))))) return null
+    || (description === null) || (learnerIds !== undefined && (!learnerIds.length || learnerIds.length > 200 || learnerIds.some(id => !safeId(id))))
+    || (value.questionPreviewRef !== undefined && !questionPreviewRef(value.questionPreviewRef))) return null
   return {
     bindingRef: value.bindingRef, knowledgePointRef: value.knowledgePointRef, title,
     ...(description !== undefined ? { description } : {}), taskType: value.taskType, reason,
     estimatedMinutes: value.estimatedMinutes, completionCriteria, nextStep, scheduledFor: value.scheduledFor,
     ...(dueAt !== undefined ? { dueAt } : {}), ...(learnerIds !== undefined ? { learnerIds } : {}),
+    ...(value.questionPreviewRef !== undefined ? { questionPreviewRef: value.questionPreviewRef } : {}),
   }
 }
 
 function decodeScopePage(value: unknown): ScopePage {
-  if (!record(value) || !keys(value, ['items', 'nextCursor'], ['nextCursor']) || !Array.isArray(value.items)
+  if (!record(value) || !keys(value, ['items'], ['nextCursor']) || !Array.isArray(value.items)
     || (value.nextCursor !== undefined && !text(value.nextCursor, 1200))) throw new Error('teacher_assignable_scope_page_invalid')
   const items = value.items.map(decodeScope)
   if (new Set(items.map(item => item.bindingRef)).size !== items.length) throw new Error('teacher_assignable_scope_duplicate')
@@ -174,7 +178,7 @@ function decodeScope(value: unknown): TeacherAssignableScope {
     return { knowledgePointRef: point.knowledgePointRef as string, displayName: point.displayName as string }
   })
   if (new Set(knowledgePoints.map(point => point.knowledgePointRef)).size !== knowledgePoints.length) throw new Error('teacher_assignable_scope_point_duplicate')
-  return { bindingRef: value.bindingRef as string, courseRef: value.courseRef as string, courseTitle: value.courseTitle as string, lessonTitle: value.lessonTitle as string, documentTitle: value.documentTitle as string, knowledgePoints }
+  return { bindingRef: value.bindingRef as string, courseRef: value.courseRef as string, lessonRef: value.lessonRef as string, courseTitle: value.courseTitle as string, lessonTitle: value.lessonTitle as string, documentTitle: value.documentTitle as string, knowledgePoints }
 }
 
 function decodePublication(value: unknown, classId: number): Publication {
@@ -201,3 +205,4 @@ function bindingRef(value: unknown): value is string { return typeof value === '
 function knowledgePointRef(value: unknown): value is string { return canonical(value, 'knowledge-point') }
 function versionRef(value: unknown) { return typeof value === 'string' && /^document-version:[1-9]\d*:[1-9]\d*$/.test(value) }
 function publicationRef(value: unknown): value is string { return canonical(value, 'teacher-task-publication') }
+function questionPreviewRef(value: unknown): value is string { return typeof value === 'string' && /^teacher-task-question-preview:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value) }

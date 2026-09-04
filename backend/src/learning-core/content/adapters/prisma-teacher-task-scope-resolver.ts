@@ -31,7 +31,7 @@ class PrismaTeacherTaskScopeResolutionStore implements TeacherTaskScopeResolutio
   constructor(private readonly tx: any, private resolutionOwner?: { teacherId: number; classId: number }) {}
 
   async findByIdempotencyKey(key: string) {
-    await this.tx.$queryRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `teacher-task-scope-resolution:v2:${key}`)
+    await this.tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', `teacher-task-scope-resolution:v2:${key}`)
     return this.record(await this.tx.teacherTaskScopeResolution.findUnique({ where: { idempotencyKey: key } }))
   }
 

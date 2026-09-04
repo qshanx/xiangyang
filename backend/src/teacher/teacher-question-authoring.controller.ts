@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res } from '@nestjs/common'
+import { Body, Controller, Get, Inject, Param, Patch, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { FileInterceptor } from '@nestjs/platform-express'
 import { requiredLearningCoreCommandHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { QUESTION_AUTHORING_OWNER, type QuestionAuthoringOwner, type QuestionDraftInput } from '../learning-core/content/implementation/question-authoring-owner'
@@ -83,6 +84,27 @@ export class TeacherQuestionAuthoringController {
     } catch (error) {
       throwLearningCoreHttpException(error)
     }
+  }
+
+  /** Local teacher Skill output is treated as the teacher's explicit review receipt. */
+  @Post('classes/:classId/question-markdown-import')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 300_000, files: 1 } }))
+  async importMarkdown(
+    @Param('classId') classId: unknown,
+    @Body() body: unknown,
+    @UploadedFile() file: { originalname?: unknown; buffer?: unknown } | undefined,
+    @Req() req: any,
+    @Res({ passthrough: true }) response: NoStoreResponse,
+  ) {
+    response.setHeader('Cache-Control', 'private, no-store')
+    try {
+      const input = this.markdownImport(body, classId, file)
+      return await this.authoring.importMarkdown({
+        actor: this.teacher(req), classRef: `class:${input.classId}`, bindingRef: input.bindingRef, courseRef: input.courseRef,
+        lessonRef: input.lessonRef, primaryKnowledgePointRef: input.knowledgePointRef, markdown: input.markdown, sourceLabel: input.sourceLabel,
+        context: requiredLearningCoreCommandHttpContext(req),
+      })
+    } catch (error) { throwLearningCoreHttpException(error) }
   }
 
   @Patch('questions/:questionId')
@@ -228,6 +250,23 @@ export class TeacherQuestionAuthoringController {
       throw new LearningCoreError('forbidden', '仅当前教师身份可发布题目')
     }
     return { actorId: `teacher:${req.user.id}`, role: 'teacher' }
+  }
+
+  private markdownImport(body: unknown, classIdPath: unknown, file: { originalname?: unknown; buffer?: unknown } | undefined) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || ![Object.prototype, null].includes(Object.getPrototypeOf(body))) this.invalid()
+    const value = body as Record<string, unknown>
+    if (Object.keys(value).length !== 4 || !Object.keys(value).every(key => ['bindingRef', 'courseRef', 'lessonRef', 'knowledgePointRef'].includes(key))) this.invalid()
+    const classId = this.positivePathId(classIdPath)
+    const refs = ['bindingRef', 'courseRef', 'lessonRef', 'knowledgePointRef'] as const
+    if (!refs.every(key => typeof value[key] === 'string')) this.invalid()
+    const bindingRef = value.bindingRef as string; const courseRef = value.courseRef as string
+    const lessonRef = value.lessonRef as string; const knowledgePointRef = value.knowledgePointRef as string
+    if (!/^course-content-binding:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(bindingRef)
+      || !/^course:[1-9]\d*$/.test(courseRef) || !/^lesson:[1-9]\d*$/.test(lessonRef) || !/^knowledge-point:[1-9]\d*$/.test(knowledgePointRef)
+      || typeof file?.originalname !== 'string' || !/\.md$/i.test(file.originalname) || typeof file.buffer !== 'object' || !Buffer.isBuffer(file.buffer) || !file.buffer.length) this.invalid()
+    const markdown = file.buffer.toString('utf8')
+    if (markdown.includes('\uFFFD')) this.invalid()
+    return { classId, bindingRef, courseRef, lessonRef, knowledgePointRef, markdown, sourceLabel: file.originalname.slice(0, 200) }
   }
 
   private command(value: unknown): { classId: number; courseId: number; bindingId: string; expectedContentVersion: number } {

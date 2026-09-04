@@ -31,7 +31,10 @@ test('教师任务 composer 只提交 V2 exact body，整班省略 learnerIds，
   await tick()
   assert.deepEqual(Object.keys(calls[0].body).sort(), ['bindingRef', 'completionCriteria', 'estimatedMinutes', 'knowledgePointRef', 'nextStep', 'reason', 'scheduledFor', 'taskType', 'title'])
   assert.deepEqual(calls[1].body.learnerIds, [2, 9])
-  assert.equal(succeeded, 2)
+  resource.submit(4, { ...input, questionPreviewRef: 'teacher-task-question-preview:11111111-1111-1111-1111-111111111111' }, () => { succeeded++ })
+  await tick()
+  assert.equal(calls[2].body.questionPreviewRef, 'teacher-task-question-preview:11111111-1111-1111-1111-111111111111')
+  assert.equal(succeeded, 3)
   resource.dispose()
 })
 
@@ -76,6 +79,18 @@ test('教师任务 composer 丢弃关闭后的教材范围迟到响应并清空�
   resource.dispose()
 })
 
+test('教师任务 composer 接受没有 nextCursor 的单页教材范围', async () => {
+  const resource = createTeacherTaskComposerResource({
+    listScopes: async () => ({ items: [scope] }),
+    publish: async () => publication,
+  })
+  resource.refreshScopes(4)
+  await tick()
+  assert.equal(resource.scopeState.value.status, 'ready')
+  assert.equal(resource.scopeState.value.status === 'ready' && resource.scopeState.value.scopes[0].bindingRef, bindingRef)
+  resource.dispose()
+})
+
 test('教师任务页面要求确认且只消费 canonical V2 范围和发布入口', async () => {
   const page = await readFile(new URL('../src/views/teacher/Tasks.vue', import.meta.url), 'utf8')
   const api = await readFile(new URL('../src/api/teacher-task-v2.ts', import.meta.url), 'utf8')
@@ -83,5 +98,10 @@ test('教师任务页面要求确认且只消费 canonical V2 范围和发布入
   assert.match(page, /targetMode === 'learners' && current\.status !== 'ready'/)
   assert.match(api, /assignable-learning-scopes/)
   assert.match(api, /learning-tasks/)
+  assert.match(api, /learning-task-question-previews/)
+  assert.match(page, /生成 5 题校验预览/)
+  assert.match(page, /参考答案：\{\{ question\.correctAnswer \}\}/)
+  assert.match(page, /我已逐题核对题干、选项、参考答案和发布对象/)
+  assert.match(page, /questionPreviewRef/)
   assert.match(api, /Idempotency-Key/)
 })

@@ -26,4 +26,22 @@ export class PrismaQuestionSelectionSnapshotReader implements QuestionSelectionS
     const snapshot = decodeReviewedQuestionSelectionSnapshot(decision.snapshot)
     return { policyVersion: snapshot.policyVersion, items: snapshot.items }
   }
+
+  async readForTeacherTask(input: { selectionRef: string }) {
+    if (!/^question-selection:[a-f0-9]{40}$/.test(input.selectionRef)) {
+      throw new LearningCoreError('invalid_command', '教师任务题组快照读取参数无效')
+    }
+    const decision = await this.store.questionSelectionDecision.findUnique({
+      where: { selectionRef: input.selectionRef }, select: { learnerId: true, selectionRef: true, snapshot: true },
+    })
+    if (!decision || decision.selectionRef !== input.selectionRef) {
+      throw new LearningCoreError('not_found', '教师任务题组快照不存在')
+    }
+    const snapshot = decodeReviewedQuestionSelectionSnapshot(decision.snapshot)
+    return {
+      policyVersion: snapshot.policyVersion,
+      items: snapshot.items,
+      gradingSnapshot: snapshot.grades.map(item => ({ questionRef: item.questionRef, correctAnswer: item.answer })),
+    }
+  }
 }

@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
+import { LearningCoreError } from '../../public/v1/errors'
 import type { TeacherTaskStore, TeacherTaskTransaction } from '../implementation/teacher-task-assignment-handler'
 import type {
   LearningEvidence,
@@ -111,6 +112,7 @@ type PrismaStore = {
     findUnique(args: unknown): Promise<PrismaPublication | null>
     create(args: unknown): Promise<PrismaPublication>
     findMany(args: unknown): Promise<PrismaPublication[]>
+    updateMany(args: unknown): Promise<{ count: number }>
   }
   teacherTaskFeedback: {
     findUnique(args: unknown): Promise<PrismaFeedback | null>
@@ -131,6 +133,18 @@ type PrismaStore = {
   }
   teacherTaskTarget: {
     create(args: unknown): Promise<unknown>
+  }
+  teacherTaskQuestionPreview: {
+    findUnique(args: unknown): Promise<{
+      previewRef: string
+      teacherId: number
+      classId: number
+      lessonRef: string
+      knowledgePointRef: string
+      questionSelectionRef: string
+      claimedPublicationId: number | null
+    } | null>
+    updateMany(args: unknown): Promise<{ count: number }>
   }
   learningEvidenceRecord: {
     findMany(args: unknown): Promise<Array<{ id: number; sourceRef: string }>>
@@ -371,6 +385,35 @@ export class PrismaTeacherTaskStore implements TeacherTaskStore {
             contentHash: target.contentHash,
           })) },
         } })))
+      },
+      claimQuestionPreview: async input => {
+        const preview = await transaction.teacherTaskQuestionPreview.findUnique({
+          where: { previewRef: input.previewRef },
+          select: {
+            previewRef: true, teacherId: true, classId: true, lessonRef: true,
+            knowledgePointRef: true, questionSelectionRef: true, claimedPublicationId: true,
+          },
+        })
+        if (!preview || preview.teacherId !== input.teacherId || preview.classId !== input.classId
+          || preview.lessonRef !== input.lessonRef || preview.knowledgePointRef !== input.knowledgePointRef
+          || preview.claimedPublicationId !== null) {
+          throw new LearningCoreError('invalid_state', '教师题组预览不可认领')
+        }
+        const claimed = await transaction.teacherTaskQuestionPreview.updateMany({
+          where: { previewRef: input.previewRef, claimedPublicationId: null },
+          data: { claimedPublicationId: input.publicationId, claimedAt: new Date() },
+        })
+        if (claimed.count !== 1) {
+          throw new LearningCoreError('invalid_state', '教师题组预览已被认领')
+        }
+        const publication = await transaction.teacherTaskPublication.updateMany({
+          where: { id: input.publicationId, questionSelectionRef: null },
+          data: { questionSelectionRef: preview.questionSelectionRef },
+        })
+        if (publication.count !== 1) {
+          throw new LearningCoreError('dependency_unavailable', '教师任务题组暂时无法保存')
+        }
+        return { questionSelectionRef: preview.questionSelectionRef }
       },
       recordEvidence: (
         facts: LearningEvidenceFact[],

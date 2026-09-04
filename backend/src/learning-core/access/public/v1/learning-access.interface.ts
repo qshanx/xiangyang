@@ -64,7 +64,9 @@ export type AuthorizedTeachingClass = {
   classRef: string
   displayName: string
   learnerCount: number
-  accessScope: { role: 'head_teacher'; coverage: 'class_summary' }
+  accessScope:
+    | { role: 'head_teacher'; coverage: 'class_summary' }
+    | { role: 'subject'; coverage: 'subject_summary'; subjectRefs: string[] }
 }
 
 export type AuthorizedClassListResult = {

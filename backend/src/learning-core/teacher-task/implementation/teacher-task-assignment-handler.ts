@@ -153,6 +153,14 @@ export type TeacherTaskTransaction = {
     contentSnapshot: ResolvedTeacherTaskScope['contentSnapshot']
     targets: ResolvedTeacherTaskScope['targets']
   }>): Promise<void>
+  claimQuestionPreview(input: {
+    previewRef: string
+    publicationId: number
+    teacherId: number
+    classId: number
+    lessonRef: string
+    knowledgePointRef: string
+  }): Promise<{ questionSelectionRef: string }>
   recordEvidence(
     facts: LearningEvidenceFact[],
     context: LearningEvidenceRecordContext,
@@ -240,6 +248,19 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
             contentHash: resolution.contentHash,
           } : {}),
         })
+        if (command.questionPreviewRef) {
+          if (!resolution || resolution.kind !== 'knowledge_targets' || resolution.targets.length !== 1) {
+            throw new LearningCoreError('invalid_command', '固定题组只能用于单一知识点任务')
+          }
+          await transaction.claimQuestionPreview({
+            previewRef: command.questionPreviewRef,
+            publicationId: row.id,
+            teacherId,
+            classId,
+            lessonRef: resolution.targets[0].lessonRef,
+            knowledgePointRef: resolution.targets[0].knowledgePointRef,
+          })
+        }
         const scheduledFor = new Date(command.scheduledFor)
         const calendarDates = await Promise.all(roster.map(learnerId => this.requireCalendarPolicy().localDate({ learnerRef: `student:${learnerId}`, occurredAt: scheduledFor.toISOString() })))
         const created = await transaction.createDailyTasks(roster.map((learnerId, index) => ({
@@ -818,6 +839,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       || (command.dueAt !== undefined && (!this.isInstant(command.dueAt)
         || Date.parse(command.dueAt) < Date.parse(command.scheduledFor)))
       || !validScope
+      || (command.questionPreviewRef !== undefined && !/^teacher-task-question-preview:[a-f0-9-]{36}$/.test(command.questionPreviewRef))
       || !command.context.requestId.trim()
       || !command.context.idempotencyKey.trim()
       || !command.context.correlationId.trim()
@@ -865,6 +887,7 @@ export class TeacherTaskAssignmentHandler implements TeacherTaskProcessor {
       knowledgePointTargets: command.knowledgePointTargets
         ? [...command.knowledgePointTargets].sort((left, right) => left.knowledgePointRef.localeCompare(right.knowledgePointRef) || left.bindingRef.localeCompare(right.bindingRef))
         : null,
+      questionPreviewRef: command.questionPreviewRef || null,
     })).digest('hex')
   }
 

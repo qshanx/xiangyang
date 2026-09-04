@@ -38,6 +38,7 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
   tasks: any[] = []
   feedbacks: any[] = []
   targets: any[] = []
+  questionPreviewClaims: any[] = []
   createdInputs: any[] = []
   completionEvidence: Array<{ taskRef: string; evidenceRef: string }> = []
   readonly evidence = new InMemoryLearningEvidence()
@@ -49,6 +50,7 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
     const publications = [...this.publications]
     const tasks = [...this.tasks]
     const feedbacks = [...this.feedbacks]
+    const questionPreviewClaims = [...this.questionPreviewClaims]
     const createdInputs = [...this.createdInputs]
     try {
       return await callback({
@@ -75,6 +77,10 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
         .filter(item => item.sourceId === input.publicationId && input.learnerIds.includes(item.userId))
         .map(item => ({ id: item.id, learnerId: item.userId })),
       createV2Targets: async input => { this.targets.push(...input) },
+      claimQuestionPreview: async input => {
+        this.questionPreviewClaims.push(input)
+        return { questionSelectionRef: 'question-selection:0000000000000000000000000000000000000000' }
+      },
       recordEvidence: (facts, context) => {
         if (this.failEvidence) throw new Error('evidence_unavailable')
         return this.evidence.record(facts, context)
@@ -95,6 +101,7 @@ class InMemoryTeacherTaskStore implements TeacherTaskStore {
       this.publications = publications
       this.tasks = tasks
       this.feedbacks = feedbacks
+      this.questionPreviewClaims = questionPreviewClaims
       this.createdInputs = createdInputs
       throw error
     }
@@ -287,6 +294,7 @@ test('v2 assignment claims one ContentCatalog receipt then atomically persists t
       scheduledFor: '2026-08-26T00:00:00.000Z', contractVersion: 2, kind: 'knowledge_targets',
       contentSelection: { kind: 'versioned', documentVersionRef: 'document-version:1' },
       knowledgePointTargets: [{ knowledgePointRef: 'knowledge-point:3', bindingRef: 'course-content-binding:4' }],
+      questionPreviewRef: 'teacher-task-question-preview:11111111-1111-1111-1111-111111111111',
     }
     await handler.dispatch(command)
     const replay = await handler.dispatch(command)
@@ -298,6 +306,14 @@ test('v2 assignment claims one ContentCatalog receipt then atomically persists t
     assert.equal(store.publications[0].resolutionRef, resolution.resolutionRef)
     assert.equal(store.targets.length, 2)
     assert.equal(store.targets[0].targets[0].knowledgePointRef, 'knowledge-point:3')
+    assert.deepEqual(store.questionPreviewClaims, [{
+      previewRef: 'teacher-task-question-preview:11111111-1111-1111-1111-111111111111',
+      publicationId: 1,
+      teacherId: 4,
+      classId: 12,
+      lessonRef: 'lesson:2',
+      knowledgePointRef: 'knowledge-point:3',
+    }])
   } finally {
     if (previous === undefined) delete process.env.TEACHER_INTERVENTION_V2_MODE
     else process.env.TEACHER_INTERVENTION_V2_MODE = previous

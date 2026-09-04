@@ -15,6 +15,7 @@ import type { QuestionReviewOutcome, QuestionReviewOwner, ReviewQuestionCommand 
 import type { ReviewedWholePaperQuestionMatchRequest, ReviewedWholePaperQuestionSnapshotOwner } from '../implementation/reviewed-whole-paper-question-snapshot-owner'
 import type { LearningAssessmentQuestionSelectionOwner } from '../implementation/learning-assessment-question-selection-owner'
 import { isWrittenResponseContent } from '../implementation/written-response-content'
+import type { TeacherTaskQuestionSelectionOwner } from '../implementation/teacher-task-question-selection-owner'
 
 export type InMemoryReviewedQuestion = Omit<ReviewedQuestionPresentation, 'snapshotRef' | 'snapshotHash'> & {
   content?: unknown
@@ -32,7 +33,7 @@ type StoredAssessmentSelection = {
 }
 
 /** Deterministic adapter for contract tests; it intentionally never returns answers. */
-export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner, LearningAssessmentQuestionSelectionOwner {
+export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSelectionOwner, ReviewedWholePaperQuestionSnapshotOwner, LearningAssessmentQuestionSelectionOwner, TeacherTaskQuestionSelectionOwner {
   private readonly selections = new Map<string, StoredSelection>()
   private readonly assessmentSelections = new Map<string, StoredAssessmentSelection>()
 
@@ -98,6 +99,30 @@ export class InMemoryQuestionSupply implements QuestionSupply, PaperQuestionSele
     }
     this.assessmentSelections.set(key, { fingerprint, result })
     return result
+  }
+
+  async selectForTeacherTask(request: Parameters<TeacherTaskQuestionSelectionOwner['selectForTeacherTask']>[0]) {
+    if (!/^student:[1-9]\d*$/.test(request?.anchorLearnerRef || '') || !/^lesson:[1-9]\d*$/.test(request?.lessonRef || '')
+      || !/^knowledge-point:[1-9]\d*$/.test(request?.knowledgePointRef || '') || !Number.isSafeInteger(request?.count)
+      || request.count < 1 || request.count > 8 || !this.bounded(request.selectionBusinessKey, 160)) {
+      throw new LearningCoreError('invalid_command', '教师任务选题请求格式错误')
+    }
+    const candidates = this.questions
+      .filter(question => this.isUsable(question)
+        && this.id(question.chapterRef) === this.id(request.lessonRef)
+        && question.primaryKnowledgePointRef === request.knowledgePointRef)
+      .sort((left, right) => Math.abs(left.difficulty - 2) - Math.abs(right.difficulty - 2)
+        || this.id(left.questionRef) - this.id(right.questionRef))
+    if (candidates.length < request.count) {
+      return { status: 'insufficient' as const, required: request.count, available: candidates.length }
+    }
+    const selected = candidates.slice(0, request.count)
+    return {
+      status: 'ready' as const,
+      selectionRef: `question-selection:${this.hash({ anchorLearnerRef: request.anchorLearnerRef, selectionBusinessKey: request.selectionBusinessKey }).slice(0, 40)}`,
+      items: selected.map(question => this.presentation(question)),
+      gradingSnapshot: selected.map(question => ({ questionRef: question.questionRef, correctAnswer: question.correctAnswer })),
+    }
   }
 
   async suggestForPaperCandidate(request: PaperQuestionSuggestionRequest): Promise<PaperQuestionSuggestion[]> {

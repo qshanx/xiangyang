@@ -3,6 +3,8 @@ import type { QuestionReviewOwner } from './question-review-owner'
 import type { QuestionAuthoringScopeGuard, QuestionContentAuthoringScopeCommand, QuestionPlacementScopeCommand } from './question-authoring-scope'
 import { validateContentScope, validatePlacementScope } from './question-authoring-scope'
 import { isWrittenResponseContent } from './written-response-content'
+import { parseQuestionBankMarkdown, type MarkdownImportedQuestion } from './question-bank-markdown'
+import { createHash } from 'node:crypto'
 
 /** Restricted management capability. It is intentionally not part of content/public/v1. */
 export const QUESTION_AUTHORING_OWNER = Symbol('QUESTION_AUTHORING_OWNER')
@@ -91,6 +93,14 @@ export type BoundPublishedQuestion = {
   placementVersion: number
 }
 
+export type ImportQuestionBankMarkdownCommand = QuestionPlacementScopeCommand & {
+  markdown: string
+  sourceLabel: string
+  context: { idempotencyKey: string; requestId: string; correlationId: string; occurredAt: string }
+}
+
+export type ImportedQuestionBank = { imported: number; replayed: number }
+
 export type CopyQuestionAsDraftCommand = QuestionContentAuthoringScopeCommand & {
   questionRef: string
   context: {
@@ -164,6 +174,7 @@ export interface QuestionAuthoringDraftStore {
   bindPublished(input: { command: BindPublishedQuestionCommand }): Promise<BoundPublishedQuestion>
   copyAsDraft(input: { command: CopyQuestionAsDraftCommand }): Promise<CreatedQuestionDraft>
   retirePublished(input: { command: RetirePublishedQuestionCommand }): Promise<RetiredPublishedQuestion>
+  importMarkdown(input: { command: ImportQuestionBankMarkdownCommand; questions: MarkdownImportedQuestion[]; sourceHash: string }): Promise<ImportedQuestionBank>
   listQuestions(input: { command: QuestionContentAuthoringScopeCommand; state?: 'draft' | 'published' | 'retired'; cursor?: string; limit: number }): Promise<QuestionAuthoringListResult>
   readQuestion(input: { command: QuestionContentAuthoringScopeCommand; questionRef: string }): Promise<QuestionAuthoringDetail>
 }
@@ -278,6 +289,14 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
     } })
   }
 
+  async importMarkdown(command: ImportQuestionBankMarkdownCommand): Promise<ImportedQuestionBank> {
+    validatePlacementScope(command)
+    validateContext(command.context)
+    if (!bounded(command.sourceLabel, 200)) invalid()
+    const questions = parseQuestionBankMarkdown(command.markdown)
+    return this.drafts.importMarkdown({ command: { ...command, permission: 'question:create' }, questions, sourceHash: sourceHash(command.markdown) })
+  }
+
   async copyAsDraft(command: CopyQuestionAsDraftCommand): Promise<CreatedQuestionDraft> {
     validateCopyAsDraft(command)
     return this.drafts.copyAsDraft({ command: {
@@ -352,6 +371,7 @@ function validCursor(value: string) {
   const match = /^q1:([1-9]\d*)$/.exec(value)
   return match !== null && Number.isSafeInteger(Number(match[1]))
 }
+function sourceHash(value: string) { return createHash('sha256').update(value).digest('hex') }
 function validateCreateDraft(command: CreateQuestionDraftCommand) {
   validateContentScope(command)
   validateContext(command.context)

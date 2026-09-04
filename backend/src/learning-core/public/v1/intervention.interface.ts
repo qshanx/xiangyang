@@ -68,6 +68,8 @@ export type AssignTaskCommand = {
   kind?: 'content_only' | 'knowledge_targets'
   contentSelection?: TeacherTaskContentSelection
   knowledgePointTargets?: Array<{ knowledgePointRef: string; bindingRef: string }>
+  /** 发布时认领的教师题组预览收据；同一收据只能发布一次。 */
+  questionPreviewRef?: string
 }
 
 export type SendTeacherTaskFeedbackCommand = {

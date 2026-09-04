@@ -5,7 +5,7 @@
  */
 export interface InterventionLearningRoundTaskSource {
   resolveTaskGoalSource(request: { actorRef: string; taskRef: string; occurredAt: string }): Promise<
-    | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'knowledge_point'; lessonRef: string; knowledgePointRef: string; targetRef: string; publicationRef: string; sourceVersion: string; completionPolicy: 'learning_closure' }
+    | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'knowledge_point'; lessonRef: string; knowledgePointRef: string; targetRef: string; publicationRef: string; sourceVersion: string; completionPolicy: 'learning_closure'; fixedQuestionSet?: { selectionRef: string; items: Array<{ questionRef: string; type: string; stem: string; options: Array<{ label: string; content: string }> }>; gradingSnapshot: Array<{ questionRef: string; correctAnswer: string }> } }
     | { taskRef: string; sourceKind: 'teacher_task'; targetKind: 'teacher_task'; targetRef: string; publicationRef: string; sourceVersion: string; completionPolicy: 'student_confirmation' }
     | { taskRef: string; sourceKind: 'spaced_retest_task'; lessonRef: string; knowledgePointRef: string; cycleRef: string; sourceVersion: string; completionPolicy: 'spaced_retest_causal' }
   >

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import * as assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { InMemoryQuestionReviewOwner, InMemoryQuestionSupply } from '../src/learning-core/content/adapters/in-memory-question-supply'
+import type { TeacherTaskQuestionSelectionOwner } from '../src/learning-core/content/implementation/teacher-task-question-selection-owner'
 import { PrismaQuestionSupply } from '../src/learning-core/content/adapters/prisma-question-supply'
 import { LearningCoreError } from '../src/learning-core/public/v1/errors'
 
@@ -32,6 +33,32 @@ test('QuestionSupply fixes approved, single-knowledge-point questions without le
   assert.deepEqual(first.items.map(item => item.questionRef), ['question:1', 'question:2', 'question:5', 'question:8', 'question:3', 'question:4', 'question:6', 'question:7'])
   assert.equal('correctAnswer' in first.items[0], false)
   assert.equal('analysis' in first.items[0], false)
+})
+
+test('teacher task selection freezes one approved question set with its internal grading snapshot', async () => {
+  const supply: TeacherTaskQuestionSelectionOwner = new InMemoryQuestionSupply([
+    question(1, 2), question(2, 2), question(3, 1), question(4, 3), question(5, 2), question(6, 2, 'pending_review'),
+  ])
+
+  const selection = await supply.selectForTeacherTask({
+    anchorLearnerRef: 'student:5',
+    lessonRef: 'lesson:7',
+    knowledgePointRef: 'knowledge-point:8',
+    count: 5,
+    selectionBusinessKey: 'teacher-task-preview:1',
+  })
+
+  assert.equal(selection.status, 'ready')
+  if (selection.status !== 'ready') return
+  assert.deepEqual(selection.items.map(item => item.questionRef), ['question:1', 'question:2', 'question:5', 'question:3', 'question:4'])
+  assert.deepEqual(selection.gradingSnapshot, [
+    { questionRef: 'question:1', correctAnswer: 'A' },
+    { questionRef: 'question:2', correctAnswer: 'A' },
+    { questionRef: 'question:5', correctAnswer: 'A' },
+    { questionRef: 'question:3', correctAnswer: 'A' },
+    { questionRef: 'question:4', correctAnswer: 'A' },
+  ])
+  assert.equal('correctAnswer' in selection.items[0], false)
 })
 
 test('QuestionSupply fails closed for insufficient inventory and invalid replay', async () => {

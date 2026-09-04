@@ -74,6 +74,8 @@ model User {
   reviewedQuestions    Question[] @relation("QuestionReviewer")
   questionReviewEvents QuestionReviewEvent[] @relation("QuestionReviewEventActor")
   questionSelectionDecisions QuestionSelectionDecision[] @relation("QuestionSelectionLearner")
+  teacherTaskQuestionPreviewsAuthored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewTeacher")
+  teacherTaskQuestionPreviewsAnchored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewAnchorLearner")
 
   // AI 会话（旧版）
   chatSessions ChatSession[]
@@ -315,6 +317,7 @@ model Subject {
   projects       Project[]
   questionBanks  QuestionBank[]
   questions      Question[]
+  classTeachers  ClassTeacher[]
   courseGenPrompts CourseGenerationPrompt[]
 
   @@index([sortOrder])
@@ -544,14 +547,17 @@ model ClassTeacher {
   id        Int      @id @default(autoincrement())
   classId   Int      @map("class_id")
   teacherId Int      @map("teacher_id")
+  subjectId Int?     @map("subject_id")
   role      String   @default("head_teacher") @db.VarChar(20) // head_teacher / assistant / subject
   createdAt DateTime @default(now()) @map("created_at")
 
   class   Class @relation(fields: [classId], references: [id], onDelete: Cascade)
   teacher User  @relation("ClassTeacherUser", fields: [teacherId], references: [id])
+  subject Subject? @relation(fields: [subjectId], references: [id], onDelete: Restrict)
 
   @@unique([classId, teacherId])
   @@index([teacherId])
+  @@index([subjectId])
   @@map("class_teachers")
 }
 
@@ -2238,16 +2244,43 @@ model TeacherTaskPublication {
   authorizedLearnerSetHash  String?   @map("authorized_learner_set_hash") @db.VarChar(64)
   authorizationStateVersion Int?      @map("authorization_state_version")
   publisherDisplayNameSnapshot String? @map("publisher_display_name_snapshot") @db.VarChar(200)
+  questionSelectionRef      String?   @unique @map("question_selection_ref") @db.VarChar(80)
 
   feedbacks TeacherTaskFeedback[]
   targets      TeacherTaskTarget[]
   privateNotes TeacherTaskPrivateNote[]
+  claimedQuestionPreview TeacherTaskQuestionPreview?
 
   @@index([teacherId, classId, scheduledFor])
   @@index([classId, scheduledFor])
   @@index([classId, scheduledFor(sort: Desc), id(sort: Desc)], map: "teacher_task_publications_class_scheduled_id_idx")
   @@index([classId, publicationStatus, scheduledFor])
   @@map("teacher_task_publications")
+}
+
+/// 教师确认前的固定题组预览收据。题目快照仍由 Content 保存，这里只保存授权范围和认领事实。
+model TeacherTaskQuestionPreview {
+  id                   Int      @id @default(autoincrement())
+  previewRef           String   @unique @map("preview_ref") @db.VarChar(160)
+  teacherId            Int      @map("teacher_id")
+  classId              Int      @map("class_id")
+  anchorLearnerId      Int      @map("anchor_learner_id")
+  lessonRef            String   @map("lesson_ref") @db.VarChar(160)
+  knowledgePointRef    String   @map("knowledge_point_ref") @db.VarChar(160)
+  questionSelectionRef String   @unique @map("question_selection_ref") @db.VarChar(80)
+  idempotencyKey       String   @map("idempotency_key") @db.VarChar(160)
+  requestFingerprint   String   @map("request_fingerprint") @db.Char(64)
+  claimedPublicationId Int?     @unique @map("claimed_publication_id")
+  claimedAt            DateTime? @map("claimed_at")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  teacher            User                    @relation("TeacherTaskQuestionPreviewTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  anchorLearner      User                    @relation("TeacherTaskQuestionPreviewAnchorLearner", fields: [anchorLearnerId], references: [id], onDelete: Restrict)
+  claimedPublication TeacherTaskPublication? @relation(fields: [claimedPublicationId], references: [id], onDelete: Restrict)
+
+  @@unique([teacherId, idempotencyKey])
+  @@index([teacherId, classId, createdAt])
+  @@map("teacher_task_question_previews")
 }
 
 /// 教师对已完成教学任务给学生的可见反馈；家长投影不读取该表。

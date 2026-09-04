@@ -110,8 +110,9 @@ export function createTeacherWorkspaceContextResource(loaders: TeacherWorkspaceC
           || !item.displayName.trim()
           || !Number.isSafeInteger(item.learnerCount)
           || item.learnerCount < 0
-          || item.accessScope.role !== 'head_teacher'
-          || item.accessScope.coverage !== 'class_summary'
+          || (item.accessScope.role !== 'head_teacher' && item.accessScope.role !== 'subject')
+          || (item.accessScope.role === 'head_teacher' && item.accessScope.coverage !== 'class_summary')
+          || (item.accessScope.role === 'subject' && (item.accessScope.coverage !== 'subject_summary' || item.accessScope.subjectRefs.length === 0))
         ) return []
         classIds.add(id)
         return [{ id, displayName: item.displayName, learnerCount: item.learnerCount }]

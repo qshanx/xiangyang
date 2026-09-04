@@ -212,7 +212,7 @@
 
       <section ref="learningRoundPanel" v-if="activeCoachSurface === 'dialogue' && isLearningRoundReleased && hasLearningRoundContext && !scopePickerForcedOpen && roundState.status !== 'disabled'" class="learning-round-panel" aria-live="polite" aria-label="AI 教练学习轮次" tabindex="-1">
         <div class="learning-round-copy">
-          <strong>AI 教练学习轮次</strong>
+          <strong>{{ roundTaskRef ? '老师布置的任务' : 'AI 教练学习轮次' }}</strong>
           <p v-if="roundState.status === 'loading'">正在同步本课学习目标…</p>
           <p v-else-if="roundState.status === 'failed'">
             学习目标暂时不可用。
@@ -222,15 +222,21 @@
           <template v-else-if="roundState.round">
             <p>{{ roundTargetText(roundState.round.target) }} · {{ roundPhaseText(roundState.round.phase) }}</p>
             <p>学习路线：{{ completionPathText(roundState.round.target.completionPath) }}</p>
-            <button type="button" class="round-link-button" @click="openScopePicker">选择其他知识点</button>
+            <button v-if="!roundTaskRef" type="button" class="round-link-button" @click="openScopePicker">选择其他知识点</button>
             <p v-if="roundResultNotice" class="round-result-notice">{{ roundResultNotice }}</p>
             <div class="round-actions">
               <button v-if="roundState.round.primaryAction.code === 'pause_learning'" type="button" class="round-button secondary" @click="pauseLearningRound">暂停本轮</button>
               <button v-else-if="roundState.round.primaryAction.code === 'resume_learning'" type="button" class="round-button primary" @click="resumeLearningRound($event)">继续本轮</button>
             </div>
             <p v-if="roundState.round.primaryAction.code === 'continue_explanation'" class="round-action-hint">
-              请继续在下方和老师交流本课内容。
-              <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
+              <template v-if="roundTaskRef">
+                先复习本节方法，再完成题卡；提交后可以让 AI 教练讲解你的错因。
+                <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="openLearningRoundWorkspace('micro_assessment')">开始 {{ teacherTaskQuestionCount }} 题练习</button>
+              </template>
+              <template v-else>
+                请继续在下方和老师交流本课内容。
+                <button v-if="roundState.round.microAssessment" type="button" class="round-link-button" @click="requestLearningRoundMicroAssessment">开始三题微测</button>
+              </template>
             </p>
             <section v-if="roundState.round.primaryAction.code === 'continue_explanation' && roundState.round.target.kind === 'knowledge_point'" class="round-socratic-starter" aria-label="苏格拉底式引导">
               <strong>先想一想</strong>
@@ -238,8 +244,8 @@
               <button type="button" class="round-button secondary" @click="focusCoachComposer">写下我的想法</button>
             </section>
             <section v-else-if="roundState.round.primaryAction.code === 'submit_micro_assessment' && roundState.round.microAssessment" class="round-micro-assessment" aria-label="课时微测">
-              <p>本次微测将在独立答题页完成，支持选择、填空和判断题。</p>
-              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('micro_assessment')">进入三题微测</button>
+              <p>{{ roundTaskRef ? '老师布置的题目将在独立答题卡完成，提交后会保存作答结果。' : '本次微测将在独立答题页完成，支持选择、填空和判断题。' }}</p>
+              <button type="button" class="round-button primary" @click="openLearningRoundWorkspace('micro_assessment')">{{ roundTaskRef ? `进入 ${teacherTaskQuestionCount} 题练习` : '进入三题微测' }}</button>
             </section>
             <section v-else-if="roundState.round.primaryAction.code === 'submit_correction' && roundState.round.correction" class="round-micro-assessment" aria-label="订正练习">
               <p>订正题将在独立答题页完成。</p>
@@ -628,8 +634,8 @@ import { buildAiCoachAnswerMessage, parseAiCoachAnswer, splitAiCoachMessage, typ
 // ─── Router and learning-round resources ───
 const route = useRoute()
 const router = useRouter()
-// AI 教练入口只由教材/知识点上下文和系统提示词驱动；旧 LearningRound UI 保持关闭。
-const isLearningRoundReleased = false
+// 教师任务保留已有的“复习 → 题卡 → 阐述”闭环；普通 AI 对话不启用旧 LearningRound UI。
+const isLearningRoundReleased = computed(() => Boolean(roundTaskRef.value))
 const activeCoachSurface = ref<'dialogue' | 'assessment'>('dialogue')
 const routeCoachContentRef = computed(() => {
   const value = route.query.contentRef
@@ -660,6 +666,9 @@ const roundTaskRef = computed(() => {
   const canonical = route.query.taskRef
   return typeof canonical === 'string' && /^daily-task:[1-9]\d*$/.test(canonical) ? canonical : undefined
 })
+const teacherTaskQuestionCount = computed(() => roundState.value.round?.target.source === 'teacher_task'
+  ? roundState.value.round.microAssessment?.questions.length ?? 0
+  : 0)
 const roundWrongQuestionRef = computed(() => {
   const canonical = route.query.wrongQuestionRef
   return typeof canonical === 'string' && /^wrong-question:[1-9]\d*$/.test(canonical) ? canonical : undefined
@@ -768,8 +777,10 @@ async function initializeLearningRound() {
   const taskRef = suggestedGoalCandidate.value ? undefined : roundTaskRef.value
   const wrongQuestionRef = suggestedGoalCandidate.value ? undefined : roundWrongQuestionRef.value
   if (taskRef) {
-    await learningRound.loadCurrent()
-    if (roundState.value.status === 'ready') await refreshLearningRoundPreview()
+    // A newly published teacher task has no active learning round yet. Loading
+    // the generic current round first returns 404 and prevents its task-owned
+    // preview from being requested.
+    await refreshLearningRoundPreview()
     return
   }
   if (wrongQuestionRef) {
@@ -1055,6 +1066,7 @@ function openLearningRoundWorkspace(workspaceKind: LearningRoundWorkspaceKind) {
   if (!actionMatches) return
   const query: Record<string, string> = { returnTo: 'ai-coach' }
   if (roundLessonRef.value) query.lessonRef = roundLessonRef.value
+  if (roundTaskRef.value) query.taskRef = roundTaskRef.value
   void router.push({
     name: 'StudentLearningAnswerWorkspace',
     params: { workspaceKind, ownerRef: current.roundRef },

@@ -13,6 +13,13 @@ export type TeacherTaskV2CreateInput = {
   scheduledFor: string
   dueAt?: string
   learnerIds?: number[]
+  questionPreviewRef?: string
+}
+
+export type TeacherTaskQuestionPreviewInput = {
+  bindingRef: string
+  knowledgePointRef: string
+  learnerIds?: number[]
 }
 
 export function getTeacherAssignableLearningScopes(classId: number, cursor?: string, signal?: AbortSignal) {
@@ -23,6 +30,12 @@ export function getTeacherAssignableLearningScopes(classId: number, cursor?: str
 
 export function createTeacherTaskV2(classId: number, body: TeacherTaskV2CreateInput, idempotencyKey: string, signal?: AbortSignal) {
   return request.post<unknown, { data: unknown }>(`/teacher/classes/${classId}/learning-tasks`, body, {
+    headers: { 'Idempotency-Key': idempotencyKey, 'X-Request-Id': idempotencyKey, 'X-Correlation-Id': idempotencyKey }, signal,
+  }).then(response => response.data)
+}
+
+export function previewTeacherTaskQuestions(classId: number, body: TeacherTaskQuestionPreviewInput, idempotencyKey: string, signal?: AbortSignal) {
+  return request.post<unknown, { data: unknown }>(`/teacher/classes/${classId}/learning-task-question-previews`, body, {
     headers: { 'Idempotency-Key': idempotencyKey, 'X-Request-Id': idempotencyKey, 'X-Correlation-Id': idempotencyKey }, signal,
   }).then(response => response.data)
 }

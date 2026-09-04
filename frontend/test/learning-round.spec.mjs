@@ -195,6 +195,27 @@ test('教师任务和到期复测共用 task source，即使与当前课时目�
   assert.equal(resource.state.value.round?.target.source, 'teacher_task')
   const teacher = readFileSync(new URL('../src/views/student/AiTeacher.vue', import.meta.url), 'utf8')
   assert.match(teacher, /\(roundTaskRef\.value \|\| roundWrongQuestionRef\.value\) && !suggestedGoalCandidate\.value\) return true/)
+  assert.match(teacher, /if \(taskRef\) \{\s*\/\/ A newly published teacher task[\s\S]*?await refreshLearningRoundPreview\(\)\s*return/)
+  resource.dispose()
+})
+
+test('教师任务只接受题库签发的五题卡片，不把参考答案交给学生端', async () => {
+  const teacherTarget = { ...target, source: 'teacher_task' }
+  const teacherRound = {
+    ...round,
+    target: teacherTarget,
+    microAssessment: {
+      selectionRef: `question-selection:${'a'.repeat(40)}`,
+      questions: [1, 2, 3, 4, 5].map(ordinal => ({ ordinal, type: 'single_choice', stem: `题卡 ${ordinal}`, options: [{ label: 'A', content: '选项 A' }, { label: 'B', content: '选项 B' }] })),
+    },
+  }
+  const resource = createLearningRoundResource({
+    current: async () => ({ data: { view: 'learning_round', round: teacherRound } }),
+    preview: async () => ({ data: preview }), start: async () => ({ data: round }), pause: async () => ({ data: round }), resume: async () => ({ data: round }),
+  })
+  await resource.loadCurrent()
+  assert.equal(resource.state.value.round?.microAssessment?.questions.length, 5)
+  assert.equal(JSON.stringify(resource.state.value.round).includes('correctAnswer'), false)
   resource.dispose()
 })
 

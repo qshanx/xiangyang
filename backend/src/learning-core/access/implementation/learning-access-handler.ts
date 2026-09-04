@@ -112,9 +112,12 @@ export class LearningAccessHandler implements LearningAccess {
         const assignments = learner.assignments.flatMap(assignment => {
           const className = assignment.className.trim()
           if (
-            assignment.assignmentRole !== 'head_teacher'
-            || !isCanonicalNumericLearningRef(assignment.classRef, 'class')
+            !isCanonicalNumericLearningRef(assignment.classRef, 'class')
             || !className
+          ) return []
+          if (
+            assignment.assignmentRole === 'subject'
+            && !assignment.subjectRefs.some(subjectRef => isCanonicalNumericLearningRef(subjectRef, 'subject'))
           ) return []
           return [{ classRef: assignment.classRef, className }]
         })
@@ -205,8 +208,7 @@ export class LearningAccessHandler implements LearningAccess {
     for (const item of relation.classes) {
       const displayName = typeof item.displayName === 'string' ? item.displayName.trim() : ''
       if (
-        item.assignmentRole !== 'head_teacher'
-        || !isCanonicalNumericLearningRef(item.classRef, 'class')
+        !isCanonicalNumericLearningRef(item.classRef, 'class')
         || !displayName
         || !Number.isSafeInteger(item.learnerCount)
         || item.learnerCount < 0
@@ -214,14 +216,22 @@ export class LearningAccessHandler implements LearningAccess {
         invalidRelation = true
         break
       }
-      const next = {
-        classRef: item.classRef,
-        displayName,
-        learnerCount: item.learnerCount,
-        accessScope: { role: 'head_teacher' as const, coverage: 'class_summary' as const },
+      const accessScope = item.assignmentRole === 'head_teacher'
+        ? { role: 'head_teacher' as const, coverage: 'class_summary' as const }
+        : (() => {
+            const subjectRefs = [...new Set(item.subjectRefs)]
+              .filter(subjectRef => isCanonicalNumericLearningRef(subjectRef, 'subject'))
+              .sort()
+            return subjectRefs.length > 0
+              ? { role: 'subject' as const, coverage: 'subject_summary' as const, subjectRefs }
+              : null
+          })()
+      if (!accessScope) {
+        continue
       }
+      const next = { classRef: item.classRef, displayName, learnerCount: item.learnerCount, accessScope }
       const existing = classesByRef.get(item.classRef)
-      if (existing && (existing.displayName !== next.displayName || existing.learnerCount !== next.learnerCount)) {
+      if (existing && JSON.stringify(existing) !== JSON.stringify(next)) {
         invalidRelation = true
         break
       }
@@ -239,6 +249,19 @@ export class LearningAccessHandler implements LearningAccess {
         classRefs: [],
       }, 'invalid_state_audit_failed')
       throw new LearningCoreError('invalid_state', 'Teacher class relation is invalid')
+    }
+    if (classesByRef.size === 0) {
+      await this.recordClassListAudit({
+        actorRef: query.actor.actorId,
+        actorRole: 'teacher',
+        capability: query.capability,
+        context: query.context,
+        decision: 'deny',
+        outcome: 'forbidden',
+        reasonCode: 'not_head_teacher',
+        classRefs: [],
+      }, 'forbidden_audit_failed')
+      throw new LearningCoreError('forbidden', 'Teacher class context is not authorized')
     }
     const classes = [...classesByRef.values()]
       .sort((left, right) => left.classRef.localeCompare(right.classRef))

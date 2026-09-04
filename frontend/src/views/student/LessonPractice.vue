@@ -87,7 +87,41 @@
         </div>
       </div>
 
-      <div class="answer-sheet" v-if="questions.length > 0">
+      <div v-if="isTeacherTaskPractice && activeQuestion" class="teacher-task-practice">
+        <p class="teacher-task-kicker">老师布置的练习 · 共 {{ questions.length }} 题 · 逐题完成</p>
+        <div class="teacher-task-progress" aria-label="答题进度">
+          <span>第 {{ activeQuestionIndex + 1 }} 题 / 共 {{ questions.length }} 题</span>
+          <span>已完成 {{ answeredCount }} 题</span>
+        </div>
+        <article class="question-card teacher-task-question-card">
+          <div class="q-number">第 {{ activeQuestionIndex + 1 }} 题 · {{ typeLabel(activeQuestion) }}</div>
+          <div class="q-title">{{ activeQuestion.title }}</div>
+
+          <div v-if="activeQuestion.options.length && (activeQuestion.type === 'single_choice' || activeQuestion.type === 'boolean')" class="q-options">
+            <label class="q-option" v-for="opt in activeQuestion.options" :key="opt.label"
+              :class="{ selected: answers[activeQuestion.id] === (opt.optionRef || opt.label) }"
+              @click="selectAnswer(activeQuestion.id, opt.optionRef || opt.label)">
+              <span class="opt-label">{{ opt.label }}</span>
+              <span>{{ opt.content }}</span>
+            </label>
+          </div>
+
+          <div v-else-if="activeQuestion.options?.length && activeQuestion.type === 'multiple_choice'" class="q-options">
+            <label class="q-option q-option-checkbox" v-for="opt in activeQuestion.options" :key="opt.label"
+              :class="{ selected: (multiAnswers[activeQuestion.id] || []).includes(opt.optionRef || opt.label) }"
+              @click="toggleMultiAnswer(activeQuestion.id, opt.optionRef || opt.label)">
+              <span class="opt-label opt-checkbox-label">{{ opt.label }}</span>
+              <span>{{ opt.content }}</span>
+            </label>
+          </div>
+
+          <div v-else-if="activeQuestion.type === 'fill_blank'" class="q-options">
+            <el-input v-model="fillAnswers[activeQuestion.id]" :maxlength="activeQuestion.blank?.maxLength" placeholder="请输入答案" size="large" clearable @input="onFillInput(activeQuestion.id)" />
+          </div>
+        </article>
+      </div>
+
+      <div v-if="!isTeacherTaskPractice && questions.length > 0" class="answer-sheet">
         <span class="as-title">答题卡</span>
         <div class="as-grid">
           <span v-for="(q, i) in questions" :key="'as-' + q.id"
@@ -99,7 +133,7 @@
         </div>
       </div>
 
-      <div class="question-list">
+      <div v-if="!isTeacherTaskPractice" class="question-list">
         <div class="question-card" v-for="(q, i) in questions" :key="q.id" :id="'q-' + q.id">
           <div class="q-number">
             第 {{ i + 1 }} 题 · {{ typeLabel(q) }}
@@ -136,7 +170,10 @@
           <span>已完成 <strong>{{ answeredCount }}</strong> / {{ questions.length }} 题</span>
           <span v-if="!canSubmit" class="bb-remain">还有 <strong>{{ questions.length - answeredCount }}</strong> 题未完成</span>
         </div>
-        <button class="bb-btn" :class="{ 'bb-btn-ready': canSubmit }" @click="submitAnswers" :disabled="!canSubmit">
+        <button v-if="isTeacherTaskPractice" class="bb-btn" :class="{ 'bb-btn-ready': canAdvanceTeacherTaskQuestion }" @click="advanceTeacherTaskQuestion" :disabled="!canAdvanceTeacherTaskQuestion">
+          {{ activeQuestionIndex === questions.length - 1 ? '提交答案' : '下一题' }}
+        </button>
+        <button v-else class="bb-btn" :class="{ 'bb-btn-ready': canSubmit }" @click="submitAnswers" :disabled="!canSubmit">
           {{ canSubmit ? '提交答案' : ('提交答案（' + (questions.length - answeredCount) + '题未答）') }}
         </button>
       </div>
@@ -146,7 +183,7 @@
     <template v-if="!loading && !isTargetedPractice && submitted && safeWorkspace">
       <div class="result-header">
         <template v-if="assessmentFeedback">
-          <h2>小测已批改</h2>
+          <h2>{{ isTeacherTaskPractice ? '老师任务已提交' : '小测已批改' }}</h2>
           <p>答对 {{ assessmentFeedback.correct }} / {{ assessmentFeedback.total }} 题，得分 {{ assessmentFeedback.score }} 分。</p>
           <p>{{ assessmentNextStep }}</p>
         </template>
@@ -203,6 +240,7 @@ const workspaceLocator = ref<LearningAnswerWorkspaceLocator | null>(null)
 const workspaceOwnerRef = computed(() => workspaceLocator.value?.ownerRef ?? null)
 const workspaceKind = computed(() => workspaceLocator.value?.workspaceKind ?? null)
 const returnToAiCoach = computed(() => route.query.returnTo === 'ai-coach')
+const isTeacherTaskPractice = computed(() => typeof route.query.taskRef === 'string' && /^daily-task:[1-9]\d*$/.test(route.query.taskRef))
 const isTargetedPractice = computed(() => workspaceKind.value === 'targeted_practice')
 const targetedWorkspace = ref<TargetedPracticeWorkspace | null>(null)
 const targetedAnswers = ref<Record<string, string>>({})
@@ -229,6 +267,8 @@ function isQuestionAnswered(q: PracticeQuestion): boolean {
 
 const answeredCount = computed(() => questions.value.filter(q => isQuestionAnswered(q)).length)
 const canSubmit = computed(() => answeredCount.value === questions.value.length)
+const activeQuestion = computed(() => questions.value[activeQuestionIndex.value] ?? null)
+const canAdvanceTeacherTaskQuestion = computed(() => activeQuestion.value !== null && isQuestionAnswered(activeQuestion.value))
 
 function selectAnswer(qid: number, label: string) {
   answers.value = { ...answers.value, [qid]: label }
@@ -244,6 +284,15 @@ function toggleMultiAnswer(qid: number, label: string) {
 
 function onFillInput(qid: number) {
   fillAnswers.value = { ...fillAnswers.value }
+}
+
+function advanceTeacherTaskQuestion() {
+  if (!canAdvanceTeacherTaskQuestion.value) return
+  if (activeQuestionIndex.value < questions.value.length - 1) {
+    activeQuestionIndex.value += 1
+    return
+  }
+  void submitAnswers()
 }
 
 async function submitAnswers() {
@@ -341,10 +390,14 @@ async function continueTargetedPractice() {
 
 function goBack() {
   const lessonRef = route.query.lessonRef
+  const taskRef = route.query.taskRef
   if (returnToAiCoach.value) {
+    const query: Record<string, string> = {}
+    if (typeof lessonRef === 'string' && /^lesson:[1-9]\d*$/.test(lessonRef)) query.lessonRef = lessonRef
+    if (typeof taskRef === 'string' && /^daily-task:[1-9]\d*$/.test(taskRef)) query.taskRef = taskRef
     void router.push({
       name: 'StudentAiTeacher',
-      query: typeof lessonRef === 'string' && /^lesson:[1-9]\d*$/.test(lessonRef) ? { lessonRef } : {},
+      query,
     })
     return
   }
@@ -460,6 +513,17 @@ watch(() => route.fullPath, () => {
 .as-item.current { background: #FFB84D; border-color: #FFB84D; color: #fff; font-weight: 600; }
 .question-list { padding-bottom: 80px; }
 .question-card { background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+.teacher-task-practice { padding-bottom: 80px; }
+.teacher-task-kicker { margin: 4px 0 12px; color: #48673d; font-size: 15px; font-weight: 700; }
+.teacher-task-progress { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; color: #718a69; font-size: 13px; }
+.teacher-task-question-card { min-height: 360px; padding: 28px 32px; border: 1px solid #d6e9c7; box-shadow: 0 8px 24px rgba(69, 103, 48, .08); }
+.teacher-task-question-card .q-number { color: #759467; font-weight: 650; }
+.teacher-task-question-card .q-title { margin: 18px 0 24px; color: #294326; font-size: 22px; font-weight: 700; line-height: 1.65; }
+.teacher-task-question-card .q-options { gap: 14px; }
+.teacher-task-question-card .q-option { min-height: 68px; padding: 14px 18px; border-color: #cfe3b3; border-radius: 12px; color: #385732; font-size: 17px; }
+.teacher-task-question-card .q-option:hover, .teacher-task-question-card .q-option.selected { border-color: #9fc676; background: #f6fbee; }
+.teacher-task-question-card .opt-label { width: 30px; height: 30px; border-color: #b9d89a; font-size: 14px; }
+.teacher-task-question-card .q-option.selected .opt-label { background: #77a94d; border-color: #77a94d; }
 .q-number { font-size: 13px; color: #909399; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
 .q-status-tag { font-size: 11px; padding: 1px 8px; border-radius: 8px; background: #F9FAFB; }
 .q-status-tag.done { background: #F0FAF4; color: #52B87A; }
@@ -484,4 +548,10 @@ watch(() => route.fullPath, () => {
 .next-btn { padding: 10px 28px; background: var(--color-primary); color: #fff; border: none; border-radius: var(--radius-button); font-size: var(--font-size-sm); cursor: pointer; margin-left: auto; }
 .result-header { margin-bottom: var(--space-lg); text-align: center; }
 .result-header h2 { font-size: var(--font-size-xl); color: var(--color-text-primary); }
+@media (max-width: 640px) {
+  .teacher-task-question-card { min-height: 0; padding: 22px 18px; }
+  .teacher-task-question-card .q-title { font-size: 19px; }
+  .teacher-task-question-card .q-option { min-height: 60px; font-size: 16px; }
+  .teacher-task-progress { flex-wrap: wrap; }
+}
 </style>
