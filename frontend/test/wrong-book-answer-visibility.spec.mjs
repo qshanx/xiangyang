@@ -20,10 +20,10 @@ async function html(overrides = {}) {
     selected: question, reviewState: 'idle', reviewQuestion: null, reviewResult: null,
     submitting: false, showAnalysis: true, aiState: 'idle', aiAnalysis: 'AI分析标记',
     chosenAnswers: [], singleAnswer: '', textAnswer: '', answer: '本次作答标记',
-    multiAnswer: { unsupported: false }, submitError: '', nextPending: null, mobileDetail: true,
+    multiAnswer: { unsupported: false }, submitError: '', nextInFilter: null, mobileDetail: true,
     renderRichMarkdown: value => value, formatWrongQuestionAnswer: value => value,
     formatDate: () => '', wrongQuestionTypeLabel: () => '单选题',
-    startReview() {}, resetReview() {}, submitReview() {}, nextQuestion() {}, askAiAnalysis() {},
+    startReview() {}, returnToList() {}, submitReview() {}, nextQuestion() {}, askAiAnalysis() {},
     ...overrides,
   }
   return renderToString(createSSRApp({ data: () => state, render }))
