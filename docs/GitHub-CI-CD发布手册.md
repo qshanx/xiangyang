@@ -10,7 +10,7 @@
 -> 真实学生教材问答与原文溯源验收
 ```
 
-国内服务器保留网页、业务 API、数据库、教材和学生数据；国外服务器只保留 AI 网关和模型密钥，不连接业务数据库。
+国内服务器保留网页、业务 API、数据库、教材和学生数据；当前 AI 模型经已配置的外部中转访问，生产发布不部署或探测国外网关。
 
 ## Git 边界
 
@@ -29,12 +29,12 @@ GitHub 不再对日常推送运行 CI。发布前的代码回归在本地执行�
 1. 创建私有仓库，默认分支设为 `main`。
 2. 为 `main` 开启 Pull Request 审核保护；不配置 GitHub CI 必须通过。
 3. 创建 `production` Environment，配置必须审批人。
-4. 在国内、国外服务器各生成一个只读 SSH key，将公钥添加为仓库 Deploy key，不允许写入。
-5. 将 GitHub 发布公钥加入两台服务器 `authorized_keys`，私钥只保存为 GitHub Environment secrets。
+4. 在国内服务器生成只读 SSH key，将公钥添加为仓库 Deploy key，不允许写入。
+5. 将 GitHub 发布公钥加入国内服务器 `authorized_keys`，私钥只保存为 GitHub Environment secrets。
 
 > GitHub 只负责接收 `release-*` 标签并调度发布。它不会替代本地验证，也不能阻止拥有仓库写权限的人跳过本地检查；发布标签必须由负责人员在本地检查通过后创建。
 
-如需联动升级国外 AI 网关，仍可手工运行“生产发布”工作流；它会统一验证两台服务器的参数、受限 SSH + sudo 入口和两个 HTTPS 健康地址。日常 `release-*` 标签只发布国内业务服务，不会重启或修改国外网关。
+手工运行“国内中转生产发布”工作流只会校验并发布国内业务服务；AI 中转是运行时外部依赖，不会被 GitHub Actions 重启、部署或探测。日常 `release-*` 标签同样只发布国内业务服务。
 
 ### 国内服务器首次接入
 
@@ -76,8 +76,7 @@ GitHub 不再对日常推送运行 CI。发布前的代码回归在本地执行�
 ## 域名与服务器边界
 
 - 学生/教师/管理员网站域名应指向国内业务服务器。
-- AI 网关使用独立子域名或明确独立路径，只允许国内业务服务器访问。
-- 国外网关不部署前端、业务 API、PostgreSQL、教材原文或学生历史记录。
+- AI 中转地址由国内业务服务运行时配置使用；发布工作流不管理其服务器、模型凭据或部署生命周期。
 - 每个 HTTPS 域名的证书 SAN 必须包含实际访问的主机名，证书不匹配时禁止上线。
 
 Environment secrets（仅敏感值）：
@@ -86,17 +85,14 @@ Environment secrets（仅敏感值）：
 | --- | --- |
 | `DOMESTIC_SSH_PRIVATE_KEY` | GitHub Actions 登录国内服务器 |
 | `DOMESTIC_SSH_KNOWN_HOSTS` | 国内服务器主机指纹 |
-| `FOREIGN_SSH_PRIVATE_KEY` | GitHub Actions 登录国外服务器 |
-| `FOREIGN_SSH_KNOWN_HOSTS` | 国外服务器主机指纹 |
 
 Environment Variables（无敏感值）：
 
 | 变量 | 用途 |
 | --- | --- |
 | `DOMESTIC_SSH_HOST/PORT/USER` | 国内业务服务器 SSH |
-| `FOREIGN_SSH_HOST/PORT/USER` | 国外 AI 网关 SSH |
 | `PRODUCTION_BASE_URL` | 国内学生端基础地址 |
-| `FOREIGN_AI_GATEWAY_URL` | 国外网关公网路径，不含 `/health` |
+| `FOREIGN_AI_GATEWAY_URL` | 历史变量名；国内业务运行时的 AI 中转基地址，不由发布工作流读取 |
 
 ## 发布和回滚
 

@@ -1,10 +1,10 @@
-name: 生产发布
+name: 国内中转生产发布
 
 on:
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: "要联动发布的 main 分支 40 位 commit SHA"
+        description: "要发布到国内业务服务的 main 分支 40 位 commit SHA"
         required: true
         type: string
 
@@ -37,7 +37,7 @@ jobs:
 
 
   preflight:
-    name: 生产参数与发布通道预检
+    name: 国内生产参数与发布通道预检
     needs: validate
     runs-on: ubuntu-latest
     environment: production
@@ -47,23 +47,15 @@ jobs:
         env:
           DOMESTIC_SSH_PRIVATE_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
           DOMESTIC_SSH_KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
-          FOREIGN_SSH_PRIVATE_KEY: ${{ secrets.FOREIGN_SSH_PRIVATE_KEY }}
-          FOREIGN_SSH_KNOWN_HOSTS: ${{ secrets.FOREIGN_SSH_KNOWN_HOSTS }}
           DOMESTIC_SSH_HOST: ${{ vars.DOMESTIC_SSH_HOST }}
           DOMESTIC_SSH_PORT: ${{ vars.DOMESTIC_SSH_PORT }}
           DOMESTIC_SSH_USER: ${{ vars.DOMESTIC_SSH_USER }}
-          FOREIGN_SSH_HOST: ${{ vars.FOREIGN_SSH_HOST }}
-          FOREIGN_SSH_PORT: ${{ vars.FOREIGN_SSH_PORT }}
-          FOREIGN_SSH_USER: ${{ vars.FOREIGN_SSH_USER }}
           PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
-          FOREIGN_AI_GATEWAY_URL: ${{ vars.FOREIGN_AI_GATEWAY_URL }}
         run: |
           required=(
             DOMESTIC_SSH_PRIVATE_KEY DOMESTIC_SSH_KNOWN_HOSTS
-            FOREIGN_SSH_PRIVATE_KEY FOREIGN_SSH_KNOWN_HOSTS
             DOMESTIC_SSH_HOST DOMESTIC_SSH_PORT DOMESTIC_SSH_USER
-            FOREIGN_SSH_HOST FOREIGN_SSH_PORT FOREIGN_SSH_USER
-            PRODUCTION_BASE_URL FOREIGN_AI_GATEWAY_URL
+            PRODUCTION_BASE_URL
           )
           for name in "${required[@]}"; do
             test -n "${!name}" || {
@@ -72,92 +64,44 @@ jobs:
             }
           done
           [[ "$DOMESTIC_SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
-          [[ "$FOREIGN_SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
           [[ "$DOMESTIC_SSH_PORT" =~ ^[0-9]+$ ]]
-          [[ "$FOREIGN_SSH_PORT" =~ ^[0-9]+$ ]]
           [[ "$DOMESTIC_SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
-          [[ "$FOREIGN_SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
           [[ "$PRODUCTION_BASE_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]
-          [[ "$FOREIGN_AI_GATEWAY_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]+)?$ ]]
 
-      - name: 配置预检 SSH
+      - name: 配置国内预检 SSH
         env:
           DOMESTIC_SSH_PRIVATE_KEY: ${{ secrets.DOMESTIC_SSH_PRIVATE_KEY }}
           DOMESTIC_SSH_KNOWN_HOSTS: ${{ secrets.DOMESTIC_SSH_KNOWN_HOSTS }}
-          FOREIGN_SSH_PRIVATE_KEY: ${{ secrets.FOREIGN_SSH_PRIVATE_KEY }}
-          FOREIGN_SSH_KNOWN_HOSTS: ${{ secrets.FOREIGN_SSH_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DOMESTIC_SSH_PRIVATE_KEY" > ~/.ssh/domestic_deploy
-          printf '%s\n' "$FOREIGN_SSH_PRIVATE_KEY" > ~/.ssh/foreign_deploy
-          printf '%s\n%s\n' "$DOMESTIC_SSH_KNOWN_HOSTS" "$FOREIGN_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/foreign_deploy ~/.ssh/known_hosts
+          printf '%s\n' "$DOMESTIC_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/domestic_deploy ~/.ssh/known_hosts
 
-      - name: 确认两台服务器的受限发布入口
+      - name: 确认国内服务的受限发布入口
         env:
           DOMESTIC_HOST: ${{ vars.DOMESTIC_SSH_HOST }}
           DOMESTIC_PORT: ${{ vars.DOMESTIC_SSH_PORT }}
           DOMESTIC_USER: ${{ vars.DOMESTIC_SSH_USER }}
-          FOREIGN_HOST: ${{ vars.FOREIGN_SSH_HOST }}
-          FOREIGN_PORT: ${{ vars.FOREIGN_SSH_PORT }}
-          FOREIGN_USER: ${{ vars.FOREIGN_SSH_USER }}
         run: |
           set +e
           ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/domestic_deploy \
             -p "$DOMESTIC_PORT" "$DOMESTIC_USER@$DOMESTIC_HOST" \
             "sudo -n /usr/local/sbin/xiangyang-release domestic invalid" >/dev/null 2>&1
           domestic_status=$?
-          ssh -o BatchMode=yes -o ConnectTimeout=10 -i ~/.ssh/foreign_deploy \
-            -p "$FOREIGN_PORT" "$FOREIGN_USER@$FOREIGN_HOST" \
-            "sudo -n /usr/local/sbin/xiangyang-release-ai-gateway invalid" >/dev/null 2>&1
-          foreign_status=$?
           set -e
           test "$domestic_status" -eq 2
-          test "$foreign_status" -eq 2
 
       - name: 确认当前生产健康入口
         env:
           PRODUCTION_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
-          FOREIGN_AI_GATEWAY_URL: ${{ vars.FOREIGN_AI_GATEWAY_URL }}
         run: |
           curl --fail --silent --show-error --retry 2 --retry-all-errors \
             "$PRODUCTION_BASE_URL/api/health" >/dev/null
-          curl --fail --silent --show-error --retry 2 --retry-all-errors \
-            "$FOREIGN_AI_GATEWAY_URL/health" >/dev/null
-
-  ai-gateway:
-    name: 发布国外 AI 网关
-    needs: [validate, preflight]
-    runs-on: ubuntu-latest
-    environment: production
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: 配置 SSH
-        env:
-          SSH_KEY: ${{ secrets.FOREIGN_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: ${{ secrets.FOREIGN_SSH_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/foreign_deploy
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/foreign_deploy ~/.ssh/known_hosts
-
-      - name: 按 Git SHA 发布网关
-        env:
-          HOST: ${{ vars.FOREIGN_SSH_HOST }}
-          PORT: ${{ vars.FOREIGN_SSH_PORT }}
-          USER: ${{ vars.FOREIGN_SSH_USER }}
-          DEPLOY_SHA: ${{ needs.validate.outputs.sha }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          ssh -i ~/.ssh/foreign_deploy -p "${PORT:-22}" "$USER@$HOST" \
-            "sudo /usr/local/sbin/xiangyang-release-ai-gateway '$DEPLOY_SHA'"
 
   domestic:
     name: 发布国内业务服务
-    needs: [validate, ai-gateway]
+    needs: [validate, preflight]
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 35
@@ -204,13 +148,11 @@ jobs:
       - name: 安装验收程序依赖
         run: (cd backend && npm ci)
 
-      - name: 执行真实学生教材 RAG 验收
+      - name: 执行真实学生教材 RAG 验收（经已配置的 AI 中转）
         env:
           XIANGYANG_ACCEPTANCE_BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
           RELEASE_ARTIFACT_DIR: ${{ github.workspace }}/.runtime/release-gate
         run: |
-          curl --fail --silent --show-error \
-            "${{ vars.FOREIGN_AI_GATEWAY_URL }}/health" >/dev/null
           cd backend
           npm run rag:quality -- \
             --execute \
