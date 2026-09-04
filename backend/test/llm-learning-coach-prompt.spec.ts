@@ -33,6 +33,8 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
   assert.match(systemPrompt, /课前小测固定为 3 题；未完成第 3 次作答前，不得进入引导学习、题型归纳或课后小测/)
   assert.match(systemPrompt, /每道课前或课后小测题都必须输出一个完整题目协议块，不得用普通聊天题代替题卡/)
   assert.match(systemPrompt, /学生说“不知道”“不会”或“不明白”时，只能提出一个更小的提示性问题/)
+  assert.match(systemPrompt, /学生回答正确时，不得替学生重述完整定义、规则、公式或结论/)
+  assert.match(systemPrompt, /确认语最多一句，只指出学生抓住的线索，再提出下一个单一问题/)
   assert.match(systemPrompt, /学生连续正确表达当前知识点的两个关键关系后，才可进入题型归纳/)
   assert.match(systemPrompt, /题型归纳结束后必须开始固定为 3 题的课后小测/)
   assert.match(systemPrompt, /没有专用持久化能力时，不得声称已写入独立错题本/)
