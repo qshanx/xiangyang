@@ -7,6 +7,7 @@ import {
   DOCUMENT_VERSION_ARTIFACT_COMPILER,
   DocumentVersionArtifactCandidate,
   DocumentVersionArtifactCompiler,
+  ParsedDocumentCandidate,
 } from './document-version-artifact-compiler'
 import {
   DocumentVersioningService,
@@ -39,6 +40,8 @@ export type VersionedCandidateCompileResult =
 type VersionedCandidateCompileInput = {
   documentId: number
   stagingObjectRef: string
+  /** Only the verified-textbook command path may supply this pure candidate. */
+  parsed?: ParsedDocumentCandidate
   receipt?: { commandRef: string; expectedStateVersion: number; reclaim?: boolean }
   onStage?: (stage: 'validating' | 'quality_review' | 'embedding' | 'retrieval_validation') => Promise<void>
 }
@@ -89,6 +92,15 @@ export class DocumentImportService {
     if (!this.versioning) throw new ConflictException('版本化 backfill capability 未装配')
     const staged = await this.versioning.stageBackfillSource(documentId)
     return this.compileVersionedCandidate({ documentId, stagingObjectRef: staged.storageObjectRef, onStage })
+  }
+
+  /**
+   * Receives a page-level candidate that was validated at the authenticated
+   * boundary. The versioned lifecycle still owns source inspection, artifact
+   * writes, quality review, embeddings, and promotion.
+   */
+  async compileVerifiedTextbookCandidate(input: VersionedCandidateCompileInput & { parsed: ParsedDocumentCandidate }): Promise<VersionedCandidateCompileResult> {
+    return this.compileVersionedCandidate(input)
   }
 
   private async execute(documentId: number, strategy: DocumentImportStrategy): Promise<DocumentImportResult> {
@@ -206,7 +218,12 @@ export class DocumentImportService {
       sizeBytes: staged.sizeBytes,
       sha256: staged.sha256,
     }
-    const compiled = await this.artifactCompiler.compile({ documentId: input.documentId, documentKind, source })
+    const compiled = await this.artifactCompiler.compile({
+      documentId: input.documentId,
+      documentKind,
+      source,
+      ...(input.parsed ? { parsed: input.parsed } : {}),
+    })
     if (!compiled.ok) return { status: 'candidate_failed', failureCode: compiled.failureCode }
     await input.onStage?.('validating')
 

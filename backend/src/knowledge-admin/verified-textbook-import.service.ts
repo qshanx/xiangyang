@@ -1,0 +1,60 @@
+import { BadRequestException, ConflictException, Injectable, Optional } from '@nestjs/common'
+import { readFile, unlink } from 'node:fs/promises'
+import { extname } from 'node:path'
+import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
+import { DocumentVersionWriteCutover } from './document-version-write-cutover.service'
+
+type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType?: string; sectionPath?: string[] }
+type VerifiedTextbookManifest = {
+  schemaVersion: 1
+  source: { sha256: string; pageCount: number; grade: 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
+  review: { status: 'approved' }
+  pages: VerifiedPage[]
+}
+
+/** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
+@Injectable()
+export class VerifiedTextbookImportService {
+  constructor(@Optional() private readonly cutover?: DocumentVersionWriteCutover) {}
+
+  async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }) {
+    if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
+    if (extname(input.source.originalname).toLowerCase() !== '.pdf') throw new BadRequestException('教材原文件必须为 PDF')
+    if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
+    let accepted = false
+    try {
+      const parsed = await this.readCandidate(input.manifest.path)
+      const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash })
+      accepted = true
+      if (receipt.duplicate && receipt.status === 'ready') return { ...receipt, reused: true }
+      return { ...(await this.cutover.compileVerifiedTextbook(receipt.commandRef, parsed.candidate)), reused: receipt.duplicate }
+    } finally {
+      await unlink(input.manifest.path).catch(() => undefined)
+      if (!accepted) await unlink(input.source.path).catch(() => undefined)
+    }
+  }
+
+  private async readCandidate(path: string): Promise<{ sourceHash: string; candidate: ParsedDocumentCandidate }> {
+    let value: unknown
+    try { value = JSON.parse(await readFile(path, 'utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
+    const manifest = this.normalizeManifest(value)
+    const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, parser: 'codex-verified-textbook/v1' } }))
+    return { sourceHash: manifest.source.sha256, candidate: { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: 'codex-verified-textbook/v1' } }
+  }
+
+  private normalizeManifest(value: unknown): VerifiedTextbookManifest {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('教材识别清单结构不合法')
+    const manifest = value as Partial<VerifiedTextbookManifest>; const source = manifest.source
+    if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== 'approved') throw new BadRequestException('教材识别清单必须为已审核的 schemaVersion=1')
+    if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
+    if (![7, 8].includes(source.grade as number) || !['math', 'english'].includes(source.subject || '') || !['upper', 'lower'].includes(source.volume || '')) throw new BadRequestException('教材识别清单的年级、学科或册别不在本次范围内')
+    if (!Array.isArray(manifest.pages) || manifest.pages.length !== source.pageCount) throw new BadRequestException('教材识别清单页数不连续')
+    const pages = manifest.pages.map((page, index) => {
+      if (!page || typeof page !== 'object' || page.pageNumber !== index + 1 || typeof page.text !== 'string') throw new BadRequestException('教材识别清单必须按物理页 1…N 连续提供文本')
+      if (page.text.length > 200_000 || (page.title !== undefined && typeof page.title !== 'string') || (page.pageType !== undefined && typeof page.pageType !== 'string') || (page.sectionPath !== undefined && (!Array.isArray(page.sectionPath) || page.sectionPath.some(item => typeof item !== 'string')))) throw new BadRequestException('教材识别清单页面字段不合法')
+      return { pageNumber: page.pageNumber, text: page.text, title: page.title, pageType: page.pageType, sectionPath: page.sectionPath }
+    })
+    if (!pages.some(page => page.text.trim())) throw new BadRequestException('教材识别清单没有可检索正文')
+    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: 'approved' }, pages }
+  }
+}

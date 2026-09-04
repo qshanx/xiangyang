@@ -25,6 +25,7 @@ import { RagRebuildOperatorService } from './rag-rebuild-operator.service'
 import { KnowledgeDocumentProcessingService } from './knowledge-document-processing.service'
 import { DocumentVersionQualityReviewService } from './document-version-quality-review.service'
 import { DocumentVersionPilotService } from './document-version-pilot.service'
+import { VerifiedTextbookImportService } from './verified-textbook-import.service'
 
 @Module({
   imports: [MulterModule.register({ dest: './uploads' }), DocumentParserModule, RagModule, OcrModule, BlockifyModule, OutlineModule, LearningCoreNestModule],
@@ -36,6 +37,7 @@ import { DocumentVersionPilotService } from './document-version-pilot.service'
     KnowledgeDocumentProcessingService,
     DocumentVersionQualityReviewService,
     DocumentVersionPilotService,
+    VerifiedTextbookImportService,
     DocumentVersionReaderService,
     DocumentVersioningService,
     DocumentVersionWriteCutover,

@@ -4,8 +4,9 @@ import { PrismaClient } from '@prisma/client'
 import { DOCUMENT_VERSION_SOURCE_STORAGE, DocumentVersionSourceStorage } from './document-versioning.ports'
 import { DocumentImportService } from './document-import.service'
 import { DocumentVersioningService } from './document-versioning.service'
+import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
 
-type EntryKind = 'upload' | 'confirm' | 'archive' | 'zip_member'
+type EntryKind = 'upload' | 'confirm' | 'archive' | 'zip_member' | 'verified_import'
 
 export type AcceptedWriteCommand = {
   commandRef: string
@@ -28,6 +29,8 @@ export type OnlineWriteInput = {
   archiveCommandRef?: string
   archiveMemberPosition?: number
   normalizedName?: string
+  /** Verified imports must match this hash before any root/reservation write. */
+  expectedSourceHash?: string
 }
 
 /** The sole online owner of source reservations, command receipts and workers. */
@@ -48,6 +51,10 @@ export class DocumentVersionWriteCutover {
     return this.accept({ ...input, entryKind: 'archive' })
   }
 
+  async acceptVerifiedTextbook(input: Omit<OnlineWriteInput, 'entryKind'> & { expectedSourceHash: string }): Promise<AcceptedWriteCommand> {
+    return this.accept({ ...input, entryKind: 'verified_import' })
+  }
+
   async accept(input: OnlineWriteInput): Promise<AcceptedWriteCommand> {
     this.assertInput(input)
     if (!this.sourceStorage.acceptStaging) throw new ConflictException('版本化 staging capability 未装配')
@@ -57,6 +64,9 @@ export class DocumentVersionWriteCutover {
     })
     let cleanupRequired = true
     try {
+      if (input.expectedSourceHash && staged.sha256 !== input.expectedSourceHash) {
+        throw new ConflictException('已审核清单与教材原文件哈希不一致')
+      }
       const result = await (this.prisma as any).$transaction(async (tx: any) => {
         const canonicalIdentity = await this.canonicalIdentity(input, staged.sha256, tx)
         const fingerprint = this.fingerprint({ ...input, canonicalIdentity }, staged.sha256, staged.sizeBytes)
@@ -130,6 +140,7 @@ export class DocumentVersionWriteCutover {
     if (!receipt) throw new ConflictException('online receipt 不存在')
     if (receipt.status === 'ready' || receipt.status === 'failed') return this.summary(receipt, true)
     if (receipt.entryKind === 'archive') throw new ConflictException('archive receipt 没有可编译的文档成员')
+    if (receipt.entryKind === 'verified_import') throw new ConflictException('已审核教材必须携带页级候选内容')
     if (!receipt.stagingObjectRef || !receipt.documentId) throw new ConflictException('online receipt staging 状态不可用')
     const reclaim = receipt.status === 'building'
     // The importer invokes the receipt-bound reclaim atomically with the
@@ -144,6 +155,27 @@ export class DocumentVersionWriteCutover {
     if (compiled.status !== 'ready') throw new ConflictException('版本化候选未完成')
     const completed = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
     if (!completed) throw new ConflictException('online receipt 在编译后丢失')
+    return this.summary(completed, false)
+  }
+
+  /** The candidate stays in-memory only for this synchronous authenticated
+   * command; the immutable source and every published artifact are persisted
+   * by the existing receipt-bound versioning flow. */
+  async compileVerifiedTextbook(commandRef: string, parsed: ParsedDocumentCandidate): Promise<AcceptedWriteCommand> {
+    if (!commandRef || !this.documentImport) throw new ConflictException('版本化在线编译 capability 未装配')
+    const receipt = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
+    if (!receipt || receipt.entryKind !== 'verified_import') throw new ConflictException('已审核教材 receipt 不存在')
+    if (receipt.status === 'ready' || receipt.status === 'failed') return this.summary(receipt, true)
+    if (!receipt.stagingObjectRef || !receipt.documentId) throw new ConflictException('已审核教材 staging 状态不可用')
+    const compiled = await this.documentImport.compileVerifiedTextbookCandidate({
+      documentId: receipt.documentId,
+      stagingObjectRef: receipt.stagingObjectRef,
+      parsed,
+      receipt: { commandRef, expectedStateVersion: receipt.stateVersion, reclaim: receipt.status === 'building' },
+    })
+    if (compiled.status !== 'ready') throw new ConflictException(`已审核教材候选未通过: ${compiled.failureCode}`)
+    const completed = await (this.prisma as any).documentVersionWriteReceipt.findUnique({ where: { commandRef }, include: { document: true } })
+    if (!completed) throw new ConflictException('已审核教材 receipt 在编译后丢失')
     return this.summary(completed, false)
   }
 
@@ -169,6 +201,8 @@ export class DocumentVersionWriteCutover {
   private assertInput(input: OnlineWriteInput) {
     if (!Number.isSafeInteger(input.knowledgeBaseId) || input.knowledgeBaseId < 1 || !Number.isSafeInteger(input.actorId) || input.actorId < 1 || !input.fileName || !input.fileType) throw new ConflictException('版本化创建命令输入不合法')
     if (input.entryKind === 'confirm' && !input.previewReceipt) throw new ConflictException('确认命令缺少 preview receipt')
+    if (input.expectedSourceHash !== undefined && !/^[a-f0-9]{64}$/.test(input.expectedSourceHash)) throw new ConflictException('教材哈希不合法')
+    if (input.entryKind === 'verified_import' && !input.expectedSourceHash) throw new ConflictException('已审核教材缺少原文件哈希')
     if (input.entryKind === 'zip_member' && (!input.archiveCommandRef || !Number.isSafeInteger(input.archiveMemberPosition) || input.archiveMemberPosition! < 0 || !input.normalizedName)) throw new ConflictException('ZIP member 命令缺少 archive identity')
   }
 
@@ -200,11 +234,13 @@ export class DocumentVersionWriteCutover {
   private normalizedName(value: string) { return value.normalize('NFC').trim().replace(/\\/g, '/').replace(/\/+/g, '/') }
 
   private fingerprint(input: OnlineWriteInput & { canonicalIdentity: string }, sha256: string, sizeBytes: number) {
-    return createHash('sha256').update(JSON.stringify({
+    const value: Record<string, unknown> = {
       actorId: input.actorId, archiveCommandRef: input.archiveCommandRef ?? null, archiveMemberPosition: input.archiveMemberPosition ?? null,
       canonicalIdentity: input.canonicalIdentity, entryKind: input.entryKind, fileName: this.normalizedName(input.fileName), fileType: input.fileType,
       knowledgeBaseId: input.knowledgeBaseId, normalizedName: input.normalizedName ? this.normalizedName(input.normalizedName) : null, previewReceipt: input.previewReceipt ?? null, sha256, sizeBytes,
-    })).digest('hex')
+    }
+    if (input.expectedSourceHash !== undefined) value.expectedSourceHash = input.expectedSourceHash
+    return createHash('sha256').update(JSON.stringify(value)).digest('hex')
   }
 
   private async cleanupAcceptedStaging(storageObjectRef: string) {

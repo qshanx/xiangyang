@@ -1,5 +1,5 @@
 import { Controller, Get, Post, Put, Delete, Param, Body, ParseIntPipe, Req, Res, Query, UseInterceptors, UploadedFile, UploadedFiles, BadRequestException, ConflictException, ForbiddenException, HttpException, Logger, Inject, Header, HttpCode, Optional } from '@nestjs/common'
-import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express'
+import { FileFieldsInterceptor, FileInterceptor, FilesInterceptor } from '@nestjs/platform-express'
 import { KnowledgeAdminService } from './knowledge-admin.service'
 import { Permission } from '../auth/decorators/permission.decorator'
 import { CreateKnowledgeBaseDto, UpdateKnowledgeBaseDto } from './dto/knowledge-admin.dto'
@@ -13,6 +13,7 @@ import { TUTOR_QUALITY_FEEDBACK, type TutorQualityFeedback } from '../learning-c
 import { requiredLearningCoreCommandHttpContext, learningCoreHttpContext, throwLearningCoreHttpException } from '../common/learning-core-http'
 import { KnowledgeDocumentProcessingService } from './knowledge-document-processing.service'
 import { DocumentVersionPilotService } from './document-version-pilot.service'
+import { VerifiedTextbookImportService } from './verified-textbook-import.service'
 
 const uploadDir = join(__dirname, '../../uploads')
 const zipTempDir = join(uploadDir, 'zip_temp')
@@ -22,6 +23,12 @@ if (!existsSync(zipTempDir)) mkdirSync(zipTempDir, { recursive: true })
 if (!existsSync(previewTempDir)) mkdirSync(previewTempDir, { recursive: true })
 
 const allowedFileTypes = ['.pdf', '.docx', '.doc', '.txt', '.md', '.xlsx', '.xls', '.csv', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
+
+function verifiedTextbookFileFilter(_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) {
+  const ext = extname(file.originalname).toLowerCase()
+  if ((file.fieldname === 'source' && ext === '.pdf') || (file.fieldname === 'manifest' && ext === '.json')) cb(null, true)
+  else cb(new BadRequestException('已审核教材导入仅接受 source PDF 与 manifest JSON'), false)
+}
 
 function fileFilter(_req: any, file: Express.Multer.File, cb: (error: Error | null, accept: boolean) => void) {
   const ext = extname(file.originalname).toLowerCase()
@@ -48,6 +55,7 @@ export class KnowledgeAdminController {
     @Inject(TUTOR_QUALITY_FEEDBACK) private readonly tutorQualityFeedback?: TutorQualityFeedback,
     @Optional() private readonly processing?: KnowledgeDocumentProcessingService,
     @Optional() private readonly versionedPilot?: DocumentVersionPilotService,
+    @Optional() private readonly verifiedTextbookImport?: VerifiedTextbookImportService,
   ) {}
 
   @Get() @Permission('knowledge_base:view')
@@ -189,6 +197,27 @@ export class KnowledgeAdminController {
   uploadDocuments(@Param('id', ParseIntPipe) id: number, @UploadedFiles() files: Express.Multer.File[], @Req() req: any) {
     if (!files || files.length === 0) throw new BadRequestException('请上传文件')
     return this.service.uploadDocuments(id, files, req.user.id)
+  }
+
+  @Post(':id/documents/verified-import') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileFieldsInterceptor([
+    { name: 'source', maxCount: 1 },
+    { name: 'manifest', maxCount: 1 },
+  ], {
+    storage: fileStorage('verified_textbook'),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
+  }))
+  importVerifiedTextbook(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: { source?: Express.Multer.File[]; manifest?: Express.Multer.File[] },
+    @Req() req: any,
+  ) {
+    const source = files?.source?.[0]
+    const manifest = files?.manifest?.[0]
+    if (!source || !manifest) throw new BadRequestException('请同时上传 source PDF 与 manifest JSON')
+    if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '已审核教材导入 capability 未装配' }, 503)
+    return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
   }
 
   /**
