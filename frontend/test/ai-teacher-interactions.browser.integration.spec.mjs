@@ -49,6 +49,27 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
 
     await openCoach(page)
 
+    const readableDialogue = await page.$eval('.message-row.assistant', row => {
+      const bubble = row.querySelector('.msg-bubble')
+      const text = row.querySelector('.msg-text')
+      const bubbleStyle = getComputedStyle(bubble)
+      const textStyle = getComputedStyle(text)
+      return {
+        fontSize: Number.parseFloat(textStyle.fontSize),
+        lineHeight: Number.parseFloat(textStyle.lineHeight),
+        paddingTop: Number.parseFloat(bubbleStyle.paddingTop),
+        headingFontSize: Number.parseFloat(getComputedStyle(text.querySelector('h2')).fontSize),
+        emphasisWeight: Number.parseFloat(getComputedStyle(text.querySelector('strong')).fontWeight),
+        paragraphSpacing: Number.parseFloat(getComputedStyle(text.querySelector('p')).marginBottom),
+      }
+    })
+    assert.ok(readableDialogue.fontSize >= 17, `assistant text is ${readableDialogue.fontSize}px`)
+    assert.ok(readableDialogue.lineHeight / readableDialogue.fontSize >= 1.7, `assistant leading is ${readableDialogue.lineHeight}px`)
+    assert.ok(readableDialogue.paddingTop >= 18, `assistant bubble padding is ${readableDialogue.paddingTop}px`)
+    assert.ok(readableDialogue.headingFontSize >= 20, `assistant heading is ${readableDialogue.headingFontSize}px`)
+    assert.ok(readableDialogue.emphasisWeight >= 700, `assistant emphasis uses weight ${readableDialogue.emphasisWeight}`)
+    assert.ok(readableDialogue.paragraphSpacing >= 14, `assistant paragraph gap is ${readableDialogue.paragraphSpacing}px`)
+
     const desktopComposer = await page.$eval('.composer-shell', shell => {
       const toolbar = shell.querySelector('.composer-toolbar')
       const rect = shell.getBoundingClientRect()
@@ -66,6 +87,25 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.deepEqual(desktopComposer.hasInput, true)
     assert.equal(desktopComposer.borderRadius >= 14, true)
     assert.equal(desktopComposer.width <= 920, true)
+    const composerGuidance = await page.$eval('.composer-shell', shell => {
+      const upload = shell.querySelector('.upload-btn')
+      const send = shell.querySelector('.send-btn')
+      const hint = shell.querySelector('.chat-input-hint')
+      return {
+        uploadCopy: upload?.textContent?.trim(),
+        uploadLabel: upload?.getAttribute('aria-label'),
+        uploadWidth: upload?.getBoundingClientRect().width,
+        shortcut: hint?.textContent?.trim(),
+        sendDisabled: send?.hasAttribute('disabled'),
+        sendOpacity: getComputedStyle(send).opacity,
+      }
+    })
+    assert.equal(composerGuidance.uploadCopy, '上传题目')
+    assert.equal(composerGuidance.uploadLabel, '上传题目或图片')
+    assert.ok(composerGuidance.uploadWidth >= 90)
+    assert.equal(composerGuidance.shortcut, '回车发送 · Shift+回车换行')
+    assert.equal(composerGuidance.sendDisabled, true)
+    assert.equal(composerGuidance.sendOpacity, '1')
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/ai-coach-composer-desktop.png` })
 
     await clickButton(page, '+ 新建对话')
@@ -218,7 +258,7 @@ async function mockApi(request, requests) {
   else if (path === '/api/student/knowledge-bases') data = [knowledgeBase]
   else if (path === '/api/student/chat-sessions' && method === 'GET') data = url.searchParams.get('subject') === '英语' ? [] : [session]
   else if (path === '/api/student/chat-sessions' && method === 'POST') data = { ...session, id: 32, title: '首次提问', totalMessages: 0 }
-  else if (path === '/api/student/chat-sessions/31/messages') data = [{ id: 81, role: 'assistant', content: '我们继续学习因式分解。' }]
+  else if (path === '/api/student/chat-sessions/31/messages') data = [{ id: 81, role: 'assistant', content: '## 先抓住今天的重点\n\n**因式分解**就是把一个多项式写成几个因式相乘的形式。\n\n- 先找每一项都有的部分\n- 再检查括号里的式子是否正确' }]
   else if (path === '/api/student/chat-sessions/32/messages/stream') {
     return request.respond({
       status: 200,

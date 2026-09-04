@@ -460,13 +460,12 @@
 
         <div class="composer-toolbar">
           <div v-if="selectedKBs.length > 0" class="selected-kb-bar">
-            <span class="kb-bar-label">已引用：</span>
-            <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '+ 添加知识库' }}</button>
+            <span class="kb-bar-label">教材 · {{ selectedKBs.length }} 本</span>
             <span class="kb-tag" v-for="kb in selectedKBs" :key="kb.id">
               <span class="kb-tag-name">{{ kb.name }}</span>
               <button type="button" class="kb-remove" :aria-label="`移除${kb.name}`" @click.stop="removeKb(kb.id)">✕</button>
             </span>
-            <span class="kb-count">{{ selectedKBs.length }} 个知识库</span>
+            <button class="kb-add-btn-first" @click="openKbSelector">{{ showKbSelector ? '收起' : '管理教材' }}</button>
           </div>
           <div v-else-if="currentSessionId" class="selected-kb-bar kb-bar-empty">
             <span class="kb-bar-label">未引用知识库</span>
@@ -544,15 +543,16 @@
 
         <div class="input-row">
           <!-- Phase26-A: 上传按钮 -->
-          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传文件'" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传文件'">
+          <button type="button" class="upload-btn" :aria-label="isUploading ? '文件上传中' : '上传题目或图片'" @click="triggerFileInput" :title="isUploading ? '上传中...' : '上传题目或图片'">
             <svg v-if="!isUploading" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <span v-else class="upload-spinner"></span>
+            <span class="upload-btn-label">{{ isUploading ? '上传中' : '上传题目' }}</span>
           </button>
           <!-- Phase26-A: 隐藏的文件输入 -->
           <input ref="fileInputRef" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple style="display:none" @change="handleFileSelect" />
           <div class="chat-input-field">
-            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入你想问的问题..." @input="resizeChatInput" @keydown="handleKeydown"></textarea>
-            <span class="chat-input-hint">Enter 发送 · Shift+Enter 换行</span>
+            <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入问题，或说说你卡在哪里…" @input="resizeChatInput" @keydown="handleKeydown"></textarea>
+            <span class="chat-input-hint">回车发送 · Shift+回车换行</span>
           </div>
           <button type="button" class="send-btn" :aria-label="isLoading ? '正在回复' : '发送'" @click="sendMessage()" :disabled="isLoading || isUploading || isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
@@ -3205,7 +3205,54 @@ onUnmounted(() => {
 .send-btn { color: var(--color-text-on-bright); }
 .model-name { color: var(--color-brand-ink); }
 .chat-input::placeholder { color: var(--color-text-placeholder); }
+
+/* 对话是孩子持续阅读的主界面：正文、重点和题目按明确层级展开。 */
+.messages-area { gap: 1.75rem; }
+.message-row { gap: .875rem; }
+.msg-bubble,
+.message-row.assistant .msg-bubble { padding: 1.125rem 1.25rem; }
+.msg-name { margin-bottom: .5rem; font-size: .75rem; }
+.msg-text { max-width: 68ch; overflow-x: auto; font-size: 1.0625rem; line-height: 1.8; font-kerning: normal; }
+.message-row.user .msg-text { font-size: 1rem; line-height: 1.7; }
+.msg-text :deep(h1),
+.msg-text :deep(h2),
+.msg-text :deep(h3) { color: var(--coach-text); font-weight: 750; text-wrap: balance; }
+.msg-text :deep(h1) { margin: 1.5rem 0 .75rem; font-size: 1.5rem; line-height: 1.28; }
+.msg-text :deep(h2) { margin: 1.25rem 0 .625rem; font-size: 1.25rem; line-height: 1.35; }
+.msg-text :deep(h3) { margin: 1rem 0 .5rem; font-size: 1.125rem; line-height: 1.45; }
+.msg-text :deep(p) { margin: 0 0 .875rem; line-height: 1.8; }
+.msg-text :deep(p:last-child) { margin-bottom: 0; }
+.msg-text :deep(ul),
+.msg-text :deep(ol) { margin: .875rem 0; padding-left: 1.5rem; }
+.msg-text :deep(li) { margin: .45rem 0; line-height: 1.72; }
+.msg-text :deep(strong) { color: var(--coach-text); font-weight: 750; letter-spacing: .01em; }
+.ai-coach-question-card { gap: .875rem; margin-top: 1.125rem; padding: 1.125rem; font-size: 1rem; line-height: 1.65; }
+.ai-coach-question-card > strong { font-size: 1.125rem; font-weight: 750; line-height: 1.6; }
+.ai-coach-options { gap: .625rem; }
+.ai-coach-options button,
+.ai-coach-fill input { min-height: 2.875rem; padding: .75rem .875rem; font-size: 1rem; line-height: 1.55; }
+.ai-coach-submit { min-height: 2.75rem; padding: .625rem 1rem; font-size: 1rem; }
+.chat-input { font-size: 1rem; line-height: 1.55; }
+.selected-kb-bar { gap: .5rem; }
+.kb-bar-label { color: var(--coach-muted); font-size: .8125rem; font-weight: 700; white-space: nowrap; }
+.kb-add-btn-first { min-height: 2rem; padding: .25rem .625rem; font-size: .8125rem; }
+.kb-tag { max-width: min(44vw, 28rem); min-height: 2rem; padding-left: .625rem; font-size: .8125rem; }
+.upload-btn { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; width: auto; min-width: 6rem; padding: 0 .75rem; font-size: .875rem; font-weight: 700; white-space: nowrap; }
+.upload-btn-label { line-height: 1; }
+.chat-input-hint { color: var(--color-text-secondary); font-size: .6875rem; }
+.send-btn:disabled { opacity: 1; background: #f4d3a3; color: #8a560f; cursor: not-allowed; }
 @media (max-width: 768px) {
+  .messages-area { gap: 1.25rem; padding-top: 1.375rem; }
+  .message-row { gap: .625rem; }
+  .msg-bubble,
+  .message-row.assistant .msg-bubble { padding: 1rem; }
+  .msg-text { font-size: 1rem; line-height: 1.78; }
+  .msg-text :deep(h1) { font-size: 1.375rem; }
+  .msg-text :deep(h2) { font-size: 1.1875rem; }
+  .msg-text :deep(h3) { font-size: 1.0625rem; }
+  .ai-coach-question-card { padding: 1rem; }
+  .kb-tag { max-width: min(50vw, 13rem); }
+  .upload-btn { min-width: 5.25rem; padding: 0 .625rem; }
   .coach-return { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-text-primary); text-decoration: none; font-size: 13px; white-space: nowrap; }
   .sidebar-header { grid-template-columns: minmax(0, 1fr) auto auto; padding: 5px 12px; gap: 8px; }
   .mobile-history-toggle, .conversation-sidebar .new-chat-btn { min-height: 44px; }
