@@ -1,7 +1,7 @@
 <template>
-  <StudentPageHeader class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }" title="错题本" description="找到没弄懂的地方，再独立做一遍。">
+  <StudentPageHeader class="wrongbook-page" :class="{ 'detail-open': mobileDetail && selected }" title="错题本">
     <section class="review-summary" aria-label="订正概览">
-      <div><p class="eyebrow">每次弄懂一道，向前一步</p><h2 v-if="loadState === 'ready'">还有 <strong>{{ totalPending }}</strong> 道题待订正</h2><h2 v-else>你的错题，集中回看</h2><p>练习中收录的错题会保留在这里，订正后仍可回顾。</p></div>
+      <h2 v-if="loadState === 'ready'">待订正 <strong>{{ totalPending }}</strong> 题</h2><h2 v-else>待订正 —</h2>
       <button type="button" class="primary" :disabled="loadState !== 'ready' || !totalPending || submitting" @click="beginPending">开始订正 <span aria-hidden="true">→</span></button>
     </section>
 
@@ -252,7 +252,10 @@ onUnmounted(() => { disposed = true; ++listRun; ++reviewRun; ++aiRun; unsubscrib
 </script>
 
 <style scoped>
-.wrongbook-page { max-width: 1280px; color: var(--color-text-primary); }
+.wrongbook-page.student-page { max-width: none; color: var(--color-text-primary); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 24px; align-items: center; container: wrongbook / inline-size; }
+.wrongbook-page :deep(.page-header) { margin-bottom: 0; }
+.wrongbook-page :deep(.ph-title) { font-size: 22px; }
+.book-toolbar, .book-workspace, .page-message { grid-column: 1 / -1; }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .55; }
@@ -262,24 +265,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .primary:hover:not(:disabled) { background: #cf7100; }
 .secondary { background: #fff; border-color: #dbe4d0; color: #526740; }
 .quiet { background: transparent; color: #68765d; }
-.review-summary { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 24px 28px; background: #fff; border: 1px solid #e3eadb; border-radius: 16px; margin-bottom: 24px; }
-.review-summary .eyebrow { font-size: 12px; color: #758368; letter-spacing: 1px; margin: 0 0 8px; }
-.review-summary h2 { margin: 0; font-size: 24px; font-weight: 600; }
-.review-summary h2 strong { color: #b96600; font-size: 32px; }
-.review-summary p { margin: 8px 0 0; font-size: 13px; color: #6c7963; }
-.review-summary .primary { white-space: nowrap; }
-.review-summary .primary span { margin-left: 20px; }
-.subjects { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-.subjects button { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 8px 14px; color: #657458; font-size: 14px; }
+.review-summary { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-width: 0; }
+.review-summary h2 { margin: 0; font-size: 14px; font-weight: 400; color: #657458; white-space: nowrap; }
+.review-summary h2 strong { color: #a65d08; font-size: 20px; font-weight: 600; }
+.review-summary .primary { white-space: nowrap; padding: 9px 14px; }
+.review-summary .primary span { margin-left: 12px; }
+.subjects { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.subjects button { border: 1px solid transparent; border-radius: 8px; background: transparent; padding: 6px 12px; color: #657458; font-size: 14px; }
 .subjects button.active { background: #e9f0dc; color: #38541e; border-color: #cbdcb5; font-weight: 600; }
-.toolbar-bottom { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.toolbar-bottom { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .statuses { display: flex; gap: 20px; margin-right: auto; }
 .statuses button { padding: 10px 1px; color: #758267; background: transparent; border: 0; border-bottom: 2px solid transparent; font-size: 14px; }
 .statuses button.active { border-color: #e98a0b; color: #805010; font-weight: 600; }
 .statuses span { margin-left: 5px; font-size: 12px; }
 .search input { width: 240px; box-sizing: border-box; padding: 9px 12px; border: 1px solid #dce4d2; background: #fff; border-radius: 9px; color: #394d2d; font-size: 13px; }
 .refresh { padding: 7px; font-size: 13px; }
-.book-workspace { display: grid; grid-template-columns: minmax(280px, .85fr) minmax(0, 1.6fr); gap: 20px; align-items: start; }
+.book-workspace { display: grid; grid-template-columns: clamp(240px, 24%, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .question-list { min-width: 0; background: #fff; border: 1px solid #e0e8d8; border-radius: 14px; overflow: hidden; }
 .list-heading { display: flex; justify-content: space-between; padding: 16px 18px; font-size: 12px; border-bottom: 1px solid #edf0e8; }
 .list-heading span { color: #87917c; }
@@ -343,12 +344,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .result-wrong, .error-message { color: #b05430; }
 .back-button { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@media (max-width: 1050px) { .book-workspace { grid-template-columns: minmax(240px, .85fr) minmax(0, 1.4fr); gap: 12px; } .detail-content { padding: 20px; } .search input { width: 210px; } }
-@media (max-width: 760px) {
-  .review-summary { padding: 18px; gap: 12px; align-items: flex-start; flex-direction: column; margin-bottom: 18px; }
-  .review-summary h2 { font-size: 21px; }
-  .review-summary h2 strong { font-size: 28px; }
-  .review-summary .primary { padding: 9px 15px; }
+@container wrongbook (max-width: 840px) {
+  .review-summary { gap: 10px; }
+  .review-summary h2 { font-size: 12px; }
+  .review-summary h2 strong { font-size: 18px; }
+  .review-summary .primary { padding: 8px 10px; font-size: 13px; }
+  .review-summary .primary span { margin-left: 6px; }
+  .detail-open :deep(.page-header) { display: none; }
   .subjects { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .subjects button { white-space: nowrap; padding: 7px 10px; }
   .toolbar-bottom { gap: 10px; }
