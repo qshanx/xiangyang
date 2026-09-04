@@ -1,9 +1,13 @@
 import * as assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AI_LEARNING_COACH_SYSTEM_PROMPT } from '../src/rag/ai-learning-coach.prompt'
 import { LlmService } from '../src/rag/llm.service'
 import { InMemoryChatCompletionAdapter } from '../src/learning-core/adapters/in-memory/in-memory-chat-completion.adapter'
 
 test('AI 学习教练通过独立系统提示词驱动选择题和填空题', async () => {
+  assert.match(AI_LEARNING_COACH_SYSTEM_PROMPT, /以下“苏格拉底单轮规则”和“四步闭环状态规则”优先于“讲解顺序”/)
+  assert.match(AI_LEARNING_COACH_SYSTEM_PROMPT, /课前小测固定为 3 题/)
+
   const adapter = new InMemoryChatCompletionAdapter({ 'student-coach': '我们先从教材内容开始做一道练习题。' })
   const service = new LlmService({} as any, {} as any, adapter)
   await service.answerWithGatewayModel(
@@ -14,12 +18,14 @@ test('AI 学习教练通过独立系统提示词驱动选择题和填空题', as
     { subject: '数学', grade: '七年级', promptProfile: 'ai_learning_coach' },
   )
   const systemPrompt = adapter.requests[0].messages[0].content
-  assert.match(systemPrompt, /初中数学AI 学习教练/)
+  assert.match(systemPrompt, /你是我的"AI 学习教练"，基于我指定的教材/)
+  assert.match(systemPrompt, /所有题目参考我上传的习题/)
+  assert.match(systemPrompt, /题目紧扣山东初中学生七年级考点/)
+  assert.doesNotMatch(systemPrompt, /山东高考/)
   assert.match(systemPrompt, /每节课遵循"课前小测 → 引导学习 → 题型归纳 → 课后小测"的四步流程/)
   assert.match(systemPrompt, /每节前自动问："是否要进行昨日内容小测\?"/)
-  assert.match(systemPrompt, /练习与错题管理闭环/)
   assert.match(systemPrompt, /行动复盘/)
-  assert.match(systemPrompt, /上传题目/)
+  assert.match(systemPrompt, /上传习题/)
   assert.doesNotMatch(systemPrompt, /默认按“课前小测/)
   assert.match(systemPrompt, /single_choice/)
   assert.match(systemPrompt, /fill_blank/)
@@ -82,7 +88,8 @@ test('学生端直连流式模型实际收到完整 AI 学习教练提示词', a
   }
 
   assert.match(requestParams.system, /每节前自动问："是否要进行昨日内容小测\?"/)
-  assert.match(requestParams.system, /练习与错题管理闭环/)
+  assert.match(requestParams.system, /基于我指定的教材/)
+  assert.match(requestParams.system, /所有题目参考我上传的习题/)
   assert.match(requestParams.system, /行动复盘/)
   assert.match(requestParams.system, /每次回复最多只出一道可作答题目/)
   assert.match(requestParams.system, /课前小测固定为 3 题/)

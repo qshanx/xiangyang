@@ -11,7 +11,7 @@ import {
   ChatCompletionError,
   type ChatCompletionPort,
 } from '../learning-core/ports/chat-completion.port'
-import { AI_LEARNING_COACH_EXECUTION_GUARD, AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
+import { AI_LEARNING_COACH_SYSTEM_PROMPT } from './ai-learning-coach.prompt'
 
 export interface AnswerResult {
   content: string
@@ -808,8 +808,6 @@ export class LlmService {
         studentName ? `当前学生：${studentName}` : '',
       ].filter(Boolean).join('\n')
       return `${AI_LEARNING_COACH_SYSTEM_PROMPT}
-
-${AI_LEARNING_COACH_EXECUTION_GUARD}
 
 【当前教学信息】
 ${teachingInfo}
