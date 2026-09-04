@@ -143,6 +143,28 @@ test('AI coach protects all five high-risk interaction paths', { skip: skipReaso
     assert.equal(mobileComposer.right <= mobileComposer.viewportWidth, true)
     assert.equal(mobileComposer.bodyWidth <= mobileComposer.viewportWidth, true)
     if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/ai-coach-composer-mobile.png` })
+
+    await page.click('.mobile-history-toggle')
+    await page.waitForFunction(() => document.querySelector('.chat-main').inert)
+    for (let index = 0; index < 12; index++) {
+      await page.keyboard.press('Tab')
+      assert.ok(await page.evaluate(() => !!document.activeElement.closest('.conversation-sidebar')))
+    }
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('.chat-main').inert)
+    assert.equal(await page.evaluate(() => document.activeElement.classList.contains('mobile-history-toggle')), true)
+    assert.equal(await page.$eval('.coach-return', e => e.getAttribute('href')), '/student/learn')
+
+    await page.click('.new-chat-btn')
+    await page.waitForSelector('.coach-material-search')
+    await page.type('.coach-material-search', '不存在的教材')
+    await page.waitForFunction(() => document.body.innerText.includes('没有匹配教材'))
+    assert.equal(await page.$$eval('.coach-scope-card', es => es.length), 0)
+    await page.$eval('.coach-material-search', e => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) })
+    await page.waitForSelector('.coach-scope-card')
+    const inputRect = await page.$eval('.chat-input', e => e.getBoundingClientRect().toJSON())
+    assert.ok(inputRect.bottom <= 844 && inputRect.top > 0)
+    if (process.env.CAPTURE_SCREENSHOTS) await page.screenshot({ path: `${process.env.CAPTURE_SCREENSHOTS}/ai-coach-material-search-mobile.png` })
   } finally {
     if (browser.connected) await browser.close()
   }

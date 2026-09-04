@@ -1,10 +1,17 @@
 <template>
   <div class="app-main-layout" :class="{ 'focus-mode': focusMode }">
     <aside
+      ref="sidebar"
+      :id="sidebarId"
       class="sidebar"
       :class="{ collapsed: isCollapsed }"
       :aria-hidden="isMobile && isCollapsed"
       :inert="isMobile && isCollapsed"
+      :role="mobileMenuOpen ? 'dialog' : undefined"
+      :aria-modal="mobileMenuOpen || undefined"
+      aria-label="主导航"
+      tabindex="-1"
+      @keydown="handleSidebarKeydown"
     >
       <div class="sidebar-header">
         <img class="sidebar-logo" :src="logoMark" alt="向阳学力" />
@@ -12,10 +19,11 @@
           <span class="sidebar-title">向阳学力</span>
           <span class="sidebar-subtitle">{{ brandSubtitle }}</span>
         </div>
+        <button v-if="mobileMenuOpen" ref="closeButton" class="sidebar-close" type="button" aria-label="关闭导航" @click="isCollapsed = true">✕</button>
       </div>
 
-      <div class="sidebar-menu">
-        <slot name="sidebar" />
+      <div class="sidebar-menu" @click="handleNavigationClick">
+        <slot name="sidebar" :compact="!isMobile && (isCollapsed || focusMode)" />
       </div>
 
       <div class="sidebar-footer" v-show="!isCollapsed">
@@ -23,19 +31,21 @@
       </div>
     </aside>
 
-    <button
+    <div
       v-if="isMobile && !isCollapsed"
       class="sidebar-overlay"
-      type="button"
-      aria-label="关闭导航"
+      aria-hidden="true"
       @click="isCollapsed = true"
-    ></button>
+    ></div>
 
-    <div class="main-area">
+    <div class="main-area" :inert="mobileMenuOpen">
       <header class="topbar">
         <button
+          ref="menuButton"
           class="collapse-btn"
           type="button"
+          :aria-controls="sidebarId"
+          :aria-expanded="!isCollapsed"
           :aria-label="isCollapsed ? '打开导航' : '收起导航'"
           @click="isCollapsed = !isCollapsed"
         >
@@ -78,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { teacherWorkspaceV2Enabled } from '@/config/teacher-workspace'
@@ -123,6 +133,46 @@ const pageCrumb = computed(() => {
 const viewportQuery = window.matchMedia('(max-width: 768px)')
 const isMobile = ref(viewportQuery.matches)
 const isCollapsed = ref(viewportQuery.matches)
+const sidebarId = useId()
+const sidebar = ref<HTMLElement | null>(null)
+const menuButton = ref<HTMLButtonElement | null>(null)
+const closeButton = ref<HTMLButtonElement | null>(null)
+const mobileMenuOpen = computed(() => isMobile.value && !isCollapsed.value)
+
+watch(mobileMenuOpen, async (open) => {
+  await nextTick()
+  if (open !== mobileMenuOpen.value) return
+  if (open) closeButton.value?.focus()
+  else if (menuButton.value?.getClientRects().length) menuButton.value.focus()
+}, { flush: 'post' })
+
+function handleSidebarKeydown(event: KeyboardEvent) {
+  if (!mobileMenuOpen.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    isCollapsed.value = true
+    return
+  }
+  if (event.key !== 'Tab') return
+  const items = Array.from(sidebar.value?.querySelectorAll<HTMLElement>(
+    'a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex="0"]',
+  ) ?? []).filter(item => item.tabIndex >= 0 && item.getClientRects().length > 0)
+  const first = items[0]
+  const last = items[items.length - 1]
+  if (!first || !last) { event.preventDefault(); return }
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === sidebar.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function handleNavigationClick(event: MouseEvent) {
+  if (!isMobile.value || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  if ((event.target as HTMLElement).closest('a[href], button')) isCollapsed.value = true
+}
 
 function handleViewportChange(event: MediaQueryListEvent) {
   isMobile.value = event.matches
@@ -176,6 +226,7 @@ async function handleRoleSwitch(event: Event) {
 .app-main-layout {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   background: var(--color-bg);
 }
 
@@ -196,6 +247,8 @@ async function handleRoleSwitch(event: Event) {
 }
 
 .sidebar-overlay { display: none; }
+
+.sidebar-close { margin-left: auto; flex-shrink: 0; width: 44px; height: 44px; border: 1px solid var(--color-control-border); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-text-primary); cursor: pointer; }
 
 .sidebar-header {
   min-height: 78px;
@@ -416,6 +469,7 @@ async function handleRoleSwitch(event: Event) {
 }
 
 .collapse-btn:focus-visible,
+.sidebar-close:focus-visible,
 .role-switcher select:focus-visible,
 .logout-btn:focus-visible {
   outline: 3px solid var(--color-focus-ring, var(--color-primary-dark));

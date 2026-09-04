@@ -15,7 +15,7 @@ test('student AI entry mode has one safe build-time parser', () => {
   const layout = source('../src/layout/StudentLayout.vue')
   assert.match(layout, /isStudentAiV1EntryMode/)
   assert.match(layout, /AI 学习教练/)
-  assert.match(layout, /v-if="!isStudentAiV1EntryMode"/)
+  assert.match(layout, /!isStudentAiV1EntryMode \? \[\{ path: '\/student\/ai-teacher-v2'/)
 })
 
 test('all released learning-coach sources use V1 stable hints and V2 remains a deep-link compatibility page', () => {

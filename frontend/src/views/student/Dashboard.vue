@@ -20,42 +20,18 @@
           <button type="button" class="hero-btn-primary" :disabled="heroPrimaryDisabled" @click="startHeroAction">{{ heroPrimaryLabel }}</button>
           <router-link to="/student/learn" class="hero-btn-ghost">去自主学习</router-link>
         </div>
+        <p v-if="!hasLearningIndex" class="score-empty" role="status">学习指数待生成 · 完成练习后查看</p>
       </div>
-      <div class="score-card">
+      <div v-if="hasLearningIndex" class="score-card">
         <div class="score-ring" :style="{ background: `conic-gradient(var(--color-secondary) 0 ${ringPct}%, var(--color-bg-secondary) ${ringPct}% 100%)` }">
           <i>{{ data.summary.learningIndex }}</i>
         </div>
         <div class="score-info">
           <span class="score-label">学习指数</span>
           <h4>{{ data.summary.learningIndexText }}</h4>
-          <p v-if="data.summary.totalPracticeQuestions > 0">累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题<br>正确率 {{ data.summary.accuracy }}%</p>
-          <p v-else>完成学习后将生成<br>你的专属学习指数</p>
+          <p>累计练习 <b>{{ data.summary.totalPracticeQuestions }}</b> 题<br>正确率 {{ data.summary.accuracy }}%</p>
         </div>
       </div>
-    </div>
-
-    <!-- ═══ 四个统计卡片：标签 + 大数字 + 渐变进度条 ═══ -->
-    <div class="stats-row">
-      <router-link to="/student/study-records" class="stat-card">
-        <div class="stat-k">本周学习</div>
-        <div class="stat-v">{{ weekStudyHours }}<small>h</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.week + '%', background: 'linear-gradient(90deg,#FFB400,#FF7A00)' }"></i></div>
-      </router-link>
-      <router-link to="/student/study-records?tab=practice" class="stat-card">
-        <div class="stat-k">累计练习</div>
-        <div class="stat-v">{{ data.summary.totalPracticeQuestions }}<small>题</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.practice + '%', background: 'linear-gradient(90deg,#1E9BE0,#1778C7)' }"></i></div>
-      </router-link>
-      <router-link to="/student/study-analysis" class="stat-card">
-        <div class="stat-k">正确率</div>
-        <div class="stat-v">{{ data.summary.accuracy }}<small>%</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.accuracy + '%', background: 'linear-gradient(90deg,#8CC63F,#5E9A0E)' }"></i></div>
-      </router-link>
-      <router-link to="/student/study-records?tab=calendar" class="stat-card">
-        <div class="stat-k">连续学习</div>
-        <div class="stat-v">{{ data.summary.streakDays }}<small>天</small></div>
-        <div class="stat-bar"><i :style="{ width: barPcts.streak + '%', background: 'linear-gradient(90deg,#8CC63F,#7CB518)' }"></i></div>
-      </router-link>
     </div>
 
     <!-- ═══ 今日学习（LearningPlan 唯一入口：一个主行动 + 次行动列表） ═══ -->
@@ -92,7 +68,7 @@
           </div>
         </div>
         <button type="button" class="plan-btn plan-btn-primary" :disabled="startingItemRef !== null" @click="startPlanItem(todayPlan.mainItem)">
-          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.taskRef ? '进入学习' : '承诺计划') }}
+          {{ startingItemRef === todayPlan.mainItem.itemRef ? '提交中…' : (todayPlan.mainItem.taskRef ? '进入学习' : '确认计划并开始') }}
         </button>
       </div>
       <div v-if="todayPlan.optionalItems.length > 0" class="plan-cards">
@@ -156,6 +132,30 @@
         <button class="plan-btn plan-btn-primary" type="button" @click="router.push('/student/ai-teacher')">去阐述 →</button>
       </article>
     </template>
+
+    <!-- ═══ 四个统计卡片：标签 + 大数字 + 渐变进度条 ═══ -->
+    <div class="stats-row">
+      <router-link to="/student/study-records" class="stat-card">
+        <div class="stat-k">本周学习</div>
+        <div class="stat-v">{{ weekStudyHours }}<small>h</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.week + '%', background: 'linear-gradient(90deg,#FFB400,#FF7A00)' }"></i></div>
+      </router-link>
+      <router-link to="/student/study-records?tab=practice" class="stat-card">
+        <div class="stat-k">累计练习</div>
+        <div class="stat-v">{{ data.summary.totalPracticeQuestions }}<small>题</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.practice + '%', background: 'linear-gradient(90deg,#1E9BE0,#1778C7)' }"></i></div>
+      </router-link>
+      <router-link to="/student/study-analysis" class="stat-card">
+        <div class="stat-k">正确率</div>
+        <div class="stat-v">{{ data.summary.accuracy }}<small>%</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.accuracy + '%', background: 'linear-gradient(90deg,#8CC63F,#5E9A0E)' }"></i></div>
+      </router-link>
+      <router-link to="/student/study-records?tab=calendar" class="stat-card">
+        <div class="stat-k">连续学习</div>
+        <div class="stat-v">{{ data.summary.streakDays }}<small>天</small></div>
+        <div class="stat-bar"><i :style="{ width: barPcts.streak + '%', background: 'linear-gradient(90deg,#8CC63F,#7CB518)' }"></i></div>
+      </router-link>
+    </div>
 
     <StudentFamilyAgreements />
 
@@ -264,8 +264,9 @@ const heroPrimaryDisabled = computed(() => todayPlanState.value.status === 'load
 const heroPrimaryLabel = computed(() => {
   if (todayPlanState.value.status === 'loading') return '正在加载今日学习…'
   if (todayPlanState.value.status === 'failed') return '重试加载今日学习'
-  if (!todayPlan.value?.mainItem) return '浏览课程'
-  return startingItemRef.value ? '进入学习中…' : '▶ 继续今日闭环'
+  if (!todayPlan.value?.mainItem) return '去自主学习'
+  if (startingItemRef.value) return '进入学习中…'
+  return todayPlan.value.mainItem.action.kind === 'commit_plan_item' ? '确认计划并开始' : '继续今日学习'
 })
 
 /** 费曼阐述入口只读统一 LearningInsight，不写任务状态。 */
@@ -391,6 +392,13 @@ const todayText = computed(() => {
   return `${now.getMonth() + 1}月${now.getDate()}日 · 星期${week} · ${period}`
 })
 
+// 只消费服务端练习事实，不把无记录时的兼容默认分数呈现为评价。
+const hasLearningIndex = computed(() => {
+  const summary = data.value?.summary
+  return Number.isFinite(summary?.totalPracticeQuestions) && summary.totalPracticeQuestions > 0
+    && Number.isFinite(summary?.learningIndex)
+})
+
 /** 学习指数圆环百分比（0-100） */
 const ringPct = computed(() => Math.min(Math.max(data.value?.summary?.learningIndex ?? 0, 0), 100))
 
@@ -424,7 +432,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .greeting em { font-style: normal; color: var(--color-secondary-dark); }
 .greeting-sub { font-size: 14px; color: var(--color-text-regular); line-height: 1.9; max-width: 460px; margin: 0; }
 .hero-cta { display: flex; gap: 12px; margin-top: 24px; }
-.hero-btn-primary { display: inline-flex; align-items: center; padding: 11px 22px; border: 0; border-radius: 12px; background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); color: #fff; font: inherit; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 8px 20px rgba(255,138,0,.3); cursor: pointer; transition: all var(--transition-normal); }
+.hero-btn-primary { display: inline-flex; align-items: center; padding: 11px 22px; border: 0; border-radius: 12px; background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark)); color: var(--color-text-on-bright); font: inherit; font-size: 14px; font-weight: 700; text-decoration: none; box-shadow: 0 8px 20px rgba(255,138,0,.3); cursor: pointer; transition: all var(--transition-normal); }
 .hero-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(255,138,0,.4); }
 .hero-btn-primary:disabled { cursor: wait; opacity: .68; transform: none; box-shadow: none; }
 .hero-btn-ghost { display: inline-flex; align-items: center; padding: 11px 22px; border-radius: 12px; border: 1.5px solid var(--color-border); color: var(--color-text-primary); font-size: 14px; font-weight: 700; text-decoration: none; background: #fff; transition: all var(--transition-normal); }
@@ -440,6 +448,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .score-info p b { color: var(--color-secondary-dark); }
 
 /* ═══ 统计卡：标签 + 大数字 + 渐变进度条（对齐原型 .stat） ═══ */
+.score-empty { margin: 16px 0 0; color: var(--color-text-secondary); font-size: 13px; }
 .stats-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 8px; }
 .stat-card { display: block; min-width: 0; background: var(--color-bg-card); border: 1px solid var(--color-border); border-radius: 16px; padding: 20px 22px; color: inherit; text-decoration: none; cursor: pointer; transition: all var(--transition-normal); }
 .stat-card:hover { box-shadow: 0 14px 34px rgba(124,181,24,.14); transform: translateY(-2px); }
@@ -479,7 +488,7 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .plan-meta { font-size: 12px; color: var(--color-text-placeholder); margin-top: 2px; }
 .plan-btn { padding: 8px 16px; border: none; border-radius: 12px; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; transition: all var(--transition-fast); flex-shrink: 0; }
 .plan-btn:hover { opacity: 0.9; }
-.plan-btn-primary { background: var(--gradient-sun); box-shadow: var(--shadow-primary); }
+.plan-btn-primary { color: var(--color-text-on-bright); background: var(--gradient-sun); box-shadow: var(--shadow-primary); }
 .plan-choice-btn { border: 1px solid var(--color-border); background: #fff; color: var(--color-text-regular); border-radius: 10px; padding: 7px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
 .coach-action-card { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-top: 16px; padding: 18px 20px; border: 1px solid rgba(255,149,0,.35); border-radius: 16px; background: #fffaf0; }.coach-action-copy { min-width: 0; }.coach-action-copy h4 { margin: 6px 0 4px; color: var(--color-brand-ink); font-size: 15px; }.coach-action-copy p { margin: 0; color: var(--color-text-regular); font-size: 13px; line-height: 1.6; }.coach-action-copy .coach-action-date { margin-top: 4px; color: var(--color-text-placeholder); font-size: 12px; }.coach-action-copy .coach-action-reminder { margin-top: 6px; color: var(--color-danger); font-weight: 700; }
 .teachback-card { display: flex; align-items: center; gap: var(--space-md); background: var(--color-bg-card); border: 1px solid rgba(255,149,0,.35); border-radius: 16px; padding: 18px 20px; }
@@ -524,6 +533,25 @@ onMounted(() => { loadDashboard(); refreshTodayPlan() })
 .error-state p { color: var(--color-danger); margin-bottom: 16px; }
 
 @container (max-width: 980px) { .hero { flex-direction: column; align-items: flex-start; padding: var(--space-lg); } .hero-cta { flex-wrap: wrap; } .score-card { width: 100%; box-sizing: border-box; } .stats-row { grid-template-columns: repeat(2, minmax(0,1fr)); } .quick-grid { grid-template-columns: repeat(3, minmax(0,1fr)); } .plan-cards, .bottom-row { grid-template-columns: 1fr; } .plan-main-card, .coach-action-card { align-items: flex-start; flex-direction: column; gap: var(--space-sm); } .coach-action-card .plan-btn { width: 100%; } }
-@container (max-width: 560px) { .greeting { font-size: 26px; } .stats-row { grid-template-columns: 1fr; } .quick-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } .plan-main-card, .plan-card { padding: 18px; } .plan-card { align-items: flex-start; flex-wrap: wrap; } .plan-card .plan-btn { margin-left: 64px; } .plan-choice-btn { margin-left: 64px; } }
+@container (max-width: 560px) { .greeting { font-size: 26px; } .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .quick-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } .plan-main-card, .plan-card { padding: 18px; } .plan-card { align-items: flex-start; flex-wrap: wrap; } .plan-card .plan-btn { margin-left: 64px; } .plan-choice-btn { margin-left: 64px; } }
+
+@container (max-width: 560px) {
+  .hero { padding: 20px; gap: 16px; border-radius: 16px; }
+  .hero-cta { margin-top: 16px; gap: 8px; }
+  .hero-btn-primary, .hero-btn-ghost { padding: 11px 14px; }
+  .score-card { padding: 12px; gap: 12px; border-radius: 12px; box-shadow: none; }
+  .score-ring { width: 56px; height: 56px; }
+  .score-ring i { width: 42px; height: 42px; font-size: 18px; }
+  .stat-card { padding: 14px; }
+  .stat-v { font-size: 26px; }
+  .section-header { flex-wrap: wrap; gap: 4px 12px; }
+  .plan-main-card .plan-body { width: 100%; }
+  .plan-main-card .plan-title { white-space: normal; overflow-wrap: anywhere; }
+  .plan-main-card .plan-btn { width: 100%; min-height: 44px; }
+}
+.hero-btn-primary:focus-visible, .hero-btn-ghost:focus-visible, .plan-btn:focus-visible {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
 
 </style>

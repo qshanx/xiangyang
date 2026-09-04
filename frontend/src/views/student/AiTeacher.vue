@@ -1,10 +1,12 @@
 <template>
 <div class="ai-teacher-page" :inert="Boolean(roundState.confirmation)" :aria-hidden="roundState.confirmation ? 'true' : undefined">
   <div class="ai-teacher-layout">
-    <button v-if="mobileHistoryOpen" class="mobile-history-backdrop" type="button" aria-label="关闭会话列表" @click="mobileHistoryOpen = false"></button>
-    <div class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }">
+    <div v-if="mobileHistoryOpen" class="mobile-history-backdrop" aria-hidden="true" @click="mobileHistoryOpen = false"></div>
+    <div ref="historyPanel" class="conversation-sidebar" :class="{ 'mobile-open': mobileHistoryOpen }" :role="mobileHistoryOpen ? 'dialog' : undefined" :aria-modal="mobileHistoryOpen || undefined" aria-label="学习会话" @keydown="handleHistoryKeydown">
       <div class="sidebar-header">
+        <router-link to="/student/learn" class="coach-return">← 自主学习</router-link>
         <button
+          ref="historyToggle"
           class="mobile-history-toggle"
           type="button"
           :aria-expanded="mobileHistoryOpen"
@@ -19,29 +21,29 @@
       </div>
       <div id="mobile-conversation-drawer" class="conversation-list">
         <div v-for="session in sessions" :key="session.id" class="conversation-item" :class="{ active: currentSessionId === session.id }">
-          <div class="conv-main" @click="switchSession(session.id)">
-            <div class="conv-icon">💬</div>
-            <div class="conv-info">
-              <div v-if="editingId === session.id" class="rename-input-wrap">
-                <input v-model="renameTitle" class="rename-input" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keyup.esc="cancelRename" @click.stop autofocus />
-              </div>
-              <div v-else class="conv-title">{{ session.title || '新对话' }}</div>
-              <div class="conv-time">{{ formatTime(session.updatedAt) }}</div>
-            </div>
+          <div class="conv-main">
+            <input v-if="editingId === session.id" v-model="renameTitle" class="rename-input" aria-label="会话名称" @blur="confirmRename(session.id)" @keyup.enter="confirmRename(session.id)" @keydown.esc.stop.prevent="cancelRename" @click.stop autofocus />
+            <button v-else type="button" class="conv-select" :aria-pressed="currentSessionId === session.id" :aria-label="session.title || '新对话'" :disabled="isLoading" @click="switchSession(session.id)">
+            <span class="conv-icon" aria-hidden="true">💬</span>
+            <span class="conv-info">
+              <span class="conv-title">{{ session.title || '新对话' }}</span>
+              <span class="conv-time">{{ formatTime(session.updatedAt) }}</span>
+            </span>
+            </button>
           </div>
           <div class="conv-actions">
             <button class="conv-btn" @click.stop="startRename(session)" title="重命名">✏️</button>
             <button class="conv-btn del" @click.stop="deleteSession(session.id)" title="删除">🗑️</button>
           </div>
         </div>
-        <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选择一个学科，新建对话</div>
+        <div v-if="sessions.length === 0" class="no-conv">还没有对话记录<br>选教材或直接提问，开始第一次学习</div>
       </div>
       <div class="sidebar-footer">
         <button class="clear-all-btn" @click="clearAllSessions" :disabled="sessions.length === 0">🗑️ 清空所有对话</button>
       </div>
     </div>
 
-    <div class="chat-main">
+    <div class="chat-main" :inert="mobileHistoryOpen">
       <div class="chat-header">
         <div class="chat-header-left">
           <span class="chat-header-icon">🤖</span>
@@ -65,7 +67,7 @@
       <section v-if="!currentSessionId" class="coach-scope-panel" aria-label="选择学习教材">
         <div class="coach-scope-copy">
           <strong>选择教材</strong>
-          <span>从这里进入时直接带上整本教材；从知识点入口进入时，直接开始对应知识点的对话</span>
+          <span>选一本教材开始学习，也可以直接在下方提问。</span>
         </div>
         <template v-if="routedCoachEntryState === 'resolving'">
           <div class="coach-scope-empty" aria-live="polite" aria-busy="true">
@@ -78,16 +80,22 @@
             <button type="button" :disabled="isCreatingSession || isLoading" @click="retryRoutedKnowledgePointConversation">重试</button>
           </div>
         </template>
+        <div v-else-if="kbLoadState === 'loading'" class="coach-scope-empty" role="status">教材加载中…</div>
+        <div v-else-if="kbLoadState === 'failed'" class="coach-scope-empty" role="status">
+          <span>教材暂时没有加载出来。</span><button type="button" @click="refreshCoachKnowledgeBases">重新加载</button>
+        </div>
         <template v-else-if="availableKBs.length">
+          <input v-model="kbSearchQuery" type="search" class="coach-material-search" aria-label="搜索教材名称或年级" placeholder="搜索教材名称或年级" maxlength="50" />
           <div class="coach-scope-step">
             <span class="coach-scope-step-label">教材</span>
             <div class="coach-scope-cards">
-              <button v-for="kb in availableKBs" :key="kb.id" type="button" class="coach-scope-card" :disabled="isCreatingSession || isLoading" @click="enterTextbookConversation(kb)">{{ getKbDisplayName(kb) }}</button>
+              <button v-for="kb in filteredCoachKBs" :key="kb.id" type="button" class="coach-scope-card" :disabled="isCreatingSession || isLoading || kb.studentUsable === false" @click="enterTextbookConversation(kb)">{{ getKbDisplayName(kb) }}</button>
             </div>
+            <p v-if="filteredCoachKBs.length === 0" class="coach-scope-empty" role="status">没有匹配教材，换个名称或年级试试。</p>
           </div>
         </template>
         <div v-else class="coach-scope-empty">
-          <span>当前学科没有可用的已解析教材。</span>
+          <span>当前学科暂无就绪教材。可以切换学科，或直接提问。</span>
           <button type="button" @click="refreshCoachKnowledgeBases">刷新</button>
         </div>
       </section>
@@ -426,7 +434,7 @@
         <div v-if="!currentSessionId" class="welcome-message">
           <div class="welcome-icon">🤖</div>
           <h3>{{ isNewSessionDraft ? '新对话草稿' : '你好！我是Seven老师' }}</h3>
-          <p>{{ isNewSessionDraft ? '输入第一个问题后才会创建对话' : '选择学科后新建对话，开始学习之旅' }}</p>
+          <p>{{ isNewSessionDraft ? '输入第一个问题后才会创建对话' : '写下题目、卡住的步骤，或上传题目图片。' }}</p>
         </div>
       </div>
 
@@ -546,7 +554,7 @@
             <textarea ref="chatInput" v-model="userInput" rows="1" class="chat-input" aria-label="输入问题" placeholder="输入你想问的问题..." @input="resizeChatInput" @keydown="handleKeydown"></textarea>
             <span class="chat-input-hint">Enter 发送 · Shift+Enter 换行</span>
           </div>
-          <button type="button" class="send-btn" aria-label="发送" @click="sendMessage()" :disabled="isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
+          <button type="button" class="send-btn" :aria-label="isLoading ? '正在回复' : '发送'" @click="sendMessage()" :disabled="isLoading || isUploading || isCreatingSession || isSwitchingSubject || kbSwitchPending || (!userInput.trim() && pendingAttachments.length === 0)">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
           </button>
         </div>
@@ -1240,6 +1248,22 @@ const isSwitchingSubject = ref(false)
 let createSessionRequest: Promise<boolean> | null = null
 const messages = ref<any[]>([])
 const mobileHistoryOpen = ref(false)
+const historyPanel = ref<HTMLElement | null>(null)
+const historyToggle = ref<HTMLButtonElement | null>(null)
+const historyViewport = window.matchMedia('(max-width: 768px)')
+function resetHistoryOnResize() { mobileHistoryOpen.value = false }
+onMounted(() => historyViewport.addEventListener('change', resetHistoryOnResize))
+onUnmounted(() => historyViewport.removeEventListener('change', resetHistoryOnResize))
+watch(mobileHistoryOpen, async () => { await nextTick(); if (historyToggle.value?.getClientRects().length) historyToggle.value.focus() })
+function handleHistoryKeydown(event: KeyboardEvent) {
+  if (!mobileHistoryOpen.value) return
+  if (event.key === 'Escape') { event.preventDefault(); mobileHistoryOpen.value = false; return }
+  if (event.key !== 'Tab') return
+  const items = Array.from(historyPanel.value?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled)') ?? []).filter(item => item.getClientRects().length > 0)
+  const first = items[0]; const last = items[items.length - 1]
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+}
 const userInput = ref('')
 const isLoading = ref(false)
 const messagesRef = ref<HTMLElement | null>(null)
@@ -1908,10 +1932,25 @@ async function loadSubjects() {
     connectionError.value = true
   }
 }
+const kbLoadState = ref<'loading' | 'loaded' | 'failed'>('loading')
+const kbSearchQuery = ref('')
+const filteredCoachKBs = computed(() => {
+  const query = kbSearchQuery.value.trim().toLocaleLowerCase()
+  return availableKBs.value.filter(kb => getKbDisplayName(kb).toLocaleLowerCase().includes(query))
+})
+let kbLoadRun = 0
 async function loadKBs(subject: string) {
-  if (!subject) return
-  try { const res = await request.get('/student/knowledge-bases', { params: { subject } }); availableKBs.value = res.data || [] }
-  catch { availableKBs.value = []; connectionError.value = true }
+  const current = ++kbLoadRun
+  kbLoadState.value = 'loading'; availableKBs.value = []; kbSearchQuery.value = ''
+  if (!subject) { kbLoadState.value = 'loaded'; return }
+  try {
+    const res = await request.get('/student/knowledge-bases', { params: { subject } })
+    if (current !== kbLoadRun || currentSubject.value !== subject) return
+    availableKBs.value = res.data || []; kbLoadState.value = 'loaded'
+  } catch {
+    if (current !== kbLoadRun || currentSubject.value !== subject) return
+    availableKBs.value = []; kbLoadState.value = 'failed'; connectionError.value = true
+  }
 }
 async function refreshCoachKnowledgeBases() {
   await loadKBs(currentSubject.value)
@@ -2444,6 +2483,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  ++kbLoadRun
   stopHealthCheck()
   stopGoalSuggestionSession()
   invalidateGoalSuggestion()
@@ -2878,7 +2918,7 @@ onUnmounted(() => {
 .conversation-list { padding: 8px; }
 .conversation-item { border-radius: 8px; }
 .conversation-item:hover { background: var(--meadow-green-wash); }
-.conversation-item.active { border-color: var(--meadow-green-line); background: var(--meadow-green-soft); box-shadow: inset 3px 0 0 var(--meadow-green); }
+.conversation-item.active { border-color: var(--color-control-border); background: var(--meadow-green-soft); box-shadow: none; }
 .conv-title { color: var(--coach-text); font-weight: 650; }
 .conv-time, .no-conv { color: var(--coach-muted); }
 
@@ -3150,4 +3190,31 @@ onUnmounted(() => {
   .chat-input-hint { padding-right: 10px; }
 }
 
+.conv-select { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.conv-select .conv-info { display: block; }
+.conv-select .conv-title, .conv-select .conv-time { display: block; }
+.conversation-item:focus-within .conv-actions { opacity: 1; }
+.conv-btn { min-width: 32px; min-height: 32px; }
+.conv-time, .no-conv, .coach-scope-copy span, .coach-scope-step-label, .coach-scope-empty { color: var(--color-text-secondary); }
+.coach-scope-panel { max-height: min(38dvh, 360px); overflow-y: auto; flex-shrink: 1; }
+.coach-material-search { width: min(100%, 360px); min-height: 44px; padding: 9px 12px; border: 1px solid var(--color-control-border); border-radius: 9px; background: #fff; color: var(--color-text-primary); font: inherit; font-size: 14px; }
+.coach-material-search::placeholder { color: var(--color-text-placeholder); }
+.coach-scope-card { min-height: 44px; }
+.coach-return { display: none; }
+.coach-material-search:focus-visible, .coach-scope-card:focus-visible, .conv-select:focus-visible, .conv-btn:focus-visible, .mobile-history-toggle:focus-visible, .coach-return:focus-visible { outline: 3px solid var(--color-focus-ring); outline-offset: 2px; }
+.send-btn { color: var(--color-text-on-bright); }
+.model-name { color: var(--color-brand-ink); }
+.chat-input::placeholder { color: var(--color-text-placeholder); }
+@media (max-width: 768px) {
+  .coach-return { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-text-primary); text-decoration: none; font-size: 13px; white-space: nowrap; }
+  .sidebar-header { grid-template-columns: minmax(0, 1fr) auto auto; padding: 5px 12px; gap: 8px; }
+  .mobile-history-toggle, .conversation-sidebar .new-chat-btn { min-height: 44px; }
+  .conv-actions { opacity: 1; }
+  .conv-btn { min-width: 44px; min-height: 44px; }
+  .coach-scope-panel { max-height: 30dvh; min-height: 80px; }
+  .coach-scope-card { width: 100%; max-width: none; }
+  .welcome-message { padding: 16px; }
+  .welcome-icon { display: none; }
+  .input-area { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+}
 </style>

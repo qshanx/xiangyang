@@ -25,7 +25,8 @@ test('今日学习保留晨光田野与多色学习语义，不得回退单绿�
   assert.match(dashboard, /background: 'linear-gradient\(90deg,#FFB400,#FF7A00\)'/)
   assert.match(dashboard, /background: 'linear-gradient\(90deg,#1E9BE0,#1778C7\)'/)
   assert.match(dashboard, /background: 'linear-gradient\(90deg,#8CC63F,#5E9A0E\)'/)
-  assert.match(dashboard, /plan-btn-primary \{ background: var\(--gradient-sun\)/)
+  assert.match(dashboard, /plan-btn-primary \{[^}]*background: var\(--gradient-sun\)/)
+  assert.match(dashboard, /plan-btn-primary \{[^}]*color: var\(--color-text-on-bright\)/)
   assert.doesNotMatch(dashboard, /--dashboard-accent|#41633b|#2f4d2e|hero-sun,\s*\.hero-field \{ display: none/)
 })
 

@@ -6,7 +6,9 @@ const source = readFileSync(new URL('../src/views/student/SelfDirectedLearning.v
 
 test('自主学习课程入口保持克制的 Meadow 课程层级与进度展示', () => {
   assert.doesNotMatch(source.split('<script')[0], /section-kicker|course-index/)
-  assert.match(source, /course-count">\{\{ courses\.length \}\} 门已授权/)
+  assert.match(source, /已显示 \{\{ courses\.length \}\} 门课程/)
+  assert.match(source, /v-if="nextCursor"/)
+  assert.match(source, /aria-label="搜索课程名称或学科"/)
   assert.match(source, /course-progress-fill/)
   assert.match(source, /course\.progressPercent/)
   assert.match(source, /--learning-growth: var\(--color-secondary-dark\)/)

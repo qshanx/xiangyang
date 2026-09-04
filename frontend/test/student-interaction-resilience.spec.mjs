@@ -11,7 +11,9 @@ test('学生侧栏重复点击重置页面但不将实现参数留在地址栏',
   assert.match(navigation, /navigationResetVersion\.value \+= 1/)
   assert.doesNotMatch(navigation, /NAV_RESET_PARAM|_navReset/)
   assert.match(layout, /<router-view :key="studentPageKey"/)
-  assert.match(layout, /<button type="button" class="nav-item"/)
+  assert.match(layout, /<a class="nav-item" :href="router.resolve\(item.path\).href"/)
+  assert.match(layout, /navigateTo\(path\)/)
+  assert.match(layout, /event\.metaKey \|\| event\.ctrlKey/)
   assert.match(layout, /route\.query\._navReset/)
 })
 
