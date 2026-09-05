@@ -4,6 +4,8 @@
 
 ## 架构与知识入口
 
+- 错题固定指令临时来源 → `backend/src/student/wrong-question-coach-instructions.ts`；识别、互动辅导、变式生成不再依赖指令库记录，普通分析保持原行为。后续按已确认新 Spec 接公共指令解析，不将此独立预览视为共享教练已收敛。
+
 - 当前 Module 权责、依赖和核心流转 → `ARCHITECTURE.md`
 - 当前产品架构基线 → `docs/向阳学习产品-PRD与决策过程/README.md`
 - 可复用学习核心迁移路线 → `docs/可复用学习核心模块改造方案.md`

@@ -1,47 +1,90 @@
 <template>
-  <div v-if="open" class="mask" role="dialog" aria-modal="true" aria-label="上传错题">
-    <section class="dialog">
-      <header><h2>上传错题</h2><button type="button" @click="$emit('close')">×</button></header>
+  <Teleport to="body">
+  <div v-if="open" class="mask" @keydown="handleKeydown">
+    <section ref="dialog" class="dialog" role="dialog" aria-modal="true" aria-label="上传错题" tabindex="-1">
+      <header><div><h2>上传错题</h2><p>{{ recognized ? '对照原图核对，再存入错题本。' : '拍下不会的题，让 AI 帮你整理和练习。' }}</p></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading" @click="$emit('close')">×</button></header>
+      <ol class="steps" aria-label="上传进度"><li :class="{ active: !recognized }">1 上传题图</li><li :class="{ active: recognized }">2 核对识别</li><li>3 开始辅导</li></ol>
+      <div class="dialog-body">
       <template v-if="!recognized">
-        <p>上传清晰题图，AI 教练会识别题目、你的答案、知识点和训练建议。</p>
-        <input accept="image/jpeg,image/png,image/webp" type="file" @change="select" />
-        <p v-if="error" class="error">{{ error }}</p>
-        <button class="primary" :disabled="!file || loading" @click="upload">{{ loading ? '正在识别…' : '开始识别' }}</button>
+        <label class="image-picker"><img v-if="previewUrl" :src="previewUrl" alt="待识别的错题原图" /><template v-else><span class="pick-symbol" aria-hidden="true">＋</span><strong>选择一张错题图片</strong><span>题干和选项拍完整，字迹清晰更容易识别</span></template><span v-if="previewUrl">{{ file?.name }} · 点击更换</span><input accept="image/jpeg,image/png,image/webp" type="file" aria-label="选择错题图片" :disabled="loading" @change="select" /></label>
+        <p class="hint">支持 JPG、PNG、WebP，单张不超过 10 MB。</p>
+        <p v-if="loading" class="recognizing" role="status">AI 正在识别题目、整理解析和 5 道变式训练，请稍等片刻…</p>
+        <p v-else class="hint">识别后先由你核对。确认前仅自己可见，草稿保留 30 分钟。</p>
       </template>
       <template v-else>
-        <p class="success">已生成结构化错题卡，请核对后确认入库。</p>
-        <label>题目<textarea v-model="recognized.title" rows="4" /></label>
-        <label>我的答案<input v-model="recognized.userAnswer" /></label>
-        <dl><div><dt>题型</dt><dd>{{ recognized.type }}</dd></div><div><dt>学科</dt><dd>{{ recognized.subject || '待确认' }}</dd></div><div><dt>知识点</dt><dd>{{ recognized.knowledgePoints?.join('、') || '待确认' }}</dd></div><div><dt>难度</dt><dd>{{ ['基础', '中档', '拔高'][recognized.difficulty - 1] || '待确认' }}</dd></div><div><dt>正确答案</dt><dd>{{ recognized.correctAnswer }}</dd></div><div><dt>错因</dt><dd>{{ recognized.errorReason || '待确认' }}</dd></div></dl>
-        <section><h3>补救行动</h3><p>{{ recognized.remediation || '按分步提示完成变式训练。' }}</p></section>
-        <section v-if="recognized.stepHints?.length"><h3>分步提示</h3><ol><li v-for="item in recognized.stepHints" :key="item">{{ item }}</li></ol></section>
-        <section><h3>完整解析</h3><p>{{ recognized.analysis }}</p></section>
-        <section v-if="recognized.pitfalls?.length"><h3>易错提醒</h3><ul><li v-for="item in recognized.pitfalls" :key="item">{{ item }}</li></ul></section>
-        <section><h3>训练卡 · {{ recognized.variants?.length || 0 }} 题</h3><ol><li v-for="item in recognized.variants" :key="item.title">{{ item.title }} <small>{{ item.type }}</small></li></ol></section>
-        <button class="primary" :disabled="loading" @click="confirm">{{ loading ? '正在入库…' : '确认并存入错题本' }}</button>
-        <p v-if="error" class="error">{{ error }}</p>
+        <div class="recognition-layout"><aside class="original-image"><h3>错题原图</h3><img v-if="previewUrl" :src="previewUrl" alt="用于核对的错题原图" /><button type="button" class="text-button" :disabled="loading" @click="recognized = null; draftId = ''; error = ''">重新识别</button></aside><div class="recognition-card">
+        <h3>核对题目</h3><p class="hint">题目或你的答案识别有误，可以直接修改。</p>
+        <div class="field-heading"><strong>题目</strong><button type="button" class="text-button" :disabled="loading" :aria-expanded="editingTitle" @click="editingTitle = !editingTitle">{{ editingTitle ? '完成修改' : '修改题目' }}</button></div>
+        <label v-if="editingTitle">题目内容<textarea v-model="recognized.title" rows="3" :disabled="loading" /></label>
+        <div class="title-preview rich-copy" v-html="renderRichMarkdown(recognized.title)" />
+        <div class="recognized-options"><div v-for="option in recognized.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
+        <label>我的答案<input v-model="recognized.userAnswer" :disabled="loading" /></label>
+        <dl><div><dt>题型</dt><dd>{{ wrongQuestionTypeLabel(recognized.type) }}</dd></div><div><dt>学科</dt><dd>{{ recognized.subject || '待确认' }}</dd></div><div><dt>知识点</dt><dd>{{ recognized.knowledgePoints?.join('、') || '待确认' }}</dd></div><div><dt>难度</dt><dd>{{ ['基础', '中档', '拔高'][recognized.difficulty - 1] || '待确认' }}</dd></div></dl>
+        <p class="hint">核对好后，AI 教练会先听你的思路，再带你一步步解题，最后独立练习。</p>
+        </div></div>
       </template>
+      </div>
+      <footer><p v-if="error" class="error" role="alert">{{ error }}</p><div class="footer-actions"><p>{{ recognized ? '确认后题目进入公共题库，你的作答与辅导记录仅自己可见。' : '确认入库前，你都可以核对识别结果。' }}</p><button v-if="!recognized" type="button" class="primary" :disabled="!file || loading" @click="upload">{{ loading ? '正在识别…' : '开始识别' }}</button><template v-else><button type="button" class="text-button save-later" :disabled="loading || !recognized.title?.trim()" @click="confirm(false)">先保存，稍后学</button><button type="button" class="primary" :disabled="loading || !recognized.title?.trim()" @click="confirm(true)">{{ loading ? '正在保存…' : '确认并开始辅导' }}</button></template></div></footer>
     </section>
   </div>
+  </Teleport>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, onUnmounted, ref, watch } from 'vue'
 import request from '@/api/request'
-defineProps<{ open: boolean }>()
+import { renderRichMarkdown } from '@/utils/richMarkdown'
+import { wrongQuestionTypeLabel } from '@/modules/wrong-question-correction'
+const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: []; confirmed: [value: any] }>()
 const file = ref<File | null>(null); const loading = ref(false); const error = ref(''); const recognized = ref<any>(null); const draftId = ref('')
+const previewUrl = ref('')
+const editingTitle = ref(false)
+const dialog = ref<HTMLElement | null>(null)
+let returnFocus: HTMLElement | null = null
+watch(() => props.open, async open => {
+  if (open) { returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
+  else returnFocus?.focus()
+})
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') { event.preventDefault(); if (!loading.value) emit('close'); return }
+  if (event.key !== 'Tab') return
+  const items = [...(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary') || [])].filter(item => item.getClientRects().length)
+  const first = items[0], last = items.at(-1)
+  if (!first || !last) { event.preventDefault(); return }
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.value)) { event.preventDefault(); last.focus() }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+}
+function clearPreview() { if (previewUrl.value) URL.revokeObjectURL(previewUrl.value); previewUrl.value = '' }
+onUnmounted(clearPreview)
 function select(event: Event) {
   const selected = (event.target as HTMLInputElement).files?.[0] || null
-  file.value = null
-  error.value = ''
   if (!selected) return
+  error.value = ''
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(selected.type) || selected.size > 10 * 1024 * 1024) {
     error.value = '请上传不超过 10MB 的 JPEG、PNG 或 WebP 题图。'
     return
   }
   file.value = selected
+  clearPreview()
+  previewUrl.value = URL.createObjectURL(selected)
 }
-async function upload() { if (!file.value) return; loading.value = true; error.value = ''; try { const form = new FormData(); form.append('file', file.value); const response: any = await request.post('/student/wrong-question-uploads', form, { headers: { 'Content-Type': 'multipart/form-data' } }); const payload = response.data?.data || response.data || response; if (!payload?.draftId || !payload?.recognized) throw new Error('invalid_upload_response'); draftId.value = payload.draftId; recognized.value = payload.recognized } catch (e: any) { error.value = e?.response?.data?.message || '识别失败，请换一张更清晰的题图。' } finally { loading.value = false } }
-async function confirm() { if (!draftId.value || !recognized.value?.title?.trim()) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer }); emit('confirmed', response.data?.data || response.data || response) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
+async function upload() { if (!file.value || loading.value) return; loading.value = true; error.value = ''; try { const form = new FormData(); form.append('file', file.value); const response: any = await request.post('/student/wrong-question-uploads', form, { headers: { 'Content-Type': 'multipart/form-data' } }); const payload = response.data?.data || response.data || response; if (!payload?.draftId || !payload?.recognized) throw new Error('invalid_upload_response'); draftId.value = payload.draftId; recognized.value = payload.recognized; editingTitle.value = false } catch (e: any) { error.value = e?.response?.data?.message || '识别失败，请换一张更清晰的题图。' } finally { loading.value = false } }
+async function confirm(startCoaching: boolean) { if (!draftId.value || !recognized.value?.title?.trim() || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
 </script>
-<style scoped>.mask{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:#18231888}.dialog{width:min(680px,calc(100vw - 32px));max-height:88vh;overflow:auto;border-radius:18px;padding:24px;background:#fff;color:#284027}.dialog header{display:flex;justify-content:space-between;align-items:center}.dialog h2{margin:0}.dialog button{border:0;background:none;font-size:24px}.dialog .primary{margin-top:16px;padding:10px 18px;border-radius:9px;background:#ff9500;color:white;font-size:15px}.dialog label{display:grid;gap:7px;margin-top:12px}.dialog textarea{padding:10px}.dialog dl{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dialog dl div{padding:8px;border-radius:8px;background:#f5f9ef}.dialog dt{font-size:12px;color:#778}.dialog dd{margin:4px 0 0}.error{color:#c33}.success{color:#4e7e24}</style>
+<style scoped>
+.mask { position:fixed; inset:0; z-index:2000; display:grid; place-items:center; padding:20px; background:#18231888; }
+.dialog { width:min(880px,100%); max-height:calc(100dvh - 40px); display:flex; flex-direction:column; min-height:0; overflow:hidden; border-radius:16px; background:#fff; color:#34432e; box-shadow:0 20px 80px #14201033; outline:none; }
+button,input,textarea { font:inherit; } button { cursor:pointer; } button:disabled { opacity:.55; cursor:default; } button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible { outline:3px solid #548334; outline-offset:3px; }
+.dialog header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:22px 26px 16px; }.dialog h2 { margin:0; font-size:21px; color:#36581f; }.dialog header p { margin:6px 0 0; font-size:13px; color:#63715b; }.close { border:0; background:#f3f5ef; border-radius:8px; width:36px; height:36px; font-size:25px; color:#5f6f52; flex-shrink:0; }
+.steps { display:flex; gap:24px; padding:0 26px 16px; margin:0; list-style:none; border-bottom:1px solid #e6eadf; font-size:12px; color:#68755f; }.steps .active { font-weight:600; color:#945000; }
+.dialog-body { overflow:auto; overscroll-behavior:contain; min-height:0; padding:24px 26px; }.dialog-body h3 { font-size:14px; margin:14px 0 8px; }.dialog-body h3:first-child { margin-top:0; }.dialog-body p,.dialog-body li { font-size:13px; line-height:1.8; }.dialog-body li { margin-bottom:10px; }
+.dialog .image-picker { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; min-height:230px; margin:0; padding:20px; border:1px dashed #a8ba96; border-radius:12px; background:#f8faf5; text-align:center; }.image-picker:focus-within { outline:3px solid #548334; outline-offset:3px; }.image-picker input { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }.image-picker span { font-size:13px; color:#63715b; overflow-wrap:anywhere; }.image-picker .pick-symbol { font-size:36px; color:#698a4e; }.image-picker img { max-width:100%; max-height:280px; object-fit:contain; }.hint { color:#63715b; font-size:12px; }.image-picker + .hint { text-align:center; }.recognizing { padding:14px; background:#f1f6e9; border-radius:8px; }
+.recognition-layout { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:26px; }.original-image { position:sticky; top:0; align-self:start; }.original-image img { width:100%; max-height:350px; object-fit:contain; border:1px solid #e2e8d9; border-radius:8px; }.text-button { border:0; background:transparent; color:#607c44; font-size:13px; padding:10px 0; }.recognition-card { min-width:0; }
+.field-heading { display:flex; align-items:center; justify-content:space-between; font-size:13px; }.title-preview { padding:12px; margin-bottom:14px; background:#f8faf5; border:1px solid #e2e8d9; border-radius:8px; font-size:15px; line-height:1.8; }
+.save-later { white-space:nowrap; flex-shrink:0; }
+.dialog label { display:grid; gap:7px; margin:14px 0; font-size:13px; font-weight:600; }.dialog textarea,.dialog input:not([type=file]) { box-sizing:border-box; width:100%; padding:10px 12px; border:1px solid #cad5bf; border-radius:8px; color:#34432e; background:#fff; line-height:1.6; font-size:14px; font-weight:400; }.dialog textarea { resize:vertical; }.recognized-options { display:grid; gap:8px; font-size:13px; }.recognized-options > div { display:flex; gap:12px; }
+.dialog dl { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:14px; border-radius:8px; background:#f6f8f1; }.dialog dt { font-size:11px; color:#66755d; }.dialog dd { margin:4px 0 0; font-size:13px; }.dialog details { border-top:1px solid #e6eadf; margin-top:12px; }.dialog summary { cursor:pointer; padding:14px 0; font-size:13px; font-weight:600; }.dialog summary span { margin-left:8px; color:#65755c; font-size:11px; font-weight:400; }
+.rich-copy { overflow-wrap:anywhere; min-width:0; }.rich-copy :deep(p) { margin:0 0 6px; }.rich-copy :deep(img) { max-width:100%; }.rich-copy :deep(.katex-display),.rich-copy :deep(pre) { overflow-x:auto; max-width:100%; }
+.dialog footer { padding:16px 26px; border-top:1px solid #e6eadf; background:#fff; }.footer-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; }.footer-actions p { margin:0; max-width:420px; font-size:12px; color:#63715b; line-height:1.6; }.primary { flex-shrink:0; border:0; padding:11px 18px; border-radius:8px; background:#bf6000; color:#fff; font-size:14px; font-weight:600; }.primary:hover:not(:disabled) { background:#a64f00; }.error { color:#b13c2a; font-size:13px; margin:0 0 12px; }
+@media (max-width:640px) { .mask { padding:10px; }.dialog { max-height:calc(100dvh - 20px); }.dialog header { padding:18px 16px 14px; }.dialog header p { line-height:1.6; }.steps { padding:0 16px 14px; gap:16px; }.dialog-body { padding:18px 16px; }.recognition-layout { display:block; }.original-image { position:static; margin-bottom:18px; }.original-image img { max-height:170px; }.dialog footer { padding:12px 16px; }.footer-actions { flex-direction:column; align-items:stretch; gap:10px; }.footer-actions p { font-size:11px; }.primary { width:100%; }.dialog .image-picker { min-height:200px; padding:14px; } }
+</style>

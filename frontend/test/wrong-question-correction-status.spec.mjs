@@ -18,8 +18,9 @@ const wrongBookSource = readFileSync(
 )
 
 test('错题本把兼容字段收口为订正状态，不允许页面手工标记掌握', () => {
-  assert.match(wrongBookSource, /已订正/)
-  assert.match(wrongBookSource, /待订正/)
+  assert.match(wrongBookSource, /待复习/)
+  assert.match(wrongBookSource, /待学习/)
+  assert.match(wrongBookSource, /学习中/)
   assert.match(wrongBookSource, /@\/modules\/wrong-question-correction/)
 
   assert.doesNotMatch(wrongBookSource, /toggleMastered|标记已掌握|已取消掌握|已掌握此题/)

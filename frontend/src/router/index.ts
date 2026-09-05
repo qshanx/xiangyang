@@ -113,6 +113,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'answer-workspace/:workspaceKind/:ownerRef', name: 'StudentLearningAnswerWorkspace', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '答题工作台' } },
       { path: 'lesson/:id/practice', name: 'StudentLessonPractice', component: () => import('@/views/student/LessonPractice.vue'), meta: { title: '课时练习' } },
       { path: 'ai-teacher', name: 'StudentAiTeacher', component: () => import('@/views/student/AiTeacher.vue'), meta: { title: 'AI 学习教练' } },
+      { path: 'ai-teacher/wrong-question/:id', name: 'StudentWrongQuestionCoach', component: () => import('@/views/student/WrongQuestionCoach.vue'), meta: { title: '错题辅导' } },
       { path: 'ai-teacher-v2', name: 'StudentAiTeacherV2', component: () => import('@/views/student/AiTeacherV2.vue'), meta: { title: 'AI对话新版' } },
       { path: 'practice', name: 'StudentPractice', component: () => import('@/views/student/Practice.vue'), meta: { title: '练习中心' } },
       { path: 'sync-practice', name: 'StudentSyncPractice', component: () => import('@/views/student/SyncPractice.vue'), meta: { title: '同步练习' } },

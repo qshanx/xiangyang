@@ -11,6 +11,7 @@ const wrongQuestionSelect = {
   errorReason: true,
   wrongCount: true,
   uploadCoachCard: true,
+  coachingState: true,
   createdAt: true,
 } satisfies Prisma.WrongQuestionSelect
 
@@ -128,6 +129,7 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         knowledgePoints: question?.knowledgePoints.length
           ? question.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : [])
           : uploadedKnowledgePoints(item.uploadCoachCard),
+        coachingStarted: !!item.coachingState && Number((item.coachingState as any).version) > 0,
         options: question?.options.map(option => ({ ...option })) ?? [],
         learnerAnswer: item.userAnswer,
         correctAnswer: item.correctAnswer,

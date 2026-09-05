@@ -1,0 +1,59 @@
+import * as assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
+import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
+
+function fixture() {
+  const row: any = { id: 7, userId: 8, coachingState: null, uploadCoachCard: null, userAnswer: 'B', correctAnswer: 'A', question: { title: '分解因式 x²-6x+9', type: 'single_choice', options: [], knowledgePoints: [], subject: { name: '数学' }, analysis: '隐藏完整解析' } }
+  let calls = 0, nextStep = 'guide', rejectWrite = false
+  const prisma: any = { wrongQuestion: { findFirst: async ({ where }: any) => where.id === 7 && where.userId === 8 ? structuredClone(row) : null, updateMany: async ({ data }: any) => { if (rejectWrite) return { count: 0 }; row.coachingState = data.coachingState; return { count: 1 } } }, studentUploadedWrongQuestionTrainingSet: { findFirst: async () => null } }
+  const service = new StudentUploadedWrongQuestionService(prisma, { guideWrongQuestion: async () => { calls++; return { reply: '请讲清中间项的符号。', nextStep } } } as any)
+  return { row, service, setStep(value: string) { nextStep = value }, setConflict() { rejectWrite = true }, calls: () => calls }
+}
+test('未开始辅导可读取题目和第一问，但不泄露正确答案与完整解析', async () => {
+  const { service } = fixture(); const view = await service.coaching(8, 7)
+  assert.equal(view.phase, 'guide'); assert.equal(view.version, 0); assert.equal(view.training, null)
+  assert.equal('correctAnswer' in view.question, false); assert.doesNotMatch(JSON.stringify(view), /隐藏完整解析/)
+})
+test('越权与直接跳到练习在调用 AI 前失败', async () => {
+  const f = fixture()
+  await assert.rejects(() => f.service.coachMessage(9, 7, { version: 0, requestId: 'request-001', message: '我要答案' }), /错题不存在/)
+  await assert.rejects(() => f.service.prepareCoachingPractice(8, 7), /先完成引导/)
+  await assert.rejects(() => f.service.submitCoachingPractice(8, 7, { answers: [] }), /先完成引导/)
+  assert.equal(f.calls(), 0)
+})
+test('引导到讲解再到练习，重读恢复同一对话，请求重放不重复 AI 或消息', async () => {
+  const f = fixture(); f.setStep('practice')
+  const first = { version: 0, requestId: 'request-001', message: '中间项是负6x，应使用减法的完全平方。' }
+  const one = await f.service.coachMessage(8, 7, first)
+  assert.equal(one.phase, 'explain'); assert.equal(one.messages.length, 3)
+  const replay = await f.service.coachMessage(8, 7, first)
+  assert.equal(replay.messages.length, 3); assert.equal(f.calls(), 1)
+  const two = await f.service.coachMessage(8, 7, { version: 1, requestId: 'request-002', message: '首尾分别是x和3的平方，中间是-2乘x乘3，所以是(x-3)²，原来把符号看错。' })
+  assert.equal(two.phase, 'practice'); assert.equal(two.messages.length, 5)
+  assert.deepEqual((await f.service.coaching(8, 7)).messages, two.messages)
+})
+test('旧版本和并发写入不覆盖已经保存的对话', async () => {
+  const f = fixture()
+  await assert.rejects(() => f.service.coachMessage(8, 7, { version: 2, requestId: 'request-001', message: '中间项' }), /进度已更新/)
+  assert.equal(f.calls(), 0)
+  f.setConflict()
+  await assert.rejects(() => f.service.coachMessage(8, 7, { version: 0, requestId: 'request-001', message: '中间项' }), /进度已更新/)
+  assert.equal(f.row.coachingState, null)
+})
+test('学生思路不足时保持引导阶段，未完成练习不能保存完成反思', async () => {
+  const f = fixture()
+  const view = await f.service.coachMessage(8, 7, { version: 0, requestId: 'request-001', message: '我还不会' })
+  assert.equal(view.phase, 'guide')
+  await assert.rejects(() => f.service.reflectCoaching(8, 7, { reflection: '都懂了' }), /先完成本轮练习/)
+})
+test('未配置指令库时互动辅导使用固定指令和现有模型，对话正文不改变系统指令', async () => {
+  const requests: any[] = []
+  const service = new StudentWrongQuestionAiAnalysisService({ knowledgePrompt: { findFirst: async () => { throw new Error('本轮不能读取指令库') } }, aiModel: { findMany: async () => [{ provider: 'openai', modelCode: 'test-model' }] } } as any, {} as any, { complete: async (input: any) => { requests.push(input); return { content: JSON.stringify({ reply: '展开后，中间项的符号是什么？', nextStep: 'guide' }) } } } as any, { resolve: () => 'existing-alias' } as any)
+  const result = await service.guideWrongQuestion({ question: { title: 'x²-6x+9' }, phase: 'guide', messages: [{ role: 'user', content: '我选B因为末项是加号' }] })
+  assert.equal(result.nextStep, 'guide'); assert.equal(requests[0].modelAlias, 'existing-alias')
+  assert.equal(requests[0].messages[0].role, 'system')
+  assert.match(requests[0].messages[0].content, /错题辅导固定指令 v1/)
+  assert.match(requests[0].messages[0].content, /只问一个小问题/)
+  assert.equal(requests[0].messages.at(-1).content, '我选B因为末项是加号')
+})

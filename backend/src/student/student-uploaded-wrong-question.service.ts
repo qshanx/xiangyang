@@ -1,10 +1,12 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common'
-import type { PrismaClient } from '@prisma/client'
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { Prisma, type PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
+type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string }
+const newCoaching = (): CoachingState => ({ version: 0, phase: 'guide', messages: [{ role: 'assistant', content: '我们一起把这道题弄明白。你当时是怎么想的，或者卡在哪一步？先讲讲你的思路。' }] })
 
 /** Owns the upload → confirmation → five-question remediation loop. */
 @Injectable()
@@ -50,7 +52,7 @@ export class StudentUploadedWrongQuestionService {
         userId, questionId: original.id, sourceType: 'student_upload', userAnswer: card.userAnswer, correctAnswer: card.correctAnswer,
         errorReason: card.errorReason.slice(0, 50), errorReasonDetail: `${card.remediation}\n\n${card.analysis}`.slice(0, 20_000), difficulty: card.difficulty,
         wrongCount: 1, isMastered: 0, lastWrongAt: now, correctionStatus: 'pending', stateVersion: 1, errorOccurrenceCount: 1, lastOccurredAt: now,
-        sourceVersion: questionHash(card), sourceContentVersion: questionHash(card), uploadCoachCard: card,
+        sourceVersion: questionHash(card), sourceContentVersion: questionHash(card), uploadCoachCard: card, coachingState: newCoaching(),
       } })
       await tx.question.update({ where: { id: original.id }, data: { sourceRef: `student-uploaded:${wrong.id}` } })
       const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrong.id}`, subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })))
@@ -67,23 +69,116 @@ export class StudentUploadedWrongQuestionService {
     return { attempt: set.attempt, questions: await this.questions(set.questionIds) }
   }
 
+  private async ownedQuestion(userId: number, id: number) {
+    const row = await this.prisma.wrongQuestion.findFirst({ where: { id, userId }, include: { question: { include: { options: { orderBy: { sortOrder: 'asc' } }, subject: true, knowledgePoints: { include: { knowledgePoint: true } } } } } })
+    if (!row) throw new NotFoundException('错题不存在')
+    return row
+  }
+
+  async coaching(userId: number, id: number) {
+    const row = await this.ownedQuestion(userId, id)
+    const state = readCoaching(row.coachingState)
+    const lastSet = state.phase === 'practice' || state.phase === 'review' ? await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id }, orderBy: { attempt: 'desc' } }) : null
+    if (lastSet?.status === 'mastered') state.phase = 'review'
+    const card = row.uploadCoachCard as any
+    const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
+    return { wrongQuestionId: id, ...state, question: { title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+      training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
+      results: state.phase === 'review' ? lastSet?.submittedAnswers || null : null }
+  }
+
+  async coachMessage(userId: number, id: number, body: any) {
+    if (!body || typeof body !== 'object' || !Number.isSafeInteger(body.version) || typeof body.requestId !== 'string' || !/^[a-zA-Z0-9-]{8,80}$/.test(body.requestId) || typeof body.message !== 'string' || !body.message.trim() || body.message.length > 4000) throw new BadRequestException('请填写你的思路（不超过4000字）')
+    const row = await this.ownedQuestion(userId, id)
+    const state = readCoaching(row.coachingState)
+    const previous = state.messages.find(item => item.requestId === body.requestId)
+    if (previous) { if (previous.content !== body.message.trim()) throw new ConflictException('本次请求内容已变化，请重新发送'); return this.coaching(userId, id) }
+    if (state.version !== body.version) throw new ConflictException('学习进度已更新，请刷新后继续')
+    if (state.phase === 'review') throw new BadRequestException('本轮练习已完成，请填写学习反思')
+    const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim(), requestId: body.requestId }]
+    const lastRetry = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id, status: 'retry_required' }, orderBy: { attempt: 'desc' } })
+    const response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages })
+    // A practice recommendation is valid only after an explicit teach-back turn.
+    const next = response.nextStep === 'practice' && (state.phase !== 'explain' || messages.filter(item => item.role === 'user').length < 2) ? 'explain' : response.nextStep
+    const reply = next === 'explain' && response.nextStep === 'practice' ? '进入练习前，请先用自己的话讲清楚：这道题的关键步骤是什么，原来错在哪里？' : response.reply
+    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, messages: [...messages, { role: 'assistant', content: reply }] })
+    return this.coaching(userId, id)
+  }
+
+  private async saveCoaching(row: { id: number; userId: number; coachingState: any }, state: CoachingState) {
+    const updated = await this.prisma.wrongQuestion.updateMany({ where: { id: row.id, userId: row.userId, coachingState: { equals: row.coachingState ?? Prisma.DbNull } }, data: { coachingState: state as any } })
+    if (updated.count !== 1) throw new ConflictException('学习进度已更新，请刷新后继续')
+  }
+
+  async prepareCoachingPractice(userId: number, id: number) {
+    const row = await this.ownedQuestion(userId, id)
+    if (readCoaching(row.coachingState).phase !== 'practice') throw new BadRequestException('先完成引导和思路讲解，再开始练习')
+    const existing = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id }, orderBy: { attempt: 'desc' } })
+    if (existing?.status === 'active' || existing?.status === 'mastered') return this.coaching(userId, id)
+    const card = { title: row.question.title, type: row.question.type, options: row.question.options.map(({ label, content }) => ({ label, content })), difficulty: row.difficulty || 2, correctAnswer: row.correctAnswer, analysis: row.question.analysis || '', subject: row.question.subject?.name || null, knowledgePoints: row.question.knowledgePoints.map(link => link.knowledgePoint.name), userAnswer: row.userAnswer, errorReason: row.errorReason || '', remediation: '根据辅导中的关键步骤练习。', stepHints: [], pitfalls: [], variants: [] } as UploadedWrongQuestionCard
+    card.variants = await this.coach.generateUploadedVariants(card, [])
+    try {
+      await this.prisma.$transaction(async tx => {
+        const bank = await publicBank(tx, userId, row.question.subjectId || undefined)
+        const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '错题辅导 · 变式训练', sourceRef: `wrong-question:${id}`, subjectId: row.question.subjectId, knowledgePointId: row.question.knowledgePointId, chapterId: row.question.chapterId, knowledgePointLabels: card.knowledgePoints })))
+        await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: id, userId, attempt: (existing?.attempt || 0) + 1, questionIds: variants.map(item => item.id), status: 'active' } })
+        await tx.wrongQuestion.update({ where: { id }, data: { uploadCoachCard: card as any } })
+        await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 5 } } })
+      })
+    } catch (error: any) { if (error?.code !== 'P2002') throw error }
+    return this.coaching(userId, id)
+  }
+
+  async submitCoachingPractice(userId: number, id: number, body: unknown) {
+    const row = await this.ownedQuestion(userId, id)
+    const state = readCoaching(row.coachingState)
+    if (state.phase !== 'practice') throw new BadRequestException('先完成引导和思路讲解，再开始练习')
+    const snapshot = await this.coaching(userId, id)
+    if (snapshot.phase === 'review') return snapshot
+    await this.submitTraining(userId, id, body)
+    return this.coaching(userId, id)
+  }
+
+  async reflectCoaching(userId: number, id: number, body: any) {
+    if (typeof body?.reflection !== 'string' || !body.reflection.trim() || body.reflection.length > 2000) throw new BadRequestException('请填写本次反思和下次行动')
+    const row = await this.ownedQuestion(userId, id)
+    const snapshot = await this.coaching(userId, id)
+    if (snapshot.phase !== 'review') throw new BadRequestException('请先完成本轮练习')
+    const state = readCoaching(row.coachingState)
+    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: 'review', reflection: body.reflection.trim() })
+    return this.coaching(userId, id)
+  }
+
   async submitTraining(userId: number, wrongQuestionId: number, body: unknown) {
     const answers = trainingAnswers(body)
     const outcome = await (this.prisma as any).$transaction(async (tx: any) => {
+      const wrong = await tx.wrongQuestion.findFirst({ where: { id: wrongQuestionId, userId }, select: { coachingState: true } })
+      if (!wrong) throw new NotFoundException('错题不存在')
+      if (wrong.coachingState && readCoaching(wrong.coachingState).phase !== 'practice') throw new BadRequestException('先完成引导和思路讲解，再开始练习')
       const set = await tx.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId, status: 'active' }, orderBy: { attempt: 'desc' } })
       if (!set) throw new NotFoundException('当前没有待完成的变式训练')
       const ids = questionIds(set.questionIds)
       if (answers.length !== 5 || new Set(answers.map(item => item.questionId)).size !== 5 || answers.some(item => !ids.includes(item.questionId))) throw new BadRequestException('请完成当前全部五道训练题')
-      const questions = await tx.question.findMany({ where: { id: { in: ids } }, select: { id: true, correctAnswer: true, analysis: true } })
+      const claimed = await tx.studentUploadedWrongQuestionTrainingSet.updateMany({ where: { id: set.id, status: 'active' }, data: { status: 'grading' } })
+      if (claimed.count !== 1) throw new ConflictException('本轮结果已更新，请同步学习进度')
+      const questions = await tx.question.findMany({ where: { id: { in: ids } }, select: { id: true, title: true, options: { select: { label: true, content: true } }, correctAnswer: true, analysis: true } })
       if (questions.length !== 5) throw new BadRequestException('训练题数据不完整，请重新生成')
       const results = ids.map(id => {
         const question = questions.find((item: any) => item.id === id)!
         const answer = answers.find(item => item.questionId === id)!.answer
-        return { questionId: id, correct: normalized(answer) === normalized(question.correctAnswer), correctAnswer: question.correctAnswer, analysis: question.analysis || '' }
+        return { questionId: id, title: question.title || '', options: question.options || [], answer, correct: normalized(answer) === normalized(question.correctAnswer), correctAnswer: question.correctAnswer, analysis: question.analysis || '' }
       })
       const mastered = results.every(item => item.correct)
       await tx.studentUploadedWrongQuestionTrainingSet.update({ where: { id: set.id }, data: { status: mastered ? 'mastered' : 'retry_required', submittedAnswers: results } })
-      if (mastered) await tx.wrongQuestion.update({ where: { id: wrongQuestionId, userId }, data: { wrongCount: 0, isMastered: 1, masteredAt: new Date(), correctionStatus: 'resolved', resolvedAt: new Date() } })
+      const resultData = mastered ? { wrongCount: 0, isMastered: 1, masteredAt: new Date(), correctionStatus: 'resolved', resolvedAt: new Date() } : { wrongCount: 1, isMastered: 0, masteredAt: null, correctionStatus: 'pending', resolvedAt: null }
+      if (wrong.coachingState) {
+        const state = readCoaching(wrong.coachingState)
+        const firstWrong = results.findIndex(item => !item.correct)
+        const missed = results[firstWrong]
+        const feedback = mastered ? '本轮5题全部答对。请写下一句话：这次错在哪里，下次准备怎样检查？本轮通过不代表长期掌握，之后还要复习。' : `本轮仍有错题，我们先看第 ${firstWrong + 1} 题：\n\n${missed.title}\n\n${missed.options.map((option: any) => `${option.label}. ${option.content}`).join('\n\n')}\n\n你的答案：${missed.answer}\n\n你当时是怎样判断的？先讲讲这一步的思路。`
+        const updated = await tx.wrongQuestion.updateMany({ where: { id: wrongQuestionId, userId, coachingState: { equals: wrong.coachingState } }, data: { ...resultData, coachingState: { ...state, version: state.version + 1, phase: mastered ? 'review' : 'guide', messages: [...state.messages, { role: 'assistant', content: feedback }] } } })
+        if (updated.count !== 1) throw new ConflictException('学习进度已更新，请同步后重试')
+      } else await tx.wrongQuestion.update({ where: { id: wrongQuestionId, userId }, data: resultData })
       return { mastered, results, attempt: set.attempt, setId: set.id }
     })
     if (outcome.mastered) return { ...outcome, retryRequired: false }
@@ -91,8 +186,7 @@ export class StudentUploadedWrongQuestionService {
     try {
       nextAttempt = await this.createRetryTraining(userId, wrongQuestionId, outcome.attempt, outcome.results)
     } catch {
-      await (this.prisma as any).studentUploadedWrongQuestionTrainingSet.update({ where: { id: outcome.setId }, data: { status: 'active' } })
-      throw new BadRequestException('变式训练生成失败，已保留本轮结果，请稍后重新提交')
+      return { ...outcome, retryRequired: true }
     }
     return { ...outcome, retryRequired: true, nextAttempt }
   }
@@ -107,9 +201,10 @@ export class StudentUploadedWrongQuestionService {
       if (existing) return existing.attempt
       const original = await tx.question.findUnique({ where: { id: wrong.questionId }, select: { questionBankId: true, subjectId: true, knowledgePointId: true, chapterId: true } })
       if (!original) throw new BadRequestException('原错题数据不完整')
-      const created = await Promise.all(variants.map(item => createQuestion(tx, original.questionBankId, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrongQuestionId}`, subjectId: original.subjectId, knowledgePointId: original.knowledgePointId, chapterId: original.chapterId })))
+      const bank = original.questionBankId ? { id: original.questionBankId } : await publicBank(tx, userId, original.subjectId)
+      const created = await Promise.all(variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrongQuestionId}`, subjectId: original.subjectId, knowledgePointId: original.knowledgePointId, chapterId: original.chapterId, knowledgePointLabels: card.knowledgePoints })))
       await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId, userId, attempt: attempt + 1, questionIds: created.map(item => item.id), status: 'active' } })
-      await tx.questionBank.update({ where: { id: original.questionBankId }, data: { totalQuestions: { increment: 5 } } })
+      await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 5 } } })
       return attempt + 1
     })
   }
@@ -123,6 +218,12 @@ export class StudentUploadedWrongQuestionService {
       return { id: item.id, title: item.title, type: item.type, options: item.options.map((option: any) => ({ label: option.label, content: option.content })) }
     })
   }
+}
+
+function readCoaching(value: any): CoachingState {
+  if (!value) return newCoaching()
+  if (!Number.isSafeInteger(value.version) || !['guide', 'explain', 'practice', 'review'].includes(value.phase) || !Array.isArray(value.messages) || value.messages.some((message: any) => !['user', 'assistant'].includes(message.role) || typeof message.content !== 'string')) throw new BadRequestException('学习记录格式不完整，请联系老师')
+  return structuredClone(value)
 }
 
 async function publicBank(tx: any, userId: number, subjectId?: number) {

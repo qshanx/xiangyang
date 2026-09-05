@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common'
 import { PrismaClient } from '@prisma/client'
 import { AdapterRegistry } from '../ai-models/adapters/adapter-registry'
+import { FIXED_WRONG_QUESTION_GUIDANCE, FIXED_WRONG_QUESTION_RECOGNITION, FIXED_WRONG_QUESTION_VARIANTS } from './wrong-question-coach-instructions'
 import { decrypt } from '../common/crypto.util'
 import { proxyFetch, type ProxyFetchOptions } from '../common/proxy-fetch'
 import {
@@ -108,8 +109,7 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType) || image.data.length === 0 || image.data.length > 10 * 1024 * 1024) {
       throw new WrongQuestionAnalysisUnavailableError('请上传一张不超过 10MB 的 JPEG、PNG 或 WebP 题图')
     }
-    const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
-    if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
+    const instruction = FIXED_WRONG_QUESTION_RECOGNITION
     const models = await this.uploadedCoachModels()
     if (models.length === 0) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     let lastError: WrongQuestionAnalysisUnavailableError | null = null
@@ -144,13 +144,12 @@ export class StudentWrongQuestionAiAnalysisService {
       if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
       const base = uploadCardBase(parsed)
       const card: UploadedWrongQuestionCard = { ...base, variants: [] }
-      return { ...card, variants: await this.generateVariantsWithModel(model, instruction, card, []) }
+      return { ...card, variants: await this.generateVariantsWithModel(model, FIXED_WRONG_QUESTION_VARIANTS, card, []) }
     }
   }
 
   async generateUploadedVariants(card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
-    const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
-    if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
+    const instruction = FIXED_WRONG_QUESTION_VARIANTS
     const models = await this.uploadedCoachModels()
     if (models.length === 0) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     let lastError: WrongQuestionAnalysisUnavailableError | null = null
@@ -164,14 +163,37 @@ export class StudentWrongQuestionAiAnalysisService {
     throw lastError || new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
   }
 
+  async guideWrongQuestion(input: { question: unknown; phase: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> }): Promise<{ reply: string; nextStep: 'guide' | 'explain' | 'practice' }> {
+    const instruction = FIXED_WRONG_QUESTION_GUIDANCE
+    const messages: ChatCompletionMessage[] = [
+      { role: 'system', content: instruction.systemPrompt },
+      { role: 'user', content: `教师参考题目（答案只用于核对，不直接展示）：${JSON.stringify(input.question)}\n当前阶段：${input.phase}` },
+      ...input.messages.slice(-30),
+    ]
+    for (const model of await this.uploadedCoachModels()) {
+      try {
+        const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
+        const maxTokens = uploadedCoachMaxTokens(model, instruction)
+        const content = alias ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature: 0.3, topP: 1 })).content : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, 0.3)
+        const result = parseJson(content) as any
+        if (typeof result?.reply !== 'string' || !result.reply.trim() || result.reply.length > 6000 || !['guide', 'explain', 'practice'].includes(result.nextStep)) throw new WrongQuestionAnalysisUnavailableError('AI 辅导回复格式不完整')
+        return { reply: result.reply.trim(), nextStep: result.nextStep }
+      } catch (error) { if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error }
+    }
+    throw new WrongQuestionAnalysisUnavailableError('AI 辅导暂时不可用，你的输入已保留，请稍后重试')
+  }
+
   private async generateVariantsWithModel(model: any, instruction: UploadedCoachInstruction, card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
-    const prompt = `${instruction.systemPrompt}\n\n【原错题卡】\n${JSON.stringify(card)}\n【上一轮训练结果】\n${JSON.stringify(feedback)}\n请重新生成恰好 5 道变式题（2 basic、2 intermediate、1 advanced），只输出 {"variants":[...]} JSON。`
+    const messages: ChatCompletionMessage[] = [
+      { role: 'system', content: instruction.systemPrompt },
+      { role: 'user', content: JSON.stringify({ question: card, previousResults: feedback }) },
+    ]
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
     const maxTokens = uploadedCoachMaxTokens(model, instruction)
     const temperature = Number(instruction.temperature || 0.3)
     const content = alias
-      ? (await this.chatCompletion.complete({ modelAlias: alias, messages: [{ role: 'user', content: prompt }], maxTokens, temperature, topP: 1 })).content
-      : await this.completeWithCompatibilityAdapter(model, prompt, maxTokens, temperature)
+      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })).content
+      : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature)
     const parsed = parseJson(content) as { variants?: unknown } | null
     if (!parsed || !Array.isArray(parsed.variants) || parsed.variants.length !== 5) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成完整的五道变式题，请稍后重试')
     const variants = parsed.variants.map(uploadVariant)

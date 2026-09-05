@@ -119,22 +119,8 @@ fi
 (
   cd "$release_dir/backend"
   if ! pg_isready --host=127.0.0.1 --port=5432 >/dev/null 2>&1; then
-    recovery_request="$PROJECT_DIR/deploy/requests/2026-09-01-restore-postgres.flag"
-    recovery_marker=/data/xiangyang-postgres-recovery-20260901.done
-    if [[ ! -f "$recovery_request" ]]; then
-      echo "PostgreSQL 不可用，且没有已授权的数据库恢复请求" >&2
-      exit 1
-    fi
-    if [[ -f "$recovery_marker" ]]; then
-      echo "PostgreSQL 不可用，数据库恢复请求已执行过，拒绝重复恢复" >&2
-      exit 1
-    fi
-    DOTENV_CONFIG_PATH="$backend_dir/.env" node -r dotenv/config \
-      "$PROJECT_DIR/deploy/scripts/recover-domestic-postgres.cjs" \
-      "$BACKUP_PATH" \
-      /data/xiangyang-pg \
-      /data/xiangyang-postgres-secret \
-      "$recovery_marker"
+    echo "PostgreSQL 不可用，停止发布；数据库恢复必须单独授权执行。" >&2
+    exit 1
   fi
   if [[ -z "${PG_BACKUP_DOCKER_CONTAINER:-}" ]] \
     && docker container inspect xiangyang-postgres-recovery-20260901 >/dev/null 2>&1; then

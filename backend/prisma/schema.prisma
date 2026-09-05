@@ -3882,6 +3882,7 @@ model WrongQuestion {
   sourceContextRef  String?   @map("source_context_ref") @db.VarChar(120)
   sourceContentVersion String? @map("source_content_version") @db.Char(64)
   uploadCoachCard   Json?    @map("upload_coach_card")
+  coachingState    Json?    @map("coaching_state")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 

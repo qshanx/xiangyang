@@ -61,9 +61,9 @@ test('confirmation stores one private wrong-question record and six anonymously 
 test('only a complete five-question submission can mark the uploaded wrong question mastered', async () => {
   const updates: any[] = []
   const tx: any = {
-    studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }), update: async ({ data }: any) => updates.push(data) },
+    studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }), updateMany: async () => ({ count: 1 }), update: async ({ data }: any) => updates.push(data) },
     question: { findMany: async () => [1, 2, 3, 4, 5].map(id => ({ id, correctAnswer: 'A', analysis: '解析' })) },
-    wrongQuestion: { update: async ({ data }: any) => updates.push(data) },
+    wrongQuestion: { findFirst: async () => ({ coachingState: null }), update: async ({ data }: any) => updates.push(data) },
   }
   const prisma: any = { $transaction: async (work: any) => work(tx) }
   const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
@@ -75,7 +75,7 @@ test('only a complete five-question submission can mark the uploaded wrong quest
 })
 
 test('a partial five-question submission is rejected before changing training state', async () => {
-  const prisma: any = { $transaction: async (work: any) => work({ studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }) } }) }
+  const prisma: any = { $transaction: async (work: any) => work({ wrongQuestion: { findFirst: async () => ({ coachingState: null }) }, studentUploadedWrongQuestionTrainingSet: { findFirst: async () => ({ id: 11, questionIds: [1, 2, 3, 4, 5], attempt: 1 }) } }) }
   const service = new StudentUploadedWrongQuestionService(prisma, {} as any)
   await assert.rejects(() => service.submitTraining(8, 77, { answers: [{ questionId: 1, answer: 'A' }] }), /全部五道训练题/)
 })

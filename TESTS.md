@@ -40,6 +40,10 @@ cd backend && DATABASE_URL="$ISSUE23_DATABASE_URL" npx prisma validate
 
 ### 学生上传错题
 
+`TEST-WRONG-COACHING-001`：`backend/test/wrong-question-coaching.spec.ts` 覆盖本人隔离、无提前答案、阶段门禁、消息重放、并发 CAS、复述和模型/提示词复用。`frontend/test/wrong-book-answer-visibility.spec.mjs` 保护收藏与辅导的页面边界。
+
+`frontend/test/wrong-book-workspace.browser.integration.spec.mjs` 为显式 opt-in 本地联测，配合 `backend/test/support/wrong-question-coaching-preview.ts`；使用真实 Nest HTTP、实际服务和专用 PostgreSQL，仅 AI 回复为确定性夹具。覆盖上传核对、guide→explain→practice、答错补讲、第二轮通过、反思和刷新恢复；1440×900/390×844 无横向溢出，手机输入按钮可见。它不代表生产认证或真实 GPT/Kimi 教学质量验收。
+
 | TEST-ID | 要保护的行为 | 文件 | 当前证据 |
 |---|---|---|---|
 | TEST-UPLOADED-WRONG-QUESTION-001 | 题图仅经既有 Gateway 的 GPT/Kimi alias 以 `text + image_url` 发送；确认后公开入库 1+5 题、私有保存教练卡；五题全对才掌握 | `student-wrong-question-ai-analysis.spec.ts`、`student-uploaded-wrong-question.spec.ts`、`chat-completion-multimodal.spec.ts`、`prototypes/ai-gateway-prototype/verify.mjs` | 定向测试、Prisma validate、前端 build 待本次隔离构建复核 |

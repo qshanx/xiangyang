@@ -99,10 +99,14 @@ test('AI coach gates the LearningRound surface on an active teacher task', () =>
   assert.match(coach, /<section v-if="!currentSessionId" class="coach-scope-panel"/)
 })
 
-test('wrong-book correction remains on its working review surface when the legacy coach round is disabled', () => {
+test('wrong book opens its own question-bound coaching route without enabling legacy coach rounds', () => {
   const wrongBook = source('../src/views/student/WrongBook.vue')
-
+  const coach = source('../src/views/student/WrongQuestionCoach.vue')
+  const router = source('../src/router/index.ts')
   assert.doesNotMatch(wrongBook, /isLearningRoundReleased|StudentAiTeacher/)
-  assert.match(wrongBook, /request\.get\(`\/student\/questions\/\$\{question\.questionId\}`\)/)
-  assert.match(wrongBook, /request\.post\(`\/student\/wrong-questions\/\$\{question\.id\}\/review`/)
+  assert.match(wrongBook, /\/student\/ai-teacher\/wrong-question\//)
+  assert.match(router, /WrongQuestionCoach\.vue/)
+  assert.match(coach, /\/student\/wrong-questions\//)
+  assert.match(coach, /\/coaching/)
+  assert.doesNotMatch(wrongBook, /\/review|提交答案/)
 })

@@ -4,6 +4,10 @@
 
 ## 1. 架构摘要
 
+2026-09-05 发布安全边界：国内固定发布流程遇 PostgreSQL 不可用时直接停止，不再消费历史恢复请求自动恢复数据库；数据库恢复须独立授权。迁移前备份和失败时仅回滚应用的边界不变。
+
+2026-09-05 错题固定指令临时调整（本地未发布）：按阿磊要求，`StudentWrongQuestionAiAnalysisService` 的识别、互动辅导和变式生成改用同目录 `wrong-question-coach-instructions.ts` 中的固定 v1 指令，不读取/修改 KnowledgePrompt 或依赖新公共指令解析接口。三类调用分别使用自己的输出协议；系统指令与题图/对话/训练结果数据分开。模型选择、中转适配、普通错题分析和已有存储不变。后文“复用错题上传教练指令设置”的旧描述暂由本条替代；公共指令版本与正式共享教练接线仍待后续实施，代码版本标签不是持久化会话指令版本。
+
 学生可在学习入口选择任一已启用且已完成解析、向量化并含合格文档的教材；学生读取不再依赖项目、班级、课程或单独知识库授权。课程学习轮次仍可将项目显式知识库绑定与课程 `defaultKnowledgeBaseId` 作为本轮优先范围；它不按名称猜测、扫描或复制知识库，也不写入教材或学生数据。
 
 学生 V1 AI 教练入口由独立系统提示词驱动：页内选择教材时直接把整本教材绑定到新会话；外部知识点入口以稳定 `contentRef + knowledgePointRef` 调用同一页面，既有课程入口的稳定 `lessonRef` 也必须经 `ContentCatalog.listLearnerKnowledgeScopes` 解析为已授权教材和正式知识点，随后直接创建以知识点命名的会话。AI 生成的选择题或填空题及学生作答通过受限标记保存在既有聊天消息中，供后续统计；不直接写入掌握度、错题、任务或 LearningRound 状态。AI 教练页不再开放旧 LearningRound、测试中心或订正练习界面。
@@ -292,7 +296,15 @@ flowchart LR
 
 ### 错题本读取与订正
 
-学生 `WrongBook.vue` 使用 A 方案：桌面目录与详情并列，手机点入题目后收起概览与筛选；题面/选项/解析复用共享安全数学富文本渲染。列表读取 `/student/wrong-questions`。上传题图仅接受 JPEG/PNG/WebP（≤10MB），临时文件仅在请求内送至既有 `ChatCompletionPort` 的 GPT/Kimi 多模态 alias，随后立即删除；不调用 OCR。AI 返回私有、可编辑、30 分钟有效的识别卡，确认后才创建带“学生上传”归因的公共原题和五道变式题；学生答案、错因、讲解和训练结果只保存到本人 `WrongQuestion` / training set。知识点仅在学科目录中唯一匹配时关联，歧义则保持待确认。学生必须完成当前恰好五道训练（2 基础、2 中档、1 拔高）且全对，才将该上传错题标为 resolved；任一错题会生成下一组五题。旧数字订正入口对 `student_upload` 失败关闭，不能绕过该规则。
+学生 `WrongBook.vue` 只承担收藏、筛选、原作答/知识点记录与辅导入口，不内嵌讲解或作答表单。本人列表由既有 WrongQuestionBook 读侧提供；`coachingStarted` 仅投影是否已有辅导对话，不代表掌握。UI 状态为待学习、学习中、待复习，后者仍以 canonical resolved 为准。
+
+单题辅导页 `WrongQuestionCoach.vue` 位于 `/student/ai-teacher/wrong-question/:id`，复用 AI 教练导航和现有数学富文本渲染。桌面原题与引导并列，手机原题默认折叠；引导阶段每次一问，学生复述后才进入逐题变式练习，练习及反思阶段折叠历史对话。上传核对后可立即进入辅导，或先保存再从错题本开始。
+
+既有 `StudentUploadedWrongQuestionService` 拥有本人上传草稿、确认、辅导和五题训练闭环；新增 `WrongQuestion.coachingState` 私有 JSONB 保存阶段、版本、用户/助手消息及反思，状态只在业务 PostgreSQL。写入以旧 JSON 状态 CAS 防并发覆盖，消息 requestId 支持同内容重放；该兼容服务没有新建网关/会话 Module。`StudentWrongQuestionAiAnalysisService.guideWrongQuestion` 复用“错题上传教练”指令设置和现有 GPT/Kimi 已配置模型、alias/兼容 Adapter，返回 `{reply,nextStep}`，不建立独立网关契约。当前对话为文字交互，不含语音实时通话。
+
+上传题图仅接受 JPEG/PNG/WebP（≤10MB），临时文件送至既有多模态调用后删除，不调用 OCR。AI 返回私有、可编辑、30 分钟有效的识别卡，确认后创建公共原题和五道变式题；学生作答、错因、辅导对话、反思与结果不公开。知识点仅在学科目录唯一匹配时正式关联，歧义保留标签而不假造关联。新上传必须先经过引导、自己讲解，才能提交当前恰好五道训练；全对才 resolved，UI 仅称“本轮通过/待复习”，不生成稳定掌握事实或自动复习任务。答错回到引导并准备下一组五题；模型生成失败保留补讲进度，下次可重试。旧 upload-training 路由保留，但有 coachingState 的题同样检查 practice 阶段。
+
+迁移 `20260905160000_wrong_question_coaching_state` 只新增 nullable JSONB，无回填/删除；旧记录为空时从首次引导开始，先执行迁移再切换应用。代码回滚保留该列和已有辅导记录；旧客户端不具备新辅导入口，新上传应保留新版前端/后端配套，不能仅回滚前端后继续创建新辅导题。
 
 ```mermaid
 flowchart LR

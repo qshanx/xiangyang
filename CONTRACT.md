@@ -846,9 +846,23 @@ V2 payload、事件和 replay 不得含 ORM ID、答案、题目正文、讲解�
 - `POST /api/student/wrong-question-uploads`：当前学生以 `multipart/form-data` 上传字段 `file`，仅 JPEG/PNG/WebP 且最大 10MB；返回私有 `{ draftId, recognized, warnings }`，`recognized` 为可编辑结构化识别卡，服务端草稿 30 分钟后失效。文件不进入公开题库，处理完成即删除。
 - `POST /api/student/wrong-question-uploads/confirm`：仅接收 `{ draftId, title?, userAnswer? }`。服务端原子消费有效草稿，创建一题原题与恰好五题（2 basic、2 intermediate、1 advanced）公共题库题目；公开归因仅为“学生上传”，学生作答、错因、教练卡与训练记录不公开。
 - `GET /api/student/wrong-questions/:id/upload-training` 返回当前学生当前轮次的五道无答案训练题；`POST` 同路径只接收五个唯一题目 ID 的答案。五题全对才 resolved；否则创建下一组五题。非本人、过期草稿、题目集合不完整或旧订正绕过均失败关闭。所有响应为 `Cache-Control: private, no-store`。
-- 图片识别和变式生成只走现有 Chat Gateway 的已配置 GPT/Kimi alias，传 OpenAI 兼容 `text + image_url`。缺少启用开关、alias 或可用模型时不可用；不调用 OCR、直连提供商或文本模型降级。
+- 图片识别和变式生成复用已配置且测试可用的 GPT/Kimi 模型：有 alias 时走现有 Chat Gateway，否则复用现有模型兼容 Adapter 及管理员设置的中转端点，传 OpenAI 兼容 `text + image_url`；不新建网关契约、不调用 OCR、不另建提供商直连或降级文本识别路径。
 
 ## 变更规则
+
+### 单题错题辅导（2026-09-05，本地验收版）
+
+前缀 `/api/student/wrong-questions/:id/coaching`，均仅当前学生本人，`private, no-store`；复用现有 Student Controller/Service 与 GPT/Kimi 模型配置，不新建网关契约。
+
+| 方法/后缀 | 输入 | 行为 |
+|---|---|---|
+| GET 根路径 | 无 | 返回本人 `{wrongQuestionId,version,phase,messages,question,training,results,reflection?}`；question 不含参考答案/完整解析；training 仅 practice 阶段无答案五题，results 仅 review 阶段 |
+| POST `/messages` | `{version,requestId,message}` | message 非空且 ≤4000 字，requestId 为 8–80 位字母/数字/连字符；同键同内容重放，异内容/旧版本/并发 CAS 失败为 409；先 guide，再 explain，模型建议且完成学生复述后才 practice |
+| POST `/practice` | `{}` | 仅 practice 可准备/恢复五题；所有权和阶段校验先于模型调用 |
+| POST `/practice/submit` | `{answers:[{questionId,answer}]}` | 恰好当前五题；原子领取当前轮次并判分，全对进入 review，答错返回 guide；不把本轮通过解释为长期掌握 |
+| POST `/reflection` | `{reflection}` | 仅 review 可保存非空 ≤2000 字反思；不自动创建任务或提醒 |
+
+`GET /wrong-questions` 追加可选 `coachingStarted`；旧字段和路由保留。上传确认初始化 guide，旧 upload-training 提交对新题同样执行阶段门禁。迁移仅新增 `wrong_questions.coaching_state JSONB NULL`；旧数据无需回填，先迁移后应用发布。代码回滚不删除列或辅导记录；前后端需配套回滚，不允许仅旧前端承接带新阶段门禁的上传题。
 
 ### ParentTaskSummary calendar_future
 

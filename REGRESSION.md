@@ -56,6 +56,12 @@
 
 ## 快速选测
 
+### 单题错题辅导
+
+- 后端：`cd backend && node --test --require ts-node/register test/wrong-question-coaching.spec.ts test/student-uploaded-wrong-question.spec.ts test/wrong-question-list-status.spec.ts test/student-wrong-question-ai-analysis.spec.ts`，随后 backend build。
+- 前端：`cd frontend && node --experimental-strip-types --test test/wrong-book-answer-visibility.spec.mjs test/wrong-question-correction-status.spec.mjs test/student-ai-entry.spec.mjs`，随后 frontend build。
+- 本地联测只使用新建隔离库 `wrongbook_coaching_acceptance_20260905`，建立本分支 schema 后，以 `WRONGBOOK_PREVIEW_DATABASE_URL` 启动 `node --require ts-node/register test/support/wrong-question-coaching-preview.ts`（固定 loopback 3001）。前端代理保持既有 3001；设置 `WRONGBOOK_LOCAL_ACCEPTANCE=1 TEST_BASE_URL=http://127.0.0.1:5324 CHROME_EXECUTABLE_PATH=<本机Chrome可执行文件> TEST_QUESTION_IMAGE=<合成题图>` 后运行上述 browser integration test。夹具服务不得部署或指向生产数据库。
+
 ### #75 V1 goalSuggestion transport
 
 改动普通 V1 Ask 的 suggestion matcher、Legacy compatibility response 或 SSE terminal 时，选测以下两个定向源码；本次按任务约束未执行：
