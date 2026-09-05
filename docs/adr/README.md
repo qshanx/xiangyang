@@ -21,3 +21,4 @@
 | [0017](./0017-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由数据库租约任务承接；原子版本发布留待 DocumentVersioning B2 |
 | [0018](./0018-learning-coach-actions-are-durable-facts.md) | accepted | 学习教练反思与行动使用持久化事实 |
 | [0019](./0019-question-bank-taxonomy-is-normalized.md) | accepted | 题库分类与命名测试使用规范化关系和版本化编排 |
+| [0020](./0020-learner-attempt-facts-and-versioned-question-rag-evidence.md) | accepted | 学生画像由追加式作答事实重建，测试 RAG 证据固定到教材版本 |
