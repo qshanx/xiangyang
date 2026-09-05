@@ -230,10 +230,24 @@ function parseJson(content: string): unknown {
   const candidates = [trimmed]
   for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) candidates.push(match[1].trim())
   candidates.push(...balancedJsonObjects(trimmed))
+  const parsed: unknown[] = []
   for (const candidate of candidates) {
-    try { return JSON.parse(candidate) } catch {}
+    try { parsed.push(JSON.parse(candidate)) } catch {}
   }
+  if (parsed.length > 0) return parsed.sort((left, right) => jsonResultScore(right) - jsonResultScore(left))[0]
   throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的结构化错题卡，请重新上传或调整提示词')
+}
+function jsonResultScore(value: unknown): number {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 0
+  const item = value as Record<string, unknown>
+  let score = 0
+  if (textOrNull(item.title)) score += 20
+  if (textOrNull(item.correctAnswer)) score += 20
+  if (Array.isArray(item.variants)) score += 10 + item.variants.length * 3 + (item.variants.length === 5 ? 30 : 0)
+  for (const key of ['subject', 'knowledgePoints', 'difficulty', 'userAnswer', 'errorReason', 'remediation', 'stepHints', 'analysis', 'pitfalls', 'options']) {
+    if (item[key] !== undefined && item[key] !== null) score += 1
+  }
+  return score
 }
 function balancedJsonObjects(content: string): string[] {
   const results: string[] = []

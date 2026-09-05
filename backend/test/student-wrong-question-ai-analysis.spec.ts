@@ -270,3 +270,26 @@ test('uploaded image recognition generates variants in a second AI call when the
   assert.equal(card.title, recognizedCard.title)
   assert.equal(card.variants.length, 5)
 })
+
+test('uploaded image recognition prefers the complete card over an earlier reasoning JSON object', async () => {
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      knowledgePrompt: {
+        findFirst: async () => ({ systemPrompt: '只输出 JSON', maxTokens: 4096, temperature: 0.3 }),
+      },
+      aiModel: {
+        findFirst: async () => ({ provider: 'openai', modelCode: 'gpt-5.6-sol' }),
+      },
+    } as any,
+    {} as any,
+    {
+      complete: async () => ({ content: `<think>${JSON.stringify({ analysis: '先分析题图' })}</think>\n${JSON.stringify(recognizedCard)}` }),
+    } as any,
+    { resolve: () => 'vision-model' } as any,
+  )
+
+  const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
+
+  assert.equal(card.title, recognizedCard.title)
+  assert.equal(card.correctAnswer, recognizedCard.correctAnswer)
+})
