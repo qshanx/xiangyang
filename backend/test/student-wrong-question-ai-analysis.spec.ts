@@ -2,8 +2,11 @@ import * as assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { encrypt } from '../src/common/crypto.util'
 import { StudentWrongQuestionAiAnalysisService } from '../src/student/student-wrong-question-ai-analysis.service'
 import { ChatGatewayRouting } from '../src/learning-core/adapters/ai-gateway/chat-gateway-routing'
+
+process.env.ENCRYPTION_KEY ||= 'wrong-question-test-encryption-key-32-characters'
 
 test('wrong-question analysis uses the configured Gateway alias and scopes the record to its learner', async () => {
   let wrongQuestionQuery: any = null
@@ -138,4 +141,46 @@ test('uploaded image recognition selects a tested GPT/Kimi model instead of the 
   assert.equal(card.title, recognizedCard.title)
   assert.deepEqual(queries[0].where.provider.in, ['openai', 'moonshot'])
   assert.equal(queries[0].where.connectionStatus, 1)
+})
+
+test('uploaded image recognition reuses the configured GPT/Kimi model endpoint when no Gateway alias exists', async () => {
+  let providerRequest: any = null
+  let requestedUrl = ''
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      knowledgePrompt: {
+        findFirst: async () => ({ systemPrompt: '只输出 JSON', maxTokens: 4096, temperature: 0.3 }),
+      },
+      aiModel: {
+        findFirst: async () => ({
+          provider: 'openai',
+          modelCode: 'gpt-5.6-sol',
+          encryptedApiKey: encrypt('sk-test-wrong-question-vision'),
+          apiEndpoint: 'https://domestic-transit.example/v1/chat/completions',
+        }),
+      },
+    } as any,
+    {
+      get: () => ({
+        buildChatRequest: (_apiKey: string, request: any) => {
+          providerRequest = request
+          return { url: 'https://unused.example', method: 'POST', headers: {}, body: request }
+        },
+        parseChatResponse: (data: any) => data.choices[0].message.content,
+      }),
+    } as any,
+    { complete: async () => { throw new Error('Gateway should not be called without an alias') } } as any,
+    ChatGatewayRouting.disabled(),
+    async (url: string) => {
+      requestedUrl = url
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(recognizedCard) } }] }), { status: 200 })
+    },
+  )
+
+  const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
+
+  assert.equal(card.title, recognizedCard.title)
+  assert.equal(requestedUrl, 'https://domestic-transit.example/v1/chat/completions')
+  assert.equal(providerRequest.messages[1].content[1].type, 'image_url')
+  assert.match(providerRequest.messages[1].content[1].image_url.url, /^data:image\/png;base64,/)
 })

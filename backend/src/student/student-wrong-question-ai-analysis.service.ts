@@ -9,6 +9,7 @@ import {
 } from '../learning-core/adapters/ai-gateway/chat-gateway-routing'
 import {
   CHAT_COMPLETION_PORT,
+  type ChatCompletionMessage,
   type ChatCompletionPort,
 } from '../learning-core/ports/chat-completion.port'
 
@@ -110,20 +111,18 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
     if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    if (!alias) throw new WrongQuestionAnalysisUnavailableError('上传识别仅支持已配置的 GPT 或 Kimi 视觉模型网关')
-    const content = (await this.chatCompletion.complete({
-      modelAlias: alias,
-      messages: [
-        { role: 'system', content: instruction.systemPrompt },
-        { role: 'user', content: [
-          { type: 'text', text: '请直接识别这张错题图片及学生作答；不要使用 OCR 转写稿。严格按提示词约定的 JSON Schema 输出。' },
-          { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
-        ] },
-      ],
-      maxTokens: Number(instruction.maxTokens || 4096),
-      temperature: Number(instruction.temperature || 0.3),
-      topP: 1,
-    })).content
+    const messages: ChatCompletionMessage[] = [
+      { role: 'system', content: instruction.systemPrompt },
+      { role: 'user', content: [
+        { type: 'text', text: '请直接识别这张错题图片及学生作答；不要使用 OCR 转写稿。严格按提示词约定的 JSON Schema 输出。' },
+        { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
+      ] },
+    ]
+    const maxTokens = Number(instruction.maxTokens || 4096)
+    const temperature = Number(instruction.temperature || 0.3)
+    const content = alias
+      ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })).content
+      : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature)
     return uploadCard(parseJson(content))
   }
 
@@ -138,8 +137,11 @@ export class StudentWrongQuestionAiAnalysisService {
     if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
     const prompt = `${instruction.systemPrompt}\n\n【原错题卡】\n${JSON.stringify(card)}\n【上一轮训练结果】\n${JSON.stringify(feedback)}\n请重新生成恰好 5 道变式题（2 basic、2 intermediate、1 advanced），只输出 {"variants":[...]} JSON。`
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    if (!alias) throw new WrongQuestionAnalysisUnavailableError('上传训练仅支持已配置的 GPT 或 Kimi 模型网关')
-    const content = (await this.chatCompletion.complete({ modelAlias: alias, messages: [{ role: 'user', content: prompt }], maxTokens: Number(instruction.maxTokens || 4096), temperature: Number(instruction.temperature || 0.3), topP: 1 })).content
+    const maxTokens = Number(instruction.maxTokens || 4096)
+    const temperature = Number(instruction.temperature || 0.3)
+    const content = alias
+      ? (await this.chatCompletion.complete({ modelAlias: alias, messages: [{ role: 'user', content: prompt }], maxTokens, temperature, topP: 1 })).content
+      : await this.completeWithCompatibilityAdapter(model, prompt, maxTokens, temperature)
     const parsed = parseJson(content) as { variants?: unknown } | null
     if (!parsed || !Array.isArray(parsed.variants) || parsed.variants.length !== 5) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成完整的五道变式题，请稍后重试')
     const variants = parsed.variants.map(uploadVariant)
@@ -178,7 +180,12 @@ export class StudentWrongQuestionAiAnalysisService {
     return lines.join('\n')
   }
 
-  private async completeWithCompatibilityAdapter(model: any, prompt: string): Promise<string> {
+  private async completeWithCompatibilityAdapter(
+    model: any,
+    promptOrMessages: string | ChatCompletionMessage[],
+    maxTokens = 2048,
+    temperature = 0.7,
+  ): Promise<string> {
     const apiKey = decrypt(model.encryptedApiKey)
     if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) {
       throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型未配置）')
@@ -186,9 +193,11 @@ export class StudentWrongQuestionAiAnalysisService {
     const adapter = this.adapterRegistry.get(model.provider)
     const request = adapter.buildChatRequest(apiKey, {
       model: model.modelCode,
-      messages: [{ role: 'user', content: prompt }],
-      maxTokens: 2048,
-      temperature: 0.7,
+      messages: (typeof promptOrMessages === 'string'
+        ? [{ role: 'user', content: promptOrMessages }]
+        : promptOrMessages) as any,
+      maxTokens,
+      temperature,
       topP: 1,
     })
     const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
