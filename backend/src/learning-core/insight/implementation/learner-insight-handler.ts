@@ -14,6 +14,8 @@ import type { LearnerInsightState, LearnerInsightStore } from './learner-insight
 import { readCanonicalNumericLearningRef } from '../../implementation/canonical-learning-ref'
 import { requireCanonicalNumericLearningRef } from '../../implementation/require-command-learning-ref'
 
+class InsightConsumptionConflict extends Error {}
+
 export class LearnerInsightHandler implements LearnerInsightReader {
   constructor(
     private readonly store: LearnerInsightStore,
@@ -27,26 +29,35 @@ export class LearnerInsightHandler implements LearnerInsightReader {
   }> {
     const learnerRef = event.payload.learnerRef
     this.validateLearnerRef(learnerRef)
-    const intent = await this.evidence.querySnapshot({
-      learnerRef,
-      evidenceRefs: [event.payload.evidenceRef],
-      limit: 2,
-    })
-    if (!intent.sourceVersion || intent.records.length !== 1 || !this.matchesEvent(intent.records[0], event)) {
-      throw new LearningCoreError('dependency_unavailable', '学习画像无法重建提交的学习事实')
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const expected = await this.store.read(learnerRef)
+      const intent = await this.evidence.querySnapshot({
+        learnerRef,
+        evidenceRefs: [event.payload.evidenceRef],
+        limit: 2,
+      })
+      if (!intent.sourceVersion || intent.records.length !== 1 || !this.matchesEvent(intent.records[0], event)) {
+        throw new LearningCoreError('dependency_unavailable', '学习画像无法重建提交的学习事实')
+      }
+      const records = await this.readEvidenceSnapshot(learnerRef, intent.sourceVersion)
+      const derived = deriveLearnerInsightFromEvidence({
+        learnerRef,
+        records,
+        throughSourceVersion: intent.sourceVersion,
+      })
+      try {
+        const result = await this.store.apply(event.eventId, learnerRef, current => {
+          // Compare the snapshot under the store's learner lock, not opaque
+          // Evidence tokens or mastery scores. A conflict rolls back the receipt.
+          if (!isDeepStrictEqual(current, expected)) throw new InsightConsumptionConflict()
+          return derived
+        })
+        return { status: result.status, snapshot: this.toSnapshot(result.state) }
+      } catch (error) {
+        if (!(error instanceof InsightConsumptionConflict)) throw error
+      }
     }
-    const records = await this.readEvidenceSnapshot(learnerRef, intent.sourceVersion)
-    const derived = deriveLearnerInsightFromEvidence({
-      learnerRef,
-      records,
-      throughSourceVersion: intent.sourceVersion,
-    })
-    const result = await this.store.apply(
-      event.eventId,
-      learnerRef,
-      () => derived,
-    )
-    return { status: result.status, snapshot: this.toSnapshot(result.state) }
+    throw new Error('learner_insight_consume_conflict')
   }
 
   async snapshot(query: { learnerRef: string }): Promise<LearnerInsightSnapshot> {
