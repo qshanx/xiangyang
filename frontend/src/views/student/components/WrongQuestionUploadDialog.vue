@@ -1,13 +1,24 @@
 <template>
   <Teleport to="body">
   <div v-if="open" class="mask" @keydown="handleKeydown">
-    <section ref="dialog" class="dialog" role="dialog" aria-modal="true" aria-label="上传错题" tabindex="-1">
+    <section ref="dialog" class="dialog" role="dialog" aria-modal="true" aria-label="上传错题" tabindex="-1" @paste="handlePaste">
       <header><div><h2>上传错题</h2><p>{{ recognized ? '对照原图核对，再存入错题本。' : '拍下不会的题，让 AI 帮你整理和练习。' }}</p></div><button class="close" type="button" aria-label="关闭上传错题" :disabled="loading" @click="$emit('close')">×</button></header>
       <ol class="steps" aria-label="上传进度"><li :class="{ active: !recognized }">1 上传题图</li><li :class="{ active: recognized }">2 核对识别</li><li>3 开始辅导</li></ol>
       <div class="dialog-body">
       <template v-if="!recognized">
-        <label class="image-picker"><img v-if="previewUrl" :src="previewUrl" alt="待识别的错题原图" /><template v-else><span class="pick-symbol" aria-hidden="true">＋</span><strong>选择一张错题图片</strong><span>题干和选项拍完整，字迹清晰更容易识别</span></template><span v-if="previewUrl">{{ file?.name }} · 点击更换</span><input accept="image/jpeg,image/png,image/webp" type="file" aria-label="选择错题图片" :disabled="loading" @change="select" /></label>
-        <p class="hint">支持 JPG、PNG、WebP，单张不超过 10 MB。</p>
+        <div class="image-picker" :class="{ 'has-file': previewUrl }" @dragover.prevent @drop.prevent="handleDrop">
+          <input ref="fileInput" class="file-input" accept="image/jpeg,image/png,image/webp" type="file" aria-label="选择错题图片" :disabled="loading" @change="select" />
+          <input ref="cameraInput" class="file-input" accept="image/jpeg,image/png,image/webp" capture="environment" type="file" aria-label="拍摄错题图片" :disabled="loading" @change="select" />
+          <img v-if="previewUrl" :src="previewUrl" alt="待识别的错题原图" />
+          <template v-else><span class="pick-symbol" aria-hidden="true">＋</span><strong>添加一张错题图片</strong><span>可选择图片、拖放图片，或直接粘贴截图</span></template>
+          <span v-if="previewUrl" class="file-name">{{ file?.name }}</span>
+          <div class="picker-actions">
+            <button type="button" class="picker-action" :disabled="loading" @click="openFilePicker">选择图片</button>
+            <button type="button" class="picker-action" :disabled="loading" @click="openCamera">拍照</button>
+            <button v-if="previewUrl" type="button" class="picker-action remove" :disabled="loading" @click="removeSelectedImage">删除图片</button>
+          </div>
+        </div>
+        <p class="hint">支持 JPG、PNG、WebP，单张不超过 10 MB。电脑可 Ctrl+V 粘贴截图，手机可直接拍照。</p>
         <p v-if="loading" class="recognizing" role="status">{{ recognitionStage === 'recognizing' ? 'AI 已开始识别题图，正在整理核对卡。' : '题图已上传，正在连接 AI。' }} 已等待 {{ elapsedSeconds }} 秒。变式练习将在辅导后准备。</p>
         <p v-else class="hint">识别后先由你核对。确认前仅自己可见，草稿保留 30 分钟。</p>
       </template>
@@ -43,6 +54,8 @@ const previewUrl = ref('')
 const editingTitle = ref(false)
 const recognitionStage = ref<'connecting' | 'recognizing'>('connecting')
 const dialog = ref<HTMLElement | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+const cameraInput = ref<HTMLInputElement | null>(null)
 let returnFocus: HTMLElement | null = null
 watch(() => props.open, async open => {
   if (open) { returnFocus = document.activeElement as HTMLElement | null; await nextTick(); dialog.value?.focus() }
@@ -59,17 +72,46 @@ function handleKeydown(event: KeyboardEvent) {
 }
 function clearPreview() { if (previewUrl.value) URL.revokeObjectURL(previewUrl.value); previewUrl.value = '' }
 onUnmounted(clearPreview)
-function select(event: Event) {
-  const selected = (event.target as HTMLInputElement).files?.[0] || null
-  if (!selected) return
+function resetFileInputs() { if (fileInput.value) fileInput.value.value = ''; if (cameraInput.value) cameraInput.value.value = '' }
+function openFilePicker() { if (!loading.value) fileInput.value?.click() }
+function openCamera() { if (!loading.value) cameraInput.value?.click() }
+function acceptImage(selected: File) {
   error.value = ''
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(selected.type) || selected.size > 10 * 1024 * 1024) {
     error.value = '请上传不超过 10MB 的 JPEG、PNG 或 WebP 题图。'
-    return
+    return false
   }
   file.value = selected
   clearPreview()
   previewUrl.value = URL.createObjectURL(selected)
+  return true
+}
+function select(event: Event) {
+  const selected = (event.target as HTMLInputElement).files?.[0] || null
+  if (!selected) return
+  acceptImage(selected)
+  ;(event.target as HTMLInputElement).value = ''
+}
+function handleDrop(event: DragEvent) {
+  if (loading.value || recognized.value) return
+  const selected = Array.from(event.dataTransfer?.files || []).find(item => item.type.startsWith('image/'))
+  if (selected) acceptImage(selected)
+  else error.value = '请拖入一张 JPG、PNG 或 WebP 题图。'
+}
+function handlePaste(event: ClipboardEvent) {
+  if (loading.value || recognized.value) return
+  const item = Array.from(event.clipboardData?.items || []).find(entry => entry.type.startsWith('image/'))
+  const selected = item?.getAsFile()
+  if (!selected) return
+  event.preventDefault()
+  acceptImage(selected)
+}
+function removeSelectedImage() {
+  if (loading.value) return
+  file.value = null
+  clearPreview()
+  resetFileInputs()
+  error.value = ''
 }
 async function upload() {
   if (!file.value || loading.value) return
@@ -127,7 +169,7 @@ button,input,textarea { font:inherit; } button { cursor:pointer; } button:disabl
 .dialog header { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:22px 26px 16px; }.dialog h2 { margin:0; font-size:21px; color:#36581f; }.dialog header p { margin:6px 0 0; font-size:13px; color:#63715b; }.close { border:0; background:#f3f5ef; border-radius:8px; width:36px; height:36px; font-size:25px; color:#5f6f52; flex-shrink:0; }
 .steps { display:flex; gap:24px; padding:0 26px 16px; margin:0; list-style:none; border-bottom:1px solid #e6eadf; font-size:12px; color:#68755f; }.steps .active { font-weight:600; color:#945000; }
 .dialog-body { overflow:auto; overscroll-behavior:contain; min-height:0; padding:24px 26px; }.dialog-body h3 { font-size:14px; margin:14px 0 8px; }.dialog-body h3:first-child { margin-top:0; }.dialog-body p,.dialog-body li { font-size:13px; line-height:1.8; }.dialog-body li { margin-bottom:10px; }
-.dialog .image-picker { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; min-height:230px; margin:0; padding:20px; border:1px dashed #a8ba96; border-radius:12px; background:#f8faf5; text-align:center; }.image-picker:focus-within { outline:3px solid #548334; outline-offset:3px; }.image-picker input { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; }.image-picker span { font-size:13px; color:#63715b; overflow-wrap:anywhere; }.image-picker .pick-symbol { font-size:36px; color:#698a4e; }.image-picker img { max-width:100%; max-height:280px; object-fit:contain; }.hint { color:#63715b; font-size:12px; }.image-picker + .hint { text-align:center; }.recognizing { padding:14px; background:#f1f6e9; border-radius:8px; }
+.dialog .image-picker { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; min-height:230px; margin:0; padding:20px; border:1px dashed #a8ba96; border-radius:12px; background:#f8faf5; text-align:center; }.image-picker:focus-within { outline:3px solid #548334; outline-offset:3px; }.file-input { display:none; }.image-picker span { font-size:13px; color:#63715b; overflow-wrap:anywhere; }.image-picker .pick-symbol { font-size:36px; color:#698a4e; }.image-picker img { max-width:100%; max-height:280px; object-fit:contain; }.file-name { max-width:100%; }.picker-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }.picker-action { border:1px solid #9ab280; border-radius:8px; padding:8px 12px; background:#fff; color:#405d2c; font-size:13px; font-weight:600; }.picker-action:hover:not(:disabled) { background:#edf4e4; }.picker-action.remove { border-color:#d9aaa1; color:#9b4539; }.picker-action.remove:hover:not(:disabled) { background:#fff1ef; }.hint { color:#63715b; font-size:12px; }.image-picker + .hint { text-align:center; }.recognizing { padding:14px; background:#f1f6e9; border-radius:8px; }
 .recognition-layout { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); gap:26px; }.original-image { position:sticky; top:0; align-self:start; }.original-image img { width:100%; max-height:350px; object-fit:contain; border:1px solid #e2e8d9; border-radius:8px; }.text-button { border:0; background:transparent; color:#607c44; font-size:13px; padding:10px 0; }.recognition-card { min-width:0; }
 .field-heading { display:flex; align-items:center; justify-content:space-between; font-size:13px; }.title-preview { padding:12px; margin-bottom:14px; background:#f8faf5; border:1px solid #e2e8d9; border-radius:8px; font-size:15px; line-height:1.8; }
 .save-later { white-space:nowrap; flex-shrink:0; }
@@ -135,5 +177,5 @@ button,input,textarea { font:inherit; } button { cursor:pointer; } button:disabl
 .dialog dl { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:14px; border-radius:8px; background:#f6f8f1; }.dialog dt { font-size:11px; color:#66755d; }.dialog dd { margin:4px 0 0; font-size:13px; }.dialog details { border-top:1px solid #e6eadf; margin-top:12px; }.dialog summary { cursor:pointer; padding:14px 0; font-size:13px; font-weight:600; }.dialog summary span { margin-left:8px; color:#65755c; font-size:11px; font-weight:400; }
 .rich-copy { overflow-wrap:anywhere; min-width:0; }.rich-copy :deep(p) { margin:0 0 6px; }.rich-copy :deep(img) { max-width:100%; }.rich-copy :deep(.katex-display),.rich-copy :deep(pre) { overflow-x:auto; max-width:100%; }
 .dialog footer { padding:16px 26px; border-top:1px solid #e6eadf; background:#fff; }.footer-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; }.footer-actions p { margin:0; max-width:420px; font-size:12px; color:#63715b; line-height:1.6; }.primary { flex-shrink:0; border:0; padding:11px 18px; border-radius:8px; background:#bf6000; color:#fff; font-size:14px; font-weight:600; }.primary:hover:not(:disabled) { background:#a64f00; }.error { color:#b13c2a; font-size:13px; margin:0 0 12px; }
-@media (max-width:640px) { .mask { padding:10px; }.dialog { max-height:calc(100dvh - 20px); }.dialog header { padding:18px 16px 14px; }.dialog header p { line-height:1.6; }.steps { padding:0 16px 14px; gap:16px; }.dialog-body { padding:18px 16px; }.recognition-layout { display:block; }.original-image { position:static; margin-bottom:18px; }.original-image img { max-height:170px; }.dialog footer { padding:12px 16px; }.footer-actions { flex-direction:column; align-items:stretch; gap:10px; }.footer-actions p { font-size:11px; }.primary { width:100%; }.dialog .image-picker { min-height:200px; padding:14px; } }
+@media (max-width:640px) { .mask { padding:10px; }.dialog { max-height:calc(100dvh - 20px); }.dialog header { padding:18px 16px 14px; }.dialog header p { line-height:1.6; }.steps { padding:0 16px 14px; gap:16px; }.dialog-body { padding:18px 16px; }.recognition-layout { display:block; }.original-image { position:static; margin-bottom:18px; }.original-image img { max-height:170px; }.dialog footer { padding:12px 16px; }.footer-actions { flex-direction:column; align-items:stretch; gap:10px; }.footer-actions p { font-size:11px; }.primary { width:100%; }.dialog .image-picker { min-height:200px; padding:14px; }.picker-actions { width:100%; }.picker-action { flex:1 1 92px; } }
 </style>
