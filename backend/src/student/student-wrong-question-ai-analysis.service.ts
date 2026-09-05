@@ -132,7 +132,7 @@ export class StudentWrongQuestionAiAnalysisService {
         { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
       ] },
     ]
-    const maxTokens = Number(instruction.maxTokens || 4096)
+    const maxTokens = uploadedCoachMaxTokens(model, instruction)
     const temperature = Number(instruction.temperature || 0.3)
     const content = alias
       ? (await this.chatCompletion.complete({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })).content
@@ -167,7 +167,7 @@ export class StudentWrongQuestionAiAnalysisService {
   private async generateVariantsWithModel(model: any, instruction: UploadedCoachInstruction, card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
     const prompt = `${instruction.systemPrompt}\n\n【原错题卡】\n${JSON.stringify(card)}\n【上一轮训练结果】\n${JSON.stringify(feedback)}\n请重新生成恰好 5 道变式题（2 basic、2 intermediate、1 advanced），只输出 {"variants":[...]} JSON。`
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    const maxTokens = Number(instruction.maxTokens || 4096)
+    const maxTokens = uploadedCoachMaxTokens(model, instruction)
     const temperature = Number(instruction.temperature || 0.3)
     const content = alias
       ? (await this.chatCompletion.complete({ modelAlias: alias, messages: [{ role: 'user', content: prompt }], maxTokens, temperature, topP: 1 })).content
@@ -241,17 +241,32 @@ export class StudentWrongQuestionAiAnalysisService {
       temperature,
       topP: 1,
     })
-    const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
-      method: request.method,
-      headers: request.headers,
-      body: request.body ? JSON.stringify(request.body) : undefined,
-      timeout: request.timeout || 45000,
-    })
-    if (!response.ok) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）')
-    const content = adapter.parseChatResponse(await response.json())
-    if (!content || !content.trim() || content === '（模型返回为空）') throw new Error('AI 分析生成失败')
-    return content
+    try {
+      const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
+        method: request.method,
+        headers: request.headers,
+        body: request.body ? JSON.stringify(request.body) : undefined,
+        timeout: request.timeout || 90000,
+        bypassProxy: true,
+      })
+      if (!response.ok) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）')
+      const content = adapter.parseChatResponse(await response.json())
+      if (!content || !content.trim() || content === '（模型返回为空）') {
+        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）')
+      }
+      return content
+    } catch (error) {
+      if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
+      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）')
+    }
   }
+}
+
+function uploadedCoachMaxTokens(model: any, instruction: UploadedCoachInstruction): number {
+  const configured = Number(instruction.maxTokens || 4096)
+  return /^kimi-k3(?:\.|$)/.test(String(model.modelCode || ''))
+    ? Math.max(configured, 16384)
+    : configured
 }
 
 function parseJson(content: string): unknown {

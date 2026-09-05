@@ -45,6 +45,8 @@ function getProxyUrl(): string | undefined {
  */
 export interface ProxyFetchOptions extends RequestInit {
   proxyUrl?: string
+  /** 强制直连，用于已确认可从国内访问的 Provider/中转。 */
+  bypassProxy?: boolean
   /** 超时毫秒（默认 15000） */
   timeout?: number
   /** 保留响应体流，不在代理层预先缓冲完整内容。 */
@@ -61,13 +63,15 @@ export async function proxyFetch(
   // endpoint through the foreign HTTPS proxy adds an avoidable hop and can
   // buffer the first SSE chunk.
   const isOfficialDeepSeek = hostname === 'api.deepseek.com'
-  const proxyUrl = isLoopback || isOfficialDeepSeek ? undefined : (options?.proxyUrl || getProxyUrl())
+  const proxyUrl = isLoopback || isOfficialDeepSeek || options?.bypassProxy
+    ? undefined
+    : (options?.proxyUrl || getProxyUrl())
   const timeout = options?.timeout ?? 15000
 
   if (!proxyUrl) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeout)
-    const { proxyUrl: _proxyUrl, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
+    const { proxyUrl: _proxyUrl, bypassProxy: _bypassProxy, timeout: _timeout, streamResponse: _streamResponse, ...fetchOptions } = options || {}
     try {
       const response = await fetch(url, { ...fetchOptions, signal: controller.signal } as RequestInit)
       if (options?.streamResponse) return response

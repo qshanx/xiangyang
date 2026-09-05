@@ -110,6 +110,7 @@ export abstract class BaseOpenAiCompatibleAdapter implements ProviderAdapter {
         : params.temperature
       body.top_p = isKimiK2 ? 0.95 : params.topP
     }
+    if (isKimiK3) body.reasoning_effort = 'low'
     if (shouldDisableKimiThinking) body.thinking = { type: 'disabled' }
 
     return {

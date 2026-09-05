@@ -171,8 +171,10 @@ test('uploaded image recognition reuses the configured GPT/Kimi model endpoint w
     } as any,
     { complete: async () => { throw new Error('Gateway should not be called without an alias') } } as any,
     ChatGatewayRouting.disabled(),
-    async (url: string) => {
+    async (url: string, options?: any) => {
       requestedUrl = url
+      assert.equal(options?.bypassProxy, true)
+      assert.equal(options?.timeout, 90000)
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(recognizedCard) } }] }), { status: 200 })
     },
   )
@@ -296,6 +298,7 @@ test('uploaded image recognition prefers the complete card over an earlier reaso
 
 test('uploaded image recognition falls back to the next tested GPT/Kimi model when the first cannot produce a valid card', async () => {
   const aliases: string[] = []
+  const maxTokens: number[] = []
   const service = new StudentWrongQuestionAiAnalysisService(
     {
       knowledgePrompt: {
@@ -310,8 +313,9 @@ test('uploaded image recognition falls back to the next tested GPT/Kimi model wh
     } as any,
     {} as any,
     {
-      complete: async ({ modelAlias }: any) => {
+      complete: async ({ modelAlias, maxTokens: requestedMaxTokens }: any) => {
         aliases.push(modelAlias)
+        maxTokens.push(requestedMaxTokens)
         return { content: modelAlias === 'gpt-vision' ? JSON.stringify({ error: 'no vision result' }) : JSON.stringify(recognizedCard) }
       },
     } as any,
@@ -322,4 +326,39 @@ test('uploaded image recognition falls back to the next tested GPT/Kimi model wh
 
   assert.equal(card.title, recognizedCard.title)
   assert.deepEqual(aliases, ['gpt-vision', 'kimi-vision'])
+  assert.deepEqual(maxTokens, [4096, 16384])
+})
+
+test('uploaded image recognition turns empty provider content into a safe 503 instead of a 500', async () => {
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      knowledgePrompt: {
+        findFirst: async () => ({ systemPrompt: '只输出 JSON', maxTokens: 4096, temperature: 0.3 }),
+      },
+      aiModel: {
+        findFirst: async () => ({
+          provider: 'moonshot',
+          modelCode: 'kimi-k3',
+          encryptedApiKey: encrypt('sk-test-wrong-question-vision'),
+          apiEndpoint: 'https://api.moonshot.cn/v1/chat/completions',
+        }),
+      },
+    } as any,
+    {
+      get: () => ({
+        buildChatRequest: (_apiKey: string, request: any) => ({ url: 'https://unused.example', method: 'POST', headers: {}, body: request }),
+        parseChatResponse: () => '（模型返回为空）',
+      }),
+    } as any,
+    {} as any,
+    ChatGatewayRouting.disabled(),
+    async () => new Response(JSON.stringify({ choices: [{ message: { content: '' } }] }), { status: 200 }),
+  )
+
+  await assert.rejects(
+    () => service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') }),
+    (error: any) => error.getStatus() === 503
+      && error.getResponse().code === 'wrong_question_ai_unavailable'
+      && error.getResponse().message === 'AI 分析暂时不可用（模型返回为空）',
+  )
 })

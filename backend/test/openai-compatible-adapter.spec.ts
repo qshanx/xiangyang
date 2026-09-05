@@ -43,6 +43,7 @@ test('Kimi K3 uses max_completion_tokens and omits its fixed sampling parameters
   assert.equal((chatRequest.body as any).max_tokens, undefined)
   assert.equal((chatRequest.body as any).temperature, undefined)
   assert.equal((chatRequest.body as any).top_p, undefined)
+  assert.equal((chatRequest.body as any).reasoning_effort, 'low')
   assert.equal((chatRequest.body as any).thinking, undefined)
 })
 
