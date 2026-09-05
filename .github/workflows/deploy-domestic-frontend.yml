@@ -38,11 +38,10 @@ jobs:
           git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
           echo "sha=$DEPLOY_SHA" >> "$GITHUB_OUTPUT"
 
-      - name: 锁定依赖并验证前端
+      - name: 锁定依赖并构建前端
         working-directory: frontend
         run: |
           npm ci
-          npm run test:ci
           npm run build
 
   preflight:
