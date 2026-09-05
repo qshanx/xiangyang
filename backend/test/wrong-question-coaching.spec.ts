@@ -85,3 +85,30 @@ test('未配置指令库时互动辅导使用固定指令和现有模型，对�
   assert.match(requests[0].messages[0].content, /只问一个小问题/)
   assert.equal(requests[0].messages.at(-1).content, '我选B因为末项是加号')
 })
+
+test('非 JSON 的辅导草稿会先修复为可持久化的阶段回复', async () => {
+  const requests: any[] = []
+  const responses = [
+    '现在请你用自己的话，把关键步骤和理由讲给我听。',
+    JSON.stringify({ reply: '请像教同学一样讲讲关键步骤和理由。', nextStep: 'explain' }),
+  ]
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [{ provider: 'openai', modelCode: 'test-model' }] } } as any, {} as any, {
+    complete: async (input: any) => { requests.push(input); return { content: responses.shift() } },
+  } as any, { resolve: () => 'existing-alias' } as any)
+
+  const result = await service.guideWrongQuestion({ question: { title: 'x²-6x+9' }, phase: 'guide', messages: [{ role: 'user', content: '我先看中间项。' }] })
+  assert.equal(result.nextStep, 'explain')
+  assert.equal(requests.length, 2)
+  assert.match(requests[1].messages.at(-1).content, /没有按 JSON 协议输出/)
+})
+
+test('格式修复仍失败时不展示“已进入练习”的假进度', async () => {
+  const responses = ['接下来我们做一道同类练习巩固一下。', '开始练习吧。']
+  const service = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [{ provider: 'openai', modelCode: 'test-model' }] } } as any, {} as any, {
+    complete: async () => ({ content: responses.shift() }),
+  } as any, { resolve: () => 'existing-alias' } as any)
+
+  const result = await service.guideWrongQuestion({ question: { title: 'x²-6x+9' }, phase: 'guide', messages: [{ role: 'user', content: '我已经会了。' }] })
+  assert.equal(result.nextStep, 'explain')
+  assert.doesNotMatch(result.reply, /开始练习|同类练习/)
+})
