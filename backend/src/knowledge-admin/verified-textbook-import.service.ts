@@ -8,7 +8,7 @@ type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType
 type VerifiedTextbookManifest = {
   schemaVersion: 1
   source: { sha256: string; pageCount: number; grade: 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
-  review: { status: 'approved' }
+  review: { status: 'approved'; checkedPageNumbers: number[]; failedPageNumbers: number[] }
   pages: VerifiedPage[]
 }
 
@@ -49,12 +49,23 @@ export class VerifiedTextbookImportService {
     if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
     if (![7, 8].includes(source.grade as number) || !['math', 'english'].includes(source.subject || '') || !['upper', 'lower'].includes(source.volume || '')) throw new BadRequestException('教材识别清单的年级、学科或册别不在本次范围内')
     if (!Array.isArray(manifest.pages) || manifest.pages.length !== source.pageCount) throw new BadRequestException('教材识别清单页数不连续')
+    const review = manifest.review as Partial<VerifiedTextbookManifest['review']>
+    if (!Array.isArray(review.checkedPageNumbers) || !Array.isArray(review.failedPageNumbers)
+      || review.checkedPageNumbers.some(page => !Number.isSafeInteger(page) || page < 1 || page > source.pageCount!)
+      || review.failedPageNumbers.some(page => !Number.isSafeInteger(page) || page < 1 || page > source.pageCount!)) {
+      throw new BadRequestException('教材识别清单缺少有效的全页复核记录')
+    }
+    const checked = new Set(review.checkedPageNumbers)
+    if (checked.size !== source.pageCount || review.checkedPageNumbers.length !== source.pageCount || review.failedPageNumbers.length > 0
+      || Array.from({ length: source.pageCount! }, (_, index) => !checked.has(index + 1)).some(Boolean)) {
+      throw new BadRequestException('教材必须完成全部物理页复核且不存在失败页才可导入')
+    }
     const pages = manifest.pages.map((page, index) => {
       if (!page || typeof page !== 'object' || page.pageNumber !== index + 1 || typeof page.text !== 'string') throw new BadRequestException('教材识别清单必须按物理页 1…N 连续提供文本')
       if (page.text.length > 200_000 || (page.title !== undefined && typeof page.title !== 'string') || (page.pageType !== undefined && typeof page.pageType !== 'string') || (page.sectionPath !== undefined && (!Array.isArray(page.sectionPath) || page.sectionPath.some(item => typeof item !== 'string')))) throw new BadRequestException('教材识别清单页面字段不合法')
       return { pageNumber: page.pageNumber, text: page.text, title: page.title, pageType: page.pageType, sectionPath: page.sectionPath }
     })
     if (!pages.some(page => page.text.trim())) throw new BadRequestException('教材识别清单没有可检索正文')
-    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: 'approved' }, pages }
+    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: 'approved', checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers }, pages }
   }
 }
