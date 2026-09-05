@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { StudentUploadedWrongQuestionController } from '../src/student/student-uploaded-wrong-question.controller'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 
 const card = {
@@ -28,6 +29,58 @@ test('upload recognition reads the original picture into the GPT/Kimi coach with
     assert.equal(result.draftId, 101)
     assert.deepEqual(result.warnings, [])
     assert.deepEqual(receivedImage, { mimeType: 'image/png', data: imageBytes })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('streamed upload persists a private draft only after the recognized card is complete', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wrong-question-upload-stream-'))
+  const imagePath = join(directory, 'question.png')
+  const imageBytes = Buffer.from('fixture-image-bytes')
+  await writeFile(imagePath, imageBytes)
+  const created: any[] = []
+  const service = new StudentUploadedWrongQuestionService(
+    { studentUploadedWrongQuestionDraft: { create: async ({ data }: any) => { created.push(data); return { id: 102 } } } } as any,
+    { recognizeUploadedQuestionImageStream: async function* () { yield { type: 'first_content' }; yield { type: 'completed', recognized: card } } } as any,
+  )
+
+  try {
+    const events: any[] = []
+    for await (const event of service.recognizeStream(8, { path: imagePath, filename: 'question.png', originalname: 'question.png', mimetype: 'image/png', size: imageBytes.length })) events.push(event)
+    assert.deepEqual(events.map(event => event.type), ['first_content', 'completed'])
+    assert.equal(created.length, 1)
+    assert.equal(created[0].userId, 8)
+    assert.deepEqual(events[1].result, { draftId: 102, recognized: card, warnings: [] })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('stream endpoint exposes a real first-content milestone and a final card, without exposing model deltas', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'wrong-question-controller-stream-'))
+  const imagePath = join(directory, 'question.png')
+  await writeFile(imagePath, 'fixture')
+  const writes: string[] = []; const headers = new Map<string, string>()
+  const response: any = {
+    status: () => response,
+    setHeader: (key: string, value: string) => headers.set(key, value),
+    flushHeaders: () => {},
+    write: (value: string) => writes.push(value),
+    end: () => {},
+  }
+  const controller = new StudentUploadedWrongQuestionController({
+    recognizeStream: async function* () { yield { type: 'first_content' }; yield { type: 'completed', result: { draftId: 103, recognized: card, warnings: [] } } },
+  } as any)
+
+  try {
+    await controller.recognizeStream({ path: imagePath, mimetype: 'image/png' } as any, { user: { id: 8, roles: ['student'] } }, response)
+    const wire = writes.join('')
+    assert.equal(headers.get('Content-Type'), 'text/event-stream')
+    assert.match(wire, /event: start/)
+    assert.match(wire, /event: first_content/)
+    assert.match(wire, /event: done/)
+    assert.ok(wire.indexOf('event: first_content') < wire.indexOf(card.title))
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

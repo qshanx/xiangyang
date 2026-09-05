@@ -5,6 +5,10 @@ import { readFile } from 'node:fs/promises'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
+type RecognizedUpload = { draftId: number; recognized: UploadedWrongQuestionCard; warnings: string[] }
+export type UploadedWrongQuestionUploadStreamEvent =
+  | { type: 'first_content' }
+  | { type: 'completed'; result: RecognizedUpload }
 type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number }
 const newCoaching = (): CoachingState => ({ version: 0, phase: 'guide', messages: [{ role: 'assistant', content: '我们一起把这道题弄明白。你当时是怎么想的，或者卡在哪一步？先讲讲你的思路。' }] })
 
@@ -18,6 +22,22 @@ export class StudentUploadedWrongQuestionService {
 
   async recognize(userId: number, image: UploadedImage) {
     const recognized = await this.coach.recognizeUploadedQuestionImage({ mimeType: image.mimetype, data: await readFile(image.path) })
+    return this.createRecognizedDraft(userId, recognized)
+  }
+
+  /** Buffers model output in the coach and writes the private draft only after it validates. */
+  async *recognizeStream(userId: number, image: UploadedImage): AsyncIterable<UploadedWrongQuestionUploadStreamEvent> {
+    const uploaded = { mimeType: image.mimetype, data: await readFile(image.path) }
+    for await (const event of this.coach.recognizeUploadedQuestionImageStream(uploaded)) {
+      if (event.type === 'first_content') {
+        yield event
+        continue
+      }
+      yield { type: 'completed', result: await this.createRecognizedDraft(userId, event.recognized) }
+    }
+  }
+
+  private async createRecognizedDraft(userId: number, recognized: UploadedWrongQuestionCard): Promise<RecognizedUpload> {
     const draft = await (this.prisma as any).studentUploadedWrongQuestionDraft.create({
       data: { userId, recognized, expiresAt: new Date(Date.now() + 30 * 60 * 1000) },
       select: { id: true },

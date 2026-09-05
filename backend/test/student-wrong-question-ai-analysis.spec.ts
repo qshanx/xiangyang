@@ -351,6 +351,37 @@ test('uploaded image recognition selects Kimi directly and caps its recognition 
   assert.deepEqual(maxTokens, [4096])
 })
 
+test('uploaded image recognition sends a real first-content signal before the final validated card', async () => {
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      aiModel: {
+        findFirst: async () => ({
+          provider: 'moonshot', modelCode: 'kimi-k3', encryptedApiKey: encrypt('sk-test-wrong-question-vision'),
+          apiEndpoint: 'https://api.moonshot.cn/v1/chat/completions',
+        }),
+      },
+    } as any,
+    {
+      get: () => ({
+        supportsStreaming: () => true,
+        buildStreamRequest: () => ({ url: 'https://unused.example', method: 'POST', headers: {}, body: {} }),
+        parseStreamLine: (line: string) => line === 'data: first' ? { content: JSON.stringify(recognizedCard), done: false }
+          : line === 'data: [DONE]' ? { done: true } : null,
+      }),
+    } as any,
+    { stream: async function* () { throw new Error('Gateway should not be called without an alias') } } as any,
+    ChatGatewayRouting.disabled(),
+    async () => new Response(streamFrom(['data: first\n\n', 'data: [DONE]\n\n']), { status: 200 }),
+  )
+
+  const events = [] as any[]
+  for await (const event of service.recognizeUploadedQuestionImageStream({ mimeType: 'image/png', data: Buffer.from('fixture') })) events.push(event)
+
+  assert.deepEqual(events.map(event => event.type), ['first_content', 'completed'])
+  assert.deepEqual(events[1].recognized, { ...recognizedCard, variants: [] })
+  assert.equal('content' in events[0], false)
+})
+
 test('uploaded image recognition turns empty provider content into a safe 503 instead of a 500', async () => {
   const service = new StudentWrongQuestionAiAnalysisService(
     {
@@ -384,3 +415,8 @@ test('uploaded image recognition turns empty provider content into a safe 503 in
       && error.getResponse().message === 'AI 分析暂时不可用（模型返回为空）',
   )
 })
+
+function streamFrom(parts: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+  return new ReadableStream({ start(controller) { for (const part of parts) controller.enqueue(encoder.encode(part)); controller.close() } })
+}
