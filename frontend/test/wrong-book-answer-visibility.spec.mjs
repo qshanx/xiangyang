@@ -16,7 +16,7 @@ for (const [isResolved, coachingStarted, label] of [[false, false, '开始辅导
     const output = await renderToString(createSSRApp({ render, data: () => ({
       selected: { id: 7, title: '题面标记', subject: '数学', questionType: 'single_choice', options: [{ label: 'A', content: '选项甲' }], userAnswer: '原作答标记', correctAnswer: '正确答案标记', analysis: '解析标记', knowledgePoints: ['知识点标记'], isResolved, coachingStarted },
       mobileDetail: true, renderRichMarkdown: value => value, formatWrongQuestionAnswer: value => value,
-      formatDate: () => '', statusLabel: () => '', wrongQuestionTypeLabel: () => '单选题', goCoach() {},
+      entryError: '', formatDate: () => '', statusLabel: () => '', wrongQuestionTypeLabel: () => '单选题', goCoach() {},
     }) }))
     assert.match(output, /题面标记/)
     assert.match(output, /原作答标记/)
