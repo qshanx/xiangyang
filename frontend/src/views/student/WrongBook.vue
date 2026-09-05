@@ -20,7 +20,7 @@
           <div class="question-stem rich-copy" v-html="renderRichMarkdown(selected.title)" />
           <div class="question-options"><div v-for="option in selected.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
           <div class="original-answer"><span>我当时的答案</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(selected.userAnswer, selected.options))" /></div>
-          <section class="coaching-entry"><div><span class="entry-label">AI 学习教练</span><h3>{{ selected.isResolved ? '回顾解题思路，巩固薄弱点' : selected.coachingStarted ? '接着上次的思路，继续学' : '一起找到卡点，再一步步解开' }}</h3><p>说说怎么想的 → 跟着提示做 → 自己讲一遍 → 变式练习</p></div><button class="primary" @click="goCoach(selected.id)">{{ selected.isResolved ? '回顾这道题' : selected.coachingStarted ? '继续辅导' : '开始辅导' }} →</button></section>
+          <section class="coaching-entry"><div><span class="entry-label">AI 学习教练</span><h3>{{ selected.isResolved ? '回顾解题思路，巩固薄弱点' : selected.coachingStarted ? '接着上次的思路，继续学' : '一起找到卡点，再一步步解开' }}</h3><p>说说怎么想的 → 跟着提示做 → 自己讲一遍 → 变式练习</p><p v-if="entryError" class="entry-error" role="alert">{{ entryError }}</p></div><button class="primary" @click="goCoach(selected.id)">{{ selected.isResolved ? '回顾这道题' : selected.coachingStarted ? '继续辅导' : '开始辅导' }} →</button></section>
           <p class="save-note">学习对话会自动保存，随时可以回来继续。</p>
         </div>
       </article>
@@ -35,6 +35,7 @@ import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
 import { captureSessionEpoch, isSessionEpochCurrent, subscribeSessionEpoch } from '@/modules/auth-session'
 import { decodeWrongQuestionList, formatWrongQuestionAnswer, wrongQuestionTypeLabel, type WrongQuestionItem } from '@/modules/wrong-question-correction'
+import { wrongQuestionCoachRoute } from '@/modules/wrong-question-coach-route'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import WrongQuestionUploadDialog from './components/WrongQuestionUploadDialog.vue'
 import 'katex/dist/katex.min.css'
@@ -44,7 +45,7 @@ const filterSubject = ref(typeof route.query.subject === 'string' ? route.query.
 type Status = 'new' | 'learning' | 'review' | 'all'
 const filterStatus = ref<Status>('all')
 const statuses: { value: Status; label: string }[] = [{ value: 'new', label: '待学习' }, { value: 'learning', label: '学习中' }, { value: 'review', label: '待复习' }, { value: 'all', label: '全部' }]
-const loading = ref(false), error = ref(''), mobileDetail = ref(false), uploadOpen = ref(false)
+const loading = ref(false), error = ref(''), entryError = ref(''), mobileDetail = ref(false), uploadOpen = ref(false)
 const subjects = computed(() => ['', ...new Set(wrongList.value.map(q => q.subject).filter(Boolean))])
 function statusOf(q: WrongQuestionItem): Status { return q.isResolved ? 'review' : q.coachingStarted ? 'learning' : 'new' }
 function statusLabel(q: WrongQuestionItem) { return statuses.find(status => status.value === statusOf(q))!.label }
@@ -54,7 +55,16 @@ const selected = computed(() => wrongList.value.find(q => q.id === selectedId.va
 function count(status: Status) { return matching.value.filter(q => status === 'all' || statusOf(q) === status).length }
 watch(filteredList, list => { if (!list.some(q => q.id === selectedId.value)) selectedId.value = list[0]?.id ?? null; mobileDetail.value = false })
 function formatDate(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }) }
-function goCoach(id: number) { void router.push('/student/ai-teacher/wrong-question/' + id) }
+async function goCoach(id: unknown) {
+  entryError.value = ''
+  const target = wrongQuestionCoachRoute(id)
+  if (!target) { entryError.value = '这道题已保存，但未获得有效的辅导编号。请刷新错题本后再试。'; return false }
+  try {
+    const failure = await router.push(target)
+    if (failure) { entryError.value = '暂时无法进入 AI 教练，请重试。'; return false }
+    return true
+  } catch { entryError.value = '暂时无法进入 AI 教练，请重试。'; return false }
+}
 let run = 0, disposed = false
 async function load() {
   const requestRun = ++run, epoch = captureSessionEpoch()
@@ -67,10 +77,10 @@ async function load() {
   } catch { if (!disposed && requestRun === run) error.value = '错题暂时没有加载出来，请重试。' }
   finally { if (!disposed && requestRun === run) loading.value = false }
 }
-function onConfirmed(result: { wrongQuestionId?: number; startCoaching?: boolean }) {
+async function onConfirmed(result: { wrongQuestionId?: unknown; startCoaching?: boolean }) {
   uploadOpen.value = false
-  if (result.startCoaching !== false && Number.isSafeInteger(result.wrongQuestionId)) goCoach(result.wrongQuestionId!)
-  else { filterStatus.value = 'all'; search.value = ''; filterSubject.value = ''; void load() }
+  if (result.startCoaching !== false && await goCoach(result.wrongQuestionId)) return
+  filterStatus.value = 'all'; search.value = ''; filterSubject.value = ''; void load()
 }
 const unsubscribe = subscribeSessionEpoch(() => { ++run; wrongList.value = []; selectedId.value = null })
 onMounted(load)
@@ -88,7 +98,7 @@ button:focus-visible,input:focus-visible { outline:3px solid #548334; outline-of
 .book-workspace { display:grid; grid-template-columns:clamp(300px,30%,360px) minmax(0,1fr); gap:16px; height:max(440px,calc(100dvh - 245px)); }.question-list,.question-detail { min-width:0; background:#fff; border:1px solid #dfe5d8; border-radius:12px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }.list-controls { position:sticky; top:0; z-index:1; background:#fff; }.statuses { display:flex; padding:10px 8px 0; gap:2px; }.statuses button { flex:1; white-space:nowrap; padding:10px 2px; background:transparent; color:#63715b; border:0; border-bottom:2px solid transparent; font-size:12px; }.statuses button.active { border-color:#bf6000; color:#8c4900; background:#fffaf2; font-weight:600; }.statuses span { margin-left:3px; font-size:11px; }.list-heading { display:flex; justify-content:space-between; padding:11px 16px; font-size:12px; color:#68755f; border-bottom:1px solid #edf0e8; }
 .question-row { display:block; width:100%; padding:15px 16px; text-align:left; border:0; border-bottom:1px solid #edf0e8; border-left:3px solid transparent; color:inherit; background:#fff; }.question-row:hover { background:#f8faf5; }.question-row.selected { background:#f4f8ec; border-left-color:#bf6000; }.row-meta,.row-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:#68755f; }.row-title { display:flex; align-items:baseline; gap:10px; margin:12px 0; font-size:14px; line-height:1.65; }.row-number { flex-shrink:0; font-size:11px; color:#87917c; }.row-title .rich-copy { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }.row-foot > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }.row-foot time { white-space:nowrap; }
 .detail-top { display:flex; align-items:center; gap:12px; border-bottom:1px solid #edf0e8; padding:12px 24px; color:#63715b; font-size:12px; }.status-pill { margin-left:auto; border-radius:20px; background:#f1f5e9; padding:5px 10px; color:#58763f; }.detail-content { padding:24px 28px; max-width:900px; margin:auto; }.detail-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }.detail-heading h2 { margin:0; font-size:17px; }.detail-heading > span { font-size:12px; color:#6c7863; }.knowledge-tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:18px; }.knowledge-tags span { padding:4px 8px; border-radius:5px; background:#f0f5e9; color:#52683f; font-size:12px; }.question-stem { font-size:18px; line-height:1.8; margin-bottom:20px; }.question-options { display:grid; gap:14px; }.question-options > div { display:flex; align-items:baseline; gap:14px; font-size:15px; }.question-options strong { color:#637c4f; }.original-answer { margin-top:24px; padding:14px 16px; background:#faf7f0; border-radius:8px; font-size:14px; }.original-answer > span { display:block; color:#7e715d; font-size:12px; margin-bottom:8px; }
-.coaching-entry { margin-top:26px; padding:20px; border:1px solid #d7e1ca; background:#f7faf2; border-radius:12px; }.entry-label { color:#5e7a45; font-size:12px; font-weight:600; }.coaching-entry h3 { margin:8px 0; font-size:18px; }.coaching-entry p { margin:0 0 18px; color:#63715b; font-size:13px; line-height:1.8; }.save-note { color:#6c7863; font-size:12px; margin:12px 0 0; }.page-message,.list-empty,.detail-placeholder { padding:40px 20px; text-align:center; color:#68755f; font-size:14px; }.list-empty p { font-size:13px; line-height:1.7; }
+.coaching-entry { margin-top:26px; padding:20px; border:1px solid #d7e1ca; background:#f7faf2; border-radius:12px; }.entry-label { color:#5e7a45; font-size:12px; font-weight:600; }.coaching-entry h3 { margin:8px 0; font-size:18px; }.coaching-entry p { margin:0 0 18px; color:#63715b; font-size:13px; line-height:1.8; }.coaching-entry .entry-error { margin-bottom:0; color:#a6402a; }.save-note { color:#6c7863; font-size:12px; margin:12px 0 0; }.page-message,.list-empty,.detail-placeholder { padding:40px 20px; text-align:center; color:#68755f; font-size:14px; }.list-empty p { font-size:13px; line-height:1.7; }
 .rich-copy { overflow-wrap:anywhere; min-width:0; }.rich-copy :deep(p) { margin:0 0 .6em; }.rich-copy :deep(p:last-child) { margin:0; }.rich-copy :deep(img) { max-width:100%; }.rich-copy :deep(.katex-display),.rich-copy :deep(pre) { overflow-x:auto; max-width:100%; }.back-button { display:none; }.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 @container wrongbook (max-width:840px) { .book-header { gap:10px; }.book-header h1 { font-size:22px; }.book-header p { font-size:12px; line-height:1.6; max-width:220px; }.upload { padding:10px; font-size:13px; }.book-toolbar { display:block; }.subjects { margin-bottom:8px; }.subjects button { padding:7px 10px; }.search-tools { display:flex; }.search { flex:1; min-width:0; }.search input { width:100%; }.book-workspace { display:block; height:auto; }.question-list { overflow:visible; }.list-controls { position:static; border-radius:12px 12px 0 0; }.question-detail { display:none; overflow:visible; }.mobile-detail .question-list { display:none; }.mobile-detail .question-detail { display:block; }.detail-open .book-header,.detail-open .book-toolbar { display:none; }.detail-top { padding:12px 16px; }.detail-content { padding:20px 16px; }.back-button { display:block; padding:0; font-size:12px; }.detail-placeholder { display:none; }.coaching-entry { padding:16px; }.coaching-entry h3 { font-size:17px; }.coaching-entry .primary { width:100%; } }
 </style>
