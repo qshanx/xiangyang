@@ -39,6 +39,59 @@ test('an outbox payload that does not exactly match its committed Evidence is re
   assert.equal((await handler.snapshot({ learnerRef: 'student:8' })).status, 'insufficient_data')
 })
 
+test('a delayed older consumption cannot undo newer learning and a later wrong answer may lower mastery', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const store = new InMemoryLearnerInsightStore()
+  const handler = new LearnerInsightHandler(store, evidence)
+  const first = await append(evidence, practiceFact(1))
+  const apply = store.apply.bind(store)
+  let release!: () => void
+  let arrived!: () => void
+  const waiting = new Promise<void>(resolve => { arrived = resolve })
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let delayed = false
+  store.apply = async (eventId, learnerRef, update) => {
+    if (!delayed) {
+      delayed = true
+      arrived()
+      await gate
+    }
+    return apply(eventId, learnerRef, update)
+  }
+  const older = handler.consume(eventFrom(first))
+  await waiting
+  try {
+    const second = await append(evidence, practiceFact(3))
+    await handler.consume(eventFrom(second))
+    release()
+    await older
+    const current = await handler.snapshot({ learnerRef: 'student:8' })
+    assert.equal(current.evidenceCount, 2)
+    assert.equal(current.knowledgePoints[0].masteryIndex, 60)
+    assert.equal((await handler.consume(eventFrom(first))).status, 'duplicate')
+    const third = await append(evidence, {
+      ...practiceFact(1), idempotencyKey: 'later-independent-retest',
+      occurredAt: '2026-09-01T00:00:00.000Z',
+    })
+    await handler.consume(eventFrom(third))
+    const later = await handler.snapshot({ learnerRef: 'student:8' })
+    assert.equal(later.evidenceCount, 3)
+    assert.equal(later.knowledgePoints[0].masteryIndex, 25)
+  } finally {
+    release()
+    await older.catch(() => undefined)
+  }
+})
+
+test('simultaneous delivery of one event has one application and one duplicate', async () => {
+  const evidence = new InMemoryLearningEvidence()
+  const record = await append(evidence, practiceFact(2))
+  const handler = new LearnerInsightHandler(new InMemoryLearnerInsightStore(), evidence)
+  const results = await Promise.all([handler.consume(eventFrom(record)), handler.consume(eventFrom(record))])
+  assert.deepEqual(results.map(item => item.status).sort(), ['applied', 'duplicate'])
+  assert.equal((await handler.snapshot({ learnerRef: 'student:8' })).evidenceCount, 1)
+})
+
 function practiceFact(correctCount: number): LearningEvidenceFact {
   const items = [1, 2, 3].map(id => ({ questionRef: `question:${id}`, correct: id <= correctCount }))
   return {

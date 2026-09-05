@@ -19,7 +19,10 @@ export class InMemoryLearnerInsightStore implements LearnerInsightStore {
     learnerRef: string,
     update: (current: LearnerInsightState | undefined) => LearnerInsightState,
   ): Promise<ApplyLearnerInsightResult> {
-    const current = await this.read(learnerRef)
+    // Keep the snapshot check, callback and receipt atomic, like the Prisma
+    // adapter's learner-locked transaction (no await inside this section).
+    const stored = this.states.get(learnerRef)
+    const current = stored ? structuredClone(stored) : undefined
     if (this.processedEventLearners.has(eventId)) {
       if (!current) throw new Error('learner_insight_receipt_without_snapshot')
       return { status: 'duplicate', state: current }
@@ -36,7 +39,8 @@ export class InMemoryLearnerInsightStore implements LearnerInsightStore {
     processedEventIds: string[],
     expectedSourceVersion: number,
   ): Promise<ReplaceLearnerInsightResult> {
-    const current = await this.read(learnerRef)
+    const stored = this.states.get(learnerRef)
+    const current = stored ? structuredClone(stored) : undefined
     if ((current?.sourceVersion || 0) !== expectedSourceVersion) {
       return {
         status: 'conflict',
