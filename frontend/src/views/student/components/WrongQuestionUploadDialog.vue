@@ -8,7 +8,7 @@
       <template v-if="!recognized">
         <label class="image-picker"><img v-if="previewUrl" :src="previewUrl" alt="待识别的错题原图" /><template v-else><span class="pick-symbol" aria-hidden="true">＋</span><strong>选择一张错题图片</strong><span>题干和选项拍完整，字迹清晰更容易识别</span></template><span v-if="previewUrl">{{ file?.name }} · 点击更换</span><input accept="image/jpeg,image/png,image/webp" type="file" aria-label="选择错题图片" :disabled="loading" @change="select" /></label>
         <p class="hint">支持 JPG、PNG、WebP，单张不超过 10 MB。</p>
-        <p v-if="loading" class="recognizing" role="status">AI 正在识别原题与作答，已等待 {{ elapsedSeconds }} 秒。变式练习将在辅导后准备。</p>
+        <p v-if="loading" class="recognizing" role="status">{{ recognitionStage === 'recognizing' ? 'AI 已开始识别题图，正在整理核对卡。' : '题图已上传，正在连接 AI。' }} 已等待 {{ elapsedSeconds }} 秒。变式练习将在辅导后准备。</p>
         <p v-else class="hint">识别后先由你核对。确认前仅自己可见，草稿保留 30 分钟。</p>
       </template>
       <template v-else>
@@ -41,6 +41,7 @@ const file = ref<File | null>(null); const loading = ref(false); const error = r
 const { elapsedSeconds } = useRequestElapsed(loading)
 const previewUrl = ref('')
 const editingTitle = ref(false)
+const recognitionStage = ref<'connecting' | 'recognizing'>('connecting')
 const dialog = ref<HTMLElement | null>(null)
 let returnFocus: HTMLElement | null = null
 watch(() => props.open, async open => {
@@ -70,7 +71,53 @@ function select(event: Event) {
   clearPreview()
   previewUrl.value = URL.createObjectURL(selected)
 }
-async function upload() { if (!file.value || loading.value) return; loading.value = true; error.value = ''; try { const form = new FormData(); form.append('file', file.value); const response: any = await request.post('/student/wrong-question-uploads', form, { headers: { 'Content-Type': 'multipart/form-data' } }); const payload = response.data?.data || response.data || response; if (!payload?.draftId || !payload?.recognized) throw new Error('invalid_upload_response'); draftId.value = payload.draftId; recognized.value = payload.recognized; editingTitle.value = false } catch (e: any) { error.value = e?.response?.data?.message || '识别失败，请换一张更清晰的题图。' } finally { loading.value = false } }
+async function upload() {
+  if (!file.value || loading.value) return
+  loading.value = true; error.value = ''; recognitionStage.value = 'connecting'
+  try {
+    const form = new FormData(); form.append('file', file.value)
+    const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+    const token = localStorage.getItem('xy-token') || localStorage.getItem('token') || sessionStorage.getItem('xy-token') || ''
+    const response = await fetch(`${baseUrl}/student/wrong-question-uploads/stream`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: form })
+    if (!response.ok) throw new Error(await recognitionError(response))
+    const payload = await readRecognitionStream(response, () => { recognitionStage.value = 'recognizing' })
+    if (!payload?.draftId || !payload?.recognized) throw new Error('识别结果不完整，请重新上传。')
+    draftId.value = payload.draftId; recognized.value = payload.recognized; editingTitle.value = false
+  } catch (e: any) {
+    error.value = e instanceof Error && e.message ? e.message : '识别失败，请换一张更清晰的题图。'
+  } finally { loading.value = false }
+}
+
+async function recognitionError(response: Response) {
+  try {
+    const body = await response.json()
+    return typeof body?.message === 'string' ? body.message : typeof body?.data?.message === 'string' ? body.data.message : '识别失败，请换一张更清晰的题图。'
+  } catch { return '识别失败，请换一张更清晰的题图。' }
+}
+
+async function readRecognitionStream(response: Response, onFirstContent: () => void) {
+  if (!response.body) throw new Error('识别连接未建立，请重试。')
+  const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffered = ''; let result: any = null
+  const consume = (frame: string) => {
+    const lines = frame.split('\n'); const event = lines.find(line => line.startsWith('event:'))?.slice(6).trim() || 'message'
+    const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n')
+    if (!data) return
+    const payload = JSON.parse(data)
+    if (event === 'first_content') { onFirstContent(); return }
+    if (event === 'done') { result = payload; return }
+    if (event === 'error') throw new Error(typeof payload?.message === 'string' ? payload.message : '识别失败，请重新上传。')
+  }
+  while (true) {
+    const next = await reader.read()
+    buffered += decoder.decode(next.value || new Uint8Array(), { stream: !next.done }).replace(/\r\n/g, '\n')
+    const frames = buffered.split('\n\n'); buffered = frames.pop() || ''
+    for (const frame of frames) consume(frame)
+    if (next.done) break
+  }
+  if (buffered) consume(buffered)
+  if (!result) throw new Error('AI 识别未正常完成，请重新上传。')
+  return result
+}
 async function confirm(startCoaching: boolean) { if (!draftId.value || !recognized.value?.title?.trim() || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
 </script>
 <style scoped>

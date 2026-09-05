@@ -1,5 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Header, Param, ParseIntPipe, Post, Req, UploadedFile, UseInterceptors } from '@nestjs/common'
+import { BadRequestException, Body, Controller, Get, Header, HttpException, Param, ParseIntPipe, Post, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common'
 import { FileInterceptor } from '@nestjs/platform-express'
+import { Response } from 'express'
 import { diskStorage } from 'multer'
 import { existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { extname, join } from 'node:path'
@@ -13,6 +14,7 @@ const upload = FileInterceptor('file', {
   limits: { files: 1, fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, done) => done(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)),
 })
+const sseProxyFlushPadding = `:${' '.repeat(8192)}\n\n`
 
 @ActiveRole('student')
 @Controller('student')
@@ -25,6 +27,39 @@ export class StudentUploadedWrongQuestionController {
   async recognize(@UploadedFile() file: Express.Multer.File, @Req() req: any) {
     if (!req.user?.roles?.includes('student') || !file) throw new BadRequestException('请上传一张清晰的 JPEG、PNG 或 WebP 题图')
     try { return await this.uploads.recognize(req.user.id, file) } finally { try { unlinkSync(file.path) } catch {} }
+  }
+
+  @Post('wrong-question-uploads/stream')
+  @UseInterceptors(upload)
+  async recognizeStream(@UploadedFile() file: Express.Multer.File, @Req() req: any, @Res() res: Response) {
+    if (!req.user?.roles?.includes('student') || !file) throw new BadRequestException('请上传一张清晰的 JPEG、PNG 或 WebP 题图')
+    res.status(200)
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
+    res.flushHeaders?.()
+    // A large ignored SSE comment defeats common reverse-proxy buffering without
+    // pretending that the upstream model has already started responding.
+    res.write(sseProxyFlushPadding)
+    writeEvent(res, 'start', {})
+    try {
+      let completed = false
+      for await (const event of this.uploads.recognizeStream(req.user.id, file)) {
+        if (event.type === 'first_content') {
+          writeEvent(res, 'first_content', {})
+          continue
+        }
+        completed = true
+        writeEvent(res, 'done', event.result)
+      }
+      if (!completed) writeEvent(res, 'error', { message: 'AI 识别未正常完成，请重新上传。' })
+    } catch (error) {
+      writeEvent(res, 'error', { message: safeRecognitionMessage(error) })
+    } finally {
+      try { unlinkSync(file.path) } catch {}
+      res.end()
+    }
   }
 
   @Post('wrong-question-uploads/confirm')
@@ -58,4 +93,18 @@ export class StudentUploadedWrongQuestionController {
   @Post('wrong-questions/:id/coaching/reflection')
   @Header('Cache-Control', 'private, no-store')
   reflection(@Param('id', ParseIntPipe) id: number, @Body() body: unknown, @Req() req: any) { return this.uploads.reflectCoaching(req.user.id, id, body) }
+}
+
+function writeEvent(res: Response, event: string, data: unknown) {
+  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  ;(res as Response & { flush?: () => void }).flush?.()
+}
+
+function safeRecognitionMessage(error: unknown) {
+  if (error instanceof HttpException) {
+    const response = error.getResponse()
+    if (typeof response === 'string') return response
+    if (response && typeof response === 'object' && typeof (response as { message?: unknown }).message === 'string') return (response as { message: string }).message
+  }
+  return 'AI 识别失败，请换一张更清晰的题图后重试。'
 }

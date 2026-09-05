@@ -66,6 +66,11 @@ export type UploadedWrongQuestionCard = UploadedWrongQuestionVariant & {
   variants: UploadedWrongQuestionVariant[]
 }
 
+/** The upload API exposes only timing-safe milestones, never model deltas or raw answers. */
+export type UploadedWrongQuestionRecognitionStreamEvent =
+  | { type: 'first_content' }
+  | { type: 'completed'; recognized: UploadedWrongQuestionCard }
+
 /**
  * Owns the entire wrong-question AI analysis workflow behind one operation.
  * The controller and StudentService neither build provider requests nor handle
@@ -117,9 +122,7 @@ export class StudentWrongQuestionAiAnalysisService {
 
   /** Sends the original image to the configured GPT/Kimi-compatible model through the existing Chat Gateway. */
   async recognizeUploadedQuestionImage(image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType) || image.data.length === 0 || image.data.length > 10 * 1024 * 1024) {
-      throw new WrongQuestionAnalysisUnavailableError('请上传一张不超过 10MB 的 JPEG、PNG 或 WebP 题图')
-    }
+    this.assertRecognizableImage(image)
     const instruction = FIXED_WRONG_QUESTION_RECOGNITION
     const model = await this.uploadedCoachRecognitionModel()
     if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
@@ -127,15 +130,44 @@ export class StudentWrongQuestionAiAnalysisService {
     return this.measureAttempt('recognition', traceId, 1, model, () => this.recognizeWithModel(model, instruction, image))
   }
 
+  /**
+   * Keeps the final recognition card atomic while allowing the browser to learn
+   * that the provider has actually started producing content.  The model JSON is
+   * intentionally buffered and validated server-side before it leaves this service.
+   */
+  async *recognizeUploadedQuestionImageStream(image: { mimeType: string; data: Buffer }): AsyncIterable<UploadedWrongQuestionRecognitionStreamEvent> {
+    this.assertRecognizableImage(image)
+    const instruction = FIXED_WRONG_QUESTION_RECOGNITION
+    const model = await this.uploadedCoachRecognitionModel()
+    if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    const traceId = randomUUID()
+    const started = performance.now()
+    let outcome = 'success', upstreamStatus: number | undefined
+    try {
+      let content = ''
+      let announced = false
+      for await (const chunk of this.streamRecognitionContent(model, instruction, image)) {
+        if (!chunk) continue
+        content += chunk
+        if (!announced) {
+          announced = true
+          yield { type: 'first_content' }
+        }
+      }
+      if (!content.trim()) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content')
+      yield { type: 'completed', recognized: { ...uploadCardBase(parseJson(content)), variants: [] } }
+    } catch (error) {
+      outcome = error instanceof WrongQuestionAnalysisUnavailableError ? error.failure : 'gateway_or_internal_failure'
+      upstreamStatus = error instanceof WrongQuestionAnalysisUnavailableError ? error.upstreamStatus : undefined
+      throw error
+    } finally {
+      this.logger.log(JSON.stringify({ event: 'wrong_question_ai_attempt', operation: 'recognition', traceId, attempt: 1, modelId: Number.isSafeInteger(model.id) ? model.id : null, elapsedMs: Math.round(performance.now() - started), outcome, upstreamStatus }))
+    }
+  }
+
   private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
-    const messages: ChatCompletionMessage[] = [
-      { role: 'system', content: instruction.systemPrompt },
-      { role: 'user', content: [
-        { type: 'text', text: '请直接识别这张错题图片及学生作答；不要使用 OCR 转写稿。严格按提示词约定的 JSON Schema 输出。' },
-        { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
-      ] },
-    ]
+    const messages = this.recognitionMessages(instruction, image)
     const maxTokens = UPLOADED_COACH_RECOGNITION_MAX_TOKENS
     const temperature = Number(instruction.temperature || 0.3)
     const content = alias
@@ -143,6 +175,40 @@ export class StudentWrongQuestionAiAnalysisService {
       : await this.completeWithCompatibilityAdapter(model, messages, maxTokens, temperature)
     // Do not block the reviewable original on five unrelated generations.
     return { ...uploadCardBase(parseJson(content)), variants: [] }
+  }
+
+  private async *streamRecognitionContent(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): AsyncIterable<string> {
+    const messages = this.recognitionMessages(instruction, image)
+    const maxTokens = UPLOADED_COACH_RECOGNITION_MAX_TOKENS
+    const temperature = Number(instruction.temperature || 0.3)
+    const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
+    if (alias) {
+      try {
+        for await (const event of this.chatCompletion.stream({ modelAlias: alias, messages, maxTokens, temperature, topP: 1 })) {
+          if (event.content) yield event.content
+        }
+        return
+      } catch {
+        throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', 'connection_or_response')
+      }
+    }
+    yield* this.streamWithCompatibilityAdapter(model, messages, maxTokens, temperature)
+  }
+
+  private recognitionMessages(instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): ChatCompletionMessage[] {
+    return [
+      { role: 'system', content: instruction.systemPrompt },
+      { role: 'user', content: [
+        { type: 'text', text: '请直接识别这张错题图片及学生作答；不要使用 OCR 转写稿。严格按提示词约定的 JSON Schema 输出。' },
+        { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}` } },
+      ] },
+    ]
+  }
+
+  private assertRecognizableImage(image: { mimeType: string; data: Buffer }) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.mimeType) || image.data.length === 0 || image.data.length > 10 * 1024 * 1024) {
+      throw new WrongQuestionAnalysisUnavailableError('请上传一张不超过 10MB 的 JPEG、PNG 或 WebP 题图')
+    }
   }
 
   async generateUploadedVariants(card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
@@ -303,6 +369,65 @@ export class StudentWrongQuestionAiAnalysisService {
         throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content', response.status)
       }
       return content
+    } catch (error) {
+      if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
+      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response')
+    }
+  }
+
+  private async *streamWithCompatibilityAdapter(
+    model: any,
+    messages: ChatCompletionMessage[],
+    maxTokens: number,
+    temperature: number,
+  ): AsyncIterable<string> {
+    const apiKey = decrypt(model.encryptedApiKey)
+    if (!apiKey || apiKey.length < 10 || apiKey.includes('placeholder')) {
+      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型未配置）', 'model_unconfigured')
+    }
+    const adapter = this.adapterRegistry.get(model.provider)
+    if (!adapter.supportsStreaming()) {
+      throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型不支持流式识别）', 'invalid_response')
+    }
+    const request = adapter.buildStreamRequest(apiKey, { model: model.modelCode, messages: messages as any, maxTokens, temperature, topP: 1 })
+    try {
+      const response = await this.fetcher(String(model.apiEndpoint || request.url).replace(/\/+$/, ''), {
+        method: request.method,
+        headers: request.headers,
+        body: request.body ? JSON.stringify(request.body) : undefined,
+        timeout: request.timeout || 90000,
+        bypassProxy: true,
+        streamResponse: true,
+      })
+      if (!response.ok) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（API错误）', 'upstream_http', response.status)
+      if (!response.body) throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（模型返回为空）', 'empty_content', response.status)
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffered = ''
+      let done = false
+      const consume = (line: string): string | null => {
+        const chunk = adapter.parseStreamLine(line)
+        if (!chunk) return null
+        if (chunk.done) { done = true; return null }
+        return chunk.content || null
+      }
+      while (!done) {
+        const next = await reader.read()
+        if (next.done) break
+        buffered += decoder.decode(next.value, { stream: true })
+        const lines = buffered.split(/\r?\n/)
+        buffered = lines.pop() || ''
+        for (const line of lines) {
+          const content = consume(line)
+          if (content) yield content
+          if (done) break
+        }
+      }
+      const tail = buffered + decoder.decode()
+      if (!done && tail) {
+        const content = consume(tail)
+        if (content) yield content
+      }
     } catch (error) {
       if (error instanceof WrongQuestionAnalysisUnavailableError) throw error
       throw new WrongQuestionAnalysisUnavailableError('AI 分析暂时不可用（连接或响应异常）', error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name) ? 'timeout' : 'connection_or_response')

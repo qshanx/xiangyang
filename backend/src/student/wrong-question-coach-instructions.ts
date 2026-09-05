@@ -33,10 +33,10 @@ export const FIXED_WRONG_QUESTION_RECOGNITION = Object.freeze({
 【图像识别与结构化备课】
 直接阅读原题图及学生作答，不使用 OCR 转写稿。保留题干与选项，学生作答不可读或未提供时写“未填写”，不能把标准答案当成原作答。
 无法确认的学科填null、知识点填["待确认"]；错因有证据才下结论，否则标注待确认，给出可询问的补救方向。
-分步提示、完整解析、易错点提醒分别放在 stepHints、analysis、pitfalls；这里只生成服务端备课材料，不是在向学生一次性展示答案。
+本阶段只生成学生可核对的精简识别卡，不生成完整解析、易错点长文、补救计划或变式题；这些内容在学生进入 AI 教练、说出自己的思路后再按需生成。stepHints 只保留 1 至 3 条极短的解题起点，每条不超过 24 个汉字。
 只输出合法 JSON，不附带 Markdown 或解释：
-{"title":"原题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","subject":"数学","knowledgePoints":["知识点"],"difficulty":1,"userAnswer":"原作答","correctAnswer":"标准答案","errorReason":"错因或待确认","remediation":"补救行动","stepHints":["分步提示"],"analysis":"完整解析","pitfalls":["易错点提醒"],"options":[],"variants":[]}。
-本次只识别原题并给出上述备课字段，variants 必须为[]，不要生成变式。学生完成辅导和复述后，再由独立的变式备课调用生成五题。保留几何题的点、线、平行、相等、中点条件和全部小问；不要把图上看起来相等当成已知条件。`,
+{"title":"原题干","type":"single_choice|multiple_choice|true_false|fill_blank|short_answer","subject":"数学","knowledgePoints":["知识点"],"difficulty":1,"userAnswer":"原作答","correctAnswer":"标准答案","errorReason":"错因或待确认","stepHints":["解题起点"],"options":[],"variants":[]}。
+本次只识别原题并给出上述核对字段，variants 必须为[]。学生完成辅导和复述后，再由独立的变式备课调用生成五题。保留几何题的点、线、平行、相等、中点条件和全部小问；不要把图上看起来相等当成已知条件。`,
   maxTokens: 4096,
   temperature: 0.3,
 })
