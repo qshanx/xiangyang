@@ -42,6 +42,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
+          npm run test:ci
           npm run build
 
       - name: Chrome 验证错题确认后进入 AI 教练
