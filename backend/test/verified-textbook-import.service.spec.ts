@@ -19,3 +19,14 @@ test('verified textbook import rejects a failed physical page', () => {
   const service = new VerifiedTextbookImportService()
   assert.throws(() => (service as any).normalizeManifest(approved({ status: 'approved', checkedPageNumbers: [1, 2], failedPageNumbers: [2] })), BadRequestException)
 })
+
+test('candidate textbook accepts a pending manifest only in candidate mode', () => {
+  const service = new VerifiedTextbookImportService()
+  assert.doesNotThrow(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] }), true))
+  assert.throws(() => (service as any).normalizeManifest(approved({ status: 'pending', checkedPageNumbers: [], failedPageNumbers: [] })), BadRequestException)
+})
+
+test('candidate textbook rejects an active knowledge base before reading files', async () => {
+  const service = new VerifiedTextbookImportService({} as any, { knowledgeBase: { findUnique: async () => ({ isActive: 1 }) } } as any)
+  await assert.rejects(service.importCandidate({ knowledgeBaseId: 3, actorId: 7, source: { originalname: 'textbook.pdf' } as Express.Multer.File, manifest: { originalname: 'manifest.json', size: 1 } as Express.Multer.File }), BadRequestException)
+})

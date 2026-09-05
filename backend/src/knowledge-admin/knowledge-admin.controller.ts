@@ -220,6 +220,27 @@ export class KnowledgeAdminController {
     return this.verifiedTextbookImport.import({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
   }
 
+  @Post(':id/documents/candidate-import') @Permission('knowledge_base:edit')
+  @UseInterceptors(FileFieldsInterceptor([
+    { name: 'source', maxCount: 1 },
+    { name: 'manifest', maxCount: 1 },
+  ], {
+    storage: fileStorage('candidate_textbook'),
+    fileFilter: verifiedTextbookFileFilter,
+    limits: { fileSize: 2000 * 1024 * 1024, files: 2 },
+  }))
+  importCandidateTextbook(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: { source?: Express.Multer.File[]; manifest?: Express.Multer.File[] },
+    @Req() req: any,
+  ) {
+    const source = files?.source?.[0]
+    const manifest = files?.manifest?.[0]
+    if (!source || !manifest) throw new BadRequestException('请同时上传 source PDF 与 manifest JSON')
+    if (!this.verifiedTextbookImport) throw new HttpException({ code: 'dependency_unavailable', message: '候选教材导入 capability 未装配' }, 503)
+    return this.verifiedTextbookImport.importCandidate({ knowledgeBaseId: id, actorId: req.user.id, source, manifest })
+  }
+
   /**
    * ZIP batch import - upload ZIP, auto-extract, recursive read, write to DB
    */

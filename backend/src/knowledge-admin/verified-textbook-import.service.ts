@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Optional } from '@nestjs/common'
+import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common'
 import { readFile, unlink } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { ParsedDocumentCandidate } from './document-version-artifact-compiler'
@@ -8,22 +8,37 @@ type VerifiedPage = { pageNumber: number; text: string; title?: string; pageType
 type VerifiedTextbookManifest = {
   schemaVersion: 1
   source: { sha256: string; pageCount: number; grade: 7 | 8; subject: 'math' | 'english'; volume: 'upper' | 'lower'; edition?: string }
-  review: { status: 'approved'; checkedPageNumbers: number[]; failedPageNumbers: number[] }
+  review: { status: 'approved' | 'pending'; checkedPageNumbers: number[]; failedPageNumbers: number[] }
   pages: VerifiedPage[]
 }
 
 /** Narrow ingress for local page reviews. Vectors and client chunks are never accepted. */
 @Injectable()
 export class VerifiedTextbookImportService {
-  constructor(@Optional() private readonly cutover?: DocumentVersionWriteCutover) {}
+  constructor(
+    @Optional() private readonly cutover?: DocumentVersionWriteCutover,
+    @Optional() @Inject('PRISMA') private readonly prisma?: { knowledgeBase: { findUnique(input: unknown): Promise<{ isActive: number } | null> } },
+  ) {}
 
   async import(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }) {
+    return this.importInternal(input, false)
+  }
+
+  /** Candidate imports are restricted to inactive knowledge bases and can never be student-visible. */
+  async importCandidate(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }) {
+    if (!this.prisma) throw new ConflictException('候选教材导入 capability 未装配')
+    const knowledgeBase = await this.prisma.knowledgeBase.findUnique({ where: { id: input.knowledgeBaseId }, select: { isActive: true } })
+    if (!knowledgeBase || knowledgeBase.isActive !== 0) throw new BadRequestException('候选教材只能导入未启用的知识库')
+    return this.importInternal(input, true)
+  }
+
+  private async importInternal(input: { knowledgeBaseId: number; actorId: number; source: Express.Multer.File; manifest: Express.Multer.File }, candidate: boolean) {
     if (!this.cutover) throw new ConflictException('已审核教材导入 capability 未装配')
     if (extname(input.source.originalname).toLowerCase() !== '.pdf') throw new BadRequestException('教材原文件必须为 PDF')
     if (input.manifest.size > 64 * 1024 * 1024) throw new BadRequestException('教材识别清单不能超过 64MB')
     let accepted = false
     try {
-      const parsed = await this.readCandidate(input.manifest.path)
+      const parsed = await this.readCandidate(input.manifest.path, candidate)
       const receipt = await this.cutover.acceptVerifiedTextbook({ knowledgeBaseId: input.knowledgeBaseId, actorId: input.actorId, incomingPath: input.source.path, fileName: input.source.originalname.normalize('NFC'), fileType: 'pdf', expectedSourceHash: parsed.sourceHash })
       accepted = true
       if (receipt.duplicate && receipt.status === 'ready') return { ...receipt, reused: true }
@@ -34,18 +49,20 @@ export class VerifiedTextbookImportService {
     }
   }
 
-  private async readCandidate(path: string): Promise<{ sourceHash: string; candidate: ParsedDocumentCandidate }> {
+  private async readCandidate(path: string, candidate: boolean): Promise<{ sourceHash: string; candidate: ParsedDocumentCandidate }> {
     let value: unknown
     try { value = JSON.parse(await readFile(path, 'utf8')) } catch { throw new BadRequestException('教材识别清单不是有效 JSON') }
-    const manifest = this.normalizeManifest(value)
-    const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, parser: 'codex-verified-textbook/v1' } }))
-    return { sourceHash: manifest.source.sha256, candidate: { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: 'codex-verified-textbook/v1' } }
+    const manifest = this.normalizeManifest(value, candidate)
+    const parser = candidate ? 'codex-candidate-textbook/v1' : 'codex-verified-textbook/v1'
+    const contents = manifest.pages.map(page => ({ type: 'PAGE', pageNumber: page.pageNumber, title: page.title, content: page.text, metadata: { pageType: page.pageType || 'body', sectionPath: page.sectionPath || [], grade: manifest.source.grade, subject: manifest.source.subject, volume: manifest.source.volume, edition: manifest.source.edition || null, parser } }))
+    return { sourceHash: manifest.source.sha256, candidate: { fullText: contents.map(page => `--- 第 ${page.pageNumber} 页 ---\n${page.content}`).join('\n\n'), contents, pageCount: manifest.source.pageCount, documentType: 'textbook', parserVersion: parser } }
   }
 
-  private normalizeManifest(value: unknown): VerifiedTextbookManifest {
+  private normalizeManifest(value: unknown, candidate = false): VerifiedTextbookManifest {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('教材识别清单结构不合法')
     const manifest = value as Partial<VerifiedTextbookManifest>; const source = manifest.source
-    if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== 'approved') throw new BadRequestException('教材识别清单必须为已审核的 schemaVersion=1')
+    const expectedReviewStatus = candidate ? 'pending' : 'approved'
+    if (manifest.schemaVersion !== 1 || !source || typeof source !== 'object' || !manifest.review || manifest.review.status !== expectedReviewStatus) throw new BadRequestException(candidate ? '候选教材识别清单必须为待复核的 schemaVersion=1' : '教材识别清单必须为已审核的 schemaVersion=1')
     if (!/^[a-f0-9]{64}$/.test(source.sha256 || '') || !Number.isSafeInteger(source.pageCount) || source.pageCount! < 1) throw new BadRequestException('教材识别清单缺少有效原文件哈希或页数')
     if (![7, 8].includes(source.grade as number) || !['math', 'english'].includes(source.subject || '') || !['upper', 'lower'].includes(source.volume || '')) throw new BadRequestException('教材识别清单的年级、学科或册别不在本次范围内')
     if (!Array.isArray(manifest.pages) || manifest.pages.length !== source.pageCount) throw new BadRequestException('教材识别清单页数不连续')
@@ -56,8 +73,8 @@ export class VerifiedTextbookImportService {
       throw new BadRequestException('教材识别清单缺少有效的全页复核记录')
     }
     const checked = new Set(review.checkedPageNumbers)
-    if (checked.size !== source.pageCount || review.checkedPageNumbers.length !== source.pageCount || review.failedPageNumbers.length > 0
-      || Array.from({ length: source.pageCount! }, (_, index) => !checked.has(index + 1)).some(Boolean)) {
+    if (!candidate && (checked.size !== source.pageCount || review.checkedPageNumbers.length !== source.pageCount || review.failedPageNumbers.length > 0
+      || Array.from({ length: source.pageCount! }, (_, index) => !checked.has(index + 1)).some(Boolean))) {
       throw new BadRequestException('教材必须完成全部物理页复核且不存在失败页才可导入')
     }
     const pages = manifest.pages.map((page, index) => {
@@ -66,6 +83,6 @@ export class VerifiedTextbookImportService {
       return { pageNumber: page.pageNumber, text: page.text, title: page.title, pageType: page.pageType, sectionPath: page.sectionPath }
     })
     if (!pages.some(page => page.text.trim())) throw new BadRequestException('教材识别清单没有可检索正文')
-    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: 'approved', checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers }, pages }
+    return { schemaVersion: 1, source: { sha256: source.sha256!, pageCount: source.pageCount!, grade: source.grade!, subject: source.subject!, volume: source.volume!, edition: source.edition }, review: { status: expectedReviewStatus, checkedPageNumbers: review.checkedPageNumbers, failedPageNumbers: review.failedPageNumbers }, pages }
   }
 }
