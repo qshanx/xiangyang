@@ -74,6 +74,10 @@ model User {
   reviewedQuestions    Question[] @relation("QuestionReviewer")
   questionReviewEvents QuestionReviewEvent[] @relation("QuestionReviewEventActor")
   questionSelectionDecisions QuestionSelectionDecision[] @relation("QuestionSelectionLearner")
+  createdQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchCreator")
+  confirmedQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchConfirmer")
+  createdQuestionSets QuestionSet[] @relation("QuestionSetCreator")
+  createdQuestionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionCreator")
   teacherTaskQuestionPreviewsAuthored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewTeacher")
   teacherTaskQuestionPreviewsAnchored TeacherTaskQuestionPreview[] @relation("TeacherTaskQuestionPreviewAnchorLearner")
 
@@ -298,6 +302,7 @@ model Grade {
   studentProfiles StudentProfile[]
   questionBanks   QuestionBank[]
   questions       Question[]
+  textbookEditions TextbookEdition[]
   Class           Class[]
 
   @@index([sortOrder])
@@ -319,6 +324,7 @@ model Subject {
   projects       Project[]
   questionBanks  QuestionBank[]
   questions      Question[]
+  textbookEditions TextbookEdition[]
   classTeachers  ClassTeacher[]
   courseGenPrompts CourseGenerationPrompt[]
 
@@ -338,8 +344,33 @@ model Textbook {
   chapters       Chapter[]
   knowledgeBases KnowledgeBase[]
   projects       Project[]
+  editions       TextbookEdition[]
 
   @@map("textbooks")
+}
+
+/// 教材版本/册别是题库分类的权威目录，课程可显式绑定其中一个版本。
+model TextbookEdition {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique @db.VarChar(80)
+  textbookId   Int      @map("textbook_id")
+  gradeId      Int      @map("grade_id")
+  subjectId    Int      @map("subject_id")
+  editionLabel String   @map("edition_label") @db.VarChar(100)
+  volumeLabel  String   @map("volume_label") @db.VarChar(50)
+  revisionYear Int?     @map("revision_year")
+  status       String   @default("active") @db.VarChar(30)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  textbook Textbook @relation(fields: [textbookId], references: [id], onDelete: Restrict)
+  grade    Grade    @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  subject  Subject  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  courses  Course[]
+
+  @@unique([textbookId, gradeId, subjectId, editionLabel, volumeLabel], map: "textbook_editions_identity_key")
+  @@index([gradeId, subjectId, status], map: "textbook_editions_grade_id_subject_id_status_idx")
+  @@map("textbook_editions")
 }
 
 model Course {
@@ -349,6 +380,7 @@ model Course {
   gradeId      Int     @map("grade_id")
   subjectId    Int     @map("subject_id")
   textbookId   Int?    @map("textbook_id")
+  textbookEditionId Int? @map("textbook_edition_id")
   coverUrl     String? @map("cover_url") @db.VarChar(500)
   description  String? @db.Text
   status       Int     @default(0) // 0=草稿 1=发布 2=归档
@@ -383,10 +415,13 @@ model Course {
   grade    Grade     @relation(fields: [gradeId], references: [id])
   subject  Subject   @relation(fields: [subjectId], references: [id])
   textbook Textbook? @relation(fields: [textbookId], references: [id])
+  textbookEdition TextbookEdition? @relation(fields: [textbookEditionId], references: [id], onDelete: Restrict)
 
   chapters       Chapter[]
   projectCourses ProjectCourse[]
   questionBanks  QuestionBank[]
+  questionImportBatches QuestionImportBatch[]
+  questionSets QuestionSet[]
 
   // 课程生成 Prompt 引用
   courseTypePromptId    Int?    @map("course_type_prompt_id")
@@ -399,6 +434,7 @@ model Course {
   outputFormatPrompt CourseGenerationPrompt? @relation("OutputFormatPrompt", fields: [outputFormatPromptId], references: [id])
 
   @@index([gradeId, subjectId])
+  @@index([textbookEditionId], map: "courses_textbook_edition_id_idx")
   @@index([status])
   @@map("courses")
 }
@@ -468,6 +504,8 @@ model Chapter {
 
   knowledgePoints KnowledgePoint[]
   questions       Question[]
+  questionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchLesson")
+  questionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionLesson")
   contentScopeBindings CourseContentScopeBinding[] @relation("CourseContentBindingLesson")
   reassignedKnowledgePoints KnowledgePointLessonReassignment[] @relation("KnowledgePointReassignmentTargetLesson")
   previousKnowledgePointReassignments KnowledgePointLessonReassignment[] @relation("KnowledgePointReassignmentPreviousChapter")
@@ -495,6 +533,8 @@ model KnowledgePoint {
   children KnowledgePoint[] @relation("KnowledgePointTree")
 
   questions QuestionKnowledgePoint[]
+  primaryQuestionImportBatches QuestionImportBatch[] @relation("QuestionImportBatchPrimaryKnowledgePoint")
+  primaryQuestionSetVersions QuestionSetVersion[] @relation("QuestionSetVersionPrimaryKnowledgePoint")
   lessonReassignments KnowledgePointLessonReassignment[]
 
   @@index([chapterId])
@@ -1877,6 +1917,8 @@ model QuestionBank {
   course    Course?    @relation(fields: [courseId], references: [id])
   creator   User       @relation(fields: [createdById], references: [id])
   questions Question[]
+  importBatches QuestionImportBatch[]
+  questionSets QuestionSet[]
 
   @@index([subjectId, gradeId])
   @@unique([courseId])
@@ -1906,6 +1948,7 @@ model Question {
   authoringState String?  @map("authoring_state") @db.VarChar(30)
   contentVersion Int?     @map("content_version")
   placementVersion Int?   @map("placement_version")
+  estimatedDurationSeconds Int? @map("estimated_duration_seconds")
   sortOrder      Int      @default(0) @map("sort_order")
   createdById    Int      @map("created_by_id")
 
@@ -1929,6 +1972,8 @@ model Question {
   wrongQuestions  WrongQuestion[]
   reviewEvents    QuestionReviewEvent[]
   draftReceipts   QuestionAuthoringDraftReceipt[]
+  importBatchItems QuestionImportBatchItem[]
+  questionSetVersionItems QuestionSetVersionItem[]
   reviewedBy      User? @relation("QuestionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([questionBankId])
@@ -2023,6 +2068,127 @@ model QuestionOption {
   @@unique([questionId, label])
   @@index([questionId])
   @@map("question_options")
+}
+
+/// 一次上传的来源、教学范围和审核确认。它不复制题干，只记录题目进入公共题库的批次身份。
+model QuestionImportBatch {
+  id                      Int      @id @default(autoincrement())
+  batchRef                String   @unique @map("batch_ref") @db.VarChar(100)
+  questionBankId          Int      @map("question_bank_id")
+  courseId                Int      @map("course_id")
+  lessonId                Int      @map("lesson_id")
+  primaryKnowledgePointId Int      @map("primary_knowledge_point_id")
+  title                   String   @db.VarChar(200)
+  kind                    String   @db.VarChar(30)
+  sourceKind              String   @map("source_kind") @db.VarChar(30)
+  sourceDigest            String   @map("source_digest") @db.Char(64)
+  classificationSuggestion Json?  @map("classification_suggestion")
+  classificationSuggestedAt DateTime? @map("classification_suggested_at")
+  classificationStatus    String   @default("draft") @map("classification_status") @db.VarChar(30)
+  createdById             Int      @map("created_by_id")
+  confirmedById           Int?     @map("confirmed_by_id")
+  confirmedAt             DateTime? @map("confirmed_at")
+  createdAt               DateTime @default(now()) @map("created_at")
+
+  questionBank          QuestionBank   @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
+  course                Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  lesson                Chapter        @relation("QuestionImportBatchLesson", fields: [lessonId], references: [id], onDelete: Restrict)
+  primaryKnowledgePoint KnowledgePoint @relation("QuestionImportBatchPrimaryKnowledgePoint", fields: [primaryKnowledgePointId], references: [id], onDelete: Restrict)
+  createdBy             User           @relation("QuestionImportBatchCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  confirmedBy           User?          @relation("QuestionImportBatchConfirmer", fields: [confirmedById], references: [id], onDelete: Restrict)
+  items                 QuestionImportBatchItem[]
+  questionSetVersions   QuestionSetVersion[]
+
+  @@unique([questionBankId, courseId, lessonId, primaryKnowledgePointId, sourceDigest], map: "question_import_batches_scope_digest_key")
+  @@index([courseId, lessonId, primaryKnowledgePointId, classificationStatus], map: "question_import_batches_scope_status_idx")
+  @@index([createdById, createdAt])
+  @@map("question_import_batches")
+}
+
+/// 上传批次与题目的关联，保留导入顺序和当时内容版本，供后续预览精确选择。
+model QuestionImportBatchItem {
+  id                     Int      @id @default(autoincrement())
+  importBatchId          Int      @map("import_batch_id")
+  questionId             Int      @map("question_id")
+  ordinal                Int
+  questionContentVersion Int      @map("question_content_version")
+  questionContentHash    String   @map("question_content_hash") @db.Char(64)
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  importBatch QuestionImportBatch @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+  question    Question            @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([importBatchId, questionId])
+  @@unique([importBatchId, ordinal])
+  @@index([questionId])
+  @@map("question_import_batch_items")
+}
+
+/// 命名测试（如第一单元测试、期中、期末）是可复用题目集合的稳定身份。
+model QuestionSet {
+  id             Int      @id @default(autoincrement())
+  setRef         String   @unique @map("set_ref") @db.VarChar(100)
+  questionBankId Int      @map("question_bank_id")
+  courseId       Int      @map("course_id")
+  title          String   @db.VarChar(200)
+  kind           String   @db.VarChar(30)
+  status         String   @default("draft") @db.VarChar(30)
+  createdById    Int      @map("created_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  questionBank QuestionBank @relation(fields: [questionBankId], references: [id], onDelete: Restrict)
+  course       Course       @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("QuestionSetCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  versions     QuestionSetVersion[]
+
+  @@index([courseId, kind, status, updatedAt])
+  @@index([questionBankId, title])
+  @@map("question_sets")
+}
+
+/// 命名测试的一次不可变编排版本；题目内容版本由 item 固定，题目正文不在这里复制。
+model QuestionSetVersion {
+  id                      Int      @id @default(autoincrement())
+  questionSetId           Int      @map("question_set_id")
+  version                 Int
+  lessonId                Int      @map("lesson_id")
+  primaryKnowledgePointId Int      @map("primary_knowledge_point_id")
+  importBatchId           Int?     @map("import_batch_id")
+  status                  String   @default("draft") @db.VarChar(30)
+  createdById             Int      @map("created_by_id")
+  createdAt               DateTime @default(now()) @map("created_at")
+  publishedAt             DateTime? @map("published_at")
+
+  questionSet           QuestionSet         @relation(fields: [questionSetId], references: [id], onDelete: Restrict)
+  lesson                Chapter             @relation("QuestionSetVersionLesson", fields: [lessonId], references: [id], onDelete: Restrict)
+  primaryKnowledgePoint KnowledgePoint      @relation("QuestionSetVersionPrimaryKnowledgePoint", fields: [primaryKnowledgePointId], references: [id], onDelete: Restrict)
+  importBatch           QuestionImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+  createdBy             User                @relation("QuestionSetVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  items                 QuestionSetVersionItem[]
+
+  @@unique([questionSetId, version])
+  @@index([lessonId, primaryKnowledgePointId, status], map: "question_set_versions_target_status_idx")
+  @@map("question_set_versions")
+}
+
+/// 测试版本中的题目次序和内容快照身份。学生作答后引用此版本，而不复制公共题干。
+model QuestionSetVersionItem {
+  id                     Int      @id @default(autoincrement())
+  questionSetVersionId   Int      @map("question_set_version_id")
+  questionId             Int      @map("question_id")
+  ordinal                Int
+  questionContentVersion Int      @map("question_content_version")
+  questionContentHash    String   @map("question_content_hash") @db.Char(64)
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  questionSetVersion QuestionSetVersion @relation(fields: [questionSetVersionId], references: [id], onDelete: Restrict)
+  question           Question           @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([questionSetVersionId, questionId], map: "question_set_version_items_version_question_key")
+  @@unique([questionSetVersionId, ordinal])
+  @@index([questionId])
+  @@map("question_set_version_items")
 }
 
 // ═════════════════════════════════════════════════════════════════════

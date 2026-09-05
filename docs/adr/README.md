@@ -19,3 +19,5 @@
 | [0015](./0015-wrong-question-lifecycle-owner.md) | accepted | WrongQuestion 生命周期由单一聚合 owner 管理 |
 | [0016](./0016-audited-legacy-textbook-backfill-uses-document-versioning.md) | accepted | 旧教材经审计快照进入 DocumentVersioning，课程只绑定 ready stable refs |
 | [0017](./0017-knowledge-document-processing-is-durable.md) | accepted（阶段一） | 教材处理由数据库租约任务承接；原子版本发布留待 DocumentVersioning B2 |
+| [0018](./0018-learning-coach-actions-are-durable-facts.md) | accepted | 学习教练反思与行动使用持久化事实 |
+| [0019](./0019-question-bank-taxonomy-is-normalized.md) | accepted | 题库分类与命名测试使用规范化关系和版本化编排 |
