@@ -56,6 +56,37 @@ test('错题确认接口返回字符串编号时，Chrome 中仍直达 AI 教练
   }
 })
 
+test('错题辅导输入框按 Enter 发送，Shift+Enter 只换行', { skip: skipReason, timeout: 10_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const requests = []
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'wrong-question-coach-enter-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => void mockApi(request, requests))
+
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    const textarea = await page.waitForSelector('#coach-message')
+    const submitRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/student/wrong-questions/12/coaching/messages', { timeout: 1_000 })
+      .then(() => true, () => false)
+    await textarea.type('2 AB')
+    await page.keyboard.press('Enter')
+    assert.equal(await submitRequest, true, 'Enter 应直接发送给教练')
+    await page.waitForFunction(() => document.body.innerText.includes('已收到你的思路'))
+
+    await textarea.type('第一行')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Enter')
+    await page.keyboard.up('Shift')
+    await textarea.type('第二行')
+    assert.equal(await page.$eval('#coach-message', element => element.value), '第一行\n第二行')
+    assert.equal(requests.filter(request => request.path.endsWith('/coaching/messages')).length, 1, 'Shift+Enter 不应额外发送')
+  } finally {
+    await browser.close()
+  }
+})
+
 async function clickButton(page, label) {
   await page.waitForFunction(value => [...document.querySelectorAll('button')].some(button => button.textContent?.trim() === value && getComputedStyle(button).display !== 'none'), {}, label)
   await page.evaluate(value => {
@@ -65,11 +96,12 @@ async function clickButton(page, label) {
   }, label)
 }
 
-async function mockApi(request) {
+async function mockApi(request, requests = []) {
   const url = new URL(request.url())
   if (!url.pathname.startsWith('/api/')) return request.continue()
   const path = url.pathname
   const method = request.method()
+  requests.push({ method, path })
   if (path === '/api/student/wrong-question-uploads/stream' && method === 'POST') {
     return request.respond({
       status: 200,
@@ -82,5 +114,9 @@ async function mockApi(request) {
   else if (path === '/api/student/wrong-questions') data = [question]
   else if (path === '/api/student/wrong-question-uploads/confirm' && method === 'POST') data = { wrongQuestionId: '12' }
   else if (path === '/api/student/wrong-questions/12/coaching') data = coachSnapshot
+  else if (path === '/api/student/wrong-questions/12/coaching/messages' && method === 'POST') data = {
+    ...coachSnapshot,
+    messages: [...coachSnapshot.messages, { role: 'user', content: '2 AB' }, { role: 'assistant', content: '已收到你的思路' }],
+  }
   return request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data }) })
 }

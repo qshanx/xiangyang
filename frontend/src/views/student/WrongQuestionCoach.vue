@@ -19,7 +19,7 @@
           <section v-if="snapshot.phase === 'review'" class="reflection-panel"><h2>本轮练习已通过</h2><p>把这次的收获记下来，下次复习时再独立做一遍。</p><details v-if="snapshot.results?.length"><summary>查看本轮答案与解析</summary><article v-for="(result, index) in snapshot.results" :key="result.questionId"><h3>变式 {{ index + 1 }} · {{ result.correct ? '正确' : '再巩固' }}</h3><div class="rich-copy" v-html="renderRichMarkdown('答案：' + result.correctAnswer)" /><div class="rich-copy" v-html="renderRichMarkdown(result.analysis)" /></article></details><label class="field">我的反思与下次行动<textarea v-model="reflection" rows="4" maxlength="2000" placeholder="这次错在哪里？下次准备怎样检查？" :disabled="busy" /></label><p v-if="reflectionSaved" class="saved-reflection" role="status">反思已保存，可以返回错题本。</p><div class="practice-actions"><button class="secondary" @click="back">返回错题本</button><button class="primary" :disabled="busy || !reflection.trim() || reflectionSaved" @click="saveReflection">{{ reflectionSaved ? '已保存' : '保存反思' }}</button></div></section>
         </div>
         <div v-if="error" class="error-bar" role="alert">{{ error }} <button v-if="conflict" class="quiet" @click="load">同步进度</button></div>
-        <form v-if="snapshot.phase === 'guide' || snapshot.phase === 'explain'" class="composer" @submit.prevent="send"><label for="coach-message">{{ snapshot.phase === 'explain' ? '费曼复述：把教练当同学，用自己的话教会他' : '说说你的思路，或写出这一步的计算' }}</label><textarea id="coach-message" v-model="input" rows="3" maxlength="4000" :disabled="busy" :placeholder="snapshot.phase === 'explain' ? '你会怎么做？为什么？原来哪里错了，或下次怎样检查？可以先讲其中一步。' : '我觉得…… / 这一步我不明白……'" @keydown.ctrl.enter.prevent="send" @keydown.meta.enter.prevent="send" /><div><span>{{ snapshot.phase === 'explain' ? '不用背术语，可以分几次讲清楚。' : '每次只走一步，随时可以暂停。' }}</span><button type="submit" class="primary" :disabled="busy || !input.trim()">{{ busy ? '教练思考中…' : '发送给教练' }}</button></div></form>
+        <form v-if="snapshot.phase === 'guide' || snapshot.phase === 'explain'" class="composer" @submit.prevent="send"><label for="coach-message">{{ snapshot.phase === 'explain' ? '费曼复述：把教练当同学，用自己的话教会他' : '说说你的思路，或写出这一步的计算' }}</label><textarea id="coach-message" v-model="input" rows="3" maxlength="4000" :disabled="busy" :placeholder="snapshot.phase === 'explain' ? '你会怎么做？为什么？原来哪里错了，或下次怎样检查？可以先讲其中一步。' : '我觉得…… / 这一步我不明白……'" @keydown="handleComposerKeydown" /><div><span>Enter 发送 · Shift+Enter 换行</span><button type="submit" class="primary" :disabled="busy || !input.trim()">{{ busy ? '教练思考中…' : '发送给教练' }}</button></div></form>
       </section>
     </div>
   </div>
@@ -81,6 +81,11 @@ async function send() {
   if (!snapshot.value || !input.value.trim() || busy.value) return
   if (requestText !== input.value.trim() || !requestId) { requestText = input.value.trim(); requestId = crypto.randomUUID() }
   if (await post('/messages', { message: requestText, requestId, version: snapshot.value.version }, '教练正在看你的思路…')) { input.value = ''; requestId = ''; requestText = '' }
+}
+function handleComposerKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+  event.preventDefault()
+  void send()
 }
 async function askForHelp() { input.value = '我还没完全弄懂，请根据之前的卡点继续一步步引导我。'; await send() }
 async function preparePractice() { await post('/practice', {}, '正在准备与你的错因对应的练习…') }
