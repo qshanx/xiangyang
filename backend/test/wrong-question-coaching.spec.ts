@@ -7,9 +7,35 @@ function fixture() {
   const row: any = { id: 7, userId: 8, coachingState: null, uploadCoachCard: null, userAnswer: 'B', correctAnswer: 'A', question: { title: '分解因式 x²-6x+9', type: 'single_choice', options: [], knowledgePoints: [], subject: { name: '数学' }, analysis: '隐藏完整解析' } }
   let calls = 0, nextStep = 'guide', rejectWrite = false
   const prisma: any = { wrongQuestion: { findFirst: async ({ where }: any) => where.id === 7 && where.userId === 8 ? structuredClone(row) : null, updateMany: async ({ data }: any) => { if (rejectWrite) return { count: 0 }; row.coachingState = data.coachingState; return { count: 1 } } }, studentUploadedWrongQuestionTrainingSet: { findFirst: async () => null } }
-  const service = new StudentUploadedWrongQuestionService(prisma, { guideWrongQuestion: async () => { calls++; return { reply: '请讲清中间项的符号。', nextStep } } } as any)
+  const service = new StudentUploadedWrongQuestionService(prisma, { guideWrongQuestion: async () => { calls++; return { reply: '请讲清中间项的符号。', nextStep, teachBack: { verdict: 'ready', stepsQuote: '首尾分别是x和3的平方', reasonQuote: '中间是-2乘x乘3', correctionQuote: '原来把符号看错', gap: '' } } } } as any)
   return { row, service, setStep(value: string) { nextStep = value }, setConflict() { rejectWrite = true }, calls: () => calls }
 }
+test('辅导后首次生成五题仍保留已识别但尚未映射教材的知识点和提示', async () => {
+  const row: any = { id: 7, userId: 8, coachingState: { version: 3, phase: 'practice', messages: [] }, uploadCoachCard: { knowledgePoints: ['完全平方公式'], stepHints: ['核对中间项'], pitfalls: ['忽略负号'], remediation: '展开检验' }, userAnswer: 'B', correctAnswer: 'A', question: { title: '分解因式', type: 'single_choice', options: [], knowledgePoints: [], subject: { name: '数学' }, analysis: '完全平方公式' } }
+  let set: any = null
+  const questions: any[] = [], requests: any[] = []
+  const prisma: any = {
+    wrongQuestion: { findFirst: async () => structuredClone(row), update: async ({ data }: any) => Object.assign(row, data) },
+    studentUploadedWrongQuestionTrainingSet: { findFirst: async () => set, create: async ({ data }: any) => { set = data } },
+    questionBank: { findFirst: async () => ({ id: 1 }), update: async () => ({}) },
+    question: { create: async ({ data }: any) => { const question = { ...data, id: questions.length + 1, options: data.options.create }; questions.push(question); return question }, findMany: async () => questions },
+    $transaction: async (work: any) => work(prisma),
+  }
+  const ai = new StudentWrongQuestionAiAnalysisService({ aiModel: { findMany: async () => [{ provider: 'openai', modelCode: 'fixture' }] } } as any, {} as any,
+    { complete: async (request: any) => { requests.push(request); return { content: JSON.stringify({ variants: Array.from({ length: 5 }, (_, i) => ({ title: `计算${i}+1`, type: 'fill_blank', correctAnswer: String(i + 1), analysis: '加1', options: [], difficulty: i < 2 ? 1 : i < 4 ? 2 : 3, level: i < 2 ? 'basic' : i < 4 ? 'intermediate' : 'advanced' })) }) } } } as any,
+    { resolve: () => 'fixture' } as any)
+  const service = new StudentUploadedWrongQuestionService(prisma, ai)
+  const before = await service.coaching(8, 7)
+  assert.equal(before.training, null)
+  const after = await service.prepareCoachingPractice(8, 7)
+  assert.deepEqual(after.question.knowledgePoints, ['完全平方公式'])
+  assert.equal(after.training?.questions.length, 5)
+  const reference = JSON.parse(requests[0].messages[1].content).question
+  assert.deepEqual(reference.stepHints, ['核对中间项'])
+  const restored = await service.prepareCoachingPractice(8, 7)
+  assert.deepEqual(restored.training, after.training)
+  assert.equal(requests.length, 1)
+})
 test('未开始辅导可读取题目和第一问，但不泄露正确答案与完整解析', async () => {
   const { service } = fixture(); const view = await service.coaching(8, 7)
   assert.equal(view.phase, 'guide'); assert.equal(view.version, 0); assert.equal(view.training, null)

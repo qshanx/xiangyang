@@ -8,12 +8,12 @@
       <template v-if="!recognized">
         <label class="image-picker"><img v-if="previewUrl" :src="previewUrl" alt="待识别的错题原图" /><template v-else><span class="pick-symbol" aria-hidden="true">＋</span><strong>选择一张错题图片</strong><span>题干和选项拍完整，字迹清晰更容易识别</span></template><span v-if="previewUrl">{{ file?.name }} · 点击更换</span><input accept="image/jpeg,image/png,image/webp" type="file" aria-label="选择错题图片" :disabled="loading" @change="select" /></label>
         <p class="hint">支持 JPG、PNG、WebP，单张不超过 10 MB。</p>
-        <p v-if="loading" class="recognizing" role="status">AI 正在识别题目、整理解析和 5 道变式训练，请稍等片刻…</p>
+        <p v-if="loading" class="recognizing" role="status">AI 正在识别原题与作答，已等待 {{ elapsedSeconds }} 秒。变式练习将在辅导后准备。</p>
         <p v-else class="hint">识别后先由你核对。确认前仅自己可见，草稿保留 30 分钟。</p>
       </template>
       <template v-else>
         <div class="recognition-layout"><aside class="original-image"><h3>错题原图</h3><img v-if="previewUrl" :src="previewUrl" alt="用于核对的错题原图" /><button type="button" class="text-button" :disabled="loading" @click="recognized = null; draftId = ''; error = ''">重新识别</button></aside><div class="recognition-card">
-        <h3>核对题目</h3><p class="hint">题目或你的答案识别有误，可以直接修改。</p>
+        <h3>核对题目</h3><p v-if="elapsedSeconds !== null" class="hint">本次请求耗时 {{ elapsedSeconds }} 秒</p><p class="hint">题目或你的答案识别有误，可以直接修改。</p>
         <div class="field-heading"><strong>题目</strong><button type="button" class="text-button" :disabled="loading" :aria-expanded="editingTitle" @click="editingTitle = !editingTitle">{{ editingTitle ? '完成修改' : '修改题目' }}</button></div>
         <label v-if="editingTitle">题目内容<textarea v-model="recognized.title" rows="3" :disabled="loading" /></label>
         <div class="title-preview rich-copy" v-html="renderRichMarkdown(recognized.title)" />
@@ -32,11 +32,13 @@
 <script setup lang="ts">
 import { nextTick, onUnmounted, ref, watch } from 'vue'
 import request from '@/api/request'
+import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import { wrongQuestionTypeLabel } from '@/modules/wrong-question-correction'
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: []; confirmed: [value: any] }>()
 const file = ref<File | null>(null); const loading = ref(false); const error = ref(''); const recognized = ref<any>(null); const draftId = ref('')
+const { elapsedSeconds } = useRequestElapsed(loading)
 const previewUrl = ref('')
 const editingTitle = ref(false)
 const dialog = ref<HTMLElement | null>(null)

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
-type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string }
+type CoachingState = { version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'user' | 'assistant'; content: string; requestId?: string }>; reflection?: string; teachBackStartIndex?: number }
 const newCoaching = (): CoachingState => ({ version: 0, phase: 'guide', messages: [{ role: 'assistant', content: '我们一起把这道题弄明白。你当时是怎么想的，或者卡在哪一步？先讲讲你的思路。' }] })
 
 /** Owns the upload → confirmation → five-question remediation loop. */
@@ -56,10 +56,10 @@ export class StudentUploadedWrongQuestionService {
       } })
       await tx.question.update({ where: { id: original.id }, data: { sourceRef: `student-uploaded:${wrong.id}` } })
       const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrong.id}`, subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })))
-      await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: wrong.id, userId, attempt: 1, questionIds: variants.map(item => item.id), status: 'active' } })
+      if (variants.length) await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: wrong.id, userId, attempt: 1, questionIds: variants.map(item => item.id), status: 'active' } })
       await tx.studentUploadedWrongQuestionDraft.update({ where: { id: draft.id }, data: { status: 'confirmed' } })
-      await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 6 } } })
-      return { wrongQuestionId: wrong.id, trainingAttempt: 1 }
+      await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 1 + variants.length } } })
+      return { wrongQuestionId: wrong.id, trainingAttempt: variants.length ? 1 : null }
     })
   }
 
@@ -96,12 +96,25 @@ export class StudentUploadedWrongQuestionService {
     if (state.version !== body.version) throw new ConflictException('学习进度已更新，请刷新后继续')
     if (state.phase === 'review') throw new BadRequestException('本轮练习已完成，请填写学习反思')
     const messages: CoachingState['messages'] = [...state.messages, { role: 'user', content: body.message.trim(), requestId: body.requestId }]
+    const compactAnswer = normalized(body.message.replace(/^(我的答案是|答案是|答案选|我选|选|结果是)\s*/, '').replace(/[，。！？、,!！?]/g, ''))
+    const answerOnly = [row.correctAnswer, ...row.question.options.flatMap(option => [option.label, option.content])].some(answer => answer && normalized(answer) === compactAnswer)
+    const acknowledgementOnly = /^(嗯|哦|好|好的|懂了|我懂了|明白了|我明白了|会了|我会了|知道了|我知道了|继续|开始|跳过|ok|yes)+$/i.test(body.message.replace(/[\s，。！？、,.!?！～~]/g, ''))
+    if (state.phase === 'explain' && (acknowledgementOnly || answerOnly)) {
+      await this.saveCoaching(row, { ...state, version: state.version + 1, messages: [...messages, { role: 'assistant', content: '试着当一次小老师：先用自己的话讲一个关键步骤，以及为什么这样做。不用背术语，我们可以一句句补充。' }] })
+      return this.coaching(userId, id)
+    }
     const lastRetry = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id, status: 'retry_required' }, orderBy: { attempt: 'desc' } })
-    const response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages })
+    const start = Number.isSafeInteger(state.teachBackStartIndex) && state.teachBackStartIndex! >= 0 && state.teachBackStartIndex! < messages.length ? state.teachBackStartIndex! : messages.length - 1
+    const teachBackResponses = state.phase === 'explain' ? messages.slice(start).filter(item => item.role === 'user').map(item => item.content) : []
+    const response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages, teachBackResponses })
     // A practice recommendation is valid only after an explicit teach-back turn.
-    const next = response.nextStep === 'practice' && (state.phase !== 'explain' || messages.filter(item => item.role === 'user').length < 2) ? 'explain' : response.nextStep
-    const reply = next === 'explain' && response.nextStep === 'practice' ? '进入练习前，请先用自己的话讲清楚：这道题的关键步骤是什么，原来错在哪里？' : response.reply
-    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, messages: [...messages, { role: 'assistant', content: reply }] })
+    const assessment = response.teachBack
+    const supportedTeachBack = assessment?.verdict === 'ready' && [assessment.stepsQuote, assessment.reasonQuote, assessment.correctionQuote].every(quote => quote && teachBackResponses.some(text => text.includes(quote)))
+    const incorrect = state.phase === 'explain' && assessment?.verdict === 'incorrect'
+    const next = incorrect ? 'guide' : response.nextStep === 'practice' && (state.phase !== 'explain' || !supportedTeachBack) ? 'explain' : response.nextStep
+    const reply = incorrect ? assessment.gap || '这里还有一步需要核对。请回到刚才的计算，讲讲为什么能这样做？'
+      : next === 'explain' && response.nextStep === 'practice' ? assessment?.gap || '请像教同学一样，用自己的话讲讲：你怎么做、为什么这样做，以及原来哪里错了或下次怎样检查。可以分几次说，不用背术语。' : response.reply
+    await this.saveCoaching(row, { ...state, version: state.version + 1, phase: next, ...(next === 'explain' ? { teachBackStartIndex: state.phase === 'explain' ? start : messages.length } : { teachBackStartIndex: undefined }), messages: [...messages, { role: 'assistant', content: reply }] })
     return this.coaching(userId, id)
   }
 
@@ -116,6 +129,11 @@ export class StudentUploadedWrongQuestionService {
     const existing = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id }, orderBy: { attempt: 'desc' } })
     if (existing?.status === 'active' || existing?.status === 'mastered') return this.coaching(userId, id)
     const card = { title: row.question.title, type: row.question.type, options: row.question.options.map(({ label, content }) => ({ label, content })), difficulty: row.difficulty || 2, correctAnswer: row.correctAnswer, analysis: row.question.analysis || '', subject: row.question.subject?.name || null, knowledgePoints: row.question.knowledgePoints.map(link => link.knowledgePoint.name), userAnswer: row.userAnswer, errorReason: row.errorReason || '', remediation: '根据辅导中的关键步骤练习。', stepHints: [], pitfalls: [], variants: [] } as UploadedWrongQuestionCard
+    const savedCard = row.uploadCoachCard as Partial<UploadedWrongQuestionCard> | null
+    if (!card.knowledgePoints.length && Array.isArray(savedCard?.knowledgePoints)) card.knowledgePoints = savedCard.knowledgePoints.filter(item => typeof item === 'string')
+    if (Array.isArray(savedCard?.stepHints)) card.stepHints = savedCard.stepHints.filter(item => typeof item === 'string')
+    if (Array.isArray(savedCard?.pitfalls)) card.pitfalls = savedCard.pitfalls.filter(item => typeof item === 'string')
+    if (typeof savedCard?.remediation === 'string') card.remediation = savedCard.remediation
     card.variants = await this.coach.generateUploadedVariants(card, [])
     try {
       await this.prisma.$transaction(async tx => {
@@ -246,6 +264,6 @@ function boundedText(value: unknown, max: number) { return typeof value === 'str
 function questionIds(value: unknown): number[] { if (!Array.isArray(value) || value.length !== 5 || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }
 function normalized(value: string) { return value.replace(/\s+/g, '').toUpperCase() }
 function isCard(value: unknown): value is UploadedWrongQuestionCard { return !!value && typeof value === 'object' && 'variants' in value }
-function validCard(value: unknown): UploadedWrongQuestionCard { if (!isCard(value) || !Array.isArray(value.variants) || value.variants.length !== 5 || !value.title || !value.correctAnswer || !hasRequiredVariantMix(value.variants)) throw new BadRequestException('错题识别卡内容不完整，请重新上传'); return structuredClone(value) }
+function validCard(value: unknown): UploadedWrongQuestionCard { if (!isCard(value) || !Array.isArray(value.variants) || ![0, 5].includes(value.variants.length) || !value.title || !value.correctAnswer || (value.variants.length > 0 && !hasRequiredVariantMix(value.variants))) throw new BadRequestException('错题识别卡内容不完整，请重新上传'); return structuredClone(value) }
 function hasRequiredVariantMix(variants: UploadedWrongQuestionVariant[]) { const counts = variants.reduce((result, item) => ({ ...result, [item.level || 'missing']: (result[item.level || 'missing'] || 0) + 1 }), {} as Record<string, number>); return counts.basic === 2 && counts.intermediate === 2 && counts.advanced === 1 && Object.keys(counts).length === 3 }
 function questionHash(item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'options'> | UploadedWrongQuestionVariant) { return createHash('sha256').update(JSON.stringify({ title: item.title, type: item.type, difficulty: item.difficulty, correctAnswer: item.correctAnswer, options: item.options })).digest('hex') }
