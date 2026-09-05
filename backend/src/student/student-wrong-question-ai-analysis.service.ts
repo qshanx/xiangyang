@@ -32,6 +32,8 @@ type WrongQuestionAnalysisInput = {
   analysis?: string
 }
 
+type UploadedCoachInstruction = { systemPrompt: string; maxTokens: number | null; temperature: unknown }
+
 export type UploadedWrongQuestionVariant = {
   title: string
   type: 'choice' | 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'short_answer'
@@ -108,12 +110,20 @@ export class StudentWrongQuestionAiAnalysisService {
     }
     const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
     if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
-    const model = await this.prisma.aiModel.findFirst({
-      where: { isActive: 1, connectionStatus: 1, provider: { in: ['openai', 'moonshot'] } },
-      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
-    })
-    if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
-    if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
+    const models = await this.uploadedCoachModels()
+    if (models.length === 0) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    let lastError: WrongQuestionAnalysisUnavailableError | null = null
+    for (const model of models) {
+      try { return await this.recognizeWithModel(model, instruction, image) }
+      catch (error) {
+        if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
+        lastError = error
+      }
+    }
+    throw lastError || new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+  }
+
+  private async recognizeWithModel(model: any, instruction: UploadedCoachInstruction, image: { mimeType: string; data: Buffer }): Promise<UploadedWrongQuestionCard> {
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
     const messages: ChatCompletionMessage[] = [
       { role: 'system', content: instruction.systemPrompt },
@@ -134,19 +144,27 @@ export class StudentWrongQuestionAiAnalysisService {
       if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
       const base = uploadCardBase(parsed)
       const card: UploadedWrongQuestionCard = { ...base, variants: [] }
-      return { ...card, variants: await this.generateUploadedVariants(card, []) }
+      return { ...card, variants: await this.generateVariantsWithModel(model, instruction, card, []) }
     }
   }
 
   async generateUploadedVariants(card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
     const instruction = await this.prisma.knowledgePrompt.findFirst({ where: { name: '错题上传教练', status: 1 }, select: { systemPrompt: true, maxTokens: true, temperature: true } })
     if (!instruction) throw new NotFoundException('请先在指令库发布“错题上传教练”提示词')
-    const model = await this.prisma.aiModel.findFirst({
-      where: { isActive: 1, connectionStatus: 1, provider: { in: ['openai', 'moonshot'] } },
-      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
-    })
-    if (!model) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
-    if (!isUploadedCoachVisionModel(model.provider)) throw new WrongQuestionAnalysisUnavailableError('请将错题上传教练的当前模型设为 GPT 或 Kimi')
+    const models = await this.uploadedCoachModels()
+    if (models.length === 0) throw new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+    let lastError: WrongQuestionAnalysisUnavailableError | null = null
+    for (const model of models) {
+      try { return await this.generateVariantsWithModel(model, instruction, card, feedback) }
+      catch (error) {
+        if (!(error instanceof WrongQuestionAnalysisUnavailableError)) throw error
+        lastError = error
+      }
+    }
+    throw lastError || new WrongQuestionAnalysisUnavailableError('AI 识别暂时不可用（无可用模型）')
+  }
+
+  private async generateVariantsWithModel(model: any, instruction: UploadedCoachInstruction, card: UploadedWrongQuestionCard, feedback: Array<{ questionId: number; correct: boolean }>): Promise<UploadedWrongQuestionVariant[]> {
     const prompt = `${instruction.systemPrompt}\n\n【原错题卡】\n${JSON.stringify(card)}\n【上一轮训练结果】\n${JSON.stringify(feedback)}\n请重新生成恰好 5 道变式题（2 basic、2 intermediate、1 advanced），只输出 {"variants":[...]} JSON。`
     const alias = this.gatewayRouting.resolve({ provider: model.provider, modelCode: model.modelCode })
     const maxTokens = Number(instruction.maxTokens || 4096)
@@ -159,6 +177,17 @@ export class StudentWrongQuestionAiAnalysisService {
     const variants = parsed.variants.map(uploadVariant)
     if (!hasRequiredVariantMix(variants)) throw new WrongQuestionAnalysisUnavailableError('AI 没有生成 2 道基础、2 道中档和 1 道拔高变式题，请稍后重试')
     return variants
+  }
+
+  private async uploadedCoachModels(): Promise<any[]> {
+    const query = {
+      where: { isActive: 1, connectionStatus: 1, provider: { in: ['openai', 'moonshot'] } },
+      orderBy: [{ isDefault: 'desc' }, { sortOrder: 'asc' }],
+    }
+    const client = this.prisma.aiModel as any
+    if (typeof client.findMany === 'function') return client.findMany(query)
+    const model = await client.findFirst(query)
+    return model ? [model] : []
   }
 
   private buildPrompt(studentName: string, input: WrongQuestionAnalysisInput): string {

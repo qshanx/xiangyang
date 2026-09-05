@@ -293,3 +293,33 @@ test('uploaded image recognition prefers the complete card over an earlier reaso
   assert.equal(card.title, recognizedCard.title)
   assert.equal(card.correctAnswer, recognizedCard.correctAnswer)
 })
+
+test('uploaded image recognition falls back to the next tested GPT/Kimi model when the first cannot produce a valid card', async () => {
+  const aliases: string[] = []
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      knowledgePrompt: {
+        findFirst: async () => ({ systemPrompt: '只输出 JSON', maxTokens: 4096, temperature: 0.3 }),
+      },
+      aiModel: {
+        findMany: async () => [
+          { provider: 'openai', modelCode: 'gpt-5.6-sol' },
+          { provider: 'moonshot', modelCode: 'kimi-k3' },
+        ],
+      },
+    } as any,
+    {} as any,
+    {
+      complete: async ({ modelAlias }: any) => {
+        aliases.push(modelAlias)
+        return { content: modelAlias === 'gpt-vision' ? JSON.stringify({ error: 'no vision result' }) : JSON.stringify(recognizedCard) }
+      },
+    } as any,
+    { resolve: ({ provider }: any) => provider === 'openai' ? 'gpt-vision' : 'kimi-vision' } as any,
+  )
+
+  const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
+
+  assert.equal(card.title, recognizedCard.title)
+  assert.deepEqual(aliases, ['gpt-vision', 'kimi-vision'])
+})
