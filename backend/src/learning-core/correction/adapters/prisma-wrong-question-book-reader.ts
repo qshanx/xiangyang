@@ -10,6 +10,7 @@ const wrongQuestionSelect = {
   correctAnswer: true,
   errorReason: true,
   wrongCount: true,
+  uploadCoachCard: true,
   createdAt: true,
 } satisfies Prisma.WrongQuestionSelect
 
@@ -124,8 +125,9 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
         ...(question?.chapter?.title
           ? { sourceLessonTitle: question.chapter.title }
           : {}),
-        knowledgePoints: question?.knowledgePoints
-          .flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : []) ?? [],
+        knowledgePoints: question?.knowledgePoints.length
+          ? question.knowledgePoints.flatMap(link => link.knowledgePoint?.name ? [link.knowledgePoint.name] : [])
+          : uploadedKnowledgePoints(item.uploadCoachCard),
         options: question?.options.map(option => ({ ...option })) ?? [],
         learnerAnswer: item.userAnswer,
         correctAnswer: item.correctAnswer,
@@ -137,4 +139,12 @@ export class PrismaWrongQuestionBookReader implements WrongQuestionBookReader {
       }
     })
   }
+}
+
+function uploadedKnowledgePoints(value: unknown): string[] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return []
+  const points = (value as Record<string, unknown>).knowledgePoints
+  return Array.isArray(points)
+    ? points.filter((point): point is string => typeof point === 'string' && !!point.trim()).map(point => point.trim())
+    : []
 }

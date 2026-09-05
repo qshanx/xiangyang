@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { StudentUploadedWrongQuestionService } from '../src/student/student-uploaded-wrong-question.service'
 
 const card = {
-  title: '分解因式：x²-6x+9 =（ ）', type: 'single_choice', subject: '数学', knowledgePoints: ['完全平方公式'], difficulty: 2,
+  title: '分解因式：x²-6x+9 =（ ）', type: 'single_choice', subject: '数学', knowledgePoints: ['因式分解', '完全平方公式'], difficulty: 2,
   userAnswer: 'B', correctAnswer: 'A', errorReason: '公式符号看错', remediation: '先识别完全平方结构。', stepHints: ['观察二次项'], analysis: 'x²-6x+9=(x-3)²', pitfalls: ['中间项符号'],
   options: [{ label: 'A', content: '(x-3)²' }, { label: 'B', content: '(x+3)²' }],
   variants: Array.from({ length: 5 }, (_, index) => ({ title: `变式题 ${index + 1}`, type: 'single_choice', difficulty: 2, level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced', correctAnswer: 'A', analysis: '解析', options: [{ label: 'A', content: '正确' }, { label: 'B', content: '错误' }] })),
@@ -34,10 +34,10 @@ test('upload recognition reads the original picture into the GPT/Kimi coach with
 })
 
 test('confirmation stores one private wrong-question record and six anonymously attributed public questions', async () => {
-  const created: any[] = []; const trainingSets: any[] = []; let bankTotalIncrement = 0
+  const created: any[] = []; const trainingSets: any[] = []; const pointQueries: any[] = []; let bankTotalIncrement = 0
   const tx: any = {
     studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: card }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
-    subject: { findFirst: async () => ({ id: 3 }) }, knowledgePoint: { findMany: async () => [{ id: 9, chapterId: 12 }] },
+    subject: { findFirst: async () => ({ id: 3 }) }, knowledgePoint: { findMany: async (query: any) => { pointQueries.push(query); return [{ id: 7, name: '因式分解', chapterId: 10 }, { id: 8, name: '因式分解', chapterId: 11 }, { id: 9, name: '完全平方公式', chapterId: 12 }] } },
     questionBank: { findFirst: async () => null, create: async () => ({ id: 4 }), update: async ({ data }: any) => { bankTotalIncrement += data.totalQuestions.increment } },
     question: { create: async ({ data }: any) => { created.push(data); return { id: 100 + created.length } }, update: async () => ({}) },
     wrongQuestion: { create: async () => ({ id: 77 }) }, studentUploadedWrongQuestionTrainingSet: { create: async ({ data }: any) => trainingSets.push(data) },
@@ -50,6 +50,9 @@ test('confirmation stores one private wrong-question record and six anonymously 
   assert.equal(created[0].sourceLabel, '学生上传')
   assert.equal(created[0].createdById, 8)
   assert.equal(created[0].content.publicAttribution, '学生上传')
+  assert.deepEqual(created[0].content.knowledgePoints, ['因式分解', '完全平方公式'])
+  assert.equal(created[0].knowledgePointId, 9)
+  assert.deepEqual(pointQueries[0].where.name.in, ['因式分解', '完全平方公式'])
   assert.equal('uploadCoachCard' in created[0].content, false)
   assert.equal(trainingSets[0].questionIds.length, 5)
   assert.equal(bankTotalIncrement, 6)

@@ -35,12 +35,16 @@ export class StudentUploadedWrongQuestionService {
       if (input.userAnswer) card.userAnswer = input.userAnswer
       const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
       const pointCandidates = card.knowledgePoints.length
-        ? await tx.knowledgePoint.findMany({ where: { name: card.knowledgePoints[0], ...(subject ? { chapter: { subjectId: subject.id } } : {}) }, select: { id: true, chapterId: true }, take: 2 })
+        ? await tx.knowledgePoint.findMany({ where: { name: { in: card.knowledgePoints }, ...(subject ? { chapter: { subjectId: subject.id } } : {}) }, select: { id: true, name: true, chapterId: true } })
         : []
-      // A name maps into the textbook directory only when it has one unambiguous candidate.
-      const point = pointCandidates.length === 1 ? pointCandidates[0] : null
+      // Prefer the most specific AI label that maps to exactly one textbook point.
+      const point = [...card.knowledgePoints]
+        .sort((left, right) => right.length - left.length)
+        .map(name => pointCandidates.filter((candidate: any) => candidate.name === name))
+        .find((candidates: any[]) => candidates.length === 1)?.[0] || null
       const bank = await publicBank(tx, userId, subject?.id)
-      const original = await createQuestion(tx, bank.id, userId, card, { sourceLabel: '学生上传', sourceRef: 'student-uploaded:pending', subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId })
+      const knowledgePointLabels = card.knowledgePoints
+      const original = await createQuestion(tx, bank.id, userId, card, { sourceLabel: '学生上传', sourceRef: 'student-uploaded:pending', subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })
       const now = new Date()
       const wrong = await tx.wrongQuestion.create({ data: {
         userId, questionId: original.id, sourceType: 'student_upload', userAnswer: card.userAnswer, correctAnswer: card.correctAnswer,
@@ -49,7 +53,7 @@ export class StudentUploadedWrongQuestionService {
         sourceVersion: questionHash(card), sourceContentVersion: questionHash(card), uploadCoachCard: card,
       } })
       await tx.question.update({ where: { id: original.id }, data: { sourceRef: `student-uploaded:${wrong.id}` } })
-      const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrong.id}`, subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId })))
+      const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrong.id}`, subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })))
       await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: wrong.id, userId, attempt: 1, questionIds: variants.map(item => item.id), status: 'active' } })
       await tx.studentUploadedWrongQuestionDraft.update({ where: { id: draft.id }, data: { status: 'confirmed' } })
       await tx.questionBank.update({ where: { id: bank.id }, data: { totalQuestions: { increment: 6 } } })
@@ -125,13 +129,13 @@ async function publicBank(tx: any, userId: number, subjectId?: number) {
   const existing = await tx.questionBank.findFirst({ where: { name: '学生上传公共题库', subjectId: subjectId || null }, select: { id: true } })
   return existing || tx.questionBank.create({ data: { name: '学生上传公共题库', description: '仅展示“学生上传”的已确认题目；上传者身份和作答记录不公开。', subjectId: subjectId || null, status: 1, createdById: userId }, select: { id: true } })
 }
-async function createQuestion(tx: any, bankId: number, userId: number, item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'analysis' | 'options'> | UploadedWrongQuestionVariant, meta: { sourceLabel: string; sourceRef: string; subjectId?: number | null; knowledgePointId?: number | null; chapterId?: number | null }) {
+async function createQuestion(tx: any, bankId: number, userId: number, item: Pick<UploadedWrongQuestionCard, 'title' | 'type' | 'difficulty' | 'correctAnswer' | 'analysis' | 'options'> | UploadedWrongQuestionVariant, meta: { sourceLabel: string; sourceRef: string; subjectId?: number | null; knowledgePointId?: number | null; chapterId?: number | null; knowledgePointLabels?: string[] }) {
   const optionRows = item.options.map((option, sortOrder) => ({ label: option.label, content: option.content, isCorrect: option.label === item.correctAnswer || option.content === item.correctAnswer ? 1 : 0, sortOrder }))
   return tx.question.create({ data: {
     questionBankId: bankId, type: item.type, title: item.title, correctAnswer: item.correctAnswer, analysis: item.analysis || null, difficulty: item.difficulty, status: 1,
     origin: 'student_uploaded', sourceRef: meta.sourceRef, sourceLabel: meta.sourceLabel, reviewStatus: 'approved', reviewVersion: 1, authoringState: 'published_ready', createdById: userId,
     subjectId: meta.subjectId || null, knowledgePointId: meta.knowledgePointId || null, chapterId: meta.chapterId || null,
-    content: { schemaVersion: 'student-uploaded-question.v1', publicAttribution: '学生上传' }, contentHash: questionHash(item),
+    content: { schemaVersion: 'student-uploaded-question.v1', publicAttribution: '学生上传', knowledgePoints: meta.knowledgePointLabels || [] }, contentHash: questionHash(item),
     ...(meta.knowledgePointId ? { knowledgePoints: { create: [{ knowledgePointId: meta.knowledgePointId }] } } : {}), options: { create: optionRows },
   } })
 }
