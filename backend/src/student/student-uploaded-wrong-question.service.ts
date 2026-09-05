@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { sourceImageData } from './wrong-question-source-image'
 import { StudentWrongQuestionAiAnalysisService, type UploadedWrongQuestionCard, type UploadedWrongQuestionVariant } from './student-wrong-question-ai-analysis.service'
 
 type UploadedImage = { path: string; filename: string; originalname: string; mimetype: string; size: number }
@@ -21,26 +22,32 @@ export class StudentUploadedWrongQuestionService {
   ) {}
 
   async recognize(userId: number, image: UploadedImage) {
-    const recognized = await this.coach.recognizeUploadedQuestionImage({ mimeType: image.mimetype, data: await readFile(image.path) })
-    return this.createRecognizedDraft(userId, recognized)
+    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    const recognized = await this.coach.recognizeUploadedQuestionImage({ mimeType: source.mimeType, data: source.data })
+    return this.createRecognizedDraft(userId, recognized, source)
   }
 
   /** Buffers model output in the coach and writes the private draft only after it validates. */
   async *recognizeStream(userId: number, image: UploadedImage): AsyncIterable<UploadedWrongQuestionUploadStreamEvent> {
-    const uploaded = { mimeType: image.mimetype, data: await readFile(image.path) }
+    const uploaded = sourceImageData(image.mimetype, await readFile(image.path))
     for await (const event of this.coach.recognizeUploadedQuestionImageStream(uploaded)) {
       if (event.type === 'first_content') {
         yield event
         continue
       }
-      yield { type: 'completed', result: await this.createRecognizedDraft(userId, event.recognized) }
+      yield { type: 'completed', result: await this.createRecognizedDraft(userId, event.recognized, uploaded) }
     }
   }
 
-  private async createRecognizedDraft(userId: number, recognized: UploadedWrongQuestionCard): Promise<RecognizedUpload> {
-    const draft = await (this.prisma as any).studentUploadedWrongQuestionDraft.create({
-      data: { userId, recognized, expiresAt: new Date(Date.now() + 30 * 60 * 1000) },
-      select: { id: true },
+  private async createRecognizedDraft(userId: number, recognized: UploadedWrongQuestionCard, source: ReturnType<typeof sourceImageData>): Promise<RecognizedUpload> {
+    // Lock the same draft row as confirm. FK cascade removes its expired image;
+    // a concurrent successful confirm changes status and must not lose its source.
+    await this.prisma.studentUploadedWrongQuestionDraft.deleteMany({ where: { status: 'recognized', expiresAt: { lt: new Date() } } })
+    const draft = await this.prisma.$transaction(async tx => {
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000)
+      const draft = await tx.studentUploadedWrongQuestionDraft.create({ data: { userId, recognized, expiresAt }, select: { id: true } })
+      await (tx as any).studentWrongQuestionSourceImage.create({ data: { ...source, draftId: draft.id, expiresAt } })
+      return draft
     })
     return { draftId: draft.id, recognized, warnings: [] }
   }
@@ -48,13 +55,14 @@ export class StudentUploadedWrongQuestionService {
   async confirm(userId: number, body: unknown) {
     const input = confirmation(body)
     return (this.prisma as any).$transaction(async (tx: any) => {
-      const draft = await tx.studentUploadedWrongQuestionDraft.findFirst({ where: { id: input.draftId, userId, status: 'recognized', expiresAt: { gt: new Date() } } })
+      const draft = await tx.studentUploadedWrongQuestionDraft.findFirst({ where: { id: input.draftId, userId, status: 'recognized', expiresAt: { gt: new Date() } }, include: { sourceImage: { select: { id: true } } } })
       if (!draft) throw new NotFoundException('错题识别卡已失效，请重新上传')
       const claimed = await tx.studentUploadedWrongQuestionDraft.updateMany({ where: { id: draft.id, userId, status: 'recognized', expiresAt: { gt: new Date() } }, data: { status: 'confirming' } })
       if (claimed.count !== 1) throw new NotFoundException('错题识别卡已失效，请重新上传')
       const card = validCard(draft.recognized)
       if (input.title) card.title = input.title
       if (input.userAnswer) card.userAnswer = input.userAnswer
+      if (input.diagramDescription !== undefined) card.diagramDescription = input.diagramDescription
       const subject = card.subject ? await tx.subject.findFirst({ where: { name: card.subject }, select: { id: true } }) : null
       const pointCandidates = card.knowledgePoints.length
         ? await tx.knowledgePoint.findMany({ where: { name: { in: card.knowledgePoints }, ...(subject ? { chapter: { subjectId: subject.id } } : {}) }, select: { id: true, name: true, chapterId: true } })
@@ -74,6 +82,8 @@ export class StudentUploadedWrongQuestionService {
         wrongCount: 1, isMastered: 0, lastWrongAt: now, correctionStatus: 'pending', stateVersion: 1, errorOccurrenceCount: 1, lastOccurredAt: now,
         sourceVersion: questionHash(card), sourceContentVersion: questionHash(card), uploadCoachCard: card, coachingState: newCoaching(),
       } })
+      const moved = await tx.studentWrongQuestionSourceImage.updateMany({ where: { draftId: draft.id }, data: { draftId: null, wrongQuestionId: wrong.id, expiresAt: null } })
+      if (draft.sourceImage && moved.count !== 1) throw new ConflictException('原图保存未完成，请重试确认')
       await tx.question.update({ where: { id: original.id }, data: { sourceRef: `student-uploaded:${wrong.id}` } })
       const variants = await Promise.all(card.variants.map(item => createQuestion(tx, bank.id, userId, item, { sourceLabel: '学生上传 · 变式训练', sourceRef: `wrong-question:${wrong.id}`, subjectId: subject?.id, knowledgePointId: point?.id, chapterId: point?.chapterId, knowledgePointLabels })))
       if (variants.length) await tx.studentUploadedWrongQuestionTrainingSet.create({ data: { wrongQuestionId: wrong.id, userId, attempt: 1, questionIds: variants.map(item => item.id), status: 'active' } })
@@ -102,9 +112,31 @@ export class StudentUploadedWrongQuestionService {
     if (lastSet?.status === 'mastered') state.phase = 'review'
     const card = row.uploadCoachCard as any
     const points = row.question.knowledgePoints.map(link => link.knowledgePoint.name)
-    return { wrongQuestionId: id, ...state, question: { title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
+    const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { id: true } })
+    return { wrongQuestionId: id, ...state, question: { hasSourceImage: !!source, title: row.question.title, type: row.question.type, subject: row.question.subject?.name || null, options: row.question.options.map(option => ({ label: option.label, content: option.content })), userAnswer: row.userAnswer, knowledgePoints: points.length ? points : Array.isArray(card?.knowledgePoints) ? card.knowledgePoints : [] },
       training: state.phase === 'practice' && lastSet?.status === 'active' ? await this.training(userId, id) : null,
       results: state.phase === 'review' ? lastSet?.submittedAnswers || null : null }
+  }
+
+  async sourceImage(userId: number, id: number) {
+    await this.ownedQuestion(userId, id)
+    const source = await (this.prisma as any).studentWrongQuestionSourceImage.findFirst({ where: { wrongQuestionId: id }, select: { mimeType: true, data: true, sha256: true } })
+    if (!source) throw new NotFoundException('这道题尚未保留原图，请补传原图')
+    const checked = sourceImageData(source.mimeType, Buffer.from(source.data))
+    if (checked.sha256 !== source.sha256) throw new BadRequestException('原图校验失败，请联系老师')
+    return checked
+  }
+
+  async supplementSourceImage(userId: number, id: number, image: UploadedImage) {
+    await this.ownedQuestion(userId, id)
+    const source = sourceImageData(image.mimetype, await readFile(image.path))
+    try {
+      await (this.prisma as any).studentWrongQuestionSourceImage.create({ data: { ...source, wrongQuestionId: id } })
+    } catch (error: any) {
+      if (error?.code === 'P2002') throw new ConflictException('这道题已有原图，请刷新查看')
+      throw error
+    }
+    return this.coaching(userId, id)
   }
 
   async coachMessage(userId: number, id: number, body: any) {
@@ -126,7 +158,7 @@ export class StudentUploadedWrongQuestionService {
     const lastRetry = await this.prisma.studentUploadedWrongQuestionTrainingSet.findFirst({ where: { userId, wrongQuestionId: id, status: 'retry_required' }, orderBy: { attempt: 'desc' } })
     const start = Number.isSafeInteger(state.teachBackStartIndex) && state.teachBackStartIndex! >= 0 && state.teachBackStartIndex! < messages.length ? state.teachBackStartIndex! : messages.length - 1
     const teachBackResponses = state.phase === 'explain' ? messages.slice(start).filter(item => item.role === 'user').map(item => item.content) : []
-    const response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages, teachBackResponses })
+    const response = await this.coach.guideWrongQuestion({ question: { title: row.question.title, options: row.question.options.map(({ label, content }) => ({ label, content })), originalAnswer: row.userAnswer, correctAnswer: row.correctAnswer, analysis: row.question.analysis, hints: (row.uploadCoachCard as any)?.stepHints, diagramDescription: (row.uploadCoachCard as any)?.diagramDescription, latestPracticeFeedback: lastRetry?.submittedAnswers || null }, phase: state.phase, messages, teachBackResponses })
     // A practice recommendation is valid only after an explicit teach-back turn.
     const assessment = response.teachBack
     const supportedTeachBack = assessment?.verdict === 'ready' && [assessment.stepsQuote, assessment.reasonQuote, assessment.correctionQuote].every(quote => quote && teachBackResponses.some(text => text.includes(quote)))
@@ -154,6 +186,7 @@ export class StudentUploadedWrongQuestionService {
     if (Array.isArray(savedCard?.stepHints)) card.stepHints = savedCard.stepHints.filter(item => typeof item === 'string')
     if (Array.isArray(savedCard?.pitfalls)) card.pitfalls = savedCard.pitfalls.filter(item => typeof item === 'string')
     if (typeof savedCard?.remediation === 'string') card.remediation = savedCard.remediation
+    if (typeof savedCard?.diagramDescription === 'string') card.diagramDescription = savedCard.diagramDescription
     card.variants = await this.coach.generateUploadedVariants(card, [])
     try {
       await this.prisma.$transaction(async tx => {
@@ -278,7 +311,7 @@ async function createQuestion(tx: any, bankId: number, userId: number, item: Pic
     ...(meta.knowledgePointId ? { knowledgePoints: { create: [{ knowledgePointId: meta.knowledgePointId }] } } : {}), options: { create: optionRows },
   } })
 }
-function confirmation(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('错题确认信息不正确'); const body = value as Record<string, unknown>; if (!Number.isSafeInteger(body.draftId) || Number(body.draftId) < 1) throw new BadRequestException('错题识别卡已失效，请重新上传'); return { draftId: Number(body.draftId), title: boundedText(body.title, 20_000), userAnswer: boundedText(body.userAnswer, 20_000) } }
+function confirmation(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('错题确认信息不正确'); const body = value as Record<string, unknown>; if (!Number.isSafeInteger(body.draftId) || Number(body.draftId) < 1) throw new BadRequestException('错题识别卡已失效，请重新上传'); if (body.diagramDescription !== undefined && (typeof body.diagramDescription !== 'string' || body.diagramDescription.length > 2000)) throw new BadRequestException('图形说明不能超过2000字'); return { draftId: Number(body.draftId), title: boundedText(body.title, 20_000), userAnswer: boundedText(body.userAnswer, 20_000), diagramDescription: typeof body.diagramDescription === 'string' ? body.diagramDescription.trim() : undefined } }
 function trainingAnswers(value: unknown) { if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as any).answers)) throw new BadRequestException('请提交五道训练题的答案'); return (value as any).answers.map((item: any) => { if (!Number.isSafeInteger(item?.questionId) || item.questionId < 1 || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 20_000) throw new BadRequestException('训练答案格式不正确'); return { questionId: item.questionId, answer: item.answer.trim() } }) }
 function boundedText(value: unknown, max: number) { return typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : undefined }
 function questionIds(value: unknown): number[] { if (!Array.isArray(value) || value.length !== 5 || value.some(id => !Number.isSafeInteger(id) || id < 1)) throw new BadRequestException('训练题数据不完整，请重新生成'); return value }

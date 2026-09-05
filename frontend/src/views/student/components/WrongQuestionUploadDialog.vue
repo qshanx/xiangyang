@@ -30,6 +30,7 @@
         <div class="title-preview rich-copy" v-html="renderRichMarkdown(recognized.title)" />
         <div class="recognized-options"><div v-for="option in recognized.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div>
         <label>我的答案<input v-model="recognized.userAnswer" :disabled="loading" /></label>
+        <label>图形说明（可补充或修改，无图可留空）<textarea v-model="recognized.diagramDescription" rows="2" maxlength="2000" placeholder="对照原图核对点、线和标注关系" :disabled="loading" /></label>
         <dl><div><dt>题型</dt><dd>{{ wrongQuestionTypeLabel(recognized.type) }}</dd></div><div><dt>学科</dt><dd>{{ recognized.subject || '待确认' }}</dd></div><div><dt>知识点</dt><dd>{{ recognized.knowledgePoints?.join('、') || '待确认' }}</dd></div><div><dt>难度</dt><dd>{{ ['基础', '中档', '拔高'][recognized.difficulty - 1] || '待确认' }}</dd></div></dl>
         <p class="hint">核对好后，AI 教练会先听你的思路，再带你一步步解题，最后独立练习。</p>
         </div></div>
@@ -160,7 +161,7 @@ async function readRecognitionStream(response: Response, onFirstContent: () => v
   if (!result) throw new Error('AI 识别未正常完成，请重新上传。')
   return result
 }
-async function confirm(startCoaching: boolean) { if (!draftId.value || !recognized.value?.title?.trim() || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
+async function confirm(startCoaching: boolean) { if (!draftId.value || !recognized.value?.title?.trim() || loading.value) return; loading.value = true; error.value = ''; try { const response: any = await request.post('/student/wrong-question-uploads/confirm', { draftId: draftId.value, title: recognized.value.title, userAnswer: recognized.value.userAnswer, diagramDescription: recognized.value.diagramDescription }); recognized.value = null; draftId.value = ''; file.value = null; clearPreview(); emit('confirmed', { ...(response.data?.data || response.data || response), startCoaching }) } catch (e: any) { error.value = e?.response?.data?.message || '入库失败，请稍后重试。' } finally { loading.value = false } }
 </script>
 <style scoped>
 .mask { position:fixed; inset:0; z-index:2000; display:grid; place-items:center; padding:20px; background:#18231888; }

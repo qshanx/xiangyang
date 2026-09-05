@@ -8,6 +8,7 @@ function fixture() {
   let calls = 0, nextStep = 'guide', rejectWrite = false
   const prisma: any = { wrongQuestion: { findFirst: async ({ where }: any) => where.id === 7 && where.userId === 8 ? structuredClone(row) : null, updateMany: async ({ data }: any) => { if (rejectWrite) return { count: 0 }; row.coachingState = data.coachingState; return { count: 1 } } }, studentUploadedWrongQuestionTrainingSet: { findFirst: async () => null } }
   const service = new StudentUploadedWrongQuestionService(prisma, { guideWrongQuestion: async () => { calls++; return { reply: '请讲清中间项的符号。', nextStep, teachBack: { verdict: 'ready', stepsQuote: '首尾分别是x和3的平方', reasonQuote: '中间是-2乘x乘3', correctionQuote: '原来把符号看错', gap: '' } } } } as any)
+  prisma.studentWrongQuestionSourceImage = { findFirst: async () => null }
   return { row, service, setStep(value: string) { nextStep = value }, setConflict() { rejectWrite = true }, calls: () => calls }
 }
 test('辅导后首次生成五题仍保留已识别但尚未映射教材的知识点和提示', async () => {
@@ -15,6 +16,7 @@ test('辅导后首次生成五题仍保留已识别但尚未映射教材的知�
   let set: any = null
   const questions: any[] = [], requests: any[] = []
   const prisma: any = {
+    studentWrongQuestionSourceImage: { findFirst: async () => null },
     wrongQuestion: { findFirst: async () => structuredClone(row), update: async ({ data }: any) => Object.assign(row, data) },
     studentUploadedWrongQuestionTrainingSet: { findFirst: async () => set, create: async ({ data }: any) => { set = data } },
     questionBank: { findFirst: async () => ({ id: 1 }), update: async () => ({}) },

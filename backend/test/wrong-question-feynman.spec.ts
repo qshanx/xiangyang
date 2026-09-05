@@ -14,6 +14,7 @@ function fixture(modelResult: unknown) {
     question: { title: '分解 x²-6x+9', type: 'single_choice', options: [{ label: 'A', content: '(x-3)²' }, { label: 'B', content: '(x+3)²' }], analysis: '中间项是-2乘x乘3，所以结果为(x-3)²。', knowledgePoints: [], subject: { name: '数学' } },
   }
   const prisma: any = {
+    studentWrongQuestionSourceImage: { findFirst: async () => null },
     aiModel: { findMany: async () => [{ provider: 'openai', modelCode: 'fixture' }] },
     wrongQuestion: {
       findFirst: async ({ where }: any) => where.id === row.id && where.userId === row.userId ? structuredClone(row) : null,

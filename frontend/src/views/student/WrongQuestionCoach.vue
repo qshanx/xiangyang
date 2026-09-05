@@ -5,7 +5,7 @@
     <div v-if="loading" class="page-status" role="status">正在恢复这道题的学习记录…</div>
     <div v-else-if="!snapshot" class="page-status" role="alert"><p>{{ error || '暂时无法读取这道错题。' }}</p><button class="primary" @click="load">重新加载</button></div>
     <div v-else class="coach-workspace">
-      <aside class="source-panel" aria-label="当前错题"><details :open="!compact"><summary>当前错题 <span>{{ snapshot.question.subject }} · {{ wrongQuestionTypeLabel(snapshot.question.type) }}</span></summary><div class="source-content"><div class="tags"><span v-for="point in snapshot.question.knowledgePoints" :key="point">{{ point }}</span></div><div class="source-title rich-copy" v-html="renderRichMarkdown(snapshot.question.title)" /><div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div><div class="old-answer"><span>我当时的答案</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(snapshot.question.userAnswer, snapshot.question.options))" /></div></div></details><p class="source-note">{{ sourceNote }}</p></aside>
+      <aside class="source-panel" aria-label="当前错题"><details :open="!compact"><summary>当前错题 <span>{{ snapshot.question.subject }} · {{ wrongQuestionTypeLabel(snapshot.question.type) }}</span></summary><div class="source-content"><div class="tags"><span v-for="point in snapshot.question.knowledgePoints" :key="point">{{ point }}</span></div><div class="source-title rich-copy" v-html="renderRichMarkdown(snapshot.question.title)" /><WrongQuestionSourceImage :key="id" :wrong-question-id="id" :has-source-image="snapshot.question.hasSourceImage" /><div class="source-options"><div v-for="option in snapshot.question.options" :key="option.label"><strong>{{ option.label }}</strong><div class="rich-copy" v-html="renderRichMarkdown(option.content)" /></div></div><div class="old-answer"><span>我当时的答案</span><div class="rich-copy" v-html="renderRichMarkdown(formatWrongQuestionAnswer(snapshot.question.userAnswer, snapshot.question.options))" /></div></div></details><p class="source-note">{{ sourceNote }}</p></aside>
       <section class="learning-panel" aria-label="AI 教练引导">
         <div ref="conversation" class="conversation">
           <component :is="isDialogue ? 'div' : 'details'" class="dialogue-history"><summary v-if="!isDialogue">回看前面的辅导对话</summary><div class="messages" role="log" aria-label="辅导对话"><article v-for="(message, index) in snapshot.messages" :key="index" class="message" :class="message.role"><span class="speaker">{{ message.role === 'assistant' ? 'AI 学习教练' : '我' }}</span><div class="rich-copy" v-html="renderRichMarkdown(message.content)" /></article></div></component>
@@ -28,13 +28,14 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/api/request'
+import WrongQuestionSourceImage from './components/WrongQuestionSourceImage.vue'
 import { useRequestElapsed } from '@/composables/useRequestElapsed'
 import { captureSessionEpoch, isSessionEpochCurrent } from '@/modules/auth-session'
 import { formatWrongQuestionAnswer, wrongQuestionTypeLabel } from '@/modules/wrong-question-correction'
 import { renderRichMarkdown } from '@/utils/richMarkdown'
 import 'katex/dist/katex.min.css'
 type PracticeQuestion = { id: number; title: string; options: Array<{ label: string; content: string }> }
-type Snapshot = { wrongQuestionId: number; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string }>; question: { title: string; type: string; subject: string; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; correct: boolean; correctAnswer: string; analysis: string }> }
+type Snapshot = { wrongQuestionId: number; version: number; phase: 'guide' | 'explain' | 'practice' | 'review'; messages: Array<{ role: 'assistant' | 'user'; content: string }>; question: { hasSourceImage?: boolean; title: string; type: string; subject: string; options: PracticeQuestion['options']; knowledgePoints: string[]; userAnswer: string }; training: { attempt: number; questions: PracticeQuestion[] } | null; reflection?: string; results?: Array<{ questionId: number; correct: boolean; correctAnswer: string; analysis: string }> }
 const compactQuery = window.matchMedia('(max-width: 640px)')
 const compact = ref(compactQuery.matches)
 function resizeLayout() { compact.value = compactQuery.matches }

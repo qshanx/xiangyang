@@ -57,6 +57,7 @@ export type UploadedWrongQuestionVariant = {
 }
 
 export type UploadedWrongQuestionCard = UploadedWrongQuestionVariant & {
+  diagramDescription?: string
   subject: string | null
   knowledgePoints: string[]
   userAnswer: string
@@ -548,7 +549,8 @@ function uploadCardBase(value: unknown): Omit<UploadedWrongQuestionCard, 'varian
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的错题卡格式不正确')
   const item = value as Record<string, unknown>
   const base = uploadVariant(item)
-  return { ...base, subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls) }
+  if (item.diagramDescription !== undefined && (typeof item.diagramDescription !== 'string' || item.diagramDescription.length > 2000)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的图形说明格式不正确')
+  return { ...base, ...(item.diagramDescription ? { diagramDescription: item.diagramDescription as string } : {}), subject: textOrNull(item.subject), knowledgePoints: textList(item.knowledgePoints), userAnswer: textOrNull(item.userAnswer) || '未填写', errorReason: textOrNull(item.errorReason) || '学生上传错题', remediation: textOrNull(item.remediation) || '按分步提示完成变式训练。', stepHints: textList(item.stepHints), pitfalls: textList(item.pitfalls) }
 }
 function uploadVariant(value: unknown): UploadedWrongQuestionVariant {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的变式题格式不正确')

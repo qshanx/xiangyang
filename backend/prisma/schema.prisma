@@ -4174,6 +4174,7 @@ model WrongQuestion {
   lifecycleReceipts WrongQuestionLifecycleReceipt[]
   linkedRecords     StudyRecord[]
   uploadedTrainingSets StudentUploadedWrongQuestionTrainingSet[]
+  sourceImage StudentWrongQuestionSourceImage?
 
   @@unique([userId, questionId])
   @@index([userId, isMastered, lastWrongAt])
@@ -4191,8 +4192,25 @@ model StudentUploadedWrongQuestionDraft {
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceImage StudentWrongQuestionSourceImage?
   @@index([userId, status, expiresAt])
   @@map("student_uploaded_wrong_question_drafts")
+}
+
+/// Private source evidence. Binary data is read separately, never in question-bank JSON.
+model StudentWrongQuestionSourceImage {
+  id Int @id @default(autoincrement())
+  draftId Int? @unique @map("draft_id")
+  wrongQuestionId Int? @unique @map("wrong_question_id")
+  mimeType String @map("mime_type") @db.VarChar(30)
+  sha256 String @db.Char(64)
+  data Bytes
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  draft StudentUploadedWrongQuestionDraft? @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  wrongQuestion WrongQuestion? @relation(fields: [wrongQuestionId], references: [id], onDelete: Cascade)
+  @@index([expiresAt])
+  @@map("student_wrong_question_source_images")
 }
 
 model StudentUploadedWrongQuestionTrainingSet {

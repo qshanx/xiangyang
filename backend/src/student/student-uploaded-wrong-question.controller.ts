@@ -2,13 +2,14 @@ import { BadRequestException, Body, Controller, Get, Header, HttpException, Para
 import { FileInterceptor } from '@nestjs/platform-express'
 import { Response } from 'express'
 import { diskStorage } from 'multer'
-import { existsSync, mkdirSync, unlinkSync } from 'node:fs'
+import { mkdtempSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import { ActiveRole } from '../auth/decorators/active-role.decorator'
 import { StudentUploadedWrongQuestionService } from './student-uploaded-wrong-question.service'
 
-const uploadDir = join(process.cwd(), 'uploads/wrong-question-intake')
-if (!existsSync(uploadDir)) mkdirSync(uploadDir, { recursive: true })
+// Recognition staging must not be exposed by the public /uploads static handler.
+const uploadDir = mkdtempSync(join(tmpdir(), 'xiangyang-wrong-question-intake-'))
 const upload = FileInterceptor('file', {
   storage: diskStorage({ destination: uploadDir, filename: (_req, file, done) => done(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${extname(file.originalname)}`) }),
   limits: { files: 1, fileSize: 10 * 1024 * 1024 },
@@ -65,6 +66,25 @@ export class StudentUploadedWrongQuestionController {
   @Post('wrong-question-uploads/confirm')
   @Header('Cache-Control', 'private, no-store')
   confirm(@Body() body: unknown, @Req() req: any) { return this.uploads.confirm(req.user.id, body) }
+
+  @Get('wrong-questions/:id/source-image')
+  async sourceImage(@Param('id', ParseIntPipe) id: number, @Req() req: any, @Res() res: Response) {
+    const source = await this.uploads.sourceImage(req.user.id, id)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('Content-Type', source.mimeType)
+    res.setHeader('Content-Length', source.data.length)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.end(source.data)
+  }
+
+  @Post('wrong-questions/:id/source-image')
+  @UseInterceptors(upload)
+  @Header('Cache-Control', 'private, no-store')
+  async supplementSourceImage(@Param('id', ParseIntPipe) id: number, @UploadedFile() file: Express.Multer.File, @Req() req: any) {
+    if (!file) throw new BadRequestException('请上传一张清晰的 JPEG、PNG 或 WebP 题图')
+    try { return await this.uploads.supplementSourceImage(req.user.id, id, file) } finally { try { unlinkSync(file.path) } catch {} }
+  }
 
   @Get('wrong-questions/:id/upload-training')
   @Header('Cache-Control', 'private, no-store')

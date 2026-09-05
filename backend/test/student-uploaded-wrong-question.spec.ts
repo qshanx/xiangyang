@@ -13,14 +13,21 @@ const card = {
   variants: Array.from({ length: 5 }, (_, index) => ({ title: `变式题 ${index + 1}`, type: 'single_choice', difficulty: 2, level: index < 2 ? 'basic' : index < 4 ? 'intermediate' : 'advanced', correctAnswer: 'A', analysis: '解析', options: [{ label: 'A', content: '正确' }, { label: 'B', content: '错误' }] })),
 }
 
+function draftStore(create: (input: any) => Promise<any>) {
+  const prisma: any = { studentUploadedWrongQuestionDraft: { create, deleteMany: async () => ({ count: 0 }) }, studentWrongQuestionSourceImage: { create: async () => ({}) } }
+  prisma.$transaction = async (work: any) => work(prisma)
+  return prisma
+}
+const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64')
+
 test('upload recognition reads the original picture into the GPT/Kimi coach without calling OCR', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'wrong-question-upload-'))
   const imagePath = join(directory, 'question.png')
-  const imageBytes = Buffer.from('fixture-image-bytes')
+  const imageBytes = pngBytes
   await writeFile(imagePath, imageBytes)
   let receivedImage: any = null
   const service = new StudentUploadedWrongQuestionService(
-    { studentUploadedWrongQuestionDraft: { create: async () => ({ id: 101 }) } } as any,
+    draftStore(async () => ({ id: 101 })),
     { recognizeUploadedQuestionImage: async (image: any) => { receivedImage = image; return card } } as any,
   )
 
@@ -37,11 +44,11 @@ test('upload recognition reads the original picture into the GPT/Kimi coach with
 test('streamed upload persists a private draft only after the recognized card is complete', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'wrong-question-upload-stream-'))
   const imagePath = join(directory, 'question.png')
-  const imageBytes = Buffer.from('fixture-image-bytes')
+  const imageBytes = pngBytes
   await writeFile(imagePath, imageBytes)
   const created: any[] = []
   const service = new StudentUploadedWrongQuestionService(
-    { studentUploadedWrongQuestionDraft: { create: async ({ data }: any) => { created.push(data); return { id: 102 } } } } as any,
+    draftStore(async ({ data }: any) => { created.push(data); return { id: 102 } }),
     { recognizeUploadedQuestionImageStream: async function* () { yield { type: 'first_content' }; yield { type: 'completed', recognized: card } } } as any,
   )
 
@@ -89,6 +96,7 @@ test('stream endpoint exposes a real first-content milestone and a final card, w
 for (const variantCount of [0, 5]) test(`confirmation accepts ${variantCount} prepared variants without creating an empty training set`, async () => {
   const created: any[] = []; const trainingSets: any[] = []; const pointQueries: any[] = []; let bankTotalIncrement = 0
   const tx: any = {
+    studentWrongQuestionSourceImage: { updateMany: async () => ({ count: 0 }) },
     studentUploadedWrongQuestionDraft: { findFirst: async () => ({ id: 101, recognized: { ...card, variants: card.variants.slice(0, variantCount) } }), updateMany: async () => ({ count: 1 }), update: async () => ({}) },
     subject: { findFirst: async () => ({ id: 3 }) }, knowledgePoint: { findMany: async (query: any) => { pointQueries.push(query); return [{ id: 7, name: '因式分解', chapterId: 10 }, { id: 8, name: '因式分解', chapterId: 11 }, { id: 9, name: '完全平方公式', chapterId: 12 }] } },
     questionBank: { findFirst: async () => null, create: async () => ({ id: 4 }), update: async ({ data }: any) => { bankTotalIncrement += data.totalQuestions.increment } },

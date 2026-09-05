@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -95,6 +95,66 @@ async function clickButton(page, label) {
     button.click()
   }, label)
 }
+
+for (const initiallyStored of [true, false]) test(`原图${initiallyStored ? '读取' : '旧题补传'}、放大及刷新恢复，不丢辅导输入`, { skip: skipReason, timeout: 25_000 }, async () => {
+  const { default: puppeteer } = await import('puppeteer-core')
+  const fixtureDir = await mkdtemp(join(tmpdir(), 'wrong-question-original-'))
+  const suppliedPhoto = process.env.SOURCE_IMAGE_BROWSER_PHOTO
+  const fixturePath = join(fixtureDir, suppliedPhoto ? 'question.jpg' : 'question.png')
+  const mimeType = suppliedPhoto ? 'image/jpeg' : 'image/png'
+  const bytes = suppliedPhoto ? await readFile(suppliedPhoto) : Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6f4AAAAASUVORK5CYII=', 'base64')
+  await writeFile(fixturePath, bytes)
+  const browser = await puppeteer.launch({ executablePath: chromeExecutablePath, headless: true, args: ['--no-sandbox'] })
+  let stored = initiallyStored, reads = 0, writes = 0
+  try {
+    const page = await browser.newPage()
+    await page.setViewport({ width: 1440, height: 1000 })
+    await page.evaluateOnNewDocument(() => localStorage.setItem('xy-token', 'private-original-test'))
+    await page.setRequestInterception(true)
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/student/wrong-questions/12/coaching') return void request.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 200, data: { ...coachSnapshot, question: { ...coachSnapshot.question, hasSourceImage: stored } } }) })
+      if (path === '/api/student/wrong-questions/12/source-image') {
+        assert.match(request.headers().authorization || '', /^Bearer /, '原图读取和补传必须携带身份')
+        if (request.method() === 'POST') {
+          writes++
+          if (!(request.headers()['content-type'] || '').startsWith('multipart/form-data; boundary=')) return void request.respond({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: '补图必须通过 multipart 文件上传' }) })
+          stored = true; return void request.respond({ status: 201, contentType: 'application/json', body: '{}' })
+        }
+        reads++
+        return void request.respond({ status: 200, contentType: mimeType, headers: { 'Cache-Control': 'private, no-store' }, body: bytes })
+      }
+      void mockApi(request)
+    })
+    await page.goto(`${baseUrl}/student/ai-teacher/wrong-question/12`, { waitUntil: 'domcontentloaded' })
+    await (await page.waitForSelector('#coach-message')).type('这段思路还没有发送')
+    if (!initiallyStored) {
+      await (await page.waitForSelector('input[aria-label="补传错题原图"]')).uploadFile(fixturePath)
+      assert.equal(writes, 0, '选图不会未经确认直接存储')
+      await clickButton(page, '确认补传原图')
+      await page.waitForFunction(() => !!document.querySelector('button[aria-label="放大查看原图"]'))
+      assert.equal(writes, 1)
+    }
+    await page.waitForFunction(() => { const img = document.querySelector('img[alt="上传的错题原图，含题目图形"]'); return img?.complete && img.naturalWidth > 0 })
+    await page.click('button[aria-label="放大查看原图"]')
+    await page.waitForSelector('dialog[open]')
+    await page.keyboard.press('Escape')
+    assert.equal(await page.$eval('#coach-message', e => e.value), '这段思路还没有发送')
+    assert.equal(await page.$$eval('dialog[open]', els => els.length), 0)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('button[aria-label="放大查看原图"]')
+    assert.equal(reads, 2, '刷新重新鉴权读取原图')
+    if (process.env.SOURCE_IMAGE_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.SOURCE_IMAGE_SCREENSHOT_DIR, `original-${initiallyStored ? 'stored' : 'supplemented'}-desktop.png`) })
+    await page.setViewport({ width: 390, height: 844 })
+    await page.click('aside summary')
+    await page.click('button[aria-label="放大查看原图"]')
+    await page.waitForSelector('dialog[open]')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '手机不横向溢出')
+    assert.equal(await page.$eval('dialog[open]', e => e.getBoundingClientRect().width <= window.innerWidth), true)
+    if (process.env.SOURCE_IMAGE_SCREENSHOT_DIR) await page.screenshot({ path: join(process.env.SOURCE_IMAGE_SCREENSHOT_DIR, `original-${initiallyStored ? 'stored' : 'supplemented'}-mobile.png`) })
+    assert.match(await page.$eval('.messages', e => e.textContent), /先说说你卡在哪一步/)
+  } finally { await browser.close(); await rm(fixtureDir, { recursive: true, force: true }) }
+})
 
 async function mockApi(request, requests = []) {
   const url = new URL(request.url())
