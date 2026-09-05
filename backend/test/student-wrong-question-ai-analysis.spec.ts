@@ -218,3 +218,26 @@ test('uploaded image recognition exposes a safe 503 diagnostic when the model en
       && error.getResponse().message === 'AI 分析暂时不可用（API错误）',
   )
 })
+
+test('uploaded image recognition accepts a valid JSON card wrapped in model prose and a code fence', async () => {
+  const service = new StudentWrongQuestionAiAnalysisService(
+    {
+      knowledgePrompt: {
+        findFirst: async () => ({ systemPrompt: '只输出 JSON', maxTokens: 4096, temperature: 0.3 }),
+      },
+      aiModel: {
+        findFirst: async () => ({ provider: 'openai', modelCode: 'gpt-5.6-sol' }),
+      },
+    } as any,
+    {} as any,
+    {
+      complete: async () => ({ content: `已按要求整理：\n\n\`\`\`json\n${JSON.stringify(recognizedCard)}\n\`\`\`\n请核对。` }),
+    } as any,
+    { resolve: () => 'vision-model' } as any,
+  )
+
+  const card = await service.recognizeUploadedQuestionImage({ mimeType: 'image/png', data: Buffer.from('fixture') })
+
+  assert.equal(card.title, recognizedCard.title)
+  assert.equal(card.variants.length, 5)
+})

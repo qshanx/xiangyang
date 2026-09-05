@@ -218,8 +218,42 @@ export class StudentWrongQuestionAiAnalysisService {
 }
 
 function parseJson(content: string): unknown {
-  try { return JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/gi, '').trim()) }
-  catch { throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的结构化错题卡，请重新上传或调整提示词') }
+  const trimmed = content.trim()
+  const candidates = [trimmed]
+  for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) candidates.push(match[1].trim())
+  candidates.push(...balancedJsonObjects(trimmed))
+  for (const candidate of candidates) {
+    try { return JSON.parse(candidate) } catch {}
+  }
+  throw new WrongQuestionAnalysisUnavailableError('AI 未返回有效的结构化错题卡，请重新上传或调整提示词')
+}
+function balancedJsonObjects(content: string): string[] {
+  const results: string[] = []
+  for (let start = 0; start < content.length; start += 1) {
+    if (content[start] !== '{') continue
+    let depth = 0
+    let inString = false
+    let escaped = false
+    for (let index = start; index < content.length; index += 1) {
+      const char = content[index]
+      if (inString) {
+        if (escaped) escaped = false
+        else if (char === '\\') escaped = true
+        else if (char === '"') inString = false
+        continue
+      }
+      if (char === '"') inString = true
+      else if (char === '{') depth += 1
+      else if (char === '}') {
+        depth -= 1
+        if (depth === 0) {
+          results.push(content.slice(start, index + 1))
+          break
+        }
+      }
+    }
+  }
+  return results
 }
 function uploadCard(value: unknown): UploadedWrongQuestionCard {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new WrongQuestionAnalysisUnavailableError('AI 返回的错题卡格式不正确')
