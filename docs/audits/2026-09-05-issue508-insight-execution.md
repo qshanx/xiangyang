@@ -23,7 +23,7 @@ Issue 的学生逻辑隔离或独立物理数据库决策尚未收到答复，�
 2. 新增同一事件同时投递回归，内存 Adapter 修复前报 `learner_insight_receipt_without_snapshot`；修复后返回一次 applied、一次 duplicate。
 3. 四个定向文件 14/14 通过；后端类型检查与 Nest 构建通过。
 4. 专用本机 PostgreSQL 16 按当前完整 Prisma Schema 建库；两个独立 Prisma Client 使用真实 Store，验证旧计算交错、跨学生独立快照、重复消费、重建和事务异常回滚后重试。通过。事实读取使用合成 InMemoryLearningEvidence，这不是从学生页面到真实 Evidence 写入的完整端到端验收。
-5. 全量原始 Node 测试入口已运行：1140 通过、178 失败、25 跳过。包含缺失教材验收文件、测试运行器兼容及其他未改动测试失败；同环境原始基线比对进行中，未将全量标绿。
+5. 最终代码全量原始 Node 测试入口：1344 项，1141 通过、178 失败、25 跳过；同环境未修改的基线 5feae9f：1341 项，1139 通过、178 失败、24 跳过。按失败测试名称逐项比较，失败集合一致，无新增或消失的失败。包含缺失教材验收文件、测试运行器兼容及其他未改动测试失败；未将全量标绿。此处使用 `node --test --test-concurrency=4 --require ts-node/register test/*.spec.ts`，不是 CI 排除/基线包装脚本。额外的数据库测试在原始全量入口未配置专用 URL 时跳过，已另行连接专用数据库验证通过。
 
 定向命令：
 
@@ -34,6 +34,13 @@ npm run build
 ```
 
 真实数据库回归：先在独立本机 PostgreSQL 中创建 `issue508` 测试库并应用当前 Prisma Schema，再设置 `ISSUE508_TEST_DATABASE_URL` 运行 `test/learner-insight-postgres.integration.spec.ts`。该变量仅接受 `postgresql://127.0.0.1` 对应主机和 `/issue508` 库名（URL 可包含本地合成账号）；未配置时跳过。不使用生产凭据。
+
+## 独立审查
+
+审查固定比较 `5feae9f32a12b5c8332a17a7e8f593b3b947a3e3...5be87b8`，后续仅补充本执行记录的验证结果。
+
+- Standards：0 项规范违反、0 项有实质影响的代码气味；事实只读、锁内比较和凭证回滚符合现有 ADR。
+- Spec：本前置修复发现 0 项确定性缺陷或额外范围；#508 全量需求仍部分完成，不能关闭总需求。真实 PostgreSQL 回归使用合成事实源，不代替完整用户路径验收。
 
 ## 兼容与回滚
 
