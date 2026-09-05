@@ -23,12 +23,14 @@ import {
 } from '../common/learning-core-http'
 import { PublishTeacherTaskDto, PreviewTeacherTaskQuestionsDto, SendTeacherTaskFeedbackDto } from './dto/teacher-task.dto'
 import { PrismaTeacherTaskQuestionPreviewStore } from '../learning-core/teacher-task/adapters/prisma-teacher-task-question-preview-store'
+import { PrismaQuestionImportBatchPreviewReader } from '../learning-core/content/adapters/prisma-question-import-batch-preview-reader'
 import type { TeacherTaskQuestionSelectionOwner } from '../learning-core/content/implementation/teacher-task-question-selection-owner'
 import type { PrismaClient } from '@prisma/client'
 
 @Controller('teacher')
 export class TeacherLearningProjectionController {
   private readonly questionPreviews: PrismaTeacherTaskQuestionPreviewStore
+  private readonly importBatchPreviews: PrismaQuestionImportBatchPreviewReader
 
   constructor(
     @Inject(LEARNING_PROJECTION) private readonly projection: LearningProjection,
@@ -40,6 +42,7 @@ export class TeacherLearningProjectionController {
     @Inject('PRISMA') prisma?: PrismaClient,
   ) {
     this.questionPreviews = new PrismaTeacherTaskQuestionPreviewStore(prisma as never)
+    this.importBatchPreviews = new PrismaQuestionImportBatchPreviewReader(prisma as never)
   }
 
   @Get('learning-students')
@@ -236,11 +239,13 @@ export class TeacherLearningProjectionController {
       const scope = await this.resolveAssignableScope({ actor, classRef, bindingRef: dto.bindingRef, knowledgePointRef: dto.knowledgePointRef, context })
       const learnerIds = await this.authorizedTaskLearnerIds(actor, classRef, context, dto.learnerIds)
       const anchorLearnerId = learnerIds[0]
+      const questionRefs = await this.importBatchPreviews.read({ importBatchRef: dto.importBatchRef, lessonRef: scope.lessonRef, knowledgePointRef: dto.knowledgePointRef })
       const selection = await this.requireQuestionSupply().selectForTeacherTask({
         anchorLearnerRef: `student:${anchorLearnerId}`,
         lessonRef: scope.lessonRef,
         knowledgePointRef: dto.knowledgePointRef,
         count: 5,
+        questionRefs,
         selectionBusinessKey: `teacher-task-preview:${createHash('sha256').update(context.idempotencyKey).digest('hex')}`,
       })
       if (selection.status === 'insufficient') {
@@ -255,7 +260,7 @@ export class TeacherLearningProjectionController {
         questionSelectionRef: selection.selectionRef,
         idempotencyKey: context.idempotencyKey,
         requestFingerprint: createHash('sha256').update(JSON.stringify({
-          classRef, bindingRef: dto.bindingRef, knowledgePointRef: dto.knowledgePointRef, learnerIds,
+          classRef, bindingRef: dto.bindingRef, knowledgePointRef: dto.knowledgePointRef, importBatchRef: dto.importBatchRef, learnerIds,
         })).digest('hex'),
       })
       req.res?.setHeader?.('Cache-Control', 'private, no-store')

@@ -23,7 +23,7 @@
         <el-tabs v-else-if="composerScopeState.status === 'ready'" v-model="composerTab" class="composer-tabs"><el-tab-pane label="作业任务" name="assignment"><el-form label-position="top" class="composer-form" @submit.prevent="submitComposer">
           <el-form-item label="教材课时"><el-select v-model="composer.bindingRef" placeholder="选择课时" filterable @change="selectScope"><el-option v-for="scope in composerScopeState.scopes" :key="scope.bindingRef" :label="scopeLabel(scope)" :value="scope.bindingRef" /></el-select></el-form-item>
           <el-form-item label="知识点"><el-select v-model="composer.knowledgePointRef" placeholder="选择知识点" :disabled="!selectedScope"><el-option v-for="point in selectedScope?.knowledgePoints || []" :key="point.knowledgePointRef" :label="point.displayName" :value="point.knowledgePointRef" /></el-select></el-form-item>
-          <el-form-item label="本地题库导入"><div class="markdown-import"><p class="form-help">先在本地用 <a href="/skills/question-bank-markdown.md" download>题库整理 Skill</a> 将 Word 整理为固定 Markdown。系统会校验格式、题型、选项和答案完整性；上传后请在下方核对实际派发题组。</p><input class="native-input" type="file" accept=".md,text/markdown" :disabled="!selectedScope || !composer.knowledgePointRef || markdownImport.status === 'uploading'" @change="selectMarkdownFile" /><el-button plain type="primary" :loading="markdownImport.status === 'uploading'" :disabled="!markdownFile || !selectedScope || !composer.knowledgePointRef" @click="importMarkdownQuestions">上传并入库</el-button><p v-if="markdownImport.status === 'succeeded'" class="form-success">结构校验通过，已入库 {{ markdownImport.imported }} 道题{{ markdownImport.replayed ? `，${markdownImport.replayed} 道为重复文件` : '' }}；请生成题组预览后再发布。</p><p v-else-if="markdownImport.status === 'failed'" class="form-error">{{ markdownImport.message }}</p></div></el-form-item>
+          <el-form-item label="本地题库导入"><div class="markdown-import"><p class="form-help">先在本地用 <a href="/skills/question-bank-markdown.md" download>题库整理 Skill</a> 将 Word 整理为固定 Markdown。首期每个命名测试固定导入 5 题；上传后请在下方核对本次上传的题组。</p><div class="form-grid"><el-input v-model.trim="composer.testTitle" maxlength="200" placeholder="例如：第一单元测试" /><el-select v-model="composer.testKind"><el-option label="单元测试" value="unit_test" /><el-option label="期中测试" value="midterm" /><el-option label="期末测试" value="final" /><el-option label="自定义测试" value="custom" /></el-select></div><input class="native-input" type="file" accept=".md,text/markdown" :disabled="!selectedScope || !composer.knowledgePointRef || markdownImport.status === 'uploading'" @change="selectMarkdownFile" /><el-button plain type="primary" :loading="markdownImport.status === 'uploading'" :disabled="!markdownFile || !selectedScope || !composer.knowledgePointRef || !composer.testTitle" @click="importMarkdownQuestions">上传、命名并入库</el-button><p v-if="markdownImport.status === 'succeeded'" class="form-success">已冻结“{{ markdownImport.questionSetRef }}”的 5 题版本：新增 {{ markdownImport.imported }} 道{{ markdownImport.replayed ? `，复用 ${markdownImport.replayed} 道` : '' }}。生成预览时只会使用本次批次。</p><p v-else-if="markdownImport.status === 'failed'" class="form-error">{{ markdownImport.message }}</p></div></el-form-item>
           <el-form-item label="任务标题"><el-input v-model.trim="composer.title" maxlength="200" show-word-limit /></el-form-item>
           <el-form-item label="任务类型"><el-radio-group v-model="composer.taskType"><el-radio-button label="practice">练习</el-radio-button><el-radio-button label="review">复习</el-radio-button><el-radio-button label="lesson">课时</el-radio-button><el-radio-button label="daily">日常</el-radio-button></el-radio-group></el-form-item>
           <el-form-item label="发布对象"><el-radio-group v-model="composer.targetMode"><el-radio label="class">整班</el-radio><el-radio label="learners" :disabled="workspaceState.status !== 'ready'">选择学生</el-radio></el-radio-group><p v-if="workspaceState.status !== 'ready'" class="form-help">学生名单未完整确认时，只能发布给整班。</p></el-form-item>
@@ -61,7 +61,7 @@ import WholePaperBatches from './WholePaperBatches.vue'
 type QuestionPreviewState =
   | { status: 'idle' | 'loading' | 'failed' }
   | { status: 'ready'; questionPreviewRef: string; questions: Array<{ type: string; stem: string; options: Array<{ label: string; content: string }>; correctAnswer: string }> }
-type MarkdownImportState = { status: 'idle' | 'uploading' } | { status: 'succeeded'; imported: number; replayed: number } | { status: 'failed'; message: string }
+type MarkdownImportState = { status: 'idle' | 'uploading' } | { status: 'succeeded'; imported: number; replayed: number; importBatchRef: string; questionSetRef: string; questionSetVersion: number } | { status: 'failed'; message: string }
 
 const buckets = [{ value: 'active', label: '进行中' }, { value: 'needs_action', label: '需要处理' }, { value: 'ended', label: '已结束' }] as const
 const closureLabels: Record<string, string> = { unsubmitted: '未提交', correctionPending: '待订正', completed: '已完成', skipped: '未执行' }
@@ -95,7 +95,7 @@ const composerScopeState = computed(() => composerResource.scopeState.value)
 const composerSubmitState = computed(() => composerResource.submitState.value)
 const selectedScope = computed(() => composerScopeState.value.status === 'ready' ? composerScopeState.value.scopes.find(scope => scope.bindingRef === composer.value.bindingRef) : undefined)
 const canPublish = computed(() => auth.activeRole === 'teacher' && (workspaceState.value.status === 'ready' || workspaceState.value.status === 'partial'))
-const canPreviewQuestions = computed(() => !!composer.value.bindingRef && !!composer.value.knowledgePointRef && (composer.value.targetMode === 'class' || (workspaceState.value.status === 'ready' && composer.value.learnerIds.length > 0)))
+const canPreviewQuestions = computed(() => !!composer.value.bindingRef && !!composer.value.knowledgePointRef && markdownImport.value.status === 'succeeded' && (composer.value.targetMode === 'class' || (workspaceState.value.status === 'ready' && composer.value.learnerIds.length > 0)))
 const composerReady = computed(() => composer.value.confirmed && canPreviewQuestions.value && questionPreview.value.status === 'ready' && !!composer.value.title && !!composer.value.reason && !!composer.value.completionCriteria && !!composer.value.nextStep && !!toUtc(composer.value.scheduledFor))
 const queryClassId = () => Array.isArray(route.query.classId) ? route.query.classId[0] : route.query.classId
 function syncRoute() { const current = workspaceState.value; if (current.status === 'ready' || current.status === 'partial') { const classId = String(current.selectedClass.id); if (queryClassId() !== classId) void router.replace({ name: 'TeacherTasks', query: { ...route.query, classId } }) } }
@@ -137,7 +137,7 @@ function submitComposer() {
     bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, title: composer.value.title, ...(composer.value.description ? { description: composer.value.description } : {}), taskType: composer.value.taskType, reason: composer.value.reason, estimatedMinutes: composer.value.estimatedMinutes, completionCriteria: composer.value.completionCriteria, nextStep: composer.value.nextStep, scheduledFor, questionPreviewRef: questionPreview.value.questionPreviewRef, ...(dueAt ? { dueAt } : {}), ...(composer.value.targetMode === 'learners' ? { learnerIds: composer.value.learnerIds } : {}),
   }, () => { refreshTasks(); composerResource.refreshScopes(current.selectedClass.id) })
 }
-function previewSignature() { return JSON.stringify({ bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, targetMode: composer.value.targetMode, learnerIds: [...composer.value.learnerIds].sort((left, right) => left - right) }) }
+function previewSignature() { return JSON.stringify({ bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, importBatchRef: markdownImport.value.status === 'succeeded' ? markdownImport.value.importBatchRef : null, targetMode: composer.value.targetMode, learnerIds: [...composer.value.learnerIds].sort((left, right) => left - right) }) }
 function resetQuestionPreview() { questionPreviewRun += 1; composer.value.confirmed = false; questionPreview.value = { status: 'idle' } }
 function selectMarkdownFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -152,12 +152,12 @@ function importMarkdownQuestions() {
   if (!file || !scope || !composer.value.knowledgePointRef || (current.status !== 'ready' && current.status !== 'partial')) return
   markdownImport.value = { status: 'uploading' }
   const requestId = globalThis.crypto?.randomUUID?.() || `teacher-markdown-import-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  importTeacherQuestionMarkdown({ classId: current.selectedClass.id, bindingRef: scope.bindingRef, courseRef: scope.courseRef, lessonRef: scope.lessonRef, knowledgePointRef: composer.value.knowledgePointRef, file }, requestId)
+  importTeacherQuestionMarkdown({ classId: current.selectedClass.id, bindingRef: scope.bindingRef, courseRef: scope.courseRef, lessonRef: scope.lessonRef, knowledgePointRef: composer.value.knowledgePointRef, testTitle: composer.value.testTitle, testKind: composer.value.testKind, file }, requestId)
     .then(value => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid')
       const result = value as Record<string, unknown>
-      if (Object.keys(result).sort().join(',') !== 'imported,replayed' || !Number.isSafeInteger(result.imported) || !Number.isSafeInteger(result.replayed)) throw new Error('invalid')
-      markdownImport.value = { status: 'succeeded', imported: result.imported as number, replayed: result.replayed as number }; resetQuestionPreview()
+      if (Object.keys(result).sort().join(',') !== 'importBatchRef,imported,questionSetRef,questionSetVersion,replayed' || !Number.isSafeInteger(result.imported) || !Number.isSafeInteger(result.replayed) || !Number.isSafeInteger(result.questionSetVersion) || typeof result.importBatchRef !== 'string' || !/^question-import-batch:[0-9a-f-]{36}$/i.test(result.importBatchRef) || typeof result.questionSetRef !== 'string' || !/^question-set:[0-9a-f-]{36}$/i.test(result.questionSetRef)) throw new Error('invalid')
+      markdownImport.value = { status: 'succeeded', imported: result.imported as number, replayed: result.replayed as number, importBatchRef: result.importBatchRef, questionSetRef: result.questionSetRef, questionSetVersion: result.questionSetVersion as number }; resetQuestionPreview()
     })
     .catch(() => { markdownImport.value = { status: 'failed', message: '导入失败。请按 Skill 模板检查题目、答案和解析。' } })
 }
@@ -168,7 +168,7 @@ function previewQuestions() {
   questionPreview.value = { status: 'loading' }
   const idempotencyKey = globalThis.crypto?.randomUUID?.() || `teacher-question-preview-${Date.now()}-${Math.random().toString(36).slice(2)}`
   previewTeacherTaskQuestions(current.selectedClass.id, {
-    bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef,
+    bindingRef: composer.value.bindingRef, knowledgePointRef: composer.value.knowledgePointRef, importBatchRef: markdownImport.value.status === 'succeeded' ? markdownImport.value.importBatchRef : '',
     ...(composer.value.targetMode === 'learners' ? { learnerIds: composer.value.learnerIds } : {}),
   }, idempotencyKey).then(value => {
     if (run !== questionPreviewRun || signature !== previewSignature()) return
@@ -199,7 +199,7 @@ function decodeQuestionPreview(value: unknown): Extract<QuestionPreviewState, { 
   return { status: 'ready', questionPreviewRef: root.questionPreviewRef, questions }
 }
 function localDateTime() { const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset()); return now.toISOString().slice(0, 16) }
-function newComposer() { return { bindingRef: '', knowledgePointRef: '', title: '', description: '', taskType: 'practice' as const, reason: '', estimatedMinutes: 20, completionCriteria: '', nextStep: '', scheduledFor: localDateTime(), dueAt: '', targetMode: 'class' as 'class' | 'learners', learnerIds: [] as number[], confirmed: false } }
+function newComposer() { return { bindingRef: '', knowledgePointRef: '', testTitle: '', testKind: 'unit_test' as const, title: '', description: '', taskType: 'practice' as const, reason: '', estimatedMinutes: 20, completionCriteria: '', nextStep: '', scheduledFor: localDateTime(), dueAt: '', targetMode: 'class' as 'class' | 'learners', learnerIds: [] as number[], confirmed: false } }
 function toUtc(value: string) { if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null; const date = new Date(value); return Number.isFinite(date.getTime()) ? date.toISOString() : null }
 watch(workspaceState, current => { if (current.status === 'ready' || current.status === 'partial') { if (composerOpen.value && composerClassId.value !== current.selectedClass.id) closeComposer(); syncRoute(); refreshTasks() } })
 watch(() => previewSignature(), () => { if (questionPreview.value.status !== 'idle') resetQuestionPreview() })

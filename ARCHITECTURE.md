@@ -6,7 +6,7 @@
 
 Issue #508 画像一致性前置修复（本地实现，未部署）：`LearnerInsightHandler.consume` 在读取学习事实前保留当前画像快照，提交时在既有学生事务锁内比较该快照与当前状态；发生交错写入则回滚消费凭证并重新读取事实、重新计算，最多尝试三次，仍冲突时交给既有事件重试机制。比较不依赖题目编号、opaque Evidence token 的排序或掌握分数；较新的错误事实仍可降低掌握评价。内存 Adapter 的状态检查、回调和凭证提交保持同步原子段，以匹配生产事务语义。无 Schema、角色 API 或判分规则变更；#508 的公共题库、命名测试、知识点分类及 RAG 完整流程仍是后续范围。
 
-Issue #511 题库分类底座（本地实现，未部署）：公共 `QuestionBank` 继续按课程承载题目，`Grade`、`Subject`、`Chapter`、`KnowledgePoint` 保持教学目录；新增 `TextbookEdition` 表示年级、学科、版本与册别，`Course.textbookEditionId` 可空以兼容旧课程。`Question.estimatedDurationSeconds` 同样可空且仅接受正秒数，避免强迫历史题目回填。`QuestionImportBatch` 记录来源文件、AI 分类候选、教学范围和教师确认，`QuestionSet` 与不可变 `QuestionSetVersion`/item 固定“第一单元测试”、期中或期末的题目引用、排序、内容版本和哈希；新建批次或测试编排时数据库验证课程、课时、知识点和题库范围。它们不复制 `Question.content`，学生作答仍引用统一题目。本票仅完成 PostgreSQL 关系与约束，尚未接入上传写入口、AI 分类确认、测试发布或 RAG 检索。
+Issue #511 题库分类与教师命名测试（本地实现，未部署）：公共 `QuestionBank` 继续按课程承载题目，`Grade`、`Subject`、`Chapter`、`KnowledgePoint` 保持教学目录；新增 `TextbookEdition` 表示年级、学科、版本与册别，`Course.textbookEditionId` 可空以兼容旧课程。`Question.estimatedDurationSeconds` 同样可空且仅接受正秒数，避免强迫历史题目回填。`QuestionImportBatch` 记录来源文件、AI 分类候选、教学范围和教师确认，`QuestionSet` 与不可变 `QuestionSetVersion`/item 固定“第一单元测试”、期中或期末的题目引用、排序、内容版本和哈希；新建批次或测试编排时数据库验证课程、课时、知识点和题库范围。Markdown 写入口现要求教师给出命名测试和恰好五题，在同一事务创建 confirmed batch 和 published set/version；教师预览仅以该 batch 的 opaque ref 读取，逐题复核当前版本/hash 和授权范围，然后按上传顺序冻结 `QuestionSelectionDecision` 并由 publication 认领。它们不复制 `Question.content`，学生作答仍引用统一题目；任务教材范围继续由既有 `documentVersionRef` 冻结。AI 分类确认的单独交互、学生五题评分分流和版本化 RAG 运行时读取仍未在本票切换。
 
 2026-09-05 本地错题性能切片（未发布）：识别仅生成原题识别卡和备课解析，不再内联生成/补齐五道变式；确认新空变式卡只保存原题与私有错题记录，继续兼容旧五题草稿。变式生成及入库复用现有 `prepareCoachingPractice`，仅学生通过复述后执行，无新 Module/表/后台任务。模型选择和中转配置不改；增加无内容的单次模型尝试计时与错误分类。UI 等待计时与完成页按阶段显示，不能据此宣称真实中转已提速。
 

@@ -12,6 +12,8 @@ export type TeacherTaskQuestionSelectionRequest = {
   knowledgePointRef: string
   count: number
   selectionBusinessKey: string
+  /** An authorized import receipt can pin the exact reviewed questions and order. */
+  questionRefs?: string[]
 }
 
 export type TeacherTaskQuestionSelection = {

@@ -96,10 +96,11 @@ export type BoundPublishedQuestion = {
 export type ImportQuestionBankMarkdownCommand = QuestionPlacementScopeCommand & {
   markdown: string
   sourceLabel: string
+  test: { title: string; kind: 'unit_test' | 'midterm' | 'final' | 'custom' }
   context: { idempotencyKey: string; requestId: string; correlationId: string; occurredAt: string }
 }
 
-export type ImportedQuestionBank = { imported: number; replayed: number }
+export type ImportedQuestionBank = { imported: number; replayed: number; importBatchRef: string; questionSetRef: string; questionSetVersion: number }
 
 export type CopyQuestionAsDraftCommand = QuestionContentAuthoringScopeCommand & {
   questionRef: string
@@ -293,8 +294,11 @@ export class QuestionAuthoringOwner implements QuestionReviewOwner {
     validatePlacementScope(command)
     validateContext(command.context)
     if (!bounded(command.sourceLabel, 200)) invalid()
+    if (!command.test || typeof command.test !== 'object' || !bounded(command.test.title, 200)
+      || !['unit_test', 'midterm', 'final', 'custom'].includes(command.test.kind)) invalid()
     const questions = parseQuestionBankMarkdown(command.markdown)
-    return this.drafts.importMarkdown({ command: { ...command, permission: 'question:create' }, questions, sourceHash: sourceHash(command.markdown) })
+    if (questions.length !== 5) throw new LearningCoreError('invalid_command', '命名测试首期必须恰好包含 5 道题')
+    return this.drafts.importMarkdown({ command: { ...command, test: { title: command.test.title.trim(), kind: command.test.kind }, permission: 'question:create' }, questions, sourceHash: sourceHash(command.markdown) })
   }
 
   async copyAsDraft(command: CopyQuestionAsDraftCommand): Promise<CreatedQuestionDraft> {

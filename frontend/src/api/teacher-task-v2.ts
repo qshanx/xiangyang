@@ -19,6 +19,7 @@ export type TeacherTaskV2CreateInput = {
 export type TeacherTaskQuestionPreviewInput = {
   bindingRef: string
   knowledgePointRef: string
+  importBatchRef: string
   learnerIds?: number[]
 }
 
