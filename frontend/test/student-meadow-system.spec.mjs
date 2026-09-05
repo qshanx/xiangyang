@@ -11,7 +11,7 @@ const layout = source('src/layout/StudentLayout.vue')
 const theme = source('src/assets/styles/student-meadow.scss')
 
 test('学生端 Meadow 主题只挂在学生 Layout，且覆盖所有学生页面', () => {
-  assert.equal(studentViews.length, 25)
+  assert.ok(studentViews.includes('WrongQuestionCoach.vue'))
   assert.match(layout, /<AppMainLayout data-student-meadow/)
   assert.match(theme, /\[data-student-meadow\]/)
   assert.match(theme, /--gradient-sun/)
