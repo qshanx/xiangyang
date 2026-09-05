@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { LearningEvidenceReader, LearningEvidenceRecord } from '../../evidence/public/v1'
 import type { LearningEvidenceRecordedEvent } from '../../events/public/v1'
 import type {
@@ -174,10 +175,10 @@ export class LearnerInsightHandler implements LearnerInsightReader {
       && this.sameInstant(record.occurredAt, event.occurredAt)
       && record.correlationId === event.correlationId
       && record.causationId === event.causationId
-      && JSON.stringify(record.source) === JSON.stringify(event.payload.source)
+      && isDeepStrictEqual(record.source, event.payload.source)
       && JSON.stringify(record.contentRefs) === JSON.stringify(event.payload.contentRefs)
       && JSON.stringify(record.knowledgePointRefs) === JSON.stringify(event.payload.knowledgePointRefs)
-      && JSON.stringify(record.result) === JSON.stringify(event.payload.result)
+      && isDeepStrictEqual(record.result, event.payload.result)
   }
 
   private sameInstant(left: string, right: string): boolean {

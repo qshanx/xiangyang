@@ -37,10 +37,11 @@ export class LearningEventOutboxDispatcher {
         published++
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
+        const retryDelayMs = Math.min(300_000, this.retryDelayMs * 2 ** Math.min(item.attempts, 16))
         await this.outbox.markFailed(
           item.event.eventId,
           message,
-          new Date(input.now.getTime() + this.retryDelayMs),
+          new Date(input.now.getTime() + retryDelayMs),
         )
         failed++
       }

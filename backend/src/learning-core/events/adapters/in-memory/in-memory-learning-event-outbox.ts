@@ -28,7 +28,8 @@ export class InMemoryLearningEventOutbox implements LearningEventOutbox {
     return this.events
       .filter(stored => stored.status === 'pending' && stored.availableAt <= now)
       .sort((left, right) => (
-        left.event.occurredAt.localeCompare(right.event.occurredAt)
+        left.availableAt.getTime() - right.availableAt.getTime()
+        || left.event.occurredAt.localeCompare(right.event.occurredAt)
         || left.event.eventId.localeCompare(right.event.eventId)
       ))
       .slice(0, limit)

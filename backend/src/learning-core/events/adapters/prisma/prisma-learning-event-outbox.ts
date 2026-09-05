@@ -39,7 +39,7 @@ export class PrismaLearningEventOutbox implements LearningEventOutbox {
   async readPending(now: Date, limit: number): Promise<PendingLearningEvent[]> {
     const rows = await this.store.learningEventOutbox.findMany({
       where: { status: 'pending', availableAt: { lte: now } },
-      orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ availableAt: 'asc' }, { occurredAt: 'asc' }, { id: 'asc' }],
       take: limit,
     })
     const pending: PendingLearningEvent[] = []
